@@ -36,22 +36,13 @@ Use this reference once the kind of page is known, to build or judge it as that 
 
 - **Answers:** which of many records of one object need my attention, and lets me act on them.
 - **Use when** people find, compare and act on many records of one object. **Not when** one record is needed in depth (record page) or the content mixes object types (a feed).
-- **Structure in Creatio:** the section's list page — title and the New action, a toolbar (folders, filters, search; summaries, view switch and list actions on the right), and one list filling the work area; slots: *List (section) page layout* in `page-list.md`. A shipped section page is a plain list or a section home of titled groups (*Overview, dashboard and home page*), never content tabs; the view switch moves between the list and its dashboards.
-- **Traps:**
-  - No useful starting view on a list of hundreds or more — set a default folder, quick filter or "Show closed" off.
-  - Every column the object has (see *Lists and tables*).
-  - Sorted by creation date or code when users scan by something else.
-  - Metrics above the list that nobody acts on: a count above a list is a subset the user opens; a KPI belongs on the dashboard.
+- **Build it** per `page-list.md`, read whole.
 
 ## Record page
 
 - **Answers:** everything about one record its user needs now — identity, state, and the next decision.
 - **Use when** one record is worked in depth with its related records. **Not when** the task is changing many records (list page with bulk actions) or finding an unknown record (list page with search).
-- **Structure in Creatio:** a form page on the template its composition needs — side profile column, header above tabs, or the progress-bar template for a staged record. Composition and island settings: *Page composition* and *Grouping and page flow* in `page-record.md`; the native shapes and island look: *What native Creatio looks like* in `visual-judgement.md`.
-- **The header carries the decision.** If the page exists to make a decision (Approve, Escalate), that decision is its most prominent control (*Header actions* in `block-actions.md`).
-- **State is in the first screenful** — stage, overdue, at risk, approved — via the stage progress bar or a status in the profile island, never in a later tab.
-- **Columns balance and fields get their companions:** *Balance the page* and *Field-driven companions* in `page-record.md`.
-- **Traps:** fields in schema order instead of fill order; a tab strip with one meaningful tab; borders, shadows or backgrounds drawn on islands to separate them; two tabs showing the same grid of fields — each tab answers its own question, so its columns and rows differ.
+- **Build it** per `page-record.md`, read whole.
 
 ## Overview, dashboard and home page
 
@@ -84,9 +75,7 @@ Use this reference once the kind of page is known, to build or judge it as that 
 
 - **Answers:** how much of this task is left, and what do I do on this step.
 - **Use when** a task is sequential, rare and order-dependent. **Not when** people do it daily — a wizard taxes experts every time — or the steps are independent: then it is one form with groups.
-- **Structure in Creatio:** a stepper, its indicator and one set of navigation buttons, built per *Step-by-step page (stepper)* in `page-step-by-step.md`; each step is page content inside the ordinary shell, not a modal. A consequential either/or choice inside a step is selectable cards (*Button vs menu action vs checkbox*).
-- **A wizard configures; pages maintain.** Every value the wizard sets stays changeable on the record or settings page without re-running it.
-- **Traps:** three steps that should be one form; a step with one field; no way back without losing input; validation only at the end; no done state on finished steps; a final button that does not name the result ("Create request", not "Next").
+- **Build it** per `page-step-by-step.md`, read whole.
 
 ## Stage bar is not a stepper
 
@@ -138,7 +127,7 @@ Use this reference once the kind of page is known, to build or judge it as that 
 ## Tabs
 
 - **Answers:** which related set do I need now — tabs disclose, they do not store. Tabs vs sections vs separate pages, nesting and empty tabs: *Tabs, sections or separate pages* in `design-judgement.md`.
-- **Use when** a record has two or more genuinely separate sets consulted one at a time. **Not when** there is one meaningful set — use groups on one tab.
+- **Use when** a record has two or more sets the user consults one at a time, never side by side. **Not when** there is one meaningful set — use groups on one tab.
 - **What a tab holds on shipped record pages:** a feed, a form (a stack of expansion panels), related lists, metrics with charts, or a scored assessment.
 - **Rules:** the first tab is the one most people need, with the required and frequently edited fields; a label names the content ("Products"), not its kind ("Related"). Colours: *Tab and title colors* in `accessibility-and-colors.md`.
 
@@ -155,8 +144,7 @@ Use this reference once the kind of page is known, to build or judge it as that 
 | short explanation at a control | tooltip | no |
 | transient result | platform notification | no |
 
-- **Rules:** eleven fields make a page, not a modal (*Which container* in `design-judgement.md`); nothing the user needs lives only in a panel; a panel belongs to what it sits beside. Build: *Dialogs and modals* and *Adding and editing data* in `page-dialogs-and-mini.md`.
-- **Traps:** a mini page grown into a full record form; a dialog whose title and primary button lack the verb ("Close opportunity" / "Close"); a destructive confirmation that does not restate the object and count.
+- **Choose by need:** eleven fields make a page, not a modal (*Which container* in `design-judgement.md`). **Build it** per `page-dialogs-and-mini.md`, read whole.
 
 ## Feed and timeline
 

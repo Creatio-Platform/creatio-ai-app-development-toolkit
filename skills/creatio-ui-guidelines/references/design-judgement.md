@@ -236,7 +236,7 @@ A confirmation on a reversible action is a tax people learn to click through —
 ```
 Is the content consulted ONE SET AT A TIME, not compared across?
 ├─ no  → SECTIONS on one tab: stacked expansion panels
-│         (things genuinely compared go side by side as fields in one group, never as side-by-side panels)
+│         (values the user compares go side by side as fields in one group, never as side-by-side panels)
 └─ yes → how many sets, and are they peers?
           ├─ two or more peers of the same record → TABS
           ├─ one is used almost every visit       → show it; the rest goes in a collapsed panel or a later tab

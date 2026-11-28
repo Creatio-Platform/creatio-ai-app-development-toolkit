@@ -156,7 +156,7 @@ Whether an action gets a confirmation, an undo or neither is decided in design-j
 - **The buttons are the two outcomes:** *Delete invoices* / *Cancel* — never *Yes* / *No*.
 - **The destructive button is not the default focus**, and it carries the destructive or danger style the platform dialog offers — resolve it, do not hand-style it.
 - **Say the count.** *Delete selected items?* is how people delete 240 rows believing they had 4. Write the count in a form that survives translation (section 10): *Selected: 12*.
-- **For the genuinely severe, ask the user to type the name** of what is being destroyed — only where the dialog or a modal page can carry an input; do not invent a component for it.
+- **When the action cannot be undone and destroys a whole record set (a folder, an account with its history), ask the user to type the name** of what is being destroyed — only where the dialog or a modal page can carry an input; do not invent a component for it.
 
 Worked example — a bulk action that sends email to every contact of the selected accounts:
 
