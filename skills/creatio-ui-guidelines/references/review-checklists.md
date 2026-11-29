@@ -51,7 +51,7 @@ Many defects show only on the render (an under-filled column, a heading that doe
 - [ ] Each related list has inline adding and editing on, and + Add opens a registered page; exceptions are named in the plan. **L-08** `[tool]` (*Related lists* in `block-lists.md`)
 - [ ] Every related list is the Expanded list composite, matching `get-component-info composite='Expanded list'` and `get-guidance name=related-list`. **L-09** `[tool]` (*Related lists* in `block-lists.md`)
 - [ ] Each list panel sets `fullWidthHeader: false`, `titleWidth: 20` and `toggleType: "default"`; its toolbar buttons keep the recipe's props and render spaced, in one row. **L-10** `[render]` (*Related lists* in `block-lists.md`)
-- [ ] Left and right columns are balanced; with more than two left islands, those under the profile collapse. **L-11** `[render]` (*Balance the page* in `page-record.md`)
+- [ ] Left and right columns are balanced; with more than two left islands, the longer ones under the profile collapse as whole islands. **L-11** `[render]` (*Balance the page* in `page-record.md`)
 - [ ] Every field group, profile block and related list sits in a card island (white, rounded, padded), never on bare background. **L-12** `[render]` (*New island / card container — standard settings* in `layout-mechanics.md`)
 - [ ] A stepper page has indicator and stepper in separate islands, indicator on top, one navigation button set, an instruction header per step. **L-13** `[render]` (*Step-by-step page (stepper)* in `page-step-by-step.md`)
 - [ ] Standard record fields use two columns; one- and two-column mixes keep the reading flow. **L-14** `[render]` (*Field layout and order* in `block-fields.md`)
@@ -72,7 +72,7 @@ Many defects show only on the render (an under-filled column, a heading that doe
 - [ ] Spacing fits the content: inputs have column but no row spacing, widgets proportional spacing, sibling gaps even. **L-29** `[render]` (*New island / card container — standard settings* in `layout-mechanics.md`)
 - [ ] Reference context (customer summary, connected accounts) opens in a closable contextual side panel, not inline or in a modal. **L-30** `[judgement]` (*Contextual side panel* in `page-record.md`)
 - [ ] A long-form content page uses a full-width reading column with a meta row, not the field grid. **L-31** `[render]` (*Article page* in `page-record.md`)
-- [ ] Every `crt.ExpansionPanel` sets `toggleType: "default"`, so it shows the native accent-square toggle. **L-32** `[tool]` (*Native appearance* in `layout-mechanics.md`)
+- [ ] Every `crt.ExpansionPanel` sets `toggleType`: the accent square in the content area, a plain right chevron on a side island. **L-32** `[tool]` (*Native appearance* in `layout-mechanics.md`)
 - [ ] No field group or panel title is cut by an ellipsis on the rendered page. **L-33** `[render]` (*List columns* in `block-lists.md`; *Field groups* in `page-record.md`)
 
 ### Fields and data entry

@@ -25,7 +25,7 @@ This reference names components by UX concept: profile island, field group, deta
 ### Native appearance
 
 - **Custom additions do not stand out from the base product (default).** Keep the default component appearance, typography, colors, spacing and borders. A customization that makes the page look different from base Creatio, even "nicer", is a defect. Deviate only for a business priority, as a deliberate, scoped and confirmed decision.
-- **Every `crt.ExpansionPanel` sets `toggleType: "default"` explicitly (pass/fail).** The native toggle is a white chevron on a filled accent square. When the property is absent the panel renders a bare transparent chevron instead (`get-component-info component-type='crt.ExpansionPanel'`): leaving it out is not the default.
+- **Every `crt.ExpansionPanel` sets `toggleType` explicitly (pass/fail).** A field group or a list in the content area uses `"default"`: the native white chevron on a filled accent square, left of the title. A collapsible island in the side column uses a plain chevron right of its title (*Balance the page* in `page-record.md`). When the property is absent the panel renders a bare transparent chevron (`get-component-info component-type='crt.ExpansionPanel'`): leaving it out is not the default.
 - **Do not restyle components to fix a small nuance or satisfy another rule (default).** Switching every `crt.Input` to `appearance: "outline"`, or changing fonts, borders or colors across a form to work around one issue, makes the whole form deviate. Fix only the specific field when truly needed.
 
 ### Custom CSS
