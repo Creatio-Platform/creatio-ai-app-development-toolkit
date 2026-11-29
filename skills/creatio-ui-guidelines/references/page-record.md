@@ -5,7 +5,7 @@ Use this reference for what goes where on a record page: template, islands, bala
 ## What the page must do
 
 - **The template fits the composition (default)** — side profile column, header above tabs, or the progress-bar template for a staged record (*Choosing the page template (before you create the page)*). Native shapes and island look: *What native Creatio looks like* in `visual-judgement.md`.
-- **The header carries the decision (default).** If the page exists to make a decision (Approve, Escalate), that decision is its most prominent control (*Header actions* in `block-actions.md`).
+- **The header carries the decision (default).** If the page exists to make a decision (Approve, Escalate), that decision is its key header button for the record's current state (*Where an action goes* in `block-actions.md`).
 - **State is in the first screenful (default)** — stage, overdue, at risk, approved — via the stage progress bar or a status in the profile island, never in a later tab.
 - **Each tab answers its own question (heuristic)**, so two tabs never show the same grid of fields; a tab strip needs two or more meaningful tabs (*Tabs* in `page-patterns.md`).
 
@@ -37,6 +37,7 @@ The template decides which slots exist and where. It is fixed at `create-page` a
 
 - **Fill the left column with more islands, not one or two extra fields (default).** The record template ships one left island. When the right area is long, add a second (and if needed a third) left island below it with the same settings (*New island / card container — standard settings* in `layout-mechanics.md`) and distribute key stable fields into them until the test passes.
 - **Fill it only with what the user needs on this page (heuristic):** key stable fields, a related-record profile, a metric that answers the page's question. Every block passes the subtract check: remove it; is anything lost? Decorative widgets, a metric that repeats a field and placeholder groups fail it.
+- **With more than two islands in the left column, the ones under the profile collapse (default).** The profile island stays open; each island below it (metrics, a customer's or a manager's profile) holds its content in a titled `crt.ExpansionPanel` (`toggleType: "default"`), so the user folds away what is not needed now and reaches the next island without scrolling. Stack them in a flex column so a collapsed island gives its space back (*Flex vs Grid* in `layout-mechanics.md`).
 - **Small single-value status islands may stack in the left column**: one metric or status per island, with an icon and, where relevant, a state badge, rather than one island of unlabeled numbers.
 - **Collapse the side when there is little to show (default).** When the object has only one or two key fields, or nothing passes the subtract check, the template is wrong, not the column: move the fields into a group or use a template without a side profile (resolved with `list-page-templates`).
 

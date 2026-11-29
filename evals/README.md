@@ -8,11 +8,14 @@ The `ui-*` cases measure the design judgement of `skills/creatio-ui-guidelines`:
 user's task, record state and required fields on the first screen, column balance, metrics that
 answer a question, template choice for a thin object, label position on mini pages, filter
 placement on list pages, related lists editable inline and through pages, status chips
-colored by meaning, header actions by frequency, timers and charts that answer a question, a
+colored by meaning with saturated chip colours, each action in one place by what it belongs to,
+analytics kept low enough that the data stays on the first screen, collapsible side islands,
+timers and charts that answer a question, a
 step-by-step page with a brand-styling request (custom CSS only after a warning and confirmation), and interface copy.
 The `reads-page-reference` graders check that the agent opens the `page-*.md` reference for
 the kind of page the case asks about (record, list, mini page, step-by-step). They are text-only — the agent describes
-the page, it does not build it — so they do not see rendering defects.
+the page, it does not build it — so they do not see rendering defects: cut columns, horizontal scrolls, panel toolbars and chip
+contrast are left to the minimum check in `references/visual-check.md`, which these cases cannot run.
 
 Run from the repository root:
 

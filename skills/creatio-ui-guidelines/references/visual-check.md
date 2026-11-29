@@ -37,6 +37,20 @@ Run these three on every page you build or change, before calling it done; each 
 2. **Overflow** at the default width and with a right panel open — *Measure overflow and clipping*.
 3. **Zoomed crops of each island**, its header and its button row, next to the same crops of the reference — *Inspect zoomed crops*.
 
+Run them on every tab of the page, not only the first one: lists and charts sit on the other tabs. Opening the page to see that its data loaded is not this check.
+
+The check ends with this block in your report, one line per tab, numbers measured, not estimated:
+
+```text
+Minimum check — <page>, reference <schema name>, <width>×<height>
+<Tab>: cut values/headers <n> (<where>); horizontal scroll <none | list names>;
+       list wider or narrower than its area <none | names>; panel toolbar buttons <width px each>;
+       chips <colour reads | grey>; first-screen: <what the first screen shows, left and right>
+Style census: <n> differences from the reference (<components>)
+Crops compared: <islands>
+Not checked: <what and why>
+```
+
 The difference overlay is the next step when a crop pair leaves a difference unclear. The blind critic, the design loop and the board cost several model calls each and run only on request or for a hero block (*Optional: deep review*). Inside a migration build task, the browser budget of that skill's build brief governs how often the browser opens; run the minimum check in the review pass, reusing the page that is already open.
 
 ## Choose the native reference
@@ -94,7 +108,7 @@ A clipped overflow looks fine in a screenshot. Measure it.
 
 1. On the reference run `__vcOverflow('reference')`; on the page under review run `__vcOverflow('ours')`.
 2. Native pages overflow in their own ways (a tab strip that clips vertically, a grid caption a few pixels wider than its cell), so for ours the helper lists **every ellipsis cut** and **other overflow kinds only where the reference has none** on that component type.
-3. Each line names the component (`element-name`), the inner element, how much shows against how much exists, and the start of its text. Findings: a caption or value cut by an ellipsis where the native page shows it whole, a cut button label, a container that clips its children, a horizontal scrollbar inside an island or field group. A data grid with more columns than its width scrolls by design — compare with the reference grid first.
+3. Each line names the component (`element-name`), the inner element, how much shows against how much exists, and the start of its text. Findings: a caption or value cut by an ellipsis where the native page shows it whole, a cut button label, a container that clips its children, a horizontal scrollbar inside an island or field group. A related list or section list that scrolls horizontally, or whose last column is cut by the panel edge, is a finding (*List columns* in `block-lists.md`); only a list that serves a chart above it may scroll.
 4. Rerun after every width change, because overflow appears at a width, not on a page: with a right panel open, with the navigation panel expanded, and at a narrower window (resize the browser window, reload by in-app route, run again). Raise `MIN` (the second argument, in CSS pixels) only to silence sub-glyph noise, never to make a real cut disappear.
 
 ## Overlay the reference in difference mode
