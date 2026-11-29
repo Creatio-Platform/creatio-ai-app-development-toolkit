@@ -18,14 +18,19 @@ This reference names components by UX concept: profile island, field group, deta
 
 ### Match existing styles
 
-- **Match what is already there: this page, or a shipped page on the same template when this one is new (default).** Read the current page (`get-page`) and reuse its conventions for every new element: the ExpansionPanel style (spacing, padding, `borderRadius`, header and collapsed state), input `labelPosition`, container spacing, padding and radius, widget sizes, column count. A differently styled component next to existing ones is a defect.
-- **When the page is new or empty**, `get-page` a shipped Freedom page on the same template that has expansion panels and profile islands and copy its conventions, so an added container carries the platform's spacing, padding, `borderRadius` and color, not a bare default.
+- **Read the stand's conventions before building, and follow them (default).** Before the first `update-page`, look at what this environment already does, in this order, and stop at the first source that shows the convention:
+  1. **this page** (`get-page`), when it exists;
+  2. **the other pages of this app or package**, and on a customer environment one or two of its other custom record and list pages (`list-pages`, then `get-page`);
+  3. **a shipped Freedom page on the same template**, when the stand has nothing of its own.
+
+  Note each convention you find: panel toggle type and position, `fullWidthHeader` and title width, island colour, padding, radius and gaps, `labelPosition`, column count, button styles and where actions sit, chip colours of the stand's lookups, widget sizes, font modes and colours, list column widths, the theme. Reuse them for every new element, and name them in the plan with the page they came from. A differently styled component next to existing ones is a defect.
+- **The values this skill names are defaults for a stand with no convention of its own.** `toggleType: "default"`, `fullWidthHeader: false`, the chip colours of *Lookup chip colours*, the metric and chart sizes of `block-widgets.md`, the header layout of *Where an action goes*: when the stand's pages consistently do it differently, follow the stand and say so in the plan. Layout and behaviour rules (nothing cut, no gaps, balanced columns, an action in one place) still hold: a stand that breaks them is not a convention to copy (*When rules collide* in `SKILL.md`).
 - **Compare the rendered page with a native page on the same template before calling it done (pass/fail)**: `visual-check.md`.
 
 ### Native appearance
 
 - **Custom additions do not stand out from the base product (default).** Keep the default component appearance, typography, colors, spacing and borders. A customization that makes the page look different from base Creatio, even "nicer", is a defect. Deviate only for a business priority, as a deliberate, scoped and confirmed decision.
-- **Every `crt.ExpansionPanel` sets `toggleType` explicitly (pass/fail).** A field group or a list in the content area uses `"default"`: the native white chevron on a filled accent square, left of the title. A collapsible island in the side column uses a plain chevron right of its title (*Balance the page* in `page-record.md`). When the property is absent the panel renders a bare transparent chevron (`get-component-info component-type='crt.ExpansionPanel'`): leaving it out is not the default.
+- **Every `crt.ExpansionPanel` sets `toggleType` explicitly (pass/fail).** A field group or a list in the content area uses `"default"`: the native white chevron on a filled accent square, left of the title. A collapsible island in the side column uses a plain chevron right of its title (*Balance the page* in `page-record.md`). When the property is absent the panel renders a bare transparent chevron (`get-component-info component-type='crt.ExpansionPanel'`): leaving it out is not the default. A stand whose pages use another toggle keeps it (*Match existing styles*).
 - **Do not restyle components to fix a small nuance or satisfy another rule (default).** Switching every `crt.Input` to `appearance: "outline"`, or changing fonts, borders or colors across a form to work around one issue, makes the whole form deviate. Fix only the specific field when truly needed.
 
 ### Custom CSS

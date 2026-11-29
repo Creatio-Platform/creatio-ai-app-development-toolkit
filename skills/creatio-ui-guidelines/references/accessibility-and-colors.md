@@ -108,7 +108,7 @@ Native components bring their own roles, names, and keyboard behaviour. A confor
 
 ### Lookup chip colours
 
-**Set a saturated colour on a status-like lookup value, never a pastel (pass/fail on the rendered page).** Freedom UI draws a lookup chip from the one colour stored on the value: the text is that colour at half brightness (`filter: brightness(0.5)`), the background the same colour at 20% opacity. A saturated colour gives dark coloured text on a light tint; a pastel such as `#CCF4DC` turns into grey text on near-white, and the chip reads as faded. The pastel "Recommended" palette that clio's `lookup-colors` guide picks first is for this reason wrong for status chips. Colours by meaning, on the scale above:
+**Set a saturated colour on a status-like lookup value, never a pastel (pass/fail on the rendered page).** Freedom UI draws a lookup chip from the one colour stored on the value: the text is that colour at half brightness (`filter: brightness(0.5)`), the background the same colour at 20% opacity. A saturated colour gives dark coloured text on a light tint; a pastel such as `#CCF4DC` turns into grey text on near-white, and the chip reads as faded. The pastel "Recommended" palette that clio's `lookup-colors` guide picks first is for this reason wrong for status chips. Colours by meaning, on the scale above; when the stand's lookups already use saturated colours of their own, keep those (*Match existing styles* in `layout-mechanics.md`):
 
 | Meaning | Colour | Renders as |
 |---|---|---|

@@ -68,7 +68,7 @@ Many defects show only on the render (an under-filled column, a heading that doe
 - [ ] A timer, badge or button among fields aligns with them on both axes. **L-25** `[render]` (*Component alignment* in `layout-mechanics.md`)
 - [ ] Every list fits its area and demo data: no cut value, header or title, no horizontal scroll, no empty right part. **L-26** `[render]` (*List columns* in `block-lists.md`)
 - [ ] On a list page, custom filters sit before `SearchFilter` in `LeftFilterContainerInner`, actions in `ActionButtonsContainer`, analytics in the Dashboard component. **L-27** `[tool]` (*Filters and search* in `page-list.md`)
-- [ ] **Style parity:** each added component's props (colour, padding, radius, gap, `toggleType`, `caption`, `labelPosition`, columns) match a shipped same-template page, diffed via `get-component-info`. **L-28** `[tool]` (*Match existing styles* in `layout-mechanics.md`)
+- [ ] **Style parity:** added components' props (colour, padding, radius, gap, `toggleType`, `labelPosition`, sizes) match the stand's existing pages, else a shipped same-template page. **L-28** `[tool]` (*Match existing styles* in `layout-mechanics.md`)
 - [ ] Spacing fits the content: inputs have column but no row spacing, widgets proportional spacing, sibling gaps even. **L-29** `[render]` (*New island / card container — standard settings* in `layout-mechanics.md`)
 - [ ] Reference context (customer summary, connected accounts) opens in a closable contextual side panel, not inline or in a modal. **L-30** `[judgement]` (*Contextual side panel* in `page-record.md`)
 - [ ] A long-form content page uses a full-width reading column with a meta row, not the field grid. **L-31** `[render]` (*Article page* in `page-record.md`)

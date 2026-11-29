@@ -10,6 +10,7 @@ answer a question, template choice for a thin object, label position on mini pag
 placement on list pages, related lists editable inline and through pages, status chips
 colored by meaning with saturated chip colours, each action in one place by what it belongs to,
 analytics kept low enough that the data stays on the first screen, collapsible side islands,
+the stand's existing styles followed over the skill's defaults,
 timers and charts that answer a question, a
 step-by-step page with a brand-styling request (custom CSS only after a warning and confirmation), and interface copy.
 The `reads-page-reference` graders check that the agent opens the `page-*.md` reference for

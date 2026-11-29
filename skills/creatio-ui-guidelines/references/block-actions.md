@@ -19,7 +19,7 @@ Use this reference for buttons, menus and actions: placement, how many in the he
 3. **Beside the block it acts on** — an action performed in the context of one card, field group or island (*Request inspection* beside the inspection data, *Open case* in the card about that case). See *Button placement*.
 4. **On the related list** — an action on a detail: adding a record is the `+` of its list, and an action on the list's rows lives in that list's toolbar or row menu. It is not repeated in the header.
 
-The header itself is Save · Cancel in edit mode, or Close, plus the lock; Feed, Attachments and the other panels sit in its second row. No split button in the header. Examples: the record header component *Header | Case* in the Creatio Design System 1.0 Figma file and the record-page prototypes in its Sandbox file.
+Where the stand's record pages already arrange their header differently, follow them (the stand's own convention wins where its pages consistently differ; *Match existing styles* in `layout-mechanics.md`). Otherwise the header itself is Save · Cancel in edit mode, or Close, plus the lock; Feed, Attachments and the other panels sit in its second row. No split button in the header. Examples: the record header component *Header | Case* in the Creatio Design System 1.0 Figma file and the record-page prototypes in its Sandbox file.
 
 ### Button styles
 

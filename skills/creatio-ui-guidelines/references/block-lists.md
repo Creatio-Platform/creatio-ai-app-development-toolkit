@@ -21,7 +21,7 @@ Applies to the section list and every related list. Check the rendered list with
 
 Record the choice for each list in the plan. Lookups are not related lists. Build the list through clio: `get-guidance related-list`, the "Expanded list" composite (`get-component-info composite='Expanded list'`), and `get-guidance related-page-binding` for the pages.
 
-**The list's panel looks like the one the Designer drops (pass/fail on the rendered page):**
+**The list's panel looks like the one the Designer drops (pass/fail on the rendered page)**; the stand's own convention wins where its pages consistently differ (*Match existing styles* in `layout-mechanics.md`):
 
 - **`fullWidthHeader: false` with `titleWidth: 20`**, written explicitly, as the Designer and shipped record pages (`Accounts_FormPage`, `Contacts_FormPage`) write it; the toolbar still renders in one row. The runtime falls back to `true` when the property is absent, and where the `get-component-info` recipe writes `true`, this rule wins (*When rules collide* in `SKILL.md`: what native Creatio renders).
 - **`toggleType: "default"`** for the native toggle (*Native appearance* in `layout-mechanics.md`).
