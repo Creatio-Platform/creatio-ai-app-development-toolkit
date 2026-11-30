@@ -9,7 +9,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { inheritedSectionActions } from "../../skills/classic-to-freedom-migration/engine/migrate.mjs";
+import { inheritedSectionActions, defineNameOf } from "../../skills/classic-to-freedom-migration/engine/migrate.mjs";
 import { parseSchema } from "../../skills/classic-to-freedom-migration/engine/engine.mjs";
 import { checklistGroups, SECTION_KEY } from "../../skills/classic-to-freedom-migration/engine/designspec.mjs";
 import { LIST_DECISION_KIND } from "../../skills/classic-to-freedom-migration/engine/mapper.mjs";
@@ -35,7 +35,7 @@ export function runSectionHostChecks({ check, runMigration, runMigrate, checklis
     schemas: [{ pkg: "AcmeMembership", body: read("MembershipPage.js") }],
     entityColumns: { Number: { type: "Text", title: "Number" }, RenewalDate: { type: "Date", title: "Renewal date" } },
     section: { schemas: [{ pkg: "AcmeMembership", body: read("MembershipSection.js") }],
-      seed: seed.map(([pkg, f]) => ({ pkg, body: read(f) })),
+      seed: seed.map(([pkg, f]) => ({ pkg, body: f.startsWith("define(") ? f : read(f) })),
       listColumns: { success: true, sectionSchema: "MembershipSection", entity: "Membership", source: "schema-default",
         columns: [{ name: "Number", caption: "Number" }, { name: "RenewalDate", caption: "Renewal date" }], notes: [] } },
     planMeta: { scope: "Single section — Memberships", environment: "test", package: "AcmeMembership → AcmeWork", approach: "Section over the existing card",
@@ -59,6 +59,35 @@ export function runSectionHostChecks({ check, runMigration, runMigrate, checklis
     () => layers);
   check("section host (actions): a layer that only handles events changes no action and is marked so",
     () => byPkg("Vendor.Phone").actions.length === 0, () => byPkg("Vendor.Phone"));
+
+  // A layer that does not parse is never dropped, and a broken or missing platform base never makes a replacing
+  // layer the base.
+  const BROKEN = (name) => `define("${name}", [], function() { return { methods: { x: function( } }; });`;
+  const parsedSeed = (entries) => inheritedSectionActions(entries.map(([pkg, body]) => parseSchema(body, pkg)),
+    entries.map(([, body]) => defineNameOf(body)));
+  const brokenBase = parsedSeed([["CrtUIPlatform7x", BROKEN("BaseSectionV2")], ["Vendor.GroupEdit", read("BaseSectionV2_GroupEdit.js")]]);
+  check("section host (actions): a platform base that does not parse is still the base — the replacing layer after it is read, not skipped",
+    () => brokenBase.length === 1 && brokenBase[0].package === "Vendor.GroupEdit" && brokenBase[0].actions.length === 1 && !brokenBase[0].missingBase,
+    () => brokenBase);
+  const brokenReplacing = parsedSeed([["CrtUIPlatform7x", read("BaseSectionV2.js")], ["Vendor.Broken", BROKEN("BaseSectionV2")]]);
+  check("section host (actions): a replacing layer that does not parse is an entry with no actions and the parse error, not a skip",
+    () => brokenReplacing.length === 1 && brokenReplacing[0].schema === "BaseSectionV2" && brokenReplacing[0].package === "Vendor.Broken"
+      && brokenReplacing[0].actions.length === 0 && /parse failed/.test(brokenReplacing[0].unread || ""),
+    () => brokenReplacing);
+  const noBase = parsedSeed([["Vendor.GroupEdit", read("BaseSectionV2_GroupEdit.js")], ["Vendor.Reload", read("BaseSectionV2_Reload.js")]]);
+  check("section host (actions): with no platform base in the seed the first layer is read as a replacing layer and marked so",
+    () => noBase.map((l) => `${l.package}:${l.actions.length}:${!!l.missingBase}`).join() === "Vendor.GroupEdit:1:true,Vendor.Reload:1:false",
+    () => noBase);
+  const unreadRun = runMigration(manifest({ seed: [...SEED, ["Vendor.Broken", BROKEN("BaseSectionV2")]] }));
+  const tableOf = (plan) => plan.slice(plan.indexOf("#### Section actions from replacing layers"), plan.indexOf("#### Section actions from replacing layers") + 2200);
+  check("section host (actions): an unreadable replacing layer reaches the plan as a row and a ⚠ Confirm question",
+    () => /\| Vendor\.Broken \| BaseSectionV2 \| ⚠ layer NOT read: /.test(unreadRun.plan)
+      && (unreadRun.listChangeSet.needsDecision || []).some((n) => n.kind === LIST_DECISION_KIND.inheritedAction && n.item === "Vendor.Broken · BaseSectionV2" && /could not be read/.test(n.reason)),
+    () => tableOf(unreadRun.plan));
+  const noBaseRun = runMigration(manifest({ seed: SEED.filter(([pkg, f]) => !(pkg === "CrtUIPlatform7x" && f === "BaseSectionV2.js")) }));
+  check("section host (actions): the plan says when a base schema has no platform layer in the seed",
+    () => /⚠ \*\*No platform base layer in `section\.seed` for:\*\* `BaseSectionV2`/.test(noBaseRun.plan),
+    () => tableOf(noBaseRun.plan));
 
   const base = manifest();
   const r = runMigration(base);

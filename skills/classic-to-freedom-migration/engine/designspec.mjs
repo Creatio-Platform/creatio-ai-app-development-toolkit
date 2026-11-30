@@ -883,7 +883,8 @@ function renderListPageBlock(result, section, opts = {}) {
 // `readIncomplete` is the blocked list gate: an empty set read off a section the gate calls incomplete is not
 // evidence that the section declares no button, so the line must not say it does.
 function commandBarCountLine(actions, readIncomplete, inherited = []) {
-  const inheritedN = inherited.reduce((n, l) => n + l.actions.length, 0);
+  // An unread layer counts as one: what it adds is unknown, so the section cannot be said to have none.
+  const inheritedN = inherited.reduce((n, l) => n + (l.unread ? 1 : l.actions.length), 0);
   const inheritedNote = inheritedN ? `; ${inheritedN} more from replacing layers of the section base schemas — see **Section actions from replacing layers**` : "";
   if (!actions.length && readIncomplete) return "- **Command-bar actions:** ⚠ **none found in what could be read** — the list gate above reports the section reading as incomplete, so a button in the unread part is not counted here" + inheritedNote;
   if (!actions.length && inheritedN) return `- **Command-bar actions:** none declared by the section itself${inheritedNote}`;
@@ -903,11 +904,16 @@ function inheritedActionsTable(layers) {
     const detail = what ? " (" + what + ")" : "";
     return `| ${esc(l.package || "?")} | ${esc(l.schema)} | ${esc(a.kind)} \`${esc(a.name)}\`${detail} | ⚠ decide in ⚠ Confirm \`[${LIST_DECISION_KIND.inheritedAction}] ${esc(inheritedActionItem(l))}\` |`;
   }));
-  const quiet = layers.filter((l) => !l.actions.length).map((l) => `${esc(l.package || "?")} (${esc(l.schema)})`);
+  for (const l of layers.filter((x) => x.unread)) {
+    rows.push(`| ${esc(l.package || "?")} | ${esc(l.schema)} | ⚠ layer NOT read: ${esc(l.unread)} | ⚠ decide in ⚠ Confirm \`[${LIST_DECISION_KIND.inheritedAction}] ${esc(inheritedActionItem(l))}\` |`);
+  }
+  const noBase = [...new Set(layers.filter((l) => l.missingBase).map((l) => l.schema))];
+  const quiet = layers.filter((l) => !l.actions.length && !l.unread).map((l) => `${esc(l.package || "?")} (${esc(l.schema)})`);
   return ["", "#### Section actions from replacing layers",
     "> Packages that replace a section base schema change the Actions and View menus of every Classic list, this one included. The section does not declare these; each is decided on its own.", "",
     ...(rows.length ? ["| Package | Replaces | Action | Freedom |", "| --- | --- | --- | --- |", ...rows] : []),
-    ...(quiet.length ? ["", `- **Replacing layers that change no action:** ${quiet.join(", ")}`] : [])];
+    ...(quiet.length ? ["", `- **Replacing layers that change no action:** ${quiet.join(", ")}`] : []),
+    ...(noBase.length ? ["", `- ⚠ **No platform base layer in \`section.seed\` for:** ${noBase.map((n) => "`" + esc(n) + "`").join(", ")} — its first layer comes from another package and is read as a replacing layer; fetch the full chain to see the standard menu`] : [])];
 }
 
 // Standalone (non-embedded) spec header: title + Entity/Size preamble, plus the ⛔ HARD-GATE / STRUCTURE banners

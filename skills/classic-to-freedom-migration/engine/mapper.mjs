@@ -1924,6 +1924,7 @@ const PLATFORM_PACKAGE = /^(?:Crt\w*|Base|NUI|UIv2|Platform\w*|Core|Terrasoft\w*
 // `Schema/Package` (the form the module contract documents); either way the package is the part after any `/`.
 const layerPackage = (pkg) => { const s = String(pkg || "").trim(); return s.slice(s.indexOf("/") + 1).trim() || null; };
 const nonPlatformLayer = (pkg) => { const p = layerPackage(pkg); return !!p && !PLATFORM_PACKAGE.test(p); };
+export const isPlatformPackage = (pkg) => { const p = layerPackage(pkg); return !!p && PLATFORM_PACKAGE.test(p); };
 function inheritedLayerDetails(details) {
   return (details || []).filter((d) => d.fromTemplate && (d.provenance || []).some(nonPlatformLayer))
     .map((d) => ({ key: d.key, schemaName: d.schemaName || null, entity: d.entitySchemaName || null,
@@ -3595,11 +3596,18 @@ const INHERITED_ACTION_VERB = {
 };
 const inheritedActionText = (a) => `${INHERITED_ACTION_VERB[a.kind] || "changes"} \`${a.caption || a.name}\``
   + (a.condition ? ` (enabled by \`${a.condition}\`)` : "");
+const INHERITED_ACTION_DECIDE = " Decide: build the same on the Freedom list, rely on the Freedom list's standard behaviour, or Won't do";
+function inheritedActionReason(layer) {
+  if (layer.unread) {
+    return `the package ${layer.package || "?"} replaces ${layer.schema} for every Classic list, this one included, and its layer could not be read (${layer.unread}), so what it adds or changes is unknown.`
+      + " Read that layer on the stand and say what it does on the list." + INHERITED_ACTION_DECIDE;
+  }
+  return `the package ${layer.package || "?"} replaces ${layer.schema} for every Classic list, this one included: it ${layer.actions.map(inheritedActionText).join("; ")}.`
+    + INHERITED_ACTION_DECIDE;
+}
 function listInheritedActionDecisions(section) {
-  return (section?.inheritedActions || []).filter((layer) => layer.actions.length).map((layer) => ({
-    kind: LIST_DECISION_KIND.inheritedAction, item: inheritedActionItem(layer),
-    reason: `the package ${layer.package || "?"} replaces ${layer.schema} for every Classic list, this one included: it ${layer.actions.map(inheritedActionText).join("; ")}.`
-      + " Decide: build the same on the Freedom list, rely on the Freedom list's standard behaviour, or Won't do" }));
+  return (section?.inheritedActions || []).filter((layer) => layer.actions.length || layer.unread).map((layer) => ({
+    kind: LIST_DECISION_KIND.inheritedAction, item: inheritedActionItem(layer), reason: inheritedActionReason(layer) }));
 }
 function listNeedsDecision(section, columns, filters, actions, rowActions = []) {
   const columnSet = listColumnsDecision(section, columns);

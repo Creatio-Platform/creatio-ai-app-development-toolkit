@@ -60,7 +60,7 @@ import { createHash } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import { parseSchema, mergeHierarchy, enumDriftIssues, VIEW_ITEM_TYPE } from "./engine.mjs";
 import { mapToFreedom, isScaffoldingMethod, buildListChangeSet, isDecorationItem, mapSectionView, defaultCultureText,
-  SECTION_VIEW_METHODS, INHERITED_ACTION_KIND } from "./mapper.mjs";
+  SECTION_VIEW_METHODS, INHERITED_ACTION_KIND, isPlatformPackage } from "./mapper.mjs";
 import { resolveRunIndex, validateRun, carriesComponent } from "./mapping-registry.mjs";
 import { GATE_KIND, featureVerifyType } from "./mapping-table.mjs";
 import { renderDesignSpec, renderPlan, renderChecklist, renderVerify, countFormFields, HANDOFF_MEMBER_KINDS,
@@ -2089,15 +2089,33 @@ function inheritedLayerActions(layer) {
     ...(layer.methods || []).filter((m) => typeof m === "string" && MENU_OR_VISIBILITY_MEMBER.test(m)).map((m) => inheritedAction(INHERITED_ACTION_KIND.member, m)),
   ];
 }
-export function inheritedSectionActions(sectionSeed = []) {
+//
+// THE BASE IS A PLATFORM LAYER. Only the first layer of a schema name that comes from a platform package
+// (`isPlatformPackage`) is the base and is not read. When the first layer of a name comes from any other package,
+// the seed does not carry the base: that layer is read as a replacing layer, and the entry carries `missingBase` so
+// the plan says the base was not in the seed.
+// NOTHING IS DROPPED. A layer that does not parse is still counted under its name (`names[i]`, read off the raw
+// `define("<Name>"` when the parse has none), so a broken base never moves the base onto the next layer; a broken
+// replacing layer is an entry with no actions and `unread: <error>`, asked about like any other.
+const DEFINE_NAME = /define\(\s{0,5}["']([\w.]{1,120})["']/;
+export const defineNameOf = (src) => DEFINE_NAME.exec(typeof src === "string" ? src : "")?.[1] || null;
+function inheritedLayerEntry(layer, schema, missingBase) {
+  const entry = { schema, package: layer.pkg || null, actions: layer.error ? [] : inheritedLayerActions(layer) };
+  if (layer.error) entry.unread = layer.error;
+  if (missingBase) entry.missingBase = true;
+  return entry;
+}
+export function inheritedSectionActions(sectionSeed = [], names = []) {
   const seen = new Set();
   const out = [];
-  for (const layer of sectionSeed) {
-    const schema = layer?.moduleName;
-    if (!schema || layer.error) continue;
-    if (!seen.has(schema)) { seen.add(schema); continue; }
-    out.push({ schema, package: layer.pkg || null, actions: inheritedLayerActions(layer) });
-  }
+  sectionSeed.forEach((layer, i) => {
+    const schema = layer?.moduleName || names[i] || null;
+    if (!layer || (!schema && !layer.error)) return;
+    const first = !!schema && !seen.has(schema);
+    if (schema) seen.add(schema);
+    if (first && isPlatformPackage(layer.pkg)) return;
+    out.push(inheritedLayerEntry(layer, schema || "?", first));
+  });
   return out;
 }
 
@@ -3490,8 +3508,8 @@ const miniPageNameOf = (processPage, mpDecl, secMpName) => (processPage ? null :
 // A nested fold is addressed by its `scopeSchema` instead, so it has none.
 const rootAliasOf = (opts, schemas) => (opts.scopeSchema ? null : schemas.at(-1)?.moduleName || null);
 // The section's actions from the replacing layers of its base schemas, on the folded section reading.
-function withInheritedActions(section, sectionSeed) {
-  if (section) section.inheritedActions = inheritedSectionActions(sectionSeed);
+function withInheritedActions(section, sectionSeed, names) {
+  if (section) section.inheritedActions = inheritedSectionActions(sectionSeed, names);
 }
 export function runMigration(manifest, opts = {}) {
   const baseDir = opts.baseDir || ".";
@@ -3616,7 +3634,7 @@ export function runMigration(manifest, opts = {}) {
 
   // section analysis — union the signals across the section schema chain (last-wins for the mini page).
   const section = analyzeSectionChain(sectionSchemas, sectionData.resolvedListColumns, sectionData.listColumnIssue != null, sectionData.rowActions, mapSectionView(sectionEff));
-  withInheritedActions(section, sectionSeed);
+  withInheritedActions(section, sectionSeed, (Array.isArray(sectionData.seed) ? sectionData.seed : []).map((e) => defineNameOf(bodyOf(e))));
   // …and the LIST-PAGE ChangeSet built from those signals — the positioned machine artifact the build step consumes,
   // so the list page is a deliverable on the same footing as the form page. Signals alone render only as prose, which
   // no build step can consume. `null` when the run has no section (mini/child scope).
