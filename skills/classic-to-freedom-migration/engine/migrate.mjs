@@ -1063,7 +1063,7 @@ export function placementIssues(manifest, { processPage = false } = {}) {
   // (2) The `existing-app` contract, stated as the three things `create-app-section` actually needs.
   if (mode === "existing-app") issues.push(...existingAppIssues(p, target));
   if (mode === EXISTING_SECTION_MODE) issues.push(...existingSectionIssues(p.sectionHost, manifest.planMeta));
-  if (mode === SECTION_HOST_MODE) issues.push(...sectionHostIssues(p.sectionHost, manifest.planMeta));
+  if (mode === SECTION_HOST_MODE) issues.push(...sectionHostIssues(p.sectionHost, manifest.planMeta), ...reuseChoiceIssues(p.sectionHost, manifest.planQuestions));
   issues.push(...parallelSectionIssues(manifest.planMeta, mode));
   return issues;
 }
@@ -1146,6 +1146,15 @@ function sectionHostIssues(host, planMeta) {
     issues.push(`placement.sectionHost.reuseSectionRecord '${host.reuseSectionRecord}' is not one of sectionHost.sectionRecords — only a listed record, whose question the user answered, may be re-pointed`);
   }
   return issues;
+}
+// A section record is re-pointed only when the user's answer to its question records `choice: "reuse"`: the D<N>
+// proves who answered, the choice says what they chose, so a `new` answer never backs a re-point.
+function reuseChoiceIssues(host, planQuestions) {
+  const id = blank(host.reuseSectionRecord) ? null : host.reuseSectionRecord;
+  if (!id) return [];
+  const entry = (Array.isArray(planQuestions) ? planQuestions : []).find((e) => e?.id === `section-record:${id}`);
+  if (entry?.choice === "reuse" && !blank(entry.answer)) return [];
+  return [`placement.sectionHost.reuseSectionRecord '${id}' is not what the user chose — its question \`section-record:${id}\` must be answered with \`choice: "reuse"\` (recorded: ${entry?.choice ? "`" + entry.choice + "`" : "no choice"}); drop reuseSectionRecord to register a new section record`];
 }
 // The section-host facts the renderers read. `null` in any other mode.
 function sectionHostCardOf(host) {
@@ -3508,8 +3517,10 @@ const miniPageNameOf = (processPage, mpDecl, secMpName) => (processPage ? null :
 // A nested fold is addressed by its `scopeSchema` instead, so it has none.
 const rootAliasOf = (opts, schemas) => (opts.scopeSchema ? null : schemas.at(-1)?.moduleName || null);
 // The section's actions from the replacing layers of its base schemas, on the folded section reading.
-function withInheritedActions(section, sectionSeed, names) {
-  if (section) section.inheritedActions = inheritedSectionActions(sectionSeed, names);
+function withInheritedActions(section, sectionSeed, seedEntries, bodyOf) {
+  if (!section) return;
+  const names = (Array.isArray(seedEntries) ? seedEntries : []).map((e) => defineNameOf(bodyOf(e)));
+  section.inheritedActions = inheritedSectionActions(sectionSeed, names);
 }
 export function runMigration(manifest, opts = {}) {
   const baseDir = opts.baseDir || ".";
@@ -3634,7 +3645,7 @@ export function runMigration(manifest, opts = {}) {
 
   // section analysis — union the signals across the section schema chain (last-wins for the mini page).
   const section = analyzeSectionChain(sectionSchemas, sectionData.resolvedListColumns, sectionData.listColumnIssue != null, sectionData.rowActions, mapSectionView(sectionEff));
-  withInheritedActions(section, sectionSeed, (Array.isArray(sectionData.seed) ? sectionData.seed : []).map((e) => defineNameOf(bodyOf(e))));
+  withInheritedActions(section, sectionSeed, sectionData.seed, bodyOf);
   // …and the LIST-PAGE ChangeSet built from those signals — the positioned machine artifact the build step consumes,
   // so the list page is a deliverable on the same footing as the form page. Signals alone render only as prose, which
   // no build step can consume. `null` when the run has no section (mini/child scope).
