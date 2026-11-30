@@ -10,7 +10,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { lintPageQuality, QUALITY_RULES, QUALITY_ROW_RULES } from "../../skills/classic-to-freedom-migration/engine/quality.mjs";
+import { lintPageQuality, lintRunQuality, QUALITY_RULES, QUALITY_ROW_RULES } from "../../skills/classic-to-freedom-migration/engine/quality.mjs";
 import { dashboardRightsQuestions, planQuestionsOf, PLAN_QUESTION_KINDS } from "../../skills/classic-to-freedom-migration/engine/plan-questions.mjs";
 import { readEarlierRuns, earlierRunQuestions } from "../../skills/classic-to-freedom-migration/engine/earlier-runs.mjs";
 import { parseDecisionRecords, provenanceIssues } from "../../skills/classic-to-freedom-migration/engine/directives.mjs";
@@ -68,6 +68,20 @@ export function runDashboardWidgetChecks({ check, runMigrate, FIX, sectionManife
   check("dashboard widgets: the configuration is read as get-page returns it, also when a section is a JSON string",
     () => lintPageQuality({ ...bundle, viewConfig: JSON.stringify(bundle.viewConfig), modelConfig: JSON.stringify(bundle.modelConfig) })
       .findings.filter((f) => f.rule === QUALITY_RULES.widgetFilterPinnedRecord).length === 2);
+  const listFilter = { handlers: "[]", modelConfig: bundle.modelConfig, viewConfig: [{ type: "crt.IndicatorWidget", name: "TopSubscriptionMetric",
+    config: { data: { providing: { filters: { filter: { items: { f0: { referenceSchemaName: "UsrSubscription",
+      leftExpression: { columnPath: "UsrSubscription" },
+      rightExpressions: [{ parameter: { value: [SUBSCRIPTION, { value: "7f2d0c4b-8a1e-4d3f-b6c9-5e0a1b2c3d4e", displayValue: "S-000418" }] } }] } } } } } } } }] };
+  const pinsOf = (lint) => lint.findings.filter((f) => f.rule === QUALITY_RULES.widgetFilterPinnedRecord);
+  const onForm = pinsOf(lintPageQuality(listFilter));
+  const onList = pinsOf(lintPageQuality(listFilter, undefined, undefined, { listPage: true }));
+  check("dashboard widgets: an \"in list\" filter names each record it pins, and its ids are noted as record ids",
+    () => onForm.length === 2 && onForm.some((f) => /`S-000418`/.test(f.text))
+      && lintPageQuality(listFilter).findings.some((f) => f.rule === QUALITY_RULES.guidLiteral && f.text.startsWith("`" + SUBSCRIPTION + "`")),
+    () => onForm);
+  check("dashboard widgets: on the list page, which opens no record, a filter on one record of its object is no pin; one bound through dependencies still is",
+    () => onList.length === 0 && pinsOf(lintRunQuality({ list: bundle }).get("list")).length === 2,
+    () => onList);
   check("dashboard widgets: both rules are Code quality rows",
     () => [QUALITY_RULES.widgetFilterPinnedRecord, QUALITY_RULES.generatedIdNotUnique].every((r) => QUALITY_ROW_RULES.some((row) => row.rule === r)));
 
@@ -90,7 +104,9 @@ export function runDashboardWidgetChecks({ check, runMigrate, FIX, sectionManife
   check("dashboard rights: an orchestrator entry that drops access rights is a provenance problem; the user's answers and other orchestrator choices are not",
     () => rightsIssues.length === 1 && rightsIssues[0].key === "D20" && /is the user's to decide/.test(rightsIssues[0].problem)
       && provenanceIssues(parseDecisionRecords("## D1 — x\n- Decided by: orchestrator\n- Decision: The list filters by account.\n")).length === 0
-      && provenanceIssues(parseDecisionRecords("## D1 — x\n- Decided by: orchestrator\n- Decision: No permission to edit the source package; saved into UsrWork.\n")).length === 0,
+      && provenanceIssues(parseDecisionRecords("## D1 — x\n- Decided by: orchestrator\n- Decision: No permission to edit the source package; saved into UsrWork.\n")).length === 0
+      && provenanceIssues(parseDecisionRecords("## D1 — x\n- Decided by: orchestrator\n- Decision: The Freedom list relies on the object's record rights; nothing changes.\n")).length === 0
+      && provenanceIssues(parseDecisionRecords("## D1 — x\n- Decided by: orchestrator\n- Decision: Dashboard rights are not kept; the tabs are visible to everyone who can open the page.\n")).length === 1,
     () => rightsIssues);
 
   // AC-4: a later run reads the earlier run's decision.
@@ -109,7 +125,7 @@ export function runDashboardWidgetChecks({ check, runMigrate, FIX, sectionManife
     check("earlier runs: one question per earlier folder lists each dashboard it decided, where, and what this plan does",
       () => asked.length === 1 && asked[0].id === "earlier-run:migration-RecordPage" && asked[0].kind === "earlier-run"
         && /already decided 2 of these dashboards/.test(asked[0].question)
-        && /"Usage limits" \(built on UsrSubscription_FormPage; this plan: moves to the section's Freedom list page\)/.test(asked[0].question)
+        && /"Usage limits" \(built on UsrSubscription_FormPage; this plan: migrated to the section's Freedom list page, as a stand-only dashboard\)/.test(asked[0].question)
         && /"Partner apps - ARR" \(D19, built on UsrSubscription_FormPage;/.test(asked[0].question),
       () => asked);
     check("earlier runs: a caption is matched as a whole phrase with its case — \"Limits\" is not \"Usage limits\", \"Partner apps\" is not \"Partner apps - ARR\"",
@@ -149,5 +165,20 @@ export function runDashboardWidgetChecks({ check, runMigrate, FIX, sectionManife
     check("dashboard rights golden (CLI): an orchestrator entry that drops access rights keeps the plan incomplete",
       () => byOrchestrator.status === 2 && /D3.{1,2} is the orchestrator's choice about access rights/.test(byOrchestrator.plan + byOrchestrator.stderr),
       () => ({ status: byOrchestrator.status, stderr: byOrchestrator.stderr.slice(0, 800) }));
+
+    // Every later mode reads the same folders: an answered earlier-run question stays answered in `--verify`, and in a
+    // mode with no migration folder the plan's answer is taken as recorded.
+    const answeredManifest = JSON.stringify(manifest([{ id: "earlier-run:migration-RecordPage", answer: "D1" }, { id: `dashboard-rights:${DASHBOARDS[0].id}`, answer: "D2" }]));
+    fs.writeFileSync(path.join(own, "decisions.md"), answers);
+    fs.writeFileSync(path.join(own, "built.json"), JSON.stringify({ pages: { main: false } }));
+    const verify = runMigrate(["-", "--verify", "--built", path.join(own, "built.json")], { input: answeredManifest });
+    const noFolder = runMigrate(["-"], { input: answeredManifest });
+    const questionsOf = (r) => { try { return JSON.parse(r.stdout).planQuestions; } catch { return null; } };
+    check("earlier runs (CLI): `--verify` beside the earlier run reads it too, so the answered question is no planQuestions gap",
+      () => !/planQuestions INVALID|plan question\(s\) OPEN/.test(`${verify.stdout}${verify.stderr}`) && /verify|Plan-vs-Done|MISSING/i.test(verify.stdout),
+      () => `${verify.stdout}${verify.stderr}`.split("\n").filter((l) => /planQuestions|plan question/.test(l)).slice(0, 5));
+    check("earlier runs (CLI): with no migration folder the plan's answer to an earlier-run question stands",
+      () => questionsOf(noFolder)?.issues.length === 0 && questionsOf(noFolder)?.questions.some((q) => q.id === "earlier-run:migration-RecordPage" && q.answer === "D1"),
+      () => questionsOf(noFolder)?.issues);
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }

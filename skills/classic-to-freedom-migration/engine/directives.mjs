@@ -402,12 +402,15 @@ function premiseIssues(r) {
 // WHO MAY SEE IT IS THE USER'S CALL. Access rights decide who sees a dashboard, a list or a record; dropping or
 // changing them on the way to Freedom shows data to people Classic kept it from. The orchestrator may not make that
 // choice on its own, also not when the user delegated "the minor points": an entry the orchestrator decided whose
-// title or decision speaks about access rights is a problem until the user answers it (a plan question of kind
-// `access-rights`, recorded as their own answer).
-const SPEAKS_OF_RIGHTS = /\baccess rights?\b|\b(?:read|view|record|dashboard)[- ]rights?\b|права доступ|uprawnienia dost|prawa dost/i;
+// title or decision drops or changes who may see something is a problem until the user answers it (a plan question
+// of kind `access-rights`, recorded as their own answer). An entry that only mentions rights ("relies on the object's
+// record rights; nothing changes") is no change.
+const SPEAKS_OF_RIGHTS = /\baccess rights?\b|\b(?:read|view|record|dashboard)[- ]rights?\b|\bpermissions? to (?:see|view|read)\b|\baudience\b|права доступ|uprawnienia dost|prawa dost/i;
+const CHANGES_RIGHTS = /\b(?:no|without|drop\w*|remov\w*|ignor\w*|lose|lost|loosen\w*|widen\w*)\b[^.;\n]{0,40}(?:rights?|permissions?|audience)|\b(?:visible|shown|available) to (?:all|everyone|every user|anyone)\b|\beveryone (?:who|that) can open\b|без прав|bez uprawnie/i;
 function rightsIssues(r) {
   const f = r.fields;
-  if (f.decidedBy !== DECIDED_BY_ORCHESTRATOR || !SPEAKS_OF_RIGHTS.test(`${r.title}\n${r.decision || ""}`)) return [];
+  const text = `${r.title}\n${r.decision || ""}`;
+  if (f.decidedBy !== DECIDED_BY_ORCHESTRATOR || !SPEAKS_OF_RIGHTS.test(text) || !CHANGES_RIGHTS.test(text)) return [];
   return ["is the orchestrator's choice about access rights — who may see or change something is the user's to decide:"
     + " ask it (a plan question of kind `access-rights`) and record their answer with `Decided by: user` and the `Quote:` of their words"];
 }

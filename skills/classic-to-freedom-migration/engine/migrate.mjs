@@ -71,7 +71,7 @@ import { renderDesignSpec, renderPlan, renderChecklist, renderVerify, countFormF
   freedomRowActionsToDrop, publishedPageKeys, reEsc, SUMMARIES_KIND, dataWritingPages, mixedNavigationDecisions,
   DETAIL_FEATURE_KIND, detailFeatureItem, detailFeatureQuestions, detailLabel, LIST_PAGE_KEY } from "./designspec.mjs";
 import { planQuestionsOf, dataOnOpenQuestion, dashboardRightsQuestions, planQuestionAnswers, withoutAnswers } from "./plan-questions.mjs";
-import { readEarlierRuns, earlierRunQuestions } from "./earlier-runs.mjs";
+import { readEarlierRuns, earlierRunQuestions, unreadEarlierRunQuestions } from "./earlier-runs.mjs";
 import { readDecisionRecords, directivesOf, provenanceIssues, provenanceById, userDecision, directiveCovers, closedRuleAttributes, decisionRefProblem, approvedObjectWide, premisesOf } from "./directives.mjs";
 import { syncTaskDir, syncRepairDir, freezeSplit, startTask, addTasks, DECL_SHAPE, renderProgress,
   REPAIR_ROUND_CAP, TASK_INDEX_FILE, attentionSummary, dispatchAudit, readTaskDir, notBuiltOpenItems,
@@ -3766,7 +3766,8 @@ export function runMigration(manifest, opts = {}) {
     out.planQuestions = planQuestionsOf({ entries: manifest.planQuestions, opts: specOpts, derived: [
       ...dataWritingPages(out).map(dataOnOpenQuestion),
       ...dashboardRightsQuestions(dashboards, dashboardPages),
-      ...earlierRunQuestions(dashboards, opts.earlierRuns, dashboardPages)] });
+      ...(opts.earlierRuns === undefined ? unreadEarlierRunQuestions(manifest.planQuestions, dashboardPages)
+        : earlierRunQuestions(dashboards, opts.earlierRuns, dashboardPages))] });
   }
   // a SUB-PAGE's design spec (child / mini / typed per-type form) is only ever EMBEDDED into
   // the parent plan, never emitted standalone, so render it `embedded`: no "## Design spec (generated)" header, no
@@ -5175,9 +5176,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   // cut, the read plan and `--verify` close the same rule attributes the plan run did.
   const runOpts = () => checklistOpts(manifest, { decisionRecords });
   const taskOpts = () => ({ ...runOpts(), decisions, decisionTexts });
-  // The migration folders beside this one, for the dashboards an earlier run already decided (earlier-runs.mjs). Read
-  // only where the plan's questions are a gap and the section has dashboards.
-  const earlierRuns = (planMode || tasksMode) && manifest.signals?.dashboards?.present ? readEarlierRuns(decisionsFolder) : [];
+  // The migration folders beside this one, for the dashboards an earlier run already decided (earlier-runs.mjs). Every
+  // mode reads them when the section has dashboards, so an answered `earlier-run:` question resolves in `--verify` as in
+  // `--plan`; with no migration folder there is nothing to read them beside (`undefined`).
+  const earlierRuns = !manifest.signals?.dashboards?.present ? [] : decisionsFolder ? readEarlierRuns(decisionsFolder) : undefined;
   try { result = runMigration(manifest, { baseDir: fromFile ? path.dirname(path.resolve(arg)) : process.cwd(), decisions, decisionRecords, earlierRuns, decisionsOptional: !planMode && !tasksMode }); }
   catch (e) { fail(e.message); } // e.g. a schema `file` that does not exist
   // `--plan` ⇒ the whole plan skeleton; `--spec` ⇒ the design spec alone; default ⇒ full JSON.

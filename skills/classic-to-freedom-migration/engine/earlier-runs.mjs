@@ -92,7 +92,18 @@ function evidenceFor(run, m) {
 // What this run's plan does with one dashboard, in the user's terms.
 function plannedFate(d) {
   if (d.skip) return typeof d.skip === "string" && d.skip.trim() ? `stays in Classic (${d.skip.trim()})` : "stays in Classic";
-  return "moves to the section's Freedom list page";
+  const saved = typeof d.saveInPackage === "boolean" ? d.saveInPackage : !!d.sourcePackage;
+  return `migrated to the section's Freedom list page, ${saved ? "saved into the target package" : "as a stand-only dashboard"}`;
+}
+
+// The `earlier-run:` questions the manifest answers when no migration folder was read beside which to look for the
+// earlier runs (a mode run without `--out`, `--tasks` or a `--built` file in the folder): each answer is taken as the
+// one the plan recorded, so a question answered at plan time stays answered.
+export function unreadEarlierRunQuestions(entries, pageKeys = []) {
+  return (Array.isArray(entries) ? entries : [])
+    .filter((e) => typeof e?.id === "string" && e.id.trim().startsWith(EARLIER_RUN_PREFIX))
+    .map((e) => ({ id: e.id.trim(), kind: "earlier-run", pages: pageKeys,
+      question: `Asked at plan time about the dashboards the migration in "${e.id.trim().slice(EARLIER_RUN_PREFIX.length)}" decided (that folder is not read in this mode).` }));
 }
 
 // One question per earlier run that decided any of `dashboards` (`signals.dashboards.items`), listing each dashboard

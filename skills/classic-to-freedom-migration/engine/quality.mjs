@@ -117,13 +117,14 @@ const finding = (rule, section, line, text, extra = {}) => ({ rule, section, lin
 
 // Lint one built page. Returns null when the bundle carries none of the code sections (the row then asks for the
 // bundle, never passes silently); otherwise the page's findings and the helpers the run-wide check compares.
-export function lintPageQuality(entry, thresholds = DEFAULT_QUALITY_THRESHOLDS, constantsGuids = new Set()) {
+// `listPage` marks the section's list page: it opens no record, so a filter on one record of its object is no pin.
+export function lintPageQuality(entry, thresholds = DEFAULT_QUALITY_THRESHOLDS, constantsGuids = new Set(), { listPage = false } = {}) {
   if (!entry || typeof entry !== "object") return null;
   const sources = SECTIONS.filter((s) => typeof entry[s] === "string");
   if (!sources.length) return null;
   const page = emptyPageLint();
   // `fnNames` names a function by where it is defined: a handler by its request, a helper by its variable.
-  const ctx = { page, t: thresholds, constantsGuids, fnNames: new WeakMap() };
+  const ctx = { page, t: thresholds, constantsGuids, fnNames: new WeakMap(), listPage };
   for (const section of sources) lintSection(entry[section], section, ctx);
   lintConfig(entry, ctx);
   reportDuplicateHelpers(page);
@@ -242,6 +243,8 @@ const LOCAL_ID_KEYS = new Set(["id", "uId"]);
 const SEQUENCE_PREFIX = 32;
 const MIN_SEQUENCE = 3;
 const MAX_CONFIG_DEPTH = 200;
+// The page key of the section's list page in a run's `built.pages` (designspec.mjs `LIST_PAGE_KEY`).
+const LIST_PAGE = "list";
 
 function jsonOf(v) {
   if (typeof v !== "string") return v;
@@ -261,7 +264,7 @@ function lintConfig(entry, ctx) {
   for (const section of CONFIG_SECTIONS) {
     const json = parsed[section];
     if (json == null || typeof json !== "object") continue;
-    const acc = { section, entity, guids: new Map(), localIds: section === "viewConfig" ? localIds : null, pinned: new Set(), page: ctx.page };
+    const acc = { section, entity, guids: new Map(), localIds: section === "viewConfig" ? localIds : null, pinned: new Set(), page: ctx.page, listPage: ctx.listPage };
     walkConfig(json, { element: null, deps: [] }, acc, 0);
     for (const [key, g] of acc.guids) {
       ctx.page.findings.push(finding(QUALITY_RULES.guidLiteral, section, 0, `\`${g.value}\`${g.count > 1 ? ` (${g.count}×)` : ""}`,
@@ -272,11 +275,15 @@ function lintConfig(entry, ctx) {
 }
 
 // One walk over a configuration value. `scope.element` is the name of the nearest element (an object with a `name`
-// and a `type` or `values`); `scope.deps` are the attribute paths the nearest `dependencies` binds to the page.
-function walkConfig(node, scope, acc, depth) {
+// and a `type` or `values`); `scope.deps` are the attribute paths the nearest `dependencies` binds to the page. `key`
+// is the property that holds `node`, so a string held in a list is read as that property's value.
+function walkConfig(node, scope, acc, depth, key = "") {
   if (!node || typeof node !== "object" || depth > MAX_CONFIG_DEPTH) return;
   if (Array.isArray(node)) {
-    for (const v of node) walkConfig(v, scope, acc, depth + 1);
+    for (const v of node) {
+      if (typeof v === "string") noteGuid(key, v, acc);
+      else walkConfig(v, scope, acc, depth + 1, key);
+    }
     return;
   }
   const inner = {
@@ -284,9 +291,9 @@ function walkConfig(node, scope, acc, depth) {
     deps: Array.isArray(node.dependencies) ? node.dependencies.map((d) => d?.attributePath).filter((p) => typeof p === "string") : scope.deps,
   };
   if (node.leftExpression && (Array.isArray(node.rightExpressions) || node.rightExpression)) checkPinnedFilter(node, inner, acc);
-  for (const [key, value] of Object.entries(node)) {
-    if (typeof value === "string") noteGuid(key, value, acc);
-    else walkConfig(value, inner, acc, depth + 1);
+  for (const [k, value] of Object.entries(node)) {
+    if (typeof value === "string") noteGuid(k, value, acc);
+    else walkConfig(value, inner, acc, depth + 1, k);
   }
 }
 // A GUID value counts as a generated element id under `id` / `uId` (in `viewConfig` only), else as a record id.
@@ -298,21 +305,24 @@ function noteGuid(key, value, acc) {
   into.set(k, { value, count: (into.get(k)?.count || 0) + 1 });
 }
 
-// The record ids a filter's right side names literally, each with the caption it is shown by.
+// The record ids a filter's right side names literally, each with the caption it is shown by. A parameter value is
+// an id, a lookup value (`{ value, Id, displayValue }`) or a list of either (an "in list" comparison).
 function literalRecords(filter) {
   const rights = Array.isArray(filter.rightExpressions) ? filter.rightExpressions : [filter.rightExpression];
   const out = [];
   for (const r of rights) {
     const v = r?.parameter?.value;
-    const ids = typeof v === "string" ? [v] : [v?.value, v?.Id].filter((x) => typeof x === "string");
-    const id = ids.find((x) => GUID_RE.test(x));
-    if (id) out.push({ id, caption: typeof v?.displayValue === "string" ? v.displayValue : "" });
+    for (const one of Array.isArray(v) ? v : [v]) {
+      const ids = typeof one === "string" ? [one] : [one?.value, one?.Id].filter((x) => typeof x === "string");
+      const id = ids.find((x) => GUID_RE.test(x));
+      if (id) out.push({ id, caption: typeof one?.displayValue === "string" ? one.displayValue : "" });
+    }
   }
   return out;
 }
 function checkPinnedFilter(filter, scope, acc) {
   const column = typeof filter.leftExpression?.columnPath === "string" ? filter.leftExpression.columnPath : "";
-  const ofPageObject = acc.entity && filter.referenceSchemaName === acc.entity;
+  const ofPageObject = !acc.listPage && acc.entity && filter.referenceSchemaName === acc.entity;
   if (!ofPageObject && !(column && scope.deps.includes(column))) return;
   for (const rec of literalRecords(filter)) {
     const key = `${scope.element}|${column}|${rec.id.toLowerCase()}`;
@@ -919,7 +929,7 @@ function groupBy(items, keyOf) {
 // judged, never an external one. `created` names the modules the run's build tasks created (`Module created:`).
 export function lintRunQuality(pages, thresholds = DEFAULT_QUALITY_THRESHOLDS, constantsGuids = new Set(), modules = null, external = new Set(), wholeRun = true, created = new Set()) {
   const byPage = new Map();
-  for (const [key, entry] of Object.entries(pages || {})) byPage.set(key, lintPageQuality(entry, thresholds, constantsGuids));
+  for (const [key, entry] of Object.entries(pages || {})) byPage.set(key, lintPageQuality(entry, thresholds, constantsGuids, { listPage: key === LIST_PAGE }));
   addModuleFindings(byPage, pages || {}, modules || {}, external, thresholds, constantsGuids);
   const helperOwners = new Map();
   for (const [key, page] of byPage) {
