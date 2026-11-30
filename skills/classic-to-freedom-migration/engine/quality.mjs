@@ -45,6 +45,9 @@ export const QUALITY_RULES = Object.freeze({
   handlerWithoutNext: "handler-without-next",
   pagedReadLoop: "paged-read-loop",
   uncheckedWriteResult: "unchecked-write-result",
+  catchDiscardsError: "catch-discards-error",
+  rightsReadNotBatched: "rights-read-not-batched",
+  designerReadonlyBinding: "designer-readonly-binding",
   widgetFilterPinnedRecord: "widget-filter-pinned-record",
   generatedIdNotUnique: "generated-id-not-unique",
 });
@@ -59,12 +62,19 @@ export const DEFAULT_QUALITY_THRESHOLDS = Object.freeze({
 // What each `Code quality` row says it checks, in the order the rows are shown — every rule except the ones the
 // `Page code` row holds (function length, a helper declared twice on the page, a request nobody sends). The label
 // names the threshold KEY, never its value: a row's label is its decision key, so a decision recorded on it survives a
-// changed limit. A finding marked `advisory` is noted, never blocking; every unused-string finding is one.
+// changed limit. A finding marked `advisory` is noted, never blocking; every unused-string finding is one. A rule with a
+// `manualCheck` lists its findings as a check to make by hand (`when` it applies, `what` was found, `action` to take).
 export const QUALITY_ROW_RULES = Object.freeze([
   { rule: QUALITY_RULES.nestedFunctions, label: "no handler declaring more than `maxNestedFunctionsPerHandler` functions in its body" },
   { rule: QUALITY_RULES.duplicateAcrossPages, label: "no helper copied from another page of the run" },
   { rule: QUALITY_RULES.handlerWithoutNext, label: "every handler calls `next?.handle(request)` and returns its result" },
   { rule: QUALITY_RULES.catchLogOnly, label: "no catch block that only logs the error" },
+  { rule: QUALITY_RULES.catchDiscardsError, label: "no catch block that drops the error (not rethrown, logged, shown or passed on)" },
+  { rule: QUALITY_RULES.rightsReadNotBatched, label: "operation rights read in one batched call, not one call per right" },
+  { rule: QUALITY_RULES.designerReadonlyBinding, label: "read-only bindings a Freedom Designer Read-only edit would replace (manual check)",
+    manualCheck: { when: "after a Designer edit",
+      what: "read-only binding(s) an edit of a Read-only setting in the Freedom Designer would replace with a fixed value",
+      action: "after any Designer edit of this page, check these fields are still read-only exactly when they should be" } },
   { rule: QUALITY_RULES.uncheckedWriteResult, label: "no write whose failure result the caller ignores" },
   { rule: QUALITY_RULES.pagedReadLoop, label: "no read that pages through every row (a total is one aggregate query)" },
   { rule: QUALITY_RULES.numericComparisonType, label: "no bare numeric `comparisonType`" },
@@ -128,6 +138,10 @@ export function lintPageQuality(entry, thresholds = DEFAULT_QUALITY_THRESHOLDS, 
   for (const section of sources) lintSection(entry[section], section, ctx);
   lintConfig(entry, ctx);
   reportDuplicateHelpers(page);
+  for (const b of readonlyBindings(entry.viewConfig)) {
+    page.findings.push(finding(QUALITY_RULES.designerReadonlyBinding, "viewConfig", 0,
+      `\`${b.element}\`: \`readonly: "${b.binding}"\``, { advisory: true, element: b.element, binding: b.binding }));
+  }
   for (const key of unusedResourceStrings(entry, sources)) {
     page.findings.push(finding(QUALITY_RULES.unusedResourceString, "resources", 0, `\`${key}\``, { advisory: true }));
   }
@@ -148,6 +162,7 @@ function lintTree(ast, comments, section, ctx) {
   walkSection(ast, section, false, ctx);
   checkUncheckedWrites(ast, section, ctx.page);
   checkPagedReads(ast, section, ctx.page);
+  checkRightsReads(ast, section, ctx.page);
   for (const c of comments) checkComment(c, section, ctx.page);
 }
 
@@ -196,9 +211,7 @@ const isElementObject = (obj) => obj.properties.some((p) => p.type === "Property
 // The finding one node raises, if any.
 function checkNode(node, section, isElementId, ctx) {
   if (isFunction(node)) return checkFunctionLength(node, section, ctx);
-  if (node.type === "CatchClause") {
-    return node.body.body.every(isConsoleCall) ? finding(QUALITY_RULES.catchLogOnly, section, lineOf(node), "the catch block only logs the error") : null;
-  }
+  if (node.type === "CatchClause") return checkCatch(node, section);
   if (node.type === "Property") return checkComparisonType(node, section);
   if (node.type === "Literal" && typeof node.value === "string") return checkStringLiteral(node, section, isElementId, ctx);
   return null;
@@ -221,6 +234,156 @@ function checkStringLiteral(node, section, isElementId, ctx) {
   if (isElementId || !GUID_RE.test(node.value)) return null;
   return finding(QUALITY_RULES.guidLiteral, section, lineOf(node), `\`${node.value}\``,
     { advisory: !ctx.constantsGuids.has(node.value.toLowerCase()) });
+}
+
+// A catch that only logs is one finding; one that drops the error is another: the error is not rethrown, logged, shown to
+// the user or passed on (its name never read). A fallback value alone (`catch (e) { return { success: false }; }`)
+// leaves the user and the log with nothing to tell why.
+function checkCatch(node, section) {
+  if (node.body.body.every(isConsoleCall)) return finding(QUALITY_RULES.catchLogOnly, section, lineOf(node), "the catch block only logs the error");
+  if (!dropsError(node)) return null;
+  return finding(QUALITY_RULES.catchDiscardsError, section, lineOf(node),
+    "the catch block drops the error: it is not rethrown, logged, shown to the user or passed on — log it with the fallback, show it, or rethrow it");
+}
+
+// What reports a failure: `console.*`, a function or method named for showing, logging or notifying (`showMessage`,
+// `logError`; not `logout`), a dialog service's `open` (`new sdk.DialogService().open(…)`), or a dialog or
+// notification request (`{ type: "crt.ShowDialogRequest" }`). clio's `ReportsFailure` holds the same list.
+const REPORTING_CALL = /^(show|notify|report|log|warn|error|alert|toast)($|[A-Z_])/;
+const REPORTING_REQUEST = /^crt\.(Show\w*|\w*Notification\w*)Request$/;
+function dropsError(clause) {
+  const names = clause.param ? bindingNames(clause.param) : new Set();
+  let reported = false;
+  walkAstBounded(clause.body, (n) => {
+    reported ||= n.type === "ThrowStatement" || (n.type === "CallExpression" && reportsFailure(n.callee))
+      || (n.type === "Literal" && typeof n.value === "string" && REPORTING_REQUEST.test(n.value));
+  });
+  return !reported && !readsAny(clause.body, names);
+}
+function reportsFailure(callee) {
+  if (callee.type === "MemberExpression" && !callee.computed && callee.object.type === "Identifier" && callee.object.name === "console") return true;
+  if (memberName(callee) === "open" && callee.type === "MemberExpression") {
+    const target = callee.object.type === "NewExpression" ? memberName(callee.object.callee) : memberName(callee.object);
+    if (/dialog/i.test(target || "")) return true;
+  }
+  return REPORTING_CALL.test(memberName(callee) || "");
+}
+// True when the code reads one of the names: a property key or a member's property named like it is not a read, and a
+// nested function that binds the same name reads its own variable.
+function readsAny(node, names, depth = 0) {
+  if (!node || !names.size || depth > 1000) return false;
+  if (node.type === "Identifier") return names.has(node.name);
+  if (isFunction(node) && node.params.some((p) => [...bindingNames(p)].some((n) => names.has(n)))) return false;
+  if (node.type === "MemberExpression" && !node.computed) return readsAny(node.object, names, depth + 1);
+  if (node.type === "Property" && !node.computed) return readsAny(node.value, names, depth + 1);
+  return childNodes(node).some((c) => readsAny(c, names, depth + 1));
+}
+
+// Every `readonly` bound to an attribute (`"$CanEdit | crt.InvertBooleanValue"`) in a page's view config. An edit of an
+// element's Read-only setting in the Freedom Designer writes a literal over every binding to the same attribute, so the
+// read-only rule is lost without a warning: each one is a check after a Designer edit, not a defect to fix.
+function readonlyBindings(viewConfig) {
+  const out = [];
+  // An element is named on itself (a merged view config) or on the diff operation that holds its `values`.
+  // Each array item is an element (or a diff operation) of its own, so it does not inherit a name from above it.
+  const visit = (n, owner, depth) => {
+    if (!n || typeof n !== "object" || depth > 400) return;
+    if (Array.isArray(n)) {
+      for (const item of n) {
+        visit(item, null, depth + 1);
+      }
+      return;
+    }
+    const name = typeof n.name === "string" ? n.name : owner;
+    if (typeof n.readonly === "string" && n.readonly.trim().startsWith("$")) out.push({ element: name || "an element", binding: n.readonly.trim() });
+    for (const v of Object.values(n)) visit(v, name, depth + 1);
+  };
+  visit(viewConfig, null, 0);
+  return out;
+}
+
+// ---- operation rights ----
+
+// The calls that read operation rights. `getCanExecuteOperations` and `getOperationsAndFeaturesStateRequest` take a
+// list; reading the codes a page needs in more than one of them, or in a helper called from more than one place,
+// asks the server once per call.
+const RIGHTS_READS = new Set(["getCanExecuteOperation", "getCanExecuteOperations", "getOperationsAndFeaturesStateRequest", "canExecuteOperation"]);
+const ITERATION_METHODS = new Set(["map", "forEach", "flatMap", "filter", "reduce", "some", "every", "find"]);
+
+// One finding per source whose code asks the server for rights more than once. It counts server requests, not call
+// sites: a direct rights call is one; a call of a WRAPPER (a named function of the source, called by its bare name,
+// that reads rights itself or through another wrapper) is as many as the wrapper makes; a request inside a loop or an
+// iteration callback (`codes.map(read)`) is made once per item, so it counts twice. Recursion inside a wrapper is not
+// counted again. Like `unchecked-write-result` it sees one source at a time: a wrapper in a module called from page
+// handlers counts as one read in the module.
+function checkRightsReads(ast, section, page) {
+  const facts = rightsFacts(ast);
+  const top = facts.sitesOf(null);
+  const total = top.reduce((sum, s) => sum + s.requests, 0);
+  if (total < 2) return;
+  const lines = [...new Set(top.map((s) => lineOf(s.node)))].sort((a, b) => a - b);
+  page.findings.push(finding(QUALITY_RULES.rightsReadNotBatched, section, lines[0],
+    `operation rights are read in ${total} separate server calls (lines ${lines.join(", ")}) — read every code the page needs in one batched call (\`getCanExecuteOperations\`) and reuse the answer`,
+    { value: total }));
+}
+
+function rightsFacts(ast) {
+  const calls = [], references = [], functions = new Map(), repeatedRanges = [];
+  walkAstBounded(ast, (n) => {
+    const fn = namedFunctionOf(n);
+    if (fn) functions.set(fn[0], fn[1]);
+    if (LOOPS.has(n.type)) repeatedRanges.push(n.body);
+    if (n.type !== "CallExpression") return;
+    calls.push(n);
+    if (n.callee.type !== "MemberExpression" || !ITERATION_METHODS.has(memberName(n.callee))) return;
+    for (const a of n.arguments) {
+      if (isFunction(a)) repeatedRanges.push(a);
+      else if (a.type === "Identifier") references.push(a);
+    }
+  });
+  const within = (x, r) => x.start >= r.start && x.end <= r.end;
+  const isRights = (c) => RIGHTS_READS.has(memberName(c.callee));
+  const bareName = (c) => (c.callee.type === "Identifier" ? c.callee.name : null);
+  const usedNames = new Set([...calls.map(bareName), ...references.map((r) => r.name)].filter(Boolean));
+  // The wrappers, to a fixpoint: a used function that reads rights, or calls a wrapper other than itself.
+  const wrappers = new Set();
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const [name, fn] of functions) {
+      if (wrappers.has(name) || !usedNames.has(name)) continue;
+      if (calls.some((c) => within(c, fn) && (isRights(c) || (wrappers.has(bareName(c)) && bareName(c) !== name)))) {
+        wrappers.add(name);
+        grew = true;
+      }
+    }
+  }
+  // The innermost wrapper a node sits in (null: the source's own code).
+  const ownerOf = (node) => [...wrappers].map((w) => [w, functions.get(w)]).filter(([, fn]) => within(node, fn))
+    .sort(([, a], [, b]) => (a.end - a.start) - (b.end - b.start))[0]?.[0] ?? null;
+  const memo = new Map();
+  const requestsOf = (name) => {
+    if (memo.has(name)) return memo.get(name);
+    // A wrapper reached again while it is being counted (recursion) adds nothing.
+    memo.set(name, 0);
+    const requests = sitesOf(name).reduce((sum, s) => sum + s.requests, 0);
+    memo.set(name, requests);
+    return requests;
+  };
+  const times = (node) => (repeatedRanges.some((r) => within(node, r)) ? 2 : 1);
+  // The requests one scope makes itself: rights calls, calls of other wrappers, wrappers passed to an iteration method.
+  function sitesOf(scope) {
+    const sites = [];
+    for (const c of calls) {
+      if (ownerOf(c) !== scope) continue;
+      if (isRights(c)) sites.push({ node: c, requests: times(c) });
+      else if (wrappers.has(bareName(c)) && bareName(c) !== scope) sites.push({ node: c, requests: requestsOf(bareName(c)) * times(c) });
+    }
+    for (const r of references) {
+      if (ownerOf(r) === scope && wrappers.has(r.name) && r.name !== scope) sites.push({ node: r, requests: requestsOf(r.name) * 2 });
+    }
+    return sites;
+  }
+  return { sitesOf };
 }
 
 const isConsoleCall = (s) => s.type === "ExpressionStatement" && s.expression.type === "CallExpression"
