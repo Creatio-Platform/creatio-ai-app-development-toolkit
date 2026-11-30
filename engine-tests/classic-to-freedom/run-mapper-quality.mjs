@@ -193,6 +193,44 @@ export function runQualityChecks({ check, runMigration, renderVerify, checklistO
     () => v3ReturnNote.unreadable.length === 0 && at(v3ReturnNote, R.numericComparisonType).join() === "20",
     () => v3ReturnNote.findings);
 
+  // A catch that drops the error: nothing rethrown, logged, shown or passed on. A fallback value alone is not enough.
+  const catchOf = (body) => lintPageQuality(pageOf(handler("usr.Load", `try { await load(); } ${body}`)));
+  const drops = ["catch (e) { return { success: false }; }", "catch (e) { return null; }", "catch { return false; }",
+    "catch (e) { state = { success: false }; }", "catch (e) { await retry(); }"];
+  const keeps = ["catch (e) { console.error(e); return null; }", "catch (e) { throw e; }", "catch (e) { return { success: false, error: e }; }",
+    "catch (e) { showMessage($context, await $context.LoadFailedMessage); }", "catch (e) { helper.showInformationDialog({ message: \"x\" }); }",
+    "catch (e) { logger.warn(\"load failed\"); return null; }", "catch (e) { throw new Error(\"load failed\"); }"];
+  check("quality: a catch that drops the error — not rethrown, logged, shown or passed on — is one catch-discards-error finding",
+    () => drops.every((b) => count(catchOf(b), R.catchDiscardsError) === 1), () => drops.map((b) => [b, catchOf(b).findings]));
+  check("quality: a catch that logs, rethrows, shows a message or passes the error on is not catch-discards-error, and a log-only catch stays catch-log-only",
+    () => keeps.every((b) => count(catchOf(b), R.catchDiscardsError) === 0)
+      && count(catchOf("catch (e) { console.error(e); }"), R.catchLogOnly) === 1 && count(catchOf("catch (e) { console.error(e); }"), R.catchDiscardsError) === 0,
+    () => keeps.map((b) => [b, catchOf(b).findings]));
+
+  // Operation rights read at more than one place of a source: through a wrapper called twice, or two direct calls.
+  const rightsOf = (code) => lintModuleQuality("UsrRights", `define("UsrRights", ["@creatio-devkit/common"], function(sdk) {\n${code}\nreturn {};\n});`);
+  const rightsWrapper = "async function readRights(codes) { return new sdk.RightsService().getCanExecuteOperations(codes); }\n";
+  const twoSites = rightsOf(rightsWrapper + "async function a() { return readRights([\"A\"]); }\nasync function b() { return readRights([\"B\"]); }");
+  const twoDirect = rightsOf("const s = new sdk.RightsService();\nasync function a() { return s.getCanExecuteOperation(\"A\"); }\nasync function b() { return s.getCanExecuteOperation(\"B\"); }");
+  const oneSite = rightsOf(rightsWrapper + "async function a() { return readRights([\"A\", \"B\"]); }");
+  const oneDirect = rightsOf("async function a() { return new sdk.RightsService().getCanExecuteOperations([\"A\", \"B\"]); }");
+  check("quality: rights read at two places — a wrapper called twice, or two direct calls — are one rights-read-not-batched finding naming both lines",
+    () => [twoSites, twoDirect].every((p) => count(p, R.rightsReadNotBatched) === 1 && p.findings.find((f) => f.rule === R.rightsReadNotBatched).value === 2),
+    () => [twoSites.findings, twoDirect.findings]);
+  check("quality: every right read in one batched call — direct, or through a wrapper called once — is not rights-read-not-batched",
+    () => count(oneSite, R.rightsReadNotBatched) === 0 && count(oneDirect, R.rightsReadNotBatched) === 0, () => [oneSite.findings, oneDirect.findings]);
+
+  // The fixture: a module and a page reduced from a page a code-standard review rejected.
+  const po = (f) => fs.readFileSync(path.join(FIX, "po-retest-rules", f), "utf8");
+  const poModule = lintModuleQuality("UsrDemoLine_FormPageModule", po("UsrDemoLine_FormPageModule.js"));
+  const poPage = lintPageQuality(JSON.parse(po("UsrDemoLine_FormPage.bundle.json")));
+  check("quality: the code-standard fixture — 3 dropped errors, rights read from 3 places, 3 read-only bindings the Designer replaces",
+    () => poModule.unreadable.length === 0 && count(poModule, R.catchDiscardsError) === 3 && count(poModule, R.catchLogOnly) === 0
+      && poModule.findings.find((f) => f.rule === R.rightsReadNotBatched)?.value === 3
+      && JSON.stringify(poPage.findings.filter((f) => f.rule === R.designerReadonlyBinding).map((f) => [f.element, f.advisory]))
+        === JSON.stringify([["UsrAmount", true], ["UsrStatus", true], ["UsrComment", true]]),
+    () => [poModule.findings, poPage.findings]);
+
   const measured = lintPageQuality(pageOf(handler("usr.Long", lines(61))));
   check("quality: a long function's finding states the measured length and the limit",
     () => measured.findings.some((f) => f.rule === R.functionTooLong && f.value === 64 && f.limit === 60 && /64 lines \(limit 60\)/.test(f.text)),
@@ -341,6 +379,18 @@ export function runQualityChecks({ check, runMigration, renderVerify, checklistO
     () => ROW_RULES.every((rule) => rule === R.unusedResourceString
       ? !/⚠ verify/.test(rowLine(clean.markdown, rule)) : /✅ Done/.test(rowLine(clean.markdown, rule))),
     () => clean.markdown.split("\n").filter((l) => l.includes("[code-quality]")));
+  // A read-only rule bound to an attribute is a check after a Designer edit: the row names the field, does not block,
+  // and joins the manual checks.
+  const readonlyBuilt = Object.assign(built(`[${handler("usr.ApplyButtonClicked", "const x = 1;")}]`), { modules: ownModule });
+  Object.assign(readonlyBuilt.pages.main, { schemaName: "UsrOrder_FormPage", deps: '["AbConstants", "UsrOrder_FormPageModule"]',
+    viewConfig: { items: [{ type: "crt.Button", name: "ApplyButton", clicked: { request: "usr.ApplyButtonClicked" } },
+      { type: "crt.Input", name: "UsrAmount", readonly: "$CanEditAmount | crt.InvertBooleanValue" }] } });
+  const readonlyVerify = renderVerify(result, opts, readonlyBuilt);
+  check("verify: a read-only binding is a manual check after a Designer edit — named, not blocking, kind confirm",
+    () => /☐ confirm after a Designer edit/.test(rowLine(readonlyVerify.markdown, R.designerReadonlyBinding))
+      && rowLine(readonlyVerify.markdown, R.designerReadonlyBinding).includes("UsrAmount")
+      && readonlyVerify.rows.find((r) => r.deliverable.includes(`[code-quality] ${R.designerReadonlyBinding} —`))?.kind === "confirm" && readonlyVerify.complete === clean.complete,
+    () => [rowLine(readonlyVerify.markdown, R.designerReadonlyBinding), readonlyVerify.rows.find((r) => r.deliverable.includes(`[code-quality] ${R.designerReadonlyBinding} —`))?.kind]);
   const unread = renderVerify(result, opts, { ...cleanBuilt, modules: undefined });
   check("verify: a page whose own module was not filed holds the module rows, naming the module and `reads/modules/` — never a ✅ nobody earned",
     () => MODULE_BODY_RULES.every((rule) => /⚠ verify/.test(rowLine(unread.markdown, rule)) && rowLine(unread.markdown, rule).includes("UsrOrder_FormPageModule")

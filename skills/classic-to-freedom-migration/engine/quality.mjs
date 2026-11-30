@@ -10,7 +10,8 @@
 // The per-page rules share their ids and thresholds with clio's page-body lint (`PageBodyAstLinter.Quality.cs`),
 // which gives the same findings as save-time warnings in every flow. Here they BLOCK: a page that breaks one is not
 // done. Both sides are kept in step by hand — a rule or threshold changed here is changed there too. Three rules are
-// checked here only: `paged-read-loop` and `unchecked-write-result`. `handler-without-next` shares its id with clio, and
+// checked here only: `paged-read-loop`, `unchecked-write-result` and `rights-read-not-batched`, which need more than one
+// node of a source at a time. `handler-without-next` shares its id with clio, and
 // both require the handler to RETURN what `next.handle(…)` gives, not only to call it.
 //
 // Everything is read from get-page's bundle as the read-back filed it (`handlers`, `validators`, `converters` are
@@ -44,6 +45,9 @@ export const QUALITY_RULES = Object.freeze({
   handlerWithoutNext: "handler-without-next",
   pagedReadLoop: "paged-read-loop",
   uncheckedWriteResult: "unchecked-write-result",
+  catchDiscardsError: "catch-discards-error",
+  rightsReadNotBatched: "rights-read-not-batched",
+  designerReadonlyBinding: "designer-readonly-binding",
 });
 
 // The manifest's `qualityThresholds` override these, key by key.
@@ -62,6 +66,9 @@ export const QUALITY_ROW_RULES = Object.freeze([
   { rule: QUALITY_RULES.duplicateAcrossPages, label: "no helper copied from another page of the run" },
   { rule: QUALITY_RULES.handlerWithoutNext, label: "every handler calls `next?.handle(request)` and returns its result" },
   { rule: QUALITY_RULES.catchLogOnly, label: "no catch block that only logs the error" },
+  { rule: QUALITY_RULES.catchDiscardsError, label: "no catch block that drops the error (not rethrown, logged, shown or passed on)" },
+  { rule: QUALITY_RULES.rightsReadNotBatched, label: "operation rights read in one batched call, not one call per right" },
+  { rule: QUALITY_RULES.designerReadonlyBinding, label: "read-only bindings a Freedom Designer Read-only edit would replace (manual check)" },
   { rule: QUALITY_RULES.uncheckedWriteResult, label: "no write whose failure result the caller ignores" },
   { rule: QUALITY_RULES.pagedReadLoop, label: "no read that pages through every row (a total is one aggregate query)" },
   { rule: QUALITY_RULES.numericComparisonType, label: "no bare numeric `comparisonType`" },
@@ -121,6 +128,10 @@ export function lintPageQuality(entry, thresholds = DEFAULT_QUALITY_THRESHOLDS, 
   const ctx = { page, t: thresholds, constantsGuids, fnNames: new WeakMap() };
   for (const section of sources) lintSection(entry[section], section, ctx);
   reportDuplicateHelpers(page);
+  for (const b of readonlyBindings(entry.viewConfig)) {
+    page.findings.push(finding(QUALITY_RULES.designerReadonlyBinding, "viewConfig", 0,
+      `\`${b.element}\`: \`readonly: "${b.binding}"\``, { advisory: true, element: b.element, binding: b.binding }));
+  }
   for (const key of unusedResourceStrings(entry, sources)) {
     page.findings.push(finding(QUALITY_RULES.unusedResourceString, "resources", 0, `\`${key}\``, { advisory: true }));
   }
@@ -141,6 +152,7 @@ function lintTree(ast, comments, section, ctx) {
   walkSection(ast, section, false, ctx);
   checkUncheckedWrites(ast, section, ctx.page);
   checkPagedReads(ast, section, ctx.page);
+  checkRightsReads(ast, section, ctx.page);
   for (const c of comments) checkComment(c, section, ctx.page);
 }
 
@@ -189,9 +201,7 @@ const isElementObject = (obj) => obj.properties.some((p) => p.type === "Property
 // The finding one node raises, if any.
 function checkNode(node, section, isElementId, ctx) {
   if (isFunction(node)) return checkFunctionLength(node, section, ctx);
-  if (node.type === "CatchClause") {
-    return node.body.body.every(isConsoleCall) ? finding(QUALITY_RULES.catchLogOnly, section, lineOf(node), "the catch block only logs the error") : null;
-  }
+  if (node.type === "CatchClause") return checkCatch(node, section);
   if (node.type === "Property") return checkComparisonType(node, section);
   if (node.type === "Literal" && typeof node.value === "string") return checkStringLiteral(node, section, isElementId, ctx);
   return null;
@@ -214,6 +224,94 @@ function checkStringLiteral(node, section, isElementId, ctx) {
   if (isElementId || !GUID_RE.test(node.value)) return null;
   return finding(QUALITY_RULES.guidLiteral, section, lineOf(node), `\`${node.value}\``,
     { advisory: !ctx.constantsGuids.has(node.value.toLowerCase()) });
+}
+
+// A catch that only logs is one finding; one that drops the error is another: the error is not rethrown, logged, shown to
+// the user or passed on (its name never read). A fallback value alone (`catch (e) { return { success: false }; }`)
+// leaves the user and the log with nothing to tell why.
+function checkCatch(node, section) {
+  if (node.body.body.every(isConsoleCall)) return finding(QUALITY_RULES.catchLogOnly, section, lineOf(node), "the catch block only logs the error");
+  if (!dropsError(node)) return null;
+  return finding(QUALITY_RULES.catchDiscardsError, section, lineOf(node),
+    "the catch block drops the error: it is not rethrown, logged, shown to the user or passed on — log it with the fallback, show it, or rethrow it");
+}
+
+// A call that reports a failure: `console.*`, or a function or method named for showing, logging or notifying.
+const REPORTING_CALL = /^(show|notify|report|log|warn|error|alert|toast)/i;
+function dropsError(clause) {
+  const name = clause.param?.type === "Identifier" ? clause.param.name : null;
+  let used = false;
+  walkAstBounded(clause.body, (n) => {
+    if (n.type === "ThrowStatement" || (name && n.type === "Identifier" && n.name === name)) used = true;
+    else if (n.type === "CallExpression" && reportsFailure(n.callee)) used = true;
+  });
+  return !used;
+}
+function reportsFailure(callee) {
+  if (callee.type === "Identifier") return REPORTING_CALL.test(callee.name);
+  if (callee.type !== "MemberExpression" || callee.computed) return false;
+  return (callee.object.type === "Identifier" && callee.object.name === "console") || REPORTING_CALL.test(callee.property.name || "");
+}
+
+// Every `readonly` bound to an attribute (`"$CanEdit | crt.InvertBooleanValue"`) in a page's view config. An edit of an
+// element's Read-only setting in the Freedom Designer writes a literal over every binding to the same attribute, so the
+// read-only rule is lost without a warning: each one is a check after a Designer edit, not a defect to fix.
+function readonlyBindings(viewConfig) {
+  const out = [];
+  // An element is named on itself (a merged view config) or on the diff operation that holds its `values`.
+  const stack = [[viewConfig, 0, null]];
+  while (stack.length) {
+    const [n, depth, owner] = stack.pop();
+    if (!n || typeof n !== "object" || depth > 200) continue;
+    const name = Array.isArray(n) ? owner : (typeof n.name === "string" ? n.name : owner);
+    if (!Array.isArray(n) && typeof n.readonly === "string" && n.readonly.trim().startsWith("$")) {
+      out.push({ element: name || "?", binding: n.readonly.trim() });
+    }
+    for (const v of Object.values(n)) stack.push([v, depth + 1, Array.isArray(n) ? null : name]);
+  }
+  return out.reverse();
+}
+
+// ---- operation rights ----
+
+// The calls that read operation rights. `getCanExecuteOperations` and `getOperationsAndFeaturesStateRequest` take a
+// list; reading the codes a page needs in more than one of them, or in a helper called from more than one place,
+// asks the server once per call.
+const RIGHTS_READS = new Set(["getCanExecuteOperation", "getCanExecuteOperations", "getOperationsAndFeaturesStateRequest", "canExecuteOperation"]);
+const calleeName = (callee) => (callee?.type === "Identifier" ? callee.name
+  : callee?.type === "MemberExpression" && !callee.computed ? callee.property.name : null);
+
+// One finding per source that reads rights at more than one place: a direct rights call, or a call of a named function
+// of the same source that reads them and is called (the wrapper's own call is then counted at its callers instead).
+function checkRightsReads(ast, section, page) {
+  const direct = new Set();
+  const calls = [];
+  walkAstBounded(ast, (n) => {
+    if (n.type === "CallExpression") calls.push(n);
+    const fn = n.type === "FunctionDeclaration" ? [n.id?.name, n]
+      : n.type === "VariableDeclarator" && n.id?.type === "Identifier" && isFunction(n.init) ? [n.id.name, n.init] : null;
+    if (fn?.[0] && readsRightsDirectly(fn[1])) direct.add(fn[0]);
+  });
+  const called = new Set(calls.map((c) => calleeName(c.callee)));
+  const readers = new Set([...direct].filter((name) => called.has(name)));
+  const wrapperBodies = [];
+  walkAstBounded(ast, (n) => {
+    const name = n.type === "FunctionDeclaration" ? n.id?.name : n.type === "VariableDeclarator" ? n.id?.name : null;
+    if (name && readers.has(name)) wrapperBodies.push(n);
+  });
+  const insideWrapper = (call) => wrapperBodies.some((w) => call.start >= w.start && call.end <= w.end);
+  const sites = calls.filter((c) => readers.has(calleeName(c.callee))
+    || (RIGHTS_READS.has(calleeName(c.callee)) && !insideWrapper(c)));
+  if (sites.length < 2) return;
+  const lines = [...new Set(sites.map(lineOf))].sort((a, b) => a - b);
+  page.findings.push(finding(QUALITY_RULES.rightsReadNotBatched, section, lines[0],
+    `operation rights are read in ${sites.length} separate calls (lines ${lines.join(", ")}) — read every code the page needs in one batched call (\`getCanExecuteOperations\`) and reuse the answer`,
+    { value: sites.length }));
+}
+function readsRightsDirectly(fn) {
+  let found = false;
+  walkAstBounded(fn.body, (n) => { if (n.type === "CallExpression" && RIGHTS_READS.has(calleeName(n.callee))) found = true; });
+  return found;
 }
 
 const isConsoleCall = (s) => s.type === "ExpressionStatement" && s.expression.type === "CallExpression"

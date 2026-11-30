@@ -5851,7 +5851,8 @@ const QUALITY_LISTED = 5;
 // a page's handlers and resources (nested functions, helpers copied between pages, unused strings) read no module.
 const MODULE_QUALITY_RULES = new Set([QUALITY_RULES.catchLogOnly, QUALITY_RULES.numericComparisonType,
   QUALITY_RULES.sequentialAwaits, QUALITY_RULES.guidLiteral, QUALITY_RULES.planCodeInComment,
-  QUALITY_RULES.uncheckedWriteResult, QUALITY_RULES.pagedReadLoop]);
+  QUALITY_RULES.uncheckedWriteResult, QUALITY_RULES.pagedReadLoop, QUALITY_RULES.catchDiscardsError,
+  QUALITY_RULES.rightsReadNotBatched]);
 // A blocking finding is the BUILDER's to fix — or the user's to accept, by a decision or a raised threshold in
 // `manifest.qualityThresholds` — never a pass. An advisory one is noted. A page that was not read, or is reported
 // not built, has no code to measure: the page's own rows already block on that, so these rows only say so.
@@ -5898,9 +5899,17 @@ export function resolveQualityVk(vk, ctx) {
   if (blocking.length) {
     return ["⚠ verify", `${blocking.length} finding(s): ${listed(blocking)} — fix the code, or record a decision (\`--decide D<N>\`) that accepts it${blocking.some((f) => f.limit != null) ? ", or raise the limit in `manifest.qualityThresholds`" : ""}`, "unverified"];
   }
+  if (vk.rule === QUALITY_RULES.designerReadonlyBinding && noted.length) return designerReadonlyCell(noted);
   if (noted.length) return ["ℹ noted", `${note}${noted.length} noted, not blocking: ${listed(noted)}`, "skip"];
   if (note) return ["ℹ noted", note.trim(), "skip"];
   return ["✅ Done", "none on the built page", "ok"];
+}
+// A read-only rule bound to an attribute is right as built, and a Read-only edit in the Freedom Designer replaces it
+// with a literal: the row joins the manual checks, so whoever edits the page in the Designer re-checks those fields.
+const DESIGNER_CHECK_MARK = "☐ confirm after a Designer edit";
+function designerReadonlyCell(bindings) {
+  return [DESIGNER_CHECK_MARK, `${bindings.length} read-only binding(s) an edit of a Read-only setting in the Freedom Designer would replace with a fixed value: `
+    + `${listQualityFindings(bindings)} — after any Designer edit of this page, check these fields are still read-only exactly when they should be`, "skip"];
 }
 // The list page's checked module rows: only the constants modules its own record ids map to (the section's define()
 // list is the list analyzer's, carried by the section's member worklist).
@@ -6385,11 +6394,14 @@ function withTextCheck(verdict, vk, ctx) {
   if (substituted.length) return [verdict[0], `${ev}; caption text kept under the page's own key: ${substituted.join(", ")}`, ...verdict.slice(2)];
   return verdict;
 }
-function rowKindOf(r, outcome) {
+function rowKindOf(r, outcome, mark) {
   if (r.na) return "na";
   if (r.info) return "info";
-  // A Code quality row that does not block is a note about the page's code, never a plan item to confirm by hand.
-  if (outcome === "skip" && r.vk?.type === "quality") return "info";
+  // A Code quality row that does not block is a note about the page's code, never a plan item to confirm by hand —
+  // except the read-only bindings a Designer Read-only edit would replace, which are a check after such an edit.
+  if (outcome === "skip" && r.vk?.type === "quality") {
+    return r.vk.rule === QUALITY_RULES.designerReadonlyBinding && mark === DESIGNER_CHECK_MARK ? "confirm" : "info";
+  }
   if (outcome === "skip") return "confirm";
   return r.vk ? "machine" : "confirm";
 }
@@ -6405,7 +6417,7 @@ function buildVerifyRow(r, g, ctxFor, tally, rowNo) {
   // caller repairing from the JSON and a human reading the table look at one text, not a paraphrase.
   tally.add(key, outcome, { n: rowNo, deliverable: r.label, status: mark, evidence: ev, outcome, owner: verifyRowOwner(owner), ...idPart }, owner);
   const row = { n: rowNo, pageKey: key, group: g.title, deliverable: r.label, status: mark, evidence: ev, outcome,
-    kind: rowKindOf(r, outcome), vkType: r.vk?.type || null, owner: verifyRowOwner(owner), ...idPart };
+    kind: rowKindOf(r, outcome, mark), vkType: r.vk?.type || null, owner: verifyRowOwner(owner), ...idPart };
   return { row, tableLine: `| ${rowNo} | ${r.label} | ${mark} | ${esc(ev)} |` };
 }
 // AC 12: the LIST of rows to verify comes from the TASK REGISTRY, not the plan walk. The check

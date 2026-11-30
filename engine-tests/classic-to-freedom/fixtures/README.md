@@ -38,6 +38,10 @@ Provenance (important):
   before calling `next` when a record opens its own page, and the return-note client module as saved before the
   gate's repair round (a bare numeric `comparisonType`). `run-mapper-quality.mjs` asserts the chain is kept and the
   module's finding is found at its line. Do not tidy it.
+- `po-retest-rules/` — **synthetic** module and page bundle, reduced to the shapes a code-standard review rejected:
+  catch blocks that drop the error, operation rights read from several places, and read-only rules bound to
+  attributes that a Read-only edit in the Freedom Designer replaces. Names, codes and record ids are placeholders;
+  `run-mapper-quality.mjs` asserts the findings.
 - `module-lint-v2/` — **synthetic** client modules, reduced to what the code-quality rules read: log-only and
   comment-only catches, a bare numeric `comparisonType`, and a shared module that only another module imports.
   Names and record ids are placeholders; `run-mapper-quality.mjs` asserts the findings.
