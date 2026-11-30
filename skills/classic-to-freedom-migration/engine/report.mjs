@@ -28,7 +28,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { esc, planGaps, dataWritingPages, pageTitleOf } from "./designspec.mjs";
-import { readDecisionRecords, orchestratorDecisions, DECISION_HEADING, headingTitle, approvedObjectWide, userAnswerIds } from "./directives.mjs";
+import { readDecisionLog, orchestratorDecisions, DECISION_HEADING, headingTitle, questionsAfterApproval, PLAN_QUESTION_BUILD_ONLY, approvedObjectWide, userAnswerIds } from "./directives.mjs";
 import { unreadableLedger, notBuiltOpenItems, assertedBoundaryRows, statusMark, ARTIFACT_REFS, notesMarker, notesMarkers, writesPage, readWorklogBrowserAnswer, browserAnswerOf,
   worklogFieldValues, addModeChecks, STAND_DATA_FIELD, STAND_DATA_MARKER,
   S_DONE, S_NOT_APPLICABLE, S_WONT_DO, S_POSTPONED, S_PARTIAL, S_IN_PROGRESS, S_TODO, S_BLOCKED, REFUSED_UNREADABLE,
@@ -866,26 +866,40 @@ function decidedWithoutYouSection(entries) {
     "The agent made these choices itself (`Decided by: orchestrator` in `decisions.md`). Each is open to change: say so, and it becomes a question.", "",
     ...entries.map((d) => `- **${esc(d.id)}** — ${esc(d.title || "?")}`)];
 }
-// The section for the decisions.md above the task folder `dir`. Read only beside a task folder: with none, `..`
-// would name whatever folder the process happens to run in.
-// The decisions.md records beside the task folder; none when there is no folder or the file cannot be read, which
-// the Decided-without-you section already reports — then no object-wide change counts as approved.
-function decisionRecordsFor(dir) {
-  if (!dir) return [];
+// The decisions.md above the task folder `dir`, read once: its records (for the object-wide approvals), the two
+// sections read off it, and the count of missed plan questions (null without a recorded approval). Read only beside a
+// task folder: with none, `..` would name whatever folder the process happens to run in. An unreadable decisions.md
+// does not stop the report; each section says what it could not list, and no object-wide change counts as approved.
+// `planAnswers` are the D<N> the plan's questions name as their answers: never a build question.
+function decisionLogSections(dir, planAnswers) {
+  if (!dir) return { records: [], withoutYou: [], afterApproval: [], missed: null };
+  let log;
   try {
-    return readDecisionRecords(path.join(dir, ".."));
-  } catch {
-    return [];
-  }
-}
-function decidedWithoutYouFor(dir) {
-  if (!dir) return [];
-  try {
-    return decidedWithoutYouSection(orchestratorDecisions(readDecisionRecords(path.join(dir, ".."))));
+    log = readDecisionLog(path.join(dir, ".."));
   } catch (e) {
-    // An unreadable decisions.md does not stop the report; the section says it could not be listed.
-    return ["## Decided without you", "", `⚠ decisions.md could not be read (${esc(e.message)}), so the choices the agent made without asking are not listed.`];
+    const why = `⚠ decisions.md could not be read (${esc(e.message)}), so`;
+    return { records: [], withoutYou: ["## Decided without you", "", `${why} the choices the agent made without asking are not listed.`],
+      afterApproval: ["## Questions after plan approval", "", `${why} the questions asked after the plan's approval are not counted.`], missed: null };
   }
+  const asked = questionsAfterApproval(log, planAnswers);
+  return { records: log.records, withoutYou: decidedWithoutYouSection(orchestratorDecisions(log.records)),
+    afterApproval: questionsAfterApprovalSection(asked), missed: asked.approved ? asked.missed.length : null };
+}
+// THE QUESTIONS THE BUILD STOPPED ON: every answer decisions.md records after the plan's approval
+// (`questionsAfterApproval`), with the count of those discovery could have asked before it. A build-time question
+// costs a wait for a person and the rework of what was built without the answer, so the count is the gap between
+// the plan and the build. Nothing for a run whose plan approval is not recorded.
+function questionsAfterApprovalSection({ approved, questions, missed }) {
+  if (!approved) return [];
+  if (!questions.length) return ["## Questions after plan approval (0)", "", "None: the build asked nothing the approved plan had not."];
+  const how = (q) => {
+    if (q.planQuestion === PLAN_QUESTION_BUILD_ONLY) return `build-only — ${cell(q.reason)}`;
+    return q.planQuestion ? "missed" : "missed (no `Plan question:` line)";
+  };
+  return [`## Questions after plan approval (${questions.length})`, "",
+    `**Missed plan questions: ${missed.length} of ${questions.length}.** Discovery could have asked them before the plan was approved; each one stopped the build to wait for an answer. \`build-only\` names what only the build could learn.`, "",
+    "| Decision | Question | Plan question |", "| --- | --- | --- |",
+    ...questions.map((q) => `| ${esc(q.id)} | ${cell(q.title || "?")} | ${how(q)} |`)];
 }
 function carryOverSection(items, pageName) {
   if (!items.length) return [];
@@ -1013,7 +1027,9 @@ export function renderFinalReport({ result, verifyRes, set, dir, built = null, r
   // "the machine has nothing left to do, the person has a debt" from "someone still has work here".
   const postponedRows = collectPostponedRows(tasks);
   reasons.push(...postponedUnbackedReasons(postponedRows, decisions));
-  const objectWide = objectWideItems(verifyRes, tasks, decisions, decisionRecordsFor(dir));
+  const { records: decisionRecords, withoutYou, afterApproval, missed: missedPlanQuestions } = decisionLogSections(dir,
+    (result?.planQuestions?.questions || []).map((q) => q.answer).filter(Boolean));
+  const objectWide = objectWideItems(verifyRes, tasks, decisions, decisionRecords);
   const objectWideOpen = objectWide.filter((it) => it.open).length;
   if (objectWideOpen) reasons.push(`${plural(objectWideOpen, "object-wide change")} without a recorded decision — see Object-wide changes`);
   const complete = reasons.length === 0;
@@ -1032,7 +1048,6 @@ export function renderFinalReport({ result, verifyRes, set, dir, built = null, r
   const entity = result?.entity || result?.processPage?.pageName ? ` — ${esc(pageTitleOf(result))}` : "";
   const machineOpen = openMachineSection(verifyRes?.rows, pageName);
   const carryOver = carryOverSection(postponedRows, pageName);
-  const withoutYou = decidedWithoutYouFor(dir);
   const browser = browserSection(exercise, pageName, browserAnswer);
   const standData = standDataSection(result, tasks, dir ? answerRead : { unread: "no task folder was given" }, pageName);
   let sec = 3;
@@ -1050,6 +1065,7 @@ export function renderFinalReport({ result, verifyRes, set, dir, built = null, r
     ...objectWideSection(objectWide, pageName),
     ...(carryOver.length ? ["", ...carryOver] : []),
     ...(withoutYou.length ? ["", ...withoutYou] : []),
+    ...(afterApproval.length ? ["", ...afterApproval] : []),
     ...(browser.length ? ["", ...browser] : []),
     ...(standData.length ? ["", ...standData] : []),
     ...(machineOpen.length ? ["", ...machineOpen] : []),
@@ -1059,5 +1075,5 @@ export function renderFinalReport({ result, verifyRes, set, dir, built = null, r
   return { markdown: md, complete, reasons, postponed: postponedRows, verdictColour,
     unexercisedPages: unexercised.map((p) => pageName(p.pageKey)), browserAnswerUnread: browserAnswer.unread,
     counts: { tasks: tc, rows: rc, openNotBuilt: openNotBuilt.length, decidedNotBuilt: decidedNotBuilt.length, boundaries: boundaries.length, unbackedBoundaries: unbackedBoundaries.length, handLeft, postponed: postponedCount,
-      unexercised: unexercised.length, capBreaches: exercise.capBreaches.length } };
+      unexercised: unexercised.length, capBreaches: exercise.capBreaches.length, missedPlanQuestions } };
 }
