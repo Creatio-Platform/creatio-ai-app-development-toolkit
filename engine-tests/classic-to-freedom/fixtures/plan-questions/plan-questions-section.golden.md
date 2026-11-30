@@ -1,6 +1,6 @@
 ### Questions before approval
 
-> Only you can answer these, and the build needs the answers: a behaviour choice on a page, a change outside the target package or to the whole object, a page that writes data when it opens. They are asked before you approve the plan, the independent ones together; an open one keeps the plan from being approved.
+> Only you can answer these, and the build needs the answers: a behaviour choice on a page, a change outside the target package or to the whole object, a page that writes data when it opens, who may see a dashboard, a dashboard an earlier migration already decided. They are asked before you approve the plan, the independent ones together; an open one keeps the plan from being approved.
 
 | # | Question | Kind | Pages | Answer |
 | --- | --- | --- | --- | --- |

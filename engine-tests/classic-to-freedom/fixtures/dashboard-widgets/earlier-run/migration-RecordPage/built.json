@@ -1,0 +1,16 @@
+{
+  "pages": {
+    "main": {
+      "schemaName": "UsrSubscription_FormPage",
+      "packageName": "UsrWork",
+      "parentSchemaName": "PageWithTabsFreedomTemplate",
+      "viewConfig": [],
+      "resources": {
+        "UsageLimitsDashboardTab_caption": { "en-US": "Usage limits" },
+        "PartnerAppsArrDashboardTab_caption": { "en-US": "Partner apps - ARR" },
+        "LicensesWithTokensMetric_title": "Licenses with tokens"
+      }
+    },
+    "child:UsrLimitInSubscription": false
+  }
+}

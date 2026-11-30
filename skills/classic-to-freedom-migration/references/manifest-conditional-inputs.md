@@ -61,6 +61,23 @@ is unrelated to where its section's schema lives, so that shortcut returns a *wr
 than an empty one — a packaged dashboard reads as stand-only. Worked example:
 `./references/classic-to-freedom-mapping.md` → *Section dashboards*.
 
+**Who sees each dashboard (its access rights).** `SysDashboard` is administered by records, so each
+dashboard carries its own read rights. Read them from the object that holds `SysDashboard`'s record
+rights (find it with `find-entity-schema`), as a user who sees all, and record who may read the
+dashboard in the item's `rights`, in the user's terms (`"rights": "Finance managers only"`); `true`
+when the rights limit it but you cannot name the audience. Leave `rights` out when every user who
+can open the section reads the dashboard. For every moved dashboard with `rights`, the engine asks
+the plan question `dashboard-rights:<id>` (kind `access-rights`): a Freedom dashboard is shown to
+everyone who opens its page, so keeping or dropping the Classic audience is the user's answer —
+never an orchestrator decision (`--plan` refuses one that decides rights on its own).
+
+**What an earlier migration already decided.** The plan reads the migration folders beside its own
+(keep the runs of one application side by side). When one of them built a tab or widget captioned
+like one of these dashboards, or its `decisions.md` decided about one, the engine asks
+`earlier-run:<folder>` (kind `earlier-run`): the user keeps what that run built or replaces it, and
+the answer names what happens to the earlier build. Never plan the same dashboards a second way
+without that answer.
+
 ## typedPages — the entity opens a different page per Type
 
 - **`typedPages` + `typedPageSchemas` (required for a typed entity — each per-type form is a FULL

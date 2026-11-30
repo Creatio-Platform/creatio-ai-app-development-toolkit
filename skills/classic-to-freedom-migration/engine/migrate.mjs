@@ -69,8 +69,9 @@ import { renderDesignSpec, renderPlan, renderChecklist, renderVerify, countFormF
   boundaryChild, MEMBER_WORKLIST_KINDS, isNestedFold, withheldFeatureStatus, withheldPageKey, statusKey, STATUS_WONT_DO, STATUS_BUILD, STATUS_BUILT_ELSEWHERE, RULE_ATTR_PREFIX, ruleAttrId, STATUS_ISSUE, engineStatusReason,
   reconcilesExisting, EXISTING_SECTION_MODE,
   freedomRowActionsToDrop, publishedPageKeys, reEsc, SUMMARIES_KIND, dataWritingPages, mixedNavigationDecisions,
-  DETAIL_FEATURE_KIND, detailFeatureItem, detailFeatureQuestions, detailLabel } from "./designspec.mjs";
-import { planQuestionsOf, dataOnOpenQuestion, planQuestionAnswers, withoutAnswers } from "./plan-questions.mjs";
+  DETAIL_FEATURE_KIND, detailFeatureItem, detailFeatureQuestions, detailLabel, LIST_PAGE_KEY } from "./designspec.mjs";
+import { planQuestionsOf, dataOnOpenQuestion, dashboardRightsQuestions, planQuestionAnswers, withoutAnswers } from "./plan-questions.mjs";
+import { readEarlierRuns, earlierRunQuestions } from "./earlier-runs.mjs";
 import { readDecisionRecords, directivesOf, provenanceIssues, provenanceById, userDecision, directiveCovers, closedRuleAttributes, decisionRefProblem, approvedObjectWide, premisesOf } from "./directives.mjs";
 import { syncTaskDir, syncRepairDir, freezeSplit, startTask, addTasks, DECL_SHAPE, renderProgress,
   REPAIR_ROUND_CAP, TASK_INDEX_FILE, attentionSummary, dispatchAudit, readTaskDir, notBuiltOpenItems,
@@ -3756,9 +3757,16 @@ export function runMigration(manifest, opts = {}) {
     out.decisionProvenance = specOpts.decisionProvenance;
     out.statusIssues = deliverableStatusIssues(planGroups, specOpts);
     out.noDeliverableIssues = noDeliverableIssues(manifest.decisionsWithoutDeliverable, specOpts);
-    out.provenanceIssues = provenanceIssues(decisionRecords, publishedPageKeys(planGroups));
-    // The questions only the user can answer, the engine's own (pages that write data when opened) included.
-    out.planQuestions = planQuestionsOf({ entries: manifest.planQuestions, derived: dataWritingPages(out).map(dataOnOpenQuestion), opts: specOpts });
+    const pageKeys = publishedPageKeys(planGroups);
+    out.provenanceIssues = provenanceIssues(decisionRecords, pageKeys);
+    // The questions only the user can answer, the engine's own included: pages that write data when opened, dashboards
+    // whose Classic access rights limit who sees them, dashboards an earlier migration beside this one already decided.
+    const dashboards = specOpts.signals?.dashboards?.present ? specOpts.signals.dashboards.items : [];
+    const dashboardPages = pageKeys.includes(LIST_PAGE_KEY) ? [LIST_PAGE_KEY] : [];
+    out.planQuestions = planQuestionsOf({ entries: manifest.planQuestions, opts: specOpts, derived: [
+      ...dataWritingPages(out).map(dataOnOpenQuestion),
+      ...dashboardRightsQuestions(dashboards, dashboardPages),
+      ...earlierRunQuestions(dashboards, opts.earlierRuns, dashboardPages)] });
   }
   // a SUB-PAGE's design spec (child / mini / typed per-type form) is only ever EMBEDDED into
   // the parent plan, never emitted standalone, so render it `embedded`: no "## Design spec (generated)" header, no
@@ -5167,7 +5175,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   // cut, the read plan and `--verify` close the same rule attributes the plan run did.
   const runOpts = () => checklistOpts(manifest, { decisionRecords });
   const taskOpts = () => ({ ...runOpts(), decisions, decisionTexts });
-  try { result = runMigration(manifest, { baseDir: fromFile ? path.dirname(path.resolve(arg)) : process.cwd(), decisions, decisionRecords, decisionsOptional: !planMode && !tasksMode }); }
+  // The migration folders beside this one, for the dashboards an earlier run already decided (earlier-runs.mjs).
+  const earlierRuns = decisionsFolder ? readEarlierRuns(decisionsFolder) : [];
+  try { result = runMigration(manifest, { baseDir: fromFile ? path.dirname(path.resolve(arg)) : process.cwd(), decisions, decisionRecords, earlierRuns, decisionsOptional: !planMode && !tasksMode }); }
   catch (e) { fail(e.message); } // e.g. a schema `file` that does not exist
   // `--plan` ⇒ the whole plan skeleton; `--spec` ⇒ the design spec alone; default ⇒ full JSON.
   let output, verifyIncomplete = false, verifyRes = null, orphanEvidence = [];

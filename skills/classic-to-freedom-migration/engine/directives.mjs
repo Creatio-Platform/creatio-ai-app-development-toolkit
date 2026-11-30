@@ -55,8 +55,9 @@ export function parseDirectiveRowId(deliverableId) {
 }
 
 // The provenance field each label maps to. Labels are matched case-insensitively, so `Decided By:` and
-// `decided by:` are the same field; any other `- Label:` line under the heading (Decision, Rationale, Approved by,
-// Plan version, Affects) is the entry's own prose and is not read here.
+// `decided by:` are the same field; `Decision:` is read only to tell what an orchestrator's choice changes (see
+// `rightsIssues`); any other `- Label:` line under the heading (Rationale, Approved by, Plan version, Affects) is the
+// entry's own prose and is not read here.
 const FIELD_OF = new Map([
   ["kind", "kind"],
   ["decided by", "decidedBy"],
@@ -68,6 +69,7 @@ const FIELD_OF = new Map([
   ["plan question", "planQuestion"],
   ["approves", "approves"],
   ["classic source", "classicSource"],
+  ["decision", "decision"],
 ]);
 // The `## D<N> — <title>` heading grammar, shared with the decision-title reader in report.mjs so both read the same
 // entries and the same titles.
@@ -396,10 +398,23 @@ function premiseIssues(r) {
     + " comes from (a `reads/` file, a schema and member, a `customizations-*` section); a judge checks the statement against it"];
 }
 
+// WHO MAY SEE IT IS THE USER'S CALL. Access rights decide who sees a dashboard, a list or a record; dropping or
+// changing them on the way to Freedom shows data to people Classic kept it from. The orchestrator may not make that
+// choice on its own, also not when the user delegated "the minor points": an entry the orchestrator decided whose
+// title or decision speaks about access rights is a problem until the user answers it (a plan question of kind
+// `access-rights`, recorded as their own answer).
+const SPEAKS_OF_RIGHTS = /\baccess rights?\b|\b(?:read|view|edit|record|dashboard|operation)[- ]rights?\b|\bpermissions?\b|права доступ|прав(?:а|о) на|uprawnie|prawa dost/i;
+function rightsIssues(r) {
+  const f = r.fields;
+  if (f.decidedBy !== DECIDED_BY_ORCHESTRATOR || !SPEAKS_OF_RIGHTS.test(`${r.title}\n${f.decision || ""}`)) return [];
+  return ["is the orchestrator's choice about access rights — who may see or change something is the user's to decide:"
+    + " ask it (a plan question of kind `access-rights`) and record their answer with `Decided by: user` and the `Quote:` of their words"];
+}
+
 // Every provenance problem as `{ key, problem }`, keyed by the entry's D<N>. `pageKeys` is the list of page keys
 // the plan publishes; without it a directive's scope is checked for presence only.
 export function provenanceIssues(records, pageKeys = null) {
   return (records || []).flatMap((r) => [...fieldIssues(r), ...userWordsIssues(r), ...directiveIssues(r, pageKeys), ...answerLineIssues(r),
-    ...planQuestionIssues(r), ...premiseIssues(r)]
+    ...planQuestionIssues(r), ...premiseIssues(r), ...rightsIssues(r)]
     .map((problem) => ({ key: r.id, problem })));
 }

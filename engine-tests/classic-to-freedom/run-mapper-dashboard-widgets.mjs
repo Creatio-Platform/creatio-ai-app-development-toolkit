@@ -1,0 +1,151 @@
+// DASHBOARD WIDGETS ON A RECORD PAGE, AND THE DASHBOARDS SEVERAL RUNS DECIDE. A Classic dashboard rebuilt as widgets
+// on a record page shows the open record: a widget filter that names one record of the page's own object shows that
+// record's data everywhere, and the `--verify` Code quality rows block on it. The page's configuration is read for
+// record ids (noted) and for generated element ids given twice (blocking) or typed in sequence (noted). Who may see a
+// moved dashboard is a plan question, never the orchestrator's choice, and a dashboard an earlier migration beside
+// this one already decided is a plan question too.
+// The fixtures under `fixtures/dashboard-widgets/` model a subscription card with usage widgets (`card.bundle.json`,
+// a get-page bundle) and the record-page migration that built them (`earlier-run/migration-RecordPage`).
+// Imported and run by `run-mapper.mjs`, which hands it its `check` and the shared fixtures so the tally stays one number.
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { lintPageQuality, QUALITY_RULES, QUALITY_ROW_RULES } from "../../skills/classic-to-freedom-migration/engine/quality.mjs";
+import { dashboardRightsQuestions, planQuestionsOf, PLAN_QUESTION_KINDS } from "../../skills/classic-to-freedom-migration/engine/plan-questions.mjs";
+import { readEarlierRuns, earlierRunQuestions } from "../../skills/classic-to-freedom-migration/engine/earlier-runs.mjs";
+import { parseDecisionRecords, provenanceIssues } from "../../skills/classic-to-freedom-migration/engine/directives.mjs";
+
+const SUBSCRIPTION = "0b5f2c1e-7d4a-4c3b-9e21-6a8f0d3c7b54";
+const DASHBOARDS = [
+  { id: "a1d0e5c2-1111-4a1b-9c1d-0e1f2a3b4c01", caption: "Usage limits", rights: "Finance managers only" },
+  { id: "a1d0e5c2-2222-4a1b-9c1d-0e1f2a3b4c02", caption: "Partner apps - ARR" },
+  { id: "a1d0e5c2-3333-4a1b-9c1d-0e1f2a3b4c03", caption: "Limits", skip: "postponed by the user", rights: true },
+  { id: "a1d0e5c2-4444-4a1b-9c1d-0e1f2a3b4c04", caption: "Partner apps" },
+];
+
+export function runDashboardWidgetChecks({ check, runMigrate, FIX, sectionManifest }) {
+  const dir = path.join(FIX, "dashboard-widgets");
+  const bundle = JSON.parse(fs.readFileSync(path.join(dir, "card.bundle.json"), "utf8"));
+  const lint = lintPageQuality(bundle);
+  const of = (rule) => (lint?.findings || []).filter((f) => f.rule === rule);
+
+  // AC-1: a widget filter pinned to one record of the page's own object.
+  const pinned = of(QUALITY_RULES.widgetFilterPinnedRecord);
+  check("dashboard widgets: a widget filter on one record of the page's object blocks, named by the widget, the column and the record",
+    () => pinned.length === 2 && pinned.every((f) => !f.advisory && f.recordId === SUBSCRIPTION && f.column === "UsrSubscription")
+      && /`LicensesWithTokensMetric` filters `UsrSubscription` to the one record `S-000417` \(`0b5f2c1e/.test(pinned[0].text)
+      && /filter by the page's record \(the widget's `dependencies`\), or ask the user/.test(pinned[0].text),
+    () => pinned);
+  check("dashboard widgets: a filter with no reference schema is pinned when the widget's dependencies bind its column to the page",
+    () => pinned.some((f) => f.element === "LimitsBySourceChart"), () => pinned);
+  check("dashboard widgets: a lookup value (a status, a limit type) is no pinned record, nor is a widget bound only through dependencies",
+    () => !pinned.some((f) => f.element === "ActiveLicensesMetric") && !pinned.some((f) => /Total tokens/.test(f.text)),
+    () => pinned);
+  const unbound = lintPageQuality({ ...bundle, modelConfig: {} });
+  check("dashboard widgets: without the page's data source the dependencies alone still find the pinned filter",
+    () => unbound.findings.filter((f) => f.rule === QUALITY_RULES.widgetFilterPinnedRecord).length === 2);
+
+  // AC-2: record ids in the configuration, and generated element ids.
+  const guids = of(QUALITY_RULES.guidLiteral);
+  check("dashboard widgets: record ids in the configuration are a noted guid-literal-data-reference, one finding per value with its count",
+    () => guids.length === 3 && guids.every((f) => f.advisory && f.section === "viewConfig")
+      && guids.some((f) => f.text === `\`${SUBSCRIPTION}\` (3×)`) && guids.some((f) => /^`4e9a7d21-[^`]+` \(2×\)$/.test(f.text)),
+    () => guids);
+  check("dashboard widgets: generated element ids are not record ids",
+    () => !guids.some((f) => /8dc41780|5c1f6a2e|d1a7c3f0/.test(f.text)), () => guids);
+  const held = lintPageQuality(bundle, undefined, new Set(["9c3e1b7a-5d2f-4a86-b0e4-71f8a2c6d935"]));
+  check("dashboard widgets: a configuration record id a project constants module holds blocks",
+    () => held.findings.some((f) => f.rule === QUALITY_RULES.guidLiteral && !f.advisory && /9c3e1b7a/.test(f.text)));
+  const ids = of(QUALITY_RULES.generatedIdNotUnique);
+  check("dashboard widgets: an element id given to two elements blocks; ids typed in sequence are noted",
+    () => ids.filter((f) => !f.advisory).length === 1 && /`8dc41780-0000-4000-8000-000000000002` is the id of 2 elements/.test(ids.find((f) => !f.advisory).text)
+      && ids.filter((f) => f.advisory).length === 1 && /3 ids differ only in their last characters \(`5c1f6a2e-[^`]+0e11` … `[^`]+0e13`\)/.test(ids.find((f) => f.advisory).text),
+    () => ids);
+  check("dashboard widgets: two sequential ids are no run, and a page with unique random ids has no id finding",
+    () => !ids.some((f) => f.advisory && /8dc41780/.test(f.text))
+      && lintPageQuality({ handlers: "[]", viewConfig: [{ type: "crt.ListWidget", name: "L", config: { columns: [{ id: "d1a7c3f0-62b4-4e9d-8f15-3a0b7e6c2d48", code: "A" }] } }] })
+        .findings.every((f) => f.rule !== QUALITY_RULES.generatedIdNotUnique));
+  check("dashboard widgets: the configuration is read as get-page returns it, also when a section is a JSON string",
+    () => lintPageQuality({ ...bundle, viewConfig: JSON.stringify(bundle.viewConfig), modelConfig: JSON.stringify(bundle.modelConfig) })
+      .findings.filter((f) => f.rule === QUALITY_RULES.widgetFilterPinnedRecord).length === 2);
+  check("dashboard widgets: both rules are Code quality rows",
+    () => [QUALITY_RULES.widgetFilterPinnedRecord, QUALITY_RULES.generatedIdNotUnique].every((r) => QUALITY_ROW_RULES.some((row) => row.rule === r)));
+
+  // AC-3: who may see a moved dashboard.
+  const rights = dashboardRightsQuestions(DASHBOARDS, ["list"]);
+  check("dashboard rights: a moved dashboard with Classic rights raises `dashboard-rights:<id>`, asked in the user's terms; a skipped one and one without rights raise nothing",
+    () => rights.length === 1 && rights[0].id === `dashboard-rights:${DASHBOARDS[0].id}` && rights[0].kind === "access-rights"
+      && rights[0].pages.join() === "list" && /"Usage limits" is shown to Finance managers only/.test(rights[0].question)
+      && /shown to everyone who can open its page/.test(rights[0].question),
+    () => rights);
+  check("dashboard rights: rights found but not named still ask",
+    () => /only the users and roles its access rights name/.test(dashboardRightsQuestions([{ id: "x", caption: "X", rights: true }])[0]?.question || ""));
+  check("plan questions: the access-rights and earlier-run kinds carry the labels the plan prints",
+    () => PLAN_QUESTION_KINDS["access-rights"] === "Who may see it (access rights)" && PLAN_QUESTION_KINDS["earlier-run"] === "Decided by an earlier migration");
+  const stray = planQuestionsOf({ entries: [{ id: "dashboard-rights:nope", answer: "D1" }], derived: rights, opts: { decisionsOptional: true } });
+  check("plan questions: an answer for a dashboard the engine raised no rights question for is named",
+    () => /which is no dashboard the run moves with access rights/.test(stray.issues[0]?.problem || ""), () => stray);
+  const earlierDecisions = parseDecisionRecords(fs.readFileSync(path.join(dir, "earlier-run", "migration-RecordPage", "decisions.md"), "utf8"));
+  const rightsIssues = provenanceIssues(earlierDecisions).filter((x) => /access rights/.test(x.problem));
+  check("dashboard rights: an orchestrator entry that drops access rights is a provenance problem; the user's answers and other orchestrator choices are not",
+    () => rightsIssues.length === 1 && rightsIssues[0].key === "D20" && /is the user's to decide/.test(rightsIssues[0].problem)
+      && provenanceIssues(parseDecisionRecords("## D1 — x\n- Decided by: orchestrator\n- Decision: The list filters by account.\n")).length === 0,
+    () => rightsIssues);
+
+  // AC-4: a later run reads the earlier run's decision.
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "dashboard-runs-"));
+  try {
+    fs.cpSync(path.join(dir, "earlier-run"), tmp, { recursive: true });
+    const own = path.join(tmp, "migration-Section");
+    fs.mkdirSync(own);
+    const runs = readEarlierRuns(own);
+    check("earlier runs: the folders beside the run's own are read, the run's own folder is not",
+      () => runs.map((r) => r.name).join() === "migration-RecordPage" && runs[0].decisions.length === 4
+        && runs[0].captions.some((c) => c.page === "UsrSubscription_FormPage" && c.value === "Usage limits"),
+      () => runs);
+    const asked = earlierRunQuestions(DASHBOARDS, runs, ["list"]);
+    check("earlier runs: one question per earlier folder lists each dashboard it decided, where, and what this plan does",
+      () => asked.length === 1 && asked[0].id === "earlier-run:migration-RecordPage" && asked[0].kind === "earlier-run"
+        && /already decided 2 of these dashboards/.test(asked[0].question)
+        && /"Usage limits" \(built on UsrSubscription_FormPage; this plan: moves to the section's Freedom list page\)/.test(asked[0].question)
+        && /"Partner apps - ARR" \(D19, built on UsrSubscription_FormPage;/.test(asked[0].question),
+      () => asked);
+    check("earlier runs: a caption is matched as a whole phrase with its case — \"Limits\" is not \"Usage limits\", \"Partner apps\" is not \"Partner apps - ARR\"",
+      () => !/"Limits"/.test(asked[0].question) && !/"Partner apps" \(/.test(asked[0].question), () => asked[0].question);
+    check("earlier runs: a dashboard named by its id in an entry about dashboards is found; a folder with nothing to read raises nothing",
+      () => earlierRunQuestions([{ id: "ABC-1", caption: "Zz" }], [{ name: "r", decisions: [{ id: "D1", title: "Dashboards", text: "move abc-1 later" }], captions: [] }]).length === 1
+        && earlierRunQuestions(DASHBOARDS, [{ name: "r", decisions: [], captions: [] }]).length === 0
+        && readEarlierRuns(null).length === 0);
+
+    // THE GOLDEN: the section plan beside the record-page run stops on both questions, and the answers close them.
+    const manifest = (planQuestions) => sectionManifest({ dcm: { resolved: true, present: false }, processes: { resolved: true, present: false },
+      printables: { resolved: true, present: false }, deduplication: { resolved: true, present: false },
+      dashboards: { resolved: true, present: true, items: DASHBOARDS } }, planQuestions);
+    const plan = (decisionsText, planQuestions) => {
+      fs.writeFileSync(path.join(own, "decisions.md"), decisionsText);
+      const out = path.join(own, "plan.md");
+      const r = runMigrate(["-", "--plan", "--out", out], { input: JSON.stringify(manifest(planQuestions)) });
+      return { status: r.status, stderr: r.stderr || "", plan: fs.existsSync(out) ? fs.readFileSync(out, "utf8") : "" };
+    };
+    const openPlan = plan("# Decisions\n", undefined);
+    check("earlier runs golden (CLI): the section plan beside the record-page run exits 2 with the earlier-run and the rights question open",
+      () => openPlan.status === 2
+        && /2 plan question\(s\) OPEN \(dashboard-rights:a1d0e5c2-1111-4a1b-9c1d-0e1f2a3b4c01, earlier-run:migration-RecordPage\)/.test(openPlan.stderr)
+        && /\| Decided by an earlier migration \| `list` \| ⚠ open \|/.test(openPlan.plan)
+        && /\| Who may see it \(access rights\) \| `list` \| ⚠ open \|/.test(openPlan.plan),
+      () => ({ status: openPlan.status, stderr: openPlan.stderr.slice(0, 800) }));
+    const answers = "# Decisions\n\n## D1 — The record-page dashboards stay; the section keeps its dashboards in Classic\n- Kind: answer\n- Decided by: user\n"
+      + "- Asked: The record-page migration already built two of these dashboards on the card. Keep that, or replace it?\n- Quote: \"Keep the card tabs.\"\n\n"
+      + "## D2 — Usage limits keeps its Classic audience\n- Kind: answer\n- Decided by: user\n- Asked: Keep the Classic audience of the dashboard, or show it to everyone?\n- Quote: \"Finance managers only.\"\n";
+    const answered = plan(answers, [{ id: "earlier-run:migration-RecordPage", answer: "D1" }, { id: `dashboard-rights:${DASHBOARDS[0].id}`, answer: "D2" }]);
+    check("earlier runs golden (CLI): answered by the user, the same plan has no open question and lists both answers",
+      () => !/plan question\(s\) OPEN/.test(answered.stderr) && /\| Decided by an earlier migration \| `list` \| D1 \|/.test(answered.plan)
+        && /\| Who may see it \(access rights\) \| `list` \| D2 \|/.test(answered.plan),
+      () => ({ status: answered.status, stderr: answered.stderr.slice(0, 800) }));
+    const byOrchestrator = plan(`${answers}\n## D3 — Dashboards visible to all\n- Decided by: orchestrator\n- Decision: No per-dashboard access rights on the Freedom list page.\n`,
+      [{ id: "earlier-run:migration-RecordPage", answer: "D1" }, { id: `dashboard-rights:${DASHBOARDS[0].id}`, answer: "D2" }]);
+    check("dashboard rights golden (CLI): an orchestrator entry that drops access rights keeps the plan incomplete",
+      () => byOrchestrator.status === 2 && /D3.{1,2} is the orchestrator's choice about access rights/.test(byOrchestrator.plan + byOrchestrator.stderr),
+      () => ({ status: byOrchestrator.status, stderr: byOrchestrator.stderr.slice(0, 800) }));
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+}

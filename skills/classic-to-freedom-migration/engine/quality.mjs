@@ -9,8 +9,9 @@
 //
 // The per-page rules share their ids and thresholds with clio's page-body lint (`PageBodyAstLinter.Quality.cs`),
 // which gives the same findings as save-time warnings in every flow. Here they BLOCK: a page that breaks one is not
-// done. Both sides are kept in step by hand — a rule or threshold changed here is changed there too. Three rules are
-// checked here only: `paged-read-loop` and `unchecked-write-result`. `handler-without-next` shares its id with clio, and
+// done. Both sides are kept in step by hand — a rule or threshold changed here is changed there too. These rules are
+// checked here only: `paged-read-loop`, `unchecked-write-result`, `widget-filter-pinned-record` and
+// `generated-id-not-unique`. `handler-without-next` shares its id with clio, and
 // both require the handler to RETURN what `next.handle(…)` gives, not only to call it.
 //
 // Everything is read from get-page's bundle as the read-back filed it (`handlers`, `validators`, `converters` are
@@ -44,6 +45,8 @@ export const QUALITY_RULES = Object.freeze({
   handlerWithoutNext: "handler-without-next",
   pagedReadLoop: "paged-read-loop",
   uncheckedWriteResult: "unchecked-write-result",
+  widgetFilterPinnedRecord: "widget-filter-pinned-record",
+  generatedIdNotUnique: "generated-id-not-unique",
 });
 
 // The manifest's `qualityThresholds` override these, key by key.
@@ -66,7 +69,9 @@ export const QUALITY_ROW_RULES = Object.freeze([
   { rule: QUALITY_RULES.pagedReadLoop, label: "no read that pages through every row (a total is one aggregate query)" },
   { rule: QUALITY_RULES.numericComparisonType, label: "no bare numeric `comparisonType`" },
   { rule: QUALITY_RULES.sequentialAwaits, label: "no more than `maxSequentialIndependentAwaits` independent model loads awaited one after another" },
-  { rule: QUALITY_RULES.guidLiteral, label: "no hard-coded record id a project constants module holds" },
+  { rule: QUALITY_RULES.guidLiteral, label: "no hard-coded record id a project constants module holds (the page's configuration is noted, not blocking)" },
+  { rule: QUALITY_RULES.widgetFilterPinnedRecord, label: "no widget filtered to one record of the page's own object — a widget on a record page shows the open record" },
+  { rule: QUALITY_RULES.generatedIdNotUnique, label: "every generated element id (`id`, `uId`) is unique on the page (ids typed in sequence are noted)" },
   { rule: QUALITY_RULES.planCodeInComment, label: "no plan code (card, AC, decision id) in a comment" },
   { rule: QUALITY_RULES.unusedResourceString, label: "resource strings in use (advisory)" },
   { rule: QUALITY_RULES.pageWithoutModule, label: "a page with handlers imports its own `<PageSchema>Module`" },
@@ -120,6 +125,7 @@ export function lintPageQuality(entry, thresholds = DEFAULT_QUALITY_THRESHOLDS, 
   // `fnNames` names a function by where it is defined: a handler by its request, a helper by its variable.
   const ctx = { page, t: thresholds, constantsGuids, fnNames: new WeakMap() };
   for (const section of sources) lintSection(entry[section], section, ctx);
+  lintConfig(entry, ctx);
   reportDuplicateHelpers(page);
   for (const key of unusedResourceStrings(entry, sources)) {
     page.findings.push(finding(QUALITY_RULES.unusedResourceString, "resources", 0, `\`${key}\``, { advisory: true }));
@@ -218,6 +224,122 @@ function checkStringLiteral(node, section, isElementId, ctx) {
 
 const isConsoleCall = (s) => s.type === "ExpressionStatement" && s.expression.type === "CallExpression"
   && s.expression.callee.type === "MemberExpression" && s.expression.callee.object.type === "Identifier" && s.expression.callee.object.name === "console";
+
+
+// ---- the page's configuration ----
+//
+// `viewConfig`, `viewModelConfig` and `modelConfig` are JSON. Three rules read them:
+//   - a record id written into the configuration (a filter value, a default) is a `guid-literal-data-reference`,
+//     noted: the Designer writes lookup values there itself, so only the ones a constants module holds block;
+//   - a widget filter that compares a column to one record of the page's own object — by the filter's
+//     `referenceSchemaName`, or by a column the widget's `dependencies` already bind to the page — shows that one
+//     record's data on every record the page opens (`widget-filter-pinned-record`);
+//   - a generated element id (`id`, `uId` in `viewConfig`) given to two elements is `generated-id-not-unique`; ids
+//     typed in sequence are noted under it, since they are unique and work.
+const CONFIG_SECTIONS = ["viewConfig", "viewModelConfig", "modelConfig"];
+const LOCAL_ID_KEYS = new Set(["id", "uId"]);
+// Ids that share all but their last four characters were typed in sequence; three of them make a run.
+const SEQUENCE_PREFIX = 32;
+const MIN_SEQUENCE = 3;
+const MAX_CONFIG_DEPTH = 200;
+
+function jsonOf(v) {
+  if (typeof v !== "string") return v;
+  try { return JSON.parse(v); } catch { return undefined; }
+}
+// The page's own object: its primary data source's entity.
+function pageEntityOf(entry) {
+  const model = jsonOf(entry.modelConfig);
+  const name = model?.dataSources?.PDS?.config?.entitySchemaName;
+  return typeof name === "string" && name ? name : null;
+}
+
+function lintConfig(entry, ctx) {
+  const entity = pageEntityOf(entry);
+  const localIds = new Map();
+  for (const section of CONFIG_SECTIONS) {
+    const json = jsonOf(entry[section]);
+    if (json == null || typeof json !== "object") continue;
+    const acc = { section, entity, guids: new Map(), localIds: section === "viewConfig" ? localIds : null, pinned: new Set(), page: ctx.page };
+    walkConfig(json, { element: null, deps: [] }, acc, 0);
+    for (const g of acc.guids.values()) {
+      ctx.page.findings.push(finding(QUALITY_RULES.guidLiteral, section, 0, `\`${g.value}\`${g.count > 1 ? ` (${g.count}×)` : ""}`,
+        { advisory: !ctx.constantsGuids.has(g.key) }));
+    }
+  }
+  reportLocalIds(localIds, ctx.page);
+}
+
+// One walk over a configuration value. `scope.element` is the name of the nearest element (an object with a `name`
+// and a `type` or `values`); `scope.deps` are the attribute paths the nearest `dependencies` binds to the page.
+function walkConfig(node, scope, acc, depth) {
+  if (!node || typeof node !== "object" || depth > MAX_CONFIG_DEPTH) return;
+  if (Array.isArray(node)) {
+    for (const v of node) walkConfig(v, scope, acc, depth + 1);
+    return;
+  }
+  const inner = {
+    element: typeof node.name === "string" && (typeof node.type === "string" || node.values) ? node.name : scope.element,
+    deps: Array.isArray(node.dependencies) ? node.dependencies.map((d) => d?.attributePath).filter((p) => typeof p === "string") : scope.deps,
+  };
+  if (node.leftExpression && (Array.isArray(node.rightExpressions) || node.rightExpression)) checkPinnedFilter(node, inner, acc);
+  for (const [key, value] of Object.entries(node)) {
+    if (typeof value === "string") noteGuid(key, value, acc);
+    else walkConfig(value, inner, acc, depth + 1);
+  }
+}
+function noteGuid(key, value, acc) {
+  if (!GUID_RE.test(value)) return;
+  const k = value.toLowerCase();
+  if (LOCAL_ID_KEYS.has(key)) {
+    if (acc.localIds) acc.localIds.set(k, { value, count: (acc.localIds.get(k)?.count || 0) + 1 });
+    return;
+  }
+  acc.guids.set(k, { key: k, value, count: (acc.guids.get(k)?.count || 0) + 1 });
+}
+
+// The record ids a filter's right side names literally, each with the caption it is shown by.
+function literalRecords(filter) {
+  const rights = Array.isArray(filter.rightExpressions) ? filter.rightExpressions : [filter.rightExpression];
+  const out = [];
+  for (const r of rights) {
+    const v = r?.parameter?.value;
+    const ids = typeof v === "string" ? [v] : [v?.value, v?.Id].filter((x) => typeof x === "string");
+    const id = ids.find((x) => GUID_RE.test(x));
+    if (id) out.push({ id, caption: typeof v?.displayValue === "string" ? v.displayValue : "" });
+  }
+  return out;
+}
+function checkPinnedFilter(filter, scope, acc) {
+  const column = typeof filter.leftExpression?.columnPath === "string" ? filter.leftExpression.columnPath : "";
+  const ofPageObject = acc.entity && filter.referenceSchemaName === acc.entity;
+  if (!ofPageObject && !(column && scope.deps.includes(column))) return;
+  for (const rec of literalRecords(filter)) {
+    const key = `${scope.element}|${column}|${rec.id.toLowerCase()}`;
+    if (acc.pinned.has(key)) continue;
+    acc.pinned.add(key);
+    const shown = rec.caption ? `\`${rec.caption}\` (\`${rec.id}\`)` : `\`${rec.id}\``;
+    const element = scope.element ? `\`${scope.element}\` ` : "";
+    acc.page.findings.push(finding(QUALITY_RULES.widgetFilterPinnedRecord, acc.section, 0,
+      `${element}filters \`${column || "?"}\` to the one record ${shown}, so every record the page opens shows that record's data — filter by the page's record (the widget's \`dependencies\`), or ask the user`,
+      { element: scope.element, column, recordId: rec.id }));
+  }
+}
+function reportLocalIds(localIds, page) {
+  for (const { value, count } of localIds.values()) {
+    if (count < 2) continue;
+    page.findings.push(finding(QUALITY_RULES.generatedIdNotUnique, "viewConfig", 0,
+      `\`${value}\` is the id of ${count} elements — generate each id once (\`crypto.randomUUID()\`) and keep it on every later save`, { value: count }));
+  }
+  const runs = groupBy([...localIds.values()], (x) => x.value.toLowerCase().slice(0, SEQUENCE_PREFIX));
+  for (const ids of runs.values()) {
+    if (ids.length < MIN_SEQUENCE) continue;
+    const sorted = ids.map((x) => x.value).sort((a, b) => a.localeCompare(b));
+    page.findings.push(finding(QUALITY_RULES.generatedIdNotUnique, "viewConfig", 0,
+      `${ids.length} ids differ only in their last characters (\`${sorted[0]}\` … \`${sorted.at(-1)}\`): typed in sequence, not generated`,
+      { advisory: true, value: ids.length }));
+  }
+}
 
 // ---- handlers ----
 
