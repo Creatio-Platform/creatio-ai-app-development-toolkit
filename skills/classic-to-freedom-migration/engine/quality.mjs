@@ -282,19 +282,20 @@ function walkConfig(node, scope, acc, depth, key = "") {
   if (!node || typeof node !== "object" || depth > MAX_CONFIG_DEPTH) return;
   const isList = Array.isArray(node);
   const inner = isList ? scope : innerScope(node, scope);
-  if (!isList && isFilterNode(node)) checkPinnedFilter(node, inner, acc);
+  if (!isList && isFilterNode(node) && !inner.disabled) checkPinnedFilter(node, inner, acc);
   for (const [k, value] of isList ? node.map((v) => [key, v]) : Object.entries(node)) {
     if (typeof value === "string") noteGuid(k, value, acc);
     else walkConfig(value, inner, acc, depth + 1, k);
   }
 }
 const isFilterNode = (node) => node.leftExpression && (Array.isArray(node.rightExpressions) || node.rightExpression);
-// The scope an object opens: its own name when it is an element, and the attribute paths its `dependencies` bind.
+// The scope an object opens: its own name when it is an element, the attribute paths its `dependencies` bind, and
+// whether it or a group around it is switched off (`isEnabled: false`), in which case no filter in it applies.
 function innerScope(node, scope) {
   const isElement = typeof node.name === "string" && (typeof node.type === "string" || node.values);
   const deps = Array.isArray(node.dependencies)
     ? node.dependencies.map((d) => d?.attributePath).filter((p) => typeof p === "string") : scope.deps;
-  return { element: isElement ? node.name : scope.element, deps };
+  return { element: isElement ? node.name : scope.element, deps, disabled: !!scope.disabled || node.isEnabled === false };
 }
 // A GUID value counts as a generated element id under `id` / `uId` (in `viewConfig` only), else as a record id.
 function noteGuid(key, value, acc) {
