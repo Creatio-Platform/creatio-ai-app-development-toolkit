@@ -247,24 +247,25 @@ function jsonOf(v) {
   if (typeof v !== "string") return v;
   try { return JSON.parse(v); } catch { return undefined; }
 }
-// The page's own object: its primary data source's entity.
-function pageEntityOf(entry) {
-  const model = jsonOf(entry.modelConfig);
-  const name = model?.dataSources?.PDS?.config?.entitySchemaName;
+// The page's own object: the entity the read-back recorded on the entry, else the primary data source's.
+function pageEntityOf(entry, model) {
+  if (typeof entry.entitySchemaName === "string" && entry.entitySchemaName) return entry.entitySchemaName;
+  const name = model?.dataSources?.[model.primaryDataSourceName || "PDS"]?.config?.entitySchemaName;
   return typeof name === "string" && name ? name : null;
 }
 
 function lintConfig(entry, ctx) {
-  const entity = pageEntityOf(entry);
+  const parsed = Object.fromEntries(CONFIG_SECTIONS.map((s) => [s, jsonOf(entry[s])]));
+  const entity = pageEntityOf(entry, parsed.modelConfig);
   const localIds = new Map();
   for (const section of CONFIG_SECTIONS) {
-    const json = jsonOf(entry[section]);
+    const json = parsed[section];
     if (json == null || typeof json !== "object") continue;
     const acc = { section, entity, guids: new Map(), localIds: section === "viewConfig" ? localIds : null, pinned: new Set(), page: ctx.page };
     walkConfig(json, { element: null, deps: [] }, acc, 0);
-    for (const g of acc.guids.values()) {
+    for (const [key, g] of acc.guids) {
       ctx.page.findings.push(finding(QUALITY_RULES.guidLiteral, section, 0, `\`${g.value}\`${g.count > 1 ? ` (${g.count}×)` : ""}`,
-        { advisory: !ctx.constantsGuids.has(g.key) }));
+        { advisory: !ctx.constantsGuids.has(key) }));
     }
   }
   reportLocalIds(localIds, ctx.page);
@@ -288,14 +289,13 @@ function walkConfig(node, scope, acc, depth) {
     else walkConfig(value, inner, acc, depth + 1);
   }
 }
+// A GUID value counts as a generated element id under `id` / `uId` (in `viewConfig` only), else as a record id.
 function noteGuid(key, value, acc) {
   if (!GUID_RE.test(value)) return;
+  const into = LOCAL_ID_KEYS.has(key) ? acc.localIds : acc.guids;
+  if (!into) return;
   const k = value.toLowerCase();
-  if (LOCAL_ID_KEYS.has(key)) {
-    if (acc.localIds) acc.localIds.set(k, { value, count: (acc.localIds.get(k)?.count || 0) + 1 });
-    return;
-  }
-  acc.guids.set(k, { key: k, value, count: (acc.guids.get(k)?.count || 0) + 1 });
+  into.set(k, { value, count: (into.get(k)?.count || 0) + 1 });
 }
 
 // The record ids a filter's right side names literally, each with the caption it is shown by.

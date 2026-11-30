@@ -89,7 +89,8 @@ export function runDashboardWidgetChecks({ check, runMigrate, FIX, sectionManife
   const rightsIssues = provenanceIssues(earlierDecisions).filter((x) => /access rights/.test(x.problem));
   check("dashboard rights: an orchestrator entry that drops access rights is a provenance problem; the user's answers and other orchestrator choices are not",
     () => rightsIssues.length === 1 && rightsIssues[0].key === "D20" && /is the user's to decide/.test(rightsIssues[0].problem)
-      && provenanceIssues(parseDecisionRecords("## D1 — x\n- Decided by: orchestrator\n- Decision: The list filters by account.\n")).length === 0,
+      && provenanceIssues(parseDecisionRecords("## D1 — x\n- Decided by: orchestrator\n- Decision: The list filters by account.\n")).length === 0
+      && provenanceIssues(parseDecisionRecords("## D1 — x\n- Decided by: orchestrator\n- Decision: No permission to edit the source package; saved into UsrWork.\n")).length === 0,
     () => rightsIssues);
 
   // AC-4: a later run reads the earlier run's decision.
@@ -101,7 +102,8 @@ export function runDashboardWidgetChecks({ check, runMigrate, FIX, sectionManife
     const runs = readEarlierRuns(own);
     check("earlier runs: the folders beside the run's own are read, the run's own folder is not",
       () => runs.map((r) => r.name).join() === "migration-RecordPage" && runs[0].decisions.length === 4
-        && runs[0].captions.some((c) => c.page === "UsrSubscription_FormPage" && c.value === "Usage limits"),
+        && [...(runs[0].captions.get("usage limits") || [])].join() === "UsrSubscription_FormPage"
+        && [...(runs[0].captions.get("partner apps - arr") || [])].join() === "UsrSubscription_FormPage",
       () => runs);
     const asked = earlierRunQuestions(DASHBOARDS, runs, ["list"]);
     check("earlier runs: one question per earlier folder lists each dashboard it decided, where, and what this plan does",
@@ -113,8 +115,8 @@ export function runDashboardWidgetChecks({ check, runMigrate, FIX, sectionManife
     check("earlier runs: a caption is matched as a whole phrase with its case — \"Limits\" is not \"Usage limits\", \"Partner apps\" is not \"Partner apps - ARR\"",
       () => !/"Limits"/.test(asked[0].question) && !/"Partner apps" \(/.test(asked[0].question), () => asked[0].question);
     check("earlier runs: a dashboard named by its id in an entry about dashboards is found; a folder with nothing to read raises nothing",
-      () => earlierRunQuestions([{ id: "ABC-1", caption: "Zz" }], [{ name: "r", decisions: [{ id: "D1", title: "Dashboards", text: "move abc-1 later" }], captions: [] }]).length === 1
-        && earlierRunQuestions(DASHBOARDS, [{ name: "r", decisions: [], captions: [] }]).length === 0
+      () => earlierRunQuestions([{ id: "ABC-1", caption: "Zz" }], [{ name: "r", decisions: [{ id: "D1", text: "Dashboards\nmove abc-1 later" }], captions: new Map() }]).length === 1
+        && earlierRunQuestions(DASHBOARDS, [{ name: "r", decisions: [], captions: new Map() }]).length === 0
         && readEarlierRuns(null).length === 0);
 
     // THE GOLDEN: the section plan beside the record-page run stops on both questions, and the answers close them.

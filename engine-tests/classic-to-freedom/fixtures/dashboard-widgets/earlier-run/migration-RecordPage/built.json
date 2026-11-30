@@ -6,9 +6,11 @@
       "parentSchemaName": "PageWithTabsFreedomTemplate",
       "viewConfig": [],
       "resources": {
-        "UsageLimitsDashboardTab_caption": { "en-US": "Usage limits" },
-        "PartnerAppsArrDashboardTab_caption": { "en-US": "Partner apps - ARR" },
-        "LicensesWithTokensMetric_title": "Licenses with tokens"
+        "strings": {
+          "UsageLimitsDashboardTab_caption": { "en-US": "Usage limits", "uk-UA": "Ліміти використання" },
+          "PartnerAppsArrDashboardTab_caption": { "en-US": "Partner apps - ARR" },
+          "LicensesWithTokensMetric_title": { "en-US": "Licenses with tokens" }
+        }
       }
     },
     "child:UsrLimitInSubscription": false

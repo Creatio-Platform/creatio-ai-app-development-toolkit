@@ -11,16 +11,18 @@
 // Nothing here is a guess the user has to undo: a match only asks the question, and the answer is the user's.
 import fs from "node:fs";
 import path from "node:path";
-import { readDecisions, readDecisionTexts } from "./report.mjs";
-import { EARLIER_RUN_PREFIX } from "./plan-questions.mjs";
+import { readDecisionLog } from "./directives.mjs";
+import { builtStringsOf, reEsc } from "./designspec.mjs";
+import { EARLIER_RUN_PREFIX, dashboardLabel } from "./plan-questions.mjs";
 
 const SPEAKS_OF_DASHBOARDS = /dashboard|дашборд|панел[ьіи]|pulpit/i;
 const RESOURCE_VALUE_CAP = 200;
+// The `decisions.md` lines an entry is matched on: its question, the user's words and what was decided.
+const ENTRY_FIELDS = ["asked", "quote", "decision"];
 
-// The migration folders beside `migrationDir` that hold a `decisions.md` or a `built.json`, in name order, each with
-// what it decided: `{ name, decisions: [{ id, title, text }], captions: [{ page, value }] }`. Empty when the folder has
-// no readable parent. A file that cannot be read or parsed contributes nothing: the question is then not raised for
-// it, the same as for a folder that never decided the dashboard.
+// The migration folders beside `migrationDir`, in name order, each with what it decided:
+// `{ name, decisions: [{ id, text }], captions: Map<lower-cased caption, Set<page>> }`. A folder with neither a
+// readable `decisions.md` nor a readable `built.json` is left out: it decided nothing this run can see.
 export function readEarlierRuns(migrationDir) {
   if (!migrationDir) return [];
   const own = path.resolve(migrationDir);
@@ -28,73 +30,62 @@ export function readEarlierRuns(migrationDir) {
   let names;
   try { names = fs.readdirSync(parent, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).sort(); }
   catch { return []; }
-  const runs = [];
-  for (const name of names) {
-    const dir = path.join(parent, name);
-    if (dir === own) continue;
-    const hasDecisions = fs.existsSync(path.join(dir, "decisions.md"));
-    const hasBuilt = fs.existsSync(path.join(dir, "built.json"));
-    if (!hasDecisions && !hasBuilt) continue;
-    runs.push({ name, decisions: hasDecisions ? decisionEntries(dir) : [], captions: hasBuilt ? builtCaptions(dir) : [] });
-  }
-  return runs;
+  return names.filter((name) => path.join(parent, name) !== own)
+    .map((name) => ({ name, decisions: decisionEntries(path.join(parent, name)), captions: builtCaptions(path.join(parent, name)) }))
+    .filter((run) => run.decisions.length || run.captions.size);
 }
 
 function decisionEntries(dir) {
-  const titles = readDecisions(dir);
-  const texts = readDecisionTexts(dir);
-  return [...titles.keys()].filter((id) => /^D\d+$/.test(id))
-    .map((id) => ({ id, title: titles.get(id) || "", text: texts.get(id) || "" }));
+  let log;
+  try { log = readDecisionLog(dir); } catch { return []; }
+  return log.records.map((r) => ({ id: r.id, text: [r.title, ...ENTRY_FIELDS.map((f) => r.fields[f] || "")].join("\n") }));
 }
 
-// Every resource string value of every page `built.json` records: `{ page, value }`, the page named by its schema.
+// Every resource string of every page `built.json` records, in every culture, keyed by its lower-cased text, with
+// the pages (named by their schema) that carry it.
 function builtCaptions(dir) {
+  const out = new Map();
   let built;
   try { built = JSON.parse(fs.readFileSync(path.join(dir, "built.json"), "utf8").replace(/^\uFEFF/, "")); }
-  catch { return []; }
+  catch { return out; }
   const pages = built?.pages && typeof built.pages === "object" ? built.pages : {};
-  const out = [];
   for (const [key, entry] of Object.entries(pages)) {
-    if (!entry || typeof entry !== "object" || !entry.resources || typeof entry.resources !== "object") continue;
-    const page = typeof entry.schemaName === "string" && entry.schemaName ? entry.schemaName : key;
-    for (const value of Object.values(entry.resources)) {
-      for (const text of resourceTexts(value)) out.push({ page, value: text });
+    const page = typeof entry?.schemaName === "string" && entry.schemaName ? entry.schemaName : key;
+    for (const cultures of Object.values(builtStringsOf(entry) || {})) {
+      for (const text of Object.values(cultures)) {
+        if (typeof text !== "string" || text.length > RESOURCE_VALUE_CAP) continue;
+        const k = text.trim().toLowerCase();
+        if (!out.has(k)) out.set(k, new Set());
+        out.get(k).add(page);
+      }
     }
   }
   return out;
 }
-// A resource is a string, or one string per culture.
-function resourceTexts(value) {
-  if (typeof value === "string") return value.length <= RESOURCE_VALUE_CAP ? [value] : [];
-  if (!value || typeof value !== "object") return [];
-  return Object.values(value).filter((v) => typeof v === "string" && v.length <= RESOURCE_VALUE_CAP);
+
+// How one dashboard is looked for, built once per plan: its id, its caption as a whole phrase with its case (so the
+// dashboard "Limits" is not found in a sentence about "limits"), and the longer captions of the plan that hold it (so
+// "Partner apps" is not found inside the dashboard "Partner apps - ARR").
+function matcherOf(d, captions) {
+  const caption = typeof d.caption === "string" ? d.caption.trim() : "";
+  return {
+    id: String(d.id || "").trim().toLowerCase(),
+    caption,
+    phrase: caption ? new RegExp(String.raw`(?:^|[^\p{L}\p{N}])${reEsc(caption)}(?=$|[^\p{L}\p{N}])`, "u") : null,
+    longer: captions.filter((c) => c.length > caption.length && c.includes(caption)),
+  };
 }
 
-const normal = (s) => String(s).trim().toLowerCase();
-const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-// The caption as a whole phrase: not inside a longer word. Case is kept, so the dashboard "Limits" is not found in a
-// sentence about "limits".
-const namesCaption = (text, caption) => new RegExp(`(?:^|[^\\p{L}\\p{N}])${escapeRe(caption)}(?=$|[^\\p{L}\\p{N}])`, "u").test(text);
-
-const captionOf = (d) => (typeof d.caption === "string" ? d.caption.trim() : "");
-// The text with every longer caption that holds this one blanked out, so "Partner apps" is not found inside the
-// dashboard "Partner apps - ARR".
-function withoutLonger(text, caption, captions) {
-  return captions.filter((c) => c.length > caption.length && c.includes(caption))
-    .reduce((t, c) => t.replaceAll(c, " "), text);
+function namedIn(text, m) {
+  if (!SPEAKS_OF_DASHBOARDS.test(text)) return false;
+  if (m.id && text.toLowerCase().includes(m.id)) return true;
+  return !!m.phrase && m.phrase.test(m.longer.reduce((t, c) => t.replaceAll(c, " "), text));
 }
 
-// Where one earlier run decided one dashboard: the decision ids and the pages it built, or null. `captions` are the
-// captions of every dashboard this run plans.
-function evidenceFor(run, d, captions) {
-  const caption = captionOf(d);
-  const id = normal(d.id || "");
-  const decisions = run.decisions.filter((e) => {
-    const text = withoutLonger(`${e.title}\n${e.text}`, caption, captions);
-    if (!SPEAKS_OF_DASHBOARDS.test(text)) return false;
-    return (id && text.toLowerCase().includes(id)) || (caption && namesCaption(text, caption));
-  }).map((e) => e.id);
-  const pages = caption ? [...new Set(run.captions.filter((c) => normal(c.value) === normal(caption)).map((c) => c.page))] : [];
+// Where one earlier run decided one dashboard: the decision ids and the pages it built, or null.
+function evidenceFor(run, m) {
+  const decisions = run.decisions.filter((e) => namedIn(e.text, m)).map((e) => e.id);
+  const pages = m.caption ? [...(run.captions.get(m.caption.toLowerCase()) || [])] : [];
   return decisions.length || pages.length ? { decisions, pages } : null;
 }
 
@@ -104,18 +95,19 @@ function plannedFate(d) {
   return "moves to the section's Freedom list page";
 }
 
-// One question per earlier run that decided any of `items` (`signals.dashboards.items`), listing each dashboard with
-// where that run decided it and what this plan does with it.
-export function earlierRunQuestions(items, runs, pageKeys = []) {
-  const dashboards = (Array.isArray(items) ? items : []).filter((d) => d && typeof d === "object" && (d.id || d.caption));
-  const captions = dashboards.map(captionOf).filter(Boolean);
+// One question per earlier run that decided any of `dashboards` (`signals.dashboards.items`), listing each dashboard
+// with where that run decided it and what this plan does with it.
+export function earlierRunQuestions(dashboards, runs, pageKeys = []) {
+  const items = (Array.isArray(dashboards) ? dashboards : []).filter((d) => dashboardLabel(d));
+  const captions = items.map((d) => (typeof d.caption === "string" ? d.caption.trim() : "")).filter(Boolean);
+  const matchers = items.map((d) => ({ d, m: matcherOf(d, captions) }));
   const out = [];
   for (const run of Array.isArray(runs) ? runs : []) {
-    const hits = dashboards.map((d) => ({ d, ev: evidenceFor(run, d, captions) })).filter((h) => h.ev);
+    const hits = matchers.map(({ d, m }) => ({ d, ev: evidenceFor(run, m) })).filter((h) => h.ev);
     if (!hits.length) continue;
     const lines = hits.map(({ d, ev }) => {
       const where = [...ev.decisions, ...ev.pages.map((p) => `built on ${p}`)].join(", ");
-      return `"${d.caption || d.id}" (${where}; this plan: ${plannedFate(d)})`;
+      return `"${dashboardLabel(d)}" (${where}; this plan: ${plannedFate(d)})`;
     });
     out.push({ id: `${EARLIER_RUN_PREFIX}${run.name}`, kind: "earlier-run", pages: pageKeys,
       question: `The migration in "${run.name}" already decided ${hits.length} of these dashboards: ${lines.join("; ")}. Keep what that migration decided and built, or replace it with this plan — and if you replace it, what happens to what it built?` });

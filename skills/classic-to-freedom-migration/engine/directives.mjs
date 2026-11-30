@@ -403,7 +403,7 @@ function premiseIssues(r) {
 // choice on its own, also not when the user delegated "the minor points": an entry the orchestrator decided whose
 // title or decision speaks about access rights is a problem until the user answers it (a plan question of kind
 // `access-rights`, recorded as their own answer).
-const SPEAKS_OF_RIGHTS = /\baccess rights?\b|\b(?:read|view|edit|record|dashboard|operation)[- ]rights?\b|\bpermissions?\b|права доступ|прав(?:а|о) на|uprawnie|prawa dost/i;
+const SPEAKS_OF_RIGHTS = /\baccess rights?\b|\b(?:read|view|record|dashboard)[- ]rights?\b|права доступ|uprawnienia dost|prawa dost/i;
 function rightsIssues(r) {
   const f = r.fields;
   if (f.decidedBy !== DECIDED_BY_ORCHESTRATOR || !SPEAKS_OF_RIGHTS.test(`${r.title}\n${f.decision || ""}`)) return [];

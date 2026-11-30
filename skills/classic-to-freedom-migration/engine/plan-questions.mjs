@@ -52,15 +52,22 @@ export function dataOnOpenQuestion(page) {
   return { id: `${DATA_ON_OPEN_PREFIX}${page.pageKey}`, kind: "data-on-open", question, pages: [page.pageKey] };
 }
 
+// How a `signals.dashboards` item is named in a question: its caption, else its id; empty for an item that is not
+// an object or carries neither.
+export function dashboardLabel(d) {
+  if (!d || typeof d !== "object") return "";
+  return blank(d.caption) ? String(d.id || "").trim() : d.caption.trim();
+}
+
 // The access-rights question of every Classic dashboard the run moves whose rights limit who sees it. `items` is
 // `signals.dashboards.items`; `rights` is who the Classic dashboard is shown to, in the user's terms ("Finance
 // managers only"), and `true` when discovery found rights but could not name the audience. A dashboard left behind
 // (`skip`) keeps its Classic rights, so it raises nothing.
 export function dashboardRightsQuestions(items, pageKeys = []) {
-  return (Array.isArray(items) ? items : []).filter((d) => d && typeof d === "object" && !d.skip && !blank(String(d.id || ""))
+  return (Array.isArray(items) ? items : []).filter((d) => dashboardLabel(d) && !d.skip && !blank(String(d.id || ""))
     && (d.rights === true || !blank(d.rights)))
     .map((d) => {
-      const caption = blank(d.caption) ? d.id : d.caption.trim();
+      const caption = dashboardLabel(d);
       const who = d.rights === true ? "only the users and roles its access rights name" : d.rights.trim();
       return { id: `${DASHBOARD_RIGHTS_PREFIX}${String(d.id).trim()}`, kind: "access-rights", pages: pageKeys,
         question: `In Classic the dashboard "${caption}" is shown to ${who}. A Freedom dashboard is shown to everyone who can open its page. Keep the Classic audience (rights on the dashboard, or the dashboard hidden from everyone else), or show it to everyone who can open the page?` };

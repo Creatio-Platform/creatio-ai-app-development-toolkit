@@ -5175,8 +5175,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   // cut, the read plan and `--verify` close the same rule attributes the plan run did.
   const runOpts = () => checklistOpts(manifest, { decisionRecords });
   const taskOpts = () => ({ ...runOpts(), decisions, decisionTexts });
-  // The migration folders beside this one, for the dashboards an earlier run already decided (earlier-runs.mjs).
-  const earlierRuns = decisionsFolder ? readEarlierRuns(decisionsFolder) : [];
+  // The migration folders beside this one, for the dashboards an earlier run already decided (earlier-runs.mjs). Read
+  // only where the plan's questions are a gap and the section has dashboards.
+  const earlierRuns = (planMode || tasksMode) && manifest.signals?.dashboards?.present ? readEarlierRuns(decisionsFolder) : [];
   try { result = runMigration(manifest, { baseDir: fromFile ? path.dirname(path.resolve(arg)) : process.cwd(), decisions, decisionRecords, earlierRuns, decisionsOptional: !planMode && !tasksMode }); }
   catch (e) { fail(e.message); } // e.g. a schema `file` that does not exist
   // `--plan` ⇒ the whole plan skeleton; `--spec` ⇒ the design spec alone; default ⇒ full JSON.

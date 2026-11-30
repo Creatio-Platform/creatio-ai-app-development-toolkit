@@ -6330,7 +6330,7 @@ function resolveRowKinds(r, ctxFor, key) {
 }
 // The built page's strings as `{ key: { culture: text } }`: get-page's `resources.strings`, and a flat
 // `{ key: text }` read as en-US. Null when the payload carries no `resources`.
-function builtStringsOf(page) {
+export function builtStringsOf(page) {
   const res = entryObject(page)?.resources;
   if (!res || typeof res !== "object") return null;
   const out = {};
