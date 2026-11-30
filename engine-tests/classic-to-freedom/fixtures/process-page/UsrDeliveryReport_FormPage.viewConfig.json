@@ -1,0 +1,20 @@
+[
+  { "name": "SaveButton", "type": "crt.Button", "visible": false, "clicked": { "request": "crt.SaveRecordRequest" } },
+  { "name": "CancelButton", "type": "crt.Button", "visible": false, "clicked": { "request": "crt.CancelRecordChangesRequest" } },
+  { "name": "CloseButton", "type": "crt.Button", "visible": true },
+  { "name": "BackButton", "type": "crt.Button", "clicked": { "request": "crt.ClosePageRequest" } },
+  { "name": "Order", "type": "crt.ComboBox", "control": "$UsrOrderParam", "readonly": true },
+  {
+    "name": "ProductsList",
+    "type": "crt.DataGrid",
+    "items": "$ProductsList",
+    "features": {
+      "rows": { "selection": { "enable": true, "multiple": true } },
+      "editable": { "enable": true, "itemsCreation": false, "floatingEditPanel": false }
+    },
+    "columns": [
+      { "id": "ProductsList_StartDate", "code": "ProductsListDS_UsrStartDate", "path": "UsrStartDate", "caption": "Start date", "dataValueType": 8 },
+      { "id": "ProductsList_LimitPerYear", "code": "ProductsListDS_UsrLimitPerYear", "path": "UsrLimitPerYear", "caption": "Limit per year", "dataValueType": 4 }
+    ]
+  }
+]

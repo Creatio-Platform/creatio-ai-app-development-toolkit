@@ -12,13 +12,19 @@
 // A question with no answer is OPEN, and an open question is a plan gap: the plan is not approvable until it is
 // asked and answered.
 //
-// The engine adds two questions by itself. Every page that writes data when it opens (`dataWritingPages`) gets
-// `data-on-open:<pageKey>`, because a browser check that opens it as a new record changes the stand. In the
-// section-host mode every existing section record of the object (`sectionHost.sectionRecords`) gets
-// `section-record:<id>`, because re-pointing a record another package owns changes that package's menu entry. The
-// manifest answers each with `{ "id": "<id>", "answer": "D<N>" }`; kind and question are the engine's. A
-// `section-record:<id>` answer also records the option the user chose, `"choice": "new" | "reuse"`: the D<N> proves who
-// answered, the choice is what the build reads, so the record is re-pointed only on `reuse`.
+// The engine adds questions by itself, and the manifest answers each with `{ "id": "<its id>", "answer": "D<N>" }`;
+// kind and question are the engine's:
+//   - `data-on-open:<pageKey>` — every page that writes data when it opens (`dataWritingPages`), because a browser
+//     check that opens it as a new record changes the stand;
+//   - `dashboard-rights:<dashboard id>` — every Classic dashboard the run moves whose access rights limit who sees it
+//     (`signals.dashboards.items[].rights`), because the Freedom dashboard shows to everyone who opens its page unless
+//     the user decides otherwise;
+//   - `earlier-run:<migration folder>` — the dashboards an earlier migration of the same application already decided
+//     (earlier-runs.mjs), because a second answer must not overrule the first without the user seeing both;
+//   - `section-record:<id>` — in the section-host mode, every existing section record of the object
+//     (`sectionHost.sectionRecords`), because re-pointing a record another package owns changes that package's menu
+//     entry. Its answer also records the option the user chose, `"choice": "new" | "reuse"`: the D<N> proves who
+//     answered, the choice is what the build reads, so the record is re-pointed only on `reuse`.
 import { blank, userDecision, decisionRefProblem, DECISION_ID } from "./directives.mjs";
 
 export const PLAN_QUESTION_KINDS = Object.freeze({
@@ -26,17 +32,23 @@ export const PLAN_QUESTION_KINDS = Object.freeze({
   "outside-package": "Change outside the target package",
   "object-wide": "Change to the whole object",
   "data-on-open": "Data written when the page opens",
+  "access-rights": "Who may see it (access rights)",
+  "earlier-run": "Decided by an earlier migration",
   "section-record": "Existing section record",
 });
 export const DATA_ON_OPEN_PREFIX = "data-on-open:";
+export const DASHBOARD_RIGHTS_PREFIX = "dashboard-rights:";
+export const EARLIER_RUN_PREFIX = "earlier-run:";
 export const SECTION_RECORD_PREFIX = "section-record:";
 // The options of a `section-record` question, as the plan names them.
 export const SECTION_RECORD_CHOICES = Object.freeze({ new: "a new section record", reuse: "re-point this record" });
-// The prefixes of the questions only the engine raises, each with what an entry under it names when the engine
-// raised no such question.
-const ENGINE_PREFIXES = new Map([
-  [DATA_ON_OPEN_PREFIX, "no page that writes data when opened — the engine raises this question itself, for each such page"],
-  [SECTION_RECORD_PREFIX, "no section record in `placement.sectionHost.sectionRecords` — the engine raises this question itself, for each such record"],
+// The ids only the engine raises: a manifest entry under one of these prefixes answers the engine's question and
+// cannot add one of its own.
+const ENGINE_PREFIXES = Object.freeze([
+  { prefix: DATA_ON_OPEN_PREFIX, what: "page that writes data when opened", raisedFor: "each such page" },
+  { prefix: DASHBOARD_RIGHTS_PREFIX, what: "dashboard the run moves with access rights recorded in `signals.dashboards`", raisedFor: "each such dashboard" },
+  { prefix: EARLIER_RUN_PREFIX, what: "earlier migration folder that decided one of this run's dashboards", raisedFor: "each such folder" },
+  { prefix: SECTION_RECORD_PREFIX, what: "section record in `placement.sectionHost.sectionRecords`", raisedFor: "each such record" },
 ]);
 
 // The question the engine raises for one page that writes data when it opens. `page` is a `dataWritingPages` entry.
@@ -63,6 +75,28 @@ export function sectionRecordQuestion(record, host = {}) {
   return { id: `${SECTION_RECORD_PREFIX}${record.id}`, kind: "section-record", question, pages: ["section"] };
 }
 
+// How a `signals.dashboards` item is named in a question: its caption, else its id; empty for an item that is not
+// an object or carries neither.
+export function dashboardLabel(d) {
+  if (!d || typeof d !== "object") return "";
+  return blank(d.caption) ? String(d.id || "").trim() : d.caption.trim();
+}
+
+// The access-rights question of every Classic dashboard the run moves whose rights limit who sees it. `items` is
+// `signals.dashboards.items`; `rights` is who the Classic dashboard is shown to, in the user's terms ("Finance
+// managers only"), and `true` when discovery found rights but could not name the audience. A dashboard left behind
+// (`skip`) keeps its Classic rights, so it raises nothing.
+export function dashboardRightsQuestions(items, pageKeys = []) {
+  return (Array.isArray(items) ? items : []).filter((d) => dashboardLabel(d) && !d.skip && !blank(String(d.id || ""))
+    && (d.rights === true || !blank(d.rights)))
+    .map((d) => {
+      const caption = dashboardLabel(d);
+      const who = d.rights === true ? "only the users and roles its access rights name" : d.rights.trim();
+      return { id: `${DASHBOARD_RIGHTS_PREFIX}${String(d.id).trim()}`, kind: "access-rights", pages: pageKeys,
+        question: `In Classic the dashboard "${caption}" is shown to ${who}. A Freedom dashboard is shown to everyone who can open its page. Keep the Classic audience (rights on the dashboard, or the dashboard hidden from everyone else), or show it to everyone who can open the page?` };
+    });
+}
+
 // Every plan question with its answer, and the problems that keep an entry from standing.
 //   entries — `manifest.planQuestions` as written (undefined when the manifest has none)
 //   derived — the questions the engine raises (`dataOnOpenQuestion` per page)
@@ -79,7 +113,7 @@ export function planQuestionsOf({ entries, derived = [], opts = {} } = {}) {
   if (entries !== undefined && !Array.isArray(entries)) issues.push({ key: "planQuestions", problem: "must be a list of questions" });
   for (const [i, e] of (Array.isArray(entries) ? entries : []).entries()) {
     const key = e && typeof e === "object" && !blank(e.id) ? e.id.trim() : `planQuestions[${i}]`;
-    const problems = entryProblems(e, key, engineIds.has(key), seen);
+    const problems = keyedEntryProblems(e, key, engineIds, seen);
     seen.add(key);
     if (problems.length) { issues.push(...problems.map((problem) => ({ key, problem }))); continue; }
     byId.set(key, mergedQuestion(key, e, byId.get(key)));
@@ -94,6 +128,23 @@ export function planQuestionsOf({ entries, derived = [], opts = {} } = {}) {
   const open = opts.decisionsOptional ? [] : questions.filter((q) => !q.answer && !invalid.has(q.id)).map((q) => q.id);
   return { questions, open, issues };
 }
+// The problems of one entry: an answer to an earlier-run question whose evidence key moved names the question asked
+// now; any other entry is checked by its own rules.
+function keyedEntryProblems(e, key, engineIds, seen) {
+  const replacement = !engineIds.has(key) && replacedBy(key, engineIds);
+  if (replacement) {
+    return [`answers the question as it stood before that migration's evidence changed — ask \`${replacement}\` and record the answer under that id`];
+  }
+  return entryProblems(e, key, engineIds.has(key), seen);
+}
+// The engine's `earlier-run:<folder>@<key>` question for the folder an answered entry names under another evidence
+// key, or null.
+function replacedBy(key, engineIds) {
+  if (!key.startsWith(EARLIER_RUN_PREFIX) || !key.includes("@")) return null;
+  const folder = key.slice(0, key.indexOf("@") + 1);
+  return [...engineIds].find((id) => id.startsWith(folder)) || null;
+}
+
 // One manifest entry as a question: the engine's own question (`base`) keeps its kind, text and pages, and the
 // entry adds its answer.
 function mergedQuestion(key, e, base) {
@@ -119,8 +170,10 @@ function entryProblems(e, key, engineRaised, seen) {
   if (!e || typeof e !== "object" || Array.isArray(e)) return ["must be an object with an `id`"];
   if (blank(e.id)) return ["needs an `id`"];
   if (seen.has(key)) return ["is listed twice — keep one entry per question"];
-  const prefix = [...ENGINE_PREFIXES.keys()].find((x) => key.startsWith(x));
-  if (prefix && !engineRaised) return [`names \`${key.slice(prefix.length)}\`, which is ${ENGINE_PREFIXES.get(prefix)}`];
+  const own = ENGINE_PREFIXES.find((x) => key.startsWith(x.prefix));
+  if (own && !engineRaised) {
+    return [`names \`${key.slice(own.prefix.length)}\`, which is no ${own.what} — the engine raises this question itself, for ${own.raisedFor}`];
+  }
   const out = [];
   if (!blank(e.answer) && !DECISION_ID.test(e.answer.trim())) out.push(`\`answer\` must be a D<N> recorded in decisions.md (got \`${e.answer}\`)`);
   if (e.pages !== undefined && !Array.isArray(e.pages)) out.push("`pages` must be a list of page keys");

@@ -55,8 +55,10 @@ export function parseDirectiveRowId(deliverableId) {
 }
 
 // The provenance field each label maps to. Labels are matched case-insensitively, so `Decided By:` and
-// `decided by:` are the same field; any other `- Label:` line under the heading (Decision, Rationale, Approved by,
-// Plan version, Affects) is the entry's own prose and is not read here.
+// `decided by:` are the same field. `Decision:` is no provenance field: its text is kept on the record as
+// `decision`, to tell what an orchestrator's choice changes (see `rightsIssues`). Any other `- Label:` line under the
+// heading (Rationale, Approved by, Plan version, Affects) is the entry's own prose and is not read here.
+const DECISION_LABEL = "decision";
 const FIELD_OF = new Map([
   ["kind", "kind"],
   ["decided by", "decidedBy"],
@@ -160,6 +162,7 @@ function readEntryLine(log, line) {
   if (approval) log.entry.add(approval);
   if (!log.cur) return;
   const f = fieldLine(line);
+  if (f?.label.toLowerCase() === DECISION_LABEL && log.cur.decision === undefined) log.cur.decision = f.value;
   const field = f && FIELD_OF.get(f.label.toLowerCase());
   if (field && !(field in log.cur.fields)) log.cur.fields[field] = cleanValue(field, f.value);
 }
@@ -396,10 +399,56 @@ function premiseIssues(r) {
     + " comes from (a `reads/` file, a schema and member, a `customizations-*` section); a judge checks the statement against it"];
 }
 
+// WHO MAY SEE IT IS THE USER'S CALL. Access rights decide who sees a dashboard, a list or a record; dropping or
+// changing them on the way to Freedom shows data to people Classic kept it from. The orchestrator may not make that
+// choice on its own, also not when the user delegated "the minor points": an entry the orchestrator decided whose
+// title or decision drops or changes who may see something is a problem until the user answers it (a plan question
+// of kind `access-rights`, recorded as their own answer). An entry that only mentions rights ("relies on the object's
+// record rights; nothing changes") is no change.
+const SPEAKS_OF_RIGHTS = [
+  /\b(?:access|read|view|record|dashboard)[- ]rights?\b/i,
+  /\bpermissions? to (?:see|view|read)\b/i,
+  /\baudience\b/i,
+  /прав[аио]? доступ|uprawnie\S* dost|prawa dost/i,
+];
+// "no" / "without", then at most "any" and a "per-…" word, then an optional kind of right, then the rights:
+// "no per-dashboard access rights", "without any rights" — never "no new rights", where another word comes between.
+const NEGATIONS = new Set(["no", "without"]);
+const RIGHT_KINDS = new Set(["access", "read", "view", "record", "dashboard"]);
+const RIGHT_WORDS = new Set(["right", "rights", "permission", "permissions"]);
+function deniesRights(text) {
+  const words = text.toLowerCase().split(/[^a-z-]+/);
+  return words.some((w, i) => NEGATIONS.has(w) && rightsFollow(words, i + 1));
+}
+function rightsFollow(words, at) {
+  let i = at;
+  if (words[i] === "any") i++;
+  if (words[i]?.startsWith("per-")) i++;
+  if (RIGHT_KINDS.has(words[i])) i++;
+  return RIGHT_WORDS.has(words[i]);
+}
+// The wording of a change: "no" / "without" right before the rights it drops ("no per-dashboard access rights", not
+// "no new rights are needed"), a word that drops or widens shortly before what it drops, or the audience made everyone.
+const CHANGES_RIGHTS = [
+  { test: deniesRights },
+  /\b(?:lose|loses|lost)\b[^.;\n]{0,40}(?:rights?|permissions?|audience)/i,
+  /\b(?:drop|remov|ignor|loosen|widen)\w*\b[^.;\n]{0,40}(?:rights?|permissions?|audience)/i,
+  /\b(?:visible|shown|available) to (?:all|everyone|every user|anyone)\b/i,
+  /\beveryone (?:who|that) can open\b/i,
+  /без прав|bez uprawnie/i,
+];
+function rightsIssues(r) {
+  const f = r.fields;
+  const text = `${r.title}\n${r.decision || ""}`;
+  if (f.decidedBy !== DECIDED_BY_ORCHESTRATOR || !SPEAKS_OF_RIGHTS.some((re) => re.test(text)) || !CHANGES_RIGHTS.some((re) => re.test(text))) return [];
+  return ["is the orchestrator's choice about access rights — who may see or change something is the user's to decide:"
+    + " ask it (a plan question of kind `access-rights`) and record their answer with `Decided by: user` and the `Quote:` of their words"];
+}
+
 // Every provenance problem as `{ key, problem }`, keyed by the entry's D<N>. `pageKeys` is the list of page keys
 // the plan publishes; without it a directive's scope is checked for presence only.
 export function provenanceIssues(records, pageKeys = null) {
   return (records || []).flatMap((r) => [...fieldIssues(r), ...userWordsIssues(r), ...directiveIssues(r, pageKeys), ...answerLineIssues(r),
-    ...planQuestionIssues(r), ...premiseIssues(r)]
+    ...planQuestionIssues(r), ...premiseIssues(r), ...rightsIssues(r)]
     .map((problem) => ({ key: r.id, problem })));
 }

@@ -10,6 +10,7 @@ import { runWritesOnOpenChecks } from "./run-mapper-writes-on-open.mjs";
 import { runCounterOnOpenChecks } from "./run-mapper-counter-on-open.mjs";
 import { runPlanQuestionChecks } from "./run-mapper-plan-questions.mjs";
 import { runSectionHostChecks } from "./run-mapper-section-host.mjs";
+import { runDashboardWidgetChecks } from "./run-mapper-dashboard-widgets.mjs";
 import { runModuleDepChecks } from "./run-mapper-module-deps.mjs";
 import { runModuleClosureChecks } from "./run-mapper-module-closure.mjs";
 import { runModuleReexportChecks } from "./run-mapper-module-reexports.mjs";
@@ -10772,6 +10773,8 @@ runWritesOnOpenChecks({ check, runMigration, checklistOpts, CLEAN_SEED, FULL_PLA
 runCounterOnOpenChecks({ check, runMigration, checklistOpts, CLEAN_SEED, FULL_PLANMETA, FULL_SIGNALS, FIX });
 runPlanQuestionChecks({ check, runMigration, runMigrate, CLEAN_SEED, FULL_PLANMETA, FULL_PLACEMENT, FULL_CONVENTIONS, FIX });
 runSectionHostChecks({ check, runMigration, runMigrate, checklistOpts, CLEAN_SEED, FULL_SIGNALS, FULL_CONVENTIONS, FIX });
+runDashboardWidgetChecks({ check, runMigrate, FIX,
+  sectionManifest: (signals, planQuestions) => ({ ...placementBase, placement: FULL_PLACEMENT, signals, ...(planQuestions ? { planQuestions } : {}) }) });
 runModuleDepChecks({ check, verifyCtx, resolveVk, FIX });
 runModuleClosureChecks({ check, verifyCtx, resolveVk, FIX });
 runModuleReexportChecks({ check, verifyCtx, resolveVk, FIX });

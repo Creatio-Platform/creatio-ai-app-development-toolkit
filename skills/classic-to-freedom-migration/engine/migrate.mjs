@@ -69,8 +69,9 @@ import { renderDesignSpec, renderPlan, renderChecklist, renderVerify, countFormF
   boundaryChild, MEMBER_WORKLIST_KINDS, isNestedFold, withheldFeatureStatus, withheldPageKey, statusKey, STATUS_WONT_DO, STATUS_BUILD, STATUS_BUILT_ELSEWHERE, RULE_ATTR_PREFIX, ruleAttrId, STATUS_ISSUE, engineStatusReason,
   reconcilesExisting, EXISTING_SECTION_MODE, SECTION_HOST_MODE, reusesCard,
   freedomRowActionsToDrop, publishedPageKeys, reEsc, SUMMARIES_KIND, dataWritingPages, mixedNavigationDecisions,
-  DETAIL_FEATURE_KIND, detailFeatureItem, detailFeatureQuestions, detailLabel } from "./designspec.mjs";
-import { planQuestionsOf, dataOnOpenQuestion, sectionRecordQuestion, SECTION_RECORD_PREFIX, planQuestionAnswers, withoutAnswers } from "./plan-questions.mjs";
+  DETAIL_FEATURE_KIND, detailFeatureItem, detailFeatureQuestions, detailLabel, LIST_PAGE_KEY } from "./designspec.mjs";
+import { planQuestionsOf, dataOnOpenQuestion, dashboardRightsQuestions, sectionRecordQuestion, SECTION_RECORD_PREFIX, planQuestionAnswers, withoutAnswers } from "./plan-questions.mjs";
+import { readEarlierRuns, earlierRunQuestions, unreadEarlierRunQuestions } from "./earlier-runs.mjs";
 import { blank, readDecisionRecords, directivesOf, provenanceIssues, provenanceById, userDecision, directiveCovers, closedRuleAttributes, decisionRefProblem, approvedObjectWide, premisesOf } from "./directives.mjs";
 import { syncTaskDir, syncRepairDir, freezeSplit, startTask, addTasks, DECL_SHAPE, renderProgress,
   REPAIR_ROUND_CAP, TASK_INDEX_FILE, attentionSummary, dispatchAudit, readTaskDir, notBuiltOpenItems,
@@ -85,7 +86,7 @@ import { readPlan, renderReadPlan, writeReadIndex, ensureRecordFiles, recordFile
 import { assembleBuilt, writeBuilt, problemLines, problemBanner, BUILT_FILE, VERIFY_FILE, REPORT_FILE, GUID_RE } from "./assemble.mjs";
 import { renderFinalReport, readDecisions, readDecisionTexts, unexercisedNote, browserAnswerUnreadNote } from "./report.mjs";
 import { conventionFacts, recordIdsUsed } from "./conventions.mjs";
-import { processTemplateOf, processTemplateOfManifest, recordProcessTemplate, processPageInfo, processButtonMap } from "./process-page.mjs";
+import { processTemplateOf, processTemplateOfManifest, recordProcessTemplate, processPageInfo, processButtonMap, withEditableLists } from "./process-page.mjs";
 import { launchedProcessesInfo } from "./launched-processes.mjs";
 import { qualityThresholdsOf } from "./quality.mjs";
 
@@ -3281,7 +3282,17 @@ function withoutStepConsent(processPage) {
 }
 // Code-unit order, as the key sort above: a hash input must not depend on the locale.
 const byCodeUnit = (a, b) => (a < b ? -1 : Number(a > b));
-function computePlanVersion(manifest, readBody, recordIds = [], directives = []) {
+// The `earlier-run:<folder>@<key>` ids of the dashboards earlier migrations decided: what those runs decided is part
+// of what the user approves, so a folder whose evidence changes moves the plan version. With no migration folder read
+// (`earlierRuns` undefined) the ids the manifest answered stand in for them. A folded sub-page's run has none: the
+// root's plan is the one approved.
+function earlierRunIds(manifest, signals, { scopeSchema, earlierRuns }) {
+  if (scopeSchema) return [];
+  if (earlierRuns === undefined) return unreadEarlierRunQuestions(manifest.planQuestions).map((q) => q.id);
+  const dashboards = signals?.dashboards?.present ? signals.dashboards.items : [];
+  return earlierRunQuestions(dashboards, earlierRuns).map((q) => q.id);
+}
+function computePlanVersion(manifest, readBody, recordIds = [], directives = [], earlierRuns = []) {
   const h = createHash("sha256");
   const planned = Object.fromEntries(Object.entries(manifest).filter(([k]) => !PLAN_VERSION_EXCLUDED_KEYS.has(k))
     .map(([k, v]) => [k, plannedValue(k, v)]).filter(([, v]) => v !== undefined));
@@ -3294,6 +3305,10 @@ function computePlanVersion(manifest, readBody, recordIds = [], directives = [])
     h.update("\u0001D");
     feedPlanVersion(h, directives.map(({ id, quote, expectation, scope }) => ({ id, quote, expectation, scope })),
       null, readBody, { nodes: 0 }, 0);
+  }
+  if (earlierRuns.length) {
+    h.update("\u0001E");
+    h.update(JSON.stringify([...earlierRuns].sort(byCodeUnit)));
   }
   return "plan-" + h.digest("hex").slice(0, 12);
 }
@@ -3532,6 +3547,19 @@ function withInheritedActions(section, sectionSeed, seedEntries, bodyOf) {
   const names = (Array.isArray(seedEntries) ? seedEntries : []).map((e) => defineNameOf(bodyOf(e)));
   section.inheritedActions = inheritedSectionActions(sectionSeed, names);
 }
+// The questions only the user can answer that the engine raises itself: pages that write data when opened, dashboards
+// whose Classic access rights limit who sees them, dashboards an earlier migration beside this one already decided,
+// and the existing section records a section-host run could re-point.
+// `earlierRuns` is undefined when no migration folder was read, and the manifest's recorded answers then stand.
+function derivedPlanQuestions(out, manifest, signals, pageKeys, earlierRuns) {
+  const dashboards = signals?.dashboards?.present ? signals.dashboards.items : [];
+  const dashboardPages = pageKeys.includes(LIST_PAGE_KEY) ? [LIST_PAGE_KEY] : [];
+  const earlier = earlierRuns === undefined ? unreadEarlierRunQuestions(manifest.planQuestions, dashboardPages)
+    : earlierRunQuestions(dashboards, earlierRuns, dashboardPages);
+  return [...dataWritingPages(out).map(dataOnOpenQuestion), ...dashboardRightsQuestions(dashboards, dashboardPages), ...earlier,
+    ...sectionRecordQuestions(manifest)];
+}
+
 export function runMigration(manifest, opts = {}) {
   const baseDir = opts.baseDir || ".";
   const bodyOf = (e) => readSchemaBody(e, baseDir);
@@ -3859,8 +3887,9 @@ export function runMigration(manifest, opts = {}) {
   // The sub-pages folded into this run (child, typed, mini), each carrying its own run's ids and blockers up — a
   // grandchild's already sit in its child's. The root's plan is the one approved, so it lists the whole tree's.
   const folded = [...(out.childPages || []), ...(out.typedPages || []), out.miniPage].filter(Boolean);
-  out.processPage = processPage;
+  out.processPage = withEditableLists(processPage, changeSet.details, manifest);
   out.processPageBlockers = processPageBlockersOf(processPage);
+  out.processListBlockers = out.processPage?.listIssues || [];
   out.processStarts = processStartsOf(schemas, eff, folded);
   out.launchedProcesses = launchedProcessesOfRun(manifest, opts, out.processStarts, section);
   out.launchedProcessesBlockers = processPageBlockersOf(out.launchedProcesses);
@@ -3885,7 +3914,7 @@ export function runMigration(manifest, opts = {}) {
   // The questions that state a Classic fact: `--verify` holds each to a judge's ruling on its premise.
   out.premises = premisesOf(decisionRecords);
   // The PLAN VERSION. Set BEFORE `renderPlan` can read it — it takes it off the result.
-  out.planVersion = computePlanVersion(manifest, bodyOf, out.recordIds, out.directives);
+  out.planVersion = computePlanVersion(manifest, bodyOf, out.recordIds, out.directives, earlierRunIds(manifest, specOpts.signals, opts));
   out.translationsMissing = translationsMissing(manifest);
   // The page tree's groups, built once at the root: planning decisions are validated against every deliverable
   // of the whole tree, and the plan's `### Won't do` list is rendered from them. A sub-scope run renders no list.
@@ -3896,10 +3925,10 @@ export function runMigration(manifest, opts = {}) {
     out.decisionProvenance = specOpts.decisionProvenance;
     out.statusIssues = deliverableStatusIssues(planGroups, specOpts);
     out.noDeliverableIssues = noDeliverableIssues(manifest.decisionsWithoutDeliverable, specOpts);
-    out.provenanceIssues = provenanceIssues(decisionRecords, publishedPageKeys(planGroups));
-    // The questions only the user can answer, the engine's own (pages that write data when opened) included.
-    out.planQuestions = planQuestionsOf({ entries: manifest.planQuestions,
-      derived: [...dataWritingPages(out).map(dataOnOpenQuestion), ...sectionRecordQuestions(manifest)], opts: specOpts });
+    const pageKeys = publishedPageKeys(planGroups);
+    out.provenanceIssues = provenanceIssues(decisionRecords, pageKeys);
+    out.planQuestions = planQuestionsOf({ entries: manifest.planQuestions, opts: specOpts,
+      derived: derivedPlanQuestions(out, manifest, specOpts.signals, pageKeys, opts.earlierRuns) });
   }
   // a SUB-PAGE's design spec (child / mini / typed per-type form) is only ever EMBEDDED into
   // the parent plan, never emitted standalone, so render it `embedded`: no "## Design spec (generated)" header, no
@@ -5308,7 +5337,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   // cut, the read plan and `--verify` close the same rule attributes the plan run did.
   const runOpts = () => checklistOpts(manifest, { decisionRecords });
   const taskOpts = () => ({ ...runOpts(), decisions, decisionTexts });
-  try { result = runMigration(manifest, { baseDir: fromFile ? path.dirname(path.resolve(arg)) : process.cwd(), decisions, decisionRecords, decisionsOptional: !planMode && !tasksMode }); }
+  // The migration folders beside this one, for the dashboards an earlier run already decided (earlier-runs.mjs). Every
+  // mode reads them when the section has dashboards, so an answered `earlier-run:` question resolves in `--verify` as in
+  // `--plan`; with no migration folder there is nothing to read them beside (`undefined`).
+  let earlierRuns = [];
+  if (manifest.signals?.dashboards?.present) earlierRuns = decisionsFolder ? readEarlierRuns(decisionsFolder) : undefined;
+  try { result = runMigration(manifest, { baseDir: fromFile ? path.dirname(path.resolve(arg)) : process.cwd(), decisions, decisionRecords, earlierRuns, decisionsOptional: !planMode && !tasksMode }); }
   catch (e) { fail(e.message); } // e.g. a schema `file` that does not exist
   // `--plan` ⇒ the whole plan skeleton; `--spec` ⇒ the design spec alone; default ⇒ full JSON.
   let output, verifyIncomplete = false, verifyRes = null, orphanEvidence = [];
@@ -5607,7 +5641,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   // finding 8 — an unfilled `--plan` (required planMeta still `<FILL: …>`) is not approvable. Only in --plan
   // mode: `--spec`/default runs legitimately need no planMeta.
   const planIncomplete = planMode && ((result.planMetaMissing?.length > 0) || (result.signalsMissing?.length > 0) || (result.placementBlockers?.length > 0)
-    || (result.conventionsBlockers?.length > 0) || (result.processPageBlockers?.length > 0) || (result.launchedProcessesBlockers?.length > 0));
+    || (result.conventionsBlockers?.length > 0) || (result.processPageBlockers?.length > 0) || (result.processListBlockers?.length > 0) || (result.launchedProcessesBlockers?.length > 0));
   // ⛔ COVERAGE — a schema member with no artifact and no decision. Gated exactly like the other completeness
   // checks: an unaccounted member means the plan claims a coverage it does not have.
   const coverageBad = result.coverage && !result.coverage.complete;
@@ -5744,6 +5778,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (planMode && result.placementBlockers?.length) process.stderr.write("migrate.mjs: ⛔ PLAN INCOMPLETE — placement not settled: " + result.placementBlockers.join(" | ") + "\n");
   if (planMode && result.conventionsBlockers?.length) process.stderr.write("migrate.mjs: ⛔ PLAN INCOMPLETE — project conventions not settled: " + result.conventionsBlockers.join(" | ") + "\n");
   if (planMode && result.processPageBlockers?.length) process.stderr.write("migrate.mjs: ⛔ PLAN INCOMPLETE — process steps not recorded: " + result.processPageBlockers.join(" | ") + "\n");
+  if (planMode && result.processListBlockers?.length) process.stderr.write("migrate.mjs: ⛔ PLAN INCOMPLETE — list edits not saved: " + result.processListBlockers.join(" | ") + "\n");
   if (planMode && result.launchedProcessesBlockers?.length) process.stderr.write("migrate.mjs: ⛔ PLAN INCOMPLETE — started processes not followed: " + result.launchedProcessesBlockers.join(" | ") + "\n");
   // WHAT THIS RUN DID NOT CHECK — advisory, on the same stream and in the same voice as the other ℹ notes, so it
   // cannot land inside the verify table the caller presents verbatim. Without a task folder the verify gate reads
