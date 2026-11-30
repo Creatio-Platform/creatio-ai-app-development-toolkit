@@ -5998,13 +5998,17 @@ function opRequest(o) { return firstString(o.request, o.clicked?.request, o.valu
 // never the children array); a FIELD keeps `bound` (the column identity the fields row reads). Extracted so
 // walkViewConfig stays under Sonar's cognitive-complexity ceiling.
 // A grid's row settings: a declared `rowToolbarItems` and the requests its items send, the row toolbar switched off,
-// and the primary-column links switched off.
+// the primary-column links switched off, and rows edited in place with or without their own Save panel.
 function gridRowSettings(props) {
   const items = Array.isArray(props.rowToolbarItems) ? props.rowToolbarItems : null;
   const f = props.features || {};
   return { ...(items ? { rowToolbar: true, rowToolbarRequests: items.map((i) => i?.clicked?.request).filter(Boolean) } : {}),
-    ...(f.rows?.toolbar === false ? { rowToolbarOff: true } : {}), ...(f.cells?.disableLinks === true ? { linksDisabled: true } : {}) };
+    ...(f.rows?.toolbar === false ? { rowToolbarOff: true } : {}), ...(f.cells?.disableLinks === true ? { linksDisabled: true } : {}),
+    ...gridEditing(f.editable) };
 }
+// Only an explicit `floatingEditPanel: true` counts as the row Save panel: the default is not stated where the build
+// can read it.
+const gridEditing = (e) => (e?.enable === true ? { editable: true, ...(e.floatingEditPanel === true ? { rowSave: true } : {}) } : {});
 function pushWalkNode(node, out) {
   const cols = columnsOf(node);
   const bound = [node.items, node.values?.items].find((v) => typeof v === "string");

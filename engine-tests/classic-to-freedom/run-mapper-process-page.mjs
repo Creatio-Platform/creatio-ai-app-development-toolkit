@@ -359,4 +359,59 @@ export function runProcessPageChecks({ check, runMigration, runMigrate, renderVe
   } finally { fs.rmSync(folder, { recursive: true, force: true }); }
   check("process page: a re-pointed step whose new version is not active is not done",
     () => /⚠ verify.*not active/.test(rowOf(verify(built({ processSteps: [{ ...repointed()[0], active: false }] })), "[process step]")));
+  // A list edited in place on a process page: Classic saved each row on its own; in Freedom the edits wait for a save
+  // that a page whose buttons only complete the step without saving never sends.
+  const REPORT = body("UsrDeliveryReportPage.js");
+  const reportManifest = (lists) => manifest({ detailSchemas: { UsrDeliveryProductDetail: { body: body("UsrDeliveryProductDetail.js"), editPage: false } },
+    processPage: { ...manifest().processPage, ...(lists ? { editableLists: lists } : {}) } }, REPORT);
+  const reportRun = (lists) => runMigration(reportManifest(lists));
+  const undecidedRun = reportRun();
+  const LIST_ROW = "Edits made in a list on the page are saved";
+  check("process page: an inline-editable list on a page no process button saves is planned as a decision — a row Save panel or read-only",
+    () => undecidedRun.processPage.pageSaves === false && undecidedRun.processPage.editableLists.length === 1
+      && undecidedRun.processPage.editableLists[0].list === "UsrDeliveryProducts" && undecidedRun.processPage.editableLists[0].decision === null
+      && /#### Inline-editable lists/.test(undecidedRun.plan)
+      && /\| .*\(`UsrDeliveryProducts`\) \| ⚠ no process button saves the page, so edits made in the list are lost — decide with the user: a row Save panel/.test(undecidedRun.plan),
+    () => [undecidedRun.processPage.editableLists, undecidedRun.plan.split("\n").filter((l) => /UsrDeliveryProducts|Inline-editable/.test(l))]);
+  const retestView = () => JSON.parse(body("UsrDeliveryReport_FormPage.viewConfig.json"));
+  const reportStep = [{ ...STEP, page: "UsrDeliveryReport_FormPage", active: true, buttons: [{ name: "CloseButton", validate: false }] }];
+  const reportBuilt = (view, stand) => ({ pages: { main: { viewConfig: view } }, processSteps: reportStep,
+    processStandCheck: { pressed: [{ button: "CloseButton", outcome: "completed" }], ...stand } });
+  const reportRow = (lists, view, label = LIST_ROW, stand = {}) =>
+    rowOf(renderVerify(reportRun(lists), checklistOpts(reportManifest(lists)), reportBuilt(view, stand)).markdown, label);
+  const withPanel = (panel, enable = true) => retestView().map((n) => (n.name === "ProductsList"
+    ? { ...n, features: { ...n.features, editable: { enable, itemsCreation: false, floatingEditPanel: panel } } } : n));
+  check("process page: until the user decides how the list is saved, its verify row stays open",
+    () => /⚠ verify.*edits made in .* are lost — decide with the user/.test(reportRow(undefined, retestView())), () => reportRow(undefined, retestView()));
+  const rowSave = { UsrDeliveryProducts: "row-save" };
+  check("process page: a list edited in place with no row Save panel on a page whose save is hidden is ❌ — its edits are lost",
+    () => /❌ MISSING.*.ProductsList. is edited in place with no row Save panel.*no visible save/.test(reportRow(rowSave, retestView())),
+    () => reportRow(rowSave, retestView()));
+  check("process page: the row Save panel closes the list row, and the plan names it",
+    () => /✅ Done.*.ProductsList.: row Save panel/.test(reportRow(rowSave, withPanel(true)))
+      && /its own row Save panel \(`features\.editable\.floatingEditPanel: true`\)/.test(reportRun(rowSave).plan),
+    () => reportRow(rowSave, withPanel(true)));
+  const readOnly = { UsrDeliveryProducts: "read-only" };
+  check("process page: a list decided read-only must not be edited in place",
+    () => /⚠ verify.*.ProductsList. is still edited in place; the user decided a read-only list/.test(reportRow(readOnly, withPanel(true)))
+      && /✅ Done.*no list on the page is edited in place/.test(reportRow(readOnly, withPanel(false, false))),
+    () => [reportRow(readOnly, withPanel(true)), reportRow(readOnly, withPanel(false, false))]);
+  check("process page: a row-save decision with no list declaring the row Save panel stays open",
+    () => /⚠ verify.*no list on the page declares/.test(reportRow(rowSave, withPanel(false, false))), () => reportRow(rowSave, withPanel(false, false)));
+  // The row is on every process page, so a list the build made editable is caught although the plan named none.
+  const unplannedGrid = (saveVisible) => [...viewConfig().map((n) => (n.name === "SaveButton" && !saveVisible ? { ...n, visible: false } : n)),
+    { name: "ExtraList", type: "crt.DataGrid", features: { editable: { enable: true } } }];
+  check("process page: a list the plan did not name, edited in place, passes with a visible save and fails without one",
+    () => /✅ Done.*.ExtraList.: saved by the page's save/.test(rowOf(verify({ ...built(), pages: { main: { viewConfig: unplannedGrid(true) } } }), LIST_ROW))
+      && /❌ MISSING.*.ExtraList. is edited in place/.test(rowOf(verify({ ...built(), pages: { main: { viewConfig: unplannedGrid(false) } } }), LIST_ROW))
+      && /✅ Done.*no list on the page is edited in place/.test(rowOf(good, LIST_ROW)),
+    () => [rowOf(verify({ ...built(), pages: { main: { viewConfig: unplannedGrid(false) } } }), LIST_ROW), rowOf(good, LIST_ROW)]);
+  const STAND = "Stand check";
+  check("process page: the stand check of a page with an editable list waits for one edited row, and fails when its value is lost",
+    () => /⚠ verify.*edit one row of the inline-editable list on a test record/.test(reportRow(rowSave, withPanel(true), STAND))
+      && /❌ MISSING.*lost its value/.test(reportRow(rowSave, withPanel(true), STAND, { listEdit: { list: "UsrDeliveryProducts", persisted: false } }))
+      && /✅ Done.*an edited list row kept its value/.test(reportRow(rowSave, withPanel(true), STAND, { listEdit: { list: "UsrDeliveryProducts", persisted: true } })),
+    () => [reportRow(rowSave, withPanel(true), STAND), reportRow(rowSave, withPanel(true), STAND, { listEdit: { persisted: true } })]);
+  check("process page: a read-only list asks for no edited row on the stand",
+    () => /✅ Done/.test(reportRow(readOnly, withPanel(false, false), STAND)), () => reportRow(readOnly, withPanel(false, false), STAND));
 }
