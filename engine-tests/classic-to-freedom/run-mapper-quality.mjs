@@ -423,7 +423,7 @@ export function runQualityChecks({ check, runMigration, renderVerify, checklistO
   // The two new blocking rules hold the page through its own module, and a decision closes each row.
   const poModuleBuilt = Object.assign(built(`[${handler("usr.ApplyButtonClicked", "const x = 1;")}]`),
     { modules: { UsrOrder_FormPageModule: fs.readFileSync(path.join(FIX, "po-retest-rules", "UsrDemoLine_FormPageModule.js"), "utf8")
-      .replace(/UsrDemoLine_FormPageModule/g, "UsrOrder_FormPageModule") } });
+      .replaceAll("UsrDemoLine_FormPageModule", "UsrOrder_FormPageModule") } });
   Object.assign(poModuleBuilt.pages.main, { schemaName: "UsrOrder_FormPage", deps: '["AbConstants", "UsrOrder_FormPageModule"]' });
   const poVerify = renderVerify(result, opts, poModuleBuilt);
   check("verify: a module's dropped errors and rights read in three calls hold the page — both rows ⚠ verify, naming the module and the count",

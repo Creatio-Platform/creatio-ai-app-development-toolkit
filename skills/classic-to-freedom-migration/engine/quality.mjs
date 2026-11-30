@@ -355,8 +355,12 @@ function rightsFacts(ast) {
     .sort(([, a], [, b]) => (a.end - a.start) - (b.end - b.start))[0]?.[0] ?? null;
   const memo = new Map();
   const requestsOf = (name) => {
-    if (!memo.has(name)) { memo.set(name, 0); memo.set(name, sitesOf(name).reduce((sum, s) => sum + s.requests, 0)); }
-    return memo.get(name);
+    if (memo.has(name)) return memo.get(name);
+    // A wrapper reached again while it is being counted (recursion) adds nothing.
+    memo.set(name, 0);
+    const requests = sitesOf(name).reduce((sum, s) => sum + s.requests, 0);
+    memo.set(name, requests);
+    return requests;
   };
   const times = (node) => (repeatedRanges.some((r) => within(node, r)) ? 2 : 1);
   // The requests one scope makes itself: rights calls, calls of other wrappers, wrappers passed to an iteration method.
