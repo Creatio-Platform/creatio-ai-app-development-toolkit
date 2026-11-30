@@ -61,4 +61,10 @@ Provenance (important):
   is the plan section the answered list renders. `run-mapper-plan-questions.mjs` runs the process-page plan over
   them and asserts the gap, the golden section and the result's missed count.
 
+- `silent-drops/` — **synthetic**, hand-written after the shape of a customer retest (no customer data, placeholder
+  names): a related list that colours rows and locks Copy/Delete per row (`ProductHistoryDetail.js`), one that re-adds
+  "Edit selected records" (`ProductsDetail.js`), a `decisions.md` whose question states a Classic fact with no source,
+  and a builder's `## Notes` that drop features on their own say-so. `run-mapper-silent-drops.mjs` asserts each one
+  reaches a plan row, a ⚠ Confirm item, a judged premise or a blocking report reason.
+
 `employeescore/` was removed — no runner loaded it.
