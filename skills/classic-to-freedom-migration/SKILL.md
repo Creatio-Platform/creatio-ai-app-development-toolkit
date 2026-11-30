@@ -215,6 +215,7 @@ Then decide `sectionHost.mode` — and put the decision to the user whenever it 
 | `new-app` | the owning app cannot host it (no primary, locked primary, primary ≠ target) and the user wants a menu entry | ONE `create-app` call carrying the entity (the app, its editable primary package and the section) — never followed by `create-app-section`; see `./references/build-scaffolding.md` |
 | `pages-only-no-menu` | the user accepts pages reachable by URL / page bindings only | no registration; the checklist row is rendered as a deliberate drop, not a gated deliverable |
 | `existing-section` | the user extends the existing Freedom section (step 3.2) | no registration; extensions of `sectionHost.listPage`/`formPage` in the target package |
+| `section-host` | a Freedom record page, no Freedom section | new list page, existing card, own registration task (build-scaffolding) |
 
 **The `new-app` call, and why nobody repairs an app's package composition, are in
 `./references/build-scaffolding.md`** (handed to the Scaffolding task, step 7.3); read it here only to explain the mode.

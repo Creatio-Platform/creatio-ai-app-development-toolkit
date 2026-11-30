@@ -20,7 +20,11 @@
 //     (`signals.dashboards.items[].rights`), because the Freedom dashboard shows to everyone who opens its page unless
 //     the user decides otherwise;
 //   - `earlier-run:<migration folder>` — the dashboards an earlier migration of the same application already decided
-//     (earlier-runs.mjs), because a second answer must not overrule the first without the user seeing both.
+//     (earlier-runs.mjs), because a second answer must not overrule the first without the user seeing both;
+//   - `section-record:<id>` — in the section-host mode, every existing section record of the object
+//     (`sectionHost.sectionRecords`), because re-pointing a record another package owns changes that package's menu
+//     entry. Its answer also records the option the user chose, `"choice": "new" | "reuse"`: the D<N> proves who
+//     answered, the choice is what the build reads, so the record is re-pointed only on `reuse`.
 import { blank, userDecision, decisionRefProblem, DECISION_ID } from "./directives.mjs";
 
 export const PLAN_QUESTION_KINDS = Object.freeze({
@@ -30,16 +34,21 @@ export const PLAN_QUESTION_KINDS = Object.freeze({
   "data-on-open": "Data written when the page opens",
   "access-rights": "Who may see it (access rights)",
   "earlier-run": "Decided by an earlier migration",
+  "section-record": "Existing section record",
 });
 export const DATA_ON_OPEN_PREFIX = "data-on-open:";
 export const DASHBOARD_RIGHTS_PREFIX = "dashboard-rights:";
 export const EARLIER_RUN_PREFIX = "earlier-run:";
+export const SECTION_RECORD_PREFIX = "section-record:";
+// The options of a `section-record` question, as the plan names them.
+export const SECTION_RECORD_CHOICES = Object.freeze({ new: "a new section record", reuse: "re-point this record" });
 // The ids only the engine raises: a manifest entry under one of these prefixes answers the engine's question and
 // cannot add one of its own.
 const ENGINE_PREFIXES = Object.freeze([
   { prefix: DATA_ON_OPEN_PREFIX, what: "page that writes data when opened", raisedFor: "each such page" },
   { prefix: DASHBOARD_RIGHTS_PREFIX, what: "dashboard the run moves with access rights recorded in `signals.dashboards`", raisedFor: "each such dashboard" },
   { prefix: EARLIER_RUN_PREFIX, what: "earlier migration folder that decided one of this run's dashboards", raisedFor: "each such folder" },
+  { prefix: SECTION_RECORD_PREFIX, what: "section record in `placement.sectionHost.sectionRecords`", raisedFor: "each such record" },
 ]);
 
 // The question the engine raises for one page that writes data when it opens. `page` is a `dataWritingPages` entry.
@@ -50,6 +59,20 @@ export function dataOnOpenQuestion(page) {
     ? `Opening ${page.label} changes data on the stand every time, in edit mode too (see "Pages that write data when opened"). May the checks open this page on the stand at all?`
     : `Opening ${page.label} as a new record changes data on the stand (see "Pages that write data when opened"). May the checks open it as a new record, or only open existing records?`;
   return { id: `${DATA_ON_OPEN_PREFIX}${page.pageKey}`, kind: "data-on-open", question, pages: [page.pageKey] };
+}
+
+// The question the engine raises for one existing section record of the object. `record` is a
+// `sectionHost.sectionRecords` entry `{ id, code?, package, listPage?, formPage? }`; `host` names the pages this plan
+// registers and the target package. The default is a new section record: re-pointing this one moves the menu entry of
+// the package that owns it.
+export function sectionRecordQuestion(record, host = {}) {
+  const pages = [record.listPage, record.formPage].filter((p) => !blank(p)).join(" and ") || "pages that are not named";
+  const code = blank(record.code) ? "" : ` (Code ${record.code})`;
+  const target = [host.listPage, host.formPage].filter((p) => !blank(p)).join(" and ") || "the pages of this plan";
+  const question = `The section record ${record.id}${code} belongs to the package ${record.package || "?"} and opens ${pages}.`
+    + ` Re-point it to ${target} from the package ${host.targetPackage || "?"} (then two packages carry one menu record, and the one installed last decides which pages it opens),`
+    + " or leave it as it is and register a new section record (the default)?";
+  return { id: `${SECTION_RECORD_PREFIX}${record.id}`, kind: "section-record", question, pages: ["section"] };
 }
 
 // How a `signals.dashboards` item is named in a question: its caption, else its id; empty for an item that is not
@@ -125,13 +148,23 @@ function replacedBy(key, engineIds) {
 // One manifest entry as a question: the engine's own question (`base`) keeps its kind, text and pages, and the
 // entry adds its answer.
 function mergedQuestion(key, e, base) {
-  return {
+  const q = {
     id: key,
     kind: base?.kind || e.kind,
     question: base?.question || e.question.trim(),
     pages: base?.pages || (e.pages || []).filter((p) => !blank(p)).map((p) => p.trim()),
     answer: blank(e.answer) ? null : e.answer.trim(),
   };
+  if (key.startsWith(SECTION_RECORD_PREFIX)) q.choice = blank(e.choice) ? null : e.choice.trim();
+  return q;
+}
+// A `section-record` answer names the option the user chose; a choice with no answer is no answer.
+function choiceProblems(e, key) {
+  if (!key.startsWith(SECTION_RECORD_PREFIX)) return blank(e.choice) ? [] : ["`choice` is read only on a `section-record` question"];
+  const options = Object.keys(SECTION_RECORD_CHOICES).map((c) => "`" + c + "`").join(" or ");
+  if (blank(e.answer)) return blank(e.choice) ? [] : ["has a `choice` but no `answer` — record the user's answer in decisions.md and name its D<N>"];
+  if (blank(e.choice)) return [`\`answer\` needs the option the user chose: \`choice\` ${options}`];
+  return Object.hasOwn(SECTION_RECORD_CHOICES, e.choice.trim()) ? [] : [`\`choice\` must be ${options} (got \`${e.choice}\`)`];
 }
 function entryProblems(e, key, engineRaised, seen) {
   if (!e || typeof e !== "object" || Array.isArray(e)) return ["must be an object with an `id`"];
@@ -144,6 +177,7 @@ function entryProblems(e, key, engineRaised, seen) {
   const out = [];
   if (!blank(e.answer) && !DECISION_ID.test(e.answer.trim())) out.push(`\`answer\` must be a D<N> recorded in decisions.md (got \`${e.answer}\`)`);
   if (e.pages !== undefined && !Array.isArray(e.pages)) out.push("`pages` must be a list of page keys");
+  out.push(...choiceProblems(e, key));
   if (engineRaised) return out;
   if (!Object.hasOwn(PLAN_QUESTION_KINDS, e.kind)) {
     out.push(`\`kind\` must be one of ${Object.keys(PLAN_QUESTION_KINDS).map((k) => "`" + k + "`").join(", ")} (got \`${e.kind ?? "(none)"}\`)`);
@@ -172,7 +206,7 @@ export const planQuestionAnswers = (entries) => (Array.isArray(entries) ? entrie
 export function withoutAnswers(entries) {
   if (!Array.isArray(entries)) return entries;
   const asked = entries
-    .map((e) => (e && typeof e === "object" && !Array.isArray(e) ? Object.fromEntries(Object.entries(e).filter(([k]) => k !== "answer")) : e))
+    .map((e) => (e && typeof e === "object" && !Array.isArray(e) ? Object.fromEntries(Object.entries(e).filter(([k]) => k !== "answer" && k !== "choice")) : e))
     .filter((e) => !(e && typeof e === "object" && !Array.isArray(e) && Object.keys(e).every((k) => k === "id")));
   return asked.length ? asked : undefined;
 }

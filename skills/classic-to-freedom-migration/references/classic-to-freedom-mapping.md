@@ -49,13 +49,15 @@ package. Everything below follows from that one fact.
 | No app owns the entity's package | `new-app` | `create-app` gives the new app its own editable primary package. |
 | User accepts URL/page-binding reachability only | `pages-only-no-menu` | Legitimate, but it must be an approved decision recorded in `decisions.md` — never a silent fallback after a failed registration. |
 | A Freedom section for the object is already in the menu, and the user chose to extend it | `existing-section` | Nothing is registered and no app is created, so the app's primary package does not matter. The Classic customizations go as extensions of the existing list and form pages into a new package; `sectionHost` names both pages. Only by the user's choice, asked once before the plan. |
+| A Freedom record page for the object exists but no Freedom section does, and the user wants a section over it | `section-host` | A new list page; the existing record page is the section card and is not planned again unless `sectionHost.rebuildCard: true`. The section record is its own deliverable on the `section` page key. `sectionHost` names `formPage`, optionally `listPage` and `code`, and `sectionRecords` — the object's existing section records, each `{ id, code, package, listPage, formPage }` (`[]` when none). Each listed record is a plan question, answered in `manifest.planQuestions` with the user's D<N> and the option chosen, `"choice": "new" | "reuse"`; the default is a new section record, and a record is re-pointed only on `reuse`. |
 | A Freedom section for the object is already in the menu, and the user chose a parallel one | `new-app` + `planMeta.parallelSection: true` | A second section over the same object, built from the full Classic page; the existing section is not changed. Only by the user's choice, asked once before the plan. |
 
 Record the answers in `manifest.placement` — `targetPackageEditable`, `application`,
 `primaryPackage`, `targetPackageInApplication` and `sectionHost.mode`, each as
 `{ "resolved": true, … }`; `migrate.mjs --plan` refuses to present a plan until they are resolved.
 `existing-section` registers nothing, so it needs only `targetPackageEditable` and `sectionHost`
-(with `listPage` / `formPage`).
+(with `listPage` / `formPage`). `section-host` registers a section record as a data binding of the target
+package rather than through an app, so it needs the same two keys (with `formPage` and `sectionRecords`).
 
 **`new-app` is ONE `create-app` call, never `create-app` followed by `create-app-section`.** Pass
 `optional-template-data-json` with BOTH `useExistingEntitySchema: true` and `entitySchemaName: "<Entity>"`
