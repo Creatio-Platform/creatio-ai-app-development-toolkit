@@ -282,7 +282,9 @@ export function runSectionHostChecks({ check, runMigration, runMigrate, checklis
 - Quote: "Re-point it."
 - Decision: ${RECORD_ID} opens the new list page and the card.
 `);
-    const accepted = planWith(manifest({ planQuestions: [{ id: `section-record:${RECORD_ID}`, answer: "D2", choice: "reuse" }] }));
+    // D1, the answer D2 replaced, now closes nothing: listed so the plan's decision coverage check (and the cut's) holds.
+    const accepted = planWith({ ...manifest({ planQuestions: [{ id: `section-record:${RECORD_ID}`, answer: "D2", choice: "reuse" }] }),
+      decisionsWithoutDeliverable: ["D1"] });
     check("section host (CLI): the user chose to re-point the record — the plan exits 0, re-points it, and the answer cell names the choice",
       () => accepted.status === 0 && /\| Section registration \| the existing section record `7d0c1b2e-4a35-4f6b-9a1e-2c3d4e5f6a7b` \(package AcmeMembership\) re-pointed/.test(accepted.plan)
         && /\| D2 — re-point this record \|/.test(accepted.plan),
