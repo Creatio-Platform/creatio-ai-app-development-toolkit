@@ -267,7 +267,8 @@ function lintConfig(entry, ctx) {
     const acc = { section, entity, guids: new Map(), localIds: section === "viewConfig" ? localIds : null, pinned: new Set(), page: ctx.page, listPage: ctx.listPage };
     walkConfig(json, { element: null, deps: [] }, acc, 0);
     for (const [key, g] of acc.guids) {
-      ctx.page.findings.push(finding(QUALITY_RULES.guidLiteral, section, 0, `\`${g.value}\`${g.count > 1 ? ` (${g.count}×)` : ""}`,
+      const times = g.count > 1 ? ` (${g.count}×)` : "";
+      ctx.page.findings.push(finding(QUALITY_RULES.guidLiteral, section, 0, `\`${g.value}\`${times}`,
         { advisory: !ctx.constantsGuids.has(key) }));
     }
   }
@@ -279,22 +280,21 @@ function lintConfig(entry, ctx) {
 // is the property that holds `node`, so a string held in a list is read as that property's value.
 function walkConfig(node, scope, acc, depth, key = "") {
   if (!node || typeof node !== "object" || depth > MAX_CONFIG_DEPTH) return;
-  if (Array.isArray(node)) {
-    for (const v of node) {
-      if (typeof v === "string") noteGuid(key, v, acc);
-      else walkConfig(v, scope, acc, depth + 1, key);
-    }
-    return;
-  }
-  const inner = {
-    element: typeof node.name === "string" && (typeof node.type === "string" || node.values) ? node.name : scope.element,
-    deps: Array.isArray(node.dependencies) ? node.dependencies.map((d) => d?.attributePath).filter((p) => typeof p === "string") : scope.deps,
-  };
-  if (node.leftExpression && (Array.isArray(node.rightExpressions) || node.rightExpression)) checkPinnedFilter(node, inner, acc);
-  for (const [k, value] of Object.entries(node)) {
+  const isList = Array.isArray(node);
+  const inner = isList ? scope : innerScope(node, scope);
+  if (!isList && isFilterNode(node)) checkPinnedFilter(node, inner, acc);
+  for (const [k, value] of isList ? node.map((v) => [key, v]) : Object.entries(node)) {
     if (typeof value === "string") noteGuid(k, value, acc);
     else walkConfig(value, inner, acc, depth + 1, k);
   }
+}
+const isFilterNode = (node) => node.leftExpression && (Array.isArray(node.rightExpressions) || node.rightExpression);
+// The scope an object opens: its own name when it is an element, and the attribute paths its `dependencies` bind.
+function innerScope(node, scope) {
+  const isElement = typeof node.name === "string" && (typeof node.type === "string" || node.values);
+  const deps = Array.isArray(node.dependencies)
+    ? node.dependencies.map((d) => d?.attributePath).filter((p) => typeof p === "string") : scope.deps;
+  return { element: isElement ? node.name : scope.element, deps };
 }
 // A GUID value counts as a generated element id under `id` / `uId` (in `viewConfig` only), else as a record id.
 function noteGuid(key, value, acc) {
@@ -309,16 +309,14 @@ function noteGuid(key, value, acc) {
 // an id, a lookup value (`{ value, Id, displayValue }`) or a list of either (an "in list" comparison).
 function literalRecords(filter) {
   const rights = Array.isArray(filter.rightExpressions) ? filter.rightExpressions : [filter.rightExpression];
-  const out = [];
-  for (const r of rights) {
-    const v = r?.parameter?.value;
-    for (const one of Array.isArray(v) ? v : [v]) {
-      const ids = typeof one === "string" ? [one] : [one?.value, one?.Id].filter((x) => typeof x === "string");
-      const id = ids.find((x) => GUID_RE.test(x));
-      if (id) out.push({ id, caption: typeof one?.displayValue === "string" ? one.displayValue : "" });
-    }
-  }
-  return out;
+  return rights.flatMap((r) => [r?.parameter?.value].flat()).map(literalRecord).filter(Boolean);
+}
+// One parameter value as `{ id, caption }`, or null when it names no record id.
+function literalRecord(one) {
+  const ids = typeof one === "string" ? [one] : [one?.value, one?.Id].filter((x) => typeof x === "string");
+  const id = ids.find((x) => GUID_RE.test(x));
+  if (!id) return null;
+  return { id, caption: typeof one?.displayValue === "string" ? one.displayValue : "" };
 }
 function checkPinnedFilter(filter, scope, acc) {
   const column = typeof filter.leftExpression?.columnPath === "string" ? filter.leftExpression.columnPath : "";

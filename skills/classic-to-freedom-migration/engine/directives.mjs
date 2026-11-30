@@ -162,7 +162,7 @@ function readEntryLine(log, line) {
   if (approval) log.entry.add(approval);
   if (!log.cur) return;
   const f = fieldLine(line);
-  if (f && f.label.toLowerCase() === DECISION_LABEL && log.cur.decision === undefined) log.cur.decision = f.value;
+  if (f?.label.toLowerCase() === DECISION_LABEL && log.cur.decision === undefined) log.cur.decision = f.value;
   const field = f && FIELD_OF.get(f.label.toLowerCase());
   if (field && !(field in log.cur.fields)) log.cur.fields[field] = cleanValue(field, f.value);
 }
@@ -406,11 +406,18 @@ function premiseIssues(r) {
 // of kind `access-rights`, recorded as their own answer). An entry that only mentions rights ("relies on the object's
 // record rights; nothing changes") is no change.
 const SPEAKS_OF_RIGHTS = /\baccess rights?\b|\b(?:read|view|record|dashboard)[- ]rights?\b|\bpermissions? to (?:see|view|read)\b|\baudience\b|права доступ|uprawnienia dost|prawa dost/i;
-const CHANGES_RIGHTS = /\b(?:no|without|drop\w*|remov\w*|ignor\w*|lose|lost|loosen\w*|widen\w*)\b[^.;\n]{0,40}(?:rights?|permissions?|audience)|\b(?:visible|shown|available) to (?:all|everyone|every user|anyone)\b|\beveryone (?:who|that) can open\b|без прав|bez uprawnie/i;
+// The wording of a change: a word that drops or widens, shortly before what it drops; or the audience made everyone.
+const CHANGES_RIGHTS = [
+  /\b(?:no|without|lose|lost)\b[^.;\n]{0,40}(?:rights?|permissions?|audience)/i,
+  /\b(?:drop|remov|ignor|loosen|widen)\w*\b[^.;\n]{0,40}(?:rights?|permissions?|audience)/i,
+  /\b(?:visible|shown|available) to (?:all|everyone|every user|anyone)\b/i,
+  /\beveryone (?:who|that) can open\b/i,
+  /без прав|bez uprawnie/i,
+];
 function rightsIssues(r) {
   const f = r.fields;
   const text = `${r.title}\n${r.decision || ""}`;
-  if (f.decidedBy !== DECIDED_BY_ORCHESTRATOR || !SPEAKS_OF_RIGHTS.test(text) || !CHANGES_RIGHTS.test(text)) return [];
+  if (f.decidedBy !== DECIDED_BY_ORCHESTRATOR || !SPEAKS_OF_RIGHTS.test(text) || !CHANGES_RIGHTS.some((re) => re.test(text))) return [];
   return ["is the orchestrator's choice about access rights — who may see or change something is the user's to decide:"
     + " ask it (a plan question of kind `access-rights`) and record their answer with `Decided by: user` and the `Quote:` of their words"];
 }

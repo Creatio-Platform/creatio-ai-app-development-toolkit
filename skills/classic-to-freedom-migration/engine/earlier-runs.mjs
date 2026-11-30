@@ -51,17 +51,17 @@ function builtCaptions(dir) {
   const pages = built?.pages && typeof built.pages === "object" ? built.pages : {};
   for (const [key, entry] of Object.entries(pages)) {
     const page = typeof entry?.schemaName === "string" && entry.schemaName ? entry.schemaName : key;
-    for (const cultures of Object.values(builtStringsOf(entry) || {})) {
-      for (const text of Object.values(cultures)) {
-        if (typeof text !== "string" || text.length > RESOURCE_VALUE_CAP) continue;
-        const k = text.trim().toLowerCase();
-        if (!out.has(k)) out.set(k, new Set());
-        out.get(k).add(page);
-      }
+    for (const text of pageTexts(entry)) {
+      const k = text.trim().toLowerCase();
+      if (!out.has(k)) out.set(k, new Set());
+      out.get(k).add(page);
     }
   }
   return out;
 }
+// The resource strings of one built page, in every culture, short enough to be a caption.
+const pageTexts = (entry) => Object.values(builtStringsOf(entry) || {}).flatMap((cultures) => Object.values(cultures))
+  .filter((text) => typeof text === "string" && text.length <= RESOURCE_VALUE_CAP);
 
 // How one dashboard is looked for, built once per plan: its id, its caption as a whole phrase with its case (so the
 // dashboard "Limits" is not found in a sentence about "limits"), and the longer captions of the plan that hold it (so

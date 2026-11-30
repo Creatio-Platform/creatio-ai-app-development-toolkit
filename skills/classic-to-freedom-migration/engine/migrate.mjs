@@ -3396,6 +3396,17 @@ function launchedProcessesOfRun(manifest, opts, processStarts, section) {
 // A process page is opened by its process step: it has no section, so no add-record mini page is folded for it.
 const miniPageNameOf = (processPage, mpDecl, secMpName) => (processPage ? null : resolveMiniPageName(mpDecl, secMpName));
 
+// The questions only the user can answer that the engine raises itself: pages that write data when opened, dashboards
+// whose Classic access rights limit who sees them, dashboards an earlier migration beside this one already decided.
+// `earlierRuns` is undefined when no migration folder was read, and the manifest's recorded answers then stand.
+function derivedPlanQuestions(out, manifest, signals, pageKeys, earlierRuns) {
+  const dashboards = signals?.dashboards?.present ? signals.dashboards.items : [];
+  const dashboardPages = pageKeys.includes(LIST_PAGE_KEY) ? [LIST_PAGE_KEY] : [];
+  const earlier = earlierRuns === undefined ? unreadEarlierRunQuestions(manifest.planQuestions, dashboardPages)
+    : earlierRunQuestions(dashboards, earlierRuns, dashboardPages);
+  return [...dataWritingPages(out).map(dataOnOpenQuestion), ...dashboardRightsQuestions(dashboards, dashboardPages), ...earlier];
+}
+
 export function runMigration(manifest, opts = {}) {
   const baseDir = opts.baseDir || ".";
   const bodyOf = (e) => readSchemaBody(e, baseDir);
@@ -3759,15 +3770,8 @@ export function runMigration(manifest, opts = {}) {
     out.noDeliverableIssues = noDeliverableIssues(manifest.decisionsWithoutDeliverable, specOpts);
     const pageKeys = publishedPageKeys(planGroups);
     out.provenanceIssues = provenanceIssues(decisionRecords, pageKeys);
-    // The questions only the user can answer, the engine's own included: pages that write data when opened, dashboards
-    // whose Classic access rights limit who sees them, dashboards an earlier migration beside this one already decided.
-    const dashboards = specOpts.signals?.dashboards?.present ? specOpts.signals.dashboards.items : [];
-    const dashboardPages = pageKeys.includes(LIST_PAGE_KEY) ? [LIST_PAGE_KEY] : [];
-    out.planQuestions = planQuestionsOf({ entries: manifest.planQuestions, opts: specOpts, derived: [
-      ...dataWritingPages(out).map(dataOnOpenQuestion),
-      ...dashboardRightsQuestions(dashboards, dashboardPages),
-      ...(opts.earlierRuns === undefined ? unreadEarlierRunQuestions(manifest.planQuestions, dashboardPages)
-        : earlierRunQuestions(dashboards, opts.earlierRuns, dashboardPages))] });
+    out.planQuestions = planQuestionsOf({ entries: manifest.planQuestions, opts: specOpts,
+      derived: derivedPlanQuestions(out, manifest, specOpts.signals, pageKeys, opts.earlierRuns) });
   }
   // a SUB-PAGE's design spec (child / mini / typed per-type form) is only ever EMBEDDED into
   // the parent plan, never emitted standalone, so render it `embedded`: no "## Design spec (generated)" header, no
@@ -5179,7 +5183,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   // The migration folders beside this one, for the dashboards an earlier run already decided (earlier-runs.mjs). Every
   // mode reads them when the section has dashboards, so an answered `earlier-run:` question resolves in `--verify` as in
   // `--plan`; with no migration folder there is nothing to read them beside (`undefined`).
-  const earlierRuns = !manifest.signals?.dashboards?.present ? [] : decisionsFolder ? readEarlierRuns(decisionsFolder) : undefined;
+  let earlierRuns = [];
+  if (manifest.signals?.dashboards?.present) earlierRuns = decisionsFolder ? readEarlierRuns(decisionsFolder) : undefined;
   try { result = runMigration(manifest, { baseDir: fromFile ? path.dirname(path.resolve(arg)) : process.cwd(), decisions, decisionRecords, earlierRuns, decisionsOptional: !planMode && !tasksMode }); }
   catch (e) { fail(e.message); } // e.g. a schema `file` that does not exist
   // `--plan` ⇒ the whole plan skeleton; `--spec` ⇒ the design spec alone; default ⇒ full JSON.
