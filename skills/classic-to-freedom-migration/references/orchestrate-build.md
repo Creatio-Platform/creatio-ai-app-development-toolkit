@@ -440,8 +440,9 @@ may change it at any time by saying so — update the line first.
    orchestrator decided is a plan gap. `--verify` then stops counting that attribute as missing and
    quotes the decision on the rule row, so no repair task asks it again.
 
-   **After the approval, the same answer goes into `decisions.md`, not the manifest.** Give the
-   user's `Kind: answer` entry a line
+   **After the approval, the same answer goes into `decisions.md`, not the manifest.** A
+   `deliverableStatus` entry changes the plan version, so recording a mid-build answer there would
+   send the whole plan back for re-approval. Give the user's `Kind: answer` entry a line
    `` - Closes: `<pageKey>#business-rule:<Attribute>`[, …] ``, naming only attributes the page's rule
    rows list; `--verify` reads it as the same `built-elsewhere` status, with the same quote.
 
@@ -462,8 +463,8 @@ may change it at any time by saying so — update the line first.
    deliverable is listed in `manifest.decisionsWithoutDeliverable: ["D<N>", …]`; the plan prints
    the list under `### Won't do` so the approver sees it. `--plan` checks this before the approval
    and prints `⛔ UNACCOUNTED DECISIONS` with each `D<N>`: settle them there, and the plan is
-   approved once. A closing status that cites a recorded `D<N>`, and a list item, keep the plan
-   version; a `build` status changes it. Until a task is dispatched, `--tasks` (the
+   approved once. A list item keeps the plan version; a `deliverableStatus` entry changes it, so
+   record the statuses before the approval. Until a task is dispatched, `--tasks` (the
    cut, a re-sync, `--start`, `--next`) refuses with NOTHING WRITTEN and exit 2 while a `D<N>` in
    `decisions.md` is cited by no `deliverableStatus` entry, no task `decisions:` line and not that
    list; the refusal names each `D<N>`, its title and the open deliverable ids. Add the status or the

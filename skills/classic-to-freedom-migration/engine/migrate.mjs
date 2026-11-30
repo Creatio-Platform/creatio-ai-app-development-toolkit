@@ -3136,29 +3136,20 @@ const answeredRuleStatuses = (records) => Object.fromEntries(closedRuleAttribute
 // never a plan choice, so recording it leaves the approved version as it was. `decisionsWithoutDeliverable` names
 // the recorded decisions that close nothing: it changes no deliverable, so listing one keeps the version too.
 const PLAN_VERSION_EXCLUDED_KEYS = new Set(["runDiagnostics", "constantsModules", "createdApp", "decisionsWithoutDeliverable"]);
-// The keys the version read before the two answer-only keys above left it. A plan approved then carries that version,
+// The keys the version read before `decisionsWithoutDeliverable` left it. A plan approved then carries that version,
 // so it is accepted beside the current one (`planVersionsOf`) and an engine update forces no re-approval.
+// `deliverableStatus` stays in both: each entry is a deliverable dropped under a decision, so recording one after the
+// approval is a plan the user has not approved. A decision taken during the build reaches the cells through `--decide`
+// and the business rules through `Closes:` in decisions.md, neither of which moves the version.
 const LEGACY_PLAN_VERSION_EXCLUDED_KEYS = new Set(["runDiagnostics", "constantsModules", "createdApp"]);
 // What the version reads of a manifest key. A process step's `consent` and a plan question's `answer` are the user's
 // replies to the plan: a consent is given with the approval, an answer before it, and the manifest records each once
 // it is given. Recording one must not move the version the user approves (`withoutStepConsent`, `withoutAnswers`).
 // An undefined value is left out, like an absent key.
-const plannedValue = (k, v, legacy = false) => {
+const plannedValue = (k, v) => {
   if (k === "processPage") return withoutStepConsent(v);
-  if (k === "deliverableStatus") return legacy ? v : withoutDecidedClosures(v);
   return k === "planQuestions" ? withoutAnswers(v) : v;
 };
-// A status that closes a deliverable under a recorded `D<N>` is the user's answer applied to its row, as `--decide`
-// applies one during the build: recording it keeps the approved version, and the plan refuses an entry whose `D<N>`
-// does not resolve (`statusIssues`). Only the two closing statuses qualify; a `build` status adds work, and an entry
-// citing no decision is the plan's own, so both stay in.
-const CLOSING_STATUSES = new Set([STATUS_WONT_DO, STATUS_BUILT_ELSEWHERE]);
-const isDecidedClosure = (st) => CLOSING_STATUSES.has(st?.status) && /^D\d+$/.test(st?.decision ?? "");
-function withoutDecidedClosures(statuses) {
-  if (!statuses || typeof statuses !== "object") return statuses;
-  const kept = Object.entries(statuses).filter(([, st]) => !isDecidedClosure(st));
-  return kept.length ? Object.fromEntries(kept) : undefined;
-}
 // A process step's `consent` is the user's answer to the plan, given in the same answer as the approval and recorded
 // after it, so it stays out like the approval entry: recording it must not move the version it answers.
 function withoutStepConsent(processPage) {
@@ -3179,7 +3170,7 @@ function computePlanVersion(manifest, readBody, recordIds = [], directives = [],
   const h = createHash("sha256");
   const excluded = legacy ? LEGACY_PLAN_VERSION_EXCLUDED_KEYS : PLAN_VERSION_EXCLUDED_KEYS;
   const planned = Object.fromEntries(Object.entries(manifest).filter(([k]) => !excluded.has(k))
-    .map(([k, v]) => [k, plannedValue(k, v, legacy)]).filter(([, v]) => v !== undefined));
+    .map(([k, v]) => [k, plannedValue(k, v)]).filter(([, v]) => v !== undefined));
   feedPlanVersion(h, planned, null, readBody, { nodes: 0 }, 0);
   if (recordIds.length) {
     h.update("\u0001R");
@@ -5393,7 +5384,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       // payload is written beside the run so the same gate replays against it offline.
       // The plan the index is diffed against is derived HERE, from the manifest this run verifies — so a read
       // plan cut against an earlier draft cannot pass as this one's.
-      let res; try { res = assembleBuilt(fromDir, readPlan(result, runOpts())); }
+      // The read plan as this run expects it, accepting an index cut under the previous version scheme too.
+      let res; try { res = assembleBuilt(fromDir, { ...readPlan(result, runOpts()), legacyPlanVersion: result.legacyPlanVersion || null }); }
       catch (e) { fail(`cannot compose the payload from '${fromDir}': ${e.message}`); }
       // Built as a statement rather than nested inside the template below (Sonar S4624).
       const why = res.problems.map((x) => x.file + " — " + x.why).join("; ");

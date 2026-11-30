@@ -13,6 +13,8 @@ import { buildTaskSet, syncTaskDir, startTask, readTaskDir, renderProgress, rend
   readMergedTaskDir, dispatchAudit, TASK_INDEX_FILE }
   from "../../skills/classic-to-freedom-migration/engine/tasks.mjs";
 import { renderFinalReport } from "../../skills/classic-to-freedom-migration/engine/report.mjs";
+import { assembleBuilt } from "../../skills/classic-to-freedom-migration/engine/assemble.mjs";
+import { READS_DIR, READS_INDEX_FILE } from "../../skills/classic-to-freedom-migration/engine/reads.mjs";
 import { approvePlan, recordBrowserAnswer, checker, setOutcome } from "./_testkit.mjs";
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -463,6 +465,14 @@ console.log("\n===== E19, E18: a task the engine closed by a planning decision n
     check("E19 (control): a `not-applicable` typed on a row the plan did not mark as its boundary still fails the raw audit",
       () => n > 0 && dispatchAudit(readTaskDir(dir), dir).failing.some((t) => t.id === one.id));
     fs.writeFileSync(f, kept);
+    // The same file filed by the orchestrator: its `boundary:` line is not the plan's, so no row of it reads as one.
+    const copy = path.join(dir, "task-main-orchestrator-copy-b0b0b0b0.md");
+    fs.writeFileSync(copy, kept.replace(/^id: .*$/m, "id: b0b0b0b0").replace(/^origin: .*$/m, "origin: orchestrator"));
+    const orch = readTaskDir(dir).find((t) => t.id === "b0b0b0b0");
+    check("E19 (control): an orchestrator file carrying a `boundary:` line gets no plan-boundary row from it",
+      () => /^boundary: \d/m.test(kept) && orch?.origin === "orchestrator" && orch.rows.every((r) => !r.na),
+      () => ({ origin: orch?.origin, na: orch?.rows.filter((r) => r.na).length }));
+    fs.rmSync(copy);
   }
   {
     const midBuild = planCli(base, D12_MANIFEST);
@@ -493,30 +503,48 @@ console.log("\n===== E19, E18: a task the engine closed by a planning decision n
   fs.rmSync(base, { recursive: true, force: true });
 }
 
-console.log("\n===== E17: decision coverage is checked before approval, and recording a closing status keeps the plan version =====");
+console.log("\n===== E17: decision coverage is checked before approval; a dropped deliverable stays in the plan version =====");
 {
   const plain = BOUNDARY_MANIFEST;
-  check("E17: a `wont-do` status citing a recorded decision leaves the plan version as it was",
-    () => D12_RUN.planVersion === BOUNDARY_RUN.planVersion, () => [D12_RUN.planVersion, BOUNDARY_RUN.planVersion]);
   check("E17: listing a recorded decision that closes nothing (`decisionsWithoutDeliverable`) leaves the plan version as it was",
     () => runMigration({ ...plain, decisionsWithoutDeliverable: ["D12"] }, { decisions: D12_DECS }).planVersion === BOUNDARY_RUN.planVersion);
-  const versionWith = (deliverableStatus) => runMigration({ ...plain, deliverableStatus }, { decisions: D12_DECS });
-  check("E17 (control): a `build` status adds work to the plan, so it still moves the version",
-    () => versionWith({ "main#method:onAct0": { status: "build" } }).planVersion !== BOUNDARY_RUN.planVersion);
-  check("E17 (control): a `wont-do` citing no decision moves the version — it is not a recorded answer",
-    () => versionWith({ "main#method:onAct0": { status: "wont-do" } }).planVersion !== BOUNDARY_RUN.planVersion);
-  check("E17: a `built-elsewhere` status citing a recorded decision leaves the version as it was",
-    () => versionWith({ "main#business-rule:MainF": { status: "built-elsewhere", decision: "D12" } }).planVersion === BOUNDARY_RUN.planVersion);
-  check("E17 (control): a `wont-do` citing a decision decisions.md does not hold is refused, so it never reaches an approval",
-    () => (versionWith({ "main#method:onAct0": { status: "wont-do", decision: "D99" } }).statusIssues || []).length > 0);
+  const versionWith = (deliverableStatus) => runMigration({ ...plain, deliverableStatus }, { decisions: D12_DECS }).planVersion;
+  check("E17: a `wont-do` status recorded after the approval moves the version, even when it cites a recorded decision",
+    () => D12_RUN.planVersion !== BOUNDARY_RUN.planVersion, () => [D12_RUN.planVersion, BOUNDARY_RUN.planVersion]);
+  check("E17: a closure under a recorded decision that is not about that deliverable moves the version too — the deliverable and its D<N> are hashed as a pair",
+    () => versionWith({ ...D12_MANIFEST.deliverableStatus, "child:C1#field:C1F": { status: "wont-do", decision: "D12" } }) !== D12_RUN.planVersion
+      && versionWith({ "main#method:onAct0": { status: "wont-do", decision: "D12" } }) !== versionWith({ "main#method:onAct1": { status: "wont-do", decision: "D12" } }));
+  check("E17: a `built-elsewhere` status recorded after the approval moves the version",
+    () => versionWith({ "main#business-rule:MainF": { status: "built-elsewhere", decision: "D12" } }) !== BOUNDARY_RUN.planVersion);
+  check("E17 (control): a `build` status adds work to the plan, so it moves the version",
+    () => versionWith({ "main#method:onAct0": { status: "build" } }) !== BOUNDARY_RUN.planVersion);
   {
-    // A folder approved under the previous scheme, which hashed D<N> closures in: the cut accepts that approval.
-    const legacy = D12_RUN.legacyPlanVersion;
-    const f = planFolder("e17-legacy", { manifest: D12_MANIFEST, run: { planVersion: legacy }, decisionsMd: `## D12 — ${D12_TITLE}\n` });
+    // A plan approved under the previous scheme, which hashed `decisionsWithoutDeliverable` in: the cut accepts it.
+    const md = `## D12 — ${D12_TITLE}\n\n## D13 — Kept as Classic, nothing to build\n`;
+    const listed = { ...D12_MANIFEST, decisionsWithoutDeliverable: ["D13"] };
+    const listedRun = runMigration(listed, { decisions: new Map([...D12_DECS, ["D13", "Kept as Classic, nothing to build"]]) });
+    const legacy = listedRun.legacyPlanVersion;
+    const f = planFolder("e17-legacy", { manifest: listed, run: { planVersion: legacy }, decisionsMd: md });
     const cut = f.cli("--tasks", f.dir);
     check("E17: a plan approved under the previous version scheme still cuts — an engine update asks for no re-approval",
-      () => !!legacy && legacy !== D12_RUN.planVersion && cut.status === 0 && !/not approved|changed after it was approved/.test(outOf(cut)),
-      () => ({ legacy, current: D12_RUN.planVersion, status: cut.status, out: outOf(cut).slice(0, 400) }));
+      () => !!legacy && legacy !== listedRun.planVersion && cut.status === 0 && !/not approved|changed after it was approved/.test(outOf(cut)),
+      () => ({ legacy, current: listedRun.planVersion, status: cut.status, out: outOf(cut).slice(0, 400) }));
+    fs.appendFileSync(path.join(f.base, "worklog.md"), "\nRoute: agent\n");
+    const handoff = f.cli("--tasks", f.dir, "--handoff");
+    check("E17: `--handoff` reads the previous scheme's approval as the plan's approval",
+      () => handoff.status === 0 && fs.readFileSync(path.join(f.base, "resume.md"), "utf8").includes(legacy),
+      () => ({ status: handoff.status, out: outOf(handoff).slice(0, 700) }));
+    const stamp = (planVersion) => {
+      const dir = tmp("e17-reads");
+      fs.mkdirSync(path.join(dir, READS_DIR));
+      fs.writeFileSync(path.join(dir, READS_DIR, READS_INDEX_FILE), JSON.stringify({ version: 1, planVersion, reads: [] }));
+      const stale = assembleBuilt(dir, { planVersion: listedRun.planVersion, legacyPlanVersion: legacy, reads: [] })
+        .problems.some((x) => /was cut against plan/.test(x.why || ""));
+      fs.rmSync(dir, { recursive: true, force: true });
+      return stale;
+    };
+    check("E17: a read plan cut under the previous version scheme is current for `--verify --from`; one cut against another plan is stale",
+      () => !stamp(legacy) && stamp("plan-000000000000"));
     fs.rmSync(f.base, { recursive: true, force: true });
   }
   const base = tmp("e17");

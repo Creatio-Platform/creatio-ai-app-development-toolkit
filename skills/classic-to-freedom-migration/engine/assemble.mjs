@@ -122,9 +122,11 @@ function readSideFile(dir, file, problems, what) {
 // than re-run a dozen reads. The FILE SET catches what the version cannot: `computePlanVersion` hashes the whole
 // manifest, so one stamp means one read list by construction, and a set that still differs was hand-edited or
 // written by a different engine build. Under a matching stamp a per-read diff would find nothing more.
+// An index stamped with `expect.legacyPlanVersion` — the same plan under the previous version scheme — is current.
 function staleIndexProblems(index, expect, idxFile) {
   if (!expect) return [];
-  if (expect.planVersion && index.planVersion && expect.planVersion !== index.planVersion) {
+  const current = [expect.planVersion, expect.legacyPlanVersion].filter(Boolean);
+  if (expect.planVersion && index.planVersion && !current.includes(index.planVersion)) {
     // AND NOTHING ELSE. A moved plan changes the read list by definition, so the set comparison would also fire
     // and blame a hand edit for what this line already explains. One cause, one line.
     return [{ file: idxFile, what: "the read plan", index: true,
