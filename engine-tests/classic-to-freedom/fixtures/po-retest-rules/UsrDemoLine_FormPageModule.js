@@ -1,9 +1,9 @@
 /**
- * Fixture: a record page's client module, reduced to the shapes a code-standard review rejected; names, operation
- * codes and record ids are placeholders.
- * Expected: catch-discards-error x3 (readOperationRights, readFeatureState, loadLine); rights-read-not-batched x1
- * (readOperationRights called from 3 places); no finding for the catch that shows a message or the one that logs
- * the error with its fallback.
+ * Fixture: a record page's client module with catch blocks that drop the error and operation rights read from three
+ * places; names, operation codes and record ids are placeholders.
+ * Expected: catch-discards-error x3 (readOperationRights, readFeatureState, loadLine); rights-read-not-batched x1 with
+ * value 3 (readOperationRights called from 3 places); no finding for the catch that shows a message or the one that
+ * logs the error with its fallback.
  */
 define("UsrDemoLine_FormPageModule", ["@creatio-devkit/common", "UsrDemoHelper"], function(sdk, helper) {
 	"use strict";

@@ -240,23 +240,36 @@ function checkCatch(node, section) {
 }
 
 // What reports a failure: `console.*`, a function or method named for showing, logging or notifying (`showMessage`,
-// `logError`; not `logout`), or a dialog or notification request (`{ type: "crt.ShowDialogRequest" }`). clio's
-// `ReportsFailure` holds the same list.
+// `logError`; not `logout`), a dialog service's `open` (`new sdk.DialogService().open(…)`), or a dialog or
+// notification request (`{ type: "crt.ShowDialogRequest" }`). clio's `ReportsFailure` holds the same list.
 const REPORTING_CALL = /^(show|notify|report|log|warn|error|alert|toast)($|[A-Z_])/;
 const REPORTING_REQUEST = /^crt\.(Show\w*|\w*Notification\w*)Request$/;
 function dropsError(clause) {
-  const name = clause.param?.type === "Identifier" ? clause.param.name : null;
-  let used = false;
+  const names = clause.param ? bindingNames(clause.param) : new Set();
+  let reported = false;
   walkAstBounded(clause.body, (n) => {
-    used ||= n.type === "ThrowStatement" || (name !== null && n.type === "Identifier" && n.name === name)
-      || (n.type === "CallExpression" && reportsFailure(n.callee))
+    reported ||= n.type === "ThrowStatement" || (n.type === "CallExpression" && reportsFailure(n.callee))
       || (n.type === "Literal" && typeof n.value === "string" && REPORTING_REQUEST.test(n.value));
   });
-  return !used;
+  return !reported && !readsAny(clause.body, names);
 }
 function reportsFailure(callee) {
   if (callee.type === "MemberExpression" && !callee.computed && callee.object.type === "Identifier" && callee.object.name === "console") return true;
+  if (memberName(callee) === "open" && callee.type === "MemberExpression") {
+    const target = callee.object.type === "NewExpression" ? memberName(callee.object.callee) : memberName(callee.object);
+    if (/dialog/i.test(target || "")) return true;
+  }
   return REPORTING_CALL.test(memberName(callee) || "");
+}
+// True when the code reads one of the names: a property key or a member's property named like it is not a read, and a
+// nested function that binds the same name reads its own variable.
+function readsAny(node, names, depth = 0) {
+  if (!node || !names.size || depth > 1000) return false;
+  if (node.type === "Identifier") return names.has(node.name);
+  if (isFunction(node) && node.params.some((p) => [...bindingNames(p)].some((n) => names.has(n)))) return false;
+  if (node.type === "MemberExpression" && !node.computed) return readsAny(node.object, names, depth + 1);
+  if (node.type === "Property" && !node.computed) return readsAny(node.value, names, depth + 1);
+  return childNodes(node).some((c) => readsAny(c, names, depth + 1));
 }
 
 // Every `readonly` bound to an attribute (`"$CanEdit | crt.InvertBooleanValue"`) in a page's view config. An edit of an
@@ -283,30 +296,78 @@ function readonlyBindings(viewConfig) {
 // list; reading the codes a page needs in more than one of them, or in a helper called from more than one place,
 // asks the server once per call.
 const RIGHTS_READS = new Set(["getCanExecuteOperation", "getCanExecuteOperations", "getOperationsAndFeaturesStateRequest", "canExecuteOperation"]);
-// One finding per source that reads rights at more than one place: a direct rights call, or a call of a named function
-// of the same source that reads them and is called (the wrapper's own call is then counted at its callers instead).
-// Like `unchecked-write-result` it sees one source at a time: a wrapper in a module called from page handlers counts
-// as one read in the module.
+const ITERATION_METHODS = new Set(["map", "forEach", "flatMap", "filter", "reduce", "some", "every", "find"]);
+
+// One finding per source whose code asks the server for rights more than once. It counts server requests, not call
+// sites: a direct rights call is one; a call of a WRAPPER (a named function of the source, called by its bare name,
+// that reads rights itself or through another wrapper) is as many as the wrapper makes; a request inside a loop or an
+// iteration callback (`codes.map(read)`) is made once per item, so it counts twice. Recursion inside a wrapper is not
+// counted again. Like `unchecked-write-result` it sees one source at a time: a wrapper in a module called from page
+// handlers counts as one read in the module.
 function checkRightsReads(ast, section, page) {
-  const calls = [];
-  const functions = new Map();
+  const facts = rightsFacts(ast);
+  const top = facts.sitesOf(null);
+  const total = top.reduce((sum, s) => sum + s.requests, 0);
+  if (total < 2) return;
+  const lines = [...new Set(top.map((s) => lineOf(s.node)))].sort((a, b) => a - b);
+  page.findings.push(finding(QUALITY_RULES.rightsReadNotBatched, section, lines[0],
+    `operation rights are read in ${total} separate server calls (lines ${lines.join(", ")}) — read every code the page needs in one batched call (\`getCanExecuteOperations\`) and reuse the answer`,
+    { value: total }));
+}
+
+function rightsFacts(ast) {
+  const calls = [], references = [], functions = new Map(), repeatedRanges = [];
   walkAstBounded(ast, (n) => {
-    if (n.type === "CallExpression") calls.push(n);
     const fn = namedFunctionOf(n);
     if (fn) functions.set(fn[0], fn[1]);
+    if (LOOPS.has(n.type)) repeatedRanges.push(n.body);
+    if (n.type !== "CallExpression") return;
+    calls.push(n);
+    if (n.callee.type !== "MemberExpression" || !ITERATION_METHODS.has(memberName(n.callee))) return;
+    for (const a of n.arguments) {
+      if (isFunction(a)) repeatedRanges.push(a);
+      else if (a.type === "Identifier") references.push(a);
+    }
   });
-  const within = (call, fn) => call.start >= fn.start && call.end <= fn.end;
-  const rightsCalls = calls.filter((c) => RIGHTS_READS.has(memberName(c.callee)));
-  const called = new Set(calls.map((c) => memberName(c.callee)));
-  const wrappers = [...functions].filter(([name, fn]) => called.has(name) && rightsCalls.some((c) => within(c, fn)));
-  const readers = new Set(wrappers.map(([name]) => name));
-  const sites = calls.filter((c) => readers.has(memberName(c.callee))
-    || (RIGHTS_READS.has(memberName(c.callee)) && !wrappers.some(([, fn]) => within(c, fn))));
-  if (sites.length < 2) return;
-  const lines = [...new Set(sites.map(lineOf))].sort((a, b) => a - b);
-  page.findings.push(finding(QUALITY_RULES.rightsReadNotBatched, section, lines[0],
-    `operation rights are read in ${sites.length} separate calls (lines ${lines.join(", ")}) — read every code the page needs in one batched call (\`getCanExecuteOperations\`) and reuse the answer`,
-    { value: sites.length }));
+  const within = (x, r) => x.start >= r.start && x.end <= r.end;
+  const isRights = (c) => RIGHTS_READS.has(memberName(c.callee));
+  const bareName = (c) => (c.callee.type === "Identifier" ? c.callee.name : null);
+  const usedNames = new Set([...calls.map(bareName), ...references.map((r) => r.name)].filter(Boolean));
+  // The wrappers, to a fixpoint: a used function that reads rights, or calls a wrapper other than itself.
+  const wrappers = new Set();
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const [name, fn] of functions) {
+      if (wrappers.has(name) || !usedNames.has(name)) continue;
+      if (calls.some((c) => within(c, fn) && (isRights(c) || (wrappers.has(bareName(c)) && bareName(c) !== name)))) {
+        wrappers.add(name);
+        grew = true;
+      }
+    }
+  }
+  // The innermost wrapper a node sits in (null: the source's own code).
+  const ownerOf = (node) => [...wrappers].map((w) => [w, functions.get(w)]).filter(([, fn]) => within(node, fn))
+    .sort(([, a], [, b]) => (a.end - a.start) - (b.end - b.start))[0]?.[0] ?? null;
+  const memo = new Map();
+  const requestsOf = (name) => {
+    if (!memo.has(name)) { memo.set(name, 0); memo.set(name, sitesOf(name).reduce((sum, s) => sum + s.requests, 0)); }
+    return memo.get(name);
+  };
+  const times = (node) => (repeatedRanges.some((r) => within(node, r)) ? 2 : 1);
+  // The requests one scope makes itself: rights calls, calls of other wrappers, wrappers passed to an iteration method.
+  function sitesOf(scope) {
+    const sites = [];
+    for (const c of calls) {
+      if (ownerOf(c) !== scope) continue;
+      if (isRights(c)) sites.push({ node: c, requests: times(c) });
+      else if (wrappers.has(bareName(c)) && bareName(c) !== scope) sites.push({ node: c, requests: requestsOf(bareName(c)) * times(c) });
+    }
+    for (const r of references) {
+      if (ownerOf(r) === scope && wrappers.has(r.name) && r.name !== scope) sites.push({ node: r, requests: requestsOf(r.name) * 2 });
+    }
+    return sites;
+  }
+  return { sitesOf };
 }
 
 const isConsoleCall = (s) => s.type === "ExpressionStatement" && s.expression.type === "CallExpression"
