@@ -79,7 +79,7 @@ export function runPlanQuestionChecks({ check, runMigration, runMigrate, CLEAN_S
       && badEngineAnswer.issues[0].key === "data-on-open:main" && /must be a D<N>/.test(badEngineAnswer.issues[0].problem),
     () => badEngineAnswer);
   check("plan questions: every kind has a label the plan prints",
-    () => Object.keys(PLAN_QUESTION_KINDS).join() === "behaviour,outside-package,object-wide,data-on-open,access-rights,earlier-run");
+    () => Object.keys(PLAN_QUESTION_KINDS).join() === "behaviour,outside-package,object-wide,data-on-open,access-rights,earlier-run,section-record");
 
   // An answer accounts for its decisions.md entry before the first dispatch, like a deliverable status.
   check("plan questions: the D<N> a question's answer names is a cited decision; one nothing names stays unaccounted",

@@ -24,11 +24,12 @@ import { featureVerifyType, featureVerifyExtraTypes, analogsOf, knownCardActions
   // attachments component is inert without, and the two resolvers that say which plan row is covered by that item.
   // Both constants are NAMES this file renders; neither is a property value.
   STANDARD_COMPONENTS_GUIDANCE_ID, ATTACHMENTS_DATA_SOURCE, FEATURE_ATTACHMENTS, featureGuidanceId, widgetGuidanceId } from "./mapping-table.mjs"; // the feature -> crt.* gate types, from the ONE shared table, and a feature's OTHER required halves
-import { LIST_GRID, LIST_FILTER_TYPE, SECRET_TYPE_LABELS, FEATURE_UNAVAILABLE, withheldFeatureId, withheldIds, ENTITY_RULES_DELIVERABLE } from "./mapper.mjs"; // the grid + filter control the ChangeSet targets — the gate must require the same
+import { LIST_GRID, LIST_FILTER_TYPE, SECRET_TYPE_LABELS, FEATURE_UNAVAILABLE, withheldFeatureId, withheldIds, ENTITY_RULES_DELIVERABLE,
+  LIST_DECISION_KIND, inheritedActionItem } from "./mapper.mjs"; // the grid + filter control the ChangeSet targets — the gate must require the same
 import { conventionsPlanLines, bundleCustomNames, foreignNames, prefixesOf, NAME_KINDS, moduleAliases, handlerEntriesByRequest, moduleShape, MODULE_SCHEMA_NAME } from "./conventions.mjs";
 import { QUALITY_ROW_RULES, QUALITY_RULES, DEFAULT_QUALITY_THRESHOLDS, MODULE_BODY_RULES, runQualityOf, qualityRunKey, runModuleLint } from "./quality.mjs";
 import { render as renderDiagnosticsBlock, normalize as normalizeDiagnostics } from "./diagnostics.mjs"; // the `### Run diagnostics` block, one format for chat, worklog and plan
-import { PLAN_QUESTION_KINDS } from "./plan-questions.mjs";
+import { PLAN_QUESTION_KINDS, SECTION_RECORD_CHOICES } from "./plan-questions.mjs";
 import { DIRECTIVE_REQUIRES, DIRECTIVE_FILED, DIRECTIVE_JUDGED, directiveRowId, directiveCovers, RUN_SCOPE, userDecision, premiseId } from "./directives.mjs";
 import { isFiledGateRow } from "./split.mjs";
 import { processPagePlanLines, processPageRows, PROCESS_VK_RESOLVERS } from "./process-page.mjs";
@@ -861,7 +862,7 @@ function renderListPageBlock(result, section, opts = {}) {
     // table below lists them WHEN there are any; when there are NONE the table does not render, so this line is the
     // only place the "none found" fact is stated (a `list-command-bar` ⚠ Confirm does not carry it, so
     // dropped from the human plan as noise). Always shown, so the approver sees found-or-not at a glance.
-    L.push(commandBarCountLine(result.listChangeSet?.commandBarActions || [], !!result.listGate?.blocked));
+    L.push(commandBarCountLine(result.listChangeSet?.commandBarActions || [], !!result.listGate?.blocked, section.inheritedActions || []));
   }
   // The tables replace the former `Quick filters:` / `Section actions:` bullets — same facts, but positioned and
   // traceable to the ops a builder applies. The bullets stated them as prose no build step could consume.
@@ -870,7 +871,7 @@ function renderListPageBlock(result, section, opts = {}) {
   // is an open question with an owner, not a note in prose.
   L.push(...dashboardsListNote(result.signals?.dashboards));
   // The SECTION schema's methods and imperative members go through the SAME two renderers the form page uses.
-  if (lcs) L.push(...renderListLayoutTables(lcs), ...renderListBuildNotes(lcs), ...renderConfirmWorklist(lcs),
+  if (lcs) L.push(...renderListLayoutTables(lcs), ...inheritedActionsTable(lcs.inheritedActions || []), ...renderListBuildNotes(lcs), ...renderConfirmWorklist(lcs),
     ...renderImperativeLogic(lcs, { ...opts, pageKey: LIST_PAGE_KEY }), ...renderImperativeMembers(lcs, { ...opts, pageKey: LIST_PAGE_KEY }));
   L.push("");
   return L;
@@ -881,12 +882,38 @@ function renderListPageBlock(result, section, opts = {}) {
 // actions come from the `diff`, and a sentence saying otherwise contradicted the table right under it.
 // `readIncomplete` is the blocked list gate: an empty set read off a section the gate calls incomplete is not
 // evidence that the section declares no button, so the line must not say it does.
-function commandBarCountLine(actions, readIncomplete) {
-  if (!actions.length && readIncomplete) return "- **Command-bar actions:** ⚠ **none found in what could be read** — the list gate above reports the section reading as incomplete, so a button in the unread part is not counted here";
+function commandBarCountLine(actions, readIncomplete, inherited = []) {
+  // An unread layer counts as one: what it adds is unknown, so the section cannot be said to have none.
+  const inheritedN = inherited.reduce((n, l) => n + (l.unread ? 1 : l.actions.length), 0);
+  const inheritedNote = inheritedN ? `; ${inheritedN} more from replacing layers of the section base schemas — see **Section actions from replacing layers**` : "";
+  if (!actions.length && readIncomplete) return "- **Command-bar actions:** ⚠ **none found in what could be read** — the list gate above reports the section reading as incomplete, so a button in the unread part is not counted here" + inheritedNote;
+  if (!actions.length && inheritedN) return `- **Command-bar actions:** none declared by the section itself${inheritedNote}`;
   if (!actions.length) return "- **Command-bar actions:** ⚠ **none found** — neither `getSectionActions()` nor the section's view `diff` declares one; confirm on-stand that the Classic list shows none";
   const fromDiff = actions.filter((a) => a.source === "sectionDiff").length;
   const fromMenu = actions.length - fromDiff;
-  return `- **Command-bar actions:** ${actions.length} found — ${fromMenu} via \`getSectionActions()\`, ${fromDiff} declared in the section's view \`diff\`; see the table below`;
+  return `- **Command-bar actions:** ${actions.length} found — ${fromMenu} via \`getSectionActions()\`, ${fromDiff} declared in the section's view \`diff\`; see the table below${inheritedNote}`;
+}
+// The actions every Classic list gets from packages that replace a section base schema (`inheritedSectionActions`).
+// Each action is a row naming its layer's ⚠ Confirm item; a layer that changes nothing the user sees is named on one line, so
+// every layer read is accounted for.
+function inheritedActionsTable(layers) {
+  if (!layers.length) return [];
+  const rows = layers.flatMap((l) => l.actions.map((a) => {
+    const what = [a.caption ? `caption \`${esc(a.caption)}\`` : null, a.condition ? `enabled by \`${esc(a.condition)}\`` : null,
+      a.parent ? `under \`${esc(a.parent)}\`` : null].filter(Boolean).join(" · ");
+    const detail = what ? " (" + what + ")" : "";
+    return `| ${esc(l.package || "?")} | ${esc(l.schema)} | ${esc(a.kind)} \`${esc(a.name)}\`${detail} | ⚠ decide in ⚠ Confirm \`[${LIST_DECISION_KIND.inheritedAction}] ${esc(inheritedActionItem(l))}\` |`;
+  }));
+  for (const l of layers.filter((x) => x.unread)) {
+    rows.push(`| ${esc(l.package || "?")} | ${esc(l.schema)} | ⚠ layer NOT read: ${esc(l.unread)} | ⚠ decide in ⚠ Confirm \`[${LIST_DECISION_KIND.inheritedAction}] ${esc(inheritedActionItem(l))}\` |`);
+  }
+  const noBase = [...new Set(layers.filter((l) => l.missingBase).map((l) => l.schema))];
+  const quiet = layers.filter((l) => !l.actions.length && !l.unread).map((l) => `${esc(l.package || "?")} (${esc(l.schema)})`);
+  return ["", "#### Section actions from replacing layers",
+    "> Packages that replace a section base schema change the Actions and View menus of every Classic list, this one included. The section does not declare these; each is decided on its own.", "",
+    ...(rows.length ? ["| Package | Replaces | Action | Freedom |", "| --- | --- | --- | --- |", ...rows] : []),
+    ...(quiet.length ? ["", `- **Replacing layers that change no action:** ${quiet.join(", ")}`] : []),
+    ...(noBase.length ? ["", `- ⚠ **No platform base layer in \`section.seed\` for:** ${noBase.map((n) => "`" + esc(n) + "`").join(", ")} — its first layer comes from another package and is read as a replacing layer; fetch the full chain to see the standard menu`] : [])];
 }
 
 // Standalone (non-embedded) spec header: title + Entity/Size preamble, plus the ⛔ HARD-GATE / STRUCTURE banners
@@ -2122,6 +2149,7 @@ function buildSizeLine(typed, cs, fields) {
 // Main-scope table rows: list page + (form page | shared base) + one row per typed form. Extracted for Sonar CC 15.
 // mainCall / someBindOnly / formTpl are recomputed here (rather than passed) to stay under Sonar's parameter limit.
 function buildScopeRows(pm, opts, entity, typed, fill) {
+  if (isSectionHost(opts)) return sectionHostScopeRows(pm, opts, entity, fill);
   const mainCall = reconcilesExisting(pm) ? "Update (reconcile)" : "Rebuild";
   const someBindOnly = typed.some((t) => t.bindOnly);
   const formTpl = pm.formTemplate || opts.template || null;
@@ -2143,6 +2171,54 @@ function buildScopeRows(pm, opts, entity, typed, fill) {
   return rows;
 }
 
+// The section-host Main scope: the list page is new, the record page is the existing card, the registration is a
+// row of its own.
+function sectionHostScopeRows(pm, opts, entity, fill) {
+  const host = hostOf(opts);
+  const card = `\`${esc(host.formPage || "?")}\` (existing — the section card)`;
+  const listName = host.listPage ? `\`${esc(host.listPage)}\` on ` : "";
+  return [
+    `| ${fill(pm.sectionSchema, "<FILL: section schema>")} (list page) | ${listName}${fill(pm.listTemplate, "<FILL: Freedom list template>")} | Create |`,
+    `| ${pageHeadingLabel(esc(entity), opts)} | ${card} | ${reusesCard(opts) ? "Reuse (section card)" : "Update (reconcile)"} |`,
+    `| Section registration | ${sectionRecordTarget(host, opts)} | Register (own task) |`,
+  ];
+}
+const recordOwner = (r) => `\`${esc(r.id || "?")}\` (package ${esc(r.package || "?")})`;
+// The section-host facts (`sectionHostCardOf` in migrate.mjs); empty outside that mode.
+const hostOf = (opts) => opts.sectionHostCard || {};
+// The listed section records split into the one the plan re-points (or null) and the ones it leaves as they are.
+function sectionRecordSplit(host) {
+  const records = host.sectionRecords || [];
+  const reused = records.find((r) => r.id === host.reuseSectionRecord) || null;
+  return { reused, others: records.filter((r) => r !== reused) };
+}
+// What the registration writes: a new section record by default; an existing one only when the manifest names it as
+// `sectionHost.reuseSectionRecord`, which the user's answer to its `section-record:<id>` question allows.
+function sectionRecordTarget(host, opts) {
+  const { reused } = sectionRecordSplit(host);
+  if (reused) return `the existing section record ${recordOwner(reused)} re-pointed — the user's answer to \`section-record:${esc(reused.id)}\``;
+  return `a NEW section record in \`${esc(opts.targetPackage || "?")}\``;
+}
+// The record page block of a plan that reuses the existing card: what is reused and what the Classic page had, as
+// counts, so the approver sees what is left as the card has it without a table of items nobody builds.
+function reusedCardLines(result, opts, entity) {
+  const host = hostOf(opts);
+  const cs = result.changeSet || {};
+  const fields = countFormFields(cs.viewConfigDiff);
+  const children = (result.childPages || []).length;
+  return [`### ${esc(entity)} form page — reused`,
+    `- **Record page:** \`${esc(host.formPage || "?")}\` (existing Freedom page) is the section card for add and edit. Nothing on it is built or changed by this plan.`,
+    `- **Classic page read for comparison:** ${fields} field(s), ${(cs.details || []).length} related list(s), ${children} child page(s). Whether the existing card covers them is not checked here; set \`sectionHost.rebuildCard: true\` and re-plan to rebuild the card from the Classic page.`];
+}
+function sectionHostBanner(opts) {
+  const host = hostOf(opts);
+  const { others } = sectionRecordSplit(host);
+  const card = reusesCard(opts)
+    ? `The record page \`${esc(host.formPage || "?")}\` already exists and is the section's card for add and edit: its items are NOT planned again here (set \`sectionHost.rebuildCard: true\` to rebuild it).`
+    : `The record page \`${esc(host.formPage || "?")}\` already exists and is rebuilt on the user's request (\`sectionHost.rebuildCard: true\`): the design below is applied onto it.`;
+  const keep = others.length ? ` The existing section record(s) ${others.map(recordOwner).join(", ")} are not re-pointed or re-bound.` : "";
+  return [`> **Section host** (\`placement.sectionHost.mode = ${SECTION_HOST_MODE}\`): a new list page is built and registered as a Freedom section for this object. ${card} The section registration — the section record and its data binding in \`${esc(opts.targetPackage || "?")}\` — is its own deliverable and task (see **Section registration**).${keep}`];
+}
 // The plan reconciles an existing Freedom page unless the user chose a PARALLEL section, whose pages are built
 // from the full Classic page.
 // The user's choice is recorded explicitly (`planMeta.parallelSection`): `new-app` alone is also the section host
@@ -2150,6 +2226,15 @@ function buildScopeRows(pm, opts, entity, typed, fill) {
 export const isParallelSection = (pm) => !!pm?.freedomExists && pm.parallelSection === true;
 export const reconcilesExisting = (pm) => !!pm?.freedomExists && !isParallelSection(pm);
 export const EXISTING_SECTION_MODE = "existing-section";
+// SECTION HOST: a Freedom section is registered for this object over a Freedom record page that already exists. A
+// new list page is built, the existing record page is the section's card, and the section record (SysModule and its
+// data binding) is a deliverable of its own, on its own page key, so closing the card's work never closes it.
+// `opts.sectionHostCard` carries `{ formPage, listPage, code, rebuildCard, sectionRecords, reuseSectionRecord }`.
+export const SECTION_HOST_MODE = "section-host";
+export const SECTION_KEY = "section";
+export const isSectionHost = (opts) => opts?.sectionHostMode === SECTION_HOST_MODE;
+// The card is reused as it stands unless the user asked to rebuild it (`sectionHost.rebuildCard: true`).
+export const reusesCard = (opts) => isSectionHost(opts) && opts.sectionHostCard?.rebuildCard !== true;
 // The one discriminator for the existing-section mode; `opts.existingSection` carries only the page names.
 const isExistingSection = (opts) => opts.sectionHostMode === EXISTING_SECTION_MODE;
 const existingPageTarget = (name) => `\`${esc(name || "?")}\` (existing — extended)`;
@@ -2157,6 +2242,7 @@ const existingPageTarget = (name) => `\`${esc(name || "?")}\` (existing — exte
 // build a parallel one, or reconcile an existing page.
 function freedomExistsBanner(pm, opts) {
   if (!pm.freedomExists) return [];
+  if (isSectionHost(opts)) return sectionHostBanner(opts);
   if (isExistingSection(opts)) {
     const ex = opts.existingSection || {};
     return [`> **Extend the existing section** (\`placement.sectionHost.mode = existing-section\`): the Freedom section for this object stays as it is in the menu — no app or section is created, and both pages keep their own templates. The Classic customizations go as extensions of \`${esc(ex.listPage || "?")}\` and \`${esc(ex.formPage || "?")}\` into the target package \`${esc(opts.targetPackage || "?")}\`. Read each page with \`get-page\`, apply the design below as a customization delta (added/modified/removed-hidden), and save it with \`update-page\` passing \`target-package-uid\` of \`${esc(opts.targetPackage || "?")}\` — without it the replacing schema lands in the base page's package. Do not save these pages with \`sync-pages\`: it has no package target. Procedure: \`${RECONCILE_REFERENCE}\`.`];
@@ -2455,7 +2541,7 @@ function renderPlanWith(result, opts) {
   P.push(
     "### Main scope", "| Classic | Freedom target | Call |", "| --- | --- | --- |", ...scopeRows,
     ...freedomExistsBanner(pm, opts),
-    ...buildChildScopeRows(childs, opts), "", ...renderChildScopeLegend(childs),
+    ...(reusesCard(opts) ? [] : [...buildChildScopeRows(childs, opts), "", ...renderChildScopeLegend(childs)]),
     ...processPagePlanLines(result.processPage, esc),
     ...launchedProcessesPlanLines(result.launchedProcesses, esc),
     ...(isExistingSection(opts) ? existingSectionTemplateBanner(result) : renderTemplateBanner(result, entity, typed, someBindOnly, formTpl)),
@@ -2463,7 +2549,8 @@ function renderPlanWith(result, opts) {
     ...renderMiniPageMapping(result),
   );
   // the root form is the `main` page, though `formOnly` renders it as a fold does
-  if (!typed.length) P.push("", renderDesignSpec(result, { ...opts, embedded: true, formOnly: true, statusPageKey: "main" }), ""); // NON-TYPED single form
+  if (reusesCard(opts)) P.push("", ...reusedCardLines(result, opts, entity), "");
+  else if (!typed.length) P.push("", renderDesignSpec(result, { ...opts, embedded: true, formOnly: true, statusPageKey: "main" }), ""); // NON-TYPED single form
   else P.push(...renderTypedMappings(result, opts, entity, cs, typed, someBindOnly));
   // Child page mappings — one real design spec per related-list child page (the mapping the listing lacked).
   // Generated inline when the agent supplied the child's schema (childPageSchemas); otherwise a FILL slot
@@ -2471,7 +2558,7 @@ function renderPlanWith(result, opts) {
   // NB: the Plan-vs-Done checklist is NOT emitted here — the plan is what the user approves BEFORE building, and
   // a control table there is premature. It is produced separately by `renderChecklist` (CLI `--checklist`) and
   // presented AFTER implementation. See renderChecklist below.
-  const childMappings = renderChildMappings(childs, opts.targetPackage);
+  const childMappings = reusesCard(opts) ? [] : renderChildMappings(childs, opts.targetPackage);
   // Rendered after every other section: the list names only the closed deliverables no line above printed.
   const wontDo = renderWontDoList(opts);
   P.push(...childMappings, ...renderDirectivesSection(result), ...wontDo,"> **Supply the plan values via `manifest.planMeta` and re-run (that fills the `<FILL: …>` above), then present this VERBATIM** — ideally the file written by `--out`, not a hand-paste. Any remaining `<FILL: …>` means that planMeta value is still missing. Corrections/enrichments go in an *Adjustments* list at the very end — do NOT edit, reorder, or drop the generated tables/sections (Main scope · List page · form-page Layout/Business rules/⚠ Custom methods/⚠ Other declared logic/⚠ Confirm · Child page mappings · User directives).");
@@ -2802,7 +2889,7 @@ function buildPageRows(result, opts, pm, typed, fill, isMain) {
   // dropped silently: the reader must still see that the section is unreachable from the menu, and that this
   // was chosen. An `existing-section` run registers nothing either: its section is already in the menu. Any other
   // mode (including a plan that recorded no placement at all) keeps the gated row.
-  if (pm.sectionSchema || result.section) pages.push(sectionRow(opts));
+  if ((pm.sectionSchema || result.section) && !isSectionHost(opts)) pages.push(sectionRow(opts));
   return pages;
 }
 // The navigable-section row for the decided host mode. Only a mode that registers a section carries the gate.
@@ -2815,6 +2902,27 @@ function sectionRow(opts) {
         // BORROWED entity, which it then reports as absent.
         query: WORKPLACE_HOWTO,
         miss: "the section is not in the menu — its pages are unreachable" } };
+}
+// The section-host registration rows, on the `section` page key. Each is read off the stand after the build: the
+// section record (which pages it opens), the data binding that carries it, and the card it opens for add and edit.
+function sectionRegistrationRows(opts) {
+  const host = hostOf(opts);
+  const { reused, others } = sectionRecordSplit(host);
+  const keep = others.length ? `; ${others.map(recordOwner).join(", ")} keep their pages and their package` : "";
+  const code = host.code ? `, Code \`${esc(host.code)}\`` : "";
+  const list = host.listPage ? ` \`${esc(host.listPage)}\`` : "";
+  const record = reused
+    ? `The existing section record ${recordOwner(reused)} opens the new list page${list} and \`${esc(host.formPage || "?")}\` — the user's answer to \`section-record:${esc(reused.id)}\`${keep}`
+    : `A NEW section record (SysModule${code}) opens the new list page${list} and the record page \`${esc(host.formPage || "?")}\`${keep}`;
+  const onstand = (evidence, what, miss) => ({ type: "onstand", evidence, what, miss });
+  return [
+    { deliverableId: "section:record", label: record,
+      vk: onstand("sectionRecord", "read of the section record (SysModule: SectionSchemaUId, CardSchemaUId, Code)", "the section record does not open the planned pages") },
+    { deliverableId: "section:binding", label: `The section record and its entity row travel in a data binding of \`${esc(opts.targetPackage || "?")}\`; no other package's binding is changed`,
+      vk: onstand("sectionBinding", "read of the target package's data bindings that carry the section record", "the section record is not packaged, or another package's binding was changed") },
+    { deliverableId: "section:card", label: `\`${esc(host.formPage || "?")}\` opens for add and edit from the section`,
+      vk: onstand("sectionCard", "open the section, add a record and open an existing one", "the section opens another record page") },
+  ];
 }
 // List-page contents checklist rows (columns / quick filters / section actions). Returns the rows. Extracted for CC.
 // `result.miniPage` is gated on the SAME `isMain` flag the Form/List split already threads: D3 clears a sub-page's
@@ -3859,11 +3967,24 @@ export function checklistGroups(result, opts = {}) {
   // ROOT SPLICE — only the page that owns the key `main` folds the tree, so a sub-page's own groups stay its own
   // (its grandchildren are reached by the recursive walk, not by nesting rows inside rows).
   groups.push(...rootSubPageGroups(result, isMain));
+  if (isMain && isSectionHost(opts)) {
+    if (reusesCard(opts)) keepOnlySectionHostGroups(groups, listConfirmOnMain, ctx);
+    groups.push(pageGroup(SECTION_KEY, "Section registration", sectionRegistrationRows(opts), ctx));
+  }
   // After the splice, so every page key of the tree is present for a directive's scope to name.
   if (isMain) spliceDirectiveRows(groups, result.directives, ctx);
   return groups;
 }
 
+// A reused card publishes no deliverable: the record page and the pages it opens stay as they are, so every group of
+// theirs is removed and only the list page's own groups remain. List-page questions that rode on `main` because the
+// list key was withheld keep a `main` group of their own.
+function keepOnlySectionHostGroups(groups, listConfirmOnMain, ctx) {
+  const kept = groups.filter((g) => g.pageKey === LIST_PAGE_KEY);
+  groups.length = 0;
+  groups.push(...kept);
+  if (listConfirmOnMain.length) groups.push(pageGroup("main", "⚠ Confirm worklist", listConfirmOnMain, ctx));
+}
 // USER DIRECTIVES (decisions.md entries with `Kind: directive`). A directive is checked like the page-design pass:
 // two rows under ONE evidence id per page. The FILED row is the builder's — a record saying how the directive was
 // followed and which components carry it — and the routing puts it in the page's last build task, like the
@@ -3909,9 +4030,10 @@ function spliceDirectiveRows(groups, directives, ctx) {
     groups[at ?? groups.length] = { ...(gate || add), rows: ordered };
   }
 }
-// The page keys a set of groups publishes, in emission order — what a directive's `Scope:` may name.
+// The page keys a set of groups publishes, in emission order — what a directive's `Scope:` may name. The section
+// registration key is left out: it is a section record and a data binding, not a page a directive can be followed on.
 export function publishedPageKeys(groups) {
-  return [...new Set((groups || []).map((g) => g.pageKey).filter(Boolean))];
+  return [...new Set((groups || []).map((g) => g.pageKey).filter((k) => k && k !== SECTION_KEY))];
 }
 // `### User directives` — every directive the user gave, quoted, with the expectation the build is held to and
 // the pages it applies to. In the plan the user approves, so a misread directive is caught before the build.
@@ -3947,13 +4069,18 @@ function planQuestionBanners(result) {
       "Correct each entry, then re-run `migrate.mjs --plan`."),
   ];
 }
+// The answer and, for a section record, the option it chose.
+const answerCell = (q) => {
+  if (!q.answer) return "⚠ open";
+  return q.choice ? `${esc(q.answer)} — ${esc(SECTION_RECORD_CHOICES[q.choice] || q.choice)}` : esc(q.answer);
+};
 function planQuestionLines(questions) {
   if (!questions.length) return [];
   const pages = (q) => (q.pages || []).map((k) => "`" + esc(k) + "`").join(", ") || "—";
   return ["### Questions before approval", "",
-    "> Only you can answer these, and the build needs the answers: a behaviour choice on a page, a change outside the target package or to the whole object, a page that writes data when it opens, who may see a dashboard, a dashboard an earlier migration already decided. They are asked before you approve the plan, the independent ones together; an open one keeps the plan from being approved.", "",
+    "> Only you can answer these, and the build needs the answers: a behaviour choice on a page, a change outside the target package or to the whole object, a page that writes data when it opens, who may see a dashboard, a dashboard an earlier migration already decided, an existing section record this plan could re-point. They are asked before you approve the plan, the independent ones together; an open one keeps the plan from being approved.", "",
     "| # | Question | Kind | Pages | Answer |", "| --- | --- | --- | --- | --- |",
-    ...questions.map((q, i) => `| ${i + 1} | ${esc(q.question)} | ${esc(PLAN_QUESTION_KINDS[q.kind] || q.kind)} | ${pages(q)} | ${q.answer ? esc(q.answer) : "⚠ open"} |`), ""];
+    ...questions.map((q, i) => `| ${i + 1} | ${esc(q.question)} | ${esc(PLAN_QUESTION_KINDS[q.kind] || q.kind)} | ${pages(q)} | ${answerCell(q)} |`), ""];
 }
 // The plan's ⛔ banner for the decisions.md entries whose provenance does not stand; nothing when all do.
 // The decisions.md entries no deliverable accounts for (`--plan`'s coverage check), as the ⛔ block; [] when none.

@@ -39,7 +39,7 @@ import { createHash, randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { writeFileAtomic, pauseSync, tempPathFor, FileBusyError } from "./fsatomic.mjs";
-import { checklistGroups, subPageNodes, LIST_PAGE_KEY, verifyRowKey, STATUS_WONT_DO, esc, dataWritingPages, dataWriteBullets,
+import { checklistGroups, subPageNodes, LIST_PAGE_KEY, SECTION_KEY, verifyRowKey, STATUS_WONT_DO, esc, dataWritingPages, dataWriteBullets,
   MIXED_NAVIGATION, pageTitleOf, counterPages, COUNTER_KEPT_FIELD, COUNTER_RULE } from "./designspec.mjs";
 import { conventionsTaskLines } from "./conventions.mjs";
 import { directiveCovers, parseDirectiveRowId } from "./directives.mjs";
@@ -172,6 +172,8 @@ export const GROUP_PHASE = new Map([
   ["List — Custom methods", 87],
   ["List — Other declared logic worklist", 88],
   ["Child pages", 80],
+  // The section-host registration is a page key of its own; within it there is nothing else to order against.
+  ["Section registration", 90],
   ["Quality gates", 99],
 ]);
 const DEFAULT_PHASE = 85;
@@ -191,13 +193,15 @@ const rowPhaseOf = (row, baseTitle) =>
 // LEAF-FIRST, which is a build requirement and not a preference: a related list's Add/Edit opens the child's own
 // form, so the child page must exist before the parent's list can be wired to it. `subPageNodes` walks the tree
 // parent-then-children, so reversing it puts every node after its own descendants. `main` follows every sub-page;
-// `list` follows `main`, because a list page's deliverables are gated off the built form page.
+// `list` follows `main`, because a list page's deliverables are gated off the built form page. The section
+// registration (`section`) comes last: it points the section record at the list page and the card, so both exist.
 function pageOrder(result) {
   const subs = subPageNodes(result).map((n) => n.pageKey).filter(Boolean);
   const order = new Map();
   [...subs].reverse().forEach((key, i) => order.set(key, i + 1));
   order.set("main", subs.length + 1);
   order.set(LIST_PAGE_KEY, subs.length + 2);
+  order.set(SECTION_KEY, subs.length + 3);
   return order;
 }
 // A page key the walk did not publish (a group emitted for a key with no node of its own) sorts after everything
@@ -746,9 +750,13 @@ function withJudgedRecords(tasks, groups) {
 // dropped rather than folded in: it exists to stop N fresh contexts re-fetching the same contracts, and with one
 // builder there is no second reader to amortise it over. Nothing verifiable is lost — its rows are engine-authored
 // task rows, not plan deliverables, so `--checklist` and `--verify` never saw them.
+// The section registration is never folded into the whole-run task: it is a deliverable of its own, built after the
+// pages it points at, so it keeps its own task behind the collapsed one.
 function collapseSmallRun(ordered, B) {
   const isReview = (b) => b.artifact.startsWith("review:");
-  const writes = ordered.filter((b) => !isReview(b));
+  const isRegistration = (b) => b.artifact === `page:${SECTION_KEY}`;
+  const kept = ordered.filter(isRegistration);
+  const writes = ordered.filter((b) => !isReview(b) && !isRegistration(b));
   const reviews = ordered.filter(isReview);
   if (writes.length < 2) return null;            // one writer already — there is nothing to collapse
   const weight = writes.flatMap((b) => artifactRows(b.groups, B)).reduce((a, r) => a + r.weight, 0);
@@ -758,10 +766,10 @@ function collapseSmallRun(ordered, B) {
     artifact: ARTIFACT_WHOLE, pageKey: "run", identityKey: "run",
     ...at(writes), groups: writes.flatMap((b) => b.groups),
   };
-  if (!reviews.length) return [whole];
+  if (!reviews.length) return [whole, ...kept];
   // The review keeps its own read-only task: a verdict filed by the agent that just built the page is not a
   // verdict, and that holds however small the run is.
-  return [whole, {
+  return [whole, ...kept, {
     artifact: WHOLE_REVIEW, pageKey: "run", identityKey: "run",
     ...at(reviews), reviewsArtifacts: [ARTIFACT_WHOLE], groups: reviews.flatMap((b) => b.groups),
   }];
@@ -822,6 +830,15 @@ function reviewDeps(t, writersSoFar) {
   if (!want.length) return [];
   return writersSoFar.filter((o) => want.includes(o.writesTo)).map((o) => o.id);
 }
+// The section registration points the section record at the built list page and card, so it waits for every writer
+// queued before it (the page tasks, or the whole-run task of a small run). Tasks on different artifacts may run side
+// by side, so queue order alone does not hold it.
+// Read at call time: `designspec.mjs` and this module import each other, so a module-level copy is not yet set.
+function registrationDeps(t, writersSoFar) {
+  const registration = `page:${SECTION_KEY}`;
+  if (t.artifact !== registration) return [];
+  return writersSoFar.filter((o) => o.artifact !== registration).map((o) => o.id);
+}
 
 // A wiring row binds a related list to the child page it opens, so its task waits for the LAST task that writes
 // that child page and the LAST task that writes the page holding the list. Queue order alone does not hold it
@@ -858,7 +875,7 @@ function withDependencies(tasks) {
     const prev = lastOn.get(chainKey);
     if (prev) deps.push(prev);
     lastOn.set(chainKey, t.id);
-    deps.push(...reviewDeps(t, writersSoFar), ...wiringDeps(t, lastOn));
+    deps.push(...reviewDeps(t, writersSoFar), ...wiringDeps(t, lastOn), ...registrationDeps(t, writersSoFar));
     if (t.writesTo) writersSoFar.push(t);
     return { ...t, dependsOn: [...new Set(deps)].filter((d) => d !== t.id) };
   });
@@ -876,7 +893,7 @@ function pageIdentities(result) {
   for (const node of subPageNodes(result)) {
     if (node.pageKey) map.set(node.pageKey, node.pageDedupeId || node.pageKey);
   }
-  for (const key of ["main", LIST_PAGE_KEY]) if (!map.has(key)) map.set(key, key);
+  for (const key of ["main", LIST_PAGE_KEY, SECTION_KEY]) if (!map.has(key)) map.set(key, key);
   return map;
 }
 
@@ -2548,7 +2565,7 @@ function chainMerged(ordered) {
       if (prev) deps.push(prev);
       lastWriter.set(t.writesTo, t.id);
     }
-    deps.push(...reviewDeps(t, writersSoFar));
+    deps.push(...reviewDeps(t, writersSoFar), ...registrationDeps(t, writersSoFar));
     if (t.writesTo) writersSoFar.push(t);
     if (t.artifact === ARTIFACT_REFS) refs.push(t.id);
     if (t.artifact === ARTIFACT_SCAFFOLD) scaffolds.push(t.id);
