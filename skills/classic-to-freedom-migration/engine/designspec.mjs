@@ -5825,9 +5825,9 @@ function codeQualityRows(opts, pageKey, root) {
   const run = qualityRunOf(opts);
   // A rule whose check needs something the run did not record says so on its own row.
   const notes = { [QUALITY_RULES.guidLiteral]: opts.projectConventions ? "" : "the constants-module check was skipped: the run recorded no `projectConventions`." };
-  return QUALITY_ROW_RULES.flatMap(({ rule, label }) => {
+  return QUALITY_ROW_RULES.flatMap(({ rule, label, manualCheck }) => {
     const row = { deliverableId: `quality:${rule}`, label: `[code-quality] ${rule} — ${label}`,
-      vk: { type: "quality", rule, ...run, note: notes[rule] || "" } };
+      vk: { type: "quality", rule, ...run, note: notes[rule] || "", ...(manualCheck ? { manualCheck } : {}) } };
     if (rule !== QUALITY_RULES.handlerWithoutNext) return [row];
     return [row, ...chainEndingRequests(root, pageKey, run).map((request) => ({
       deliverableId: `quality:${rule}:${request}`,
@@ -5899,17 +5899,15 @@ export function resolveQualityVk(vk, ctx) {
   if (blocking.length) {
     return ["⚠ verify", `${blocking.length} finding(s): ${listed(blocking)} — fix the code, or record a decision (\`--decide D<N>\`) that accepts it${blocking.some((f) => f.limit != null) ? ", or raise the limit in `manifest.qualityThresholds`" : ""}`, "unverified"];
   }
-  if (vk.rule === QUALITY_RULES.designerReadonlyBinding && noted.length) return designerReadonlyCell(noted);
+  if (vk.manualCheck && noted.length) return manualCheckCell(vk.manualCheck, noted);
   if (noted.length) return ["ℹ noted", `${note}${noted.length} noted, not blocking: ${listed(noted)}`, "skip"];
   if (note) return ["ℹ noted", note.trim(), "skip"];
   return ["✅ Done", "none on the built page", "ok"];
 }
-// A read-only rule bound to an attribute is right as built, and a Read-only edit in the Freedom Designer replaces it
-// with a literal: the row joins the manual checks, so whoever edits the page in the Designer re-checks those fields.
-const DESIGNER_CHECK_MARK = "☐ confirm after a Designer edit";
-function designerReadonlyCell(bindings) {
-  return [DESIGNER_CHECK_MARK, `${bindings.length} read-only binding(s) an edit of a Read-only setting in the Freedom Designer would replace with a fixed value: `
-    + `${listQualityFindings(bindings)} — after any Designer edit of this page, check these fields are still read-only exactly when they should be`, "skip"];
+// A rule whose findings are right as built but need a look by hand at some later point (`manualCheck` on its row rule):
+// the row lists them and joins the manual checks, never blocking.
+function manualCheckCell(check, found) {
+  return [`☐ confirm ${check.when}`, `${found.length} ${check.what}: ${listQualityFindings(found)} — ${check.then}`, "skip"];
 }
 // The list page's checked module rows: only the constants modules its own record ids map to (the section's define()
 // list is the list analyzer's, carried by the section's member worklist).
@@ -6398,9 +6396,9 @@ function rowKindOf(r, outcome, mark) {
   if (r.na) return "na";
   if (r.info) return "info";
   // A Code quality row that does not block is a note about the page's code, never a plan item to confirm by hand —
-  // except the read-only bindings a Designer Read-only edit would replace, which are a check after such an edit.
+  // except a rule with a manual check whose findings it lists (`manualCheckCell`).
   if (outcome === "skip" && r.vk?.type === "quality") {
-    return r.vk.rule === QUALITY_RULES.designerReadonlyBinding && mark === DESIGNER_CHECK_MARK ? "confirm" : "info";
+    return r.vk.manualCheck && mark === `☐ confirm ${r.vk.manualCheck.when}` ? "confirm" : "info";
   }
   if (outcome === "skip") return "confirm";
   return r.vk ? "machine" : "confirm";

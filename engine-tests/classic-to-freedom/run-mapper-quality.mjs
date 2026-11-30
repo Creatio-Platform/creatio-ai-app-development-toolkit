@@ -196,10 +196,11 @@ export function runQualityChecks({ check, runMigration, renderVerify, checklistO
   // A catch that drops the error: nothing rethrown, logged, shown or passed on. A fallback value alone is not enough.
   const catchOf = (body) => lintPageQuality(pageOf(handler("usr.Load", `try { await load(); } ${body}`)));
   const drops = ["catch (e) { return { success: false }; }", "catch (e) { return null; }", "catch { return false; }",
-    "catch (e) { state = { success: false }; }", "catch (e) { await retry(); }"];
+    "catch (e) { state = { success: false }; }", "catch (e) { await retry(); }", "catch (e) { await session.logout(); }"];
   const keeps = ["catch (e) { console.error(e); return null; }", "catch (e) { throw e; }", "catch (e) { return { success: false, error: e }; }",
     "catch (e) { showMessage($context, await $context.LoadFailedMessage); }", "catch (e) { helper.showInformationDialog({ message: \"x\" }); }",
-    "catch (e) { logger.warn(\"load failed\"); return null; }", "catch (e) { throw new Error(\"load failed\"); }"];
+    "catch (e) { logger.warn(\"load failed\"); return null; }", "catch (e) { throw new Error(\"load failed\"); }",
+    "catch { await request.$context.executeRequest({ type: \"crt.ShowDialogRequest\", $context: request.$context }); }"];
   check("quality: a catch that drops the error — not rethrown, logged, shown or passed on — is one catch-discards-error finding",
     () => drops.every((b) => count(catchOf(b), R.catchDiscardsError) === 1), () => drops.map((b) => [b, catchOf(b).findings]));
   check("quality: a catch that logs, rethrows, shows a message or passes the error on is not catch-discards-error, and a log-only catch stays catch-log-only",

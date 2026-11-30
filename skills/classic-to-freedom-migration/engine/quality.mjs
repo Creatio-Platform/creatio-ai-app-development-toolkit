@@ -9,9 +9,8 @@
 //
 // The per-page rules share their ids and thresholds with clio's page-body lint (`PageBodyAstLinter.Quality.cs`),
 // which gives the same findings as save-time warnings in every flow. Here they BLOCK: a page that breaks one is not
-// done. Both sides are kept in step by hand — a rule or threshold changed here is changed there too. Three rules are
-// checked here only: `paged-read-loop`, `unchecked-write-result` and `rights-read-not-batched`, which need more than one
-// node of a source at a time. `handler-without-next` shares its id with clio, and
+// done. Both sides are kept in step by hand — a rule or threshold changed here is changed there too. Two rules are
+// checked here only: `paged-read-loop` and `unchecked-write-result`. `handler-without-next` shares its id with clio, and
 // both require the handler to RETURN what `next.handle(…)` gives, not only to call it.
 //
 // Everything is read from get-page's bundle as the read-back filed it (`handlers`, `validators`, `converters` are
@@ -60,7 +59,8 @@ export const DEFAULT_QUALITY_THRESHOLDS = Object.freeze({
 // What each `Code quality` row says it checks, in the order the rows are shown — every rule except the ones the
 // `Page code` row holds (function length, a helper declared twice on the page, a request nobody sends). The label
 // names the threshold KEY, never its value: a row's label is its decision key, so a decision recorded on it survives a
-// changed limit. A finding marked `advisory` is noted, never blocking; every unused-string finding is one.
+// changed limit. A finding marked `advisory` is noted, never blocking; every unused-string finding is one. A rule with a
+// `manualCheck` lists its findings as a check to make by hand (`when` it applies, `what` was found, `then` what to do).
 export const QUALITY_ROW_RULES = Object.freeze([
   { rule: QUALITY_RULES.nestedFunctions, label: "no handler declaring more than `maxNestedFunctionsPerHandler` functions in its body" },
   { rule: QUALITY_RULES.duplicateAcrossPages, label: "no helper copied from another page of the run" },
@@ -68,7 +68,10 @@ export const QUALITY_ROW_RULES = Object.freeze([
   { rule: QUALITY_RULES.catchLogOnly, label: "no catch block that only logs the error" },
   { rule: QUALITY_RULES.catchDiscardsError, label: "no catch block that drops the error (not rethrown, logged, shown or passed on)" },
   { rule: QUALITY_RULES.rightsReadNotBatched, label: "operation rights read in one batched call, not one call per right" },
-  { rule: QUALITY_RULES.designerReadonlyBinding, label: "read-only bindings a Freedom Designer Read-only edit would replace (manual check)" },
+  { rule: QUALITY_RULES.designerReadonlyBinding, label: "read-only bindings a Freedom Designer Read-only edit would replace (manual check)",
+    manualCheck: { when: "after a Designer edit",
+      what: "read-only binding(s) an edit of a Read-only setting in the Freedom Designer would replace with a fixed value",
+      then: "after any Designer edit of this page, check these fields are still read-only exactly when they should be" } },
   { rule: QUALITY_RULES.uncheckedWriteResult, label: "no write whose failure result the caller ignores" },
   { rule: QUALITY_RULES.pagedReadLoop, label: "no read that pages through every row (a total is one aggregate query)" },
   { rule: QUALITY_RULES.numericComparisonType, label: "no bare numeric `comparisonType`" },
@@ -236,21 +239,24 @@ function checkCatch(node, section) {
     "the catch block drops the error: it is not rethrown, logged, shown to the user or passed on — log it with the fallback, show it, or rethrow it");
 }
 
-// A call that reports a failure: `console.*`, or a function or method named for showing, logging or notifying.
-const REPORTING_CALL = /^(show|notify|report|log|warn|error|alert|toast)/i;
+// What reports a failure: `console.*`, a function or method named for showing, logging or notifying (`showMessage`,
+// `logError`; not `logout`), or a dialog or notification request (`{ type: "crt.ShowDialogRequest" }`). clio's
+// `ReportsFailure` holds the same list.
+const REPORTING_CALL = /^(show|notify|report|log|warn|error|alert|toast)($|[A-Z_])/;
+const REPORTING_REQUEST = /^crt\.(Show\w*|\w*Notification\w*)Request$/;
 function dropsError(clause) {
   const name = clause.param?.type === "Identifier" ? clause.param.name : null;
   let used = false;
   walkAstBounded(clause.body, (n) => {
-    if (n.type === "ThrowStatement" || (name && n.type === "Identifier" && n.name === name)) used = true;
-    else if (n.type === "CallExpression" && reportsFailure(n.callee)) used = true;
+    used ||= n.type === "ThrowStatement" || (name !== null && n.type === "Identifier" && n.name === name)
+      || (n.type === "CallExpression" && reportsFailure(n.callee))
+      || (n.type === "Literal" && typeof n.value === "string" && REPORTING_REQUEST.test(n.value));
   });
   return !used;
 }
 function reportsFailure(callee) {
-  if (callee.type === "Identifier") return REPORTING_CALL.test(callee.name);
-  if (callee.type !== "MemberExpression" || callee.computed) return false;
-  return (callee.object.type === "Identifier" && callee.object.name === "console") || REPORTING_CALL.test(callee.property.name || "");
+  if (callee.type === "MemberExpression" && !callee.computed && callee.object.type === "Identifier" && callee.object.name === "console") return true;
+  return REPORTING_CALL.test(memberName(callee) || "");
 }
 
 // Every `readonly` bound to an attribute (`"$CanEdit | crt.InvertBooleanValue"`) in a page's view config. An edit of an
@@ -259,17 +265,16 @@ function reportsFailure(callee) {
 function readonlyBindings(viewConfig) {
   const out = [];
   // An element is named on itself (a merged view config) or on the diff operation that holds its `values`.
-  const stack = [[viewConfig, 0, null]];
-  while (stack.length) {
-    const [n, depth, owner] = stack.pop();
-    if (!n || typeof n !== "object" || depth > 200) continue;
-    const name = Array.isArray(n) ? owner : (typeof n.name === "string" ? n.name : owner);
-    if (!Array.isArray(n) && typeof n.readonly === "string" && n.readonly.trim().startsWith("$")) {
-      out.push({ element: name || "?", binding: n.readonly.trim() });
-    }
-    for (const v of Object.values(n)) stack.push([v, depth + 1, Array.isArray(n) ? null : name]);
-  }
-  return out.reverse();
+  // Each array item is an element (or a diff operation) of its own, so it does not inherit a name from above it.
+  const visit = (n, owner, depth) => {
+    if (!n || typeof n !== "object" || depth > 400) return;
+    if (Array.isArray(n)) { for (const item of n) visit(item, null, depth + 1); return; }
+    const name = typeof n.name === "string" ? n.name : owner;
+    if (typeof n.readonly === "string" && n.readonly.trim().startsWith("$")) out.push({ element: name || "an element", binding: n.readonly.trim() });
+    for (const v of Object.values(n)) visit(v, name, depth + 1);
+  };
+  visit(viewConfig, null, 0);
+  return out;
 }
 
 // ---- operation rights ----
@@ -278,40 +283,30 @@ function readonlyBindings(viewConfig) {
 // list; reading the codes a page needs in more than one of them, or in a helper called from more than one place,
 // asks the server once per call.
 const RIGHTS_READS = new Set(["getCanExecuteOperation", "getCanExecuteOperations", "getOperationsAndFeaturesStateRequest", "canExecuteOperation"]);
-const calleeName = (callee) => (callee?.type === "Identifier" ? callee.name
-  : callee?.type === "MemberExpression" && !callee.computed ? callee.property.name : null);
-
 // One finding per source that reads rights at more than one place: a direct rights call, or a call of a named function
 // of the same source that reads them and is called (the wrapper's own call is then counted at its callers instead).
+// Like `unchecked-write-result` it sees one source at a time: a wrapper in a module called from page handlers counts
+// as one read in the module.
 function checkRightsReads(ast, section, page) {
-  const direct = new Set();
   const calls = [];
+  const functions = new Map();
   walkAstBounded(ast, (n) => {
     if (n.type === "CallExpression") calls.push(n);
-    const fn = n.type === "FunctionDeclaration" ? [n.id?.name, n]
-      : n.type === "VariableDeclarator" && n.id?.type === "Identifier" && isFunction(n.init) ? [n.id.name, n.init] : null;
-    if (fn?.[0] && readsRightsDirectly(fn[1])) direct.add(fn[0]);
+    const fn = namedFunctionOf(n);
+    if (fn) functions.set(fn[0], fn[1]);
   });
-  const called = new Set(calls.map((c) => calleeName(c.callee)));
-  const readers = new Set([...direct].filter((name) => called.has(name)));
-  const wrapperBodies = [];
-  walkAstBounded(ast, (n) => {
-    const name = n.type === "FunctionDeclaration" ? n.id?.name : n.type === "VariableDeclarator" ? n.id?.name : null;
-    if (name && readers.has(name)) wrapperBodies.push(n);
-  });
-  const insideWrapper = (call) => wrapperBodies.some((w) => call.start >= w.start && call.end <= w.end);
-  const sites = calls.filter((c) => readers.has(calleeName(c.callee))
-    || (RIGHTS_READS.has(calleeName(c.callee)) && !insideWrapper(c)));
+  const within = (call, fn) => call.start >= fn.start && call.end <= fn.end;
+  const rightsCalls = calls.filter((c) => RIGHTS_READS.has(memberName(c.callee)));
+  const called = new Set(calls.map((c) => memberName(c.callee)));
+  const wrappers = [...functions].filter(([name, fn]) => called.has(name) && rightsCalls.some((c) => within(c, fn)));
+  const readers = new Set(wrappers.map(([name]) => name));
+  const sites = calls.filter((c) => readers.has(memberName(c.callee))
+    || (RIGHTS_READS.has(memberName(c.callee)) && !wrappers.some(([, fn]) => within(c, fn))));
   if (sites.length < 2) return;
   const lines = [...new Set(sites.map(lineOf))].sort((a, b) => a - b);
   page.findings.push(finding(QUALITY_RULES.rightsReadNotBatched, section, lines[0],
     `operation rights are read in ${sites.length} separate calls (lines ${lines.join(", ")}) — read every code the page needs in one batched call (\`getCanExecuteOperations\`) and reuse the answer`,
     { value: sites.length }));
-}
-function readsRightsDirectly(fn) {
-  let found = false;
-  walkAstBounded(fn.body, (n) => { if (n.type === "CallExpression" && RIGHTS_READS.has(calleeName(n.callee))) found = true; });
-  return found;
 }
 
 const isConsoleCall = (s) => s.type === "ExpressionStatement" && s.expression.type === "CallExpression"
