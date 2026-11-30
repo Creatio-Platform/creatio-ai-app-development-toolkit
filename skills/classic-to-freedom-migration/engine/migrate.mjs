@@ -69,8 +69,9 @@ import { renderDesignSpec, renderPlan, renderChecklist, renderVerify, countFormF
   boundaryChild, MEMBER_WORKLIST_KINDS, isNestedFold, withheldFeatureStatus, withheldPageKey, statusKey, STATUS_WONT_DO, STATUS_BUILD, STATUS_BUILT_ELSEWHERE, RULE_ATTR_PREFIX, ruleAttrId, STATUS_ISSUE, engineStatusReason,
   reconcilesExisting, EXISTING_SECTION_MODE,
   freedomRowActionsToDrop, publishedPageKeys, reEsc, SUMMARIES_KIND, dataWritingPages, mixedNavigationDecisions,
-  DETAIL_FEATURE_KIND, detailFeatureItem, detailFeatureQuestions, detailLabel } from "./designspec.mjs";
-import { planQuestionsOf, dataOnOpenQuestion, planQuestionAnswers, withoutAnswers } from "./plan-questions.mjs";
+  DETAIL_FEATURE_KIND, detailFeatureItem, detailFeatureQuestions, detailLabel, LIST_PAGE_KEY } from "./designspec.mjs";
+import { planQuestionsOf, dataOnOpenQuestion, dashboardRightsQuestions, planQuestionAnswers, withoutAnswers } from "./plan-questions.mjs";
+import { readEarlierRuns, earlierRunQuestions, unreadEarlierRunQuestions } from "./earlier-runs.mjs";
 import { readDecisionRecords, directivesOf, provenanceIssues, provenanceById, userDecision, directiveCovers, closedRuleAttributes, decisionRefProblem, approvedObjectWide, premisesOf } from "./directives.mjs";
 import { syncTaskDir, syncRepairDir, freezeSplit, startTask, addTasks, DECL_SHAPE, renderProgress,
   REPAIR_ROUND_CAP, TASK_INDEX_FILE, attentionSummary, dispatchAudit, readTaskDir, notBuiltOpenItems,
@@ -3153,7 +3154,17 @@ function withoutStepConsent(processPage) {
 }
 // Code-unit order, as the key sort above: a hash input must not depend on the locale.
 const byCodeUnit = (a, b) => (a < b ? -1 : Number(a > b));
-function computePlanVersion(manifest, readBody, recordIds = [], directives = []) {
+// The `earlier-run:<folder>@<key>` ids of the dashboards earlier migrations decided: what those runs decided is part
+// of what the user approves, so a folder whose evidence changes moves the plan version. With no migration folder read
+// (`earlierRuns` undefined) the ids the manifest answered stand in for them. A folded sub-page's run has none: the
+// root's plan is the one approved.
+function earlierRunIds(manifest, signals, { scopeSchema, earlierRuns }) {
+  if (scopeSchema) return [];
+  if (earlierRuns === undefined) return unreadEarlierRunQuestions(manifest.planQuestions).map((q) => q.id);
+  const dashboards = signals?.dashboards?.present ? signals.dashboards.items : [];
+  return earlierRunQuestions(dashboards, earlierRuns).map((q) => q.id);
+}
+function computePlanVersion(manifest, readBody, recordIds = [], directives = [], earlierRuns = []) {
   const h = createHash("sha256");
   const planned = Object.fromEntries(Object.entries(manifest).filter(([k]) => !PLAN_VERSION_EXCLUDED_KEYS.has(k))
     .map(([k, v]) => [k, plannedValue(k, v)]).filter(([, v]) => v !== undefined));
@@ -3166,6 +3177,10 @@ function computePlanVersion(manifest, readBody, recordIds = [], directives = [])
     h.update("\u0001D");
     feedPlanVersion(h, directives.map(({ id, quote, expectation, scope }) => ({ id, quote, expectation, scope })),
       null, readBody, { nodes: 0 }, 0);
+  }
+  if (earlierRuns.length) {
+    h.update("\u0001E");
+    h.update(JSON.stringify([...earlierRuns].sort(byCodeUnit)));
   }
   return "plan-" + h.digest("hex").slice(0, 12);
 }
@@ -3394,6 +3409,17 @@ function launchedProcessesOfRun(manifest, opts, processStarts, section) {
 }
 // A process page is opened by its process step: it has no section, so no add-record mini page is folded for it.
 const miniPageNameOf = (processPage, mpDecl, secMpName) => (processPage ? null : resolveMiniPageName(mpDecl, secMpName));
+
+// The questions only the user can answer that the engine raises itself: pages that write data when opened, dashboards
+// whose Classic access rights limit who sees them, dashboards an earlier migration beside this one already decided.
+// `earlierRuns` is undefined when no migration folder was read, and the manifest's recorded answers then stand.
+function derivedPlanQuestions(out, manifest, signals, pageKeys, earlierRuns) {
+  const dashboards = signals?.dashboards?.present ? signals.dashboards.items : [];
+  const dashboardPages = pageKeys.includes(LIST_PAGE_KEY) ? [LIST_PAGE_KEY] : [];
+  const earlier = earlierRuns === undefined ? unreadEarlierRunQuestions(manifest.planQuestions, dashboardPages)
+    : earlierRunQuestions(dashboards, earlierRuns, dashboardPages);
+  return [...dataWritingPages(out).map(dataOnOpenQuestion), ...dashboardRightsQuestions(dashboards, dashboardPages), ...earlier];
+}
 
 export function runMigration(manifest, opts = {}) {
   const baseDir = opts.baseDir || ".";
@@ -3746,7 +3772,7 @@ export function runMigration(manifest, opts = {}) {
   // The questions that state a Classic fact: `--verify` holds each to a judge's ruling on its premise.
   out.premises = premisesOf(decisionRecords);
   // The PLAN VERSION. Set BEFORE `renderPlan` can read it — it takes it off the result.
-  out.planVersion = computePlanVersion(manifest, bodyOf, out.recordIds, out.directives);
+  out.planVersion = computePlanVersion(manifest, bodyOf, out.recordIds, out.directives, earlierRunIds(manifest, specOpts.signals, opts));
   out.translationsMissing = translationsMissing(manifest);
   // The page tree's groups, built once at the root: planning decisions are validated against every deliverable
   // of the whole tree, and the plan's `### Won't do` list is rendered from them. A sub-scope run renders no list.
@@ -3757,9 +3783,10 @@ export function runMigration(manifest, opts = {}) {
     out.decisionProvenance = specOpts.decisionProvenance;
     out.statusIssues = deliverableStatusIssues(planGroups, specOpts);
     out.noDeliverableIssues = noDeliverableIssues(manifest.decisionsWithoutDeliverable, specOpts);
-    out.provenanceIssues = provenanceIssues(decisionRecords, publishedPageKeys(planGroups));
-    // The questions only the user can answer, the engine's own (pages that write data when opened) included.
-    out.planQuestions = planQuestionsOf({ entries: manifest.planQuestions, derived: dataWritingPages(out).map(dataOnOpenQuestion), opts: specOpts });
+    const pageKeys = publishedPageKeys(planGroups);
+    out.provenanceIssues = provenanceIssues(decisionRecords, pageKeys);
+    out.planQuestions = planQuestionsOf({ entries: manifest.planQuestions, opts: specOpts,
+      derived: derivedPlanQuestions(out, manifest, specOpts.signals, pageKeys, opts.earlierRuns) });
   }
   // a SUB-PAGE's design spec (child / mini / typed per-type form) is only ever EMBEDDED into
   // the parent plan, never emitted standalone, so render it `embedded`: no "## Design spec (generated)" header, no
@@ -5168,7 +5195,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   // cut, the read plan and `--verify` close the same rule attributes the plan run did.
   const runOpts = () => checklistOpts(manifest, { decisionRecords });
   const taskOpts = () => ({ ...runOpts(), decisions, decisionTexts });
-  try { result = runMigration(manifest, { baseDir: fromFile ? path.dirname(path.resolve(arg)) : process.cwd(), decisions, decisionRecords, decisionsOptional: !planMode && !tasksMode }); }
+  // The migration folders beside this one, for the dashboards an earlier run already decided (earlier-runs.mjs). Every
+  // mode reads them when the section has dashboards, so an answered `earlier-run:` question resolves in `--verify` as in
+  // `--plan`; with no migration folder there is nothing to read them beside (`undefined`).
+  let earlierRuns = [];
+  if (manifest.signals?.dashboards?.present) earlierRuns = decisionsFolder ? readEarlierRuns(decisionsFolder) : undefined;
+  try { result = runMigration(manifest, { baseDir: fromFile ? path.dirname(path.resolve(arg)) : process.cwd(), decisions, decisionRecords, earlierRuns, decisionsOptional: !planMode && !tasksMode }); }
   catch (e) { fail(e.message); } // e.g. a schema `file` that does not exist
   // `--plan` ⇒ the whole plan skeleton; `--spec` ⇒ the design spec alone; default ⇒ full JSON.
   let output, verifyIncomplete = false, verifyRes = null, orphanEvidence = [];
