@@ -55,9 +55,10 @@ export function parseDirectiveRowId(deliverableId) {
 }
 
 // The provenance field each label maps to. Labels are matched case-insensitively, so `Decided By:` and
-// `decided by:` are the same field; `Decision:` is read only to tell what an orchestrator's choice changes (see
-// `rightsIssues`); any other `- Label:` line under the heading (Rationale, Approved by, Plan version, Affects) is the
-// entry's own prose and is not read here.
+// `decided by:` are the same field. `Decision:` is no provenance field: its text is kept on the record as
+// `decision`, to tell what an orchestrator's choice changes (see `rightsIssues`). Any other `- Label:` line under the
+// heading (Rationale, Approved by, Plan version, Affects) is the entry's own prose and is not read here.
+const DECISION_LABEL = "decision";
 const FIELD_OF = new Map([
   ["kind", "kind"],
   ["decided by", "decidedBy"],
@@ -69,7 +70,6 @@ const FIELD_OF = new Map([
   ["plan question", "planQuestion"],
   ["approves", "approves"],
   ["classic source", "classicSource"],
-  ["decision", "decision"],
 ]);
 // The `## D<N> — <title>` heading grammar, shared with the decision-title reader in report.mjs so both read the same
 // entries and the same titles.
@@ -162,6 +162,7 @@ function readEntryLine(log, line) {
   if (approval) log.entry.add(approval);
   if (!log.cur) return;
   const f = fieldLine(line);
+  if (f && f.label.toLowerCase() === DECISION_LABEL && log.cur.decision === undefined) log.cur.decision = f.value;
   const field = f && FIELD_OF.get(f.label.toLowerCase());
   if (field && !(field in log.cur.fields)) log.cur.fields[field] = cleanValue(field, f.value);
 }
@@ -406,7 +407,7 @@ function premiseIssues(r) {
 const SPEAKS_OF_RIGHTS = /\baccess rights?\b|\b(?:read|view|record|dashboard)[- ]rights?\b|права доступ|uprawnienia dost|prawa dost/i;
 function rightsIssues(r) {
   const f = r.fields;
-  if (f.decidedBy !== DECIDED_BY_ORCHESTRATOR || !SPEAKS_OF_RIGHTS.test(`${r.title}\n${f.decision || ""}`)) return [];
+  if (f.decidedBy !== DECIDED_BY_ORCHESTRATOR || !SPEAKS_OF_RIGHTS.test(`${r.title}\n${r.decision || ""}`)) return [];
   return ["is the orchestrator's choice about access rights — who may see or change something is the user's to decide:"
     + " ask it (a plan question of kind `access-rights`) and record their answer with `Decided by: user` and the `Quote:` of their words"];
 }

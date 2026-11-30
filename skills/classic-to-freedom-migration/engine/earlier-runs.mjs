@@ -17,8 +17,8 @@ import { EARLIER_RUN_PREFIX, dashboardLabel } from "./plan-questions.mjs";
 
 const SPEAKS_OF_DASHBOARDS = /dashboard|дашборд|панел[ьіи]|pulpit/i;
 const RESOURCE_VALUE_CAP = 200;
-// The `decisions.md` lines an entry is matched on: its question, the user's words and what was decided.
-const ENTRY_FIELDS = ["asked", "quote", "decision"];
+// The `decisions.md` lines an entry is matched on besides its title and decision: its question and the user's words.
+const ENTRY_FIELDS = ["asked", "quote"];
 
 // The migration folders beside `migrationDir`, in name order, each with what it decided:
 // `{ name, decisions: [{ id, text }], captions: Map<lower-cased caption, Set<page>> }`. A folder with neither a
@@ -38,7 +38,7 @@ export function readEarlierRuns(migrationDir) {
 function decisionEntries(dir) {
   let log;
   try { log = readDecisionLog(dir); } catch { return []; }
-  return log.records.map((r) => ({ id: r.id, text: [r.title, ...ENTRY_FIELDS.map((f) => r.fields[f] || "")].join("\n") }));
+  return log.records.map((r) => ({ id: r.id, text: [r.title, r.decision || "", ...ENTRY_FIELDS.map((f) => r.fields[f] || "")].join("\n") }));
 }
 
 // Every resource string of every page `built.json` records, in every culture, keyed by its lower-cased text, with
