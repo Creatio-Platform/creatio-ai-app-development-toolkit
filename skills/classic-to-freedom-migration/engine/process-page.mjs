@@ -200,7 +200,10 @@ export function processButtonMap(info) {
 // "read-only" }`.
 export const LIST_SAVE = Object.freeze({ ROW_SAVE: "row-save", READ_ONLY: "read-only" });
 const LIST_SAVE_DECISIONS = new Set(Object.values(LIST_SAVE));
-const savesThePage = (buttons) => buttons.some((b) => behavioursOf(b).has(PROCESS_BEHAVIOUR.COMPLETE_SAVE));
+// The page saves its lists only through the template's `SaveButton` (it sends `crt.SaveRecordRequest`), the same save
+// `--verify` looks for on the built page. A completing button built under its own name with no request completes the
+// step and saves no list edits.
+const savesThePage = (buttons) => buttons.some((b) => b.freedom === FREEDOM_SAVE_BUTTON && behavioursOf(b).has(PROCESS_BEHAVIOUR.COMPLETE_SAVE));
 const LIST_SAVE_ASK = "decide with the user: a row Save panel (`floatingEditPanel: true`; Classic saved each row on its own) or a read-only list, and record it in `processPage.editableLists`";
 // The lists whose edits nothing would save: no process button saves the page and the user has not decided yet.
 const undecidedLists = (lists, pageSaves) => (pageSaves ? [] : lists.filter((l) => !l.decision));
@@ -220,7 +223,7 @@ export function withEditableLists(info, details, manifest) {
 function listSaveText(l, pageSaves) {
   if (l.decision === LIST_SAVE.ROW_SAVE) return "its own row Save panel (`features.editable.floatingEditPanel: true`): each row is saved on its own, as the Classic grid did";
   if (l.decision === LIST_SAVE.READ_ONLY) return "read-only, by the user's decision: the list is not edited in place (`features.editable.enable: false`)";
-  if (pageSaves) return "saved with the page by the button that validates, saves and completes the step";
+  if (pageSaves) return "saved with the page by the template's `SaveButton`, which validates, saves and completes the step";
   return `⚠ no process button saves the page, so edits made in the list are lost — ${LIST_SAVE_ASK}`;
 }
 function editableListLines(info, esc) {

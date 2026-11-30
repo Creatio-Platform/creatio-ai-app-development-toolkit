@@ -49,8 +49,9 @@ not a process page.
   buttons complete the step without saving or only close the page), the plan's *Inline-editable lists* table asks
   for each such list: a row Save panel (each row saved on its own, as in Classic) or a read-only list. Record the
   answer in `manifest.processPage.editableLists` (`{ "<Classic detail element>": "row-save" | "read-only" }`);
-  until then the plan is incomplete (⛔ *list edits not saved*). A list on a page whose save button completes the
-  step is saved with the page and needs no decision.
+  until then the plan is incomplete (⛔ *list edits not saved*). A list on a page whose template `SaveButton`
+  completes the step is saved with the page and needs no decision; a button that completes with save under its own
+  name sends no `crt.SaveRecordRequest`, so it saves no list edits.
 - **The page always keeps a way out:** at least one completing button and one exit that leaves the step open (the
   Freedom template's `BackButton` / `CloseButton`), even where the Classic page removed its Close. A hide rule never
   removes that exit.

@@ -414,6 +414,50 @@ export function runProcessPageChecks({ check, runMigration, runMigrate, renderVe
       && /❌ MISSING.*lost its value/.test(reportRow(rowSave, withPanel(true), STAND, { listEdit: { persisted: false } }))
       && /✅ Done.*an edited list row kept its value/.test(reportRow(rowSave, withPanel(true), STAND, { listEdit: { persisted: true } })),
     () => [reportRow(rowSave, withPanel(true), STAND), reportRow(rowSave, withPanel(true), STAND, { listEdit: { persisted: true } })]);
+  // The page saves its lists only through the template's SaveButton: such a page needs no decision, its verify row closes
+  // while the save stays visible, and the stand check still asks for an edited row.
+  const savingReport = REPORT.replace('"operation": "remove",\n\t\t\t\t"name": "Button-be6148b819154a0791eaee8f1635d859"\n',
+    '"operation": "merge",\n\t\t\t\t"name": "Button-be6148b819154a0791eaee8f1635d859",\n\t\t\t\t"values": { "click": { "bindTo": "onSaveButtonClick" } }\n');
+  const savingManifest = () => manifest({ detailSchemas: { UsrDeliveryProductDetail: { body: body("UsrDeliveryProductDetail.js"), editPage: false } } }, savingReport);
+  const savingRun = runMigration(savingManifest());
+  const savingSteps = [{ ...reportStep[0], buttons: [{ name: "SaveButton", validate: true }, { name: "CloseButton", validate: false }] }];
+  const savingRow = (view, label = LIST_ROW, stand = {}) => rowOf(renderVerify(savingRun, checklistOpts(savingManifest()),
+    { ...reportBuilt(view, stand), processSteps: savingSteps, processStandCheck: { pressed: [{ button: "SaveButton", outcome: "completed" },
+      { button: "CloseButton", outcome: "completed" }], ...stand } }).markdown, label);
+  const saveShown = () => retestView().map((n) => (n.name === "SaveButton" ? { ...n, visible: true } : n));
+  check("process page: a list on a page whose SaveButton completes the step needs no decision and is planned as saved with the page",
+    () => savingReport !== REPORT && savingRun.processListBlockers.length === 0 && !/list edits not saved/.test(savingRun.plan)
+      && /\(`UsrDeliveryProducts`\) \| saved with the page by the template's `SaveButton`/.test(savingRun.plan),
+    () => [savingRun.processListBlockers, savingRun.plan.split("\n").filter((l) => /UsrDeliveryProducts/.test(l))]);
+  check("process page: on a page that saves through SaveButton, the list row closes while the save is visible and fails once it is hidden",
+    () => /✅ Done.*.ProductsList.: saved by the page's save/.test(savingRow(saveShown()))
+      && /❌ MISSING.*.ProductsList. is edited in place/.test(savingRow(retestView())),
+    () => [savingRow(saveShown()), savingRow(retestView())]);
+  check("process page: a page that saves through SaveButton still asks the stand check for an edited row",
+    () => /⚠ verify.*edit one row/.test(savingRow(saveShown(), STAND))
+      && /✅ Done.*an edited list row kept its value/.test(savingRow(saveShown(), STAND, { listEdit: { persisted: true } })),
+    () => [savingRow(saveShown(), STAND), savingRow(saveShown(), STAND, { listEdit: { persisted: true } })]);
+  const actionSave = REPORT.replace('"operation": "remove",', '"operation": "insert", "name": "UsrApproveButton", "parentName": "ProcessActionButtons", "propertyName": "items",'
+    + ' "values": { "itemType": 5, "tag": "UsrApprove", "click": { "bindTo": "onProcessActionButtonClick" } } }, { "operation": "remove",');
+  const actionRun = runMigration(manifest({ detailSchemas: { UsrDeliveryProductDetail: { body: body("UsrDeliveryProductDetail.js"), editPage: false } },
+    processPage: { ...manifest().processPage, steps: [{ ...STEP, buttons: [{ tag: "UsrApprove", performClosePage: true, performSaveData: true }] }] } }, actionSave));
+  check("process page: a button that completes with save under its own name saves no list edits — the list still needs a decision",
+    () => actionRun.processPage.buttons.some((b) => b.freedom === "UsrApproveButton" && b.behaviour === PROCESS_BEHAVIOUR.COMPLETE_SAVE)
+      && actionRun.processListBlockers.length === 1,
+    () => [actionRun.processPage.buttons, actionRun.processListBlockers]);
+  // `--plan` from the CLI: an undecided list leaves the plan incomplete (exit 2, banner and stderr); recording the
+  // decision plans cleanly.
+  const reportSettled = (lists) => JSON.stringify({ ...reportManifest(lists), targetPackage: "UsrSU", planMeta: processPlanMeta,
+    placement: FULL_PLACEMENT, projectConventions: FULL_CONVENTIONS });
+  const listUndecided = runMigrate(["-", "--plan"], { input: reportSettled() });
+  check("process page (CLI): --plan with an undecided list exits 2, the banner and stderr name it",
+    () => listUndecided.status === 2 && /PLAN INCOMPLETE — list edits not saved/.test(listUndecided.stdout || "")
+      && /migrate\.mjs: ⛔ PLAN INCOMPLETE — list edits not saved: the list/.test(listUndecided.stderr || ""),
+    () => ({ status: listUndecided.status, stderr: (listUndecided.stderr || "").slice(0, 600) }));
+  const listDecided = runMigrate(["-", "--plan"], { input: reportSettled({ UsrDeliveryProducts: "row-save" }) });
+  check("process page (CLI): the same --plan with the list decided exits 0",
+    () => listDecided.status === 0 && !/PLAN INCOMPLETE/.test(listDecided.stdout || ""),
+    () => ({ status: listDecided.status, stderr: (listDecided.stderr || "").slice(0, 600) }));
   check("process page: a read-only list asks for no edited row on the stand",
     () => /✅ Done/.test(reportRow(readOnly, withPanel(false, false), STAND)), () => reportRow(readOnly, withPanel(false, false), STAND));
 }
