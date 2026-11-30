@@ -28,6 +28,7 @@ import { LIST_GRID, LIST_FILTER_TYPE, SECRET_TYPE_LABELS, FEATURE_UNAVAILABLE, w
 import { conventionsPlanLines, bundleCustomNames, foreignNames, prefixesOf, NAME_KINDS, moduleAliases, handlerEntriesByRequest, moduleShape, MODULE_SCHEMA_NAME } from "./conventions.mjs";
 import { QUALITY_ROW_RULES, QUALITY_RULES, DEFAULT_QUALITY_THRESHOLDS, MODULE_BODY_RULES, runQualityOf, qualityRunKey, runModuleLint } from "./quality.mjs";
 import { render as renderDiagnosticsBlock, normalize as normalizeDiagnostics } from "./diagnostics.mjs"; // the `### Run diagnostics` block, one format for chat, worklog and plan
+import { PLAN_QUESTION_KINDS } from "./plan-questions.mjs";
 import { DIRECTIVE_REQUIRES, DIRECTIVE_FILED, DIRECTIVE_JUDGED, directiveRowId, directiveCovers, RUN_SCOPE, userDecision, premiseId } from "./directives.mjs";
 import { isFiledGateRow } from "./split.mjs";
 import { processPagePlanLines, processPageRows, PROCESS_VK_RESOLVERS } from "./process-page.mjs";
@@ -182,7 +183,8 @@ function rowActionsNote(am) {
 // ---- Layout-table row builders (one per element category) — each returns an array of { region, sort, cells }.
 // Extracted from renderDesignSpec so it stays under Sonar CC 15 (S3776). ----
 // The name a plan heading uses for the page: its entity, or for a process page (no entity) its schema name.
-const pageTitleOf = (result) => (result.processPage?.pageName ? `${result.processPage.pageName} (process page)` : result.entity || "?");
+// A process page is named by its schema, never by the entity its Classic chain inherits.
+export const pageTitleOf = (result) => (result.processPage ? `${result.processPage.pageName || "?"} (process page)` : result.entity || "?");
 // The form page's own label: a process page's title already says what it is.
 const pageHeadingLabel = (entity, opts) => (opts.processPage ? entity : `${entity} form page`);
 function rowsForFields(fields, regionOf, sourcePrefix = "PDS.") {
@@ -1870,7 +1872,7 @@ function renderPlanBanners(result, opts) {
     ...result.statusIssues.map((x) => `> - ${esc(statusIssueText(x))}`), "");
   if ((result.noDeliverableIssues || []).length) P.push(`> ⛔ **PLAN INCOMPLETE — ${result.noDeliverableIssues.length} \`manifest.decisionsWithoutDeliverable\` item(s) cannot be applied:**`,
     ...result.noDeliverableIssues.map((x) => `> - ${esc(noDeliverableIssueText(x))}`), "");
-  P.push(...provenanceBanner(result));
+  P.push(...provenanceBanner(result), ...planQuestionBanners(result));
   const planMetaMissing = opts.planMetaMissing || [];
   if (planMetaMissing.length) P.push(`> ⛔ **PLAN INCOMPLETE — required plan values are unfilled:** ${planMetaMissing.map((k) => "`" + k + "`").join(", ")}. Add them to \`manifest.planMeta\` and re-run \`migrate.mjs --plan\` (each shows as a \`<FILL: …>\` below until supplied).`, "");
   const placementBlockers = opts.placementBlockers || [];
@@ -2420,6 +2422,7 @@ function renderPlanWith(result, opts) {
   };
   const signalLines = opts.processPage ? ["- not applicable — a process page has no section, list page or object; its process steps are listed under **Process page**"]
     : [sigLine("dcm", "DCM case"), processesSigLine(sigLine, signals.processes, launchedProcessNames(result.launchedProcesses, esc)), sigLine("printables", "Printables"), ...dashboardsSigLines(signals.dashboards, opts.targetPackage), sigLine("deduplication", "On-save duplicate check")];
+  P.push(...planQuestionLines(result.planQuestions?.questions || []));
   P.push("### On-stand signals", ...signalLines, "",
     ...dataWritingPlanLines(dataWritingPages(result)),
     ...conventionsPlanLines(opts.projectConventions, opts.recordIds || [], esc));
@@ -3295,7 +3298,12 @@ function moduleGapText(run) {
 // `result.entity` is THIS page's own Classic entity: each sub-page is its own `runMigration` result, so a child's
 // row gets the child's entity rather than the parent's. `"?"` means the merged chain never named one — nothing to
 // compare against, so no row (the same rule `placementRows` follows for a missing target package).
+//
+// A PROCESS PAGE has no object: a business process opens it with page parameters and reads them back. Whatever
+// entity the merged chain names is inherited, not the page's, so the row asks for the opposite — no primary data
+// source, the fields bound to the process parameters.
 function entityRows(result) {
+  if (result?.processPage) return [processParametersRow(result.processPage)];
   const ent = typeof result?.entity === "string" ? result.entity.trim() : "";
   if (!ent || ent === "?") return [];
   return [{
@@ -3303,6 +3311,15 @@ function entityRows(result) {
     label: `Bound to the EXISTING object \`${esc(ent)}\` — a migration re-presents data that already exists; a page on a new object migrates nothing and the customer's records stay behind`,
     vk: { type: "entity", exp: ent },
   }];
+}
+function processParametersRow(info) {
+  const params = info.parameters || [];
+  const named = params.length ? ` (${params.map((p) => "`" + esc(p) + "`").join(", ")})` : "";
+  return {
+    deliverableId: "page:process-parameters",
+    label: `Bound to the process parameters${named}, not to an object — a process page has no primary data source; its fields keep the parameter names the process maps`,
+    vk: { type: "processparams", parameters: params },
+  };
 }
 function placementRows(opts) {
   const pkg = opts.targetPackage;
@@ -3888,6 +3905,36 @@ function renderDirectivesSection(result) {
     ...list.map((d) => `| ${esc(d.id)} | “${esc(d.quote || "?")}” | ${esc(d.expectation)} | ${where(d)} |`), ""];
 }
 const provenanceIssueText = (x) => `\`${x.key}\` ${x.problem}`;
+// QUESTIONS BEFORE APPROVAL (plan-questions.mjs, `result.planQuestions`): the plan gaps, the ⛔ banners for an open
+// question and for an entry that cannot stand, and the plan section that lists every question with its answer.
+// Nothing for a run without questions.
+const issueText = (x) => `\`${x.key}\` ${x.problem}`;
+export function planQuestionGaps(result) {
+  const { open = [], issues = [] } = result?.planQuestions || {};
+  return [
+    ...(issues.length ? [`planQuestions INVALID (${issues.map(issueText).join("; ")})`] : []),
+    ...(open.length ? [`${open.length} plan question(s) OPEN (${open.join(", ")}) — ask them before approval`] : []),
+  ];
+}
+function planQuestionBanners(result) {
+  const { questions = [], open = [], issues = [] } = result.planQuestions || {};
+  const openIds = new Set(open);
+  return [
+    ...incompleteBanner(`${open.length} question(s) to ask before approval`, "only the user can answer them, and the build needs the answers.",
+      questions.filter((q) => openIds.has(q.id)).map((q) => `${q.id} — ${q.question}`),
+      "Ask them together where they do not depend on each other, record each answer in `decisions.md`, name its D<N> as the question's `answer` in `manifest.planQuestions`, then re-run `migrate.mjs --plan`."),
+    ...incompleteBanner(`${issues.length} \`manifest.planQuestions\` problem(s)`, "these entries cannot stand.", issues.map(issueText),
+      "Correct each entry, then re-run `migrate.mjs --plan`."),
+  ];
+}
+function planQuestionLines(questions) {
+  if (!questions.length) return [];
+  const pages = (q) => (q.pages || []).map((k) => "`" + esc(k) + "`").join(", ") || "—";
+  return ["### Questions before approval", "",
+    "> Only you can answer these, and the build needs the answers: a behaviour choice on a page, a change outside the target package or to the whole object, a page that writes data when it opens. They are asked before you approve the plan, the independent ones together; an open one keeps the plan from being approved.", "",
+    "| # | Question | Kind | Pages | Answer |", "| --- | --- | --- | --- | --- |",
+    ...questions.map((q, i) => `| ${i + 1} | ${esc(q.question)} | ${esc(PLAN_QUESTION_KINDS[q.kind] || q.kind)} | ${pages(q)} | ${q.answer ? esc(q.answer) : "⚠ open"} |`), ""];
+}
 // The plan's ⛔ banner for the decisions.md entries whose provenance does not stand; nothing when all do.
 function provenanceBanner(result) {
   const issues = result.provenanceIssues || [];
@@ -4979,6 +5026,23 @@ function resolveEntityVk(vk, ctx) {
   if (ent === vk.exp) return ["✅ Done", `bound to \`${esc(vk.exp)}\``, "ok"];
   return ["❌ MISSING", `bound to \`${esc(String(ent))}\` but the Classic page's object is \`${esc(vk.exp)}\` — the customer's records live on \`${esc(vk.exp)}\`, so this page migrates nothing`, "missing"];
 }
+// A process page closes only on its read `modelConfig` naming no primary data source: a bundle read without its
+// `modelConfig` says nothing about the data sources, and a primary data source is an object on the page.
+function resolveProcessParametersVk(vk, ctx) {
+  if (vk.type !== "processparams") return unknownVk();
+  if (ctx.page === false) return ["❌ MISSING", "the process page is reported as NOT BUILT", "missing"];
+  const page = entryObject(ctx.page);
+  if (page?.viewConfig == null) return ["⚠ verify", "the built process page was not read — `get-page` it so its data sources can be checked", "unverified"];
+  const mc = entryObject(page.modelConfig);
+  if (!mc) return ["⚠ verify", "the read process page carries no `modelConfig` — file it whole so its data sources can be checked", "unverified"];
+  const pds = mc.primaryDataSourceName;
+  if (pds) {
+    const ent = mc.dataSources?.[pds]?.config?.entitySchemaName || page.entitySchemaName;
+    const on = ent ? `the object \`${esc(ent)}\`` : `the primary data source \`${esc(pds)}\``;
+    return ["❌ MISSING", `bound to ${on} — a process page has no object; bind its fields to the process parameters and remove the primary data source`, "missing"];
+  }
+  return ["✅ Done", "no primary data source — the fields bind to the process parameters", "ok"];
+}
 // A CHILD PAGE whose Classic source was never folded: nothing about it is derivable from the plan, so the only
 // machine question left is "does a page exist for this key, and does it have any content". Resolved from the
 // EXTRACTED CONTENT, never from key presence — `"child:X": {}` (or `{ viewConfig: {} }`) is an empty page, and
@@ -5300,6 +5364,7 @@ function resolveQuickFilterVk(vk, ctx, surface) {
 const VK_LIST = new Set(["listcolumns", "listfilter"]);
 const VK_PLACEMENT = new Set(["placement"]);
 const VK_ENTITY = new Set(["entity"]);
+const VK_PROCESS_PARAMS = new Set(["processparams"]);
 const VK_CHILDPAGE = new Set(["childpage"]);
 const VK_EVIDENCE = new Set(["evidence"]);
 const unknownVk = () => ["⚠ verify", "confirm on-stand", "unverified"];
@@ -5860,7 +5925,7 @@ export function resolveModuleDepVk(vk, ctx) {
 // resolvers by name. Same order and behaviour, one lookup each. (The sets are disjoint, so order among them is moot.)
 const VK_CATEGORY = [[VK_STRUCTURAL, resolveStructuralVk], [VK_COUNT, resolveCountVk], [VK_COMPONENT, resolveComponentVk],
   [VK_RULE, resolveRuleVk], [VK_DASHBOARDS, resolveDashboardsVk], [VK_ONSTAND, resolveOnstandVk],
-  [VK_PLACEMENT, resolvePlacementVk], [VK_ENTITY, resolveEntityVk], [VK_CHILDPAGE, resolveChildPageVk], [VK_EVIDENCE, resolveEvidenceVk]];
+  [VK_PLACEMENT, resolvePlacementVk], [VK_ENTITY, resolveEntityVk], [VK_PROCESS_PARAMS, resolveProcessParametersVk], [VK_CHILDPAGE, resolveChildPageVk], [VK_EVIDENCE, resolveEvidenceVk]];
 const VK_BY_TYPE = new Map([["detailfilter", (vk, ctx) => resolveQuickFilterVk(vk, ctx, "detail")], ["readonly", resolveReadonlyVk], ["rowtoolbar", resolveRowToolbarVk], ["rowlinks", resolveRowLinksVk], ["listsort", resolveListSortVk],
   ["handler", resolveHandlerVk], ["pagecode", resolvePageCodeVk], ["vmattr", resolveVmAttrVk], ["layout", resolveLayoutVk], ["cardnative", resolveCardNativeVk],
   ["relatedpage", resolveRelatedPageVk], ["namespace", resolveNamespaceVk], ["moduledep", resolveModuleDepVk], ["quality", resolveQualityVk],
@@ -6213,6 +6278,7 @@ export function planGaps(result) {
   if ((result?.statusIssues || []).length) g.push(`deliverableStatus INVALID (${result.statusIssues.map(statusIssueText).join("; ")})`);
   if ((result?.noDeliverableIssues || []).length) g.push(`decisionsWithoutDeliverable INVALID (${result.noDeliverableIssues.map(noDeliverableIssueText).join("; ")})`);
   if ((result?.provenanceIssues || []).length) g.push(`decisions.md provenance INVALID (${result.provenanceIssues.map(provenanceIssueText).join("; ")})`);
+  g.push(...planQuestionGaps(result));
   return g;
 }
 // One `deliverableStatus` issue: the key, what is wrong, and the ids that correct it.
