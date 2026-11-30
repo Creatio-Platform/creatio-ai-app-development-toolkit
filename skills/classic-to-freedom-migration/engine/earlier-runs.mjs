@@ -116,9 +116,9 @@ export function unreadEarlierRunQuestions(entries, pageKeys = []) {
 // The question's id carries it (`earlier-run:<folder>@<key>`), so an answer holds only for the evidence it was given
 // on: a folder that later decides another dashboard, or records another decision or build, asks the question again,
 // and the plan version moves with it.
+const inOrder = (list) => [...list].sort((a, b) => a.localeCompare(b));
 function evidenceKey(hits) {
-  const parts = hits.map(({ d, ev }) => [String(d.id || dashboardLabel(d)).trim().toLowerCase(), [...ev.decisions].sort().join(","), [...ev.pages].sort().join(",")].join(":"))
-    .sort((a, b) => a.localeCompare(b));
+  const parts = inOrder(hits.map(({ d, ev }) => [String(d.id || dashboardLabel(d)).trim().toLowerCase(), inOrder(ev.decisions).join(","), inOrder(ev.pages).join(",")].join(":")));
   return createHash("sha256").update(parts.join("|")).digest("hex").slice(0, 8);
 }
 // The folder an `earlier-run:` id names, without its evidence key.

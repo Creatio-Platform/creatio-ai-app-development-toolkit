@@ -3156,8 +3156,10 @@ function withoutStepConsent(processPage) {
 const byCodeUnit = (a, b) => (a < b ? -1 : Number(a > b));
 // The `earlier-run:<folder>@<key>` ids of the dashboards earlier migrations decided: what those runs decided is part
 // of what the user approves, so a folder whose evidence changes moves the plan version. With no migration folder read
-// (`earlierRuns` undefined) the ids the manifest answered stand in for them.
-function earlierRunIds(manifest, signals, earlierRuns) {
+// (`earlierRuns` undefined) the ids the manifest answered stand in for them. A folded sub-page's run has none: the
+// root's plan is the one approved.
+function earlierRunIds(manifest, signals, { scopeSchema, earlierRuns }) {
+  if (scopeSchema) return [];
   if (earlierRuns === undefined) return unreadEarlierRunQuestions(manifest.planQuestions).map((q) => q.id);
   const dashboards = signals?.dashboards?.present ? signals.dashboards.items : [];
   return earlierRunQuestions(dashboards, earlierRuns).map((q) => q.id);
@@ -3769,8 +3771,7 @@ export function runMigration(manifest, opts = {}) {
   // The questions that state a Classic fact: `--verify` holds each to a judge's ruling on its premise.
   out.premises = premisesOf(decisionRecords);
   // The PLAN VERSION. Set BEFORE `renderPlan` can read it — it takes it off the result.
-  out.planVersion = computePlanVersion(manifest, bodyOf, out.recordIds, out.directives,
-    opts.scopeSchema ? [] : earlierRunIds(manifest, specOpts.signals, opts.earlierRuns));
+  out.planVersion = computePlanVersion(manifest, bodyOf, out.recordIds, out.directives, earlierRunIds(manifest, specOpts.signals, opts));
   out.translationsMissing = translationsMissing(manifest);
   // The page tree's groups, built once at the root: planning decisions are validated against every deliverable
   // of the whole tree, and the plan's `### Won't do` list is rendered from them. A sub-scope run renders no list.

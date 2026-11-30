@@ -90,10 +90,7 @@ export function planQuestionsOf({ entries, derived = [], opts = {} } = {}) {
   if (entries !== undefined && !Array.isArray(entries)) issues.push({ key: "planQuestions", problem: "must be a list of questions" });
   for (const [i, e] of (Array.isArray(entries) ? entries : []).entries()) {
     const key = e && typeof e === "object" && !blank(e.id) ? e.id.trim() : `planQuestions[${i}]`;
-    const replacement = !engineIds.has(key) && replacedBy(key, engineIds);
-    const problems = replacement
-      ? [`answers the question as it stood before that migration's evidence changed — ask \`${replacement}\` and record the answer under that id`]
-      : entryProblems(e, key, engineIds.has(key), seen);
+    const problems = keyedEntryProblems(e, key, engineIds, seen);
     seen.add(key);
     if (problems.length) { issues.push(...problems.map((problem) => ({ key, problem }))); continue; }
     byId.set(key, mergedQuestion(key, e, byId.get(key)));
@@ -108,8 +105,17 @@ export function planQuestionsOf({ entries, derived = [], opts = {} } = {}) {
   const open = opts.decisionsOptional ? [] : questions.filter((q) => !q.answer && !invalid.has(q.id)).map((q) => q.id);
   return { questions, open, issues };
 }
-// The engine's `earlier-run:<folder>@<key>` question that replaces an answered one for the same folder whose evidence
-// key no longer matches, or null.
+// The problems of one entry: an answer to an earlier-run question whose evidence key moved names the question asked
+// now; any other entry is checked by its own rules.
+function keyedEntryProblems(e, key, engineIds, seen) {
+  const replacement = !engineIds.has(key) && replacedBy(key, engineIds);
+  if (replacement) {
+    return [`answers the question as it stood before that migration's evidence changed — ask \`${replacement}\` and record the answer under that id`];
+  }
+  return entryProblems(e, key, engineIds.has(key), seen);
+}
+// The engine's `earlier-run:<folder>@<key>` question for the folder an answered entry names under another evidence
+// key, or null.
 function replacedBy(key, engineIds) {
   if (!key.startsWith(EARLIER_RUN_PREFIX) || !key.includes("@")) return null;
   const folder = key.slice(0, key.indexOf("@") + 1);

@@ -405,11 +405,17 @@ function premiseIssues(r) {
 // title or decision drops or changes who may see something is a problem until the user answers it (a plan question
 // of kind `access-rights`, recorded as their own answer). An entry that only mentions rights ("relies on the object's
 // record rights; nothing changes") is no change.
-const SPEAKS_OF_RIGHTS = /\baccess rights?\b|\b(?:read|view|record|dashboard)[- ]rights?\b|\bpermissions? to (?:see|view|read)\b|\baudience\b|прав[аио]? доступ|uprawnie\S* dost|prawa dost/i;
+const SPEAKS_OF_RIGHTS = [
+  /\b(?:access|read|view|record|dashboard)[- ]rights?\b/i,
+  /\bpermissions? to (?:see|view|read)\b/i,
+  /\baudience\b/i,
+  /прав[аио]? доступ|uprawnie\S* dost|prawa dost/i,
+];
 // The wording of a change: "no" / "without" right before the rights it drops ("no per-dashboard access rights", not
 // "no new rights are needed"), a word that drops or widens shortly before what it drops, or the audience made everyone.
 const CHANGES_RIGHTS = [
-  /\b(?:no|without)\s+(?:any\s+)?(?:per-[\w-]+\s+)?(?:(?:access|read|view|record|dashboard)\s+)?(?:rights?|permissions?)\b/i,
+  /\b(?:no|without)\s+(?:any\s+|per-[\w-]+\s+){0,2}(?:rights?|permissions?)\b/i,
+  /\b(?:no|without)\s+(?:any\s+|per-[\w-]+\s+){0,2}(?:access|read|view|record|dashboard)\s+(?:rights?|permissions?)\b/i,
   /\b(?:lose|loses|lost)\b[^.;\n]{0,40}(?:rights?|permissions?|audience)/i,
   /\b(?:drop|remov|ignor|loosen|widen)\w*\b[^.;\n]{0,40}(?:rights?|permissions?|audience)/i,
   /\b(?:visible|shown|available) to (?:all|everyone|every user|anyone)\b/i,
@@ -419,7 +425,7 @@ const CHANGES_RIGHTS = [
 function rightsIssues(r) {
   const f = r.fields;
   const text = `${r.title}\n${r.decision || ""}`;
-  if (f.decidedBy !== DECIDED_BY_ORCHESTRATOR || !SPEAKS_OF_RIGHTS.test(text) || !CHANGES_RIGHTS.some((re) => re.test(text))) return [];
+  if (f.decidedBy !== DECIDED_BY_ORCHESTRATOR || !SPEAKS_OF_RIGHTS.some((re) => re.test(text)) || !CHANGES_RIGHTS.some((re) => re.test(text))) return [];
   return ["is the orchestrator's choice about access rights — who may see or change something is the user's to decide:"
     + " ask it (a plan question of kind `access-rights`) and record their answer with `Decided by: user` and the `Quote:` of their words"];
 }

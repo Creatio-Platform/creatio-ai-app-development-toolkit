@@ -233,8 +233,8 @@ export function runDashboardWidgetChecks({ check, runMigrate, FIX, sectionManife
       () => questionsOf(noFolder)?.issues.length === 0 && questionsOf(noFolder)?.questions.some((q) => q.id === earlierId && q.answer === "D1"),
       () => questionsOf(noFolder)?.issues);
 
-    // The earlier run decides one more dashboard: the old answer no longer holds, the question is asked again under its
-    // new id, and the plan version moves.
+    // An answer holds for the evidence it was given on: when the earlier run decides one more dashboard, the question is
+    // asked again under its new id, and the plan version moves.
     const versionOf = () => runMigration(manifest([{ id: earlierId, answer: "D1" }]), { baseDir: path.dirname(FIX), earlierRuns: readEarlierRuns(own) }).planVersion;
     const before = versionOf();
     fs.appendFileSync(path.join(tmp, "migration-RecordPage", "decisions.md"),
