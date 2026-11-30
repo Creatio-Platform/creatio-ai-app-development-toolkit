@@ -3154,7 +3154,15 @@ function withoutStepConsent(processPage) {
 }
 // Code-unit order, as the key sort above: a hash input must not depend on the locale.
 const byCodeUnit = (a, b) => (a < b ? -1 : Number(a > b));
-function computePlanVersion(manifest, readBody, recordIds = [], directives = []) {
+// The `earlier-run:<folder>@<key>` ids of the dashboards earlier migrations decided: what those runs decided is part
+// of what the user approves, so a folder whose evidence changes moves the plan version. With no migration folder read
+// (`earlierRuns` undefined) the ids the manifest answered stand in for them.
+function earlierRunIds(manifest, signals, earlierRuns) {
+  if (earlierRuns === undefined) return unreadEarlierRunQuestions(manifest.planQuestions).map((q) => q.id);
+  const dashboards = signals?.dashboards?.present ? signals.dashboards.items : [];
+  return earlierRunQuestions(dashboards, earlierRuns).map((q) => q.id);
+}
+function computePlanVersion(manifest, readBody, recordIds = [], directives = [], earlierRuns = []) {
   const h = createHash("sha256");
   const planned = Object.fromEntries(Object.entries(manifest).filter(([k]) => !PLAN_VERSION_EXCLUDED_KEYS.has(k))
     .map(([k, v]) => [k, plannedValue(k, v)]).filter(([, v]) => v !== undefined));
@@ -3167,6 +3175,10 @@ function computePlanVersion(manifest, readBody, recordIds = [], directives = [])
     h.update("\u0001D");
     feedPlanVersion(h, directives.map(({ id, quote, expectation, scope }) => ({ id, quote, expectation, scope })),
       null, readBody, { nodes: 0 }, 0);
+  }
+  if (earlierRuns.length) {
+    h.update("\u0001E");
+    h.update(JSON.stringify([...earlierRuns].sort(byCodeUnit)));
   }
   return "plan-" + h.digest("hex").slice(0, 12);
 }
@@ -3757,7 +3769,8 @@ export function runMigration(manifest, opts = {}) {
   // The questions that state a Classic fact: `--verify` holds each to a judge's ruling on its premise.
   out.premises = premisesOf(decisionRecords);
   // The PLAN VERSION. Set BEFORE `renderPlan` can read it — it takes it off the result.
-  out.planVersion = computePlanVersion(manifest, bodyOf, out.recordIds, out.directives);
+  out.planVersion = computePlanVersion(manifest, bodyOf, out.recordIds, out.directives,
+    opts.scopeSchema ? [] : earlierRunIds(manifest, specOpts.signals, opts.earlierRuns));
   out.translationsMissing = translationsMissing(manifest);
   // The page tree's groups, built once at the root: planning decisions are validated against every deliverable
   // of the whole tree, and the plan's `### Won't do` list is rendered from them. A sub-scope run renders no list.

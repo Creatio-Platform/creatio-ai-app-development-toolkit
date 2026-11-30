@@ -74,9 +74,10 @@ never an orchestrator decision (`--plan` refuses one that decides rights on its 
 **What an earlier migration already decided.** The plan reads the migration folders beside its own
 (keep the runs of one application side by side). When one of them built a tab or widget captioned
 like one of these dashboards, or its `decisions.md` decided about one, the engine asks
-`earlier-run:<folder>` (kind `earlier-run`): the user keeps what that run built or replaces it, and
-the answer names what happens to the earlier build. Never plan the same dashboards a second way
-without that answer.
+`earlier-run:<folder>@<key>` (kind `earlier-run`): the user keeps what that run built or replaces it,
+and the answer names what happens to the earlier build. Never plan the same dashboards a second way
+without that answer. The key follows what that folder decided, so when it decides or builds more,
+the plan names the old answer stale and asks again: record the new answer under the new id.
 
 ## typedPages — the entity opens a different page per Type
 

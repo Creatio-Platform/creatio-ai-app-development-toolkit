@@ -2,13 +2,15 @@
 // first, its section later — and each run keeps its own migration folder beside the others. A section's dashboards can
 // come up in both: the record-page run rebuilds them on the card, the section run plans them for the list page. The
 // second run must not overrule the first without the user seeing both, so the plan reads the folders beside its own
-// and raises one `earlier-run:<folder>` question per folder that already decided one of this run's dashboards.
+// and raises one `earlier-run:<folder>@<evidence key>` question per folder that already decided one of this run's
+// dashboards.
 //
 // A folder decided a dashboard when:
 //   - a page its `built.json` records carries a resource string that IS the dashboard's caption (a tab or a widget
 //     built for it), or
 //   - an entry of its `decisions.md` that speaks about dashboards names the dashboard's id or its caption.
 // Nothing here is a guess the user has to undo: a match only asks the question, and the answer is the user's.
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { readDecisionLog } from "./directives.mjs";
@@ -59,9 +61,13 @@ function builtCaptions(dir) {
   }
   return out;
 }
-// The resource strings of one built page, in every culture, short enough to be a caption.
-const pageTexts = (entry) => Object.values(builtStringsOf(entry) || {}).flatMap((cultures) => Object.values(cultures))
-  .filter((text) => typeof text === "string" && text.length <= RESOURCE_VALUE_CAP);
+const DASHBOARD_KEY = /dashboard|tab/i;
+// The resource strings of one built page, in every culture, short enough to be a caption. A one-word string ("Limits",
+// "Overview") is any field's or tab's label too, so it counts only under a key that names a dashboard or a tab.
+const pageTexts = (entry) => Object.entries(builtStringsOf(entry) || {})
+  .flatMap(([key, cultures]) => Object.values(cultures).map((text) => ({ key, text })))
+  .filter(({ key, text }) => typeof text === "string" && text.length <= RESOURCE_VALUE_CAP && (/\s/.test(text.trim()) || DASHBOARD_KEY.test(key)))
+  .map(({ text }) => text);
 
 // How one dashboard is looked for, built once per plan: its id, its caption as a whole phrase with its case (so the
 // dashboard "Limits" is not found in a sentence about "limits"), and the longer captions of the plan that hold it (so
@@ -103,8 +109,20 @@ export function unreadEarlierRunQuestions(entries, pageKeys = []) {
   return (Array.isArray(entries) ? entries : [])
     .filter((e) => typeof e?.id === "string" && e.id.trim().startsWith(EARLIER_RUN_PREFIX))
     .map((e) => ({ id: e.id.trim(), kind: "earlier-run", pages: pageKeys,
-      question: `Asked at plan time about the dashboards the migration in "${e.id.trim().slice(EARLIER_RUN_PREFIX.length)}" decided (that folder is not read in this mode).` }));
+      question: `Asked at plan time about the dashboards the migration in "${earlierRunFolder(e.id.trim())}" decided (that folder is not read in this mode).` }));
 }
+
+// What one earlier run decided, as a short key: the dashboards it decided, with the decisions and pages that show it.
+// The question's id carries it (`earlier-run:<folder>@<key>`), so an answer holds only for the evidence it was given
+// on: a folder that later decides another dashboard, or records another decision or build, asks the question again,
+// and the plan version moves with it.
+function evidenceKey(hits) {
+  const parts = hits.map(({ d, ev }) => [String(d.id || dashboardLabel(d)).trim().toLowerCase(), [...ev.decisions].sort().join(","), [...ev.pages].sort().join(",")].join(":"))
+    .sort((a, b) => a.localeCompare(b));
+  return createHash("sha256").update(parts.join("|")).digest("hex").slice(0, 8);
+}
+// The folder an `earlier-run:` id names, without its evidence key.
+export const earlierRunFolder = (id) => id.slice(EARLIER_RUN_PREFIX.length).split("@")[0];
 
 // One question per earlier run that decided any of `dashboards` (`signals.dashboards.items`), listing each dashboard
 // with where that run decided it and what this plan does with it.
@@ -120,7 +138,7 @@ export function earlierRunQuestions(dashboards, runs, pageKeys = []) {
       const where = [...ev.decisions, ...ev.pages.map((p) => `built on ${p}`)].join(", ");
       return `"${dashboardLabel(d)}" (${where}; this plan: ${plannedFate(d)})`;
     });
-    out.push({ id: `${EARLIER_RUN_PREFIX}${run.name}`, kind: "earlier-run", pages: pageKeys,
+    out.push({ id: `${EARLIER_RUN_PREFIX}${run.name}@${evidenceKey(hits)}`, kind: "earlier-run", pages: pageKeys,
       question: `The migration in "${run.name}" already decided ${hits.length} of these dashboards: ${lines.join("; ")}. Keep what that migration decided and built, or replace it with this plan — and if you replace it, what happens to what it built?` });
   }
   return out;

@@ -13,7 +13,9 @@ import path from "node:path";
 import { lintPageQuality, lintRunQuality, QUALITY_RULES, QUALITY_ROW_RULES } from "../../skills/classic-to-freedom-migration/engine/quality.mjs";
 import { dashboardRightsQuestions, planQuestionsOf, PLAN_QUESTION_KINDS } from "../../skills/classic-to-freedom-migration/engine/plan-questions.mjs";
 import { readEarlierRuns, earlierRunQuestions } from "../../skills/classic-to-freedom-migration/engine/earlier-runs.mjs";
-import { parseDecisionRecords, provenanceIssues } from "../../skills/classic-to-freedom-migration/engine/directives.mjs";
+import { parseDecisionRecords, provenanceIssues, readDecisionRecords } from "../../skills/classic-to-freedom-migration/engine/directives.mjs";
+import { readDecisions } from "../../skills/classic-to-freedom-migration/engine/report.mjs";
+import { runMigration } from "../../skills/classic-to-freedom-migration/engine/migrate.mjs";
 
 const SUBSCRIPTION = "0b5f2c1e-7d4a-4c3b-9e21-6a8f0d3c7b54";
 const DASHBOARDS = [
@@ -22,6 +24,17 @@ const DASHBOARDS = [
   { id: "a1d0e5c2-3333-4a1b-9c1d-0e1f2a3b4c03", caption: "Limits", skip: "postponed by the user", rights: true },
   { id: "a1d0e5c2-4444-4a1b-9c1d-0e1f2a3b4c04", caption: "Partner apps" },
 ];
+
+// The captions `readEarlierRuns` takes from a migration folder whose `built.json` records `pages`.
+function readEarlierRunsOf(pages) {
+  const parent = fs.mkdtempSync(path.join(os.tmpdir(), "dashboard-captions-"));
+  try {
+    fs.mkdirSync(path.join(parent, "earlier"));
+    fs.mkdirSync(path.join(parent, "own"));
+    fs.writeFileSync(path.join(parent, "earlier", "built.json"), JSON.stringify({ pages }));
+    return readEarlierRuns(path.join(parent, "own"))[0]?.captions || new Map();
+  } finally { fs.rmSync(parent, { recursive: true, force: true }); }
+}
 
 export function runDashboardWidgetChecks({ check, runMigrate, FIX, sectionManifest }) {
   const dir = path.join(FIX, "dashboard-widgets");
@@ -82,6 +95,25 @@ export function runDashboardWidgetChecks({ check, runMigrate, FIX, sectionManife
   check("dashboard widgets: on the list page, which opens no record, a filter on one record of its object is no pin; one bound through dependencies still is",
     () => onList.length === 0 && pinsOf(lintRunQuality({ list: bundle }).get("list")).length === 2,
     () => onList);
+  // A filter that is switched off filters nothing: neither the condition nor a group around it pins a record, and the
+  // record ids it names are still counted.
+  const switched = (mutate) => { const b = structuredClone(bundle); mutate(b.viewConfig[0].items[0].config.data.providing.filters.filter); return lintPageQuality(b); };
+  const conditionOff = switched((f) => { f.items.f0.isEnabled = false; });
+  const groupOff = switched((f) => { f.isEnabled = false; });
+  check("dashboard widgets: a disabled filter condition, or a disabled group around it, pins no record; its record ids are still noted",
+    () => [conditionOff, groupOff].every((l) => pinsOf(l).length === 1 && pinsOf(l)[0].element === "LimitsBySourceChart"
+      && l.findings.filter((f) => f.rule === QUALITY_RULES.guidLiteral).length === guids.length),
+    () => [pinsOf(conditionOff), pinsOf(groupOff)]);
+  const widget = (providing, extra = {}) => ({ handlers: "[]", ...extra, viewConfig: [{ type: "crt.IndicatorWidget", name: "W", config: { data: { providing } } }] });
+  const literal = { parameter: { value: SUBSCRIPTION } };
+  check("dashboard widgets: the page's object comes from the read-back's `entitySchemaName` when the bundle carries no model config",
+    () => pinsOf(lintPageQuality(widget({ filters: { filter: { items: { f0: { referenceSchemaName: "UsrSubscription", leftExpression: { columnPath: "Parent" }, rightExpressions: [literal] } } } } }, { entitySchemaName: "UsrSubscription" }))).length === 1);
+  check("dashboard widgets: a filter with no column path is pinned only by its reference schema",
+    () => pinsOf(lintPageQuality(widget({ filters: { filter: { items: { f0: { leftExpression: { expressionType: 1 }, rightExpressions: [literal] } } } }, dependencies: [{ attributePath: "UsrSubscription" }] }))).length === 0);
+  check("dashboard widgets: a nested `dependencies` replaces the outer one for the filters inside it",
+    () => pinsOf(lintPageQuality(widget({ dependencies: [{ attributePath: "UsrSubscription" }],
+      series: [{ data: { providing: { dependencies: [{ attributePath: "UsrAccount" }],
+        filters: { filter: { items: { f0: { leftExpression: { columnPath: "UsrSubscription" }, rightExpression: literal } } } } } } }] }))).length === 0);
   check("dashboard widgets: both rules are Code quality rows",
     () => [QUALITY_RULES.widgetFilterPinnedRecord, QUALITY_RULES.generatedIdNotUnique].every((r) => QUALITY_ROW_RULES.some((row) => row.rule === r)));
 
@@ -108,6 +140,11 @@ export function runDashboardWidgetChecks({ check, runMigrate, FIX, sectionManife
       && provenanceIssues(parseDecisionRecords("## D1 — x\n- Decided by: orchestrator\n- Decision: The Freedom list relies on the object's record rights; nothing changes.\n")).length === 0
       && provenanceIssues(parseDecisionRecords("## D1 — x\n- Decided by: orchestrator\n- Decision: Dashboard rights are not kept; the tabs are visible to everyone who can open the page.\n")).length === 1,
     () => rightsIssues);
+  const orchestrator = (decision) => provenanceIssues(parseDecisionRecords(`## D1 — x\n- Decided by: orchestrator\n- Decision: ${decision}\n`)).length;
+  check("dashboard rights: rights that are kept are no change, also with \"no\" in the sentence; the Ukrainian and Polish wording of a drop is one",
+    () => orchestrator("The access rights are kept; no new rights are needed.") === 0
+      && orchestrator("Keep the Classic audience; no change to the audience.") === 0
+      && orchestrator("Вкладки без прав доступу.") === 1 && orchestrator("Zakładki bez uprawnień dostępu.") === 1);
 
   // AC-4: a later run reads the earlier run's decision.
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "dashboard-runs-"));
@@ -123,13 +160,19 @@ export function runDashboardWidgetChecks({ check, runMigrate, FIX, sectionManife
       () => runs);
     const asked = earlierRunQuestions(DASHBOARDS, runs, ["list"]);
     check("earlier runs: one question per earlier folder lists each dashboard it decided, where, and what this plan does",
-      () => asked.length === 1 && asked[0].id === "earlier-run:migration-RecordPage" && asked[0].kind === "earlier-run"
+      () => asked.length === 1 && /^earlier-run:migration-RecordPage@[0-9a-f]{8}$/.test(asked[0].id) && asked[0].kind === "earlier-run"
         && /already decided 2 of these dashboards/.test(asked[0].question)
         && /"Usage limits" \(built on UsrSubscription_FormPage; this plan: migrated to the section's Freedom list page, as a stand-only dashboard\)/.test(asked[0].question)
         && /"Partner apps - ARR" \(D19, built on UsrSubscription_FormPage;/.test(asked[0].question),
       () => asked);
     check("earlier runs: a caption is matched as a whole phrase with its case — \"Limits\" is not \"Usage limits\", \"Partner apps\" is not \"Partner apps - ARR\"",
       () => !/"Limits"/.test(asked[0].question) && !/"Partner apps" \(/.test(asked[0].question), () => asked[0].question);
+    const earlierId = asked[0].id;
+    check("earlier runs: a one-word caption counts as built only under a dashboard or tab key, so a field labelled like a dashboard asks nothing",
+      () => earlierRunQuestions([{ id: "x", caption: "Overview" }], [{ name: "r", decisions: [],
+        captions: readEarlierRunsOf({ main: { schemaName: "P", resources: { strings: { OverviewField_caption: { "en-US": "Overview" } } } } }) }]).length === 0
+        && earlierRunQuestions([{ id: "x", caption: "Overview" }], [{ name: "r", decisions: [],
+          captions: readEarlierRunsOf({ main: { schemaName: "P", resources: { strings: { OverviewDashboardTab_caption: { "en-US": "Overview" } } } } }) }]).length === 1);
     check("earlier runs: a dashboard named by its id in an entry about dashboards is found; a folder with nothing to read raises nothing",
       () => earlierRunQuestions([{ id: "ABC-1", caption: "Zz" }], [{ name: "r", decisions: [{ id: "D1", text: "Dashboards\nmove abc-1 later" }], captions: new Map() }]).length === 1
         && earlierRunQuestions(DASHBOARDS, [{ name: "r", decisions: [], captions: new Map() }]).length === 0
@@ -148,37 +191,61 @@ export function runDashboardWidgetChecks({ check, runMigrate, FIX, sectionManife
     const openPlan = plan("# Decisions\n", undefined);
     check("earlier runs golden (CLI): the section plan beside the record-page run exits 2 with the earlier-run and the rights question open",
       () => openPlan.status === 2
-        && /2 plan question\(s\) OPEN \(dashboard-rights:a1d0e5c2-1111-4a1b-9c1d-0e1f2a3b4c01, earlier-run:migration-RecordPage\)/.test(openPlan.stderr)
+        && openPlan.stderr.includes(`2 plan question(s) OPEN (dashboard-rights:a1d0e5c2-1111-4a1b-9c1d-0e1f2a3b4c01, ${earlierId})`)
         && /\| Decided by an earlier migration \| `list` \| ⚠ open \|/.test(openPlan.plan)
         && /\| Who may see it \(access rights\) \| `list` \| ⚠ open \|/.test(openPlan.plan),
       () => ({ status: openPlan.status, stderr: openPlan.stderr.slice(0, 800) }));
     const answers = "# Decisions\n\n## D1 — The record-page dashboards stay; the section keeps its dashboards in Classic\n- Kind: answer\n- Decided by: user\n"
       + "- Asked: The record-page migration already built two of these dashboards on the card. Keep that, or replace it?\n- Quote: \"Keep the card tabs.\"\n\n"
       + "## D2 — Usage limits keeps its Classic audience\n- Kind: answer\n- Decided by: user\n- Asked: Keep the Classic audience of the dashboard, or show it to everyone?\n- Quote: \"Finance managers only.\"\n";
-    const answered = plan(answers, [{ id: "earlier-run:migration-RecordPage", answer: "D1" }, { id: `dashboard-rights:${DASHBOARDS[0].id}`, answer: "D2" }]);
+    const answered = plan(answers, [{ id: earlierId, answer: "D1" }, { id: `dashboard-rights:${DASHBOARDS[0].id}`, answer: "D2" }]);
     check("earlier runs golden (CLI): answered by the user, the same plan has no open question and lists both answers",
       () => !/plan question\(s\) OPEN/.test(answered.stderr) && /\| Decided by an earlier migration \| `list` \| D1 \|/.test(answered.plan)
         && /\| Who may see it \(access rights\) \| `list` \| D2 \|/.test(answered.plan),
       () => ({ status: answered.status, stderr: answered.stderr.slice(0, 800) }));
     const byOrchestrator = plan(`${answers}\n## D3 — Dashboards visible to all\n- Decided by: orchestrator\n- Decision: No per-dashboard access rights on the Freedom list page.\n`,
-      [{ id: "earlier-run:migration-RecordPage", answer: "D1" }, { id: `dashboard-rights:${DASHBOARDS[0].id}`, answer: "D2" }]);
+      [{ id: earlierId, answer: "D1" }, { id: `dashboard-rights:${DASHBOARDS[0].id}`, answer: "D2" }]);
     check("dashboard rights golden (CLI): an orchestrator entry that drops access rights keeps the plan incomplete",
       () => byOrchestrator.status === 2 && /D3.{1,2} is the orchestrator's choice about access rights/.test(byOrchestrator.plan + byOrchestrator.stderr),
       () => ({ status: byOrchestrator.status, stderr: byOrchestrator.stderr.slice(0, 800) }));
 
     // Every later mode reads the same folders: an answered earlier-run question stays answered in `--verify`, and in a
     // mode with no migration folder the plan's answer is taken as recorded.
-    const answeredManifest = JSON.stringify(manifest([{ id: "earlier-run:migration-RecordPage", answer: "D1" }, { id: `dashboard-rights:${DASHBOARDS[0].id}`, answer: "D2" }]));
+    const answeredManifest = JSON.stringify(manifest([{ id: earlierId, answer: "D1" }, { id: `dashboard-rights:${DASHBOARDS[0].id}`, answer: "D2" }]));
     fs.writeFileSync(path.join(own, "decisions.md"), answers);
     fs.writeFileSync(path.join(own, "built.json"), JSON.stringify({ pages: { main: false } }));
     const verify = runMigrate(["-", "--verify", "--built", path.join(own, "built.json")], { input: answeredManifest });
     const noFolder = runMigrate(["-"], { input: answeredManifest });
     const questionsOf = (r) => { try { return JSON.parse(r.stdout).planQuestions; } catch { return null; } };
-    check("earlier runs (CLI): `--verify` beside the earlier run reads it too, so the answered question is no planQuestions gap",
-      () => !/planQuestions INVALID|plan question\(s\) OPEN/.test(`${verify.stdout}${verify.stderr}`) && /verify|Plan-vs-Done|MISSING/i.test(verify.stdout),
-      () => `${verify.stdout}${verify.stderr}`.split("\n").filter((l) => /planQuestions|plan question/.test(l)).slice(0, 5));
+    check("earlier runs (CLI): `--verify` beside the earlier run reads it too, so the answered question raises no plan-question gap",
+      () => verify.stdout.length > 0 && !/PLAN QUESTIONS|planQuestions INVALID|plan question\(s\) OPEN/.test(`${verify.stdout}${verify.stderr}`),
+      () => `${verify.stdout}${verify.stderr}`.split("\n").filter((l) => /planQuestions|plan question|PLAN QUESTIONS/.test(l)).slice(0, 5));
+    // The run every mode makes, read as a result: the folder read the way `--verify` reads it.
+    const inProcess = (planQuestions) => {
+      const decisionRecords = readDecisionRecords(own);
+      return runMigration(manifest(planQuestions), { baseDir: path.dirname(FIX), decisions: readDecisions(own), decisionRecords, earlierRuns: readEarlierRuns(own) }).planQuestions;
+    };
+    const heldAnswers = inProcess([{ id: earlierId, answer: "D1" }, { id: `dashboard-rights:${DASHBOARDS[0].id}`, answer: "D2" }]);
+    check("earlier runs: read beside the earlier run, the answered question is answered and no entry is a problem",
+      () => heldAnswers.issues.length === 0 && heldAnswers.open.length === 0 && heldAnswers.questions.find((q) => q.id === earlierId)?.answer === "D1",
+      () => heldAnswers);
     check("earlier runs (CLI): with no migration folder the plan's answer to an earlier-run question stands",
-      () => questionsOf(noFolder)?.issues.length === 0 && questionsOf(noFolder)?.questions.some((q) => q.id === "earlier-run:migration-RecordPage" && q.answer === "D1"),
+      () => questionsOf(noFolder)?.issues.length === 0 && questionsOf(noFolder)?.questions.some((q) => q.id === earlierId && q.answer === "D1"),
       () => questionsOf(noFolder)?.issues);
+
+    // The earlier run decides one more dashboard: the old answer no longer holds, the question is asked again under its
+    // new id, and the plan version moves.
+    const versionOf = () => runMigration(manifest([{ id: earlierId, answer: "D1" }]), { baseDir: path.dirname(FIX), earlierRuns: readEarlierRuns(own) }).planVersion;
+    const before = versionOf();
+    fs.appendFileSync(path.join(tmp, "migration-RecordPage", "decisions.md"),
+      "\n## D22 — The Partner apps dashboard is rebuilt on the card too\n- Kind: answer\n- Decided by: user\n- Asked: Rebuild the \"Partner apps\" dashboard on the card?\n- Quote: \"Yes.\"\n");
+    const grown = earlierRunQuestions(DASHBOARDS, readEarlierRuns(own), ["list"]);
+    const reopened = inProcess([{ id: earlierId, answer: "D1" }, { id: `dashboard-rights:${DASHBOARDS[0].id}`, answer: "D2" }]);
+    check("earlier runs: a new decision in the earlier folder reopens its question — the old answer is named stale, the new id is open, the plan version moves",
+      () => grown.length === 1 && grown[0].id !== earlierId && /already decided 3 of these dashboards/.test(grown[0].question)
+        && reopened.open.includes(grown[0].id)
+        && reopened.issues.some((x) => x.key === earlierId && x.problem.includes(`ask \`${grown[0].id}\``))
+        && versionOf() !== before,
+      () => ({ grown: grown.map((q) => q.id), reopened }));
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }
