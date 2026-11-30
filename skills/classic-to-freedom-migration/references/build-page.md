@@ -124,6 +124,16 @@ clio-safety rules apply to every write.
      `card-widget` set stays `TODO`/`BLOCKED`. **Full result-envelope contract + field breakdown:**
      the mapping reference → *Card widgets* (`references/classic-to-freedom-mapping.md`) — the
      single canonical description.
+   - **A widget you build by hand on a record page shows the OPEN record.** When a decision has you
+     rebuild a Classic dashboard's widgets on a record page, a Classic filter on one record of the
+     page's object (a sample record the dashboard was set up with) becomes the page's record: bind it
+     through the widget's `dependencies` (`attributePath` = the column, `relationPath` = `PDS.Id`),
+     never a literal record id. When the Classic filter cannot be told apart from a deliberate one
+     (the widget really is about one record), record the row `not-built — needs-decision`. `--verify`
+     blocks on `widget-filter-pinned-record`. Every element id you generate (`columns[].id`, an
+     expression schema's `uId`) comes from `crypto.randomUUID()`, once: keep it on every later save
+     of the page, and never type ids in sequence (`generated-id-not-unique`). Per-dashboard access
+     rights are the user's to drop, never yours: the plan asks them (`access-rights`).
    - Resolve any `detail-unresolved` (auto-named `SchemaNDetail`) by fetching the detail schema
      first. For every `detail-editpage` flag, confirm a Freedom form exists for the child entity or
      migrate it as a follow-on page.

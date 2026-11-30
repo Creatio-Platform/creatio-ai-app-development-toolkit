@@ -57,6 +57,14 @@ Provenance (important):
   package (no customer data): every page-writing task of the run, in queue order, with its status, its `order` and its last
   `Browser checks:` line, and `unsaved: true` on the tasks whose notes say they saved no page. Generated from the
   run's `build-tasks/`; `run-tasks.mjs` asserts the run's browser verdict from it, with and without `Page saved: no`.
+- `dashboard-widgets/` — **reduced** from a customer record page that a migration rebuilt with the section's
+  dashboards as tabs; the object, packages, captions, record ids and quotes are replaced. `card.bundle.json` is a
+  get-page bundle of that page: one widget filtered to one record of the page's object, one filtered the same way
+  through its `dependencies` only, lookup values that are no pin, hand-typed sequential expression-schema `uId`s and a
+  list-column id used twice. `earlier-run/migration-RecordPage/` is the record-page migration folder (`decisions.md`
+  with the orchestrator entry that dropped the dashboards' access rights, `built.json` with get-page's
+  `resources.strings`); `run-mapper-dashboard-widgets.mjs` copies it beside a new section folder, because
+  `readEarlierRuns` reads the folders next to the run's own.
 - `plan-questions/` — **synthetic**, modelled on a section migration whose build stopped on its behaviour and
   package questions after the plan was approved; names, quotes and packages are placeholders. `plan-questions.json`
   is the list discovery writes into `manifest.planQuestions` (a lookup setting in another package, four behaviour
