@@ -14,10 +14,13 @@
 // A literal `null` is none of the three and is a problem of its own (see `readJson`).
 import fs from "node:fs";
 import path from "node:path";
-import { READS_DIR, READS_INDEX_FILE } from "./reads.mjs";
+import { READS_DIR, READS_INDEX_FILE, MODULES_DIR, moduleNameOf } from "./reads.mjs";
 import { GUID_RE } from "./conventions.mjs";
 
 export const BUILT_FILE = "built.json";
+// The client modules the built pages import: `get-page` of a module writes its source to
+// `.clio-pages/<Module>/body.js`, copied whole into `reads/modules/` as `<Module>.js`. The code rows ask for each module
+// a page imports and name the ones not filed, so the folder needs no index of its own.
 // The verify table's default home on a `--from` run — beside the payload it judges, so the pair is re-checkable
 // together or not at all.
 export const VERIFY_FILE = "verify.md";
@@ -32,6 +35,9 @@ export const JUDGE_FILE = "judge.json";
 // The on-stand keys the BUILD agent records rather than reads (see reads.mjs). Merged into `reachability`, so a
 // row whose value no read can produce still has a way to close.
 export const RECORDED_FILE = "recorded.json";
+// A process page's process side (process-page.mjs): `processSteps` (describe-business-process of each re-pointed
+// step) and `processStandCheck` (the buttons pressed from the process step). Neither is a page read.
+export const PROCESS_FILE = "process.json";
 // The provenance field's shape (defined once, in conventions.mjs): the drop-sweep here applies the same test the
 // payload guard will. migrate.mjs imports it from here, not the reverse — this module has no dependency on that one.
 export { GUID_RE };
@@ -48,7 +54,8 @@ const metaPage = (j) => (j && typeof j === "object" && j.page && typeof j.page =
 const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
 const META_FIELDS = ["schemaName", "schemaUId", "packageName", "packageUId", "parentSchemaName"];
-const BUNDLE_FIELDS = ["viewConfig", "modelConfig", "viewModelConfig", "handlers", "resources", "deps", "validators", "converters"];
+// `args` beside `deps`: the local name each dependency goes by, which a handler's `contractPage.fn(…)` call is read through.
+const BUNDLE_FIELDS = ["viewConfig", "modelConfig", "viewModelConfig", "handlers", "resources", "deps", "args", "validators", "converters"];
 
 // The entity the page's PRIMARY data source is bound to, for `--verify`'s entity row. `modelConfig` names the
 // primary source; that source's config names the entity. Derived rather than asked of the agent — "read two
@@ -189,6 +196,7 @@ const READ_LABEL = {
   pageMeta: (r) => `\`${r.pageKey}\` page metadata`,
   pageBundle: (r) => `\`${r.pageKey}\` merged bundle`,
   businessRules: (r) => `\`${r.pageKey}\` business rules`,
+  entityBusinessRules: (r) => `\`${r.pageKey}\` entity business rules`,
   reachability: (r) => `\`${r.reachabilityKey}\``,
   dashboards: () => "the dashboard migration log",
 };
@@ -203,6 +211,7 @@ const COMPOSE = {
   pageMeta: composePageMeta,
   pageBundle: composePageBundle,
   businessRules: (r, j, acc) => { acc.pageOf(r.pageKey).businessRules = j; },
+  entityBusinessRules: (r, j, acc) => { acc.pageOf(r.pageKey).entityBusinessRules = j; },
   reachability: (r, j, acc) => { acc.reachability[r.reachabilityKey] = j; },
   dashboards: composeDashboards,
 };
@@ -349,6 +358,34 @@ function mergeSideFiles(dir, built, acc, problems) {
     const j = readSideFile(dir, file, problems, `the ${key} records`);
     if (j != null) built[key] = j;
   }
+  const proc = readSideFile(dir, PROCESS_FILE, problems, "the process steps and stand check");
+  for (const key of ["processSteps", "processStandCheck", "processPagesMigrated"]) if (proc?.[key] != null) built[key] = proc[key];
+  const modules = readModuleSources(dir, problems);
+  if (modules) built.modules = modules;
+}
+
+// `{ moduleName: source }` from `reads/modules/*.js`, or null when the folder is absent. A file whose name is not a
+// module name is not read; a folder named like a module, or a folder or file that cannot be read, is a problem, never
+// a crash.
+function readModuleSources(dir, problems) {
+  const rel = path.posix.join(READS_DIR, MODULES_DIR);
+  const root = path.join(dir, READS_DIR, MODULES_DIR);
+  if (!fs.existsSync(root)) return null;
+  let entries;
+  try { entries = fs.readdirSync(root, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name)); }
+  catch (e) { problems.push({ file: rel, what: "the client module sources", why: `not readable as a folder (${e.message})` }); return null; }
+  const modules = Object.create(null);
+  for (const entry of entries) {
+    const name = moduleNameOf(entry.name);
+    if (!name) continue;
+    if (!entry.isFile()) {
+      problems.push({ file: `${rel}/${entry.name}`, what: "a client module file", why: "is not a file — copy each module's `body.js` in as one `<Module>.js` file" });
+      continue;
+    }
+    try { modules[name] = fs.readFileSync(path.join(root, entry.name), "utf8"); }
+    catch (e) { problems.push({ file: `${rel}/${entry.name}`, what: `module \`${name}\``, why: `not readable (${e.message})` }); }
+  }
+  return modules;
 }
 
 // Reads `<dir>/reads/index.json` and everything it names. Returns the payload AND the problems, never a payload
@@ -415,6 +452,7 @@ export function assembleBuilt(dir, expect = null) {
   if (claims) built.decisionClaims = claims;
   return { built, problems };
 }
+
 
 // Writes the composed payload beside the run — never a temp dir, which cannot be re-checked once the session
 // ends.

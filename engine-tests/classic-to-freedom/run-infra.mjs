@@ -267,7 +267,14 @@ const CHECKLIST_BUILDERS = ["checklistGroups", "buildPageRows", "buildLayoutGrou
 // maps it into `standardFeatures`, so it never needs a row of its own.
 const PLAN_ONLY_CHANGESET_FIELDS = new Set(["headerLayout", "profileCards", "withheldFeatures",
   // Triggers the quick-filter BUILD NOTE — advice on building rows that are themselves gated (`Quick filter — …`).
-  "quickFilterConfigCompletedByBuilder"]);
+  "quickFilterConfigCompletedByBuilder",
+  // Each inherited detail is also a `detail-inherited` decision, which the ⚠ Confirm worklist carries as its row.
+  "inheritedDetails",
+  // Likewise each unchecked template detail is a `detail-inheritance-unchecked` decision with its own ⚠ Confirm row.
+  "inheritanceUnchecked",
+  // Pages that write data when opened: not a build row but a rule for HOW a page is checked. It reaches every build
+  // task through the task set's run header (`dataWritingBlock` in tasks.mjs), not through a checklist row.
+  "writesOnOpen"]);
 const fieldsOfReturn = (startsAt) => {
   const at = mapperSrc.indexOf(startsAt);
   const m = at < 0 ? null : /\n {2}return \{([\s\S]*?)\n {2}\};/.exec(mapperSrc.slice(at));
@@ -684,12 +691,33 @@ check("cba workflow: the verdict is computed AFTER the repair round — hoisting
   check("build-page.md points a builder at the contract — the brief a builder opens first names the one that shapes its code",
     () => read("build-page.md").includes("`./references/page-code-architecture.md`"));
   check("build-task-execution.md's `writesTo:` rule says a page artifact includes the page's own logic module — the only place the brief defines what a task may write",
-    () => /`writesTo:` names the one artifact[\s\S]{0,400}includes the page's own logic module, `<SchemaPrefix><Page>Module`/.test(read("build-task-execution.md")));
+    () => /`writesTo:` names the one artifact[\s\S]{0,400}includes the page's own logic module, `<PageSchema>Module`/.test(read("build-task-execution.md")));
+  // The benchmark run's three gaps, each a rule the builder is told before the Code quality rows hold it to it.
+  check("page-code-architecture.md: every page with handlers has its own `<PageSchema>Module`, what pages share lives in one module, and only what is called is exported",
+    () => /Every page that has handlers has its own module/.test(contract) && contract.includes("`<PageSchema>Module`")
+      && /What the run's pages share lives in one module/.test(contract) && /Export only what a page or another module calls/.test(contract)
+      && /--modules \.clio-pages/.test(contract));
+  check("page-code-architecture.md: a helper or a constant two modules use lives in the shared module, and a copy with other values is the same code",
+    () => /A helper or a constant two modules use lives in the shared module/.test(contract)
+      && /with another value[\s\S]{0,120}is the same code: make that value a\s+parameter/.test(contract)
+      && /including a copy that differs only in its values/.test(contract));
+  check("page-code-architecture.md: a constant is one value under any name, and a repeat finding is fixed by sharing, never by rewording",
+    () => /under\s+the same name or another one/.test(contract) && /A repeat finding is fixed by sharing, never by rewording/.test(contract)
+      && /the judge rejects a record that relies on it/.test(contract)
+      && /`Module created: <ModuleSchemaName>`/.test(contract) && /never of one an earlier run created/.test(contract));
+  const judgeBrief = read("judge-brief.md");
+  check("judge-brief.md: a repeat across modules cleared by rewriting the copy is not fixed — the record is not convincing",
+    () => /is fixed\s+only by sharing/.test(judgeBrief) && /check that it now calls the shared function or imports the shared value/.test(judgeBrief.replace(/\s+/g, " "))
+      && /it is `convincing: false`/.test(judgeBrief));
   const headings = contract.split("\n").filter((l) => l.startsWith("#"));
-  check("page-code-architecture.md keeps the measured rules: several handlers per request run as a chain so each calls `next`, no helper in the page factory body (a Designer save deletes it), the module is part of the page artifact, and a sibling page is never a copy",
-    () => /every handler calls `next`/.test(contract) && /Never in the page factory body/.test(contract)
+  check("page-code-architecture.md keeps the measured rules: several handlers per request run as a chain so each calls `next` and returns its result, no helper in the page factory body (a Designer save deletes it), the module is part of the page artifact, and a sibling page is never a copy",
+    () => /every handler takes `next`, calls `next\?\.handle\(request\)` and returns its\s+result/.test(contract) && /Never in the page factory body/.test(contract)
       && /Designer save deletes it/.test(contract) && /part of the page artifact/.test(contract)
       && /sibling-page/.test(contract) && /Copying the earlier page/.test(contract),
+    () => headings);
+  check("page-code-architecture.md requires what the runtime defects of built modules broke: a write's outcome is checked and a failure reaches the user, a bulk action counts its failures, a total is one aggregate query",
+    () => /## 6\. A write reports its outcome, and the user sees a failure/.test(contract) && /A bulk action counts its failures/.test(contract)
+      && /A total comes from the server/.test(contract) && /ESQ aggregation/.test(contract),
     () => headings);
   // manifest-conditional-inputs.md → siblingOf points here BY HEADING, and references are looked up by `grep -n '^#'`.
   check("page-code-architecture.md has the heading the siblingOf section points to, and shows an incorrect as well as a correct example",
@@ -1080,7 +1108,7 @@ check("build-workflows: a single-line DOUBLE-quoted import is dropped without ar
     [`${ENGINE_REL}/verify-vendor.mjs`, "engine-tests/classic-to-freedom/run.mjs", "engine-tests/classic-to-freedom/run-mapper.mjs",
       "engine-tests/classic-to-freedom/run-infra.mjs", "scripts/build-workflows.mjs --check", "engine-tests/classic-to-freedom/run-workflow-core.mjs",
       "engine-tests/classic-to-freedom/run-workflow-parity.mjs", "engine-tests/classic-to-freedom/run-tasks.mjs",
-      "engine-tests/classic-to-freedom/run-codemap.mjs", "engine-tests/classic-to-freedom/run-benchmark-package.mjs"]
+      "engine-tests/classic-to-freedom/run-bookkeeping.mjs", "engine-tests/classic-to-freedom/run-codemap.mjs", "engine-tests/classic-to-freedom/run-benchmark-package.mjs"]
       .every((r) => real.scriptsTest.includes(r)),
     () => real.scriptsTest);
 

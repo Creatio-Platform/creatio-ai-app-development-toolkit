@@ -29,8 +29,11 @@ page. You read what the builders filed and rule on it; you write nothing on the 
 
 ## What you are handed
 
-Your task file is `group: Quality gates`, read-only, with `writesTo:` empty: you write no artifact
-and nothing on the stand. The orchestrator passes, as paths: your task file (its contract, its
+Your task file is `group: Quality gates` — or a judge round, `kind: repair` with
+`cause: unverified:unjudged` — read-only, with `writesTo:` empty: you write no artifact and nothing
+on the stand. Its **Records you rule on** list names every evidence id of the pages you judge,
+including the ones whose rows sit in a build task: rule on each of them, not only on your own rows,
+because an id left `null` keeps its row open as NOT judged. The orchestrator passes, as paths: your task file (its contract, its
 deliverables, the tasks it waits on), the migration folder, the environment name, the manifest, the
 path to `engine/migrate.mjs`, the approved `plan.md`, and the `refs/` folder when the run has a
 `Reference cache` task. This brief is the only one you are handed — no build brief and no mapping
@@ -102,9 +105,22 @@ The page's code is measured by the engine, not by you, in two kinds of blocking 
 verify table. The `Page code` row holds functions over the length limit, a helper declared twice on
 the page and requests nobody sends. The `Code quality` rows hold nested functions in a handler,
 helpers copied from another page, catch blocks that only log, a numeric `comparisonType`, sequential
-independent loads, plan codes in comments and record ids a constants module holds. A `#quality-gates`
+independent loads, plan codes in comments, record ids a constants module holds, a handler that does
+not pass the request on (`next`), a write whose failure result the caller ignores and a read that pages
+through every row. Both rows also measure every client module the page imports, directly or through
+another module (a finding there is named `module <Name>`), so logic moved out of the page body is not
+out of reach. A `#quality-gates`
 record that calls the page clean while either row reads `⚠ verify` is not convincing; quote the row
 in `why`.
+
+A repeat across modules (`duplicate-function-across-modules`, `shared-value-in-two-modules`) is fixed
+only by sharing: the code or the value moves into the shared module and both places call or import
+it. When a builder's `## Notes` say such a finding was cleared, open the module code at the place the
+finding named and check that it now calls the shared function or imports the shared value. A finding
+cleared by writing the copy another way, so that the check no longer matches (the code inlined, the
+data read another way, the constant renamed), is not fixed: a `#quality-gates` record that relies on
+it is `convincing: false`. Quote the Notes sentence that says how it was cleared in `why`, and say
+what changed in behaviour when the rewrite changed it.
 
 ## How to rule
 
@@ -122,6 +138,18 @@ in `why`.
   looks like from the outside. Rule it `convincing: false` with the admission quoted; the row then
   stays open and its deliverable is routed like any other unbuilt row rather than closing on a
   verdict nobody could check.
+
+## Decision premises
+
+A question the user answered may have told them a fact about the Classic page ("these fields are not
+on the card, in Classic either"). Each such `decisions.md` entry names the Classic read it rests on in
+`Classic source:`, and the verify table lists it under **Decision premises** with the id
+`premise:D<N>`. Rule on it in `judge.json` under that id: open the cited source, find the statement of
+`Asked:` in it, and write `convincing: true` only when the source shows the statement holds, quoting
+the line that shows it in `why`. A statement the source contradicts, or does not mention, is
+`convincing: false` with the line that contradicts it (or "the source does not show it") in `why`:
+the row is then `❌ MISSING` and the question is asked again with the fact corrected. You rule on the
+premise only, never on the answer the user gave.
 
 ## What your verdict does in the final report
 

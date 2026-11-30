@@ -61,6 +61,24 @@ is unrelated to where its section's schema lives, so that shortcut returns a *wr
 than an empty one — a packaged dashboard reads as stand-only. Worked example:
 `./references/classic-to-freedom-mapping.md` → *Section dashboards*.
 
+**Who sees each dashboard (its access rights).** `SysDashboard` is administered by records, so each
+dashboard carries its own read rights. Read them from the object that holds `SysDashboard`'s record
+rights (find it with `find-entity-schema`), as a user who sees all, and record who may read the
+dashboard in the item's `rights`, in the user's terms (`"rights": "Finance managers only"`); `true`
+when the rights limit it but you cannot name the audience. Leave `rights` out when every user who
+can open the section reads the dashboard. For every moved dashboard with `rights`, the engine asks
+the plan question `dashboard-rights:<id>` (kind `access-rights`): a Freedom dashboard is shown to
+everyone who opens its page, so keeping or dropping the Classic audience is the user's answer —
+never an orchestrator decision (`--plan` refuses one that decides rights on its own).
+
+**What an earlier migration already decided.** The plan reads the migration folders beside its own
+(keep the runs of one application side by side). When one of them built a tab or widget captioned
+like one of these dashboards, or its `decisions.md` decided about one, the engine asks
+`earlier-run:<folder>@<key>` (kind `earlier-run`): the user keeps what that run built or replaces it,
+and the answer names what happens to the earlier build. Never plan the same dashboards a second way
+without that answer. The key follows what that folder decided, so when it decides or builds more,
+the plan names the old answer stale and asks again: record the new answer under the new id.
+
 ## typedPages — the entity opens a different page per Type
 
 - **`typedPages` + `typedPageSchemas` (required for a typed entity — each per-type form is a FULL
@@ -185,6 +203,29 @@ without inserting it, or later — the hint says which), it stays `correctness`:
 schema order (F1), a lower or same-layer one means the base element is missing from the seed (F2).
 A `remove` that carries `properties` is not this case: it patches an element, so on a name nothing in
 the supplied chain defines it stays `correctness` and blocks.
+
+## Related-list behaviour — what `detailSchemas` bodies must carry
+
+Classic replacing schemas are read PER-LAYER (not merged like Freedom's full hierarchy), and behaviour that
+governs the related list — **read-only** (`getAddRecordButtonVisible: return false`, the system-maintained
+stage-history pattern), a disabled or custom add, fixed list filters — is often declared in a BASE layer while the
+customer's top override only tweaks columns. A top-only `body` misses it, and the detail is wrongly shown as
+add/edit/delete; so supply the whole chain as `bodies`.
+
+The same scan finds what users do with each row, and makes each a *Detail features* plan row and a ⚠ Confirm
+question (`detail-feature`) that a build task owns until it is built or a person decides it:
+
+- **row colour** — `prepareResponseCollectionItem` sets `customStyle` (*Row styling*);
+- **per-row lock** — a row-action getter (`getCopyRecordMenuItem`, `getEditRecordMenuItem`,
+  `getDeleteRecordMenuItem`) that binds `Enabled` to the row's data rather than to the selection, or an
+  `onActiveRowChange` that sets state (*Row lock*);
+- **bulk edit** — the `RecordsGroupEditing` mixin, or code built around `editSelectedRecords`
+  (*Tools menu: + Edit selected records*).
+
+When that behaviour lives in a mixin the detail mixes in (an order-status mixin that re-adds "Edit selected
+records"), add the mixin's body to `bodies` too. A related list you analyse by hand instead (a main-page detail
+with no bundled schema) owes the same rows in the plan's *Adjustments*, each asked with `AskUserQuestion`, never
+left to a builder to drop.
 
 ## Texts — the page and its details carry localizable strings
 

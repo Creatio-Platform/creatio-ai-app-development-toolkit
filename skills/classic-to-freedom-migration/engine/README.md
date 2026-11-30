@@ -19,8 +19,8 @@ node migrate.mjs <manifest.json> --tasks <dir> --next   # ANSWER which task(s) a
 node migrate.mjs <manifest.json> --tasks <dir> --handoff  # WRITE <dir>/../resume.md so the build loop continues in a FRESH session (orchestrate-build.md 7.1b)
 node migrate.mjs <manifest.json> --tasks <dir> --start <task-id>  # …first marking that task in-progress, stamping its clock and printing its dispatch token (call it BEFORE dispatching)
 node migrate.mjs <manifest.json> --tasks <dir> --route  # …opening a repair round over the rows a build agent recorded as NOT BUILT — mid-run, with no --built payload
-node migrate.mjs <manifest.json> --tasks <dir> --decide D13 --wont-do --pages typed:Service  # RECORD a person's scope decision into the Outcome cell of every row it covers (also --task <id> / --row <id>:<n>; --postponed additionally needs --to <destination>). REFUSES unless D13 already resolves in decisions.md (a `## D13 — …` heading, a `| D13 | … |` table row, or a plain `D13 — …` line in a file with neither) — it never creates a decision, and that refusal IS the safeguard. It writes only the addressed rows
-node migrate.mjs <manifest.json> --tasks <dir> --decide D13 --build --row <id>:<n>  # …or answer a `not-built — needs-decision` row "build it": clears its Outcome, records D13 in the task's `decisions:` (`<n>:D13!`), and puts the task back to `todo` so `--next` offers it. Same D<N> guard; built, plan-boundary, already-decided and non-needs-decision rows, and rows of a task still `todo` or `in-progress`, are skipped with a reason. No task file is edited
+node migrate.mjs <manifest.json> --tasks <dir> --decide D13 --wont-do --pages typed:Service  # RECORD a person's scope decision into the Outcome cell of every row it covers (also --task <id> / --row <id>:<n>, which may repeat: one call answers every row it names, and refuses as a whole when one does not resolve; --postponed additionally needs --to <destination>). REFUSES unless D13 already resolves in decisions.md (a `## D13 — …` heading, a `| D13 | … |` table row, or a plain `D13 — …` line in a file with neither) — it never creates a decision, and that refusal IS the safeguard. It writes only the addressed rows
+node migrate.mjs <manifest.json> --tasks <dir> --decide D13 --build --row <id>:<n>  # …or answer a `not-built — needs-decision` row "build it": clears its Outcome, records D13 in the task's `decisions:` (`<n>:D13!`), and puts the task back to `todo` so `--next` offers it. Same D<N> guard; built, plan-boundary, already-decided and non-needs-decision rows, and rows of a task still `todo` or `in-progress`, are skipped with a reason; a task `todo` only because a build-it answer re-opened it stays answerable until a builder is dispatched onto it. No `--decide` writes into an `in-progress` task. No task file is edited
 node migrate.mjs <manifest.json> --tasks <dir> --revoke D13  # …and reverse one, clearing only the cells that decision wrote and nothing else (a build-it entry is withdrawn: a still-blank row is `needs-decision` again, a row a builder recorded keeps its record; a row of an `in-progress` task stays blank for its builder; a cell whose `manifest.deliverableStatus` entry still cites D13 is skipped: remove the entry or set it to `build`, then re-run `--tasks`)
 node migrate.mjs <manifest.json> --checklist            # the Plan-vs-Done control table, AFTER implementing (Markdown)
 node migrate.mjs <manifest.json> --reads <dir>         # WRITE the read plan the verify gate needs into <dir>/reads/ (which reads, and the file each response goes into)
@@ -43,8 +43,10 @@ opens no round at all: closed `built` it is reported DISPUTED (the check is in q
 STALLED; neither is verified, and a changed row opens a new round. A row routed from a build agent's `not-built`
 record (every `--route` round) is compared without the engine's `recorded on <file>, row <n>` pointer; a match is
 STALLED. A STALLED row opens a round again once another task on its page, a repair task included, is dispatched and
-closed after that round; a DISPUTED row does not. After `REPAIR_ROUND_CAP` (3) rounds a cause is PARKED and no further task is written —
-three sub-agents have failed at it, so the plan, the stand or the expectation is wrong, not the build. A repair file
+closed after that round; a DISPUTED row does not. The cap is spent per row: a row that `REPAIR_ROUND_CAP` (3) attempted rounds of its page and row kind already
+covered is PARKED and gets no further task — three sub-agents have failed at it, so the plan, the stand or the
+expectation is wrong, not the build; rows of the same kind no round covered still get a round. A round file with no
+`covers` counts against every row of its kind. A repair file
 is engine-authored but NOT derived from the plan, so a later plain `--tasks` re-slice adopts it: never rewritten,
 never reported stale.
 
@@ -80,7 +82,15 @@ answer, never a crash of that mode. Like
 merged view from `bundle.json`, rules and reachability from their own files. `entitySchemaName` is the one DERIVED
 value, read off the primary data source rather than retyped. `evidence.json` / `judge.json` are merged when
 present, and `recorded.json` carries the on-stand keys the BUILD agent records rather than reads (a card widget
-the converter placed) — a key still `null` there is left unset, so its row stays unconfirmed. The payload is written to `<dir>/built.json`, and the artifact beside it is `verify.md` for a bare `--from` or
+the converter placed) — a key still `null` there is left unset, so its row stays unconfirmed. `reads/modules/<Module>.js`
+files (each client module a built page imports, its get-page `body.js` copied whole) become `built.modules`: linted
+for the code rows, and followed for a request a page handler hands to the module or a `Ported as` function the
+page does not call itself — through the module functions the handler calls and the functions they call, in their
+own module or in the modules it imports (page → module → module, each function walked once, so an import cycle
+ends). A re-export (`fn: shared.fn`, `const fn = shared.fn`, `const { fn } = shared`) counts as a call of the
+function it hands on, where the module hands it on at its top level (a declaration or the object it returns), not
+from inside a function. A folder or file there that cannot be read is a read
+problem. The payload is written to `<dir>/built.json`, and the artifact beside it is `verify.md` for a bare `--from` or
 `migration-result.md` under `--tasks`, where the report replaces the table. Either way the run replays offline
 with `--verify --built <that file>`.
 
@@ -296,7 +306,8 @@ context. The properties that decide its behaviour are stated in full in `tasks.m
      non-empty `Approved by:` field, or the last `Route:` line of `worklog.md` names none of `agent` · `codex` ·
      `copilot` · `inline` (`Route: TBD` is no route);
   4. the folder refresh `--next` would refuse — before the first dispatch, a `D<N>` in `decisions.md` that no
-     deliverable status, task `decisions:` entry, `decisionsWithoutDeliverable` item or directive row cites;
+     deliverable status, task `decisions:` entry, `decisionsWithoutDeliverable` item, plan question's `answer` or
+     directive row cites;
   5. `--next` would answer `ledger` or `stuck` (it exits 2 on both): the same answer follows the header, and the
      same stderr gate is raised.
 
@@ -311,6 +322,18 @@ context. The properties that decide its behaviour are stated in full in `tasks.m
   records the browser answer as `Browser: page-smoke | surface | none` (`worklogBrowser`, the last line wins):
   a builder cannot ask the user, so the question its post-save check depends on is asked before its dispatch.
   `--next` and `--handoff` withhold those tasks through the same predicate (`browser`).
+- **A page that writes data when it opens is named, not guessed at.** `engine.mjs` records each data-writing call
+  of a method body (`dataWrites`: `postSysSettingsValue`, an insert / update / delete query, `getIncrement*`) and
+  `writesOnOpen` in `mapper.mjs` follows `this.<method>` calls from the open hooks (`init`, `onEntityInitialized`,
+  `onRender`) to them, and from a body that calls `this.callParent` into the client layer below it (each method keeps
+  its override stack's facts as `layers`). A write in code the bundle does not carry, a mixin body, reaches it as the
+  bundle's `openWrites` declaration. A page that takes a number on open (`postSysSettingsValue`, `getIncrement*`)
+  gets a build rule: the number is taken on save, on the server, unless a `Client counter kept:` line of `worklog.md`
+  records the user keeping the Classic counter (`keptCounters` in `tasks.mjs`). The plan lists such pages under *Pages that write data when opened*, each page's task file
+  tells its builder to open it in edit mode (`page-smoke` with `record-id`) unless an `Add-mode check:` line in
+  `worklog.md` names its page key (`addModeChecks` in `tasks.mjs` reads it on every sync and writes the consent into
+  the file), and the result report lists every `Stand data changed:` line of `worklog.md` and every
+  `Stand data changed (row N):` marker of the task notes.
 
 - **The task FILE is the record; `index.md` is DERIVED.** The index is regenerated from the files on every run and
   carries no fact of its own, so a write killed halfway costs one task's file rather than the run's state. Editing
@@ -450,7 +473,7 @@ reference on a described `⚠ Imperative members` row, and a reported trigger wh
 `reported`; an engine-traced trigger is never overwritten).
 
 **Deliverable status (`manifest.deliverableStatus`).** Every deliverable `checklistGroups` emits carries `deliverableId`,
-its id on its page: the item's kind and name, never label text or a count. Ids: `page:list` · `page:entity` ·
+its id on its page: the item's kind and name, never label text or a count. Ids: `page:list` · `page:entity` (`page:process-parameters` in its place on a process page) ·
 `page:placement` · `page:form` · `page:typed:<schema>` · `page:typed-routing` · `page:mini` · `page:mini-wiring` ·
 `page:reuse-bindings` · `page:reuse-reconcile` · `page:boundary` · `page:section` · `page:list-template` ·
 `page:list-not-built` · `page:reuse` · `page:child` · `page:child-evidence` · `list-columns` ·
@@ -499,13 +522,29 @@ the rows a `pages-only-no-menu` run does not build, and the section-registration
 page template rows of an `existing-section` run, whose section and pages already exist (a child or mini page keeps
 its template row). `RunProcess` and custom actions are never closed by a signal.
 
+A **dormant** method is the engine's one SOFT conclusion: a custom method with no declared trigger, no caller in the
+call index and no other occurrence of its name in the fold's Classic sources — the page's base chain and its own
+layers; a section schema or another page is not read — (code, strings or comments — so
+`callback: this.onX` and `Ext.bind(this.onX)` keep it live) is closed `dormant: no trigger, no caller and no
+reference in this page's Classic schemas`. A manifest entry decides instead (`build` reopens it), where a hard conclusion — a hashed
+column — rejects an entry. An override of a lower layer's method, a body the parser could not read and a method
+assigned from another module are never dormant.
+
+One more status addresses a single business-rule target attribute rather than a deliverable:
+`"<pageKey>#business-rule:<Attribute>": { "status": "built-elsewhere", "decision": "D<N>" }` records that the user
+accepted that rule as built another way. It stands only when `D<N>` carries `Decided by: user` and a `Quote:`; the
+rule row's `vk.decided` then carries the attribute with the decision and quote, and `--verify` stops counting it
+missing. Any other status on such a key, an attribute the page's rules do not name, or an orchestrator's `D<N>` is
+a plan gap.
+
 The plan prints **Won't do** — `D<N>: <title>` or the engine's reason on the deliverable's own line (the card-action
 Layout row, the method and member tables, the child-scope row) and lists every other closed deliverable under
 `### Won't do` at its end. A run reads one `decisions.md`: from the folder above the task folder when `--tasks` is
 given, else from the `--out` folder. Only `--plan` and `--tasks` require it: any other mode (`--reads`, `--verify --built`,
 `--checklist`, `--spec`, `--stubs`) checks a `D<N>` against decisions.md when it reads one and skips that check
 when it does not. A plan gap (`deliverableStatus INVALID`, exit 2, `--tasks` writes nothing) is raised for an
-id that names no deliverable (the page's valid ids are listed), a status other than `wont-do` / `build`, a
+id that names no deliverable (the page's valid ids are listed), a status other than `wont-do` / `build` (or
+`built-elsewhere` on a rule attribute), a
 `wont-do` whose `D<N>` decisions.md does not hold, an entry on a deliverable the engine already closed, and a
 `wont-do` whose subject (behaviour card, confirm item, fold chain) other deliverables share without a status of
 their own. The cut writes each `wont-do` through the `--decide` row writer — `wont-do — <title> (D<N>)` with a
@@ -527,9 +566,36 @@ under the same rule as `deliverableStatus`), and an item a `wont-do` status also
 no task with an `agentNonce` or a sub-agent outcome (`built`, `not-built`, or `not-applicable` on a row the plan did
 not mark `na`), and no `timings.json` record (one that does not parse counts as a dispatch) — `--tasks` (the cut, a re-sync, `--start`, `--next`) refuses (`unaccounted-decisions`, exit 2, nothing
 written) while a `D<N>` in decisions.md is cited by no `deliverableStatus` entry, no task `decisions:` entry, no
-item of this list and no directive row (`directive:D<N>:…`, which a `Kind: directive` entry puts on every page in
-its scope). The refusal names each `D<N>` with its title, the entry shape for each remedy and the open
-deliverable ids per page. `Adjustment N` keys are not checked. `--decide` and `--revoke` never run the check.
+item of this list, no plan question's `answer` and no directive row (`directive:D<N>:…`, which a `Kind: directive`
+entry puts on every page in its scope). The refusal names each `D<N>` with its title, the entry shape for each
+remedy and the open deliverable ids per page. `Adjustment N` keys are not checked. `--decide` and `--revoke` never
+run the check.
+
+**Questions before approval (`manifest.planQuestions`, `plan-questions.mjs`).** The questions only the user can
+answer that the build will need: `[{ id, kind, question, pages?, answer? }]`, `kind` one of `behaviour` ·
+`outside-package` · `object-wide` · `data-on-open` · `access-rights` · `earlier-run`, `answer` the `D<N>` of the
+user's own answer (`Kind: answer`, `Decided by: user`, `Quote:`). The engine adds `data-on-open:<pageKey>` for every
+page that writes data when it opens, `dashboard-rights:<id>` for every moved dashboard whose
+`signals.dashboards.items[].rights` limit who sees it, and `earlier-run:<folder>@<key>` for every migration folder
+beside the run's own that already built or decided one of its dashboards (`earlier-runs.mjs`: a built page's resource
+string equal to the caption — a one-word caption only under a dashboard or tab key — or a `decisions.md` entry about
+dashboards naming its id or caption); the manifest answers each with `{ id, answer }`. The `<key>` hashes that
+folder's evidence (the dashboards, decisions and pages), and the keys are part of the plan version: when the folder
+decides or builds more, the old answer is named stale and the question is asked again. An orchestrator entry in `decisions.md` whose title or `Decision:` changes access rights is a
+provenance problem (`directives.mjs`), so dropping rights is never the orchestrator's own choice. The plan lists them under `### Questions before approval`.
+In `--plan` and `--tasks` an open question is a plan gap (`N plan question(s) OPEN`, exit 2, stderr
+`⛔ PLAN QUESTIONS`), and so is an entry that cannot stand (`planQuestions INVALID`: a kind outside the four, no
+question, an id twice, an answer that is not a `D<N>`, that decisions.md does not hold, or that is not the user's
+own, a `data-on-open:` id for a page that writes nothing); other modes list them without a gap. The plan version
+reads the questions without their answers (`withoutAnswers`), so recording an answer leaves the approved version
+as it was, while adding, removing or rewording a question moves it.
+
+**Questions after approval (`Plan question:`).** Every `Kind: answer` entry of decisions.md that follows the first
+`## ` entry with a non-empty `Approved by:` is a question the build stopped on (`questionsAfterApproval` in
+`directives.mjs`). Its `Plan question:` line is `missed` or `build-only — <what the build learned>`; any other
+value, or `build-only` with no reason, is a provenance problem. The migration result lists them under
+`## Questions after plan approval (N)` with `Missed plan questions: M of N` (an answer without the line counts as
+missed) and returns `counts.missedPlanQuestions` — null when no approval is recorded.
 
 **Two cards, when the body lives elsewhere.** Any row whose behaviour is defined outside the scope that owns it is
 described twice — a `mixin:` member or the method wiring one in, a method assigned from another module
@@ -575,7 +641,10 @@ conjunction — `✅ COMPLETE` only when every task is closed and dispatched, no
 sections in the order a person acts on them: summary → **1** plan items recorded not built that need a decision
 (quoting the agent's `Decision needed (row N):` line from `## Notes`) → **2** boundaries closed `not-applicable`,
 split by whether the reason cites a recorded decision (`## D<N> — …` in `decisions.md`, `N. **…**` under the plan's
-Adjustments) → **3** machine rows still open (omitted when none) → **4** the task ledger with per-task Machine /
+Adjustments) → **Object-wide changes** (omitted when none: the entity rules, RelatedPage add-on entries and Classic
+edit cards the run left on an object, each entity rule read on an object that the plan does not list, and each
+builder's `Object-wide (row N):` line, each with the decision that approved it; one without is a verdict reason) →
+**3** machine rows still open (omitted when none) → **4** the task ledger with per-task Machine /
 Evidence + judge / By hand counts (the reference-cache task is not a plan task and is not listed; dispatch is not
 reported — it stays an engine gate) → **5** per-task details quoting `Check on stand (row N):` lines. The plan-vs-built
 table is not emitted with `--tasks` at all — nothing reads it as a file; the report carries what it says. `renderVerify` publishes
@@ -585,8 +654,13 @@ table is not emitted with `--tasks` at all — nothing reads it as a file; the r
 to `$Col` / `$PDS_Col_<hash>` (one built field per expected name); an expected rule target is satisfied by a rule
 whose `condition`/`actions` carry it as a whole token in any of those forms — `caption`/`name` are never tokenized.
 **Machine rows that would otherwise be confirm-on-stand:** with `--built.pages[k].handlers` and `.viewModelConfig`
-(verbatim from get-page) the engine resolves `handler` rows (method name · folded caller · a branch on the method's
-Classic trigger attribute/control — else ⚠, never ❌), `vmattr` rows (virtual attribute present), `layout` rows
+(verbatim from get-page) the engine resolves `handler` rows (the build agent's `Ported as (row N): <symbol>` line
+from the task's `## Notes`, which holds only when the page reaches the symbol — a request a handler or element
+sends, a function a handler calls, a `Module.function` called from a module in the entry's optional `deps`, as
+`Module.function(…)` or through the name the entry's `args` give the module (`contractPage.function(…)`), or one
+reached from such a call through the filed module sources (`built.modules`, page → module → module) · else a
+CALL of the method name or of its folded caller, a definition alone never counts · a branch on the method's Classic
+trigger attribute/control — else ☐ confirm on-stand, never ❌; a `Ported as` symbol the page does not reach is ⚠), `vmattr` rows (virtual attribute present), `layout` rows
 (side profile / tab found by caption words — a `#ResourceString(K)#` caption resolved through `.resources` when
 the entry carries them — or, failing any caption match, by holding exactly the fields the row names and no other
 field, among containers whose type or name contains `Tab` that are a `crt.TabContainer` or a direct child of a
@@ -623,13 +697,13 @@ span, passthrough-vs-real, assigned-from-another-module) — the parser still ne
 - `mapper.mjs` — `mapToFreedom()` (effective page → Freedom ChangeSet + `needsDecision[]`).
 - `designspec.mjs` — render the plan / design spec / checklist / verify table as Markdown.
 - `conventions.mjs` — the project conventions (`manifest.projectConventions`): the `--plan` gate, the constants-module GUID index (`Module.Path` per record id, read from the bodies in `manifest.constantsModules` without executing them), the plan section and the block every task file carries, and the readers `--verify` uses on a built page's `deps` / `handlers` / `validators` / `converters`.
-- `quality.mjs` — the code-quality lint of each built page's `handlers` / `validators` / `converters` (vendored acorn, nothing evaluated): long functions, functions nested in a handler, helpers declared twice on a page or copied from another page, catch blocks that only log, bare numeric `comparisonType`, independent model loads awaited one after another, plan codes in comments, unused resource strings and record ids a declared constants module holds. Function length and helpers declared twice on a page close the `Page code` row (through `codemap.mjs`); the rest are the `--verify` **Code quality** rows. Thresholds (60 lines / 3 functions / 2 loads) come from `DEFAULT_QUALITY_THRESHOLDS`, overridden by `manifest.qualityThresholds`. The per-page rules share their ids and thresholds with clio's page lint (`PageBodyAstLinter.Quality.cs`), which gives the same findings as save-time warnings; change both together.
+- `quality.mjs` — the code-quality lint of each built page's `handlers` / `validators` / `converters` (vendored acorn, nothing evaluated): long functions, functions nested in a handler, helpers declared twice on a page or copied from another page, catch blocks that only log, bare numeric `comparisonType`, independent model loads awaited one after another, plan codes in comments, unused resource strings, record ids a declared constants module holds, a handler that does not call `next.handle(request)` and return its result (the body never runs off its end, and on every path where that call may already have run every `return` gives it; a `return` reached before the call runs is a deliberate stop), a data write (a model's or the settings service's insert/update/delete) whose failure result a caller drops, and a computed `rowsOffset` inside a loop or in a function a loop calls (a total paged in the browser). Function length and helpers declared twice on a page close the `Page code` row (through `codemap.mjs`); the rest are the `--verify` **Code quality** rows. A handler that ends the chain gets a `handler-without-next` row of its own, named by its request, so a decision accepting it closes that handler only. The client modules a page imports (directly or through another module; `built.modules`, filed by the read-back as `reads/modules/<Module>.js`) are linted with the rules that hold outside a page section (`lintModuleQuality`) and their findings count for every page that imports them; a module not filed holds both rows `⚠ verify`, and the project's declared helper and constants modules are not followed. Thresholds (60 lines / 3 functions / 2 loads) come from `DEFAULT_QUALITY_THRESHOLDS`, overridden by `manifest.qualityThresholds`. The per-page rules share their ids and thresholds with clio's page lint (`PageBodyAstLinter.Quality.cs`), which gives the same findings as save-time warnings; change both together. The page's configuration (`viewConfig`, `viewModelConfig`, `modelConfig`) is read too: a record id in it is a noted `guid-literal-data-reference` (blocking when a constants module holds it), a widget filter on one record of the page's own object (its `referenceSchemaName` is the page's entity — on a record page only, since the list page opens no record — or its column is one the widget's `dependencies` bind to the page; a list of ids pins each; a condition switched off, or inside a group switched off, pins nothing) is `widget-filter-pinned-record`, and an element id (`id`, `uId`) given to two elements is `generated-id-not-unique` (ids typed in sequence are noted under it). `paged-read-loop`, `unchecked-write-result`, `widget-filter-pinned-record` and `generated-id-not-unique` are checked here only; `handler-without-next` is clio's too, and both require the handler to return the result of `next.handle(…)`; `unchecked-write-result` sees calls within one source, not a call into another module.
 - `reads.mjs` — `--reads`: which stand reads the verify gate needs and the file each raw response goes into, derived from the checklist walk. Writes `reads/index.json`; composes nothing.
 - `assemble.mjs` — `--verify --from`: opens the files `reads/index.json` names and composes the `--built` payload out of them, writing `built.json` beside the run. Reports what it could not read; never fills a gap in.
 - `fsatomic.mjs` — `writeFileAtomic` (temp file + rename, retried while Windows reports the target busy: about 1.6 s for a ledger write, about 150 ms for the `reads.mjs` merge; a ledger file still refused throws `FileBusyError`, carrying the last rename error's own code), shared by `reads.mjs` and `tasks.mjs`.
 - `tasks.mjs` — `--tasks`: the same checklist rows cut into one file per task plus a derived index, and the merge that keeps a caller's recorded `status` and notes across a re-slice. No rendering of its own beyond those two files. A task that writes a page carries a `## Task card` (its brief, the code-map step, the decisions in force from `decisions.md`).
 - `codemap.mjs` — `node codemap.mjs <saved get-page response | built.json> [--page <key>]`: the page code map a page writer reads before it writes (handlers and their length, the helpers each defines, functions over the length limit and helpers declared twice — both measured by `quality.mjs` — and requests declared but never sent; exit 2 on findings). The same analysis closes the `Page code` row of `--verify`.
-- `directives.mjs` — the provenance lines of a `decisions.md` entry (`Kind:`, `Decided by:`, `Quote:`, `Asked:`, `Scope:`, `Expectation:`): the user's directives the plan turns into a filed + judged `<pageKey>#directive:D<N>` pair on each page in scope, and the provenance problems that make a plan incomplete (`decisions.md provenance INVALID`, exit 2, `--tasks` writes nothing). Read from the same `decisions.md` as the decision titles.
+- `directives.mjs` — the provenance lines of a `decisions.md` entry (`Kind:`, `Decided by:`, `Quote:`, `Asked:`, `Scope:`, `Expectation:`, and on a user's answer `Closes:` / `Approves: entity-rule:<Entity>.<Attribute>` | `mixed-navigation:<Entity>` — the object-wide changes the user approved; `--verify` flags any other rule on the object): the user's directives the plan turns into a filed + judged `<pageKey>#directive:D<N>` pair on each page in scope, and the provenance problems that make a plan incomplete (`decisions.md provenance INVALID`, exit 2, `--tasks` writes nothing). Read from the same `decisions.md` as the decision titles.
 - `migrate.mjs` — CLI driver.
 - `diagnostics.mjs` — `node diagnostics.mjs --environment <name> [--json]`: the `### Run diagnostics` block SKILL.md step 1.2a prints before any discovery — skill version (`plugin.json`, plus branch/commit: from git when the install is a checkout, else from the Claude Code registry — `installed_plugins.json` for the commit, the marketplace's `source.ref` for the branch), clio version (`clio info`), stand URL/Creatio version/product/DB/framework (`clio get-info`, 20 s limit). Every unreadable value is `unknown (<reason>)`; it always exits 0 and never prints the session's user or account. `--json` prints the same values as one object — `manifest.runDiagnostics`, which `--plan` renders as the plan's own `### Run diagnostics` block and leaves out of the plan version.
 

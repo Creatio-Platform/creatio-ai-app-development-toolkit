@@ -118,7 +118,11 @@ function buildSchemaResult(pkg, src, parseError, s, amdDeps) {
       // quoted run with many "Process" substrings drove per-schema parse time to seconds/tens-of-seconds (~32 s
       // at 700 KB, a size real Classic bodies reach), defeating the "must not hang on hostile input" guarantee
       // this file's MAX_AST_DEPTH / rowSpan clamps already defend. Real schema names are far under 128 chars.
-      const names = [...new Set([...src.matchAll(/["']([A-Za-z][\w.]{0,128}(?:Process|SecurityCheck|Recruiting)[\w.]{0,128})["']/g)].map(mt => mt[1]))];
+      // A dotted match (`Resources.Strings.*Caption`, `Terrasoft.*`) is a path, not a process schema name: every
+      // consumer of `names` (the run-process decision, the section line, the started-process list) gets only the
+      // single identifiers.
+      const names = [...new Set([...src.matchAll(/["']([A-Za-z][\w.]{0,128}(?:Process|SecurityCheck|Recruiting)[\w.]{0,128})["']/g)]
+        .map(mt => mt[1]).filter(n => !n.includes(".")))];
       return { names };
     })(),
     // ---- SECTION-schema signals (meaningful for *Section schemas; empty/null for pages) ----
@@ -550,22 +554,29 @@ function findFactoryReturn(factory) {
   return null;
 }
 
+// An array literal's elements by position: a string literal's value, null for any other element (or a hole).
+export const stringSlots = (arrayNode) => arrayNode.elements.map((el) => (el?.type === "Literal" && typeof el.value === "string" ? el.value : null));
+
 // A `define("Name", [deps], function (…) { … return {…}; })` body as AST nodes — the one reader of the AMD shell,
 // shared by `parseSchema` (a page) and the project-conventions GUID index (a constants module). Nothing is
 // evaluated. Returns `{ error, deps }` on a body it cannot read (`deps` is what it read before failing), else
-// `{ error: null, deps, factory, returned }` (`returned` may be null). `locations` adds line spans to the nodes.
-export function parseDefineModule(src, { locations = false } = {}) {
+// `{ error: null, deps, depSlots, factory, returned }` (`returned` may be null; `depSlots` is the deps array by
+// position, a slot that is no string literal null, so it pairs with the factory's parameters). `locations` adds line
+// spans to the nodes; `onComment` receives every comment, as acorn reports it.
+export function parseDefineModule(src, { locations = false, onComment } = {}) {
   const acornParse = getAcornParse(); // supply-chain gate — checks integrity, THEN loads the parser (never before)
   let ast;
-  try { ast = acornParse(String(src ?? ""), { ecmaVersion: "latest", sourceType: "script", allowReturnOutsideFunction: true, locations }); }
+  try { ast = acornParse(String(src ?? ""), { ecmaVersion: "latest", sourceType: "script", allowReturnOutsideFunction: true, locations, onComment }); }
   catch (e) { return { error: "acorn parse failed: " + String(e?.message || e), deps: [] }; }
   const call = findDefineCall(ast);
   if (!call) return { error: "no define() call found", deps: [] };
   const depsNode = call.arguments.find((a) => a.type === "ArrayExpression");
-  const deps = depsNode ? depsNode.elements.filter((el) => el?.type === "Literal" && typeof el.value === "string").map((el) => el.value) : [];
+  const depSlots = depsNode ? stringSlots(depsNode) : [];
+  const deps = depSlots.filter((d) => d != null);
   const factory = call.arguments.find((a) => a.type === "FunctionExpression" || a.type === "ArrowFunctionExpression");
-  if (!factory) return { error: "define() has no factory function", deps };
-  return { error: null, deps, factory, returned: findFactoryReturn(factory) };
+  const name = call.arguments[0]?.type === "Literal" && typeof call.arguments[0].value === "string" ? call.arguments[0].value : null;
+  if (!factory) return { error: "define() has no factory function", deps, name };
+  return { error: null, deps, depSlots, name, factory, returned: findFactoryReturn(factory) };
 }
 
 // One JavaScript expression as an AST node, or null when the text is not one — a get-page bundle field (`deps`,
@@ -583,12 +594,22 @@ export function parseJsExpression(src, { locations = false, onComment } = {}) {
 // Parse a Classic schema body into the effective-page inputs, WITHOUT executing it (AST + static eval).
 // Same output shape as the previous vm-based parser (via buildSchemaResult), plus `astDiagnostics`: every
 // construct the static evaluator could not resolve (fail-loud — surfaced for review, never silently guessed).
+// The source rides on the result as a NON-enumerable `src`, so `mergeHierarchy` can ask whether a method's name
+// occurs anywhere beyond its definitions, while every serialized or compared copy of the result is unchanged.
 export function parseSchema(src, pkg) {
-  const astDiagnostics = [];
-  // `locations: true` so each method node carries its 1-based line span — the plan cites WHERE a behaviour lives
-  // in the classic body, which is what lets a reader check the engine's reading against the source. Purely
-  // additive to the AST shape; nothing else reads `loc`.
+  const out = parseSchemaBody(src, pkg);
+  if (typeof src === "string") Object.defineProperty(out, "src", { value: src, enumerable: false });
+  return out;
+}
+function parseSchemaBody(src, pkg) {
   const mod = parseDefineModule(src, { locations: true });
+  // the module's define() name (`BasePageProcessTemplate`, the page's own schema name), or null
+  return { ...parseSchemaModule(src, pkg, mod), moduleName: mod.name ?? null };
+}
+function parseSchemaModule(src, pkg, mod) {
+  const astDiagnostics = [];
+  // `mod` is parsed with `locations: true` so each method node carries its 1-based line span — the plan cites WHERE
+  // a behaviour lives in the classic body, which is what lets a reader check the engine's reading against the source.
   const amdDeps = mod.deps;
   if (mod.error) return { ...buildSchemaResult(pkg, src, mod.error, {}, amdDeps), astDiagnostics };
   const factory = mod.factory;
@@ -700,8 +721,27 @@ const CALL_KIND_RX = [
   ["refresh", /(?:^|\.)refreshFields$|(?:^|\.)updateDetail(?:s)?$|(?:^|\.)reloadEntity$|(?:^|\.)reloadGridData$|(?:^|\.)loadEntity$/],
   ["feature-toggle", /getIsFeatureEnabled/],
   ["mixin-call", /(?:^|\.)mixins\./],
+  // A call that CHANGES stand data by itself, wherever it runs: a system-setting write (the classic counter idiom
+  // `postSysSettingsValue("XLastNumber", next)`), an insert / update / delete query, or the platform's number
+  // generator. Recorded in `dataWrites` together with every `save`, and read by `writesOnOpen` in mapper.mjs: a page that reaches one of these while it opens
+  // consumes data every time a browser check opens it. Not `BatchQuery`: it is a container, the usual way a page batches
+  // its READS on open, and a batch that writes is still found through the insert / update / delete query added to it.
+  ["data-write", /(?:^|\.)post(?:Personal)?SysSettingsValue$|(?:^|\.)(?:InsertQuery|UpdateQuery|DeleteQuery)$|(?:^|\.)getIncrement(?:Code|Number|Value)\w*$/],
 ];
 const classifyCall = (p) => CALL_KIND_RX.filter(([, rx]) => rx.test(p)).map(([kind]) => kind);
+
+// What a data-writing call writes, from its arguments: the first string argument (the system setting a
+// `postSysSettingsValue` writes; `arg`, null for a class factory) or the `rootSchemaName` of a query's config object.
+// null when no static reading names it; the call itself is still recorded.
+function dataWriteTarget(node, arg) {
+  if (arg) return arg;
+  for (const a of node.arguments || []) {
+    if (a?.type !== "ObjectExpression") continue;
+    const p = a.properties.find((x) => staticPropKey(x) === "rootSchemaName");
+    if (p?.value?.type === "Literal" && typeof p.value.value === "string") return p.value.value;
+  }
+  return null;
+}
 
 // Where a call's first string argument lands: `this.get("X")` reads an attribute, `this.set("X", …)` writes one,
 // `sandbox.publish/subscribe("Msg")` moves a message. A table so a new accessor is one entry, not a new branch.
@@ -717,15 +757,32 @@ const ARG_SINKS = [
 // the constructed class name is classified too: the evidence is in the argument, not in the call.
 const CLASS_FACTORY_RX = /(?:^|\.)Ext\.create$|(?:^|\.)Terrasoft\.create$/;
 
+// One data-writing call into `dataWrites`. A save writes the record too, so it joins the data writes with no target
+// (the record is the page's own). Add-mode only while EVERY occurrence of the write sits inside an add-mode branch:
+// one unguarded copy makes it a write on every open, the label that keeps a check from opening the page at all.
+function recordDataWrite(node, dataWrites, { p, arg, factory, save, guarded }) {
+  let target = null;
+  if (!save) target = dataWriteTarget(node, factory ? null : arg);
+  const write = { call: factory ? arg : p, target };
+  const key = `${write.call}\u0000${target}`;
+  dataWrites.set(key, { ...write, addModeOnly: guarded && (dataWrites.get(key)?.addModeOnly ?? true) });
+}
+
 // record ONE call/new expression into the fact sinks
-function recordCall(node, sinks) {
+function recordCall(node, sinks, guarded = false) {
   const p = calleePath(node.callee);
   if (!p) return;
   sinks.calls.add(p);
-  for (const k of classifyCall(p)) sinks.kinds.add(k);
+  (guarded ? sinks.addModeCalls : sinks.openCalls).add(p);
+  const own = classifyCall(p);
+  for (const k of own) sinks.kinds.add(k);
   const arg = firstStringArg(node);
+  const factory = !!arg && CLASS_FACTORY_RX.test(p);
+  const built = factory ? classifyCall(arg) : [];
+  for (const k of built) sinks.kinds.add(k);
+  if (own.includes("save") || own.includes("data-write") || built.includes("data-write"))
+    recordDataWrite(node, sinks.dataWrites, { p, arg, factory, save: own.includes("save"), guarded });
   if (!arg) return;
-  if (CLASS_FACTORY_RX.test(p)) for (const k of classifyCall(arg)) sinks.kinds.add(k);
   const hit = ARG_SINKS.find(([rx]) => rx.test(p));
   if (hit) sinks[hit[1]].add(arg);
 }
@@ -759,15 +816,42 @@ export function walkAstBounded(root, visit) {
 
 // Walk one method body, collecting the facts above, on the bounded walker (iterative, so a deeply nested body cannot
 // blow the call stack — the same reason the value evaluator carries MAX_AST_DEPTH).
+// THE ADD-MODE BRANCH of a body: every call that runs only when the card is new — inside the consequent of
+// `if (this.isAddMode())` (or `isNewMode` / `isCopyMode`, alone or as one operand of `&&`), the `? :` consequent, or
+// the right side of `this.isAddMode() && …`. A negated test is not one, nor an `||` with any other operand: a call
+// reads as add-mode only when the code proves it, so a doubtful case is a write on every open, the safe label. An `||`
+// of mode tests alone (`this.isAddMode() || this.isCopyMode()`) is one: every operand is true only for a new card.
+const ADD_MODE_TEST_RX = /^this\.(?:isAddMode|isNewMode|isCopyMode)$/;
+function isAddModeTest(t) {
+  if (t?.type === "CallExpression") return ADD_MODE_TEST_RX.test(calleePath(t.callee) || "");
+  if (t?.type !== "LogicalExpression") return false;
+  if (t.operator === "||") return isAddModeTest(t.left) && isAddModeTest(t.right);
+  return t.operator === "&&" && (isAddModeTest(t.left) || isAddModeTest(t.right));
+}
+function addModeBranch(node) {
+  if ((node.type === "IfStatement" || node.type === "ConditionalExpression") && isAddModeTest(node.test)) return node.consequent;
+  return node.type === "LogicalExpression" && node.operator === "&&" && isAddModeTest(node.left) ? node.right : null;
+}
+function addModeCallNodes(body) {
+  const guarded = new Set();
+  walkAstBounded(body, (node) => {
+    const branch = addModeBranch(node);
+    if (branch) walkAstBounded(branch, (n) => { if (n.type === "CallExpression" || n.type === "NewExpression") guarded.add(n); });
+  });
+  return guarded;
+}
+
 function walkMethodBody(fnNode) {
   const calls = new Set(), kinds = new Set(), reads = new Set(), writes = new Set();
-  const publishes = new Set(), subscribes = new Set();
+  const publishes = new Set(), subscribes = new Set(), dataWrites = new Map();
+  const addModeCalls = new Set(), openCalls = new Set();
+  const guarded = addModeCallNodes(fnNode.body);
   // `new Terrasoft.EntitySchemaQuery({…})` is a NewExpression, NOT a CallExpression — handling only the latter
   // missed the single most common classic data-access idiom, so an ESQ-querying method reported no calls at all
   // and fell back to the name heuristic. Both node types carry `callee` + `arguments`, so one branch covers them.
   const { truncated } = walkAstBounded(fnNode.body, (node) => {
     if (node.type === "CallExpression" || node.type === "NewExpression")
-      recordCall(node, { calls, kinds, reads, writes, publishes, subscribes });
+      recordCall(node, { calls, kinds, reads, writes, publishes, subscribes, dataWrites, addModeCalls, openCalls }, guarded.has(node));
   });
   const sorted = (s) => [...s].sort(byLocale);
   // `this.get("Resources.Strings.X")` is a RESOURCE read, not an attribute read — the classic API uses the same
@@ -777,7 +861,12 @@ function walkMethodBody(fnNode) {
   return { calls: sorted(calls), kinds: sorted(kinds),
     readsAttrs: sorted(reads).filter((n) => !isRes(n)), readsResources: sorted(reads).filter(isRes),
     writesAttrs: sorted(writes),
-    publishes: sorted(publishes), subscribes: sorted(subscribes), truncated };
+    publishes: sorted(publishes), subscribes: sorted(subscribes),
+    // `{ call, target, addModeOnly }` per distinct data-writing call (CALL_KIND_RX `data-write`, and saves), so a
+    // plan can name WHAT it writes and whether only a new card runs it
+    dataWrites: [...dataWrites.keys()].sort(byLocale).map((k) => dataWrites.get(k)),
+    // the callee paths this body makes ONLY inside an add-mode branch (see `addModeCallNodes`)
+    addModeOnlyCalls: sorted(addModeCalls).filter((c) => !openCalls.has(c)), truncated };
 }
 
 // A pure passthrough override (`f: function(){ this.callParent(arguments); }`) declares NO behaviour of its own.
@@ -822,6 +911,10 @@ export function staticPropKey(p) {
 }
 
 export const isFnNode = (n) => n?.type === "FunctionExpression" || n?.type === "ArrowFunctionExpression";
+// Any function node, a declaration included; and the first and last line of a node parsed with `locations`.
+export const isFunction = (n) => isFnNode(n) || n?.type === "FunctionDeclaration";
+export const lineOf = (n) => n?.loc?.start?.line ?? 0;
+export const endLineOf = (n) => n?.loc?.end?.line ?? lineOf(n);
 
 // `sendToVisa: VisaHelper.SendToVisaMethod` — the method is ASSIGNED FROM another module, so its body is not in
 // this schema at all. That is not "no evidence": it says exactly where the behaviour lives, and the module is a
@@ -830,7 +923,7 @@ export const isFnNode = (n) => n?.type === "FunctionExpression" || n?.type === "
 function externalMethodFact(name, fn) {
   const ref = calleePath(fn) || (fn?.type === "Identifier" ? fn.name : null);
   return { name, lines: null, sloc: null, params: [], calls: [], kinds: [], readsAttrs: [], readsResources: [],
-    writesAttrs: [], publishes: [], subscribes: [], truncated: false,
+    writesAttrs: [], publishes: [], subscribes: [], dataWrites: [], addModeOnlyCalls: [], truncated: false,
     externalRef: ref || "(not statically resolvable)", callParentOnly: false, isEmpty: false };
 }
 
@@ -1403,6 +1496,8 @@ function normalizeDiffOp(op, i) {
     tip: v.tip?.content && isStr(v.tip.content.bindTo) ? v.tip.content.bindTo : null,
     hint: hintKey(v),
     generator: strOrNull(v.generator),
+    // a button's `tag`: the process-page template routes its click handler by it (`SaveData`, `ClosePage`, a custom one)
+    tag: strOrNull(v.tag),
     visible: visibility(v),
     enabled: enablement(v),
     readonly: readOnlyLiteral(v),
@@ -1610,7 +1705,7 @@ function makeItem(op, seed, pkg, layer) {
     parentSetLayer: layer, parentSetBySeed: seed, // read by `cascadeRemove`; a move carrying `parentName` overwrites both
     bindTo: op.bindTo, itemType: op.itemType, contentType: op.contentType, dataValueType: op.dataValueType,
     isTab: op.isTab, removed: false, provenance: [pkg], order: op.order, layout: op.layout,
-    tip: op.tip, hint: op.hint, generator: op.generator, visible: op.visible, enabled: op.enabled, caption: op.caption,
+    tip: op.tip, hint: op.hint, generator: op.generator, visible: op.visible, enabled: op.enabled, caption: op.caption, tag: op.tag,
     readonly: op.readonly, protect: op.protect,
     labelCaption: op.labelCaption, // `labelConfig.caption` — the label's own text, ranked below `caption`
     // COPY, not the parsed op's own object: `replayRemoveProperties` deletes entries from this map, and sharing
@@ -1775,7 +1870,7 @@ function applyMergeOrderVisible(op, cur) {
 }
 // Key PRESENCE for these too, not truthiness — see the comment on the call site in `replayMerge`.
 function applyMergeContentFields(op, cur) {
-  for (const k of ["bindTo", "layout", "tip", "hint", "caption", "generator"]) {
+  for (const k of ["bindTo", "layout", "tip", "hint", "caption", "generator", "tag"]) {
     if (op.valuesKeys?.has(k) && !op.aliasExcluded?.includes(k)) cur[k] = op[k];
   }
 }
@@ -2233,6 +2328,25 @@ function mergeDetails(L, seed, details) {
   }
 }
 
+const ESCAPED_DOLLAR = String.raw`\$`;
+// Does `name` occur in the fold's sources more often than its `definitions` (one per layer that declares it)? Code,
+// strings and comments alike: a reference that cannot be told from a mention keeps the method a normal row. `null`
+// when some layer's source is not at hand.
+function nameReferenced(name, definitions, tagged) {
+  if (!/^[A-Za-z_$][\w$]*$/.test(name)) return null;
+  const word = new RegExp(String.raw`(?<![\w$])${name.replaceAll("$", ESCAPED_DOLLAR)}(?![\w$])`, "g");
+  let total = 0;
+  for (const { L } of tagged) {
+    if (typeof L.src !== "string") return null;
+    total += [...L.src.matchAll(word)].length;
+    if (total > definitions) return true;
+  }
+  return false;
+}
+// Only a method a client layer alone declares, with a readable body, can be dormant (see `isDormant` in mapper.mjs),
+// so only such a method is looked up in the sources; every other one reads `null`, "may be referenced".
+const dormantCandidate = (m) => m.schemaTouched && m.pkgs.length === 1 && !!m.facts;
+
 // methods (override stack) — track whether any schema schema contributed, and carry the TOP layer's body facts.
 // The facts follow last-write-wins (the effective implementation is the topmost override's), while `pkgs`
 // accumulates the whole stack — so the plan can say both "what it does" and "who overrode it".
@@ -2245,7 +2359,10 @@ function mergeMethods(L, seed, methods) {
     // Inheriting them would report the base implementation's line span, calls and category as the effective
     // method's evidence: a plan stating "body does: service-call" about a body that makes no service call.
     const facts = factsByName.get(m) ?? null;
-    methods.set(m, { pkgs: [...(prev?.pkgs || []), L.pkg], schemaTouched: (prev?.schemaTouched || false) || !seed, facts });
+    // Every layer's facts are kept beside the effective ones, top layer first: a body that calls `this.callParent`
+    // runs the layer below too, so a reader that follows what a method DOES (the open-hook walk) reads them there.
+    methods.set(m, { pkgs: [...(prev?.pkgs || []), L.pkg], schemaTouched: (prev?.schemaTouched || false) || !seed, facts,
+      layers: [{ pkg: L.pkg, seed, facts }, ...(prev?.layers || [])] });
   }
 }
 
@@ -2541,6 +2658,7 @@ export function mergeHierarchy(schemas /* base->top */, opts = {}) {
       engineOnlyStub: !!i.engineOnlyStub,
       contentType: i.contentType, dataValueType: i.dataValueType ?? null, bindTo: i.bindTo || null,
       isTab: i.isTab, order: i.order, layout: i.layout || null, tip: i.tip || null, hint: i.hint || null, generator: i.generator || null,
+      tag: i.tag || null,
       // EFFECTIVE caption, in the platform's own order: `config.caption`, then `labelConfig.caption`
       // (`getLabelCaption`, ViewGeneratorV2 L1675-1689). `labelCaption` rides along so a reader can tell WHICH of
       // the two supplied the text — a label a later layer may remove on its own (`remove properties:
@@ -2574,9 +2692,15 @@ export function mergeHierarchy(schemas /* base->top */, opts = {}) {
     removed: removed.map(i => ({ name: i.name, removedBy: i.removedBy, fromTemplate: !!i.removedBySeed })),
     methods: [...methods.entries()].map(([n, m]) => ({
       name: n, stack: m.pkgs, fromTemplate: !m.schemaTouched,
+      // Whether the name occurs anywhere in this fold's Classic sources (the page's base chain and its own layers) beyond the method's own definitions — a member
+      // reference (`callback: this.onX`, `Ext.bind(this.onX)`), a string, a call. `null` when a layer's source is
+      // not at hand, which a reader must take as "may be referenced".
+      referenced: dormantCandidate(m) ? nameReferenced(n, m.pkgs.length, tagged) : null,
       // body evidence (calls / attribute reads-writes / message traffic / line span), null when the layer's body
       // was not statically readable — the NAME still survives, so a member is never lost for lack of evidence
       facts: m.facts || null,
+      // the override stack's bodies, top layer first (`{ pkg, facts }`): what `this.callParent` runs, layer by layer
+      layers: m.layers,
       // Where the method is INVOKED FROM, sourced from data rather than inferred from its name:
       //  • `attributes.<Col>.dependencies[].methodName` → the classic "recompute when these columns change" wiring
       //  • a diff item's click/change binding → a control on the page
@@ -2595,6 +2719,8 @@ export function mergeHierarchy(schemas /* base->top */, opts = {}) {
     warnings,
     unresolvedParents,
     seedQuality, // #19 — whether the seed is a real fetched template body vs a hand-authored skeleton
+    // the manifest's verified declaration that the page has no parent template: its chain is complete as fetched
+    noParentTemplate: opts.noParentTemplate === true,
     features, // feature toggles gating runtime visibility (the rendered page shows one feature-state)
     cardActionHints, // custom card actions found in getActions bodies (imperative — surfaced for review)
     processLaunch, processNames, // #8c — the page launches a business process (a "Run process" action)

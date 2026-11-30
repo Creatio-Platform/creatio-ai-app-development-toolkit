@@ -298,11 +298,36 @@ without them is a plain decision and reads exactly as before.
   those pages. A directive whose scope names no published page makes the plan incomplete: it would reach no
   builder.
 - **`Kind: answer`** — the user's reply to a question you asked, an answer outside the offered options
-  included. It needs `Quote:` and `Asked:`.
+  included. It needs `Quote:` and `Asked:`. An answer to a plan question is named by its `D<N>` as the
+  question's `answer` in `manifest.planQuestions`.
+- **`Plan question:`** — on an answer given AFTER the plan's approval: `missed` when discovery could have asked
+  it before the approval, or `build-only — <what the build learned>` when only the build could raise it. Any
+  other value, or `build-only` without the reason, makes the plan incomplete. The migration result counts the
+  answers after the approval and how many were missed; one without the line counts as missed.
+
+  ```markdown
+  ## D17 — Usage limits open in their own page
+  - Kind: answer
+  - Decided by: user
+  - Asked: Keep editing limits in the list, or open each in its own page?
+  - Quote: "open them in a page"
+  - Plan question: missed
+  ```
+- **`Classic source:`** — the Classic read a question's statement about the Classic page comes from (the
+  `reads/` file, the schema member, the `customizations-*` section). A question that tells the user what Classic
+  does (*"these fields are not on the card, in Classic either"*) steers the answer, and a false one closes a
+  feature the user still had. So read the fact in the source BEFORE you ask, and record the line on the entry:
+  an `Asked:` that mentions Classic without it makes the plan and `--verify` incomplete. `--verify` lists each
+  such question under **Decision premises** (`premise:D<N>`) and closes it only on a judge's ruling that the
+  source bears the statement out (`./references/judge-brief.md`); a premise ruled false is asked again with the
+  fact corrected.
 - **`Decided by: user`** always needs `Quote:` — the user's words, not your summary of them. A choice the user
   did not state in words is yours: record it `Decided by: orchestrator`. Never fold your own addition into the
   user's entry; it is a new question before the build, or its own orchestrator entry.
 - **`Decided by: orchestrator`** entries are listed in the final report under *Decided without you*.
+- **Access rights are never yours to decide**, also when the user delegated "the minor points": who may see or
+  change a dashboard, a list or a record is a question for the user (kind `access-rights`). An orchestrator entry
+  whose title or `Decision:` changes access rights makes the plan and `--verify` incomplete.
 - **An older entry** that carries only a free-text `Decided by:` (a person's name) and none of the other lines is
   a plain decision and reads as before. Rewrite it in this format only when you add a quote or a kind to it.
 - **Record a directive when the user gives it.** The instructions in the first message go in before the first

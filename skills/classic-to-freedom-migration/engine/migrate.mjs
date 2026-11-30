@@ -30,10 +30,14 @@
 //     "constantsModules": { "<Module>": { "body": "<define(...) source>" }, … }, // the bodies of projectConventions.constantsModules — the plan maps every GUID it shows to its `Module.Path`
 //     "qualityThresholds": { maxFunctionLines?, maxNestedFunctionsPerHandler?, maxSequentialIndependentAwaits? }, // optional; overrides quality.mjs's DEFAULT_QUALITY_THRESHOLDS (60 / 3 / 2) for the `--verify` Code quality rows. Root only — every fold uses the root's
 
+//     "openWrites": [ { via, hook?, writes?: [{ call, target? }], addModeOnly?, evidence? }, … ], // optional, per bundle (a child page's in its own nested manifest); a write the page runs while it opens from code the bundle does not carry (a mixin body, a called module) — the analysis declares it, and the plan lists the page under **Pages that write data when opened**
 //     "behaviourIndex": { "<method>" | "<schema>::<method>" | "<kind>:<name>": { trigger?, from?, card?, ac?: […], bodyCard?, bodyAc?: […], note? }, … } // optional; the step-5.1 behaviour-analysis answers, folded back into the ⚠ Imperative logic / ⚠ Imperative members rows (see applyBehaviourIndex). `bodyCard`/`bodyAc` = the body's own card when it lives in another scope; both are rendered
 //   }
 //     "deliverableStatus": { "<pageKey>#<deliverable id>": { status: "wont-do" | "build", decision?: "D<N>" }, … } // optional; a planning decision on one deliverable (see deliverableStatusIssues). `wont-do` needs a D<N> in decisions.md; `build` is the explicit answer a related deliverable needs
-//     "decisionsWithoutDeliverable": ["D<N>", …] // optional; the decisions.md entries that close no deliverable (see noDeliverableIssues). Before the first dispatch every D<N> must be cited by a status, a task `decisions:` entry or this list
+//                        // `"<pageKey>#business-rule:<Attribute>": { status: "built-elsewhere", decision: "D<N>" }` closes one business-rule target attribute the user accepted as built another way; D<N> needs `Decided by: user` and a `Quote:`
+//     "createdApp": { primaryPackage }, // optional; the package create-app made, recorded after scaffolding. `--verify` compares built pages and RelatedPage add-ons against it (`packageNameOf`); outside the plan version
+//     "decisionsWithoutDeliverable": ["D<N>", …] // optional; the decisions.md entries that close no deliverable (see noDeliverableIssues). Before the first dispatch every D<N> must be cited by a status, a task `decisions:` entry, a plan question's answer or this list
+//     "planQuestions": [{ id, kind, question, pages?, answer?: "D<N>" }, …] // optional; the questions only the user can answer that the build will need, asked before approval (see plan-questions.mjs). An open one is a plan gap in `--plan` and `--tasks`; the plan version reads the questions, not their answers
 // CLI: `--plan`/`--spec`/`--checklist` print the artifact; add `--out <file>` to WRITE it (the agent presents the
 // file, not stdout). `--checklist` = the Plan-vs-Done control table, produced AFTER implementation (not in `--plan`).
 // THE PLAN VERSION: `--plan` prints `**Plan version:** \`plan-<hash>\`` in its Overview — a deterministic hash over
@@ -61,16 +65,19 @@ import { resolveRunIndex, validateRun, carriesComponent } from "./mapping-regist
 import { GATE_KIND, featureVerifyType } from "./mapping-table.mjs";
 import { renderDesignSpec, renderPlan, renderChecklist, renderVerify, countFormFields, HANDOFF_MEMBER_KINDS,
   checklistGroups, childTemplateChoice, CHILD_TEMPLATE_SCHEMA, CHILD_PAGE_ANSWERS, reuseChildGroups, unresolvedChildGroups,
-  planGaps, isTabOp, IMPERATIVE_MEMBER_KINDS,
-  boundaryChild, MEMBER_WORKLIST_KINDS, isNestedFold, withheldFeatureStatus, withheldPageKey, statusKey, STATUS_WONT_DO, STATUS_BUILD, STATUS_ISSUE, engineStatusReason,
+  planGaps, planQuestionGaps, isTabOp, IMPERATIVE_MEMBER_KINDS,
+  boundaryChild, MEMBER_WORKLIST_KINDS, isNestedFold, withheldFeatureStatus, withheldPageKey, statusKey, STATUS_WONT_DO, STATUS_BUILD, STATUS_BUILT_ELSEWHERE, RULE_ATTR_PREFIX, ruleAttrId, STATUS_ISSUE, engineStatusReason,
   reconcilesExisting, EXISTING_SECTION_MODE,
-  freedomRowActionsToDrop, publishedPageKeys } from "./designspec.mjs";
-import { readDecisionRecords, directivesOf, provenanceIssues } from "./directives.mjs";
+  freedomRowActionsToDrop, publishedPageKeys, reEsc, SUMMARIES_KIND, dataWritingPages, mixedNavigationDecisions,
+  DETAIL_FEATURE_KIND, detailFeatureItem, detailFeatureQuestions, detailLabel, LIST_PAGE_KEY } from "./designspec.mjs";
+import { planQuestionsOf, dataOnOpenQuestion, dashboardRightsQuestions, planQuestionAnswers, withoutAnswers } from "./plan-questions.mjs";
+import { readEarlierRuns, earlierRunQuestions, unreadEarlierRunQuestions } from "./earlier-runs.mjs";
+import { readDecisionRecords, directivesOf, provenanceIssues, provenanceById, userDecision, directiveCovers, closedRuleAttributes, decisionRefProblem, approvedObjectWide, premisesOf } from "./directives.mjs";
 import { syncTaskDir, syncRepairDir, freezeSplit, startTask, addTasks, DECL_SHAPE, renderProgress,
   REPAIR_ROUND_CAP, TASK_INDEX_FILE, attentionSummary, dispatchAudit, readTaskDir, notBuiltOpenItems,
   readMergedTaskDir, refreshTaskIndex, startableTasks, HOLD_DEPS, HOLD_OVERLAP, HOLD_SEQUENCED, HOLD_LEDGER, HOLD_DECISION, HOLD_BROWSER,
   NEXT_LEDGER, NEXT_FINISHED, NEXT_WAITING, NEXT_STUCK,
-  applyDecision, revokeDecision, decidedRowKeys, rowSubjects, REFUSED_STATUS, REFUSED_DECISIONS, decisionWaitingRows, decisionPendingRows, BUILD_MODE,
+  applyDecision, revokeDecision, decidedRowKeys, stepOf, portedRowSymbols, createdModuleNames, rowSubjects, REFUSED_STATUS, REFUSED_DECISIONS, decisionWaitingRows, decisionPendingRows, BUILD_MODE,
   RESUME_FILE, RESUME_MANIFEST_FILE, DISPATCH_ROUTES, planApprovalLine, approvedPlanVersions, worklogRoute, readWorklogBrowser, BROWSER_ANSWERS, browserAnswerOwed, browserAnswerUngated, readTimingsFile, renderResume,
   REFUSED_UNREADABLE, REFUSED_UNRESOLVED, REFUSED_COVERAGE, REFUSED_CUT, REFUSED_TIMINGS, REFUSED_TIMINGS_LOCKED, REFUSED_LEDGER_BUSY, TIMINGS_LOCK, REFUSED_RETIRED, TIMINGS_FILE, SPLIT_HANDED,
   RECONCILE_MODES, RECONCILE_MODE_LIST, RECONCILE_MODE_CLASSIC, readFrozenModeState, effectiveFrozenMode, stampedModes, rawStampedValues } from "./tasks.mjs";
@@ -79,6 +86,8 @@ import { readPlan, renderReadPlan, writeReadIndex, ensureRecordFiles, recordFile
 import { assembleBuilt, writeBuilt, problemLines, problemBanner, BUILT_FILE, VERIFY_FILE, REPORT_FILE, GUID_RE } from "./assemble.mjs";
 import { renderFinalReport, readDecisions, readDecisionTexts, unexercisedNote, browserAnswerUnreadNote } from "./report.mjs";
 import { conventionFacts, recordIdsUsed } from "./conventions.mjs";
+import { processTemplateOf, processTemplateOfManifest, recordProcessTemplate, processPageInfo, processButtonMap, withEditableLists } from "./process-page.mjs";
+import { launchedProcessesInfo } from "./launched-processes.mjs";
 import { qualityThresholdsOf } from "./quality.mjs";
 
 // The structure issue (if any) a single child page contributes to the STRUCTURE VALIDATOR: a real Classic
@@ -178,7 +187,7 @@ function foldSubPage(key, schemasMap, ctx, extra = {}) {
     // `inheritedRunRegistry` follows the same rule: the stand's registry (or its platform version) is supplied once
     // on the ROOT manifest, and without it a child bundle would resolve the vendored union and build no component
     // newer than the vendored index. A child bundle that names its own registry or version still resolves its own.
-    const res = runMigration(schemasMap[key], { baseDir: ctx.baseDir, visited: new Set([...ctx.visited, key]), memo: ctx.memo, memoStats: ctx.memoStats, inheritedBehaviourIndex: ctx.behaviourIndexInput, scopeSchema: key, runTargetPackage: ctx.targetPackage, inheritedSignals: ctx.signals, inheritedConventions: ctx.conventions, inheritedQualityThresholds: ctx.checklistOpts?.qualityThresholds, inheritedRunRegistry: ctx.runRegistry, inheritedDeliverableStatus: ctx.checklistOpts?.deliverableStatus, decisions: ctx.checklistOpts?.decisions, ...extra });
+    const res = runMigration(schemasMap[key], { baseDir: ctx.baseDir, visited: new Set([...ctx.visited, key]), memo: ctx.memo, memoStats: ctx.memoStats, inheritedBehaviourIndex: ctx.behaviourIndexInput, scopeSchema: key, runTargetPackage: ctx.targetPackage, inheritedSignals: ctx.signals, inheritedConventions: ctx.conventions, inheritedQualityThresholds: ctx.checklistOpts?.qualityThresholds, inheritedRunRegistry: ctx.runRegistry, inheritedDeliverableStatus: ctx.checklistOpts?.deliverableStatus, decisions: ctx.checklistOpts?.decisions, decisionProvenance: ctx.checklistOpts?.decisionProvenance, inheritedDirectives: ctx.directives, ...extra });
     if (!res.treeCyclic) ctx.memo.set(memoKey, res); // cache only context-independent (acyclic) subtrees
     return { status: "ok", res };
   } catch (e) { return { status: "error", error: e.message }; }
@@ -869,13 +878,11 @@ function noDeliverableIssues(list, opts) {
   const wontDo = new Set(Object.values(plainObject(opts.deliverableStatus)).filter((e) => e?.status === STATUS_WONT_DO).map((e) => e.decision));
   return list.flatMap((d) => noDeliverableProblems(d, wontDo, opts));
 }
-function noDeliverableProblems(d, wontDo, { decisions, decisionsOptional }) {
+function noDeliverableProblems(d, wontDo, opts) {
   if (typeof d !== "string" || !/^D\d+$/.test(d)) return [{ key: String(d), problem: "is not a D<N>" }];
   if (wontDo.has(d)) return [{ key: d, problem: `is also cited by a \`${STATUS_WONT_DO}\` status in \`manifest.deliverableStatus\` — a decision that drops a deliverable is not listed here` }];
-  if (!decisions && decisionsOptional) return [];
-  if (!decisions) return [{ key: d, problem: "cannot be resolved: no decisions.md was read — plan with `--out` into the migration folder that holds decisions.md" }];
-  if (!decisions.has(d)) return [{ key: d, problem: "does not resolve to an entry in decisions.md" }];
-  return [];
+  const problem = decisionRefProblem(d, opts);
+  return problem ? [{ key: d, problem }] : [];
 }
 function validIdsOf(page, rows) {
   const ids = rows.filter((r) => r.pageKey === page && r.deliverableId).flatMap((r) => [r.deliverableId, ...(r.aliasIds || [])].map((id) => statusKey(page, id)));
@@ -883,17 +890,33 @@ function validIdsOf(page, rows) {
 }
 function entryProblems(key, entry, byKey, rows, opts) {
   const e = entry && typeof entry === "object" ? entry : {};
-  const row = byKey.get(key);
   const page = key.includes("#") ? key.slice(0, key.indexOf("#")) : "";
+  const id = key.slice(page.length + 1);
+  if (id.startsWith(RULE_ATTR_PREFIX)) return ruleEntryProblems(key, e, page, id.slice(RULE_ATTR_PREFIX.length), rows, opts);
+  const row = byKey.get(key);
   if (!row) return [{ key, kind: STATUS_ISSUE.unknownId, problem: "names no deliverable of this plan", valid: validIdsOf(page, rows) }];
-  if (e.status !== STATUS_WONT_DO && e.status !== STATUS_BUILD) return [{ key, kind: STATUS_ISSUE.status, problem: `status must be \`${STATUS_WONT_DO}\` or \`${STATUS_BUILD}\` (got \`${e.status ?? "(none)"}\`)`, valid: [] }];
+  if (e.status !== STATUS_WONT_DO && e.status !== STATUS_BUILD) return [{ key, kind: STATUS_ISSUE.status, problem: `status must be \`${STATUS_WONT_DO}\` or \`${STATUS_BUILD}\` (got \`${e.status ?? "(none)"}\`) — \`${STATUS_BUILT_ELSEWHERE}\` addresses one business-rule attribute, \`<pageKey>#${RULE_ATTR_PREFIX}<Attribute>\``, valid: [] }];
   const closedBy = row.na || engineStatusReason(row, opts);
   if (closedBy) return [{ key, kind: STATUS_ISSUE.engineClosed, problem: `is already closed by the engine: ${closedBy}`, valid: [] }];
   if (e.status === STATUS_BUILD) return [];
   return decisionProblems(key, e.decision, opts);
 }
-function decisionProblems(key, decision, { decisions, decisionsOptional }) {
-  if (typeof decision !== "string" || !/^D\d+$/.test(decision)) return [{ key, kind: STATUS_ISSUE.decision, problem: `\`${STATUS_WONT_DO}\` needs its own \`decision\`: a D<N> recorded in decisions.md`, valid: [] }];
+// A `built-elsewhere` entry: one business-rule target attribute of the page, built another way (in code, as an
+// entity rule) on the USER's decision. The decision must resolve and carry `Decided by: user` with the quote of
+// their words — a choice the orchestrator made cannot close a rule the plan owes.
+function ruleEntryProblems(key, e, page, attr, rows, opts) {
+  const attrs = rows.filter((r) => r.pageKey === page && r.vk?.type === "rule").flatMap((r) => r.vk.names || []);
+  if (!attrs.includes(attr)) {
+    return [{ key, kind: STATUS_ISSUE.unknownId, problem: "names no business-rule target attribute of this page", valid: attrs.map((a) => statusKey(page, ruleAttrId(a))) }];
+  }
+  if (e.status !== STATUS_BUILT_ELSEWHERE) return [{ key, kind: STATUS_ISSUE.status, problem: `a business-rule attribute takes \`${STATUS_BUILT_ELSEWHERE}\` (got \`${e.status ?? "(none)"}\`)`, valid: [] }];
+  const resolved = decisionProblems(key, e.decision, opts, STATUS_BUILT_ELSEWHERE);
+  if (resolved.length || (!opts.decisions && opts.decisionsOptional)) return resolved;
+  return userDecision(opts.decisionProvenance, e.decision) ? [] : [{ key, kind: STATUS_ISSUE.decision,
+    problem: `\`${e.decision}\` is not the user's own decision — \`${STATUS_BUILT_ELSEWHERE}\` needs a decisions.md entry with \`Decided by: user\` and the \`Quote:\` of their words`, valid: [] }];
+}
+function decisionProblems(key, decision, { decisions, decisionsOptional }, status = STATUS_WONT_DO) {
+  if (typeof decision !== "string" || !/^D\d+$/.test(decision)) return [{ key, kind: STATUS_ISSUE.decision, problem: `\`${status}\` needs its own \`decision\`: a D<N> recorded in decisions.md`, valid: [] }];
   if (!decisions && decisionsOptional) return [];
   if (!decisions) return [{ key, kind: STATUS_ISSUE.decision, problem: `no decisions.md was read, so \`${decision}\` cannot be resolved — plan with \`--out\` into the migration folder that holds decisions.md`, valid: [] }];
   if (!decisions.has(decision)) return [{ key, kind: STATUS_ISSUE.decision, problem: `\`${decision}\` does not resolve to an entry in decisions.md — add it there first`, valid: [] }];
@@ -1004,10 +1027,11 @@ const SECTION_HOST_MODES = ["existing-app", "new-app", "pages-only-no-menu", EXI
 // The placement facts, checked. Pure in `manifest`; returns the human-readable blockers (empty = clear), so the
 // CLI can gate `--plan` on it exactly like planMeta/signals. Order matters: unresolved keys are reported first
 // and stop there, because a rule evaluated over a missing fact would just invent a verdict.
-export function placementIssues(manifest) {
+export function placementIssues(manifest, { processPage = false } = {}) {
   const p = placementOf(manifest);
   const has = (k) => isResolvedFact(p, k);
-  const unresolved = requiredPlacementKeys(p).filter((k) => !has(k));
+  const required = requiredPlacementKeys(p, { processPage });
+  const unresolved = required.filter((k) => !has(k));
   if (unresolved.length) {
     return unresolved.map((k) => `placement.${k} not resolved — record it in manifest.placement as { "resolved": true, … } (a verified "no"/null is a valid answer; "never checked" is not)`);
   }
@@ -1018,6 +1042,7 @@ export function placementIssues(manifest) {
   if (p.targetPackageEditable.value !== true) {
     issues.push(`placement.targetPackageEditable is not true — target package '${target || "(unset)"}' cannot receive design-time writes, so NO page can be built there. Pick an editable package (or create one) before this plan is approvable.`);
   }
+  if (!required.includes("sectionHost")) return issues;
   const mode = p.sectionHost.mode;
   if (!SECTION_HOST_MODES.includes(mode)) {
     issues.push(`placement.sectionHost.mode '${mode}' is not one of ${SECTION_HOST_MODES.join(" / ")}`);
@@ -1050,7 +1075,10 @@ const isResolvedFact = (p, k) => !!p[k] && typeof p[k] === "object" && p[k].reso
 // plan's placement banner asks for — a banner listing keys the gate does not need sends the agent after answers
 // nobody reads.
 const EXISTING_SECTION_PLACEMENT_KEYS = ["targetPackageEditable", "sectionHost"];
-function requiredPlacementKeys(p) {
+const PROCESS_PAGE_PLACEMENT_KEYS = ["targetPackageEditable"];
+// A process page is opened by its process step, never from a section or an app menu: nothing hosts it.
+function requiredPlacementKeys(p, { processPage = false } = {}) {
+  if (processPage) return PROCESS_PAGE_PLACEMENT_KEYS;
   return isResolvedFact(p, "sectionHost") && p.sectionHost.mode === EXISTING_SECTION_MODE ? EXISTING_SECTION_PLACEMENT_KEYS : PLACEMENT_KEYS;
 }
 // The `parallelSection` contract. A parallel section is a NEW app and section built next to an EXISTING Freedom
@@ -1117,22 +1145,40 @@ export function checklistOpts(manifest, opts = {}) {
   // and `targetPackage`. So the RUN-level answers are inherited via `opts.inheritedSignals` and a sub-bundle's own
   // key still wins. Without this every fold saw `{}` and every signal-driven row silently vanished below the root.
   const signals = { ...plainObject(opts.inheritedSignals), ...plainObject(manifest.signals) };
+  // A process page (see process-page.mjs) has no section, list page or object: the section's plan values, the
+  // section-level on-stand signals and the section host do not apply to it.
+  const processPage = !isNestedFold(opts) && !!processTemplateOfManifest(manifest);
   // The run's project conventions, read once: a fold inherits the root's, the root parses its constants modules.
   const conventions = runConventionsOf(manifest, opts);
   return {
     // Planning decisions are recorded once on the root manifest and reach every folded page, like `signals`.
-    deliverableStatus: { ...plainObject(opts.inheritedDeliverableStatus), ...plainObject(manifest.deliverableStatus) },
+    // ...and the rule attributes a user's later answer closes (`Closes:` in decisions.md), read at the root only.
+    deliverableStatus: { ...plainObject(opts.inheritedDeliverableStatus), ...answeredRuleStatuses(opts.decisionRecords), ...plainObject(manifest.deliverableStatus) },
     decisions: opts.decisions instanceof Map ? opts.decisions : null,
+    // Who decided each decisions.md entry (`Decided by:` and `Quote:`), read once at the root and handed to every
+    // fold: a `built-elsewhere` rule status stands only on the user's own decision.
+    // Null when this call read no decisions.md, so the root result's copy is used instead.
+    decisionProvenance: opts.decisionProvenance || (opts.decisionRecords ? provenanceById(opts.decisionRecords) : null),
+    // The object-wide changes the user approved (`Approves:` in decisions.md), `{ "entity-rule:<Entity>.<Attr>": "D<N>" }`:
+    // `--verify` accepts an unplanned rule on the object only under one of them.
+    objectWideApprovals: opts.objectWideApprovals || (opts.decisionRecords ? approvedObjectWide(opts.decisionRecords) : null),
     decisionsOptional: opts.decisionsOptional === true,
     // Root-only, like the plan's `### Won't do` list it is printed in.
     decisionsWithoutDeliverable: Array.isArray(manifest.decisionsWithoutDeliverable) ? manifest.decisionsWithoutDeliverable : [],
+    // The D<N> a plan question's answer names: the plan shows the question it answers, so it is accounted for.
+    planQuestionAnswers: planQuestionAnswers(manifest.planQuestions),
     template: manifest.template,
     targetPackage: manifest.targetPackage,
+    // The package create-app made, recorded after scaffolding: `--verify` compares built pages against it
+    // (`packageNameOf`) while the plan's rows keep the target as approved.
+    createdPackage: manifest.createdApp?.primaryPackage ?? null,
     planMeta: pm,
-    planMetaMissing: REQUIRED_PLANMETA.filter((k) => k === "formTemplate" ? formTemplateMissing(pm, manifest) : blank(pm[k])),
+    planMetaMissing: REQUIRED_PLANMETA.filter((k) => !(processPage && k === "sectionSchema"))
+      .filter((k) => k === "formTemplate" ? formTemplateMissing(pm, manifest) : blank(pm[k])),
     signals,
-    signalsMissing: SIGNAL_KEYS.filter((k) => signalUnresolved(k, signals)),
-    placementBlockers: placementIssues(manifest),
+    signalsMissing: processPage ? [] : SIGNAL_KEYS.filter((k) => signalUnresolved(k, signals)),
+    placementBlockers: placementIssues(manifest, { processPage }),
+    processPage,
     // PROJECT CONVENTIONS (conventions.mjs) — gated like placement, and inherited by every fold like the signals.
     projectConventions: conventions.conventions,
     // the ROOT run gates on them; a fold inherits facts the root already gated
@@ -1142,7 +1188,7 @@ export function checklistOpts(manifest, opts = {}) {
     qualityThresholds: opts.inheritedQualityThresholds || qualityThresholdsOf(manifest),
     constantsGuids: [...(conventions.guidIndex?.keys() || [])],
     // The placement keys this run's gate requires, so the banner asks for exactly those (see requiredPlacementKeys).
-    placementKeys: requiredPlacementKeys(placementOf(manifest)),
+    placementKeys: requiredPlacementKeys(placementOf(manifest), { processPage }),
     // The DECIDED host mode, or null when placement was never recorded. Read by the renderer so the
     // `Navigable section registered` deliverable is emitted only when a menu entry is actually planned — an
     // approved `pages-only-no-menu` run must not carry a row it deliberately will never satisfy.
@@ -1260,6 +1306,7 @@ function foldOneChildPage(c, pageKey, childSchemas, foldCtx) {
   c.spec = res.designSpec;
   c.changeSet = pageTextsOf(res.changeSet);
   c.recordIds = res.recordIds; c.conventionsBlockers = res.conventionsBlockers; // carried up to the root's plan
+  c.processStarts = res.processStarts; // the processes it starts, followed by the root run
   c.mappedEntity = res.entity;
   c.resolvedFrom = key;
   // field count / tabs / details drive the child's template choice (Main scope + the child recommendation must
@@ -1294,6 +1341,7 @@ function foldOneChildPage(c, pageKey, childSchemas, foldCtx) {
   c.childCoverage = res.coverage || null;   // the child's own member ledger — aggregated into the parent's gate
   c.treeCyclic = !!res.treeCyclic;
   c.stubScope = stubScope("child page", key, res.changeSet, res.changeSet?.standardMethodsFiltered);
+  c.writesOnOpen = res.changeSet?.writesOnOpen;   // the plan names a page that writes data when opened
   // Grandchildren only. The nested run's own index opens with ITS main-page scope — the very rows just captured
   // above as `c.stubScope` — so carrying the whole array would list every child page twice.
   c.childStubScopes = (res.stubIndex || []).slice(1);
@@ -1322,6 +1370,7 @@ function foldTypedPages(typedPages, typedSchemas, foldCtx) {
     const res = f.res;
     t.spec = res.designSpec; t.mappedEntity = res.entity; t.resolved = "fold";
     t.recordIds = res.recordIds; t.conventionsBlockers = res.conventionsBlockers; // carried up to the root's plan
+    t.processStarts = res.processStarts; // the processes it starts, followed by the root run
     t.blocked = !!res.gate?.blocked; t.reasons = res.gate?.reasons || [];
     t.structIncomplete = !!(res.structure && !res.structure.complete); t.treeCyclic = !!res.treeCyclic;
     t.coverage = res.coverage || null;        // aggregated into the parent's coverage gate
@@ -1332,6 +1381,7 @@ function foldTypedPages(typedPages, typedSchemas, foldCtx) {
     // A typed page is a FIRST-CLASS scope of the surface (step 5.1: "every record page including typed variants"): it
     // renders its own ⚠ Imperative logic table, so its rows must ride the handoff like a child page's.
     t.stubScope = stubScope("typed page", tkey, res.changeSet, res.changeSet?.standardMethodsFiltered);
+    t.writesOnOpen = res.changeSet?.writesOnOpen;
     t.childStubScopes = (res.stubIndex || []).slice(1); // drop the nested run's own main-page scope (captured above)
     // …and its own page-scoped checklist rows. The expected template is whatever the manifest declared for THIS
     // typed page (there is no per-type template rule to derive one from); with none declared the page emits no
@@ -1363,10 +1413,12 @@ function foldMiniPage(mpName, mpDecl, miniPageSchemas, foldCtx) {
     const res = f.res;
     miniPage.spec = res.designSpec; miniPage.changeSet = pageTextsOf(res.changeSet); miniPage.blocked = !!res.gate?.blocked;
     miniPage.recordIds = res.recordIds; miniPage.conventionsBlockers = res.conventionsBlockers; // carried up to the root's plan
+    miniPage.processStarts = res.processStarts; // the processes it starts, followed by the root run
     miniPage.reasons = res.gate?.reasons || [];
     miniPage.structIncomplete = !!(res.structure && !res.structure.complete); miniPage.treeCyclic = !!res.treeCyclic;
     miniPage.coverage = res.coverage || null;   // aggregated into the parent's coverage gate
     miniPage.stubScope = stubScope("mini page", mkey, res.changeSet, res.changeSet?.standardMethodsFiltered);
+    miniPage.writesOnOpen = res.changeSet?.writesOnOpen;
     // The mini page's own rows. Its template is not a choice — a quick-add shell IS the mini-page template — so it
     // comes from the same shared mapping the child rule uses, and its layout stops being a single boolean row.
     publishPage(miniPage, `mini:${miniPage.schema}`, mkey, `mini::${mkey}`,
@@ -1409,7 +1461,7 @@ const openCardIsTheWholeStory = (am) => !!am.openCardOverridden && !anyAddSignal
 const ADD_SIGNALS = ["lookup", "service", "editableGrid", "openCardOverridden", "addDisabled", "customAction", "fixedFilters"];
 const anyAddSignal = (am, ...except) => ADD_SIGNALS.some((k) => !except.includes(k) && am[k]);
 const hasAddMechanism = (am) => anyAddSignal(am);
-const hasRowActionSignal = (am) => !!(am.rowActionsRemoved?.length || am.rowActionsUnreadable?.length);
+const hasRowActionSignal = (am) => !!(am.rowActionsRemoved?.length || am.rowActionsUnreadable?.length || am.rowsOpenNothing);
 
 // What to BUILD for this add mode, as opposed to what it IS (`describeAddMode`). Conditional: one unconditional
 // instruction contradicts the modes it does not fit — "build a CUSTOM add request-handler" on a detail whose own
@@ -1427,13 +1479,6 @@ function addModeGuidance(am) {
   return g;
 }
 
-// A detail's label for the worklist. The caption alone is NOT an identity — the stock related-list caption is shared
-// by every detail built on that base schema, so several rows on one page would be indistinguishable. Qualify with
-// the child entity, the same pair the Layout table identifies it by.
-function detailLabel(d) {
-  const base = d.caption || d.detailSchema || d.entity || "detail";
-  return d.caption && d.entity ? `${base} · ${d.entity}` : base;
-}
 
 // Exported for the golden suite. The rendered plan proves the end-to-end path (a real `runMigration` covers the
 // openCard branch), but each add-mode combination needs its own assertion and driving them through a full run
@@ -1444,12 +1489,77 @@ export function attachDetailAddModes(changeSet, detailSchemas) {
     const am = detailSchemas[d.detailSchema]?.addMode;
     if (!am) continue;
     d.addMode = am;
+    // a detail Classic never placed owes no question until the user approves building it
+    if (d.unplaced) continue;
     const label = detailLabel(d);
     // Two independent signals, two plan lines: the add flow, and what the rows of existing records may do. A detail
     // that only removes row actions has no add mechanism, so it gets no add-mechanism row (that row would call a
     // plain add flow "NOT a plain related list" with nothing after it).
     if (hasAddMechanism(am)) changeSet.needsDecision.push(addMechanismDecision(am, label));
     if (hasRowActionSignal(am)) changeSet.needsDecision.push(rowActionsDecision(am, label));
+  }
+}
+
+// The questions a detail's feature inventory leaves for the user. A quick filter that Classic kept in the user's
+// profile stays kept, since `crt.QuickFilter` saves its value per user too: the question recommends that default and
+// names the code only a reset needs. Summaries are an improvement over Classic, never parity. Both are asked, not decided by a builder in a note. The page's own summary
+// bar is recorded on the change set (`summaryBar`) so the plan reads it as data. Exported for the goldens.
+export function attachDetailFeatureDecisions(changeSet) {
+  for (const d of (changeSet.details || [])) {
+    const f = d.features;
+    // the rows still describe an unplaced detail so the approver can judge it; its questions wait for the approval
+    if (!f || d.unplaced) continue;
+    const label = detailLabel(d);
+    for (const q of f.quickFilters.filter((x) => x.persisted)) {
+      changeSet.needsDecision.push({ kind: "detail-filter-persistence", item: `${label} · ${q.attribute}`,
+        reason: `Detail '${label}' keeps its '${q.attribute}' quick filter in the user's profile in Classic, so a user finds it as they left it. \`crt.QuickFilter\` does the same: the platform saves its value per user in the page's schema profile (\`get-component-info crt.QuickFilter\`), so the built filter keeps it with no code. Recommended: keep (platform default) — nothing to build. Only "reset on every visit" needs code, which clears the value the platform saved` });
+    }
+    if (f.summaries) changeSet.needsDecision.push(summariesDecision(`Detail '${label}'`, label));
+    for (const q of detailFeatureQuestions(d)) changeSet.needsDecision.push({ kind: DETAIL_FEATURE_KIND, item: detailFeatureItem(d, q.feature), reason: q.reason });
+  }
+  const bar = pageSummaryBar(changeSet.viewConfigDiff);
+  changeSet.summaryBar = bar;
+  if (bar) changeSet.needsDecision.push(summariesDecision(`The page's summary bar '${bar.container}' (${bar.labels} label${plural(bar.labels)})`, bar.container));
+}
+// Classic shows summaries as a summary module or as labels laid out in a container; the Freedom summary components
+// aggregate and format them, which is more than Classic did, so they are the user's choice unless a directive gave it.
+function summariesDecision(what, item) {
+  return { kind: SUMMARIES_KIND, item,
+    reason: `${what} shows summaries in Classic. \`crt.Summaries\` / \`crt.SummaryItem\` is an improvement over Classic, not parity. Decide: build them as \`crt.Summaries\`, or keep plain labels as Classic had` };
+}
+// A container of the page whose name says summary and that holds labels: the custom summary bar of a Classic page.
+function pageSummaryBar(ops) {
+  const list = ops || [];
+  const isLabel = (o) => (o.values?.type || "").endsWith("Label");
+  const containers = new Set(list.filter((o) => /summar/i.test(o.name || "") && !isLabel(o)).map((o) => o.name));
+  const labels = list.filter((o) => isLabel(o) && (containers.has(o.parentName) || /summar/i.test(o.name || ""))).length;
+  return containers.size && labels ? { container: [...containers][0], labels } : null;
+}
+// A user directive that asks for the summaries COMPONENT settles the question on every page its scope covers: the
+// questions leave ⚠ Confirm and each summary surface records the directive that answered it. Only an explicit request
+// counts — `crt.Summaries` or "summaries component / panel" — and a negation on either side of the word declines it.
+// Any other mention ("keep the summary labels as Classic had", "a summary of changes") leaves the question open.
+const ASKS_FOR_SUMMARIES = /crt\.Summar|\bsummar(?:y|ies)\s{1,3}(?:component|panel)\b/i;
+const SUMMARY_WORD = /summar/gi;
+const NEGATION = /\b(?:no|not|without|instead|never|don't|do not|unwanted)\b/i;
+const NEGATION_REACH = 40;
+function asksForSummaries(directive) {
+  const text = `${directive.quote} ${directive.expectation}`;
+  if (!ASKS_FOR_SUMMARIES.test(text)) return false;
+  return ![...text.matchAll(SUMMARY_WORD)].some((m) => NEGATION.test(text.slice(Math.max(0, m.index - NEGATION_REACH), m.index + NEGATION_REACH)));
+}
+// Each of `results` is one page's `{ changeSet, pageKey }`; every run applies it to its own change set before its rows
+// and spec render, so a folded sub-page answers under its own key. Exported for the goldens.
+export function applySummariesDirective(results, directives) {
+  const asking = (directives || []).filter(asksForSummaries);
+  if (!asking.length) return;
+  for (const r of results.filter((x) => x?.changeSet)) {
+    const d = asking.find((x) => directiveCovers(x, r.pageKey || "main"));
+    if (!d) continue;
+    const cs = r.changeSet;
+    cs.needsDecision = (cs.needsDecision || []).filter((n) => n.kind !== SUMMARIES_KIND);
+    for (const det of (cs.details || []).filter((x) => x.features?.summaries)) det.features.summariesDirective = d.id;
+    if (cs.summaryBar) cs.summaryBar.directive = d.id;
   }
 }
 
@@ -1477,34 +1587,41 @@ function addMechanismDecision(am, label) {
 function rowActionsDecision(am, label) {
   const removed = am.rowActionsRemoved || [];
   const unreadable = am.rowActionsUnreadable || [];
-  const parts = [...removedActionsSentences(removed), ...unreadableOverrideSentences(unreadable, removed.length > 0)];
+  const parts = [...removedActionsSentences(removed, !!am.rowsOpenNothing), ...unreadableOverrideSentences(unreadable, removed.length > 0 || !!am.rowsOpenNothing, !!am.rowsOpenNothing)];
   return { kind: "detail-row-actions", item: label, actions: removed, unreadable,
     reason: `Detail '${label}' ${parts.join(" ")}` };
 }
 
 const plural = (n) => (n > 1 ? "s" : "");
 
-// What the rows must drop for the removed actions, as the sentences of the decision; [] when nothing was removed.
-function removedActionsSentences(removed) {
-  if (!removed.length) return [];
-  const drop = freedomRowActionsToDrop(removed);
+// How a Freedom row opens its record, as the decision's closing clause: on click, or not at all when Classic rows
+// open nothing.
+const openClause = (opensNothing) => (opensNothing
+  ? "set `features.cells.disableLinks: true` and offer no Open row action, since a click on a row opens nothing in Classic (`editRecord` switched off)."
+  : "keep records opening from the list (open-on-click).");
+// What the rows must drop for the removed actions, as the sentences of the decision; [] when nothing changed.
+function removedActionsSentences(removed, opensNothing) {
+  if (!removed.length) return opensNothing ? [`opens nothing on a row click in Classic. Build its list rows so they ${openClause(true)}`] : [];
+  const drop = freedomRowActionsToDrop(removed, opensNothing);
   const build = drop.length
-    ? `Build its list rows WITHOUT the ${drop.join(" and ")} row action${plural(drop.length)}, and keep records opening from the list (open-on-click).`
-    : "Nothing to remove from the Freedom list rows — keep records opening from the list (open-on-click).";
-  const edit = removed.includes("Edit")
+    ? `Build its list rows WITHOUT the ${drop.join(" and ")} row action${plural(drop.length)}, and ${openClause(opensNothing)}`
+    : `Nothing to remove from the Freedom list rows — ${openClause(opensNothing)}`;
+  const edit = removed.includes("Edit") && !opensNothing
     ? ["Classic Edit has no separate Freedom row action, so its removal changes nothing here: records still open on click."]
     : [];
   return [`removes the standard row action${plural(removed.length)} ${removed.join(", ")} in Classic.`, build, ...edit];
 }
 
 // The manual-read request for overrides the scan could not read; [] when every override was read.
-function unreadableOverrideSentences(unreadable, afterRemoved) {
+function unreadableOverrideSentences(unreadable, afterRemoved, opensNothing) {
   if (!unreadable.length) return [];
   const lead = afterRemoved ? "It also overrides" : "overrides";
   const members = unreadable.map((m) => "`" + m + "`").join(", ");
   const subject = unreadable.length > 1 ? "they remove" : "it removes";
+  // with rows that open nothing, the sentence before this one already gave the links-off clause
+  const close = opensNothing ? "." : `, and ${openClause(false)}`;
   return [`${lead} ${members} in a form the engine cannot read, so what ${subject} is UNKNOWN.`,
-    "Read that Classic member: build the list rows without every standard row action (Copy, Delete) it leaves out, and keep records opening from the list (open-on-click)."];
+    `Read that Classic member: build the list rows without every standard row action (Copy, Delete) it leaves out${close}`];
 }
 
 // The mapping-affecting property names, in ONE place. `reportedElsewhere` suppresses a diagnostic on the grounds
@@ -2113,13 +2230,15 @@ function braceBody(text, open) {
 // yields its body with comments and literals blanked (`codeOnly`). Anything else (a reference to another function, an
 // unterminated or over-cap body) is null — UNREADABLE: the callers report it as such rather than read it as either
 // "removes all" or "removes nothing".
-function memberValue(body, start) {
+// `raw` keeps the literals, for a scan that reads the attribute and column names a body passes as strings.
+function memberValue(body, start, { raw = false } = {}) {
   const head = body.slice(start, start + 400);
   if (/^(?:this\.)?(?:Terrasoft\.)?emptyFn\b/.test(head)) return { empty: true, code: "" };
   const fm = /^(?:function\b[^(){}]{0,80})?\([^)]{0,200}\)\s{0,20}\{/.exec(head);
   if (!fm) return null;
   const text = braceBody(body, start + fm[0].length - 1);
-  return text == null ? null : { empty: false, code: codeOnly(text) };
+  if (text == null) return null;
+  return { empty: false, code: raw ? text : codeOnly(text) };
 }
 
 const ALL_ROW_ACTIONS = ROW_ACTION_GETTERS.map(([a]) => a);
@@ -2150,13 +2269,16 @@ function menuRemovedActions(body, spans) {
 // is only `return;` / `return null;` / `return undefined;` (comments aside). An override calling `callParent` returns
 // what the layer below returns, so the next definition up the text decides. `false` with no override (or a stock
 // getter at the bottom of the chain); `null` when an override in the chain cannot be read.
-function getterReturnsNothing(body, getter, spans) {
-  const starts = memberValueStarts(body, getter, spans);
+// `orFalse` also counts a body that is only `return false;`: a tools-menu getter or a visibility member written that way
+// switches its item off as surely as one returning nothing. `starts` lets a caller that already looked the member up
+// skip the second scan.
+function getterReturnsNothing(body, getter, spans, { orFalse = false, starts = memberValueStarts(body, getter, spans) } = {}) {
+  const nothing = orFalse ? /^(?:return(?:null|undefined|false)?;?)?$/ : /^(?:return(?:null|undefined)?;?)?$/;
   for (let k = starts.length - 1; k >= 0 && starts.length - k <= MAX_OVERRIDE_LAYERS; k--) {
     const v = memberValue(body, starts[k]);
     if (!v) return null;
     const code = v.code.replace(/\s/g, "");
-    if (v.empty || /^(?:return(?:null|undefined)?;?)?$/.test(code)) return true;
+    if (v.empty || nothing.test(code)) return true;
     if (!/\bcallParent\b/.test(code)) return false;
   }
   return false;
@@ -2164,8 +2286,7 @@ function getterReturnsNothing(body, getter, spans) {
 
 // The row-action overrides of a detail body: `removed` — the standard row actions it removes, in menu order (Copy,
 // Edit, Delete); `unreadable` — the overridden members whose value the scan cannot read, so what they remove is unknown.
-export function scanRowActions(body) {
-  const spans = literalSpans(body);
+export function scanRowActions(body, spans = literalSpans(body)) {
   const menu = menuRemovedActions(body, spans);
   const removed = new Set(menu.removed);
   const unreadable = menu.unreadable ? ["addRecordOperationsMenuItems"] : [];
@@ -2181,6 +2302,331 @@ export function scanRowActions(body) {
 export const ROW_ACTION_SCAN_FNS = [memberValueStarts, literalSpans, codeOnly, insideSpan, skipLiteral, stringEnd, braceBody,
   memberValue, menuRemovedActions, getterReturnsNothing, scanRowActions];
 
+// ---- THE DETAIL FEATURE INVENTORY ------------------------------------------------------------------------------
+// What users can do with a detail besides reading its columns: its tools menu, quick filters, multi-select, row
+// styling and summaries. Each one is a Classic member of the detail body (the layer union, like the row-action
+// scan), and each one either reaches the plan as a row or is lost without anyone deciding it.
+// The standard tools-menu items of `BaseGridDetailV2`, by the getter that adds each one.
+export const TOOLS_MENU_ITEMS = [["Sort", "getGridSortMenuItem"], ["Column setup", "getGridSettingsMenuItem"],
+  ["Export to Excel", "getExportToExcelFileMenuItem"], ["Import", "getDataImportMenuItem"], ["Switch grid mode", "getSwitchGridModeMenuItem"],
+  ["Access rights", "getRecordRightsSetupMenuItem"], ["Change log", "getRecordChangeLogMenuItem"],
+  ["Change log settings", "getObjectChangeLogSettingsMenuItem"], ["Row colour settings", "getGridColorizeSettingsMenuItem"]];
+// The members that switch a standard tools-menu item off by returning `false`.
+const TOOLS_MENU_VISIBILITY = [["Export to Excel", "getExportToExcelMenuVisibility"], ["Export to Excel", "getExportToFileActionVisibility"],
+  ["Quick filter button", "getShowQuickFilterButton"]];
+const STANDARD_MENU_GETTERS = new Set([...TOOLS_MENU_ITEMS, ...ROW_ACTION_GETTERS].map(([, g]) => g));
+// A call that writes a value to the user's profile. A filter whose toggle reaches one keeps its state between visits.
+const PROFILE_SAVE = /\b(?:saveFiltersToProfile|saveUserProfile|saveProfile\w{0,30}|setProfile\w{0,30}|saveToProfile)\b/g;
+const PROFILE_WINDOW = 600;
+
+// The most-derived override's value: `undefined` when the member is not overridden, `null` when it cannot be read.
+function lastMemberCode(body, name, spans, opts) {
+  const starts = memberValueStarts(body, name, spans);
+  return starts.length ? memberValue(body, starts.at(-1), opts) : undefined;
+}
+// Whether the member is overridden to switch its item off (returns nothing or `false`, through any `callParent` chain).
+function switchedOff(body, name, spans, starts) {
+  return getterReturnsNothing(body, name, spans, { orFalse: true, starts }) === true;
+}
+
+// The tools-menu item that edits every selected row at once.
+export const BULK_EDIT_ITEM = "Edit selected records";
+// The tools-menu deviations from the standard `BaseGridDetailV2` menu: items removed (a getter switched off), items
+// hidden (a visibility member switched off), items an `addToolsButtonMenuItems` override adds, and whether that
+// override could not be read. No deviation at all is the standard menu, kept.
+function toolsMenuDeviations(body, spans) {
+  const removed = TOOLS_MENU_ITEMS.filter(([, g]) => switchedOff(body, g, spans)).map(([item]) => item);
+  const hidden = [...new Set(TOOLS_MENU_VISIBILITY.filter(([, m]) => switchedOff(body, m, spans)).map(([item]) => item))]
+    .filter((item) => !removed.includes(item));
+  const override = lastMemberCode(body, "addToolsButtonMenuItems", spans);
+  const added = override ? [...new Set([...override.code.matchAll(/\bthis\.(get\w{1,60}MenuItem)\s{0,5}\(/g)].map((m) => m[1]))]
+    .filter((g) => !STANDARD_MENU_GETTERS.has(g)) : [];
+  // Group editing ("Edit selected records") comes from a mixin, or from code that rebuilds the item around the
+  // platform's `editSelectedRecords` action (a member named after it, such as `reAddEditSelectedRecordsMenuItem`,
+  // counts too): either one adds the item. The mixin is named in a string (`"Terrasoft.RecordsGroupEditing"`), so
+  // the raw text is read.
+  // one item, one row: a getter named after the action is the same item the bulk-edit entry names
+  const items = offersBulkEdit(body, spans) ? [...added.filter((g) => !/EditSelectedRecords/i.test(g)), BULK_EDIT_ITEM] : added;
+  return { removed, hidden, added: items, unreadable: override === null };
+}
+// Bulk edit is offered when the detail mixes in `RecordsGroupEditing` or names the `editSelectedRecords` action in its
+// code or a binding — never in a comment — and no member named after the action is switched off.
+const BULK_EDIT_NAME = /\b(?:RecordsGroupEditing\b|\w{0,40}[eE]ditSelectedRecords)/;
+const BULK_EDIT_MEMBER = /\b(\w{0,40}[eE]ditSelectedRecords\w{0,40})\s{0,5}:/g;
+function withoutComments(text, spans) {
+  let out = "", from = 0;
+  for (const [open, close] of spans) {
+    if (text[open] !== "/") continue;
+    out += text.slice(from, open) + " ";
+    from = close + 1;
+  }
+  return out + text.slice(from);
+}
+function offersBulkEdit(body, spans) {
+  if (!BULK_EDIT_NAME.test(withoutComments(body, spans))) return false;
+  const members = [...new Set([...codeOnly(body).matchAll(BULK_EDIT_MEMBER)].map((m) => m[1]))];
+  return !members.some((name) => switchedOff(body, name, spans));
+}
+
+// PER-ROW LOCKS: the row actions a detail enables or disables row by row, from the row's own data (an order status, a
+// right). A row-action getter overridden to bind its `Enabled` to an attribute other than the selection state the
+// standard menu binds is one. An `onActiveRowChange` override joins it when it sets one of those bound attributes as
+// the user moves to another row; on its own, or setting anything else, it is no lock. A getter switched off removes
+// the action for every row: that is the `Row actions` row, not a lock. Each lock is `{ action, member }` — the action
+// in the user's words, the Classic member that does it — in a stable order; empty when the detail locks no row.
+const ACTIVE_ROW_HOOK = "onActiveRowChange";
+const ENABLED_BINDING = /\bEnabled\s{0,5}:\s{0,5}\{\s{0,5}bindTo\s{0,5}:\s{0,5}["'](\w{1,80})["']/g;
+const SELECTION_BINDINGS = new Set(["isSingleSelected", "isAnySelected", "isEnabled", "getEditRecordButtonEnabled"]);
+const SETS_ATTRIBUTE = /\bthis\.(?:set\s{0,5}\(\s{0,5}["'](\w{1,80})["']|\$(\w{1,80})\s{0,5}=(?!=))/g;
+function rowLockMembers(body, spans) {
+  const bound = new Map();
+  for (const [action, g] of ROW_ACTION_GETTERS) {
+    if (switchedOff(body, g, spans)) continue;
+    const attrs = [...(lastMemberCode(body, g, spans, { raw: true })?.code || "").matchAll(ENABLED_BINDING)]
+      .map((m) => m[1]).filter((a) => !SELECTION_BINDINGS.has(a));
+    if (attrs.length) bound.set(action, { member: g, attrs });
+  }
+  const locked = [...bound].map(([action, { member }]) => ({ action, member }));
+  const boundAttrs = new Set([...bound.values()].flatMap((b) => b.attrs));
+  const hookSets = [...(lastMemberCode(body, ACTIVE_ROW_HOOK, spans, { raw: true })?.code || "").matchAll(SETS_ATTRIBUTE)].map((m) => m[1] || m[2]);
+  if (hookSets.some((a) => boundAttrs.has(a))) locked.push({ action: "the actions on the selected row", member: ACTIVE_ROW_HOOK });
+  return locked;
+}
+
+// Multi-select as the detail declares it: `off` when `isMultiSelectVisible` is switched off, `conditional` for any
+// other override, `null` for the standard behaviour.
+function multiSelectMode(body, spans) {
+  const starts = memberValueStarts(body, "isMultiSelectVisible", spans);
+  if (!starts.length) return null;
+  return switchedOff(body, "isMultiSelectVisible", spans, starts) ? "off" : "conditional";
+}
+
+// The attribute names a filter body reads: `this.$Name` and `this.get("Name")`.
+const ATTRIBUTE_READ = /this\.\$(\w{1,80})|this\.get\(\s{0,5}["'](\w{1,80})["']\s{0,5}\)/g;
+// The attributes the USER changes: an element of the detail diff named after it or bound to it (its control), or an
+// assignment (`this.$Name = …`, `this.set("Name", …)`) outside the members that run once when the list opens. An
+// attribute set only while the list initialises (the current user's contact, today's date with no control to change
+// it) narrows the list the same way on every visit — a fixed filter. One small pattern per shape, merged.
+const ATTRIBUTE_CONTROLS = [/["']?name["']?\s{0,5}:\s{0,5}["'](\w{1,80})["']/g, /["']?bindTo["']?\s{0,5}:\s{0,5}["'](\w{1,80})["']/g];
+const ATTRIBUTE_ASSIGNMENTS = [/this\.\$(\w{1,80})\s{0,5}=(?!=)/g, /this\.set\(\s{0,5}["'](\w{1,80})["']/g];
+// The spans of every layer's members with these names, as [open, close] offsets.
+function memberSpans(body, names, spans) {
+  const out = [];
+  for (const name of names) {
+    for (const start of memberValueStarts(body, name, spans)) {
+      const fm = /^(?:function\b[^(){}]{0,80})?\([^)]{0,200}\)\s{0,20}\{/.exec(body.slice(start, start + 400));
+      const inner = fm ? braceBody(body, start + fm[0].length - 1) : null;
+      if (inner != null) out.push([start, start + fm[0].length + inner.length]);
+    }
+  }
+  return out;
+}
+// Every layer's `diff` array, as [open, close] offsets: the controls the detail puts on its list. The tools-menu
+// override (`addToolsButtonMenuItems`) builds its items in code, so its spans are a control surface too.
+const MAX_DIFF_LEAD = 80;
+function diffSpans(body, spans) {
+  const out = [];
+  for (const start of memberValueStarts(body, "diff", spans)) {
+    const open = body.indexOf("[", start);
+    const close = open >= 0 && open - start <= MAX_DIFF_LEAD ? matchingBracket(body, open, spans) : -1;
+    if (close > open) out.push([open, close]);
+  }
+  return out;
+}
+function matchingBracket(body, open, spans) {
+  let depth = 0;
+  for (let i = open; i < body.length; i++) {
+    if (insideSpan(spans, i)) continue;
+    if (body[i] === "[") depth++;
+    else if (body[i] === "]" && --depth === 0) return i;
+  }
+  return -1;
+}
+// The attributes a user changes on the list: a control in the detail's own `diff` or tools menu binds to it or is
+// named after it, or a method such a control binds (a button's `click`, a menu item's `Click`) assigns it. A name or `bindTo` anywhere else (a config a
+// method returns, a comment, a string) is no control, and an assignment anywhere else (init, a grid-data load, a
+// sandbox message from the master list) sets the attribute for the user, so its filter is fixed.
+function changedAttributes(body, spans = literalSpans(body)) {
+  const diffs = [...diffSpans(body, spans), ...memberSpans(body, ["addToolsButtonMenuItems"], spans)];
+  const inDiff = (i) => !insideSpan(spans, i) && diffs.some(([a, b]) => i > a && i < b);
+  const controlled = (re) => [...body.matchAll(re)].filter((m) => inDiff(m.index)).map((m) => m[1]);
+  const handlers = memberSpans(body, [...new Set(controlled(ATTRIBUTE_CONTROLS[1]))], spans);
+  const inHandler = (i) => handlers.some(([a, b]) => i >= a && i <= b);
+  return new Set([...ATTRIBUTE_CONTROLS.flatMap(controlled),
+    ...ATTRIBUTE_ASSIGNMENTS.flatMap((re) => [...body.matchAll(re)].filter((m) => inHandler(m.index)).map((m) => m[1]))]);
+}
+
+// The kind of control a quick filter needs, read off the attribute's declared data type.
+function filterKind(body, attr) {
+  const m = new RegExp(String.raw`["']?${reEsc(attr)}["']?\s{0,5}:\s{0,5}\{[^{}]{0,400}?DataValueType\.(\w{1,30})`).exec(body);
+  const type = m ? m[1] : null;
+  if (/^(?:DATE|DATE_TIME|TIME)$/.test(type || "")) return "date";
+  if (type === "BOOLEAN") return "toggle";
+  return "value";
+}
+
+// The windows of text around every profile-saving call, collected once; an attribute named inside one is kept in the
+// user's profile, as in a toggle handler that flips the attribute and then saves the filters.
+function profileWindows(body) {
+  return [...body.matchAll(PROFILE_SAVE)].map((m) => body.slice(Math.max(0, m.index - PROFILE_WINDOW), m.index + PROFILE_WINDOW));
+}
+
+// The column filters a body builds, each with the column, its value expression and its offset. One pattern per call
+// shape: a comparison filter and an IN filter.
+const COMPARISON_FILTER = /ComparisonType\.\w{1,40}\s{0,10},\s{0,10}["'](\w{1,80})["']\s{0,10}(?:,\s{0,10}([^)]{0,200}))?\)/g;
+const IN_FILTER = /createColumnInFilterWithParameters\s{0,10}\(\s{0,10}["'](\w{1,80})["']\s{0,10},\s{0,10}([^)]{0,200})\)/g;
+function columnFilterCalls(code) {
+  return [COMPARISON_FILTER, IN_FILTER].flatMap((re) => [...code.matchAll(re)].map((m) => ({ column: m[1], value: m[2] || "", index: m.index })));
+}
+// The `if (…) { … }` blocks of a body, each with its condition and its span: a filter added inside one whose
+// condition reads an attribute is switched by that attribute, the inline toggle shape.
+const IF_HEAD = /\bif\s{0,5}\(([^{};]{0,300})\)\s{0,5}\{/g;
+function guardedBlocks(code) {
+  const blocks = [];
+  for (const m of code.matchAll(IF_HEAD)) {
+    const open = m.index + m[0].length - 1;
+    const inner = braceBody(code, open);
+    if (inner != null) blocks.push({ cond: m[1], start: open, end: open + inner.length + 1 });
+  }
+  return blocks;
+}
+// Locals that hold an attribute (`var d = this.get("OnDate")`): a filter whose value is the local reads the attribute.
+const ATTRIBUTE_ALIAS = /\b(?:var|let|const)\s{1,5}(\w{1,80})\s{0,5}=\s{0,5}this\.(?:\$(\w{1,80})|get\(\s{0,5}["'](\w{1,80})["']\s{0,5}\))/g;
+// A method `getFilters` calls on the detail itself: the filters it adds belong to `getFilters` too.
+const OWN_CALL = /\bthis\.(\w{1,80})\s{0,5}\(/g;
+const MAX_FILTER_HELPERS = 20;
+const NOT_HELPERS = new Set(["callParent", "get", "set", "getFilters"]);
+
+// ONE reading of the detail's `getFilters`, split into its two halves. QUICK filters: each attribute it reads that a
+// control or a method of the detail changes, with the columns it switches — a filter whose value is the attribute (or
+// a local holding it), or one added inside an `if` on it, directly or through a helper method `getFilters` calls there.
+// FIXED columns: every other column filter of `getFilters` and its helpers. A `getFilters` with no quick filter is all
+// fixed; a mixed one keeps both halves.
+// Every layer's `getFilters` that the most-derived one reaches: each override down the chain while it calls
+// `callParent`, bounded like the row-action scan. `undefined` when no layer overrides it, `null` when one cannot be read.
+function filterChainCode(body, spans) {
+  const starts = memberValueStarts(body, "getFilters", spans);
+  if (!starts.length) return undefined;
+  const codes = [];
+  for (let k = starts.length - 1; k >= 0 && starts.length - k <= MAX_OVERRIDE_LAYERS; k--) {
+    const v = memberValue(body, starts[k], { raw: true });
+    if (!v) return codes.length ? codes.join("\n") : null;
+    codes.push(v.code);
+    if (!/\bcallParent\b/.test(v.code)) break;
+  }
+  return codes.join("\n");
+}
+export function classifyDetailFilters(body, spans = literalSpans(body)) {
+  const code = filterChainCode(body, spans);
+  if (code == null) return { present: code === null, quickFilters: [], fixedColumns: [] };
+  const changed = changedAttributes(body, spans);
+  const attrs = [...new Set([...code.matchAll(ATTRIBUTE_READ)].map((m) => m[1] || m[2]))].filter((a) => changed.has(a));
+  const named = new Map(attrs.map((a) => [a, new RegExp(String.raw`\b${reEsc(a)}\b`)]));
+  const aliases = [...code.matchAll(ATTRIBUTE_ALIAS)].map((m) => ({ local: new RegExp(String.raw`\b${reEsc(m[1])}\b`), attr: m[2] || m[3] }));
+  const reads = (text, a) => named.get(a).test(text) || aliases.some((x) => x.attr === a && x.local.test(text));
+  const blocks = guardedBlocks(code);
+  const guardsAt = (index) => attrs.filter((a) => blocks.some((b) => index > b.start && index < b.end && reads(b.cond, a)));
+  const tied = (value, index) => [...new Set([...attrs.filter((a) => reads(value, a)), ...guardsAt(index)])];
+  const calls = columnFilterCalls(code).map((c) => ({ column: c.column, attrs: tied(c.value, c.index) }));
+  const helperCalls = [...code.matchAll(OWN_CALL)].filter((m) => !NOT_HELPERS.has(m[1])).slice(0, MAX_FILTER_HELPERS);
+  for (const m of helperCalls) {
+    const helper = lastMemberCode(body, m[1], spans, { raw: true });
+    const guards = guardsAt(m.index);
+    for (const c of helper ? columnFilterCalls(helper.code) : []) {
+      calls.push({ column: c.column, attrs: [...new Set([...attrs.filter((a) => named.get(a).test(c.value)), ...guards])] });
+    }
+  }
+  const windows = attrs.length ? profileWindows(body) : [];
+  const quickFilters = attrs.map((attribute) => ({ attribute, kind: filterKind(body, attribute),
+    columns: [...new Set(calls.filter((c) => c.attrs.includes(attribute)).map((c) => c.column))],
+    persisted: windows.some((w) => named.get(attribute).test(w)) }));
+  return { present: true, quickFilters, fixedColumns: [...new Set(calls.filter((c) => !c.attrs.length).map((c) => c.column))] };
+}
+
+// The fixed half of a detail's filters: the columns `classifyDetailFilters` read as fixed. When it read none, a body
+// that still builds column filters (deeper than one helper) names them body-wide — comparison and IN filters alike —
+// less the quick filters' columns, so a fixed filter is never dropped because a quick filter sits beside it.
+const BODY_FILTER_COLUMN = /ComparisonType\.\w{1,40}\s{0,10},\s{0,10}["']([A-Za-z]\w{0,80})["']/g;
+const BODY_IN_FILTER_COLUMN = /createColumnInFilterWithParameters\s{0,10}\(\s{0,10}["']([A-Za-z]\w{0,80})["']/g;
+function fixedFilterSignal(body, filters) {
+  if (!filters.present) return { fixedFilters: false, filterCols: [] };
+  if (filters.fixedColumns.length) return { fixedFilters: true, filterCols: filters.fixedColumns };
+  if (!/createColumn(?:In)?Filter\w{0,40}/.test(body)) return { fixedFilters: false, filterCols: [] };
+  const quickCols = new Set(filters.quickFilters.flatMap((q) => q.columns));
+  const bodyCols = [BODY_FILTER_COLUMN, BODY_IN_FILTER_COLUMN].flatMap((re) => [...body.matchAll(re)].map((m) => m[1]));
+  const rest = [...new Set(bodyCols)].filter((c) => !quickCols.has(c));
+  // with no quick filter every column filter is fixed, named or not; beside one, only the columns no quick filter owns
+  if (!filters.quickFilters.length) return { fixedFilters: true, filterCols: rest };
+  return { fixedFilters: rest.length > 0, filterCols: rest };
+}
+
+// The whole inventory of one detail body. Every key is always present, so a reader never type-checks it. `filters`
+// is the `classifyDetailFilters` result when the caller already has it.
+export function scanDetailFeatures(body, spans = literalSpans(String(body || "")), filters = null) {
+  const text = String(body || "");
+  const styling = lastMemberCode(text, "prepareResponseCollectionItem", spans);
+  // a detail that overrides `getSummaryVisible` to return nothing or `false` shows no summaries
+  const summaries = [...text.matchAll(/\b(?:SummaryModuleV2|getSummaryVisible|getSummaryModuleSandboxId)\b/g)].some((m) => !insideSpan(spans, m.index))
+    && !switchedOff(text, "getSummaryVisible", spans);
+  return {
+    sort: gridSortOf(text, spans),
+    toolsMenu: toolsMenuDeviations(text, spans),
+    quickFilters: (filters || classifyDetailFilters(text, spans)).quickFilters,
+    multiSelect: multiSelectMode(text, spans),
+    rowStyling: !!styling && /\bcustomStyle\b/.test(styling.code),
+    rowLock: rowLockMembers(text, spans),
+    summaries,
+  };
+}
+// The order Classic loads the list in: the column whose `orderDirection` `addGridDataColumns` sets, else the
+// direction `getGridSortDirection` returns with no column. `locked` when `initDetailOptions` turns `IsSortable` off,
+// so the user cannot re-sort. Null when the detail keeps the default order. The members are read raw, for the column
+// and attribute names they pass as strings, so every match inside a comment or a string is dropped.
+const ORDER_DIRECTION_SET = /orderDirection\s{0,5}=\s{0,5}(?:this\.)?(?:Terrasoft\.)?OrderDirection\.(ASC|DESC)\b/g;
+const ORDER_DIRECTION_RETURNED = /return\s{1,5}(?:this\.)?(?:Terrasoft\.)?OrderDirection\.(ASC|DESC)\b/;
+const SORTED_COLUMN = /(?:addColumn|columns\.get)\s{0,5}\(\s{0,5}["'](\w{1,80})["']/g;
+const SORT_LOCKED = /set\s{0,5}\(\s{0,5}["']IsSortable["']\s{0,5},\s{0,5}false\b/g;
+// The receiver just before `.orderDirection`: a column added or fetched in place, or a variable holding one.
+const SORT_RECEIVER = /(?:(?:addColumn|columns\.get)\s{0,5}\(\s{0,5}["'](\w{1,80})["']\s{0,5}\)|\b([A-Za-z_]\w{0,80}))\s{0,5}\.\s{0,5}$/;
+const SORT_RECEIVER_WINDOW = 200;
+const SORT_ASSIGNMENT_WINDOW = 300;
+const codeMatches = (code, re) => {
+  const spans = literalSpans(code);
+  return [...code.matchAll(re)].filter((m) => !insideSpan(spans, m.index));
+};
+// The one column the variable was last assigned before `at` (`var c = esq.addColumn("X")`, or a ternary that fetches
+// or adds the same column), else null.
+function columnOfVariable(code, name, at) {
+  const assigned = codeMatches(code.slice(0, at), new RegExp(String.raw`(?<![.\w$])${name}\s{0,5}=(?!=)`, "g")).at(-1);
+  if (!assigned) return null;
+  const from = assigned.index + assigned[0].length;
+  const rhs = code.slice(from, from + SORT_ASSIGNMENT_WINDOW).split(";")[0];
+  const names = [...new Set(codeMatches(rhs, SORTED_COLUMN).map((m) => m[1]))];
+  return names.length === 1 ? names[0] : null;
+}
+// The column one `orderDirection` assignment sorts, or null when its receiver names no single column.
+function sortedColumnAt(code, at) {
+  const r = SORT_RECEIVER.exec(code.slice(Math.max(0, at - SORT_RECEIVER_WINDOW), at));
+  if (!r) return null;
+  return r[1] || columnOfVariable(code, r[2], at);
+}
+function gridSortOf(text, spans) {
+  if (!text.includes("OrderDirection")) return null;
+  const cols = lastMemberCode(text, "addGridDataColumns", spans, { raw: true });
+  const sets = cols?.code ? codeMatches(cols.code, ORDER_DIRECTION_SET) : [];
+  const returned = sets.length ? null : ORDER_DIRECTION_RETURNED.exec(lastMemberCode(text, "getGridSortDirection", spans)?.code || "");
+  const direction = (sets[0] || returned)?.[1];
+  if (!direction) return null;
+  // two assignments on different columns, or one whose column is not read, name no single column
+  const columns = new Set(sets.map((m) => sortedColumnAt(cols.code, m.index)));
+  const column = columns.size === 1 ? [...columns][0] : null;
+  const options = lastMemberCode(text, "initDetailOptions", spans, { raw: true });
+  return { column, direction: direction.toLowerCase(), locked: codeMatches(options?.code || "", SORT_LOCKED).length > 0 };
+}
+// Every function of the feature scan, for the structural ReDoS golden.
+export const DETAIL_FEATURE_SCAN_FNS = [lastMemberCode, switchedOff, toolsMenuDeviations, multiSelectMode, changedAttributes,
+  filterKind, profileWindows, columnFilterCalls, guardedBlocks, classifyDetailFilters, scanDetailFeatures, fixedFilterSignal, memberSpans, diffSpans, matchingBracket, filterChainCode, gridSortOf, codeMatches, columnOfVariable, sortedColumnAt];
+
 // ADD/EDIT MECHANISM — a detail is often NOT a plain related list: it may ADD via a LOOKUP (pick existing), call a
 // backend SERVICE to link/insert, and/or be an INLINE-EDITABLE grid. These are custom behaviours the Freedom
 // rebuild must reproduce (a request handler that opens the lookup then creates links / calls the service — NOT a
@@ -2192,7 +2638,11 @@ export const ROW_ACTION_SCAN_FNS = [memberValueStarts, literalSpans, codeOnly, i
 // engine-tests/classic-to-freedom/run-mapper.mjs — a wall-clock timing bound on a ~700KB adversarial body
 // ("ReDoS (timing): detectAddMode …") and a timing-independent structural assert that every `[\s\S]` run stays bounded
 // ({0,N}) ("ReDoS (structural) …") — so a future edit reintroducing exponential backtracking fails a test, not prose.
-export function detectAddMode(body) {
+// `scan` carries what `detailSchemaRecord` already computed for the same body (its literal spans and its filter reading),
+// so the body is walked once; a caller with only the text gets both computed here.
+export function detectAddMode(body, scan = {}) {
+  const spans = scan.spans || literalSpans(body);
+  const filters = scan.filters || classifyDetailFilters(body, spans);
   const svcM = /["']serviceName["']\s*:\s*["']([A-Za-z][\w.]*)["']/.exec(body);
   const methM = /["']methodName["']\s*:\s*["']([A-Za-z]\w+)["']/.exec(body);
   const lookup = /\bopenLookup\b|\baddFromLookup\b|\bgetLookupConfig\b|\bopenLookupWithMultiSelect\b|\bopenProductLookupToLink\b/.test(body);
@@ -2208,21 +2658,20 @@ export function detectAddMode(body) {
   const addDisabled = /getAddRecordButtonVisible[\s\S]{0,80}?return\s+false/.test(body)
     || /["']?addRecordButtonVisible["']?\s*:\s*false/.test(body)
     || /["']operation["']\s*:\s*["']remove["'][\s\S]{0,120}?AddTypedRecordButton/.test(body);
-  const rowScan = scanRowActions(body);
+  const rowScan = scanRowActions(body, spans);
   // A CUSTOM grid action (e.g. "attach existing") added via addGridOperationsMenuItems → getButtonMenuItem. Capture
   // the Click handler name — that's the custom add/attach flow the Freedom rebuild must reproduce.
   const customAction = /addGridOperationsMenuItems\s*:/.test(body) && /getButtonMenuItem\s*\(/.test(body);
   const clickM = customAction ? /getButtonMenuItem\s*\(\s*\{[\s\S]{0,200}?Click\s*:\s*\{[^}]*bindTo["']\s*:\s*["'](\w+)["']/.exec(body) : null;
-  // FIXED list filters — a getFilters override adding column filters. Capture the directly-filtered columns
-  // (ComparisonType.<X>, "Col" and createColumnInFilterWithParameters("Col", …)).
-  const fixedFilters = /\bgetFilters\s*:/.test(body) && /createColumn(?:In)?Filter\w*/.test(body);
-  const filterCols = fixedFilters ? [...new Set([
-    ...[...body.matchAll(/ComparisonType\.\w+\s*,\s*["']([A-Za-z]\w+)["']/g)].map((x) => x[1]),
-    ...[...body.matchAll(/createColumnInFilterWithParameters\s*\(\s*["']([A-Za-z]\w+)["']/g)].map((x) => x[1]),
-  ])] : [];
+  // FIXED list filters — the half of a getFilters override the user never changes (`fixedFilterSignal`). The half
+  // driven by an attribute the user changes is a QUICK filter on the feature inventory: reproducing it as a fixed
+  // data-source filter would take the control away from the user.
+  const { fixedFilters, filterCols } = fixedFilterSignal(body, filters);
   const am = { lookup, editableGrid, editableColumns, service: svcM ? svcM[1] : null, method: methM ? methM[1] : null,
     openCardOverridden, addDisabled, customAction, actionMethod: clickM ? clickM[1] : null, fixedFilters, filterCols,
-    rowActionsRemoved: rowScan.removed, rowActionsUnreadable: rowScan.unreadable };
+    rowActionsRemoved: rowScan.removed, rowActionsUnreadable: rowScan.unreadable,
+    // `editRecord` switched off: a click on a row opens nothing
+    rowsOpenNothing: switchedOff(body, "editRecord", spans) };
   return hasAddMechanism(am) || hasRowActionSignal(am) ? am : null;
 }
 
@@ -2257,6 +2706,8 @@ function normalizeBoundary(v) {
 function detailSchemaRecord(e, scanText, p) {
   const eObj = (e && typeof e === "object") ? e : {};
   const body = detailBodySignals(scanText, p);
+  const spans = literalSpans(scanText);
+  const filters = classifyDetailFilters(scanText, spans);
   return {
     entity: eObj.entity || body.entity,
     columns: body.columns,
@@ -2279,7 +2730,8 @@ function detailSchemaRecord(e, scanText, p) {
     // Optional, and only ever supplied: the section that child entity belongs to, for the plan's wording. Never
     // inferred — an invented section name in a sentence the user is asked to approve is worse than no name.
     ownSection: (typeof eObj.ownSection === "string" && eObj.ownSection.trim()) ? eObj.ownSection.trim() : null,
-    addMode: detectAddMode(scanText), // custom add/edit mechanism (lookup / service / grid / add-disabled) across ALL layers, or null
+    addMode: detectAddMode(scanText, { spans, filters }), // custom add/edit mechanism (lookup / service / grid / add-disabled) across ALL layers, or null
+    features: scanDetailFeatures(scanText, spans, filters), // tools menu, quick filters, multi-select, row styling, summaries — across ALL layers
     error: p.error || null,
     astDiagnostics: p.astDiagnostics || [],
   };
@@ -2676,12 +3128,46 @@ function feedPlanObject(h, value, readBody, state, depth) {
 // rewriting its quote, expectation or scope after approval, is a plan the user has not approved. Only those four
 // fields are hashed — who recorded it and the approval entry itself stay out, or approving would move the version it
 // approves. A plan with no record id and no directive hashes exactly as the manifest alone does.
-const PLAN_VERSION_EXCLUDED_KEYS = new Set(["runDiagnostics", "constantsModules"]);
+// The `built-elsewhere` statuses the user's answers carry (`closedRuleAttributes`), shaped as
+// `manifest.deliverableStatus` entries so the rule row, its quote and the entry checks treat them alike.
+const answeredRuleStatuses = (records) => Object.fromEntries(closedRuleAttributes(records)
+  .map(({ key, decision }) => [key, { status: STATUS_BUILT_ELSEWHERE, decision }]));
+// `createdApp` is what create-app made (`packageNameOf` in designspec.mjs): a stand fact recorded after the approval,
+// never a plan choice, so recording it leaves the approved version as it was.
+const PLAN_VERSION_EXCLUDED_KEYS = new Set(["runDiagnostics", "constantsModules", "createdApp"]);
+// What the version reads of a manifest key. A process step's `consent` and a plan question's `answer` are the user's
+// replies to the plan: a consent is given with the approval, an answer before it, and the manifest records each once
+// it is given. Recording one must not move the version the user approves (`withoutStepConsent`, `withoutAnswers`).
+// An undefined value is left out, like an absent key.
+const plannedValue = (k, v) => {
+  if (k === "processPage") return withoutStepConsent(v);
+  return k === "planQuestions" ? withoutAnswers(v) : v;
+};
+// A process step's `consent` is the user's answer to the plan, given in the same answer as the approval and recorded
+// after it, so it stays out like the approval entry: recording it must not move the version it answers.
+function withoutStepConsent(processPage) {
+  if (!processPage || typeof processPage !== "object" || !Array.isArray(processPage.steps)) return processPage;
+  return { ...processPage, steps: processPage.steps.map((st) => {
+    if (!st || typeof st !== "object") return st;
+    return Object.fromEntries(Object.entries(st).filter(([k]) => k !== "consent"));
+  }) };
+}
 // Code-unit order, as the key sort above: a hash input must not depend on the locale.
 const byCodeUnit = (a, b) => (a < b ? -1 : Number(a > b));
-function computePlanVersion(manifest, readBody, recordIds = [], directives = []) {
+// The `earlier-run:<folder>@<key>` ids of the dashboards earlier migrations decided: what those runs decided is part
+// of what the user approves, so a folder whose evidence changes moves the plan version. With no migration folder read
+// (`earlierRuns` undefined) the ids the manifest answered stand in for them. A folded sub-page's run has none: the
+// root's plan is the one approved.
+function earlierRunIds(manifest, signals, { scopeSchema, earlierRuns }) {
+  if (scopeSchema) return [];
+  if (earlierRuns === undefined) return unreadEarlierRunQuestions(manifest.planQuestions).map((q) => q.id);
+  const dashboards = signals?.dashboards?.present ? signals.dashboards.items : [];
+  return earlierRunQuestions(dashboards, earlierRuns).map((q) => q.id);
+}
+function computePlanVersion(manifest, readBody, recordIds = [], directives = [], earlierRuns = []) {
   const h = createHash("sha256");
-  const planned = Object.fromEntries(Object.entries(manifest).filter(([k]) => !PLAN_VERSION_EXCLUDED_KEYS.has(k)));
+  const planned = Object.fromEntries(Object.entries(manifest).filter(([k]) => !PLAN_VERSION_EXCLUDED_KEYS.has(k))
+    .map(([k, v]) => [k, plannedValue(k, v)]).filter(([, v]) => v !== undefined));
   feedPlanVersion(h, planned, null, readBody, { nodes: 0 }, 0);
   if (recordIds.length) {
     h.update("\u0001R");
@@ -2691,6 +3177,10 @@ function computePlanVersion(manifest, readBody, recordIds = [], directives = [])
     h.update("\u0001D");
     feedPlanVersion(h, directives.map(({ id, quote, expectation, scope }) => ({ id, quote, expectation, scope })),
       null, readBody, { nodes: 0 }, 0);
+  }
+  if (earlierRuns.length) {
+    h.update("\u0001E");
+    h.update(JSON.stringify([...earlierRuns].sort(byCodeUnit)));
   }
   return "plan-" + h.digest("hex").slice(0, 12);
 }
@@ -2891,6 +3381,46 @@ function collectParseDiagnostics(schemas, seedTemplate, detailSchemas, profileSc
   ];
 }
 
+// The directives a run applies: the root reads its decision records, a folded run inherits the root's.
+const directivesForRun = (opts) => (opts.scopeSchema ? opts.inheritedDirectives || [] : directivesOf(opts.decisionRecords || []));
+// A pre-configured process page (process-page.mjs): read off the parsed seed chain, never on a nested fold, and
+// recorded on the manifest so `checklistOpts` gives the same answer. Null for any other page.
+function processPageOfRun(manifest, opts, { seedTemplate, schemas, eff }) {
+  if (isNestedFold(opts)) return null;
+  const template = processTemplateOf(seedTemplate.map((l) => l.moduleName));
+  recordProcessTemplate(manifest, template);
+  return processPageInfo({ template, pageName: schemas.at(-1)?.moduleName, items: eff.items, methods: eff.methods, manifest });
+}
+
+// The open questions of a profile (process page, started processes) that keep the plan incomplete.
+const processPageBlockersOf = (profile) => profile?.issues || [];
+// The processes each page of the run starts: this page's own, then every folded sub-page's (child, typed, mini), so the
+// root run sees the whole tree.
+function processStartsOf(schemas, eff, folded) {
+  const own = { from: `page ${schemas.at(-1)?.moduleName || "?"}`, launch: !!eff.processLaunch, names: eff.processNames };
+  return [own, ...folded.flatMap((f) => f.processStarts || [])];
+}
+// The processes the run's pages and its section start (launched-processes.mjs): the root run follows them for the
+// whole tree; a nested fold only reports its own upward.
+function launchedProcessesOfRun(manifest, opts, processStarts, section) {
+  if (isNestedFold(opts)) return null;
+  const sectionStart = { from: "section", launch: !!section?.processLaunch, names: section?.processNames };
+  return launchedProcessesInfo({ sources: [...processStarts, sectionStart], manifest });
+}
+// A process page is opened by its process step: it has no section, so no add-record mini page is folded for it.
+const miniPageNameOf = (processPage, mpDecl, secMpName) => (processPage ? null : resolveMiniPageName(mpDecl, secMpName));
+
+// The questions only the user can answer that the engine raises itself: pages that write data when opened, dashboards
+// whose Classic access rights limit who sees them, dashboards an earlier migration beside this one already decided.
+// `earlierRuns` is undefined when no migration folder was read, and the manifest's recorded answers then stand.
+function derivedPlanQuestions(out, manifest, signals, pageKeys, earlierRuns) {
+  const dashboards = signals?.dashboards?.present ? signals.dashboards.items : [];
+  const dashboardPages = pageKeys.includes(LIST_PAGE_KEY) ? [LIST_PAGE_KEY] : [];
+  const earlier = earlierRuns === undefined ? unreadEarlierRunQuestions(manifest.planQuestions, dashboardPages)
+    : earlierRunQuestions(dashboards, earlierRuns, dashboardPages);
+  return [...dataWritingPages(out).map(dataOnOpenQuestion), ...dashboardRightsQuestions(dashboards, dashboardPages), ...earlier];
+}
+
 export function runMigration(manifest, opts = {}) {
   const baseDir = opts.baseDir || ".";
   const bodyOf = (e) => readSchemaBody(e, baseDir);
@@ -2916,6 +3446,7 @@ export function runMigration(manifest, opts = {}) {
   const sectionChangeSet = sectionChangeSetOf(manifest, opts, sectionEff);
   const sectionScopes = sectionStubScopes(manifest, opts, sectionChangeSet);
   const eff = mergeHierarchy(schemas, { seedTemplate, noParentTemplate: manifest.noParentTemplate === true }); // isMiniPage is consumed downstream (mapToFreedom / renderDesignSpec), NOT by mergeHierarchy — don't pass an inert arg here
+  const processPage = processPageOfRun(manifest, opts, { seedTemplate, schemas, eff });
   // #11(ii)/B2 — parse each supplied detail-schema body to recover its child entity + list columns + add mode.
   const detailSchemas = parseDetailSchemas(manifest, bodyOf);
   // the embedded profile schemas a profile card renders (profiled entity + displayed columns).
@@ -2940,7 +3471,9 @@ export function runMigration(manifest, opts = {}) {
     signals: runSignals,                      // on-stand signals (dcm/…) — run-level answers, inherited by every fold
     requestPrefix: runConventions.conventions?.requestPrefix, // the project's request namespace (projectConventions); the engine default when none is recorded
     ownSignals: plainObject(manifest.signals), // …and THIS bundle's own keys alone, so a child page can tell an answer recorded for ITS entity from the parent's
+    processButtons: processButtonMap(processPage), // a process page's buttons end or keep its step: no generated request handler
     siblingOf: manifest.siblingOf,            // an earlier migration built this page's twin — this bundle's own fact, never inherited by a fold
+    openWrites: manifest.openWrites,          // writes on open the analysis found in code the bundle lacks (a mixin) — this bundle's own fact
     componentAvailable: (t) => carriesComponent(runRegistry, t), // a component newer than the vendored index is built only where the run's registry carries it
     registrySource: runRegistry.source,
     registryUnindexedVersion: runRegistry.unindexedVersion || null, // a pinned platformVersion the vendored index does not know
@@ -2948,6 +3481,11 @@ export function runMigration(manifest, opts = {}) {
     featureStatus: (ids) => withheldFeatureStatus({ ...plainObject(opts.inheritedDeliverableStatus), ...plainObject(manifest.deliverableStatus) }, ids, withheldPageKey(opts)),
   });
   attachDetailAddModes(changeSet, detailSchemas);
+  attachDetailFeatureDecisions(changeSet);
+  // The user's directives answer this page's questions before anything renders: the root reads them from the decision
+  // records, a folded sub-page inherits the root's, and each applies them under its own page key.
+  const runDirectives = directivesForRun(opts);
+  applySummariesDirective([{ changeSet, pageKey: withheldPageKey(opts) }], runDirectives);
   // Fold the step-5.1 answers into the rows BEFORE anything renders, so the generated `⚠ Imperative logic` table
   // carries them. Hand-appending them to the plan's `Adjustments` did not survive a re-run: `--plan --out` rewrites
   // the file, so the only link from a worklist row to the behaviour that describes it was lost on every regenerate.
@@ -3059,7 +3597,7 @@ export function runMigration(manifest, opts = {}) {
   // from THIS run's manifest, and a nested run's manifest is the child bundle — which carries no `targetPackage`.
   // Taking the run-level value from `opts.runTargetPackage` first makes the package gate exist at every depth.
   const runTargetPackage = opts.runTargetPackage != null ? opts.runTargetPackage : manifest.targetPackage;
-  const foldCtx = { visited: new Set([...visited, ...selfKeys]), memo, memoStats, baseDir, behaviourIndexInput, checklistOpts: specOpts, targetPackage: runTargetPackage, signals: runSignals, conventions: runConventions, runRegistry }; // shared fold context for foldSubPage (child/typed/mini)
+  const foldCtx = { visited: new Set([...visited, ...selfKeys]), memo, memoStats, baseDir, behaviourIndexInput, checklistOpts: specOpts, targetPackage: runTargetPackage, signals: runSignals, conventions: runConventions, runRegistry, directives: runDirectives }; // shared fold context for foldSubPage (child/typed/mini)
   foldChildPages(childPages, manifest.childPageSchemas || {}, foldCtx);
   // TYPED-PAGE RECURSION — fold each per-type edit page (bundle in manifest.typedPageSchemas); `bindOnly:true` is
   // the only non-fold escape. An unresolved typed page (no bundle, not bindOnly) is a STRUCTURE issue below.
@@ -3072,9 +3610,12 @@ export function runMigration(manifest, opts = {}) {
   const secMpName = sectionSchemas.map((l) => l.addRecordMiniPage).find((v) => typeof v === "string");
   const secMpExists = !!secMpName || sectionSchemas.some((l) => l.addRecordMiniPage === true);
   const mpDecl = manifest.addRecordMiniPage; // {schema}|"name"|false|undefined
-  const mpName = resolveMiniPageName(mpDecl, secMpName);
+  const mpName = miniPageNameOf(processPage, mpDecl, secMpName);
   const miniPageVerified = mpDecl !== undefined || secMpExists; // explicit {schema}/false, or the section body names one
   const miniPage = foldMiniPage(mpName, mpDecl, manifest.miniPageSchemas || {}, foldCtx);
+  // Each wired child whose Classic edit card stays registered is asked about on THIS page, which holds its list:
+  // after the fold, because whether a child is wired is known only once it is.
+  changeSet.needsDecision = [...(changeSet.needsDecision || []), ...mixedNavigationDecisions(childPages)];
   const miniPageNone = mpDecl === false; // agent verified on-stand: no add mini page
   // The step-5.1 handoff index — assembled once every scope has folded, so a `behaviourIndex` key can be checked
   // against the WHOLE surface before it is reported as matching nothing.
@@ -3204,6 +3745,12 @@ export function runMigration(manifest, opts = {}) {
   // The sub-pages folded into this run (child, typed, mini), each carrying its own run's ids and blockers up — a
   // grandchild's already sit in its child's. The root's plan is the one approved, so it lists the whole tree's.
   const folded = [...(out.childPages || []), ...(out.typedPages || []), out.miniPage].filter(Boolean);
+  out.processPage = withEditableLists(processPage, changeSet.details, manifest);
+  out.processPageBlockers = processPageBlockersOf(processPage);
+  out.processListBlockers = out.processPage?.listIssues || [];
+  out.processStarts = processStartsOf(schemas, eff, folded);
+  out.launchedProcesses = launchedProcessesOfRun(manifest, opts, out.processStarts, section);
+  out.launchedProcessesBlockers = processPageBlockersOf(out.launchedProcesses);
   out.conventionsBlockers = [...new Set([...specOpts.conventionsBlockers, ...ownConventionsBlockers(manifest, opts),
     ...folded.flatMap((f) => f.conventionsBlockers || [])])];
   // The plan's record-id table: the ids the builders port from (mapped change sets, Classic bodies) that a declared
@@ -3222,16 +3769,24 @@ export function runMigration(manifest, opts = {}) {
   // them: a directive changes what the plan builds.
   const decisionRecords = opts.scopeSchema ? [] : (opts.decisionRecords || []);
   out.directives = directivesOf(decisionRecords);
+  // The questions that state a Classic fact: `--verify` holds each to a judge's ruling on its premise.
+  out.premises = premisesOf(decisionRecords);
   // The PLAN VERSION. Set BEFORE `renderPlan` can read it — it takes it off the result.
-  out.planVersion = computePlanVersion(manifest, bodyOf, out.recordIds, out.directives);
+  out.planVersion = computePlanVersion(manifest, bodyOf, out.recordIds, out.directives, earlierRunIds(manifest, specOpts.signals, opts));
   out.translationsMissing = translationsMissing(manifest);
   // The page tree's groups, built once at the root: planning decisions are validated against every deliverable
   // of the whole tree, and the plan's `### Won't do` list is rendered from them. A sub-scope run renders no list.
   const planGroups = opts.scopeSchema ? null : checklistGroups(out, specOpts);
   if (!opts.scopeSchema) {
+    // Rides on the root result too, so a mode that re-derives the groups from `checklistOpts(manifest)` alone (the
+    // cut, `--verify`) closes the same rule attributes the plan did.
+    out.decisionProvenance = specOpts.decisionProvenance;
     out.statusIssues = deliverableStatusIssues(planGroups, specOpts);
     out.noDeliverableIssues = noDeliverableIssues(manifest.decisionsWithoutDeliverable, specOpts);
-    out.provenanceIssues = provenanceIssues(decisionRecords, publishedPageKeys(planGroups));
+    const pageKeys = publishedPageKeys(planGroups);
+    out.provenanceIssues = provenanceIssues(decisionRecords, pageKeys);
+    out.planQuestions = planQuestionsOf({ entries: manifest.planQuestions, opts: specOpts,
+      derived: derivedPlanQuestions(out, manifest, specOpts.signals, pageKeys, opts.earlierRuns) });
   }
   // a SUB-PAGE's design spec (child / mini / typed per-type form) is only ever EMBEDDED into
   // the parent plan, never emitted standalone, so render it `embedded`: no "## Design spec (generated)" header, no
@@ -3252,7 +3807,7 @@ export function runMigration(manifest, opts = {}) {
 // shape is REJECTED at exit 1, not silently degraded, and the message points at the checklist's page keys because that is where
 // the exact page keys come from. `false` = genuinely absent (a hard MISSING); an OMITTED key = not checked
 // (unverified) — so this only checks the entries that ARE present.
-const BUILT_SHAPE = '{ "pages": { "main": { "viewConfig": <get-page bundle.viewConfig>, "packageName": "…", "parentSchemaName": "…", "modelConfig": <get-page bundle.modelConfig — OPTIONAL, and the only way the gate can see a page that has no primary data source and therefore hangs the browser>, "businessRules": <read-page-business-rules result: { count, rules } — the page\'s persisted BusinessRule_* schemas, NOT a page-body grep>, "schemaName": "<page.name — the result report names the page by it>", "handlers": <get-page bundle.handlers — OPTIONAL; handler rows are matched against it>, "viewModelConfig": <get-page bundle.viewModelConfig — OPTIONAL; virtual-attribute rows are matched against its attributes>, "resources": <get-page bundle.resources — OPTIONAL; a built tab caption `#ResourceString(K)#` resolves through it> }, "list": { "viewConfig": <the LIST page, same shape>, "schemaUId": "…" }, "child:<Entity>": false }, "reachability": { "sectionRegistered": { "workplaces": <n counted on the stand>, "names": [...] } — a COUNT, not a flag: a workplace registration only ADDS, so the row closes at exactly 1, "miniPageWired": true, "relatedPage:<Entity>": <get-related-page-addon response, verbatim>, … }, "evidence": { "<id>": {…} }, "judge": { "<id>": { "convincing": true } } }';
+const BUILT_SHAPE = '{ "pages": { "main": { "viewConfig": <get-page bundle.viewConfig>, "packageName": "…", "parentSchemaName": "…", "modelConfig": <get-page bundle.modelConfig — OPTIONAL, and the only way the gate can see a page that has no primary data source and therefore hangs the browser>, "businessRules": <read-page-business-rules result: { count, rules } — the page\'s persisted BusinessRule_* schemas, NOT a page-body grep>, "entityBusinessRules": <read-entity-business-rules result for the object the page shows: { count, rules } — the rules persisted on the OBJECT, which the entity-rules row is matched against>, "schemaName": "<page.name — the result report names the page by it>", "handlers": <get-page bundle.handlers — OPTIONAL; handler rows are matched against it>, "viewModelConfig": <get-page bundle.viewModelConfig — OPTIONAL; virtual-attribute rows are matched against its attributes>, "resources": <get-page bundle.resources — OPTIONAL; a built tab caption `#ResourceString(K)#` resolves through it> }, "list": { "viewConfig": <the LIST page, same shape>, "schemaUId": "…" }, "child:<Entity>": false }, "reachability": { "sectionRegistered": { "workplaces": <n counted on the stand>, "names": [...] } — a COUNT, not a flag: a workplace registration only ADDS, so the row closes at exactly 1, "miniPageWired": true, "relatedPage:<Entity>": <get-related-page-addon response, verbatim>, … }, "evidence": { "<id>": {…} }, "judge": { "<id>": { "convincing": true } } }';
 function validBuiltPageEntry(e) {
   if (e === false) return true; // genuinely absent — a hard MISSING, not a malformed entry
   return !!e && typeof e === "object" && !Array.isArray(e) && e.viewConfig != null;
@@ -3376,6 +3931,26 @@ function valueFlagArg(argv, flag, example, onBad, noun = "a path") {
     onBad(`\`${flag}\` needs ${noun} (e.g. \`${example}\`) — got ${got}; nothing was written`);
   }
   return next;
+}
+// THE PLAN'S `Adjustments` ARE THE AGENT'S, the rest of the file is the engine's. The agent appends that section
+// under the generated plan (findings, and the items decisions cite as `Adjustment N`), and `--plan --out` rewrites
+// the file on every regeneration. The engine never renders a heading of that name, so the section of the file being
+// replaced, from its heading to the end, is carried under the new plan verbatim.
+const ADJUSTMENTS_HEADING = /^#{2,3}[ \t]+Adjustments\b/m;
+export function withCarriedAdjustments(plan, previous) {
+  const at = String(previous || "").search(ADJUSTMENTS_HEADING);
+  if (at < 0 || ADJUSTMENTS_HEADING.test(plan)) return plan;
+  return `${plan.trimEnd()}\n\n${previous.slice(at).trimEnd()}\n`;
+}
+const readTextOr = (file) => { try { return fs.readFileSync(file, "utf8"); } catch { return ""; } };
+// Every value of a flag that may be given more than once, in the order given (`--row`: one `--decide` answers
+// every row it names).
+function valueFlagArgs(argv, flag, example, onBad, noun = "a path") {
+  const values = [];
+  argv.forEach((a, i) => {
+    if (a === flag) values.push(valueFlagArg(argv.slice(i), flag, example, onBad, noun));
+  });
+  return values;
 }
 
 // The stdout note that goes with `--out`. MODE-AWARE, because "incomplete" means two opposite things.
@@ -3861,7 +4436,7 @@ function runTaskMode(result, dir, opts, split = null, splitText = null, startId 
 //
 // IT DOES NOT DISPATCH. It names tasks and prints commands; issuing a token stays with `--start`, which is the
 // one place a clock is opened. That is why it combines with nothing that moves the folder.
-const taskLine = (t) => `step ${Number(t.order)} · ${t.pageKey} · ${t.group}  [${t.id}]`;
+const taskLine = (t) => `step ${stepOf(t)} · ${t.pageKey} · ${t.group}  [${t.id}]`;
 const withheldLine = (w) => {
   const on = (w.tasks || []).map((d) => `${d.id} (\`${d.status}\`)`).join(", ");
   if (w.cause === HOLD_DEPS) return `   · ${taskLine(w.task)} — waits on ${w.tasks.length} task(s): ${on}`;
@@ -3981,9 +4556,8 @@ function runNextMode(result, dir, opts, cmdFor) {
 // path (the CLI, before parsing); the cut folder, the approval of THIS plan version and the dispatch route, together;
 // the folder refresh `--next` would refuse (an uncited decision); and a `--next` answer that exits 2 (a broken
 // dispatch ledger, or a run that cannot move).
-const readTextOr = (file) => { try { return fs.readFileSync(file, "utf8"); } catch { return ""; } };
 // The folder-level preconditions, with the values they read — the renderer reuses them rather than reading again.
-function handoffCauses(result, dir, folder) {
+function handoffCauses(result, dir, folder, opts) {
   const causes = [];
   if (!fs.existsSync(path.join(dir, TASK_INDEX_FILE))) {
     causes.push(`the plan is not sliced — there is no task folder at ${dir} (no ${TASK_INDEX_FILE}). Slice it first`
@@ -4006,7 +4580,7 @@ function handoffCauses(result, dir, folder) {
   // no page work begun): without it every such task is refused, and a queue that still starts the reference cache
   // would hand off a session whose first page `--start` is that refusal.
   const browser = readWorklogBrowser(dir);
-  const owed = fs.existsSync(path.join(dir, TASK_INDEX_FILE)) && browserAnswerOwed(readTaskDir(dir), readTimingsFile(dir).running);
+  const owed = fs.existsSync(path.join(dir, TASK_INDEX_FILE)) && browserAnswerOwed(readMergedTaskDir(dir, result, opts).tasks, readTimingsFile(dir).running);
   if (!browser && owed) {
     causes.push(`worklog.md in ${folder} has no \`Browser:\` line naming one of ${BROWSER_ANSWERS.join(" · ")} (the`
       + " last `Browser:` line is the one read). Ask the browser question first (orchestrate-build.md 7.0b) and write the"
@@ -4021,7 +4595,7 @@ function runHandoffMode(result, dir, opts, ctx) {
   if (gapRefusal) { handoffRefusalFailure = true; return gapRefusal; }
   const tasksDir = path.resolve(dir);
   const folder = path.dirname(tasksDir);
-  const { causes, approvalLine, route, browser } = handoffCauses(result, tasksDir, folder);
+  const { causes, approvalLine, route, browser } = handoffCauses(result, tasksDir, folder, opts);
   if (causes.length) {
     handoffRefusalFailure = true;
     return handoffRefusalHeader(tasksDir) + "\n" + causes.map((c) => `  — ${c}`).join("\n") + "\n";
@@ -4073,18 +4647,18 @@ function runHandoffMode(result, dir, opts, ctx) {
 // not the answer; it is a decision for the user.
 // The two refusals a repair round makes BEFORE it writes anything, shared by `--verify --tasks` and `--route`:
 // both schedule sub-agents, so both answer the same two questions first. Returns the refusal text, or null.
-function repairPreflight(result, dir) {
-  // THE LEDGER IS CHECKED BEFORE MORE WORK IS SCHEDULED AGAINST IT. Read-only: the folder is not re-sliced here,
-  // so this sees the recorded front matter and the clocks exactly as they stand. No repair task is written while
-  // it fails — a repair round adds sub-agents on top of closures nobody was dispatched for, and the rows it would
-  // open cannot be trusted to describe what was actually built.
-  const folder = readTaskDir(dir);
-  // NOT-BUILT IS NOT JUDGED HERE. `readTaskDir` computes a status off the cells alone and never resolves a
-  // residual, so a row whose repair task has closed still reads unrouted on this path — and the refusals below
-  // return before `syncRepairDir` can correct it. The verdict is set once, after that call, off the folder it
-  // wrote; a refusal reports the gate that actually fired and nothing else.
-  const audit = dispatchAudit(folder, dir);
-  if (audit.failing.length) {
+function repairPreflight(result, dir, opts, merged = null) {
+  // THE LEDGER IS CHECKED BEFORE MORE WORK IS SCHEDULED AGAINST IT. Read-only: nothing is written here. No repair
+  // task is written while it fails — a repair round adds sub-agents on top of closures nobody was dispatched for,
+  // and the rows it would open cannot be trusted to describe what was actually built.
+  // THE SAME TASK SET `--tasks` GATES ON (`readMergedTaskDir`), not the raw files: an orphan file the plan does not
+  // derive is nobody's work in this run and is not audited. A set the plan cannot be cut into (an unreadable or
+  // unresolved split) has no merged queue, so its raw files are audited instead: the gate never passes unread.
+  // NOT-BUILT IS NOT JUDGED HERE: the verdict is set once, after `syncRepairDir`, off the folder it wrote; a
+  // refusal reports the gate that actually fired and nothing else.
+  const set = merged || readMergedTaskDir(dir, result, opts);
+  const audit = set.refused ? dispatchAudit(readTaskDir(dir), dir) : set.dispatch;
+  if (audit?.failing.length) {
     dispatchGateFailure = { audit, dir, started: true };
     // The files and their remedies go out ONCE, on stderr with the other ⛔ banners. Stdout carries the verify
     // table the caller presents verbatim, so the same list on both streams is the caller's report read twice.
@@ -4195,7 +4769,7 @@ export function repairRoundLines(res, dir, kind) {
 // routing is a mode and never a file a caller authors.
 function runRouteMode(result, dir, opts) {
   // The read-only preflight (dispatch audit, then plan gaps) answers first, so a gapped plan keeps its own refusal.
-  const refused = repairPreflight(result, dir);
+  const refused = repairPreflight(result, dir, opts);
   if (refused) return refused;
   const unapproved = planApprovalRefusal(result, dir, "repair tasks");
   if (unapproved) { approvalRefusalFailure = true; return unapproved; }
@@ -4227,8 +4801,8 @@ function runRouteMode(result, dir, opts) {
 // Returns `{ note, set, repair }`: the stdout note, the MERGED task set the final report reads (null when the
 // round was refused before it merged anything — the caller then reads the folder read-only), and what the round
 // wrote (null when refused).
-function runRepairMode(result, dir, verifyRes, opts) {
-  const refused = repairPreflight(result, dir);
+function runRepairMode(result, dir, verifyRes, opts, merged = null) {
+  const refused = repairPreflight(result, dir, opts, merged);
   if (refused) return { note: refused, set: null, repair: null };
   let res;
   // Same verdict as the routed round, raised on the same flag: one repair code path reached by two entry commands,
@@ -4273,7 +4847,7 @@ function decideRefusalHelp(res, opts, migrationDir) {
 // Each branch is evaluated ONLY when it is the one taken: `opts.pages` is null whenever the decision was
 // addressed by task or by row, so reading its length up front throws on the two commonest forms.
 function decideTargetLabel(opts) {
-  if (opts.rowRef) return `row ${opts.rowRef.n} of ${opts.rowRef.taskId}`;
+  if (opts.rowRefs?.length) return opts.rowRefs.map((r) => `row ${r.n} of ${r.taskId}`).join(", ");
   if (opts.taskId) return `task ${opts.taskId}`;
   return `${opts.pages.length} page(s): ${opts.pages.join(", ")}`;
 }
@@ -4533,7 +5107,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const toArg = valueFlagArg(argv, TO_FLAG, `${TO_FLAG} ENG-12345`, fail);
   const pagesArg = valueFlagArg(argv, PAGES_FLAG, `${PAGES_FLAG} typed:Service,typed:Product`, fail);
   const taskArg = valueFlagArg(argv, TASK_FLAG, `${TASK_FLAG} <task-id>`, fail);
-  const rowArg = valueFlagArg(argv, ROW_FLAG, `${ROW_FLAG} <task-id>:<n>`, fail);
+  const rowArgs = valueFlagArgs(argv, ROW_FLAG, `${ROW_FLAG} <task-id>:<n>`, fail);
   const decideMode = !!decideArg, revokeMode = !!revokeArg;
   if ((decideMode || revokeMode) && !tasksMode) fail(`\`${decideMode ? DECIDE_FLAG : REVOKE_FLAG}\` only means something with \`${TASKS_FLAG} <dir>\` — it writes into that folder.`);
   if (decideMode && revokeMode) fail(`\`${DECIDE_FLAG}\` and \`${REVOKE_FLAG}\` are opposite operations — run them as separate commands.`);
@@ -4552,13 +5126,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     // Refused at the boundary as well as normalised in `decideCellText`, because the destination ends up inside a
     // markdown table row: a line break would split the row in two and the engine would read the task back broken.
     if (toArg && /[\r\n]/.test(toArg)) fail(`\`${TO_FLAG}\` must be a single line — the destination is written into a \`## Deliverables\` table cell, and a line break splits the row.`);
-    const addressings = [!!pagesArg, !!taskArg, !!rowArg].filter(Boolean).length;
+    const addressings = [!!pagesArg, !!taskArg, rowArgs.length > 0].filter(Boolean).length;
     if (addressings === 0) fail(`\`${DECIDE_FLAG}\` needs one of \`${PAGES_FLAG} <keys>\`, \`${TASK_FLAG} <id>\` or \`${ROW_FLAG} <task-id>:<n>\` — the row addressing this decision covers.`);
     if (addressings > 1) fail(`\`${PAGES_FLAG}\` / \`${TASK_FLAG}\` / \`${ROW_FLAG}\` are three addressings for ONE decision — pick one.`);
   }
   if (revokeMode) {
     if (!/^D\d+$/.test(revokeArg)) fail(`\`${REVOKE_FLAG}\` needs a decision id shaped D<N> (e.g. \`${REVOKE_FLAG} D13\`) — got \`${revokeArg}\`.`);
-    for (const [flag, val] of [[WONT_DO_FLAG, wontDoFlag], [POSTPONED_FLAG, postponedFlag], [TO_FLAG, !!toArg], [PAGES_FLAG, !!pagesArg], [TASK_FLAG, !!taskArg], [ROW_FLAG, !!rowArg]]) {
+    for (const [flag, val] of [[WONT_DO_FLAG, wontDoFlag], [POSTPONED_FLAG, postponedFlag], [TO_FLAG, !!toArg], [PAGES_FLAG, !!pagesArg], [TASK_FLAG, !!taskArg], [ROW_FLAG, rowArgs.length > 0]]) {
       if (val) fail(`\`${flag}\` does not go with \`${REVOKE_FLAG}\` — the subject is the decision, and the engine removes exactly the cells it wrote (named in each task's \`decisions:\` map). No addressing to give.`);
     }
   }
@@ -4617,8 +5191,16 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   let decisionRecords = [];
   try { decisionRecords = decisionsFolder ? readDecisionRecords(decisionsFolder) : []; }
   catch (e) { fail(`cannot read ${path.join(decisionsFolder, "decisions.md")}: ${e.message}`); }
-  const taskOpts = () => ({ ...checklistOpts(manifest), decisions, decisionTexts });
-  try { result = runMigration(manifest, { baseDir: fromFile ? path.dirname(path.resolve(arg)) : process.cwd(), decisions, decisionRecords, decisionsOptional: !planMode && !tasksMode }); }
+  // Every mode re-derives the rows from the same opts: the manifest and the answers decisions.md carries, so the
+  // cut, the read plan and `--verify` close the same rule attributes the plan run did.
+  const runOpts = () => checklistOpts(manifest, { decisionRecords });
+  const taskOpts = () => ({ ...runOpts(), decisions, decisionTexts });
+  // The migration folders beside this one, for the dashboards an earlier run already decided (earlier-runs.mjs). Every
+  // mode reads them when the section has dashboards, so an answered `earlier-run:` question resolves in `--verify` as in
+  // `--plan`; with no migration folder there is nothing to read them beside (`undefined`).
+  let earlierRuns = [];
+  if (manifest.signals?.dashboards?.present) earlierRuns = decisionsFolder ? readEarlierRuns(decisionsFolder) : undefined;
+  try { result = runMigration(manifest, { baseDir: fromFile ? path.dirname(path.resolve(arg)) : process.cwd(), decisions, decisionRecords, earlierRuns, decisionsOptional: !planMode && !tasksMode }); }
   catch (e) { fail(e.message); } // e.g. a schema `file` that does not exist
   // `--plan` ⇒ the whole plan skeleton; `--spec` ⇒ the design spec alone; default ⇒ full JSON.
   let output, verifyIncomplete = false, verifyRes = null, orphanEvidence = [];
@@ -4661,7 +5243,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     let plan;
     let records;
     try {
-      plan = readPlan(result, checklistOpts(manifest));
+      plan = readPlan(result, runOpts());
       writeReadIndex(readsDir, plan);
       // …and the record files for the halves the stand does not hold, merged the way every task-folder mode merges
       // them, so no id is ever retyped and no filed value is lost.
@@ -4750,7 +5332,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       mode: decideModeOf(wontDoFlag, buildFlag), destination: toArg || null,
       pages: pagesArg ? pagesArg.split(",").map((s) => s.trim()).filter(Boolean) : null,
       taskId: taskArg || null,
-      rowRef: rowArg ? (() => { const at = rowArg.lastIndexOf(":"); return at > 0 ? { taskId: rowArg.slice(0, at), n: rowArg.slice(at + 1) } : { taskId: rowArg, n: Number.NaN }; })() : null };
+      rowRefs: rowArgs.length ? rowArgs.map((a) => { const at = a.lastIndexOf(":"); return at > 0 ? { taskId: a.slice(0, at), n: a.slice(at + 1) } : { taskId: a, n: Number.NaN }; }) : null };
     let res;
     try { res = runDecideMode(result, tasksDir, opts); }
     catch (e) { fail(`cannot apply the decision to '${tasksDir}': ${e.message}`); }
@@ -4758,7 +5340,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     output = res.note;
   }
   else if (tasksMode && revokeMode) {
-    const opts = { ...checklistOpts(manifest), decision: revokeArg };
+    const opts = { ...runOpts(), decision: revokeArg };
     let res;
     try { res = runRevokeMode(result, tasksDir, opts); }
     catch (e) { fail(`cannot revoke the decision in '${tasksDir}': ${e.message}`); }
@@ -4768,7 +5350,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   // `--route` writes into a folder that is already cut, and re-slicing it here would be a second opinion on
   // seams the folder froze.
   else if (tasksMode && routeMode) {
-    try { output = runRouteMode(result, tasksDir, checklistOpts(manifest)); }
+    try { output = runRouteMode(result, tasksDir, runOpts()); }
     catch (e) { fail(`cannot write repair tasks to '${tasksDir}': ${e.message}`); }
   }
   else if (tasksMode && !verifyMode) {
@@ -4796,7 +5378,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       // payload is written beside the run so the same gate replays against it offline.
       // The plan the index is diffed against is derived HERE, from the manifest this run verifies — so a read
       // plan cut against an earlier draft cannot pass as this one's.
-      let res; try { res = assembleBuilt(fromDir, readPlan(result, checklistOpts(manifest))); }
+      let res; try { res = assembleBuilt(fromDir, readPlan(result, runOpts())); }
       catch (e) { fail(`cannot compose the payload from '${fromDir}': ${e.message}`); }
       // Built as a statement rather than nested inside the template below (Sonar S4624).
       const why = res.problems.map((x) => x.file + " — " + x.why).join("; ");
@@ -4824,12 +5406,17 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     // `renderVerify` so those rows never become MISSING. When `--verify` runs without `--tasks`, no
     // registry exists — `decidedKeys` stays null and `renderVerify` falls back to the plan walk unchanged.
     let decidedKeys = null;
+    let portedAs = null;
+    let createdModules = [];
     let preMergedSet = null;
     if (tasksMode) {
       try {
-        preMergedSet = readMergedTaskDir(tasksDir, result, checklistOpts(manifest));
-        if (preMergedSet && !preMergedSet.refused) decidedKeys = decidedRowKeys(preMergedSet);
-        else preMergedSet = null;
+        preMergedSet = readMergedTaskDir(tasksDir, result, runOpts());
+        if (preMergedSet && !preMergedSet.refused) {
+          decidedKeys = decidedRowKeys(preMergedSet);
+          portedAs = portedRowSymbols(preMergedSet);
+          createdModules = createdModuleNames(preMergedSet);
+        } else preMergedSet = null;
       } catch { /* folder unreadable — fall back to plan walk; the report leg will name the failure */ }
     }
     // The SAME opts object `--checklist` renders with (checklistOpts): the two must produce the same row set, and
@@ -4856,7 +5443,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       else why = "no --tasks folder — classic-layout EXTRA-field gate NOT applied";
       process.stderr.write(`migrate.mjs: reconcile verify mode = ${why}.\n`);
     }
-    verifyRes = renderVerify(result, { ...checklistOpts(manifest), reconcileMode: verifyMode2 }, built, decidedKeys);
+    verifyRes = renderVerify(result, { ...runOpts(), reconcileMode: verifyMode2, portedAs, createdModules }, built, decidedKeys);
     // The unread-file block goes INTO the artifact, above the table. The table is the only sanctioned report, so
     // a reader holding it must be able to tell a row nobody could read from a row nobody built.
     output = [...problemBanner(readProblems), verifyRes.markdown].join("\n") + "\n";
@@ -4879,14 +5466,14 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       const rep = readProblems.length
         ? { note: `migrate.mjs: ⛔ NO REPAIR TASKS WRITTEN — ${readProblems.length} read(s) could not be used, so the`
             + " open rows do not describe what was built. Re-run those reads and verify again.\n", set: null, repair: null }
-        : runRepairMode(result, tasksDir, verifyRes, { ...checklistOpts(manifest), decisions, decisionTexts });
+        : runRepairMode(result, tasksDir, verifyRes, { ...runOpts(), decisions, decisionTexts }, preMergedSet);
       repairNote = rep.note;
       // A refused round merged nothing — read the folder read-only, so the report still says what it holds.
       // Reuse the AC 12 pre-pass here and ONLY here: this branch is reached when the round wrote nothing
       // (`rep.set` is null), so the folder is byte-identical to what that pass already read. It cannot be
       // reused for the post-round report, because `runRepairMode`/`syncRepairDir` write repair task files
       // between the two and a reused set would render a stale folder.
-      const set = rep.set || preMergedSet || readMergedTaskDir(tasksDir, result, checklistOpts(manifest));
+      const set = rep.set || preMergedSet || readMergedTaskDir(tasksDir, result, runOpts());
       // ONE SET, TWO DOCUMENTS. A round that ran already wrote the index from `rep.set`; a refused one wrote nothing,
       // so the index is re-derived from the same set the report is about to read, or the two disagree on every row
       // recorded since the last `--tasks` run. Not under a PLAN-level gap: that refusal must leave the index as the
@@ -4912,7 +5499,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   // finding 8 — an unfilled `--plan` (required planMeta still `<FILL: …>`) is not approvable. Only in --plan
   // mode: `--spec`/default runs legitimately need no planMeta.
   const planIncomplete = planMode && ((result.planMetaMissing?.length > 0) || (result.signalsMissing?.length > 0) || (result.placementBlockers?.length > 0)
-    || (result.conventionsBlockers?.length > 0));
+    || (result.conventionsBlockers?.length > 0) || (result.processPageBlockers?.length > 0) || (result.processListBlockers?.length > 0) || (result.launchedProcessesBlockers?.length > 0));
   // ⛔ COVERAGE — a schema member with no artifact and no decision. Gated exactly like the other completeness
   // checks: an unaccounted member means the plan claims a coverage it does not have.
   const coverageBad = result.coverage && !result.coverage.complete;
@@ -4924,8 +5511,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   // ⛔ DELIVERABLE STATUS — a planning decision the plan cannot apply, or a marker item that does not stand.
   // A decisions.md entry whose provenance does not stand (a user decision with no quote, a directive with no
   // page to land on) is the same kind of planning input the plan cannot apply.
+  // A plan question nobody has answered yet, or an entry that cannot stand, is the same: the plan is not approvable.
+  const questionGaps = planQuestionGaps(result);
   const statusBad = (result.statusIssues || []).length > 0 || (result.noDeliverableIssues || []).length > 0
-    || (result.provenanceIssues || []).length > 0;
+    || (result.provenanceIssues || []).length > 0 || questionGaps.length > 0;
   const notReady = gateBad || structBad || planIncomplete || coverageBad || listGateBad || statusBad || verifyIncomplete
     || orphanEvidence.length > 0
     || !!dispatchGateFailure || !!partialGateFailure || readProblems.length > 0 || ledgerIncomplete
@@ -4944,7 +5533,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   else if (tasksMode) label = "build tasks";
   if (outFile) {
     // engine WRITES the artifact (Smell #2): the agent presents this file verbatim instead of hand-pasting stdout.
-    try { fs.writeFileSync(outFile, output); }
+    try { fs.writeFileSync(outFile, planMode ? withCarriedAdjustments(output, readTextOr(outFile)) : output); }
     catch (e) { fail(`cannot write --out '${outFile}': ${e.message}`); }
     process.stdout.write(outFileNote(label, outFile, notReady, verifyMode));
   } else {
@@ -4997,6 +5586,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (structBad) process.stderr.write("migrate.mjs: ⛔ STRUCTURE INCOMPLETE — plan not ready. " + result.structure.issues.join(" | ") + "\n");
   if (listGateBad) process.stderr.write("migrate.mjs: ⛔ LIST GATE BLOCKED — the list page is NOT approvable (the form page may still be). " + result.listGate.reasons.join(" | ") + "\n");
   if (coverageBad) process.stderr.write(`migrate.mjs: ⛔ COVERAGE INCOMPLETE — ${result.coverage.issues.length} schema member(s) unaccounted (no Freedom artifact, no decision). ` + result.coverage.issues.slice(0, 5).join(" | ") + (result.coverage.issues.length > 5 ? ` | …and ${result.coverage.issues.length - 5} more (see result.coverage.issues)` : "") + "\n");
+  if (questionGaps.length) {
+    process.stderr.write(`migrate.mjs: ⛔ PLAN QUESTIONS — ${questionGaps.join(" · ")}.`
+      + " Ask the open ones before approval, the independent ones together, then re-run.\n");
+  }
   if (orphanEvidence.length) {
     const named = orphanEvidence.slice(0, 6).map((k) => "`" + k + "`").join(" | ");
     const more = orphanEvidence.length > 6 ? " | …and " + (orphanEvidence.length - 6) + " more (see the table)" : "";
@@ -5042,6 +5635,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (planMode && result.signalsMissing?.length) process.stderr.write("migrate.mjs: ⛔ PLAN INCOMPLETE — on-stand signals not resolved: " + result.signalsMissing.join(", ") + ". Run the on-stand check for each key listed above and add its answer to manifest.signals; the ⛔ banner in the --plan output states the exact query and the required fields per key (some carry more than resolved/present). Then re-run.\n");
   if (planMode && result.placementBlockers?.length) process.stderr.write("migrate.mjs: ⛔ PLAN INCOMPLETE — placement not settled: " + result.placementBlockers.join(" | ") + "\n");
   if (planMode && result.conventionsBlockers?.length) process.stderr.write("migrate.mjs: ⛔ PLAN INCOMPLETE — project conventions not settled: " + result.conventionsBlockers.join(" | ") + "\n");
+  if (planMode && result.processPageBlockers?.length) process.stderr.write("migrate.mjs: ⛔ PLAN INCOMPLETE — process steps not recorded: " + result.processPageBlockers.join(" | ") + "\n");
+  if (planMode && result.processListBlockers?.length) process.stderr.write("migrate.mjs: ⛔ PLAN INCOMPLETE — list edits not saved: " + result.processListBlockers.join(" | ") + "\n");
+  if (planMode && result.launchedProcessesBlockers?.length) process.stderr.write("migrate.mjs: ⛔ PLAN INCOMPLETE — started processes not followed: " + result.launchedProcessesBlockers.join(" | ") + "\n");
   // WHAT THIS RUN DID NOT CHECK — advisory, on the same stream and in the same voice as the other ℹ notes, so it
   // cannot land inside the verify table the caller presents verbatim. Without a task folder the verify gate reads
   // the built pages and nothing about who built them.

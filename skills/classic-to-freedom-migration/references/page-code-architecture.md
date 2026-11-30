@@ -18,19 +18,54 @@ functions by what each does.
 
 Several handlers on the same `crt.*` request are legal and all of them run, as a chain in the order the
 schema lists them. Give each feature its own handler; never merge a second feature into an existing one.
-The chain has one rule: **every handler calls `next`**, unless it deliberately replaces the platform
-behaviour. A handler that skips `next` silently skips every handler after it.
+The chain has one rule: **every handler takes `next`, calls `next?.handle(request)` and returns its
+result**. That holds for a custom request too (`<prefix>.<Name>Request`, a button's `clicked`): another
+handler for the same request — a replacing schema, a later feature — runs only when this one passes it on.
+A handler that skips `next`, or calls it and drops its result, silently ends the chain for every handler
+after it and for whoever fired the request. One shape is not a dropped result: an explicit `return` reached before
+`next?.handle(request)` runs, on a path the plan stops on purpose (`if (childPage) { return
+openChildPage(request, childPage); } return next?.handle(request);`). A `return` reached after the call has run
+must still give its result.
+
+A handler ends the chain only when the plan says so: a decision that names the handler and why it
+replaces the platform behaviour (for example a save that must not reach the platform save). Each page
+handler that ends the chain has its own `--verify` row, `[code-quality] handler-without-next` followed by
+its request. Without the decision that row stays open; the decision (`--decide D<N>`) closes that
+handler's row only, so another handler that drops `next` still opens a row of its own.
 
 ## 3. The logic lives in a client module
 
-- Behaviour and helpers live in the page's client-unit module, `<SchemaPrefix><Page>Module`, in the page's
-  package, imported through `SCHEMA_DEPS` / `SCHEMA_ARGS` as `shared-client-logic` says. The module is
+- **Every page that has handlers has its own module**, named `<PageSchema>Module` (the page's schema name plus
+  `Module`, e.g. `UsrOrder_FormPageModule`), in the page's package, imported through `SCHEMA_DEPS` /
+  `SCHEMA_ARGS` as `shared-client-logic` says. A page that also uses a shared module still gets its own; its
+  handlers call its own module, never the same calls another page makes. The module is
   part of the page artifact (`build-task-execution.md` → `writesTo:`).
 - **Never in the page factory body** (between `function(...) {` and `return {`): a Designer save deletes it.
-- Before writing a function, look for one that does it in the module and in the project's helper modules
-  (the task file's `## Project conventions`). One function, called from every place that needs it.
+- **What the run's pages share lives in one module.** A record id, a status, a helper or a wrapper that two
+  pages need goes into one shared module (or the project's constants and helper modules, the task file's
+  `## Project conventions`) and is imported, never declared again. Look there before writing a function; a call a
+  module function already wraps is made through it.
+- **A helper or a constant two modules use lives in the shared module.** Code that does what another module's code
+  does with another value (another entity, path, column or page name) is the same code: make that value a
+  parameter, keep one function in the shared module, and call it from both. A constant two modules declare, under
+  the same name or another one (`DATA_VALUE_TYPE_GUID = 0`, `HISTORY_DATA_SOURCE` and `NOTE_HISTORY_DATA_SOURCE` both
+  `"DocumentLogDS"`, the same attribute list as an array and as a `Set`), is declared once there and imported.
+- **A repeat finding is fixed by sharing, never by rewording.** When the code map reports code or a value that
+  repeats another module's, move it into the shared module (the differing value made a parameter) and call or
+  import it from both places. Writing the copy another way until the check stops matching (inlining it, reading the
+  data another way, renaming the constant) does not fix it, and the judge rejects a record that relies on it. When
+  the code you would have to change belongs to another page's artifact, leave the finding open and say in
+  `## Notes` which shared function both should call.
+- **Export only what a page or another module calls.** An export nobody imports is removed. A module you create
+  is named in your task's `## Notes` as `Module created: <ModuleSchemaName>`: `--verify` checks the exports of a
+  page's own module and of the modules this run created, never of one an earlier run created (pages outside this
+  run may use it).
 - The module keeps no page context in module-level variables: the handler passes `request.$context` (and
   `request.scopes` when the function fires requests) on each call.
+- `node engine/codemap.mjs <page file> --modules .clio-pages` shows what the run's modules already hold, and
+  flags code and constants that repeat across modules, including a copy that differs only in its values or its
+  names, and exports of a page's own module that nothing uses (the whole run's verify also checks the modules
+  this run created).
 
 ## 4. Custom requests only for what the page fires
 
@@ -46,6 +81,64 @@ function call in a custom request to give it a name.
   model, not loaded with a second request.
 - A list is scoped through `dependencies` or a declarative filter on its data source, not by filtering
   rows in a handler.
+- **A total comes from the server.** A sum, a count, a minimum or a maximum over records is ONE aggregate
+  query (ESQ aggregation, `get-guidance esq`), never a loop that pages through the rows and adds them up in
+  the browser — that reads every row on every call and grows with the data. A total is recalculated when a
+  record it counts really changes (an item saved, deleted or (de)activated), not on every list load,
+  paging or page open. `--verify` reports a paged loop as `[code-quality] paged-read-loop`.
+
+## 6. A write reports its outcome, and the user sees a failure
+
+A module function that writes data — an insert, an update, a delete, a system setting, a counter, a
+process start — returns a result its caller checks: `true`/`false`, or `{ success, … }` with what failed.
+The caller (the handler, or the module function the handler calls) checks it, and a failure reaches the
+USER: a dialog or a notification with a localizable message, never only `console.error`, never a silent
+`return null`.
+
+- **Every step that can fail is reported.** When the main write succeeds and a later step fails — a log
+  line, a recalculated total, a reload — the user is told what was not updated ("Posted, but the contract
+  amount was not recalculated"). A step that fails silently leaves stale data that looks correct.
+- **A generated value is never left empty in silence.** When a number, a code or a counter cannot be
+  assigned, the user is told and the field shows that it has no value yet. Write the counter back only
+  after the new value is computed and can be shown, so a failure does not consume a number nobody sees.
+- **A bulk action counts its failures.** An action over selected records (close, deactivate, delete)
+  goes on past a failed record, counts the records that failed and, when any did, tells the user how many
+  of how many ("2 of 5 contracts were not closed"); then it reloads the list once.
+- `--verify` reports a `catch` that only logs (or is empty) as `[code-quality] catch-log-only`, and a write
+  function whose failure result a caller ignores (`await recalculate(…);` as a bare statement when
+  `recalculate` returns `null` on a failure) as `[code-quality] unchecked-write-result`, in the page's
+  code and in the client modules it imports (the call and the function it calls in one source).
+
+```js
+// Incorrect — the failure stays in the console; the caller ignores the result.
+async function closeContracts(ids) {
+  for (const id of ids) {
+    try { await model.update({ Status: CLOSED }, [{ type: "primaryColumnValue", value: id }]); }
+    catch (e) { console.error(e); }
+  }
+}
+// …
+await recalculateContractAmount(sdk, contractId);
+
+// Correct — the function returns its outcome, the caller tells the user.
+async function closeContracts(ids) {
+  let failed = 0;
+  for (const id of ids) {
+    try { await model.update({ Status: CLOSED }, [{ type: "primaryColumnValue", value: id }]); }
+    catch (e) { failed++; }
+  }
+  return { total: ids.length, failed };
+}
+// …
+const { total, failed } = await closeContracts(ids);
+if (failed) await showMessage(request, formatTemplate(await $context.UsrCloseFailedText, [failed, total]));
+if ((await recalculateContractAmount(sdk, contractId)) == null) {
+  await showMessage(request, await $context.UsrAmountNotRecalculatedText);
+}
+```
+
+`showMessage` and `formatTemplate` are the page module's own helpers, not platform APIs; the texts are
+localizable resource strings.
 
 ## Example
 

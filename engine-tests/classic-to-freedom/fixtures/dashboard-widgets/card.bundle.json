@@ -1,0 +1,241 @@
+{
+  "name": "UsrSubscription_FormPage",
+  "modelConfig": {
+    "dataSources": {
+      "PDS": { "type": "crt.EntityDataSource", "config": { "entitySchemaName": "UsrSubscription" } }
+    }
+  },
+  "viewModelConfig": {
+    "attributes": {
+      "LicensesWithTokensMetric_Data": {},
+      "ActiveLicensesMetric_Data": {},
+      "LimitsBySourceChart_Data": {}
+    }
+  },
+  "handlers": "[]",
+  "validators": "{}",
+  "converters": "{}",
+  "viewConfig": [
+    {
+      "type": "crt.TabContainer",
+      "name": "UsageLimitsDashboardTab",
+      "caption": "#ResourceString(UsageLimitsDashboardTab_caption)#",
+      "items": [
+        {
+          "type": "crt.IndicatorWidget",
+          "name": "LicensesWithTokensMetric",
+          "config": {
+            "title": "#ResourceString(LicensesWithTokensMetric_title)#",
+            "data": {
+              "providing": {
+                "attribute": "LicensesWithTokensMetric_Data",
+                "schemaName": "UsrProductInSubscription",
+                "filters": {
+                  "filter": {
+                    "items": {
+                      "f0": {
+                        "filterType": 4,
+                        "comparisonType": 3,
+                        "isEnabled": true,
+                        "dataValueType": 10,
+                        "referenceSchemaName": "UsrSubscription",
+                        "leftExpression": { "expressionType": 0, "columnPath": "UsrSubscription" },
+                        "rightExpressions": [
+                          {
+                            "expressionType": 2,
+                            "parameter": {
+                              "dataValueType": 10,
+                              "value": {
+                                "Number": "S-000417",
+                                "Id": "0b5f2c1e-7d4a-4c3b-9e21-6a8f0d3c7b54",
+                                "value": "0b5f2c1e-7d4a-4c3b-9e21-6a8f0d3c7b54",
+                                "displayValue": "S-000417"
+                              }
+                            }
+                          }
+                        ]
+                      },
+                      "f1": {
+                        "filterType": 5,
+                        "comparisonType": 15,
+                        "isEnabled": true,
+                        "isAggregative": true,
+                        "dataValueType": 4,
+                        "leftExpression": { "expressionType": 0, "columnPath": "UsrProduct.[UsrLimitInProduct:UsrProduct].Id" },
+                        "subFilters": {
+                          "items": {
+                            "f0": {
+                              "filterType": 4,
+                              "comparisonType": 3,
+                              "isEnabled": true,
+                              "dataValueType": 10,
+                              "referenceSchemaName": "UsrSubscriptionLimit",
+                              "leftExpression": { "expressionType": 0, "columnPath": "UsrSubscriptionLimit" },
+                              "rightExpressions": [
+                                {
+                                  "expressionType": 2,
+                                  "parameter": {
+                                    "dataValueType": 10,
+                                    "value": {
+                                      "Name": "Total tokens",
+                                      "Id": "4e9a7d21-3c5b-4f60-8a1d-2b7c9e0f6a13",
+                                      "value": "4e9a7d21-3c5b-4f60-8a1d-2b7c9e0f6a13",
+                                      "displayValue": "Total tokens"
+                                    }
+                                  }
+                                }
+                              ]
+                            }
+                          },
+                          "logicalOperation": 0,
+                          "isEnabled": true,
+                          "filterType": 6,
+                          "rootSchemaName": "UsrLimitInProduct"
+                        }
+                      }
+                    },
+                    "logicalOperation": 0,
+                    "isEnabled": true,
+                    "filterType": 6,
+                    "rootSchemaName": "UsrProductInSubscription"
+                  },
+                  "filterAttributes": []
+                },
+                "dependencies": [{ "attributePath": "UsrSubscription", "relationPath": "PDS.Id" }]
+              }
+            }
+          }
+        },
+        {
+          "type": "crt.IndicatorWidget",
+          "name": "ActiveLicensesMetric",
+          "config": {
+            "title": "#ResourceString(ActiveLicensesMetric_title)#",
+            "data": {
+              "providing": {
+                "attribute": "ActiveLicensesMetric_Data",
+                "schemaName": "UsrProductInSubscription",
+                "filters": {
+                  "filter": {
+                    "items": {
+                      "f0": {
+                        "filterType": 4,
+                        "comparisonType": 3,
+                        "isEnabled": true,
+                        "dataValueType": 10,
+                        "referenceSchemaName": "UsrLicenseStatus",
+                        "leftExpression": { "expressionType": 0, "columnPath": "UsrStatus" },
+                        "rightExpressions": [
+                          {
+                            "expressionType": 2,
+                            "parameter": {
+                              "dataValueType": 10,
+                              "value": {
+                                "Name": "Active",
+                                "Id": "9c3e1b7a-5d2f-4a86-b0e4-71f8a2c6d935",
+                                "value": "9c3e1b7a-5d2f-4a86-b0e4-71f8a2c6d935",
+                                "displayValue": "Active"
+                              }
+                            }
+                          }
+                        ]
+                      }
+                    },
+                    "logicalOperation": 0,
+                    "isEnabled": true,
+                    "filterType": 6,
+                    "rootSchemaName": "UsrProductInSubscription"
+                  },
+                  "filterAttributes": []
+                },
+                "dependencies": [{ "attributePath": "UsrSubscription", "relationPath": "PDS.Id" }]
+              }
+            }
+          }
+        },
+        {
+          "type": "crt.ChartWidget",
+          "name": "LimitsBySourceChart",
+          "config": {
+            "series": [
+              {
+                "data": {
+                  "providing": {
+                    "attribute": "LimitsBySourceChart_Data",
+                    "schemaName": "UsrSubscriptionLimitUsage",
+                    "filters": {
+                      "filter": {
+                        "items": {
+                          "f0": {
+                            "filterType": 1,
+                            "comparisonType": 3,
+                            "isEnabled": true,
+                            "dataValueType": 10,
+                            "leftExpression": { "expressionType": 0, "columnPath": "UsrSubscription" },
+                            "rightExpression": {
+                              "expressionType": 2,
+                              "parameter": { "dataValueType": 10, "value": "0b5f2c1e-7d4a-4c3b-9e21-6a8f0d3c7b54" }
+                            }
+                          }
+                        },
+                        "logicalOperation": 0,
+                        "isEnabled": true,
+                        "filterType": 6,
+                        "rootSchemaName": "UsrSubscriptionLimitUsage"
+                      },
+                      "filterAttributes": []
+                    },
+                    "dependencies": [{ "attributePath": "UsrSubscription", "relationPath": "PDS.Id" }]
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          "type": "crt.IndicatorWidget",
+          "name": "PaidAppsShareMetric",
+          "config": {
+            "data": {
+              "providing": {
+                "attribute": "PaidAppsShareMetric_Data",
+                "expressionSchema": {
+                  "typeName": "Terrasoft.Core.ExpressionEngine.Schema.ExpressionSchema",
+                  "uId": "5c1f6a2e-3b7d-4e8a-9f10-2a4b6c8d0e11",
+                  "name": "PaidAppsShareMetric_Data",
+                  "expressionVariables": [
+                    {
+                      "uId": "5c1f6a2e-3b7d-4e8a-9f10-2a4b6c8d0e12",
+                      "name": "PaidAppsShareMetricA",
+                      "config": { "uId": "5c1f6a2e-3b7d-4e8a-9f10-2a4b6c8d0e13", "name": "VariableConfig", "value": "UsrSubscription" }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "type": "crt.ListWidget",
+          "name": "PartnerAppsList",
+          "config": {
+            "columns": [
+              { "id": "8dc41780-0000-4000-8000-000000000001", "code": "Name", "caption": "Name" },
+              { "id": "8dc41780-0000-4000-8000-000000000002", "code": "UsrAccount", "caption": "Account" }
+            ]
+          }
+        },
+        {
+          "type": "crt.ListWidget",
+          "name": "PartnerAppsByAccountList",
+          "config": {
+            "columns": [
+              { "id": "8dc41780-0000-4000-8000-000000000002", "code": "UsrAccount", "caption": "Account" },
+              { "id": "d1a7c3f0-62b4-4e9d-8f15-3a0b7e6c2d48", "code": "UsrArr", "caption": "ARR" }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

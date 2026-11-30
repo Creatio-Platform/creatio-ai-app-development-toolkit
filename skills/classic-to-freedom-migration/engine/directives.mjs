@@ -8,6 +8,14 @@
 //   - Asked: <the question the answer replies to>
 //   - Scope: run | <pageKey>[, <pageKey>…]
 //   - Expectation: <one statement a judge can check on the built page>
+//   - Closes: `<pageKey>#business-rule:<Attribute>`[, …]   (an answer only: the rule attributes the user accepted as
+//     built another way after the plan was approved — see `closedRuleAttributes`)
+//   - Plan question: missed | build-only — <what the build learned>   (an answer given after the plan was approved:
+//     whether discovery could have asked it before approval — see `questionsAfterApproval`)
+//   - Approves: `entity-rule:<Entity>.<Attribute>`[, …]   (an answer only: an entity rule the plan did not list that the
+//     user accepted on the object, which reaches every page of it — see `approvedEntityRules`)
+//   - Classic source: <the Classic read a statement of the question rests on: a `reads/` file, a schema and member,
+//     a `customizations-*` section>   (required when `Asked:` states a fact about the Classic page — see `premisesOf`)
 //
 // A `directive` is an instruction the user gave without being asked ("use the Summaries component"). An `answer`
 // is the user's reply to a question the orchestrator asked, including a reply outside the offered options. Both
@@ -47,8 +55,10 @@ export function parseDirectiveRowId(deliverableId) {
 }
 
 // The provenance field each label maps to. Labels are matched case-insensitively, so `Decided By:` and
-// `decided by:` are the same field; any other `- Label:` line under the heading (Decision, Rationale, Approved by,
-// Plan version, Affects) is the entry's own prose and is not read here.
+// `decided by:` are the same field. `Decision:` is no provenance field: its text is kept on the record as
+// `decision`, to tell what an orchestrator's choice changes (see `rightsIssues`). Any other `- Label:` line under the
+// heading (Rationale, Approved by, Plan version, Affects) is the entry's own prose and is not read here.
+const DECISION_LABEL = "decision";
 const FIELD_OF = new Map([
   ["kind", "kind"],
   ["decided by", "decidedBy"],
@@ -56,6 +66,10 @@ const FIELD_OF = new Map([
   ["asked", "asked"],
   ["scope", "scope"],
   ["expectation", "expectation"],
+  ["closes", "closes"],
+  ["plan question", "planQuestion"],
+  ["approves", "approves"],
+  ["classic source", "classicSource"],
 ]);
 // The `## D<N> — <title>` heading grammar, shared with the decision-title reader in report.mjs so both read the same
 // entries and the same titles.
@@ -85,7 +99,8 @@ function unwrapQuote(v) {
   const closing = CLOSING_MARKS.get(v[0]);
   return v.length >= 2 && closing?.includes(v.at(-1)) ? v.slice(1, -1).trim() : v;
 }
-function stripTicks(s) {
+function stripTicks(raw) {
+  const s = String(raw).trim();
   let from = 0;
   let to = s.length;
   while (from < to && s[from] === "`") from++;
@@ -103,40 +118,119 @@ export function headingTitle(raw) {
   return String(raw || "").replace(/^[\s—–:.-]+/, "").trim();
 }
 
-// Every `## D<N>` heading entry as `{ id, title, fields }`, in file order. A later heading for the same id
-// replaces the earlier one, the way the decision titles are read. Only heading entries carry provenance: a table
-// row or a plain line has no place for the field lines.
-export function parseDecisionRecords(text) {
-  const byId = new Map();
-  let cur = null;
+// The non-empty value of an `Approved by:` or `Plan version:` line, with or without a list marker, as
+// `["approved by" | "plan version", value]`; null for any other line.
+const APPROVAL_LABELS = new Set(["approved by", "plan version"]);
+function approvalField(line) {
+  const s = line.trimStart();
+  const f = fieldLine(s.startsWith("- ") || s.startsWith("* ") ? s : `- ${s}`);
+  const label = f?.label.toLowerCase();
+  return APPROVAL_LABELS.has(label) && f.value !== "" ? label : null;
+}
+// THE DECISION LOG: every `## D<N>` heading entry as `{ id, title, fields, afterApproval }`, in file order, and
+// whether the plan's approval is recorded (`approved`). A later heading for the same id replaces the earlier one, the
+// way the decision titles are read. Only heading entries carry provenance: a table row or a plain line has no place
+// for the field lines. The approval is the entry that holds both a non-empty `Approved by:` and a `Plan version:`,
+// the rule the build gate applies; `afterApproval` marks an entry that follows the first one.
+export function parseDecisionLog(text) {
+  const log = { byId: new Map(), cur: null, approved: false, entry: new Set() };   // `entry`: the current entry's approval fields
   for (const line of String(text || "").split(/\r?\n/)) {
-    const h = DECISION_HEADING.exec(line);
-    if (h) {
-      cur = { id: `D${h[1]}`, title: headingTitle(h[2]), fields: {} };
-      byId.delete(cur.id);
-      byId.set(cur.id, cur);
-      continue;
-    }
-    if (ANY_HEADING.test(line)) { cur = null; continue; }
-    if (!cur) continue;
-    const f = fieldLine(line);
-    const field = f && FIELD_OF.get(f.label.toLowerCase());
-    if (field && !(field in cur.fields)) cur.fields[field] = cleanValue(field, f.value);
+    if (ANY_HEADING.test(line)) openEntry(log, DECISION_HEADING.exec(line));
+    else readEntryLine(log, line);
   }
-  return [...byId.values()];
+  closeEntry(log);
+  return { records: [...log.byId.values()], approved: log.approved };
+}
+// The entry ends: it was the approval when it held both approval fields.
+function closeEntry(log) {
+  if (log.entry.size === APPROVAL_LABELS.size) log.approved = true;
+  log.entry = new Set();
+}
+// A heading opens an entry; a `D<N>` heading opens a decision record. A later heading for the same id amends the
+// entry, which was decided where it was first recorded.
+function openEntry(log, h) {
+  closeEntry(log);
+  if (!h) { log.cur = null; return; }
+  const id = `D${h[1]}`;
+  const first = log.byId.get(id);
+  log.cur = { id, title: headingTitle(h[2]), fields: {}, afterApproval: first ? first.afterApproval : log.approved };
+  log.byId.delete(id);
+  log.byId.set(id, log.cur);
+}
+function readEntryLine(log, line) {
+  const approval = approvalField(line);
+  if (approval) log.entry.add(approval);
+  if (!log.cur) return;
+  const f = fieldLine(line);
+  if (f?.label.toLowerCase() === DECISION_LABEL && log.cur.decision === undefined) log.cur.decision = f.value;
+  const field = f && FIELD_OF.get(f.label.toLowerCase());
+  if (field && !(field in log.cur.fields)) log.cur.fields[field] = cleanValue(field, f.value);
+}
+export const parseDecisionRecords = (text) => parseDecisionLog(text).records;
+
+// THE QUESTIONS ASKED AFTER THE PLAN WAS APPROVED. Every `Kind: answer` entry that follows the approval is a question
+// the build stopped on. Its `Plan question:` line says whether discovery could have asked it before approval:
+// `missed` (it could) or `build-only` with what the build learned that discovery could not (a platform limit met
+// while saving, a fact only the built page shows). An answer without the line is counted as missed, so an
+// unclassified question never hides the gap. `log` is `parseDecisionLog`'s result. `planAnswers` are the D<N> the
+// plan's questions name as their answers (`manifest.planQuestions`): those were asked as plan questions, wherever
+// the log records them.
+//   → `{ approved, questions: [{ id, title, planQuestion, reason }], missed: [ids] }`
+const PLAN_QUESTION_MISSED = "missed";
+export const PLAN_QUESTION_BUILD_ONLY = "build-only";
+export function questionsAfterApproval({ records = [], approved = false } = {}, planAnswers = []) {
+  const asPlan = new Set(planAnswers);
+  const questions = records.filter((r) => r.afterApproval && r.fields.kind === KIND_ANSWER && !asPlan.has(r.id))
+    .map((r) => ({ id: r.id, title: r.title, ...planQuestionValue(r.fields.planQuestion) }));
+  return { approved, questions, missed: questions.filter((q) => q.planQuestion !== PLAN_QUESTION_BUILD_ONLY).map((q) => q.id) };
+}
+// `build-only — <reason>` → `{ planQuestion: "build-only", reason }`; no line → `planQuestion: null` (counted missed).
+// Read by hand, word then separator, so a long value costs one pass.
+const REASON_SEPARATORS = "—–:-";
+function planQuestionValue(raw) {
+  const s = stripTicks(String(raw || ""));
+  const word = /^[a-z-]+/i.exec(s);
+  if (!word) return { planQuestion: null, reason: "" };
+  const rest = stripTicks(s.slice(word[0].length));
+  let i = 0;
+  while (i < rest.length && REASON_SEPARATORS.includes(rest[i])) i++;
+  return { planQuestion: word[0].toLowerCase(), reason: rest.slice(i).trim() };
+}
+// A `Plan question:` line that does not classify the answer: an unknown value, or `build-only` with no reason.
+function planQuestionIssues(r) {
+  if (blank(r.fields?.planQuestion)) return [];
+  const { planQuestion, reason } = planQuestionValue(r.fields.planQuestion);
+  if (planQuestion !== PLAN_QUESTION_MISSED && planQuestion !== PLAN_QUESTION_BUILD_ONLY) {
+    return [`\`Plan question: ${r.fields.planQuestion}\` is not \`${PLAN_QUESTION_MISSED}\` or \`${PLAN_QUESTION_BUILD_ONLY} — <what the build learned>\``];
+  }
+  if (planQuestion === PLAN_QUESTION_BUILD_ONLY && !reason) {
+    return [`\`Plan question: ${PLAN_QUESTION_BUILD_ONLY}\` needs the reason — what the build learned that discovery could not`];
+  }
+  return [];
 }
 
-// The records of `<migrationDir>/decisions.md`; none when the file is absent. Any other read failure is thrown: a
+// The log of `<migrationDir>/decisions.md`; an empty one when the file is absent. Any other read failure is thrown: a
 // decisions.md that exists but cannot be read would otherwise drop every directive in it without a word.
-export function readDecisionRecords(migrationDir) {
+export function readDecisionLog(migrationDir) {
   let text;
   try {
     text = fs.readFileSync(path.join(migrationDir, "decisions.md"), "utf8");
   } catch (e) {
-    if (e?.code === "ENOENT") return [];
+    if (e?.code === "ENOENT") return { records: [], approved: false };
     throw e;
   }
-  return parseDecisionRecords(text);
+  return parseDecisionLog(text);
+}
+export const readDecisionRecords = (migrationDir) => readDecisionLog(migrationDir).records;
+
+// What keeps a `D<N>` a manifest entry names from resolving, or null: not shaped `D<N>`, no decisions.md read (none
+// is required in a mode that sets `decisionsOptional`), or an id decisions.md does not hold. `decisions` is the id →
+// title Map of decisions.md.
+export const DECISION_ID = /^D\d+$/;
+export function decisionRefProblem(d, { decisions, decisionsOptional }) {
+  if (typeof d !== "string" || !DECISION_ID.test(d)) return "is not a D<N>";
+  if (!decisions) return decisionsOptional ? null : "cannot be resolved: no decisions.md was read — plan with `--out` into the migration folder that holds decisions.md";
+  return decisions.has(d) ? null : "does not resolve to an entry in decisions.md";
 }
 
 // `Scope: main, typed:Product` → ["main", "typed:Product"]. Commas separate keys; backticks around a key are
@@ -164,6 +258,75 @@ export function directivesOf(records) {
 export const directiveCovers = (directive, pageKey) =>
   directive.scope.includes(RUN_SCOPE) || directive.scope.includes(pageKey);
 
+// THE RULE ATTRIBUTES A USER'S ANSWER CLOSES, as `[{ key, decision }]`. A business rule the user accepts mid-build as
+// built another way is an answer given after the approval: recording it in `manifest.deliverableStatus` would move
+// the plan version and send the whole plan back for re-approval over one accepted row. The `Closes:` line of the
+// answer carries the same address instead, and decisions.md is outside the plan version. Only a business-rule
+// address is read here, and only from an entry the user decided in their own words: the other statuses drop or
+// re-open a deliverable, which is a planning choice the approved plan has to show.
+const RULE_ATTRIBUTE_KEY = /^[^#\s]+#business-rule:[^\s#]+$/;
+// THE OBJECT-WIDE CHANGES A USER'S ANSWER APPROVES (`Approves:`). Each reaches every page of its object, so it stands
+// only on the user's own answer naming it: `entity-rule:<Entity>.<Attribute>` for an entity rule the plan did not
+// list (`--verify` flags every other rule it reads on the object), `mixed-navigation:<Entity>` for keeping the
+// object's Classic edit card while its related list opens the rebuilt page.
+const OBJECT_WIDE_APPROVAL = /^(?:entity-rule:[A-Za-z_]\w*\.[A-Za-z_]\w*|mixed-navigation:[A-Za-z_]\w*)$/;
+const closesFromUser = (f) => f?.kind === KIND_ANSWER && f.decidedBy === DECIDED_BY_USER && !blank(f.quote);
+// The address lines a user's answer may carry, each with the shape its addresses must have.
+const ANSWER_LINES = [
+  { field: "closes", label: "Closes:", acts: "closes a rule", re: RULE_ATTRIBUTE_KEY,
+    shape: "a business-rule attribute (`<pageKey>#business-rule:<Attribute>`)" },
+  { field: "approves", label: "Approves:", acts: "approves an object-wide change", re: OBJECT_WIDE_APPROVAL,
+    shape: "an object-wide change (`entity-rule:<Entity>.<Attribute>` or `mixed-navigation:<Entity>`)" },
+];
+// The well-formed addresses of one line across the user's own answers, as `[{ key, decision }]`, in file order.
+function userAnswerKeys(records, field, re) {
+  return (records || []).filter((r) => closesFromUser(r.fields))
+    .flatMap((r) => scopeKeys(r.fields[field]).filter((k) => re.test(k)).map((key) => ({ key, decision: r.id })));
+}
+export function closedRuleAttributes(records) {
+  return userAnswerKeys(records, "closes", RULE_ATTRIBUTE_KEY);
+}
+// `{ "<address>": "D<N>" }` for every address a user's answer approves; the first answer approving one counts.
+export function approvedObjectWide(records) {
+  const out = {};
+  for (const { key, decision } of userAnswerKeys(records, "approves", OBJECT_WIDE_APPROVAL)) {
+    if (!Object.hasOwn(out, key)) out[key] = decision;
+  }
+  return out;
+}
+// The ids of the entries that are the user's own answers — the only decisions that can approve an object-wide change.
+export function userAnswerIds(records) {
+  return new Set((records || []).filter((r) => closesFromUser(r.fields)).map((r) => r.id));
+}
+// An address line that addresses nothing is named, never dropped: on an entry that is not the user's own answer,
+// and for each address of the wrong shape.
+function answerLineIssues(r) {
+  return ANSWER_LINES.flatMap(({ field, label, acts, re, shape }) => {
+    const keys = scopeKeys(r.fields?.[field]);
+    if (!keys.length) return [];
+    if (!closesFromUser(r.fields)) {
+      return [`\`${label}\` ${acts} only on the user's own answer — \`Kind: ${KIND_ANSWER}\`, \`Decided by: ${DECIDED_BY_USER}\` and a \`Quote:\``];
+    }
+    return keys.filter((k) => !re.test(k)).map((k) => `\`${label}\` names \`${k}\`, which is not ${shape}`);
+  });
+}
+// Who decided each entry, and in what words: `{ D<N>: { decidedBy, quote } }` for the entries that carry either
+// line, as a plain object so it rides on a run result the way the directives do. An entry without provenance is
+// absent, which reads as "not the user's own words".
+export function provenanceById(records) {
+  const out = {};
+  for (const r of records || []) {
+    const f = r.fields || {};
+    if (!blank(f.decidedBy) || !blank(f.quote)) out[r.id] = { decidedBy: f.decidedBy || "", quote: f.quote || "" };
+  }
+  return out;
+}
+// The user's own decision `id`: `Decided by: user` with the quote of their words, or null.
+export function userDecision(provenance, id) {
+  const p = provenance && Object.hasOwn(provenance, id) ? provenance[id] : null;
+  return p?.decidedBy === DECIDED_BY_USER && !blank(p.quote) ? p : null;
+}
+
 // The entries the orchestrator decided on its own. The final report lists them, so the user sees every choice
 // that was made without asking them.
 export function orchestratorDecisions(records) {
@@ -171,7 +334,7 @@ export function orchestratorDecisions(records) {
     .map((r) => ({ id: r.id, title: r.title }));
 }
 
-const blank = (v) => typeof v !== "string" || v.trim() === "";
+export const blank = (v) => typeof v !== "string" || v.trim() === "";
 // Does the entry use the provenance format at all? An older entry may carry a free-text `Decided by:` (a person's
 // name) and nothing else; it is a plain decision, and its value is not checked against `user` / `orchestrator`.
 const usesProvenance = (f) => ["kind", "quote", "asked", "scope", "expectation"].some((k) => !blank(f[k]));
@@ -217,9 +380,75 @@ function directiveIssues(r, pageKeys) {
   return out;
 }
 
+// DECISION PREMISES. A question that tells the user what the Classic page does ("these fields are not on the card,
+// in Classic either") steers the answer: a false statement there closes a feature the user never knowingly gave up.
+// So a question that states a Classic fact names the Classic read it rests on (`Classic source:`), and a judge who
+// did not ask it reads that source and rules on the statement (`judge["premise:D<N>"]`). The statement is found by
+// the word "Classic" in the question, in the languages the questions are asked in.
+const STATES_CLASSIC_FACT = /\bclassic\b|класичн|классическ|klasyczn/i;
+export const premiseId = (id) => `premise:${id}`;
+const statesClassicFact = (f) => STATES_CLASSIC_FACT.test(f?.asked || "");
+// The entries whose question states a Classic fact, each with the question and the source it cites.
+export function premisesOf(records) {
+  return (records || []).filter((r) => statesClassicFact(r.fields))
+    .map((r) => ({ id: r.id, title: r.title, asked: r.fields.asked, source: r.fields.classicSource || "" }));
+}
+function premiseIssues(r) {
+  if (!statesClassicFact(r.fields) || !blank(r.fields.classicSource)) return [];
+  return ["`Asked:` states a fact about the Classic page, so it needs `Classic source:` — the Classic read the statement"
+    + " comes from (a `reads/` file, a schema and member, a `customizations-*` section); a judge checks the statement against it"];
+}
+
+// WHO MAY SEE IT IS THE USER'S CALL. Access rights decide who sees a dashboard, a list or a record; dropping or
+// changing them on the way to Freedom shows data to people Classic kept it from. The orchestrator may not make that
+// choice on its own, also not when the user delegated "the minor points": an entry the orchestrator decided whose
+// title or decision drops or changes who may see something is a problem until the user answers it (a plan question
+// of kind `access-rights`, recorded as their own answer). An entry that only mentions rights ("relies on the object's
+// record rights; nothing changes") is no change.
+const SPEAKS_OF_RIGHTS = [
+  /\b(?:access|read|view|record|dashboard)[- ]rights?\b/i,
+  /\bpermissions? to (?:see|view|read)\b/i,
+  /\baudience\b/i,
+  /прав[аио]? доступ|uprawnie\S* dost|prawa dost/i,
+];
+// "no" / "without", then at most "any" and a "per-…" word, then an optional kind of right, then the rights:
+// "no per-dashboard access rights", "without any rights" — never "no new rights", where another word comes between.
+const NEGATIONS = new Set(["no", "without"]);
+const RIGHT_KINDS = new Set(["access", "read", "view", "record", "dashboard"]);
+const RIGHT_WORDS = new Set(["right", "rights", "permission", "permissions"]);
+function deniesRights(text) {
+  const words = text.toLowerCase().split(/[^a-z-]+/);
+  return words.some((w, i) => NEGATIONS.has(w) && rightsFollow(words, i + 1));
+}
+function rightsFollow(words, at) {
+  let i = at;
+  if (words[i] === "any") i++;
+  if (words[i]?.startsWith("per-")) i++;
+  if (RIGHT_KINDS.has(words[i])) i++;
+  return RIGHT_WORDS.has(words[i]);
+}
+// The wording of a change: "no" / "without" right before the rights it drops ("no per-dashboard access rights", not
+// "no new rights are needed"), a word that drops or widens shortly before what it drops, or the audience made everyone.
+const CHANGES_RIGHTS = [
+  { test: deniesRights },
+  /\b(?:lose|loses|lost)\b[^.;\n]{0,40}(?:rights?|permissions?|audience)/i,
+  /\b(?:drop|remov|ignor|loosen|widen)\w*\b[^.;\n]{0,40}(?:rights?|permissions?|audience)/i,
+  /\b(?:visible|shown|available) to (?:all|everyone|every user|anyone)\b/i,
+  /\beveryone (?:who|that) can open\b/i,
+  /без прав|bez uprawnie/i,
+];
+function rightsIssues(r) {
+  const f = r.fields;
+  const text = `${r.title}\n${r.decision || ""}`;
+  if (f.decidedBy !== DECIDED_BY_ORCHESTRATOR || !SPEAKS_OF_RIGHTS.some((re) => re.test(text)) || !CHANGES_RIGHTS.some((re) => re.test(text))) return [];
+  return ["is the orchestrator's choice about access rights — who may see or change something is the user's to decide:"
+    + " ask it (a plan question of kind `access-rights`) and record their answer with `Decided by: user` and the `Quote:` of their words"];
+}
+
 // Every provenance problem as `{ key, problem }`, keyed by the entry's D<N>. `pageKeys` is the list of page keys
 // the plan publishes; without it a directive's scope is checked for presence only.
 export function provenanceIssues(records, pageKeys = null) {
-  return (records || []).flatMap((r) => [...fieldIssues(r), ...userWordsIssues(r), ...directiveIssues(r, pageKeys)]
+  return (records || []).flatMap((r) => [...fieldIssues(r), ...userWordsIssues(r), ...directiveIssues(r, pageKeys), ...answerLineIssues(r),
+    ...planQuestionIssues(r), ...premiseIssues(r), ...rightsIssues(r)]
     .map((problem) => ({ key: r.id, problem })));
 }

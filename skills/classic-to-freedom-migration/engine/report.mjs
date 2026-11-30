@@ -27,9 +27,10 @@
 // folder's decisions.md / plan.md; writes nothing.
 import fs from "node:fs";
 import path from "node:path";
-import { esc, planGaps } from "./designspec.mjs";
-import { readDecisionRecords, orchestratorDecisions, DECISION_HEADING, headingTitle } from "./directives.mjs";
-import { unreadableLedger, notBuiltOpenItems, assertedBoundaryRows, statusMark, ARTIFACT_REFS, writesPage, readWorklogBrowserAnswer, browserAnswerOf,
+import { esc, planGaps, dataWritingPages, pageTitleOf } from "./designspec.mjs";
+import { readDecisionLog, orchestratorDecisions, DECISION_HEADING, headingTitle, questionsAfterApproval, PLAN_QUESTION_BUILD_ONLY, approvedObjectWide, userAnswerIds } from "./directives.mjs";
+import { unreadableLedger, notBuiltOpenItems, assertedBoundaryRows, statusMark, ARTIFACT_REFS, notesMarker, notesMarkers, writesPage, readWorklogBrowserAnswer, browserAnswerOf,
+  worklogFieldValues, addModeChecks, keptCounters, STAND_DATA_FIELD, STAND_DATA_MARKER,
   S_DONE, S_NOT_APPLICABLE, S_WONT_DO, S_POSTPONED, S_PARTIAL, S_IN_PROGRESS, S_TODO, S_BLOCKED, REFUSED_UNREADABLE,
   O_BUILT, O_NOT_BUILT, O_NOT_APPLICABLE, O_WONT_DO, O_POSTPONED } from "./tasks.mjs";
 
@@ -46,8 +47,10 @@ const labelKey = (s) => String(s || "").replaceAll("ˋ", "`").replace(/\s+/g, " 
 // line; both are read verbatim. The FALLBACK is honest, not clever: the sentence(s) of the row's own notes block
 // that talk about a decision, trimmed — and when there is nothing to find, the report says the agent did not
 // state the question, which is itself the finding.
-export const DECISION_MARKER = /^[\s*>-]*Decision needed \(row (\d+)\)[\s:*]*([^\s:*].*)$/i;
-export const CHECK_MARKER = /^[\s*>-]*Check on stand \(row (\d+)\)[\s:*]*([^\s:*].*)$/i;
+export const DECISION_MARKER = notesMarker("Decision needed");
+export const CHECK_MARKER = notesMarker("Check on stand");
+// The FIRST line of each row: the report quotes one sentence per row.
+const markers = (notes, re) => new Map([...notesMarkers(notes, re)].map(([n, values]) => [n, values[0]]));
 // `Browser checks: N — <what each check answered>`, the line every page-writing task writes under `## Notes`. The
 // number decides the verdict; the prose is not judged, only quoted beside each exercised page in the result report,
 // so a person reads what the builder says each check answered instead of trusting a typed number. null when the
@@ -56,31 +59,46 @@ export const CHECK_MARKER = /^[\s*>-]*Check on stand \(row (\d+)\)[\s:*]*([^\s:*
 // inline code are prose about the line, such as the brief's own example, and never set the count. Of the field
 // lines the LAST wins, so a builder corrects its count by writing the line again.
 const BROWSER_CHECKS = /^[\s*-]*Browser checks[\s:*]*(\d+)/i;
+// `Page saved: no` — the task saved nothing to its page's body (it recorded outcomes, read the stand, or changed a
+// client module only), so the page stands as the previous save left it. Read like the count: a field line, the
+// last one wins.
+const PAGE_SAVED = /^[\s*-]*Page saved[\s:*]*(yes|no)\b/i;
 const FENCE = /^\s*(`{3,}|~{3,})/;
-function browserChecksLine(notes) {
+// The LAST field line of `notes` matching `re` outside a fenced block, as `{ m, line }`; null when none does.
+function lastNotesLine(notes, re) {
   let found = null;
   let fence = null;
   for (const line of String(notes || "").split(/\r?\n/)) {
     const f = FENCE.exec(line);
     if (f) {
       if (!fence) fence = f[1];
-      else if (f[1][0] === fence[0] && f[1].length >= fence.length) fence = null;
+      else if (f[1].startsWith(fence)) fence = null;
       continue;
     }
-    const m = fence ? null : BROWSER_CHECKS.exec(line);
-    if (m) found = { n: Number(m[1]), text: line.slice(m[0].length).trim().replace(/^[—–-]+/, "").trim() };
+    const m = fence ? null : re.exec(line);
+    if (m) found = { m, line };
   }
   return found;
 }
+function browserChecksLine(notes) {
+  const found = lastNotesLine(notes, BROWSER_CHECKS);
+  if (!found) return null;
+  return { n: Number(found.m[1]), text: found.line.slice(found.m[0].length).trim().replace(/^[—–-]+/, "").trim() };
+}
 export const browserChecksOf = (notes) => browserChecksLine(notes)?.n ?? null;
+// Whether the task saved its page's body. Only an explicit `Page saved: no` says it did not: a task that does not
+// say so is taken to have saved, so a missing line can only ask for a check, never excuse one.
+export const savedPage = (notes) => lastNotesLine(notes, PAGE_SAVED)?.m[1].toLowerCase() !== "no";
 // The cap a task's browser checks are held to: the second only confirms a fix the first one found.
 const BROWSER_CHECK_CAP = 2;
 // A task that saved something on its page: closed `done`, or `partial` with part of it built. One closed
 // `wont-do` / `not-applicable` saved nothing, and a `postponed` one has not built yet, so neither owes a check.
 const BUILT_STATUSES = new Set([S_DONE, S_PARTIAL]);
 // WHICH BUILT PAGES A BROWSER CHECK EXERCISED. A page is the artifact its page-writing tasks write; it is exercised
-// when the LAST of them that built something, in queue order, reports a check: a page cut into chunks or repaired
-// later is opened as it finally stands, not as an earlier chunk left it. A run can be complete and still have pages
+// when a check was made after its LAST SAVE — the last of those tasks, in queue order, that built something and
+// saved the page body: a page cut into chunks or repaired later is opened as it finally stands, not as an earlier
+// chunk left it. A later task that saved nothing (`Page saved: no`) leaves the page as that save left it, so the
+// check made after the save still stands, and a check the later task made itself counts too. A run can be complete and still have pages
 // nobody opened after their last save, and those pages are what a person has to check by hand. Under
 // `Browser: none` the user declined the check for the run, so no built page counts as exercised whatever its notes
 // say. A page the recorded tool cannot open (a list page under `Browser: page-smoke` with no browser surface) is
@@ -95,8 +113,14 @@ function browserExercise(tasks, declined = false) {
     const n = line?.n ?? 0;
     if (n > BROWSER_CHECK_CAP) capBreaches.push({ task: t, n });
     const page = pages.get(t.writesTo) || { writesTo: t.writesTo, pageKey: t.pageKey, exercised: false, tasks: [] };
-    page.exercised = n > 0 && !declined;
-    page.evidence = { task: t, n, text: line?.text || "", reported: !!line };
+    // A save starts the page over; a task that saved nothing can only add a check to the page as it stands. The
+    // page's first task always speaks for it, saved or not, so its evidence is never empty.
+    const firstTask = !page.evidence;
+    const addsCheck = n > 0 && !page.exercised;
+    if (savedPage(t.notes) || firstTask || addsCheck) {
+      page.exercised = n > 0 && !declined;
+      page.evidence = { task: t, n, text: line?.text || "", reported: !!line };
+    }
     page.tasks.push(t);
     pages.set(t.writesTo, page);
   }
@@ -144,7 +168,8 @@ function exercisedLines(exercised, pageName) {
 // Under `Browser: none` the intro says the user declined the check, because a page whose task did report one is
 // listed here too and "no build task opened them" would be false for it.
 function unexercisedLines(unexercised, pageName, { line, unread }) {
-  const recorded = line ? `\`${esc(line)}\`` : `none — ${unread ? "`worklog.md` could not be read" : "`worklog.md` has no `Browser:` line"}`;
+  const noAnswer = unread ? "`worklog.md` could not be read" : "`worklog.md` has no `Browser:` line";
+  const recorded = line ? `\`${esc(line)}\`` : `none — ${noAnswer}`;
   const intro = browserAnswerOf(line) === "none"
     ? "The user declined the browser check for this run, so no built page counts as exercised, including any a build"
       + " task did report a check for: a declined run is a conscious opt-out, and a person opens each page on the"
@@ -176,13 +201,46 @@ function capBreachLines(capBreaches) {
       + " save-check-fix loop. Read these tasks' notes for what each check answered.", "",
     ...capBreaches.map((b) => `- [${cell(b.task.group || b.task.id)}](${enc(b.task.file)}) \`${esc(b.task.id)}\`: ${b.n} checks`)];
 }
-function markers(notes, re) {
-  const out = new Map();
-  for (const line of String(notes || "").split(/\r?\n/)) {
-    const m = re.exec(line);
-    if (m && !out.has(Number(m[1]))) out.set(Number(m[1]), m[2].trim());
-  }
-  return out;
+// STAND DATA THE RUN CHANGED. A browser check is not read-only on every page: a page that assigns the
+// next number when it opens consumes a counter, and a `click` that saves creates a record. A builder records each
+// change as the `Stand data changed (row N):` marker of its `## Notes`, the orchestrator as a `Stand data changed:`
+// line of `worklog.md`, beside the `Add-mode check:` lines of the consent it recorded. Every reader of those lines is
+// in tasks.mjs, beside the one that writes the task files that teach them, so the two cannot drift apart.
+// Nothing for a run with no data-writing page and no recorded change, so an ordinary report reads as before.
+// `worklog` is the text `readWorklogBrowserAnswer` already read, so the file is read once per report.
+// A marker value without the bold that closed its line (`**Stand data changed (row 4): x**`), stripped by a loop:
+// a `\*+$` pattern backtracks on a long run of stars.
+function withoutClosingBold(value) {
+  let s = value.trimEnd();
+  while (s.endsWith("*")) s = s.slice(0, -1).trimEnd();
+  return s;
+}
+function standDataSection(result, tasks, { text: worklog = "", unread = null }, pageName) {
+  const changes = [...worklogFieldValues(worklog, STAND_DATA_FIELD).map((text) => ({ text, where: "`worklog.md`" })),
+    ...tasks.flatMap((t) => [...notesMarkers(t.notes, STAND_DATA_MARKER)].flatMap(([n, values]) => values.map((v) => ({
+      text: withoutClosingBold(v), where: `[${cell(t.group || t.id)}](${enc(t.file)}), row ${n}` }))))];
+  const pages = dataWritingPages(result);
+  if (!changes.length && !pages.length) return [];
+  const L = [`## Stand data this run changed (${changes.length})`, ""];
+  if (changes.length) L.push(...changes.map((c) => `- ${cell(c.text)} — ${c.where}`));
+  if (unread) L.push(`\`worklog.md\` was not read (${cell(unread)}), so the changes recorded there are not listed; only the task notes were read.`);
+  else if (!changes.length) L.push("No change to stand data was recorded by this run.");
+  if (pages.length) L.push(...dataWritingPagesLines(pages, worklog, pageName));
+  return L;
+}
+// The pages the plan kept to edit mode, the consent the user gave for each, and the Classic counters the user kept.
+function dataWritingPagesLines(pages, worklog, pageName) {
+  const { agreed, unknown } = addModeChecks(worklog, pages);
+  const counters = keptCounters(worklog, pages);
+  const one = pages.length === 1;
+  const L = ["", `The plan named ${plural(pages.length, "page")} that write${one ? "s" : ""} data when opened, so ${one ? "it was" : "they were"}`
+    + " to be opened only in edit mode on an existing record: " + pages.map((p) => `**${pageName(p.pageKey)}**`).join(", ") + ".",
+  agreed.size ? `Add-mode checks the user agreed to: ${[...agreed.values()].map(cell).join("; ")}.`
+    : "No add-mode check was agreed, so none of them should have consumed data; a change listed above on one of them is a check that broke that rule."];
+  if (unknown.length) L.push(`Not counted as consent — an \`Add-mode check:\` line that names no page key of the plan's list: ${unknown.map(cell).join("; ")}.`);
+  if (counters.agreed.size) L.push(`Browser-side counters the user chose to keep (a user without the right to change system settings gets no number): ${[...counters.agreed.values()].map(cell).join("; ")}.`);
+  if (counters.unknown.length) L.push(`Not counted as a decision — a \`Client counter kept:\` line that names no page the plan lists as taking a number on open: ${counters.unknown.map(cell).join("; ")}.`);
+  return L;
 }
 // The block of `## Notes` that is ABOUT row N: from a heading / bold line naming the row ("## 2 — Handler", "### Row 9",
 // "**Row 6 —") to the next such line. Heuristic on purpose — agents format their notes freely — and used only as a
@@ -579,6 +637,78 @@ function boundariesSection(boundaries, decidedNotBuilt, pageName, declined = [])
   return L;
 }
 
+// OBJECT-WIDE CHANGES — every change this run made that reaches beyond the page it rebuilt, each with the decision
+// that approved it: the entity rules and add-on entries the plan carried (read off `--verify`), each object whose edit
+// card stays Classic, every entity rule found on an object that the plan did not list, and every `Object-wide (row N):`
+// line a builder wrote for a change the engine cannot read (a column's setting, a system setting). An entity rule or
+// add-on entry the plan lists stands on the approved plan. Every other change stands only on the user's own answer
+// addressed to it — `Approves: mixed-navigation:<Entity>` for a Classic edit card kept, `Approves:
+// entity-rule:<Entity>.<Attribute>` for an unplanned rule, a cited user answer for a builder's line — never on a
+// decision that merely appears in a row's text. One without leaves the run incomplete.
+export const OBJECT_WIDE_MARKER = notesMarker("Object-wide");
+const OBJECT_WIDE_LABEL = {
+  "entity-rules": (it) => `Entity business rules on \`${cell(it.entity || "?")}\`: ${(it.attributes || []).map(cell).join(", ")} — apply on every page and list of the object`,
+  "related-page": (it) => `RelatedPage add-on for \`${cell(it.entity || "?")}\` — the page it names opens from every list, section and lookup of the object`,
+  "mixed-navigation": (it) => `Edit card of \`${cell(it.entity || "?")}\` stays Classic in \`SysModuleEdit\` — the rebuilt page opens from the related list only`,
+};
+// The task row a verify row was built from, keyed like `verifyIndex`: by page and label, and by label alone for the
+// rows of a whole-run task, which carry no page of their own. An unreadable task file contributes nothing.
+function taskRowIndex(tasks) {
+  const byKey = new Map(), byLabel = new Map();
+  for (const t of tasks) {
+    if (t.unread) continue;
+    for (const r of t.rows || []) {
+      byKey.set(`${r.pageKey || t.pageKey} ${labelKey(r.label)}`, r);
+      if (!byLabel.has(labelKey(r.label))) byLabel.set(labelKey(r.label), r);
+    }
+  }
+  return (pageKey, label) => byKey.get(`${pageKey} ${labelKey(label)}`) || byLabel.get(labelKey(label));
+}
+// The Approved-by cell for the user's answers among `ids`, or `fallback`; `open` says whether the change still
+// waits on one — decided by the kind of change at the call site, never read off the label.
+function approvalOf(ids, decisions, { fallback, open }) {
+  const own = [...new Set(ids)].filter((id) => decisions.has(id));
+  if (own.length) return { approval: own.map((id) => `**${cell(id)}** — ${cell(decisions.get(id))}`).join("<br>"), open: false };
+  return { approval: fallback, open };
+}
+const citedUserAnswers = (text, decisions, userIds) => decisionRefs(text, decisions).resolved.map((d) => d.ref).filter((id) => userIds.has(id));
+function objectWideItems(verifyRes, tasks, decisions, records) {
+  const ow = verifyRes?.objectWide || {};
+  const approvals = approvedObjectWide(records);
+  const userIds = userAnswerIds(records);
+  const items = [];
+  if (ow.rows?.length) {
+    const rowOf = taskRowIndex(tasks);
+    for (const it of ow.rows) {
+      const answer = it.kind === "mixed-navigation"
+        ? approvalOf([approvals[`mixed-navigation:${it.entity}`]].filter(Boolean), decisions, { fallback: "⚠ no recorded answer", open: true })
+        : approvalOf(citedUserAnswers(rowOf(it.pageKey, it.deliverable)?.outcomeReason, decisions, userIds), decisions,
+          { fallback: "the approved plan", open: false });
+      items.push({ pageKey: it.pageKey, change: OBJECT_WIDE_LABEL[it.kind](it), status: it.status, ...answer });
+    }
+  }
+  for (const u of ow.unplanned || []) {
+    items.push({ pageKey: u.pageKey, change: `Entity rule \`${cell(u.name)}\` on \`${cell(u.entity)}\` — NOT in the plan`, status: "on the object",
+      ...approvalOf([u.approvedBy].filter(Boolean), decisions, { fallback: "⚠ no decision approves it", open: true }) });
+  }
+  for (const t of tasks) {
+    for (const [n, values] of notesMarkers(t.notes, OBJECT_WIDE_MARKER)) for (const v of values) {
+      items.push({ pageKey: t.pageKey, change: `${cell(v)} (${where({ task: t, n })})`, status: "recorded by the builder",
+        ...approvalOf(citedUserAnswers(v, decisions, userIds), decisions, { fallback: "⚠ no answer of the user's cited", open: true }) });
+    }
+  }
+  return items;
+}
+function objectWideSection(items, pageName) {
+  if (!items.length) return [];
+  const open = items.filter((it) => it.open).length;
+  const L = ["", `## Object-wide changes (${items.length})`, "",
+    "Each of these reaches beyond the page it was built for: every page, list and lookup of the object sees it."
+      + (open ? ` **${plural(open, "change")} without a recorded decision** — ask the user, record the answer, or undo the change.` : ""), "",
+    "| # | Page | Change | Status | Approved by |", "| --- | --- | --- | --- | --- |"];
+  items.forEach((it, i) => L.push(`| ${i + 1} | ${pageName(it.pageKey)} | ${it.change} | ${cell(it.status)} | ${it.approval} |`));
+  return L;
+}
 function openMachineSection(rows, pageName) {
   const open = (rows || []).filter((r) => r.kind === "machine" && (r.outcome === "missing" || r.outcome === "unverified"));
   if (!open.length) return [];
@@ -742,16 +872,40 @@ function decidedWithoutYouSection(entries) {
     "The agent made these choices itself (`Decided by: orchestrator` in `decisions.md`). Each is open to change: say so, and it becomes a question.", "",
     ...entries.map((d) => `- **${esc(d.id)}** — ${esc(d.title || "?")}`)];
 }
-// The section for the decisions.md above the task folder `dir`. Read only beside a task folder: with none, `..`
-// would name whatever folder the process happens to run in.
-function decidedWithoutYouFor(dir) {
-  if (!dir) return [];
+// The decisions.md above the task folder `dir`, read once: its records (for the object-wide approvals), the two
+// sections read off it, and the count of missed plan questions (null without a recorded approval). Read only beside a
+// task folder: with none, `..` would name whatever folder the process happens to run in. An unreadable decisions.md
+// does not stop the report; each section says what it could not list, and no object-wide change counts as approved.
+// `planAnswers` are the D<N> the plan's questions name as their answers: never a build question.
+function decisionLogSections(dir, planAnswers) {
+  if (!dir) return { records: [], withoutYou: [], afterApproval: [], missed: null };
+  let log;
   try {
-    return decidedWithoutYouSection(orchestratorDecisions(readDecisionRecords(path.join(dir, ".."))));
+    log = readDecisionLog(path.join(dir, ".."));
   } catch (e) {
-    // An unreadable decisions.md does not stop the report; the section says it could not be listed.
-    return ["## Decided without you", "", `⚠ decisions.md could not be read (${esc(e.message)}), so the choices the agent made without asking are not listed.`];
+    const why = `⚠ decisions.md could not be read (${esc(e.message)}), so`;
+    return { records: [], withoutYou: ["## Decided without you", "", `${why} the choices the agent made without asking are not listed.`],
+      afterApproval: ["## Questions after plan approval", "", `${why} the questions asked after the plan's approval are not counted.`], missed: null };
   }
+  const asked = questionsAfterApproval(log, planAnswers);
+  return { records: log.records, withoutYou: decidedWithoutYouSection(orchestratorDecisions(log.records)),
+    afterApproval: questionsAfterApprovalSection(asked), missed: asked.approved ? asked.missed.length : null };
+}
+// THE QUESTIONS THE BUILD STOPPED ON: every answer decisions.md records after the plan's approval
+// (`questionsAfterApproval`), with the count of those discovery could have asked before it. A build-time question
+// costs a wait for a person and the rework of what was built without the answer, so the count is the gap between
+// the plan and the build. Nothing for a run whose plan approval is not recorded.
+function questionsAfterApprovalSection({ approved, questions, missed }) {
+  if (!approved) return [];
+  if (!questions.length) return ["## Questions after plan approval (0)", "", "None: the build asked nothing the approved plan had not."];
+  const how = (q) => {
+    if (q.planQuestion === PLAN_QUESTION_BUILD_ONLY) return `build-only — ${cell(q.reason)}`;
+    return q.planQuestion ? "missed" : "missed (no `Plan question:` line)";
+  };
+  return [`## Questions after plan approval (${questions.length})`, "",
+    `**Missed plan questions: ${missed.length} of ${questions.length}.** Discovery could have asked them before the plan was approved; each one stopped the build to wait for an answer. \`build-only\` names what only the build could learn.`, "",
+    "| Decision | Question | Plan question |", "| --- | --- | --- |",
+    ...questions.map((q) => `| ${esc(q.id)} | ${cell(q.title || "?")} | ${how(q)} |`)];
 }
 function carryOverSection(items, pageName) {
   if (!items.length) return [];
@@ -798,6 +952,59 @@ function gateReasons(result, gates) {
 // engine writes that outcome only from `r.na`. One with rows the plan did NOT mark that way is a person's
 // decision written as a plan fact, so it has to cite a recorded decision and must not leave plan rows
 // unaccounted while the run reads COMPLETE.
+// A CLASSIC FEATURE A BUILDER DROPPED ON ITS OWN SAY-SO. Only a person drops a feature, through a recorded `D<N>`;
+// a builder leaves the row `not-built — needs-decision`. So a `## Notes` entry that drops one (`Dropped:`, `won't do`,
+// `not ported`) is an unanswered question the result must not pass over, unless it cites a decision ABOUT that
+// feature: one that resolves and whose title shares a word with the entry — citing an unrelated `D<N>` authorises
+// nothing. A claim that Freedom has no equivalent is the same unless the entry names its row and that row has a
+// `Checked (row N)` line saying what was checked. An entry is a bullet with the lines wrapped under it. The question
+// and check entries themselves are not drops (a question names its options), and neither is a negated one
+// ("nothing was dropped"). A drop word counts only in an entry about the plan: one that names a row, opens with the
+// drop as its label (`Dropped:`, `Not ported here …`) or names Classic — "dropped the stale import" is not one.
+export const CHECKED_MARKER = notesMarker("Checked");
+const DROP_WORDS = /\b(?:dropped|won'?t[\s-]do|wont-do|not ported|will not (?:build|port))\b/i;
+const DROP_LABEL = /^[\s*>+-]*(?:dropped|won'?t[\s-]do|wont-do|not ported|will not (?:build|port))\b/i;
+const NEGATED_DROP =/\b(?:nothing|none|no)\b[^.;:]{0,40}\b(?:dropped|not ported|won'?t[\s-]do)\b/i;
+// "no Freedom (list) equivalent" and "Freedom has no …": two small patterns, either one is the claim
+const NO_FREEDOM_EQUIVALENT = /\bno\s(?:[\w-]+\s){0,3}?freedom\s(?:[\w-]+\s){0,2}?(?:equivalent|analog(?:ue)?|counterpart)\b/i;
+const FREEDOM_HAS_NO = /\bfreedom\s(?:has|offers|provides)\sno\b/i;
+const NO_EQUIVALENT = { test: (s) => NO_FREEDOM_EQUIVALENT.test(s) || FREEDOM_HAS_NO.test(s) };
+const ROW_REF = /\brow\s(\d+)\b/i;
+// A wrapped line is indented and opens no bullet, numbered item, quote or heading of its own.
+const CONTINUATION = /^\s+(?![-*+>#]|\d+[.)]\s)\S/;
+function noteEntries(notes) {
+  const entries = [];
+  for (const raw of String(notes || "").split(/\r?\n/)) {
+    if (CONTINUATION.test(raw) && entries.length) entries[entries.length - 1] += " " + raw.trim();
+    else if (raw.trim()) entries.push(raw.trim());
+  }
+  return entries;
+}
+const TERM = /[\p{L}\d]{4,}/gu;
+const terms = (s) => new Set(String(s || "").toLowerCase().match(TERM) || []);
+const coversEntry = (entry, decision) => { const t = terms(entry); return [...terms(decision.title)].some((w) => t.has(w)); };
+function unauthorisedDrops(task, decisions) {
+  let checked = null;
+  const isChecked = (row) => {
+    if (!row) return false;
+    checked ??= notesMarkers(task.notes, CHECKED_MARKER);
+    return checked.has(Number(row[1]));
+  };
+  const out = [];
+  for (const entry of noteEntries(task.notes)) {
+    if (DECISION_MARKER.test(entry) || CHECKED_MARKER.test(entry)) continue;
+    const aboutPlan = ROW_REF.test(entry) || DROP_LABEL.test(entry) || /\bclassic\b/i.test(entry);
+    const dropped = (DROP_WORDS.test(entry) && !NEGATED_DROP.test(entry) && aboutPlan) || (NO_EQUIVALENT.test(entry) && !isChecked(ROW_REF.exec(entry)));
+    if (dropped && !decisionRefs(entry, decisions).resolved.some((d) => coversEntry(entry, d))) out.push(entry);
+  }
+  return out;
+}
+export function builderDropReasons(tasks, decisions) {
+  const found = tasks.flatMap((t) => unauthorisedDrops(t, decisions).map((line) => `${esc(t.file)}: “${brief(line, 160)}”`));
+  if (!found.length) return [];
+  return [`${plural(found.length, "note line")} where a builder dropped a Classic feature, or said Freedom has no equivalent,`
+    + ` with no recorded decision and no \`Checked (row N)\` line — leave the row \`not-built — needs-decision\` and ask the person: ${found.slice(0, 4).join(" · ")}${found.length > 4 ? " · …" : ""}`];
+}
 function naUnbackedReasons(tasks, decisions) {
   const naUnbacked = tasks.filter((t) => t.status === S_NOT_APPLICABLE
     && (!decisionRefs(t.notes || "", decisions).resolved.length || (t.rows || []).some((r) => !r.outcomeKind && !r.na)));
@@ -874,11 +1081,16 @@ export function renderFinalReport({ result, verifyRes, set, dir, built = null, r
   const reasons = verdictReasons({ tc, openNotBuilt, unbackedBoundaries, rc, gaps });
   reasons.push(...unreadableLedgerReasons(tasks), ...driftedSettledReasons(tasks));
   if (ledgerRefused) reasons.unshift(ledgerRefused);
-  reasons.push(...naUnbackedReasons(tasks, decisions), ...gateReasons(result, gates));
+  reasons.push(...naUnbackedReasons(tasks, decisions), ...builderDropReasons(tasks, decisions), ...gateReasons(result, gates));
   // Postponed rows are a DEBT with a destination — not a real miss and not a done row — so the verdict can tell
   // "the machine has nothing left to do, the person has a debt" from "someone still has work here".
   const postponedRows = collectPostponedRows(tasks);
   reasons.push(...postponedUnbackedReasons(postponedRows, decisions));
+  const { records: decisionRecords, withoutYou, afterApproval, missed: missedPlanQuestions } = decisionLogSections(dir,
+    (result?.planQuestions?.questions || []).map((q) => q.answer).filter(Boolean));
+  const objectWide = objectWideItems(verifyRes, tasks, decisions, decisionRecords);
+  const objectWideOpen = objectWide.filter((it) => it.open).length;
+  if (objectWideOpen) reasons.push(`${plural(objectWideOpen, "object-wide change")} without a recorded decision — see Object-wide changes`);
   const complete = reasons.length === 0;
   const manualNote = handLeft ? `; ${plural(handLeft, "plan item")} still to confirm manually on the stand (see Task details)` : "";
   const postponedCount = postponedRows.length;
@@ -890,11 +1102,13 @@ export function renderFinalReport({ result, verifyRes, set, dir, built = null, r
     unread: exercise.exercised.length || exercise.unexercised.length ? answerRead.unread : null };
   const { unexercised } = exercise;
   const { verdict, verdictColour } = verdictOf({ complete, reasons, unexercised, postponedRows, postponedNote, manualNote, pageName });
-  const entity = result?.entity ? ` — ${esc(String(result.entity))}` : "";
+  // Titled like the plan it reports on. A process page has no entity of its own, and `result.entity` there is the
+  // object its first detail lists, which titled a process page's report after a card it only opens.
+  const entity = result?.entity || result?.processPage?.pageName ? ` — ${esc(pageTitleOf(result))}` : "";
   const machineOpen = openMachineSection(verifyRes?.rows, pageName);
   const carryOver = carryOverSection(postponedRows, pageName);
-  const withoutYou = decidedWithoutYouFor(dir);
   const browser = browserSection(exercise, pageName, browserAnswer);
+  const standData = standDataSection(result, tasks, dir ? answerRead : { unread: "no task folder was given" }, pageName);
   let sec = 3;
   const declined = declinedRows(tasks, decisions);
   const md = [
@@ -907,9 +1121,12 @@ export function renderFinalReport({ result, verifyRes, set, dir, built = null, r
     ...summaryTable({ tc, openNotBuilt, decidedNotBuilt, boundaries, declined, rc, repair, handLeft }),
     "", ...decisionsSection(openNotBuilt, pageName, repairBuilt),
     "", ...boundariesSection(boundaries, decidedNotBuilt, pageName, declined),
+    ...objectWideSection(objectWide, pageName),
     ...(carryOver.length ? ["", ...carryOver] : []),
     ...(withoutYou.length ? ["", ...withoutYou] : []),
+    ...(afterApproval.length ? ["", ...afterApproval] : []),
     ...(browser.length ? ["", ...browser] : []),
+    ...(standData.length ? ["", ...standData] : []),
     ...(machineOpen.length ? ["", ...machineOpen] : []),
     "", ...tasksSection(tasks, perTask, pageName, machineOpen.length ? ++sec : sec),
     "", ...detailsSection(tasks, perTask, pageName, sec + 1),
@@ -917,5 +1134,5 @@ export function renderFinalReport({ result, verifyRes, set, dir, built = null, r
   return { markdown: md, complete, reasons, postponed: postponedRows, verdictColour,
     unexercisedPages: unexercised.map((p) => pageName(p.pageKey)), browserAnswerUnread: browserAnswer.unread,
     counts: { tasks: tc, rows: rc, openNotBuilt: openNotBuilt.length, decidedNotBuilt: decidedNotBuilt.length, boundaries: boundaries.length, unbackedBoundaries: unbackedBoundaries.length, handLeft, postponed: postponedCount,
-      unexercised: unexercised.length, capBreaches: exercise.capBreaches.length } };
+      unexercised: unexercised.length, capBreaches: exercise.capBreaches.length, missedPlanQuestions } };
 }

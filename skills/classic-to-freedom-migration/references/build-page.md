@@ -34,6 +34,18 @@ clio-safety rules apply to every write.
    scaffolding is its own task, ahead of every page, and a switch-over happens only when the user
    approved one.) The existence re-check before every create (`build-task-execution.md`) holds for
    each subtask here too.
+   - **Object-wide changes are built only as approved, never by analogy.** An entity business rule,
+     an object column's setting, a RelatedPage add-on entry and a system setting reach every page and
+     list of the object, not only the page you build. Build the ones the plan lists, under the answer
+     its ⚠ Confirm item recorded, and no other: a rule that "would fit the same decision" is a new
+     object-wide change. Ask the user first; record the answer as its own `D<N>`, and for an entity
+     rule add `- Approves: entity-rule:<Entity>.<Attribute>` to it (the user's own answer, quoted).
+     For a change the engine cannot read — a column's setting, a system setting — write
+     `Object-wide (row N): <what changed, on which object> — D<N>` under `## Notes`, citing that
+     answer; entity rules, add-on entries and edit cards are listed from the plan and the stand and
+     get no line. `--verify` reads the object's rules and fails the run on any rule the plan does
+     not list and no `Approves:` names, and the result report lists every object-wide change with the
+     user's answer behind it.
    - **On a RECONCILE (existing Freedom page), apply the `reconcileMode:` in your task's front matter.**
      `overlay` (or no key) — add the client delta onto the existing Freedom layout, keeping base
      positions and base "extra" elements. `classic-layout` — re-lay the page so every FIELD and DETAIL
@@ -112,6 +124,16 @@ clio-safety rules apply to every write.
      `card-widget` set stays `TODO`/`BLOCKED`. **Full result-envelope contract + field breakdown:**
      the mapping reference → *Card widgets* (`references/classic-to-freedom-mapping.md`) — the
      single canonical description.
+   - **A widget you build by hand on a record page shows the OPEN record.** When a decision has you
+     rebuild a Classic dashboard's widgets on a record page, a Classic filter on one record of the
+     page's object (a sample record the dashboard was set up with) becomes the page's record: bind it
+     through the widget's `dependencies` (`attributePath` = the column, `relationPath` = `PDS.Id`),
+     never a literal record id. When the Classic filter cannot be told apart from a deliberate one
+     (the widget really is about one record), record the row `not-built — needs-decision`. `--verify`
+     blocks on `widget-filter-pinned-record`. Every element id you generate (`columns[].id`, an
+     expression schema's `uId`) comes from `crypto.randomUUID()`, once: keep it on every later save
+     of the page, and never type ids in sequence (`generated-id-not-unique`). Per-dashboard access
+     rights are the user's to drop, never yours: the plan asks them (`access-rights`).
    - Resolve any `detail-unresolved` (auto-named `SchemaNDetail`) by fetching the detail schema
      first. For every `detail-editpage` flag, confirm a Freedom form exists for the child entity or
      migrate it as a follow-on page.
@@ -132,10 +154,13 @@ clio-safety rules apply to every write.
      `kind` is `classic` or `freedom`, and `typeColumnValue` names the Type a per-type card serves.
      The read is all you do there — **never write `SysModuleEdit`**, a system table. When any entry
      has `kind: classic`, the binding leaves navigation mixed: the related list opens the Freedom
-     page while other entry points open Classic. Ask the user whether to keep that state (they switch
-     it themselves if not), record the answer as its own `D<N>` and write
-     `mixed navigation — <entity>: SysModuleEdit → <cardSchema>` under the row's `## Notes`, one line
-     per Classic entry.
+     page while other entry points open Classic. The plan asks this before the build, as the
+     `[mixed-navigation] <Entity>` item of ⚠ Confirm; the user's answer keeping it is a `D<N>` with
+     `- Approves: mixed-navigation:<Entity>`. Build on that answer and cite it in the row's outcome.
+     **No such answer — the item was missed, or the read finds a Classic card the plan did not ask
+     about — means you do not bind:** record the row
+     `not-built — needs-decision` with a `Decision needed (row N):` line naming the card. A note
+     "for the final report" is not an answer.
      `create-related-page-addon` REPLACES the whole configuration, so send back every entry you read
      plus your change: the BUILT child page as the general default entry (`is-default`, no
      `type-column-value`, the `All employees` role or none), a separate `is-add` entry only when a
@@ -151,6 +176,15 @@ clio-safety rules apply to every write.
      standard, a `worklog.md` entry too. A page that migrated fields and rules but dropped its
      details, features or their edit pages is NOT done; recording the drop against its row is what
      carries it to the user, and leaving the cell blank is the same as claiming it.
+
+## A process page
+
+When the plan has a `### Process page` section, build each process button exactly as its table row says: a
+completing button declares no `clicked` request (the template's `SaveButton` stays for the Classic save), an exit
+that keeps the step open uses `crt.ClosePageRequest`, and no process button gets a custom request handler. Keep the
+template's `BackButton` / `CloseButton` visible — a hide rule never removes the page's only way out. Bind fields to
+the page parameters under their Classic names. Re-pointing the process element is not a builder's task: the
+orchestrator does it after consent (`./process-page.md`).
 
 ## Porting a step-5.1 behaviour card
 
@@ -264,6 +298,11 @@ ACs: one record in a status the lock does not allow shows that the field stays l
 answer. That record does not exercise a check that throws or comes back empty, so confirm that path
 in the code: the flag's default is restrictive and every `catch` and empty branch shows the message.
 Setting up a user without read rights is not required.
+
+**A handler passes the request on; a failed write reaches the user; a total is one query.** These
+hold for the page and its module alike — `./references/page-code-architecture.md` → 2, 5 and 6 has
+the rules and their examples, and `--verify` checks them in the page's Code quality rows, in the
+page's own code and in every client module it imports.
 
 **A filter test needs a positive control.** A filter, a lookup filter or a list's fixed filter is
 verified only when a record that MUST match it comes back, and — for each AC that says a record
