@@ -24,7 +24,10 @@ const SEED = [["CrtUIPlatform7x", "BaseDataView.js"], ["AcmeOverride", "BaseData
 export function runSectionHostChecks({ check, runMigration, runMigrate, checklistOpts, CLEAN_SEED, FULL_SIGNALS, FULL_CONVENTIONS, FIX }) {
   const dir = path.join(FIX, "section-host");
   const files = new Map();
-  const read = (f) => { if (!files.has(f)) files.set(f, fs.readFileSync(path.join(dir, f), "utf8")); return files.get(f); };
+  const read = (f) => {
+    if (!files.has(f)) files.set(f, fs.readFileSync(path.join(dir, f), "utf8"));
+    return files.get(f);
+  };
   const host = (extra = {}) => ({ resolved: true, mode: "section-host", formPage: "UsrMembership_FormPage", listPage: "UsrMembership_ListPage",
     code: "Membership", sectionRecords: [{ id: RECORD_ID, code: "Membership", package: "AcmeMembership", listPage: "Membership_ListPage", formPage: "Membership_FormPage" }], ...extra });
   const manifest = ({ sectionHost = host(), seed = SEED, behaviourIndex, planQuestions = [{ id: `section-record:${RECORD_ID}`, answer: "D1" }] } = {}) => ({
@@ -157,7 +160,7 @@ export function runSectionHostChecks({ check, runMigration, runMigrate, checklis
   const listWriter = set.tasks.find((t) => t.artifact === "page:list");
   check("section host (tasks): the registration is a task of its own, and no page task carries its rows",
     () => !!registrationTask && registrationTask.writesTo === `page:${SECTION_KEY}`
-      && set.tasks.filter((t) => t !== registrationTask).every((t) => !(t.rows || []).some((x) => /^section:/.test(x.deliverableId || ""))),
+      && set.tasks.filter((t) => t !== registrationTask).every((t) => !(t.rows || []).some((x) => (x.deliverableId || "").startsWith("section:"))),
     () => set.tasks.map((t) => [t.id, t.artifact, t.dependsOn]));
   check("section host (tasks): the registration waits for the list page's build",
     () => !!listWriter && registrationTask?.dependsOn.includes(listWriter.id),
@@ -170,7 +173,7 @@ export function runSectionHostChecks({ check, runMigration, runMigrate, checklis
   const whole = small.tasks.find((t) => t.artifact === "whole");
   check("section host (tasks): on the default budget the run collapses, the registration is not folded in, and it waits for the whole-run task",
     () => !!whole && !!smallRegistration && smallRegistration.dependsOn.includes(whole.id)
-      && !(whole.rows || []).some((x) => /^section:/.test(x.deliverableId || "")),
+      && !(whole.rows || []).some((x) => (x.deliverableId || "").startsWith("section:")),
     () => small.tasks.map((t) => [t.id, t.artifact, t.dependsOn]));
   // The task folder read back merged keeps the same dependency.
   const taskDir = fs.mkdtempSync(path.join(os.tmpdir(), "section-host-tasks-"));

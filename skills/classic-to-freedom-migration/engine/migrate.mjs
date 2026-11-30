@@ -2078,8 +2078,7 @@ export function mergeSectionActions(fromLayers = []) {
 // The members that build a menu or decide whether a control is shown. `getSectionActions` is read as its items.
 const MENU_OR_VISIBILITY_MEMBER = /^(?:getViewOptions|get\w{0,60}MenuItems?|get\w{0,60}Visib\w{0,40}|getIs\w{1,60}Visible|is\w{0,60}Visib\w{0,40})$/;
 // A button is read by its item type, or by its name when the type is an enum reference the parse did not resolve.
-const BUTTON_NAME = /Button$/;
-const isButtonOp = (o) => o?.operation === "insert" && (o.values?.itemType === VIEW_ITEM_TYPE.BUTTON || BUTTON_NAME.test(o.name || ""));
+const isButtonOp = (o) => o?.operation === "insert" && (o.values?.itemType === VIEW_ITEM_TYPE.BUTTON || (o.name || "").endsWith("Button"));
 const inheritedAction = (kind, name, extra = {}) => ({ kind, name, caption: null, condition: null, parent: null, ...extra });
 function inheritedLayerActions(layer) {
   const ops = Array.isArray(layer.diff) ? layer.diff : [];
@@ -3487,6 +3486,13 @@ function launchedProcessesOfRun(manifest, opts, processStarts, section) {
 // A process page is opened by its process step: it has no section, so no add-record mini page is folded for it.
 const miniPageNameOf = (processPage, mpDecl, secMpName) => (processPage ? null : resolveMiniPageName(mpDecl, secMpName));
 
+// The root page's own schema name (the define name of its top layer), by which `<RootPage>::` index keys address it.
+// A nested fold is addressed by its `scopeSchema` instead, so it has none.
+const rootAliasOf = (opts, schemas) => (opts.scopeSchema ? null : schemas.at(-1)?.moduleName || null);
+// The section's actions from the replacing layers of its base schemas, on the folded section reading.
+function withInheritedActions(section, sectionSeed) {
+  if (section) section.inheritedActions = inheritedSectionActions(sectionSeed);
+}
 export function runMigration(manifest, opts = {}) {
   const baseDir = opts.baseDir || ".";
   const bodyOf = (e) => readSchemaBody(e, baseDir);
@@ -3558,7 +3564,7 @@ export function runMigration(manifest, opts = {}) {
   // A sub-run inherits the root manifest's answers (one report covers the whole surface) and may override them.
   const behaviourIndexInput = { ...plainObject(opts.inheritedBehaviourIndex), ...plainObject(manifest.behaviourIndex) };
   // The root page is addressed by its own schema name too, so `<RootPage>::<method>` and `<method>` both resolve on it.
-  const rootAlias = opts.scopeSchema ? null : schemas.at(-1)?.moduleName || null;
+  const rootAlias = rootAliasOf(opts, schemas);
   const behaviourIndex = applyBehaviourIndex(changeSet, behaviourIndexInput, opts.scopeSchema || rootAlias);
   const parseErrors = [
     ...[...schemas, ...seedTemplate].filter((l) => l.error).map((l) => ({ pkg: l.pkg, error: l.error })),
@@ -3610,7 +3616,7 @@ export function runMigration(manifest, opts = {}) {
 
   // section analysis — union the signals across the section schema chain (last-wins for the mini page).
   const section = analyzeSectionChain(sectionSchemas, sectionData.resolvedListColumns, sectionData.listColumnIssue != null, sectionData.rowActions, mapSectionView(sectionEff));
-  if (section) section.inheritedActions = inheritedSectionActions(sectionSeed);
+  withInheritedActions(section, sectionSeed);
   // …and the LIST-PAGE ChangeSet built from those signals — the positioned machine artifact the build step consumes,
   // so the list page is a deliverable on the same footing as the form page. Signals alone render only as prose, which
   // no build step can consume. `null` when the run has no section (mini/child scope).

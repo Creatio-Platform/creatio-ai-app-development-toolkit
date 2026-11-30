@@ -900,7 +900,8 @@ function inheritedActionsTable(layers) {
   const rows = layers.flatMap((l) => l.actions.map((a) => {
     const what = [a.caption ? `caption \`${esc(a.caption)}\`` : null, a.condition ? `enabled by \`${esc(a.condition)}\`` : null,
       a.parent ? `under \`${esc(a.parent)}\`` : null].filter(Boolean).join(" · ");
-    return `| ${esc(l.package || "?")} | ${esc(l.schema)} | ${esc(a.kind)} \`${esc(a.name)}\`${what ? ` (${what})` : ""} | ⚠ decide in ⚠ Confirm \`[${LIST_DECISION_KIND.inheritedAction}] ${esc(inheritedActionItem(l))}\` |`;
+    const detail = what ? " (" + what + ")" : "";
+    return `| ${esc(l.package || "?")} | ${esc(l.schema)} | ${esc(a.kind)} \`${esc(a.name)}\`${detail} | ⚠ decide in ⚠ Confirm \`[${LIST_DECISION_KIND.inheritedAction}] ${esc(inheritedActionItem(l))}\` |`;
   }));
   const quiet = layers.filter((l) => !l.actions.length).map((l) => `${esc(l.package || "?")} (${esc(l.schema)})`);
   return ["", "#### Section actions from replacing layers",
