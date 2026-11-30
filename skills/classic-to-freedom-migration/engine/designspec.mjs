@@ -5956,9 +5956,9 @@ function codeQualityRows(opts, pageKey, root) {
   const run = qualityRunOf(opts);
   // A rule whose check needs something the run did not record says so on its own row.
   const notes = { [QUALITY_RULES.guidLiteral]: opts.projectConventions ? "" : "the constants-module check was skipped: the run recorded no `projectConventions`." };
-  return QUALITY_ROW_RULES.flatMap(({ rule, label }) => {
+  return QUALITY_ROW_RULES.flatMap(({ rule, label, manualCheck }) => {
     const row = { deliverableId: `quality:${rule}`, label: `[code-quality] ${rule} — ${label}`,
-      vk: { type: "quality", rule, ...run, note: notes[rule] || "" } };
+      vk: { type: "quality", rule, ...run, note: notes[rule] || "", ...(manualCheck ? { manualCheck } : {}) } };
     if (rule !== QUALITY_RULES.handlerWithoutNext) return [row];
     return [row, ...chainEndingRequests(root, pageKey, run).map((request) => ({
       deliverableId: `quality:${rule}:${request}`,
@@ -5982,7 +5982,8 @@ const QUALITY_LISTED = 5;
 // a page's handlers and resources (nested functions, helpers copied between pages, unused strings) read no module.
 const MODULE_QUALITY_RULES = new Set([QUALITY_RULES.catchLogOnly, QUALITY_RULES.numericComparisonType,
   QUALITY_RULES.sequentialAwaits, QUALITY_RULES.guidLiteral, QUALITY_RULES.planCodeInComment,
-  QUALITY_RULES.uncheckedWriteResult, QUALITY_RULES.pagedReadLoop]);
+  QUALITY_RULES.uncheckedWriteResult, QUALITY_RULES.pagedReadLoop, QUALITY_RULES.catchDiscardsError,
+  QUALITY_RULES.rightsReadNotBatched]);
 // A blocking finding is the BUILDER's to fix — or the user's to accept, by a decision or a raised threshold in
 // `manifest.qualityThresholds` — never a pass. An advisory one is noted. A page that was not read, or is reported
 // not built, has no code to measure: the page's own rows already block on that, so these rows only say so.
@@ -6029,9 +6030,15 @@ export function resolveQualityVk(vk, ctx) {
   if (blocking.length) {
     return ["⚠ verify", `${blocking.length} finding(s): ${listed(blocking)} — fix the code, or record a decision (\`--decide D<N>\`) that accepts it${blocking.some((f) => f.limit != null) ? ", or raise the limit in `manifest.qualityThresholds`" : ""}`, "unverified"];
   }
+  if (vk.manualCheck && noted.length) return manualCheckCell(vk.manualCheck, noted);
   if (noted.length) return ["ℹ noted", `${note}${noted.length} noted, not blocking: ${listed(noted)}`, "skip"];
   if (note) return ["ℹ noted", note.trim(), "skip"];
   return ["✅ Done", "none on the built page", "ok"];
+}
+// A rule whose findings are right as built but need a look by hand at some later point (`manualCheck` on its row rule):
+// the row lists them and joins the manual checks, never blocking.
+function manualCheckCell(check, found) {
+  return [`☐ confirm ${check.when}`, `${found.length} ${check.what}: ${listQualityFindings(found)} — ${check.action}`, "skip"];
 }
 // The list page's checked module rows: only the constants modules its own record ids map to (the section's define()
 // list is the list analyzer's, carried by the section's member worklist).
@@ -6520,11 +6527,14 @@ function withTextCheck(verdict, vk, ctx) {
   if (substituted.length) return [verdict[0], `${ev}; caption text kept under the page's own key: ${substituted.join(", ")}`, ...verdict.slice(2)];
   return verdict;
 }
-function rowKindOf(r, outcome) {
+function rowKindOf(r, outcome, mark) {
   if (r.na) return "na";
   if (r.info) return "info";
-  // A Code quality row that does not block is a note about the page's code, never a plan item to confirm by hand.
-  if (outcome === "skip" && r.vk?.type === "quality") return "info";
+  // A Code quality row that does not block is a note about the page's code, never a plan item to confirm by hand —
+  // except a rule with a manual check whose findings it lists (`manualCheckCell`).
+  if (outcome === "skip" && r.vk?.type === "quality") {
+    return r.vk.manualCheck && mark === `☐ confirm ${r.vk.manualCheck.when}` ? "confirm" : "info";
+  }
   if (outcome === "skip") return "confirm";
   return r.vk ? "machine" : "confirm";
 }
@@ -6540,7 +6550,7 @@ function buildVerifyRow(r, g, ctxFor, tally, rowNo) {
   // caller repairing from the JSON and a human reading the table look at one text, not a paraphrase.
   tally.add(key, outcome, { n: rowNo, deliverable: r.label, status: mark, evidence: ev, outcome, owner: verifyRowOwner(owner), ...idPart }, owner);
   const row = { n: rowNo, pageKey: key, group: g.title, deliverable: r.label, status: mark, evidence: ev, outcome,
-    kind: rowKindOf(r, outcome), vkType: r.vk?.type || null, owner: verifyRowOwner(owner), ...idPart };
+    kind: rowKindOf(r, outcome, mark), vkType: r.vk?.type || null, owner: verifyRowOwner(owner), ...idPart };
   return { row, tableLine: `| ${rowNo} | ${r.label} | ${mark} | ${esc(ev)} |` };
 }
 // AC 12: the LIST of rows to verify comes from the TASK REGISTRY, not the plan walk. The check
