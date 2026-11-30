@@ -12,9 +12,11 @@
 // A question with no answer is OPEN, and an open question is a plan gap: the plan is not approvable until it is
 // asked and answered.
 //
-// The engine adds one question by itself: every page that writes data when it opens (`dataWritingPages`) gets
-// `data-on-open:<pageKey>`, because a browser check that opens it as a new record changes the stand. The manifest
-// answers it with `{ "id": "data-on-open:<pageKey>", "answer": "D<N>" }`; kind and question are the engine's.
+// The engine adds two questions by itself. Every page that writes data when it opens (`dataWritingPages`) gets
+// `data-on-open:<pageKey>`, because a browser check that opens it as a new record changes the stand. In the
+// section-host mode every existing section record of the object (`sectionHost.sectionRecords`) gets
+// `section-record:<id>`, because re-pointing a record another package owns changes that package's menu entry. The
+// manifest answers each with `{ "id": "<id>", "answer": "D<N>" }`; kind and question are the engine's.
 import { blank, userDecision, decisionRefProblem, DECISION_ID } from "./directives.mjs";
 
 export const PLAN_QUESTION_KINDS = Object.freeze({
@@ -22,8 +24,12 @@ export const PLAN_QUESTION_KINDS = Object.freeze({
   "outside-package": "Change outside the target package",
   "object-wide": "Change to the whole object",
   "data-on-open": "Data written when the page opens",
+  "section-record": "Existing section record",
 });
 export const DATA_ON_OPEN_PREFIX = "data-on-open:";
+export const SECTION_RECORD_PREFIX = "section-record:";
+// The prefixes of the questions only the engine raises: an entry under one of them answers an engine question.
+const ENGINE_PREFIXES = [DATA_ON_OPEN_PREFIX, SECTION_RECORD_PREFIX];
 
 // The question the engine raises for one page that writes data when it opens. `page` is a `dataWritingPages` entry.
 // Stated in product terms: the person answering owns the application, not the pipeline that reads it.
@@ -33,6 +39,20 @@ export function dataOnOpenQuestion(page) {
     ? `Opening ${page.label} changes data on the stand every time, in edit mode too (see "Pages that write data when opened"). May the checks open this page on the stand at all?`
     : `Opening ${page.label} as a new record changes data on the stand (see "Pages that write data when opened"). May the checks open it as a new record, or only open existing records?`;
   return { id: `${DATA_ON_OPEN_PREFIX}${page.pageKey}`, kind: "data-on-open", question, pages: [page.pageKey] };
+}
+
+// The question the engine raises for one existing section record of the object. `record` is a
+// `sectionHost.sectionRecords` entry `{ id, code?, package, listPage?, formPage? }`; `host` names the pages this plan
+// registers and the target package. The default is a new section record: re-pointing this one moves the menu entry of
+// the package that owns it.
+export function sectionRecordQuestion(record, host = {}) {
+  const pages = [record.listPage, record.formPage].filter((p) => !blank(p)).join(" and ") || "pages that are not named";
+  const code = blank(record.code) ? "" : ` (Code ${record.code})`;
+  const target = [host.listPage, host.formPage].filter((p) => !blank(p)).join(" and ") || "the pages of this plan";
+  const question = `The section record ${record.id}${code} belongs to the package ${record.package || "?"} and opens ${pages}.`
+    + ` Re-point it to ${target} from the package ${host.targetPackage || "?"} (then two packages carry one menu record, and the one installed last decides which pages it opens),`
+    + " or leave it as it is and register a new section record (the default)?";
+  return { id: `${SECTION_RECORD_PREFIX}${record.id}`, kind: "section-record", question, pages: ["section"] };
 }
 
 // Every plan question with its answer, and the problems that keep an entry from standing.
@@ -81,8 +101,11 @@ function entryProblems(e, key, engineRaised, seen) {
   if (!e || typeof e !== "object" || Array.isArray(e)) return ["must be an object with an `id`"];
   if (blank(e.id)) return ["needs an `id`"];
   if (seen.has(key)) return ["is listed twice — keep one entry per question"];
-  if (key.startsWith(DATA_ON_OPEN_PREFIX) && !engineRaised) {
-    return [`names \`${key.slice(DATA_ON_OPEN_PREFIX.length)}\`, which is no page that writes data when opened — the engine raises this question itself, for each such page`];
+  const prefix = ENGINE_PREFIXES.find((x) => key.startsWith(x));
+  if (prefix && !engineRaised) {
+    return [prefix === DATA_ON_OPEN_PREFIX
+      ? `names \`${key.slice(prefix.length)}\`, which is no page that writes data when opened — the engine raises this question itself, for each such page`
+      : `names \`${key.slice(prefix.length)}\`, which is no section record in \`placement.sectionHost.sectionRecords\` — the engine raises this question itself, for each such record`];
   }
   const out = [];
   if (!blank(e.answer) && !DECISION_ID.test(e.answer.trim())) out.push(`\`answer\` must be a D<N> recorded in decisions.md (got \`${e.answer}\`)`);

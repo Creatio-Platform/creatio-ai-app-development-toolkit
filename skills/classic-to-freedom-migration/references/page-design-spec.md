@@ -129,6 +129,11 @@ because it asks about an EMPTY set and about a FALLBACK one, and the two are ans
   happens to every section-declared element a run does not carry here …
 - **[list-process]** section process: `<names>` — the Classic section launches it; wire it as a list-page
   run-process action …
+- **[list-inherited-action]** `<Package> · <BaseSchema>` — a package replaces a section base schema
+  (`BaseSectionV2`, `BaseDataView`) and so adds a menu item or button, or changes a menu or visibility member, on
+  every Classic list, this one included. Read off the replacing layers in `section.seed`; ONE item per replacing
+  layer, naming each action it adds or changes. The section does not declare these, so whether the Freedom list
+  carries them is the user's call: build the same, rely on the Freedom list's standard behaviour, or Won't do …
 
 ### <entity> form page
 #### Layout

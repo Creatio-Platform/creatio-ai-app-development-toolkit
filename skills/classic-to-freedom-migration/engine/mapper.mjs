@@ -3435,6 +3435,10 @@ export const LIST_DECISION_KIND = {
   // to no list region. This is the arm that makes "nothing is silently dropped" true rather than aspirational.
   gridConfig: "list-grid-config",
   sectionElement: "list-section-element",
+  // `inheritedAction`: an action a replacing layer of a section base schema adds to every Classic list (a menu item,
+  // a button, a changed menu or visibility member). It is not the section's own, so whether the Freedom list carries
+  // it is the user's call.
+  inheritedAction: "list-inherited-action",
 };
 export const LIST_DECISION_KINDS = Object.values(LIST_DECISION_KIND);
 // THE COLUMN-SET question, own fn so `listNeedsDecision` stays under Sonar CC 15. `null` when the set needs no
@@ -3579,6 +3583,24 @@ function listProcessDecision(section) {
 // The ⚠ items a list page raises on its own — each one a question the operator answers, not a gap to paper over.
 // Each entry is `{ kind, item, reason }` — the shape the shared ⚠ Confirm renderer takes, so a list-page decision is
 // presented and gated exactly like a form-page one. `item` names the thing; `reason` says what to resolve and why.
+// One question per replacing layer that changes what the user sees: one package, one decision, whatever the number
+// of its actions. `item` names the package and the schema it replaces.
+export const inheritedActionItem = (layer) => `${layer.package || "?"} · ${layer.schema}`;
+export const INHERITED_ACTION_KIND = Object.freeze({ menuItem: "menu item", button: "button", changed: "changed element", member: "menu or visibility member" });
+const INHERITED_ACTION_VERB = {
+  [INHERITED_ACTION_KIND.menuItem]: "adds the menu item",
+  [INHERITED_ACTION_KIND.button]: "inserts the button",
+  [INHERITED_ACTION_KIND.changed]: "changes the element",
+  [INHERITED_ACTION_KIND.member]: "overrides",
+};
+const inheritedActionText = (a) => `${INHERITED_ACTION_VERB[a.kind] || "changes"} \`${a.caption || a.name}\``
+  + (a.condition ? ` (enabled by \`${a.condition}\`)` : "");
+function listInheritedActionDecisions(section) {
+  return (section?.inheritedActions || []).filter((layer) => layer.actions.length).map((layer) => ({
+    kind: LIST_DECISION_KIND.inheritedAction, item: inheritedActionItem(layer),
+    reason: `the package ${layer.package || "?"} replaces ${layer.schema} for every Classic list, this one included: it ${layer.actions.map(inheritedActionText).join("; ")}.`
+      + " Decide: build the same on the Freedom list, rely on the Freedom list's standard behaviour, or Won't do" }));
+}
 function listNeedsDecision(section, columns, filters, actions, rowActions = []) {
   const columnSet = listColumnsDecision(section, columns);
   const filterAttrs = listFilterAttributesDecision(filters);
@@ -3595,6 +3617,7 @@ function listNeedsDecision(section, columns, filters, actions, rowActions = []) 
     ...listGridConfigDecisions(section),
     ...listSectionElementDecisions(section),
     ...(process ? [process] : []),
+    ...listInheritedActionDecisions(section),
   ];
 }
 // The section methods the list analyzer READS — their effect is already in the positioned list ops, so a row for
@@ -3900,6 +3923,7 @@ export function buildListChangeSet({ entity, section, entityColumns, sectionCode
   return {
     entity: boundEntity,
     columns, quickFilters: filters, commandBarActions: actions, rowActions,
+    inheritedActions: section.inheritedActions || [],
     listViewConfigDiff: listViewOps(columns, filters),
     listViewModelConfigDiff: listViewModelOps(columns, filters),
     listModelConfigDiff: boundEntity ? [{ operation: "merge", path: ["dataSources", "PDS", "config"], values: { entitySchemaName: boundEntity } }] : [],

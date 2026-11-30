@@ -49,6 +49,25 @@ build is an extension of `sectionHost.listPage` / `sectionHost.formPage`, saved 
 passing `target-package-uid` of the target package so the replacing schema lands there and not in
 the base page's package. Do not save these pages with `sync-pages`: it has no package target. Re-templating below does not apply: the existing page keeps its template.
 
+## `section-host` registers the section as its own task
+
+A Freedom record page for the object already exists, and the user wants a Freedom section over it.
+The build makes the new list page (`sectionHost.listPage`) in the target package; the record page
+`sectionHost.formPage` is the section card for add and edit and is not rebuilt unless the plan says
+`sectionHost.rebuildCard: true`. The section registration is a task of its own, on the `section` page
+key, queued after every page task, because it needs both pages:
+
+1. Read the object's section records (`SysModule` with the object's Code) before the plan, each with the
+   package of the data binding that carries it and the pages it opens, into `sectionHost.sectionRecords`.
+   Every listed record is a plan question (`section-record:<id>`) that names its package and pages.
+2. By default create a NEW section record: Freedom section module, list page = the new list page, card =
+   `sectionHost.formPage`, and carry it, with its entity row, in a data binding of the target package.
+3. Re-point an existing record only when the user answered its question that way and the manifest
+   names it as `sectionHost.reuseSectionRecord`. Never bind another package's record into a new
+   binding: two packages would then own one menu record, and the one installed last decides its pages.
+4. Workplace placement is a separate decision of the user's; the registration task adds none unless the
+   plan says so.
+
 ## Re-templating the scaffolded form page
 
 **Re-templating the scaffolded form page: the sequence, so nobody improvises it.** Neither

@@ -60,17 +60,17 @@ import { createHash } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import { parseSchema, mergeHierarchy, enumDriftIssues } from "./engine.mjs";
 import { mapToFreedom, isScaffoldingMethod, buildListChangeSet, isDecorationItem, mapSectionView, defaultCultureText,
-  SECTION_VIEW_METHODS } from "./mapper.mjs";
+  SECTION_VIEW_METHODS, INHERITED_ACTION_KIND } from "./mapper.mjs";
 import { resolveRunIndex, validateRun, carriesComponent } from "./mapping-registry.mjs";
 import { GATE_KIND, featureVerifyType } from "./mapping-table.mjs";
 import { renderDesignSpec, renderPlan, renderChecklist, renderVerify, countFormFields, HANDOFF_MEMBER_KINDS,
   checklistGroups, childTemplateChoice, CHILD_TEMPLATE_SCHEMA, CHILD_PAGE_ANSWERS, reuseChildGroups, unresolvedChildGroups,
   planGaps, planQuestionGaps, isTabOp, IMPERATIVE_MEMBER_KINDS,
   boundaryChild, MEMBER_WORKLIST_KINDS, isNestedFold, withheldFeatureStatus, withheldPageKey, statusKey, STATUS_WONT_DO, STATUS_BUILD, STATUS_BUILT_ELSEWHERE, RULE_ATTR_PREFIX, ruleAttrId, STATUS_ISSUE, engineStatusReason,
-  reconcilesExisting, EXISTING_SECTION_MODE,
+  reconcilesExisting, EXISTING_SECTION_MODE, SECTION_HOST_MODE,
   freedomRowActionsToDrop, publishedPageKeys, reEsc, SUMMARIES_KIND, dataWritingPages, mixedNavigationDecisions,
   DETAIL_FEATURE_KIND, detailFeatureItem, detailFeatureQuestions, detailLabel } from "./designspec.mjs";
-import { planQuestionsOf, dataOnOpenQuestion, planQuestionAnswers, withoutAnswers } from "./plan-questions.mjs";
+import { planQuestionsOf, dataOnOpenQuestion, sectionRecordQuestion, planQuestionAnswers, withoutAnswers } from "./plan-questions.mjs";
 import { readDecisionRecords, directivesOf, provenanceIssues, provenanceById, userDecision, directiveCovers, closedRuleAttributes, decisionRefProblem, approvedObjectWide, premisesOf } from "./directives.mjs";
 import { syncTaskDir, syncRepairDir, freezeSplit, startTask, addTasks, DECL_SHAPE, renderProgress,
   REPAIR_ROUND_CAP, TASK_INDEX_FILE, attentionSummary, dispatchAudit, readTaskDir, notBuiltOpenItems,
@@ -806,23 +806,32 @@ function propagateChainRoots(changeSet) {
 
 // Which `behaviourIndex` keys reached no row, across EVERY scope of this run. Computed from the assembled index
 // (not per scope) because a key that misses the record page legitimately belongs to the mini page or a child.
-function scopeDigestKeys(scopes) {
+function scopeDigestKeys(scopes, rootAlias) {
   const seen = new Set();
   for (const s of scopes) {
-    for (const st of s.stubs) { seen.add(st.method); if (s.schema) seen.add(`${s.schema}::${st.method}`); }
+    const name = scopeNameOf(s, rootAlias);
+    for (const st of s.stubs) { seen.add(st.method); if (name) seen.add(`${name}::${st.method}`); }
     // Both spellings, mirroring the stub leg above: `applyBehaviourIndex` resolves a member through
     // `behaviourEntry` with a scoped-first-then-bare fallback, so a bare `<kind>:<item>` index key is
     // genuinely applied to a scoped row. Indexing only `m.key` (the scoped form in any scoped scope)
     // would make `unmatchedIndexKeys` report such a key as matching nothing
     // while the row itself shows the card applied.
-    for (const m of s.members) { seen.add(m.key); seen.add(`${m.kind}:${m.item}`); }
+    for (const m of s.members) {
+      seen.add(m.key); seen.add(`${m.kind}:${m.item}`);
+      if (name) seen.add(`${name}::${m.kind}:${m.item}`);
+    }
   }
   return seen;
 }
-function unmatchedIndexKeys(index, stubIndex) {
+// The schema name a scope's keys may carry. The record page's own scope is published without one, and the run's root
+// page name (`rootAlias`, the define name of its top layer) addresses it: a key written as `<RootPage>::<method>`
+// resolves on the root exactly as the bare `<method>` does.
+const MAIN_SCOPE_ROLE = "main page";
+const scopeNameOf = (s, rootAlias) => s.schema || (s.role === MAIN_SCOPE_ROLE ? rootAlias || null : null);
+function unmatchedIndexKeys(index, stubIndex, rootAlias) {
   const keys = Object.keys(plainObject(index));
   if (!keys.length) return [];
-  const seen = scopeDigestKeys(stubIndex);
+  const seen = scopeDigestKeys(stubIndex, rootAlias);
   return keys.filter((k) => !seen.has(k));
 }
 // Rows whose body PROVABLY lives in another schema, described by a wiring card alone (`card`, no `bodyCard`).
@@ -930,7 +939,7 @@ function relatedStatusIssues(rows, map) {
     return open.length ? [{ key: statusKey(r.pageKey, r.deliverableId), kind: STATUS_ISSUE.related, problem: `shares its subject \`${subjects[i]}\` with deliverables that have no status — give each its own (\`${STATUS_WONT_DO}\` with a D<N>, or \`${STATUS_BUILD}\`)`, valid: open.map((o) => statusKey(o.pageKey, o.deliverableId)) }] : [];
   });
 }
-function wiringOnlyKeys(index, stubIndex) {
+function wiringOnlyKeys(index, stubIndex, rootAlias) {
   const map = plainObject(index);
   if (!Object.keys(map).length) return [];
   const isWiringOnly = (key) => {
@@ -938,14 +947,21 @@ function wiringOnlyKeys(index, stubIndex) {
     return !!e && typeof e === "object" && !!cardRef(e.card) && !cardRef(e.bodyCard);
   };
   // Same scoped-key-first lookup applyBehaviourIndex uses, so both read the same entry for one row.
-  const stubKey = (s, st) => (s.schema && map[`${s.schema}::${st.method}`] ? `${s.schema}::${st.method}` : st.method);
+  const stubKey = (s, st) => {
+    const name = scopeNameOf(s, rootAlias);
+    return name && map[`${name}::${st.method}`] ? `${name}::${st.method}` : st.method;
+  };
   // Members get the SAME scoped-first-then-bare resolution. `m.key` is now scoped (two pages may declare the same
   // member), so reading it alone stopped matching an index written with the bare `<kind>:<name>` form — and this leg
   // is what prints the wiring-only banner, so it went quiet on exactly the rows it exists for.
-  const memberKey = (m) => (map[m.key] ? m.key : `${m.kind}:${m.item}`);
+  const memberKey = (s, m) => {
+    const name = scopeNameOf(s, rootAlias);
+    if (map[m.key]) return m.key;
+    return name && map[`${name}::${m.kind}:${m.item}`] ? `${name}::${m.kind}:${m.item}` : `${m.kind}:${m.item}`;
+  };
   const candidates = stubIndex.flatMap((s) => [
     ...s.stubs.filter((st) => st.externalRef).map((st) => stubKey(s, st)),
-    ...s.members.filter((m) => m.kind === "mixin").map((m) => memberKey(m)),
+    ...s.members.filter((m) => m.kind === "mixin").map((m) => memberKey(s, m)),
   ]);
   return [...new Set(candidates.filter(isWiringOnly))];
 }
@@ -1012,7 +1028,7 @@ function signalUnresolved(k, signals) {
 //     "application":               { "resolved": true, "code": "UsrTasksApp" | null },
 //     "primaryPackage":            { "resolved": true, "name": "UsrTasks" | null, "editable": true },
 //     "targetPackageInApplication":{ "resolved": true, "value": true },
-//     "sectionHost":               { "resolved": true, "mode": "existing-app" | "new-app" | "pages-only-no-menu" | "existing-section",
+//     "sectionHost":               { "resolved": true, "mode": "existing-app" | "new-app" | "pages-only-no-menu" | "existing-section" | "section-host",
 //                                    "listPage": "Contracts_ListPage", "formPage": "Contracts_FormPage" } } // the two page names: existing-section only
 const PLACEMENT_KEYS = ["targetPackageEditable", "application", "primaryPackage", "targetPackageInApplication", "sectionHost"];
 // `existing-app` — register into the app that already owns the entity (the only mode that needs the primary ==
@@ -1022,7 +1038,7 @@ const PLACEMENT_KEYS = ["targetPackageEditable", "application", "primaryPackage"
 // missing menu entry is a plan decision, not a surprise found two hours into a build. `existing-section` — a
 // Freedom section for this object is already in the menu and the user chose to extend it: nothing is registered,
 // the Classic customizations land as extensions of that section's own list and form pages in the target package.
-const SECTION_HOST_MODES = ["existing-app", "new-app", "pages-only-no-menu", EXISTING_SECTION_MODE];
+const SECTION_HOST_MODES = ["existing-app", "new-app", "pages-only-no-menu", EXISTING_SECTION_MODE, SECTION_HOST_MODE];
 // The placement facts, checked. Pure in `manifest`; returns the human-readable blockers (empty = clear), so the
 // CLI can gate `--plan` on it exactly like planMeta/signals. Order matters: unresolved keys are reported first
 // and stop there, because a rule evaluated over a missing fact would just invent a verdict.
@@ -1050,6 +1066,7 @@ export function placementIssues(manifest, { processPage = false } = {}) {
   // (2) The `existing-app` contract, stated as the three things `create-app-section` actually needs.
   if (mode === "existing-app") issues.push(...existingAppIssues(p, target));
   if (mode === EXISTING_SECTION_MODE) issues.push(...existingSectionIssues(p.sectionHost, manifest.planMeta));
+  if (mode === SECTION_HOST_MODE) issues.push(...sectionHostIssues(p.sectionHost, manifest.planMeta));
   issues.push(...parallelSectionIssues(manifest.planMeta, mode));
   return issues;
 }
@@ -1078,7 +1095,7 @@ const PROCESS_PAGE_PLACEMENT_KEYS = ["targetPackageEditable"];
 // A process page is opened by its process step, never from a section or an app menu: nothing hosts it.
 function requiredPlacementKeys(p, { processPage = false } = {}) {
   if (processPage) return PROCESS_PAGE_PLACEMENT_KEYS;
-  return isResolvedFact(p, "sectionHost") && p.sectionHost.mode === EXISTING_SECTION_MODE ? EXISTING_SECTION_PLACEMENT_KEYS : PLACEMENT_KEYS;
+  return isResolvedFact(p, "sectionHost") && [EXISTING_SECTION_MODE, SECTION_HOST_MODE].includes(p.sectionHost.mode) ? EXISTING_SECTION_PLACEMENT_KEYS : PLACEMENT_KEYS;
 }
 // The `parallelSection` contract. A parallel section is a NEW app and section built next to an EXISTING Freedom
 // section, so it needs both the 'new-app' host and `freedomExists`. Without `freedomExists` the flag is dropped by
@@ -1107,6 +1124,46 @@ function existingSectionIssues(host, planMeta) {
     issues.push("placement.sectionHost.mode is 'existing-section' but planMeta.freedomExists is not true — extending an existing section is a reconcile of its pages; set planMeta.freedomExists: true.");
   }
   return issues;
+}
+// The `section-host` contract: the existing record page it reuses, the read of the object's existing section records
+// (an empty list is a read that found none), and a reused record only from that list.
+const SECTION_HOST_FIX = "record it under placement.sectionHost";
+function sectionRecordIssues(records) {
+  if (!Array.isArray(records)) {
+    return [`placement.sectionHost.mode is '${SECTION_HOST_MODE}' but sectionHost.sectionRecords is not a list — read the object's section records (SysModule with this object's Code, each with the package of the data binding that carries it and the pages it opens) and ${SECTION_HOST_FIX}.sectionRecords; [] is the answer when there is none`];
+  }
+  return records.flatMap((r, i) => (r && typeof r === "object" && !blankText(r.id) && !blankText(r.package) ? []
+    : [`placement.sectionHost.sectionRecords[${i}] needs \`id\` and \`package\` — the section record and the package of the data binding that carries it`]));
+}
+function sectionHostIssues(host, planMeta) {
+  const issues = [];
+  if (blankText(host.formPage)) {
+    issues.push(`placement.sectionHost.mode is '${SECTION_HOST_MODE}' but sectionHost.formPage is not named — record the existing Freedom record page that becomes the section card; ${SECTION_HOST_FIX}.formPage`);
+  }
+  if (planMeta?.freedomExists !== true) {
+    issues.push(`placement.sectionHost.mode is '${SECTION_HOST_MODE}' but planMeta.freedomExists is not true — the section host reuses an existing Freedom record page; set planMeta.freedomExists: true.`);
+  }
+  issues.push(...sectionRecordIssues(host.sectionRecords));
+  const ids = Array.isArray(host.sectionRecords) ? host.sectionRecords.map((r) => r?.id) : [];
+  if (!blankText(host.reuseSectionRecord) && !ids.includes(host.reuseSectionRecord)) {
+    issues.push(`placement.sectionHost.reuseSectionRecord '${host.reuseSectionRecord}' is not one of sectionHost.sectionRecords — only a listed record, whose question the user answered, may be re-pointed`);
+  }
+  return issues;
+}
+const blankText = (v) => typeof v !== "string" || v.trim() === "";
+// The section-host facts the renderers read. `null` in any other mode.
+function sectionHostCardOf(host) {
+  if (host?.mode !== SECTION_HOST_MODE) return null;
+  return { formPage: host.formPage ?? null, listPage: host.listPage ?? null, code: host.code ?? null,
+    rebuildCard: host.rebuildCard === true, sectionRecords: Array.isArray(host.sectionRecords) ? host.sectionRecords : [],
+    reuseSectionRecord: blankText(host.reuseSectionRecord) ? null : host.reuseSectionRecord };
+}
+// The engine's `section-record:<id>` questions of a section-host run, one per listed record.
+function sectionRecordQuestions(manifest) {
+  const host = sectionHostCardOf(manifest.placement?.sectionHost);
+  if (!host) return [];
+  const ctx = { listPage: host.listPage, formPage: host.formPage, targetPackage: manifest.targetPackage };
+  return host.sectionRecords.filter((r) => r && !blankText(r.id)).map((r) => sectionRecordQuestion(r, ctx));
 }
 // The `existing-app` half of `placementIssues`, extracted so that function stays under Sonar's
 // cognitive-complexity budget. Each failure names the alternative modes, because "this app cannot host it" is not
@@ -1194,6 +1251,7 @@ export function checklistOpts(manifest, opts = {}) {
     sectionHostMode: manifest.placement?.sectionHost?.mode ?? null,
     // The existing section's pages an `existing-section` plan extends; null in every other mode.
     existingSection: existingSectionPages(manifest.placement?.sectionHost),
+    sectionHostCard: sectionHostCardOf(manifest.placement?.sectionHost),
     // The app the section is registered INTO, published so the build side never has to guess one. In the run this
     // exists for, the agent doing the registration had no application code in front of it and invented one off the
     // stand — against an app that could not host a section at all.
@@ -1205,7 +1263,9 @@ export function checklistOpts(manifest, opts = {}) {
 // An `existing-section` form page keeps its own template, so there is no template to choose.
 function formTemplateMissing(pm, manifest) {
   const blank = (v) => v == null || String(v).trim() === "";
-  return manifest.placement?.sectionHost?.mode !== EXISTING_SECTION_MODE && blank(pm.formTemplate) && blank(manifest.template);
+  const host = manifest.placement?.sectionHost;
+  const keepsTemplate = host?.mode === EXISTING_SECTION_MODE || (host?.mode === SECTION_HOST_MODE && host.rebuildCard !== true);
+  return !keepsTemplate && blank(pm.formTemplate) && blank(manifest.template);
 }
 function existingSectionPages(host) {
   if (host?.mode !== EXISTING_SECTION_MODE) return null;
@@ -2008,6 +2068,42 @@ export function mergeSectionActions(fromLayers = []) {
     if (!groups.has(key)) groups.set(key, groups.size);
     return { ...a, order: i, group: groups.get(key) };
   });
+}
+
+// SECTION ACTIONS FROM REPLACING LAYERS. A Classic section inherits its Actions and View menus from the section base
+// schemas (`BaseSectionV2`, `BaseDataView`), and every installed package can replace those schemas: a replacing layer
+// that adds a menu item, inserts a button or overrides a menu or visibility member changes the list of EVERY Classic
+// section. The section's own chain declares none of it, so these layers are read off `section.seed`. The first layer
+// of a schema name in the seed is the platform base and is not read; each later layer of that name replaces it.
+// Each entry is `{ schema, package, actions: [{ kind, name, caption, condition, parent }], unchanged }`: `actions`
+// lists what the layer adds or changes for the user, and `unchanged` marks a layer that changes nothing the user
+// sees (event plumbing, data loading), so the plan can name it without asking about it.
+// The members that build a menu or decide whether a control is shown. `getSectionActions` is read as its items.
+const MENU_OR_VISIBILITY_MEMBER = /^(?:getViewOptions|get\w{0,60}MenuItems?|get\w{0,60}Visib\w{0,40}|getIs\w{1,60}Visible|is\w{0,60}Visib\w{0,40})$/;
+const BUTTON_NAME = /Button$/;
+function inheritedLayerActions(layer) {
+  const items = (layer.sectionActions || []).map((a) => ({ kind: INHERITED_ACTION_KIND.menuItem, name: a.name,
+    caption: a.caption ?? null, condition: a.condition ?? null, parent: null }));
+  const ops = Array.isArray(layer.diff) ? layer.diff : [];
+  const buttons = ops.filter((o) => o?.operation === "insert" && BUTTON_NAME.test(o.name || ""))
+    .map((o) => ({ kind: INHERITED_ACTION_KIND.button, name: o.name, caption: null, condition: null, parent: o.parentName ?? null }));
+  const changed = ops.filter((o) => o?.operation === "merge" && o.name)
+    .map((o) => ({ kind: INHERITED_ACTION_KIND.changed, name: o.name, caption: null, condition: null, parent: null }));
+  const members = (layer.methods || []).filter((m) => typeof m === "string" && MENU_OR_VISIBILITY_MEMBER.test(m))
+    .map((m) => ({ kind: INHERITED_ACTION_KIND.member, name: m, caption: null, condition: null, parent: null }));
+  return [...items, ...buttons, ...changed, ...members];
+}
+export function inheritedSectionActions(sectionSeed = []) {
+  const seen = new Set();
+  const out = [];
+  for (const layer of sectionSeed) {
+    const schema = layer?.moduleName;
+    if (!schema || layer.error) continue;
+    if (!seen.has(schema)) { seen.add(schema); continue; }
+    const actions = inheritedLayerActions(layer);
+    out.push({ schema, package: layer.pkg || null, actions, unchanged: actions.length === 0 });
+  }
+  return out;
 }
 
 // Row actions from BOTH sources, deduped by name, the LAYER entry winning: the automated fold is derived from the
@@ -3328,10 +3424,10 @@ function readSchemaBody(e, baseDir) {
 // The "matched nothing on the whole surface" index reports — only the ROOT run can judge them (a folded scope sees
 // one page's rows, so a sibling's answer would look unmatched). Assigns all three so its three root/else branches
 // don't count against runMigration's cognitive complexity (Sonar S3776).
-function assignRootIndexKeys(behaviourIndex, scopeSchema, behaviourIndexInput, stubIndex) {
+function assignRootIndexKeys(behaviourIndex, scopeSchema, behaviourIndexInput, stubIndex, rootAlias) {
   const root = !scopeSchema;
-  behaviourIndex.unmatched = root ? unmatchedIndexKeys(behaviourIndexInput, stubIndex) : [];
-  behaviourIndex.wiringOnly = root ? wiringOnlyKeys(behaviourIndexInput, stubIndex) : [];
+  behaviourIndex.unmatched = root ? unmatchedIndexKeys(behaviourIndexInput, stubIndex, rootAlias) : [];
+  behaviourIndex.wiringOnly = root ? wiringOnlyKeys(behaviourIndexInput, stubIndex, rootAlias) : [];
 }
 // THE run's entity: the manifest's own value when it named a real one, else the entity the merged schema chain
 // reports. The list page's data-source and the result's `entity` must name the SAME object. Module-level (S3776).
@@ -3465,7 +3561,9 @@ export function runMigration(manifest, opts = {}) {
   // the file, so the only link from a worklist row to the behaviour that describes it was lost on every regenerate.
   // A sub-run inherits the root manifest's answers (one report covers the whole surface) and may override them.
   const behaviourIndexInput = { ...plainObject(opts.inheritedBehaviourIndex), ...plainObject(manifest.behaviourIndex) };
-  const behaviourIndex = applyBehaviourIndex(changeSet, behaviourIndexInput, opts.scopeSchema);
+  // The root page is addressed by its own schema name too, so `<RootPage>::<method>` and `<method>` both resolve on it.
+  const rootAlias = opts.scopeSchema ? null : schemas.at(-1)?.moduleName || null;
+  const behaviourIndex = applyBehaviourIndex(changeSet, behaviourIndexInput, opts.scopeSchema || rootAlias);
   const parseErrors = [
     ...[...schemas, ...seedTemplate].filter((l) => l.error).map((l) => ({ pkg: l.pkg, error: l.error })),
     // a detail-schema body that FAILED to parse must reach the gate too — otherwise its columns/child
@@ -3516,6 +3614,7 @@ export function runMigration(manifest, opts = {}) {
 
   // section analysis — union the signals across the section schema chain (last-wins for the mini page).
   const section = analyzeSectionChain(sectionSchemas, sectionData.resolvedListColumns, sectionData.listColumnIssue != null, sectionData.rowActions, mapSectionView(sectionEff));
+  if (section) section.inheritedActions = inheritedSectionActions(sectionSeed);
   // …and the LIST-PAGE ChangeSet built from those signals — the positioned machine artifact the build step consumes,
   // so the list page is a deliverable on the same footing as the form page. Signals alone render only as prose, which
   // no build step can consume. `null` when the run has no section (mini/child scope).
@@ -3597,7 +3696,7 @@ export function runMigration(manifest, opts = {}) {
     // No schema NAME for this scope on purpose: the engine parses layer BODIES (keyed by package), so the record
     // page's own schema name is not something it knows. `planMeta.sectionSchema` names the SECTION, a different
     // schema — putting it here would label record-page rows with the list page's name.
-    stubScope("main page", opts.scopeSchema || null, changeSet, changeSet.standardMethodsFiltered),
+    stubScope(MAIN_SCOPE_ROLE, opts.scopeSchema || null, changeSet, changeSet.standardMethodsFiltered),
     ...(miniPage?.stubScope ? [miniPage.stubScope] : []),
     ...typedPages.flatMap((t) => [...(t.stubScope ? [t.stubScope] : []), ...(t.childStubScopes || [])]),
     ...childPages.flatMap((c) => [...(c.stubScope ? [c.stubScope] : []), ...(c.childStubScopes || [])]),
@@ -3608,7 +3707,7 @@ export function runMigration(manifest, opts = {}) {
     // as the record page and nested runs slice(1) for child scopes — a section entry must not shift those.
     ...sectionScopes,
   ]);
-  assignRootIndexKeys(behaviourIndex, opts.scopeSchema, behaviourIndexInput, stubIndex);
+  assignRootIndexKeys(behaviourIndex, opts.scopeSchema, behaviourIndexInput, stubIndex, rootAlias);
   const decisionSummary = tallyByKind(changeSet.needsDecision);
   // ⛔ HARD GATE (RV1) — the four correctness signals, computed ONCE here so the CLI, the renderer, and any
   // caller share one verdict instead of each re-deriving it (or, as before, never checking it at all). This
@@ -3758,7 +3857,8 @@ export function runMigration(manifest, opts = {}) {
     out.noDeliverableIssues = noDeliverableIssues(manifest.decisionsWithoutDeliverable, specOpts);
     out.provenanceIssues = provenanceIssues(decisionRecords, publishedPageKeys(planGroups));
     // The questions only the user can answer, the engine's own (pages that write data when opened) included.
-    out.planQuestions = planQuestionsOf({ entries: manifest.planQuestions, derived: dataWritingPages(out).map(dataOnOpenQuestion), opts: specOpts });
+    out.planQuestions = planQuestionsOf({ entries: manifest.planQuestions,
+      derived: [...dataWritingPages(out).map(dataOnOpenQuestion), ...sectionRecordQuestions(manifest)], opts: specOpts });
   }
   // a SUB-PAGE's design spec (child / mini / typed per-type form) is only ever EMBEDDED into
   // the parent plan, never emitted standalone, so render it `embedded`: no "## Design spec (generated)" header, no

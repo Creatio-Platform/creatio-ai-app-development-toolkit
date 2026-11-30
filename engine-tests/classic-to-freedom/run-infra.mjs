@@ -230,11 +230,12 @@ check("mapper.mjs: every list decision reads its kind from `LIST_DECISION_KIND` 
   // The count ALONE is not self-sufficient: swapping one kind for another keeps it at 10 and the check stays
   // green. Naming the kinds is what makes the assertion say which set it pins, so
   // `list-grid-config` and `list-section-element` are both named here.
-  !new RegExp("kind: " + '"' + "list-").test(mapperSrc) && LIST_DECISION_KINDS.length === 10
-    && LIST_DECISION_KINDS.includes("list-grid-config") && LIST_DECISION_KINDS.includes("list-section-element"),
+  !new RegExp("kind: " + '"' + "list-").test(mapperSrc) && LIST_DECISION_KINDS.length === 11
+    && LIST_DECISION_KINDS.includes("list-grid-config") && LIST_DECISION_KINDS.includes("list-section-element")
+    && LIST_DECISION_KINDS.includes("list-inherited-action"),
   () => ({ inlined: mapperSrc.split("\n").filter((l) => /kind: "list-/.test(l)).map((l) => l.trim().slice(0, 90)),
     registrySize: LIST_DECISION_KINDS.length,
-    missingNamed: ["list-grid-config", "list-section-element"].filter((k) => !LIST_DECISION_KINDS.includes(k)) }));
+    missingNamed: ["list-grid-config", "list-section-element", "list-inherited-action"].filter((k) => !LIST_DECISION_KINDS.includes(k)) }));
 // …and the same rule for the ⚠ Confirm worklist. It is RENDERED from `needsDecision`, and a row appended to the
 // rendered list reaches plan.md and no other channel: `confirmWorklistRows`, the one feed for `--checklist`,
 // `--verify` and the build tasks, maps the record alone.
@@ -272,6 +273,8 @@ const PLAN_ONLY_CHANGESET_FIELDS = new Set(["headerLayout", "profileCards", "wit
   "inheritedDetails",
   // Likewise each unchecked template detail is a `detail-inheritance-unchecked` decision with its own ⚠ Confirm row.
   "inheritanceUnchecked",
+  // Each replacing layer that changes a section action is a `list-inherited-action` decision with its own ⚠ Confirm row.
+  "inheritedActions",
   // Pages that write data when opened: not a build row but a rule for HOW a page is checked. It reaches every build
   // task through the task set's run header (`dataWritingBlock` in tasks.mjs), not through a checklist row.
   "writesOnOpen"]);
@@ -491,7 +494,8 @@ check("engine: the member lookup accepts the scoped form FIRST and the bare one 
     && /const key = `\$\{n\.kind\}:\$\{n\.item\}`/.test(mgSrc)
     && /behaviourEntry\(map, scopeSchema, key\)/.test(mgSrc));
 check("engine: the ADVISORY wiring-only leg resolves member keys the same way — reading the scoped key alone made its banner go quiet on an index using bare keys",
-  /const memberKey = \(m\) => \(map\[m\.key\] \? m\.key : `\$\{m\.kind\}:\$\{m\.item\}`\)/.test(mgSrc));
+  /const memberKey = \(s, m\) => \{/.test(mgSrc) && /if \(map\[m\.key\]\) return m\.key;/.test(mgSrc)
+    && /: `\$\{m\.kind\}:\$\{m\.item\}`;/.test(mgSrc));
 
 // --- digestKeyOf: one normalizer for both legs. Digest MEMBER keys carry their scope now, because two child pages
 // of one surface can declare the same member (`attribute-virtual:IsEditable`) — the unscoped key made the coverage
