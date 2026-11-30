@@ -4,7 +4,7 @@
 
 | # | Question | Kind | Pages | Answer |
 | --- | --- | --- | --- | --- |
-| 1 | The section record 7d0c1b2e-4a35-4f6b-9a1e-2c3d4e5f6a7b (Code Membership) belongs to the package AcmeMembership and opens Membership_ListPage and Membership_FormPage. Re-point it to UsrMembership_ListPage and UsrMembership_FormPage from the package AcmeWork (then two packages carry one menu record, and the one installed last decides which pages it opens), or leave it as it is and register a new section record (the default)? | Existing section record | `section` | D1 |
+| 1 | The section record 7d0c1b2e-4a35-4f6b-9a1e-2c3d4e5f6a7b (Code Membership) belongs to the package AcmeMembership and opens Membership_ListPage and Membership_FormPage. Re-point it to UsrMembership_ListPage and UsrMembership_FormPage from the package AcmeWork (then two packages carry one menu record, and the one installed last decides which pages it opens), or leave it as it is and register a new section record (the default)? | Existing section record | `section` | D1 — a new section record |
 
 ### Main scope
 | Classic | Freedom target | Call |

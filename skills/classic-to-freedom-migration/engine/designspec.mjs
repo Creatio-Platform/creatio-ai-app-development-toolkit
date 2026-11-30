@@ -29,7 +29,7 @@ import { LIST_GRID, LIST_FILTER_TYPE, SECRET_TYPE_LABELS, FEATURE_UNAVAILABLE, w
 import { conventionsPlanLines, bundleCustomNames, foreignNames, prefixesOf, NAME_KINDS, moduleAliases, handlerEntriesByRequest, moduleShape, MODULE_SCHEMA_NAME } from "./conventions.mjs";
 import { QUALITY_ROW_RULES, QUALITY_RULES, DEFAULT_QUALITY_THRESHOLDS, MODULE_BODY_RULES, runQualityOf, qualityRunKey, runModuleLint } from "./quality.mjs";
 import { render as renderDiagnosticsBlock, normalize as normalizeDiagnostics } from "./diagnostics.mjs"; // the `### Run diagnostics` block, one format for chat, worklog and plan
-import { PLAN_QUESTION_KINDS } from "./plan-questions.mjs";
+import { PLAN_QUESTION_KINDS, SECTION_RECORD_CHOICES } from "./plan-questions.mjs";
 import { DIRECTIVE_REQUIRES, DIRECTIVE_FILED, DIRECTIVE_JUDGED, directiveRowId, directiveCovers, RUN_SCOPE, userDecision, premiseId } from "./directives.mjs";
 import { isFiledGateRow } from "./split.mjs";
 import { processPagePlanLines, processPageRows, PROCESS_VK_RESOLVERS } from "./process-page.mjs";
@@ -4065,13 +4065,18 @@ function planQuestionBanners(result) {
       "Correct each entry, then re-run `migrate.mjs --plan`."),
   ];
 }
+// The answer and, for a section record, the option it chose.
+const answerCell = (q) => {
+  if (!q.answer) return "⚠ open";
+  return q.choice ? `${esc(q.answer)} — ${esc(SECTION_RECORD_CHOICES[q.choice] || q.choice)}` : esc(q.answer);
+};
 function planQuestionLines(questions) {
   if (!questions.length) return [];
   const pages = (q) => (q.pages || []).map((k) => "`" + esc(k) + "`").join(", ") || "—";
   return ["### Questions before approval", "",
     "> Only you can answer these, and the build needs the answers: a behaviour choice on a page, a change outside the target package or to the whole object, a page that writes data when it opens. They are asked before you approve the plan, the independent ones together; an open one keeps the plan from being approved.", "",
     "| # | Question | Kind | Pages | Answer |", "| --- | --- | --- | --- | --- |",
-    ...questions.map((q, i) => `| ${i + 1} | ${esc(q.question)} | ${esc(PLAN_QUESTION_KINDS[q.kind] || q.kind)} | ${pages(q)} | ${q.answer ? esc(q.answer) : "⚠ open"} |`), ""];
+    ...questions.map((q, i) => `| ${i + 1} | ${esc(q.question)} | ${esc(PLAN_QUESTION_KINDS[q.kind] || q.kind)} | ${pages(q)} | ${answerCell(q)} |`), ""];
 }
 // The plan's ⛔ banner for the decisions.md entries whose provenance does not stand; nothing when all do.
 function provenanceBanner(result) {

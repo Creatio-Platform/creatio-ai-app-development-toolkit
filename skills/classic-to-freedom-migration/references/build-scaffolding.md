@@ -67,8 +67,9 @@ key, queued after every page task, because it needs both pages:
    columns ship. The `section:record` and `section:card` checks read that `SysModule` row (`SectionSchemaUId`,
    `CardSchemaUId`, `Code`); `section:binding` reads the binding. An image column (`Image32`, `Logo`) is refused
    by a DB-first binding: say so in the result instead of leaving the icon to travel unannounced.
-3. Re-point an existing record only when the user answered its question that way and the manifest
-   names it as `sectionHost.reuseSectionRecord`. Never bind another package's record into a new
+3. Re-point an existing record only when the user answered its question that way: its `planQuestions`
+   entry carries the user's D<N> and `"choice": "reuse"`. `sectionHost.reuseSectionRecord` may restate it, and a
+   value the answer does not choose stops the plan. Never bind another package's record into a new
    binding: two packages would then own one menu record, and the one installed last decides its pages.
 4. Workplace placement is a separate decision of the user's; the registration task adds none unless the
    plan says so.

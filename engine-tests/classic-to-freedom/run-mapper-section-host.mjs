@@ -30,7 +30,7 @@ export function runSectionHostChecks({ check, runMigration, runMigrate, checklis
   };
   const host = (extra = {}) => ({ resolved: true, mode: "section-host", formPage: "UsrMembership_FormPage", listPage: "UsrMembership_ListPage",
     code: "Membership", sectionRecords: [{ id: RECORD_ID, code: "Membership", package: "AcmeMembership", listPage: "Membership_ListPage", formPage: "Membership_FormPage" }], ...extra });
-  const manifest = ({ sectionHost = host(), seed = SEED, behaviourIndex, planQuestions = [{ id: `section-record:${RECORD_ID}`, answer: "D1" }] } = {}) => ({
+  const manifest = ({ sectionHost = host(), seed = SEED, behaviourIndex, planQuestions = [{ id: `section-record:${RECORD_ID}`, answer: "D1", choice: "new" }] } = {}) => ({
     entity: "Membership", targetPackage: "AcmeWork", seed: CLEAN_SEED, addRecordMiniPage: false,
     schemas: [{ pkg: "AcmeMembership", body: read("MembershipPage.js") }],
     entityColumns: { Number: { type: "Text", title: "Number" }, RenewalDate: { type: "Date", title: "Renewal date" } },
@@ -147,7 +147,7 @@ export function runSectionHostChecks({ check, runMigration, runMigrate, checklis
   const unasked = runMigration(manifest({ planQuestions: null }));
   check("section host (record): unanswered, the question keeps the plan from approval",
     () => unasked.planQuestions.open.join() === `section-record:${RECORD_ID}`, () => unasked.planQuestions);
-  const unknown = runMigration(manifest({ planQuestions: [{ id: "section-record:00000000-0000-0000-0000-000000000000", answer: "D1" }] }));
+  const unknown = runMigration(manifest({ planQuestions: [{ id: "section-record:00000000-0000-0000-0000-000000000000", answer: "D1", choice: "new" }] }));
   check("section host (record): an answer to a record the plan does not list is refused — only the engine raises these questions",
     () => unknown.planQuestions.issues.some((x) => /no section record in `placement\.sectionHost\.sectionRecords`/.test(x.problem)),
     () => unknown.planQuestions.issues);
@@ -155,7 +155,19 @@ export function runSectionHostChecks({ check, runMigration, runMigrate, checklis
   check("section host (record): re-pointing a record the plan does not list is a placement issue",
     () => reuseUnlisted.placementBlockers.some((x) => /reuseSectionRecord '11111111-2222-3333-4444-555555555555' is not one of sectionHost\.sectionRecords/.test(x)),
     () => reuseUnlisted.placementBlockers);
-  const reuseManifest = manifest({ sectionHost: host({ reuseSectionRecord: RECORD_ID }) });
+  // The recorded answer decides: the user's `choice` is what the plan reads, never a manifest field on its own.
+  const answered = (choice) => [{ id: `section-record:${RECORD_ID}`, answer: "D1", ...(choice ? { choice } : {}) }];
+  const problemsOf = (run) => run.planQuestions.issues.map((x) => x.problem).join(" | ");
+  check("section host (record): an answer to the record question must name the option chosen, `new` or `reuse`",
+    () => /needs the option the user chose: `choice` `new` or `reuse`/.test(problemsOf(runMigration(manifest({ planQuestions: answered(null) }))))
+      && /`choice` must be `new` or `reuse` \(got `maybe`\)/.test(problemsOf(runMigration(manifest({ planQuestions: answered("maybe") })))),
+    () => problemsOf(runMigration(manifest({ planQuestions: answered(null) }))));
+  const newButReuse = runMigration(manifest({ sectionHost: host({ reuseSectionRecord: RECORD_ID }) }));
+  check("section host (record): a re-point the user did not choose is refused — the answer is `new`, so the plan registers a new record",
+    () => newButReuse.placementBlockers.some((x) => /reuseSectionRecord '7d0c1b2e-4a35-4f6b-9a1e-2c3d4e5f6a7b' is not what the user chose/.test(x))
+      && /\| Section registration \| a NEW section record in `AcmeWork` \|/.test(newButReuse.plan),
+    () => newButReuse.placementBlockers);
+  const reuseManifest = manifest({ planQuestions: answered("reuse") });
   const reused = runMigration(reuseManifest);
   const reusedRows = checklistGroups(reused, checklistOpts(reuseManifest))
     .filter((g) => g.pageKey === SECTION_KEY).flatMap((g) => g.rows);
@@ -251,5 +263,29 @@ export function runSectionHostChecks({ check, runMigration, runMigrate, checklis
     check("section host golden (CLI): with the record question answered the plan exits 0, and its questions, Main scope and inherited actions match the golden",
       () => planned.status === 0 && golden === read("section-host-plan.golden.md"),
       () => ({ status: planned.status, stderr: (planned.stderr || "").slice(0, 800), golden }));
+    // Both choices through the CLI: a `new` answer with a re-point in the manifest stops the plan; a `reuse` answer
+    // the user gave re-points the record.
+    const planWith = (m) => {
+      const out = path.join(tmp, "choice-plan.md");
+      const res = runMigrate(["-", "--plan", "--out", out], { input: JSON.stringify(m) });
+      return { status: res.status, stderr: res.stderr || "", plan: fs.existsSync(out) ? fs.readFileSync(out, "utf8") : "" };
+    };
+    const refused = planWith(manifest({ sectionHost: host({ reuseSectionRecord: RECORD_ID }) }));
+    check("section host (CLI): the user chose a new record and the manifest re-points the existing one — the plan exits 2 and names the mismatch",
+      () => refused.status === 2 && /reuseSectionRecord '7d0c1b2e-4a35-4f6b-9a1e-2c3d4e5f6a7b' is not what the user chose/.test(refused.stderr + refused.plan),
+      () => ({ status: refused.status, stderr: refused.stderr.slice(0, 800) }));
+    fs.appendFileSync(path.join(tmp, "decisions.md"), `
+## D2 — The existing section record is re-pointed
+- Kind: answer
+- Decided by: user
+- Asked: Re-point section record ${RECORD_ID}, or register a new one?
+- Quote: "Re-point it."
+- Decision: ${RECORD_ID} opens the new list page and the card.
+`);
+    const accepted = planWith(manifest({ planQuestions: [{ id: `section-record:${RECORD_ID}`, answer: "D2", choice: "reuse" }] }));
+    check("section host (CLI): the user chose to re-point the record — the plan exits 0, re-points it, and the answer cell names the choice",
+      () => accepted.status === 0 && /\| Section registration \| the existing section record `7d0c1b2e-4a35-4f6b-9a1e-2c3d4e5f6a7b` \(package AcmeMembership\) re-pointed/.test(accepted.plan)
+        && /\| D2 — re-point this record \|/.test(accepted.plan),
+      () => ({ status: accepted.status, stderr: accepted.stderr.slice(0, 800) }));
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }

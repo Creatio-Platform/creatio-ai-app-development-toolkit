@@ -70,7 +70,7 @@ import { renderDesignSpec, renderPlan, renderChecklist, renderVerify, countFormF
   reconcilesExisting, EXISTING_SECTION_MODE, SECTION_HOST_MODE, reusesCard,
   freedomRowActionsToDrop, publishedPageKeys, reEsc, SUMMARIES_KIND, dataWritingPages, mixedNavigationDecisions,
   DETAIL_FEATURE_KIND, detailFeatureItem, detailFeatureQuestions, detailLabel } from "./designspec.mjs";
-import { planQuestionsOf, dataOnOpenQuestion, sectionRecordQuestion, planQuestionAnswers, withoutAnswers } from "./plan-questions.mjs";
+import { planQuestionsOf, dataOnOpenQuestion, sectionRecordQuestion, SECTION_RECORD_PREFIX, planQuestionAnswers, withoutAnswers } from "./plan-questions.mjs";
 import { blank, readDecisionRecords, directivesOf, provenanceIssues, provenanceById, userDecision, directiveCovers, closedRuleAttributes, decisionRefProblem, approvedObjectWide, premisesOf } from "./directives.mjs";
 import { syncTaskDir, syncRepairDir, freezeSplit, startTask, addTasks, DECL_SHAPE, renderProgress,
   REPAIR_ROUND_CAP, TASK_INDEX_FILE, attentionSummary, dispatchAudit, readTaskDir, notBuiltOpenItems,
@@ -1147,26 +1147,36 @@ function sectionHostIssues(host, planMeta) {
   }
   return issues;
 }
-// A section record is re-pointed only when the user's answer to its question records `choice: "reuse"`: the D<N>
-// proves who answered, the choice says what they chose, so a `new` answer never backs a re-point.
+// A section record is re-pointed only on the user's answer: its `section-record:<id>` entry in `manifest.planQuestions`
+// carries a D<N> (who answered) and `choice: "reuse"` (what they chose). The ids so chosen, in list order.
+function reuseChoices(planQuestions) {
+  return (Array.isArray(planQuestions) ? planQuestions : [])
+    .filter((e) => typeof e?.id === "string" && e.id.startsWith(SECTION_RECORD_PREFIX) && e.choice === "reuse" && !blank(e.answer))
+    .map((e) => e.id.slice(SECTION_RECORD_PREFIX.length));
+}
+// `sectionHost.reuseSectionRecord` may restate the choice but never decide it: a value the answers do not choose is
+// refused, and one section can re-point one record at most.
 function reuseChoiceIssues(host, planQuestions) {
+  const chosen = reuseChoices(planQuestions);
+  const issues = chosen.length > 1 ? [`more than one section record is answered \`choice: "reuse"\` (${chosen.join(", ")}) — one section re-points one record at most`] : [];
   const id = blank(host.reuseSectionRecord) ? null : host.reuseSectionRecord;
-  if (!id) return [];
-  const entry = (Array.isArray(planQuestions) ? planQuestions : []).find((e) => e?.id === `section-record:${id}`);
-  if (entry?.choice === "reuse" && !blank(entry.answer)) return [];
-  return [`placement.sectionHost.reuseSectionRecord '${id}' is not what the user chose — its question \`section-record:${id}\` must be answered with \`choice: "reuse"\` (recorded: ${entry?.choice ? "`" + entry.choice + "`" : "no choice"}); drop reuseSectionRecord to register a new section record`];
+  if (id && !chosen.includes(id)) {
+    issues.push(`placement.sectionHost.reuseSectionRecord '${id}' is not what the user chose — its question \`section-record:${id}\` must be answered with \`choice: "reuse"\`; drop reuseSectionRecord to register a new section record`);
+  }
+  return issues;
 }
 // The section-host facts the renderers read. `null` in any other mode.
-function sectionHostCardOf(host) {
+function sectionHostCardOf(host, planQuestions) {
   if (host?.mode !== SECTION_HOST_MODE) return null;
+  const chosen = reuseChoices(planQuestions);
   return { formPage: host.formPage ?? null, listPage: host.listPage ?? null, code: host.code ?? null,
     rebuildCard: host.rebuildCard === true,
     sectionRecords: Array.isArray(host.sectionRecords) ? host.sectionRecords.filter((r) => r && typeof r === "object") : [],
-    reuseSectionRecord: blank(host.reuseSectionRecord) ? null : host.reuseSectionRecord };
+    reuseSectionRecord: chosen.length === 1 ? chosen[0] : null };
 }
 // The engine's `section-record:<id>` questions of a section-host run, one per listed record.
 function sectionRecordQuestions(manifest) {
-  const host = sectionHostCardOf(manifest.placement?.sectionHost);
+  const host = sectionHostCardOf(manifest.placement?.sectionHost, manifest.planQuestions);
   if (!host) return [];
   const ctx = { listPage: host.listPage, formPage: host.formPage, targetPackage: manifest.targetPackage };
   return host.sectionRecords.filter((r) => r && !blank(r.id)).map((r) => sectionRecordQuestion(r, ctx));
@@ -1257,7 +1267,7 @@ export function checklistOpts(manifest, opts = {}) {
     sectionHostMode: manifest.placement?.sectionHost?.mode ?? null,
     // The existing section's pages an `existing-section` plan extends; null in every other mode.
     existingSection: existingSectionPages(manifest.placement?.sectionHost),
-    sectionHostCard: sectionHostCardOf(manifest.placement?.sectionHost),
+    sectionHostCard: sectionHostCardOf(manifest.placement?.sectionHost, manifest.planQuestions),
     // The app the section is registered INTO, published so the build side never has to guess one. In the run this
     // exists for, the agent doing the registration had no application code in front of it and invented one off the
     // stand — against an app that could not host a section at all.
@@ -1270,7 +1280,7 @@ export function checklistOpts(manifest, opts = {}) {
 function formTemplateMissing(pm, manifest) {
   const blank = (v) => v == null || String(v).trim() === "";
   const host = manifest.placement?.sectionHost;
-  const keepsTemplate = host?.mode === EXISTING_SECTION_MODE || reusesCard({ sectionHostMode: host?.mode, sectionHostCard: sectionHostCardOf(host) });
+  const keepsTemplate = host?.mode === EXISTING_SECTION_MODE || reusesCard({ sectionHostMode: host?.mode, sectionHostCard: sectionHostCardOf(host, manifest.planQuestions) });
   return !keepsTemplate && blank(pm.formTemplate) && blank(manifest.template);
 }
 function existingSectionPages(host) {

@@ -16,7 +16,9 @@
 // `data-on-open:<pageKey>`, because a browser check that opens it as a new record changes the stand. In the
 // section-host mode every existing section record of the object (`sectionHost.sectionRecords`) gets
 // `section-record:<id>`, because re-pointing a record another package owns changes that package's menu entry. The
-// manifest answers each with `{ "id": "<id>", "answer": "D<N>" }`; kind and question are the engine's.
+// manifest answers each with `{ "id": "<id>", "answer": "D<N>" }`; kind and question are the engine's. A
+// `section-record:<id>` answer also records the option the user chose, `"choice": "new" | "reuse"`: the D<N> proves who
+// answered, the choice is what the build reads, so the record is re-pointed only on `reuse`.
 import { blank, userDecision, decisionRefProblem, DECISION_ID } from "./directives.mjs";
 
 export const PLAN_QUESTION_KINDS = Object.freeze({
@@ -28,6 +30,8 @@ export const PLAN_QUESTION_KINDS = Object.freeze({
 });
 export const DATA_ON_OPEN_PREFIX = "data-on-open:";
 export const SECTION_RECORD_PREFIX = "section-record:";
+// The options of a `section-record` question, as the plan names them.
+export const SECTION_RECORD_CHOICES = Object.freeze({ new: "a new section record", reuse: "re-point this record" });
 // The prefixes of the questions only the engine raises, each with what an entry under it names when the engine
 // raised no such question.
 const ENGINE_PREFIXES = new Map([
@@ -93,13 +97,23 @@ export function planQuestionsOf({ entries, derived = [], opts = {} } = {}) {
 // One manifest entry as a question: the engine's own question (`base`) keeps its kind, text and pages, and the
 // entry adds its answer.
 function mergedQuestion(key, e, base) {
-  return {
+  const q = {
     id: key,
     kind: base?.kind || e.kind,
     question: base?.question || e.question.trim(),
     pages: base?.pages || (e.pages || []).filter((p) => !blank(p)).map((p) => p.trim()),
     answer: blank(e.answer) ? null : e.answer.trim(),
   };
+  if (key.startsWith(SECTION_RECORD_PREFIX)) q.choice = blank(e.choice) ? null : e.choice.trim();
+  return q;
+}
+// A `section-record` answer names the option the user chose; a choice with no answer is no answer.
+function choiceProblems(e, key) {
+  if (!key.startsWith(SECTION_RECORD_PREFIX)) return blank(e.choice) ? [] : ["`choice` is read only on a `section-record` question"];
+  const options = Object.keys(SECTION_RECORD_CHOICES).map((c) => "`" + c + "`").join(" or ");
+  if (blank(e.answer)) return blank(e.choice) ? [] : ["has a `choice` but no `answer` — record the user's answer in decisions.md and name its D<N>"];
+  if (blank(e.choice)) return [`\`answer\` needs the option the user chose: \`choice\` ${options}`];
+  return Object.hasOwn(SECTION_RECORD_CHOICES, e.choice.trim()) ? [] : [`\`choice\` must be ${options} (got \`${e.choice}\`)`];
 }
 function entryProblems(e, key, engineRaised, seen) {
   if (!e || typeof e !== "object" || Array.isArray(e)) return ["must be an object with an `id`"];
@@ -110,6 +124,7 @@ function entryProblems(e, key, engineRaised, seen) {
   const out = [];
   if (!blank(e.answer) && !DECISION_ID.test(e.answer.trim())) out.push(`\`answer\` must be a D<N> recorded in decisions.md (got \`${e.answer}\`)`);
   if (e.pages !== undefined && !Array.isArray(e.pages)) out.push("`pages` must be a list of page keys");
+  out.push(...choiceProblems(e, key));
   if (engineRaised) return out;
   if (!Object.hasOwn(PLAN_QUESTION_KINDS, e.kind)) {
     out.push(`\`kind\` must be one of ${Object.keys(PLAN_QUESTION_KINDS).map((k) => "`" + k + "`").join(", ")} (got \`${e.kind ?? "(none)"}\`)`);
@@ -138,7 +153,7 @@ export const planQuestionAnswers = (entries) => (Array.isArray(entries) ? entrie
 export function withoutAnswers(entries) {
   if (!Array.isArray(entries)) return entries;
   const asked = entries
-    .map((e) => (e && typeof e === "object" && !Array.isArray(e) ? Object.fromEntries(Object.entries(e).filter(([k]) => k !== "answer")) : e))
+    .map((e) => (e && typeof e === "object" && !Array.isArray(e) ? Object.fromEntries(Object.entries(e).filter(([k]) => k !== "answer" && k !== "choice")) : e))
     .filter((e) => !(e && typeof e === "object" && !Array.isArray(e) && Object.keys(e).every((k) => k === "id")));
   return asked.length ? asked : undefined;
 }
