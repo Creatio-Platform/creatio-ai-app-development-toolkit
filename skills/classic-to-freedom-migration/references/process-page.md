@@ -48,8 +48,8 @@ not a process page.
   (`features.editable.floatingEditPanel: true`) or the page's save. When no process button saves the page (its
   buttons complete the step without saving or only close the page), the plan's *Inline-editable lists* table asks
   for each such list: a row Save panel (each row saved on its own, as in Classic) or a read-only list. Record the
-  answer before the plan is approved, in `manifest.processPage.editableLists`
-  (`{ "<Classic detail element>": "row-save" | "read-only" }`). A list on a page whose save button completes the
+  answer in `manifest.processPage.editableLists` (`{ "<Classic detail element>": "row-save" | "read-only" }`);
+  until then the plan is incomplete (⛔ *list edits not saved*). A list on a page whose save button completes the
   step is saved with the page and needs no decision.
 - **The page always keeps a way out:** at least one completing button and one exit that leaves the step open (the
   Freedom template's `BackButton` / `CloseButton`), even where the Classic page removed its Close. A hide rule never
@@ -116,7 +116,7 @@ The `Process page` rows of `--verify` read, besides the page itself, two fields 
 
 - `--built.processSteps` — `describe-business-process` of each re-pointed step:
   `[{ "process", "element", "page", "active", "buttons": [{ "name", "validate" }] }]`;
-- `--built.processStandCheck` — the stand check: `{ "pressed": [{ "button": "<Freedom button>", "outcome": "completed" | "open", "process", "element" }], "listEdit": { "list": "<Classic detail element>", "persisted": true | false } }`.
+- `--built.processStandCheck` — the stand check: `{ "pressed": [{ "button": "<Freedom button>", "outcome": "completed" | "open", "process", "element" }], "listEdit": { "persisted": true | false } }`.
   `process` / `element` name the step the press ran in; they are required for a button whose behaviour differs by
   step, which is judged per press against that step's element.
 

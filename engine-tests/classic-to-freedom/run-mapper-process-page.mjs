@@ -367,8 +367,10 @@ export function runProcessPageChecks({ check, runMigration, runMigrate, renderVe
   const reportRun = (lists) => runMigration(reportManifest(lists));
   const undecidedRun = reportRun();
   const LIST_ROW = "Edits made in a list on the page are saved";
-  check("process page: an inline-editable list on a page no process button saves is planned as a decision — a row Save panel or read-only",
-    () => undecidedRun.processPage.pageSaves === false && undecidedRun.processPage.editableLists.length === 1
+  check("process page: an inline-editable list on a page no process button saves keeps the plan incomplete until the user decides — a row Save panel or read-only",
+    () => undecidedRun.processListBlockers.length === 1 && /PLAN INCOMPLETE — list edits not saved/.test(undecidedRun.plan)
+      && reportRun({ UsrDeliveryProducts: "row-save" }).processListBlockers.length === 0 && run.processListBlockers.length === 0
+      && undecidedRun.processPage.editableLists.length === 1
       && undecidedRun.processPage.editableLists[0].list === "UsrDeliveryProducts" && undecidedRun.processPage.editableLists[0].decision === null
       && /#### Inline-editable lists/.test(undecidedRun.plan)
       && /\| .*\(`UsrDeliveryProducts`\) \| ⚠ no process button saves the page, so edits made in the list are lost — decide with the user: a row Save panel/.test(undecidedRun.plan),
@@ -409,8 +411,8 @@ export function runProcessPageChecks({ check, runMigration, runMigrate, renderVe
   const STAND = "Stand check";
   check("process page: the stand check of a page with an editable list waits for one edited row, and fails when its value is lost",
     () => /⚠ verify.*edit one row of the inline-editable list on a test record/.test(reportRow(rowSave, withPanel(true), STAND))
-      && /❌ MISSING.*lost its value/.test(reportRow(rowSave, withPanel(true), STAND, { listEdit: { list: "UsrDeliveryProducts", persisted: false } }))
-      && /✅ Done.*an edited list row kept its value/.test(reportRow(rowSave, withPanel(true), STAND, { listEdit: { list: "UsrDeliveryProducts", persisted: true } })),
+      && /❌ MISSING.*lost its value/.test(reportRow(rowSave, withPanel(true), STAND, { listEdit: { persisted: false } }))
+      && /✅ Done.*an edited list row kept its value/.test(reportRow(rowSave, withPanel(true), STAND, { listEdit: { persisted: true } })),
     () => [reportRow(rowSave, withPanel(true), STAND), reportRow(rowSave, withPanel(true), STAND, { listEdit: { persisted: true } })]);
   check("process page: a read-only list asks for no edited row on the stand",
     () => /✅ Done/.test(reportRow(readOnly, withPanel(false, false), STAND)), () => reportRow(readOnly, withPanel(false, false), STAND));
