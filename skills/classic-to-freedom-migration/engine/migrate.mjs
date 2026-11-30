@@ -80,7 +80,7 @@ import { syncTaskDir, syncRepairDir, freezeSplit, startTask, addTasks, DECL_SHAP
   RESUME_FILE, RESUME_MANIFEST_FILE, DISPATCH_ROUTES, planApprovalLine, approvedPlanVersions, worklogRoute, readWorklogBrowser, BROWSER_ANSWERS, browserAnswerOwed, browserAnswerUngated, readTimingsFile, renderResume,
   REFUSED_UNREADABLE, REFUSED_UNRESOLVED, REFUSED_COVERAGE, REFUSED_CUT, REFUSED_TIMINGS, REFUSED_TIMINGS_LOCKED, REFUSED_LEDGER_BUSY, TIMINGS_LOCK, REFUSED_RETIRED, TIMINGS_FILE, SPLIT_HANDED,
   RECONCILE_MODES, RECONCILE_MODE_LIST, RECONCILE_MODE_CLASSIC, readFrozenModeState, effectiveFrozenMode, stampedModes, rawStampedValues,
-  unaccountedDecisions, firstDispatchPending } from "./tasks.mjs";
+  uncitedDecisions, firstDispatchPending } from "./tasks.mjs";
 import { parseSplit, SPLIT_FILE, SPLIT_SHAPE } from "./split.mjs";
 import { readPlan, renderReadPlan, writeReadIndex, ensureRecordFiles, recordFilesWarning, READS_DIR as READS_DIR_NAME } from "./reads.mjs";
 import { assembleBuilt, writeBuilt, problemLines, problemBanner, BUILT_FILE, VERIFY_FILE, REPORT_FILE, GUID_RE } from "./assemble.mjs";
@@ -3150,7 +3150,7 @@ const plannedValue = (k, v) => {
 // does not resolve. A `build` status adds work, and an entry citing no decision is the plan's own, so both stay in.
 function withoutDecidedClosures(statuses) {
   if (!statuses || typeof statuses !== "object") return statuses;
-  const kept = Object.entries(statuses).filter(([, st]) => st?.status === STATUS_BUILD || typeof st?.decision !== "string");
+  const kept = Object.entries(statuses).filter(([, st]) => st?.status === STATUS_BUILD || !/^D\d+$/.test(st?.decision ?? ""));
   return kept.length ? Object.fromEntries(kept) : undefined;
 }
 // A process step's `consent` is the user's answer to the plan, given in the same answer as the approval and recorded
@@ -3772,11 +3772,8 @@ export function runMigration(manifest, opts = {}) {
     out.planQuestions = planQuestionsOf({ entries: manifest.planQuestions, derived: dataWritingPages(out).map(dataOnOpenQuestion), opts: specOpts });
     // The decisions the plan accounts for nowhere, by the rule the cut refuses on, so they are found before the
     // approval rather than after it. The plan's own rows stand in for the tasks: a directive is cited by its rows.
-    out.unaccountedDecisions = opts.decisionCoverage && specOpts.decisions
-      ? unaccountedDecisions(specOpts.decisions, { tasks: [{ rows: planGroups.flatMap((g) => g.rows) }, ...opts.decisionCoverage.tasks],
-        deliverableStatus: specOpts.deliverableStatus, withoutDeliverable: specOpts.decisionsWithoutDeliverable,
-        planQuestionAnswers: specOpts.planQuestionAnswers })
-      : [];
+    out.unaccountedDecisions = opts.decisionTasks && specOpts.decisions
+      ? uncitedDecisions(specOpts, [...planGroups, ...opts.decisionTasks]) : [];
   }
   // a SUB-PAGE's design spec (child / mini / typed per-type form) is only ever EMBEDDED into
   // the parent plan, never emitted standalone, so render it `embedded`: no "## Design spec (generated)" header, no
@@ -4186,14 +4183,15 @@ function planDecisionsFolder({ outFile, tasksDir, fromDir, readsDir, builtFile }
 }
 // The task folder SKILL.md step 7 cuts into, beside decisions.md.
 const BUILD_TASKS_DIR = "build-tasks";
-// What `--plan` checks the decisions against: `{ tasks }`, the cells a cut and `--decide` already wrote, or null when
-// a task of the folder has been dispatched — from then on a decision is answered through `--decide`, and the cut's
-// own check has stopped applying too.
-function planDecisionCoverage(decisionsFolder) {
-  const dir = decisionsFolder ? path.join(decisionsFolder, BUILD_TASKS_DIR) : null;
+// The tasks `--plan` checks the decisions against besides the plan's rows: the cells a cut and `--decide` already
+// wrote. Null once a task of the folder has been dispatched — from then on a decision is answered through `--decide`,
+// and the cut's own check has stopped applying too.
+function planDecisionTasks(decisionsFolder) {
+  if (!decisionsFolder) return [];
+  const dir = path.join(decisionsFolder, BUILD_TASKS_DIR);
   let tasks = [];
-  try { tasks = dir && fs.existsSync(dir) ? readTaskDir(dir) : []; } catch { tasks = []; }
-  return tasks.length && !firstDispatchPending(dir, tasks) ? null : { tasks };
+  try { tasks = readTaskDir(dir); } catch { /* no folder yet: nothing cut, nothing cited */ }
+  return tasks.length && !firstDispatchPending(dir, tasks) ? null : tasks;
 }
 function planGapRefusal(result) {
   const gaps = planGaps(result);
@@ -4306,7 +4304,7 @@ const timingsLockedRemedy = (lockFile) => ` Re-run once the other \`--tasks\` co
 function decisionsRemedy(set) {
   return " For each decision: if it drops a deliverable, add `\"<page>#<id>\": { \"status\": \"wont-do\", \"decision\": \"D<N>\" }`"
     + " to `manifest.deliverableStatus` for each deliverable it drops; if it drops none, add it to"
-    + " `manifest.decisionsWithoutDeliverable`: `[\"D<N>\"]`. Re-run `--plan`, present the plan for approval, then re-run this command."
+    + " `manifest.decisionsWithoutDeliverable`: `[\"D<N>\"]`. Re-run `--plan` (a new approval only if its plan version moved), then re-run this command."
     + " Open deliverable ids:\n" + (set.openDeliverables || []).map((p) => `  · ${p.page}: ${p.keys.join(", ")}`).join("\n");
 }
 
@@ -5196,8 +5194,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   // cut, the read plan and `--verify` close the same rule attributes the plan run did.
   const runOpts = () => checklistOpts(manifest, { decisionRecords });
   const taskOpts = () => ({ ...runOpts(), decisions, decisionTexts });
-  const decisionCoverage = planMode ? planDecisionCoverage(decisionsFolder) : null;
-  try { result = runMigration(manifest, { baseDir: fromFile ? path.dirname(path.resolve(arg)) : process.cwd(), decisions, decisionRecords, decisionsOptional: !planMode && !tasksMode, decisionCoverage }); }
+  const decisionTasks = planMode ? planDecisionTasks(decisionsFolder) : null;
+  try { result = runMigration(manifest, { baseDir: fromFile ? path.dirname(path.resolve(arg)) : process.cwd(), decisions, decisionRecords, decisionsOptional: !planMode && !tasksMode, decisionTasks }); }
   catch (e) { fail(e.message); } // e.g. a schema `file` that does not exist
   // `--plan` ⇒ the whole plan skeleton; `--spec` ⇒ the design spec alone; default ⇒ full JSON.
   let output, verifyIncomplete = false, verifyRes = null, orphanEvidence = [];
@@ -5636,7 +5634,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (planMode && result.processPageBlockers?.length) process.stderr.write("migrate.mjs: ⛔ PLAN INCOMPLETE — process steps not recorded: " + result.processPageBlockers.join(" | ") + "\n");
   if (planMode && result.launchedProcessesBlockers?.length) process.stderr.write("migrate.mjs: ⛔ PLAN INCOMPLETE — started processes not followed: " + result.launchedProcessesBlockers.join(" | ") + "\n");
   if (planMode && result.unaccountedDecisions?.length) process.stderr.write("migrate.mjs: ⛔ UNACCOUNTED DECISIONS — "
-    + result.unaccountedDecisions.map((d) => `${d.id} (${d.title})`).join(" | ")
+    + result.unaccountedDecisions.map((d) => `${d.id} — ${d.title}`).join(" | ")
     + ". Give each a `manifest.deliverableStatus` entry or a `manifest.decisionsWithoutDeliverable` item, then re-run `--plan` before asking for the approval: the cut refuses the same decisions.\n");
   // WHAT THIS RUN DID NOT CHECK — advisory, on the same stream and in the same voice as the other ℹ notes, so it
   // cannot land inside the verify table the caller presents verbatim. Without a task folder the verify gate reads

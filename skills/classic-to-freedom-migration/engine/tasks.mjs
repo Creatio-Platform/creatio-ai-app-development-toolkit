@@ -2004,8 +2004,8 @@ export function countStatuses(tasks) {
 // Rows recorded as `not-applicable` where the plan carries no `na` of its own — the engine pre-fills plan
 // boundaries and never writes `not-applicable` anywhere else, so a row in this shape is a hand edit or a
 // leftover from before the rename. Named even though the task computes `done`.
-// MERGE PATH ONLY — the discriminator is the plan's `r.na`, which only a plan-derived row carries. `readTaskDir`
-// builds its rows from the task FILE, so every row there reads `na`-less and every `not-applicable` would look asserted.
+// MERGE PATH ONLY — the discriminator is the plan's `r.na`. `readTaskDir` restores it from a plan task's `boundary:`
+// line, but a file an older engine wrote has none, and there every `not-applicable` would look asserted.
 // Call this on a merged set (`syncTaskDir` / `mergeTaskSet`), never on `readTaskDir` output.
 export function assertedBoundaryRows(tasks) {
   const out = [];
@@ -2785,8 +2785,7 @@ const planBoundaryRowNumbers = (rows) => (rows || []).flatMap((r, i) => (r.na ? 
 // closed reads as the plan's on the raw path too. A file an older engine wrote has no such line and reads as before.
 function withPlanBoundaries(rows, meta) {
   for (const n of String(meta?.[BOUNDARY_KEY] || "").split(/\s+/).map(Number)) {
-    const row = rows[n - 1];
-    if (row && !row.na) row.na = row.outcomeReason || "plan boundary";
+    if (Number.isInteger(n) && rows[n - 1]) rows[n - 1].na = rows[n - 1].outcomeReason || "plan boundary";
   }
   return rows;
 }
@@ -5306,11 +5305,15 @@ function openDeliverableKeys(tasks) {
   }
   return [...byPage.entries()].map(([page, keys]) => ({ page, keys: [...keys] }));
 }
+// THE ONE DECISION COVERAGE CHECK, over the run's options: the cut refuses on it, and `--plan` runs it before the
+// approval with the plan's rows as the tasks, so the two name the same decisions.
+export const uncitedDecisions = (opts, tasks) => unaccountedDecisions(opts.decisions, { tasks,
+  deliverableStatus: opts.deliverableStatus, withoutDeliverable: opts.decisionsWithoutDeliverable,
+  planQuestionAnswers: opts.planQuestionAnswers || [] });
 // Applies only when `opts.refuseUnaccounted` is set and nothing has been dispatched from the folder.
 function decisionRefusal(merged, dir, opts) {
   if (!opts.refuseUnaccounted || !firstDispatchPending(dir, merged.tasks)) return null;
-  const open = unaccountedDecisions(opts.decisions, { tasks: merged.tasks, deliverableStatus: opts.deliverableStatus,
-    withoutDeliverable: opts.decisionsWithoutDeliverable, planQuestionAnswers: opts.planQuestionAnswers || [] });
+  const open = uncitedDecisions(opts, merged.tasks);
   if (!open.length) return null;
   return { problems: open.map((d) => `${d.id} — ${d.title}`), openDeliverables: openDeliverableKeys(merged.tasks) };
 }
