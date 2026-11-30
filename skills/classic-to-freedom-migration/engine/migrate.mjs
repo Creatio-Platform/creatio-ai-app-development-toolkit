@@ -3136,21 +3136,27 @@ const answeredRuleStatuses = (records) => Object.fromEntries(closedRuleAttribute
 // never a plan choice, so recording it leaves the approved version as it was. `decisionsWithoutDeliverable` names
 // the recorded decisions that close nothing: it changes no deliverable, so listing one keeps the version too.
 const PLAN_VERSION_EXCLUDED_KEYS = new Set(["runDiagnostics", "constantsModules", "createdApp", "decisionsWithoutDeliverable"]);
+// The keys the version read before the two answer-only keys above left it. A plan approved then carries that version,
+// so it is accepted beside the current one (`planVersionsOf`) and an engine update forces no re-approval.
+const LEGACY_PLAN_VERSION_EXCLUDED_KEYS = new Set(["runDiagnostics", "constantsModules", "createdApp"]);
 // What the version reads of a manifest key. A process step's `consent` and a plan question's `answer` are the user's
 // replies to the plan: a consent is given with the approval, an answer before it, and the manifest records each once
 // it is given. Recording one must not move the version the user approves (`withoutStepConsent`, `withoutAnswers`).
 // An undefined value is left out, like an absent key.
-const plannedValue = (k, v) => {
+const plannedValue = (k, v, legacy = false) => {
   if (k === "processPage") return withoutStepConsent(v);
-  if (k === "deliverableStatus") return withoutDecidedClosures(v);
+  if (k === "deliverableStatus") return legacy ? v : withoutDecidedClosures(v);
   return k === "planQuestions" ? withoutAnswers(v) : v;
 };
 // A status that closes a deliverable under a recorded `D<N>` is the user's answer applied to its row, as `--decide`
 // applies one during the build: recording it keeps the approved version, and the plan refuses an entry whose `D<N>`
-// does not resolve. A `build` status adds work, and an entry citing no decision is the plan's own, so both stay in.
+// does not resolve (`statusIssues`). Only the two closing statuses qualify; a `build` status adds work, and an entry
+// citing no decision is the plan's own, so both stay in.
+const CLOSING_STATUSES = new Set([STATUS_WONT_DO, STATUS_BUILT_ELSEWHERE]);
+const isDecidedClosure = (st) => CLOSING_STATUSES.has(st?.status) && /^D\d+$/.test(st?.decision ?? "");
 function withoutDecidedClosures(statuses) {
   if (!statuses || typeof statuses !== "object") return statuses;
-  const kept = Object.entries(statuses).filter(([, st]) => st?.status === STATUS_BUILD || !/^D\d+$/.test(st?.decision ?? ""));
+  const kept = Object.entries(statuses).filter(([, st]) => !isDecidedClosure(st));
   return kept.length ? Object.fromEntries(kept) : undefined;
 }
 // A process step's `consent` is the user's answer to the plan, given in the same answer as the approval and recorded
@@ -3164,10 +3170,16 @@ function withoutStepConsent(processPage) {
 }
 // Code-unit order, as the key sort above: a hash input must not depend on the locale.
 const byCodeUnit = (a, b) => (a < b ? -1 : Number(a > b));
-function computePlanVersion(manifest, readBody, recordIds = [], directives = []) {
+// The same plan as the previous scheme hashed it, or undefined when that is the current version anyway.
+function legacyPlanVersionOf(current, manifest, readBody, recordIds, directives) {
+  const legacy = computePlanVersion(manifest, readBody, recordIds, directives, true);
+  return legacy === current ? undefined : legacy;
+}
+function computePlanVersion(manifest, readBody, recordIds = [], directives = [], legacy = false) {
   const h = createHash("sha256");
-  const planned = Object.fromEntries(Object.entries(manifest).filter(([k]) => !PLAN_VERSION_EXCLUDED_KEYS.has(k))
-    .map(([k, v]) => [k, plannedValue(k, v)]).filter(([, v]) => v !== undefined));
+  const excluded = legacy ? LEGACY_PLAN_VERSION_EXCLUDED_KEYS : PLAN_VERSION_EXCLUDED_KEYS;
+  const planned = Object.fromEntries(Object.entries(manifest).filter(([k]) => !excluded.has(k))
+    .map(([k, v]) => [k, plannedValue(k, v, legacy)]).filter(([, v]) => v !== undefined));
   feedPlanVersion(h, planned, null, readBody, { nodes: 0 }, 0);
   if (recordIds.length) {
     h.update("\u0001R");
@@ -3405,6 +3417,12 @@ function launchedProcessesOfRun(manifest, opts, processStarts, section) {
 }
 // A process page is opened by its process step: it has no section, so no add-record mini page is folded for it.
 const miniPageNameOf = (processPage, mpDecl, secMpName) => (processPage ? null : resolveMiniPageName(mpDecl, secMpName));
+
+// The decisions the plan accounts for nowhere, by the rule the cut refuses on, so they are found before the approval
+// rather than after it. The plan's own rows stand in for the tasks: a directive is cited by its rows. Checked only
+// when `--plan` hands the folder's tasks over (`decisionTasks`) and a decisions.md was read.
+const planUncitedDecisions = (specOpts, planGroups, decisionTasks) => (decisionTasks && specOpts.decisions
+  ? uncitedDecisions(specOpts, [...planGroups, ...decisionTasks]) : []);
 
 export function runMigration(manifest, opts = {}) {
   const baseDir = opts.baseDir || ".";
@@ -3757,6 +3775,7 @@ export function runMigration(manifest, opts = {}) {
   out.premises = premisesOf(decisionRecords);
   // The PLAN VERSION. Set BEFORE `renderPlan` can read it — it takes it off the result.
   out.planVersion = computePlanVersion(manifest, bodyOf, out.recordIds, out.directives);
+  out.legacyPlanVersion = legacyPlanVersionOf(out.planVersion, manifest, bodyOf, out.recordIds, out.directives);
   out.translationsMissing = translationsMissing(manifest);
   // The page tree's groups, built once at the root: planning decisions are validated against every deliverable
   // of the whole tree, and the plan's `### Won't do` list is rendered from them. A sub-scope run renders no list.
@@ -3770,10 +3789,7 @@ export function runMigration(manifest, opts = {}) {
     out.provenanceIssues = provenanceIssues(decisionRecords, publishedPageKeys(planGroups));
     // The questions only the user can answer, the engine's own (pages that write data when opened) included.
     out.planQuestions = planQuestionsOf({ entries: manifest.planQuestions, derived: dataWritingPages(out).map(dataOnOpenQuestion), opts: specOpts });
-    // The decisions the plan accounts for nowhere, by the rule the cut refuses on, so they are found before the
-    // approval rather than after it. The plan's own rows stand in for the tasks: a directive is cited by its rows.
-    out.unaccountedDecisions = opts.decisionTasks && specOpts.decisions
-      ? uncitedDecisions(specOpts, [...planGroups, ...opts.decisionTasks]) : [];
+    out.unaccountedDecisions = planUncitedDecisions(specOpts, planGroups, opts.decisionTasks);
   }
   // a SUB-PAGE's design spec (child / mini / typed per-type form) is only ever EMBEDDED into
   // the parent plan, never emitted standalone, so render it `embedded`: no "## Design spec (generated)" header, no
@@ -4204,10 +4220,14 @@ function planGapRefusal(result) {
 // gates agree on what an approval is. Checked BEFORE anything is read from or written to the task folder: a refused
 // run leaves no task file, no index, no frozen split, no record file and no repair task behind. Returns the refusal
 // text, or null when the plan is approved. `written` names what the refused mode would have written.
+// The versions an approval of this plan may name: the current one and, when it differs, the previous scheme's.
+const planVersionsOf = (result) => [result.planVersion, result.legacyPlanVersion].filter(Boolean);
+const approvalLineFor = (decisionsText, result) =>
+  planVersionsOf(result).map((v) => planApprovalLine(decisionsText, v)).find(Boolean) || null;
 function planApprovalRefusal(result, dir, written) {
   const folder = path.dirname(path.resolve(dir));
   const decisions = readTextOr(path.join(folder, "decisions.md"));
-  if (planApprovalLine(decisions, result.planVersion)) return null;
+  if (approvalLineFor(decisions, result)) return null;
   const recorded = approvedPlanVersions(decisions);
   const why = recorded.length
     ? `decisions.md in ${folder} approves plan version(s) ${recorded.map((v) => "`" + v + "`").join(", ")}, but this`
@@ -4562,7 +4582,7 @@ function handoffCauses(result, dir, folder, opts) {
     causes.push(`the plan is not sliced — there is no task folder at ${dir} (no ${TASK_INDEX_FILE}). Slice it first`
       + ` (orchestrate-build.md 7.1): \`${TASKS_FLAG} ${shellArg(dir)} ${SPLIT_FLAG} split.json\`, then hand off.`);
   }
-  const approvalLine = planApprovalLine(readTextOr(path.join(folder, "decisions.md")), result.planVersion);
+  const approvalLine = approvalLineFor(readTextOr(path.join(folder, "decisions.md")), result);
   if (!approvalLine) {
     causes.push(`decisions.md in ${folder} records no approval of plan version \`${result.planVersion}\` (no \`## \``
       + ` entry holds both a \`Plan version: ${result.planVersion}\` field and a non-empty \`Approved by:\` field). Record`
@@ -5357,7 +5377,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       // Refused BEFORE anything is written: a malformed split must not leave a folder half-cut behind it.
       if (!parsed.split) fail(`${SPLIT_FLAG} '${splitFile}' ${parsed.errors.join("; ")}. Expected shape: ${SPLIT_SHAPE}`);
       split = parsed.split;
-      if (split.planVersion && result.planVersion && split.planVersion !== result.planVersion) {
+      if (split.planVersion && result.planVersion && !planVersionsOf(result).includes(split.planVersion)) {
         fail(`${SPLIT_FLAG} '${splitFile}' was cut against plan \`${split.planVersion}\` but this manifest renders \`${result.planVersion}\``
           + " — the seams were decided against different deliverables. Re-cut the split against the current plan, or re-plan against the one it names.");
       }

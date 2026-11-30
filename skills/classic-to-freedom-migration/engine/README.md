@@ -121,7 +121,9 @@ plugin or clio update does not force re-approval. It also covers the user direct
 one's id, quote, expectation and scope): a directive added or rewritten after approval is a new version to approve.
 A `deliverableStatus` entry that closes a deliverable under a `D<N>` (`wont-do`, `built-elsewhere`) stays out of it:
 it is the user's recorded answer applied to its row, like `--decide`, and the plan refuses one whose `D<N>` does not
-resolve. A `build` entry and an entry citing no decision stay in.
+resolve. A `build` entry and an entry citing no decision stay in. An approval of the version an earlier engine
+computed with those entries (and `decisionsWithoutDeliverable`) in it is accepted as well, so an engine update
+asks for no re-approval of an unchanged plan.
 Who recorded an entry and the approval entry itself stay out of it, and a plan with no directive hashes as the
 manifest alone does. No wall-clock, no random source, and no filesystem path (a `{ file: … }` entry
 contributes its CONTENT wherever it sits), so the same manifest always yields the same version and re-planning is

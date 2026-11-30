@@ -440,6 +440,13 @@ console.log("\n===== E19, E18: a task the engine closed by a planning decision n
     () => ({ status: cut.status, out: cutOut.slice(0, 600), closed: closed.map((t) => `${t.id}:${t.status}`) }));
   check("E18: the cut's progress lists no plan-boundary row of those tasks as unaccounted (NOT BUILT)",
     () => !/unaccounted|NOT BUILT/.test(cutOut), () => cutOut.split("\n").filter((l) => /unaccounted|NOT BUILT/.test(l)).slice(0, 4));
+  // A decision recorded after the cut that nothing cites: `--plan` names it until the first dispatch, and only it.
+  fs.appendFileSync(path.join(base, "decisions.md"), "\n## D13 — Nothing in this plan cites this decision\n");
+  const preDispatch = planCli(base, D12_MANIFEST);
+  check("E17: before the first dispatch, `--plan` names the decision nothing cites (D13) and not the one the cut's cells cite (D12)",
+    () => preDispatch.status === 2 && preDispatch.text.includes("UNACCOUNTED DECISIONS — D13 —")
+      && !preDispatch.text.includes("> - D12 —"),
+    () => ({ status: preDispatch.status, lines: preDispatch.text.split("\n").filter((l) => /UNACCOUNTED|> - D1/.test(l)) }));
   // Every other task is dispatched and built the usual way, in the cut's own order.
   const settled = new Set(closed.map((t) => t.id));
   const open = [...buildTaskSet(D12_RUN, D12_OPTS).tasks].sort((a, b) => a.order - b.order).filter((t) => !settled.has(t.id));
@@ -458,11 +465,10 @@ console.log("\n===== E19, E18: a task the engine closed by a planning decision n
     fs.writeFileSync(f, kept);
   }
   {
-    const midBuild = planCli(base, BOUNDARY_MANIFEST);
-    check("E17: once a task is dispatched, `--plan` skips the decision coverage check — answers go through `--decide` from then on",
-      () => !/UNACCOUNTED DECISIONS/.test(midBuild.text), () => midBuild.text.split("\n").filter((l) => /UNACCOUNTED/.test(l)));
-    // planCli rewrote m.json with the plain manifest; the commands below read the folder's own.
-    fs.writeFileSync(path.join(base, "m.json"), JSON.stringify(D12_MANIFEST));
+    const midBuild = planCli(base, D12_MANIFEST);
+    check("E17: once a task is dispatched, `--plan` skips the decision coverage check — D13 is not named, and the plan is written",
+      () => !/UNACCOUNTED DECISIONS/.test(midBuild.text) && fs.existsSync(midBuild.plan) && midBuild.status !== 1,
+      () => ({ status: midBuild.status, lines: midBuild.text.split("\n").filter((l) => /UNACCOUNTED/.test(l)) }));
   }
   const set = readMergedTaskDir(dir, D12_RUN, D12_OPTS);
   const green = { markdown: "", missing: 0, unverified: 0, complete: true, pages: {}, rows: [] };
@@ -481,8 +487,9 @@ console.log("\n===== E19, E18: a task the engine closed by a planning decision n
   // With the frozen split unreadable there is no merged queue, and `--route` audits the raw files.
   fs.writeFileSync(path.join(dir, "split.json"), "{ not json");
   const routed = cli("--tasks", dir, "--route");
-  check("E19: when only the raw files can be audited, `--route` does not hold the D12 tasks at the dispatch gate",
-    () => !/dispatch gate/i.test(outOf(routed)), () => outOf(routed).slice(0, 500));
+  check("E19: when only the raw files can be audited, `--route` refuses on the unreadable split, not at the dispatch gate",
+    () => routed.status === 2 && /split\.json/.test(outOf(routed)) && !/dispatch gate/i.test(outOf(routed)),
+    () => ({ status: routed.status, out: outOf(routed).slice(0, 500) }));
   fs.rmSync(base, { recursive: true, force: true });
 }
 
@@ -493,14 +500,31 @@ console.log("\n===== E17: decision coverage is checked before approval, and reco
     () => D12_RUN.planVersion === BOUNDARY_RUN.planVersion, () => [D12_RUN.planVersion, BOUNDARY_RUN.planVersion]);
   check("E17: listing a recorded decision that closes nothing (`decisionsWithoutDeliverable`) leaves the plan version as it was",
     () => runMigration({ ...plain, decisionsWithoutDeliverable: ["D12"] }, { decisions: D12_DECS }).planVersion === BOUNDARY_RUN.planVersion);
-  const built = { ...plain, deliverableStatus: { "main#method:onAct0": { status: "build" } } };
+  const versionWith = (deliverableStatus) => runMigration({ ...plain, deliverableStatus }, { decisions: D12_DECS });
   check("E17 (control): a `build` status adds work to the plan, so it still moves the version",
-    () => runMigration(built).planVersion !== BOUNDARY_RUN.planVersion);
+    () => versionWith({ "main#method:onAct0": { status: "build" } }).planVersion !== BOUNDARY_RUN.planVersion);
+  check("E17 (control): a `wont-do` citing no decision moves the version — it is not a recorded answer",
+    () => versionWith({ "main#method:onAct0": { status: "wont-do" } }).planVersion !== BOUNDARY_RUN.planVersion);
+  check("E17: a `built-elsewhere` status citing a recorded decision leaves the version as it was",
+    () => versionWith({ "main#business-rule:MainF": { status: "built-elsewhere", decision: "D12" } }).planVersion === BOUNDARY_RUN.planVersion);
+  check("E17 (control): a `wont-do` citing a decision decisions.md does not hold is refused, so it never reaches an approval",
+    () => (versionWith({ "main#method:onAct0": { status: "wont-do", decision: "D99" } }).statusIssues || []).length > 0);
+  {
+    // A folder approved under the previous scheme, which hashed D<N> closures in: the cut accepts that approval.
+    const legacy = D12_RUN.legacyPlanVersion;
+    const f = planFolder("e17-legacy", { manifest: D12_MANIFEST, run: { planVersion: legacy }, decisionsMd: `## D12 — ${D12_TITLE}\n` });
+    const cut = f.cli("--tasks", f.dir);
+    check("E17: a plan approved under the previous version scheme still cuts — an engine update asks for no re-approval",
+      () => !!legacy && legacy !== D12_RUN.planVersion && cut.status === 0 && !/not approved|changed after it was approved/.test(outOf(cut)),
+      () => ({ legacy, current: D12_RUN.planVersion, status: cut.status, out: outOf(cut).slice(0, 400) }));
+    fs.rmSync(f.base, { recursive: true, force: true });
+  }
   const base = tmp("e17");
   fs.writeFileSync(path.join(base, "decisions.md"), `## D12 — ${D12_TITLE}\n`);
   const uncited = planCli(base, plain);
   check("E17: `--plan` names a decision nothing cites before the plan is approved, and the plan is not approvable",
-    () => uncited.status === 2 && /UNACCOUNTED DECISIONS[^\n]*\n?[^\n]*D12/.test(uncited.text),
+    () => uncited.status === 2 && uncited.text.includes(`UNACCOUNTED DECISIONS — D12 — ${D12_TITLE}`)
+      && uncited.text.includes(`> - D12 — ${D12_TITLE}`),
     () => ({ status: uncited.status, lines: uncited.text.split("\n").filter((l) => /D12|UNACCOUNTED/.test(l)).slice(0, 4) }));
   const cited = planCli(base, D12_MANIFEST);
   check("E17: once a status cites it, `--plan` raises nothing about it",
