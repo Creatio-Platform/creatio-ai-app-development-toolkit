@@ -104,10 +104,23 @@ USER: a dialog or a notification with a localizable message, never only `console
 - **A bulk action counts its failures.** An action over selected records (close, deactivate, delete)
   goes on past a failed record, counts the records that failed and, when any did, tells the user how many
   of how many ("2 of 5 contracts were not closed"); then it reloads the list once.
-- `--verify` reports a `catch` that only logs (or is empty) as `[code-quality] catch-log-only`, and a write
-  function whose failure result a caller ignores (`await recalculate(…);` as a bare statement when
-  `recalculate` returns `null` on a failure) as `[code-quality] unchecked-write-result`, in the page's
-  code and in the client modules it imports (the call and the function it calls in one source).
+- **A `catch` keeps the error.** It rethrows it, shows it to the user, or logs it together with the
+  fallback value it returns (`catch (e) { console.error(e); return { success: false }; }`); a fallback value
+  alone (`catch (e) { return { success: false }; }`) leaves the log and the user with nothing to tell why.
+- **Operation rights are read in one batched call.** Read every right the page needs once, when it opens
+  (`getCanExecuteOperations([...codes])`), and keep the answer in attributes; one read per right, or the
+  same helper called from several handlers, asks the server once per call.
+- `--verify` reports a `catch` that only logs (or is empty) as `[code-quality] catch-log-only`, one that
+  drops the error as `[code-quality] catch-discards-error`, rights read at more than one place of a source
+  as `[code-quality] rights-read-not-batched`, and a write function whose failure result a caller ignores
+  (`await recalculate(…);` as a bare statement when `recalculate` returns `null` on a failure) as
+  `[code-quality] unchecked-write-result`, in the page's code and in the client modules it imports (the call
+  and the function it calls in one source).
+- **A read-only rule bound to an attribute is fragile in the Designer.** An edit of an element's Read-only
+  setting in the Freedom Designer writes a fixed value over every bound `readonly`
+  (`"$CanEditFields | crt.InvertBooleanValue"`) on the same attribute. `--verify` lists each one under
+  `[code-quality] designer-readonly-binding` as a manual check after a Designer edit of the page; it does not
+  block. clio's `page-modification-overview` guide has the details.
 
 ```js
 // Incorrect — the failure stays in the console; the caller ignores the result.
