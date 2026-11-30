@@ -22,6 +22,11 @@ Provenance (important):
 - `tasks-aggregate-rows/` — a task folder (its build task only) in the one-row coverage format (`Fields — N expected`,
   `Related lists — N expected`) with a `built` cell on the main page's Fields row and a `wont-do (D3)` cell on its
   Related lists row. `run-tasks.mjs` copies it and never edits it in place.
+- `object-wide-retest/` — **synthetic**, reduced from a customer retest with every name replaced (`DemoSub`,
+  `DemoLine`, placeholder rule names): a parent page whose related list opens a child rebuilt from its Classic edit
+  page, which filters two lookups. `built.json` is the object's rules as read back — the two the plan lists and three
+  a builder added on its own — and `decisions.md` holds the two answers the run recorded. `run-tasks.mjs` asserts the
+  mixed-navigation question, the unplanned-rule flag and the result report's Object-wide changes section.
 
 - `client-modules-v2/` — **real built Freedom code** from a migration benchmark run of the synthetic Classic
   test package `MbContract` (no customer data): the three client modules the pages call into and the delivery-note
@@ -40,6 +45,10 @@ Provenance (important):
   otherwise unchanged: every page has its own module and one shared module, yet functions and runs of statements
   repeat across modules with other values, and named constants are declared in several modules.
   `run-mapper-quality.mjs` asserts the near-copy and shared-constant findings.
+- `module-lint-v4/` — the client modules of the next benchmark run, renamed the same way: one shared module, yet a
+  short function that is all of another one, a test of whether a value is set written two ways, a value declared
+  again under another name, and shared-module exports nothing uses. `run-mapper-quality.mjs` asserts those
+  findings and that an entity name and a column name with the same text are not reported.
 - `mbcontract-v3-browser/` — **real task notes** from a migration benchmark run of the synthetic `MbContract` test
   package (no customer data): every page-writing task of the run, in queue order, with its status, its `order` and its last
   `Browser checks:` line, and `unsaved: true` on the tasks whose notes say they saved no page. Generated from the
