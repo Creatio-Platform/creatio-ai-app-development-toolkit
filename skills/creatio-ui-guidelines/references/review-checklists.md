@@ -62,7 +62,7 @@ Many defects show only on the render (an under-filled column, a heading that doe
 - [ ] Expansion panels are full width and stacked vertically, never side by side or with a partial `colSpan`. **L-19** `[tool]` (*Flex vs Grid* in `layout-mechanics.md`)
 - [ ] Read-only details take all three steps: no add button, no inline editing, `rowToolbarItems` holds only Open (localized caption, `edit-row-action`, `crt.UpdateRecordRequest`), never `[]` or `features.rows.toolbar: false`. **L-20** `[tool]` (*Read-only detail* in `block-lists.md`)
 - [ ] Side-column metrics are `rowSpan: 2`, `fontSizeMode: "small"`, two per row, the block at most a third of the first screen. **L-21** `[render]` (*Charts and metric tiles* in `block-widgets.md`)
-- [ ] Charts sit above the data they sum up, 6 rows high on a record page, so that data starts on the first screen. **L-22** `[render]` (*Charts and metric tiles* in `block-widgets.md`)
+- [ ] Charts sit above the data they sum up, at most 6 rows high on a record page (a legend that does not fit is dropped, not given more height), so that data starts on the first screen. **L-22** `[render]` (*Charts and metric tiles* in `block-widgets.md`)
 - [ ] Every chart answers a named question: all series have data, values differ, numbers are formatted, status colours follow meaning. **L-23** `[render]` (*Charts and metric tiles* in `block-widgets.md`; *Which chart* in `design-judgement.md`)
 - [ ] A problem metric (overdue, failed) takes the negative or attention colour from clio's `widget-color-and-icon`; neutral metrics stay neutral. **L-24** `[tool]` (*Charts and metric tiles* in `block-widgets.md`)
 - [ ] A timer, badge or button among fields aligns with them on both axes. **L-25** `[render]` (*Component alignment* in `layout-mechanics.md`)
@@ -72,8 +72,9 @@ Many defects show only on the render (an under-filled column, a heading that doe
 - [ ] Spacing fits the content: inputs have column but no row spacing, widgets proportional spacing, sibling gaps even. **L-29** `[render]` (*New island / card container — standard settings* in `layout-mechanics.md`)
 - [ ] Reference context (customer summary, connected accounts) opens in a closable contextual side panel, not inline or in a modal. **L-30** `[judgement]` (*Contextual side panel* in `page-record.md`)
 - [ ] A long-form content page uses a full-width reading column with a meta row, not the field grid. **L-31** `[render]` (*Article page* in `page-record.md`)
-- [ ] Every `crt.ExpansionPanel` sets `toggleType`: the accent square in the content area, a plain right chevron on a side island. **L-32** `[tool]` (*Native appearance* in `layout-mechanics.md`)
+- [ ] Every `crt.ExpansionPanel` sets `toggleType`, and all panels on the page, side islands included, share one `toggleType` and `togglePosition` (the stand's, else `"default"`). **L-32** `[tool]` (*Native appearance* in `layout-mechanics.md`)
 - [ ] No field group or panel title is cut by an ellipsis on the rendered page. **L-33** `[render]` (*List columns* in `block-lists.md`; *Field groups* in `page-record.md`)
+- [ ] Tiles in one metric row have the same size, their titles fit one line at 1280 px, and their values sit at one height. **L-34** `[render]` (*Charts and metric tiles* in `block-widgets.md`)
 
 ### Fields and data entry
 

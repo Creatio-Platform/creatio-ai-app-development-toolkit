@@ -8,7 +8,7 @@ Applies to the section list and every related list. Check the rendered list with
 
 - **Nothing is cut (pass/fail).** No value or header ends in an ellipsis; money shows the whole amount with its currency. Widen the column or shorten the caption (*Overdue*, not *Is overdue*). The list's own title and the title of the panel it sits in are not cut either.
 - **The columns fill the list's width and no more (pass/fail).** Columns stopping at half the width are a defect, and so is a list wider than its area: a horizontal scroll that hides columns or cuts the last one. Spare width goes to names, descriptions, accounts.
-- **Set a width on every column (default).** The platform gives each column 200–250 px, so a list of six or more columns runs past the edge of a related list. Give each column the width its values need (a date, a code, a count or a checkbox is narrow; a name or a description is wide), and show only as many columns as fit without a horizontal scroll; the rest stay available in the list's column settings.
+- **Set a width on every column (default).** The platform gives each column 200–250 px, so a list of six or more columns runs past the edge of a related list. Give each column the width its values need (a date, a code, a count or a checkbox is narrow; a name or a description is wide), and show only as many columns as fit without a horizontal scroll at a 1280 px window (*The minimum check* in `visual-check.md`); the rest stay available in the list's column settings.
 - **Height follows the rows (pass/fail).** A related list grows until its rows fit without an inner scroll, with no fixed height leaving a blank band below a short list.
 
 ### Related lists

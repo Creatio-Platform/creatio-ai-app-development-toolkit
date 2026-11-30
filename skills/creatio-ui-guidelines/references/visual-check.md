@@ -34,18 +34,21 @@ Four facts decide how a rendered page is checked:
 Run these three on every page you build or change, before calling it done; each is a measurement with a result to report:
 
 1. **Style census** against a native reference on the same template — *Compare computed styles with the reference*.
-2. **Overflow** at the default width and with a right panel open — *Measure overflow and clipping*.
+2. **Overflow** at a 1280 px wide window, the narrowest common desktop, and again with a right panel open — *Measure overflow and clipping*. A page that fits only a wider window fails: size list columns, tiles and titles for 1280 px.
 3. **Zoomed crops of each island**, its header and its button row, next to the same crops of the reference — *Inspect zoomed crops*.
 
 Run them on every tab of the page, not only the first one: lists and charts sit on the other tabs. Opening the page to see that its data loaded is not this check.
 
-The check ends with this block in your report, one line per tab, numbers measured, not estimated:
+The check ends with this block in your answer (pass/fail): copy it and fill every line, one line per tab, numbers measured, not estimated. Checking in your own way and describing it in prose does not replace the block.
 
 ```text
-Minimum check — <page>, reference <schema name>, <width>×<height>
+Minimum check — <page>, reference <schema name>, 1280×<height>; right panel open: <same | differences>
 <Tab>: cut values/headers <n> (<where>); horizontal scroll <none | list names>;
        list wider or narrower than its area <none | names>; panel toolbar buttons <width px each>;
-       chips <colour reads | grey>; first-screen: <what the first screen shows, left and right>
+       chips <colour reads | grey>; panel toggles <one style | styles found>;
+       metric row <tiles equal width yes/no; titles on one line yes/no; values level yes/no>;
+       chart heights <px each>; components among fields aligned <yes | which and offset px>;
+       first-screen: <what the first screen shows, left and right>
 Style census: <n> differences from the reference (<components>)
 Crops compared: <islands>
 Not checked: <what and why>
