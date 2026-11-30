@@ -60,7 +60,7 @@ export const DEFAULT_QUALITY_THRESHOLDS = Object.freeze({
 // `Page code` row holds (function length, a helper declared twice on the page, a request nobody sends). The label
 // names the threshold KEY, never its value: a row's label is its decision key, so a decision recorded on it survives a
 // changed limit. A finding marked `advisory` is noted, never blocking; every unused-string finding is one. A rule with a
-// `manualCheck` lists its findings as a check to make by hand (`when` it applies, `what` was found, `then` what to do).
+// `manualCheck` lists its findings as a check to make by hand (`when` it applies, `what` was found, `action` to take).
 export const QUALITY_ROW_RULES = Object.freeze([
   { rule: QUALITY_RULES.nestedFunctions, label: "no handler declaring more than `maxNestedFunctionsPerHandler` functions in its body" },
   { rule: QUALITY_RULES.duplicateAcrossPages, label: "no helper copied from another page of the run" },
@@ -71,7 +71,7 @@ export const QUALITY_ROW_RULES = Object.freeze([
   { rule: QUALITY_RULES.designerReadonlyBinding, label: "read-only bindings a Freedom Designer Read-only edit would replace (manual check)",
     manualCheck: { when: "after a Designer edit",
       what: "read-only binding(s) an edit of a Read-only setting in the Freedom Designer would replace with a fixed value",
-      then: "after any Designer edit of this page, check these fields are still read-only exactly when they should be" } },
+      action: "after any Designer edit of this page, check these fields are still read-only exactly when they should be" } },
   { rule: QUALITY_RULES.uncheckedWriteResult, label: "no write whose failure result the caller ignores" },
   { rule: QUALITY_RULES.pagedReadLoop, label: "no read that pages through every row (a total is one aggregate query)" },
   { rule: QUALITY_RULES.numericComparisonType, label: "no bare numeric `comparisonType`" },
@@ -281,7 +281,12 @@ function readonlyBindings(viewConfig) {
   // Each array item is an element (or a diff operation) of its own, so it does not inherit a name from above it.
   const visit = (n, owner, depth) => {
     if (!n || typeof n !== "object" || depth > 400) return;
-    if (Array.isArray(n)) { for (const item of n) visit(item, null, depth + 1); return; }
+    if (Array.isArray(n)) {
+      for (const item of n) {
+        visit(item, null, depth + 1);
+      }
+      return;
+    }
     const name = typeof n.name === "string" ? n.name : owner;
     if (typeof n.readonly === "string" && n.readonly.trim().startsWith("$")) out.push({ element: name || "an element", binding: n.readonly.trim() });
     for (const v of Object.values(n)) visit(v, name, depth + 1);

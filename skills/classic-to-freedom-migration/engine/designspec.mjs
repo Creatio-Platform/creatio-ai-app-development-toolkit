@@ -5907,7 +5907,7 @@ export function resolveQualityVk(vk, ctx) {
 // A rule whose findings are right as built but need a look by hand at some later point (`manualCheck` on its row rule):
 // the row lists them and joins the manual checks, never blocking.
 function manualCheckCell(check, found) {
-  return [`☐ confirm ${check.when}`, `${found.length} ${check.what}: ${listQualityFindings(found)} — ${check.then}`, "skip"];
+  return [`☐ confirm ${check.when}`, `${found.length} ${check.what}: ${listQualityFindings(found)} — ${check.action}`, "skip"];
 }
 // The list page's checked module rows: only the constants modules its own record ids map to (the section's define()
 // list is the list analyzer's, carried by the section's member worklist).
