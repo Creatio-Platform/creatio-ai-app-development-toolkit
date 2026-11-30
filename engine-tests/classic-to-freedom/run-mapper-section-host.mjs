@@ -22,7 +22,8 @@ const SEED = [["CrtUIPlatform7x", "BaseDataView.js"], ["AcmeOverride", "BaseData
 
 export function runSectionHostChecks({ check, runMigration, runMigrate, checklistOpts, CLEAN_SEED, FULL_SIGNALS, FULL_CONVENTIONS, FIX }) {
   const dir = path.join(FIX, "section-host");
-  const read = (f) => fs.readFileSync(path.join(dir, f), "utf8");
+  const files = new Map();
+  const read = (f) => { if (!files.has(f)) files.set(f, fs.readFileSync(path.join(dir, f), "utf8")); return files.get(f); };
   const host = (extra = {}) => ({ resolved: true, mode: "section-host", formPage: "UsrMembership_FormPage", listPage: "UsrMembership_ListPage",
     code: "Membership", sectionRecords: [{ id: RECORD_ID, code: "Membership", package: "AcmeMembership", listPage: "Membership_ListPage", formPage: "Membership_FormPage" }], ...extra });
   const manifest = ({ sectionHost = host(), seed = SEED, behaviourIndex, planQuestions = [{ id: `section-record:${RECORD_ID}`, answer: "D1" }] } = {}) => ({
@@ -53,10 +54,11 @@ export function runSectionHostChecks({ check, runMigration, runMigrate, checklis
       && byPkg("AcmeOverride").actions.map((a) => `${a.kind}:${a.name}`).join() === "changed element:AddFolderButton,menu or visibility member:getIsFoldersVisible",
     () => layers);
   check("section host (actions): a layer that only handles events changes no action and is marked so",
-    () => byPkg("Vendor.Phone").unchanged === true && byPkg("Vendor.Phone").actions.length === 0, () => byPkg("Vendor.Phone"));
+    () => byPkg("Vendor.Phone").actions.length === 0, () => byPkg("Vendor.Phone"));
 
-  const r = runMigration(manifest());
-  const opts = checklistOpts(manifest());
+  const base = manifest();
+  const r = runMigration(base);
+  const opts = checklistOpts(base);
   const groups = checklistGroups(r, opts);
   const listConfirm = groups.filter((g) => g.pageKey === "list" && g.title.endsWith("⚠ Confirm worklist")).flatMap((g) => g.rows);
   const inheritedRows = listConfirm.filter((x) => x.confirm?.kind === LIST_DECISION_KIND.inheritedAction);
@@ -85,8 +87,9 @@ export function runSectionHostChecks({ check, runMigration, runMigrate, checklis
   check("section host (card): the reused card publishes no deliverable — no group on `main`, and no record-page layout in the plan",
     () => !groups.some((g) => g.pageKey === "main") && /### Membership form page — reused/.test(r.plan) && !/#### Layout/.test(r.plan),
     () => groups.map((g) => `${g.pageKey}|${g.title}`));
-  const rebuilt = runMigration(manifest({ sectionHost: host({ rebuildCard: true }) }));
-  const rebuiltGroups = checklistGroups(rebuilt, checklistOpts(manifest({ sectionHost: host({ rebuildCard: true }) })));
+  const rebuildManifest = manifest({ sectionHost: host({ rebuildCard: true }) });
+  const rebuilt = runMigration(rebuildManifest);
+  const rebuiltGroups = checklistGroups(rebuilt, checklistOpts(rebuildManifest));
   check("section host (card, anti-vacuity): asked to rebuild the card, the plan reconciles it and its deliverables come back",
     () => /\| Membership form page \| `UsrMembership_FormPage` \(existing — the section card\) \| Update \(reconcile\) \|/.test(rebuilt.plan)
       && rebuiltGroups.some((g) => g.pageKey === "main" && /Layout/.test(g.title)),
@@ -117,11 +120,11 @@ export function runSectionHostChecks({ check, runMigration, runMigrate, checklis
     () => unknown.planQuestions.issues);
   const reuseUnlisted = runMigration(manifest({ sectionHost: host({ reuseSectionRecord: "11111111-2222-3333-4444-555555555555" }) }));
   check("section host (record): re-pointing a record the plan does not list is a placement issue",
-    () => (reuseUnlisted.placementIssues || reuseUnlisted.planGaps || []).some?.((x) => /reuseSectionRecord .* is not one of sectionHost\.sectionRecords/.test(String(x)))
-      || /reuseSectionRecord '11111111-2222-3333-4444-555555555555' is not one of sectionHost\.sectionRecords/.test(reuseUnlisted.plan),
-    () => reuseUnlisted.plan.slice(0, 1500));
-  const reused = runMigration(manifest({ sectionHost: host({ reuseSectionRecord: RECORD_ID }) }));
-  const reusedRows = checklistGroups(reused, checklistOpts(manifest({ sectionHost: host({ reuseSectionRecord: RECORD_ID }) })))
+    () => reuseUnlisted.placementBlockers.some((x) => /reuseSectionRecord '11111111-2222-3333-4444-555555555555' is not one of sectionHost\.sectionRecords/.test(x)),
+    () => reuseUnlisted.placementBlockers);
+  const reuseManifest = manifest({ sectionHost: host({ reuseSectionRecord: RECORD_ID }) });
+  const reused = runMigration(reuseManifest);
+  const reusedRows = checklistGroups(reused, checklistOpts(reuseManifest))
     .filter((g) => g.pageKey === SECTION_KEY).flatMap((g) => g.rows);
   check("section host (record): re-pointing a listed record is said in the plan and the registration row, with the question that allows it",
     () => /\| Section registration \| the existing section record `7d0c1b2e-4a35-4f6b-9a1e-2c3d4e5f6a7b` \(package AcmeMembership\) re-pointed — the user's answer to `section-record:7d0c1b2e-4a35-4f6b-9a1e-2c3d4e5f6a7b` \|/.test(reused.plan)
@@ -129,16 +132,17 @@ export function runSectionHostChecks({ check, runMigration, runMigrate, checklis
     () => reusedRows);
   const noRecords = runMigration(manifest({ sectionHost: host({ sectionRecords: undefined }) }));
   check("section host (record): the read of the object's section records is required — an empty list is an answer, a missing one is not",
-    () => /sectionHost\.sectionRecords is not a list/.test(noRecords.plan)
-      && !/sectionHost\.sectionRecords is not a list/.test(runMigration(manifest({ sectionHost: host({ sectionRecords: [] }), planQuestions: null })).plan),
-    () => noRecords.plan.slice(0, 1500));
+    () => noRecords.placementBlockers.some((x) => /sectionHost\.sectionRecords is not a list/.test(x))
+      && runMigration(manifest({ sectionHost: host({ sectionRecords: [] }), planQuestions: null })).placementBlockers.length === 0,
+    () => noRecords.placementBlockers);
 
   // AC-5 — a behaviour-index key resolves with or without the root page's prefix.
-  const prefixed = runMigration(manifest({ behaviourIndex: { "MembershipPage::onRenewClick": { trigger: "click", from: "RenewButton", card: "C1", ac: ["AC-1"] } } }));
-  const plain = runMigration(manifest({ behaviourIndex: { onRenewClick: { trigger: "click", from: "RenewButton", card: "C1", ac: ["AC-1"] } } }));
-  const other = runMigration(manifest({ behaviourIndex: { "OtherPage::onRenewClick": { card: "C1", ac: ["AC-1"] } } }));
+  const answer = { trigger: "click", from: "RenewButton", card: "C1", ac: ["AC-1"] };
+  const prefixed = runMigration(manifest({ behaviourIndex: { "MembershipPage::onRenewClick": answer, "OtherPage::onRenewClick": answer } }));
+  const plain = runMigration(manifest({ behaviourIndex: { onRenewClick: answer } }));
+  const other = runMigration(manifest({ behaviourIndex: { "OtherPage::onRenewClick": answer } }));
   check("section host (behaviour index): a key with the root page's prefix fills the root row exactly as the bare key does",
-    () => prefixed.behaviourIndex.described.join() === "onRenewClick" && prefixed.behaviourIndex.unmatched.length === 0
+    () => prefixed.behaviourIndex.described.join() === "onRenewClick" && prefixed.behaviourIndex.unmatched.join() === "OtherPage::onRenewClick"
       && plain.behaviourIndex.described.join() === "onRenewClick" && plain.behaviourIndex.unmatched.length === 0,
     () => [prefixed.behaviourIndex, plain.behaviourIndex]);
   check("section host (behaviour index, anti-vacuity): another schema's prefix does not reach the root row and is reported as matching nothing",

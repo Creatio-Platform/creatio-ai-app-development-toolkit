@@ -494,8 +494,8 @@ check("engine: the member lookup accepts the scoped form FIRST and the bare one 
     && /const key = `\$\{n\.kind\}:\$\{n\.item\}`/.test(mgSrc)
     && /behaviourEntry\(map, scopeSchema, key\)/.test(mgSrc));
 check("engine: the ADVISORY wiring-only leg resolves member keys the same way — reading the scoped key alone made its banner go quiet on an index using bare keys",
-  /const memberKey = \(s, m\) => \{/.test(mgSrc) && /if \(map\[m\.key\]\) return m\.key;/.test(mgSrc)
-    && /: `\$\{m\.kind\}:\$\{m\.item\}`;/.test(mgSrc));
+  /const memberKey = \(s, m\) => \(map\[m\.key\] \? m\.key : scopedKey\(s, `\$\{m\.kind\}:\$\{m\.item\}`\)\)/.test(mgSrc)
+    && /return name && map\[`\$\{name\}::\$\{bare\}`\] \? `\$\{name\}::\$\{bare\}` : bare;/.test(mgSrc));
 
 // --- digestKeyOf: one normalizer for both legs. Digest MEMBER keys carry their scope now, because two child pages
 // of one surface can declare the same member (`attribute-virtual:IsEditable`) — the unscoped key made the coverage

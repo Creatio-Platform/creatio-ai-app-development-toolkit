@@ -28,8 +28,12 @@ export const PLAN_QUESTION_KINDS = Object.freeze({
 });
 export const DATA_ON_OPEN_PREFIX = "data-on-open:";
 export const SECTION_RECORD_PREFIX = "section-record:";
-// The prefixes of the questions only the engine raises: an entry under one of them answers an engine question.
-const ENGINE_PREFIXES = [DATA_ON_OPEN_PREFIX, SECTION_RECORD_PREFIX];
+// The prefixes of the questions only the engine raises, each with what an entry under it names when the engine
+// raised no such question.
+const ENGINE_PREFIXES = new Map([
+  [DATA_ON_OPEN_PREFIX, "no page that writes data when opened — the engine raises this question itself, for each such page"],
+  [SECTION_RECORD_PREFIX, "no section record in `placement.sectionHost.sectionRecords` — the engine raises this question itself, for each such record"],
+]);
 
 // The question the engine raises for one page that writes data when it opens. `page` is a `dataWritingPages` entry.
 // Stated in product terms: the person answering owns the application, not the pipeline that reads it.
@@ -101,12 +105,8 @@ function entryProblems(e, key, engineRaised, seen) {
   if (!e || typeof e !== "object" || Array.isArray(e)) return ["must be an object with an `id`"];
   if (blank(e.id)) return ["needs an `id`"];
   if (seen.has(key)) return ["is listed twice — keep one entry per question"];
-  const prefix = ENGINE_PREFIXES.find((x) => key.startsWith(x));
-  if (prefix && !engineRaised) {
-    return [prefix === DATA_ON_OPEN_PREFIX
-      ? `names \`${key.slice(prefix.length)}\`, which is no page that writes data when opened — the engine raises this question itself, for each such page`
-      : `names \`${key.slice(prefix.length)}\`, which is no section record in \`placement.sectionHost.sectionRecords\` — the engine raises this question itself, for each such record`];
-  }
+  const prefix = [...ENGINE_PREFIXES.keys()].find((x) => key.startsWith(x));
+  if (prefix && !engineRaised) return [`names \`${key.slice(prefix.length)}\`, which is ${ENGINE_PREFIXES.get(prefix)}`];
   const out = [];
   if (!blank(e.answer) && !DECISION_ID.test(e.answer.trim())) out.push(`\`answer\` must be a D<N> recorded in decisions.md (got \`${e.answer}\`)`);
   if (e.pages !== undefined && !Array.isArray(e.pages)) out.push("`pages` must be a list of page keys");

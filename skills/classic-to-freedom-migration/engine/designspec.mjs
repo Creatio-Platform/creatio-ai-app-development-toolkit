@@ -902,7 +902,7 @@ function inheritedActionsTable(layers) {
       a.parent ? `under \`${esc(a.parent)}\`` : null].filter(Boolean).join(" · ");
     return `| ${esc(l.package || "?")} | ${esc(l.schema)} | ${esc(a.kind)} \`${esc(a.name)}\`${what ? ` (${what})` : ""} | ⚠ decide in ⚠ Confirm \`[${LIST_DECISION_KIND.inheritedAction}] ${esc(inheritedActionItem(l))}\` |`;
   }));
-  const quiet = layers.filter((l) => l.unchanged).map((l) => `${esc(l.package || "?")} (${esc(l.schema)})`);
+  const quiet = layers.filter((l) => !l.actions.length).map((l) => `${esc(l.package || "?")} (${esc(l.schema)})`);
   return ["", "#### Section actions from replacing layers",
     "> Packages that replace a section base schema change the Actions and View menus of every Classic list, this one included. The section does not declare these; each is decided on its own.", "",
     ...(rows.length ? ["| Package | Replaces | Action | Freedom |", "| --- | --- | --- | --- |", ...rows] : []),
@@ -2166,7 +2166,7 @@ function buildScopeRows(pm, opts, entity, typed, fill) {
 // The section-host Main scope: the list page is new, the record page is the existing card, the registration is a
 // row of its own.
 function sectionHostScopeRows(pm, opts, entity, fill) {
-  const host = opts.sectionHostCard || {};
+  const host = hostOf(opts);
   const card = `\`${esc(host.formPage || "?")}\` (existing — the section card)`;
   const listName = host.listPage ? `\`${esc(host.listPage)}\` on ` : "";
   return [
@@ -2176,28 +2176,35 @@ function sectionHostScopeRows(pm, opts, entity, fill) {
   ];
 }
 const recordOwner = (r) => `\`${esc(r.id || "?")}\` (package ${esc(r.package || "?")})`;
-const reusedRecordOf = (host) => (host.sectionRecords || []).find((r) => r.id === host.reuseSectionRecord) || null;
+// The section-host facts (`sectionHostCardOf` in migrate.mjs); empty outside that mode.
+const hostOf = (opts) => opts.sectionHostCard || {};
+// The listed section records split into the one the plan re-points (or null) and the ones it leaves as they are.
+function sectionRecordSplit(host) {
+  const records = host.sectionRecords || [];
+  const reused = records.find((r) => r.id === host.reuseSectionRecord) || null;
+  return { reused, others: records.filter((r) => r !== reused) };
+}
 // What the registration writes: a new section record by default; an existing one only when the manifest names it as
 // `sectionHost.reuseSectionRecord`, which the user's answer to its `section-record:<id>` question allows.
 function sectionRecordTarget(host, opts) {
-  const reused = reusedRecordOf(host);
+  const { reused } = sectionRecordSplit(host);
   if (reused) return `the existing section record ${recordOwner(reused)} re-pointed — the user's answer to \`section-record:${esc(reused.id)}\``;
   return `a NEW section record in \`${esc(opts.targetPackage || "?")}\``;
 }
 // The record page block of a plan that reuses the existing card: what is reused and what the Classic page had, as
 // counts, so the approver sees what is left as the card has it without a table of items nobody builds.
 function reusedCardLines(result, opts, entity) {
-  const host = opts.sectionHostCard || {};
+  const host = hostOf(opts);
   const cs = result.changeSet || {};
-  const fields = (cs.viewConfigDiff || []).filter(isField).length;
+  const fields = countFormFields(cs.viewConfigDiff);
   const children = (result.childPages || []).length;
   return [`### ${esc(entity)} form page — reused`,
     `- **Record page:** \`${esc(host.formPage || "?")}\` (existing Freedom page) is the section card for add and edit. Nothing on it is built or changed by this plan.`,
     `- **Classic page read for comparison:** ${fields} field(s), ${(cs.details || []).length} related list(s), ${children} child page(s). Whether the existing card covers them is not checked here; set \`sectionHost.rebuildCard: true\` and re-plan to rebuild the card from the Classic page.`];
 }
 function sectionHostBanner(opts) {
-  const host = opts.sectionHostCard || {};
-  const others = (host.sectionRecords || []).filter((r) => r.id !== host.reuseSectionRecord);
+  const host = hostOf(opts);
+  const { others } = sectionRecordSplit(host);
   const card = reusesCard(opts)
     ? `The record page \`${esc(host.formPage || "?")}\` already exists and is the section's card for add and edit: its items are NOT planned again here (set \`sectionHost.rebuildCard: true\` to rebuild it).`
     : `The record page \`${esc(host.formPage || "?")}\` already exists and is rebuilt on the user's request (\`sectionHost.rebuildCard: true\`): the design below is applied onto it.`;
@@ -2888,9 +2895,8 @@ function sectionRow(opts) {
 // The section-host registration rows, on the `section` page key. Each is read off the stand after the build: the
 // section record (which pages it opens), the data binding that carries it, and the card it opens for add and edit.
 function sectionRegistrationRows(opts) {
-  const host = opts.sectionHostCard || {};
-  const reused = reusedRecordOf(host);
-  const others = (host.sectionRecords || []).filter((r) => r !== reused);
+  const host = hostOf(opts);
+  const { reused, others } = sectionRecordSplit(host);
   const keep = others.length ? `; ${others.map(recordOwner).join(", ")} keep their pages and their package` : "";
   const code = host.code ? `, Code \`${esc(host.code)}\`` : "";
   const list = host.listPage ? ` \`${esc(host.listPage)}\`` : "";

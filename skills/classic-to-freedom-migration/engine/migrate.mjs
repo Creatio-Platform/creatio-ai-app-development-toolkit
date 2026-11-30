@@ -58,7 +58,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
 import { pathToFileURL } from "node:url";
-import { parseSchema, mergeHierarchy, enumDriftIssues } from "./engine.mjs";
+import { parseSchema, mergeHierarchy, enumDriftIssues, VIEW_ITEM_TYPE } from "./engine.mjs";
 import { mapToFreedom, isScaffoldingMethod, buildListChangeSet, isDecorationItem, mapSectionView, defaultCultureText,
   SECTION_VIEW_METHODS, INHERITED_ACTION_KIND } from "./mapper.mjs";
 import { resolveRunIndex, validateRun, carriesComponent } from "./mapping-registry.mjs";
@@ -67,11 +67,11 @@ import { renderDesignSpec, renderPlan, renderChecklist, renderVerify, countFormF
   checklistGroups, childTemplateChoice, CHILD_TEMPLATE_SCHEMA, CHILD_PAGE_ANSWERS, reuseChildGroups, unresolvedChildGroups,
   planGaps, planQuestionGaps, isTabOp, IMPERATIVE_MEMBER_KINDS,
   boundaryChild, MEMBER_WORKLIST_KINDS, isNestedFold, withheldFeatureStatus, withheldPageKey, statusKey, STATUS_WONT_DO, STATUS_BUILD, STATUS_BUILT_ELSEWHERE, RULE_ATTR_PREFIX, ruleAttrId, STATUS_ISSUE, engineStatusReason,
-  reconcilesExisting, EXISTING_SECTION_MODE, SECTION_HOST_MODE,
+  reconcilesExisting, EXISTING_SECTION_MODE, SECTION_HOST_MODE, reusesCard,
   freedomRowActionsToDrop, publishedPageKeys, reEsc, SUMMARIES_KIND, dataWritingPages, mixedNavigationDecisions,
   DETAIL_FEATURE_KIND, detailFeatureItem, detailFeatureQuestions, detailLabel } from "./designspec.mjs";
 import { planQuestionsOf, dataOnOpenQuestion, sectionRecordQuestion, planQuestionAnswers, withoutAnswers } from "./plan-questions.mjs";
-import { readDecisionRecords, directivesOf, provenanceIssues, provenanceById, userDecision, directiveCovers, closedRuleAttributes, decisionRefProblem, approvedObjectWide, premisesOf } from "./directives.mjs";
+import { blank, readDecisionRecords, directivesOf, provenanceIssues, provenanceById, userDecision, directiveCovers, closedRuleAttributes, decisionRefProblem, approvedObjectWide, premisesOf } from "./directives.mjs";
 import { syncTaskDir, syncRepairDir, freezeSplit, startTask, addTasks, DECL_SHAPE, renderProgress,
   REPAIR_ROUND_CAP, TASK_INDEX_FILE, attentionSummary, dispatchAudit, readTaskDir, notBuiltOpenItems,
   readMergedTaskDir, refreshTaskIndex, startableTasks, HOLD_DEPS, HOLD_OVERLAP, HOLD_SEQUENCED, HOLD_LEDGER, HOLD_DECISION, HOLD_BROWSER,
@@ -947,18 +947,15 @@ function wiringOnlyKeys(index, stubIndex, rootAlias) {
     return !!e && typeof e === "object" && !!cardRef(e.card) && !cardRef(e.bodyCard);
   };
   // Same scoped-key-first lookup applyBehaviourIndex uses, so both read the same entry for one row.
-  const stubKey = (s, st) => {
+  const scopedKey = (s, bare) => {
     const name = scopeNameOf(s, rootAlias);
-    return name && map[`${name}::${st.method}`] ? `${name}::${st.method}` : st.method;
+    return name && map[`${name}::${bare}`] ? `${name}::${bare}` : bare;
   };
+  const stubKey = (s, st) => scopedKey(s, st.method);
   // Members get the SAME scoped-first-then-bare resolution. `m.key` is now scoped (two pages may declare the same
   // member), so reading it alone stopped matching an index written with the bare `<kind>:<name>` form — and this leg
   // is what prints the wiring-only banner, so it went quiet on exactly the rows it exists for.
-  const memberKey = (s, m) => {
-    const name = scopeNameOf(s, rootAlias);
-    if (map[m.key]) return m.key;
-    return name && map[`${name}::${m.kind}:${m.item}`] ? `${name}::${m.kind}:${m.item}` : `${m.kind}:${m.item}`;
-  };
+  const memberKey = (s, m) => (map[m.key] ? m.key : scopedKey(s, `${m.kind}:${m.item}`));
   const candidates = stubIndex.flatMap((s) => [
     ...s.stubs.filter((st) => st.externalRef).map((st) => stubKey(s, st)),
     ...s.members.filter((m) => m.kind === "mixin").map((m) => memberKey(s, m)),
@@ -1132,12 +1129,12 @@ function sectionRecordIssues(records) {
   if (!Array.isArray(records)) {
     return [`placement.sectionHost.mode is '${SECTION_HOST_MODE}' but sectionHost.sectionRecords is not a list — read the object's section records (SysModule with this object's Code, each with the package of the data binding that carries it and the pages it opens) and ${SECTION_HOST_FIX}.sectionRecords; [] is the answer when there is none`];
   }
-  return records.flatMap((r, i) => (r && typeof r === "object" && !blankText(r.id) && !blankText(r.package) ? []
+  return records.flatMap((r, i) => (r && typeof r === "object" && !blank(r.id) && !blank(r.package) ? []
     : [`placement.sectionHost.sectionRecords[${i}] needs \`id\` and \`package\` — the section record and the package of the data binding that carries it`]));
 }
 function sectionHostIssues(host, planMeta) {
   const issues = [];
-  if (blankText(host.formPage)) {
+  if (blank(host.formPage)) {
     issues.push(`placement.sectionHost.mode is '${SECTION_HOST_MODE}' but sectionHost.formPage is not named — record the existing Freedom record page that becomes the section card; ${SECTION_HOST_FIX}.formPage`);
   }
   if (planMeta?.freedomExists !== true) {
@@ -1145,25 +1142,24 @@ function sectionHostIssues(host, planMeta) {
   }
   issues.push(...sectionRecordIssues(host.sectionRecords));
   const ids = Array.isArray(host.sectionRecords) ? host.sectionRecords.map((r) => r?.id) : [];
-  if (!blankText(host.reuseSectionRecord) && !ids.includes(host.reuseSectionRecord)) {
+  if (!blank(host.reuseSectionRecord) && !ids.includes(host.reuseSectionRecord)) {
     issues.push(`placement.sectionHost.reuseSectionRecord '${host.reuseSectionRecord}' is not one of sectionHost.sectionRecords — only a listed record, whose question the user answered, may be re-pointed`);
   }
   return issues;
 }
-const blankText = (v) => typeof v !== "string" || v.trim() === "";
 // The section-host facts the renderers read. `null` in any other mode.
 function sectionHostCardOf(host) {
   if (host?.mode !== SECTION_HOST_MODE) return null;
   return { formPage: host.formPage ?? null, listPage: host.listPage ?? null, code: host.code ?? null,
     rebuildCard: host.rebuildCard === true, sectionRecords: Array.isArray(host.sectionRecords) ? host.sectionRecords : [],
-    reuseSectionRecord: blankText(host.reuseSectionRecord) ? null : host.reuseSectionRecord };
+    reuseSectionRecord: blank(host.reuseSectionRecord) ? null : host.reuseSectionRecord };
 }
 // The engine's `section-record:<id>` questions of a section-host run, one per listed record.
 function sectionRecordQuestions(manifest) {
   const host = sectionHostCardOf(manifest.placement?.sectionHost);
   if (!host) return [];
   const ctx = { listPage: host.listPage, formPage: host.formPage, targetPackage: manifest.targetPackage };
-  return host.sectionRecords.filter((r) => r && !blankText(r.id)).map((r) => sectionRecordQuestion(r, ctx));
+  return host.sectionRecords.filter((r) => r && !blank(r.id)).map((r) => sectionRecordQuestion(r, ctx));
 }
 // The `existing-app` half of `placementIssues`, extracted so that function stays under Sonar's
 // cognitive-complexity budget. Each failure names the alternative modes, because "this app cannot host it" is not
@@ -1264,7 +1260,7 @@ export function checklistOpts(manifest, opts = {}) {
 function formTemplateMissing(pm, manifest) {
   const blank = (v) => v == null || String(v).trim() === "";
   const host = manifest.placement?.sectionHost;
-  const keepsTemplate = host?.mode === EXISTING_SECTION_MODE || (host?.mode === SECTION_HOST_MODE && host.rebuildCard !== true);
+  const keepsTemplate = host?.mode === EXISTING_SECTION_MODE || reusesCard({ sectionHostMode: host?.mode, sectionHostCard: sectionHostCardOf(host) });
   return !keepsTemplate && blank(pm.formTemplate) && blank(manifest.template);
 }
 function existingSectionPages(host) {
@@ -2075,23 +2071,23 @@ export function mergeSectionActions(fromLayers = []) {
 // that adds a menu item, inserts a button or overrides a menu or visibility member changes the list of EVERY Classic
 // section. The section's own chain declares none of it, so these layers are read off `section.seed`. The first layer
 // of a schema name in the seed is the platform base and is not read; each later layer of that name replaces it.
-// Each entry is `{ schema, package, actions: [{ kind, name, caption, condition, parent }], unchanged }`: `actions`
-// lists what the layer adds or changes for the user, and `unchanged` marks a layer that changes nothing the user
-// sees (event plumbing, data loading), so the plan can name it without asking about it.
+// Each entry is `{ schema, package, actions: [{ kind, name, caption, condition, parent }] }`: `actions` lists what
+// the layer adds or changes for the user; an empty list is a layer that changes nothing the user sees (event
+// plumbing, data loading), which the plan names without asking about it.
 // The members that build a menu or decide whether a control is shown. `getSectionActions` is read as its items.
 const MENU_OR_VISIBILITY_MEMBER = /^(?:getViewOptions|get\w{0,60}MenuItems?|get\w{0,60}Visib\w{0,40}|getIs\w{1,60}Visible|is\w{0,60}Visib\w{0,40})$/;
+// A button is read by its item type, or by its name when the type is an enum reference the parse did not resolve.
 const BUTTON_NAME = /Button$/;
+const isButtonOp = (o) => o?.operation === "insert" && (o.values?.itemType === VIEW_ITEM_TYPE.BUTTON || BUTTON_NAME.test(o.name || ""));
+const inheritedAction = (kind, name, extra = {}) => ({ kind, name, caption: null, condition: null, parent: null, ...extra });
 function inheritedLayerActions(layer) {
-  const items = (layer.sectionActions || []).map((a) => ({ kind: INHERITED_ACTION_KIND.menuItem, name: a.name,
-    caption: a.caption ?? null, condition: a.condition ?? null, parent: null }));
   const ops = Array.isArray(layer.diff) ? layer.diff : [];
-  const buttons = ops.filter((o) => o?.operation === "insert" && BUTTON_NAME.test(o.name || ""))
-    .map((o) => ({ kind: INHERITED_ACTION_KIND.button, name: o.name, caption: null, condition: null, parent: o.parentName ?? null }));
-  const changed = ops.filter((o) => o?.operation === "merge" && o.name)
-    .map((o) => ({ kind: INHERITED_ACTION_KIND.changed, name: o.name, caption: null, condition: null, parent: null }));
-  const members = (layer.methods || []).filter((m) => typeof m === "string" && MENU_OR_VISIBILITY_MEMBER.test(m))
-    .map((m) => ({ kind: INHERITED_ACTION_KIND.member, name: m, caption: null, condition: null, parent: null }));
-  return [...items, ...buttons, ...changed, ...members];
+  return [
+    ...(layer.sectionActions || []).map((a) => inheritedAction(INHERITED_ACTION_KIND.menuItem, a.name, { caption: a.caption ?? null, condition: a.condition ?? null })),
+    ...ops.filter(isButtonOp).map((o) => inheritedAction(INHERITED_ACTION_KIND.button, o.name, { parent: o.parentName ?? null })),
+    ...ops.filter((o) => o?.operation === "merge" && o.name).map((o) => inheritedAction(INHERITED_ACTION_KIND.changed, o.name)),
+    ...(layer.methods || []).filter((m) => typeof m === "string" && MENU_OR_VISIBILITY_MEMBER.test(m)).map((m) => inheritedAction(INHERITED_ACTION_KIND.member, m)),
+  ];
 }
 export function inheritedSectionActions(sectionSeed = []) {
   const seen = new Set();
@@ -2100,8 +2096,7 @@ export function inheritedSectionActions(sectionSeed = []) {
     const schema = layer?.moduleName;
     if (!schema || layer.error) continue;
     if (!seen.has(schema)) { seen.add(schema); continue; }
-    const actions = inheritedLayerActions(layer);
-    out.push({ schema, package: layer.pkg || null, actions, unchanged: actions.length === 0 });
+    out.push({ schema, package: layer.pkg || null, actions: inheritedLayerActions(layer) });
   }
   return out;
 }
