@@ -325,6 +325,9 @@ without them is a plain decision and reads exactly as before.
   did not state in words is yours: record it `Decided by: orchestrator`. Never fold your own addition into the
   user's entry; it is a new question before the build, or its own orchestrator entry.
 - **`Decided by: orchestrator`** entries are listed in the final report under *Decided without you*.
+- **Access rights are never yours to decide**, also when the user delegated "the minor points": who may see or
+  change a dashboard, a list or a record is a question for the user (kind `access-rights`). An orchestrator entry
+  whose title or `Decision:` changes access rights makes the plan and `--verify` incomplete.
 - **An older entry** that carries only a free-text `Decided by:` (a person's name) and none of the other lines is
   a plain decision and reads as before. Rewrite it in this format only when you add a quote or a kind to it.
 - **Record a directive when the user gives it.** The instructions in the first message go in before the first
