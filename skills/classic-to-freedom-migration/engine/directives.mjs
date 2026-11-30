@@ -411,11 +411,26 @@ const SPEAKS_OF_RIGHTS = [
   /\baudience\b/i,
   /прав[аио]? доступ|uprawnie\S* dost|prawa dost/i,
 ];
+// "no" / "without", then at most "any" and a "per-…" word, then an optional kind of right, then the rights:
+// "no per-dashboard access rights", "without any rights" — never "no new rights", where another word comes between.
+const NEGATIONS = new Set(["no", "without"]);
+const RIGHT_KINDS = new Set(["access", "read", "view", "record", "dashboard"]);
+const RIGHT_WORDS = new Set(["right", "rights", "permission", "permissions"]);
+function deniesRights(text) {
+  const words = text.toLowerCase().split(/[^a-z-]+/);
+  return words.some((w, i) => NEGATIONS.has(w) && rightsFollow(words, i + 1));
+}
+function rightsFollow(words, at) {
+  let i = at;
+  if (words[i] === "any") i++;
+  if (words[i]?.startsWith("per-")) i++;
+  if (RIGHT_KINDS.has(words[i])) i++;
+  return RIGHT_WORDS.has(words[i]);
+}
 // The wording of a change: "no" / "without" right before the rights it drops ("no per-dashboard access rights", not
 // "no new rights are needed"), a word that drops or widens shortly before what it drops, or the audience made everyone.
 const CHANGES_RIGHTS = [
-  /\b(?:no|without)\s+(?:any\s+|per-[\w-]+\s+){0,2}(?:rights?|permissions?)\b/i,
-  /\b(?:no|without)\s+(?:any\s+|per-[\w-]+\s+){0,2}(?:access|read|view|record|dashboard)\s+(?:rights?|permissions?)\b/i,
+  { test: deniesRights },
   /\b(?:lose|loses|lost)\b[^.;\n]{0,40}(?:rights?|permissions?|audience)/i,
   /\b(?:drop|remov|ignor|loosen|widen)\w*\b[^.;\n]{0,40}(?:rights?|permissions?|audience)/i,
   /\b(?:visible|shown|available) to (?:all|everyone|every user|anyone)\b/i,
