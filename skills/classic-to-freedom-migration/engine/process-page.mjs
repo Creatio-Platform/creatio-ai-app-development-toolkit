@@ -39,8 +39,9 @@ const PROCESS_API = ["cancelProcessElement", "completeExecution", "acceptProcess
   "onProcessActionButtonClick", "onCancelProcessElementClick", "onSaveButtonClick"];
 const PROCESS_BUTTONS_CONTAINER = "ProcessActionButtons";
 // The requests the process designer accepts on a completing button, besides declaring none.
-const COMPLETING_REQUESTS = Object.freeze(["crt.SaveRecordRequest", "crt.ClosePageRequest", "crt.CancelRecordChangesRequest"]);
 export const CLOSE_PAGE_REQUEST = "crt.ClosePageRequest";
+const SAVE_RECORD_REQUEST = "crt.SaveRecordRequest";
+const COMPLETING_REQUESTS = Object.freeze([SAVE_RECORD_REQUEST, CLOSE_PAGE_REQUEST, "crt.CancelRecordChangesRequest"]);
 // The Freedom form templates' own save button: the runtime shows it on every page opened from a process step.
 const FREEDOM_SAVE_BUTTON = "SaveButton";
 // The Classic template's own save and close buttons: template-owned with the `SaveData` / `ClosePage` tag; their
@@ -53,6 +54,8 @@ const FREEDOM_CLOSE_BUTTON = "CloseButton";
 export const isStr = (v) => typeof v === "string" && v.trim() !== "";
 export const plainObject = (v) => (v && typeof v === "object" && !Array.isArray(v) ? v : {});
 export const code = (s) => "`" + s + "`";
+// Names as a comma-separated list of code spans.
+const codeList = (names, esc) => names.map((n) => code(esc(n))).join(", ");
 
 // The process template a page's seed chain defines, or null. `names` are the seed layers' define() names. An empty
 // `entitySchemaName` is not evidence on its own: hundreds of Classic pages with no object are not process pages.
@@ -81,10 +84,12 @@ export function processTemplateOfManifest(manifest) {
 // decided a customer handler does to the step (the plan's ⚠ row); the button is then mapped and checked like a
 // routed one.
 const DECIDABLE = new Set([PROCESS_BEHAVIOUR.COMPLETE_SAVE, PROCESS_BEHAVIOUR.COMPLETE_NO_SAVE, PROCESS_BEHAVIOUR.CLOSE_OPEN]);
-function handlerDecisionsOf(manifest) {
-  const recorded = plainObject(plainObject(manifest?.processPage).handlers);
-  return Object.fromEntries(Object.entries(recorded).filter(([, v]) => DECIDABLE.has(v)));
+// One decision map of `manifest.processPage`, keeping only the answers in `allowed`.
+function decisionsOf(manifest, key, allowed) {
+  const recorded = plainObject(plainObject(manifest?.processPage)[key]);
+  return Object.fromEntries(Object.entries(recorded).filter(([, v]) => allowed.has(v)));
 }
+const handlerDecisionsOf = (manifest) => decisionsOf(manifest, "handlers", DECIDABLE);
 function processStepsOf(manifest) {
   const pp = plainObject(manifest?.processPage);
   const steps = (Array.isArray(pp.steps) ? pp.steps : []).filter((s) => s && typeof s === "object").map((s) => ({
@@ -186,6 +191,48 @@ export function processButtonMap(info) {
   return new Map((info?.buttons || []).filter((b) => b.behaviour !== PROCESS_BEHAVIOUR.UNKNOWN).map((b) => [b.classic, pageBehaviour(b)]));
 }
 
+// ---- inline-editable lists -----------------------------------------------------------------------------------
+// A Classic inline-editable grid saves each row on its own. A Freedom list edited in place keeps its edits in the page
+// until something saves them: the list's own row Save panel (`features.editable.floatingEditPanel: true`) or the
+// page's save. A process page often has neither: its buttons complete the step without saving or only close the page,
+// and every edit made in the list is then lost without a message. So when no process button saves the page, each such
+// list waits for the user's decision, recorded as `processPage.editableLists: { <Classic detail element>: "row-save" |
+// "read-only" }`.
+export const LIST_SAVE = Object.freeze({ ROW_SAVE: "row-save", READ_ONLY: "read-only" });
+const LIST_SAVE_DECISIONS = new Set(Object.values(LIST_SAVE));
+// The page saves its lists only through the template's `SaveButton` (it sends `crt.SaveRecordRequest`), the same save
+// `--verify` looks for on the built page. A completing button built under its own name with no request completes the
+// step and saves no list edits.
+const savesThePage = (buttons) => buttons.some((b) => b.freedom === FREEDOM_SAVE_BUTTON && behavioursOf(b).has(PROCESS_BEHAVIOUR.COMPLETE_SAVE));
+const LIST_SAVE_ASK = "decide with the user: a row Save panel (`floatingEditPanel: true`; Classic saved each row on its own) or a read-only list, and record it in `processPage.editableLists`";
+// The lists whose edits nothing would save: no process button saves the page and the user has not decided yet.
+const undecidedLists = (lists, pageSaves) => (pageSaves ? [] : lists.filter((l) => !l.decision));
+// The profile with the page's inline-editable lists (the mapped details), each with the user's decision. A list nothing
+// would save without a decision is a question the plan cannot be approved without (`listIssues`).
+export function withEditableLists(info, details, manifest) {
+  if (!info) return info;
+  const decided = decisionsOf(manifest, "editableLists", LIST_SAVE_DECISIONS);
+  const editableLists = (details || []).filter((d) => d?.editable && !d.unplaced).map((d) => {
+    const list = d.element || d.detailSchema || d.entity || "?";
+    return { list, caption: d.caption || list, decision: decided[list] || null };
+  });
+  const listIssues = undecidedLists(editableLists, savesThePage(info.buttons)).map((l) =>
+    `the list ${JSON.stringify(l.caption)} (${l.list}) is edited in place and no process button saves the page — ${LIST_SAVE_ASK}`);
+  return { ...info, editableLists, listIssues };
+}
+function listSaveText(l, pageSaves) {
+  if (l.decision === LIST_SAVE.ROW_SAVE) return "its own row Save panel (`features.editable.floatingEditPanel: true`): each row is saved on its own, as the Classic grid did";
+  if (l.decision === LIST_SAVE.READ_ONLY) return "read-only, by the user's decision: the list is not edited in place (`features.editable.enable: false`)";
+  if (pageSaves) return "saved with the page by the template's `SaveButton`, which validates, saves and completes the step";
+  return `⚠ no process button saves the page, so edits made in the list are lost — ${LIST_SAVE_ASK}`;
+}
+function editableListLines(info, esc) {
+  const lists = info.editableLists || [];
+  if (!lists.length) return [];
+  return ["#### Inline-editable lists", "| List | How its edits are saved |", "| --- | --- |",
+    ...lists.map((l) => `| ${esc(l.caption)} (${code(esc(l.list))}) | ${listSaveText(l, savesThePage(info.buttons))} |`), ""];
+}
+
 const BEHAVIOUR_TEXT = {
   [PROCESS_BEHAVIOUR.COMPLETE_SAVE]: "validates, saves the parameters, completes the step",
   [PROCESS_BEHAVIOUR.COMPLETE_NO_SAVE]: "completes the step WITHOUT saving; the tag is the result",
@@ -247,7 +294,7 @@ function stepsPlanLines(info, esc) {
 // keeps a way out, and the process steps the page must be re-pointed in.
 export function processPagePlanLines(info, esc) {
   if (!info) return [];
-  const params = info.parameters.length ? " (" + info.parameters.map((p) => code(esc(p))).join(", ") + ")" : "";
+  const params = info.parameters.length ? " (" + codeList(info.parameters, esc) + ")" : "";
   const L = ["### Process page",
     `${code(esc(info.pageName || "?"))} extends ${code(esc(info.template))}: a business process opens it as a step and waits. It has no object, no list page and no add mini page; its fields bind to page parameters, kept under their Classic names because the process maps them${params}.`,
     "",
@@ -258,17 +305,19 @@ export function processPagePlanLines(info, esc) {
   ];
   if (!info.buttons.length) L.push("| — | — | ⚠ the page has no process button left | — | add a completing button: a step nothing completes waits forever |");
   L.push("", `The built page keeps at least one completing button and one exit that leaves the step open (the template's \`BackButton\` / \`CloseButton\` with ${code(CLOSE_PAGE_REQUEST)}), even where the Classic page removed its own Close.`, "",
-    "#### Process steps to re-point", ...stepsPlanLines(info, esc));
+    ...editableListLines(info, esc), "#### Process steps to re-point", ...stepsPlanLines(info, esc));
   return L;
 }
 
 // ---- the plan-vs-built rows -----------------------------------------------------------------------------------
 // `--built.processSteps` is what `describe-business-process` returned for each re-pointed step, one entry per step:
 //   { process, element, page, active, buttons: [{ name, validate }] }   (`buttons` = the element's completing buttons)
-// `--built.processStandCheck` records the stand check: { pressed: [{ button, outcome: "completed" | "open" }] }.
+// `--built.processStandCheck` records the stand check: { pressed: [{ button, outcome: "completed" | "open" }],
+//   listEdit: { persisted } } (`listEdit`: one row of an inline-editable list edited on a test record).
 
 export function processPageRows(info, esc) {
   if (!info) return [];
+  const lists = info.editableLists || [];
   const buttonRows = info.buttons.map((b) => ({ deliverableId: `process-button:${b.classic}`,
     label: `[process button] ${esc(b.caption || b.classic)} — ${behaviourText(b.behaviour)} → ${code(esc(b.freedom))}`,
     vk: { type: "processbutton", freedom: b.freedom, behaviour: b.behaviour, perStep: b.perStep || [] } }));
@@ -280,9 +329,12 @@ export function processPageRows(info, esc) {
   return [...buttonRows,
     { deliverableId: "process-exit", label: "The page keeps a completing button and an exit that leaves the process step open",
       vk: { type: "processexit", completing: info.completing, undecided: info.undecided } },
+    { deliverableId: "process-list-edits", label: "Edits made in a list on the page are saved: by the list's row Save panel, by a save the user can reach, or the list is read-only",
+      vk: { type: "processlistedits", lists, pageSaves: savesThePage(info.buttons) } },
     ...stepRows,
     { deliverableId: "process-stand-check", label: "Stand check: open the page from its process step and press each button",
-      vk: { type: "processstand", buttons: info.buttons.map((b) => ({ freedom: b.freedom, behaviour: b.behaviour, perStep: b.perStep || [] })) } }];
+      vk: { type: "processstand", buttons: info.buttons.map((b) => ({ freedom: b.freedom, behaviour: b.behaviour, perStep: b.perStep || [] })),
+        listEdit: lists.some((l) => l.decision !== LIST_SAVE.READ_ONLY) } }];
 }
 
 export const MISSING = "❌ MISSING", VERIFY = "⚠ verify", DONE = "✅ Done";
@@ -356,7 +408,7 @@ function resolveProcessExitVk(vk, ctx, helpers) {
   const exits = buttonOps(ctx).filter((o) => requestOf(o) === CLOSE_PAGE_REQUEST && o.visible !== false
     && !steps.some((s) => selectedIn(s, o.name)));
   if (!exits.length) return [MISSING, `no visible button closes the page with ${code(CLOSE_PAGE_REQUEST)} while leaving the step open — keep the template's BackButton or CloseButton`, "missing"];
-  return [DONE, `exit: ${exits.map((o) => code(helpers.esc(o.name))).join(", ")}`, "ok"];
+  return [DONE, `exit: ${codeList(exits.map((o) => o.name), helpers.esc)}`, "ok"];
 }
 // One process step: re-pointed to the Freedom page in an active version, or left to the user with manual steps.
 function resolveProcessStepVk(vk, ctx, { esc }) {
@@ -389,17 +441,58 @@ function pressProblems(b, presses, esc) {
   if (!wrong.length) return {};
   return { wrong: wrong.map((p) => `${name} in ${code(esc(p.process))} / ${code(esc(p.element))} should leave the step ${outcomeFor(stepBehaviour(b, p))}`).join("; ") };
 }
-// The stand check: every button pressed from the process step, with the outcome Classic had.
+// The list half of the stand check: one row of an inline-editable list edited on a test record, its value still there
+// once the page is closed and the record read again.
+function listEditProblems(listEdit) {
+  if (listEdit.persisted === true) return {};
+  if (listEdit.persisted === false) return { wrong: "the row edited in the list lost its value once the page was closed — its edits are not saved" };
+  return { open: "edit one row of the inline-editable list on a test record (with the user's consent), close the page the way the step is ended, read the record again and record `listEdit: { persisted }`" };
+}
+// The stand check: every button pressed from the process step, with the outcome Classic had, and an edited list row
+// that keeps its value.
 function resolveProcessStandVk(vk, ctx, { esc }) {
   const recorded = Array.isArray(ctx.root?.processStandCheck?.pressed) ? ctx.root.processStandCheck.pressed : [];
   const pressed = recorded.filter((p) => p && typeof p === "object");
   const results = vk.buttons.map((b) => pressProblems(b, pressed.filter((p) => p.button === b.freedom), esc));
+  if (vk.listEdit) results.push(listEditProblems(plainObject(ctx.root?.processStandCheck?.listEdit)));
   const wrong = results.map((r) => r.wrong).filter(Boolean);
   if (wrong.length) return [MISSING, wrong.join("; "), "missing"];
   const open = results.map((r) => r.open).filter(Boolean);
   if (open.length) return [VERIFY, `built, not exercised — open the page from its process step and press each button; record each outcome in \`--built.processStandCheck\` (${open.join("; ")})`, "unverified"];
-  return [DONE, `${vk.buttons.length} button(s) pressed from the process step, each with its Classic outcome`, "ok"];
+  const listNote = vk.listEdit ? "; an edited list row kept its value" : "";
+  return [DONE, `${vk.buttons.length} button(s) pressed from the process step, each with its Classic outcome${listNote}`, "ok"];
+}
+// Edits made in a list on the page: every list the built page edits in place has its own row Save panel or a save the
+// user can reach, and the user's decision on each list the plan named holds. Checked on every process page, so a list
+// the build made editable is caught even when the Classic list was not.
+const savesFrom = (o) => o.visible !== false && (o.name === FREEDOM_SAVE_BUTTON || requestOf(o) === SAVE_RECORD_REQUEST);
+const gridNames = (grids) => grids.map((g) => g.name);
+function listDecisionProblem(vk, grids, esc) {
+  const decisions = new Set((vk.lists || []).map((l) => l.decision));
+  if (decisions.has(LIST_SAVE.ROW_SAVE) && !grids.some((g) => g.rowSave))
+    return "the user decided a row Save panel, but no list on the page declares `features.editable.floatingEditPanel: true`";
+  if (decisions.has(LIST_SAVE.READ_ONLY) && !decisions.has(LIST_SAVE.ROW_SAVE) && grids.length)
+    return `${codeList(gridNames(grids), esc)} is still edited in place; the user decided a read-only list`;
+  return null;
+}
+function resolveProcessListEditsVk(vk, ctx, helpers) {
+  const { esc } = helpers;
+  const lists = vk.lists || [];
+  const undecided = undecidedLists(lists, vk.pageSaves);
+  if (undecided.length)
+    return [VERIFY, `no process button saves the page, so edits made in ${codeList(undecided.map((l) => l.caption), esc)} are lost — ${LIST_SAVE_ASK}, then re-run \`--plan\``, "unverified"];
+  const unreadable = pageUnreadable(ctx, "the page's lists", helpers);
+  if (unreadable) return unreadable;
+  const ops = buttonOps(ctx);
+  const grids = ops.filter((o) => o.editable === true);
+  const lost = ops.some(savesFrom) ? [] : grids.filter((g) => !g.rowSave);
+  if (lost.length)
+    return [MISSING, `${codeList(gridNames(lost), esc)} is edited in place with no row Save panel (\`floatingEditPanel: true\`) and the page has no visible save — the edits are lost when the page closes`, "missing"];
+  const decision = listDecisionProblem(vk, grids, esc);
+  if (decision) return [VERIFY, decision, "unverified"];
+  if (!grids.length) return [DONE, "no list on the page is edited in place", "ok"];
+  return [DONE, grids.map((g) => `${code(esc(g.name))}: ${g.rowSave ? "row Save panel" : "saved by the page's save"}`).join("; "), "ok"];
 }
 // `[type, (vk, ctx, { absentEntry, esc }) => verdict]` — designspec registers them and hands in its own helpers.
 export const PROCESS_VK_RESOLVERS = Object.freeze([["processbutton", resolveProcessButtonVk], ["processexit", resolveProcessExitVk],
-  ["processstep", resolveProcessStepVk], ["processstand", resolveProcessStandVk]]);
+  ["processstep", resolveProcessStepVk], ["processstand", resolveProcessStandVk], ["processlistedits", resolveProcessListEditsVk]]);
