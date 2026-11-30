@@ -4019,9 +4019,10 @@ function spliceDirectiveRows(groups, directives, ctx) {
     groups[at ?? groups.length] = { ...(gate || add), rows: ordered };
   }
 }
-// The page keys a set of groups publishes, in emission order — what a directive's `Scope:` may name.
+// The page keys a set of groups publishes, in emission order — what a directive's `Scope:` may name. The section
+// registration key is left out: it is a section record and a data binding, not a page a directive can be followed on.
 export function publishedPageKeys(groups) {
-  return [...new Set((groups || []).map((g) => g.pageKey).filter(Boolean))];
+  return [...new Set((groups || []).map((g) => g.pageKey).filter((k) => k && k !== SECTION_KEY))];
 }
 // `### User directives` — every directive the user gave, quoted, with the expectation the build is held to and
 // the pages it applies to. In the plan the user approves, so a misread directive is caught before the build.

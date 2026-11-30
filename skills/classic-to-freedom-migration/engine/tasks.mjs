@@ -750,9 +750,13 @@ function withJudgedRecords(tasks, groups) {
 // dropped rather than folded in: it exists to stop N fresh contexts re-fetching the same contracts, and with one
 // builder there is no second reader to amortise it over. Nothing verifiable is lost — its rows are engine-authored
 // task rows, not plan deliverables, so `--checklist` and `--verify` never saw them.
+// The section registration is never folded into the whole-run task: it is a deliverable of its own, built after the
+// pages it points at, so it keeps its own task behind the collapsed one.
 function collapseSmallRun(ordered, B) {
   const isReview = (b) => b.artifact.startsWith("review:");
-  const writes = ordered.filter((b) => !isReview(b));
+  const isRegistration = (b) => b.artifact === `page:${SECTION_KEY}`;
+  const kept = ordered.filter(isRegistration);
+  const writes = ordered.filter((b) => !isReview(b) && !isRegistration(b));
   const reviews = ordered.filter(isReview);
   if (writes.length < 2) return null;            // one writer already — there is nothing to collapse
   const weight = writes.flatMap((b) => artifactRows(b.groups, B)).reduce((a, r) => a + r.weight, 0);
@@ -762,10 +766,10 @@ function collapseSmallRun(ordered, B) {
     artifact: ARTIFACT_WHOLE, pageKey: "run", identityKey: "run",
     ...at(writes), groups: writes.flatMap((b) => b.groups),
   };
-  if (!reviews.length) return [whole];
+  if (!reviews.length) return [whole, ...kept];
   // The review keeps its own read-only task: a verdict filed by the agent that just built the page is not a
   // verdict, and that holds however small the run is.
-  return [whole, {
+  return [whole, ...kept, {
     artifact: WHOLE_REVIEW, pageKey: "run", identityKey: "run",
     ...at(reviews), reviewsArtifacts: [ARTIFACT_WHOLE], groups: reviews.flatMap((b) => b.groups),
   }];
@@ -826,13 +830,14 @@ function reviewDeps(t, writersSoFar) {
   if (!want.length) return [];
   return writersSoFar.filter((o) => want.includes(o.writesTo)).map((o) => o.id);
 }
-// The section registration points the section record at the built list page and card, so it waits for every page
-// writer queued before it. Tasks on different artifacts may run side by side, so queue order alone does not hold it.
+// The section registration points the section record at the built list page and card, so it waits for every writer
+// queued before it (the page tasks, or the whole-run task of a small run). Tasks on different artifacts may run side
+// by side, so queue order alone does not hold it.
 // Read at call time: `designspec.mjs` and this module import each other, so a module-level copy is not yet set.
 function registrationDeps(t, writersSoFar) {
   const registration = `page:${SECTION_KEY}`;
   if (t.artifact !== registration) return [];
-  return writersSoFar.filter((o) => o.artifact !== registration && o.artifact?.startsWith("page:")).map((o) => o.id);
+  return writersSoFar.filter((o) => o.artifact !== registration).map((o) => o.id);
 }
 
 // A wiring row binds a related list to the child page it opens, so its task waits for the LAST task that writes

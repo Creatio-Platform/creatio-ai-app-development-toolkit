@@ -61,7 +61,12 @@ key, queued after every page task, because it needs both pages:
    package of the data binding that carries it and the pages it opens, into `sectionHost.sectionRecords`.
    Every listed record is a plan question (`section-record:<id>`) that names its package and pages.
 2. By default create a NEW section record: Freedom section module, list page = the new list page, card =
-   `sectionHost.formPage`, and carry it, with its entity row, in a data binding of the target package.
+   `sectionHost.formPage`, and carry it, with its entity row, in a data binding of the target package. Use the
+   DB-first binding commands: `create-data-binding-db` on the target package for `SysModule` and
+   `SysModuleEntity`, `upsert-data-binding-row-db` for each row, and `read-data-binding-db` to read back which
+   columns ship. The `section:record` and `section:card` checks read that `SysModule` row (`SectionSchemaUId`,
+   `CardSchemaUId`, `Code`); `section:binding` reads the binding. An image column (`Image32`, `Logo`) is refused
+   by a DB-first binding: say so in the result instead of leaving the icon to travel unannounced.
 3. Re-point an existing record only when the user answered its question that way and the manifest
    names it as `sectionHost.reuseSectionRecord`. Never bind another package's record into a new
    binding: two packages would then own one menu record, and the one installed last decides its pages.

@@ -14,7 +14,8 @@ import { parseSchema } from "../../skills/classic-to-freedom-migration/engine/en
 import { checklistGroups, SECTION_KEY } from "../../skills/classic-to-freedom-migration/engine/designspec.mjs";
 import { LIST_DECISION_KIND } from "../../skills/classic-to-freedom-migration/engine/mapper.mjs";
 import { sectionRecordQuestion, PLAN_QUESTION_KINDS } from "../../skills/classic-to-freedom-migration/engine/plan-questions.mjs";
-import { buildTaskSet } from "../../skills/classic-to-freedom-migration/engine/tasks.mjs";
+import { buildTaskSet, syncTaskDir, readMergedTaskDir } from "../../skills/classic-to-freedom-migration/engine/tasks.mjs";
+import { parseDecisionRecords } from "../../skills/classic-to-freedom-migration/engine/directives.mjs";
 
 const RECORD_ID = "7d0c1b2e-4a35-4f6b-9a1e-2c3d4e5f6a7b";
 const SEED = [["CrtUIPlatform7x", "BaseDataView.js"], ["AcmeOverride", "BaseDataView_Folders.js"], ["CrtUIPlatform7x", "BaseSectionV2.js"],
@@ -161,6 +162,50 @@ export function runSectionHostChecks({ check, runMigration, runMigrate, checklis
   check("section host (tasks): the registration waits for the list page's build",
     () => !!listWriter && registrationTask?.dependsOn.includes(listWriter.id),
     () => set.tasks.map((t) => [t.id, t.artifact, t.dependsOn]));
+
+  // The default budget collapses a small run into one build task; the registration stays a task of its own behind it.
+  // The rebuilt card gives the run two page writers, so there is something to collapse.
+  const small = buildTaskSet(rebuilt, checklistOpts(rebuildManifest));
+  const smallRegistration = small.tasks.find((t) => t.artifact === `page:${SECTION_KEY}`);
+  const whole = small.tasks.find((t) => t.artifact === "whole");
+  check("section host (tasks): on the default budget the run collapses, the registration is not folded in, and it waits for the whole-run task",
+    () => !!whole && !!smallRegistration && smallRegistration.dependsOn.includes(whole.id)
+      && !(whole.rows || []).some((x) => /^section:/.test(x.deliverableId || "")),
+    () => small.tasks.map((t) => [t.id, t.artifact, t.dependsOn]));
+  // The task folder read back merged keeps the same dependency.
+  const taskDir = fs.mkdtempSync(path.join(os.tmpdir(), "section-host-tasks-"));
+  try {
+    const cutOpts = { ...opts, taskBudget: { run: 0 } };
+    syncTaskDir(taskDir, r, cutOpts);
+    const merged = readMergedTaskDir(taskDir, r, cutOpts).tasks;
+    const mergedRegistration = merged.find((t) => t.artifact === `page:${SECTION_KEY}`);
+    const mergedList = merged.find((t) => t.artifact === "page:list");
+    check("section host (tasks): read back from the task folder, the registration still waits for the list page's build",
+      () => !!mergedList && !!mergedRegistration && mergedRegistration.dependsOn.includes(mergedList.id),
+      () => merged.map((t) => [t.id, t.artifact, t.dependsOn]));
+  } finally { fs.rmSync(taskDir, { recursive: true, force: true }); }
+
+  // A run-scoped directive reaches the pages, never the registration: the section record is no page to follow it on.
+  const directive = parseDecisionRecords(`${read("decisions.md")}
+## D2 — Keep the Classic field order
+- Kind: directive
+- Decided by: user
+- Scope: run
+- Quote: "Keep the fields in the Classic order."
+- Expectation: every built page shows its fields in the Classic order
+`);
+  const directed = runMigration(manifest(), { decisionRecords: directive });
+  const directedGroups = checklistGroups(directed, checklistOpts(manifest(), { decisionRecords: directive }));
+  check("section host (directives): a run-scoped directive adds rows to the list page and none to the section registration",
+    () => directedGroups.filter((g) => g.pageKey === SECTION_KEY).flatMap((g) => g.rows).map((x) => x.deliverableId).join() === "section:record,section:binding,section:card"
+      && directedGroups.some((g) => g.pageKey === "list" && g.rows.some((x) => x.directive?.id === "D2")),
+    () => directedGroups.map((g) => `${g.pageKey}|${g.title}|${g.rows.map((x) => x.deliverableId).join(",")}`));
+
+  // A reused card that writes data when it opens is still asked about: a browser check may open it as a new record.
+  const writingCard = runMigration({ ...manifest(), schemas: [{ pkg: "AcmeMembership", body: read("MembershipPage.js")
+    .replace("methods: {", "methods: {\n\t\t\tonEntityInitialized: function() {\n\t\t\t\tthis.callParent(arguments);\n\t\t\t\tTerrasoft.SysSettings.postSysSettingsValue(\"UsrMembershipLastNumber\", 1);\n\t\t\t},") }] });
+  check("section host (card): a reused card that writes data when it opens still raises its data-on-open question",
+    () => writingCard.planQuestions.open.includes("data-on-open:main"), () => writingCard.planQuestions);
 
   // AC-6 — the plan through the CLI, against decisions.md: the questions, Main scope and inherited actions.
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "section-host-"));

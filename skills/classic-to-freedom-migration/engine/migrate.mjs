@@ -1151,7 +1151,8 @@ function sectionHostIssues(host, planMeta) {
 function sectionHostCardOf(host) {
   if (host?.mode !== SECTION_HOST_MODE) return null;
   return { formPage: host.formPage ?? null, listPage: host.listPage ?? null, code: host.code ?? null,
-    rebuildCard: host.rebuildCard === true, sectionRecords: Array.isArray(host.sectionRecords) ? host.sectionRecords : [],
+    rebuildCard: host.rebuildCard === true,
+    sectionRecords: Array.isArray(host.sectionRecords) ? host.sectionRecords.filter((r) => r && typeof r === "object") : [],
     reuseSectionRecord: blank(host.reuseSectionRecord) ? null : host.reuseSectionRecord };
 }
 // The engine's `section-record:<id>` questions of a section-host run, one per listed record.
@@ -3688,9 +3689,9 @@ export function runMigration(manifest, opts = {}) {
   // The step-5.1 handoff index — assembled once every scope has folded, so a `behaviourIndex` key can be checked
   // against the WHOLE surface before it is reported as matching nothing.
   const stubIndex = dedupeStubScopes([
-    // No schema NAME for this scope on purpose: the engine parses layer BODIES (keyed by package), so the record
-    // page's own schema name is not something it knows. `planMeta.sectionSchema` names the SECTION, a different
-    // schema — putting it here would label record-page rows with the list page's name.
+    // No schema NAME on this scope: its keys stay bare, and `<RootPage>::` keys reach it through `rootAlias` (the
+    // define name of the page's top layer, see `scopeNameOf`). `planMeta.sectionSchema` names the SECTION, a
+    // different schema — putting it here would label record-page rows with the list page's name.
     stubScope(MAIN_SCOPE_ROLE, opts.scopeSchema || null, changeSet, changeSet.standardMethodsFiltered),
     ...(miniPage?.stubScope ? [miniPage.stubScope] : []),
     ...typedPages.flatMap((t) => [...(t.stubScope ? [t.stubScope] : []), ...(t.childStubScopes || [])]),
