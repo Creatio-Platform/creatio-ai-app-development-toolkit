@@ -10,9 +10,11 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { runMigration, checklistOpts } from "../../skills/classic-to-freedom-migration/engine/migrate.mjs";
 import { buildTaskSet, syncTaskDir, startTask, readTaskDir, renderProgress, renderResume, buildRepairTasks, REPAIR_ROUND_CAP,
-  readMergedTaskDir, TASK_INDEX_FILE }
+  readMergedTaskDir, dispatchAudit, TASK_INDEX_FILE }
   from "../../skills/classic-to-freedom-migration/engine/tasks.mjs";
 import { renderFinalReport } from "../../skills/classic-to-freedom-migration/engine/report.mjs";
+import { assembleBuilt } from "../../skills/classic-to-freedom-migration/engine/assemble.mjs";
+import { READS_DIR, READS_INDEX_FILE } from "../../skills/classic-to-freedom-migration/engine/reads.mjs";
 import { approvePlan, recordBrowserAnswer, checker, setOutcome } from "./_testkit.mjs";
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -26,19 +28,28 @@ const SEED_METHODS = ["init", "getActions", "onSaved", "setColumns", "loadValues
 const SEED = [{ pkg: "BaseModulePageV2", body: `define("BaseModulePageV2",[],function(){return{diff:[{operation:"insert",name:"ProfileContainer",values:{itemType:15}},{operation:"insert",name:"Tabs",values:{itemType:15}}],methods:{${SEED_METHODS}}};});` }];
 const leafBundle = (entity, page) => ({ entity, seed: SEED,
   schemas: [{ pkg: "P", body: `define("${page}",[],function(){return{entitySchemaName:"${entity}",diff:[{operation:"insert",name:"${entity}F",parentName:"ProfileContainer",propertyName:"items",values:{bindTo:"${entity}F"}}]};});` }] });
-const mainBody = ({ extraField, extraHandler } = {}) => {
+// `boundaryDetail` adds a detail whose list keeps opening its Classic card: the plan closes its rows as a
+// cross-section boundary (`na`). `handlers` sets the page's handler count; 12 is enough for the default budget to
+// cut a task per page instead of one task for the whole run.
+const mainBody = ({ extraField, extraHandler, boundaryDetail, handlers } = {}) => {
   const items = ['{operation:"insert",name:"R1",parentName:"T",values:{itemType:2}}',
     '{operation:"insert",name:"MainF",parentName:"ProfileContainer",propertyName:"items",values:{bindTo:"MainF"}}',
     '{operation:"insert",name:"MainG",parentName:"ProfileContainer",propertyName:"items",values:{bindTo:"MainG"}}'];
+  const details = ['R1:{schemaName:"R1D",entitySchemaName:"C1",filter:{detailColumn:"m",masterColumn:"Id"}}'];
+  if (boundaryDetail) {
+    items.splice(1, 0, '{operation:"insert",name:"R2",parentName:"T",values:{itemType:2}}');
+    details.push('R2:{schemaName:"R2D",entitySchemaName:"C2",filter:{detailColumn:"m",masterColumn:"Id"}}');
+  }
   if (extraField) items.push('{operation:"insert",name:"MainH",parentName:"ProfileContainer",propertyName:"items",values:{bindTo:"MainH"}}');
-  const methods = ",methods:{" + Array.from({ length: extraHandler ? 5 : 4 }, (_, i) => `onAct${i}:function(){return this.get("x");}`).join(",") + "}";
-  return `define("MPage",[],function(){return{entitySchemaName:"M",details:{R1:{schemaName:"R1D",entitySchemaName:"C1",filter:{detailColumn:"m",masterColumn:"Id"}}},diff:[{operation:"insert",name:"T",parentName:"Tabs",values:{itemType:15,isTab:true}},${items.join(",")}]${methods}};});`;
+  const methods = ",methods:{" + Array.from({ length: handlers ?? (extraHandler ? 5 : 4) }, (_, i) => `onAct${i}:function(){return this.get("x");}`).join(",") + "}";
+  return `define("MPage",[],function(){return{entitySchemaName:"M",details:{${details.join(",")}},diff:[{operation:"insert",name:"T",parentName:"Tabs",values:{itemType:15,isTab:true}},${items.join(",")}]${methods}};});`;
 };
 const RESOLVED = { resolved: true, present: false };
 const manifestOf = (edit = {}) => ({
   entity: "M", seed: SEED,
   schemas: [{ pkg: "P", body: mainBody(edit) }],
-  detailSchemas: { R1D: { entity: "C1", columns: ["Number"], editPage: "C1Page" } },
+  detailSchemas: { R1D: { entity: "C1", columns: ["Number"], editPage: "C1Page" },
+    ...(edit.boundaryDetail ? { R2D: { entity: "C2", columns: ["Number"], editPage: "C2Page", opensClassicPage: "C2Page" } } : {}) },
   childPageSchemas: { C1Page: leafBundle("C1", "C1Page") },
   addRecordMiniPage: false,
   section: { schemas: [], listColumns: { success: true, sectionSchema: "MSection", entity: "M", source: "schema-default", columns: [{ name: "Name" }] } },
@@ -68,26 +79,43 @@ const editFrontMatter = (dir, id, key, value) => {
   fs.writeFileSync(f, fs.readFileSync(f, "utf8").replace(new RegExp(`^${key}:.*$`, "m"), `${key}: ${value}`));
 };
 // Dispatch, sign and close one task the way the orchestrator does.
-function runTask(dir, id, min) {
+function runTask(dir, id, min, run = RUN, opts = OPTS) {
   const token = `tok-${id}`;
-  startTask(dir, id, RUN, { ...OPTS, dispatchToken: token }, null, AT(min));
+  startTask(dir, id, run, { ...opts, dispatchToken: token }, null, AT(min));
   closeCells(dir, id);
   editFrontMatter(dir, id, "agentNonce", token);
-  syncTaskDir(dir, RUN, { ...OPTS, now: AT(min + 1) });
+  syncTaskDir(dir, run, { ...opts, now: AT(min + 1) });
 }
 // A migration folder with an approved plan, every task of which was dispatched and closed `built`.
-function closedFolder(label) {
+// What a CLI run printed, both streams.
+const outOf = (r) => (r.stdout || "") + (r.stderr || "");
+// `--plan --out <base>/plan.md` over `manifest`: the run and the plan file it wrote.
+function planCli(base, manifest) {
+  const f = path.join(base, "m.json");
+  const plan = path.join(base, "plan.md");
+  fs.writeFileSync(f, JSON.stringify(manifest));
+  const r = spawnSync(process.execPath, [MIGRATE, f, "--plan", "--out", plan], { encoding: "utf8" });
+  return { ...r, plan, text: outOf(r) + (fs.existsSync(plan) ? fs.readFileSync(plan, "utf8") : "") };
+}
+// A migration folder whose plan the user approved: decisions.md, the approval, the browser answer and the manifest
+// the CLI reads. Nothing is cut yet.
+function planFolder(label, { manifest, run, decisionsMd }) {
   const base = tmp(label);
   const dir = path.join(base, "build-tasks");
-  fs.writeFileSync(path.join(base, "decisions.md"), "## D5 — build the typed forms\n\n## D6 — drop the typed forms\n");
-  approvePlan(dir, RUN.planVersion);
+  fs.writeFileSync(path.join(base, "decisions.md"), decisionsMd);
+  approvePlan(dir, run.planVersion);
   recordBrowserAnswer(dir);
-  syncTaskDir(dir, RUN, OPTS);
-  for (const t of [...buildTaskSet(RUN, OPTS).tasks].sort((a, b) => a.order - b.order)) runTask(dir, t.id, t.order * 2);
   const manifestFile = path.join(base, "m.json");
-  fs.writeFileSync(manifestFile, JSON.stringify(MANIFEST));
+  fs.writeFileSync(manifestFile, JSON.stringify(manifest));
   const cli = (...args) => spawnSync(process.execPath, [MIGRATE, manifestFile, ...args], { encoding: "utf8" });
   return { base, dir, cli };
+}
+function closedFolder(label) {
+  const f = planFolder(label, { manifest: MANIFEST, run: RUN,
+    decisionsMd: "## D5 — build the typed forms\n\n## D6 — drop the typed forms\n" });
+  syncTaskDir(f.dir, RUN, OPTS);
+  for (const t of [...buildTaskSet(RUN, OPTS).tasks].sort((a, b) => a.order - b.order)) runTask(f.dir, t.id, t.order * 2);
+  return f;
 }
 const rowsOf = (dir, id) => readTaskDir(dir).find((x) => x.id === id).rows;
 const NEEDS = "not-built — needs-decision";
@@ -323,11 +351,7 @@ console.log("\n===== E4: regenerating the plan keeps its Adjustments =====");
 {
   const base = tmp("e4");
   const plan = path.join(base, "plan.md");
-  const write = (manifest) => {
-    const f = path.join(base, "m.json");
-    fs.writeFileSync(f, JSON.stringify(manifest));
-    return spawnSync(process.execPath, [MIGRATE, f, "--plan", "--out", plan], { encoding: "utf8" });
-  };
+  const write = (manifest) => planCli(base, manifest);
   // The fixture plan carries ⛔ banners (exit 2, still WRITTEN): what is under test is the file, not the verdict.
   const first = write(MANIFEST);
   const ADJ = "## Adjustments\n\n### Decisions taken with the plan\n\n1. **Keep the Notes tab** — the user asked for it.\n";
@@ -381,6 +405,158 @@ console.log("\n===== E12, E13a: the report title and the progress counters =====
   check("the hand-off names a repair task's step by its position, not by its sentinel order",
     () => /\(step 3 · main · Repair round 1/.test(resume.text || resume) && !/9007199254740/.test(resume.text || resume),
     () => (resume.text || resume).split("\n").filter((l) => /step/.test(l)));
+  fs.rmSync(base, { recursive: true, force: true });
+}
+
+/* ---- the shape of the final retest: a planning decision drops a whole page, whose tasks also hold boundary rows -- */
+const D12_TITLE = "The record page is not rebuilt by this migration";
+const D12_DECS = new Map([["D12", D12_TITLE]]);
+const BOUNDARY_MANIFEST = manifestOf({ boundaryDetail: true, handlers: 12 });
+const BOUNDARY_RUN = runMigration(BOUNDARY_MANIFEST);
+// Every main-page deliverable of its Scaffolding and Page build tasks that is not a plan boundary, closed `wont-do`
+// under D12 — so each of those two tasks holds D12 rows AND a boundary row, as the retest's did.
+function d12Status() {
+  const keys = buildTaskSet(BOUNDARY_RUN, checklistOpts(BOUNDARY_MANIFEST)).tasks
+    .filter((t) => t.pageKey === "main" && /^(Scaffolding|Page build)/.test(t.group))
+    .flatMap((t) => t.rows.filter((r) => !r.na && r.deliverableId).map((r) => `main#${r.deliverableId}`));
+  return Object.fromEntries(keys.map((k) => [k, { status: "wont-do", decision: "D12" }]));
+}
+const D12_MANIFEST = { ...BOUNDARY_MANIFEST, deliverableStatus: d12Status() };
+const D12_RUN = runMigration(D12_MANIFEST, { decisions: D12_DECS });
+const D12_OPTS = { ...checklistOpts(D12_MANIFEST), decisions: D12_DECS };
+// A migration folder over that plan, approved and cut through the CLI; nothing dispatched yet.
+function d12Folder(label) {
+  const f = planFolder(label, { manifest: D12_MANIFEST, run: D12_RUN, decisionsMd: `## D12 — ${D12_TITLE}\n` });
+  return { ...f, cut: f.cli("--tasks", f.dir) };
+}
+const closedByD12 = (tasks) => tasks.filter((t) => t.pageKey === "main" && (t.rows || []).some((r) => r.outcomeKind === "wont-do"));
+
+console.log("\n===== E19, E18: a task the engine closed by a planning decision needs no dispatch, and its boundary rows are not owed =====");
+{
+  const { base, dir, cli, cut } = d12Folder("e19");
+  const cutOut = outOf(cut);
+  const closed = closedByD12(readTaskDir(dir));
+  check("fixture (anti-vacuity): the cut closed two main-page tasks under D12, and each also holds a plan-boundary row",
+    () => cut.status === 0 && closed.length === 2 && closed.every((t) => t.status === "done"
+      && t.rows.some((r) => r.outcomeKind === "not-applicable") && t.rows.some((r) => r.outcomeKind === "wont-do")),
+    () => ({ status: cut.status, out: cutOut.slice(0, 600), closed: closed.map((t) => `${t.id}:${t.status}`) }));
+  check("E18: the cut's progress lists no plan-boundary row of those tasks as unaccounted (NOT BUILT)",
+    () => !/unaccounted|NOT BUILT/.test(cutOut), () => cutOut.split("\n").filter((l) => /unaccounted|NOT BUILT/.test(l)).slice(0, 4));
+  // A decision recorded after the cut that nothing cites: `--plan` names it until the first dispatch, and only it.
+  fs.appendFileSync(path.join(base, "decisions.md"), "\n## D13 — Nothing in this plan cites this decision\n");
+  const preDispatch = planCli(base, D12_MANIFEST);
+  check("E17: before the first dispatch, `--plan` names the decision nothing cites (D13) and not the one the cut's cells cite (D12)",
+    () => preDispatch.status === 2 && preDispatch.text.includes("UNACCOUNTED DECISIONS — D13 —")
+      && !preDispatch.text.includes("> - D12 —"),
+    () => ({ status: preDispatch.status, lines: preDispatch.text.split("\n").filter((l) => /UNACCOUNTED|> - D1/.test(l)) }));
+  // Every other task is dispatched and built the usual way, in the cut's own order.
+  const settled = new Set(closed.map((t) => t.id));
+  const open = [...buildTaskSet(D12_RUN, D12_OPTS).tasks].sort((a, b) => a.order - b.order).filter((t) => !settled.has(t.id));
+  open.forEach((t, i) => runTask(dir, t.id, 10 + i * 2, D12_RUN, D12_OPTS));
+  const raw = dispatchAudit(readTaskDir(dir), dir);
+  check("E19: read straight off the files, the D12 tasks fail no dispatch audit — their boundary rows read as the plan's, not as an agent's",
+    () => open.length > 0 && raw.failing.length === 0, () => ({ failing: raw.failing.map((t) => t.id), open: open.length }));
+  {
+    const one = closed[0];
+    const f = taskFilePath(dir, one.id);
+    const kept = fs.readFileSync(f, "utf8");
+    const n = one.rows.findIndex((r) => r.outcomeKind === "wont-do") + 1;
+    fs.writeFileSync(f, setOutcome(kept, n, "not-applicable — the agent's own call"));
+    check("E19 (control): a `not-applicable` typed on a row the plan did not mark as its boundary still fails the raw audit",
+      () => n > 0 && dispatchAudit(readTaskDir(dir), dir).failing.some((t) => t.id === one.id));
+    fs.writeFileSync(f, kept);
+    // The same file filed by the orchestrator: its `boundary:` line is not the plan's, so no row of it reads as one.
+    const copy = path.join(dir, "task-main-orchestrator-copy-b0b0b0b0.md");
+    fs.writeFileSync(copy, kept.replace(/^id: .*$/m, "id: b0b0b0b0").replace(/^origin: .*$/m, "origin: orchestrator"));
+    const orch = readTaskDir(dir).find((t) => t.id === "b0b0b0b0");
+    check("E19 (control): an orchestrator file carrying a `boundary:` line gets no plan-boundary row from it",
+      () => /^boundary: \d/m.test(kept) && orch?.origin === "orchestrator" && orch.rows.every((r) => !r.na),
+      () => ({ origin: orch?.origin, na: orch?.rows.filter((r) => r.na).length }));
+    fs.rmSync(copy);
+  }
+  {
+    const midBuild = planCli(base, D12_MANIFEST);
+    check("E17: once a task is dispatched, `--plan` skips the decision coverage check — D13 is not named, and the plan is written",
+      () => !/UNACCOUNTED DECISIONS/.test(midBuild.text) && fs.existsSync(midBuild.plan) && midBuild.status !== 1,
+      () => ({ status: midBuild.status, lines: midBuild.text.split("\n").filter((l) => /UNACCOUNTED/.test(l)) }));
+  }
+  const set = readMergedTaskDir(dir, D12_RUN, D12_OPTS);
+  const green = { markdown: "", missing: 0, unverified: 0, complete: true, pages: {}, rows: [] };
+  const report = renderFinalReport({ result: D12_RUN, verifyRes: green, set, dir });
+  check("E19 golden: with every plan item confirmed, a run whose record page D12 dropped ends COMPLETE",
+    () => set.dispatch.failing.length === 0 && report.complete === true && report.reasons.length === 0,
+    () => ({ failing: set.dispatch.failing.map((t) => t.id), complete: report.complete, reasons: report.reasons }));
+  // A page found short on the stand opens a repair round over it; the D12 tasks do not stand in its way.
+  const builtFile = path.join(base, "built.json");
+  fs.writeFileSync(builtFile, JSON.stringify({ pages: { list: false } }));
+  const verify = cli("--verify", "--built", builtFile, "--tasks", dir);
+  const verifyOut = outOf(verify);
+  check("E19 golden: `--verify` over a short list page writes a repair round and does not stop at the dispatch gate",
+    () => !/DISPATCH GATE|dispatch gate/i.test(verifyOut) && readTaskDir(dir).some((t) => t.kind === "repair"),
+    () => ({ status: verify.status, out: verifyOut.split("\n").filter((l) => /⛔/.test(l)).slice(0, 5) }));
+  // With the frozen split unreadable there is no merged queue, and `--route` audits the raw files.
+  fs.writeFileSync(path.join(dir, "split.json"), "{ not json");
+  const routed = cli("--tasks", dir, "--route");
+  check("E19: when only the raw files can be audited, `--route` refuses on the unreadable split, not at the dispatch gate",
+    () => routed.status === 2 && /split\.json/.test(outOf(routed)) && !/dispatch gate/i.test(outOf(routed)),
+    () => ({ status: routed.status, out: outOf(routed).slice(0, 500) }));
+  fs.rmSync(base, { recursive: true, force: true });
+}
+
+console.log("\n===== E17: decision coverage is checked before approval; a dropped deliverable stays in the plan version =====");
+{
+  const plain = BOUNDARY_MANIFEST;
+  check("E17: listing a recorded decision that closes nothing (`decisionsWithoutDeliverable`) leaves the plan version as it was",
+    () => runMigration({ ...plain, decisionsWithoutDeliverable: ["D12"] }, { decisions: D12_DECS }).planVersion === BOUNDARY_RUN.planVersion);
+  const versionWith = (deliverableStatus) => runMigration({ ...plain, deliverableStatus }, { decisions: D12_DECS }).planVersion;
+  check("E17: a `wont-do` status recorded after the approval moves the version, even when it cites a recorded decision",
+    () => D12_RUN.planVersion !== BOUNDARY_RUN.planVersion, () => [D12_RUN.planVersion, BOUNDARY_RUN.planVersion]);
+  check("E17: a closure under a recorded decision that is not about that deliverable moves the version too — the deliverable and its D<N> are hashed as a pair",
+    () => versionWith({ ...D12_MANIFEST.deliverableStatus, "child:C1#field:C1F": { status: "wont-do", decision: "D12" } }) !== D12_RUN.planVersion
+      && versionWith({ "main#method:onAct0": { status: "wont-do", decision: "D12" } }) !== versionWith({ "main#method:onAct1": { status: "wont-do", decision: "D12" } }));
+  check("E17: a `built-elsewhere` status recorded after the approval moves the version",
+    () => versionWith({ "main#business-rule:MainF": { status: "built-elsewhere", decision: "D12" } }) !== BOUNDARY_RUN.planVersion);
+  check("E17 (control): a `build` status adds work to the plan, so it moves the version",
+    () => versionWith({ "main#method:onAct0": { status: "build" } }) !== BOUNDARY_RUN.planVersion);
+  {
+    // A plan approved under the previous scheme, which hashed `decisionsWithoutDeliverable` in: the cut accepts it.
+    const md = `## D12 — ${D12_TITLE}\n\n## D13 — Kept as Classic, nothing to build\n`;
+    const listed = { ...D12_MANIFEST, decisionsWithoutDeliverable: ["D13"] };
+    const listedRun = runMigration(listed, { decisions: new Map([...D12_DECS, ["D13", "Kept as Classic, nothing to build"]]) });
+    const legacy = listedRun.legacyPlanVersion;
+    const f = planFolder("e17-legacy", { manifest: listed, run: { planVersion: legacy }, decisionsMd: md });
+    const cut = f.cli("--tasks", f.dir);
+    check("E17: a plan approved under the previous version scheme still cuts — an engine update asks for no re-approval",
+      () => !!legacy && legacy !== listedRun.planVersion && cut.status === 0 && !/not approved|changed after it was approved/.test(outOf(cut)),
+      () => ({ legacy, current: listedRun.planVersion, status: cut.status, out: outOf(cut).slice(0, 400) }));
+    fs.appendFileSync(path.join(f.base, "worklog.md"), "\nRoute: agent\n");
+    const handoff = f.cli("--tasks", f.dir, "--handoff");
+    check("E17: `--handoff` reads the previous scheme's approval as the plan's approval",
+      () => handoff.status === 0 && fs.readFileSync(path.join(f.base, "resume.md"), "utf8").includes(legacy),
+      () => ({ status: handoff.status, out: outOf(handoff).slice(0, 700) }));
+    const stamp = (planVersion) => {
+      const dir = tmp("e17-reads");
+      fs.mkdirSync(path.join(dir, READS_DIR));
+      fs.writeFileSync(path.join(dir, READS_DIR, READS_INDEX_FILE), JSON.stringify({ version: 1, planVersion, reads: [] }));
+      const stale = assembleBuilt(dir, { planVersion: listedRun.planVersion, legacyPlanVersion: legacy, reads: [] })
+        .problems.some((x) => /was cut against plan/.test(x.why || ""));
+      fs.rmSync(dir, { recursive: true, force: true });
+      return stale;
+    };
+    check("E17: a read plan cut under the previous version scheme is current for `--verify --from`; one cut against another plan is stale",
+      () => !stamp(legacy) && stamp("plan-000000000000"));
+    fs.rmSync(f.base, { recursive: true, force: true });
+  }
+  const base = tmp("e17");
+  fs.writeFileSync(path.join(base, "decisions.md"), `## D12 — ${D12_TITLE}\n`);
+  const uncited = planCli(base, plain);
+  check("E17: `--plan` names a decision nothing cites before the plan is approved, and the plan is not approvable",
+    () => uncited.status === 2 && uncited.text.includes(`UNACCOUNTED DECISIONS — D12 — ${D12_TITLE}`)
+      && uncited.text.includes(`> - D12 — ${D12_TITLE}`),
+    () => ({ status: uncited.status, lines: uncited.text.split("\n").filter((l) => /D12|UNACCOUNTED/.test(l)).slice(0, 4) }));
+  const cited = planCli(base, D12_MANIFEST);
+  check("E17: once a status cites it, `--plan` raises nothing about it",
+    () => !/UNACCOUNTED DECISIONS/.test(cited.text), () => cited.text.split("\n").filter((l) => /UNACCOUNTED/.test(l)));
   fs.rmSync(base, { recursive: true, force: true });
 }
 

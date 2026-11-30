@@ -461,11 +461,14 @@ may change it at any time by saying so — update the line first.
 
    **Every planning decision is accounted for before the first dispatch.** A `D<N>` that drops no
    deliverable is listed in `manifest.decisionsWithoutDeliverable: ["D<N>", …]`; the plan prints
-   the list under `### Won't do` so the approver sees it. Until a task is dispatched, `--tasks` (the
+   the list under `### Won't do` so the approver sees it. `--plan` checks this before the approval
+   and prints `⛔ UNACCOUNTED DECISIONS` with each `D<N>`: settle them there, and the plan is
+   approved once. A list item keeps the plan version; a `deliverableStatus` entry changes it, so
+   record the statuses before the approval. Until a task is dispatched, `--tasks` (the
    cut, a re-sync, `--start`, `--next`) refuses with NOTHING WRITTEN and exit 2 while a `D<N>` in
    `decisions.md` is cited by no `deliverableStatus` entry, no task `decisions:` line and not that
    list; the refusal names each `D<N>`, its title and the open deliverable ids. Add the status or the
-   list item, re-run `--plan`, and have the plan approved again. `--decide` and `--revoke` are never
+   list item and re-run `--plan`; ask for a new approval only if the plan version moved. `--decide` and `--revoke` are never
    refused by this check, and it does not apply once a task has been dispatched. A list item that
    decisions.md does not hold, or that a `wont-do` status also cites, is a plan gap.
 

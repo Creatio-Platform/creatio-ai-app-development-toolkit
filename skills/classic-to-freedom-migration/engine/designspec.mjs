@@ -1899,7 +1899,7 @@ function renderPlanBanners(result, opts) {
     ...result.statusIssues.map((x) => `> - ${esc(statusIssueText(x))}`), "");
   if ((result.noDeliverableIssues || []).length) P.push(`> ⛔ **PLAN INCOMPLETE — ${result.noDeliverableIssues.length} \`manifest.decisionsWithoutDeliverable\` item(s) cannot be applied:**`,
     ...result.noDeliverableIssues.map((x) => `> - ${esc(noDeliverableIssueText(x))}`), "");
-  P.push(...provenanceBanner(result), ...planQuestionBanners(result));
+  P.push(...unaccountedDecisionsBanner(result), ...provenanceBanner(result), ...planQuestionBanners(result));
   const planMetaMissing = opts.planMetaMissing || [];
   if (planMetaMissing.length) P.push(`> ⛔ **PLAN INCOMPLETE — required plan values are unfilled:** ${planMetaMissing.map((k) => "`" + k + "`").join(", ")}. Add them to \`manifest.planMeta\` and re-run \`migrate.mjs --plan\` (each shows as a \`<FILL: …>\` below until supplied).`, "");
   const placementBlockers = opts.placementBlockers || [];
@@ -4083,6 +4083,13 @@ function planQuestionLines(questions) {
     ...questions.map((q, i) => `| ${i + 1} | ${esc(q.question)} | ${esc(PLAN_QUESTION_KINDS[q.kind] || q.kind)} | ${pages(q)} | ${answerCell(q)} |`), ""];
 }
 // The plan's ⛔ banner for the decisions.md entries whose provenance does not stand; nothing when all do.
+// The decisions.md entries no deliverable accounts for (`--plan`'s coverage check), as the ⛔ block; [] when none.
+function unaccountedDecisionsBanner(result) {
+  const open = result.unaccountedDecisions || [];
+  if (!open.length) return [];
+  return [`> ⛔ **UNACCOUNTED DECISIONS — ${open.length} decisions.md entr(y/ies) no deliverable accounts for.** Give each a \`manifest.deliverableStatus\` entry (the deliverable it closes) or a \`manifest.decisionsWithoutDeliverable\` item, and re-run \`--plan\` before the approval:`,
+    ...open.map((d) => `> - ${d.id} — ${esc(d.title)}`), ""];
+}
 function provenanceBanner(result) {
   const issues = result.provenanceIssues || [];
   if (!issues.length) return [];

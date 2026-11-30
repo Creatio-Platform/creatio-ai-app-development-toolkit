@@ -98,6 +98,8 @@ export function runPlanQuestionChecks({ check, runMigration, runMigrate, CLEAN_S
     resources: { SaveDataButtonCaption: "Save", CancelButtonCaption: "Cancel" },
     processPage: { stepsResolved: true, evidence: "the user named one process",
       steps: [{ process: "UsrDeliveryProcess", element: "CheckDelivery", caption: "Check the delivery", consent: "approved" }] },
+    // D2 and D3 answer the process step and the target package: they close no deliverable, and `--plan` checks it.
+    decisionsWithoutDeliverable: ["D2", "D3"],
     ...(planQuestions ? { planQuestions } : {}), ...extra,
   });
   const unanswered = QUESTIONS.map(({ answer, ...q }) => q);

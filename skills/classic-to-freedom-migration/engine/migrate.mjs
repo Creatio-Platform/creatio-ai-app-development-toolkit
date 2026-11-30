@@ -80,7 +80,8 @@ import { syncTaskDir, syncRepairDir, freezeSplit, startTask, addTasks, DECL_SHAP
   applyDecision, revokeDecision, decidedRowKeys, stepOf, portedRowSymbols, createdModuleNames, rowSubjects, REFUSED_STATUS, REFUSED_DECISIONS, decisionWaitingRows, decisionPendingRows, BUILD_MODE,
   RESUME_FILE, RESUME_MANIFEST_FILE, DISPATCH_ROUTES, planApprovalLine, approvedPlanVersions, worklogRoute, readWorklogBrowser, BROWSER_ANSWERS, browserAnswerOwed, browserAnswerUngated, readTimingsFile, renderResume,
   REFUSED_UNREADABLE, REFUSED_UNRESOLVED, REFUSED_COVERAGE, REFUSED_CUT, REFUSED_TIMINGS, REFUSED_TIMINGS_LOCKED, REFUSED_LEDGER_BUSY, TIMINGS_LOCK, REFUSED_RETIRED, TIMINGS_FILE, SPLIT_HANDED,
-  RECONCILE_MODES, RECONCILE_MODE_LIST, RECONCILE_MODE_CLASSIC, readFrozenModeState, effectiveFrozenMode, stampedModes, rawStampedValues } from "./tasks.mjs";
+  RECONCILE_MODES, RECONCILE_MODE_LIST, RECONCILE_MODE_CLASSIC, readFrozenModeState, effectiveFrozenMode, stampedModes, rawStampedValues,
+  uncitedDecisions, firstDispatchPending } from "./tasks.mjs";
 import { parseSplit, SPLIT_FILE, SPLIT_SHAPE } from "./split.mjs";
 import { readPlan, renderReadPlan, writeReadIndex, ensureRecordFiles, recordFilesWarning, READS_DIR as READS_DIR_NAME } from "./reads.mjs";
 import { assembleBuilt, writeBuilt, problemLines, problemBanner, BUILT_FILE, VERIFY_FILE, REPORT_FILE, GUID_RE } from "./assemble.mjs";
@@ -3261,8 +3262,15 @@ function feedPlanObject(h, value, readBody, state, depth) {
 const answeredRuleStatuses = (records) => Object.fromEntries(closedRuleAttributes(records)
   .map(({ key, decision }) => [key, { status: STATUS_BUILT_ELSEWHERE, decision }]));
 // `createdApp` is what create-app made (`packageNameOf` in designspec.mjs): a stand fact recorded after the approval,
-// never a plan choice, so recording it leaves the approved version as it was.
-const PLAN_VERSION_EXCLUDED_KEYS = new Set(["runDiagnostics", "constantsModules", "createdApp"]);
+// never a plan choice, so recording it leaves the approved version as it was. `decisionsWithoutDeliverable` names
+// the recorded decisions that close nothing: it changes no deliverable, so listing one keeps the version too.
+const PLAN_VERSION_EXCLUDED_KEYS = new Set(["runDiagnostics", "constantsModules", "createdApp", "decisionsWithoutDeliverable"]);
+// The keys the version read before `decisionsWithoutDeliverable` left it. A plan approved then carries that version,
+// so it is accepted beside the current one (`planVersionsOf`) and an engine update forces no re-approval.
+// `deliverableStatus` stays in both: each entry is a deliverable dropped under a decision, so recording one after the
+// approval is a plan the user has not approved. A decision taken during the build reaches the cells through `--decide`
+// and the business rules through `Closes:` in decisions.md, neither of which moves the version.
+const LEGACY_PLAN_VERSION_EXCLUDED_KEYS = new Set(["runDiagnostics", "constantsModules", "createdApp"]);
 // What the version reads of a manifest key. A process step's `consent` and a plan question's `answer` are the user's
 // replies to the plan: a consent is given with the approval, an answer before it, and the manifest records each once
 // it is given. Recording one must not move the version the user approves (`withoutStepConsent`, `withoutAnswers`).
@@ -3282,6 +3290,11 @@ function withoutStepConsent(processPage) {
 }
 // Code-unit order, as the key sort above: a hash input must not depend on the locale.
 const byCodeUnit = (a, b) => (a < b ? -1 : Number(a > b));
+// The same plan as the previous scheme hashed it, or undefined when that is the current version anyway.
+function legacyPlanVersionOf(current, manifest, readBody, recordIds, directives, earlierRuns) {
+  const legacy = computePlanVersion(manifest, readBody, recordIds, directives, earlierRuns, true);
+  return legacy === current ? undefined : legacy;
+}
 // The `earlier-run:<folder>@<key>` ids of the dashboards earlier migrations decided: what those runs decided is part
 // of what the user approves, so a folder whose evidence changes moves the plan version. With no migration folder read
 // (`earlierRuns` undefined) the ids the manifest answered stand in for them. A folded sub-page's run has none: the
@@ -3292,9 +3305,10 @@ function earlierRunIds(manifest, signals, { scopeSchema, earlierRuns }) {
   const dashboards = signals?.dashboards?.present ? signals.dashboards.items : [];
   return earlierRunQuestions(dashboards, earlierRuns).map((q) => q.id);
 }
-function computePlanVersion(manifest, readBody, recordIds = [], directives = [], earlierRuns = []) {
+function computePlanVersion(manifest, readBody, recordIds = [], directives = [], earlierRuns = [], legacy = false) {
   const h = createHash("sha256");
-  const planned = Object.fromEntries(Object.entries(manifest).filter(([k]) => !PLAN_VERSION_EXCLUDED_KEYS.has(k))
+  const excluded = legacy ? LEGACY_PLAN_VERSION_EXCLUDED_KEYS : PLAN_VERSION_EXCLUDED_KEYS;
+  const planned = Object.fromEntries(Object.entries(manifest).filter(([k]) => !excluded.has(k))
     .map(([k, v]) => [k, plannedValue(k, v)]).filter(([, v]) => v !== undefined));
   feedPlanVersion(h, planned, null, readBody, { nodes: 0 }, 0);
   if (recordIds.length) {
@@ -3538,6 +3552,11 @@ function launchedProcessesOfRun(manifest, opts, processStarts, section) {
 // A process page is opened by its process step: it has no section, so no add-record mini page is folded for it.
 const miniPageNameOf = (processPage, mpDecl, secMpName) => (processPage ? null : resolveMiniPageName(mpDecl, secMpName));
 
+// The decisions the plan accounts for nowhere, by the rule the cut refuses on, so they are found before the approval
+// rather than after it. The plan's own rows stand in for the tasks: a directive is cited by its rows. Checked only
+// when `--plan` hands the folder's tasks over (`decisionTasks`) and a decisions.md was read.
+const planUncitedDecisions = (specOpts, planGroups, decisionTasks) => (decisionTasks && specOpts.decisions
+  ? uncitedDecisions(specOpts, [...planGroups, ...decisionTasks]) : []);
 // The root page's own schema name (the define name of its top layer), by which `<RootPage>::` index keys address it.
 // A nested fold is addressed by its `scopeSchema` instead, so it has none.
 const rootAliasOf = (opts, schemas) => (opts.scopeSchema ? null : schemas.at(-1)?.moduleName || null);
@@ -3914,7 +3933,9 @@ export function runMigration(manifest, opts = {}) {
   // The questions that state a Classic fact: `--verify` holds each to a judge's ruling on its premise.
   out.premises = premisesOf(decisionRecords);
   // The PLAN VERSION. Set BEFORE `renderPlan` can read it — it takes it off the result.
-  out.planVersion = computePlanVersion(manifest, bodyOf, out.recordIds, out.directives, earlierRunIds(manifest, specOpts.signals, opts));
+  const earlierIds = earlierRunIds(manifest, specOpts.signals, opts);
+  out.planVersion = computePlanVersion(manifest, bodyOf, out.recordIds, out.directives, earlierIds);
+  out.legacyPlanVersion = legacyPlanVersionOf(out.planVersion, manifest, bodyOf, out.recordIds, out.directives, earlierIds);
   out.translationsMissing = translationsMissing(manifest);
   // The page tree's groups, built once at the root: planning decisions are validated against every deliverable
   // of the whole tree, and the plan's `### Won't do` list is rendered from them. A sub-scope run renders no list.
@@ -3929,6 +3950,7 @@ export function runMigration(manifest, opts = {}) {
     out.provenanceIssues = provenanceIssues(decisionRecords, pageKeys);
     out.planQuestions = planQuestionsOf({ entries: manifest.planQuestions, opts: specOpts,
       derived: derivedPlanQuestions(out, manifest, specOpts.signals, pageKeys, opts.earlierRuns) });
+    out.unaccountedDecisions = planUncitedDecisions(specOpts, planGroups, opts.decisionTasks);
   }
   // a SUB-PAGE's design spec (child / mini / typed per-type form) is only ever EMBEDDED into
   // the parent plan, never emitted standalone, so render it `embedded`: no "## Design spec (generated)" header, no
@@ -4336,6 +4358,18 @@ function planDecisionsFolder({ outFile, tasksDir, fromDir, readsDir, builtFile }
   const candidates = [fromDir, readsDir, builtFile && path.dirname(builtFile)].filter(Boolean).map((d) => path.resolve(d));
   return candidates.find((d) => fs.existsSync(path.join(d, "decisions.md"))) || null;
 }
+// The task folder SKILL.md step 7 cuts into, beside decisions.md.
+const BUILD_TASKS_DIR = "build-tasks";
+// The tasks `--plan` checks the decisions against besides the plan's rows: the cells a cut and `--decide` already
+// wrote. Null once a task of the folder has been dispatched — from then on a decision is answered through `--decide`,
+// and the cut's own check has stopped applying too.
+function planDecisionTasks(decisionsFolder) {
+  if (!decisionsFolder) return [];
+  const dir = path.join(decisionsFolder, BUILD_TASKS_DIR);
+  let tasks = [];
+  try { tasks = readTaskDir(dir); } catch { /* no folder yet: nothing cut, nothing cited */ }
+  return tasks.length && !firstDispatchPending(dir, tasks) ? null : tasks;
+}
 function planGapRefusal(result) {
   const gaps = planGaps(result);
   if (!gaps.length) return null;
@@ -4347,10 +4381,14 @@ function planGapRefusal(result) {
 // gates agree on what an approval is. Checked BEFORE anything is read from or written to the task folder: a refused
 // run leaves no task file, no index, no frozen split, no record file and no repair task behind. Returns the refusal
 // text, or null when the plan is approved. `written` names what the refused mode would have written.
+// The versions an approval of this plan may name: the current one and, when it differs, the previous scheme's.
+const planVersionsOf = (result) => [result.planVersion, result.legacyPlanVersion].filter(Boolean);
+const approvalLineFor = (decisionsText, result) =>
+  planVersionsOf(result).map((v) => planApprovalLine(decisionsText, v)).find(Boolean) || null;
 function planApprovalRefusal(result, dir, written) {
   const folder = path.dirname(path.resolve(dir));
   const decisions = readTextOr(path.join(folder, "decisions.md"));
-  if (planApprovalLine(decisions, result.planVersion)) return null;
+  if (approvalLineFor(decisions, result)) return null;
   const recorded = approvedPlanVersions(decisions);
   const why = recorded.length
     ? `decisions.md in ${folder} approves plan version(s) ${recorded.map((v) => "`" + v + "`").join(", ")}, but this`
@@ -4447,7 +4485,7 @@ const timingsLockedRemedy = (lockFile) => ` Re-run once the other \`--tasks\` co
 function decisionsRemedy(set) {
   return " For each decision: if it drops a deliverable, add `\"<page>#<id>\": { \"status\": \"wont-do\", \"decision\": \"D<N>\" }`"
     + " to `manifest.deliverableStatus` for each deliverable it drops; if it drops none, add it to"
-    + " `manifest.decisionsWithoutDeliverable`: `[\"D<N>\"]`. Re-run `--plan`, present the plan for approval, then re-run this command."
+    + " `manifest.decisionsWithoutDeliverable`: `[\"D<N>\"]`. Re-run `--plan` (a new approval only if its plan version moved), then re-run this command."
     + " Open deliverable ids:\n" + (set.openDeliverables || []).map((p) => `  · ${p.page}: ${p.keys.join(", ")}`).join("\n");
 }
 
@@ -4705,7 +4743,7 @@ function handoffCauses(result, dir, folder, opts) {
     causes.push(`the plan is not sliced — there is no task folder at ${dir} (no ${TASK_INDEX_FILE}). Slice it first`
       + ` (orchestrate-build.md 7.1): \`${TASKS_FLAG} ${shellArg(dir)} ${SPLIT_FLAG} split.json\`, then hand off.`);
   }
-  const approvalLine = planApprovalLine(readTextOr(path.join(folder, "decisions.md")), result.planVersion);
+  const approvalLine = approvalLineFor(readTextOr(path.join(folder, "decisions.md")), result);
   if (!approvalLine) {
     causes.push(`decisions.md in ${folder} records no approval of plan version \`${result.planVersion}\` (no \`## \``
       + ` entry holds both a \`Plan version: ${result.planVersion}\` field and a non-empty \`Approved by:\` field). Record`
@@ -5337,12 +5375,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   // cut, the read plan and `--verify` close the same rule attributes the plan run did.
   const runOpts = () => checklistOpts(manifest, { decisionRecords });
   const taskOpts = () => ({ ...runOpts(), decisions, decisionTexts });
+  const decisionTasks = planMode ? planDecisionTasks(decisionsFolder) : null;
   // The migration folders beside this one, for the dashboards an earlier run already decided (earlier-runs.mjs). Every
   // mode reads them when the section has dashboards, so an answered `earlier-run:` question resolves in `--verify` as in
   // `--plan`; with no migration folder there is nothing to read them beside (`undefined`).
   let earlierRuns = [];
   if (manifest.signals?.dashboards?.present) earlierRuns = decisionsFolder ? readEarlierRuns(decisionsFolder) : undefined;
-  try { result = runMigration(manifest, { baseDir: fromFile ? path.dirname(path.resolve(arg)) : process.cwd(), decisions, decisionRecords, earlierRuns, decisionsOptional: !planMode && !tasksMode }); }
+  try { result = runMigration(manifest, { baseDir: fromFile ? path.dirname(path.resolve(arg)) : process.cwd(), decisions, decisionRecords, earlierRuns, decisionsOptional: !planMode && !tasksMode, decisionTasks }); }
   catch (e) { fail(e.message); } // e.g. a schema `file` that does not exist
   // `--plan` ⇒ the whole plan skeleton; `--spec` ⇒ the design spec alone; default ⇒ full JSON.
   let output, verifyIncomplete = false, verifyRes = null, orphanEvidence = [];
@@ -5504,7 +5543,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       // Refused BEFORE anything is written: a malformed split must not leave a folder half-cut behind it.
       if (!parsed.split) fail(`${SPLIT_FLAG} '${splitFile}' ${parsed.errors.join("; ")}. Expected shape: ${SPLIT_SHAPE}`);
       split = parsed.split;
-      if (split.planVersion && result.planVersion && split.planVersion !== result.planVersion) {
+      if (split.planVersion && result.planVersion && !planVersionsOf(result).includes(split.planVersion)) {
         fail(`${SPLIT_FLAG} '${splitFile}' was cut against plan \`${split.planVersion}\` but this manifest renders \`${result.planVersion}\``
           + " — the seams were decided against different deliverables. Re-cut the split against the current plan, or re-plan against the one it names.");
       }
@@ -5520,7 +5559,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       // payload is written beside the run so the same gate replays against it offline.
       // The plan the index is diffed against is derived HERE, from the manifest this run verifies — so a read
       // plan cut against an earlier draft cannot pass as this one's.
-      let res; try { res = assembleBuilt(fromDir, readPlan(result, runOpts())); }
+      // The read plan as this run expects it, accepting an index cut under the previous version scheme too.
+      let res; try { res = assembleBuilt(fromDir, { ...readPlan(result, runOpts()), legacyPlanVersion: result.legacyPlanVersion || null }); }
       catch (e) { fail(`cannot compose the payload from '${fromDir}': ${e.message}`); }
       // Built as a statement rather than nested inside the template below (Sonar S4624).
       const why = res.problems.map((x) => x.file + " — " + x.why).join("; ");
@@ -5641,7 +5681,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   // finding 8 — an unfilled `--plan` (required planMeta still `<FILL: …>`) is not approvable. Only in --plan
   // mode: `--spec`/default runs legitimately need no planMeta.
   const planIncomplete = planMode && ((result.planMetaMissing?.length > 0) || (result.signalsMissing?.length > 0) || (result.placementBlockers?.length > 0)
-    || (result.conventionsBlockers?.length > 0) || (result.processPageBlockers?.length > 0) || (result.processListBlockers?.length > 0) || (result.launchedProcessesBlockers?.length > 0));
+    || (result.conventionsBlockers?.length > 0) || (result.processPageBlockers?.length > 0) || (result.processListBlockers?.length > 0) || (result.launchedProcessesBlockers?.length > 0)
+    || (result.unaccountedDecisions?.length > 0));
   // ⛔ COVERAGE — a schema member with no artifact and no decision. Gated exactly like the other completeness
   // checks: an unaccounted member means the plan claims a coverage it does not have.
   const coverageBad = result.coverage && !result.coverage.complete;
@@ -5780,6 +5821,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (planMode && result.processPageBlockers?.length) process.stderr.write("migrate.mjs: ⛔ PLAN INCOMPLETE — process steps not recorded: " + result.processPageBlockers.join(" | ") + "\n");
   if (planMode && result.processListBlockers?.length) process.stderr.write("migrate.mjs: ⛔ PLAN INCOMPLETE — list edits not saved: " + result.processListBlockers.join(" | ") + "\n");
   if (planMode && result.launchedProcessesBlockers?.length) process.stderr.write("migrate.mjs: ⛔ PLAN INCOMPLETE — started processes not followed: " + result.launchedProcessesBlockers.join(" | ") + "\n");
+  if (planMode && result.unaccountedDecisions?.length) process.stderr.write("migrate.mjs: ⛔ UNACCOUNTED DECISIONS — "
+    + result.unaccountedDecisions.map((d) => `${d.id} — ${d.title}`).join(" | ")
+    + ". Give each a `manifest.deliverableStatus` entry or a `manifest.decisionsWithoutDeliverable` item, then re-run `--plan` before asking for the approval: the cut refuses the same decisions.\n");
   // WHAT THIS RUN DID NOT CHECK — advisory, on the same stream and in the same voice as the other ℹ notes, so it
   // cannot land inside the verify table the caller presents verbatim. Without a task folder the verify gate reads
   // the built pages and nothing about who built them.
