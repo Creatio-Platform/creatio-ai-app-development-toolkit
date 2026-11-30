@@ -40,7 +40,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { writeFileAtomic, pauseSync, tempPathFor, FileBusyError } from "./fsatomic.mjs";
 import { checklistGroups, subPageNodes, LIST_PAGE_KEY, verifyRowKey, STATUS_WONT_DO, esc, dataWritingPages, dataWriteBullets,
-  MIXED_NAVIGATION, counterPages, COUNTER_KEPT_FIELD, COUNTER_RULE } from "./designspec.mjs";
+  MIXED_NAVIGATION, pageTitleOf, counterPages, COUNTER_KEPT_FIELD, COUNTER_RULE } from "./designspec.mjs";
 import { conventionsTaskLines } from "./conventions.mjs";
 import { directiveCovers, parseDirectiveRowId } from "./directives.mjs";
 import { SPLIT_FILE, resolveSplit, reconcile, splitProblems, parseSplit,
@@ -634,6 +634,9 @@ function artifactRows(groups, B) {
 // next run-level field cannot be added to some writers and missed at others.
 const runHeader = (result) => ({ planVersion: result.planVersion || null, projectConventions: result.projectConventions || null,
   directives: result.directives, dataWritingPages: dataWritingPages(result) });
+// The task set's headline names what the run builds: a process page by its own name, never the entity its Classic
+// chain inherits.
+const taskSetTitleOf = (result) => ((result.entity || result.processPage) ? pageTitleOf(result) : null);
 export function buildTaskSet(result, opts = {}, groups = checklistGroups(result, opts)) {
   const order = pageOrder(result);
   const identity = pageIdentities(result);
@@ -686,7 +689,7 @@ export function buildTaskSet(result, opts = {}, groups = checklistGroups(result,
     : [refs, ...ordered].flatMap((b) => chunksOf(b, B));
   const tasks = withJudgedRecords(chunks.map((c, i) => ({ ...taskOf(c, i + 1), wiresArtifacts: wiredArtifacts(c.srcRows, identity) })), groups);
   return {
-    entity: result.entity || null,
+    entity: taskSetTitleOf(result),
     ...runHeader(result),
     // The decisions in force, carried on the set so every render of it — sync, start, decide, revoke — writes the
     // same task card. `mergeTaskSet` keeps it with the rest of the fresh set.
@@ -2814,7 +2817,7 @@ export function buildTaskSetFromSplit(result, split, opts = {}) {
     groups: [{ pageKey: "run", baseTitle: REFS_GROUP, title: REFS_GROUP, rows: refsRows(result) }],
   }, B).map((c, i) => taskOf(c, i + 1));
   return {
-    entity: result.entity || null,
+    entity: taskSetTitleOf(result),
     ...runHeader(result),
     cardDecisions: opts.decisions ?? null,
     cardDecisionTexts: opts.decisionTexts ?? null,
@@ -5099,11 +5102,11 @@ function citedDirectives(rows) {
   return (rows || []).map((r) => parseDirectiveRowId(r.deliverableId)?.id).filter(Boolean);
 }
 // The `D<N>` entries of `decisions` (the Map from readDecisions) that nothing cites: no task `decisions:` entry,
-// no `deliverableStatus` entry, no `withoutDeliverable` item and no directive row. `{ id, title }` in file order;
-// `Adjustment N` keys are never returned. A directive is cited by the rows that carry it to a builder, so a
+// no `deliverableStatus` entry, no `withoutDeliverable` item, no plan question's answer and no directive row.
+// `{ id, title }` in file order; `Adjustment N` keys are never returned. A directive is cited by the rows that carry it to a builder, so a
 // directive whose scope reached no task stays unaccounted and the first dispatch is refused.
-export function unaccountedDecisions(decisions, { tasks = [], deliverableStatus = {}, withoutDeliverable = [] } = {}) {
-  const cited = new Set(Array.isArray(withoutDeliverable) ? withoutDeliverable : []);
+export function unaccountedDecisions(decisions, { tasks = [], deliverableStatus = {}, withoutDeliverable = [], planQuestionAnswers = [] } = {}) {
+  const cited = new Set([...(Array.isArray(withoutDeliverable) ? withoutDeliverable : []), ...planQuestionAnswers]);
   for (const e of Object.values(deliverableStatus || {})) if (typeof e?.decision === "string") cited.add(e.decision);
   for (const t of tasks) {
     if (t.unread) continue;
@@ -5145,7 +5148,7 @@ function openDeliverableKeys(tasks) {
 function decisionRefusal(merged, dir, opts) {
   if (!opts.refuseUnaccounted || !firstDispatchPending(dir, merged.tasks)) return null;
   const open = unaccountedDecisions(opts.decisions, { tasks: merged.tasks, deliverableStatus: opts.deliverableStatus,
-    withoutDeliverable: opts.decisionsWithoutDeliverable });
+    withoutDeliverable: opts.decisionsWithoutDeliverable, planQuestionAnswers: opts.planQuestionAnswers || [] });
   if (!open.length) return null;
   return { problems: open.map((d) => `${d.id} — ${d.title}`), openDeliverables: openDeliverableKeys(merged.tasks) };
 }

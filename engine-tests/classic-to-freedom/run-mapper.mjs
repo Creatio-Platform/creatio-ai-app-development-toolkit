@@ -7,6 +7,7 @@ import { runLaunchedProcessesChecks } from "./run-mapper-launched-processes.mjs"
 import { runQualityChecks } from "./run-mapper-quality.mjs";
 import { runWritesOnOpenChecks } from "./run-mapper-writes-on-open.mjs";
 import { runCounterOnOpenChecks } from "./run-mapper-counter-on-open.mjs";
+import { runPlanQuestionChecks } from "./run-mapper-plan-questions.mjs";
 import { runModuleDepChecks } from "./run-mapper-module-deps.mjs";
 import { runModuleClosureChecks } from "./run-mapper-module-closure.mjs";
 import { runModuleReexportChecks } from "./run-mapper-module-reexports.mjs";
@@ -10766,6 +10767,7 @@ runLaunchedProcessesChecks({ check, runMigration, runMigrate, renderVerify, chec
 runQualityChecks({ check, runMigration, renderVerify, checklistOpts, CLEAN_SEED, FULL_PLANMETA, FULL_SIGNALS, FULL_PLACEMENT, FIX });
 runWritesOnOpenChecks({ check, runMigration, checklistOpts, CLEAN_SEED, FULL_PLANMETA, FULL_SIGNALS, FIX });
 runCounterOnOpenChecks({ check, runMigration, checklistOpts, CLEAN_SEED, FULL_PLANMETA, FULL_SIGNALS, FIX });
+runPlanQuestionChecks({ check, runMigration, runMigrate, CLEAN_SEED, FULL_PLANMETA, FULL_PLACEMENT, FULL_CONVENTIONS, FIX });
 runModuleDepChecks({ check, verifyCtx, resolveVk, FIX });
 runModuleClosureChecks({ check, verifyCtx, resolveVk, FIX });
 runModuleReexportChecks({ check, verifyCtx, resolveVk, FIX });
