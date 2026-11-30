@@ -76,6 +76,7 @@ asked it.
 - Asked: The built save stops without saving when the activation date is in a past period. Keep the Classic dialog, or show the error on the field?
 - Quote: "keep it as in Classic"
 - Plan question: build-only — the page-code check found the save path only once the handler was written
+- Classic source: `reads/page-code.md` — the save handler's past-period check and its dialog
 
 ## D11 — Shared helper functions live in one module
 - Decided by: orchestrator
