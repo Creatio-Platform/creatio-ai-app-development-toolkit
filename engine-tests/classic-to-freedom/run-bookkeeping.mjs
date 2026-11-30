@@ -10,7 +10,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { runMigration, checklistOpts } from "../../skills/classic-to-freedom-migration/engine/migrate.mjs";
 import { buildTaskSet, syncTaskDir, startTask, readTaskDir, renderProgress, renderResume, buildRepairTasks, REPAIR_ROUND_CAP,
-  readMergedTaskDir, TASK_INDEX_FILE }
+  readMergedTaskDir, dispatchAudit, TASK_INDEX_FILE }
   from "../../skills/classic-to-freedom-migration/engine/tasks.mjs";
 import { renderFinalReport } from "../../skills/classic-to-freedom-migration/engine/report.mjs";
 import { approvePlan, recordBrowserAnswer, checker, setOutcome } from "./_testkit.mjs";
@@ -26,19 +26,28 @@ const SEED_METHODS = ["init", "getActions", "onSaved", "setColumns", "loadValues
 const SEED = [{ pkg: "BaseModulePageV2", body: `define("BaseModulePageV2",[],function(){return{diff:[{operation:"insert",name:"ProfileContainer",values:{itemType:15}},{operation:"insert",name:"Tabs",values:{itemType:15}}],methods:{${SEED_METHODS}}};});` }];
 const leafBundle = (entity, page) => ({ entity, seed: SEED,
   schemas: [{ pkg: "P", body: `define("${page}",[],function(){return{entitySchemaName:"${entity}",diff:[{operation:"insert",name:"${entity}F",parentName:"ProfileContainer",propertyName:"items",values:{bindTo:"${entity}F"}}]};});` }] });
-const mainBody = ({ extraField, extraHandler } = {}) => {
+// `boundaryDetail` adds a detail whose list keeps opening its Classic card: the plan closes its rows as a
+// cross-section boundary (`na`). `handlers` sets the page's handler count; 12 is enough for the default budget to
+// cut a task per page instead of one task for the whole run.
+const mainBody = ({ extraField, extraHandler, boundaryDetail, handlers } = {}) => {
   const items = ['{operation:"insert",name:"R1",parentName:"T",values:{itemType:2}}',
     '{operation:"insert",name:"MainF",parentName:"ProfileContainer",propertyName:"items",values:{bindTo:"MainF"}}',
     '{operation:"insert",name:"MainG",parentName:"ProfileContainer",propertyName:"items",values:{bindTo:"MainG"}}'];
+  const details = ['R1:{schemaName:"R1D",entitySchemaName:"C1",filter:{detailColumn:"m",masterColumn:"Id"}}'];
+  if (boundaryDetail) {
+    items.splice(1, 0, '{operation:"insert",name:"R2",parentName:"T",values:{itemType:2}}');
+    details.push('R2:{schemaName:"R2D",entitySchemaName:"C2",filter:{detailColumn:"m",masterColumn:"Id"}}');
+  }
   if (extraField) items.push('{operation:"insert",name:"MainH",parentName:"ProfileContainer",propertyName:"items",values:{bindTo:"MainH"}}');
-  const methods = ",methods:{" + Array.from({ length: extraHandler ? 5 : 4 }, (_, i) => `onAct${i}:function(){return this.get("x");}`).join(",") + "}";
-  return `define("MPage",[],function(){return{entitySchemaName:"M",details:{R1:{schemaName:"R1D",entitySchemaName:"C1",filter:{detailColumn:"m",masterColumn:"Id"}}},diff:[{operation:"insert",name:"T",parentName:"Tabs",values:{itemType:15,isTab:true}},${items.join(",")}]${methods}};});`;
+  const methods = ",methods:{" + Array.from({ length: handlers ?? (extraHandler ? 5 : 4) }, (_, i) => `onAct${i}:function(){return this.get("x");}`).join(",") + "}";
+  return `define("MPage",[],function(){return{entitySchemaName:"M",details:{${details.join(",")}},diff:[{operation:"insert",name:"T",parentName:"Tabs",values:{itemType:15,isTab:true}},${items.join(",")}]${methods}};});`;
 };
 const RESOLVED = { resolved: true, present: false };
 const manifestOf = (edit = {}) => ({
   entity: "M", seed: SEED,
   schemas: [{ pkg: "P", body: mainBody(edit) }],
-  detailSchemas: { R1D: { entity: "C1", columns: ["Number"], editPage: "C1Page" } },
+  detailSchemas: { R1D: { entity: "C1", columns: ["Number"], editPage: "C1Page" },
+    ...(edit.boundaryDetail ? { R2D: { entity: "C2", columns: ["Number"], editPage: "C2Page", opensClassicPage: "C2Page" } } : {}) },
   childPageSchemas: { C1Page: leafBundle("C1", "C1Page") },
   addRecordMiniPage: false,
   section: { schemas: [], listColumns: { success: true, sectionSchema: "MSection", entity: "M", source: "schema-default", columns: [{ name: "Name" }] } },
@@ -68,12 +77,12 @@ const editFrontMatter = (dir, id, key, value) => {
   fs.writeFileSync(f, fs.readFileSync(f, "utf8").replace(new RegExp(`^${key}:.*$`, "m"), `${key}: ${value}`));
 };
 // Dispatch, sign and close one task the way the orchestrator does.
-function runTask(dir, id, min) {
+function runTask(dir, id, min, run = RUN, opts = OPTS) {
   const token = `tok-${id}`;
-  startTask(dir, id, RUN, { ...OPTS, dispatchToken: token }, null, AT(min));
+  startTask(dir, id, run, { ...opts, dispatchToken: token }, null, AT(min));
   closeCells(dir, id);
   editFrontMatter(dir, id, "agentNonce", token);
-  syncTaskDir(dir, RUN, { ...OPTS, now: AT(min + 1) });
+  syncTaskDir(dir, run, { ...opts, now: AT(min + 1) });
 }
 // A migration folder with an approved plan, every task of which was dispatched and closed `built`.
 function closedFolder(label) {
@@ -381,6 +390,123 @@ console.log("\n===== E12, E13a: the report title and the progress counters =====
   check("the hand-off names a repair task's step by its position, not by its sentinel order",
     () => /\(step 3 · main · Repair round 1/.test(resume.text || resume) && !/9007199254740/.test(resume.text || resume),
     () => (resume.text || resume).split("\n").filter((l) => /step/.test(l)));
+  fs.rmSync(base, { recursive: true, force: true });
+}
+
+/* ---- the shape of the final retest: a planning decision drops a whole page, whose tasks also hold boundary rows -- */
+const D12_TITLE = "The record page is not rebuilt by this migration";
+const D12_DECS = new Map([["D12", D12_TITLE]]);
+const BOUNDARY_MANIFEST = manifestOf({ boundaryDetail: true, handlers: 12 });
+// Every main-page deliverable of its Scaffolding and Page build tasks that is not a plan boundary, closed `wont-do`
+// under D12 — so each of those two tasks holds D12 rows AND a boundary row, as the retest's did.
+function d12Status() {
+  const run = runMigration(BOUNDARY_MANIFEST);
+  const keys = buildTaskSet(run, checklistOpts(BOUNDARY_MANIFEST)).tasks
+    .filter((t) => t.pageKey === "main" && /^(Scaffolding|Page build)/.test(t.group))
+    .flatMap((t) => t.rows.filter((r) => !r.na && r.deliverableId).map((r) => `main#${r.deliverableId}`));
+  return Object.fromEntries(keys.map((k) => [k, { status: "wont-do", decision: "D12" }]));
+}
+const D12_MANIFEST = { ...BOUNDARY_MANIFEST, deliverableStatus: d12Status() };
+const D12_RUN = runMigration(D12_MANIFEST, { decisions: D12_DECS });
+const D12_OPTS = { ...checklistOpts(D12_MANIFEST), decisions: D12_DECS };
+// A migration folder over that plan, approved and cut through the CLI; nothing dispatched yet.
+function d12Folder(label) {
+  const base = tmp(label);
+  const dir = path.join(base, "build-tasks");
+  fs.writeFileSync(path.join(base, "decisions.md"), `## D12 — ${D12_TITLE}\n`);
+  approvePlan(dir, D12_RUN.planVersion);
+  recordBrowserAnswer(dir);
+  const manifestFile = path.join(base, "m.json");
+  fs.writeFileSync(manifestFile, JSON.stringify(D12_MANIFEST));
+  const cli = (...args) => spawnSync(process.execPath, [MIGRATE, manifestFile, ...args], { encoding: "utf8" });
+  return { base, dir, cli, cut: cli("--tasks", dir) };
+}
+const closedByD12 = (tasks) => tasks.filter((t) => t.pageKey === "main" && (t.rows || []).some((r) => r.outcomeKind === "wont-do"));
+
+console.log("\n===== E19, E18: a task the engine closed by a planning decision needs no dispatch, and its boundary rows are not owed =====");
+{
+  const { base, dir, cli, cut } = d12Folder("e19");
+  const cutOut = (cut.stdout || "") + (cut.stderr || "");
+  const closed = closedByD12(readTaskDir(dir));
+  check("fixture (anti-vacuity): the cut closed two main-page tasks under D12, and each also holds a plan-boundary row",
+    () => cut.status === 0 && closed.length === 2 && closed.every((t) => t.status === "done"
+      && t.rows.some((r) => r.outcomeKind === "not-applicable") && t.rows.some((r) => r.outcomeKind === "wont-do")),
+    () => ({ status: cut.status, out: cutOut.slice(0, 600), closed: closed.map((t) => `${t.id}:${t.status}`) }));
+  check("E18: the cut's progress lists no plan-boundary row of those tasks as unaccounted (NOT BUILT)",
+    () => !/unaccounted|NOT BUILT/.test(cutOut), () => cutOut.split("\n").filter((l) => /unaccounted|NOT BUILT/.test(l)).slice(0, 4));
+  // Every other task is dispatched and built the usual way, in the cut's own order.
+  const settled = new Set(closed.map((t) => t.id));
+  const open = [...buildTaskSet(D12_RUN, D12_OPTS).tasks].sort((a, b) => a.order - b.order).filter((t) => !settled.has(t.id));
+  open.forEach((t, i) => runTask(dir, t.id, 10 + i * 2, D12_RUN, D12_OPTS));
+  const raw = dispatchAudit(readTaskDir(dir), dir);
+  check("E19: read straight off the files, the D12 tasks fail no dispatch audit — their boundary rows read as the plan's, not as an agent's",
+    () => open.length > 0 && raw.failing.length === 0, () => ({ failing: raw.failing.map((t) => t.id), open: open.length }));
+  {
+    const one = closed[0];
+    const f = taskFilePath(dir, one.id);
+    const kept = fs.readFileSync(f, "utf8");
+    const n = one.rows.findIndex((r) => r.outcomeKind === "wont-do") + 1;
+    fs.writeFileSync(f, setOutcome(kept, n, "not-applicable — the agent's own call"));
+    check("E19 (control): a `not-applicable` typed on a row the plan did not mark as its boundary still fails the raw audit",
+      () => n > 0 && dispatchAudit(readTaskDir(dir), dir).failing.some((t) => t.id === one.id));
+    fs.writeFileSync(f, kept);
+  }
+  {
+    const planFile = path.join(base, "plan.md");
+    fs.writeFileSync(path.join(base, "plain.json"), JSON.stringify(BOUNDARY_MANIFEST));
+    const midBuild = spawnSync(process.execPath, [MIGRATE, path.join(base, "plain.json"), "--plan", "--out", planFile], { encoding: "utf8" });
+    check("E17: once a task is dispatched, `--plan` skips the decision coverage check — answers go through `--decide` from then on",
+      () => !/UNACCOUNTED DECISIONS/.test((midBuild.stdout || "") + (midBuild.stderr || "") + fs.readFileSync(planFile, "utf8")),
+      () => ((midBuild.stdout || "") + (midBuild.stderr || "")).split("\n").filter((l) => /UNACCOUNTED/.test(l)));
+  }
+  const set = readMergedTaskDir(dir, D12_RUN, D12_OPTS);
+  const green = { markdown: "", missing: 0, unverified: 0, complete: true, pages: {}, rows: [] };
+  const report = renderFinalReport({ result: D12_RUN, verifyRes: green, set, dir });
+  check("E19 golden: with every plan item confirmed, a run whose record page D12 dropped ends COMPLETE",
+    () => set.dispatch.failing.length === 0 && report.complete === true && report.reasons.length === 0,
+    () => ({ failing: set.dispatch.failing.map((t) => t.id), complete: report.complete, reasons: report.reasons }));
+  // A page found short on the stand opens a repair round over it; the D12 tasks do not stand in its way.
+  const builtFile = path.join(base, "built.json");
+  fs.writeFileSync(builtFile, JSON.stringify({ pages: { list: false } }));
+  const verify = cli("--verify", "--built", builtFile, "--tasks", dir);
+  const verifyOut = (verify.stdout || "") + (verify.stderr || "");
+  check("E19 golden: `--verify` over a short list page writes a repair round and does not stop at the dispatch gate",
+    () => !/DISPATCH GATE|dispatch gate/i.test(verifyOut) && readTaskDir(dir).some((t) => t.kind === "repair"),
+    () => ({ status: verify.status, out: verifyOut.split("\n").filter((l) => /⛔/.test(l)).slice(0, 5) }));
+  // With the frozen split unreadable there is no merged queue, and `--route` audits the raw files.
+  fs.writeFileSync(path.join(dir, "split.json"), "{ not json");
+  const routed = cli("--tasks", dir, "--route");
+  check("E19: when only the raw files can be audited, `--route` does not hold the D12 tasks at the dispatch gate",
+    () => !/dispatch gate/i.test((routed.stdout || "") + (routed.stderr || "")),
+    () => ((routed.stdout || "") + (routed.stderr || "")).slice(0, 500));
+  fs.rmSync(base, { recursive: true, force: true });
+}
+
+console.log("\n===== E17: decision coverage is checked before approval, and recording a closing status keeps the plan version =====");
+{
+  const plain = BOUNDARY_MANIFEST;
+  check("E17: a `wont-do` status citing a recorded decision leaves the plan version as it was",
+    () => D12_RUN.planVersion === runMigration(plain).planVersion, () => [D12_RUN.planVersion, runMigration(plain).planVersion]);
+  check("E17: listing a recorded decision that closes nothing (`decisionsWithoutDeliverable`) leaves the plan version as it was",
+    () => runMigration({ ...plain, decisionsWithoutDeliverable: ["D12"] }, { decisions: D12_DECS }).planVersion === runMigration(plain).planVersion);
+  const built = { ...plain, deliverableStatus: { "main#method:onAct0": { status: "build" } } };
+  check("E17 (control): a `build` status adds work to the plan, so it still moves the version",
+    () => runMigration(built).planVersion !== runMigration(plain).planVersion);
+  const base = tmp("e17");
+  fs.writeFileSync(path.join(base, "decisions.md"), `## D12 — ${D12_TITLE}\n`);
+  const plan = (m) => {
+    const f = path.join(base, "m.json");
+    fs.writeFileSync(f, JSON.stringify(m));
+    const r = spawnSync(process.execPath, [MIGRATE, f, "--plan", "--out", path.join(base, "plan.md")], { encoding: "utf8" });
+    return { status: r.status, text: (r.stdout || "") + (r.stderr || "") + fs.readFileSync(path.join(base, "plan.md"), "utf8") };
+  };
+  const uncited = plan(plain);
+  check("E17: `--plan` names a decision nothing cites before the plan is approved, and the plan is not approvable",
+    () => uncited.status === 2 && /UNACCOUNTED DECISIONS[^\n]*\n?[^\n]*D12/.test(uncited.text),
+    () => ({ status: uncited.status, lines: uncited.text.split("\n").filter((l) => /D12|UNACCOUNTED/.test(l)).slice(0, 4) }));
+  const cited = plan(D12_MANIFEST);
+  check("E17: once a status cites it, `--plan` raises nothing about it",
+    () => !/UNACCOUNTED DECISIONS/.test(cited.text), () => cited.text.split("\n").filter((l) => /UNACCOUNTED/.test(l)));
   fs.rmSync(base, { recursive: true, force: true });
 }
 

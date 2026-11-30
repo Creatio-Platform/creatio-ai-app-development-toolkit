@@ -79,7 +79,8 @@ import { syncTaskDir, syncRepairDir, freezeSplit, startTask, addTasks, DECL_SHAP
   applyDecision, revokeDecision, decidedRowKeys, stepOf, portedRowSymbols, createdModuleNames, rowSubjects, REFUSED_STATUS, REFUSED_DECISIONS, decisionWaitingRows, decisionPendingRows, BUILD_MODE,
   RESUME_FILE, RESUME_MANIFEST_FILE, DISPATCH_ROUTES, planApprovalLine, approvedPlanVersions, worklogRoute, readWorklogBrowser, BROWSER_ANSWERS, browserAnswerOwed, browserAnswerUngated, readTimingsFile, renderResume,
   REFUSED_UNREADABLE, REFUSED_UNRESOLVED, REFUSED_COVERAGE, REFUSED_CUT, REFUSED_TIMINGS, REFUSED_TIMINGS_LOCKED, REFUSED_LEDGER_BUSY, TIMINGS_LOCK, REFUSED_RETIRED, TIMINGS_FILE, SPLIT_HANDED,
-  RECONCILE_MODES, RECONCILE_MODE_LIST, RECONCILE_MODE_CLASSIC, readFrozenModeState, effectiveFrozenMode, stampedModes, rawStampedValues } from "./tasks.mjs";
+  RECONCILE_MODES, RECONCILE_MODE_LIST, RECONCILE_MODE_CLASSIC, readFrozenModeState, effectiveFrozenMode, stampedModes, rawStampedValues,
+  unaccountedDecisions, firstDispatchPending } from "./tasks.mjs";
 import { parseSplit, SPLIT_FILE, SPLIT_SHAPE } from "./split.mjs";
 import { readPlan, renderReadPlan, writeReadIndex, ensureRecordFiles, recordFilesWarning, READS_DIR as READS_DIR_NAME } from "./reads.mjs";
 import { assembleBuilt, writeBuilt, problemLines, problemBanner, BUILT_FILE, VERIFY_FILE, REPORT_FILE, GUID_RE } from "./assemble.mjs";
@@ -3132,16 +3133,26 @@ function feedPlanObject(h, value, readBody, state, depth) {
 const answeredRuleStatuses = (records) => Object.fromEntries(closedRuleAttributes(records)
   .map(({ key, decision }) => [key, { status: STATUS_BUILT_ELSEWHERE, decision }]));
 // `createdApp` is what create-app made (`packageNameOf` in designspec.mjs): a stand fact recorded after the approval,
-// never a plan choice, so recording it leaves the approved version as it was.
-const PLAN_VERSION_EXCLUDED_KEYS = new Set(["runDiagnostics", "constantsModules", "createdApp"]);
+// never a plan choice, so recording it leaves the approved version as it was. `decisionsWithoutDeliverable` names
+// the recorded decisions that close nothing: it changes no deliverable, so listing one keeps the version too.
+const PLAN_VERSION_EXCLUDED_KEYS = new Set(["runDiagnostics", "constantsModules", "createdApp", "decisionsWithoutDeliverable"]);
 // What the version reads of a manifest key. A process step's `consent` and a plan question's `answer` are the user's
 // replies to the plan: a consent is given with the approval, an answer before it, and the manifest records each once
 // it is given. Recording one must not move the version the user approves (`withoutStepConsent`, `withoutAnswers`).
 // An undefined value is left out, like an absent key.
 const plannedValue = (k, v) => {
   if (k === "processPage") return withoutStepConsent(v);
+  if (k === "deliverableStatus") return withoutDecidedClosures(v);
   return k === "planQuestions" ? withoutAnswers(v) : v;
 };
+// A status that closes a deliverable under a recorded `D<N>` is the user's answer applied to its row, as `--decide`
+// applies one during the build: recording it keeps the approved version, and the plan refuses an entry whose `D<N>`
+// does not resolve. A `build` status adds work, and an entry citing no decision is the plan's own, so both stay in.
+function withoutDecidedClosures(statuses) {
+  if (!statuses || typeof statuses !== "object") return statuses;
+  const kept = Object.entries(statuses).filter(([, st]) => st?.status === STATUS_BUILD || typeof st?.decision !== "string");
+  return kept.length ? Object.fromEntries(kept) : undefined;
+}
 // A process step's `consent` is the user's answer to the plan, given in the same answer as the approval and recorded
 // after it, so it stays out like the approval entry: recording it must not move the version it answers.
 function withoutStepConsent(processPage) {
@@ -3759,6 +3770,13 @@ export function runMigration(manifest, opts = {}) {
     out.provenanceIssues = provenanceIssues(decisionRecords, publishedPageKeys(planGroups));
     // The questions only the user can answer, the engine's own (pages that write data when opened) included.
     out.planQuestions = planQuestionsOf({ entries: manifest.planQuestions, derived: dataWritingPages(out).map(dataOnOpenQuestion), opts: specOpts });
+    // The decisions the plan accounts for nowhere, by the rule the cut refuses on, so they are found before the
+    // approval rather than after it. The plan's own rows stand in for the tasks: a directive is cited by its rows.
+    out.unaccountedDecisions = opts.decisionCoverage && specOpts.decisions
+      ? unaccountedDecisions(specOpts.decisions, { tasks: [{ rows: planGroups.flatMap((g) => g.rows) }, ...opts.decisionCoverage.tasks],
+        deliverableStatus: specOpts.deliverableStatus, withoutDeliverable: specOpts.decisionsWithoutDeliverable,
+        planQuestionAnswers: specOpts.planQuestionAnswers })
+      : [];
   }
   // a SUB-PAGE's design spec (child / mini / typed per-type form) is only ever EMBEDDED into
   // the parent plan, never emitted standalone, so render it `embedded`: no "## Design spec (generated)" header, no
@@ -4165,6 +4183,17 @@ function planDecisionsFolder({ outFile, tasksDir, fromDir, readsDir, builtFile }
   if (outFile) return path.dirname(path.resolve(outFile));
   const candidates = [fromDir, readsDir, builtFile && path.dirname(builtFile)].filter(Boolean).map((d) => path.resolve(d));
   return candidates.find((d) => fs.existsSync(path.join(d, "decisions.md"))) || null;
+}
+// The task folder SKILL.md step 7 cuts into, beside decisions.md.
+const BUILD_TASKS_DIR = "build-tasks";
+// What `--plan` checks the decisions against: `{ tasks }`, the cells a cut and `--decide` already wrote, or null when
+// a task of the folder has been dispatched — from then on a decision is answered through `--decide`, and the cut's
+// own check has stopped applying too.
+function planDecisionCoverage(decisionsFolder) {
+  const dir = decisionsFolder ? path.join(decisionsFolder, BUILD_TASKS_DIR) : null;
+  let tasks = [];
+  try { tasks = dir && fs.existsSync(dir) ? readTaskDir(dir) : []; } catch { tasks = []; }
+  return tasks.length && !firstDispatchPending(dir, tasks) ? null : { tasks };
 }
 function planGapRefusal(result) {
   const gaps = planGaps(result);
@@ -5167,7 +5196,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   // cut, the read plan and `--verify` close the same rule attributes the plan run did.
   const runOpts = () => checklistOpts(manifest, { decisionRecords });
   const taskOpts = () => ({ ...runOpts(), decisions, decisionTexts });
-  try { result = runMigration(manifest, { baseDir: fromFile ? path.dirname(path.resolve(arg)) : process.cwd(), decisions, decisionRecords, decisionsOptional: !planMode && !tasksMode }); }
+  const decisionCoverage = planMode ? planDecisionCoverage(decisionsFolder) : null;
+  try { result = runMigration(manifest, { baseDir: fromFile ? path.dirname(path.resolve(arg)) : process.cwd(), decisions, decisionRecords, decisionsOptional: !planMode && !tasksMode, decisionCoverage }); }
   catch (e) { fail(e.message); } // e.g. a schema `file` that does not exist
   // `--plan` ⇒ the whole plan skeleton; `--spec` ⇒ the design spec alone; default ⇒ full JSON.
   let output, verifyIncomplete = false, verifyRes = null, orphanEvidence = [];
@@ -5466,7 +5496,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   // finding 8 — an unfilled `--plan` (required planMeta still `<FILL: …>`) is not approvable. Only in --plan
   // mode: `--spec`/default runs legitimately need no planMeta.
   const planIncomplete = planMode && ((result.planMetaMissing?.length > 0) || (result.signalsMissing?.length > 0) || (result.placementBlockers?.length > 0)
-    || (result.conventionsBlockers?.length > 0) || (result.processPageBlockers?.length > 0) || (result.launchedProcessesBlockers?.length > 0));
+    || (result.conventionsBlockers?.length > 0) || (result.processPageBlockers?.length > 0) || (result.launchedProcessesBlockers?.length > 0)
+    || (result.unaccountedDecisions?.length > 0));
   // ⛔ COVERAGE — a schema member with no artifact and no decision. Gated exactly like the other completeness
   // checks: an unaccounted member means the plan claims a coverage it does not have.
   const coverageBad = result.coverage && !result.coverage.complete;
@@ -5604,6 +5635,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (planMode && result.conventionsBlockers?.length) process.stderr.write("migrate.mjs: ⛔ PLAN INCOMPLETE — project conventions not settled: " + result.conventionsBlockers.join(" | ") + "\n");
   if (planMode && result.processPageBlockers?.length) process.stderr.write("migrate.mjs: ⛔ PLAN INCOMPLETE — process steps not recorded: " + result.processPageBlockers.join(" | ") + "\n");
   if (planMode && result.launchedProcessesBlockers?.length) process.stderr.write("migrate.mjs: ⛔ PLAN INCOMPLETE — started processes not followed: " + result.launchedProcessesBlockers.join(" | ") + "\n");
+  if (planMode && result.unaccountedDecisions?.length) process.stderr.write("migrate.mjs: ⛔ UNACCOUNTED DECISIONS — "
+    + result.unaccountedDecisions.map((d) => `${d.id} (${d.title})`).join(" | ")
+    + ". Give each a `manifest.deliverableStatus` entry or a `manifest.decisionsWithoutDeliverable` item, then re-run `--plan` before asking for the approval: the cut refuses the same decisions.\n");
   // WHAT THIS RUN DID NOT CHECK — advisory, on the same stream and in the same voice as the other ℹ notes, so it
   // cannot land inside the verify table the caller presents verbatim. Without a task folder the verify gate reads
   // the built pages and nothing about who built them.

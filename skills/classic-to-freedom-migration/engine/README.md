@@ -119,6 +119,9 @@ order), `planMeta`, and equally `seed`, `detailSchemas`, `childPageSchemas`, `pr
 `signals` and `behaviourIndex` — except `runDiagnostics`, which describes the machine the plan was made on, so a
 plugin or clio update does not force re-approval. It also covers the user directives read from `decisions.md` (each
 one's id, quote, expectation and scope): a directive added or rewritten after approval is a new version to approve.
+A `deliverableStatus` entry that closes a deliverable under a `D<N>` (`wont-do`, `built-elsewhere`) stays out of it:
+it is the user's recorded answer applied to its row, like `--decide`, and the plan refuses one whose `D<N>` does not
+resolve. A `build` entry and an entry citing no decision stay in.
 Who recorded an entry and the approval entry itself stay out of it, and a plan with no directive hashes as the
 manifest alone does. No wall-clock, no random source, and no filesystem path (a `{ file: … }` entry
 contributes its CONTENT wherever it sits), so the same manifest always yields the same version and re-planning is
@@ -260,7 +263,12 @@ context. The properties that decide its behaviour are stated in full in `tasks.m
   sub-agent — it is the PLAN's own boundary, never a word an agent may assert — and the reason under `## Notes` is
   what earns it that: one with nothing written there fails, because otherwise flipping every open task to it
   writes off a run in one edit. A PERSON's scope decision is a different thing and does not go here: it reaches
-  the cells only through `--decide`, which refuses unless its `D<N>` already resolves. A sample whose duration rounds
+  the cells only through `--decide` (or the cut, from a `deliverableStatus` entry), which refuses unless its `D<N>`
+  already resolves. A task whose every row is such a decision or a plan boundary closes with no builder and is never
+  counted as undispatched. A plan task's front matter lists its plan-boundary rows (`boundary: 3 24`), so the audit
+  reads them as the plan's on the task files alone too; a `not-applicable` typed on any other row is not one. A
+  plan-boundary row whose cell is still blank (the engine fills it when it writes the file) is never listed as NOT
+  BUILT. A sample whose duration rounds
   to zero is still a dispatch record — only the forecast filters it out.
 - **`--next` ANSWERS what `--start` would accept, instead of making the caller find out by being refused.** The
   folder already published everything the answer needs (`status`, `dependsOn`, `writesTo`, the clocks) and
@@ -569,7 +577,9 @@ written) while a `D<N>` in decisions.md is cited by no `deliverableStatus` entry
 item of this list, no plan question's `answer` and no directive row (`directive:D<N>:…`, which a `Kind: directive`
 entry puts on every page in its scope). The refusal names each `D<N>` with its title, the entry shape for each
 remedy and the open deliverable ids per page. `Adjustment N` keys are not checked. `--decide` and `--revoke` never
-run the check.
+run the check. `--plan` runs the same check before the approval, with the plan's rows standing in for the tasks and
+the cells of `<migration-folder>/build-tasks` counted when it exists: it prints `⛔ UNACCOUNTED DECISIONS` in the plan
+and on stderr and exits 2. Once a task of that folder has been dispatched it does not run the check.
 
 **Questions before approval (`manifest.planQuestions`, `plan-questions.mjs`).** The questions only the user can
 answer that the build will need: `[{ id, kind, question, pages?, answer? }]`, `kind` one of `behaviour` ·

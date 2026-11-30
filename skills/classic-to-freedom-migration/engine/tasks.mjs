@@ -1021,6 +1021,14 @@ function renderFrontMatter(task, set) {
     v.reconcileMode = set.reconcileMode;
     keys.push("reconcileMode");
   }
+  // The rows the plan closes as its own boundary, by number. `readTaskDir` reads the file and not the plan, so
+  // without this every pre-filled `not-applicable` there reads as one an agent typed. Written only when the task
+  // has such a row, so the other files are unchanged.
+  const boundary = planBoundaryRowNumbers(task.rows);
+  if (boundary) {
+    v[BOUNDARY_KEY] = boundary;
+    keys.push(BOUNDARY_KEY);
+  }
   if (task.kind === REPAIR_KIND) {
     Object.assign(v, { kind: task.kind, cause: task.cause, repairRound: String(task.repairRound),
       covers: (task.covers || []).join(" ") });
@@ -2031,7 +2039,9 @@ function owedRows(t) {
   const out = [];
   rows.forEach((r, i) => {
     if (r.outcomeKind === O_NOT_BUILT) out.push({ row: r, n: i + 1, cause: r.outcomeCause });
-    else if (!r.outcome) out.push({ row: r, n: i + 1, cause: null });
+    // A plan boundary owes nothing: the engine writes its cell when it renders the file, so a task closed in memory
+    // before that (the cut closing every other row under a planning decision) holds it still blank.
+    else if (!r.outcome && !r.na) out.push({ row: r, n: i + 1, cause: null });
   });
   return out;
 }
@@ -2767,6 +2777,19 @@ const rowsFromTable = (table) => (table || []).map((r) => ({
   outcome: r.mark?.text || "", outcomeKind: r.mark?.outcome || null, outcomeCause: r.mark?.cause || null,
   outcomeReason: r.mark?.reason || "", naNoReason: !!r.mark?.naNoReason,
 }));
+
+// `boundary:` — the plan-boundary rows of an engine task, `3 24`. The front matter is the engine's, like `decisions:`.
+const BOUNDARY_KEY = "boundary";
+const planBoundaryRowNumbers = (rows) => (rows || []).flatMap((r, i) => (r.na ? [i + 1] : [])).join(" ");
+// The rows of a task file with the plan's boundary marks put back from its `boundary:` line, so a row the plan
+// closed reads as the plan's on the raw path too. A file an older engine wrote has no such line and reads as before.
+function withPlanBoundaries(rows, meta) {
+  for (const n of String(meta?.[BOUNDARY_KEY] || "").split(/\s+/).map(Number)) {
+    const row = rows[n - 1];
+    if (row && !row.na) row.na = row.outcomeReason || "plan boundary";
+  }
+  return rows;
+}
 
 // An orchestrator task is read, not authored: the engine keeps its file and its status and only places it in the
 // order. `order` may be absent or unparseable, so it sorts after every engine task rather than at the front.
@@ -4200,7 +4223,8 @@ export function readTaskDir(dir) {
     .filter((e) => !e.malformed && e.meta?.id)
     .map((e) => {
       const origin = TASK_ORIGINS.includes(e.meta.origin) ? e.meta.origin : TASK_ORIGIN_ENGINE;
-      const rows = rowsFromTable(e.table);
+      // Only a plan task has plan boundaries; an orchestrator file is never read as carrying one.
+      const rows = origin === TASK_ORIGIN_ENGINE ? withPlanBoundaries(rowsFromTable(e.table), e.meta) : rowsFromTable(e.table);
       const recorded = e.meta.status || S_TODO;
       // Re-computed off the file's own cells. The write phase puts the computed value into the front matter; a
       // status edited by hand afterwards must not turn a `partial` back into a `done`.

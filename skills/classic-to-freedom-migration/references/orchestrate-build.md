@@ -440,9 +440,8 @@ may change it at any time by saying so — update the line first.
    orchestrator decided is a plan gap. `--verify` then stops counting that attribute as missing and
    quotes the decision on the rule row, so no repair task asks it again.
 
-   **After the approval, the same answer goes into `decisions.md`, not the manifest.** A
-   `deliverableStatus` entry changes the plan version, so recording a mid-build answer there would
-   send the whole plan back for re-approval. Give the user's `Kind: answer` entry a line
+   **After the approval, the same answer goes into `decisions.md`, not the manifest.** Give the
+   user's `Kind: answer` entry a line
    `` - Closes: `<pageKey>#business-rule:<Attribute>`[, …] ``, naming only attributes the page's rule
    rows list; `--verify` reads it as the same `built-elsewhere` status, with the same quote.
 
@@ -461,11 +460,14 @@ may change it at any time by saying so — update the line first.
 
    **Every planning decision is accounted for before the first dispatch.** A `D<N>` that drops no
    deliverable is listed in `manifest.decisionsWithoutDeliverable: ["D<N>", …]`; the plan prints
-   the list under `### Won't do` so the approver sees it. Until a task is dispatched, `--tasks` (the
+   the list under `### Won't do` so the approver sees it. `--plan` checks this before the approval
+   and prints `⛔ UNACCOUNTED DECISIONS` with each `D<N>`: settle them there, and the plan is
+   approved once. A closing status that cites a recorded `D<N>`, and a list item, keep the plan
+   version; a `build` status changes it. Until a task is dispatched, `--tasks` (the
    cut, a re-sync, `--start`, `--next`) refuses with NOTHING WRITTEN and exit 2 while a `D<N>` in
    `decisions.md` is cited by no `deliverableStatus` entry, no task `decisions:` line and not that
    list; the refusal names each `D<N>`, its title and the open deliverable ids. Add the status or the
-   list item, re-run `--plan`, and have the plan approved again. `--decide` and `--revoke` are never
+   list item and re-run `--plan`; ask for a new approval only if the plan version moved. `--decide` and `--revoke` are never
    refused by this check, and it does not apply once a task has been dispatched. A list item that
    decisions.md does not hold, or that a `wont-do` status also cites, is a plan gap.
 

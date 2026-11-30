@@ -1872,6 +1872,8 @@ function renderPlanBanners(result, opts) {
     ...result.statusIssues.map((x) => `> - ${esc(statusIssueText(x))}`), "");
   if ((result.noDeliverableIssues || []).length) P.push(`> ⛔ **PLAN INCOMPLETE — ${result.noDeliverableIssues.length} \`manifest.decisionsWithoutDeliverable\` item(s) cannot be applied:**`,
     ...result.noDeliverableIssues.map((x) => `> - ${esc(noDeliverableIssueText(x))}`), "");
+  if ((result.unaccountedDecisions || []).length) P.push(`> ⛔ **UNACCOUNTED DECISIONS — ${result.unaccountedDecisions.length} decisions.md entr(y/ies) no deliverable accounts for.** Give each a \`manifest.deliverableStatus\` entry (the deliverable it closes) or a \`manifest.decisionsWithoutDeliverable\` item, and re-run \`--plan\` before the approval:`,
+    ...result.unaccountedDecisions.map((d) => `> - ${d.id} — ${esc(d.title)}`), "");
   P.push(...provenanceBanner(result), ...planQuestionBanners(result));
   const planMetaMissing = opts.planMetaMissing || [];
   if (planMetaMissing.length) P.push(`> ⛔ **PLAN INCOMPLETE — required plan values are unfilled:** ${planMetaMissing.map((k) => "`" + k + "`").join(", ")}. Add them to \`manifest.planMeta\` and re-run \`migrate.mjs --plan\` (each shows as a \`<FILL: …>\` below until supplied).`, "");
