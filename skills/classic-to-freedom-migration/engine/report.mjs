@@ -1094,13 +1094,14 @@ const EXISTENCE_LABEL = /^existence check\b/i;
 const PAGE_OR_SCHEMA = /\b(?:pages?|schemas?|list-pages|find-app|find-entity-schema)\b/i;
 const isExistenceCheck = (entry) => EXISTENCE_LABEL.test(entryBody(entry)) && PAGE_OR_SCHEMA.test(entry) && !ROW_REF.test(entry);
 // "<metadata or tooling> (…) was dropped": the subject of the drop is named as metadata or tooling.
-const METADATA_DROP = /\b(?:(?:designer\s+)?(?:metadata|classname)|(?:debug|tooling)\s+(?:code|logs?|logging|statements?|output))\s*(?:\([^)]*\)\s*)?(?:was|were|is|are|has been|have been)\s+dropped\b/gi;
+const METADATA_DROP = /\b(?:designer\s+)?(?:metadata|classname)\s*(?:\([^)]*\)\s*)?(?:was|were|been)\s+dropped\b/gi;
+const TOOLING_DROP = /\b(?:debug|tooling)\s+(?:code|log\w*|statements?|output)\s+(?:was|were|been)\s+dropped\b/gi;
 // The text names a plan row or Classic, or opens with a drop label: it is about a Classic feature.
 const namesPlanFeature = (s) => ROW_REF.test(s) || DROP_LABEL.test(entryBody(s)) || /\bclassic\b/i.test(s);
 // Every drop in the entry is a named metadata or tooling drop, and the entry names no row.
 function dropsOnlyMetadata(entry) {
   if (ROW_REF.test(entry)) return false;
-  const rest = entry.replace(METADATA_DROP, "");
+  const rest = entry.replace(METADATA_DROP, "").replace(TOOLING_DROP, "");
   return rest !== entry && !DROP_WORDS.test(rest);
 }
 // A wrapped line is indented and opens no bullet, numbered item, quote or heading of its own.
