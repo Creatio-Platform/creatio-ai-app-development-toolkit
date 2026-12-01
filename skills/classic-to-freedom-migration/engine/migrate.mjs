@@ -1134,8 +1134,10 @@ function sectionRecordIssues(records) {
   return records.flatMap((r, i) => sectionRecordEntryIssues(r, `placement.sectionHost.sectionRecords[${i}]`));
 }
 // A package name that says "no package" is no package: the record's owner is then unknown, which is `package: null`
-// with the record's creation, so the plan never presents a record no binding carries as one nobody owns.
-const NO_PACKAGE_WORDS = /^\(?(none|no package|no binding|null|n\/a|-+|unknown|stand-only.*)\)?$/i;
+// with the record's creation, so the plan never presents a record no binding carries as one nobody owns. Matched on
+// the leading words, so a note after them ("none (orphan)", "no data binding on this stand") is refused too, while a
+// package whose name only starts with such letters ("NoneSuch") is not.
+const NO_PACKAGE_WORDS = /^\(?\s*(none|no\s+(data\s+)?(package|binding)|null|n\/a|-+|unknown|orphan|stand-only)(?!\w)/i;
 // A row read with the package of the data binding that carries it: `id`, and `package` named or `null`.
 const isBoundRowRead = (r) => !!r && typeof r === "object" && !Array.isArray(r) && !blank(r.id) && (r.package === null || !blank(r.package));
 // A `package` that says there is none: a row no data binding carries is `package: null`, its owner unknown.

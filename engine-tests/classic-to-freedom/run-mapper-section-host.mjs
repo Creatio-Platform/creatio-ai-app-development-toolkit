@@ -15,6 +15,7 @@ import { checklistGroups, resolveVk, SECTION_KEY } from "../../skills/classic-to
 import { LIST_DECISION_KIND } from "../../skills/classic-to-freedom-migration/engine/mapper.mjs";
 import { sectionRecordQuestion, PLAN_QUESTION_KINDS } from "../../skills/classic-to-freedom-migration/engine/plan-questions.mjs";
 import { buildTaskSet, syncTaskDir, readMergedTaskDir } from "../../skills/classic-to-freedom-migration/engine/tasks.mjs";
+import { readPlan } from "../../skills/classic-to-freedom-migration/engine/reads.mjs";
 import { parseDecisionRecords } from "../../skills/classic-to-freedom-migration/engine/directives.mjs";
 
 const RECORD_ID = "7d0c1b2e-4a35-4f6b-9a1e-2c3d4e5f6a7b";
@@ -206,6 +207,9 @@ export function runSectionHostChecks({ check, runMigration, runMigrate, checklis
   check("section host (owner unknown): a package that says there is none is refused — a record no binding carries is `package: null` with its creation",
     () => /sectionRecords\[0\]\.package is 'none' — a row no data binding carries has `package: null`/.test(blockersOf({ ...orphan, package: "none" }))
       && /sectionRecords\[0\]\.package is 'stand-only row, no data binding'/.test(blockersOf({ ...orphan, package: "stand-only row, no data binding" }))
+      && /sectionRecords\[0\]\.package is 'no data binding'/.test(blockersOf({ ...orphan, package: "no data binding" }))
+      && /sectionRecords\[0\]\.package is 'none \(orphan\)'/.test(blockersOf({ ...orphan, package: "none (orphan)" }))
+      && !/package is/.test(blockersOf({ ...orphan, package: "NoneSuch" }))
       && /is carried by no data binding \(`package: null`\) but has no `createdOn`/.test(blockersOf({ ...orphan, createdOn: undefined })),
     () => blockersOf({ ...orphan, package: "none" }));
   check("section host (owner unknown): a page named only by its UId is refused — the question names pages",
@@ -242,10 +246,13 @@ export function runSectionHostChecks({ check, runMigration, runMigrate, checklis
     () => owned);
   const unboundRow = bindingRow(manifest({ sectionHost: host({ entityRow: { id: ENTITY_ROW_ID, package: null } }) }));
   const noRow = bindingRow(manifest({ sectionHost: host({ entityRow: null }) }));
-  check("section host (binding, anti-vacuity): an entity row no binding carries, or none at all, travels with the record in the target package",
+  const targetRow = bindingRow(manifest({ sectionHost: host({ entityRow: { id: ENTITY_ROW_ID, package: "AcmeWork" } }) }));
+  check("section host (binding, anti-vacuity): an entity row no binding carries, one the target package binds, or none at all, travels with the record in the target package",
     () => /^The section record travels in a data binding of `AcmeWork`; with its entity row `3e9f8a7b-6c5d-4e3f-8a2b-1c0d9e8f7a6b`;/.test(unboundRow?.label || "")
-      && /^The section record travels in a data binding of `AcmeWork`; with its entity row;/.test(noRow?.label || ""),
-    () => [unboundRow?.label, noRow?.label]);
+      && /^The section record travels in a data binding of `AcmeWork`; with its entity row;/.test(noRow?.label || "")
+      && /^The section record travels in a data binding of `AcmeWork`; with its entity row `3e9f8a7b-6c5d-4e3f-8a2b-1c0d9e8f7a6b`;/.test(targetRow?.label || "")
+      && !/depends on/.test(targetRow?.label || ""),
+    () => [unboundRow?.label, noRow?.label, targetRow?.label]);
   const reusedBinding = bindingRow(reuseManifest);
   check("section host (binding): a re-pointed record another package binds stays in that package's binding",
     () => /^The re-pointed section record `7d0c1b2e-4a35-4f6b-9a1e-2c3d4e5f6a7b` stays in the binding of `AcmeMembership` \(not bound again — `AcmeWork` depends on `AcmeMembership`\)/.test(reusedBinding?.label || ""),
@@ -258,12 +265,16 @@ export function runSectionHostChecks({ check, runMigration, runMigrate, checklis
       && /sectionHost\.entityRow\.package is 'none'/.test(blockersOf({ id: RECORD_ID, package: "AcmeMembership" }, { entityRow: { id: ENTITY_ROW_ID, package: "none" } })),
     () => [missingRow, partialRow]);
   const bindingVerdict = (v) => resolveVk(owned.vk, { root: { reachability: { sectionBinding: v } } });
+  const bindingRead = readPlan(runMigration(manifest()), checklistOpts(manifest())).reads.find((x) => x.reachabilityKey === "sectionBinding");
+  check("section host (binding): the read plan asks for the bound rows with the other packages that bind each, not a flag",
+    () => /the ROWS, not a flag/.test(bindingRead?.what || "") && /"alsoBoundBy"/.test(bindingRead?.what || ""),
+    () => bindingRead);
   const shared = bindingVerdict({ rows: [{ schema: "SysModule", id: "a1b2c3d4", alsoBoundBy: [] }, { schema: "SysModuleEntity", id: ENTITY_ROW_ID, alsoBoundBy: ["AcmeMembership"] }] });
   check("section host (binding): a row the target package binds that another package binds too is ❌, naming the row and the package",
     () => shared[0] === "❌ MISSING" && /two packages carry one row: SysModuleEntity `3e9f8a7b-6c5d-4e3f-8a2b-1c0d9e8f7a6b` \(also `AcmeMembership`\)/.test(shared[1]),
     () => shared);
   check("section host (binding): `true` cannot tell one package from two and is not acceptance; rows bound by no other package are ✅",
-    () => bindingVerdict(true)[0] === "⚠ verify" && bindingVerdict(false)[0] === "❌ MISSING"
+    () => bindingVerdict(true)[0] === "⚠ verify" && bindingVerdict(false)[0] === "❌ MISSING" && bindingVerdict({ rows: [] })[0] === "⚠ verify"
       && bindingVerdict({ rows: [{ schema: "SysModule", id: "a1b2c3d4" }] })[0] === "⚠ verify"
       && bindingVerdict({ rows: [{ schema: "SysModule", id: "a1b2c3d4", alsoBoundBy: [] }] })[0] === "✅ Done",
     () => [bindingVerdict(true), bindingVerdict({ rows: [{ schema: "SysModule", id: "a1b2c3d4", alsoBoundBy: [] }] })]);
