@@ -1,0 +1,134 @@
+// AN HONEST VERDICT. The run reads ⛔ NOT COMPLETE only for a real miss or a real unanswered question, never for the
+// engine's own misreading of the record:
+//   - a question asked again with its Classic fact corrected (`Re-asks: D<N>`) supersedes the original premise, so the
+//     original is ✅ Superseded rather than ❌ MISSING, and the corrected statement is the premise a judge rules on;
+//   - a note that checks whether a page exists, or one about metadata or tooling, drops no Classic feature.
+// The fixture `fixtures/honest-verdict/` models a run that is done but for a person's checks: two re-asked premises, two
+// such note lines and three rows marked as verifier gaps. It reads ◐ PARTIAL; one real unanswered premise or one real
+// undecided drop over the same run reads ⛔.
+// Imported and run by `run-mapper.mjs`, which hands it its `check` and the shared fixtures so the tally stays one number.
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { checklistOpts } from "../../skills/classic-to-freedom-migration/engine/migrate.mjs";
+import { renderVerify } from "../../skills/classic-to-freedom-migration/engine/designspec.mjs";
+import { parseDecisionRecords, provenanceIssues, premisesOf } from "../../skills/classic-to-freedom-migration/engine/directives.mjs";
+import { builderDropReasons, renderFinalReport } from "../../skills/classic-to-freedom-migration/engine/report.mjs";
+
+const DIR = path.dirname(fileURLToPath(import.meta.url));
+const FIX = path.join(DIR, "fixtures", "honest-verdict");
+const read = (f) => fs.readFileSync(path.join(FIX, f), "utf8");
+const DECISIONS = read("decisions.md");
+const NOTES = read("builder-notes.md");
+
+const PAGE = `define("OrderPage",[],function(){return{entitySchemaName:"X",diff:[]};});`;
+// The two re-asked premises are false, their corrections true — the judge's rulings of the modelled run.
+const JUDGE = { "premise:D3": { convincing: false, why: "the limits list removes the item" },
+  "premise:D4": { convincing: false, why: "both columns are dropdown lists in Classic" },
+  "premise:D7": { convincing: true }, "premise:D8": { convincing: true } };
+
+const STATUS_OF = { ok: "✅ Done", unverified: "⚠ verify" };
+const vrow = (deliverable, outcome) => ({ pageKey: "main", group: "Form", deliverable, status: STATUS_OF[outcome],
+  evidence: outcome, outcome, kind: "machine", vkType: "fields", owner: "builder" });
+const built = (label) => ({ label, outcomeKind: "built", outcome: "built", outcomeReason: "" });
+const postponed = (label) => ({ label, outcomeKind: "postponed", outcome: "postponed — deferred, per decision (D19) → ENG-99999",
+  outcomeReason: "deferred, per decision (D19) → ENG-99999" });
+const GAP_ROWS = ["Captions — culture texts", "Related list — Products", "Tab — Delivery"];
+const OK_COUNT = 40;
+
+export function runHonestVerdictChecks({ check, runMigration, CLEAN_SEED, FULL_SIGNALS, docPlanMeta }) {
+  const manifest = { entity: "X", seed: CLEAN_SEED, schemas: [{ pkg: "P", body: PAGE }], planMeta: docPlanMeta, signals: FULL_SIGNALS };
+  const premiseRows = (decisionsText, judge = JUDGE) => {
+    const decisionRecords = parseDecisionRecords(decisionsText);
+    return renderVerify(runMigration(manifest, { decisionRecords }), checklistOpts(manifest, { decisionRecords }),
+      { pages: { main: { viewConfig: { items: [] } } }, judge }).rows.filter((x) => x.group === "Decision premises");
+  };
+  const rowOf = (rows, id) => rows.find((x) => new RegExp(`Decision \`${id}\``).test(x.deliverable));
+
+  // A re-ask supersedes the premise it names.
+  const records = parseDecisionRecords(DECISIONS);
+  const premises = premisesOf(records);
+  check("honest verdict (re-ask): `Re-asks: D<N>` on the user's answer marks the premise it names as superseded by that answer, ticks or not; the corrected premise is a premise of its own",
+    () => premises.map((p) => `${p.id}>${p.supersededBy || "-"}`).join(",") === "D3>D7,D4>D8,D7>-,D8>-"
+      && !provenanceIssues(records).length,
+    () => ({ premises, issues: provenanceIssues(records) }));
+  const rows = premiseRows(DECISIONS);
+  check("honest verdict (re-ask): `--verify` reports a re-asked premise ✅ Superseded naming the re-ask — not ❌ MISSING although the judge ruled it false — and checks the corrected one",
+    () => rows.length === 4 && ["D3", "D4"].every((id) => rowOf(rows, id)?.outcome === "ok" && rowOf(rows, id).status === "✅ Superseded")
+      && /asked again with the Classic fact corrected in `D7`/.test(rowOf(rows, "D3").evidence) && /`premise:D8`/.test(rowOf(rows, "D4").evidence)
+      && rowOf(rows, "D7")?.outcome === "ok" && rowOf(rows, "D8")?.outcome === "ok",
+    () => rows.map((x) => [x.deliverable.slice(0, 20), x.status, x.evidence]));
+  const notReasked = premiseRows(DECISIONS.replace("- Re-asks: D3\n", ""));
+  check("honest verdict (re-ask): a false premise no answer re-asks stays ❌ MISSING and tells the agent to record the new answer with `Re-asks:`",
+    () => rowOf(notReasked, "D3")?.outcome === "missing" && /record the new answer with `Re-asks: D3`/.test(rowOf(notReasked, "D3").evidence),
+    () => rowOf(notReasked, "D3"));
+  const correctionUnjudged = premiseRows(DECISIONS, { ...JUDGE, "premise:D7": undefined });
+  check("honest verdict (re-ask): the corrected statement still waits for its own ruling — an unjudged re-ask is ⚠, so superseding never skips the judge",
+    () => rowOf(correctionUnjudged, "D7")?.outcome === "unverified" && rowOf(correctionUnjudged, "D3")?.outcome === "ok",
+    () => correctionUnjudged.map((x) => [x.deliverable.slice(0, 20), x.outcome]));
+
+  // A re-ask that is not one is named and supersedes nothing.
+  const invalid = (from, to) => parseDecisionRecords(DECISIONS.replace(from, to));
+  const cases = {
+    orchestrator: records.map((r) => (r.id === "D7" ? { ...r, fields: { ...r.fields, decidedBy: "orchestrator" } } : r)),
+    unknown: invalid("- Re-asks: D3", "- Re-asks: D99"),
+    self: invalid("- Re-asks: D3", "- Re-asks: D7"),
+    noFact: invalid("- Re-asks: D3", "- Re-asks: D19"),
+    uncorrected: invalid("Correction of D3: in Classic \"Edit selected records\" exists only on the product history list (OrderLimitDetail removes it from the limits list). Still not ported?", "Still not ported?"),
+  };
+  const problems = Object.fromEntries(Object.entries(cases).map(([k, recs]) => [k, provenanceIssues(recs).filter((x) => x.key === "D7").map((x) => x.problem)]));
+  const supersededBy = Object.fromEntries(Object.entries(cases).map(([k, recs]) => [k, premisesOf(recs).find((p) => p.id === "D3")?.supersededBy || null]));
+  check("honest verdict (re-ask, anti-vacuity): a `Re-asks:` line off the user's own answer, naming no other decision, naming itself, naming a question with no Classic fact, or stating no corrected Classic fact is a provenance issue and supersedes nothing",
+    () => Object.values(problems).every((p) => p.some((x) => /Re-asks:|re-ask corrects a Classic fact/.test(x)))
+      && Object.values(supersededBy).every((x) => x === null)
+      && /user's own answer/.test(problems.orchestrator.join()) && /`D99`, which is no other decision/.test(problems.unknown.join())
+      && /`D7`, which is no other decision/.test(problems.self.join()) && /`D19`, whose question states no Classic fact/.test(problems.noFact.join()),
+    () => ({ problems, supersededBy }));
+
+  // The drop detector reads what a note is about.
+  const decisions = new Map(records.map((r) => [r.id, r.title]));
+  const dropsOf = (notes) => builderDropReasons([{ file: "task-main.md", notes }], decisions);
+  check("honest verdict (drops): an existence check that found no Freedom counterpart and a note that drops designer metadata are no drop",
+    () => dropsOf(NOTES).length === 0, () => dropsOf(NOTES));
+  const genuine = [
+    "- Dropped: the Classic row colours of the product history list.",
+    "- Row 5: no Freedom equivalent of the Classic print button.",
+    "- Existence check: no Freedom counterpart of the Classic print button, so it was dropped.",
+    "- Only designer metadata was dropped; the Classic row colours were dropped too.",
+    "- Row 6: the metadata-driven Classic filter was dropped.",
+  ];
+  check("honest verdict (drops, anti-vacuity): a drop of a Classic feature is still flagged — also beside an existence check or a metadata clause, and when the dropped feature's own clause names metadata beside Classic or a row",
+    () => genuine.every((line) => dropsOf(line).length === 1), () => genuine.map((line) => [line, dropsOf(line)]));
+
+  // The modelled run: ◐ PARTIAL, and ⛔ with one real miss.
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "honest-verdict-"));
+  const dir = path.join(tmp, "build-tasks");
+  fs.mkdirSync(dir);
+  fs.writeFileSync(path.join(tmp, "decisions.md"), DECISIONS);
+  const report = ({ decisionsText = DECISIONS, notes = NOTES } = {}) => {
+    const okRows = Array.from({ length: OK_COUNT }, (_, i) => vrow(`Field ${i + 1}`, "ok"));
+    const verifyRows = [...okRows, ...GAP_ROWS.map((l) => vrow(l, "unverified")), ...premiseRows(decisionsText)].map((x, i) => ({ ...x, n: i + 1 }));
+    return renderFinalReport({ result: { planVersion: "plan-test" }, verifyRes: { rows: verifyRows, complete: false }, dir, built: {}, repair: null,
+      set: { planVersion: "plan-test", tasks: [
+        { id: "page-main", file: "page-main.md", group: "Page build", pageKey: "main", writesTo: "page:main", status: "done",
+          origin: "engine", dispatched: "yes", agentNonce: "tok-1", notes, rows: [built("Field 1"), ...GAP_ROWS.map(built)] },
+        { id: "postpone", file: "postpone.md", group: "Business rules", pageKey: "main", status: "partial", origin: "engine",
+          dispatched: "yes", agentNonce: "tok-2", notes: "", rows: [postponed("Rule — `A`"), postponed("Rule — `B`")] }] } });
+  };
+  const verdictLine = (r) => r.markdown.split("\n").find((l) => l.startsWith("**Verdict:**")) || "";
+  const modelled = report();
+  check("honest verdict: the modelled run — two re-asked premises, an existence check, a dropped-metadata note and three marked verifier gaps — reads ◐ PARTIAL with nothing blocking, not ⛔",
+    () => modelled.verdictColour === "partial" && modelled.reasons.length === 0 && /◐ \*\*PARTIAL\*\* — 44\/47 confirmed · 3 verifier gaps/.test(verdictLine(modelled)),
+    () => ({ colour: modelled.verdictColour, reasons: modelled.reasons, line: verdictLine(modelled) }));
+  const unanswered = report({ decisionsText: DECISIONS.replace("- Re-asks: D3\n", "") });
+  check("honest verdict: the same run with a false premise nobody re-asked is ⛔ NOT COMPLETE",
+    () => unanswered.verdictColour === "red" && unanswered.reasons.some((x) => /1 machine-checked plan item MISSING/.test(x)),
+    () => unanswered.reasons);
+  const dropped = report({ notes: `${NOTES}- Dropped: the Classic row colours of the product history list (row 1).\n` });
+  check("honest verdict: the same run with a Classic feature a builder dropped with no decision is ⛔ NOT COMPLETE, and only that line is named",
+    () => dropped.verdictColour === "red" && dropped.reasons.length === 1 && /1 note line where a builder dropped/.test(dropped.reasons[0])
+      && /row colours/.test(dropped.reasons[0]) && !/Existence check|designer metadata/.test(dropped.reasons[0]),
+    () => dropped.reasons);
+  fs.rmSync(tmp, { recursive: true, force: true });
+}

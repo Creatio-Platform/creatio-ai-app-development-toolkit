@@ -1073,6 +1073,10 @@ function gateReasons(result, gates) {
 // and check entries themselves are not drops (a question names its options), and neither is a negated one
 // ("nothing was dropped"). A drop word counts only in an entry about the plan: one that names a row, opens with the
 // drop as its label (`Dropped:`, `Not ported here …`) or names Classic — "dropped the stale import" is not one.
+// Two kinds of entry name no Classic feature at all: an EXISTENCE CHECK, which reports that a search for the page or
+// schema about to be created found no Freedom counterpart ("…so nothing was duplicated"), and a drop whose every
+// clause speaks of METADATA OR TOOLING ("only designer metadata (className, key) was dropped") with no Classic
+// feature or row in it. A no-equivalent claim in an existence check, and such a drop, are no drop.
 export const CHECKED_MARKER = notesMarker("Checked");
 const DROP_WORDS = /\b(?:dropped|won'?t[\s-]do|wont-do|not ported|will not (?:build|port))\b/i;
 const DROP_LABEL = /^[\s*>+-]*(?:dropped|won'?t[\s-]do|wont-do|not ported|will not (?:build|port))\b/i;
@@ -1082,6 +1086,14 @@ const NO_FREEDOM_EQUIVALENT = /\bno\s(?:[\w-]+\s){0,3}?freedom\s(?:[\w-]+\s){0,2
 const FREEDOM_HAS_NO = /\bfreedom\s(?:has|offers|provides)\sno\b/i;
 const NO_EQUIVALENT = { test: (s) => NO_FREEDOM_EQUIVALENT.test(s) || FREEDOM_HAS_NO.test(s) };
 const ROW_REF = /\brow\s(\d+)\b/i;
+const EXISTENCE_CHECK = /^[\s*>+-]*existence check\b|\b(?:nothing|not) (?:was |is )?duplicated\b/i;
+const NOT_A_FEATURE = /\b(?:metadata|classname|tooling|debug)\b/i;
+const NAMES_FEATURE = /\bclassic\b|\brow\s\d+\b/i;
+// Every clause that carries a drop word speaks of metadata or tooling and names no Classic feature or row.
+function dropsOnlyTooling(entry) {
+  const clauses = entry.split(/[.;]\s/).filter((c) => DROP_WORDS.test(c));
+  return clauses.length > 0 && clauses.every((c) => NOT_A_FEATURE.test(c) && !NAMES_FEATURE.test(c));
+}
 // A wrapped line is indented and opens no bullet, numbered item, quote or heading of its own.
 const CONTINUATION = /^\s+(?![-*+>#]|\d+[.)]\s)\S/;
 function noteEntries(notes) {
@@ -1106,7 +1118,8 @@ function unauthorisedDrops(task, decisions) {
   for (const entry of noteEntries(task.notes)) {
     if (DECISION_MARKER.test(entry) || CHECKED_MARKER.test(entry)) continue;
     const aboutPlan = ROW_REF.test(entry) || DROP_LABEL.test(entry) || /\bclassic\b/i.test(entry);
-    const dropped = (DROP_WORDS.test(entry) && !NEGATED_DROP.test(entry) && aboutPlan) || (NO_EQUIVALENT.test(entry) && !isChecked(ROW_REF.exec(entry)));
+    const dropped = (DROP_WORDS.test(entry) && !NEGATED_DROP.test(entry) && aboutPlan && !dropsOnlyTooling(entry))
+      || (NO_EQUIVALENT.test(entry) && !EXISTENCE_CHECK.test(entry) && !isChecked(ROW_REF.exec(entry)));
     if (dropped && !decisionRefs(entry, decisions).resolved.some((d) => coversEntry(entry, d))) out.push(entry);
   }
   return out;

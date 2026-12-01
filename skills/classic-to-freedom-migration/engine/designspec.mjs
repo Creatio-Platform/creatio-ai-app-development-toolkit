@@ -6731,18 +6731,23 @@ function premiseGroups(result, opts) {
   if (opts.scopePageKey) return [];
   const rows = (result.premises || []).map((p) => ({ deliverableId: premiseId(p.id),
     label: `Decision \`${esc(p.id)}\` — the question stated a Classic fact: “${esc(p.asked)}”. Classic source: ${p.source ? esc(p.source) : "none cited"}`,
-    vk: { type: "premise", id: premiseId(p.id), decision: p.id, source: p.source } }));
+    vk: { type: "premise", id: premiseId(p.id), decision: p.id, source: p.source, supersededBy: p.supersededBy || null } }));
   return rows.length ? [pageGroup("main", "Decision premises", rows, opts)] : [];
 }
 // A premise closes only on a judge's ruling that the Classic source bears the statement out. A false premise is a
 // MISSING row: the answer rests on a fact that does not hold, so the question is asked again with the fact corrected.
+// That re-ask (`Re-asks: D<N>` on the user's new answer) SUPERSEDES the original premise, whatever its ruling: the
+// decision now rests on the new question, whose corrected statement is its own premise row for the judge.
 function resolvePremiseVk(vk, ctx) {
+  if (vk.supersededBy) {
+    return ["✅ Superseded", `\`${esc(vk.decision)}\` was asked again with the Classic fact corrected in \`${esc(vk.supersededBy)}\` (\`Re-asks: ${esc(vk.decision)}\`) — the corrected statement is checked as \`${esc(premiseId(vk.supersededBy))}\``, "ok"];
+  }
   if (!vk.source) return ["❌ MISSING", `\`${esc(vk.decision)}\` states a Classic fact but cites no \`Classic source:\` — add the Classic read it comes from`, "missing"];
   const verdict = ctx.root?.judge?.[vk.id];
   const why = verdict?.why ? ` — ${esc(String(verdict.why))}` : "";
   if (verdict?.convincing === true) return ["✅ Done", `the judge checked the statement against ${esc(vk.source)} and found it true${why}`, "ok"];
   if (verdict?.convincing === false) {
-    return ["❌ MISSING", `the judge found the statement FALSE against ${esc(vk.source)}${why} — ask \`${esc(vk.decision)}\` again with the Classic fact corrected, and record the new answer`, "missing"];
+    return ["❌ MISSING", `the judge found the statement FALSE against ${esc(vk.source)}${why} — ask \`${esc(vk.decision)}\` again with the Classic fact corrected, and record the new answer with \`Re-asks: ${esc(vk.decision)}\``, "missing"];
   }
   return ["⚠ verify", `no judge ruling under \`${esc(vk.id)}\` — a judge reads ${esc(vk.source)} and rules whether the statement holds`, "unverified", "verifier"];
 }

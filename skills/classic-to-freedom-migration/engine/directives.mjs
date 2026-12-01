@@ -16,6 +16,8 @@
 //     user accepted on the object, which reaches every page of it — see `approvedEntityRules`)
 //   - Classic source: <the Classic read a statement of the question rests on: a `reads/` file, a schema and member,
 //     a `customizations-*` section>   (required when `Asked:` states a fact about the Classic page — see `premisesOf`)
+//   - Re-asks: D<N>   (an answer only: the earlier question this one asks again with its Classic fact corrected, which
+//     closes that question's premise as superseded — see `premisesOf`)
 //
 // A `directive` is an instruction the user gave without being asked ("use the Summaries component"). An `answer`
 // is the user's reply to a question the orchestrator asked, including a reply outside the offered options. Both
@@ -70,13 +72,14 @@ const FIELD_OF = new Map([
   ["plan question", "planQuestion"],
   ["approves", "approves"],
   ["classic source", "classicSource"],
+  ["re-asks", "reAsks"],
 ]);
 // The `## D<N> — <title>` heading grammar, shared with the decision-title reader in report.mjs so both read the same
 // entries and the same titles.
 export const DECISION_HEADING = /^#{1,4}\s+D(\d+)\b(.*)$/;
 const ANY_HEADING = /^#{1,4}\s/;
-// A field label: letters and spaces, starting with a letter.
-const LABEL = /^[A-Za-z][A-Za-z ]*$/;
+// A field label: letters, spaces and hyphens (`Re-asks`), starting with a letter.
+const LABEL = /^[A-Za-z][A-Za-z -]*$/;
 // `- Quote: …`, `* Quote: …`, `- **Quote:** …` and `- **Quote**: …` are one field: `{ label, value }`, or null for
 // any other line. Split at the first colon by hand rather than by one regex over the whole line, so a long line
 // costs one pass.
@@ -388,15 +391,45 @@ function directiveIssues(r, pageKeys) {
 const STATES_CLASSIC_FACT = /\bclassic\b|класичн|классическ|klasyczn/i;
 export const premiseId = (id) => `premise:${id}`;
 const statesClassicFact = (f) => STATES_CLASSIC_FACT.test(f?.asked || "");
-// The entries whose question states a Classic fact, each with the question and the source it cites.
+// A RE-ASKED PREMISE. A premise ruled false is answered by asking the question again with the fact corrected; the new
+// answer names the one it re-asks (`Re-asks: D<N>`), and the original premise is then SUPERSEDED: what the user decided
+// now rests on the new question, whose own corrected statement is a premise of its own a judge rules on. A re-ask counts
+// only on the user's own answer, stating a Classic fact with its source, naming another entry whose question stated
+// one — anything less is named by `reAskIssues` and supersedes nothing.
+const reAskTarget = (r) => stripTicks(r.fields?.reAsks || "");
+function reAskProblem(r, byId) {
+  const target = reAskTarget(r);
+  if (!target) return null;
+  if (!closesFromUser(r.fields)) return `\`Re-asks:\` closes the earlier premise only on the user's own answer — \`Kind: ${KIND_ANSWER}\`, \`Decided by: ${DECIDED_BY_USER}\` and a \`Quote:\``;
+  if (!DECISION_ID.test(target) || target === r.id || !byId.has(target)) return `\`Re-asks:\` names \`${target}\`, which is no other decision in decisions.md`;
+  if (!statesClassicFact(byId.get(target).fields)) return `\`Re-asks:\` names \`${target}\`, whose question states no Classic fact — there is no premise to supersede`;
+  if (!statesClassicFact(r.fields) || blank(r.fields.classicSource)) {
+    return "a re-ask corrects a Classic fact, so its `Asked:` states the corrected fact and `Classic source:` names the read it comes from — a judge checks it in place of the original";
+  }
+  return null;
+}
+// `{ D<N>: D<M> }`: each premise a valid re-ask supersedes, by the LAST entry that re-asks it.
+function supersededPremises(records) {
+  const byId = new Map((records || []).map((r) => [r.id, r]));
+  const out = new Map();
+  for (const r of records || []) if (reAskTarget(r) && !reAskProblem(r, byId)) out.set(reAskTarget(r), r.id);
+  return out;
+}
+// The entries whose question states a Classic fact, each with the question, the source it cites and the entry that
+// re-asks it (`supersededBy`, or null).
 export function premisesOf(records) {
+  const superseded = supersededPremises(records);
   return (records || []).filter((r) => statesClassicFact(r.fields))
-    .map((r) => ({ id: r.id, title: r.title, asked: r.fields.asked, source: r.fields.classicSource || "" }));
+    .map((r) => ({ id: r.id, title: r.title, asked: r.fields.asked, source: r.fields.classicSource || "", supersededBy: superseded.get(r.id) || null }));
 }
 function premiseIssues(r) {
   if (!statesClassicFact(r.fields) || !blank(r.fields.classicSource)) return [];
   return ["`Asked:` states a fact about the Classic page, so it needs `Classic source:` — the Classic read the statement"
     + " comes from (a `reads/` file, a schema and member, a `customizations-*` section); a judge checks the statement against it"];
+}
+function reAskIssues(r, byId) {
+  const problem = reAskProblem(r, byId);
+  return problem ? [problem] : [];
 }
 
 // WHO MAY SEE IT IS THE USER'S CALL. Access rights decide who sees a dashboard, a list or a record; dropping or
@@ -448,7 +481,8 @@ function rightsIssues(r) {
 // Every provenance problem as `{ key, problem }`, keyed by the entry's D<N>. `pageKeys` is the list of page keys
 // the plan publishes; without it a directive's scope is checked for presence only.
 export function provenanceIssues(records, pageKeys = null) {
+  const byId = new Map((records || []).map((r) => [r.id, r]));
   return (records || []).flatMap((r) => [...fieldIssues(r), ...userWordsIssues(r), ...directiveIssues(r, pageKeys), ...answerLineIssues(r),
-    ...planQuestionIssues(r), ...premiseIssues(r), ...rightsIssues(r)]
+    ...planQuestionIssues(r), ...premiseIssues(r), ...reAskIssues(r, byId), ...rightsIssues(r)]
     .map((problem) => ({ key: r.id, problem })));
 }
