@@ -24,7 +24,8 @@ export function designerBindingsSection(built, pageName) {
   const L = ["", `## Manual checks after a Designer edit (${total})`, "",
     `${plural(total, "read-only binding")}: ${DESIGNER_READONLY_CHECK.what}. ${DESIGNER_READONLY_CHECK.action[0].toUpperCase()}${DESIGNER_READONLY_CHECK.action.slice(1)}.`, ""];
   for (const p of pages) {
-    L.push(`- ${pageName(p.key)}: ${p.bindings.map((b) => `${codeSpan(b.element)} read-only while ${codeSpan(b.binding)}`).join("; ")}`);
+    const listed = p.bindings.map((b) => codeSpan(b.element) + " read-only while " + codeSpan(b.binding)).join("; ");
+    L.push(`- ${pageName(p.key)}: ${listed}`);
   }
   return L;
 }
@@ -63,7 +64,8 @@ export function processRepointSection(info, verifyRows, pageName) {
       + " Each recipe below is complete: do it in the Process Designer, or with clio's process tools.", ""];
   for (const { s, why } of steps) {
     const version = s.activeVersion ? `its active version (${cell(s.activeVersion)})` : "its ACTIVE version (read it with `describe-business-process`)";
-    L.push(`### \`${cell(s.process)}\` / \`${cell(s.element)}\`${s.caption ? ` (${cell(s.caption)})` : ""} — ${why}`, "",
+    const caption = s.caption ? " (" + cell(s.caption) + ")" : "";
+    L.push(`### \`${cell(s.process)}\` / \`${cell(s.element)}\`${caption} — ${why}`, "",
       `1. Open the process \`${cell(s.process)}\` from ${version} and save it as a new version (\`modify-business-process-as-new-version\`).`,
       `2. In the step \`${cell(s.element)}\`, replace the Classic page with ${page}.`,
       "3. Map the parameters:", ...mappingLines(s, info),
