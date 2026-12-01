@@ -1,6 +1,6 @@
 // SERVER CODE of the run: the C# source-code schemas its build tasks created (`Schema created:` in a task's notes),
 // read back as `reads/schemas/<Schema>.cs`. A page's code is linted by quality.mjs; these rules hold the server code
-// to what a reviewer asks of it:
+// to the project's conventions and to every runtime Creatio ships on:
 //
 // - `csharp-schema-prefix`: the schema and every type it declares at namespace level carry the project prefix.
 //   An unprefixed `Terrasoft.Configuration` class collides with a product or customer class of the same name, and
