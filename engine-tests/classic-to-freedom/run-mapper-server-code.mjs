@@ -79,6 +79,13 @@ export function runServerCodeChecks({ check, renderVerify, result, opts: pageOpt
     () => !pageRules("function a() { const CODE = 3; return CODE; }\nfunction b() { const CODE = sdk.ComparisonType.Equal; return { comparisonType: CODE }; }\nb();").includes(R.numericComparisonType)
       && !pageRules("let CODE = 3; CODE = sdk.ComparisonType.Equal; const f = { comparisonType: CODE };").includes(R.numericComparisonType)
       && !pageRules("const T = { Equal: 3 }; function g() { const T = sdk.ComparisonType; return { comparisonType: T.Equal }; }").includes(R.numericComparisonType));
+  check("quality: numeric-comparison-type stays silent when a parameter, a catch, a function name or a destructured name shadows the constant, or the table's member is written",
+    () => ["const EQUAL = 3; function f(EQUAL) { return { comparisonType: EQUAL }; }",
+      "const EQUAL = 3; try { x(); } catch (EQUAL) { y({ comparisonType: EQUAL }); }",
+      "const EQUAL = 3; function g() { const { EQUAL } = sdk.ComparisonType; return { comparisonType: EQUAL }; }",
+      "const WIRE = { Equal: 3 }; WIRE.Equal = sdk.ComparisonType.Equal; const f = { comparisonType: WIRE.Equal };"]
+      .every((src) => !pageRules(src).includes(R.numericComparisonType))
+      && pageRules("const WIRE = { Equal: 3 }; const f = { comparisonType: WIRE[\"Equal\"] };").includes(R.numericComparisonType));
   const tableModule = lintModuleQuality("UsrOrderModule", moduleOf("const WIRE = { Equal: 3, LessOrEqual: 6 };\n"
     + "function run(id) { return { comparisonType: WIRE.Equal, value: id }; }"));
   check("quality: the table-held comparison code is found in a client module, named by its table and value",

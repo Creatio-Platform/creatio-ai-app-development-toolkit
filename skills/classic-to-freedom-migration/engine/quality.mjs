@@ -260,24 +260,32 @@ function numericValueOf(node, numericNames) {
 
 // The names a source binds to a number (`const EQUAL = 3`) or to a table holding numbers (`const T = { Equal: 3 }`,
 // also through `Object.freeze(…)`): name -> number, or name -> Map(key -> number). Scope is not tracked, so only a
-// name with ONE binding in the source counts: a `const` declared once and never assigned. A name declared twice (two
-// functions each with their own `CODE`), declared with `let`/`var`, or assigned anywhere is not read as a number.
+// name with ONE binding in the source counts: a `const` declared once and never assigned. A name bound anywhere else
+// too (a second declaration, a function's or a catch's parameter, a function name, a destructured name), declared with
+// `let`/`var`, or assigned (also a table's member, `WIRE.Equal = …`) is not read as a number.
 function numericBindings(ast) {
   const out = new Map();
   const declared = new Map();
   const reassigned = new Set();
+  const bind = (pattern) => { for (const name of bindingNames(pattern)) declared.set(name, (declared.get(name) || 0) + 1); };
   walkAstBounded(ast, (n) => {
-    if (n.type === "AssignmentExpression" && n.left?.type === "Identifier") reassigned.add(n.left.name);
+    if (n.type === "AssignmentExpression") for (const name of assignedNames(n.left)) reassigned.add(name);
+    if (isFunction(n)) { if (n.id) bind(n.id); n.params.forEach(bind); }
+    if (n.type === "CatchClause") bind(n.param);
     if (n.type !== "VariableDeclaration") return;
     for (const d of n.declarations) {
-      if (d.id?.type !== "Identifier") continue;
-      declared.set(d.id.name, (declared.get(d.id.name) || 0) + 1);
-      const held = n.kind === "const" && d.init ? numericHeld(frozenObject(d.init)) : null;
+      bind(d.id);
+      const held = n.kind === "const" && d.id?.type === "Identifier" && d.init ? numericHeld(frozenObject(d.init)) : null;
       if (held != null) out.set(d.id.name, held);
     }
   });
   for (const name of out.keys()) if (declared.get(name) !== 1 || reassigned.has(name)) out.delete(name);
   return out;
+}
+// The names an assignment target writes: a name, the names of a destructuring pattern, or the table of `table.key = …`.
+function assignedNames(left) {
+  if (left?.type !== "MemberExpression") return [...bindingNames(left)];
+  return left.object?.type === "Identifier" ? [left.object.name] : [];
 }
 // A number, or a Map of the number-valued keys of an object literal; null when it holds neither.
 function numericHeld(init) {
