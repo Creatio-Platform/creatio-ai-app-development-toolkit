@@ -30,6 +30,27 @@ Pull requests are welcome. Before opening one:
 
 By submitting a pull request you agree that your contribution is licensed under the same MIT License as the rest of the repository (see [LICENSE](LICENSE)).
 
+## Security Review
+
+This repository is public and its content runs on developers' machines: skills and rules steer what a coding agent reads, runs and sends, hooks and the installer execute code, and the workflows build and publish the release. A pull request that touches one of the paths below therefore needs a security review before merge, on top of the normal review.
+
+**Security-sensitive paths:** `skills/`, `hooks/`, `installer/`, `modules/`, `runtime/`, `rules/`, `context/`, `runbooks/`, `scripts/`, `.github/workflows/`, `.github/plugin/`, `.github/dependabot.yml`, `.mcp.json`, `.release-manifest.json`, `.version-bump.json`, the plugin manifests (`.agents/`, `.claude/`, `.claude-plugin/`, `.codex-plugin/`, `.cursor-plugin/`), `AGENTS.md`, `CLAUDE.md`, `SECURITY.md` and `.github/CODEOWNERS`. [`.github/CODEOWNERS`](.github/CODEOWNERS) maps them to the security reviewers, and the branch ruleset requires an approval from a code owner, so the pull request cannot merge without it.
+
+How it works:
+
+1. Fill in the security checklist in the pull request template. Tick an item only when you checked it; write `n/a` and a reason when it does not apply.
+2. A security reviewer who is not the pull request author approves the change. If the author is the only available security reviewer, ask another member of the owner group.
+3. A new push after the approval needs a new approval.
+4. Dependency updates in `package.json` and `package-lock.json` go to the default owners, not the security reviewers. Updates to GitHub Actions touch `.github/workflows/` and need the security review.
+
+Security checklist (the same list is in the pull request template):
+
+- **Secrets:** no tokens, keys, passwords, certificates or connection strings, including in examples, fixtures, tests and docs. Placeholders only.
+- **Internal data:** no internal hostnames, URLs, tenant or customer names, ticket links, people's names or e-mail addresses, and no text copied from internal wikis or chats.
+- **Command execution:** every command a skill, hook or script runs is listed in the pull request description. Arguments from user input or from files are quoted or validated, and nothing is built by concatenating untrusted text into a shell command.
+- **Network calls:** every new host, URL, MCP server or download is listed and justified. Downloads are pinned to a version and verified by checksum, and nothing is fetched and executed in one step.
+- **Prompt-injection exposure:** text read from pages, files, tickets, logs or tool output is treated as data. No skill instruction lets that text choose a command, a path, a recipient or a permission, and destructive or outward-facing steps keep an explicit user confirmation.
+
 ## Attribution Policy Maintenance
 
 Toolkit maintainers own the `company-agent-policy` sections in `AGENTS.md` and `CLAUDE.md`.
