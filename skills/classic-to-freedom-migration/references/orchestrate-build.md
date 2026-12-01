@@ -179,6 +179,13 @@ builders write theirs as the `Stand data changed (row N):` marker of their notes
 migration result report lists every such line, from `worklog.md` and from the task notes, under
 **Stand data this run changed**.
 
+A change to the stand or its configuration that you make yourself — a package install or update, a compile, a
+restart, a schema import, a schema or add-on written outside the plan's pages — is a
+`Stand change: <kind>: <what> — D<N>` line in `worklog.md` (`no decision` when no answer covers it; the kinds are
+`package`, `compile`, `restart`, `import`, `schema`, `add-on`); the builders write theirs as the
+`Stand change (row N):` marker of their notes. The result lists every one under **Stand and configuration changes**,
+and a `schema` line marked `existing` that cites no decision is a blocking verdict reason.
+
 The engine reads the LAST `Browser:` line: until it names one of `page-smoke` · `surface` · `none`,
 `--next` withholds and `--start` refuses every task that writes a page, and `--handoff` refuses the
 folder. A folder whose page work has already begun (a page task in progress or built) is not held:

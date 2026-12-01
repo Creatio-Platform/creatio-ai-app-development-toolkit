@@ -1,0 +1,176 @@
+// STAND AND CONFIGURATION CHANGES. The migration result lists every package install, compile, restart and schema
+// import a run made, and every schema or add-on it wrote outside the pages the plan builds, from the `Stand change`
+// lines of the task notes and `worklog.md`. A write to a schema the run did not create stands only on a recorded
+// decision; an add-on a corrective task wrote is an object-wide change like a planned one.
+// The fixture follows a real rerun's shape: a system package updated on the user's answer, three compiles (one failed,
+// one that never ran), two restarts, two REPLACE imports, an empty SQL script left in the package, four writes to the
+// customer's shared constants module with no decision, and a RelatedPage add-on a corrective task bound.
+// Imported and run by `run-tasks.mjs`, which hands it its `check`, `tmp` and the gate-clean `RUN`.
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { renderFinalReport } from "../../skills/classic-to-freedom-migration/engine/report.mjs";
+import { parseStandChange, readStandChanges, STAND_CHANGE_MARKER } from "../../skills/classic-to-freedom-migration/engine/stand-changes.mjs";
+import { notesMarkers } from "../../skills/classic-to-freedom-migration/engine/tasks.mjs";
+
+const DIR = path.dirname(fileURLToPath(import.meta.url));
+const SKILL = path.join(DIR, "..", "..", "skills", "classic-to-freedom-migration");
+
+const userAnswer = (id, title) => `## ${id} — ${title}\n- Kind: answer\n- Decided by: user\n- Asked: q\n- Quote: "yes"\n`;
+const DECISIONS = [
+  userAnswer("D19", "The limits list opens the new limit card"),
+  userAnswer("D46", "Update cliogate and import the page parameters"),
+  userAnswer("D50", "Grouped products view postponed to the user"),
+  userAnswer("D31", "Compile the package for the numbering listener"),
+].join("\n");
+
+const WORKLOG = [
+  "Browser: page-smoke (remembered on this machine)",
+  "Stand change: restart: stand, after the numbering listener compiled — D31",
+].join("\n");
+const task = (id, pageKey, notes) => ({ id, file: `${id}.md`, group: id, pageKey, status: "done", origin: "engine",
+  dispatched: "yes", agentNonce: `tok-${id}`, notes, rows: [] });
+const RERUN_TASKS = [
+  task("t-limit-card", "child:UsrLimit", [
+    "- Stand change (row 2): add-on: RelatedPage UsrLimit → UsrLimit_FormPage, default + add — D19",
+  ].join("\n")),
+  task("t-items-from-form", "child:UsrItem", [
+    "- Stand change (row 3): schema: UsrJsConstants (existing, UsrWork) — added OrderStatus.Signed, OrderStatus.Delivered — no decision",
+  ].join("\n")),
+  task("t-items-attrs", "child:UsrItem", [
+    "- Stand change (row 5): schema: UsrJsConstants (existing, UsrWork) — added ProductDeliveryType — no decision",
+  ].join("\n")),
+  task("t-items-rules", "child:UsrItem", [
+    "- Stand change (row 4): schema: UsrJsConstants (existing, UsrWork) — added SubscriptionType.Standard — no decision",
+  ].join("\n")),
+  task("t-items-handlers", "child:UsrItem", [
+    "- **Stand change (row 2):** schema: UsrJsConstants (existing, UsrWork) — added SubscriptionType.Free, ProductType.SLA — no decision",
+  ].join("\n")),
+  task("t-numbering", "child:UsrSubscription", [
+    "- Stand change (row 11): compile: UsrWork — FAILED (CS0103) — D31",
+    "- Stand change (row 11): compile: UsrWork — no result, never ran — D31",
+  ].join("\n")),
+  task("t-main", "main", [
+    "- Stand change (row 14): package: cliogate 2.0.0.52 → 2.0.0.54 — D46",
+    "- Stand change (row 14): import: UsrCIDFormPage (REPLACE) — three page parameters — D46",
+    "- Stand change (row 12): schema: UsrVwActiveItems (new, UsrWork) — empty SQL script, body refused — D50",
+  ].join("\n")),
+  task("t-row-locks", "main", [
+    "- Stand change (row 1): import: UsrFieldLockChecker (REPLACE) — 6 localizable messages — no decision",
+    "- Stand change (row 1): compile: UsrWork — succeeded, 0 errors — no decision",
+    "- Stand change (row 1): restart: stand — no decision",
+  ].join("\n")),
+];
+const sectionOf = (md) => {
+  const at = md.indexOf("## Stand and configuration changes");
+  if (at < 0) return "";
+  const end = md.indexOf("\n## ", at + 3);
+  return md.slice(at, end < 0 ? undefined : end);
+};
+const objectWideOf = (md) => {
+  const at = md.indexOf("## Object-wide changes");
+  if (at < 0) return "";
+  const end = md.indexOf("\n## ", at + 3);
+  return md.slice(at, end < 0 ? undefined : end);
+};
+const rowsOfKind = (section, kind) => section.split("\n").filter((l) => new RegExp(String.raw`^\| \d+ \| ${kind} \|`).test(l));
+
+export function runStandChangesChecks({ check, tmp, RUN }) {
+  const base = tmp("stand-changes");
+  const dir = path.join(base, "build-tasks");
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(base, "decisions.md"), DECISIONS);
+  fs.writeFileSync(path.join(base, "worklog.md"), WORKLOG);
+  const report = (tasks, verifyRes = { rows: [] }) => renderFinalReport({ result: RUN, verifyRes,
+    set: { planVersion: RUN.planVersion, tasks }, dir, built: {}, repair: null });
+
+  const rerun = report(RERUN_TASKS);
+  const section = sectionOf(rerun.markdown);
+  check("stand changes (AC-1, AC-4): the rerun's result lists the cliogate update, 3 compiles, 2 restarts, both REPLACE imports, the empty SQL schema, the 4 constants-module writes and the RelatedPage add-on",
+    () => /^## Stand and configuration changes \(14\)$/m.test(section)
+      && /1 package install or update · 3 compiles · 2 restarts · 2 schema imports · 5 schemas outside the plan's pages · 1 add-on\./.test(section)
+      && rowsOfKind(section, "Package install or update").length === 1 && /cliogate 2\.0\.0\.52 → 2\.0\.0\.54 .*\| \*\*D46\*\* — Update cliogate/.test(section)
+      && rowsOfKind(section, "Compile").length === 3 && rowsOfKind(section, "Restart").length === 2
+      && rowsOfKind(section, "Schema import").length === 2 && rowsOfKind(section, "Schema import").every((l) => /\(REPLACE\)/.test(l))
+      && /UsrVwActiveItems \(new, UsrWork\) — empty SQL script.*\| \*\*D50\*\*/.test(section)
+      && rowsOfKind(section, "Schema outside the plan's pages").filter((l) => /UsrJsConstants \(existing, UsrWork\).*\| ⛔ no decision \|$/.test(l)).length === 4
+      && rowsOfKind(section, "Add-on").length === 1 && /RelatedPage UsrLimit → UsrLimit_FormPage/.test(section),
+    () => section);
+  check("stand changes (AC-1): each line names where it was recorded — the task and row, or worklog.md — and each schema or add-on its decision or `no decision`",
+    () => /\| \[t-main\]\(t-main\.md\), row 14 \|/.test(section) && /\| `worklog\.md` \| \*\*D31\*\*/.test(section.replaceAll("ˋ", "`"))
+      && rowsOfKind(section, "Restart").some((l) => /\| no decision \|$/.test(l)),
+    () => section);
+  check("stand changes (AC-1): the rows are grouped by kind in a fixed order — packages, compiles, restarts, imports, schemas, add-ons",
+    () => {
+      const kinds = section.split("\n").filter((l) => /^\| \d+ \|/.test(l)).map((l) => l.split("|")[2].trim());
+      const order = ["Package install or update", "Compile", "Restart", "Schema import", "Schema outside the plan's pages", "Add-on"];
+      return kinds.every((k, i) => i === 0 || order.indexOf(kinds[i - 1]) <= order.indexOf(k));
+    },
+    () => section);
+  check("stand changes (AC-2): the four writes to the shared constants module with no decision are a blocking reason — the verdict reads ⛔ and names them",
+    () => rerun.verdictColour === "red" && rerun.complete === false
+      && rerun.reasons.includes("4 writes to an existing schema the run did not create, without a recorded decision — see Stand and configuration changes")
+      && /\*\*4 writes to an existing schema the run did not create, with no recorded decision\*\*/.test(section),
+    () => rerun.reasons);
+  check("stand changes (AC-3): the RelatedPage add-on the corrective task wrote is an object-wide change, approved by the user's answer it cites",
+    () => /RelatedPage UsrLimit → UsrLimit_FormPage.*\| written by a task, not in the plan \| \*\*D19\*\* — The limits list opens/.test(objectWideOf(rerun.markdown)),
+    () => objectWideOf(rerun.markdown));
+
+  const decided = report([task("t-shared", "child:UsrItem",
+    "- Stand change (row 3): schema: UsrJsConstants (existing, UsrWork) — added OrderStatus.Signed — D46")]);
+  check("stand changes (AC-2): a write to an existing schema that cites a recorded decision is listed with it and adds no reason",
+    () => !decided.reasons.some((r) => /existing schema/.test(r)) && /UsrJsConstants .*\| \*\*D46\*\*/.test(sectionOf(decided.markdown)),
+    () => decided.reasons);
+  const unknownRef = report([task("t-shared", "child:UsrItem",
+    "- Stand change (row 3): schema: UsrJsConstants (existing, UsrWork) — added OrderStatus.Signed — D99")]);
+  check("stand changes (AC-2): a decision `decisions.md` does not record is no decision",
+    () => unknownRef.reasons.includes("1 write to an existing schema the run did not create, without a recorded decision — see Stand and configuration changes"),
+    () => unknownRef.reasons);
+  const fresh = report([task("t-module", "main", "- Stand change (row 2): schema: UsrPageSharedModule (new, UsrWork) — helpers shared by three page modules — no decision")]);
+  check("stand changes (AC-2): a schema the run created needs no decision — it is listed as `no decision` and adds no reason",
+    () => !fresh.reasons.some((r) => /existing schema/.test(r)) && /UsrPageSharedModule \(new, UsrWork\).*\| no decision \|/.test(sectionOf(fresh.markdown)),
+    () => fresh.reasons);
+
+  const planned = report([task("t-wiring", "main", "- Stand change (row 2): add-on: RelatedPage UsrItem → UsrItem_FormPage — D19")],
+    { rows: [], objectWide: { rows: [{ kind: "related-page", pageKey: "main", entity: "UsrItem", deliverable: "Child page wiring — UsrItem", status: "✅ Done" }] } });
+  check("stand changes (AC-3): an add-on the plan already lists is not listed twice among the object-wide changes",
+    () => /^## Object-wide changes \(1\)$/m.test(objectWideOf(planned.markdown)) && rowsOfKind(sectionOf(planned.markdown), "Add-on").length === 1,
+    () => objectWideOf(planned.markdown));
+  const unapprovedAddOn = report([task("t-rules", "child:UsrItem", "- Stand change (row 4): add-on: entity rules UsrItem — two lookup filters — no decision")]);
+  check("stand changes (AC-3): an add-on written with no answer of the user's is an open object-wide change, and a verdict reason",
+    () => /entity rules UsrItem.*\| ⚠ no answer of the user's cited \|/.test(objectWideOf(unapprovedAddOn.markdown))
+      && unapprovedAddOn.reasons.some((r) => /^1 object-wide change without a recorded decision/.test(r)),
+    () => unapprovedAddOn.reasons);
+
+  const odd = report([task("t-odd", "main", ["- Stand change (row 1): import: UsrPage — no decision",
+    "- Stand change (row 1): feature: UsrSomething switched on — no decision"].join("\n"))]);
+  check("stand changes: an import without its mode is flagged, and a line of an unknown kind is still listed",
+    () => /UsrPage — no decision — ⚠ mode not recorded/.test(sectionOf(odd.markdown))
+      && /\| Other — kind not recognised \| feature: UsrSomething switched on/.test(sectionOf(odd.markdown)),
+    () => sectionOf(odd.markdown));
+
+  fs.writeFileSync(path.join(base, "worklog.md"), "Browser: page-smoke (remembered on this machine)\n");
+  const none = report([task("t-quiet", "main", "Browser checks: 1 — loads clean")]);
+  check("stand changes: a run that recorded no change still has the section, and says the list holds only recorded lines",
+    () => /^## Stand and configuration changes \(0\)$/m.test(none.markdown) && /A change made without its line is not listed here/.test(none.markdown)
+      && /No task note and no `worklog\.md` line records a change\./.test(none.markdown.replaceAll("ˋ", "`")),
+    () => sectionOf(none.markdown));
+  fs.rmSync(path.join(base, "worklog.md"));
+  const unread = report([]);
+  check("stand changes: with no worklog.md the section says it was not read instead of claiming nothing changed",
+    () => /was not read/.test(sectionOf(unread.markdown)) && /No task note records a change\./.test(sectionOf(unread.markdown)),
+    () => sectionOf(unread.markdown));
+
+  check("stand changes: a line is read with bold around its label, and its kind and text are split off",
+    () => [...notesMarkers("- **Stand change (row 2):** compile: UsrWork — ok", STAND_CHANGE_MARKER)].map(([n, v]) => `${n}=${v.join()}`).join() === "2=compile: UsrWork — ok"
+      && parseStandChange("Compile: UsrWork — ok").kind === "compile" && parseStandChange("nonsense").kind === "other"
+      && readStandChanges([], "- **Stand change:** restart: stand").map((c) => c.kind).join() === "restart");
+
+  const contract = [path.join(SKILL, "engine", "tasks.mjs"), path.join(SKILL, "references", "build-task-execution.md"),
+    path.join(SKILL, "references", "orchestrate-build.md")].map((f) => fs.readFileSync(f, "utf8"));
+  check("stand changes: the build-task contract, the build-task reference and the orchestrator reference state the `Stand change` line and its kinds",
+    () => /Stand change \(row N\): <kind>: <what> — D<N>/.test(contract[0])
+      && ["package", "compile", "restart", "import", "schema", "add-on"].every((k) => contract[0].includes(`\`${k}\``))
+      && /Stand change \(row N\)/.test(contract[1]) && /`Stand change:/.test(contract[2]));
+  fs.rmSync(base, { recursive: true, force: true });
+}

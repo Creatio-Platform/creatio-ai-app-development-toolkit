@@ -28,6 +28,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { esc, planGaps, dataWritingPages, pageTitleOf, adjustmentsSection } from "./designspec.mjs";
+import { readStandChanges, standChangeReasons, standChangesSection, addOnTarget } from "./stand-changes.mjs";
 import { readDecisionLog, orchestratorDecisions, DECISION_HEADING, headingTitle, questionsAfterApproval, PLAN_QUESTION_BUILD_ONLY, approvedObjectWide, userAnswerIds } from "./directives.mjs";
 import { unreadableLedger, notBuiltOpenItems, assertedBoundaryRows, statusMark, ARTIFACT_REFS, notesMarker, notesMarkers, writesPage, readWorklogBrowserAnswer, browserAnswerOf,
   worklogFieldValues, addModeChecks, keptCounters, STAND_DATA_FIELD, STAND_DATA_MARKER,
@@ -784,7 +785,7 @@ function approvalOf(ids, decisions, { fallback, open }) {
   return { approval: fallback, open };
 }
 const citedUserAnswers = (text, decisions, userIds) => decisionRefs(text, decisions).resolved.map((d) => d.ref).filter((id) => userIds.has(id));
-function objectWideItems(verifyRes, tasks, decisions, records) {
+function objectWideItems(verifyRes, tasks, decisions, records, standChanges = []) {
   const ow = verifyRes?.objectWide || {};
   const approvals = approvedObjectWide(records);
   const userIds = userAnswerIds(records);
@@ -803,11 +804,29 @@ function objectWideItems(verifyRes, tasks, decisions, records) {
     items.push({ pageKey: u.pageKey, change: `Entity rule \`${cell(u.name)}\` on \`${cell(u.entity)}\` — NOT in the plan`, status: "on the object",
       ...approvalOf([u.approvedBy].filter(Boolean), decisions, { fallback: "⚠ no decision approves it", open: true }) });
   }
+  items.push(...recordedAddOnItems(ow, standChanges, decisions, userIds));
   for (const t of tasks) {
     for (const [n, values] of notesMarkers(t.notes, OBJECT_WIDE_MARKER)) for (const v of values) {
       items.push({ pageKey: t.pageKey, change: `${cell(v)} (${where({ task: t, n })})`, status: "recorded by the builder",
         ...approvalOf(citedUserAnswers(v, decisions, userIds), decisions, { fallback: "⚠ no answer of the user's cited", open: true }) });
     }
+  }
+  return items;
+}
+// The add-ons a task recorded as a `Stand change (row N): add-on:` line that no plan row and no rule read off the object
+// already lists: a corrective task's add-on reaches every list and lookup of its object as a planned one does. One
+// line per object and kind, so a wiring task that re-reads a planned add-on adds nothing.
+function recordedAddOnItems(ow, standChanges, decisions, userIds) {
+  const listed = new Set([...(ow.rows || []).map((it) => `${it.kind} ${it.entity}`),
+    ...(ow.unplanned || []).map((u) => `entity-rules ${u.entity}`)]);
+  const items = [];
+  for (const c of standChanges) {
+    const target = addOnTarget(c);
+    const key = target && `${target.kind} ${target.entity}`;
+    if (!target || listed.has(key)) continue;
+    listed.add(key);
+    items.push({ pageKey: c.task?.pageKey || "run", change: `${cell(c.what)} (${c.where})`, status: "written by a task, not in the plan",
+      ...approvalOf(citedUserAnswers(c.text, decisions, userIds), decisions, { fallback: "⚠ no answer of the user's cited", open: true }) });
   }
   return items;
 }
@@ -1235,14 +1254,17 @@ export function renderFinalReport({ result, verifyRes, set, dir, built = null, r
   reasons.push(...postponedUnbackedReasons(postponedRows, decisions));
   const { records: decisionRecords, withoutYou, afterApproval, missed: missedPlanQuestions } = decisionLogSections(dir,
     (result?.planQuestions?.questions || []).map((q) => q.answer).filter(Boolean));
-  const objectWide = objectWideItems(verifyRes, tasks, decisions, decisionRecords);
+  const answerRead = dir ? readWorklogBrowserAnswer(dir) : { line: null, unread: null };
+  const standChanges = readStandChanges(tasks, answerRead.text);
+  const decisionOf = (text) => decisionRefs(text, decisions).resolved;
+  reasons.push(...standChangeReasons(standChanges, decisionOf));
+  const objectWide = objectWideItems(verifyRes, tasks, decisions, decisionRecords, standChanges);
   const objectWideOpen = objectWide.filter((it) => it.open).length;
   if (objectWideOpen) reasons.push(`${plural(objectWideOpen, "object-wide change")} without a recorded decision — see Object-wide changes`);
   const nonBlocking = nonBlockingReasons(work);
   const manualNote = handLeft ? `; ${plural(handLeft, "plan item")} still to confirm manually on the stand (see Task details)` : "";
   const postponedCount = postponedRows.length;
   const postponedNote = postponedCount ? `; ${plural(postponedCount, "row")} postponed — see the carry-over section` : "";
-  const answerRead = dir ? readWorklogBrowserAnswer(dir) : { line: null, unread: null };
   const exercise = browserExercise(tasks, browserAnswerOf(answerRead.line) === "none");
   // An unread answer is a finding only when a built page's verdict rests on it.
   const browserAnswer = { ...answerRead,
@@ -1279,6 +1301,7 @@ export function renderFinalReport({ result, verifyRes, set, dir, built = null, r
     ...(afterApproval.length ? ["", ...afterApproval] : []),
     ...(browser.length ? ["", ...browser] : []),
     ...(standData.length ? ["", ...standData] : []),
+    ...standChangesSection(standChanges, decisionOf, { unread: dir ? answerRead.unread : "no task folder was given" }),
     ...(machineOpen.length ? ["", ...machineOpen] : []),
     "", ...tasksSection(tasks, perTask, pageName, machineOpen.length ? ++sec : sec),
     "", ...detailsSection(tasks, perTask, pageName, sec + 1),
