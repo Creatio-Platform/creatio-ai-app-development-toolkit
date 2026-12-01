@@ -562,23 +562,35 @@ const isUnconfirmedMachine = (v) => v?.outcome === "unverified" && v.kind === "m
 // filed with no record, or whose record raises findings no decision takes, is wrong rather than waiting, and blocks.
 const awaitsDesignPass = (v) => !!(v.awaiting || v.unjudgedRecord);
 
+// Why a `Verifier gap` line on a row with verify row `v` is not honoured, or null when it is. A row the machine
+// confirms needs no person's check, so a line left on it is satisfied, not a mistake: "satisfied".
+function gapLineVerdict(v, hasCheck) {
+  if (v?.outcome === "ok") return "satisfied";
+  if (v?.outcome === "missing") return "❌ MISSING row";
+  if (!isUnconfirmedMachine(v)) return "not a ⚠ row the engine checks";
+  if (!hasCheck) return "no `Check on stand (row N)` line";
+  return null;
+}
+
+// Sorts one task's `Verifier gap` lines into `honoured` (by verify key, the first line wins) and `ignored`.
+function sortTaskGapLines(t, gapLines, vidx, honoured, ignored) {
+  const checks = markers(t.notes, CHECK_MARKER);
+  for (const [n, gap] of gapLines) {
+    const row = (t.rows || [])[n - 1];
+    const key = row && taskRowKey(t, row);
+    const why = row ? gapLineVerdict(vidx.byKey.get(key), checks.has(n)) : "no such row";
+    if (why === "satisfied") continue;
+    if (why) ignored.push({ task: t, n, why });
+    else if (!honoured.has(key)) honoured.set(key, { gap, check: checks.get(n) });
+  }
+}
+
 function verifierGapMarkers(tasks, vidx) {
   const honoured = new Map();
   const ignored = [];
   for (const t of tasks) {
     const gapLines = markers(t.notes, VERIFIER_GAP_MARKER);
-    if (!gapLines.size) continue;
-    const checks = markers(t.notes, CHECK_MARKER);
-    for (const [n, gap] of gapLines) {
-      const row = (t.rows || [])[n - 1];
-      if (!row) { ignored.push({ task: t, n, why: "no such row" }); continue; }
-      const key = taskRowKey(t, row);
-      const v = vidx.byKey.get(key);
-      if (v?.outcome === "missing") ignored.push({ task: t, n, why: "❌ MISSING row" });
-      else if (!isUnconfirmedMachine(v)) ignored.push({ task: t, n, why: "not a ⚠ row the engine checks" });
-      else if (!checks.has(n)) ignored.push({ task: t, n, why: "no `Check on stand (row N)` line" });
-      else if (!honoured.has(key)) honoured.set(key, { gap, check: checks.get(n) });
-    }
+    if (gapLines.size) sortTaskGapLines(t, gapLines, vidx, honoured, ignored);
   }
   return { honoured, ignored };
 }
@@ -1101,15 +1113,37 @@ function gateReasons(result, gates) {
 // and check entries themselves are not drops (a question names its options), and neither is a negated one
 // ("nothing was dropped"). A drop word counts only in an entry about the plan: one that names a row, opens with the
 // drop as its label (`Dropped:`, `Not ported here …`) or names Classic — "dropped the stale import" is not one.
+// Two kinds of entry name no Classic feature at all, each on positive evidence and never for an entry that names a row
+// (a plan row's omission always goes to the decision check): an EXISTENCE CHECK, labelled so (`Existence check …:`),
+// that reports a search for a page or schema found no Freedom counterpart; and a drop whose dropped items are all
+// METADATA OR TOOLING by name, as the subject of the drop ("designer metadata (className, key) was dropped", "debug
+// logging was dropped") — "the button was dropped due to tooling limitations" drops a button. The entry's list marker
+// (`-`, `*`, `>`, `1.`, `1)`) is formatting, so a label is read after it.
 export const CHECKED_MARKER = notesMarker("Checked");
 const DROP_WORDS = /\b(?:dropped|won'?t[\s-]do|wont-do|not ported|will not (?:build|port))\b/i;
-const DROP_LABEL = /^[\s*>+-]*(?:dropped|won'?t[\s-]do|wont-do|not ported|will not (?:build|port))\b/i;
+const ENTRY_MARKER = /^[\s*>+-]*(?:\d+[.)]\s+)?[\s*]*/;
+const entryBody = (entry) => entry.replace(ENTRY_MARKER, "");
+const DROP_LABEL = /^(?:dropped|won'?t[\s-]do|wont-do|not ported|will not (?:build|port))\b/i;
 const NEGATED_DROP =/\b(?:nothing|none|no)\b[^.;:]{0,40}\b(?:dropped|not ported|won'?t[\s-]do)\b/i;
 // "no Freedom (list) equivalent" and "Freedom has no …": two small patterns, either one is the claim
 const NO_FREEDOM_EQUIVALENT = /\bno\s(?:[\w-]+\s){0,3}?freedom\s(?:[\w-]+\s){0,2}?(?:equivalent|analog(?:ue)?|counterpart)\b/i;
 const FREEDOM_HAS_NO = /\bfreedom\s(?:has|offers|provides)\sno\b/i;
 const NO_EQUIVALENT = { test: (s) => NO_FREEDOM_EQUIVALENT.test(s) || FREEDOM_HAS_NO.test(s) };
 const ROW_REF = /\brow\s(\d+)\b/i;
+const EXISTENCE_LABEL = /^existence check\b/i;
+const PAGE_OR_SCHEMA = /\b(?:pages?|schemas?|list-pages|find-app|find-entity-schema)\b/i;
+const isExistenceCheck = (entry) => EXISTENCE_LABEL.test(entryBody(entry)) && PAGE_OR_SCHEMA.test(entry) && !ROW_REF.test(entry);
+// "<metadata or tooling> (…) was dropped": the subject of the drop is named as metadata or tooling.
+const METADATA_DROP = /\b(?:designer\s+)?(?:metadata|classname)\s*(?:\([^)]*\)\s*)?(?:was|were|been)\s+dropped\b/gi;
+const TOOLING_DROP = /\b(?:debug|tooling)\s+(?:code|log\w*|statements?|output)\s+(?:was|were|been)\s+dropped\b/gi;
+// The text names a plan row or Classic, or opens with a drop label: it is about a Classic feature.
+const namesPlanFeature = (s) => ROW_REF.test(s) || DROP_LABEL.test(entryBody(s)) || /\bclassic\b/i.test(s);
+// Every drop in the entry is a named metadata or tooling drop, and the entry names no row.
+function dropsOnlyMetadata(entry) {
+  if (ROW_REF.test(entry)) return false;
+  const rest = entry.replace(METADATA_DROP, "").replace(TOOLING_DROP, "");
+  return rest !== entry && !DROP_WORDS.test(rest);
+}
 // A wrapped line is indented and opens no bullet, numbered item, quote or heading of its own.
 const CONTINUATION = /^\s+(?![-*+>#]|\d+[.)]\s)\S/;
 function noteEntries(notes) {
@@ -1133,8 +1167,8 @@ function unauthorisedDrops(task, decisions) {
   const out = [];
   for (const entry of noteEntries(task.notes)) {
     if (DECISION_MARKER.test(entry) || CHECKED_MARKER.test(entry)) continue;
-    const aboutPlan = ROW_REF.test(entry) || DROP_LABEL.test(entry) || /\bclassic\b/i.test(entry);
-    const dropped = (DROP_WORDS.test(entry) && !NEGATED_DROP.test(entry) && aboutPlan) || (NO_EQUIVALENT.test(entry) && !isChecked(ROW_REF.exec(entry)));
+    const dropped = (DROP_WORDS.test(entry) && !NEGATED_DROP.test(entry) && namesPlanFeature(entry) && !dropsOnlyMetadata(entry))
+      || (NO_EQUIVALENT.test(entry) && !isExistenceCheck(entry) && !isChecked(ROW_REF.exec(entry)));
     if (dropped && !decisionRefs(entry, decisions).resolved.some((d) => coversEntry(entry, d))) out.push(entry);
   }
   return out;
