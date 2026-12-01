@@ -132,7 +132,7 @@ export function runPlanLayoutChecks({ check, runMigration, runMigrate, CLEAN_SEE
   check("plan layout: a typed run reads the root's related lists in their blocks, and the shared base form has no Detail features table",
     () => shared.length > 0 && !/^#{4,6} Detail features$/m.test(shared)
       && /\*\*What users can do with this list:\*\*/.test(sectionOf(typedRun.plan, '#### Child page: Stage — opened by detail "StageDetail"')),
-    () => typedRun.plan.split("\n").filter((l) => /^#{3,5} |What users can do/.test(l)));
+    () => typedRun.plan.split("\n").filter((l) => /^#{3,5} /.test(l) || l.includes("What users can do")));
 
   // AC 2 — a list is found by its caption; a list with no child entity still gets a block of its own.
   const captioned = runMigration({ ...manifest, resources: { StagesDetailCaptionOnPage: "Stages" },

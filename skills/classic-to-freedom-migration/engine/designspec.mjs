@@ -3346,8 +3346,9 @@ export function adjustmentsSection(text) {
   const s = String(text || "");
   const at = s.search(ADJUSTMENTS_HEADING);
   const tech = s.search(TECHNICAL_DETAILS_LINE);
-  const head = at >= 0 && (tech < 0 || at < tech) ? s.slice(at, tech < 0 ? undefined : tech).trimEnd() : "";
-  const tail = tech < 0 ? "" : s.slice(tech);
+  const end = tech < 0 ? s.length : tech;
+  const head = at >= 0 && at < end ? s.slice(at, end).trimEnd() : "";
+  const tail = s.slice(end);
   const late = tail.search(LATE_ADJUSTMENT);
   const parts = [head, late < 0 ? "" : tail.slice(late).trimEnd()].filter(Boolean);
   if (!parts.length) return "";
