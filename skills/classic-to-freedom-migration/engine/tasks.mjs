@@ -4796,18 +4796,22 @@ const GRID_FOR_MARKER = /^[\s*>-]*Grid for[\s*]+`?([a-z_$][\w$]*)`?[\s*]*:[\s*]*
 // a task page key that is no page.
 const gridRecordsIn = (notes) => String(notes || "").split(/\r?\n/).map((line) => GRID_FOR_MARKER.exec(line)).filter(Boolean);
 const taskPages = (t) => new Set([t.pageKey, ...(t.rows || []).map((r) => rowPageOf(t, r))].filter(Boolean));
+// One page's records, detail -> `{ grid, round }`: a record from an earlier round never replaces a later one.
+function fileGridRecords(page, records, round) {
+  for (const m of records) {
+    const prev = page.get(m[1]);
+    if (!prev || prev.round <= round) page.set(m[1], { grid: m[2], round });
+  }
+}
 export function builtGridNames(set) {
   const found = new Map();
   for (const t of set?.tasks || []) {
     const records = t.unread ? [] : gridRecordsIn(t.notes);
+    if (!records.length) continue;
     const round = Number(t.repairRound) || 0;
-    for (const pageKey of records.length ? taskPages(t) : []) {
+    for (const pageKey of taskPages(t)) {
       if (!found.has(pageKey)) found.set(pageKey, new Map());
-      const page = found.get(pageKey);
-      for (const m of records) {
-        const prev = page.get(m[1]);
-        if (!prev || prev.round <= round) page.set(m[1], { grid: m[2], round });
-      }
+      fileGridRecords(found.get(pageKey), records, round);
     }
   }
   return new Map([...found].filter(([, page]) => page.size)
