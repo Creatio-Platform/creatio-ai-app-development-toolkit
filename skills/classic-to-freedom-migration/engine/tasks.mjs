@@ -4823,8 +4823,20 @@ export function builtGridNames(set) {
 // `Adjustment (A11): built — <where>` — a build agent's record of one item of the plan's Adjustments list: `built`,
 // `not-built`, `not-applicable` (with its reason), `wont-do` / `postponed` (citing the `D<N>` that settled it). The
 // id is the item's own: `A11` for an `A11 — …` bullet, `3` for a numbered item (`Adjustment 3`).
-const ADJUSTMENT_MARKER = /^[\s*>-]*Adjustment[\s*]*\([\s*]*(A\d+|\d+)[\s*]*\)[\s*:]*(built|not-built|not-applicable|wont-do|postponed)\b[\s*—–:,-]*(.*)$/i;
+// Read in three linear steps: the id in parentheses, the outcome word, then the text after its separator.
+const ADJUSTMENT_MARKER_ID = /^[\s*>-]*Adjustment[\s*]*\(\s*(A\d+|\d+)\s*\)/i;
+const ADJUSTMENT_OUTCOME = /^[\s*:]*(built|not-built|not-applicable|wont-do|postponed)\b/i;
+const ADJUSTMENT_TEXT_SEPARATOR = /^[\s*—–:,-]+/;
 const adjustmentId = (raw) => (/^\d+$/.test(raw) ? `Adjustment ${raw}` : raw.toUpperCase());
+function adjustmentRecordOf(line) {
+  const head = ADJUSTMENT_MARKER_ID.exec(line);
+  const rest = head ? line.slice(head[0].length) : "";
+  const outcome = head && ADJUSTMENT_OUTCOME.exec(rest);
+  if (!outcome) return null;
+  const after = rest.slice(outcome[0].length);
+  const sep = ADJUSTMENT_TEXT_SEPARATOR.exec(after);
+  return { id: adjustmentId(head[1]), outcome: outcome[1].toLowerCase(), text: (sep ? after.slice(sep[0].length) : after).trim() };
+}
 // Every `Adjustment (…)` record of the folder, by adjustment id: `{ outcome, text, file }`. The LATEST record is the
 // one read: the last line in a task, and a later repair round's over an earlier task's.
 export function adjustmentRecords(set) {
@@ -4833,9 +4845,9 @@ export function adjustmentRecords(set) {
     if (t.unread) continue;
     const round = Number(t.repairRound) || 0;
     for (const line of String(t.notes || "").split(/\r?\n/)) {
-      const m = ADJUSTMENT_MARKER.exec(line);
-      const id = m && adjustmentId(m[1]);
-      if (id && !(out.get(id)?.round > round)) out.set(id, { outcome: m[2].toLowerCase(), text: m[3].trim(), file: t.file, round });
+      const rec = adjustmentRecordOf(line);
+      const prev = rec && out.get(rec.id);
+      if (rec && (!prev || prev.round <= round)) out.set(rec.id, { outcome: rec.outcome, text: rec.text, file: t.file, round });
     }
   }
   return out;

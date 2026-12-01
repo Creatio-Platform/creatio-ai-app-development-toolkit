@@ -6946,17 +6946,23 @@ function resolvePremiseVk(vk, ctx) {
 // so `--verify --tasks` checks it like any other plan item: an `A<N> — …` bullet is `A<N>`, a numbered `N. **Title**`
 // item is `Adjustment N`. The page cannot show an adjustment's text, so the row closes on the build agent's record,
 // `Adjustment (A11): built — …`; with no record, or recorded not built, it reads ❌ MISSING.
-const ADJUSTMENT_BULLET = /^[-*][ \t]+\**(A\d+)\**[ \t]*[—–:-]+[ \t]*(\S.*)$/;
+// The id part of an item, then the text after its separator (`—`, `–`, `:`, `-`), read in two linear steps.
+const ADJUSTMENT_BULLET_ID = /^[-*][ \t]+\**(A\d+)\**/;
+const ADJUSTMENT_SEPARATOR = /^[\s—–:-]+/;
 const ADJUSTMENT_NUMBERED = /^(\d+)\.[ \t]+\*\*([^*\n]+)\*\*(.*)$/;
-export function planAdjustments(planText) {
-  const out = [];
-  for (const line of adjustmentsSection(planText || "").split(/\r?\n/)) {
-    const bullet = ADJUSTMENT_BULLET.exec(line.trim());
-    const numbered = bullet ? null : ADJUSTMENT_NUMBERED.exec(line.trim());
-    if (bullet) out.push({ id: bullet[1], text: bullet[2].trim() });
-    else if (numbered) out.push({ id: `Adjustment ${numbered[1]}`, text: (numbered[2] + numbered[3]).trim() });
+function adjustmentItem(line) {
+  const bullet = ADJUSTMENT_BULLET_ID.exec(line);
+  if (bullet) {
+    const rest = line.slice(bullet[0].length);
+    const sep = ADJUSTMENT_SEPARATOR.exec(rest);
+    const text = sep ? rest.slice(sep[0].length).trim() : "";
+    return text ? { id: bullet[1], text } : null;
   }
-  return out;
+  const numbered = ADJUSTMENT_NUMBERED.exec(line);
+  return numbered ? { id: "Adjustment " + numbered[1], text: (numbered[2] + numbered[3]).trim() } : null;
+}
+export function planAdjustments(planText) {
+  return adjustmentsSection(planText || "").split(/\r?\n/).map((line) => adjustmentItem(line.trim())).filter(Boolean);
 }
 const briefText = (s, n = 140) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
 function adjustmentGroups(opts) {
@@ -6974,13 +6980,19 @@ function resolveAdjustmentVk(vk) {
   if (!rec) return ["❌ MISSING", `no build task recorded ${id} — build it and write \`Adjustment (${esc(vk.id)}): built — <where>\`, or record why it is not built`, "missing"];
   const where = esc(rec.file || "a task");
   const why = esc(rec.text || "");
-  if (rec.outcome === "built") return ["✅ Done", `recorded built on ${where}${why ? `: ${why}` : ""}`, "ok"];
+  const tail = why ? ": " + why : "";
+  if (rec.outcome === "built") return ["✅ Done", `recorded built on ${where}${tail}`, "ok"];
   if (rec.outcome === "not-applicable" && why) return [`N/A — ${why}`, `recorded not applicable on ${where}`, "skip"];
   if ((rec.outcome === "wont-do" || rec.outcome === "postponed") && DECISION_CITED.test(rec.text || "")) {
     return [`${rec.outcome} — ${why}`, `settled by the decision cited on ${where}`, "skip"];
   }
-  const short = rec.outcome === "not-built" ? "recorded NOT BUILT" : `recorded \`${esc(rec.outcome)}\` with no ${rec.outcome === "not-applicable" ? "reason" : "decision cited"}`;
-  return ["❌ MISSING", `${id} ${short} on ${where}${why ? `: ${why}` : ""}`, "missing"];
+  return ["❌ MISSING", `${id} ${adjustmentShortfall(rec.outcome)} on ${where}${tail}`, "missing"];
+}
+// Why a recorded adjustment does not close: recorded not built, or settled without the reason / decision it needs.
+function adjustmentShortfall(outcome) {
+  if (outcome === "not-built") return "recorded NOT BUILT";
+  const needs = outcome === "not-applicable" ? "reason" : "decision cited";
+  return "recorded `" + esc(outcome) + "` with no " + needs;
 }
 // Rows of the run rather than of a page: a premise closes only on the judge's ruling and an adjustment only on the
 // build agent's record, so neither is closed by a task decision or handed to a page's repair round.
