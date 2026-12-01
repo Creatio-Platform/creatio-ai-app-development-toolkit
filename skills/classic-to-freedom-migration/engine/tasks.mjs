@@ -1328,10 +1328,14 @@ function markersBlock() {
       + " answer covers it. `<kind>` is one of: `package` (an install or update, `<name> <old> → <new>`), `compile`"
       + " (`<package> — <result>`), `restart`, `import` (`<schema> (<mode>)`, the import mode in parentheses), `schema`"
       + " (any other schema you created or changed — a client module, a C# or SQL schema, a constants module —"
-      + " `<schema> (existing|new, <package>) — <what changed>`; a line without `(new` is read as existing), `add-on` (`RelatedPage <Entity> → <page>`, `entity"
-      + " rules <Entity>`). The migration result lists every line. A write to a schema this run did not create — a"
-      + " module the customer's own pages import — needs the user's decision before you make it: without one, do not"
-      + " write it; the result reads ⛔ for an `existing` line that cites no decision.",
+      + " `<schema> (existing|new, <package>) — <what changed>`), `section` (a section-registration row — `SysModule`,"
+      + " `SysModuleEntity`, `SysModuleInWorkplace` — `<table> <code or id> (existing|new, <package>) — <old> → <new>`),"
+      + " `binding` (a data binding you created or extended, `<binding> (existing|new, <package>) — <rows>`), `add-on`"
+      + " (`RelatedPage <Entity> → <page>`, `entity rules <Entity>`). For `schema`, `section` and `binding` the"
+      + " parentheses follow the name and name the package; a line without `(new` is read as existing. The migration"
+      + " result lists every line. A write to a schema, section record or binding this run did not create — a module"
+      + " the customer's own pages import — needs the user's decision before you make it: without one, do not write it;"
+      + " the result reads ⛔ for an `existing` line that cites no decision.",
     "  - for every record or setting a browser check of yours created or changed (a `click` that saved,"
       + " `click.created`, an agreed add-mode check that took a number): `Stand data changed (row N): <what> <before> →"
       + " <after> (<page>)`, N the row whose check did it, one line per value. The migration result lists every one.",

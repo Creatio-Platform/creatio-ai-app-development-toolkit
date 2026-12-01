@@ -28,6 +28,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { esc, planGaps, dataWritingPages, pageTitleOf, adjustmentsSection } from "./designspec.mjs";
+import { designerBindingsSection, processRepointSection } from "./manual-handover.mjs";
 import { readStandChanges, standChangeReasons, standChangesSection, addOnTarget, userRefs, ADD_ON_ENTITY_RULES } from "./stand-changes.mjs";
 import { readDecisionLog, orchestratorDecisions, DECISION_HEADING, headingTitle, questionsAfterApproval, PLAN_QUESTION_BUILD_ONLY, approvedObjectWide, userAnswerIds } from "./directives.mjs";
 import { unreadableLedger, notBuiltOpenItems, assertedBoundaryRows, statusMark, ARTIFACT_REFS, notesMarker, notesMarkers, writesPage, readWorklogBrowserAnswer, browserAnswerOf,
@@ -1347,6 +1348,8 @@ export function renderFinalReport({ result, verifyRes, set, dir, built = null, r
     ...(browser.length ? ["", ...browser] : []),
     ...(standData.length ? ["", ...standData] : []),
     ...standChangesSection(standChanges, { unread: worklogRead.unread }),
+    ...processRepointSection(result?.processPage, verifyRes?.rows, pageName),
+    ...designerBindingsSection(built, pageName),
     ...(machineOpen.length ? ["", ...machineOpen] : []),
     "", ...tasksSection(tasks, perTask, pageName, machineOpen.length ? ++sec : sec),
     "", ...detailsSection(tasks, perTask, pageName, sec + 1),

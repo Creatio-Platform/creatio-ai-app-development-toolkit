@@ -20,6 +20,8 @@ const KINDS = new Map([
   ["restart", { label: "Restart", one: "restart", many: "restarts" }],
   ["import", { label: "Schema import", one: "schema import", many: "schema imports" }],
   ["schema", { label: "Schema outside the plan's pages", one: "schema outside the plan's pages", many: "schemas outside the plan's pages" }],
+  ["section", { label: "Section registration", one: "section registration row", many: "section registration rows" }],
+  ["binding", { label: "Data binding", one: "data binding", many: "data bindings" }],
   ["add-on", { label: "Add-on", one: "add-on", many: "add-ons" }],
   ["other", { label: "Other — kind not recognised", one: "other line", many: "other lines" }],
 ]);
@@ -52,18 +54,24 @@ export function parseStandChange(value) {
 }
 // A `schema` line about a schema the run did not create: every one not marked `(new, …)`, so a line that leaves the
 // mark out is held to a decision like an `existing` one rather than passing unclassified.
-// The mark is read only from the parenthesised group right after the schema name (`<schema> (new, <package>)`), so
-// a `(new …)` in the description of the change cannot mark the schema new.
-function schemaMark(c) {
-  const space = c.what.indexOf(" ");
-  const after = space < 0 ? "" : c.what.slice(space + 1).trimStart();
-  if (!after.startsWith("(")) return null;
-  const close = after.indexOf(")");
-  const group = after.slice(1, close < 0 ? undefined : close).trim();
-  if (/^new\b/i.test(group)) return "new";
-  return /^existing\b/i.test(group) ? "existing" : null;
+// The kinds whose line names a thing the run may not own — a schema, a section-registration row, a data binding — with
+// `(new|existing, <package>)` right after its name (a section row's name is its table and its code or id).
+const OWNED_KINDS = new Set(["schema", "section", "binding"]);
+// The mark and the package are read only from the first parenthesised group of the line, which follows the name, so a
+// `(new …)` in the description of the change cannot mark the thing new. `{ mark: "new" | "existing" | null, pkg }`.
+function targetMark(c) {
+  const open = c.what.indexOf("(");
+  const before = open < 0 ? "" : c.what.slice(0, open);
+  if (open < 0 || before.includes(" — ")) return { mark: null, pkg: null };
+  const close = c.what.indexOf(")", open);
+  const [first, ...rest] = c.what.slice(open + 1, close < 0 ? undefined : close).split(",");
+  const word = first.trim().toLowerCase();
+  const mark = ["new", "existing"].includes(word) ? word : null;
+  return { mark, pkg: rest.join(",").trim() || null };
 }
-export const isExistingSchema = (c) => c.kind === "schema" && schemaMark(c) !== "new";
+// A line about something the run did not create: every owned-kind line not marked `(new, …)`, so a line that leaves
+// the mark out is held to a decision like an `existing` one rather than passing unclassified.
+const isExistingTarget = (c) => OWNED_KINDS.has(c.kind) && targetMark(c).mark !== "new";
 // The mode an `import` line names in parentheses, or null.
 function importMode(c) {
   const open = c.what.indexOf("(");
@@ -107,30 +115,34 @@ export function readStandChanges(tasks, worklog = "", recordedRefs = () => []) {
 // The user's own answers a change cites.
 export const userRefs = (c) => c.refs.filter((d) => d.user);
 // The writes to a schema the run did not create that cite no answer of the user's.
-const undecidedExisting = (changes) => changes.filter((c) => isExistingSchema(c) && !userRefs(c).length);
+const undecidedExisting = (changes) => changes.filter((c) => isExistingTarget(c) && !userRefs(c).length);
 
 // The blocking verdict reason: a write to a schema the run did not create stands only on the user's recorded answer.
 export function standChangeReasons(changes) {
   const open = undecidedExisting(changes);
-  return open.length ? [`${plural(open.length, "write")} to an existing schema the run did not create, without the user's recorded decision`
+  return open.length ? [`${plural(open.length, "write")} to an existing schema, section record or binding the run did not create, without the user's recorded decision`
     + " — see Stand and configuration changes"] : [];
 }
 
 const decisionCell = (c) => {
   const cited = c.refs.map((d) => `**${cell(d.ref)}** — ${cell(d.title)}${d.user ? "" : " (not the user's answer)"}`);
-  if (isExistingSchema(c) && !userRefs(c).length) cited.push("⛔ no decision of the user's");
+  if (isExistingTarget(c) && !userRefs(c).length) cited.push("⛔ no decision of the user's");
   return cited.length ? cited.join("<br>") : "no decision";
 };
 const changeCell = (c) => {
   if (c.kind === "import" && !importMode(c)) return `${cell(c.what)} — ⚠ mode not recorded`;
-  if (c.kind === "schema" && !schemaMark(c)) return `${cell(c.what)} — ⚠ not marked new or existing, read as existing`;
+  if (!OWNED_KINDS.has(c.kind)) return cell(c.what);
+  const { mark, pkg } = targetMark(c);
+  if (!mark) return `${cell(c.what)} — ⚠ not marked new or existing, read as existing`;
+  if (!pkg) return `${cell(c.what)} — ⚠ package not recorded`;
   return cell(c.what);
 };
 // The result's section. Always present: a run that recorded nothing says so, and says what that does not prove.
 export function standChangesSection(changes, { unread = null } = {}) {
   const L = ["", `## Stand and configuration changes (${changes.length})`, "",
-    "Every package install or update, compile, restart and schema import of this run, and every schema or add-on it"
-      + " wrote outside the pages the plan builds, as the task notes (`Stand change (row N):`) and `worklog.md`"
+    "Every package install or update, compile, restart and schema import of this run, and every schema, section"
+      + " registration row, data binding or add-on it wrote outside the pages the plan builds, with the package each"
+      + " lives in, as the task notes (`Stand change (row N):`) and `worklog.md`"
       + " (`Stand change:`) record them. A change made without its line is not listed here."];
   if (unread) L.push("", `\`worklog.md\` was not read (${cell(unread)}), so the changes recorded there are not listed; only the task notes were read.`);
   if (!changes.length) {
@@ -143,7 +155,7 @@ export function standChangesSection(changes, { unread = null } = {}) {
   const counts = [...tally].map(([k, n]) => plural(n, KINDS.get(k).one, KINDS.get(k).many));
   const blocked = undecidedExisting(changes).length;
   L.push("", counts.join(" · ") + ".");
-  if (blocked) L.push("", `**${plural(blocked, "write")} to an existing schema the run did not create, without the user's recorded decision** — a page`
+  if (blocked) L.push("", `**${plural(blocked, "write")} to an existing schema, section record or binding the run did not create, without the user's recorded decision** — a page`
     + " or process of the customer's that uses it changes too. Ask the user, record the answer, or undo the write.");
   L.push("", "| # | Kind | Change | Recorded in | Decision |", "| --- | --- | --- | --- | --- |");
   sorted.forEach((c, i) => L.push(`| ${i + 1} | ${KINDS.get(c.kind).label} | ${changeCell(c)} | ${c.where} | ${decisionCell(c)} |`));

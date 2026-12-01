@@ -344,10 +344,12 @@ context. The properties that decide its behaviour are stated in full in `tasks.m
   `worklog.md` names its page key (`addModeChecks` in `tasks.mjs` reads it on every sync and writes the consent into
   the file), and the result report lists every `Stand data changed:` line of `worklog.md` and every
   `Stand data changed (row N):` marker of the task notes. Changes to the stand's configuration — package installs,
-  compiles, restarts, schema imports, schemas and add-ons outside the plan's pages — are `Stand change:` lines and
+  compiles, restarts, schema imports, section-registration rows, data bindings, schemas and add-ons outside the
+  plan's pages — are `Stand change:` lines and
   `Stand change (row N):` markers read by `stand-changes.mjs`; the result lists them under *Stand and configuration
   changes*, an add-on line joins *Object-wide changes*, and an `existing` schema line without a decision is a
-  blocking verdict reason.
+  blocking verdict reason. `manual-handover.mjs` adds what is left to a person by hand: every Designer-fragile
+  read-only binding of a built page, and a re-point recipe for every process step the run did not re-point.
 
 - **The task FILE is the record; `index.md` is DERIVED.** The index is regenerated from the files on every run and
   carries no fact of its own, so a write killed halfway costs one task's file rather than the run's state. Editing

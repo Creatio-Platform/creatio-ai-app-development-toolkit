@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 import { renderFinalReport } from "../../skills/classic-to-freedom-migration/engine/report.mjs";
 import { parseStandChange, readStandChanges, addOnTarget, STAND_CHANGE_MARKER } from "../../skills/classic-to-freedom-migration/engine/stand-changes.mjs";
 import { notesMarkers } from "../../skills/classic-to-freedom-migration/engine/tasks.mjs";
+import { conventionsTaskLines } from "../../skills/classic-to-freedom-migration/engine/conventions.mjs";
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 const SKILL = path.join(DIR, "..", "..", "skills", "classic-to-freedom-migration");
@@ -81,7 +82,7 @@ export function runStandChangesChecks({ check, tmp, RUN }) {
   fs.writeFileSync(path.join(base, "worklog.md"), WORKLOG);
   const report = (tasks, verifyRes = null, built = null) => renderFinalReport({ result: RUN, verifyRes: verifyRes ?? { rows: [] },
     set: { planVersion: RUN.planVersion, tasks }, dir, built: built ?? {}, repair: null });
-  const blockingReason = (n) => `${n} write${n === 1 ? "" : "s"} to an existing schema the run did not create, without the user's recorded decision`
+  const blockingReason = (n) => `${n} write${n === 1 ? "" : "s"} to an existing schema, section record or binding the run did not create, without the user's recorded decision`
     + " — see Stand and configuration changes";
 
   const rerun = report(RERUN_TASKS);
@@ -110,7 +111,7 @@ export function runStandChangesChecks({ check, tmp, RUN }) {
   check("stand changes (AC-2): the four writes to the shared constants module with no decision are a blocking reason — the verdict reads ⛔ and names them",
     () => rerun.verdictColour === "red" && rerun.complete === false
       && rerun.reasons.includes(blockingReason(4))
-      && /\*\*4 writes to an existing schema the run did not create, without the user's recorded decision\*\*/.test(section),
+      && /\*\*4 writes to an existing schema, section record or binding the run did not create, without the user's recorded decision\*\*/.test(section),
     () => rerun.reasons);
   check("stand changes (AC-3): the RelatedPage add-on the corrective task wrote is an object-wide change, approved by the user's answer it cites",
     () => /RelatedPage UsrLimit → UsrLimit_FormPage.*\| written by a task, not in the plan \| \*\*D19\*\* — The limits list opens/.test(objectWideOf(rerun.markdown)),
@@ -257,11 +258,81 @@ export function runStandChangesChecks({ check, tmp, RUN }) {
       && addOnTarget(parseStandChange("add-on: entity rule UsrItem")).entity === "UsrItem"
       && addOnTarget(parseStandChange("add-on: entity of some kind")) === null);
 
+  // The second half of the rerun: the section record re-pointed with two bindings, the four constants-module writes, the
+  // read-only bindings of the built page and a process step the user declined to re-point.
+  const SECTION_LINES = [
+    "- Stand change (row 1): section: SysModule bf1c161f (existing, UsrWorkSubscription) — UsrSubscription_ListPage / UsrSubscription_FormPage → UsrSubscriptionListPage / UsrSubscriptionFormPage — no decision",
+    "- Stand change (row 2): binding: SysModule_Subscription_New (new, UsrWork) — SysModule bf1c161f — no decision",
+    "- Stand change (row 3): binding: SysModuleEntity_Subscription_New (new, UsrWork) — SysModuleEntity 7a42bf0d, also bound by UsrWorkSubscription — no decision",
+  ].join("\n");
+  const processInfo = { pageName: "UsrDeliveryReportPage", parameters: ["AccountReport", "RequestReport", "OrderReport"],
+    buttons: [{ classic: "SaveButton", freedom: "SaveButton", behaviour: "complete-save", tag: null },
+      { classic: "CancelButton", freedom: "UsrCancelButton", behaviour: "complete-no-save", tag: "Cancel" },
+      { classic: "CloseButton", freedom: "CloseButton", behaviour: "close-open", tag: "ClosePage" }],
+    stepsResolved: true, steps: [
+      { process: "UsrDeliveryReportProcess", element: "DeliveryReportPage", caption: "Delivery report", consent: "declined", resultBranches: false, activeVersion: null, parameters: [] },
+      { process: "UsrOrderProcess", element: "ReportPage", caption: null, consent: "approved", resultBranches: false, activeVersion: "4",
+        parameters: [{ page: "OrderReport", process: "Order" }, { page: "AccountReport", process: "Account" }] },
+      { process: "UsrBranchProcess", element: "ReportPage", caption: null, consent: "approved", resultBranches: true, activeVersion: "2", parameters: [] },
+      { process: "UsrDoneProcess", element: "ReportPage", caption: null, consent: "approved", resultBranches: false, activeVersion: "1", parameters: [] }] };
+  const verifyRows = [
+    { n: 1, pageKey: "main", deliverable: "[process step] `UsrOrderProcess` / `ReportPage` — re-point the Pre-configured page element to the Freedom page", outcome: "unverified", kind: "machine", status: "⚠ verify" },
+    { n: 2, pageKey: "main", deliverable: "[process step] `UsrDoneProcess` / `ReportPage` — re-point the Pre-configured page element to the Freedom page", outcome: "ok", kind: "machine", status: "✅ Done" }];
+  const builtPages = { pages: { main: { schemaName: "UsrDeliveryReportFormPage", viewConfig: [
+    { operation: "merge", name: "AccountReport", values: { readonly: "$IsLocked" } },
+    { name: "OrderReport", readonly: "$CanEdit | crt.InvertBooleanValue" },
+    { name: "RequestReport", readonly: true }] } } };
+  const golden = renderFinalReport({ result: { ...RUN, processPage: processInfo }, verifyRes: { rows: verifyRows },
+    set: { planVersion: RUN.planVersion, tasks: [task("t-section", "section", SECTION_LINES), ...RERUN_TASKS.slice(1, 5)] }, dir, built: builtPages, repair: null });
+  const goldenStand = sectionOf(golden.markdown);
+  check("stand changes (AC-5, golden): the section record re-point and its two bindings are listed with their package, beside the four constants-module writes",
+    () => rowsOfKind(goldenStand, "Section registration").length === 1
+      && /SysModule bf1c161f \(existing, UsrWorkSubscription\).*\| ⛔ no decision of the user's \|/.test(goldenStand)
+      && rowsOfKind(goldenStand, "Data binding").length === 2
+      && /SysModule_Subscription_New \(new, UsrWork\).*\| no decision \|/.test(goldenStand)
+      && rowsOfKind(goldenStand, "Schema outside the plan's pages").filter((l) => l.includes("UsrJsConstants (existing, UsrWork)")).length === 4
+      && golden.reasons.includes(blockingReason(5)),
+    () => goldenStand);
+  const noPackage = report([task("t-b", "main", "- Stand change (row 1): binding: UsrBinding (new) — 2 rows — no decision")]);
+  check("stand changes (AC-5): a section row or binding whose line names no package is flagged",
+    () => /UsrBinding \(new\) — 2 rows — ⚠ package not recorded \|/.test(sectionOf(noPackage.markdown)),
+    () => sectionOf(noPackage.markdown));
+  const designer = sectionAt(golden.markdown, "Manual checks after a Designer edit");
+  check("stand changes (AC-7, golden): every Designer-fragile read-only binding of a built page is listed in the manual checks, and a fixed `readonly: true` is not",
+    () => /^## Manual checks after a Designer edit \(2\)$/m.test(designer)
+      && /`UsrDeliveryReportFormPage`: `AccountReport` read-only while `\$IsLocked`; `OrderReport` read-only while `\$CanEdit \| crt\.InvertBooleanValue`/.test(designer)
+      && !/RequestReport/.test(designer),
+    () => designer);
+  const repoint = sectionAt(golden.markdown, "Process steps to re-point by hand");
+  check("stand changes (AC-8, golden): a declined process-step re-point gets a complete recipe — process, active version, step, new page, parameter mapping, completing buttons",
+    () => /^## Process steps to re-point by hand \(3\)$/m.test(repoint)
+      && /### `UsrDeliveryReportProcess` \/ `DeliveryReportPage` \(Delivery report\) — the user declined the re-point/.test(repoint)
+      && /from its ACTIVE version \(read it with `describe-business-process`\)/.test(repoint)
+      && /replace the Classic page with `UsrDeliveryReportFormPage`/.test(repoint)
+      && /⚠ the mapping was not recorded.*\n.*page parameter `AccountReport` ← \?/.test(repoint)
+      && /`SaveButton` completes the step, validate true/.test(repoint) && /`UsrCancelButton` completes the step, validate false/.test(repoint)
+      && !/`CloseButton` completes/.test(repoint),
+    () => repoint);
+  check("stand changes (AC-8): a step whose re-point did not verify gets its recorded version and mapping; a branching step maps each Classic tag; a verified step gets no recipe",
+    () => /### `UsrOrderProcess` \/ `ReportPage` — the re-point did not verify on the stand/.test(repoint)
+      && /from its active version \(4\)/.test(repoint) && /page parameter `OrderReport` ← process parameter `Order`/.test(repoint)
+      && /### `UsrBranchProcess` \/ `ReportPage` — the process branches on this step's result/.test(repoint)
+      && /Classic tag `Cancel` → Freedom button `UsrCancelButton`/.test(repoint)
+      && !/UsrDoneProcess/.test(repoint),
+    () => repoint);
+  const quietProcess = renderFinalReport({ result: { ...RUN, processPage: { ...processInfo, steps: [processInfo.steps[3]] } },
+    verifyRes: { rows: verifyRows }, set: { planVersion: RUN.planVersion, tasks: [] }, dir, built: {}, repair: null });
+  check("stand changes (AC-7, AC-8): with every step re-pointed and no read-only binding, neither section is written",
+    () => !/Process steps to re-point by hand/.test(quietProcess.markdown) && !/Manual checks after a Designer edit/.test(quietProcess.markdown));
+  check("stand changes (AC-6): the build rule for an id the constants module lacks — ask, or add it to the run's own module — reaches every build task",
+    () => /An id the module does not hold is NOT added to it.*Ask \(`Decision needed`\), or add the id to a module this run created/
+      .test(conventionsTaskLines({ requestPrefix: "ab", validatorPrefix: "ab", converterPrefix: "ab", helperModules: [], constantsModules: ["AbConstants"] }, String).join("\n")));
+
   const contract = [path.join(SKILL, "engine", "tasks.mjs"), path.join(SKILL, "references", "build-task-execution.md"),
     path.join(SKILL, "references", "orchestrate-build.md")].map((f) => fs.readFileSync(f, "utf8"));
   check("stand changes: the build-task contract, the build-task reference and the orchestrator reference state the `Stand change` line and its kinds",
     () => /Stand change \(row N\): <kind>: <what> — D<N>/.test(contract[0])
-      && ["package", "compile", "restart", "import", "schema", "add-on"].every((k) => contract[0].includes(`\`${k}\``))
+      && ["package", "compile", "restart", "import", "schema", "section", "binding", "add-on"].every((k) => contract[0].includes(`\`${k}\``))
       && /Stand change \(row N\)/.test(contract[1]) && /`Stand change:/.test(contract[2]));
   fs.rmSync(base, { recursive: true, force: true });
 }
