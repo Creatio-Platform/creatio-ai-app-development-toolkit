@@ -398,10 +398,14 @@ const statesClassicFact = (f) => STATES_CLASSIC_FACT.test(f?.asked || "");
 // only on the user's own answer, stating a Classic fact with its source (a missing source is `premiseIssues`'), naming
 // other entries whose questions stated one — anything less is a provenance issue and supersedes nothing. One answer may
 // re-ask several questions (`Re-asks: D39, D47`).
-const recordsById = (records) => new Map((records || []).map((r) => [r.id, r]));
+// A re-ask names an EARLIER entry: the question is asked again after its answer, so a target at or after the re-ask in
+// the log (itself, a later entry, a cycle) supersedes nothing — otherwise two entries re-asking each other would close
+// both premises without a judge's ruling on either.
+const recordsById = (records) => new Map((records || []).map((r, at) => [r.id, { ...r, at }]));
 function reAskTargetProblem(r, target, byId) {
-  const unresolved = target === r.id ? "is the entry itself" : decisionRefProblem(target, { decisions: byId });
+  const unresolved = decisionRefProblem(target, { decisions: byId });
   if (unresolved) return `\`Re-asks:\` names \`${target}\`, which ${unresolved}`;
+  if (byId.get(target).at >= byId.get(r.id).at) return `\`Re-asks:\` names \`${target}\`, which is not an earlier entry — a re-ask follows the question it asks again`;
   return statesClassicFact(byId.get(target).fields) ? null
     : `\`Re-asks:\` names \`${target}\`, whose question states no Classic fact — there is no premise to supersede`;
 }

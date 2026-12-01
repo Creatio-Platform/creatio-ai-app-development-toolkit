@@ -1090,9 +1090,19 @@ const EXISTENCE_CHECK = /^[\s*>+-]*existence check\b/i;
 const NOT_A_FEATURE = /\b(?:metadata|classname|tooling|debug)\b/i;
 // The text names a plan row or Classic, or opens with a drop label: it is about a Classic feature.
 const namesPlanFeature = (s) => ROW_REF.test(s) || DROP_LABEL.test(s) || /\bclassic\b/i.test(s);
+// A clause that opens with a pronoun ("It was dropped …") speaks of the clause before it, so the two are read as one.
+const BACK_REFERENCE = /^(?:it|this|that|they|these|those)\b/i;
+function clausesOf(entry) {
+  const out = [];
+  for (const c of entry.split(/[.;]\s/)) {
+    if (out.length && BACK_REFERENCE.test(c.trim())) out[out.length - 1] += ". " + c;
+    else out.push(c);
+  }
+  return out;
+}
 // Every clause that carries a drop word speaks of metadata or tooling and is not about a Classic feature.
 function dropsOnlyTooling(entry) {
-  const clauses = entry.split(/[.;]\s/).filter((c) => DROP_WORDS.test(c));
+  const clauses = clausesOf(entry).filter((c) => DROP_WORDS.test(c));
   return clauses.length > 0 && clauses.every((c) => NOT_A_FEATURE.test(c) && !namesPlanFeature(c));
 }
 // A wrapped line is indented and opens no bullet, numbered item, quote or heading of its own.

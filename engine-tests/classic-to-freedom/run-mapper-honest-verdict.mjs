@@ -74,7 +74,8 @@ export function runHonestVerdictChecks({ check, runMigration, CLEAN_SEED, FULL_S
     orchestrator: records.map((r) => (r.id === "D7" ? { ...r, fields: { ...r.fields, decidedBy: "orchestrator" } } : r)),
     unknown: invalid("- Re-asks: D3", "- Re-asks: D99"),
     self: invalid("- Re-asks: D3", "- Re-asks: D7"),
-    noFact: invalid("- Re-asks: D3", "- Re-asks: D19"),
+    noFact: parseDecisionRecords(DECISIONS.replace("- Re-asks: D3", "- Re-asks: D2")
+      .replace("# Decisions\n", "# Decisions\n\n## D2 — Refresh button\n- Kind: answer\n- Decided by: user\n- Asked: Keep the Refresh button?\n- Quote: \"keep\"\n")),
     uncorrected: invalid("Correction of D3: in Classic \"Edit selected records\" exists only on the product history list (OrderLimitDetail removes it from the limits list). Still not ported?", "Still not ported?"),
   };
   const problems = Object.fromEntries(Object.entries(cases).map(([k, recs]) => [k, provenanceIssues(recs).filter((x) => x.key === "D7").map((x) => x.problem)]));
@@ -83,8 +84,17 @@ export function runHonestVerdictChecks({ check, runMigration, CLEAN_SEED, FULL_S
     () => Object.values(problems).every((p) => p.some((x) => /Re-asks:|re-ask corrects a Classic fact/.test(x)))
       && Object.values(supersededBy).every((x) => x === null)
       && /user's own answer/.test(problems.orchestrator.join()) && /`D99`, which does not resolve/.test(problems.unknown.join())
-      && /`D7`, which is the entry itself/.test(problems.self.join()) && /`D19`, whose question states no Classic fact/.test(problems.noFact.join()),
+      && /`D7`, which is not an earlier entry/.test(problems.self.join()) && /`D2`, whose question states no Classic fact/.test(problems.noFact.join()),
     () => ({ problems, supersededBy }));
+  const mutualText = DECISIONS.replace("- Classic source: OrderPage details ProductHistoryDetail, OrderLimitDetail (plan ⚠ Confirm [detail-feature])\n",
+    "- Classic source: OrderPage details ProductHistoryDetail, OrderLimitDetail (plan ⚠ Confirm [detail-feature])\n- Re-asks: D7\n");
+  const mutual = parseDecisionRecords(mutualText);
+  const mutualRows = premiseRows(mutualText, { ...JUDGE, "premise:D7": { convincing: false, why: "still wrong" } });
+  check("honest verdict (re-ask, anti-vacuity): of two entries that re-ask each other only the later one supersedes — the forward re-ask is a provenance issue, and the later premise is still held to its judge (ruled false, ❌ MISSING)",
+    () => premisesOf(mutual).find((p) => p.id === "D7")?.supersededBy === null
+      && provenanceIssues(mutual).some((x) => x.key === "D3" && /`D7`, which is not an earlier entry/.test(x.problem))
+      && rowOf(mutualRows, "D7")?.outcome === "missing" && rowOf(mutualRows, "D3")?.status === "✅ Superseded",
+    () => ({ premises: premisesOf(mutual), issues: provenanceIssues(mutual), rows: mutualRows.map((x) => [x.deliverable.slice(0, 20), x.status]) }));
   const both = parseDecisionRecords(DECISIONS.replace("- Re-asks: `D4`\n", "").replace("- Re-asks: D3", "- Re-asks: D3, `D4`"));
   check("honest verdict (re-ask): one answer that re-asks two questions (`Re-asks: D3, D4`) supersedes both premises",
     () => premisesOf(both).filter((p) => p.supersededBy === "D7").map((p) => p.id).join() === "D3,D4" && !provenanceIssues(both).length,
@@ -107,6 +117,7 @@ export function runHonestVerdictChecks({ check, runMigration, CLEAN_SEED, FULL_S
     "- Only designer metadata was dropped; the Classic row colours were dropped too.",
     "- Row 6: the metadata-driven Classic filter was dropped.",
     "- Dropped: the Account metadata field.",
+    "- Row 5: the Classic print preview. It was dropped as debug tooling.",
     "- Searched the package; the Classic print button has no Freedom counterpart, so nothing was duplicated.",
   ];
   check("honest verdict (drops, anti-vacuity): a drop of a Classic feature is still flagged — beside an existence check or a metadata clause, when the dropped feature's clause names metadata beside Classic, a row or a drop label, and in a no-equivalent claim not labelled as an existence check",
