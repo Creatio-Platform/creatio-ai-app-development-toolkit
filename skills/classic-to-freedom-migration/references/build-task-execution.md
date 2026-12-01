@@ -46,6 +46,10 @@ its `## Deliverables` table is where you say what happened to each one. Nothing 
    `Closed by` cell says evidence + judge, or it is a confirm-on-stand row), `Check on stand (row N): <what to
    open → what is expected>`. Without the first the report can only tell the user "the agent did not state the
    question"; without the second the user is sent to your notes to find the check.
+   **A row you built that `--verify` still reads ⚠** (a localized caption it cannot match, a related list it
+   cannot find by name) gets `Verifier gap (row N): <what the engine cannot read, and why>` beside its
+   `Check on stand (row N)` line. The run then reads ◐ PARTIAL over that row instead of ⛔ NOT COMPLETE, and a
+   person checks it. Never write it for a row you did not build: on a ❌ MISSING row it is ignored and named.
    **A `Handler — …` row ported under another name gets a third line:** `Ported as (row N): <symbol>` — the
    request type the page sends (`usr.SetCanEditRequest`), the page function a handler calls, or
    `Module.function` from a module the page lists in its `define()` deps, or from a module one of those modules

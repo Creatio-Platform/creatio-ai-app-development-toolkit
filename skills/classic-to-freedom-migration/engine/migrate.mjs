@@ -85,7 +85,7 @@ import { syncTaskDir, syncRepairDir, freezeSplit, startTask, addTasks, DECL_SHAP
 import { parseSplit, SPLIT_FILE, SPLIT_SHAPE } from "./split.mjs";
 import { readPlan, renderReadPlan, writeReadIndex, ensureRecordFiles, recordFilesWarning, READS_DIR as READS_DIR_NAME } from "./reads.mjs";
 import { assembleBuilt, writeBuilt, problemLines, problemBanner, BUILT_FILE, VERIFY_FILE, REPORT_FILE, GUID_RE } from "./assemble.mjs";
-import { renderFinalReport, readDecisions, readDecisionTexts, unexercisedNote, browserAnswerUnreadNote } from "./report.mjs";
+import { renderFinalReport, readDecisions, readDecisionTexts, unexercisedNote, partialNote, ledgerBlocksExit, browserAnswerUnreadNote } from "./report.mjs";
 import { conventionFacts, recordIdsUsed } from "./conventions.mjs";
 import { processTemplateOf, processTemplateOfManifest, recordProcessTemplate, processPageInfo, processButtonMap, withEditableLists } from "./process-page.mjs";
 import { launchedProcessesInfo } from "./launched-processes.mjs";
@@ -5121,7 +5121,11 @@ function defaultOutFile(fromDir, tasksMode) {
   return path.join(fromDir, tasksMode ? REPORT_FILE : VERIFY_FILE);
 }
 
-function outFileNote(label, outFile, notReady, verifyMode) {
+function outFileNote(label, outFile, notReady, verifyMode, partial = false) {
+  if (!notReady && partial) {
+    return `migrate.mjs: wrote ${label} to ${outFile} — its verdict is ◐ PARTIAL: nothing blocks the run, and what is left is a person's check, listed under Open items. PRESENT IT VERBATIM and never call the run complete.
+`;
+  }
   if (!notReady) return `migrate.mjs: wrote ${label} to ${outFile} — present that file verbatim.\n`;
   if (label === "migration result report") {
     return `migrate.mjs: wrote ${label} to ${outFile} — its verdict is NOT COMPLETE, and the reasons are its first line: PRESENT IT VERBATIM (sections 1-3 name what needs a decision, what the agent closed as a boundary, and what the machine could not confirm). Do not hand-write a status summary of your own, and do not present \`build-tasks/index.md\` — the report carries the OPEN machine rows and the confirmed counts; a plain --verify with no --tasks prints the full row-level table.\n`;
@@ -5189,7 +5193,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   let readProblems = [];                      // `--verify --from`: the reads that could not be opened
   let builtWritten = null;                    // …and where the composed payload was written
   let finalReport = null;                     // `--verify --tasks`: the migration result report
-  let ledgerIncomplete = false;               // …and whether its verdict is NOT COMPLETE (exit 2 like the other gates)
+  let ledgerIncomplete = false;               // …and whether its verdict is NOT COMPLETE (exit 2 like the other gates; ◐ PARTIAL exits 0)
   let splitText = null;                       // the `--split` file's bytes, frozen into the folder once it resolves
   const verifyMode = argv.includes("--verify"); // VERIFY the built page against expected deliverables (needs --built)
   // `--built <file>`: the per-page map of clio `get-page`'s `bundle.viewConfig` (the MERGED page). NOT
@@ -5669,7 +5673,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       // The report REPLACES the table as the artifact, so the unread-file banner has to be carried onto it too —
       // prepending it to the table alone loses it on exactly the command an orchestrated run is told to use.
       output = [...problemBanner(readProblems), finalReport.markdown].join("\n") + "\n";
-      ledgerIncomplete = !finalReport.complete;
+      ledgerIncomplete = ledgerBlocksExit(finalReport);
     }
   }
   else output = JSON.stringify(result, null, 2) + "\n";
@@ -5718,7 +5722,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     // engine WRITES the artifact (Smell #2): the agent presents this file verbatim instead of hand-pasting stdout.
     try { fs.writeFileSync(outFile, planMode ? withCarriedAdjustments(output, readTextOr(outFile)) : output); }
     catch (e) { fail(`cannot write --out '${outFile}': ${e.message}`); }
-    process.stdout.write(outFileNote(label, outFile, notReady, verifyMode));
+    process.stdout.write(outFileNote(label, outFile, notReady, verifyMode, !!finalReport?.partial));
   } else {
     process.stdout.write(output);
   }
@@ -5804,7 +5808,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   // rows; this line fires for what they do not cover (tasks still todo / in-progress / partial) and names the
   // report as the place to read it, so an orchestrator reading stderr alone cannot mistake a green table for a
   // finished run.
-  if (finalReport && !finalReport.complete) {
+  if (finalReport && ledgerIncomplete) {
     const t = finalReport.counts.tasks;
     const naPart = t.na ? ` / ${t.na} not-applicable` : "";
     const blockedPart = t.blocked ? ` / ${t.blocked} blocked` : "";
@@ -5813,6 +5817,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       + `${blockedPart} of ${t.total}. The migration result report (stdout, or the --out file) is the record — present it, not a summary.\n`);
   }
   process.stderr.write(unexercisedNote(finalReport));
+  process.stderr.write(partialNote(finalReport));
   process.stderr.write(browserAnswerUnreadNote(finalReport));
   if (planMode && result.planMetaMissing?.length) process.stderr.write("migrate.mjs: ⛔ PLAN INCOMPLETE — required planMeta unfilled: " + result.planMetaMissing.join(", ") + ". Add to manifest.planMeta and re-run.\n");
   if (planMode && result.signalsMissing?.length) process.stderr.write("migrate.mjs: ⛔ PLAN INCOMPLETE — on-stand signals not resolved: " + result.signalsMissing.join(", ") + ". Run the on-stand check for each key listed above and add its answer to manifest.signals; the ⛔ banner in the --plan output states the exact query and the required fields per key (some carry more than resolved/present). Then re-run.\n");

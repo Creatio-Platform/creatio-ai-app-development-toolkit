@@ -516,7 +516,7 @@ Report what passed, what could not run, and what stays risky (missing runtime, p
 `node engine/migrate.mjs <manifest> --verify --from <migration-folder> --tasks <migration-folder>/build-tasks`.
 The payload is COMPOSED from the files step 7.4's `--reads` named — you do not write it — and the report lands in
 `<migration-folder>/migration-result.md` without an explicit `--out`. **Present that file verbatim as your final
-report.** Do not present `build-tasks/index.md` or the bare table in its place, and never a summary of your own.
+report**, never `build-tasks/index.md`, the table or a summary. ◐ PARTIAL exits 0: never call it complete.
 What the report holds, the gate's other verdicts (the exit-2 dictionary), the three non-negotiables and the
 payload shape are in `./references/orchestrate-build.md` → *Step 8 — the driver's side*; what a builder owes the
 close report (the Plan-vs-Done rows, per-AC evidence, gate-toggle safety, the `Quality gates` rows) is in

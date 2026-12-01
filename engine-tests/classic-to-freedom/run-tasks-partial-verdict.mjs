@@ -1,0 +1,169 @@
+// ◐ PARTIAL: the verdict of a run where nothing blocks and what is left is a person's check. Each verdict reason is
+// blocking (a real miss or an unanswered question: ⛔ NOT COMPLETE, exit 2) or non-blocking (a design pass waiting
+// for a browser check, a row the build agent marked as a verifier gap, a task open only for those: ◐ PARTIAL, exit 0).
+// Anything not explicitly non-blocking stays blocking. 🟠, 🟡 and 🟢 keep their rules.
+// Imported and run by `run-tasks.mjs`, which hands it its `check`, `tmp` and the gate-clean `RUN`.
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { renderFinalReport, partialNote, unexercisedNote, ledgerBlocksExit } from "../../skills/classic-to-freedom-migration/engine/report.mjs";
+
+const DIR = path.dirname(fileURLToPath(import.meta.url));
+const SKILL = path.join(DIR, "..", "..", "skills", "classic-to-freedom-migration");
+
+const vrow = (n, deliverable, outcome, extra = {}) => ({ n, pageKey: "main", group: "Form", deliverable,
+  status: outcome === "ok" ? "✅ Done" : outcome === "missing" ? "❌ MISSING" : "⚠ verify", evidence: outcome, outcome,
+  kind: "machine", vkType: "fields", owner: "builder", ...extra });
+const built = (label, extra = {}) => ({ label, outcomeKind: "built", outcome: "built", outcomeReason: "", ...extra });
+const openRow = (label, extra = {}) => ({ label, outcome: "", outcomeReason: "", ...extra });
+const postponed = (label) => ({ label, outcomeKind: "postponed", outcome: "postponed — deferred, per decision (D19) → ENG-99999",
+  outcomeReason: "deferred, per decision (D19) → ENG-99999" });
+
+const RAN = "Design pass — the design pass RAN";
+const JUDGED = "Design pass — the design pass was INDEPENDENTLY JUDGED";
+const CAPTIONS = "Captions — culture texts per D22";
+const RELATED = "Related list — Contacts";
+const OK_COUNT = 121;
+
+// The ticket's run: 121 of 125 rows confirmed, the design pass waiting for the user's browser (2 rows), 2 rows the
+// verifier cannot read and the builder marked, 2 rows postponed by a decision.
+function verifyOf(extraRows = []) {
+  const rows = [];
+  for (let i = 1; i <= OK_COUNT; i++) rows.push(vrow(i, `Field ${i}`, "ok"));
+  rows.push(vrow(122, RAN, "unverified", { vkType: "evidence", owner: "verifier", deliverableId: "quality:ran" }),
+    vrow(123, JUDGED, "unverified", { vkType: "evidence", owner: "verifier", deliverableId: "quality:judged" }),
+    vrow(124, CAPTIONS, "unverified"), vrow(125, RELATED, "unverified"), ...extraRows);
+  return { rows, complete: false };
+}
+const GAP_NOTES = ["Browser checks: 1 — loads clean",
+  `- Verifier gap (row 2): the captions are localized, the engine matches ASCII only`,
+  `- Check on stand (row 2): open the page in Ukrainian → every caption is translated`,
+  `- Verifier gap (row 3): the related list is named after its detail, not the entity`,
+  `- Check on stand (row 3): open the Contacts tab → the related list shows the account's contacts`].join("\n");
+function tasksOf({ notes = GAP_NOTES, pageStatus = "in-progress", pageRows = null, extra = [] } = {}) {
+  return [
+    { id: "page-main", file: "page-main.md", group: "Page build", pageKey: "main", writesTo: "page:main", status: pageStatus,
+      origin: "engine", dispatched: "yes", agentNonce: "tok-1", notes,
+      rows: pageRows || [built("Field 1"), built(CAPTIONS), built(RELATED), openRow(RAN, { deliverableId: "quality:ran" })] },
+    { id: "review-main", file: "review-main.md", group: "Quality gates", pageKey: "main", writesTo: "", status: "todo",
+      origin: "engine", dispatched: "no", notes: "", rows: [openRow(JUDGED, { deliverableId: "quality:judged" })] },
+    { id: "postpone", file: "postpone.md", group: "Business rules", pageKey: "main", status: "partial",
+      origin: "engine", dispatched: "yes", agentNonce: "tok-2", notes: "", rows: [postponed("Rule — `A`"), postponed("Rule — `B`")] },
+    ...extra,
+  ];
+}
+
+export function runPartialVerdictChecks({ check, tmp, RUN }) {
+  const base = tmp("partial-verdict");
+  const dir = path.join(base, "build-tasks");
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(base, "decisions.md"), "## D19 — defer to backlog\n\n## D22 — keep the Classic captions\n");
+  const report = (tasks, verifyRes = verifyOf()) => renderFinalReport({ result: RUN, verifyRes,
+    set: { planVersion: RUN.planVersion, tasks }, dir, built: {}, repair: null });
+  const verdictLine = (r) => r.markdown.split("\n").find((l) => l.startsWith("**Verdict:**")) || "";
+
+  const ticket = report(tasksOf());
+  check("◐ PARTIAL (AC-1): the ticket's run — 121/125 confirmed, the design pass waiting for a browser, 2 marked verifier gaps, 2 postponed rows — reads ◐ PARTIAL with the counts in the headline, not ⛔",
+    () => ticket.verdictColour === "partial" && ticket.partial === true && ticket.complete === false && ticket.reasons.length === 0
+      && /◐ \*\*PARTIAL\*\* — 121\/125 confirmed · 2 to check in a browser · 2 verifier gaps · 2 tasks waiting for that check · 2 postponed/.test(verdictLine(ticket))
+      && !/NOT COMPLETE|🟢|🟡/.test(verdictLine(ticket)),
+    () => ({ colour: ticket.verdictColour, reasons: ticket.reasons, nonBlocking: ticket.nonBlocking, line: verdictLine(ticket) }));
+  check("◐ PARTIAL (AC-1): exits 0 like 🟠, with a `◐ PARTIAL` stderr note that tells the agent never to call the run complete; the 🟠 note stays silent",
+    () => !ledgerBlocksExit(ticket) && /^migrate\.mjs: ◐ PARTIAL — .*never call this run complete/.test(partialNote(ticket))
+      && unexercisedNote(ticket) === "",
+    () => partialNote(ticket));
+  check("◐ PARTIAL (AC-7): Open items group what is left by what the reader does — Check manually (the design pass, each verifier gap with its Check on stand line) and Nothing to do (the postponed rows) — and no Decide group while nothing blocks",
+    () => /## Open items/.test(ticket.markdown) && /### Check manually \(4\)/.test(ticket.markdown)
+      && /verifier gap — the captions are localized.*Check on stand: open the page in Ukrainian/.test(ticket.markdown)
+      && /### Nothing to do — carried over \(2\)/.test(ticket.markdown) && /postponed per D19/.test(ticket.markdown)
+      && !/### Decide or fix/.test(ticket.markdown),
+    () => ticket.markdown.slice(ticket.markdown.indexOf("## Open items"), ticket.markdown.indexOf("## Summary")));
+
+  // AC-2: any blocking reason over the same run keeps it ⛔ and exit 2.
+  const missing = report(tasksOf(), verifyOf([vrow(126, "Field — Owner", "missing")]));
+  check("⛔ (AC-2): the ticket's run plus one ❌ MISSING plan item is NOT COMPLETE and exits 2 — the non-blocking items never soften a real miss, and they move under Check manually beside the Decide group",
+    () => missing.verdictColour === "red" && ledgerBlocksExit(missing) && partialNote(missing) === ""
+      && missing.reasons.some((r) => /MISSING from the built page/.test(r)) && /### Decide or fix — blocks the run/.test(missing.markdown)
+      && /### Check manually/.test(missing.markdown),
+    () => ({ colour: missing.verdictColour, reasons: missing.reasons }));
+  const blockedRow = { label: "Handler — `onSave`", outcomeKind: "not-built", outcome: "not-built — blocked", outcomeReason: "blocked", outcomeCause: "blocked" };
+  const nbRows = [built("Field 1"), built(CAPTIONS), built(RELATED), openRow(RAN, { deliverableId: "quality:ran" }), blockedRow];
+  const notBuilt = report(tasksOf({ pageStatus: "partial", pageRows: nbRows }));
+  const notBuiltOpen = report(tasksOf({ pageRows: nbRows }));
+  check("⛔ (AC-2): a plan item recorded NOT BUILT — blocked (a page exception, a failed save) keeps the run NOT COMPLETE, in a closed task and in one still in progress whose only blank row is the design pass",
+    () => notBuilt.verdictColour === "red" && notBuilt.reasons.some((r) => /recorded NOT BUILT \(\d+ needs? a decision · 1 blocked\)/.test(r))
+      && notBuiltOpen.verdictColour === "red" && notBuiltOpen.reasons.some((r) => /1 task not closed \(▶ in progress 1\)/.test(r)),
+    () => ({ closed: notBuilt.reasons, open: notBuiltOpen.reasons }));
+  const gated = renderFinalReport({ result: RUN, verifyRes: verifyOf(), set: { planVersion: RUN.planVersion, tasks: tasksOf() }, dir,
+    built: {}, repair: null, gates: { dispatchFailed: true } });
+  check("⛔ (AC-2): a failed dispatch gate keeps the run NOT COMPLETE however little else is open",
+    () => gated.verdictColour === "red" && gated.reasons.some((r) => /DISPATCH gate failed/.test(r)), () => gated.reasons);
+
+  // AC-3: the marker is honoured only on a ⚠ row that a person can check.
+  const onMissing = report(tasksOf(), { rows: verifyOf().rows.map((r) => (r.deliverable === CAPTIONS ? { ...r, outcome: "missing", status: "❌ MISSING" } : r)) });
+  check("⛔ (AC-3): a `Verifier gap` line on a ❌ MISSING row is not honoured — the row stays a miss and the report names the line",
+    () => onMissing.verdictColour === "red" && onMissing.reasons.some((r) => /`Verifier gap` line not honoured \(page-main\.md row 2: ❌ MISSING row\)/.test(r)),
+    () => onMissing.reasons);
+  const noCheck = report(tasksOf({ notes: GAP_NOTES.replace(/- Check on stand \(row 3\).*\n?/, "") }));
+  check("⛔ (AC-3): a `Verifier gap` line with no `Check on stand (row N)` line is not honoured — nobody could check the row, so it stays unconfirmed and blocking",
+    () => noCheck.verdictColour === "red" && noCheck.reasons.some((r) => /1 machine row not confirmed/.test(r))
+      && noCheck.reasons.some((r) => /row 3: no `Check on stand \(row N\)` line/.test(r)),
+    () => noCheck.reasons);
+  const unmarked = report(tasksOf({ notes: "Browser checks: 1 — loads clean" }));
+  check("⛔ (AC-3): with no marker at all the two unreadable rows are unconfirmed machine rows — never inferred from prose — and the run is NOT COMPLETE",
+    () => unmarked.verdictColour === "red" && unmarked.reasons.some((r) => /2 machine rows not confirmed/.test(r)),
+    () => unmarked.reasons);
+
+  // AC-4: a task open for anything but a person's check blocks.
+  const buildLeft = report(tasksOf({ pageRows: [built("Field 1"), built(CAPTIONS), built(RELATED), openRow(RAN, { deliverableId: "quality:ran" }),
+    openRow("Handler — `onSave`")] }));
+  check("⛔ (AC-4): a task with one open row that is not the design pass and not a marked gap is a task not closed — NOT COMPLETE",
+    () => buildLeft.verdictColour === "red" && buildLeft.reasons.some((r) => /1 task not closed \(▶ in progress 1\)/.test(r)),
+    () => buildLeft.reasons);
+  const blockedTask = report(tasksOf({ pageStatus: "blocked" }));
+  check("⛔ (AC-4): a task the build agent declared `blocked` blocks the run even when only the design pass is open",
+    () => blockedTask.verdictColour === "red" && blockedTask.reasons.some((r) => /task not closed \(⛔ blocked 1\)/.test(r)),
+    () => blockedTask.reasons);
+
+  // AC-5: the marker follows the row into its repair rounds and past the round cap.
+  const repair = (status) => ({ id: "repair-1", file: "repair-1.md", group: "Repair", kind: "repair", repairRound: 3, cause: "unverified:other",
+    pageKey: "main", writesTo: "page:main", status, origin: "engine", dispatched: "yes", agentNonce: "tok-r", notes: "", rows: [openRow(CAPTIONS)] });
+  const inRepair = report(tasksOf({ extra: [repair("todo")] }));
+  check("◐ (AC-5): a marked row whose repair round is open stays non-blocking — the round's task is open only for that row, and the run reads ◐ PARTIAL",
+    () => inRepair.verdictColour === "partial" && inRepair.counts.waitingTasks === 3,
+    () => ({ colour: inRepair.verdictColour, reasons: inRepair.reasons, nonBlocking: inRepair.nonBlocking }));
+  const parkedRound = { ...repair("done"), rows: [built(CAPTIONS)] };
+  const parked = report(tasksOf({ extra: [parkedRound] }));
+  check("◐ (AC-5): a marked row parked after the round cap is still a person's check, listed under Check manually",
+    () => parked.verdictColour === "partial" && /Captions — culture texts per D22: verifier gap/.test(parked.markdown),
+    () => parked.reasons);
+  const unmarkedRepair = report(tasksOf({ notes: GAP_NOTES.replace(/- Verifier gap \(row 2\).*\n/, ""), extra: [repair("todo")] }));
+  check("⛔ (AC-5): an unmarked row with a repair round (open or parked) stays blocking",
+    () => unmarkedRepair.verdictColour === "red" && unmarkedRepair.reasons.some((r) => /1 machine row not confirmed/.test(r)),
+    () => unmarkedRepair.reasons);
+
+  // AC-6: nothing open for a person keeps the old ladder.
+  const greenRows = { rows: Array.from({ length: 3 }, (_, i) => vrow(i + 1, `Field ${i + 1}`, "ok")) };
+  const closed = (extraTasks = [], notes = "Browser checks: 1 — loads clean") => report([{ id: "page-main", file: "page-main.md", group: "Page build",
+    pageKey: "main", writesTo: "page:main", status: "done", origin: "engine", dispatched: "yes", agentNonce: "tok-1", notes,
+    rows: [built("Field 1"), built("Field 2"), built("Field 3")] }, ...extraTasks], greenRows);
+  const green = closed();
+  const orange = closed([], "Browser checks: 0 — read-back only");
+  const yellow = closed([{ id: "postpone", file: "postpone.md", group: "Business rules", pageKey: "main", status: "partial", origin: "engine",
+    dispatched: "yes", agentNonce: "tok-2", notes: "", rows: [postponed("Rule — `A`")] }]);
+  check("🟢/🟠/🟡 (AC-6): a closed run keeps its colour — 🟢 with a browser check, 🟠 with none after the last save, 🟡 with only a postponed row; none of them reads ◐ or exits 2",
+    () => green.verdictColour === "green" && orange.verdictColour === "orange" && yellow.verdictColour === "yellow"
+      && [green, orange, yellow].every((r) => r.complete && !r.partial && !ledgerBlocksExit(r) && partialNote(r) === "")
+      && !/## Open items/.test(green.markdown) && !/## Open items/.test(orange.markdown) && /### Nothing to do — carried over \(1\)/.test(yellow.markdown),
+    () => ({ green: green.verdictColour, orange: orange.verdictColour, yellow: yellow.verdictColour }));
+
+  // AC-8: every place that tells the agent what to say about the verdict says PARTIAL, exit 0, never complete.
+  const read = (f) => fs.readFileSync(path.join(SKILL, f), "utf8");
+  const docs = { skill: read("SKILL.md"), orchestrate: read("references/orchestrate-build.md"), execution: read("references/build-task-execution.md") };
+  check("◐ PARTIAL (AC-8): SKILL.md and orchestrate-build.md name the ◐ PARTIAL verdict, its exit 0, and say never to call it complete; build-task-execution.md states the `Verifier gap (row N)` line",
+    () => /◐ PARTIAL/.test(docs.skill) && /never call it complete/i.test(docs.skill)
+      && /◐ PARTIAL/.test(docs.orchestrate) && /exits? 0/.test(docs.orchestrate) && /never call it complete/i.test(docs.orchestrate)
+      && /Verifier gap \(row N\)/.test(docs.execution),
+    () => Object.fromEntries(Object.entries(docs).map(([k, v]) => [k, /◐ PARTIAL/.test(v)])));
+  fs.rmSync(base, { recursive: true, force: true });
+}

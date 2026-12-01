@@ -1300,6 +1300,10 @@ function markersBlock() {
     "  - for every row `--verify` cannot read off the page (its `Closed by` cell says evidence + judge, or the plan"
       + " marks it confirm-on-stand): `Check on stand (row N): <what to open → what is expected>`, one line a person"
       + " can follow without reading the rest of your notes.",
+    "  - for a row you built that `--verify` reads ⚠ although it is on the page (a localized caption it cannot match,"
+      + " a list it cannot find by name): `Verifier gap (row N): <what the engine cannot read, and why>`, next to that"
+      + " row's `Check on stand (row N)` line. The run then reads ◐ PARTIAL over that row instead of ⛔, and a person"
+      + " checks it. Never write it for a row that is not built: a ❌ MISSING row stays a miss, and the result names the line.",
     "  - for every change you made that reaches beyond this page and that the engine cannot read — an object"
       + " column's setting, a system setting: `Object-wide (row N): <what changed, on which object> — D<N>`, citing"
       + " the user's answer that approved it (entity rules, add-on entries and edit cards are listed from the plan"

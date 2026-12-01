@@ -737,6 +737,16 @@ details of what is still open, with each build agent's `Check on stand (row N)` 
 plan-vs-built table is not written as a file — the report carries everything it says. The verdict is
 the CONJUNCTION: COMPLETE only when every task is closed, nothing stands recorded not built without
 a decision, no boundary was asserted without one, and every machine-checked plan item is present.
+Each reason short of that is BLOCKING or NON-BLOCKING. Non-blocking means a person's check is all that
+is left: a design-pass row (`quality:ran` / `quality:judged`) waiting for a browser check, a ⚠ row the
+build agent marked `Verifier gap (row N)` next to its `Check on stand (row N)` line, and a task open only
+for those rows. Everything else blocks: a ❌ MISSING item, a plan item recorded NOT BUILT (needs a
+decision or blocked), a gate, a task with any other open row. One blocking reason reads
+`⛔ NOT COMPLETE` and exits 2. With none, any non-blocking reason reads `◐ PARTIAL — <confirmed>/<total>
+confirmed · <what is left, counted>` and **exits 0**: nothing is left for the machine, and an **Open
+items** block under the verdict lists what a person checks (*Check manually*) and what is carried over
+(*Nothing to do*). Present it as it is and never call it complete. Repair rounds still run for open rows
+as usual; a marked row stays non-blocking through them and once its cause is parked.
 A run that meets all of that but has a page with no `Browser checks: ≥1` after its LAST SAVE — the
 last built task, in queue order, that saved the page body (a check an earlier chunk ran does not cover
 a later save; a task that writes `Page saved: no` saved nothing, so the check before it still stands)
