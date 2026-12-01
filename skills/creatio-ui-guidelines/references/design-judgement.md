@@ -24,7 +24,7 @@ Use this reference to decide what a Freedom UI page is for, what goes on it firs
 ## Where this reference sits
 
 - **Design the real page, not a mock.** Its parts are the components `get-component-info` returns for the target environment, on a template `list-page-templates` returns.
-- **Write no numbers into design decisions** — no hex, pixel or type sizes. Colour and typography come from the theme and the components' native inputs, spacing from the template and *New island / card container — standard settings* in `layout-mechanics.md`; custom CSS follows *Custom CSS* there. Only WCAG minimums (*Contrast rules* in `accessibility-and-colors.md`) and facts measured on native Creatio, stated as observations, are allowed.
+- **Write no numbers into design decisions** — no hex, pixel or type sizes. Colour and typography come from the theme and the components' native inputs, spacing from the template and *New island / card container — standard settings* in `layout-mechanics.md`; custom CSS follows *Custom CSS* there. Only WCAG minimums (*Contrast rules* in `accessibility-and-colors.md`), facts measured on native Creatio, stated as observations, and the values this skill names as configuration (chip colours, `titleWidth`, row caps), written as given, are allowed.
 - **A decision the target version cannot express is written down, not approximated.** A worklist's sort order may have no native setting: state it in the handoff or audit as not implemented, never stand in a component that means something else.
 
 ## Before choosing a template
@@ -60,9 +60,11 @@ Not a page kind: it tells you which page kind to pick and how to fill it.
 |---|---|---|---|
 | Opened | All day | While there is work | Once, then discussed |
 | The user wants | To know nothing is wrong | The next thing to do | To understand why |
-| Colour goes | Only on news; often nowhere | On the item to work | On the comparison |
+| Attention colour goes | Only on news; often nowhere | On the item to work | On the comparison |
 | A good day looks like | Nothing stands out | A short list | A clear shape |
 | Usual Creatio form | Dashboard page or component, home page | Section list page with a starting view and default sort; a list widget | Analytics tab or dashboard; a printable report |
+
+The attention colour row is about red and amber only: they go only on what needs action. Other data keeps its own colours — status chips, metric tiles, chart series (*The colour budget and colour roles* in `visual-judgement.md`).
 
 The kind also changes a record page: one opened from a worklist needs its next action and deadline (with the timer from *Field-driven companions* in `page-record.md`) above everything else; one opened to monitor needs its state readable without scrolling.
 
@@ -76,7 +78,7 @@ These principles decide the content and emphasis of a page. They never license r
 
 - **The biggest block answers the question** — on a record page usually the profile island, the stage progress bar and the first tab's critical group; on a dashboard, the largest widget. If the largest block is decoration and the answer is a number in a corner, the hierarchy is wrong however correct the components are.
 - **Density is a decision.** Creatio users trade whitespace for information willingly, but filling space is not a goal either: decide from the task (*How dense* below). Whatever fills a region passes the subtract check — remove it; is anything lost? A side column padded with decorative widgets to look level fails it (*Balance the page* in `page-record.md`).
-- **Colour is meaning.** Keep the page mostly neutral and spend colour on the data — the stage progress bar, the one metric that needs action, status labels, chart series — not on chrome (*Colour or not* below).
+- **Colour is meaning.** Colour goes on the data components that carry it natively — the stage progress bar, status chips, metric tiles, chart series, a label that carries a status — with the attention colour only on what needs action; chrome stays neutral (*The colour budget and colour roles* in `visual-judgement.md`, *Colour or not* below).
 - **Words are design.** A *Submit* button or a group titled *Other* is a defect like a misaligned column (`ux-writing.md`; *Field guidance* in `block-fields.md`).
 - **Deliberate beats consistent.** Six identical metric widgets in a row are consistent and say nothing; give the block that answers the question the weight and let the rest recede — emphasis within the platform's look, never a departure from it.
 - **Rules are not counts.** A rule shaped like a count breaks on the next page, because what varied was never the quantity but what the page was for: "one filled tile in four" fails on a page where nothing needs action today. Count to learn the vocabulary; ask what the page is for to learn the grammar. A page has as many tabs, metrics or columns as its task needs, sometimes none. Phrase a rule as the question it protects: "is the left column level with the right?" survives every page, "put three islands on the left" does not; an amount gets analytics only when they answer the page's question (*Field-driven companions* in `page-record.md`). Rules of thumb such as group sizes are signals to check against the page's question, not quotas to fill.
@@ -95,7 +97,7 @@ When a page is complex — several roles, a staged lifecycle, many columns, more
 
 ## Decision trees
 
-Each tree is a quick call, and each answer maps to a Creatio construct. The component and placement rules live in the section named next to the answer — in the file named next to it (the `page-*.md` file for the page kind, a `block-*.md` file for one element, `layout-mechanics.md` for placement); this file does not repeat them.
+Each tree is a quick call, and each answer maps to a Creatio construct. The component and placement rules live in the section named next to the answer, in the file named with it (the `page-*.md` file for the page kind, a `block-*.md` file for one element, `layout-mechanics.md` for placement); this file does not repeat them.
 
 ### Which page shape
 
@@ -117,14 +119,14 @@ Is the person acting on MANY records of one type?
 
 | Shape | Creatio page kind and template | Read |
 |---|---|---|
-| Worklist | Section list page starting on a "mine" or "open" folder or quick filter, sorted by urgency (*Worklist* in `page-patterns.md`) | *List (section) page layout* |
-| List | Section list page | *List (section) page layout* |
-| Record | Record (form) page on the template its composition needs | *Choosing the page template (before you create the page)*, *Page composition* |
-| Master–detail | No native split page; say so and use a list page that opens record pages, or a record page with related lists | *Related lists* |
-| Dashboard | Dashboard page, the section's Dashboard component, or a home or landing page | *Analytics and metric widgets*, *List (section) page layout* |
-| Step-by-step | Step-by-step page with a stepper, never the stage progress bar (*Stage bar is not a stepper* in `page-patterns.md`) | *Step-by-step page (stepper)* |
-| Workspace | No native multi-pane page; say so and use a record page with a contextual side panel opened from the header | *Page composition* |
-| Quick add or edit | Mini page | *Adding and editing data* |
+| Worklist | Section list page starting on a "mine" or "open" folder or quick filter, sorted by urgency (*Worklist* in `page-patterns.md`) | *List (section) page layout* in `page-list.md` |
+| List | Section list page | *List (section) page layout* in `page-list.md` |
+| Record | Record (form) page on the template its composition needs | *Choosing the page template (before you create the page)*, *Page composition* in `page-record.md` |
+| Master–detail | No native split page; say so and use a list page that opens record pages, or a record page with related lists | *Related lists* in `block-lists.md` |
+| Dashboard | Dashboard page, the section's Dashboard component, or a home or landing page | *Analytics and metric widgets* in `block-widgets.md`, *List (section) page layout* in `page-list.md` |
+| Step-by-step | Step-by-step page with a stepper, never the stage progress bar (*Stage bar is not a stepper* in `page-patterns.md`) | *Step-by-step page (stepper)* in `page-step-by-step.md` |
+| Workspace | No native multi-pane page; say so and use a record page with a contextual side panel opened from the header | *Page composition* in `page-record.md` |
+| Quick add or edit | Mini page | *Adding and editing data* in `page-dialogs-and-mini.md` |
 
 Sanity check: name the decision a dashboard supports; if people always click the same thing on it, build that thing instead.
 
@@ -155,7 +157,7 @@ Must it be finished before anything else can continue?
           └─ no  → what is it?
                     ├─ key stable identity or state of this record → PROFILE ISLAND (side column)
                     ├─ another record the user must reach          → RELATED-RECORD PROFILE ISLAND
-                    ├─ metrics about this record                   → small widgets at the top of the profile island or first in the tab
+                    ├─ metrics about this record                   → a metrics island directly under the profile island, or first in the tab
                     ├─ related fields read or filled together      → FIELD GROUP in an EXPANSION PANEL (collapsed if only some visits)
                     ├─ a peer set consulted one at a time          → TAB
                     └─ a short explanation tied to one control     → TOOLTIP (Freedom UI has no general popover; do not build one)
@@ -163,7 +165,7 @@ Must it be finished before anything else can continue?
 
 Read: dialog and mini page → `page-dialogs-and-mini.md`; side panel, profile and extra left islands, related profile, expansion panel and tab → `page-record.md` (*Page composition*, *Field-driven companions*, *Grouping and page flow*) and *New island / card container — standard settings* in `layout-mechanics.md`; widgets → `block-widgets.md`; tooltip → *Field guidance* in `block-fields.md`.
 
-A dialog must earn blocking the page. An island is a card holding identity, metrics or a related profile; an expansion panel is a titled, collapsible, full-width group inside a tab.
+A dialog must earn blocking the page. An island is a card holding identity, key stable fields, metrics or a related profile; an expansion panel is a titled, collapsible group: full width inside a tab, or a whole collapsible island in the side column (*Balance the page* in `page-record.md`).
 
 ### How dense
 
@@ -217,7 +219,7 @@ Does the colour answer a question the reader is asking?
 └─ none of these                  → NO. Leave it neutral
 ```
 
-Then two checks. Would it still be coloured tomorrow? A signal that never changes is wallpaper. Is the colour on the data, not on tabs, areas or headers? Status colours follow the scale in *Freedom UI color guidance*; tab and area colours need *Tab and title colors* and *Area backgrounds* (all in `accessibility-and-colors.md`); the primary button follows *Buttons and actions* in `block-actions.md`.
+Then two checks. Would it still be coloured tomorrow? A signal that never changes is wallpaper. Is the colour on the data, not on headers, and does a coloured tab or area background have a role you can name? Status colours follow the scale in *Freedom UI color guidance*; tab and area colours need *Tab and title colors* and *Area backgrounds* (all in `accessibility-and-colors.md`); the primary button follows *Button styles* in `block-actions.md`.
 
 ### Confirm, undo or neither
 
@@ -244,7 +246,7 @@ Is the content consulted ONE SET AT A TIME, not compared across?
                                                     reached from a related list
 ```
 
-Do not nest a tab strip inside a tab on a page you build; use expansion panels inside the tab (a nested strip that ships with the product is not a finding). A tab that is empty on most records is a candidate for removal, not for an empty state. Panel stacking and tab placement: *Grouping and page flow* in `page-record.md`.
+Do not nest a tab strip inside a tab on a page you build; use expansion panels inside the tab (a nested strip that ships with the product is not a finding). A tab that is empty on most records is a candidate for removal, not for an empty state. Panel stacking: *Containers for grouping inputs* in `layout-mechanics.md`; tab placement: *Tabs* in `page-patterns.md`.
 
 ### Filter, search or both
 

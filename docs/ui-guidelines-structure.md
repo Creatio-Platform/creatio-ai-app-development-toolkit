@@ -17,6 +17,6 @@ The skill's references are split by what an agent arrives with: a kind of page, 
 
 A rule in its home is one bullet: the rule in bold with its strength in parentheses — **pass/fail** (a tool or a measurement decides), **default** (deviate only with a reason in the plan) or **heuristic** (a signal for judgement) — then why it matters, how to check it, and its exception if it has one. A pass/fail rule names a measurable check; a heuristic says it is judgement.
 
-`SKILL.md` holds only the precedence rules, the reading map and one-line core rules that point to their homes. A number owned by a clio guide (chart sizes, tiles per row) is not restated: point to `get-guidance name=<guide>`.
+`SKILL.md` holds only the precedence rules, the reading map and one-line core rules that point to their homes. A number owned by a clio guide (chart sizes, tiles per row) is not restated: point to `get-guidance name=<guide>`, unless the skill caps it for a record page; the cap then names the guide value it overrides.
 
 Paragraphs pinned by tests move verbatim: the insert `index` rule (`tests/test_insert_index_doc.py`, `layout-mechanics.md`) and the read-only detail rule (`tests/test_read_only_row_menu_doc.py`, `block-lists.md`).

@@ -35,14 +35,14 @@ Many defects show only on the render (an under-filled column, a heading that doe
 ### Navigation and object setup
 
 - [ ] The section has a unique icon that stays recognisable in collapsed navigation. **N-01** `[render]`
-- [ ] The section icon is filled, rounded, dark blue from the base palette, SVG where possible. **N-02** `[render]` (*Freedom UI color guidance* in `accessibility-and-colors.md`)
+- [ ] The section icon is filled, rounded, dark blue from the base palette, SVG where possible. **N-02** `[render]`
 - [ ] The primary display column is text, required, unique where possible, and auto-composed from key fields when derivable, still editable. **N-03** `[tool]` (*Special field controls* in `block-fields.md`)
 - [ ] The primary display value reads well in the page title, lookups, lists and record links. **N-04** `[judgement]`
 
 ### Layout and structure
 
 - [ ] The page uses the template its composition needs (`list-page-templates`); ordered stages use the progress-bar template, not a hand-placed bar. **L-01** `[tool]` (*Choosing the page template (before you create the page)* in `page-record.md`)
-- [ ] The header is not overloaded with fields or buttons. **L-02** `[render]` (*Island structure* in `page-record.md`)
+- [ ] The header is not overloaded with fields or buttons. **L-02** `[render]` (*Where an action goes* in `block-actions.md`)
 - [ ] A page longer than about two screens is split into tabs, groups or steps; the tab row starts on the first screen. **L-03** `[render]` (*Island structure* in `page-record.md`)
 - [ ] Every field group has a clear name and a logically related block: no lone-field container, no group titled like its only field. **L-04** `[render]` (*Field groups* in `page-record.md`)
 - [ ] Fields are grouped by business meaning, related fields side by side. **L-05** `[judgement]` (*Field groups* in `page-record.md`)
@@ -50,21 +50,21 @@ Many defects show only on the render (an under-filled column, a heading that doe
 - [ ] Every 1:M child object in the plan is a related list on the parent page; lookups are not related lists. **L-07** `[tool]` (*Related lists* in `block-lists.md`)
 - [ ] Each related list has inline adding and editing on, and + Add opens a registered page; exceptions are named in the plan. **L-08** `[tool]` (*Related lists* in `block-lists.md`)
 - [ ] Every related list is the Expanded list composite, matching `get-component-info composite='Expanded list'` and `get-guidance name=related-list`. **L-09** `[tool]` (*Related lists* in `block-lists.md`)
-- [ ] Each list panel sets `fullWidthHeader: false`, `titleWidth: 20` and `toggleType: "default"`; its toolbar buttons keep the recipe's props and render spaced, in one row. **L-10** `[render]` (*Related lists* in `block-lists.md`)
-- [ ] Left and right columns are balanced; with more than two left islands, the longer ones under the profile collapse as whole islands. **L-11** `[render]` (*Balance the page* in `page-record.md`)
+- [ ] Each list panel takes the stand's panel settings, else `fullWidthHeader: false` and `titleWidth: 20`, with the page's one `toggleType`; its header toolbar buttons keep the recipe's props and render spaced, in one row. **L-10** `[render]` (*Related lists* in `block-lists.md`)
+- [ ] Left and right columns are balanced; the profile island comes first with the metrics island under it, and with more than two left islands the longer ones collapse as whole islands. **L-11** `[render]` (*Balance the page* in `page-record.md`)
 - [ ] Every field group, profile block and related list sits in a card island (white, rounded, padded), never on bare background. **L-12** `[render]` (*New island / card container — standard settings* in `layout-mechanics.md`)
 - [ ] A stepper page has indicator and stepper in separate islands, indicator on top, one navigation button set, an instruction header per step. **L-13** `[render]` (*Step-by-step page (stepper)* in `page-step-by-step.md`)
-- [ ] Standard record fields use two columns; one- and two-column mixes keep the reading flow. **L-14** `[render]` (*Field layout and order* in `block-fields.md`)
+- [ ] Standard record fields use two columns; one- and two-column mixes keep the reading flow. **L-14** `[render]` (*Field layout and order* in `block-fields.md`; *Island structure* in `page-record.md`)
 - [ ] Each container's column count was read, not assumed to be 12; every `column` and `colSpan` fits it. **L-15** `[tool]` (*Layout coordinates and container nesting (avoiding gaps)* in `layout-mechanics.md`)
 - [ ] No layout gaps: no skipped row indices, no oversized `rowSpan`; group containers use `rows: "auto"`. **L-16** `[tool]` (*Layout coordinates and container nesting (avoiding gaps)* in `layout-mechanics.md`)
 - [ ] Every field's `parentName` is its intended group, with coordinates local to that container. **L-17** `[tool]` (*Layout coordinates and container nesting (avoiding gaps)* in `layout-mechanics.md`)
 - [ ] Every insert's `index` counts the parent's existing children, the template's included (its node in `get-page`); grid order follows row, then column. **L-18** `[tool]` (*Layout coordinates and container nesting (avoiding gaps)* in `layout-mechanics.md`)
-- [ ] Expansion panels are full width and stacked vertically, never side by side or with a partial `colSpan`. **L-19** `[tool]` (*Flex vs Grid* in `layout-mechanics.md`)
+- [ ] Expansion panels are full width and stacked vertically, never side by side or with a partial `colSpan`. **L-19** `[tool]` (*Containers for grouping inputs* in `layout-mechanics.md`)
 - [ ] Read-only details take all three steps: no add button, no inline editing, `rowToolbarItems` holds only Open (localized caption, `edit-row-action`, `crt.UpdateRecordRequest`), never `[]` or `features.rows.toolbar: false`. **L-20** `[tool]` (*Read-only detail* in `block-lists.md`)
-- [ ] Side-column metrics are `rowSpan: 2`, `fontSizeMode: "small"`, two per row, the block at most a third of the first screen. **L-21** `[render]` (*Charts and metric tiles* in `block-widgets.md`)
-- [ ] A chart standing on a data tab sits above the data it sums up and is at most 6 rows high, so that data starts on the first screen; several measures of one record are one series with no legend; a chart that needs its legend and more height is in its own expansion panel or on one Analytics tab with all the page's charts. **L-22** `[render]` (*Charts and metric tiles* in `block-widgets.md`)
-- [ ] Every chart answers a named question: all series have data, values differ, numbers are formatted, status colours follow meaning. **L-23** `[render]` (*Charts and metric tiles* in `block-widgets.md`; *Which chart* in `design-judgement.md`)
-- [ ] A problem metric (overdue, failed) takes the negative or attention colour from clio's `widget-color-and-icon`; neutral metrics stay neutral. **L-24** `[tool]` (*Charts and metric tiles* in `block-widgets.md`)
+- [ ] Side-column metrics are small (the stand's tile style, else `rowSpan: 2`, `fontSizeMode: "small"`), two per row or one across the island for a long value, the block at most a third of the first screen. **L-21** `[render]` (*Charts and metric tiles* in `block-widgets.md`)
+- [ ] A chart standing on a data tab sits above the data it sums up and is at most 6 rows high, so that data starts on the first screen; several measures of one record are one series with no legend; a chart that needs its legend and more height is in its own expansion panel; an Analytics tab exists only on a page with four or more charts and then holds them all. **L-22** `[render]` (*Charts and metric tiles* in `block-widgets.md`)
+- [ ] Every chart answers a named question: every measure has data, values differ, numbers are formatted, status colours follow meaning. **L-23** `[render]` (*Charts and metric tiles* in `block-widgets.md`; *Which chart* in `design-judgement.md`)
+- [ ] A problem metric (overdue, failed) takes the negative or attention colour from clio's `widget-color-and-icon`; neutral metrics never take it. **L-24** `[tool]` (*Charts and metric tiles* in `block-widgets.md`)
 - [ ] A timer, badge or button among fields aligns with them on both axes. **L-25** `[render]` (*Component alignment* in `layout-mechanics.md`)
 - [ ] Every list shows its demo data whole: no cut value, header or title, no empty right part; a horizontal scroll is allowed, columns squeezed until values cut are not. **L-26** `[render]` (*List columns* in `block-lists.md`)
 - [ ] On a list page, custom filters sit before `SearchFilter` in `LeftFilterContainerInner`, actions in `ActionButtonsContainer`, analytics in the Dashboard component. **L-27** `[tool]` (*Filters and search* in `page-list.md`)
@@ -82,7 +82,7 @@ Many defects show only on the render (an under-filled column, a heading that doe
 - [ ] Lookup fields are filtered to relevant values. **F-02** `[tool]` (*Lookups and status chips* in `block-fields.md`)
 - [ ] The record's connections are one `crt.Connections`, not a ComboBox per link, and no column shows in both. **F-03** `[tool]` (*Record connections* in `block-fields.md`)
 - [ ] Small fixed catalogs (status, type, category) are simple lookups (dropdowns); Contact, Account and parent keep the selection window. **F-04** `[tool]` (*Lookups and status chips* in `block-fields.md`)
-- [ ] Status-like lookups show saturated chips by meaning on every value, readable as colour, on the page and in lists. **F-05** `[render]` (*Lookups and status chips* in `block-fields.md`; colours: *Lookup chip colours* in `accessibility-and-colors.md`)
+- [ ] Status-like lookups show chips by meaning on every value, drawn from saturated stored colours, readable as colour, on the page and in lists. **F-05** `[render]` (*Lookups and status chips* in `block-fields.md`; colours: *Lookup chip colours* in `accessibility-and-colors.md`)
 - [ ] Date-only business fields have no time picker. **F-06** `[tool]` (*Special field controls* in `block-fields.md`)
 - [ ] Read-only fields have a tooltip saying why and how they are filled, and show units or scale. **F-07** `[tool]` (*Field guidance* in `block-fields.md`)
 - [ ] Inputs in one group share one `labelPosition`, explicit where possible, without restyling components to force it. **F-08** `[tool]` (*Label position* in `page-dialogs-and-mini.md`)
@@ -91,8 +91,8 @@ Many defects show only on the render (an under-filled column, a heading that doe
 - [ ] Checkboxes and logical fields follow the fields they relate to. **F-11** `[tool]` (*Field layout and order* in `block-fields.md`)
 - [ ] Each field's guidance uses one fitting channel: placeholder for format, tooltip on demand, description line for must-see. **F-12** `[tool]` (*Field guidance* in `block-fields.md`)
 - [ ] An optional field that usually stays empty on a saved record shows an actionable "Add …" placeholder. **F-13** `[render]` (*Field guidance* in `block-fields.md`)
-- [ ] Toggles serve settings and modes; checkboxes serve plain record booleans. **F-14** `[tool]` (*Button vs menu action vs checkbox* in `block-actions.md`)
-- [ ] A consequential two- or three-way choice uses selectable cards; ordinary value picks stay dropdowns. **F-15** `[judgement]` (*Button vs menu action vs checkbox* in `block-actions.md`)
+- [ ] Toggles serve settings and modes; checkboxes serve plain record booleans. **F-14** `[tool]` (*Choice controls* in `block-fields.md`)
+- [ ] A consequential two- or three-way choice uses selectable cards; ordinary value picks stay dropdowns. **F-15** `[judgement]` (*Choice controls* in `block-fields.md`)
 - [ ] A bounded numeric set by feel uses a slider; an exact value keeps a numeric input. **F-16** `[judgement]` (*Special field controls* in `block-fields.md`)
 - [ ] Every amount the page asks a question about has analytics named in the plan, not a repeat of its own value. **F-17** `[judgement]` (*Field-driven companions* in `page-record.md`)
 - [ ] Every deadline acted on within the page's working horizon has a captioned, coloured timer beside it, *Overdue* text set, date visible. **F-18** `[tool]` (*Field-driven companions* in `page-record.md`)
@@ -146,14 +146,14 @@ Accessibility is part of every design and audit, not an optional last step.
 - [ ] Custom tab, Area, chart, glass and wallpaper colour pairs were contrast-checked. **A-03** `[render]` (*Contrast rules* in `accessibility-and-colors.md`)
 - [ ] Colour is never the only carrier of a status or meaning (SC 1.4.1). **A-04** `[render]` (*Freedom UI color guidance* in `accessibility-and-colors.md`)
 - [ ] Every interactive element is reachable and usable by keyboard. **A-05** `[render]` (*Screen-level decisions: order, focus, and keyboard* in `accessibility-and-colors.md`)
-- [ ] Every component's accessibility parameters (title, caption, `aria-label`, tooltip) hold meaningful text, icon-only actions included, never "Button 1" (SC 4.1.2). **A-06** `[tool]` (*Element size & appearance* in `accessibility-and-colors.md`)
+- [ ] Every component's accessibility parameters (title, caption, `aria-label`, tooltip) hold meaningful text, icon-only actions included, never "Button 1" (SC 4.1.2). **A-06** `[tool]` (*Inputs, forms & validation* and *Robust* in `accessibility-and-colors.md`)
 - [ ] Informative images have alt text; decorative images are hidden from screen readers. **A-07** `[tool]` (*Images, icons, and non-text content* in `accessibility-and-colors.md`)
 - [ ] Charts and diagrams have a text alternative or data table where needed. **A-08** `[judgement]` (*Images, icons, and non-text content* in `accessibility-and-colors.md`)
 - [ ] Status changes and no-result messages are announced; key actions such as Save give a status message (SC 4.1.3). **A-09** `[render]` (*Localization, links & status* in `accessibility-and-colors.md`)
 - [ ] Input errors are identified with a correction hint; required fields are marked at entry (SC 3.3.1, 3.3.3). **A-10** `[render]` (*Inputs, forms & validation* in `accessibility-and-colors.md`)
 - [ ] Known or linked values are pre-filled, not asked for again (SC 3.3.7). **A-11** `[judgement]` (*Inputs, forms & validation* in `accessibility-and-colors.md`)
 - [ ] Interactive targets are at least 24×24 px or spaced by a gap of 8 px or more (SC 2.5.8). **A-12** `[render]` (*Element size & appearance* in `accessibility-and-colors.md`)
-- [ ] Navigation, inline help and repeated functions keep one icon, label and position across pages (SC 3.2.3, 3.2.4, 3.2.6). **A-13** `[render]` (*Understandable* in `accessibility-and-colors.md`)
+- [ ] Navigation, inline help and repeated functions keep one icon, label and position across pages (SC 3.2.3, 3.2.4, 3.2.6). **A-13** `[render]` (*Element size & appearance* and *Page structure* in `accessibility-and-colors.md`)
 - [ ] `PageTitle` is kept; each page or modal has exactly one H1 and a logical heading order (SC 2.4.2, 1.3.1). **A-14** `[tool]` (*Page structure* in `accessibility-and-colors.md`)
 - [ ] The shell (`BaseShell`, `MainShell`) is unchanged, so skip links work (SC 2.4.1). **A-15** `[tool]` (*Page structure* in `accessibility-and-colors.md`)
 - [ ] Link text is descriptive in context, never a bare "Click here" (SC 2.4.4). **A-16** `[render]` (*Localization, links & status* in `accessibility-and-colors.md`)
@@ -205,7 +205,7 @@ Answer these twelve questions **in writing** before anyone else sees the page, l
 11. **Does it hold at real data volume**: thousands of rows, long names, empty optional fields?
 12. **Does it look deliberate rather than assembled?** Could you explain why each block has its size and place?
 
-**If two or more answers are weak, revise before delivering.** A weakness you keep is a decision: name it in the report under *What was not verified* or as an open item.
+**If two or more answers are weak, revise before delivering.** A weakness you keep is a decision: name it in the report's *Not checked* line or as an open item.
 
 ## Quality rubric
 
@@ -267,6 +267,6 @@ When delivering a page design or a built page, state:
 1. **The page's question**, and who it is for.
 2. **The layout decision and why**, with the rejected alternative and the criterion it lost on ("progress-bar template rejected: the record has no ordered stages").
 3. **What you assumed** where you could not ask.
-4. **What you did not verify**: "keyboard pass done, no screen reader; one window width, panels closed" is useful; "accessible" with no method is not.
+4. **Not checked** — what you did not verify: "keyboard pass done, no screen reader; one window width, panels closed" is useful; "accessible" with no method is not.
 
 A design delivered with its reasoning can be argued with; one delivered as a finished artefact can only be accepted or rejected.

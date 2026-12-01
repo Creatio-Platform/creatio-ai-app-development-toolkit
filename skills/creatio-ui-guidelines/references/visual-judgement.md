@@ -109,7 +109,12 @@ Island appearance comes from the template and *New island / card container — s
 
 ## The colour budget and colour roles
 
-**Most of the page is neutral.** Native working pages carry only a few percent of coloured pixels. Spend colour, in this order, on the data (the stage, the one status that needs action, chart marks), the primary action, interactive affordance (links, selection), and nothing else: not group captions, island headers, decorative icons, accent bars, or tinted backgrounds "to break things up". Grey for what is fine is a decision, not an absence of one.
+**Most of the page is neutral; colour sits on the data (default).** Native working pages carry only a few percent of coloured pixels. Spend colour on:
+
+- **the data components that carry colour natively:** the stage bar; status chips by meaning on every value (*Lookups and status chips* in `block-fields.md`); metric tiles, which may differ in colour, with colours from clio's `widget-color-and-icon` and the attention colour on a problem metric (*Analytics and metric widgets* in `block-widgets.md`); chart series; the text of a `crt.Label` that carries a status;
+- **the primary action and interactive affordance** (links, selection).
+
+The attention colours (red, amber) go only on what needs action; what is fine never borrows them. List rows and list headers are not coloured: native lists never colour them. Group captions, island headers, decorative icons and accent bars stay neutral. A background takes a colour only when that colour has a role you can name and the pair passes *Contrast rules* in `accessibility-and-colors.md`; a background coloured for variety or "to break things up" is a defect.
 
 **Every colour has one nameable role**, the same on every page of the app. If you cannot say what a colour means here, the element needs none; if amber means "approaching the deadline" in one place and "unsaved" in another, it means neither. The status scale and contrast minimums are in *Freedom UI color guidance* and *Contrast rules* in `accessibility-and-colors.md`.
 
@@ -122,7 +127,7 @@ Island appearance comes from the template and *New island / card container — s
 | shown as | a stage, a chip, a field value | a message, a notification, inline validation |
 | examples | Overdue, Approved, Lost | Saved, Could not connect, 3 records failed |
 
-A business status stays quiet: the native chip is a pale tint of its hue with darker text of the same hue. A "Lost" or "Rejected" that is a normal outcome of the process must not look like a system failure; styling routine states as errors teaches users to panic at them, then to ignore red. System feedback may be louder because it is transient.
+A business status stays quiet: the chip renders as a pale tint with dark text of the same hue, drawn from the saturated colour stored on the value (*Lookup chip colours* in `accessibility-and-colors.md`). A "Lost" or "Rejected" that is a normal outcome of the process must not look like a system failure; styling routine states as errors teaches users to panic at them, then to ignore red. System feedback may be louder because it is transient.
 
 **Emphasis is not severity.** Where a message component offers several emphasis levels of one hue (resolve them with `get-component-info`), hue and icon carry the severity and the level says how loudly this message must speak. The loudest level appears at most once per page; if two messages both seem to need it, one is less important than it feels.
 
@@ -183,7 +188,7 @@ Observations measured on running Creatio pages (computed styles and geometry, no
 
 **Chips, tabs, panels, tooltips**
 
-- A status or tag chip is a pale tint of its hue with darker text of that hue; saturated chips with white text are not native.
+- A status or tag chip renders as a pale tint with dark text of the same hue, drawn from the saturated colour stored on the value (*Lookup chip colours* in `accessibility-and-colors.md`); a chip with white text on a solid fill is not native.
 - In a tab strip the active label is ink with an accent underline sitting on the strip's rule; inactive labels are in the link colour.
 - An expansion panel header carries a small toggle, the caption, and its tools as bare ink glyphs, not buttons or a search field.
 - The native tooltip is a dark ground with white text.
@@ -202,13 +207,13 @@ What makes a page read as machine-made, roughly loudest first, and what a native
 | A welcome line or an explanatory sentence as the title | a noun title (the primary display value), and the work |
 | Captions that narrate ("Where the time has gone", "What this card will do") | the application's own nouns ("Notes", "Card settings") |
 | An indicator per field, each repeating the field's value | label and value in the field; analytics only where they answer the page's question |
-| Metric tiles each in its own colour, or a filled tile when nothing needs action | neutral tiles; colour only on the one that needs action, if any |
+| Tile colours chosen by hand, or a tile in the attention colour when nothing needs action | tile colours from clio's `widget-color-and-icon`; the attention colour only on the one that needs action, if any |
 | A decorative icon on every caption and tile | icons where the native component carries one |
 | Islands with a border, a shadow or a radius the native ones lack | islands styled exactly like the native ones on the same template |
-| Saturated chips with white text; a routine "Lost" styled as an error | pale tint chips; a routine outcome styled as routine |
+| Chips with white text on a solid fill; a routine "Lost" styled as an error | the native tint chip, drawn from a saturated stored colour; a routine outcome styled as routine |
 | Solid field underlines, or every input restyled to outline | the native dotted rule and default appearance |
 | A side column half-empty, or filled with decorative widgets | a balanced column of needed fields, or a template without a side column |
-| A stepper showing a record's lifecycle, or a stage bar as a form wizard | the stage bar for lifecycle, the stepper for filling a form |
+| A stepper showing a record's lifecycle, or a stage bar as a form wizard | the stage bar for lifecycle, the stepper for a user's position in an ordered task |
 | Demo records named "Test 1" with totals that do not add up | plausible data whose totals add up from their rows |
 | An illustration with "No data" on every empty list | the empty state that says which of the four it is, in one line (`ux-writing.md`) |
 

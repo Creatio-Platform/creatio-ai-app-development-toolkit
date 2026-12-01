@@ -5,7 +5,7 @@ Use this reference to check a built or edited Freedom UI page in the browser for
 ## Contents
 
 - Measure, do not eyeball
-- The minimum check (default after every built page)
+- The minimum check (pass/fail, after every built page)
 - Choose the native reference
 - Read the DOM as the component map
 - Install the visual-check helpers
@@ -29,12 +29,12 @@ Four facts decide how a rendered page is checked:
 - **For looks, the measured native page beats any written description of it** (*When rules collide* in `SKILL.md`). When this skill, a design mock, or memory says how a native element looks and the native reference measures otherwise, report the contradiction instead of "fixing" the page toward the text. Looks only (border, radius, spacing, colour role): a native page that breaks a layout rule of this skill, such as the column balance, does not overrule it.
 - **A measurement is evidence, not a target.** Values the helpers print (pixels, `rgb()` colours) describe what the native page renders. Never type them into a page body: the fix is the component's native input or the removal of a custom style (*Custom CSS* in `layout-mechanics.md`).
 
-## The minimum check (default after every built page)
+## The minimum check (pass/fail, after every built page)
 
 Run these three on every page you build or change, before calling it done; each is a measurement with a result to report:
 
-1. **Style census** against a native reference on the same template — *Compare computed styles with the reference*.
-2. **Overflow** at a 1280 px wide window, the narrowest common desktop, and again with a right panel open — *Measure overflow and clipping*. A page that fits only a wider window fails: size list columns, tiles and titles for 1280 px. Get the width by resizing the browser window with the browser tool (`resize_window` or its equivalent) and confirm `window.innerWidth` is 1280 before measuring. CSS `zoom`, a page scale or a narrowed container are not this width: they change font metrics and layout, so their numbers do not count. When the window cannot be resized, write the 1280 line as *Not checked* with the reason.
+1. **Style census** against a native reference on the same template, and against the stand page a followed convention came from — *Choose the native reference*, *Compare computed styles with the reference*.
+2. **Overflow** at a 1280 px wide window, the narrowest common desktop, and again with a right panel open — *Measure overflow and clipping*. A page that fits only a wider window fails: size list columns, tiles and titles for 1280 px; a list may scroll sideways with its values whole (*List columns* in `block-lists.md`). Get the width by resizing the browser window with the browser tool (`resize_window` or its equivalent) and confirm `window.innerWidth` is 1280 before measuring. CSS `zoom`, a page scale or a narrowed container are not this width: they change font metrics and layout, so their numbers do not count. When the window cannot be resized, write the 1280 line as *Not checked* with the reason.
 3. **Zoomed crops of each island**, its header and its button row, next to the same crops of the reference — *Inspect zoomed crops*.
 
 Run them on every tab of the page, not only the first one: lists and charts sit on the other tabs. Opening the page to see that its data loaded is not this check.
@@ -66,6 +66,8 @@ The reference is a shipped Creatio page of the same kind, on the **same template
 
 Every page kind takes a shipped page of the same kind: a record page on the same template, a section list page, a dashboard page. A mini page is compared with a shipped mini page opened from a related list's add action, a dialog with a native dialog of the same size, a home page with a shipped home page of the same workplace type. A stepper page with no shipped step-by-step page in the environment is compared component by component against the defaults from `get-component-info`.
 
+When the plan follows a stand convention (*Match existing styles* in `layout-mechanics.md`), run the census a second time against the stand's page that convention came from; its lines tell a convention you followed from a defect.
+
 When no shipped page of the kind exists, do not substitute another page of ours: a page of ours is the thing being checked, not the bar. Say the reference comparison was not run and why.
 
 ## Read the DOM as the component map
@@ -89,7 +91,7 @@ The style census lists, for every component that carries an `element-name`, the 
 
 1. Install the helpers (previous section) on the reference page and run `__vcCensus('reference')`. Read the table once: it is the native vocabulary of this template — which containers are cards, which carry a hairline, which only space their children.
 2. Open the page under review by in-app route and run `__vcCensus('ours')`. It prints the difference:
-   - **`+` lines — only in ours.** Each is a finding: a border, shadow, radius, background or spacing the native page never draws on that kind of component. Remove it (set the component's native input back, drop the `styles`/`classes`/`extraStyles` that carry it) or justify it as a deliberate, confirmed decision under *Custom CSS* in `layout-mechanics.md`. The names after `<-` are the page-body elements to fix; find them in `get-page`.
+   - **`+` lines — only in ours.** Each is a finding: a border, shadow, radius, background or spacing the native page never draws on that kind of component. Remove it (set the component's native input back, drop the `styles`/`classes`/`extraStyles` that carry it) or justify it as a deliberate, confirmed decision under *Custom CSS* in `layout-mechanics.md`. The names after `<-` are the page-body elements to fix; find them in `get-page`. A `+` line that matches a stand convention named in the plan (*Match existing styles* in `layout-mechanics.md`) is expected, not a finding: list it as such, with the stand page it came from.
    - **`-` lines — only in the reference.** Native styling ours lacks: typically a container holding content on the page background with no card (see the island item in `review-checklists.md` → *Layout and structure*), or a panel without the native radius. Check whether ours has a component of that kind at all before calling it a defect; a page without related lists legitimately lacks the panel lines.
 3. When a component's look comes from its inner parts (an expansion panel's header row, a data grid's header), rerun both sides with `__vcCensus('reference', true)` and `__vcCensus('ours', true)`; inner elements are then listed under `<tag> > <inner tag>`.
 4. Fix through the page body, never by copying a printed value: compare the offending node's properties in `get-page` with the reference node's properties and with `get-component-info`, and change the property that differs.
@@ -112,7 +114,7 @@ A clipped overflow looks fine in a screenshot. Measure it.
 1. On the reference run `__vcOverflow('reference')`; on the page under review run `__vcOverflow('ours')`.
 2. Native pages overflow in their own ways (a tab strip that clips vertically, a grid caption a few pixels wider than its cell), so for ours the helper lists **every ellipsis cut** and **other overflow kinds only where the reference has none** on that component type.
 3. Each line names the component (`element-name`), the inner element, how much shows against how much exists, and the start of its text. Findings: a caption or value cut by an ellipsis where the native page shows it whole, a cut button label, a container that clips its children, a horizontal scrollbar inside an island or field group. In a related list or section list a cut value or header is a finding, and so is a last column cut by the panel edge without a scroll to reach it; a list that scrolls sideways with its values whole is not (*List columns* in `block-lists.md`).
-4. Rerun after every width change, because overflow appears at a width, not on a page: with a right panel open, with the navigation panel expanded, and at a narrower window (resize the browser window, not the page zoom; reload by in-app route, run again). Raise `MIN` (the second argument, in CSS pixels) only to silence sub-glyph noise, never to make a real cut disappear.
+4. Rerun after every width change, because overflow appears at a width, not on a page: with a right panel open and with the navigation panel expanded, each at the 1280 px window (resize the browser window, not the page zoom; reload by in-app route, run again). Raise `MIN` (the second argument, in CSS pixels) only to silence sub-glyph noise, never to make a real cut disappear.
 
 ## Overlay the reference in difference mode
 
@@ -146,7 +148,7 @@ A visual check reports its method, not a feeling. Include:
 - **The reference**: schema name, template, and how it was opened; or that no reference existed and why.
 - **Each instrument, ran or not**: style census (with or without inner elements), zoomed crops (which regions), overflow (at which widths and panel states), difference overlay (which components), and from the deep review the blind critic (verdict and the gap it named), design loop or board, if run. An instrument not run is listed with the reason.
 - **Findings** as numbered issues in the format of *Pixel review format* in `review-checklists.md`: a "Now — build" / "Should be — native" crop pair, the measured numbers in the labels, the `element-name` and page-body node to change, and a `Done when:` line.
-- **What was not verified**, from the list above — for example "census and overflow at the default width with panels closed; not checked with the right panel open or in another language".
+- **Not checked**: what was not verified, from the list above — for example "census and overflow at the default width with panels closed; not checked with the right panel open or in another language".
 
 "Looks native" with no method behind it is not a result.
 

@@ -14,9 +14,11 @@ the stand's existing styles followed over the skill's defaults,
 timers and charts that answer a question, a
 step-by-step page with a brand-styling request (custom CSS only after a warning and confirmation), and interface copy.
 The `reads-page-reference` graders check that the agent opens the `page-*.md` reference for
-the kind of page the case asks about (record, list, mini page, step-by-step). They are text-only — the agent describes
+the kind of page the case asks about (record, list, mini page, step-by-step). The cases are text-only — the agent describes
 the page, it does not build it — so they do not see rendering defects: cut columns, panel toolbars and chip
 contrast are left to the minimum check in `references/visual-check.md`, which these cases cannot run.
+A grader on the render check grades the check plan the answer writes (*How it will be checked* in
+`assets/templates/page-design.md`), not the check's result.
 
 Run from the repository root:
 

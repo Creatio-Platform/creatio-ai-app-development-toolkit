@@ -104,7 +104,7 @@ Native components bring their own roles, names, and keyboard behaviour. A confor
 - Widget Color parameter in Freedom UI Designer and Dashboard Designer shows WCAG-compliant colors; choosing from it is usually safe.
 - Pipeline, Sales pipeline, Full pipeline, Doughnut, and Progress bar widgets use preset accessible color sequences and are not user-configurable.
 - Tabs and Area backgrounds require manual validation because text/background combinations can fail contrast.
-- **Assign status colors from a consistent semantic scale, and always pair the color with text.** When you color a status, use one meaning-to-color scale across the app: green = on-track / ready / positive / done; amber = paused / waiting / needs attention; red = a problem that needs action — stopped / overdue / failed / at-risk; neutral gray = draft / inactive / not started / closed, and a routine outcome of the process such as *Lost* or *Rejected*, which must not look like a failure (`visual-judgement.md`). The same state uses the same color everywhere, the label states the status in words (color is never the only signal), and every pair meets the contrast minimums above.
+- **Assign status colors from a consistent semantic scale, and always pair the color with text.** When you color a status, use one meaning-to-color scale across the app: green = on-track / ready / positive / done; amber = paused / waiting / needs attention; red = a problem that needs action — stopped / overdue / failed / at-risk; blue = in progress / active, not yet judged; neutral gray = draft / inactive / not started / closed, and a routine outcome of the process such as *Lost* or *Rejected*, which must not look like a failure (`visual-judgement.md`). The same state uses the same color everywhere, the label states the status in words (color is never the only signal), and every pair meets the contrast minimums above.
 
 ### Lookup chip colours
 
@@ -115,7 +115,7 @@ Native components bring their own roles, names, and keyboard behaviour. A confor
 | positive, done, on track | `#22AC14` | dark green text on a light green tint |
 | needs attention, waiting, paused | `#FFAC07` | dark amber text on a light amber tint |
 | problem that needs action | `#FF4013` | dark red text on a light red tint |
-| in progress, active | `#0058EF` | dark blue text on a light blue tint |
+| in progress, active, not yet judged | `#0058EF` | dark blue text on a light blue tint |
 | neutral: draft, not started, closed, a routine outcome | `#757575` | dark grey text on a light grey tint |
 
 Every value of a coloured lookup gets a colour, the neutral ones included: a value left without one renders as plain text and drops out of the row of chips. Check the rendered chip: its text reads as the colour, not grey, and meets 4.5:1 against the tint. How to write the colour: clio `get-guidance name=lookup-colors`.

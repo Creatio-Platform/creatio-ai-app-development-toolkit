@@ -19,7 +19,7 @@ Use this reference when you write or review the words on a Freedom UI page: butt
 
 ## 1. Buttons and actions
 
-Placement, the one-primary rule, icons and menus are in block-actions.md, *Buttons and actions*; sentence case and "result-oriented, not *Click here*" are in *Text, labels, and messages*. This section is about the caption itself.
+Placement, the one-primary rule, icons and menus are in block-actions.md (*Button placement*, *Where an action goes*, *Button styles*, *Icons*); sentence case and "result-oriented, not *Click here*" are in §11 *Style basics*. This section is about the caption itself.
 
 **A button caption says what the button does.** The test: read the caption with the rest of the page covered. If you cannot tell what happens when it is clicked, rewrite it.
 
@@ -101,7 +101,7 @@ When a field needs guidance, choosing between placeholder, tooltip and descripti
 
 Error rules already in place: ux-writing.md, *11. Style basics* (admin and regular-user messages differ) and *Dialogs and modals* (dialog errors say what to do next); accessibility-and-colors.md, *Inputs, forms & validation* (errors identified, required marked at entry). This section is the wording and where each kind of message comes from.
 
-**The best error message is the one never shown.** Design the error out first with what Creatio already provides: a simple lookup with filtered values instead of free text, defaults and auto-substitution, a date-only column for a date, business rules that make a field required, read-only or hidden until it applies and that filter lookup values, and action buttons hidden or disabled while they cannot be used (block-actions.md, *Buttons and actions*).
+**The best error message is the one never shown.** Design the error out first with what Creatio already provides: a simple lookup with filtered values instead of free text, defaults and auto-substitution, a date-only column for a date, business rules that make a field required, read-only or hidden until it applies and that filter lookup values, and action buttons hidden or disabled while they cannot be used (block-actions.md, *Button placement*).
 
 When an error does happen, its text has three jobs:
 
@@ -142,7 +142,7 @@ Four situations that are routinely given one generic text:
 | **Could not load** (failure) | that it is a failure, not emptiness, and what to try: *Couldn't load cases. Retry* |
 
 - **Check what the component lets you author.** Resolve the list, detail or widget with `get-component-info`; if it exposes an empty-state text input, write it per the table. If it does not, the component's own text stands — do not lay a hand-built message over it.
-- **Keep the filtered case honest.** A filtered-to-nothing list that reads like an empty one sends people to support, believing their records vanished. When you add custom filters (page-list.md, *List (section) page layout*), make sure their active state stays visible on the rendered page, so an empty result reads as filtered.
+- **Keep the filtered case honest.** A filtered-to-nothing list that reads like an empty one sends people to support, believing their records vanished. When you add custom filters (page-list.md, *Filters and search*), make sure their active state stays visible on the rendered page, so an empty result reads as filtered.
 - **Where only the surrounding copy is yours**, use the one-line helper under the heading (ux-writing.md, *11. Style basics*) to say what the area is for.
 - Keep it to a line or two: say what is missing and offer the next step; do not teach the whole page.
 
@@ -220,7 +220,7 @@ Tooltip and placeholder text is a localizable string (block-fields.md, *Field gu
 - **Every user-visible string is a localizable string:** captions, button and menu labels, tooltips, placeholders, description and helper lines, validator messages, dialog titles, bodies and buttons, empty-state and status text. Column captions are localized on the object. An inline literal shows the same untranslated text to every culture.
 - **Name a resource key after its role, not its wording** (a discount tooltip, not the sentence it holds), so rewording the text does not leave a misleading key.
 - **Never build a sentence by concatenation.** *"You have " + n + " item(s)"* breaks in every language with grammatical number. Use one whole string with a placeholder for the value, and where the count changes the grammar, word it so it holds for any number: *Selected: 12*, *Invoices to post: 240*.
-- **Leave room.** Translations commonly run a third longer than English, and some much more. Keep buttons in a flex container (block-actions.md, *Buttons and actions*) and never shorten the English to make a fixed width fit.
+- **Leave room.** Translations commonly run a third longer than English, and some much more. Keep buttons in a flex container (block-actions.md, *Button placement*) and never shorten the English to make a fixed width fit.
 - **No idiom, wordplay or humour.** It has no translation and reads badly in a business system.
 - **Do not put meaning in word order** a translator cannot keep — for example a sentence split across a label and the field after it.
 - **Keep sentences short and single-clause** — easier to read, easier to translate, better for people working in a second language.
