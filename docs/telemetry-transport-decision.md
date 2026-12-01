@@ -1,7 +1,7 @@
 # Decision: two clio transports, on purpose
 
 **Status:** accepted · **Scope:** `hooks/telemetry-routing.mjs`, `runtime/scripts/mcp_client.py` ·
-**Raised in review of** ENG-92551 (PR #96)
+**Raised in** review of the telemetry transport change
 
 ## The observation
 
@@ -61,7 +61,7 @@ developer- or installer-configured path the moment it exists there — a hijacke
 location is executed exactly as the real clio would be. This is accepted, not overlooked: the
 configured path is install-time, developer-controlled input, the same trust level every tool the
 developer's PATH resolves to already carries, and verifying identity (a signature, a pinned hash)
-would need clio to ship one to check against, which it does not today. Raised in review of PR #96;
+would need clio to ship one to check against, which it does not today. Raised in review;
 tracked as a follow-up rather than a blocker for that reason.
 
 ## The floor's exactly-once contract
@@ -88,7 +88,7 @@ effort, since the child is never awaited — at least one for any session that t
 - **Exhaustion is reported with clio's reason, once.** When every attempt is refused,
   `noteFloorExhausted()` reads the last attempt's outcome file through `readRejectionCode()` and
   writes one stderr line per session carrying clio's `error.code`; `unknown-event-name` adds a second
-  line naming the cause (a clio that predates the vocabulary) and the fix. Raised in review of PR #96:
+  line naming the cause (a clio that predates the vocabulary) and the fix. Raised in review:
   a generic "refused" could not tell a deploy that shipped ahead of its clio from a one-off rejection.
   This is the design's degradation path made legible, not a capability probe: nothing is checked
   before the first send, and the release order across clio, clio-knowledge and this toolkit is what
@@ -112,7 +112,7 @@ effort, since the child is never awaited — at least one for any session that t
 
 ## Trust-boundary gaps accepted, not overlooked
 
-Five narrower gaps raised in review of PR #96, each accepted for the same reason: closing it
+Five narrower gaps raised in review, each accepted for the same reason: closing it
 properly needs either information this hook does not have, or statefulness whose cost has not yet
 been justified by an observed failure.
 
@@ -154,7 +154,7 @@ been justified by an observed failure.
 
 ## Cursor's funnel is floor-only from this file
 
-Raised in review of PR #96: `routeClioCall`'s routing reminder (`hooks/telemetry/reminder.mjs`) is
+Raised in review: `routeClioCall`'s routing reminder (`hooks/telemetry/reminder.mjs`) is
 handed back to the agent through `hookSpecificOutput.additionalContext` (Claude Code) or
 `systemMessage` (Codex) — `routingOutput()` returns `null` for every other host, Cursor included, so
 Cursor never receives that per-call text. This is not an oversight this ADR forgot to close; it is a
