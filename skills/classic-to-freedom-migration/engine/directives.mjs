@@ -274,6 +274,7 @@ const RULE_ATTRIBUTE_KEY = /^[^#\s]+#business-rule:[^\s#]+$/;
 // object's Classic edit card while its related list opens the rebuilt page.
 const OBJECT_WIDE_APPROVAL = /^(?:entity-rule:[A-Za-z_]\w*\.[A-Za-z_]\w*|mixed-navigation:[A-Za-z_]\w*)$/;
 const closesFromUser = (f) => f?.kind === KIND_ANSWER && f.decidedBy === DECIDED_BY_USER && !blank(f.quote);
+const USER_ANSWER_ONLY = `only on the user's own answer — \`Kind: ${KIND_ANSWER}\`, \`Decided by: ${DECIDED_BY_USER}\` and a \`Quote:\``;
 // The address lines a user's answer may carry, each with the shape its addresses must have.
 const ANSWER_LINES = [
   { field: "closes", label: "Closes:", acts: "closes a rule", re: RULE_ATTRIBUTE_KEY,
@@ -308,7 +309,7 @@ function answerLineIssues(r) {
     const keys = scopeKeys(r.fields?.[field]);
     if (!keys.length) return [];
     if (!closesFromUser(r.fields)) {
-      return [`\`${label}\` ${acts} only on the user's own answer — \`Kind: ${KIND_ANSWER}\`, \`Decided by: ${DECIDED_BY_USER}\` and a \`Quote:\``];
+      return [`\`${label}\` ${acts} ${USER_ANSWER_ONLY}`];
     }
     return keys.filter((k) => !re.test(k)).map((k) => `\`${label}\` names \`${k}\`, which is not ${shape}`);
   });
@@ -394,25 +395,31 @@ const statesClassicFact = (f) => STATES_CLASSIC_FACT.test(f?.asked || "");
 // A RE-ASKED PREMISE. A premise ruled false is answered by asking the question again with the fact corrected; the new
 // answer names the one it re-asks (`Re-asks: D<N>`), and the original premise is then SUPERSEDED: what the user decided
 // now rests on the new question, whose own corrected statement is a premise of its own a judge rules on. A re-ask counts
-// only on the user's own answer, stating a Classic fact with its source, naming another entry whose question stated
-// one — anything less is named by `reAskIssues` and supersedes nothing.
-const reAskTarget = (r) => stripTicks(r.fields?.reAsks || "");
-function reAskProblem(r, byId) {
-  const target = reAskTarget(r);
-  if (!target) return null;
-  if (!closesFromUser(r.fields)) return `\`Re-asks:\` closes the earlier premise only on the user's own answer — \`Kind: ${KIND_ANSWER}\`, \`Decided by: ${DECIDED_BY_USER}\` and a \`Quote:\``;
-  if (!DECISION_ID.test(target) || target === r.id || !byId.has(target)) return `\`Re-asks:\` names \`${target}\`, which is no other decision in decisions.md`;
-  if (!statesClassicFact(byId.get(target).fields)) return `\`Re-asks:\` names \`${target}\`, whose question states no Classic fact — there is no premise to supersede`;
-  if (!statesClassicFact(r.fields) || blank(r.fields.classicSource)) {
-    return "a re-ask corrects a Classic fact, so its `Asked:` states the corrected fact and `Classic source:` names the read it comes from — a judge checks it in place of the original";
-  }
-  return null;
+// only on the user's own answer, stating a Classic fact with its source (a missing source is `premiseIssues`'), naming
+// other entries whose questions stated one — anything less is a provenance issue and supersedes nothing. One answer may
+// re-ask several questions (`Re-asks: D39, D47`).
+const recordsById = (records) => new Map((records || []).map((r) => [r.id, r]));
+function reAskTargetProblem(r, target, byId) {
+  const unresolved = target === r.id ? "is the entry itself" : decisionRefProblem(target, { decisions: byId });
+  if (unresolved) return `\`Re-asks:\` names \`${target}\`, which ${unresolved}`;
+  return statesClassicFact(byId.get(target).fields) ? null
+    : `\`Re-asks:\` names \`${target}\`, whose question states no Classic fact — there is no premise to supersede`;
+}
+function reAskIssues(r, byId) {
+  const targets = scopeKeys(r.fields?.reAsks);
+  if (!targets.length) return [];
+  if (!closesFromUser(r.fields)) return [`\`Re-asks:\` closes an earlier premise ${USER_ANSWER_ONLY}`];
+  if (!statesClassicFact(r.fields)) return ["a re-ask corrects a Classic fact, so its `Asked:` states the corrected fact — a judge checks it in place of the original"];
+  return targets.map((t) => reAskTargetProblem(r, t, byId)).filter(Boolean);
 }
 // `{ D<N>: D<M> }`: each premise a valid re-ask supersedes, by the LAST entry that re-asks it.
 function supersededPremises(records) {
-  const byId = new Map((records || []).map((r) => [r.id, r]));
+  const byId = recordsById(records);
   const out = new Map();
-  for (const r of records || []) if (reAskTarget(r) && !reAskProblem(r, byId)) out.set(reAskTarget(r), r.id);
+  for (const r of records || []) {
+    if (blank(r.fields.classicSource) || reAskIssues(r, byId).length) continue;
+    for (const t of scopeKeys(r.fields.reAsks)) out.set(t, r.id);
+  }
   return out;
 }
 // The entries whose question states a Classic fact, each with the question, the source it cites and the entry that
@@ -426,10 +433,6 @@ function premiseIssues(r) {
   if (!statesClassicFact(r.fields) || !blank(r.fields.classicSource)) return [];
   return ["`Asked:` states a fact about the Classic page, so it needs `Classic source:` — the Classic read the statement"
     + " comes from (a `reads/` file, a schema and member, a `customizations-*` section); a judge checks the statement against it"];
-}
-function reAskIssues(r, byId) {
-  const problem = reAskProblem(r, byId);
-  return problem ? [problem] : [];
 }
 
 // WHO MAY SEE IT IS THE USER'S CALL. Access rights decide who sees a dashboard, a list or a record; dropping or
@@ -481,7 +484,7 @@ function rightsIssues(r) {
 // Every provenance problem as `{ key, problem }`, keyed by the entry's D<N>. `pageKeys` is the list of page keys
 // the plan publishes; without it a directive's scope is checked for presence only.
 export function provenanceIssues(records, pageKeys = null) {
-  const byId = new Map((records || []).map((r) => [r.id, r]));
+  const byId = recordsById(records);
   return (records || []).flatMap((r) => [...fieldIssues(r), ...userWordsIssues(r), ...directiveIssues(r, pageKeys), ...answerLineIssues(r),
     ...planQuestionIssues(r), ...premiseIssues(r), ...reAskIssues(r, byId), ...rightsIssues(r)]
     .map((problem) => ({ key: r.id, problem })));

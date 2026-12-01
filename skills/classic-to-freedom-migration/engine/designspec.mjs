@@ -6731,7 +6731,7 @@ function premiseGroups(result, opts) {
   if (opts.scopePageKey) return [];
   const rows = (result.premises || []).map((p) => ({ deliverableId: premiseId(p.id),
     label: `Decision \`${esc(p.id)}\` — the question stated a Classic fact: “${esc(p.asked)}”. Classic source: ${p.source ? esc(p.source) : "none cited"}`,
-    vk: { type: "premise", id: premiseId(p.id), decision: p.id, source: p.source, supersededBy: p.supersededBy || null } }));
+    vk: { type: "premise", id: premiseId(p.id), decision: p.id, source: p.source, supersededBy: p.supersededBy } }));
   return rows.length ? [pageGroup("main", "Decision premises", rows, opts)] : [];
 }
 // A premise closes only on a judge's ruling that the Classic source bears the statement out. A false premise is a

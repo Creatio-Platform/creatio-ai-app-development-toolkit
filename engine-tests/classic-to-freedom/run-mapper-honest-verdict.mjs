@@ -82,9 +82,18 @@ export function runHonestVerdictChecks({ check, runMigration, CLEAN_SEED, FULL_S
   check("honest verdict (re-ask, anti-vacuity): a `Re-asks:` line off the user's own answer, naming no other decision, naming itself, naming a question with no Classic fact, or stating no corrected Classic fact is a provenance issue and supersedes nothing",
     () => Object.values(problems).every((p) => p.some((x) => /Re-asks:|re-ask corrects a Classic fact/.test(x)))
       && Object.values(supersededBy).every((x) => x === null)
-      && /user's own answer/.test(problems.orchestrator.join()) && /`D99`, which is no other decision/.test(problems.unknown.join())
-      && /`D7`, which is no other decision/.test(problems.self.join()) && /`D19`, whose question states no Classic fact/.test(problems.noFact.join()),
+      && /user's own answer/.test(problems.orchestrator.join()) && /`D99`, which does not resolve/.test(problems.unknown.join())
+      && /`D7`, which is the entry itself/.test(problems.self.join()) && /`D19`, whose question states no Classic fact/.test(problems.noFact.join()),
     () => ({ problems, supersededBy }));
+  const both = parseDecisionRecords(DECISIONS.replace("- Re-asks: `D4`\n", "").replace("- Re-asks: D3", "- Re-asks: D3, `D4`"));
+  check("honest verdict (re-ask): one answer that re-asks two questions (`Re-asks: D3, D4`) supersedes both premises",
+    () => premisesOf(both).filter((p) => p.supersededBy === "D7").map((p) => p.id).join() === "D3,D4" && !provenanceIssues(both).length,
+    () => ({ premises: premisesOf(both), issues: provenanceIssues(both) }));
+  const unsourced = parseDecisionRecords(DECISIONS.replace("- Classic source: OrderLimitDetail addRecordOperationsMenuItems (removes the editSelectedRecords item)\n", ""));
+  check("honest verdict (re-ask, anti-vacuity): a re-ask whose corrected fact cites no `Classic source:` supersedes nothing — the missing source is named once",
+    () => premisesOf(unsourced).find((p) => p.id === "D3")?.supersededBy === null
+      && provenanceIssues(unsourced).filter((x) => x.key === "D7").length === 1,
+    () => provenanceIssues(unsourced));
 
   // The drop detector reads what a note is about.
   const decisions = new Map(records.map((r) => [r.id, r.title]));
@@ -97,8 +106,10 @@ export function runHonestVerdictChecks({ check, runMigration, CLEAN_SEED, FULL_S
     "- Existence check: no Freedom counterpart of the Classic print button, so it was dropped.",
     "- Only designer metadata was dropped; the Classic row colours were dropped too.",
     "- Row 6: the metadata-driven Classic filter was dropped.",
+    "- Dropped: the Account metadata field.",
+    "- Searched the package; the Classic print button has no Freedom counterpart, so nothing was duplicated.",
   ];
-  check("honest verdict (drops, anti-vacuity): a drop of a Classic feature is still flagged — also beside an existence check or a metadata clause, and when the dropped feature's own clause names metadata beside Classic or a row",
+  check("honest verdict (drops, anti-vacuity): a drop of a Classic feature is still flagged — beside an existence check or a metadata clause, when the dropped feature's clause names metadata beside Classic, a row or a drop label, and in a no-equivalent claim not labelled as an existence check",
     () => genuine.every((line) => dropsOf(line).length === 1), () => genuine.map((line) => [line, dropsOf(line)]));
 
   // The modelled run: ◐ PARTIAL, and ⛔ with one real miss.
