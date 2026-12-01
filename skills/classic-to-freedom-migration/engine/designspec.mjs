@@ -6391,7 +6391,7 @@ const VK_CATEGORY = [[VK_STRUCTURAL, resolveStructuralVk], [VK_COUNT, resolveCou
 const VK_BY_TYPE = new Map([["detailfilter", (vk, ctx) => resolveQuickFilterVk(vk, ctx, "detail")], ["readonly", resolveReadonlyVk], ["rowtoolbar", resolveRowToolbarVk], ["rowlinks", resolveRowLinksVk], ["listsort", resolveListSortVk],
   ["handler", resolveHandlerVk], ["pagecode", resolvePageCodeVk], ["vmattr", resolveVmAttrVk], ["layout", resolveLayoutVk], ["cardnative", resolveCardNativeVk],
   ["relatedpage", resolveRelatedPageVk], ["namespace", resolveNamespaceVk], ["moduledep", resolveModuleDepVk], ["quality", resolveQualityVk],
-  ["unrouted", resolveUnroutedVk], ["premise", resolvePremiseVk],
+  ["unrouted", resolveUnroutedVk], ["premise", resolvePremiseVk], ["adjustment", resolveAdjustmentVk],
   ...[...PROCESS_VK_RESOLVERS, ...LAUNCHED_VK_RESOLVERS].map(([t, fn]) => [t, (vk, ctx) => fn(vk, ctx, { absentEntry, esc })])]);
 export function resolveVk(vk, ctx) {
   if (!vk) return ["☐ confirm on-stand", "not derivable from get-page — confirm (render / on-stand query)", "skip"];
@@ -6942,12 +6942,56 @@ function resolvePremiseVk(vk, ctx) {
   }
   return ["⚠ verify", `no judge ruling under \`${esc(vk.id)}\` — a judge reads ${esc(vk.source)} and rules whether the statement holds`, "unverified", "verifier"];
 }
+// PLAN ADJUSTMENTS. Each item of the plan's `Adjustments` list is a deliverable the generated tables do not carry,
+// so `--verify --tasks` checks it like any other plan item: an `A<N> — …` bullet is `A<N>`, a numbered `N. **Title**`
+// item is `Adjustment N`. The page cannot show an adjustment's text, so the row closes on the build agent's record,
+// `Adjustment (A11): built — …`; with no record, or recorded not built, it reads ❌ MISSING.
+const ADJUSTMENT_BULLET = /^[-*][ \t]+\**(A\d+)\**[ \t]*[—–:-]+[ \t]*(\S.*)$/;
+const ADJUSTMENT_NUMBERED = /^(\d+)\.[ \t]+\*\*([^*\n]+)\*\*(.*)$/;
+export function planAdjustments(planText) {
+  const out = [];
+  for (const line of adjustmentsSection(planText || "").split(/\r?\n/)) {
+    const bullet = ADJUSTMENT_BULLET.exec(line.trim());
+    const numbered = bullet ? null : ADJUSTMENT_NUMBERED.exec(line.trim());
+    if (bullet) out.push({ id: bullet[1], text: bullet[2].trim() });
+    else if (numbered) out.push({ id: `Adjustment ${numbered[1]}`, text: (numbered[2] + numbered[3]).trim() });
+  }
+  return out;
+}
+const briefText = (s, n = 140) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
+function adjustmentGroups(opts) {
+  if (opts.scopePageKey || !opts.adjustments?.length) return [];
+  const rows = opts.adjustments.map((a) => ({ deliverableId: `adjustment:${a.id}`,
+    label: `Plan adjustment \`${esc(a.id)}\` — ${esc(briefText(a.text))}`,
+    vk: { type: "adjustment", id: a.id, record: opts.adjustmentRecords?.get(a.id) || null } }));
+  return [pageGroup("main", "Plan adjustments", rows, opts)];
+}
+// `wont-do` and `postponed` hold only with the decision that settled them; `not-applicable` only with its reason.
+const DECISION_CITED = /\bD\d+\b/;
+function resolveAdjustmentVk(vk) {
+  const rec = vk.record;
+  const id = `\`${esc(vk.id)}\``;
+  if (!rec) return ["❌ MISSING", `no build task recorded ${id} — build it and write \`Adjustment (${esc(vk.id)}): built — <where>\`, or record why it is not built`, "missing"];
+  const where = esc(rec.file || "a task");
+  const why = esc(rec.text || "");
+  if (rec.outcome === "built") return ["✅ Done", `recorded built on ${where}${why ? `: ${why}` : ""}`, "ok"];
+  if (rec.outcome === "not-applicable" && why) return [`N/A — ${why}`, `recorded not applicable on ${where}`, "skip"];
+  if ((rec.outcome === "wont-do" || rec.outcome === "postponed") && DECISION_CITED.test(rec.text || "")) {
+    return [`${rec.outcome} — ${why}`, `settled by the decision cited on ${where}`, "skip"];
+  }
+  const short = rec.outcome === "not-built" ? "recorded NOT BUILT" : `recorded \`${esc(rec.outcome)}\` with no ${rec.outcome === "not-applicable" ? "reason" : "decision cited"}`;
+  return ["❌ MISSING", `${id} ${short} on ${where}${why ? `: ${why}` : ""}`, "missing"];
+}
+// Rows of the run rather than of a page: a premise closes only on the judge's ruling and an adjustment only on the
+// build agent's record, so neither is closed by a task decision or handed to a page's repair round.
+const RUN_ROW_TYPES = new Set(["premise", "adjustment"]);
+const isRunRow = (r) => RUN_ROW_TYPES.has(r.vk?.type);
 const isPremiseRow = (r) => r.vk?.type === "premise";
 // The record id a row publishes — an evidence row's or a premise's — or null.
 const publishedRecordId = (r) => ((r.vk?.type === "evidence" || isPremiseRow(r)) && r.vk.id) || null;
-// A task's recorded decision closes plan rows; a premise is no plan row and closes only on the judge's ruling.
-const tallyOf = (r, planTally, premiseTally) => (isPremiseRow(r) ? premiseTally : planTally);
-const closedByTaskDecision = (r, page, decidedKeys) => !isPremiseRow(r) && !!decidedKeys?.has(verifyRowKey(page, r.label));
+// A task's recorded decision closes plan rows; a run row does not.
+const tallyOf = (r, planTally, runTally) => (isRunRow(r) ? runTally : planTally);
+const closedByTaskDecision = (r, page, decidedKeys) => !isRunRow(r) && !!decidedKeys?.has(verifyRowKey(page, r.label));
 export function renderVerify(result, opts = {}, built = {}, decidedKeys = null) {
   const root = entryObject(built) || {};
   const ctxFor = verifyCtxFactory(root, opts.reconcileMode || null, opts.createdPackage || null, opts.builtGrids || null);
@@ -6962,7 +7006,7 @@ export function renderVerify(result, opts = {}, built = {}, decidedKeys = null) 
   // false premise is answered by asking the person again.
   const premiseTally = verifyTally();
   const premises = premiseGroups(result, opts);
-  const groups = [...planGroups, ...codeQualityGroups(planGroups, opts, root), ...premises];
+  const groups = [...planGroups, ...codeQualityGroups(planGroups, opts, root), ...premises, ...adjustmentGroups(opts)];
   const L = []; let n = 0;
   // EVERY row, not only the open ones: the final report the orchestrated run closes on needs the
   // ☐ confirm-on-stand rows (they are the manual follow-up list) and the ✅ count (what was confirmed), which the

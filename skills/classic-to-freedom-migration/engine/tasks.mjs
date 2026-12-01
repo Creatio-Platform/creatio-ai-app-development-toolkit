@@ -1332,6 +1332,9 @@ function markersBlock() {
       + " (several as code spans). `--verify` closes the row only when the built page reaches that symbol. Never add"
       + " a function named after the Classic method to satisfy the check: a definition alone does not close the row,"
       + " only a call or a `Ported as` line does.",
+    "  - for every item of the plan's `Adjustments` list this task built or ruled out: `Adjustment (A11): built — <where>`,"
+      + " or `not-built — <why>`, `not-applicable — <reason>`, `wont-do — D<N>`, `postponed — D<N>` (a numbered item"
+      + " is `Adjustment (3)`). `--verify` checks every adjustment; one no task recorded built reads ❌ MISSING.",
     "  - for every Classic detail you built as a grid under another name: `Grid for <ClassicDetail>: <GridName>`"
       + " (`Grid for AccountOrdersDetailV2: OrdersGrid`), one line per detail. The row-action, row-link and sort"
       + " checks find the list by that name, else by the Classic detail's name.",
@@ -4816,6 +4819,26 @@ export function builtGridNames(set) {
   }
   return new Map([...found].filter(([, page]) => page.size)
     .map(([pageKey, page]) => [pageKey, new Map([...page].map(([detail, rec]) => [detail, rec.grid]))]));
+}
+// `Adjustment (A11): built — <where>` — a build agent's record of one item of the plan's Adjustments list: `built`,
+// `not-built`, `not-applicable` (with its reason), `wont-do` / `postponed` (citing the `D<N>` that settled it). The
+// id is the item's own: `A11` for an `A11 — …` bullet, `3` for a numbered item (`Adjustment 3`).
+const ADJUSTMENT_MARKER = /^[\s*>-]*Adjustment[\s*]*\([\s*]*(A\d+|\d+)[\s*]*\)[\s*:]*(built|not-built|not-applicable|wont-do|postponed)\b[\s*—–:,-]*(.*)$/i;
+const adjustmentId = (raw) => (/^\d+$/.test(raw) ? `Adjustment ${raw}` : raw.toUpperCase());
+// Every `Adjustment (…)` record of the folder, by adjustment id: `{ outcome, text, file }`. The LATEST record is the
+// one read: the last line in a task, and a later repair round's over an earlier task's.
+export function adjustmentRecords(set) {
+  const out = new Map();
+  for (const t of set?.tasks || []) {
+    if (t.unread) continue;
+    const round = Number(t.repairRound) || 0;
+    for (const line of String(t.notes || "").split(/\r?\n/)) {
+      const m = ADJUSTMENT_MARKER.exec(line);
+      const id = m && adjustmentId(m[1]);
+      if (id && !(out.get(id)?.round > round)) out.set(id, { outcome: m[2].toLowerCase(), text: m[3].trim(), file: t.file, round });
+    }
+  }
+  return out;
 }
 // `Module created: <Module>` — a client module the task created (its schema did not exist before the task). Not tied
 // to a row: one line per module, the schema name as a code span or a bare word.

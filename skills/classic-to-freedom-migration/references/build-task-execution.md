@@ -63,6 +63,11 @@ its `## Deliverables` table is where you say what happened to each one. Nothing 
    element, the function is called, the validator or converter is bound, the widget reads data. **Never add a
    function named after the Classic method to close the row** — a definition no handler calls ports nothing, and
    `--verify` leaves the row open and says so.
+   **Every item of the plan's `Adjustments` list your task built or ruled out gets one line:**
+   `Adjustment (A11): built — <where>`, or `not-built — <why>`, `not-applicable — <reason>`, `wont-do — D<N>`,
+   `postponed — D<N>` (a numbered item is `Adjustment (3)`). `--verify --tasks` checks every adjustment as a row
+   of the run: one no task recorded, or recorded not built, reads ❌ MISSING. An adjustment you leave to another
+   task is recorded by that task, not by yours.
    **A Classic detail you built as a grid under another name gets one line per detail:** `Grid for
    <ClassicDetail>: <GridName>` (`Grid for AccountOrdersDetailV2: OrdersGrid`). The row-action, row-link and
    sort checks find the list by that name, else by the Classic detail's name.
