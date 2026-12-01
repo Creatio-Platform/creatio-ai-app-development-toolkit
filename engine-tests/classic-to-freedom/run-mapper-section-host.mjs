@@ -204,7 +204,7 @@ export function runSectionHostChecks({ check, runMigration, runMigrate, checklis
     () => orphanRun.placementBlockers);
   const blockersOf = (rec, extra = {}) => runMigration(manifest({ sectionHost: host({ sectionRecords: [rec], ...extra }), planQuestions: null })).placementBlockers.join(" | ");
   check("section host (owner unknown): a package that says there is none is refused — a record no binding carries is `package: null` with its creation",
-    () => /sectionRecords\[0\]\.package is 'none' — a record no data binding carries has `package: null`/.test(blockersOf({ ...orphan, package: "none" }))
+    () => /sectionRecords\[0\]\.package is 'none' — a row no data binding carries has `package: null`/.test(blockersOf({ ...orphan, package: "none" }))
       && /sectionRecords\[0\]\.package is 'stand-only row, no data binding'/.test(blockersOf({ ...orphan, package: "stand-only row, no data binding" }))
       && /is carried by no data binding \(`package: null`\) but has no `createdOn`/.test(blockersOf({ ...orphan, createdOn: undefined })),
     () => blockersOf({ ...orphan, package: "none" }));
@@ -254,7 +254,8 @@ export function runSectionHostChecks({ check, runMigration, runMigrate, checklis
   const partialRow = blockersOf({ id: RECORD_ID, package: "AcmeMembership" }, { entityRow: { id: ENTITY_ROW_ID } });
   check("section host (binding): the object's entity row is read before the plan — a missing read is a placement issue, `null` is an answer",
     () => /sectionHost\.entityRow is not recorded/.test(missingRow) && /entityRow needs `id` and `package`/.test(partialRow)
-      && blockersOf({ id: RECORD_ID, package: "AcmeMembership" }, { entityRow: null }) === "",
+      && blockersOf({ id: RECORD_ID, package: "AcmeMembership" }, { entityRow: null }) === ""
+      && /sectionHost\.entityRow\.package is 'none'/.test(blockersOf({ id: RECORD_ID, package: "AcmeMembership" }, { entityRow: { id: ENTITY_ROW_ID, package: "none" } })),
     () => [missingRow, partialRow]);
   const bindingVerdict = (v) => resolveVk(owned.vk, { root: { reachability: { sectionBinding: v } } });
   const shared = bindingVerdict({ rows: [{ schema: "SysModule", id: "a1b2c3d4", alsoBoundBy: [] }, { schema: "SysModuleEntity", id: ENTITY_ROW_ID, alsoBoundBy: ["AcmeMembership"] }] });

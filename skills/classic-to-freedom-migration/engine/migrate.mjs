@@ -1136,14 +1136,18 @@ function sectionRecordIssues(records) {
 // A package name that says "no package" is no package: the record's owner is then unknown, which is `package: null`
 // with the record's creation, so the plan never presents a record no binding carries as one nobody owns.
 const NO_PACKAGE_WORDS = /^\(?(none|no package|no binding|null|n\/a|-+|unknown|stand-only.*)\)?$/i;
+// A row read with the package of the data binding that carries it: `id`, and `package` named or `null`.
+const isBoundRowRead = (r) => !!r && typeof r === "object" && !Array.isArray(r) && !blank(r.id) && (r.package === null || !blank(r.package));
+// A `package` that says there is none: a row no data binding carries is `package: null`, its owner unknown.
+function noPackageWordIssues(r, at, more = "") {
+  return r.package !== null && NO_PACKAGE_WORDS.test(r.package.trim())
+    ? [`${at}.package is '${r.package}' — a row no data binding carries has \`package: null\`${more}; its owner is unknown, not "none"`] : [];
+}
 function sectionRecordEntryIssues(r, at) {
-  if (!r || typeof r !== "object" || blank(r.id) || (r.package !== null && blank(r.package))) {
+  if (!isBoundRowRead(r)) {
     return [`${at} needs \`id\` and \`package\` — the section record and the package of the data binding that carries it (\`null\` when no binding carries it)`];
   }
-  const issues = [];
-  if (r.package !== null && NO_PACKAGE_WORDS.test(r.package.trim())) {
-    issues.push(`${at}.package is '${r.package}' — a record no data binding carries has \`package: null\` and its \`createdOn\` (the SysModule CreatedOn, \`null\` when it cannot be read); its owner is unknown, not "none"`);
-  }
+  const issues = [...noPackageWordIssues(r, at, " and its `createdOn` (the SysModule CreatedOn, `null` when it cannot be read)")];
   if (r.package === null && r.createdOn === undefined) {
     issues.push(`${at} is carried by no data binding (\`package: null\`) but has no \`createdOn\` — read the SysModule CreatedOn (and, when it falls in a package install, name it in \`createdDuring\`); \`null\` when it cannot be read`);
   }
@@ -1177,10 +1181,10 @@ function entityRowIssues(row) {
   if (row === undefined) {
     return [`placement.sectionHost.mode is '${SECTION_HOST_MODE}' but sectionHost.entityRow is not recorded — read the object's SysModuleEntity row and the package of the data binding that carries it, and ${SECTION_HOST_FIX}.entityRow as { "id": "<SysModuleEntity Id>", "package": "<package>" | null }; null when the object has no such row`];
   }
-  if (typeof row !== "object" || Array.isArray(row) || blank(row.id) || (row.package !== null && blank(row.package))) {
+  if (!isBoundRowRead(row)) {
     return ["placement.sectionHost.entityRow needs `id` and `package` — the SysModuleEntity row and the package of the data binding that carries it (`null` when no binding carries it)"];
   }
-  return [];
+  return noPackageWordIssues(row, "placement.sectionHost.entityRow");
 }
 // A section record is re-pointed only on the user's answer: its `section-record:<id>` entry in `manifest.planQuestions`
 // carries a D<N> (who answered) and `choice: "reuse"` (what they chose). The ids so chosen, in list order.

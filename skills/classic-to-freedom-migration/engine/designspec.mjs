@@ -29,7 +29,7 @@ import { LIST_GRID, LIST_FILTER_TYPE, SECRET_TYPE_LABELS, FEATURE_UNAVAILABLE, w
 import { conventionsPlanLines, bundleCustomNames, foreignNames, prefixesOf, NAME_KINDS, moduleAliases, handlerEntriesByRequest, moduleShape, MODULE_SCHEMA_NAME } from "./conventions.mjs";
 import { QUALITY_ROW_RULES, QUALITY_RULES, DEFAULT_QUALITY_THRESHOLDS, MODULE_BODY_RULES, runQualityOf, qualityRunKey, runModuleLint } from "./quality.mjs";
 import { render as renderDiagnosticsBlock, normalize as normalizeDiagnostics } from "./diagnostics.mjs"; // the `### Run diagnostics` block, one format for chat, worklog and plan
-import { PLAN_QUESTION_KINDS, SECTION_RECORD_CHOICES, ownerUnknown } from "./plan-questions.mjs";
+import { PLAN_QUESTION_KINDS, SECTION_RECORD_CHOICES, sectionRecordOwner } from "./plan-questions.mjs";
 import { DIRECTIVE_REQUIRES, DIRECTIVE_FILED, DIRECTIVE_JUDGED, directiveRowId, directiveCovers, RUN_SCOPE, userDecision, premiseId } from "./directives.mjs";
 import { isFiledGateRow } from "./split.mjs";
 import { processPagePlanLines, processPageRows, PROCESS_VK_RESOLVERS } from "./process-page.mjs";
@@ -2243,7 +2243,7 @@ function sectionHostScopeRows(pm, opts, entity, fill) {
     `| Section registration | ${sectionRecordTarget(host, opts)} | Register (own task) |`,
   ];
 }
-const recordOwner = (r) => `\`${esc(r.id || "?")}\` (${ownerUnknown(r) ? "owner unknown — no data binding on this stand carries it" : `package ${esc(r.package || "?")}`})`;
+const recordOwner = (r) => `\`${esc(r.id || "?")}\` (${esc(sectionRecordOwner(r))})`;
 // The section-host facts (`sectionHostCardOf` in migrate.mjs); empty outside that mode.
 const hostOf = (opts) => opts.sectionHostCard || {};
 // The listed section records split into the one the plan re-points (or null) and the ones it leaves as they are.
@@ -2994,14 +2994,14 @@ function sectionRegistrationRows(opts) {
 const otherOwner = (row, target) => (row && typeof row.package === "string" && row.package.trim() && row.package !== target ? row.package : null);
 function sectionBindingLabel(host, reused, targetPackage) {
   const target = `\`${esc(targetPackage || "?")}\``;
-  const stays = (what, row, owner) => `${what} \`${esc(row.id || "?")}\` stays in the binding of \`${esc(owner)}\` (not bound again — ${target} depends on \`${esc(owner)}\`)`;
-  const recordOwnerPkg = reused ? otherOwner(reused, targetPackage) : null;
-  const record = recordOwnerPkg ? stays("The re-pointed section record", reused, recordOwnerPkg) : `The section record travels in a data binding of ${target}`;
+  // One row as the label says it: kept in the package that binds it, or carried by the target package.
+  const part = (row, ownedText, boundText) => {
+    const owner = otherOwner(row, targetPackage);
+    return owner ? `${ownedText} \`${esc(row.id || "?")}\` stays in the binding of \`${esc(owner)}\` (not bound again — ${target} depends on \`${esc(owner)}\`)` : boundText;
+  };
+  const record = part(reused, "The re-pointed section record", `The section record travels in a data binding of ${target}`);
   const row = host.entityRow;
-  const rowOwner = otherOwner(row, targetPackage);
-  let entity = "with its entity row";
-  if (rowOwner) entity = stays("its entity row", row, rowOwner);
-  else if (row) entity = `with its entity row \`${esc(row.id || "?")}\``;
+  const entity = part(row, "its entity row", row ? `with its entity row \`${esc(row.id || "?")}\`` : "with its entity row");
   return `${record}; ${entity}; no row another package's binding carries is bound into ${target}`;
 }
 // List-page contents checklist rows (columns / quick filters / section actions). Returns the rows. Extracted for CC.
@@ -5120,13 +5120,12 @@ function resolveOnstandExactMatch(want, v) {
   return ["✅ Done", `bound to exactly ${want} workplace${want === 1 ? "" : "s"}${onstandNames(v)}`, "ok"];
 }
 // The bound-rows form of an `onstand` row: the read lists each row the target package's bindings carry for this
-// deliverable, with every OTHER package whose binding carries the same row —
-// `{ "rows": [{ "schema": "SysModule" | "SysModuleEntity", "id": "<row Id>", "alsoBoundBy": ["<package>", …] }] }`.
+// deliverable, with every OTHER package whose binding carries the same row (`BOUND_ROWS_SHAPE`).
+export const BOUND_ROWS_SHAPE = '{ "rows": [{ "schema": "SysModule" | "SysModuleEntity", "id": "<row Id>", "alsoBoundBy": ["<other package>", …] }] }';
 // A bare `true` cannot tell one package from two, so it is not acceptance; a row another package also binds is ❌.
 function resolveOnstandBoundRowsVk(vk, v) {
-  if (v === false) return ["❌ MISSING", `NOT wired (built.${vk.evidence} = false)${vk.miss ? " — " + vk.miss : ""}`, "missing"];
   const rows = v && typeof v === "object" && Array.isArray(v.rows) ? v.rows.filter((x) => x && typeof x === "object") : null;
-  const shape = `\`built.reachability.${vk.evidence} = { "rows": [{ "schema": "SysModule", "id": "<Id>", "alsoBoundBy": [] }, …] }\`, every row the target package binds with the other packages that bind it too`;
+  const shape = `\`built.reachability.${vk.evidence} = ${BOUND_ROWS_SHAPE}\`, every row the target package binds with the other packages that bind it too`;
   if (!rows || !rows.length) return ["⚠ verify", `not confirmed — supply ${shape}`, "unverified", "verifier"];
   const shared = rows.filter((x) => Array.isArray(x.alsoBoundBy) && x.alsoBoundBy.some((p) => typeof p === "string" && p.trim()));
   if (shared.length) {
@@ -5140,9 +5139,9 @@ function resolveOnstandVk(vk, ctx) {
   const v = reachabilityValue(ctx.root, vk.evidence);
   const what = vk.what ? ` — run the on-stand ${vk.what}` : "";
   if (vk.expectCount) return resolveOnstandCountVk(vk, v);
+  if (v === false) return ["❌ MISSING", `NOT wired (built.${vk.evidence} = false)${vk.miss ? " — " + vk.miss : ""}`, "missing"];
   if (vk.boundRows) return resolveOnstandBoundRowsVk(vk, v);
   if (v === true) return ["✅ Done", `${vk.evidence} confirmed on-stand`, "ok"];
-  if (v === false) return ["❌ MISSING", `NOT wired (built.${vk.evidence} = false)${vk.miss ? " — " + vk.miss : ""}`, "missing"];
   return ["⚠ verify", `not confirmed — supply built.${vk.evidence} (true/false)${what}`, "unverified", "verifier"];
 }
 // --- child page wiring --------------------------------------------------------------------------------------

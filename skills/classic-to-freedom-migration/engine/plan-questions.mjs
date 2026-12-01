@@ -78,9 +78,11 @@ export function sectionRecordQuestion(record, host = {}) {
 }
 // Whose a section record is, as the question and the plan say it: the package whose data binding carries it, or
 // "owner unknown" with its creation when no binding on this stand carries it.
-export const ownerUnknown = (record) => record?.package === null;
+const ownerUnknown = (record) => record?.package === null;
+// The short form the plan names a record's owner with.
+export const sectionRecordOwner = (record) => (ownerUnknown(record) ? "owner unknown — no data binding on this stand carries it" : `package ${record.package || "?"}`);
 export function sectionRecordOwnerText(record) {
-  if (!ownerUnknown(record)) return `belongs to the package ${record.package || "?"}`;
+  if (!ownerUnknown(record)) return `belongs to the ${sectionRecordOwner(record)}`;
   const created = blank(record.createdOn) ? "its creation date was not read" : `it was created ${record.createdOn.trim()}`;
   const during = blank(record.createdDuring) ? "" : `, ${record.createdDuring.trim()}`;
   return `is carried by no data binding on this stand, so its owner is unknown — a package installed on another site may bind it (${created}${during})`;
@@ -208,7 +210,8 @@ function reuseAnswerProblem(q, opts) {
     return `\`${q.answer}\` reached this run through \`Via: ${p.via.trim()}\` — re-pointing an existing section record needs the user's own answer, asked in this run; record a new section record (\`choice: "new"\`) or ask the user`;
   }
   const id = q.id.slice(SECTION_RECORD_PREFIX.length).toLowerCase();
-  const names = (t) => typeof t === "string" && (t.toLowerCase().includes(id) || t.toLowerCase().includes(id.slice(0, 8)));
+  const shortId = id.slice(0, 8);
+  const names = (t) => typeof t === "string" && t.toLowerCase().includes(shortId);
   return names(p.asked) || names(p.quote) ? null
     : `\`${q.answer}\` does not name the section record ${id} in its \`Asked:\` or \`Quote:\` — a re-point needs an answer about that record`;
 }
