@@ -328,7 +328,13 @@ without them is a plain decision and reads exactly as before.
 - **`Decided by: user`** always needs `Quote:` — the user's words, not your summary of them. A choice the user
   did not state in words is yours: record it `Decided by: orchestrator`. Never fold your own addition into the
   user's entry; it is a new question before the build, or its own orchestrator entry.
-- **`Decided by: orchestrator`** entries are listed in the final report under *Decided without you*.
+- **`Decided by: proxy`** — a stand-in answered: an answer-book row, the orchestrator picking the recommended or
+  default option, any agent that answered for the user. Name it on a `Via:` line. A `Via:` that names a stand-in
+  makes the entry proxy even under `Decided by: user` (and is reported), while a `Via:` that only says the user's own
+  words were relayed from another session stays `user`. A proxy answer is never the user's own: it approves no
+  object-wide change (`Approves:`, an `Object-wide (row N)` line citing it), no stand change and no takeover of an
+  existing record, closes no rule (`Closes:`) and re-asks nothing (`Re-asks:`) — those wait for the user's words.
+- **`Decided by: orchestrator`** and **`proxy`** entries are listed in the final report under *Decided without you*.
 - **Access rights are never yours to decide**, also when the user delegated "the minor points": who may see or
   change a dashboard, a list or a record is a question for the user (kind `access-rights`). An orchestrator entry
   whose title or `Decision:` changes access rights makes the plan and `--verify` incomplete.

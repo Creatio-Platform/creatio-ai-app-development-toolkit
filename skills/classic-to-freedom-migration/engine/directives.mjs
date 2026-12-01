@@ -342,8 +342,8 @@ export function userDecision(provenance, id) {
   return p?.decidedBy === DECIDED_BY_USER && !blank(p.quote) ? p : null;
 }
 
-// The entries the orchestrator decided on its own. The final report lists them, so the user sees every choice
-// that was made without asking them.
+// The entries the orchestrator decided on its own or a stand-in answered. The final report lists them, so the user
+// sees every choice that was made without asking them.
 export function orchestratorDecisions(records) {
   return (records || []).filter((r) => [DECIDED_BY_ORCHESTRATOR, DECIDED_BY_PROXY].includes(deciderOf(r.fields)))
     .map((r) => ({ id: r.id, title: r.title }));

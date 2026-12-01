@@ -13,7 +13,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { checklistOpts } from "../../skills/classic-to-freedom-migration/engine/migrate.mjs";
 import { renderVerify } from "../../skills/classic-to-freedom-migration/engine/designspec.mjs";
-import { parseDecisionRecords, provenanceIssues, premisesOf } from "../../skills/classic-to-freedom-migration/engine/directives.mjs";
+import { parseDecisionRecords, provenanceIssues, premisesOf, provenanceById, approvedObjectWide, userAnswerIds, orchestratorDecisions } from "../../skills/classic-to-freedom-migration/engine/directives.mjs";
 import { builderDropReasons, renderFinalReport } from "../../skills/classic-to-freedom-migration/engine/report.mjs";
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -192,5 +192,33 @@ export function runHonestVerdictChecks({ check, runMigration, CLEAN_SEED, FULL_S
   check("honest verdict: a Classic feature dropped \"due to tooling limitations\", and an existence check that claims no Freedom counterpart for a plan row, keep the same run ⛔ NOT COMPLETE",
     () => [toolingExcuse, existenceOfRow].every((r) => r.verdictColour === "red" && r.reasons.length === 1 && /1 note line where a builder dropped/.test(r.reasons[0])),
     () => ({ tooling: toolingExcuse.reasons, existence: existenceOfRow.reasons }));
+
+  // A stand-in's answer is a proxy's, never the user's: it approves no object-wide change.
+  const listenerEntry = (via, decidedBy = "user") => `\n## D24 — Order numbering listener on the object\n- Kind: answer\n- Decided by: ${decidedBy}\n`
+    + `${via ? `- Via: ${via}\n` : ""}- Asked: Number new orders with a server listener that applies to every insert?\n- Quote: "a"\n`
+    + "- Approves: `mixed-navigation:Order`\n";
+  const ANSWER_BOOK = "answer book row 12 (recommended option)";
+  const fromBook = parseDecisionRecords(DECISIONS + listenerEntry(ANSWER_BOOK));
+  const proxyLine = parseDecisionRecords(DECISIONS + listenerEntry("", "proxy"));
+  const relayed = parseDecisionRecords(DECISIONS + listenerEntry("session \"Migration rerun orchestrator\", relayed to the build session"));
+  check("honest verdict (proxy): an answer from an answer-book row reads `proxy` — `Decided by: user` beside a stand-in's `Via:` is a provenance issue — it is listed as decided without the user, and its `Approves:` approves nothing; an answer the user gave in another session and was relayed stays the user's",
+    () => provenanceById(fromBook).D24?.decidedBy === "proxy" && provenanceById(proxyLine).D24?.decidedBy === "proxy"
+      && provenanceIssues(fromBook).some((x) => x.key === "D24" && /`Via:` names a stand-in, so the entry is `Decided by: proxy`/.test(x.problem))
+      && provenanceIssues(proxyLine).some((x) => x.key === "D24" && /`Approves:` approves an object-wide change only on the user's own answer/.test(x.problem))
+      && !provenanceIssues(proxyLine).some((x) => x.key === "D24" && /needs `Decided by: user`|needs `Quote:`/.test(x.problem))
+      && [fromBook, proxyLine].every((recs) => !Object.keys(approvedObjectWide(recs)).length && !userAnswerIds(recs).has("D24")
+        && orchestratorDecisions(recs).some((d) => d.id === "D24"))
+      && provenanceById(relayed).D24?.decidedBy === "user" && approvedObjectWide(relayed)["mixed-navigation:Order"] === "D24",
+    () => ({ book: provenanceIssues(fromBook), proxy: provenanceIssues(proxyLine), relayed: approvedObjectWide(relayed) }));
+  const LISTENER_NOTE = "- Object-wide (row 1): a server listener numbers every new Order, from any source — per D24\n";
+  const withLog = (text, notes) => { fs.writeFileSync(path.join(tmp, "decisions.md"), text); return report({ notes: `${NOTES}${notes}` }); };
+  const bookRun = withLog(DECISIONS + listenerEntry(ANSWER_BOOK), LISTENER_NOTE);
+  const userRun = withLog(DECISIONS + listenerEntry(""), LISTENER_NOTE);
+  fs.writeFileSync(path.join(tmp, "decisions.md"), DECISIONS);
+  check("honest verdict (proxy): an object-wide change the builder cites an answer-book answer for stays unapproved and keeps the run ⛔ NOT COMPLETE; the user's own answer approves it and the run reads ◐ PARTIAL",
+    () => bookRun.verdictColour === "red" && bookRun.reasons.some((x) => /1 object-wide change without a recorded decision/.test(x))
+      && /⚠ no answer of the user's cited/.test(bookRun.markdown) && /## Decided without you \(1\)/.test(bookRun.markdown)
+      && userRun.verdictColour === "partial" && /\*\*D24\*\* — Order numbering listener/.test(userRun.markdown),
+    () => ({ book: bookRun.reasons, user: userRun.reasons }));
   fs.rmSync(tmp, { recursive: true, force: true });
 }

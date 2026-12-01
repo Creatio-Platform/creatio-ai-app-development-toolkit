@@ -987,13 +987,13 @@ const renderDestination = (d) => {
   if (ISSUE_KEY_RE.test(s)) return `[${cell(s)}](https://creatio.atlassian.net/browse/${encodeURIComponent(s)})`;
   return cell(s);
 };
-// Every decisions.md entry recorded `Decided by: orchestrator`: choices the agent made without asking the person who
-// owns the migration. Listed so that person can see each one and overturn it; a choice they never hear about is one
-// they cannot overturn.
+// Every decisions.md entry decided by the orchestrator or answered by a stand-in (`Decided by: orchestrator` /
+// `proxy`): choices made without asking the person who owns the migration. Listed so that person can see each one and
+// overturn it; a choice they never hear about is one they cannot overturn.
 function decidedWithoutYouSection(entries) {
   if (!entries.length) return [];
   return [`## Decided without you (${entries.length})`, "",
-    "The agent made these choices itself (`Decided by: orchestrator` in `decisions.md`). Each is open to change: say so, and it becomes a question.", "",
+    "The agent or a stand-in made these choices (`Decided by: orchestrator` or `proxy` in `decisions.md`). Each is open to change: say so, and it becomes a question.", "",
     ...entries.map((d) => `- **${esc(d.id)}** — ${esc(d.title || "?")}`)];
 }
 // The decisions.md above the task folder `dir`, read once: its records (for the object-wide approvals), the two
