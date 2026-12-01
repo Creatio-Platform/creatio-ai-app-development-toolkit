@@ -5265,7 +5265,7 @@ function resolveEvidenceFiledPart(vk, ctx) {
   const need = `\`${esc(vk.id)}\` (needs ${(vk.requires || EVIDENCE_REQUIRES).join(" + ")}${vk.allowNoDiff ? " (or components: [] + noChangesReason)" : ""})`;
   if (rec === false) return ["❌ MISSING", `evidence record ${need} was FILED AS \`false\` by the verifier — reported genuinely absent`, "missing"];
   if (evidenceComplete(rec, vk.requires, vk.allowNoDiff)) return ["✅ Done", `evidence filed under \`${esc(vk.id)}\``, "ok"];
-  return ["⚠ verify", `no complete evidence record under ${need}`, "unverified", "verifier"];
+  return ["⚠ verify", `no complete evidence record under ${need}`, "unverified", "verifier", { awaiting: true }];
 }
 // the JUDGED half in isolation: did an independent judge find the filed record convincing? A run
 // that filed a complete record but was never reviewed reads ⚠ HERE (not ✅, the way a combined row could
@@ -5292,7 +5292,7 @@ function resolveEvidenceJudgedPart(vk, ctx) {
     return ["⚠ verify", judged === true
       ? `a verdict was filed under ${need} but no complete evidence record was — there is nothing for it to be about`
       : `not judged yet — no complete evidence record has been filed under ${need} for a judge to review`,
-    "unverified", "verifier"];
+    "unverified", "verifier", judged === true ? null : { awaiting: true }];
   }
   // A RAISED FINDING IS OWNED BY A DECISION, NOT BY THE RECORD THAT RAISED IT. The row's label allows a finding to
   // be raised rather than fixed, so the question is not whether findings exist but whether anyone took them: the
@@ -6557,7 +6557,9 @@ function buildVerifyRow(r, g, ctxFor, tally, rowNo) {
   // caller repairing from the JSON and a human reading the table look at one text, not a paraphrase.
   tally.add(key, outcome, { n: rowNo, deliverable: r.label, status: mark, evidence: ev, outcome, owner: verifyRowOwner(owner), ...idPart }, owner);
   const row = { n: rowNo, pageKey: key, group: g.title, deliverable: r.label, status: mark, evidence: ev, outcome,
-    kind: rowKindOf(r, outcome, mark), vkType: r.vk?.type || null, owner: verifyRowOwner(owner), ...idPart };
+    kind: rowKindOf(r, outcome, mark), vkType: r.vk?.type || null, owner: verifyRowOwner(owner), ...idPart,
+    // An evidence row still waiting for its record or its verdict, as opposed to one whose record or verdict is wrong.
+    ...(reason?.awaiting ? { awaiting: true } : {}) };
   return { row, tableLine: `| ${rowNo} | ${r.label} | ${mark} | ${esc(ev)} |` };
 }
 // AC 12: the LIST of rows to verify comes from the TASK REGISTRY, not the plan walk. The check

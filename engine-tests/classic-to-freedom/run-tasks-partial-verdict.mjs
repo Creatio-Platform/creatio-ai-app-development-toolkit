@@ -7,6 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { renderFinalReport, partialNote, unexercisedNote, ledgerBlocksExit } from "../../skills/classic-to-freedom-migration/engine/report.mjs";
+import { verifyExitLegs, outFileNote } from "../../skills/classic-to-freedom-migration/engine/migrate.mjs";
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 const SKILL = path.join(DIR, "..", "..", "skills", "classic-to-freedom-migration");
@@ -30,8 +31,8 @@ const OK_COUNT = 121;
 function verifyOf(extraRows = []) {
   const rows = [];
   for (let i = 1; i <= OK_COUNT; i++) rows.push(vrow(i, `Field ${i}`, "ok"));
-  rows.push(vrow(122, RAN, "unverified", { vkType: "evidence", owner: "verifier", deliverableId: "quality:ran" }),
-    vrow(123, JUDGED, "unverified", { vkType: "evidence", owner: "verifier", deliverableId: "quality:judged" }),
+  rows.push(vrow(122, RAN, "unverified", { vkType: "evidence", owner: "verifier", awaiting: true }),
+    vrow(123, JUDGED, "unverified", { vkType: "evidence", owner: "verifier", awaiting: true }),
     vrow(124, CAPTIONS, "unverified"), vrow(125, RELATED, "unverified"), ...extraRows);
   return { rows, complete: false };
 }
@@ -138,9 +139,37 @@ export function runPartialVerdictChecks({ check, tmp, RUN }) {
     () => parked.verdictColour === "partial" && /Captions — culture texts per D22: verifier gap/.test(parked.markdown),
     () => parked.reasons);
   const unmarkedRepair = report(tasksOf({ notes: GAP_NOTES.replace(/- Verifier gap \(row 2\).*\n/, ""), extra: [repair("todo")] }));
-  check("⛔ (AC-5): an unmarked row with a repair round (open or parked) stays blocking",
-    () => unmarkedRepair.verdictColour === "red" && unmarkedRepair.reasons.some((r) => /1 machine row not confirmed/.test(r)),
-    () => unmarkedRepair.reasons);
+  const unmarkedParked = report(tasksOf({ notes: GAP_NOTES.replace(/- Verifier gap \(row 2\).*\n/, ""), extra: [parkedRound] }));
+  check("⛔ (AC-5): an unmarked row stays blocking with its repair round open and once its cause is parked",
+    () => [unmarkedRepair, unmarkedParked].every((r) => r.verdictColour === "red" && r.reasons.some((x) => /1 machine row not confirmed/.test(x))),
+    () => ({ open: unmarkedRepair.reasons, parked: unmarkedParked.reasons }));
+
+  // A design-pass row softens only while its record or verdict is still to come.
+  const wrongPass = report(tasksOf(), { rows: verifyOf().rows.map((r) => (r.deliverable === JUDGED ? { ...r, awaiting: undefined } : r)) });
+  check("⛔ (AC-2): a design-pass row whose record raises findings no decision takes, or whose verdict has no record, is not a browser check — the run stays NOT COMPLETE",
+    () => wrongPass.verdictColour === "red" && wrongPass.reasons.some((r) => /1 machine row not confirmed/.test(r)),
+    () => wrongPass.reasons);
+  const unjudged = report(tasksOf(), { rows: verifyOf().rows.map((r) => (r.deliverable === JUDGED ? { ...r, awaiting: undefined, unjudgedRecord: "main#quality" } : r)) });
+  check("◐ (AC-1): a design pass filed and waiting only for its judge is still a person's check",
+    () => unjudged.verdictColour === "partial", () => unjudged.reasons);
+  // A marker on a row the engine does not read as ⚠ is named and changes nothing.
+  const onConfirm = report(tasksOf({ notes: `${GAP_NOTES}\n- Verifier gap (row 1): x\n- Check on stand (row 1): y` }),
+    { rows: verifyOf().rows.map((r) => (r.deliverable === "Field 1" ? { ...r, kind: "confirm", outcome: "skip" } : r)) });
+  check("⛔ (AC-3): a `Verifier gap` line on a row that is not a ⚠ machine row (a confirm-on-stand row) is not honoured and is named",
+    () => onConfirm.verdictColour === "red" && onConfirm.reasons.some((r) => /page-main\.md row 1: not a ⚠ row the engine checks/.test(r)),
+    () => onConfirm.reasons);
+
+  // The CLI's exit legs and its `--out` note follow the report.
+  const short = { missing: 0, unverified: 4 };
+  check("◐ PARTIAL (AC-1): the CLI's exit legs follow the report — a PARTIAL run sets neither the verify leg nor the ledger leg although its table counts unconfirmed rows; ⛔ sets both; without a task folder the table alone decides",
+    () => JSON.stringify(verifyExitLegs(short, ticket)) === JSON.stringify({ verifyIncomplete: false, ledgerIncomplete: false })
+      && JSON.stringify(verifyExitLegs({ missing: 1, unverified: 4 }, missing)) === JSON.stringify({ verifyIncomplete: true, ledgerIncomplete: true })
+      && verifyExitLegs(short).verifyIncomplete === true,
+    () => ({ partial: verifyExitLegs(short, ticket), red: verifyExitLegs({ missing: 1, unverified: 4 }, missing) }));
+  check("◐ PARTIAL (AC-8): `--out` on a PARTIAL report says ◐ PARTIAL, present it verbatim, never call the run complete",
+    () => /its verdict is ◐ PARTIAL.*PRESENT IT VERBATIM and never call the run complete/.test(outFileNote("migration result report", "r.md", false, true, ticket.verdictColour))
+      && /present that file verbatim/.test(outFileNote("migration result report", "r.md", false, true, "green")),
+    () => outFileNote("migration result report", "r.md", false, true, ticket.verdictColour));
 
   // AC-6: nothing open for a person keeps the old ladder.
   const greenRows = { rows: Array.from({ length: 3 }, (_, i) => vrow(i + 1, `Field ${i + 1}`, "ok")) };

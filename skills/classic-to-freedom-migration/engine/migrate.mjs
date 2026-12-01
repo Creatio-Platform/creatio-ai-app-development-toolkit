@@ -5121,7 +5121,17 @@ function defaultOutFile(fromDir, tasksMode) {
   return path.join(fromDir, tasksMode ? REPORT_FILE : VERIFY_FILE);
 }
 
-function outFileNote(label, outFile, notReady, verifyMode, verdictColour = null) {
+// The two exit-2 legs of `--verify`: the built pages short (`verifyIncomplete`) and the run not complete
+// (`ledgerIncomplete`). With a task folder (`report` given) the report decides both: it counts every ❌ and every ⚠
+// row that blocks and leaves out the rows only a person can check, which the raw table cannot tell apart, so a
+// ◐ PARTIAL run exits 0 like 🟠.
+export function verifyExitLegs(verifyRes, report = null) {
+  const short = !!verifyRes && (verifyRes.missing > 0 || verifyRes.unverified > 0);
+  if (!report) return { verifyIncomplete: short, ledgerIncomplete: false };
+  const ledgerIncomplete = ledgerBlocksExit(report);
+  return { verifyIncomplete: short && ledgerIncomplete, ledgerIncomplete };
+}
+export function outFileNote(label, outFile, notReady, verifyMode, verdictColour = null) {
   if (!notReady && verdictColour === "partial") {
     return `migrate.mjs: wrote ${label} to ${outFile} — its verdict is ◐ PARTIAL: nothing blocks the run, and what is left is a person's check, listed under Open items. PRESENT IT VERBATIM and never call the run complete.
 `;
@@ -5673,7 +5683,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       // The report REPLACES the table as the artifact, so the unread-file banner has to be carried onto it too —
       // prepending it to the table alone loses it on exactly the command an orchestrated run is told to use.
       output = [...problemBanner(readProblems), finalReport.markdown].join("\n") + "\n";
-      ledgerIncomplete = ledgerBlocksExit(finalReport);
+      ({ verifyIncomplete, ledgerIncomplete } = verifyExitLegs(verifyRes, finalReport));
     }
   }
   else output = JSON.stringify(result, null, 2) + "\n";

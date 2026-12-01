@@ -556,6 +556,10 @@ const isUnrecordedRow = (r) => !r.outcomeKind && !r.na && !r.status;
 // Open buckets a task can sit in that a person's browser check may be all that is left of. A declared `blocked`, an
 // unreadable or an unknown task is always a miss.
 const WAITING_BUCKETS = new Set(["partial", "inProgress", "todo"]);
+const isUnconfirmedMachine = (v) => v?.outcome === "unverified" && v.kind === "machine";
+// A design-pass row is a browser check only while its record or its verdict is still to come. One whose verdict was
+// filed with no record, or whose record raises findings no decision takes, is wrong rather than waiting, and blocks.
+const awaitsDesignPass = (v) => !!(v.awaiting || v.unjudgedRecord);
 
 function verifierGapMarkers(tasks, vidx) {
   const honoured = new Map();
@@ -568,7 +572,9 @@ function verifierGapMarkers(tasks, vidx) {
       const row = (t.rows || [])[n - 1];
       if (!row) { ignored.push({ task: t, n, why: "no such row" }); continue; }
       const key = taskRowKey(t, row);
-      if (vidx.byKey.get(key)?.outcome === "missing") ignored.push({ task: t, n, why: "❌ MISSING row" });
+      const v = vidx.byKey.get(key);
+      if (v?.outcome === "missing") ignored.push({ task: t, n, why: "❌ MISSING row" });
+      else if (!isUnconfirmedMachine(v)) ignored.push({ task: t, n, why: "not a ⚠ row the engine checks" });
       else if (!checks.has(n)) ignored.push({ task: t, n, why: "no `Check on stand (row N)` line" });
       else if (!honoured.has(key)) honoured.set(key, { gap, check: checks.get(n) });
     }
@@ -583,17 +589,18 @@ function verifierGapMarkers(tasks, vidx) {
 function openWork(tasks, verifyRows, vidx) {
   const { honoured, ignored } = verifierGapMarkers(tasks, vidx);
   const designPassKeys = new Set(tasks.flatMap((t) => (t.rows || []).filter((r) => DESIGN_PASS_IDS.has(r.deliverableId)).map((r) => taskRowKey(t, r))));
-  const isDesignPass = (key, id) => designPassKeys.has(key) || DESIGN_PASS_IDS.has(id);
   const browserRows = [], gaps = [], personKeys = new Set();
   for (const r of verifyRows || []) {
-    if (r.outcome !== "unverified" || r.kind !== "machine") continue;
+    if (!isUnconfirmedMachine(r)) continue;
     const key = verifyKey(r);
-    if (isDesignPass(key, r.deliverableId)) browserRows.push(r);
-    else if (honoured.has(key)) gaps.push({ v: r, ...honoured.get(key) });
+    if (designPassKeys.has(key) || DESIGN_PASS_IDS.has(r.deliverableId)) {
+      if (!awaitsDesignPass(r)) continue;
+      browserRows.push(r);
+    } else if (honoured.has(key)) gaps.push({ v: r, ...honoured.get(key) });
     else continue;
     personKeys.add(key);
   }
-  const personRow = (t, r) => { const k = taskRowKey(t, r); return isDesignPass(k, r.deliverableId) || honoured.has(k); };
+  const personRow = (t, r) => personKeys.has(taskRowKey(t, r));
   const blocking = [], waiting = [];
   for (const t of tasks) {
     const bucket = countBucket(t);
