@@ -99,7 +99,8 @@ function evidenceFor(run, m) {
 // `decisions.md` records them (the heading title and the `Decision:` line), so it is never answered on a paraphrase.
 export function quotedDecision(runName, e) {
   const words = [e.title, e.decision].map((x) => String(x || "").trim()).filter(Boolean);
-  return `${e.id} of "${runName}": ${words.length ? words.map((x) => `"${x}"`).join(" — ") : "(recorded with no title and no Decision: line)"}`;
+  const quoted = words.length ? words.map((x) => '"' + x + '"').join(" — ") : "(recorded with no title and no Decision: line)";
+  return `${e.id} of "${runName}": ${quoted}`;
 }
 
 // What this run's plan does with one dashboard, in the user's terms.
