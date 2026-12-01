@@ -5547,25 +5547,44 @@ function gridNamedAfter(ops, n) {
   return found.length ? { grid: found[0] } : {};
 }
 const ambiguousGrids = (w) => esc(String(w.n)) + " (" + w.ambiguous.map((g) => esc(g)).join(", ") + ")";
-// One check over the related lists a vk names (`lists`, or the older `names`): each list's grid is found by name
-// (`gridNamedAfter`), and `gapOf(grid, list, ctx)` returns `{ missing }` for a setting the grid lacks, `{ unverified }`
-// when it cannot tell, or null when the grid matches Classic. A list that is missing or ambiguous on the built page stays unverified, never Done.
+// The grid of a Classic detail: the grid a build task recorded for it (`Grid for <Detail>: <Grid>`, carried as
+// `vk.builtGrids`), else the grid named after the detail. A recorded name no grid on the page carries falls back to
+// the Classic name, and the text says so.
+function gridForDetail(ctx, vk, n) {
+  const recorded = vk.builtGrids?.[n];
+  if (recorded) {
+    const grid = ctx.ops.find((o) => o.name === recorded && GRID_TYPE.test(o.type || ""));
+    if (grid) return { grid, recorded };
+  }
+  return { ...gridNamedAfter(ctx.ops, n), ...(recorded ? { recordedAbsent: recorded } : {}) };
+}
+function gridNotFoundText(n, found) {
+  const after = `no grid named after ${esc(String(n))} on the built page`;
+  return found.recordedAbsent ? `no grid named \`${esc(found.recordedAbsent)}\` (the grid recorded for ${esc(String(n))}) and ${after}` : after;
+}
+// One check over the related lists a vk names (`lists`, or the older `names`): each list's grid is found by the name
+// a build task recorded for it or by the Classic detail's name (`gridForDetail`), and `gapOf(grid, list, ctx)`
+// returns `{ missing }` for a setting the grid lacks, `{ unverified }` when it cannot tell, or null when the grid
+// matches Classic. A list that is missing or ambiguous on the built page stays unverified, never Done.
 function resolveDetailGridVk(vk, ctx, what, gapOf) {
   if (ctx.entryAbsent) return absentEntry(ctx, `the related lists' ${what}`);
   const lists = vk.lists || (vk.names || []).map((name) => ({ name }));
   const missing = [];
   const unverified = [];
+  let byRecord = 0;
   for (const l of lists) {
-    const found = gridNamedAfter(ctx.ops, l.name);
+    const found = gridForDetail(ctx, vk, l.name);
     const gap = found.grid ? gapOf(found.grid, l, ctx) : null;
+    if (found.recorded) byRecord++;
     if (found.ambiguous) unverified.push(`more than one grid is named after ${ambiguousGrids({ n: l.name, ambiguous: found.ambiguous })}`);
-    else if (!found.grid) unverified.push(`no grid named after ${esc(String(l.name))} on the built page`);
+    else if (!found.grid) unverified.push(gridNotFoundText(l.name, found));
     else if (gap?.missing) missing.push(gap.missing);
     else if (gap?.unverified) unverified.push(gap.unverified);
   }
   if (missing.length) return ["❌ MISSING", missing.join("; "), "missing"];
-  if (unverified.length) return ["⚠ verify", `${unverified.join("; ")} — confirm the ${what} on the stand`, "unverified"];
-  return ["✅ Done", `${lists.length} list(s): ${what} as Classic had, matched by name`, "ok"];
+  if (unverified.length) return ["⚠ verify", `${unverified.join("; ")} — confirm the ${what} on the stand, or record the built grid as \`Grid for <Detail>: <Grid>\``, "unverified"];
+  const how = byRecord ? `matched by the grid name a build task recorded (${byRecord} of ${lists.length}) and by name` : "matched by name";
+  return ["✅ Done", `${lists.length} list(s): ${what} as Classic had, ${how}`, "ok"];
 }
 // A related list whose Classic row actions changed declares its row toolbar, without any action Classic did not offer
 // (a request among `drop`), and with no toolbar shown when no action remains (`features.rows.toolbar: false`).
@@ -5797,10 +5816,135 @@ function moduleFunctionVerdict(sym, [, module, fn], ctx, code) {
   }
   return { ok: false, text: `no handler calls \`${esc(sym)}\` or \`${esc(alias)}.${esc(fn)}\`${unfiled}` };
 }
-// One `Ported as (row N): <symbol>` claim against the built page: `{ ok, text }`. A symbol counts only when it is on
-// the page AND something reaches it — a request some handler or element sends, a page function a handler calls,
-// a module function (`Module.fn`) a handler calls from a module the page declares in its `define()` deps.
-function portedSymbolVerdict(sym, ctx, code) {
+// ===== ports that are page configuration, not handler code: a validator, a converter, a dashboard widget ======
+const isPlainObject = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+const codeList = (names) => names.map((n) => "`" + esc(String(n)) + "`").join(", ");
+// The view-model attributes of a built page by name: get-page's merged `viewModelConfig.attributes`, and the ones a
+// `viewModelConfigDiff` merges in (`path: ["attributes"]`, or `values.attributes` at the root).
+function pageAttributes(entry) {
+  const out = new Map();
+  const add = (attrs) => {
+    if (!isPlainObject(attrs)) return;
+    for (const [k, v] of Object.entries(attrs)) if (isPlainObject(v)) out.set(k, { ...out.get(k), ...v });
+  };
+  add(entry?.viewModelConfig?.attributes);
+  for (const op of Array.isArray(entry?.viewModelConfigDiff) ? entry.viewModelConfigDiff : []) {
+    const at = Array.isArray(op?.path) ? op.path.join(".") : "";
+    add(at === "attributes" ? op.values : op?.values?.attributes);
+  }
+  return out;
+}
+// The attributes that carry validator `sym`: an entry of their `validators` whose `type` is the name.
+const validatedAttributes = (entry, sym) => [...pageAttributes(entry)]
+  .filter(([, a]) => isPlainObject(a.validators) && Object.values(a.validators).some((v) => v?.type === sym)).map(([k]) => k);
+// The attributes converter `sym` is applied to: a view-config binding `"$Attribute | sym"`, after other converters
+// of the same chain too, with or without a `: parameter`.
+function convertedAttributes(entry, sym) {
+  const json = JSON.stringify(entry?.viewConfig ?? null);
+  const re = new RegExp(String.raw`"\$([\w.]+)[^"]*?\|\s*${reEsc(sym)}(?![\w.$])`, "g");
+  return [...new Set([...json.matchAll(re)].map((m) => m[1]))];
+}
+const CONFIG_PORTS = [
+  { kind: "validator", section: "validators", boundTo: validatedAttributes, unbound: "no view-model attribute lists it under `validators`" },
+  { kind: "converter", section: "converters", boundTo: convertedAttributes, unbound: "no view-config binding applies it (`$Attribute | <converter>`)" },
+];
+// A validator or converter the page declares in its `validators` / `converters` section and binds to an attribute:
+// `{ ok, text }`, `{ ok: false, missing: true, text }` when only one half is on the page, null when neither is.
+function configPortVerdict(sym, ctx) {
+  const entry = entryObject(ctx.page);
+  for (const p of CONFIG_PORTS) {
+    const declared = ctx.customNames?.[p.kind]?.has(sym) === true;
+    const attrs = p.boundTo(entry, sym);
+    const name = `${p.kind} \`${esc(sym)}\``;
+    if (declared && attrs.length) return { ok: true, text: `the page declares ${name} and binds it to ${codeList(attrs)}` };
+    if (declared) return { ok: false, missing: true, text: `the page declares ${name}, but ${p.unbound}` };
+    if (attrs.length) return { ok: false, missing: true, text: `${codeList(attrs)} bind ${name}, but the page's \`${p.section}\` section does not declare it` };
+  }
+  return null;
+}
+// A dashboard built as widgets has no function: the port is the widget elements in `viewConfig`. A widget is a
+// `crt.*Widget` element; a named container (a panel, a grid) stands for the widgets inside it.
+const WIDGET_TYPE = /^crt\.\w*Widget$/;
+const nodeType = (n) => String(n?.type ?? n?.values?.type ?? "");
+// Every component of a view config with the component it sits in: a tree node's parent, or a diff op's `parentName`.
+// Array children only, as `walkViewConfig` reads them: a name inside a widget's config is not a component.
+function viewComponents(node, parent = null, out = []) {
+  if (Array.isArray(node)) { for (const n of node) viewComponents(n, parent, out); return out; }
+  if (!isPlainObject(node)) return out;
+  const named = node.name == null ? null : String(node.name);
+  if (named) out.push({ node, name: named, parent: node.parentName ?? parent });
+  for (const v of Object.values(node)) if (Array.isArray(v)) viewComponents(v, named ?? parent, out);
+  return out;
+}
+function widgetsUnder(all, root) {
+  if (WIDGET_TYPE.test(nodeType(root.node))) return [root];
+  const inside = new Set([root.name]);
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const c of all) if (!inside.has(c.name) && inside.has(c.parent)) { inside.add(c.name); grew = true; }
+  }
+  return all.filter((c) => c.name !== root.name && inside.has(c.name) && WIDGET_TYPE.test(nodeType(c.node)));
+}
+// The entities a widget reads: a `schemaName` / `entitySchemaName` in its config (an indicator, a chart series, a
+// pivot), the object of an aggregation variable of a calculated indicator, or, for a list widget bound to
+// `items: "$X"`, the entity of the data source attribute `X` loads from.
+const SOURCE_KEYS = new Set(["schemaName", "entitySchemaName"]);
+function configSources(v, out) {
+  if (Array.isArray(v)) { for (const x of v) configSources(x, out); return out; }
+  if (!isPlainObject(v)) return out;
+  for (const [k, x] of Object.entries(v)) {
+    if (SOURCE_KEYS.has(k) && typeof x === "string" && x) out.add(x);
+    else if (k === "value" && typeof x === "string" && /AggregationVariableConfig$/.test(String(v.typeName))) out.add(x);
+    else configSources(x, out);
+  }
+  return out;
+}
+function widgetSources(widget, entry) {
+  const out = configSources({ ...widget.values, ...widget }, new Set());
+  const attr = typeof widget.items === "string" ? widget.items.replace(/^\$/, "") : null;
+  const ds = attr && pageAttributes(entry).get(attr)?.modelConfig?.path;
+  const entity = ds && entry?.modelConfig?.dataSources?.[ds]?.config?.entitySchemaName;
+  if (entity) out.add(entity);
+  return [...out];
+}
+// A `Ported as` symbol that names a view-config element: `{ ok, text }` when it is a widget, or a container holding
+// widgets, and every one of them reads a data source; `{ ok: false, missing: true }` when the element holds no widget
+// or a widget reads no data; null when no element carries the name.
+function widgetPortVerdict(sym, ctx) {
+  const entry = entryObject(ctx.page);
+  const all = ctx._viewComponents ?? (ctx._viewComponents = viewComponents(entry?.viewConfig ?? null));
+  const root = all.find((c) => c.name === sym);
+  if (!root) return null;
+  const widgets = widgetsUnder(all, root);
+  const el = `\`${esc(sym)}\``;
+  if (!widgets.length) return { ok: false, missing: true, text: `${el} is a \`${esc(nodeType(root.node) || "component")}\` that holds no widget` };
+  const read = widgets.map((w) => ({ name: w.name, type: nodeType(w.node), sources: widgetSources(w.node, entry) }));
+  const blind = read.filter((w) => !w.sources.length);
+  if (blind.length) return { ok: false, missing: true, text: `${codeList(blind.map((w) => w.name))} in ${el} read${blind.length > 1 ? "" : "s"} no data source` };
+  const shown = read.map((w) => `\`${esc(w.name)}\` (${esc(w.type)} on ${codeList(w.sources)})`).join(", ");
+  return { ok: true, text: `the page shows ${widgets.length > 1 ? `${widgets.length} widgets` : "the widget"} ${root.node === widgets[0].node ? "" : `in ${el}: `}${shown}` };
+}
+
+// One `Ported as (row N): <symbol>` claim against the built page: `{ ok, text }`, with `missing: true` when the
+// symbol is a port of a known kind that is short on the page. A symbol counts only when it is on the page AND
+// something reaches it — a request some handler or element sends, a page function a handler calls, a module
+// function (`Module.fn`) a handler calls from a module the page declares in its `define()` deps, a validator or
+// converter the page declares and binds, a dashboard widget that reads data.
+function portedSymbolVerdict(sym, ctx, code, vk = {}) {
+  const config = configPortVerdict(sym, ctx);
+  if (config) return config;
+  const verdict = codePortVerdict(sym, ctx, code);
+  if (verdict.ok) return verdict;
+  const widget = widgetPortVerdict(sym, ctx);
+  if (widget) return widget;
+  // A Classic validator ported as a Freedom validator the page neither declares nor binds is not on the page.
+  if (vk.category === "validator" && DOTTED_SYMBOL.test(sym) && !requestDeclared(ctx._noComments, sym)) {
+    return { ok: false, missing: true, text: `the page declares no validator \`${esc(sym)}\` and no attribute binds it, and ${verdict.text}` };
+  }
+  return verdict;
+}
+function codePortVerdict(sym, ctx, code) {
   const src = ctx._noComments ?? (ctx._noComments = withoutComments(ctx.handlersSrc));
   if (PAGE_FUNCTION.test(sym)) return pageFunctionVerdict(code, sym);
   const dotted = DOTTED_SYMBOL.exec(sym);
@@ -5818,14 +5962,17 @@ function portedSymbolVerdict(sym, ctx, code) {
 }
 // The build agent's `Ported as (row N): <symbol>` lines for this row, checked against the built page: `{ verdict }`
 // when every named symbol holds (a claim naming one real port and one invented symbol is not a port), `{ failed }`
-// with the reason when one does not, null when the row carries no claim.
+// with the reason when one does not — ❌ MISSING when a validator, converter or widget it names is short on the
+// page, ⚠ verify otherwise — null when the row carries no claim.
 function portedAsMatch(vk, ctx, code) {
   const syms = vk.portedAs || [];
   if (!syms.length) return null;
-  const verdicts = syms.map((s) => portedSymbolVerdict(s, ctx, code));
+  const verdicts = syms.map((s) => portedSymbolVerdict(s, ctx, code, vk));
   const label = syms.map((s) => `\`${esc(s)}\``).join(", ");
   if (verdicts.every((v) => v.ok)) return { verdict: ["✅ Done", `ported as ${label}: ${verdicts.map((v) => v.text).join("; ")}`, "ok"] };
-  return { failed: ["⚠ verify", `\`Ported as\` names ${label}, which does not hold on the built page: ${verdicts.filter((v) => !v.ok).map((v) => v.text).join("; ")} — name the symbol the page actually reaches`, "unverified"] };
+  const why = verdicts.filter((v) => !v.ok).map((v) => v.text).join("; ");
+  if (verdicts.some((v) => v.missing)) return { failed: ["❌ MISSING", `\`Ported as\` names ${label}, which is short on the built page: ${why} — build what is short`, "missing"] };
+  return { failed: ["⚠ verify", `\`Ported as\` names ${label}, which does not hold on the built page: ${why} — name the symbol the page actually reaches`, "unverified"] };
 }
 export function resolveHandlerVk(vk, ctx) {
   if (ctx.entryAbsent) return absentEntry(ctx, `the handler for \`${esc(vk.method)}\``);
@@ -6724,6 +6871,13 @@ function withPortedAs(r, page, portedAs) {
   const syms = r.vk?.type === "handler" ? portedAs?.get(verifyRowKey(page, r.label)) : null;
   return syms?.length ? { ...r, vk: { ...r.vk, portedAs: syms } } : r;
 }
+// The grids build tasks recorded for Classic details (`Grid for <Detail>: <Grid>`, by page) reach the rows that find
+// a related list's grid by name.
+const GRID_ROW_TYPES = new Set(["rowtoolbar", "rowlinks", "listsort"]);
+function withBuiltGrids(r, page, builtGrids) {
+  const byDetail = GRID_ROW_TYPES.has(r.vk?.type) ? builtGrids?.get(page) : null;
+  return byDetail?.size ? { ...r, vk: { ...r.vk, builtGrids: Object.fromEntries(byDetail) } } : r;
+}
 // DECISION PREMISES (see `premisesOf`). Each question that told the user a fact about the Classic page is held to a
 // judge's ruling on that fact, read against the Classic source the entry cites. The rows are the run's, not a page's:
 // no build task owns them, so they are checked here and never cut into the task folder.
@@ -6785,7 +6939,7 @@ export function renderVerify(result, opts = {}, built = {}, decidedKeys = null) 
     // The row's OWN page (a whole-run task's rows carry it), else the group's page — same rule
     // `buildVerifyRow` applies inside.
     const rowPage = r0.pageKey || g.pageKey || "main";
-    const r = withPortedAs(withPagePeers(r0, peers), rowPage, opts.portedAs);
+    const r = withBuiltGrids(withPortedAs(withPagePeers(r0, peers), rowPage, opts.portedAs), rowPage, opts.builtGrids);
     // Registered whether or not the row is decided below: a decided row is still a PLAN row, so its
     // evidence id is one the run publishes, and an evidence record under it is not an orphan.
     const evidenceId = publishedRecordId(r);

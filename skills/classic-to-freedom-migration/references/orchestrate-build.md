@@ -745,8 +745,9 @@ decision or blocked), a gate, a task with any other open row. One blocking reaso
 `⛔ NOT COMPLETE` and exits 2. With none, any non-blocking reason reads `◐ PARTIAL — <confirmed>/<total>
 confirmed · <what is left, counted>` and **exits 0**: nothing is left for the machine, and an **Open
 items** block under the verdict lists what a person checks (*Check manually*) and what is carried over
-(*Nothing to do*). Present it as it is and never call it complete. Repair rounds still run for open rows
-as usual; a marked row stays non-blocking through them and once its cause is parked.
+(*Nothing to do*). Present it as it is and never call it complete. Repair rounds still run for the other
+open rows; a marked row gets none (the round report lists it under `CHECK ON STAND`), and stays
+non-blocking through a round opened before it was marked and once its cause is parked.
 A run that meets all of that but has a page with no `Browser checks: ≥1` after its LAST SAVE — the
 last built task, in queue order, that saved the page body (a check an earlier chunk ran does not cover
 a later save; a task that writes `Page saved: no` saved nothing, so the check before it still stands)
@@ -864,9 +865,13 @@ migration is **not complete while the verdict says ⛔** — fix the gaps on-sta
 **Pass `bundle.handlers` and `bundle.viewModelConfig` too** (verbatim, beside `viewConfig`): with
 them the handler rows, the virtual-attribute rows, the per-tab layout rows and the native
 card-actions row are machine-checked (a handler is matched by the build agent's `Ported as (row N)`
-symbol when it wrote one — a request the page sends, a function a handler calls — else by a CALL of
+symbol when it wrote one — a request the page sends, a function a handler calls, a validator or converter
+the page declares in `bundle.validators` / `bundle.converters` and binds, a widget (or a panel of widgets)
+that reads a data source — else by a CALL of
 the method name or of the caller it was folded under, or a branch on its Classic trigger attribute;
-a function that only carries the Classic name and is never called matches nothing. A `Module.function`
+a function that only carries the Classic name and is never called matches nothing. A related list's
+row-action, row-link and sort rows find its grid by the build agent's `Grid for <ClassicDetail>: <GridName>`
+line, else by the Classic detail's name. A `Module.function`
 symbol is checked against the page entry's optional `"deps"` and `"args"` (get-page's `bundle.deps` and
 `bundle.args`: the page's `define()` dependencies and the names its factory gives them), and is reached by a call
 of `Module.function` or of `<the module's name in args>.function`; a tab by the plan's caption words

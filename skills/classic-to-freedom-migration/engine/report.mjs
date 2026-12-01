@@ -29,7 +29,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { esc, planGaps, dataWritingPages, pageTitleOf, adjustmentsSection } from "./designspec.mjs";
 import { readDecisionLog, orchestratorDecisions, DECISION_HEADING, headingTitle, questionsAfterApproval, PLAN_QUESTION_BUILD_ONLY, approvedObjectWide, userAnswerIds } from "./directives.mjs";
-import { unreadableLedger, notBuiltOpenItems, assertedBoundaryRows, statusMark, ARTIFACT_REFS, notesMarker, notesMarkers, writesPage, readWorklogBrowserAnswer, browserAnswerOf,
+import { unreadableLedger, notBuiltOpenItems, CHECK_MARKER, VERIFIER_GAP_MARKER, assertedBoundaryRows, statusMark, ARTIFACT_REFS, notesMarker, notesMarkers, writesPage, readWorklogBrowserAnswer, browserAnswerOf,
   worklogFieldValues, addModeChecks, keptCounters, STAND_DATA_FIELD, STAND_DATA_MARKER,
   S_DONE, S_NOT_APPLICABLE, S_WONT_DO, S_POSTPONED, S_PARTIAL, S_IN_PROGRESS, S_TODO, S_BLOCKED, REFUSED_UNREADABLE,
   O_BUILT, O_NOT_BUILT, O_NOT_APPLICABLE, O_WONT_DO, O_POSTPONED } from "./tasks.mjs";
@@ -48,7 +48,7 @@ const labelKey = (s) => String(s || "").replaceAll("ˋ", "`").replace(/\s+/g, " 
 // that talk about a decision, trimmed — and when there is nothing to find, the report says the agent did not
 // state the question, which is itself the finding.
 export const DECISION_MARKER = notesMarker("Decision needed");
-export const CHECK_MARKER = notesMarker("Check on stand");
+export { CHECK_MARKER, VERIFIER_GAP_MARKER };
 // The FIRST line of each row: the report quotes one sentence per row.
 const markers = (notes, re) => new Map([...notesMarkers(notes, re)].map(([n, values]) => [n, values[0]]));
 // `Browser checks: N — <what each check answered>`, the line every page-writing task writes under `## Notes`. The
@@ -545,9 +545,9 @@ function nonBlockingReasons(work) {
 // --- what is left open, by who closes it ----------------------------------------------------------------------
 // `Verifier gap (row N): <what the engine cannot read>` — a row the build agent built but `--verify` cannot confirm
 // from the page (a localized caption, a list it cannot find by name). Honoured only on a ⚠ unverified row whose task
-// also states how a person checks it (`Check on stand (row N)`); then the row is a person's check, not a miss. Keyed
-// by (page, plan item), so it covers the same row in every repair round and once its cause is parked.
-export const VERIFIER_GAP_MARKER = notesMarker("Verifier gap");
+// also states how a person checks it (`Check on stand (row N)`); then the row is a person's check, not a miss, and
+// no repair round is opened for it. Keyed by (page, plan item), so it covers the same row in a repair round opened
+// before the line was written and once its cause is parked.
 // The design pass is filed and judged after a browser check of the built page: its two rows are what a run waiting
 // for the user's browser leaves open.
 const DESIGN_PASS_IDS = new Set(["quality:ran", "quality:judged"]);
