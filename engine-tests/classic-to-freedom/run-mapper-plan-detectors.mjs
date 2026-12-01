@@ -8,9 +8,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import { parseSchema, mergeHierarchy } from "../../skills/classic-to-freedom-migration/engine/engine.mjs";
-import { planSignalsOf, detectorQuestions, cardDashboardIssues, cardDashboardRows, DETECTOR_PREFIXES }
+import { planSignalsOf, detectorQuestions, cardDashboardsOf }
   from "../../skills/classic-to-freedom-migration/engine/plan-detectors.mjs";
-import { planQuestionsOf } from "../../skills/classic-to-freedom-migration/engine/plan-questions.mjs";
+import { planQuestionsOf, DETECTOR_PREFIXES } from "../../skills/classic-to-freedom-migration/engine/plan-questions.mjs";
 
 const USER = (q) => ({ decidedBy: "user", quote: q });
 
@@ -83,7 +83,8 @@ export function runPlanDetectorChecks({ check, runMigration, CLEAN_SEED, FULL_PL
 
   // Discovery's record of the dashboards.
   const pages = [{ pageKey: "main", label: "Licence form page", signals }];
-  const issues = (cardDashboards) => cardDashboardIssues(pages, { cardDashboards }).map((x) => `${x.key}: ${x.problem}`);
+  const issues = (cardDashboards) => cardDashboardsOf(pages, { cardDashboards }).issues.map((x) => `${x.key}: ${x.problem}`);
+  const cardQuestions = cardDashboardsOf(pages, { cardDashboards: dashboards }).questions;
   check("plan detectors: a recorded dashboard needs its id and its rights; a record for a page that loads none is named",
     () => /card-dashboards:main#0: needs the dashboard's `id`/.test(issues({ main: { items: [{ caption: "X", rights: false }] } }).join())
       && /card-dashboards:main#0: needs `rights`/.test(issues({ main: { items: [{ id: "d1" }] } }).join())
@@ -92,19 +93,25 @@ export function runPlanDetectorChecks({ check, runMigration, CLEAN_SEED, FULL_PL
       && issues({ main: { items: [] } }).length === 0,
     () => issues({ main: { items: [{ id: "d1" }] } }));
   check("plan detectors: a page that shows no dashboard (`items: []`) raises no dashboard question and no row",
-    () => !detectorQuestions({ pages, manifest: { cardDashboards: { main: { items: [] } } } }).some((x) => /dashboard/.test(x.id))
-      && cardDashboardRows(pages, { cardDashboards: { main: { items: [] } } }).length === 0);
+    () => { const r = cardDashboardsOf(pages, { cardDashboards: { main: { items: [] } } }); return r.questions.length === 0 && r.rows.length === 0 && r.issues.length === 0; });
   check("plan detectors: dropping a dashboard's rights is never the orchestrator's own answer",
     () => {
-      const r = planQuestionsOf({ entries: [{ id: "dashboard-rights:d1", answer: "D5" }], derived: detectorQuestions({ pages, manifest: { cardDashboards: dashboards } }),
+      const r = planQuestionsOf({ entries: [{ id: "dashboard-rights:d1", answer: "D5" }], derived: cardQuestions,
         opts: { decisions: new Map([["D5", "Shown to everyone"]]), decisionProvenance: { D5: { decidedBy: "orchestrator", quote: "" } } } });
       return r.issues.some((x) => x.key === "dashboard-rights:d1" && /not the user's own answer/.test(x.problem));
     });
   check("plan detectors: the user's own answer closes a dashboard's rights question",
     () => {
-      const r = planQuestionsOf({ entries: [{ id: "dashboard-rights:d1", answer: "D5" }], derived: detectorQuestions({ pages, manifest: { cardDashboards: dashboards } }),
+      const r = planQuestionsOf({ entries: [{ id: "dashboard-rights:d1", answer: "D5" }], derived: cardQuestions,
         opts: { decisions: new Map([["D5", "Shown to everyone"]]), decisionProvenance: { D5: USER("everyone") } } });
       return !r.open.includes("dashboard-rights:d1") && r.issues.length === 0;
+    });
+  check("plan detectors: one rights question raised for the list page and for a card is one question, asked for both pages",
+    () => {
+      const r = planQuestionsOf({ derived: [{ id: "dashboard-rights:d1", kind: "access-rights", question: "list?", pages: ["list"] },
+        ...cardQuestions], opts: { decisionsOptional: true } });
+      const shared = r.questions.filter((x) => x.id === "dashboard-rights:d1");
+      return shared.length === 1 && shared[0].pages.join() === "list,main" && shared[0].question === "list?";
     });
   check("plan detectors: an entry under a detector's prefix the engine did not raise is named, not added",
     () => /names `child:Nope`, which is no page that takes a number when it opens/.test(
@@ -114,7 +121,7 @@ export function runPlanDetectorChecks({ check, runMigration, CLEAN_SEED, FULL_PL
   // A reused Freedom page.
   const reused = [{ entity: "UsrSite", via: "Websites", reuseFreedomPage: "UsrSites_FormPage", editPage: "UsrSitePage", pageKey: "child:UsrSite" }];
   const [withDirectives] = detectorQuestions({ reused, directives: [{ id: "D2" }] });
-  const [noDirectives] = detectorQuestions({ reused: [{ entity: "UsrSite", reuseFreedomPage: "UsrSites_FormPage" }] });
+  const [noDirectives] = detectorQuestions({ reused: [{ entity: "UsrSite", reuseFreedomPage: "UsrSites_FormPage", pageKey: "child:UsrSite" }] });
   check("plan detectors: a child list that opens an existing Freedom page asks what is reconciled onto it, and whether the run's directives apply to it",
     () => withDirectives.id === "reused-page:child:UsrSite" && withDirectives.kind === "reused-page"
       && /from the list "Websites"/.test(withDirectives.question) && /`UsrSites_FormPage`/.test(withDirectives.question)

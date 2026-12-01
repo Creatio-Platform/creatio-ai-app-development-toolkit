@@ -25,8 +25,8 @@
 //     (`sectionHost.sectionRecords`), because re-pointing a record another package owns changes that package's menu
 //     entry. Its answer also records the option the user chose, `"choice": "new" | "reuse"`: the D<N> proves who
 //     answered, the choice is what the build reads, so the record is re-pointed only on `reuse`.
+// The plan-time detectors (plan-detectors.mjs) raise the rest, under the prefixes of `DETECTOR_PREFIXES`.
 import { blank, userDecision, decisionRefProblem, DECISION_ID } from "./directives.mjs";
-import { DETECTOR_PREFIXES } from "./plan-detectors.mjs";
 
 export const PLAN_QUESTION_KINDS = Object.freeze({
   behaviour: "Behaviour choice",
@@ -43,6 +43,17 @@ export const DATA_ON_OPEN_PREFIX = "data-on-open:";
 export const DASHBOARD_RIGHTS_PREFIX = "dashboard-rights:";
 export const EARLIER_RUN_PREFIX = "earlier-run:";
 export const SECTION_RECORD_PREFIX = "section-record:";
+export const CARD_DASHBOARDS_PREFIX = "card-dashboards:";
+// The plan-time detectors' questions, each raised for one page (a reused page: for the list that opens it).
+export const DETECTOR_PREFIXES = Object.freeze([
+  [CARD_DASHBOARDS_PREFIX, "page that loads a dashboards module"],
+  ["numbering:", "page that takes a number when it opens"],
+  ["no-trigger:", "page with methods nothing runs in Classic"],
+  ["multi-currency:", "page with the multi-currency amount control"],
+  ["copy-values:", "page that sets values on a copied record"],
+  ["opener-refresh:", "page that tells its opener to reload after a save"],
+  ["reused-page:", "child list that opens an existing Freedom page"],
+].map(([prefix, what]) => ({ prefix, what, raisedFor: "each such page" })));
 // The options of a `section-record` question, as the plan names them.
 export const SECTION_RECORD_CHOICES = Object.freeze({ new: "a new section record", reuse: "re-point this record" });
 // The ids only the engine raises: a manifest entry under one of these prefixes answers the engine's question and
@@ -90,15 +101,29 @@ export function dashboardLabel(d) {
 // `signals.dashboards.items`; `rights` is who the Classic dashboard is shown to, in the user's terms ("Finance
 // managers only"), and `true` when discovery found rights but could not name the audience. A dashboard left behind
 // (`skip`) keeps its Classic rights, so it raises nothing.
-export function dashboardRightsQuestions(items, pageKeys = []) {
+// `opts.everyone` asks also for a dashboard everyone sees (`rights: false`), and `opts.page` names the page that shows
+// it: a dashboard inside a card is asked whatever its rights, since only the user decides who sees its widgets.
+export function dashboardRightsQuestions(items, pageKeys = [], { everyone = false, page = "" } = {}) {
+  const on = page ? ` on ${page}` : "";
   return (Array.isArray(items) ? items : []).filter((d) => dashboardLabel(d) && !d.skip && !blank(String(d.id || ""))
-    && (d.rights === true || !blank(d.rights)))
+    && (d.rights === true || !blank(d.rights) || (everyone && d.rights === false)))
     .map((d) => {
       const caption = dashboardLabel(d);
-      const who = d.rights === true ? "only the users and roles its access rights name" : d.rights.trim();
-      return { id: `${DASHBOARD_RIGHTS_PREFIX}${String(d.id).trim()}`, kind: "access-rights", pages: pageKeys,
-        question: `In Classic the dashboard "${caption}" is shown to ${who}. A Freedom dashboard is shown to everyone who can open its page. Keep the Classic audience (rights on the dashboard, or the dashboard hidden from everyone else), or show it to everyone who can open the page?` };
+      const id = `${DASHBOARD_RIGHTS_PREFIX}${String(d.id).trim()}`;
+      if (d.rights === false) {
+        return { id, kind: "access-rights", pages: pageKeys,
+          question: `In Classic the dashboard "${caption}"${on} has no access rights of its own: everyone who opens the page sees it. A Freedom dashboard is shown to everyone who can open its page too. Keep it shown to everyone, or limit it to the roles you name?` };
+      }
+      const who = audienceOf(d.rights);
+      return { id, kind: "access-rights", pages: pageKeys,
+        question: `In Classic the dashboard "${caption}"${on} is shown to ${who}. A Freedom dashboard is shown to everyone who can open its page. Keep the Classic audience (rights on the dashboard, or the dashboard hidden from everyone else), or show it to everyone who can open the page?` };
     });
+}
+// Who a Classic dashboard is shown to, from its recorded `rights`, in the words the plan uses for it.
+export function audienceOf(rights) {
+  if (rights === false) return "everyone who opens the page";
+  if (rights === true) return "only the users and roles its access rights name";
+  return typeof rights === "string" ? rights.trim() : "";
 }
 
 // Every plan question with its answer, and the problems that keep an entry from standing.
@@ -113,7 +138,13 @@ export function dashboardRightsQuestions(items, pageKeys = []) {
 // Returns `{ questions: [{ id, kind, question, pages, answer }], open: [ids], issues: [{ key, problem }] }`.
 export function planQuestionsOf({ entries, derived = [], gaps = [], opts = {} } = {}) {
   const issues = [...gaps];
-  const byId = new Map(derived.map((q) => [q.id, { ...q, answer: null }]));
+  // One id raised twice (a dashboard on the list page and inside a card) is one question, asked for every page.
+  const byId = new Map();
+  for (const q of derived) {
+    const seen = byId.get(q.id);
+    if (seen) seen.pages = [...new Set([...seen.pages, ...(q.pages || [])])];
+    else byId.set(q.id, { ...q, pages: [...(q.pages || [])], answer: null });
+  }
   const engineIds = new Set(byId.keys());
   const seen = new Set();
   if (entries !== undefined && !Array.isArray(entries)) issues.push({ key: "planQuestions", problem: "must be a list of questions" });

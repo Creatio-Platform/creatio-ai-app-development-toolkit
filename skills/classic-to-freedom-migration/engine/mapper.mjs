@@ -643,7 +643,7 @@ export function mapToFreedom(eff, opts = {}) {
     pageBusinessRules, entityBusinessRules, details: D.details, handlerStubs, standardMethodsFiltered, needsDecision,
     writesOnOpen: dataWritesOnOpen,
     // the page facts the plan-time detectors read (plan-detectors.mjs)
-    planSignals: planSignalsOf(eff, payloadMethods),
+    planSignals: planSignalsOf(eff, payloadMethods, bodiesRun),
     ruleSourceCount: payloadRules.length, // # of declarative page/entity rule DEFINITIONS considered (before mapping) — lets a caller detect "rules existed but none mapped into Logic"
     // resource strings the page bindings reference (`$Resources.Strings.<key>` → default text): the
     // map the agent registers at build time. viewConfigDiff carries only bindings, never inline user text.

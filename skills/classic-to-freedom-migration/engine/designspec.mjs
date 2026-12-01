@@ -29,7 +29,7 @@ import { LIST_GRID, LIST_FILTER_TYPE, SECRET_TYPE_LABELS, FEATURE_UNAVAILABLE, w
 import { conventionsPlanLines, bundleCustomNames, foreignNames, prefixesOf, NAME_KINDS, moduleAliases, handlerEntriesByRequest, moduleShape, MODULE_SCHEMA_NAME } from "./conventions.mjs";
 import { QUALITY_ROW_RULES, QUALITY_RULES, DEFAULT_QUALITY_THRESHOLDS, MODULE_BODY_RULES, runQualityOf, qualityRunKey, runModuleLint } from "./quality.mjs";
 import { render as renderDiagnosticsBlock, normalize as normalizeDiagnostics } from "./diagnostics.mjs"; // the `### Run diagnostics` block, one format for chat, worklog and plan
-import { PLAN_QUESTION_KINDS, SECTION_RECORD_CHOICES } from "./plan-questions.mjs";
+import { PLAN_QUESTION_KINDS, SECTION_RECORD_CHOICES, CARD_DASHBOARDS_PREFIX, DASHBOARD_RIGHTS_PREFIX, audienceOf } from "./plan-questions.mjs";
 import { DIRECTIVE_REQUIRES, DIRECTIVE_FILED, DIRECTIVE_JUDGED, directiveRowId, directiveCovers, RUN_SCOPE, userDecision, premiseId } from "./directives.mjs";
 import { isFiledGateRow } from "./split.mjs";
 import { processPagePlanLines, processPageRows, PROCESS_VK_RESOLVERS } from "./process-page.mjs";
@@ -3220,7 +3220,7 @@ export const RULE_ATTR_PREFIX = "business-rule:";
 export const ruleAttrId = (attr) => `${RULE_ATTR_PREFIX}${attr}`;
 // The kinds of `manifest.deliverableStatus` issue; `related` lists the deliverables that need a status of their own.
 export const STATUS_ISSUE = Object.freeze({ unknownId: "unknown-id", status: "status", engineClosed: "engine-closed", decision: "decision", related: "related", twice: "twice", otherPage: "other-page" });
-const isReusedChild = (c) => typeof c?.reuseFreedomPage === "string" && !!c.reuseFreedomPage;
+export const isReusedChild = (c) => typeof c?.reuseFreedomPage === "string" && !!c.reuseFreedomPage;
 // The context a status is resolved in: the run's opts (the manifest entries, `isChildPage`, the host mode, the
 // decisions.md titles) plus the on-stand signals.
 function statusCtx(result, opts) {
@@ -3699,16 +3699,20 @@ export function subPageNodes(result, seen = new Set(), out = []) {
   return out;
 }
 
+// THE PAGE TREE as the plan names it: the root form page (`main`, its node the result itself) and every sub-page node,
+// `[{ pageKey, label, node }]`. Every per-page section of the plan walks this one list, so they name a page the same way.
+export function pageTree(result) {
+  const root = { pageKey: "main", label: `${result?.entity || "?"} form page`, node: result };
+  return [root, ...subPageNodes(result || {}).map((n) => ({ pageKey: n.pageKey, label: n.schema || n.entity || n.pageKey, node: n }))];
+}
 // THE PAGES THAT WRITE DATA WHEN THEY OPEN, over the whole page tree: the root form page (`main`) and
 // every sub-page node, each with the writes `writesOnOpen` in mapper.mjs found from its open hooks. One walk, so the
 // plan, the task files and the result report name the same pages. `{ pageKey, label, writes }`, empty for none.
 const dataWritingMemo = new WeakMap();   // one walk per result: every task file of a run asks for the same list
 export function dataWritingPages(result) {
   if (result && dataWritingMemo.has(result)) return dataWritingMemo.get(result);
-  const root = { pageKey: "main", label: `${result?.entity || "?"} form page`, writes: result?.changeSet?.writesOnOpen || [] };
-  const subs = subPageNodes(result || {}).map((n) => ({ pageKey: n.pageKey, label: n.schema || n.entity || n.pageKey,
-    writes: n.writesOnOpen || [] }));
-  const pages = [root, ...subs].filter((p) => p.writes.length);
+  const pages = pageTree(result).map(({ pageKey, label, node }) => ({ pageKey, label,
+    writes: (node === result ? result?.changeSet?.writesOnOpen : node.writesOnOpen) || [] })).filter((p) => p.writes.length);
   if (result && typeof result === "object") dataWritingMemo.set(result, pages);
   return pages;
 }
@@ -3753,17 +3757,15 @@ function dataWritingPlanLines(pages) {
 // question that decides it; a page discovery has not read yet is a row of its own. Nothing for a run without such a page.
 const audienceText = (r) => {
   if (r.unread) return "⛔ not read yet — record them in `manifest.cardDashboards`";
-  if (r.rights === false) return "everyone who opens the page";
-  if (r.rights === true) return "the users and roles its access rights name";
-  return typeof r.rights === "string" && r.rights.trim() ? esc(r.rights.trim()) : "⛔ rights not recorded";
+  return esc(audienceOf(r.rights)) || "⛔ rights not recorded";
 };
 function cardDashboardPlanLines(rows) {
   if (!Array.isArray(rows) || !rows.length) return [];
   return ["### Dashboards shown inside pages", "",
     "> A Freedom record page has no dashboards module: each dashboard below is carried as the user answers its questions, and its widgets are shown to whoever the rights answer names.", "",
     "| Page | Dashboard | Loaded by | Shown in Classic to | Questions |", "| --- | --- | --- | --- | --- |",
-    ...rows.map((r) => `| \`${esc(r.pageKey)}\` | ${r.unread ? "—" : `${esc(r.caption || r.id)} (\`${esc(r.id)}\`)`} | ${r.modules.map((m) => "`" + esc(m) + "`").join(", ")}`
-      + ` | ${audienceText(r)} | ${r.unread ? "—" : `\`card-dashboards:${esc(r.pageKey)}\`, \`dashboard-rights:${esc(r.id)}\``} |`), ""];
+    ...rows.map((r) => `| \`${esc(r.pageKey)}\` | ${r.unread ? "—" : `${esc(r.caption)} (\`${esc(r.id)}\`)`} | ${r.modules.map((m) => "`" + esc(m) + "`").join(", ")}`
+      + ` | ${audienceText(r)} | ${r.unread ? "—" : `\`${CARD_DASHBOARDS_PREFIX}${esc(r.pageKey)}\`, \`${DASHBOARD_RIGHTS_PREFIX}${esc(r.id)}\``} |`), ""];
 }
 // Dedupe on the FINAL `pageKey` (D1), not on `pageDedupeId`. The two agree only because `assignPageKeys` has
 // already guaranteed one key per physical page; keying the splice on the KEY is what makes that guarantee load-

@@ -69,10 +69,10 @@ import { renderDesignSpec, renderPlan, renderChecklist, renderVerify, countFormF
   planGaps, planQuestionGaps, isTabOp, IMPERATIVE_MEMBER_KINDS,
   boundaryChild, MEMBER_WORKLIST_KINDS, isNestedFold, withheldFeatureStatus, withheldPageKey, statusKey, STATUS_WONT_DO, STATUS_BUILD, STATUS_BUILT_ELSEWHERE, RULE_ATTR_PREFIX, ruleAttrId, STATUS_ISSUE, engineStatusReason,
   reconcilesExisting, EXISTING_SECTION_MODE, SECTION_HOST_MODE, reusesCard,
-  freedomRowActionsToDrop, publishedPageKeys, reEsc, SUMMARIES_KIND, dataWritingPages, counterPages, subPageNodes, mixedNavigationDecisions,
+  freedomRowActionsToDrop, publishedPageKeys, reEsc, SUMMARIES_KIND, dataWritingPages, counterPages, subPageNodes, pageTree, isReusedChild, mixedNavigationDecisions,
   DETAIL_FEATURE_KIND, detailFeatureItem, detailFeatureQuestions, detailLabel, LIST_PAGE_KEY, detailFeatureBlocks, adjustmentsSection, ADJUSTMENTS_HEADING, TECHNICAL_DETAILS_LINE } from "./designspec.mjs";
 import { planQuestionsOf, dataOnOpenQuestion, dashboardRightsQuestions, sectionRecordQuestion, SECTION_RECORD_PREFIX, planQuestionAnswers, withoutAnswers } from "./plan-questions.mjs";
-import { detectorQuestions, detectorPages, cardDashboardIssues, cardDashboardRows } from "./plan-detectors.mjs";
+import { detectorQuestions, detectorPages, cardDashboardsOf } from "./plan-detectors.mjs";
 import { readEarlierRuns, earlierRunQuestions, unreadEarlierRunQuestions } from "./earlier-runs.mjs";
 import { blank, readDecisionRecords, directivesOf, provenanceIssues, provenanceById, userDecision, directiveCovers, closedRuleAttributes, decisionRefProblem, approvedObjectWide, premisesOf } from "./directives.mjs";
 import { syncTaskDir, syncRepairDir, freezeSplit, startTask, addTasks, DECL_SHAPE, renderProgress,
@@ -1336,6 +1336,12 @@ function publishPage(node, baseKey, alt, dedupeId, rowsFor) {
   node.pageKey = baseKey;
   node.pageRows = rowsFor(baseKey);
 }
+// The per-page facts the root plan reads off a folded sub-page: the data it writes when it opens (the plan names the
+// page) and the facts the plan-time detectors read. Every fold site carries them the same way.
+function carryPageFacts(node, res) {
+  node.writesOnOpen = res.changeSet?.writesOnOpen;
+  node.planSignals = res.changeSet?.planSignals;
+}
 // Fold each child page (recursive sub-migration) via foldSubPage, writing the mapping onto each childPages entry.
 // isChildPage → child-scoped rendering (few-fields modal nudge, no section-level Print/Process). Extracted for CC.
 function foldChildPages(childPages, childSchemas, foldCtx) {
@@ -1421,8 +1427,7 @@ function foldOneChildPage(c, pageKey, childSchemas, foldCtx) {
   c.childCoverage = res.coverage || null;   // the child's own member ledger — aggregated into the parent's gate
   c.treeCyclic = !!res.treeCyclic;
   c.stubScope = stubScope("child page", key, res.changeSet, res.changeSet?.standardMethodsFiltered);
-  c.writesOnOpen = res.changeSet?.writesOnOpen;   // the plan names a page that writes data when opened
-  c.planSignals = res.changeSet?.planSignals;     // the page facts the plan-time detectors read
+  carryPageFacts(c, res);
   // Grandchildren only. The nested run's own index opens with ITS main-page scope — the very rows just captured
   // above as `c.stubScope` — so carrying the whole array would list every child page twice.
   c.childStubScopes = (res.stubIndex || []).slice(1);
@@ -1462,8 +1467,7 @@ function foldTypedPages(typedPages, typedSchemas, foldCtx) {
     // A typed page is a FIRST-CLASS scope of the surface (step 5.1: "every record page including typed variants"): it
     // renders its own ⚠ Imperative logic table, so its rows must ride the handoff like a child page's.
     t.stubScope = stubScope("typed page", tkey, res.changeSet, res.changeSet?.standardMethodsFiltered);
-    t.writesOnOpen = res.changeSet?.writesOnOpen;
-    t.planSignals = res.changeSet?.planSignals;
+    carryPageFacts(t, res);
     t.childStubScopes = (res.stubIndex || []).slice(1); // drop the nested run's own main-page scope (captured above)
     // …and its own page-scoped checklist rows. The expected template is whatever the manifest declared for THIS
     // typed page (there is no per-type template rule to derive one from); with none declared the page emits no
@@ -1500,8 +1504,7 @@ function foldMiniPage(mpName, mpDecl, miniPageSchemas, foldCtx) {
     miniPage.structIncomplete = !!(res.structure && !res.structure.complete); miniPage.treeCyclic = !!res.treeCyclic;
     miniPage.coverage = res.coverage || null;   // aggregated into the parent's coverage gate
     miniPage.stubScope = stubScope("mini page", mkey, res.changeSet, res.changeSet?.standardMethodsFiltered);
-    miniPage.writesOnOpen = res.changeSet?.writesOnOpen;
-    miniPage.planSignals = res.changeSet?.planSignals;
+    carryPageFacts(miniPage, res);
     // The mini page's own rows. Its template is not a choice — a quick-add shell IS the mini-page template — so it
     // comes from the same shared mapping the child rule uses, and its layout stops being a single boolean row.
     publishPage(miniPage, `mini:${miniPage.schema}`, mkey, `mini::${mkey}`,
@@ -3578,37 +3581,16 @@ function withInheritedActions(section, sectionSeed, seedEntries, bodyOf) {
 // whose Classic access rights limit who sees them, dashboards an earlier migration beside this one already decided,
 // and the existing section records a section-host run could re-point.
 // `earlierRuns` is undefined when no migration folder was read, and the manifest's recorded answers then stand.
-function derivedPlanQuestions(out, manifest, signals, pageKeys, earlierRuns) {
+function derivedPlanQuestions(out, manifest, signals, pageKeys, earlierRuns, pages, cardQuestions) {
   const dashboards = signals?.dashboards?.present ? signals.dashboards.items : [];
   const dashboardPages = pageKeys.includes(LIST_PAGE_KEY) ? [LIST_PAGE_KEY] : [];
   const earlier = earlierRuns === undefined ? unreadEarlierRunQuestions(manifest.planQuestions, dashboardPages)
     : earlierRunQuestions(dashboards, earlierRuns, dashboardPages);
-  const section = dashboardRightsQuestions(dashboards, dashboardPages);
-  const detected = detectorQuestions({ pages: detectorPages(out, subPageNodes(out)), counters: counterPages(dataWritingPages(out)),
-    reused: reusedChildPages(out), directives: out.directives, manifest });
-  return [...dataWritingPages(out).map(dataOnOpenQuestion), ...withSharedDashboards(section, detected), ...earlier,
-    ...sectionRecordQuestions(manifest)];
-}
-// One dashboard shown both on the list page and inside a card is one rights question, asked for every page that shows it.
-function withSharedDashboards(section, detected) {
-  const byId = new Map(section.map((q) => [q.id, q]));
-  const rest = [];
-  for (const q of detected) {
-    const shared = byId.get(q.id);
-    if (shared) shared.pages = [...new Set([...shared.pages, ...q.pages])];
-    else rest.push(q);
-  }
-  return [...section, ...rest];
-}
-// Every child page record, at any depth, whose related list opens an existing Freedom page instead of a rebuilt one.
-function reusedChildPages(result, seen = new Set(), out = []) {
-  for (const c of result?.childPages || []) {
-    if (!c || seen.has(c)) continue;
-    seen.add(c);
-    if (typeof c.reuseFreedomPage === "string" && c.reuseFreedomPage) out.push(c);
-    reusedChildPages(c, seen, out);
-  }
-  return out;
+  const writing = dataWritingPages(out);
+  const detected = detectorQuestions({ pages, counters: counterPages(writing), reused: subPageNodes(out).filter(isReusedChild),
+    directives: out.directives, targetPackage: manifest.targetPackage });
+  return [...writing.map(dataOnOpenQuestion), ...dashboardRightsQuestions(dashboards, dashboardPages), ...cardQuestions, ...earlier,
+    ...detected, ...sectionRecordQuestions(manifest)];
 }
 
 export function runMigration(manifest, opts = {}) {
@@ -3980,11 +3962,12 @@ export function runMigration(manifest, opts = {}) {
     out.noDeliverableIssues = noDeliverableIssues(manifest.decisionsWithoutDeliverable, specOpts);
     const pageKeys = publishedPageKeys(planGroups);
     out.provenanceIssues = provenanceIssues(decisionRecords, pageKeys);
-    const pagesSeen = detectorPages(out, subPageNodes(out));
-    out.cardDashboards = cardDashboardRows(pagesSeen, manifest);
+    const pages = detectorPages(pageTree(out), out);
+    const card = cardDashboardsOf(pages, manifest);
+    out.cardDashboards = card.rows;
     out.planQuestions = planQuestionsOf({ entries: manifest.planQuestions, opts: specOpts,
-      derived: derivedPlanQuestions(out, manifest, specOpts.signals, pageKeys, opts.earlierRuns),
-      gaps: cardDashboardIssues(pagesSeen, manifest) });
+      derived: derivedPlanQuestions(out, manifest, specOpts.signals, pageKeys, opts.earlierRuns, pages, card.questions),
+      gaps: card.issues });
     out.unaccountedDecisions = planUncitedDecisions(specOpts, planGroups, opts.decisionTasks);
   }
   // a SUB-PAGE's design spec (child / mini / typed per-type form) is only ever EMBEDDED into
