@@ -288,19 +288,17 @@ function auditVersions() {
     const ext = path.extname(rel).toLowerCase();
     if (BINARY_EXTS.has(ext)) continue;
 
-    let stat;
-    try {
-      stat = fs.statSync(abs);
-    } catch (_e) {
-      continue;
-    }
-    if (stat.size > 5 * 1024 * 1024) continue;
-
+    // Size check and read go through one descriptor so the file cannot change in between.
     let content;
+    let fd;
     try {
-      content = fs.readFileSync(abs, "utf8");
+      fd = fs.openSync(abs, "r");
+      if (fs.fstatSync(fd).size > 5 * 1024 * 1024) continue;
+      content = fs.readFileSync(fd, "utf8");
     } catch (_e) {
       continue;
+    } finally {
+      if (fd !== undefined) fs.closeSync(fd);
     }
     if (!content.includes(currentVersion)) continue;
 
