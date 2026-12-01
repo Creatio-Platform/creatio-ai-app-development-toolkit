@@ -296,6 +296,7 @@ function auditVersions() {
       if (fs.fstatSync(fd).size > 5 * 1024 * 1024) continue;
       content = fs.readFileSync(fd, "utf8");
     } catch (_e) {
+      // The audit is advisory: a file that cannot be opened or read is skipped, not reported.
       continue;
     } finally {
       if (fd !== undefined) fs.closeSync(fd);
