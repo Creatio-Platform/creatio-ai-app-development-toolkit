@@ -1154,7 +1154,7 @@ function openItemsSection({ reasons, work, unexercised, partial, postponedRows, 
     [`### Check manually (${check.length})`, check], [`### Nothing to do — carried over (${nothing.length})`, nothing]]
     .filter(([, items]) => items.length);
   if (!groups.length) return [];
-  return ["## Open items", "", ...groups.flatMap(([title, items], i) => [...(i ? [""] : []), title, "", ...items])];
+  return ["## Open items", "", ...groups.flatMap(([title, items], i) => [...(i ? [""] : []), title, "", ...items]), ""];
 }
 // The ◐ headline: the confirmed count first, then each kind of open item with its count, so a reader tells a
 // nearly finished run from a failed one at a glance.
@@ -1167,6 +1167,8 @@ function partialHeadline({ rc, work, unexercised, postponedRows }) {
   if (postponedRows.length) parts.push(`${postponedRows.length} postponed`);
   return parts.join(" · ");
 }
+// The verdicts that leave nothing open for the run itself: 🟠 / 🟡 / 🟢.
+const COMPLETE_COLOURS = new Set(["orange", "yellow", "green"]);
 // THE VERDICT LADDER, text and colour from one place, first match wins: red, partial, orange, yellow, green.
 function verdictOf({ reasons, nonBlocking, rc, work, unexercised, postponedRows, postponedNote, manualNote, pageName }) {
   if (reasons.length) {
@@ -1250,7 +1252,7 @@ export function renderFinalReport({ result, verifyRes, set, dir, built = null, r
   const { verdict, verdictColour } = verdictOf({ reasons, nonBlocking, rc, work, unexercised, postponedRows, postponedNote, manualNote, pageName });
   // `complete`: nothing left but what 🟠 / 🟡 / 🟢 already say; `partial`: nothing blocks, a person's check is left.
   const partial = verdictColour === "partial";
-  const complete = verdictColour !== "red" && !partial;
+  const complete = COMPLETE_COLOURS.has(verdictColour);
   const openItems = openItemsSection({ reasons, work, unexercised, partial, postponedRows, pageName });
   // Titled like the plan it reports on. A process page has no entity of its own, and `result.entity` there is the
   // object its first detail lists, which titled a process page's report after a card it only opens.
@@ -1264,7 +1266,7 @@ export function renderFinalReport({ result, verifyRes, set, dir, built = null, r
   const md = [
     `# Migration result${entity}`, "",
     `**Verdict:** ${verdict}`, "",
-    ...(openItems.length ? [...openItems, ""] : []),
+    ...openItems,
     `> Plan \`${esc(String(set?.planVersion || result?.planVersion || "—"))}\` · task folder \`${esc(String(dirLabel || dir || ""))}\`. Written by`
       + ` \`migrate.mjs --verify ${source || "--from <migration-folder>"} --tasks <dir>\` from the task files AND the built pages — present it`
       + ` verbatim; it supersedes \`build-tasks/index.md\`.`,
