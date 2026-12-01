@@ -20,7 +20,7 @@ confirmed by an actual engine run (see "Demonstrated, not only read").
 References to the sibling **`classic-ui-expert`** skill (its `docs/overlap-with-migration-skill.md`,
 `references/03-member-ledger.md`, `references/04-units.md`) are by NAME, never by path — a
 cross-skill file reference would add an install-layout coupling no test guards. That skill is being
-being added and may not be in the tree yet; the references stand either way.
+added and may not be in the tree yet; the references stand either way.
 
 ## The headline: imperative logic is the one category with neither a gate nor a worklist entry
 
