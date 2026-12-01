@@ -362,8 +362,17 @@ may change it at any time by saying so — update the line first.
    (`### Questions before approval`); every question you put to the user after the approval is one it
    did not. Record its answer with a `Plan question:` line (`missed` or `build-only — <what the build
    learned>`, `./migration-documentation.md` → *Directives and answers*); the migration result counts them
-   under **Questions after plan approval**. When several build questions are open at once and do not
-   depend on each other, ask them in one message.
+   under **Questions after plan approval**.
+
+   **Build questions go out together, and only their rows wait.** A builder never stops its task on a
+   question: it leaves that row `not-built — needs-decision` with its `Decision needed (row N)` line and
+   builds the rest. Collect every open `Decision needed` line of the tasks that have returned and send
+   them in ONE message — `AskUserQuestion` with up to 4 questions, or one numbered plain-text list —
+   each naming its task and row; never one question per turn. While the answers are out, keep
+   dispatching every task the queue offers: the engine holds back only a task whose every open row waits
+   on a decision, so the rest of the build goes on. End the turn to wait only when nothing else can
+   run, and say which rows wait on which question. Each answer goes back with `--decide D<N> … --row
+   <task>:<n>`.
 
    **The queue order it answers in is leaf-first, and that is a build requirement, not a
    preference:** a related list's Add/Edit opens the child's own form, so the child page exists

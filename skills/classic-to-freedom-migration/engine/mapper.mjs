@@ -8,6 +8,7 @@ import { ROLE as ITEM_ROLE_VALUES, MATCH, OWNER, SOURCE, MAPPING_ROWS, rowForIte
 import { resolveRowTarget, runCarries } from "./mapping-registry.mjs";
 import { DEFAULT_REQUEST_PREFIX, normalizePrefix } from "./conventions.mjs";
 import { PROCESS_BEHAVIOUR, CLOSE_PAGE_REQUEST } from "./process-page.mjs";
+import { planSignalsOf } from "./plan-detectors.mjs";
 
 // ---- ITEM-KIND DISPATCH (generator-mirrored) ---------------------------------------------------------------
 // Classic identifies every element with ONE switch over `itemType` and treats "no itemType" as the field path
@@ -641,6 +642,8 @@ export function mapToFreedom(eff, opts = {}) {
     modelConfigDiff: [{ operation: "merge", path: ["dataSources", "PDS", "config", "attributes"], values: F.pdsColumns }],
     pageBusinessRules, entityBusinessRules, details: D.details, handlerStubs, standardMethodsFiltered, needsDecision,
     writesOnOpen: dataWritesOnOpen,
+    // the page facts the plan-time detectors read (plan-detectors.mjs)
+    planSignals: planSignalsOf(eff, payloadMethods, bodiesRun, D.details),
     ruleSourceCount: payloadRules.length, // # of declarative page/entity rule DEFINITIONS considered (before mapping) — lets a caller detect "rules existed but none mapped into Logic"
     // resource strings the page bindings reference (`$Resources.Strings.<key>` → default text): the
     // map the agent registers at build time. viewConfigDiff carries only bindings, never inline user text.
