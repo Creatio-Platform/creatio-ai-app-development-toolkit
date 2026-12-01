@@ -216,11 +216,13 @@ export function runStandChangesChecks({ check, tmp, RUN }) {
       && readStandChanges([], "- **Stand change:** restart: stand").map((c) => c.kind).join() === "restart");
 
   const hostile = ["add-on: RelatedPage " + "`".repeat(20000) + " →" + " ".repeat(20000),
-    "add-on: entity " + "rules ".repeat(5000) + "x", "schema:" + " ".repeat(30000) + ":" + "D1 — ".repeat(3000)];
+    "add-on: entity " + "rules ".repeat(5000) + "x", "schema:" + " ".repeat(30000) + ":" + "D1 — ".repeat(3000), "import: " + "(".repeat(30000)];
   const started = Date.now();
   const parsed = hostile.map((v) => { const c = parseStandChange(v); return [c.kind, addOnTarget(c)]; });
+  const hostileImport = report([task("t-hostile", "main", `- Stand change (row 1): ${hostile[3]}`)]);
   check("stand changes: a long hostile line is parsed in linear time — a kind, an add-on target or none, never a hang",
-    () => Date.now() - started < 500 && parsed[0][0] === "add-on" && parsed[0][1] === null && parsed[1][1]?.entity === "rules" && parsed[2][0] === "schema",
+    () => Date.now() - started < 500 && parsed[0][0] === "add-on" && parsed[0][1] === null && parsed[1][1]?.entity === "rules" && parsed[2][0] === "schema"
+      && /⚠ mode not recorded/.test(sectionOf(hostileImport.markdown)),
     () => ({ ms: Date.now() - started, parsed }));
   check("stand changes: an add-on line is read word by word — the object, the bound page, and the entity-rules forms",
     () => JSON.stringify(addOnTarget(parseStandChange("add-on: RelatedPage `UsrLimit` → UsrLimit_FormPage, default + add — D19")))

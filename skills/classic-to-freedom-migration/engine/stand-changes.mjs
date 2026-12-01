@@ -53,7 +53,11 @@ const markedNew = (c) => /\(\s?new\b/i.test(c.what);
 const markedExisting = (c) => /\(\s?existing\b/i.test(c.what);
 export const isExistingSchema = (c) => c.kind === "schema" && !markedNew(c);
 // The mode an `import` line names in parentheses, or null.
-const importMode = (c) => /\(([^)]+)\)/.exec(c.what)?.[1].trim() || null;
+function importMode(c) {
+  const open = c.what.indexOf("(");
+  const close = open < 0 ? -1 : c.what.indexOf(")", open);
+  return close < 0 ? null : c.what.slice(open + 1, close).trim() || null;
+}
 // The object-wide kinds an add-on line maps to, as `--verify` names them.
 export const ADD_ON_RELATED_PAGE = "related-page";
 export const ADD_ON_ENTITY_RULES = "entity-rules";
