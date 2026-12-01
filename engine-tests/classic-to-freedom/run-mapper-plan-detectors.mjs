@@ -51,7 +51,6 @@ export function runPlanDetectorChecks({ check, runMigration, CLEAN_SEED, FULL_PL
     () => [unread.planQuestions.issues, unread.plan.split("\n").filter((l) => /Dashboards shown|not read yet/.test(l))]);
   const dashboards = { main: { items: [{ id: "d1", caption: "Renewals", rights: false }, { id: "d2", caption: "Margins", rights: "Finance managers only" }] } };
   const read = runMigration(manifest({ cardDashboards: dashboards }));
-  const ids = read.planQuestions.questions.map((q) => q.id);
   const q = (id) => read.planQuestions.questions.find((x) => x.id === id);
   check("plan detectors: the card raises one question per detector, each open until the user answers",
     () => ["card-dashboards:main", "dashboard-rights:d1", "dashboard-rights:d2", "numbering:main", "no-trigger:main",
@@ -137,6 +136,51 @@ export function runPlanDetectorChecks({ check, runMigration, CLEAN_SEED, FULL_PL
     () => wire.planQuestions.open.some((id) => id.startsWith("reused-page:") && /WRE/.test(id)),
     () => wire.planQuestions.open);
 
+  // A card opened from a related list, and a quick-add mini page: their facts reach the plan through the fold.
+  const CHILD = { entity: "UsrAccount", targetPackage: "UsrPkg", seed: CLEAN_SEED, planMeta: FULL_PLANMETA, signals: FULL_SIGNALS,
+    schemas: [{ pkg: "P", body: 'define("P",[],function(){return{entitySchemaName:"UsrAccount",details:{Lic:{schemaName:"LicDetail",entitySchemaName:"UsrLicence",filter:{detailColumn:"UsrAccount",masterColumn:"Id"}}},'
+      + 'diff:[{operation:"insert",name:"T",parentName:"Tabs",propertyName:"tabs",values:{itemType:15}},{operation:"insert",name:"Lic",parentName:"T",propertyName:"items",values:{itemType:2}}]};});' }],
+    detailSchemas: { LicDetail: { entity: "UsrLicence", editPage: "UsrLicencePage" } },
+    childPageSchemas: { UsrLicencePage: { entity: "UsrLicence", seed: CLEAN_SEED, schemas: [{ pkg: "UsrPkg", body }] } },
+    behaviourIndex: { "UsrLicencePage::usrExtendSupport": behaviourIndex.usrExtendSupport } };
+  const childUnread = runMigration(CHILD);
+  const childKey = childUnread.planQuestions.issues.find((x) => x.key.startsWith("card-dashboards:"))?.key.slice("card-dashboards:".length);
+  check("plan detectors: a child card that loads a dashboards module is a plan gap and an unread row under its own page key",
+    () => childKey === "child:UsrLicence" && childUnread.plan.split("\n").some((l) => l.startsWith("| `child:UsrLicence` | — | `SectionDashboardsModule` | ⛔ not read yet")),
+    () => [childUnread.planQuestions.issues, childUnread.plan.split("\n").filter((l) => /Dashboards shown|not read yet/.test(l))]);
+  const childRead = runMigration({ ...CHILD, cardDashboards: { "child:UsrLicence": dashboards.main } });
+  const childQ = (id) => childRead.planQuestions.questions.find((x) => x.id === id);
+  check("plan detectors: the child card's dashboards, rights and page facts are asked for the child's page key",
+    () => childQ("dashboard-rights:d1")?.pages.join() === "child:UsrLicence" && childQ("card-dashboards:child:UsrLicence")
+      && ["no-trigger:child:UsrLicence", "multi-currency:child:UsrLicence", "copy-values:child:UsrLicence", "opener-refresh:child:UsrLicence",
+        "numbering:child:UsrLicence"].every((id) => childRead.planQuestions.open.includes(id))
+      && childRead.planQuestions.issues.length === 0,
+    () => [childRead.planQuestions.open, childRead.planQuestions.issues]);
+  const miniBody = 'define("UsrLicenceMiniPage",[],function(){return{entitySchemaName:"UsrLicence",diff:[{operation:"insert",name:"QF",'
+    + 'parentName:"ProfileContainer",propertyName:"items",values:{bindTo:"UsrName"}}],methods:{onSaved:function(){'
+    + 'this.callParent(arguments);this.sandbox.publish("UsrReloadOpener");}}};});';
+  const withMini = runMigration({ ...manifest({ cardDashboards: dashboards }), addRecordMiniPage: { schema: "UsrLicenceMiniPage" },
+    miniPageSchemas: { UsrLicenceMiniPage: { schemas: [{ pkg: "UsrPkg", body: miniBody }], seed: CLEAN_SEED } } });
+  check("plan detectors: a mini page's facts reach the plan under its own page key",
+    () => withMini.planQuestions.open.some((id) => id.startsWith("opener-refresh:mini")) && withMini.planQuestions.open.includes("opener-refresh:main"),
+    () => withMini.planQuestions.open);
+
+  // The numbering question names the counter only, and two raises of one id must agree.
+  const [numbered] = detectorQuestions({ counters: [{ pageKey: "main", label: "Licence form page", targets: ["UsrLicenceLastNumber"] }] });
+  check("plan detectors: the numbering question names the counter it was given, not the page's other writes",
+    () => /\(`UsrLicenceLastNumber`\)/.test(numbered.question) && !/UsrOther/.test(numbered.question)
+      && /\(`UsrLicenceLastNumber`\)/.test(q("numbering:main")?.question),
+    () => [numbered.question, q("numbering:main")?.question]);
+  check("plan detectors: one id raised as two different kinds is named, not merged",
+    () => planQuestionsOf({ derived: [{ id: "x:1", kind: "behaviour", question: "?", pages: ["main"] }, { id: "x:1", kind: "access-rights", question: "?", pages: ["list"] }],
+      opts: { decisionsOptional: true } }).issues.some((x) => x.key === "x:1" && /raised as `behaviour` and as `access-rights`/.test(x.problem)));
+  const sectionAndCard = (rights) => runMigration(manifest({ cardDashboards: dashboards,
+    signals: { ...FULL_SIGNALS, dashboards: { resolved: true, present: true, items: [{ id: "d2", caption: "Margins", rights }] } } }));
+  check("plan detectors: a dashboard recorded on the list page and in a card with different audiences is a gap; the same audience is none",
+    () => sectionAndCard("Everyone in sales").planQuestions.issues.some((x) => x.key === "dashboard-rights:d2" && /one dashboard has one audience/.test(x.problem))
+      && !sectionAndCard("Finance managers only").planQuestions.issues.some((x) => x.key === "dashboard-rights:d2"),
+    () => sectionAndCard("Everyone in sales").planQuestions.issues);
+
   // The rerun classification: each decision the detectors move is raised by them, and the count after approval falls.
   const raised = new Set([...read.planQuestions.questions, ...wire.planQuestions.questions].map((x) => x.id.slice(0, x.id.indexOf(":") + 1)));
   const moved = classification.filter((d) => d.class === "detector");
@@ -147,7 +191,7 @@ export function runPlanDetectorChecks({ check, runMigration, CLEAN_SEED, FULL_PL
   check("plan detectors: every decision classified as detected is raised by its detector on the fixture",
     () => moved.every((d) => raised.has(d.detector)),
     () => moved.filter((d) => !raised.has(d.detector)));
-  check("plan detectors: the decisions left after approval fall from 40 to 28 (12 asked with the plan)",
+  check("plan detectors: the classification marks 12 of the 40 decisions as asked by a detector, which leaves 28 after approval",
     () => moved.length === 12 && classification.length - moved.length === 28,
     () => moved.map((d) => d.id));
 }

@@ -69,10 +69,10 @@ import { renderDesignSpec, renderPlan, renderChecklist, renderVerify, countFormF
   planGaps, planQuestionGaps, isTabOp, IMPERATIVE_MEMBER_KINDS,
   boundaryChild, MEMBER_WORKLIST_KINDS, isNestedFold, withheldFeatureStatus, withheldPageKey, statusKey, STATUS_WONT_DO, STATUS_BUILD, STATUS_BUILT_ELSEWHERE, RULE_ATTR_PREFIX, ruleAttrId, STATUS_ISSUE, engineStatusReason,
   reconcilesExisting, EXISTING_SECTION_MODE, SECTION_HOST_MODE, reusesCard,
-  freedomRowActionsToDrop, publishedPageKeys, reEsc, SUMMARIES_KIND, dataWritingPages, counterPages, subPageNodes, pageTree, isReusedChild, mixedNavigationDecisions,
+  freedomRowActionsToDrop, publishedPageKeys, reEsc, SUMMARIES_KIND, dataWritingPages, counterPages, counterTargets, subPageNodes, pageTree, isReusedChild, mixedNavigationDecisions,
   DETAIL_FEATURE_KIND, detailFeatureItem, detailFeatureQuestions, detailLabel, LIST_PAGE_KEY, detailFeatureBlocks, adjustmentsSection, ADJUSTMENTS_HEADING, TECHNICAL_DETAILS_LINE } from "./designspec.mjs";
 import { planQuestionsOf, dataOnOpenQuestion, dashboardRightsQuestions, sectionRecordQuestion, SECTION_RECORD_PREFIX, planQuestionAnswers, withoutAnswers } from "./plan-questions.mjs";
-import { detectorQuestions, detectorPages, cardDashboardsOf } from "./plan-detectors.mjs";
+import { detectorQuestions, detectorPages, cardDashboardsOf, dashboardAudienceIssues } from "./plan-detectors.mjs";
 import { readEarlierRuns, earlierRunQuestions, unreadEarlierRunQuestions } from "./earlier-runs.mjs";
 import { blank, readDecisionRecords, directivesOf, provenanceIssues, provenanceById, userDecision, directiveCovers, closedRuleAttributes, decisionRefProblem, approvedObjectWide, premisesOf } from "./directives.mjs";
 import { syncTaskDir, syncRepairDir, freezeSplit, startTask, addTasks, DECL_SHAPE, renderProgress,
@@ -3587,7 +3587,8 @@ function derivedPlanQuestions(out, manifest, signals, pageKeys, earlierRuns, pag
   const earlier = earlierRuns === undefined ? unreadEarlierRunQuestions(manifest.planQuestions, dashboardPages)
     : earlierRunQuestions(dashboards, earlierRuns, dashboardPages);
   const writing = dataWritingPages(out);
-  const detected = detectorQuestions({ pages, counters: counterPages(writing), reused: subPageNodes(out).filter(isReusedChild),
+  const counters = counterPages(writing).map((p) => ({ pageKey: p.pageKey, label: p.label, targets: counterTargets(p) }));
+  const detected = detectorQuestions({ pages, counters, reused: subPageNodes(out).filter(isReusedChild),
     directives: out.directives, targetPackage: manifest.targetPackage });
   return [...writing.map(dataOnOpenQuestion), ...dashboardRightsQuestions(dashboards, dashboardPages), ...cardQuestions, ...earlier,
     ...detected, ...sectionRecordQuestions(manifest)];
@@ -3967,7 +3968,7 @@ export function runMigration(manifest, opts = {}) {
     out.cardDashboards = card.rows;
     out.planQuestions = planQuestionsOf({ entries: manifest.planQuestions, opts: specOpts,
       derived: derivedPlanQuestions(out, manifest, specOpts.signals, pageKeys, opts.earlierRuns, pages, card.questions),
-      gaps: card.issues });
+      gaps: [...card.issues, ...dashboardAudienceIssues(specOpts.signals?.dashboards?.present ? specOpts.signals.dashboards.items : [], card.rows)] });
     out.unaccountedDecisions = planUncitedDecisions(specOpts, planGroups, opts.decisionTasks);
   }
   // a SUB-PAGE's design spec (child / mini / typed per-type form) is only ever EMBEDDED into

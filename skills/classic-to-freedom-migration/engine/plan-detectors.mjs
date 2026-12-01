@@ -25,7 +25,7 @@
 // dashboards a dashboards module shows and their access rights — is recorded by discovery in `manifest.cardDashboards`,
 // and a page that loads one with no record is a plan gap (`cardDashboardsOf`).
 import { blank } from "./directives.mjs";
-import { CARD_DASHBOARDS_PREFIX, dashboardLabel, dashboardRightsQuestions } from "./plan-questions.mjs";
+import { CARD_DASHBOARDS_PREFIX, DASHBOARD_RIGHTS_PREFIX, dashboardLabel, dashboardRightsQuestions, audienceOf } from "./plan-questions.mjs";
 
 // A module that renders dashboards: `SectionDashboardsModule`, `DashboardsModule`, a client's `UsrDashboardModule`.
 // The actions/DCM dashboard (`SectionActionsDashboard`, `ActionsDashboardModule`) is the record's action panel, not a
@@ -108,11 +108,24 @@ function addPageDashboards(out, p, record) {
   if (!items.length) return;
   out.rows.push(...items.map((d) => ({ pageKey: p.pageKey, modules, id: d.id, caption: d.caption, rights: d.rights })));
   out.questions.push({ id: key, kind: "dashboard-in-page", pages: [p.pageKey],
-    question: `In Classic ${p.label} shows ${items.length} dashboard(s) inside the page (${items.map((d) => `"${d.caption}"`).join(", ")}), loaded by ${list(modules)}.`
+    question: `In Classic ${p.label} shows ${items.length} dashboard(s) inside the page (${items.map((d) => '"' + d.caption + '"').join(", ")}), loaded by ${list(modules)}.`
       + " A Freedom record page has no dashboards module. Rebuild them as widgets on this page that show only this record's data,"
       + " rebuild them exactly as in Classic, or leave them out (won't do)? And a widget that cannot be narrowed to this record"
       + " (no link to it, or a filter pinned to one record): exactly as in Classic, or left out?" },
   ...dashboardRightsQuestions(items, [p.pageKey], { everyone: true, page: p.label }));
+}
+// One dashboard recorded on the list page (`signals.dashboards`) and inside a card (`manifest.cardDashboards`) has one
+// audience: the two records naming different ones is a gap, since the plan asks one rights question for both pages. A
+// list-page record with no rights raises no question of its own, so it cannot disagree.
+export function dashboardAudienceIssues(sectionItems, cardRows) {
+  const section = new Map((Array.isArray(sectionItems) ? sectionItems : []).filter((d) => d && typeof d === "object" && !blank(String(d.id ?? "")))
+    .map((d) => [String(d.id).trim(), d]));
+  return (cardRows || []).filter((r) => !r.unread && section.has(r.id)).flatMap((r) => {
+    const listed = audienceOf(section.get(r.id).rights);
+    const inCard = audienceOf(r.rights);
+    return !listed || listed === inCard ? [] : [{ key: `${DASHBOARD_RIGHTS_PREFIX}${r.id}`,
+      problem: `is recorded as shown to "${listed}" in \`signals.dashboards\` and to "${inCard}" in \`manifest.cardDashboards["${r.pageKey}"]\` — one dashboard has one audience; correct the record that is wrong` }];
+  });
 }
 function dashboardItemProblems(d) {
   if (!d || typeof d !== "object" || Array.isArray(d)) return ["must be an object `{ id, caption, rights }`"];
@@ -126,11 +139,12 @@ function dashboardItemProblems(d) {
 
 // ---- the other detectors ----
 
-// `counters` is `counterPages(dataWritingPages(result))`: the pages that take a number in the browser when they open.
+// `counters` are the pages that take a number in the browser when they open (`counterPages`), each
+// `{ pageKey, label, targets }` with the settings and generator calls of its counter writes only (`counterTargets`).
 function numberingQuestions(counters, targetPackage) {
   const pkg = blank(targetPackage) ? "the target package" : targetPackage;
   return (counters || []).map((p) => {
-    const what = list(uniq(p.writes.flatMap((w) => w.writes.map((x) => x.target || x.call))));
+    const what = list(p.targets || []);
     return { id: `numbering:${p.pageKey}`, kind: "behaviour", pages: [p.pageKey],
       question: `In Classic ${p.label} takes the next number in the browser when a new record opens (${what}). How does Freedom assign it:`
         + ` (a) the server fills an empty number at save, same format and counter — a server step in ${pkg} that needs a compile of the package`
@@ -178,7 +192,7 @@ function reusedPageQuestions(reused, directives) {
 
 // Every detector question of a run except the card dashboards' (`cardDashboardsOf`). `ctx`:
 //   pages         — `detectorPages(pageTree(result), result)`
-//   counters      — `counterPages(dataWritingPages(result))`
+//   counters      — the counter pages, `{ pageKey, label, targets }` (see `numberingQuestions`)
 //   reused        — the child page nodes the plan reuses
 //   directives    — the run's directives (`result.directives`)
 //   targetPackage — the package a server step would go to

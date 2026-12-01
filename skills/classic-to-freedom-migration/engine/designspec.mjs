@@ -3730,6 +3730,10 @@ export const dataWriteBullets = (pages, indent = "") =>
 // without the right to change system settings gets none, so the build rule moves it to the save, on the server.
 const COUNTER_CALL_RX = /(?:^|\.)post(?:Personal)?SysSettingsValue$|(?:^|\.)getIncrement(?:Code|Number|Value)\w*$/;
 export const counterPages = (pages) => (pages || []).filter((p) => p.writes.some((w) => w.writes.some((x) => COUNTER_CALL_RX.test(x.call))));
+// What one such page takes as its number: the system settings and generator calls of its counter writes, and no other
+// data it writes on open.
+export const counterTargets = (page) => [...new Set((page?.writes || []).flatMap((w) => w.writes
+  .filter((x) => COUNTER_CALL_RX.test(x.call)).map((x) => x.target || x.call)))];
 export const COUNTER_KEPT_FIELD = "Client counter kept:";
 export const COUNTER_RULE = "the number is taken when the record is SAVED, on the server — the column's platform"
   + " autonumbering where the stand offers it, an entity event or business process on insert, or a configuration"
@@ -3764,8 +3768,13 @@ function cardDashboardPlanLines(rows) {
   return ["### Dashboards shown inside pages", "",
     "> A Freedom record page has no dashboards module: each dashboard below is carried as the user answers its questions, and its widgets are shown to whoever the rights answer names.", "",
     "| Page | Dashboard | Loaded by | Shown in Classic to | Questions |", "| --- | --- | --- | --- | --- |",
-    ...rows.map((r) => `| \`${esc(r.pageKey)}\` | ${r.unread ? "—" : `${esc(r.caption)} (\`${esc(r.id)}\`)`} | ${r.modules.map((m) => "`" + esc(m) + "`").join(", ")}`
-      + ` | ${audienceText(r)} | ${r.unread ? "—" : `\`${CARD_DASHBOARDS_PREFIX}${esc(r.pageKey)}\`, \`${DASHBOARD_RIGHTS_PREFIX}${esc(r.id)}\``} |`), ""];
+    ...rows.map(cardDashboardRow), ""];
+}
+const codeSpan = (x) => "`" + esc(x) + "`";
+function cardDashboardRow(r) {
+  const dashboard = r.unread ? "—" : `${esc(r.caption)} (${codeSpan(r.id)})`;
+  const questions = r.unread ? "—" : [CARD_DASHBOARDS_PREFIX + r.pageKey, DASHBOARD_RIGHTS_PREFIX + r.id].map(codeSpan).join(", ");
+  return `| ${codeSpan(r.pageKey)} | ${dashboard} | ${r.modules.map(codeSpan).join(", ")} | ${audienceText(r)} | ${questions} |`;
 }
 // Dedupe on the FINAL `pageKey` (D1), not on `pageDedupeId`. The two agree only because `assignPageKeys` has
 // already guaranteed one key per physical page; keying the splice on the KEY is what makes that guarantee load-

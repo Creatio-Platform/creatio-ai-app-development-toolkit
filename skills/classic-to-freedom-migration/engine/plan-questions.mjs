@@ -60,7 +60,7 @@ export const SECTION_RECORD_CHOICES = Object.freeze({ new: "a new section record
 // cannot add one of its own.
 const ENGINE_PREFIXES = Object.freeze([
   { prefix: DATA_ON_OPEN_PREFIX, what: "page that writes data when opened", raisedFor: "each such page" },
-  { prefix: DASHBOARD_RIGHTS_PREFIX, what: "dashboard the run moves with access rights recorded in `signals.dashboards`", raisedFor: "each such dashboard" },
+  { prefix: DASHBOARD_RIGHTS_PREFIX, what: "dashboard recorded with access rights in `signals.dashboards`, or in `manifest.cardDashboards`", raisedFor: "each such dashboard" },
   { prefix: EARLIER_RUN_PREFIX, what: "earlier migration folder that decided one of this run's dashboards", raisedFor: "each such folder" },
   { prefix: SECTION_RECORD_PREFIX, what: "section record in `placement.sectionHost.sectionRecords`", raisedFor: "each such record" },
   ...DETECTOR_PREFIXES,
@@ -138,13 +138,7 @@ export function audienceOf(rights) {
 // Returns `{ questions: [{ id, kind, question, pages, answer }], open: [ids], issues: [{ key, problem }] }`.
 export function planQuestionsOf({ entries, derived = [], gaps = [], opts = {} } = {}) {
   const issues = [...gaps];
-  // One id raised twice (a dashboard on the list page and inside a card) is one question, asked for every page.
-  const byId = new Map();
-  for (const q of derived) {
-    const seen = byId.get(q.id);
-    if (seen) seen.pages = [...new Set([...seen.pages, ...(q.pages || [])])];
-    else byId.set(q.id, { ...q, pages: [...(q.pages || [])], answer: null });
-  }
+  const byId = derivedById(derived, issues);
   const engineIds = new Set(byId.keys());
   const seen = new Set();
   if (entries !== undefined && !Array.isArray(entries)) issues.push({ key: "planQuestions", problem: "must be a list of questions" });
@@ -164,6 +158,19 @@ export function planQuestionsOf({ entries, derived = [], gaps = [], opts = {} } 
   const invalid = new Set(issues.map((x) => x.key));
   const open = opts.decisionsOptional ? [] : questions.filter((q) => !q.answer && !invalid.has(q.id)).map((q) => q.id);
   return { questions, open, issues };
+}
+// The engine's questions by id. One id raised twice (a dashboard on the list page and inside a card) is one question,
+// asked for every page that raised it; the first wording stands (`dashboardAudienceIssues` holds the two audiences equal).
+// Two raises of one id that disagree on its kind are one question asked two ways: named, never merged.
+function derivedById(derived, issues) {
+  const byId = new Map();
+  for (const q of derived) {
+    const seen = byId.get(q.id);
+    if (!seen) byId.set(q.id, { ...q, pages: [...(q.pages || [])], answer: null });
+    else if (seen.kind === q.kind) seen.pages = [...new Set([...seen.pages, ...(q.pages || [])])];
+    else issues.push({ key: q.id, problem: `is raised as \`${seen.kind}\` and as \`${q.kind}\` — one question cannot be both` });
+  }
+  return byId;
 }
 // The problems of one entry: an answer to an earlier-run question whose evidence key moved names the question asked
 // now; any other entry is checked by its own rules.

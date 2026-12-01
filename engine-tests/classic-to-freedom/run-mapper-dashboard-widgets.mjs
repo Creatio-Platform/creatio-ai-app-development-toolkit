@@ -130,7 +130,7 @@ export function runDashboardWidgetChecks({ check, runMigrate, FIX, sectionManife
     () => PLAN_QUESTION_KINDS["access-rights"] === "Who may see it (access rights)" && PLAN_QUESTION_KINDS["earlier-run"] === "Decided by an earlier migration");
   const stray = planQuestionsOf({ entries: [{ id: "dashboard-rights:nope", answer: "D1" }], derived: rights, opts: { decisionsOptional: true } });
   check("plan questions: an answer for a dashboard the engine raised no rights question for is named",
-    () => /which is no dashboard the run moves with access rights/.test(stray.issues[0]?.problem || ""), () => stray);
+    () => /which is no dashboard recorded with access rights in `signals.dashboards`, or in `manifest.cardDashboards`/.test(stray.issues[0]?.problem || ""), () => stray);
   const earlierDecisions = parseDecisionRecords(fs.readFileSync(path.join(dir, "earlier-run", "migration-RecordPage", "decisions.md"), "utf8"));
   const rightsIssues = provenanceIssues(earlierDecisions).filter((x) => /access rights/.test(x.problem));
   check("dashboard rights: an orchestrator entry that drops access rights is a provenance problem; the user's answers and other orchestrator choices are not",
