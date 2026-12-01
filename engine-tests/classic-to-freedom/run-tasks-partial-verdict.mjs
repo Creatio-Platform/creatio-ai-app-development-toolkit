@@ -111,6 +111,14 @@ export function runPartialVerdictChecks({ check, tmp, RUN }) {
     () => noCheck.verdictColour === "red" && noCheck.reasons.some((r) => /1 machine row not confirmed/.test(r))
       && noCheck.reasons.some((r) => /row 3: no `Check on stand \(row N\)` line/.test(r)),
     () => noCheck.reasons);
+  // A `Verifier gap` line stays in the ledger after a repair round makes its row verify: a row the machine confirms
+  // needs no person's check, so its line is satisfied — neither honoured as a gap nor named as a line not honoured.
+  const captionsOk = { rows: verifyOf().rows.map((r) => (r.deliverable === CAPTIONS ? { ...r, outcome: "ok", status: STATUS_OF.ok } : r)) };
+  const staleOne = report(tasksOf(), captionsOk);
+  check("◐ (AC-3): a `Verifier gap` line whose row has since verified is satisfied — the run stays ◐ PARTIAL with only the other gap, and the line is never named as not honoured",
+    () => verdictLine(ticket).includes("2 verifier gaps") && staleOne.verdictColour === "partial" && !ledgerBlocksExit(staleOne)
+      && verdictLine(staleOne).includes("1 verifier gap") && !staleOne.reasons.some((r) => /not honoured/.test(r)),
+    () => ({ verdict: verdictLine(staleOne), reasons: staleOne.reasons }));
   const unmarked = report(tasksOf({ notes: "Browser checks: 1 — loads clean" }));
   check("⛔ (AC-3): with no marker at all the two unreadable rows are unconfirmed machine rows — never inferred from prose — and the run is NOT COMPLETE",
     () => unmarked.verdictColour === "red" && unmarked.reasons.some((r) => /2 machine rows not confirmed/.test(r)),
@@ -185,6 +193,13 @@ export function runPartialVerdictChecks({ check, tmp, RUN }) {
       && [green, orange, yellow].every((r) => r.complete && !r.partial && !ledgerBlocksExit(r) && partialNote(r) === "")
       && !/## Open items/.test(green.markdown) && !/## Open items/.test(orange.markdown) && /### Nothing to do — carried over \(1\)/.test(yellow.markdown),
     () => ({ green: green.verdictColour, orange: orange.verdictColour, yellow: yellow.verdictColour }));
+
+  const staleAll = closed([], ["Browser checks: 1 — loads clean", "- Verifier gap (row 1): the engine matches ASCII only",
+    "- Check on stand (row 1): open the page in Ukrainian"].join("\n"));
+  check("🟢 (AC-6): a closed run whose only `Verifier gap` line names a row that now verifies is 🟢 COMPLETE, exactly as with the line removed",
+    () => staleAll.verdictColour === "green" && staleAll.complete && !ledgerBlocksExit(staleAll) && staleAll.reasons.length === 0
+      && verdictLine(staleAll) === verdictLine(closed()),
+    () => ({ verdict: verdictLine(staleAll), reasons: staleAll.reasons }));
 
   // AC-8: every place that tells the agent what to say about the verdict says PARTIAL, exit 0, never complete.
   const read = (f) => fs.readFileSync(path.join(SKILL, f), "utf8");

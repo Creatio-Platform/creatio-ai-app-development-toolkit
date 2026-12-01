@@ -573,6 +573,8 @@ function verifierGapMarkers(tasks, vidx) {
       if (!row) { ignored.push({ task: t, n, why: "no such row" }); continue; }
       const key = taskRowKey(t, row);
       const v = vidx.byKey.get(key);
+      // A row the machine confirms needs no person's check, so a line left on it is satisfied, not a mistake.
+      if (v?.outcome === "ok") continue;
       if (v?.outcome === "missing") ignored.push({ task: t, n, why: "❌ MISSING row" });
       else if (!isUnconfirmedMachine(v)) ignored.push({ task: t, n, why: "not a ⚠ row the engine checks" });
       else if (!checks.has(n)) ignored.push({ task: t, n, why: "no `Check on stand (row N)` line" });
