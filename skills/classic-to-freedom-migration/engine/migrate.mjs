@@ -69,7 +69,7 @@ import { renderDesignSpec, renderPlan, renderChecklist, renderVerify, countFormF
   boundaryChild, MEMBER_WORKLIST_KINDS, isNestedFold, withheldFeatureStatus, withheldPageKey, statusKey, STATUS_WONT_DO, STATUS_BUILD, STATUS_BUILT_ELSEWHERE, RULE_ATTR_PREFIX, ruleAttrId, STATUS_ISSUE, engineStatusReason,
   reconcilesExisting, EXISTING_SECTION_MODE, SECTION_HOST_MODE, reusesCard,
   freedomRowActionsToDrop, publishedPageKeys, reEsc, SUMMARIES_KIND, dataWritingPages, mixedNavigationDecisions,
-  DETAIL_FEATURE_KIND, detailFeatureItem, detailFeatureQuestions, detailLabel, LIST_PAGE_KEY } from "./designspec.mjs";
+  DETAIL_FEATURE_KIND, detailFeatureItem, detailFeatureQuestions, detailLabel, LIST_PAGE_KEY, detailFeatureBlocks, adjustmentsSection, ADJUSTMENTS_HEADING, TECHNICAL_DETAILS_LINE } from "./designspec.mjs";
 import { planQuestionsOf, dataOnOpenQuestion, dashboardRightsQuestions, sectionRecordQuestion, SECTION_RECORD_PREFIX, planQuestionAnswers, withoutAnswers } from "./plan-questions.mjs";
 import { readEarlierRuns, earlierRunQuestions, unreadEarlierRunQuestions } from "./earlier-runs.mjs";
 import { blank, readDecisionRecords, directivesOf, provenanceIssues, provenanceById, userDecision, directiveCovers, closedRuleAttributes, decisionRefProblem, approvedObjectWide, premisesOf } from "./directives.mjs";
@@ -1237,7 +1237,7 @@ export function checklistOpts(manifest, opts = {}) {
     // `--verify` accepts an unplanned rule on the object only under one of them.
     objectWideApprovals: opts.objectWideApprovals || (opts.decisionRecords ? approvedObjectWide(opts.decisionRecords) : null),
     decisionsOptional: opts.decisionsOptional === true,
-    // Root-only, like the plan's `### Won't do` list it is printed in.
+    // Root-only: the coverage check before the first dispatch reads it for the whole run.
     decisionsWithoutDeliverable: Array.isArray(manifest.decisionsWithoutDeliverable) ? manifest.decisionsWithoutDeliverable : [],
     // The D<N> a plan question's answer names: the plan shows the question it answers, so it is accounted for.
     planQuestionAnswers: planQuestionAnswers(manifest.planQuestions),
@@ -1381,6 +1381,7 @@ function foldOneChildPage(c, pageKey, childSchemas, foldCtx) {
   if (f.status === "error") { c.specError = f.error; return; } // malformed child manifest — keep the listed row
   const res = f.res;
   c.spec = res.designSpec;
+  c.detailBlocks = detailFeatureBlocks(res.changeSet || {}); // its related lists' features, rendered with its grandchildren
   c.changeSet = pageTextsOf(res.changeSet);
   c.recordIds = res.recordIds; c.conventionsBlockers = res.conventionsBlockers; // carried up to the root's plan
   c.processStarts = res.processStarts; // the processes it starts, followed by the root run
@@ -3501,7 +3502,9 @@ function resolveRunEntity(manifest, eff) {
 // level so its branching does not count against runMigration's cognitive complexity (Sonar S3776 — review Rita).
 function subPageSpecOpts(specOpts, opts) {
   if (!isNestedFold(opts)) return specOpts;
-  return { ...specOpts, embedded: true, ...(opts.formOnly ? { formOnly: true } : {}), ...(opts.statusPageKey ? { statusPageKey: opts.statusPageKey } : {}) };
+  return { ...specOpts, embedded: true, ...(opts.formOnly ? { formOnly: true } : {}), ...(opts.statusPageKey ? { statusPageKey: opts.statusPageKey } : {}),
+    // a child page's related lists are read in their own blocks under the parent plan's `### Child page mappings`
+    ...(opts.isChildPage ? { detailFeaturesInMappings: true } : {}) };
 }
 // Count needsDecision entries by kind → { kind: n }. Module-level so its loop doesn't count against runMigration.
 function tallyByKind(decisions) {
@@ -4096,15 +4099,17 @@ function valueFlagArg(argv, flag, example, onBad, noun = "a path") {
   }
   return next;
 }
-// THE PLAN'S `Adjustments` ARE THE AGENT'S, the rest of the file is the engine's. The agent appends that section
-// under the generated plan (findings, and the items decisions cite as `Adjustment N`), and `--plan --out` rewrites
-// the file on every regeneration. The engine never renders a heading of that name, so the section of the file being
-// replaced, from its heading to the end, is carried under the new plan verbatim.
-const ADJUSTMENTS_HEADING = /^#{2,3}[ \t]+Adjustments\b/m;
+// THE PLAN'S `Adjustments` ARE THE AGENT'S, the rest of the file is the engine's. The agent writes that section
+// right before the plan's closing `### Technical details` (findings, and the items decisions cite as `Adjustment N`),
+// and `--plan --out` rewrites the file on every regeneration. The engine never renders a heading of that name, so
+// the section of the file being replaced, from its heading to the Technical details heading (or the end of the file,
+// where an agent may have appended it), is carried into the new plan verbatim, right before its Technical details.
 export function withCarriedAdjustments(plan, previous) {
-  const at = String(previous || "").search(ADJUSTMENTS_HEADING);
-  if (at < 0 || ADJUSTMENTS_HEADING.test(plan)) return plan;
-  return `${plan.trimEnd()}\n\n${previous.slice(at).trimEnd()}\n`;
+  const carried = adjustmentsSection(previous);
+  if (!carried || ADJUSTMENTS_HEADING.test(plan)) return plan;
+  const at = plan.search(TECHNICAL_DETAILS_LINE);
+  if (at < 0) return `${plan.trimEnd()}\n\n${carried}\n`;
+  return `${plan.slice(0, at).trimEnd()}\n\n${carried}\n\n${plan.slice(at)}`;
 }
 const readTextOr = (file) => { try { return fs.readFileSync(file, "utf8"); } catch { return ""; } };
 // Every value of a flag that may be given more than once, in the order given (`--row`: one `--decide` answers
@@ -5121,6 +5126,18 @@ function defaultOutFile(fromDir, tasksMode) {
   return path.join(fromDir, tasksMode ? REPORT_FILE : VERIFY_FILE);
 }
 
+// What the agent does with a written plan. It is the agent's instruction, so it is printed beside the plan and
+// never inside it: the approver reads the plan.
+const FILL_SLOT = /<FILL:/g;
+export function planAgentNote(plan, blocked = false) {
+  const fills = (String(plan).match(FILL_SLOT) || []).length;
+  const fill = fills
+    ? `${fills} \`<FILL: …>\` slot(s) remain: supply each one as its text says (most are \`manifest.planMeta\` values) and re-run \`--plan --out\`; never fill one in by hand.`
+    : "No `<FILL: …>` slot remains.";
+  const present = blocked ? "" : " Present the plan file VERBATIM, not a hand-paste.";
+  return `migrate.mjs: ${fill}${present} Corrections and enrichments go in an`
+    + " `### Adjustments` list right before `### Technical details` (`--plan --out` keeps it there); never edit, reorder or drop a generated section.\n";
+}
 function outFileNote(label, outFile, notReady, verifyMode) {
   if (!notReady) return `migrate.mjs: wrote ${label} to ${outFile} — present that file verbatim.\n`;
   if (label === "migration result report") {
@@ -5719,8 +5736,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     try { fs.writeFileSync(outFile, planMode ? withCarriedAdjustments(output, readTextOr(outFile)) : output); }
     catch (e) { fail(`cannot write --out '${outFile}': ${e.message}`); }
     process.stdout.write(outFileNote(label, outFile, notReady, verifyMode));
+    if (planMode) process.stdout.write(planAgentNote(output, notReady));
   } else {
     process.stdout.write(output);
+    // stdout is the plan itself here, so what the agent does with it goes to stderr
+    if (planMode) process.stderr.write(planAgentNote(output, notReady));
   }
   // Same placement rule as the repair note: it names a file written BESIDE the artifact. Saying where the payload
   // landed is what makes the run re-checkable — `--verify --built <that file>` reproduces this table offline.

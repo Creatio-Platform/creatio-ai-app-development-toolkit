@@ -524,12 +524,12 @@ const writer = (esc) => {
   return { code, list: (l) => (l.length ? l.map(code).join(", ") : "none") };
 };
 
-// The plan's `### Project conventions` section. `recordIds` is `recordIdsUsed(…)`.
+// The plan's `#### Project conventions` block, under `### Technical details`. `recordIds` is `recordIdsUsed(…)`.
 export function conventionsPlanLines(c, recordIds, esc) {
-  if (!c) return ["### Project conventions", "- ⚠ not resolved — see the ⛔ banner at the top of this plan", ""];
+  if (!c) return ["#### Project conventions", "- ⚠ not resolved — see the ⛔ banner at the top of this plan", ""];
   const w = writer(esc);
   return [
-    "### Project conventions",
+    "#### Project conventions",
     "Approved with this plan. Every build and fix task carries this block, and it overrides any generic guidance that names `usr.` as the namespace.",
     "",
     "| Convention | Value |",
@@ -567,7 +567,7 @@ function previousLines(c, w, esc) {
 }
 function recordIdLines(recordIds, w) {
   if (!recordIds.length) return ["No record id from a declared constants module appears in this plan's sources.", ""];
-  return ["#### Record ids in this plan", "", "Reference each through its constants module (add the module to the page's SCHEMA_DEPS and use the named value) — never paste the GUID.", "",
+  return ["##### Record ids in this plan", "", "Reference each through its constants module (add the module to the page's SCHEMA_DEPS and use the named value) — never paste the GUID.", "",
     "| Record id | Constants path |", "|---|---|",
     ...recordIds.map(({ guid, paths }) => `| ${w.code(guid)} | ${paths.map(w.code).join(" · ")} |`), ""];
 }

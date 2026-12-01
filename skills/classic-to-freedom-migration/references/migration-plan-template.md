@@ -67,7 +67,8 @@ If the same package is not safe, name the target new/replacing package and expla
 
 The team's request namespace, helper modules and constants modules, with the evidence that decided them and
 a table mapping every record id the plan uses to its constants path. Detected and recorded per
-`./references/project-conventions.md`; approved with the plan.
+`./references/project-conventions.md`; approved with the plan. The engine-written plan puts this block under its
+closing `### Technical details` section.
 
 ## 5. Classic Template Structure And Freedom Analog
 

@@ -12,7 +12,7 @@ import { runMigration, checklistOpts } from "../../skills/classic-to-freedom-mig
 import { buildTaskSet, syncTaskDir, startTask, readTaskDir, renderProgress, renderResume, buildRepairTasks, REPAIR_ROUND_CAP,
   readMergedTaskDir, dispatchAudit, TASK_INDEX_FILE }
   from "../../skills/classic-to-freedom-migration/engine/tasks.mjs";
-import { renderFinalReport } from "../../skills/classic-to-freedom-migration/engine/report.mjs";
+import { renderFinalReport, readDecisions } from "../../skills/classic-to-freedom-migration/engine/report.mjs";
 import { assembleBuilt } from "../../skills/classic-to-freedom-migration/engine/assemble.mjs";
 import { READS_DIR, READS_INDEX_FILE } from "../../skills/classic-to-freedom-migration/engine/reads.mjs";
 import { approvePlan, recordBrowserAnswer, checker, setOutcome } from "./_testkit.mjs";
@@ -354,16 +354,31 @@ console.log("\n===== E4: regenerating the plan keeps its Adjustments =====");
   const write = (manifest) => planCli(base, manifest);
   // The fixture plan carries ⛔ banners (exit 2, still WRITTEN): what is under test is the file, not the verdict.
   const first = write(MANIFEST);
-  const ADJ = "## Adjustments\n\n### Decisions taken with the plan\n\n1. **Keep the Notes tab** — the user asked for it.\n";
-  fs.appendFileSync(plan, "\n" + ADJ);
+  const fresh = fs.readFileSync(plan, "utf8");
+  const TECH = "### Technical details";
+  check("a plan with no Adjustments ends with its `### Technical details` section, and nothing before it holds the conventions",
+    () => fresh.includes(TECH) && !fresh.slice(fresh.indexOf(TECH) + TECH.length).includes("\n### ")
+      && fresh.indexOf("#### Project conventions") > fresh.indexOf(TECH),
+    () => fresh.slice(-300));
+  const ADJ = "## Adjustments\n\n### Decisions taken with the plan\n\n1. **Keep the Notes tab** — the user asked for it.";
+  fs.appendFileSync(plan, "\n" + ADJ + "\n");
   const again = write(manifestOf({ extraField: true }));
   const text = fs.readFileSync(plan, "utf8");
-  check("`--plan --out` over a plan the agent appended Adjustments to writes the new plan AND keeps that section verbatim",
-    () => fs.existsSync(plan) && first.status !== 1 && again.status !== 1 && text.includes("MainH") && text.endsWith(ADJ)
-      && text.split("## Adjustments").length === 2,
-    () => ({ status: [first.status, again.status], out: again.stdout.slice(0, 300), mainH: text.includes("MainH"), tail: text.slice(-120) }));
+  check("`--plan --out` over a plan the agent appended Adjustments to writes the new plan AND keeps that section verbatim, right before `### Technical details`",
+    () => fs.existsSync(plan) && first.status !== 1 && again.status !== 1 && text.includes("MainH")
+      && text.includes(`${ADJ}\n\n${TECH}\n`) && text.split("## Adjustments").length === 2 && text.split(TECH).length === 2,
+    () => ({ status: [first.status, again.status], out: again.stdout.slice(0, 300), mainH: text.includes("MainH"), tail: text.slice(-400) }));
   write(manifestOf({ extraField: true }));
   check("a second regeneration still carries ONE copy of it", () => fs.readFileSync(plan, "utf8") === text);
+  // An agent that wrote its Adjustments where the plan now keeps them, before Technical details, keeps them there.
+  const edited = text.replace(ADJ, `${ADJ}\n2. **Drop the Fax field** — not used.`);
+  fs.writeFileSync(plan, edited);
+  write(manifestOf({ extraField: true }));
+  check("Adjustments the agent wrote right before `### Technical details` stay there, verbatim, after a regeneration",
+    () => fs.readFileSync(plan, "utf8") === edited, () => fs.readFileSync(plan, "utf8").slice(-500));
+  check("the plan's Adjustment titles are read from the Adjustments section only, never from the Technical details after it",
+    () => { const t = readDecisions(base); return t.get("Adjustment 1") === "Keep the Notes tab" && t.get("Adjustment 2") === "Drop the Fax field" && t.size === 2; },
+    () => [...readDecisions(base)]);
   fs.rmSync(base, { recursive: true, force: true });
 }
 
