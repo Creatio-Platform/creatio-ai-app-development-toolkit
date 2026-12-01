@@ -3275,6 +3275,18 @@ function markedVerifierGaps(tasks) {
 // report both ask this.
 export const verifierGapHolds = (v) => v?.outcome === "unverified" && (v.kind ?? "machine") === "machine"
   && v.owner !== "verifier" && !v.unjudgedRecord;
+// Why one open row is held back, `{ list, entry }`, or null when a round may be opened for it. `seen` is the row
+// `--verify` reported, if any.
+function heldRow(h, pageKey, row, seen) {
+  const key = `${pageKey} ${coverKey(row.deliverable)}`;
+  const hit = h.settled.get(key);
+  if (hit) return { list: "boundaries", entry: { pageKey, row, task: hit.task, reason: hit.row.outcomeReason } };
+  const gap = verifierGapHolds(seen) ? h.marked.get(gapKey(pageKey, row.deliverable)) : null;
+  if (gap) return { list: "personChecks", entry: { pageKey, row, task: gap.task, check: gap.check } };
+  const same = unchangedSinceLastRound(h.last, key, row, seen, h.files, h.pageMovedSince);
+  if (!same) return null;
+  return { list: same.hold === "disputed" ? "disputed" : "stalled", entry: { pageKey, row, task: same.task } };
+}
 // The open rows of each page with the decision-settled rows (`boundaries`), the rows unchanged since the round that
 // closed them (`disputed` / `stalled`) and the ⚠ rows a person checks (`personChecks`) taken out; what is left is
 // `gated`, the rows a round may be opened for.
@@ -3285,20 +3297,16 @@ function holdBackRows(tasks, existing, residual, verifyPages, samples) {
   const files = new Set(existing.map((e) => e.file));
   const pageMovedSince = pageMovedSinceFor(tasks, samples);
   const boundaries = [], disputed = [], stalled = [], personChecks = [];
+  const lists = { boundaries, disputed, stalled, personChecks };
+  const holds = { settled, marked, last, files, pageMovedSince };
   const gated = {};
   for (const [pageKey, page] of Object.entries(mergePages({ residual, verified: verifyPages }))) {
     const keep = [];
     const verifiedRows = new Map((verifyPages[pageKey]?.openRows || []).map((r) => [coverKey(r.deliverable), r]));
     for (const row of page.openRows || []) {
-      const key = `${pageKey} ${coverKey(row.deliverable)}`;
-      const hit = settled.get(key);
-      if (hit) { boundaries.push({ pageKey, row, task: hit.task, reason: hit.row.outcomeReason }); continue; }
-      const seen = verifiedRows.get(coverKey(row.deliverable));
-      const gap = verifierGapHolds(seen) ? marked.get(gapKey(pageKey, row.deliverable)) : null;
-      if (gap) { personChecks.push({ pageKey, row, task: gap.task, check: gap.check }); continue; }
-      const same = unchangedSinceLastRound(last, key, row, seen, files, pageMovedSince);
-      if (same) { (same.hold === "disputed" ? disputed : stalled).push({ pageKey, row, task: same.task }); continue; }
-      keep.push(row);
+      const held = heldRow(holds, pageKey, row, verifiedRows.get(coverKey(row.deliverable)));
+      if (held) lists[held.list].push(held.entry);
+      else keep.push(row);
     }
     gated[pageKey] = { ...page, openRows: keep };
   }
@@ -4781,27 +4789,25 @@ export const PORTED_MARKER = notesMarker("Ported as");
 // `Grid for <ClassicDetail>: <GridName>` — a build agent's record, under `## Notes`, of the grid it built for a
 // Classic detail under another name. Not tied to a row: a detail appears in several rows (row actions, row links,
 // sort). Code spans around either name are allowed.
-const GRID_FOR_MARKER = /^[\s*>-]*Grid for[\s*]+`?([A-Za-z_$][\w$]*)`?[\s*]*:[\s*]*`?([A-Za-z_$][\w$]*)`?/i;
+const GRID_FOR_MARKER = /^[\s*>-]*Grid for[\s*]+`?([a-z_$][\w$]*)`?[\s*]*:[\s*]*`?([a-z_$][\w$]*)`?/i;
 // Every `Grid for` record of the folder: page key -> Classic detail -> built grid. The LATEST record for a detail is
 // the one read: the last line in a task, and a later repair round's over an earlier task's.
 // A record is filed under every page the task's rows belong to: a whole-run task carries rows of several pages under
 // a task page key that is no page.
+const gridRecordsIn = (notes) => String(notes || "").split(/\r?\n/).map((line) => GRID_FOR_MARKER.exec(line)).filter(Boolean);
+const taskPages = (t) => new Set([t.pageKey, ...(t.rows || []).map((r) => rowPageOf(t, r))].filter(Boolean));
 export function builtGridNames(set) {
   const found = new Map();
   for (const t of set?.tasks || []) {
-    if (t.unread) continue;
-    const records = [];
-    for (const line of String(t.notes || "").split(/\r?\n/)) {
-      const m = GRID_FOR_MARKER.exec(line);
-      if (m) records.push(m);
-    }
-    if (!records.length) continue;
+    const records = t.unread ? [] : gridRecordsIn(t.notes);
     const round = Number(t.repairRound) || 0;
-    const pages = new Set([t.pageKey, ...(t.rows || []).map((r) => rowPageOf(t, r))].filter(Boolean));
-    for (const pageKey of pages) {
+    for (const pageKey of records.length ? taskPages(t) : []) {
       if (!found.has(pageKey)) found.set(pageKey, new Map());
       const page = found.get(pageKey);
-      for (const m of records) if (!(page.get(m[1])?.round > round)) page.set(m[1], { grid: m[2], round });
+      for (const m of records) {
+        const prev = page.get(m[1]);
+        if (!prev || prev.round <= round) page.set(m[1], { grid: m[2], round });
+      }
     }
   }
   return new Map([...found].filter(([, page]) => page.size)

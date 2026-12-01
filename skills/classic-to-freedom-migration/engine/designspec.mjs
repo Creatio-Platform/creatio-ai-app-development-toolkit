@@ -5861,7 +5861,7 @@ const CONFIG_PORTS = [
 ];
 // A validator or converter the page declares in its `validators` / `converters` section and binds to an attribute:
 // `{ ok, text }`, `{ ok: false, missing: true, text }` when only one half is on the page, null when neither is. A
-// platform one (`crt.Required`, `crt.ToBoolean`) is declared by the platform, so being bound is enough; a page entry
+// platform one (a `crt.` name) is declared by the platform, so being bound is enough; a page entry
 // that carries no section at all cannot show the declaration, so a bound name there is unverified, not missing.
 function configPortVerdict(sym, ctx) {
   const view = configView(ctx);
@@ -5886,7 +5886,10 @@ const nodeType = (n) => String(n?.type ?? n?.values?.type ?? "");
 // Every component of a view config with the component it sits in: a tree node's parent, or a diff op's `parentName`.
 // Array children only, as `walkViewConfig` reads them: a name inside a widget's config is not a component.
 function viewComponents(node, parent = null, out = []) {
-  if (Array.isArray(node)) { for (const n of node) viewComponents(n, parent, out); return out; }
+  if (Array.isArray(node)) {
+    for (const n of node) viewComponents(n, parent, out);
+    return out;
+  }
   if (!isObj(node)) return out;
   const named = node.name == null ? null : String(node.name);
   if (named) out.push({ node, name: named, parent: node.parentName ?? parent });
@@ -5915,11 +5918,14 @@ function widgetsUnder(view, root) {
 // `items: "$X"`, the entity of the data source attribute `X` loads from.
 const SOURCE_KEYS = new Set(["schemaName", "entitySchemaName"]);
 function configSources(v, out) {
-  if (Array.isArray(v)) { for (const x of v) configSources(x, out); return out; }
+  if (Array.isArray(v)) {
+    for (const x of v) configSources(x, out);
+    return out;
+  }
   if (!isObj(v)) return out;
   for (const [k, x] of Object.entries(v)) {
     if (SOURCE_KEYS.has(k) && typeof x === "string" && x) out.add(x);
-    else if (k === "value" && typeof x === "string" && /AggregationVariableConfig$/.test(String(v.typeName))) out.add(x);
+    else if (k === "value" && typeof x === "string" && String(v.typeName).endsWith("AggregationVariableConfig")) out.add(x);
     else configSources(x, out);
   }
   return out;
@@ -5952,7 +5958,9 @@ function widgetPortVerdict(sym, ctx) {
   const blind = read.filter((w) => !w.sources.length);
   if (blind.length) return { ok: false, missing: true, text: `${codeList(blind.map((w) => w.name))} in ${el} read${blind.length > 1 ? "" : "s"} no data source` };
   const shown = read.map((w) => `\`${esc(w.name)}\` (${esc(w.type)} on ${codeList(w.sources)})`).join(", ");
-  return { ok: true, text: `the page shows ${widgets.length > 1 ? `${widgets.length} widgets` : "the widget"} ${root.node === widgets[0].node ? "" : `in ${el}: `}${shown}` };
+  const what = widgets.length > 1 ? widgets.length + " widgets" : "the widget";
+  const where = root.node === widgets[0].node ? "" : "in " + el + ": ";
+  return { ok: true, text: `the page shows ${what} ${where}${shown}` };
 }
 
 // One `Ported as (row N): <symbol>` claim against the built page: `{ ok, text }`, with `missing: true` when the
