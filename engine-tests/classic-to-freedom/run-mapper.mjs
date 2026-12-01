@@ -1,6 +1,7 @@
 // Golden test for the mapper: merge -> map -> assert Freedom ChangeSet.
 import { runMachineRowChecks } from "./run-mapper-machine-rows.mjs";
 import { runConventionsChecks } from "./run-mapper-conventions.mjs";
+import { runPlanLayoutChecks } from "./run-mapper-plan-layout.mjs";
 import { runDetailFeaturesChecks } from "./run-mapper-detail-features.mjs";
 import { runSilentDropsChecks } from "./run-mapper-silent-drops.mjs";
 import { runProcessPageChecks } from "./run-mapper-process-page.mjs";
@@ -2795,8 +2796,9 @@ check("--plan: result.plan is the full skeleton (title + Overview + <FILL:> + Ma
   && !/## Design spec/.test(cli.plan));
 check("--plan: Size counts are pre-filled by the engine (not a FILL placeholder)",
   /\*\*Size:\*\* \d+ fields/.test(cli.plan));
-check("--plan: verbatim / Adjustments guardrail present (agent must not edit generated tables)",
-  /present this VERBATIM/i.test(cli.plan) && /Adjustments/.test(cli.plan));
+check("--plan: the plan carries no closing instruction meant for the agent — no VERBATIM, no Adjustments guardrail",
+  !/VERBATIM/i.test(cli.plan) && !/Supply the plan values/.test(cli.plan) && !/Adjustments/.test(cli.plan),
+  () => cli.plan.split("\n").filter((l) => /VERBATIM|manifest\.planMeta|Adjustments/i.test(l)).map((l) => l.slice(0, 240)));
 // This fixture records no child editPage, so its children are `⚠ resolve` (NOT Rebuild) — a real Rebuild (child)
 // row is covered by recCs (#7b) with a folded child. Here we only guard that recursion surfaces childPages AND
 // renders their rows inside Main scope, not a separate section. (Matching `Rebuild (child)` from the
@@ -3999,8 +4001,8 @@ check("child page wiring: the row names the opening related list, the child page
   && wireRow("WAE").vk.package === "TgtPkg" && wireRow("WAE").vk.childKey === "child:WAE"
   && wireRow("WBE").vk.childKey === "child:WBE" && wireRow("WAE").deliverableId === "child-page-wiring:WADetail",
   () => wireRows.map((r) => [r.label, r.vk]));
-check("child page wiring: the wiring line is its own quoted paragraph — a bare `>` separates it from a quoted body that follows",
-  /#### Child page: WBE — opened by detail "WBDetail"\n> \*\*Wiring:\*\* [^\n]*\n>\n> ⚠ \*\*`WBEPage` is a REAL Classic edit page/.test(wireRun.plan),
+check("child page wiring: the wiring line is its own quoted paragraph — the list's features table, or a bare `>`, separates it from a quoted body that follows",
+  /#### Child page: WBE — opened by detail "WBDetail"\n> \*\*Wiring:\*\* [^\n]*\n\n\*\*What users can do with this list:\*\*\n\n\| Feature \| Classic \| Freedom \|\n[^#]*?\n\n> ⚠ \*\*`WBEPage` is a REAL Classic edit page/.test(wireRun.plan),
   () => wireRun.plan.split("\n").filter((l, i, a) => /Child page: WBE/.test(a[i - 1] || "") || /Child page: WBE/.test(l) || /Child page: WBE/.test(a[i - 2] || "")));
 {
   // A reused Freedom form sets the same add-on as a rebuilt page of the same entity, so the two cannot both hold.
@@ -10765,6 +10767,7 @@ check("renderVerify: `rows` carries every table row with its page, kind (machine
 runMachineRowChecks({ check, verifyCtx, resolveVk, renderVerify, checklistGroups, m12Run, m12Opts, m12Built, m12Page, M12_NAMED, lpRun, lpOpts });
 runConventionsChecks({ check, runMigration, runMigrate, renderVerify, checklistOpts, CLEAN_SEED, FULL_PLANMETA, FULL_SIGNALS, FULL_PLACEMENT, FULL_CONVENTIONS, FIX, ENGINE_DIR });
 runDetailFeaturesChecks({ check, runMigration, CLEAN_SEED, FULL_SIGNALS, docPlanMeta });
+runPlanLayoutChecks({ check, runMigration, runMigrate, CLEAN_SEED, FULL_PLANMETA, FULL_SIGNALS, FULL_PLACEMENT, FULL_CONVENTIONS, FIX });
 runSilentDropsChecks({ check, runMigration, CLEAN_SEED, FULL_SIGNALS, docPlanMeta });
 runProcessPageChecks({ check, runMigration, runMigrate, renderVerify, checklistOpts, CLEAN_SEED, FULL_PLANMETA, FULL_PLACEMENT, FULL_CONVENTIONS, FIX });
 runLaunchedProcessesChecks({ check, runMigration, runMigrate, renderVerify, checklistOpts, CLEAN_SEED, FULL_PLANMETA, FULL_SIGNALS, FULL_PLACEMENT, FULL_CONVENTIONS, FIX });
