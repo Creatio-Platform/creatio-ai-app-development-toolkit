@@ -622,7 +622,8 @@ its own verdict, so:
   `evidence[<id>]` record and must be able to say no. It also rules on every `premise:D<N>` row the
   verify table lists under **Decision premises** — a question that told the user a Classic fact —
   against the `Classic source:` the entry cites. No task carries those ids: hand them to the judge
-  yourself, and ask a question again when its premise is ruled false.
+  yourself, and ask a question again when its premise is ruled false, recording the answer with
+  `Re-asks: D<N>` so the false premise reads superseded rather than missing.
 
 Neither is a build task and neither writes to the stand. Run them once every task is closed or
 parked, then step 8.
