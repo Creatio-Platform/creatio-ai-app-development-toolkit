@@ -265,7 +265,7 @@ const STEP_NODES = new Set(["TryStatement", "CatchClause", "IfStatement", "Retur
   "ForStatement", "ForOfStatement", "ForInStatement", "WhileStatement", "DoWhileStatement", "ConditionalExpression"]);
 
 // The steps of a function, in order. `wildcard(callee)` marks a call that stands for any one step.
-export function stepsOf(fn, { wildcard = () => false, keys = true } = {}) {
+export function stepsOf(fn, { wildcard = () => false } = {}) {
   const out = [];
   const push = (t) => { if (out[out.length - 1] !== t) out.push(t); };
   const visit = (n, depth) => {
@@ -276,12 +276,31 @@ export function stepsOf(fn, { wildcard = () => false, keys = true } = {}) {
       push((n.type === "NewExpression" ? "new " : "call ") + name);
     } else if (n.type === "Property") {
       const k = keyToken(n);
-      if (keys && k && k !== "K") push("key " + k);
+      if (k && k !== "K") push("key " + k);
     } else if (STEP_NODES.has(n.type)) push(n.type);
     for (const c of childNodesOf(n)) visit(c, depth + 1);
   };
   visit(fn.body, 0);
   return out;
+}
+
+// Steps without object keys (an export and its copy written again pass their options differently), a step that now
+// repeats the one before it counted once.
+function withoutKeys(steps) {
+  const out = [];
+  for (const t of steps) if (!t.startsWith("key ") && out[out.length - 1] !== t) out.push(t);
+  return out;
+}
+
+// One walk per function: its steps, its steps without keys, and the set of each.
+const STEPS_CACHE = new WeakMap();
+function stepFacts(fn) {
+  if (!STEPS_CACHE.has(fn)) {
+    const steps = stepsOf(fn);
+    const plain = withoutKeys(steps);
+    STEPS_CACHE.set(fn, { steps, set: new Set(steps), plain, plainSet: new Set(plain) });
+  }
+  return STEPS_CACHE.get(fn);
 }
 
 // How many steps of `pattern` appear in `steps` in the same order; a wildcard in the pattern matches any one step.
@@ -297,35 +316,54 @@ export function stepsInOrder(pattern, steps) {
   return prev[steps.length];
 }
 
-const paramNames = (fn) => new Set(fn.params.filter((p) => p.type === "Identifier").map((p) => p.name));
-const callsName = (steps, name) => steps.includes("call " + name);
+// The names a binding pattern binds: `a`, `{ a, b: c }`, `[a, ...b]`, `a = 1`.
+export function bindingNames(pattern, out = new Set()) {
+  if (!pattern) return out;
+  if (pattern.type === "Identifier") out.add(pattern.name);
+  else if (pattern.type === "ObjectPattern") pattern.properties.forEach((p) => bindingNames(p.type === "RestElement" ? p.argument : p.value, out));
+  else if (pattern.type === "ArrayPattern") pattern.elements.forEach((e) => bindingNames(e, out));
+  else if (pattern.type === "RestElement") bindingNames(pattern.argument, out);
+  else if (pattern.type === "AssignmentPattern") bindingNames(pattern.left, out);
+  return out;
+}
 
-// The pattern of an export: its steps without object keys (an export and its re-written copy pass their options
-// differently), each call of one of its own parameters a wildcard; null when it is too small to be worth reusing.
+// The pattern of an export: its steps without object keys, each call of one of its own parameters a wildcard; null
+// when it is too small to be worth reusing.
 function exportPattern(fn) {
-  const params = paramNames(fn);
-  const pattern = stepsOf(fn, { keys: false, wildcard: (callee) => callee.type === "Identifier" && params.has(callee.name) });
-  const own = pattern.filter((t) => t !== WILDCARD).length;
-  return pattern.length >= MIN_EXPORT_STEPS && own >= MIN_EXPORT_OWN_STEPS ? pattern : null;
+  const params = new Set(fn.params.flatMap((p) => [...bindingNames(p)]));
+  const pattern = withoutKeys(stepsOf(fn, { wildcard: (callee) => callee.type === "Identifier" && params.has(callee.name) }));
+  const own = pattern.filter((t) => t !== WILDCARD);
+  return pattern.length >= MIN_EXPORT_STEPS && own.length >= MIN_EXPORT_OWN_STEPS ? { pattern, own } : null;
+}
+
+// Whether a function's steps can cover the share of the export's pattern a copy needs: its size, and how many of the
+// export's own steps it has at all, bound how many the ordered match can find.
+function mayCover(f, ex) {
+  const { plain, plainSet } = f;
+  const size = ex.pattern.length;
+  if (plain.length > MAX_EXPORT_SIZE_RATIO * size || plain.length < MIN_EXPORT_COVERAGE * size) return false;
+  const missing = ex.own.filter((t) => !plainSet.has(t)).length;
+  return missing <= (1 - MIN_EXPORT_COVERAGE) * size;
 }
 
 // Functions of one module that do what an export of a shared module does: `{ copy, original, coverage }`, the copy
 // `{ module, fnName, line }` and the original `{ module, name, line }`, one per copy (the export it covers most).
 // `modules` are `{ name, functions: [{ name, fn, line }], exports: [{ name, fn, line }] }`; `isShared(name)` says
-// which modules hold the exports to compare against. A function that calls the export uses it, so it is no copy.
-export function reimplementedExports(modules, isShared) {
-  const patterns = modules.filter((m) => isShared(m.name)).flatMap((m) => m.exports
-    .filter((ex) => ex.fn)
-    .map((ex) => ({ module: m.name, name: ex.name, line: lineOf(ex.fn), pattern: exportPattern(ex.fn) }))
+// which modules hold the exports to compare against, `skip(module, fnName)` which functions are already reported. A
+// function that calls the export uses it, so it is no copy.
+export function reimplementedExports(modules, isShared, skip = () => false) {
+  const patterns = modules.filter((m) => isShared(m.name)).flatMap((m) => m.exports.filter((ex) => ex.fn)
+    .map((ex) => ({ module: m.name, name: ex.name, line: lineOf(ex.fn), ...exportPattern(ex.fn) }))
     .filter((ex) => ex.pattern));
   const out = [];
   for (const m of modules) {
     for (const f of m.functions) {
-      const steps = stepsOf(f.fn, { keys: false });
+      if (skip(m.name, f.name)) continue;
+      const facts = stepFacts(f.fn);
       let best = null;
       for (const ex of patterns) {
-        if (ex.module === m.name || callsName(steps, ex.name) || steps.length > MAX_EXPORT_SIZE_RATIO * ex.pattern.length) continue;
-        const coverage = stepsInOrder(ex.pattern, steps) / ex.pattern.length;
+        if (ex.module === m.name || facts.plainSet.has("call " + ex.name) || !mayCover(facts, ex)) continue;
+        const coverage = stepsInOrder(ex.pattern, facts.plain) / ex.pattern.length;
         if (coverage >= MIN_EXPORT_COVERAGE && (!best || coverage > best.coverage)) best = { ex, coverage };
       }
       if (best) {
@@ -344,14 +382,12 @@ const inside = (inner, outer) => inner.start >= outer.start && inner.end <= oute
 // a step of the other. A function nested in another, or one that calls the other, is not a repeat of it. Each group
 // is its members `{ fnName, line }` in line order; the groups in the order of their first member.
 export function repeatedBlocks(functions) {
-  const items = functions.map((f) => ({ f, steps: stepsOf(f.fn) }))
-    .map((x) => ({ ...x, set: new Set(x.steps) }))
-    .filter((x) => x.set.size >= MIN_BLOCK_STEPS);
+  const items = functions.map((f) => ({ f, set: stepFacts(f.fn).set })).filter((x) => x.set.size >= MIN_BLOCK_STEPS);
   const parent = items.map((_, i) => i);
   const root = (i) => (parent[i] === i ? i : (parent[i] = root(parent[i])));
   for (let i = 0; i < items.length; i++) {
     for (let j = i + 1; j < items.length; j++) {
-      if (sameBlock(items[i], items[j])) parent[root(i)] = root(j);
+      if (root(i) !== root(j) && sameBlock(items[i], items[j])) parent[root(i)] = root(j);
     }
   }
   const groups = new Map();
@@ -367,7 +403,7 @@ export function repeatedBlocks(functions) {
 function sameBlock(a, b) {
   const [small, large] = a.set.size <= b.set.size ? [a, b] : [b, a];
   if (large.set.size > MAX_SIZE_RATIO * small.set.size) return false;
+  if (![...small.set].every((t) => large.set.has(t))) return false;
   if (inside(small.f.fn, large.f.fn) || inside(large.f.fn, small.f.fn)) return false;
-  if (callsName(large.steps, small.f.name) || callsName(small.steps, large.f.name)) return false;
-  return [...small.set].every((t) => large.set.has(t));
+  return !large.set.has("call " + small.f.name) && !small.set.has("call " + large.f.name);
 }

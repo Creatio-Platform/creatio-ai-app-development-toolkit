@@ -20,9 +20,9 @@
 // A page's logic lives in the client modules it imports (`<Prefix><Page>Module`, shared ones beside it), so the rules
 // that hold outside a page section run over those too: the read-back files each module's source (`built.modules`),
 // and a page carries the findings of every module it imports, directly or through another module.
-import { parseJsExpression, parseDefineModule, staticPropKey, childNodesOf, isFnNode, isFunction, lineOf, endLineOf, walkAstBounded } from "./engine.mjs";
+import { parseJsExpression, parseDefineModule, staticPropKey, childNodesOf, isFnNode, isFunction, lineOf, walkAstBounded } from "./engine.mjs";
 import { GUID_RE, bundleDeps } from "./conventions.mjs";
-import { nearCopies, literalConstantsOf, reimplementedExports, repeatedBlocks } from "./nearcopy.mjs";
+import { nearCopies, literalConstantsOf, reimplementedExports, repeatedBlocks, bindingNames } from "./nearcopy.mjs";
 
 export const QUALITY_RULES = Object.freeze({
   functionTooLong: "function-too-long",
@@ -891,17 +891,6 @@ function describeHelper(name, anchor, fn, nested) {
 // cannot be declared once in a module without changing its signature, so its copies are not reported as copies.
 const usesHandlerVariables = (helper, handlerNames) => helper.free.some((n) => handlerNames.has(n));
 
-// The names a binding pattern binds: `a`, `{ a, b: c }`, `[a, ...b]`, `a = 1`.
-function bindingNames(pattern, out = new Set()) {
-  if (!pattern) return out;
-  if (pattern.type === "Identifier") out.add(pattern.name);
-  else if (pattern.type === "ObjectPattern") pattern.properties.forEach((p) => bindingNames(p.type === "RestElement" ? p.argument : p.value, out));
-  else if (pattern.type === "ArrayPattern") pattern.elements.forEach((e) => bindingNames(e, out));
-  else if (pattern.type === "RestElement") bindingNames(pattern.argument, out);
-  else if (pattern.type === "AssignmentPattern") bindingNames(pattern.left, out);
-  return out;
-}
-
 // The names a function body declares: variables, functions and catch parameters, and - with `intoFunctions` - the
 // declarations and parameters of the functions inside it too.
 function declaredNamesIn(node, { intoFunctions }, out = new Set(), depth = 0) {
@@ -1180,18 +1169,15 @@ function lintRunModules(byPage, pages, modules, wholeRun, external = new Set(), 
     return byPage.modules.get(key);
   };
   const report = (moduleName, rule, line, text) => recordOf(moduleName).findings.push(finding(rule, `module ${moduleName}`, line, text));
-  // Where a copy was already reported, so a function is not reported again as doing what the same export does.
-  const copiedAt = [];
-  const reportCopy = (moduleName, rule, line, text) => { copiedAt.push({ module: moduleName, line }); report(moduleName, rule, line, text); };
   // By name, so which of two copies is the original does not depend on the order the caller listed the modules in.
   const parsed = Object.entries(modules).filter(([, src]) => typeof src === "string")
     .sort(([a], [b]) => a.localeCompare(b)).map(([name, src]) => moduleFacts(name, src));
   for (const m of parsed.filter((x) => x.error)) recordOf(m.name).unreadable.push(`module \`${m.name}\``);
   const read = parsed.filter((m) => !m.error);
-  reportModuleCopies(read, byPage, reportCopy);
-  reportNearCopies(read, reportCopy);
+  // A function already reported as a copy is not reported again as doing what an export does.
+  const copied = new Set([...reportModuleCopies(read, byPage, report), ...reportNearCopies(read, report)]);
   const own = ownModulesOf(pages, keys, read, wholeRun);
-  reportReimplementedExports(read, own, copiedAt, report);
+  reportReimplementedExports(read, own, modules, (m, fnName) => copied.has(copyKey(m, fnName)), report);
   reportRepeatedBlocks(read, report);
   reportSharedValues(read, report);
   const importers = importerFacts(pages, byPage, bindings, read);
@@ -1200,8 +1186,8 @@ function lintRunModules(byPage, pages, modules, wholeRun, external = new Set(), 
   // before this one also imports), a project module or another app's can serve pages outside the run, whose imports
   // nothing here sees: its exports are never judged.
   if (wholeRun) {
-    const own = new Set(keys.map((k) => pageSchemaOf(pages[k])).filter(Boolean).map((s) => s + "Module"));
-    reportUnusedExports(read.filter((m) => (own.has(m.name) || created.has(m.name)) && !external.has(m.name)), importers, report);
+    const pageModules = new Set(keys.map((k) => pageSchemaOf(pages[k])).filter(Boolean).map((s) => s + "Module"));
+    reportUnusedExports(read.filter((m) => (pageModules.has(m.name) || created.has(m.name)) && !external.has(m.name)), importers, report);
   }
   reportInlinedWrappers(read, importers, report, own, byPage);
 }
@@ -1291,7 +1277,7 @@ function moduleFacts(name, src) {
   if (facts.truncated) return { name, error: "the body is too large or too deeply nested to read" };
   const functions = [];
   collectNamedFunctions(mod.factory.body, functions);
-  return { name, factory: mod.factory, deps: mod.deps || [], argOf: argBindings(mod.factory.params, mod.deps), functions, ...facts,
+  return { name, factory: mod.factory, deps: mod.deps, argOf: argBindings(mod.factory.params, mod.deps), functions, ...facts,
     exports: exportedNames(mod.returned, functions) };
 }
 
@@ -1364,14 +1350,20 @@ function exportedFunction(value, byName) {
   return isFunction(value) ? value : null;
 }
 
-// A function in one module whose body is a copy of one declared earlier — in another module, or on a page.
+// The key of a module function a copy check reported.
+const copyKey = (moduleName, fnName) => moduleName + ":" + fnName;
+
+// A function in one module whose body is a copy of one declared earlier — in another module, or on a page. Returns
+// the module functions it reported (`copyKey`).
 function reportModuleCopies(read, byPage, report) {
   const first = new Map();
+  const reported = [];
   for (const m of read) {
     for (const f of m.functions.filter((x) => !x.nested && x.nodeCount >= MIN_DUPLICATE_FUNCTION_NODES)) {
       const owner = first.get(f.shape);
       if (!owner) first.set(f.shape, { m, f });
       else if (owner.m !== m) {
+        reported.push(copyKey(m.name, f.name));
         report(m.name, QUALITY_RULES.duplicateAcrossModules, f.line,
           `\`${f.name}\` of \`${m.name}\` copies \`${owner.f.name}\` of \`${owner.m.name}\` (line ${owner.f.line}) — keep one and import it`);
       }
@@ -1384,52 +1376,39 @@ function reportModuleCopies(read, byPage, report) {
         `\`${h.name}\` copies \`${owner.f.name}\` of \`${owner.m.name}\` — call the module's function`));
     }
   }
+  return reported;
 }
 
 // Code in one module that is code of another module with other values (nearcopy.mjs): a function, or a run of its
-// statements. An exact copy is left to `reportModuleCopies`.
+// statements. An exact copy is left to `reportModuleCopies`. Returns the module functions it reported (`copyKey`).
 function reportNearCopies(read, report) {
+  const reported = [];
   const shapeOf = new Map(read.flatMap((m) => m.functions.map((f) => [f.fn, f.shape])));
   const exact = (a, b) => shapeOf.has(a) && shapeOf.get(a) === shapeOf.get(b);
   for (const { copy, original } of nearCopies(read, exact)) {
     const what = copy.whole && original.whole
       ? wholeFunctionAt(copy) + " is " + wholeFunctionAt(original)
       : linesOfFunctionAt(copy) + " repeat " + linesOfFunctionAt(original);
+    reported.push(copyKey(copy.module, copy.fnName));
     report(copy.module, QUALITY_RULES.duplicateAcrossModules, copy.from,
       `${what} with other values — keep one function in the shared module that takes those values as parameters, and call it from both`);
   }
+  return reported;
 }
 
 // A module function that does what an export of a shared module does (nearcopy.mjs): a module is shared when it is no
-// page's own module, or another module imports it. A copy the near-copy check already reported is not reported again.
-function reportReimplementedExports(read, own, copiedAt, report) {
+// page's own module, or another module imports it. `skip(module, fnName)` names the functions already reported as copies.
+function reportReimplementedExports(read, own, sources, skip, report) {
   const importedByModule = new Set(read.flatMap((m) => m.deps));
   const isShared = (name) => !own.has(name) || importedByModule.has(name);
-  const byName = new Map(read.map((m) => [m.name, m]));
-  const functionsOf = (m) => m.functions.map((f) => ({ name: f.name, fn: f.fn, line: f.line, end: endLineOf(f.fn) }));
-  const modules = read.map((m) => ({ name: m.name, functions: functionsOf(m), exports: m.exports }));
-  for (const { copy, original } of reimplementedExports(modules, isShared)) {
-    const end = modules.find((m) => m.name === copy.module).functions.find((f) => f.line === copy.line)?.end ?? copy.line;
-    if (copiedAt.some((c) => c.module === copy.module && c.line >= copy.line && c.line <= end)) continue;
-    const how = importsModule(byName, copy.module, original.module) ? "call it" : `import ${codeName(original.module)} and call it`;
+  const depsOf = new Map(read.map((m) => [m.name, m.deps]));
+  const imports = (from, to) => importedModulesOf(depsOf.get(from), sources, new Set(), (n) => depsOf.get(n) || []).read.includes(to);
+  for (const { copy, original } of reimplementedExports(read, isShared, skip)) {
+    const how = imports(copy.module, original.module) ? "call it" : `import ${codeName(original.module)} and call it`;
     report(copy.module, QUALITY_RULES.sharedExportReimplemented, copy.line,
       `${codeName(copy.fnName)} of ${codeName(copy.module)} (line ${copy.line}) does what ${codeName(original.module + "." + original.name)}`
       + ` (line ${original.line}) does — ${how} instead of writing it again`);
   }
-}
-
-// Whether module `from` imports module `to`, directly or through another module of the run.
-function importsModule(byName, from, to) {
-  const seen = new Set();
-  const queue = [...(byName.get(from)?.deps || [])];
-  while (queue.length) {
-    const name = queue.shift();
-    if (name === to) return true;
-    if (seen.has(name)) continue;
-    seen.add(name);
-    queue.push(...(byName.get(name)?.deps || []));
-  }
-  return false;
 }
 
 // One block written out in two or more functions of one module with other values (nearcopy.mjs): one finding per
