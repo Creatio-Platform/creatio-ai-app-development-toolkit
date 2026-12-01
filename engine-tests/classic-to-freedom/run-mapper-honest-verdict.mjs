@@ -192,10 +192,17 @@ export function runHonestVerdictChecks({ check, runMigration, CLEAN_SEED, FULL_S
   check("honest verdict: a Classic feature dropped \"due to tooling limitations\", and an existence check that claims no Freedom counterpart for a plan row, keep the same run ⛔ NOT COMPLETE",
     () => [toolingExcuse, existenceOfRow].every((r) => r.verdictColour === "red" && r.reasons.length === 1 && /1 note line where a builder dropped/.test(r.reasons[0])),
     () => ({ tooling: toolingExcuse.reasons, existence: existenceOfRow.reasons }));
+  const pageFeature = report({ notes: `${NOTES}- Existence check: the Classic page print button has no Freedom counterpart.\n` });
+  const pageLookup = report({ notes: `${NOTES}- Existence check: \`find-entity-schema\` \`OrderPage\` found no Freedom page schema of that name.\n` });
+  check("honest verdict: an existence check whose \"page\" describes a Classic feature (\"the Classic page print button\") is a drop and keeps the run ⛔ NOT COMPLETE; one that names the lookup of the page or schema itself passes",
+    () => pageFeature.verdictColour === "red" && pageFeature.reasons.length === 1 && /print button/.test(pageFeature.reasons[0])
+      && pageLookup.verdictColour === "partial" && pageLookup.reasons.length === 0,
+    () => ({ feature: pageFeature.reasons, lookup: pageLookup.reasons }));
 
   // A stand-in's answer is a proxy's, never the user's: it approves no object-wide change.
+  const viaLine = (via) => (via ? "- Via: " + via + "\n" : "");
   const listenerEntry = (via, decidedBy = "user") => `\n## D24 — Order numbering listener on the object\n- Kind: answer\n- Decided by: ${decidedBy}\n`
-    + `${via ? `- Via: ${via}\n` : ""}- Asked: Number new orders with a server listener that applies to every insert?\n- Quote: "a"\n`
+    + viaLine(via) + `- Asked: Number new orders with a server listener that applies to every insert?\n- Quote: "a"\n`
     + "- Approves: `mixed-navigation:Order`\n";
   const ANSWER_BOOK = "answer book row 12 (recommended option)";
   const fromBook = parseDecisionRecords(DECISIONS + listenerEntry(ANSWER_BOOK));

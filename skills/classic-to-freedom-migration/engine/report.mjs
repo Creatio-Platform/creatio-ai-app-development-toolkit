@@ -1103,8 +1103,10 @@ const FREEDOM_HAS_NO = /\bfreedom\s(?:has|offers|provides)\sno\b/i;
 const NO_EQUIVALENT = { test: (s) => NO_FREEDOM_EQUIVALENT.test(s) || FREEDOM_HAS_NO.test(s) };
 const ROW_REF = /\brow\s(\d+)\b/i;
 const EXISTENCE_LABEL = /^existence check\b/i;
-const PAGE_OR_SCHEMA = /\b(?:pages?|schemas?|list-pages|find-app|find-entity-schema)\b/i;
-const isExistenceCheck = (entry) => EXISTENCE_LABEL.test(entryBody(entry)) && PAGE_OR_SCHEMA.test(entry) && !ROW_REF.test(entry);
+// The lookup that targets a page or schema itself: the tool that lists or finds it. A word like "page" in the claim
+// can describe the feature ("the Classic page print button"), so it is no evidence of a lookup.
+const PAGE_OR_SCHEMA_LOOKUP = /\b(?:list-pages|list-apps|find-app|find-entity-schema|get-page)\b/i;
+const isExistenceCheck = (entry) => EXISTENCE_LABEL.test(entryBody(entry)) && PAGE_OR_SCHEMA_LOOKUP.test(entry) && !ROW_REF.test(entry);
 // "<metadata or tooling> (…) was dropped": the subject of the drop is named as metadata or tooling.
 const METADATA_DROP = /\b(?:designer\s+)?(?:metadata|classname)\s*(?:\([^)]*\)\s*)?(?:was|were|been)\s+dropped\b/gi;
 const TOOLING_DROP = /\b(?:debug|tooling)\s+(?:code|log\w*|statements?|output)\s+(?:was|were|been)\s+dropped\b/gi;
