@@ -154,6 +154,9 @@ export function runHonestVerdictChecks({ check, runMigration, CLEAN_SEED, FULL_S
     "- Existence check before the create: `list-pages` package `Sales` found only the Classic `OrderPage` and no Freedom counterpart.",
     "2) Every Classic filter is copied unchanged; only designer metadata (className, key, captions) was dropped.",
     "- The Classic page code is ported; debug logging was dropped.",
+    "- Existence check: `get-entity-schema-properties` `Subscription` returned no Freedom counterpart, so nothing was created twice.",
+    "- Existence check: `list-app-sections` found no Freedom counterpart of the Orders section.",
+    "- Existence check before the create: the Work package holds no Freedom counterpart of OrderPage.",
   ];
   check("honest verdict (drops): an existence check is read the same as a bullet or a numbered item, and a drop whose subject is named metadata or tooling is no drop",
     () => benign.every((line) => dropsOf(line).length === 0), () => benign.map((line) => [line, dropsOf(line)]));
@@ -210,13 +213,20 @@ export function runHonestVerdictChecks({ check, runMigration, CLEAN_SEED, FULL_S
   const relayed = parseDecisionRecords(DECISIONS + listenerEntry("session \"Migration rerun orchestrator\", relayed to the build session"));
   check("honest verdict (proxy): an answer from an answer-book row reads `proxy` — `Decided by: user` beside a stand-in's `Via:` is a provenance issue — it is listed as decided without the user, and its `Approves:` approves nothing; an answer the user gave in another session and was relayed stays the user's",
     () => provenanceById(fromBook).D24?.decidedBy === "proxy" && provenanceById(proxyLine).D24?.decidedBy === "proxy"
-      && provenanceIssues(fromBook).some((x) => x.key === "D24" && /`Via:` names a stand-in, so the entry is `Decided by: proxy`/.test(x.problem))
+      && provenanceIssues(fromBook).some((x) => x.key === "D24" && /`Via:` does not say the user's own words were relayed .*, so the entry is `Decided by: proxy`/.test(x.problem))
       && provenanceIssues(proxyLine).some((x) => x.key === "D24" && /`Approves:` approves an object-wide change only on the user's own answer/.test(x.problem))
       && !provenanceIssues(proxyLine).some((x) => x.key === "D24" && /needs `Decided by: user`|needs `Quote:`/.test(x.problem))
       && [fromBook, proxyLine].every((recs) => !Object.keys(approvedObjectWide(recs)).length && !userAnswerIds(recs).has("D24")
         && orchestratorDecisions(recs).some((d) => d.id === "D24"))
       && provenanceById(relayed).D24?.decidedBy === "user" && approvedObjectWide(relayed)["mixed-navigation:Order"] === "D24",
     () => ({ book: provenanceIssues(fromBook), proxy: provenanceIssues(proxyLine), relayed: approvedObjectWide(relayed) }));
+  const deciderUnder = (via) => provenanceById(parseDecisionRecords(DECISIONS + listenerEntry(via))).D24?.decidedBy;
+  const standIns = ["the orchestrator picked the first option", "agent chose", "auto-answered",
+    "session \"Migration rerun\", relayed to the build session (default option)"];
+  const users = ["", "user session local_0123", "session \"Migration rerun\" (local_0123), relayed to the build session"];
+  check("honest verdict (proxy, fail closed): any `Via:` that does not say the user's own words were relayed is a proxy's answer — unlisted wording included, and a relay that names a stand-in too — while an answer given in the session (no `Via:`, with its `Quote:`) or relayed from the user stays the user's",
+    () => standIns.every((v) => deciderUnder(v) === "proxy") && users.every((v) => deciderUnder(v) === "user"),
+    () => Object.fromEntries([...standIns, ...users].map((v) => [v || "(no Via)", deciderUnder(v)])));
   const LISTENER_NOTE = "- Object-wide (row 1): a server listener numbers every new Order, from any source — per D24\n";
   const withLog = (text, notes) => { fs.writeFileSync(path.join(tmp, "decisions.md"), text); return report({ notes: `${NOTES}${notes}` }); };
   const bookRun = withLog(DECISIONS + listenerEntry(ANSWER_BOOK), LISTENER_NOTE);

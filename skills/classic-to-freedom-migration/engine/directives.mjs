@@ -39,9 +39,15 @@ const DECIDED_BY_USER = "user";
 const DECIDED_BY_ORCHESTRATOR = "orchestrator";
 const DECIDED_BY_PROXY = "proxy";
 const DECIDERS = new Set([DECIDED_BY_USER, DECIDED_BY_ORCHESTRATOR, DECIDED_BY_PROXY]);
-// A `Via:` line that names a stand-in: the answer is a proxy's, never the user's own.
+// WHO ANSWERED, FAIL CLOSED. With no `Via:` line the answer was given in the session itself, and its `Quote:` is the
+// user's words. A `Via:` line says the answer came from somewhere else, so it counts as the user's only when it says
+// so positively — the user's own words relayed (`… relayed to the build session`, `user session <id>`) — and names
+// no stand-in. Any other `Via:` (an answer book, "the orchestrator picked the first option", "auto-answered") is a
+// proxy's answer, whatever `Decided by:` says.
+const VIA_USER = /\brelayed\b|^user session\b/i;
 const VIA_STAND_IN = /answer[- ]?book|stand-in|proxy|(?:default|recommended) (?:answer|option)|decided by (?:the )?orchestrator/i;
-const viaStandIn = (f) => VIA_STAND_IN.test(f?.via || "");
+const viaIsUsers = (f) => VIA_USER.test(f.via.trim()) && !VIA_STAND_IN.test(f.via);
+const viaStandIn = (f) => !blank(f?.via) && !viaIsUsers(f);
 // Who the entry speaks for: `proxy` when a stand-in answered, else its `Decided by:` value.
 const deciderOf = (f) => (viaStandIn(f) ? DECIDED_BY_PROXY : f?.decidedBy || "");
 // A directive scoped to the whole run applies to every page the plan publishes.
@@ -368,7 +374,7 @@ function userWordsIssues(r) {
   const out = [];
   const userKind = f.kind === KIND_DIRECTIVE || f.kind === KIND_ANSWER;
   if (f.decidedBy === DECIDED_BY_USER && viaStandIn(f)) {
-    out.push(`\`Via:\` names a stand-in, so the entry is \`Decided by: ${DECIDED_BY_PROXY}\` — an answer a stand-in gave is never the user's own`);
+    out.push(`\`Via:\` does not say the user's own words were relayed (\`… relayed to the build session\`, \`user session <id>\`), so the entry is \`Decided by: ${DECIDED_BY_PROXY}\` — an answer a stand-in gave is never the user's own`);
   } else if (userKind && !(f.kind === KIND_ANSWER && f.decidedBy === DECIDED_BY_PROXY) && f.decidedBy !== DECIDED_BY_USER) {
     out.push(`a \`${f.kind}\` is the user's own words, so it needs \`Decided by: ${DECIDED_BY_USER}\`; record a choice you made yourself as its own entry with \`Decided by: ${DECIDED_BY_ORCHESTRATOR}\``);
   }
