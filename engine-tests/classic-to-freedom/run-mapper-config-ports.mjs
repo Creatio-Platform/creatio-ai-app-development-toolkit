@@ -131,6 +131,18 @@ export function runConfigPortChecks({ check, verifyCtx, resolveVk }) {
       && /`RecentOrdersList` \(crt\.ListWidget on `Order`\)/.test(ev(fromDiff)),
     () => fromDiff);
 
+  // Every element of an array is walked: components after the first one of a list, and a data source found only in a
+  // later chart series.
+  const chart = { type: "crt.ChartWidget", name: "OrdersChart", config: { series: [
+    { type: "bar", label: "Empty series" },
+    { type: "bar", data: { providing: { attribute: "OrdersChart_Series1", schemaName: "OrderProduct" } } },
+  ] } };
+  const arrays = verifyCtx({ pages: { main: { ...page(), viewConfig: [[{ type: "crt.Input", name: "First" }],
+    [{ type: "crt.FlexContainer", name: "ChartPanel", items: [{ type: "crt.Label", name: "Caption" }, chart] }]] } } }, "main");
+  const fromArrays = resolveVk({ type: "handler", method: "loadDashboardModule", parent: null, triggers: [], portedAs: ["ChartPanel"] }, arrays);
+  check("config ports: components after the first of a list, in nested arrays, are walked, and a data source only a later chart series carries is read",
+    () => st(fromArrays) === "✅ Done" && /`OrdersChart` \(crt\.ChartWidget on `OrderProduct`\)/.test(ev(fromArrays)), () => fromArrays);
+
   // AC-3: the grid a build task recorded for a Classic detail.
   // The page's `Grid for` records ride on its verify ctx, as `renderVerify` puts them there.
   const gridPage = (items, grid = null) => ({ ...verifyCtx({ pages: { main: { parentSchemaName: "FormPageTemplate", entitySchemaName: "Account", viewConfig: { items } } } }, "main"),
