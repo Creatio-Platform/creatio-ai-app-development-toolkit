@@ -2617,7 +2617,9 @@ function renderPlanWith(result, opts) {
   // NB: the Plan-vs-Done checklist is NOT emitted here — the plan is what the user approves BEFORE building, and
   // a control table there is premature. It is produced separately by `renderChecklist` (CLI `--checklist`) and
   // presented AFTER implementation. See renderChecklist below.
-  const childMappings = reusesCard(opts) ? [] : renderChildMappings(childs, opts.targetPackage, typed.length ? null : detailFeatureBlocks(cs));
+  // a typed run keeps each related list's features on its per-type forms
+  const featureBlocks = typed.length ? null : detailFeatureBlocks(cs);
+  const childMappings = reusesCard(opts) ? [] : renderChildMappings(childs, opts.targetPackage, featureBlocks);
   // Rendered after every other section: the list names only the closed deliverables no line above printed.
   const wontDo = renderWontDoList(opts);
   // The agent's Adjustments go right before Technical details (`withCarriedAdjustments`), so the plan ends with the

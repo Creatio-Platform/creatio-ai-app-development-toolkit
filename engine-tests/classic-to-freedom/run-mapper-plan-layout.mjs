@@ -19,7 +19,7 @@ function sectionOf(plan, heading) {
   const end = lines.findIndex((l, i) => i > at && /^#+ /.test(l) && l.match(/^#+/)[0].length <= level);
   return lines.slice(at, end < 0 ? undefined : end).join("\n");
 }
-const lastSectionHeading = (plan) => plan.split("\n").filter((l) => /^### /.test(l)).pop();
+const lastSectionHeading = (plan) => plan.split("\n").findLast((l) => l.startsWith("### "));
 
 export function runPlanLayoutChecks({ check, runMigration, runMigrate, CLEAN_SEED, FULL_PLANMETA, FULL_SIGNALS, FULL_PLACEMENT, FULL_CONVENTIONS, FIX }) {
   const manifest = planLayoutManifest({ CLEAN_SEED, FULL_PLANMETA, FULL_SIGNALS, FULL_PLACEMENT, FULL_CONVENTIONS });
@@ -41,9 +41,8 @@ export function runPlanLayoutChecks({ check, runMigration, runMigrate, CLEAN_SEE
   check("plan layout: unresolved conventions are still reported under Technical details, at the end",
     () => lastSectionHeading(unresolved) === TECHNICAL_DETAILS_HEADING && /#### Project conventions\n- ⚠ not resolved/.test(sectionOf(unresolved, TECHNICAL_DETAILS_HEADING)),
     () => unresolved.slice(-400));
-  const esc = (s) => String(s);
   check("plan layout: the conventions block of a build or fix task file is unchanged",
-    () => conventionsTaskLines(conventions, esc).join("\n") === [
+    () => conventionsTaskLines(conventions, String).join("\n") === [
       "## Project conventions", "",
       "<!-- ENGINE-OWNED: the conventions approved with the plan. They override any generic guidance that names `usr.`. -->", "",
       "- **Custom requests:** in the `ab.` namespace — never `usr.` unless that is the prefix here. Keep the request names the plan gives (a button's or menu item's is `ab.<Element>Clicked`); name a new one in the same namespace.",
@@ -52,7 +51,7 @@ export function runPlanLayoutChecks({ check, runMigration, runMigrate, CLEAN_SEE
       "- **Constants modules:** `AbConstants` — reference existing record ids through them: add the module to the page's SCHEMA_DEPS and use the named value; never paste a GUID. The plan's *Project conventions* section maps each id to its path.",
       "- Freedom pages CAN import these client-unit modules: list the module in SCHEMA_DEPS and take it as a factory argument.", "",
     ].join("\n"),
-    () => conventionsTaskLines(conventions, esc));
+    () => conventionsTaskLines(conventions, String));
 
   // AC 2 — each related list is read in one block: its mapping and what users can do with it.
   const mappings = sectionOf(plan, "### Child page mappings");
@@ -72,9 +71,9 @@ export function runPlanLayoutChecks({ check, runMigration, runMigrate, CLEAN_SEE
       && !/^#{4,6} Detail features$/m.test(stageBlock) && /\| Tools menu \| standard/.test(stageBlock.slice(stageBlock.search(/^##### Child page: StageNote/m))),
     () => stageBlock.split("\n").filter((l) => /^#{4,6} /.test(l)));
   check("plan layout: Child page mappings opens with one sentence in user terms",
-    () => /^### Child page mappings\n\n> Each related list on the form, in one block/.test(mappings), () => mappings.slice(0, 200));
+    () => mappings.startsWith("### Child page mappings\n\n> Each related list on the form, in one block"), () => mappings.slice(0, 200));
   check("plan layout: the standalone design spec keeps its one Detail features table",
-    () => /^#### Detail features$/m.test(renderDesignSpec(run, {})), () => renderDesignSpec(run, {}).split("\n").filter((l) => /^#### /.test(l)));
+    () => /^#### Detail features$/m.test(renderDesignSpec(run, {})), () => renderDesignSpec(run, {}).split("\n").filter((l) => l.startsWith("#### ")));
 
   // AC 3 — Won't do in plain words; the decisions that drop nothing are not listed.
   const wontDo = sectionOf(plan, "### Won't do");
