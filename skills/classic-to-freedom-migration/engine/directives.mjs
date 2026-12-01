@@ -18,6 +18,8 @@
 //     a `customizations-*` section>   (required when `Asked:` states a fact about the Classic page — see `premisesOf`)
 //   - Re-asks: D<N>   (an answer only: the earlier question this one asks again with its Classic fact corrected, which
 //     closes that question's premise as superseded — see `premisesOf`)
+//   - Via: <who relayed the answer to this run, e.g. another session or an answer book>   (an answer that did not come
+//     from the user in this run; a re-point of an existing section record refuses it — see `reuseAnswerProblem`)
 //
 // A `directive` is an instruction the user gave without being asked ("use the Summaries component"). An `answer`
 // is the user's reply to a question the orchestrator asked, including a reply outside the offered options. Both
@@ -73,6 +75,7 @@ const FIELD_OF = new Map([
   ["approves", "approves"],
   ["classic source", "classicSource"],
   ["re-asks", "reAsks"],
+  ["via", "via"],
 ]);
 // The `## D<N> — <title>` heading grammar, shared with the decision-title reader in report.mjs so both read the same
 // entries and the same titles.
@@ -324,7 +327,9 @@ export function provenanceById(records) {
   const out = {};
   for (const r of records || []) {
     const f = r.fields || {};
-    if (!blank(f.decidedBy) || !blank(f.quote)) out[r.id] = { decidedBy: f.decidedBy || "", quote: f.quote || "" };
+    if (!blank(f.decidedBy) || !blank(f.quote)) {
+      out[r.id] = { decidedBy: f.decidedBy || "", quote: f.quote || "", asked: f.asked || "", via: f.via || "" };
+    }
   }
   return out;
 }

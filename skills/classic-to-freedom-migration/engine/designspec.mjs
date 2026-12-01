@@ -29,7 +29,7 @@ import { LIST_GRID, LIST_FILTER_TYPE, SECRET_TYPE_LABELS, FEATURE_UNAVAILABLE, w
 import { conventionsPlanLines, bundleCustomNames, foreignNames, prefixesOf, NAME_KINDS, moduleAliases, handlerEntriesByRequest, moduleShape, MODULE_SCHEMA_NAME } from "./conventions.mjs";
 import { QUALITY_ROW_RULES, QUALITY_RULES, DEFAULT_QUALITY_THRESHOLDS, MODULE_BODY_RULES, runQualityOf, qualityRunKey, runModuleLint } from "./quality.mjs";
 import { render as renderDiagnosticsBlock, normalize as normalizeDiagnostics } from "./diagnostics.mjs"; // the `### Run diagnostics` block, one format for chat, worklog and plan
-import { PLAN_QUESTION_KINDS, SECTION_RECORD_CHOICES } from "./plan-questions.mjs";
+import { PLAN_QUESTION_KINDS, SECTION_RECORD_CHOICES, ownerUnknown } from "./plan-questions.mjs";
 import { DIRECTIVE_REQUIRES, DIRECTIVE_FILED, DIRECTIVE_JUDGED, directiveRowId, directiveCovers, RUN_SCOPE, userDecision, premiseId } from "./directives.mjs";
 import { isFiledGateRow } from "./split.mjs";
 import { processPagePlanLines, processPageRows, PROCESS_VK_RESOLVERS } from "./process-page.mjs";
@@ -2243,7 +2243,7 @@ function sectionHostScopeRows(pm, opts, entity, fill) {
     `| Section registration | ${sectionRecordTarget(host, opts)} | Register (own task) |`,
   ];
 }
-const recordOwner = (r) => `\`${esc(r.id || "?")}\` (package ${esc(r.package || "?")})`;
+const recordOwner = (r) => `\`${esc(r.id || "?")}\` (${ownerUnknown(r) ? "owner unknown — no data binding on this stand carries it" : `package ${esc(r.package || "?")}`})`;
 // The section-host facts (`sectionHostCardOf` in migrate.mjs); empty outside that mode.
 const hostOf = (opts) => opts.sectionHostCard || {};
 // The listed section records split into the one the plan re-points (or null) and the ones it leaves as they are.
@@ -2289,7 +2289,7 @@ export const EXISTING_SECTION_MODE = "existing-section";
 // SECTION HOST: a Freedom section is registered for this object over a Freedom record page that already exists. A
 // new list page is built, the existing record page is the section's card, and the section record (SysModule and its
 // data binding) is a deliverable of its own, on its own page key, so closing the card's work never closes it.
-// `opts.sectionHostCard` carries `{ formPage, listPage, code, rebuildCard, sectionRecords, reuseSectionRecord }`.
+// `opts.sectionHostCard` carries `{ formPage, listPage, code, rebuildCard, sectionRecords, entityRow, reuseSectionRecord }`.
 export const SECTION_HOST_MODE = "section-host";
 export const SECTION_KEY = "section";
 export const isSectionHost = (opts) => opts?.sectionHostMode === SECTION_HOST_MODE;
@@ -2982,11 +2982,27 @@ function sectionRegistrationRows(opts) {
   return [
     { deliverableId: "section:record", label: record,
       vk: onstand("sectionRecord", "read of the section record (SysModule: SectionSchemaUId, CardSchemaUId, Code)", "the section record does not open the planned pages") },
-    { deliverableId: "section:binding", label: `The section record and its entity row travel in a data binding of \`${esc(opts.targetPackage || "?")}\`; no other package's binding is changed`,
-      vk: onstand("sectionBinding", "read of the target package's data bindings that carry the section record", "the section record is not packaged, or another package's binding was changed") },
+    { deliverableId: "section:binding", label: sectionBindingLabel(host, reused, opts.targetPackage),
+      vk: { ...onstand("sectionBinding", "read of the target package's data bindings that carry the section record and its entity row, and of every other package's binding of the same rows", "the section record is not packaged, or a row another package binds is bound again"), boundRows: true } },
     { deliverableId: "section:card", label: `\`${esc(host.formPage || "?")}\` opens for add and edit from the section`,
       vk: onstand("sectionCard", "open the section, add a record and open an existing one", "the section opens another record page") },
   ];
+}
+// What the registration's data binding carries. A row another package's binding already carries (the re-pointed
+// record, the object's entity row) stays in that package: binding it again makes two packages carry one row, and the
+// one installed last decides it, so the target package depends on the owner instead.
+const otherOwner = (row, target) => (row && typeof row.package === "string" && row.package.trim() && row.package !== target ? row.package : null);
+function sectionBindingLabel(host, reused, targetPackage) {
+  const target = `\`${esc(targetPackage || "?")}\``;
+  const stays = (what, row, owner) => `${what} \`${esc(row.id || "?")}\` stays in the binding of \`${esc(owner)}\` (not bound again — ${target} depends on \`${esc(owner)}\`)`;
+  const recordOwnerPkg = reused ? otherOwner(reused, targetPackage) : null;
+  const record = recordOwnerPkg ? stays("The re-pointed section record", reused, recordOwnerPkg) : `The section record travels in a data binding of ${target}`;
+  const row = host.entityRow;
+  const rowOwner = otherOwner(row, targetPackage);
+  let entity = "with its entity row";
+  if (rowOwner) entity = stays("its entity row", row, rowOwner);
+  else if (row) entity = `with its entity row \`${esc(row.id || "?")}\``;
+  return `${record}; ${entity}; no row another package's binding carries is bound into ${target}`;
 }
 // List-page contents checklist rows (columns / quick filters / section actions). Returns the rows. Extracted for CC.
 // `result.miniPage` is gated on the SAME `isMain` flag the Form/List split already threads: D3 clears a sub-page's
@@ -5103,10 +5119,28 @@ function resolveOnstandExactMatch(want, v) {
   }
   return ["✅ Done", `bound to exactly ${want} workplace${want === 1 ? "" : "s"}${onstandNames(v)}`, "ok"];
 }
+// The bound-rows form of an `onstand` row: the read lists each row the target package's bindings carry for this
+// deliverable, with every OTHER package whose binding carries the same row —
+// `{ "rows": [{ "schema": "SysModule" | "SysModuleEntity", "id": "<row Id>", "alsoBoundBy": ["<package>", …] }] }`.
+// A bare `true` cannot tell one package from two, so it is not acceptance; a row another package also binds is ❌.
+function resolveOnstandBoundRowsVk(vk, v) {
+  if (v === false) return ["❌ MISSING", `NOT wired (built.${vk.evidence} = false)${vk.miss ? " — " + vk.miss : ""}`, "missing"];
+  const rows = v && typeof v === "object" && Array.isArray(v.rows) ? v.rows.filter((x) => x && typeof x === "object") : null;
+  const shape = `\`built.reachability.${vk.evidence} = { "rows": [{ "schema": "SysModule", "id": "<Id>", "alsoBoundBy": [] }, …] }\`, every row the target package binds with the other packages that bind it too`;
+  if (!rows || !rows.length) return ["⚠ verify", `not confirmed — supply ${shape}`, "unverified", "verifier"];
+  const shared = rows.filter((x) => Array.isArray(x.alsoBoundBy) && x.alsoBoundBy.some((p) => typeof p === "string" && p.trim()));
+  if (shared.length) {
+    const list = shared.map((x) => `${esc(x.schema || "?")} \`${esc(x.id || "?")}\` (also ${x.alsoBoundBy.map((p) => `\`${esc(p)}\``).join(", ")})`).join("; ");
+    return ["❌ MISSING", `two packages carry one row: ${list} — remove it from the target package's binding and depend on the package that owns it`, "missing"];
+  }
+  if (rows.some((x) => !Array.isArray(x.alsoBoundBy))) return ["⚠ verify", `a row has no \`alsoBoundBy\` — supply ${shape}`, "unverified", "verifier"];
+  return ["✅ Done", `${rows.length} row(s) bound, none also bound by another package`, "ok"];
+}
 function resolveOnstandVk(vk, ctx) {
   const v = reachabilityValue(ctx.root, vk.evidence);
   const what = vk.what ? ` — run the on-stand ${vk.what}` : "";
   if (vk.expectCount) return resolveOnstandCountVk(vk, v);
+  if (vk.boundRows) return resolveOnstandBoundRowsVk(vk, v);
   if (v === true) return ["✅ Done", `${vk.evidence} confirmed on-stand`, "ok"];
   if (v === false) return ["❌ MISSING", `NOT wired (built.${vk.evidence} = false)${vk.miss ? " — " + vk.miss : ""}`, "missing"];
   return ["⚠ verify", `not confirmed — supply built.${vk.evidence} (true/false)${what}`, "unverified", "verifier"];

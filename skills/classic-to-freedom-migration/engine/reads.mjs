@@ -83,6 +83,7 @@ function reachabilityWhat(key, vk) {
     : `the file holds the VALUE for \`reachability.${key}\``;
   return `${vk.what || "on-stand check"} — ${holds}`
     + (vk.expectCount ? ` (a COUNT, not a flag: \`{ "workplaces": <n>, "names": [...] }\`)` : "")
+    + (vk.boundRows ? ` (the ROWS, not a flag: \`{ "rows": [{ "schema": "SysModule" | "SysModuleEntity", "id": "<Id>", "alsoBoundBy": ["<other package>", …] }] }\`)` : "")
     // The engine fixes WHICH read happens; without the query it leaves HOW to the reader, and the known-wrong
     // how is exactly what a repair round was spent on. Carried on the vk so the row and the gate agree.
     + (vk.query ? ` — run: ${vk.query}` : "");

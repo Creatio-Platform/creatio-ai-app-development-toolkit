@@ -1131,8 +1131,28 @@ function sectionRecordIssues(records) {
   if (!Array.isArray(records)) {
     return [`placement.sectionHost.mode is '${SECTION_HOST_MODE}' but sectionHost.sectionRecords is not a list — read the object's section records (SysModule with this object's Code, each with the package of the data binding that carries it and the pages it opens) and ${SECTION_HOST_FIX}.sectionRecords; [] is the answer when there is none`];
   }
-  return records.flatMap((r, i) => (r && typeof r === "object" && !blank(r.id) && !blank(r.package) ? []
-    : [`placement.sectionHost.sectionRecords[${i}] needs \`id\` and \`package\` — the section record and the package of the data binding that carries it`]));
+  return records.flatMap((r, i) => sectionRecordEntryIssues(r, `placement.sectionHost.sectionRecords[${i}]`));
+}
+// A package name that says "no package" is no package: the record's owner is then unknown, which is `package: null`
+// with the record's creation, so the plan never presents a record no binding carries as one nobody owns.
+const NO_PACKAGE_WORDS = /^\(?(none|no package|no binding|null|n\/a|-+|unknown|stand-only.*)\)?$/i;
+function sectionRecordEntryIssues(r, at) {
+  if (!r || typeof r !== "object" || blank(r.id) || (r.package !== null && blank(r.package))) {
+    return [`${at} needs \`id\` and \`package\` — the section record and the package of the data binding that carries it (\`null\` when no binding carries it)`];
+  }
+  const issues = [];
+  if (r.package !== null && NO_PACKAGE_WORDS.test(r.package.trim())) {
+    issues.push(`${at}.package is '${r.package}' — a record no data binding carries has \`package: null\` and its \`createdOn\` (the SysModule CreatedOn, \`null\` when it cannot be read); its owner is unknown, not "none"`);
+  }
+  if (r.package === null && r.createdOn === undefined) {
+    issues.push(`${at} is carried by no data binding (\`package: null\`) but has no \`createdOn\` — read the SysModule CreatedOn (and, when it falls in a package install, name it in \`createdDuring\`); \`null\` when it cannot be read`);
+  }
+  for (const page of ["listPage", "formPage"]) {
+    if (typeof r[page] === "string" && GUID_RE.test(r[page].trim())) {
+      issues.push(`${at}.${page} is a bare UId — name the page the record opens (its schema name); a page whose schema is not on this stand is named with " (no schema on this stand)"`);
+    }
+  }
+  return issues;
 }
 function sectionHostIssues(host, planMeta) {
   const issues = [];
@@ -1142,12 +1162,25 @@ function sectionHostIssues(host, planMeta) {
   if (planMeta?.freedomExists !== true) {
     issues.push(`placement.sectionHost.mode is '${SECTION_HOST_MODE}' but planMeta.freedomExists is not true — the section host reuses an existing Freedom record page; set planMeta.freedomExists: true.`);
   }
-  issues.push(...sectionRecordIssues(host.sectionRecords));
+  issues.push(...sectionRecordIssues(host.sectionRecords), ...entityRowIssues(host.entityRow));
   const ids = Array.isArray(host.sectionRecords) ? host.sectionRecords.map((r) => r?.id) : [];
   if (!blank(host.reuseSectionRecord) && !ids.includes(host.reuseSectionRecord)) {
     issues.push(`placement.sectionHost.reuseSectionRecord '${host.reuseSectionRecord}' is not one of sectionHost.sectionRecords — only a listed record, whose question the user answered, may be re-pointed`);
   }
   return issues;
+}
+// The object's SysModuleEntity row, which the section registration needs and which a package may already bind:
+// `{ id, package }`, `package: null` when no binding on this stand carries it, and `entityRow: null` when the object
+// has no such row yet. Read before the plan, because binding a row another package binds makes two packages carry it.
+function entityRowIssues(row) {
+  if (row === null) return [];
+  if (row === undefined) {
+    return [`placement.sectionHost.mode is '${SECTION_HOST_MODE}' but sectionHost.entityRow is not recorded — read the object's SysModuleEntity row and the package of the data binding that carries it, and ${SECTION_HOST_FIX}.entityRow as { "id": "<SysModuleEntity Id>", "package": "<package>" | null }; null when the object has no such row`];
+  }
+  if (typeof row !== "object" || Array.isArray(row) || blank(row.id) || (row.package !== null && blank(row.package))) {
+    return ["placement.sectionHost.entityRow needs `id` and `package` — the SysModuleEntity row and the package of the data binding that carries it (`null` when no binding carries it)"];
+  }
+  return [];
 }
 // A section record is re-pointed only on the user's answer: its `section-record:<id>` entry in `manifest.planQuestions`
 // carries a D<N> (who answered) and `choice: "reuse"` (what they chose). The ids so chosen, in list order.
@@ -1174,6 +1207,7 @@ function sectionHostCardOf(host, planQuestions) {
   return { formPage: host.formPage ?? null, listPage: host.listPage ?? null, code: host.code ?? null,
     rebuildCard: host.rebuildCard === true,
     sectionRecords: Array.isArray(host.sectionRecords) ? host.sectionRecords.filter((r) => r && typeof r === "object") : [],
+    entityRow: host.entityRow && typeof host.entityRow === "object" ? host.entityRow : null,
     reuseSectionRecord: chosen.length === 1 ? chosen[0] : null };
 }
 // The engine's `section-record:<id>` questions of a section-host run, one per listed record.
