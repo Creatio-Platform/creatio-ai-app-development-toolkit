@@ -3006,9 +3006,9 @@ function sectionCardRow(host, result) {
   const always = root.writes.some((w) => !w.addModeOnly);
   const [opens, when, notOpened] = always
     ? ["add and edit", "every time it opens", "on the stand"]
-    : ["edit", "when it opens as a new record", "in add mode, and an existing record to open may not be on the stand"];
+    : ["edit, and for add where the answer allows it,", "when it opens as a new record", "as a new record, and an existing record to open may not be on the stand"];
   return { deliverableId: "section:card",
-    label: `${card} opens for ${opens} from the section — a person's check: the card writes data ${when} (${basis}), so the checks do not open it ${notOpened}` };
+    label: `${card} opens for ${opens} from the section — a person's check: the card writes data ${when} (${basis}), so the checks do not open it ${notOpened}; the person opens it as that answer allows` };
 }
 // List-page contents checklist rows (columns / quick filters / section actions). Returns the rows. Extracted for CC.
 // `result.miniPage` is gated on the SAME `isMain` flag the Form/List split already threads: D3 clears a sub-page's

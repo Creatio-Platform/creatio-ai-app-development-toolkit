@@ -81,7 +81,7 @@ import { syncTaskDir, syncRepairDir, freezeSplit, startTask, addTasks, DECL_SHAP
   RESUME_FILE, RESUME_MANIFEST_FILE, DISPATCH_ROUTES, planApprovalLine, approvedPlanVersions, worklogRoute, readWorklogBrowser, BROWSER_ANSWERS, browserAnswerOwed, browserAnswerUngated, readTimingsFile, renderResume,
   REFUSED_UNREADABLE, REFUSED_UNRESOLVED, REFUSED_COVERAGE, REFUSED_CUT, REFUSED_TIMINGS, REFUSED_TIMINGS_LOCKED, REFUSED_LEDGER_BUSY, TIMINGS_LOCK, REFUSED_RETIRED, TIMINGS_FILE, SPLIT_HANDED,
   RECONCILE_MODES, RECONCILE_MODE_LIST, RECONCILE_MODE_CLASSIC, readFrozenModeState, effectiveFrozenMode, stampedModes, rawStampedValues,
-  uncitedDecisions, firstDispatchPending } from "./tasks.mjs";
+  uncitedDecisions, firstDispatchPending, REFS_DIR } from "./tasks.mjs";
 import { parseSplit, SPLIT_FILE, SPLIT_SHAPE } from "./split.mjs";
 import { readPlan, renderReadPlan, writeReadIndex, ensureRecordFiles, recordFilesWarning, READS_DIR as READS_DIR_NAME } from "./reads.mjs";
 import { assembleBuilt, writeBuilt, problemLines, problemBanner, BUILT_FILE, VERIFY_FILE, REPORT_FILE, GUID_RE } from "./assemble.mjs";
@@ -4351,27 +4351,26 @@ function splitDriftLines(set) {
 // A PLAN-LEVEL GAP TOUCHES NOTHING. `gate` / `structure` / `coverage` describe the PLAN and no build round closes
 // one, so every mode that opens a task folder refuses on the same terms — one function, because two copies of a
 // refusal are two chances for one of them to soften.
-// The one decisions.md a run resolves against, read once: the folder above the task folder (`--tasks`), else the
-// migration folder the output is written into (`--out`), else the first of the `--from` / `--reads` migration folder
-// and the folder of the `--built` file that holds a decisions.md. Null when the run names none of them. Only `--plan`
-// and `--tasks` require it; any other mode resolves a status's D<N> when decisions.md is read and skips the check when
-// it is not. The later sources are read so a per-page `--verify` carries the user's directives, which are checklist
-// rows: without them it would report a page complete that never had its directive checked.
-// An `--out` file may sit below the migration folder (`--spec --out <folder>/refs/spec.md`), so the folder is the
-// nearest one at or above the output's own folder that holds a decisions.md. With none on the way up it is the
-// output's own folder, which is where `--plan` writes the plan of a migration folder that has no decisions yet.
-function planDecisionsFolder({ outFile, tasksDir, fromDir, readsDir, builtFile }) {
+// The one decisions.md a run resolves against, read once: the folder above the task folder (`--tasks`), else the first
+// of the `--from` / `--reads` migration folder and the folder of the `--built` file that holds a decisions.md, else the
+// migration folder the output is written into (`--out`). Null when the run names none of them. Only `--plan` and
+// `--tasks` require it; any other mode resolves a status's D<N> when decisions.md is read and skips the check when it
+// is not. The `--from` / `--reads` / `--built` sources are read so a per-page `--verify` carries the user's directives,
+// which are checklist rows: without them it would report a page complete that never had its directive checked.
+export function planDecisionsFolder({ outFile, tasksDir, fromDir, readsDir, builtFile }) {
   if (tasksDir) return path.join(path.resolve(tasksDir), "..");
-  if (outFile) return nearestDecisionsFolder(path.dirname(path.resolve(outFile)));
   const candidates = [fromDir, readsDir, builtFile && path.dirname(builtFile)].filter(Boolean).map((d) => path.resolve(d));
-  return candidates.find(holdsDecisions) || null;
+  const named = candidates.find(holdsDecisions);
+  if (named) return named;
+  return outFile ? outputMigrationFolder(path.dirname(path.resolve(outFile))) : null;
 }
 const holdsDecisions = (dir) => fs.existsSync(path.join(dir, "decisions.md"));
-function nearestDecisionsFolder(start) {
-  for (let dir = start; ; dir = path.dirname(dir)) {
-    if (holdsDecisions(dir)) return dir;
-    if (path.dirname(dir) === dir) return start;
-  }
+// The migration folder an output is written into: the output's own folder, or the folder above it when the output
+// goes to the migration folder's `refs/` (`--spec --out <folder>/refs/spec.md`). Exactly that one step: a folder
+// further up is not this run's, and a decisions.md there belongs to something else.
+function outputMigrationFolder(dir) {
+  const parent = path.dirname(dir);
+  return !holdsDecisions(dir) && path.basename(dir) === REFS_DIR && holdsDecisions(parent) ? parent : dir;
 }
 // The task folder SKILL.md step 7 cuts into, beside decisions.md.
 const BUILD_TASKS_DIR = "build-tasks";

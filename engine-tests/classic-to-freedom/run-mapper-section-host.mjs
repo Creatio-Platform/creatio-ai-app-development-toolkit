@@ -9,9 +9,9 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { inheritedSectionActions, defineNameOf } from "../../skills/classic-to-freedom-migration/engine/migrate.mjs";
+import { inheritedSectionActions, defineNameOf, planDecisionsFolder } from "../../skills/classic-to-freedom-migration/engine/migrate.mjs";
 import { parseSchema } from "../../skills/classic-to-freedom-migration/engine/engine.mjs";
-import { checklistGroups, SECTION_KEY } from "../../skills/classic-to-freedom-migration/engine/designspec.mjs";
+import { checklistGroups, renderVerify, SECTION_KEY } from "../../skills/classic-to-freedom-migration/engine/designspec.mjs";
 import { LIST_DECISION_KIND } from "../../skills/classic-to-freedom-migration/engine/mapper.mjs";
 import { sectionRecordQuestion, PLAN_QUESTION_KINDS } from "../../skills/classic-to-freedom-migration/engine/plan-questions.mjs";
 import { buildTaskSet, syncTaskDir, readMergedTaskDir } from "../../skills/classic-to-freedom-migration/engine/tasks.mjs";
@@ -321,7 +321,7 @@ function runSectionVerdictChecks({ check, runMigration, runMigrate, checklistOpt
   // An index cut while the registration key still had page reads lists them first, ahead of the reads this plan asks.
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "section-verdict-"));
   try {
-    const stale = ["pageMeta", "pageBundle"].map((kind, i) => ({ kind, pageKey: SECTION_KEY,
+    const stale = ["pageMeta", "pageBundle", "businessRules"].map((kind, i) => ({ kind, pageKey: SECTION_KEY,
       file: path.posix.join(READS_DIR, `9${i}-${kind}-${SECTION_KEY}.json`) }));
     fs.mkdirSync(path.join(dir, READS_DIR), { recursive: true });
     fs.writeFileSync(path.join(dir, READS_DIR, READS_INDEX_FILE), JSON.stringify({ ...plan, reads: [...stale, ...plan.reads] }));
@@ -344,13 +344,22 @@ function runSectionVerdictChecks({ check, runMigration, runMigrate, checklistOpt
   const addOnly = { ...manifest({ planQuestions: answered }), schemas: [{ pkg: "AcmeMembership", body: cardBody(read, true) }] };
   const addResult = runMigration(addOnly);
   const addRow = cardRow(addResult, addOnly);
-  check("section verdict (card): a card that writes data as a new record is a person's check of edit only, naming the question and its answer",
-    () => !addRow.vk && /opens for edit from the section — a person's check: .*`data-on-open:main`, answered by D5\b.*not open it in add mode/.test(addRow.label),
+  check("section verdict (card): a card that writes data as a new record is a person's check that follows the answer, naming the question and its answer",
+    () => !addRow.vk && /opens for edit, and for add where the answer allows it, from the section — a person's check: .*`data-on-open:main`, answered by D5\b.*do not open it as a new record.*as that answer allows$/.test(addRow.label),
     () => addRow);
   const addPlan = readPlan(addResult, checklistOpts(addOnly));
   check("section verdict (card): that person's check asks for no on-stand read, so nothing waits on a file nobody may write",
     () => !addPlan.reads.some((x) => x.reachabilityKey === "sectionCard") && addPlan.reads.some((x) => x.reachabilityKey === "sectionRecord"),
     () => readTags(addPlan));
+  // `--verify` counts that row as one to confirm by hand, which the verdict never reads as a miss; the on-stand row
+  // with no read is a machine row, which it does.
+  const verifiedCard = (res, mm) => renderVerify(res, checklistOpts(mm), { pages: {}, reachability: {} }).rows
+    .find((x) => x.pageKey === SECTION_KEY && /from the section/.test(x.deliverable));
+  const addVerified = verifiedCard(addResult, addOnly);
+  const plainVerified = verifiedCard(base, m);
+  check("section verdict (card): `--verify` counts the person's check as a row to confirm by hand, and the on-stand card row as a machine row",
+    () => addVerified?.kind === "confirm" && plainVerified?.kind === "machine",
+    () => ({ addVerified, plainVerified }));
   const always = { ...manifest(), schemas: [{ pkg: "AcmeMembership", body: cardBody(read, false) }] };
   const alwaysRow = cardRow(runMigration(always), always);
   check("section verdict (card): a card that writes data every time it opens is a person's check, and an unanswered question says so",
@@ -374,5 +383,38 @@ function runSectionVerdictChecks({ check, runMigration, runMigrate, checklistOpt
     check("section verdict (--spec, anti-vacuity): the migration folder's decisions.md is the one read — without D1 there the answer does not resolve",
       () => unresolved.status !== 0 && /D1/.test(unresolved.text),
       () => ({ status: unresolved.status, text: unresolved.text.slice(0, 1200) }));
+    // A new migration folder inside a folder that holds a decisions.md is a run of its own: its plan reads none of
+    // the outer answers.
+    const outer = path.join(tmp, "outer");
+    fs.mkdirSync(path.join(outer, "inner"), { recursive: true });
+    fs.writeFileSync(path.join(outer, "decisions.md"), read("decisions.md"));
+    const nested = runMigrate(["-", "--plan", "--out", path.join(outer, "inner", "plan.md")], { input: JSON.stringify(m) });
+    check("section verdict (--plan): a plan written into a new folder does not take an outer folder's decisions.md — D1 stays unanswered",
+      () => nested.status === 2 && /D1/.test(`${nested.stdout || ""}${nested.stderr || ""}`),
+      () => ({ status: nested.status, text: `${nested.stdout || ""}${nested.stderr || ""}`.slice(0, 1200) }));
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+
+  // The order the sources are taken in: the task folder, then a named migration folder that holds a decisions.md,
+  // then the folder the output goes to.
+  const order = fs.mkdtempSync(path.join(os.tmpdir(), "section-decisions-order-"));
+  try {
+    const folder = (name, decisions) => {
+      const d = path.join(order, name);
+      fs.mkdirSync(path.join(d, "refs"), { recursive: true });
+      if (decisions) fs.writeFileSync(path.join(d, "decisions.md"), "# decisions\n");
+      return d;
+    };
+    const a = folder("a", true), b = folder("b", true), bare = folder("bare", false);
+    const spec = (d) => path.join(d, "refs", "spec.md");
+    const cases = [
+      ["a named folder holding decisions.md wins over the output's", planDecisionsFolder({ fromDir: a, outFile: spec(b) }), a],
+      ["a named folder without one gives way to the output's", planDecisionsFolder({ fromDir: bare, outFile: spec(b) }), b],
+      ["the task folder wins over both", planDecisionsFolder({ tasksDir: path.join(b, "build-tasks"), fromDir: a, outFile: spec(a) }), b],
+      ["an output outside `refs/` stays in its own folder", planDecisionsFolder({ outFile: path.join(bare, "refs", "x", "spec.md") }), path.join(bare, "refs", "x")],
+      ["`refs/` of a folder without decisions.md stays `refs/`", planDecisionsFolder({ outFile: spec(bare) }), path.join(bare, "refs")],
+    ];
+    for (const [what, got, want] of cases) {
+      check(`section verdict (decisions folder): ${what}`, () => got === path.resolve(want), () => ({ got, want }));
+    }
+  } finally { fs.rmSync(order, { recursive: true, force: true }); }
 }
