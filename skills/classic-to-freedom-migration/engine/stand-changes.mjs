@@ -31,7 +31,10 @@ const enc = (f) => encodeURI(String(f || "")).replaceAll("(", "%28").replaceAll(
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 // The decision slot that ends a line: `no decision`, or the decisions it cites (`D46`, `D46, D47`, `Adjustment 2`).
-const isDecisionSlot = (tail) => tail.toLowerCase() === "no decision" || /^(?:D\d{1,3}|Adjustment \d+)\b/i.test(tail);
+// A tail that is ONLY decision references (`D46`, `D46, D47`, `D46 and Adjustment 2`), or `no decision`: a tail with any
+// other word (`D46 page parameters`) describes the change and is no decision slot.
+const isDecisionSlot = (tail) => tail.toLowerCase() === "no decision"
+  || tail.split(/,|;|&| and /i).every((ref) => /^(?:D\d{1,3}|Adjustment \d+)$/i.test(ref.trim()));
 // One recorded line → `{ kind, what, decision, text }`. `decision` is the text after the line's last ` — ` when it
 // is a decision slot, else null: a decision named anywhere else in the line describes the change and approves
 // nothing. A line whose first word is not a known kind is kept as `other`, with its whole text, so a typo still
@@ -49,9 +52,18 @@ export function parseStandChange(value) {
 }
 // A `schema` line about a schema the run did not create: every one not marked `(new, …)`, so a line that leaves the
 // mark out is held to a decision like an `existing` one rather than passing unclassified.
-const markedNew = (c) => /\(\s?new\b/i.test(c.what);
-const markedExisting = (c) => /\(\s?existing\b/i.test(c.what);
-export const isExistingSchema = (c) => c.kind === "schema" && !markedNew(c);
+// The mark is read only from the parenthesised group right after the schema name (`<schema> (new, <package>)`), so
+// a `(new …)` in the description of the change cannot mark the schema new.
+function schemaMark(c) {
+  const space = c.what.indexOf(" ");
+  const after = space < 0 ? "" : c.what.slice(space + 1).trimStart();
+  if (!after.startsWith("(")) return null;
+  const close = after.indexOf(")");
+  const group = after.slice(1, close < 0 ? undefined : close).trim();
+  if (/^new\b/i.test(group)) return "new";
+  return /^existing\b/i.test(group) ? "existing" : null;
+}
+export const isExistingSchema = (c) => c.kind === "schema" && schemaMark(c) !== "new";
 // The mode an `import` line names in parentheses, or null.
 function importMode(c) {
   const open = c.what.indexOf("(");
@@ -111,7 +123,7 @@ const decisionCell = (c) => {
 };
 const changeCell = (c) => {
   if (c.kind === "import" && !importMode(c)) return `${cell(c.what)} — ⚠ mode not recorded`;
-  if (c.kind === "schema" && !markedNew(c) && !markedExisting(c)) return `${cell(c.what)} — ⚠ not marked new or existing, read as existing`;
+  if (c.kind === "schema" && !schemaMark(c)) return `${cell(c.what)} — ⚠ not marked new or existing, read as existing`;
   return cell(c.what);
 };
 // The result's section. Always present: a run that recorded nothing says so, and says what that does not prove.

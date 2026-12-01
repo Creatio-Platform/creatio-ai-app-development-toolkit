@@ -184,7 +184,8 @@ restart, a schema import, a schema or add-on written outside the plan's pages �
 `Stand change: <kind>: <what> — D<N>` line in `worklog.md` (`no decision` when no answer covers it; the kinds are
 `package`, `compile`, `restart`, `import`, `schema`, `add-on`); the builders write theirs as the
 `Stand change (row N):` marker of their notes. The result lists every one under **Stand and configuration changes**,
-and a `schema` line marked `existing` whose closing `D<N>` is not the user's own answer is a blocking verdict reason.
+and a `schema` line not marked `(new, …)` right after the schema name is read as existing: unless its closing `D<N>`
+is the user's own answer, it is a blocking verdict reason.
 
 The engine reads the LAST `Browser:` line: until it names one of `page-smoke` · `surface` · `none`,
 `--next` withholds and `--start` refuses every task that writes a page, and `--handoff` refuses the

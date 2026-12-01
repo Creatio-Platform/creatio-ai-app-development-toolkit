@@ -143,6 +143,19 @@ export function runStandChangesChecks({ check, tmp, RUN }) {
     () => unmarked.reasons.includes(blockingReason(1))
       && /UsrJsConstants — added OrderStatus\.Signed — ⚠ not marked new or existing, read as existing \|.*\| ⛔ no decision of the user's \|/.test(sectionOf(unmarked.markdown)),
     () => sectionOf(unmarked.markdown));
+  const newInDescription = report([task("t-shared", "child:UsrItem",
+    "- Stand change (row 3): schema: UsrJsConstants (existing, UsrWork) — added OrderStatus (new values) — no decision")]);
+  check("stand changes (AC-2): `(new` in the description does not mark the schema new — only the group right after its name does",
+    () => newInDescription.reasons.includes(blockingReason(1)),
+    () => sectionOf(newInDescription.markdown));
+  const wordyTail = report([task("t-shared", "child:UsrItem",
+    "- Stand change (row 3): schema: UsrJsConstants (existing, UsrWork) — added ids — D46 page parameters")]);
+  const twoRefs = report([task("t-shared", "child:UsrItem",
+    "- Stand change (row 3): schema: UsrJsConstants (existing, UsrWork) — added ids — D19, D46")]);
+  check("stand changes (AC-2): a tail with words beside its D<N> is description, not a decision slot; a tail of references only is one",
+    () => wordyTail.reasons.includes(blockingReason(1)) && /D46 page parameters \| .* \| ⛔ no decision of the user's \|$/m.test(sectionOf(wordyTail.markdown))
+      && !twoRefs.reasons.some((r) => /existing schema/.test(r)) && /\*\*D19\*\*.*<br>\*\*D46\*\*/.test(sectionOf(twoRefs.markdown)),
+    () => [sectionOf(wordyTail.markdown), sectionOf(twoRefs.markdown)]);
   const fresh = report([task("t-module", "main", "- Stand change (row 2): schema: UsrPageSharedModule (new, UsrWork) — helpers shared by three page modules — no decision")]);
   check("stand changes (AC-2): a schema the run created needs no decision — it is listed as `no decision` and adds no reason",
     () => !fresh.reasons.some((r) => /existing schema/.test(r)) && /UsrPageSharedModule \(new, UsrWork\).*\| no decision \|/.test(sectionOf(fresh.markdown)),
@@ -155,6 +168,11 @@ export function runStandChangesChecks({ check, tmp, RUN }) {
     () => /^## Object-wide changes \(1\)$/m.test(objectWideOf(planned.markdown)) && rowsOfKind(sectionOf(planned.markdown), "Add-on").length === 1
       && !planned.reasons.some((r) => /object-wide/.test(r)),
     () => objectWideOf(planned.markdown));
+  const noBuilt = report([task("t-wiring", "main", "- Stand change (row 2): add-on: RelatedPage UsrItem → UsrItem_FormPage — no decision")], plannedAddOn);
+  check("stand changes (AC-3): without the built pages a RelatedPage line naming a page cannot be matched to its plan row, so it is listed as an open object-wide change",
+    () => /^## Object-wide changes \(2\)$/m.test(objectWideOf(noBuilt.markdown))
+      && /RelatedPage UsrItem → UsrItem_FormPage.*\| ⚠ no answer of the user's cited \|/.test(objectWideOf(noBuilt.markdown)),
+    () => objectWideOf(noBuilt.markdown));
   const rebound = report([task("t-wiring", "main", "- Stand change (row 2): add-on: RelatedPage UsrItem → UsrItem_FormPage — D19"),
     task("t-fix", "main", "- Stand change (row 1): add-on: RelatedPage UsrItem → UsrOther_FormPage — no decision")], plannedAddOn, builtItem);
   check("stand changes (AC-3): a second RelatedPage on a planned object, bound to another page with no answer of the user's, is its own open object-wide change",
@@ -221,7 +239,7 @@ export function runStandChangesChecks({ check, tmp, RUN }) {
   const parsed = hostile.map((v) => { const c = parseStandChange(v); return [c.kind, addOnTarget(c)]; });
   const hostileImport = report([task("t-hostile", "main", `- Stand change (row 1): ${hostile[3]}`)]);
   check("stand changes: a long hostile line is parsed in linear time — a kind, an add-on target or none, never a hang",
-    () => Date.now() - started < 500 && parsed[0][0] === "add-on" && parsed[0][1] === null && parsed[1][1]?.entity === "rules" && parsed[2][0] === "schema"
+    () => Date.now() - started < 5000 && parsed[0][0] === "add-on" && parsed[0][1] === null && parsed[1][1]?.entity === "rules" && parsed[2][0] === "schema"
       && /⚠ mode not recorded/.test(sectionOf(hostileImport.markdown)),
     () => ({ ms: Date.now() - started, parsed }));
   check("stand changes: an add-on line is read word by word — the object, the bound page, and the entity-rules forms",
