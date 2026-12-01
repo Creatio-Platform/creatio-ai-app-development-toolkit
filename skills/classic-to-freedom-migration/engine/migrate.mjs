@@ -4352,16 +4352,26 @@ function splitDriftLines(set) {
 // one, so every mode that opens a task folder refuses on the same terms — one function, because two copies of a
 // refusal are two chances for one of them to soften.
 // The one decisions.md a run resolves against, read once: the folder above the task folder (`--tasks`), else the
-// migration folder the plan is written into (`--out`), else the first of the `--from` / `--reads` migration folder and
-// the folder of the `--built` file that holds a decisions.md. Null when the run names none of them. Only `--plan` and
-// `--tasks` require it; any other mode resolves a status's D<N> when decisions.md is read and skips the check when it
-// is not. The later sources are read so a per-page `--verify` carries the user's directives, which are checklist rows:
-// without them it would report a page complete that never had its directive checked.
+// migration folder the output is written into (`--out`), else the first of the `--from` / `--reads` migration folder
+// and the folder of the `--built` file that holds a decisions.md. Null when the run names none of them. Only `--plan`
+// and `--tasks` require it; any other mode resolves a status's D<N> when decisions.md is read and skips the check when
+// it is not. The later sources are read so a per-page `--verify` carries the user's directives, which are checklist
+// rows: without them it would report a page complete that never had its directive checked.
+// An `--out` file may sit below the migration folder (`--spec --out <folder>/refs/spec.md`), so the folder is the
+// nearest one at or above the output's own folder that holds a decisions.md. With none on the way up it is the
+// output's own folder, which is where `--plan` writes the plan of a migration folder that has no decisions yet.
 function planDecisionsFolder({ outFile, tasksDir, fromDir, readsDir, builtFile }) {
   if (tasksDir) return path.join(path.resolve(tasksDir), "..");
-  if (outFile) return path.dirname(path.resolve(outFile));
+  if (outFile) return nearestDecisionsFolder(path.dirname(path.resolve(outFile)));
   const candidates = [fromDir, readsDir, builtFile && path.dirname(builtFile)].filter(Boolean).map((d) => path.resolve(d));
-  return candidates.find((d) => fs.existsSync(path.join(d, "decisions.md"))) || null;
+  return candidates.find(holdsDecisions) || null;
+}
+const holdsDecisions = (dir) => fs.existsSync(path.join(dir, "decisions.md"));
+function nearestDecisionsFolder(start) {
+  for (let dir = start; ; dir = path.dirname(dir)) {
+    if (holdsDecisions(dir)) return dir;
+    if (path.dirname(dir) === dir) return start;
+  }
 }
 // The task folder SKILL.md step 7 cuts into, beside decisions.md.
 const BUILD_TASKS_DIR = "build-tasks";

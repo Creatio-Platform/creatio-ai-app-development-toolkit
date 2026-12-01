@@ -14,7 +14,7 @@
 // A literal `null` is none of the three and is a problem of its own (see `readJson`).
 import fs from "node:fs";
 import path from "node:path";
-import { READS_DIR, READS_INDEX_FILE, MODULES_DIR, moduleNameOf } from "./reads.mjs";
+import { READS_DIR, READS_INDEX_FILE, MODULES_DIR, moduleNameOf, isPageKey } from "./reads.mjs";
 import { GUID_RE } from "./conventions.mjs";
 
 export const BUILT_FILE = "built.json";
@@ -206,6 +206,8 @@ const READ_LABEL = {
 // `false` on one page file is PART of a denial; both files have to say it (see `resolveDenials`). The other
 // kinds have no `false` form.
 const PAGE_KINDS = new Set(["pageMeta", "pageBundle"]);
+// The reads `get-page` and the page-rules read answer for one page key.
+const PAGE_READ_KINDS = new Set([...PAGE_KINDS, "businessRules"]);
 
 // One entry per kind, keyed the same as `READ_LABEL`. No default arm: an unmapped kind has no entry and is
 // reported rather than dispatched.
@@ -437,10 +439,13 @@ export function assembleBuilt(dir, expect = null) {
     if (index) problems.push({ file: idxFile, what: "the read plan", index: true, why: "has no `reads` array — re-run `--reads <dir>`" });
     return { built: null, problems };
   }
-  problems.push(...staleIndexProblems(index, expect, idxFile));
+  // A page read on a key that is no page answers no row, so an index that still lists one neither holds the gate
+  // nor counts as a hand edit.
+  const reads = index.reads.filter((r) => !(PAGE_READ_KINDS.has(r?.kind) && !isPageKey(r.pageKey)));
+  problems.push(...staleIndexProblems({ ...index, reads }, expect, idxFile));
   const acc = newAccumulator(problems);
   const pages = acc.pages;
-  for (const r of index.reads) composeOneRead(dir, r, acc);
+  for (const r of reads) composeOneRead(dir, r, acc);
   for (const k of misCopiedKeys(acc)) delete pages[k];
   dropUnusableEntries(acc, pages);
   // After the sweep: a denial outlives what drops a half-read entry.

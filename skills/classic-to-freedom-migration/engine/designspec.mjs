@@ -29,7 +29,7 @@ import { LIST_GRID, LIST_FILTER_TYPE, SECRET_TYPE_LABELS, FEATURE_UNAVAILABLE, w
 import { conventionsPlanLines, bundleCustomNames, foreignNames, prefixesOf, NAME_KINDS, moduleAliases, handlerEntriesByRequest, moduleShape, MODULE_SCHEMA_NAME } from "./conventions.mjs";
 import { QUALITY_ROW_RULES, QUALITY_RULES, DEFAULT_QUALITY_THRESHOLDS, MODULE_BODY_RULES, runQualityOf, qualityRunKey, runModuleLint } from "./quality.mjs";
 import { render as renderDiagnosticsBlock, normalize as normalizeDiagnostics } from "./diagnostics.mjs"; // the `### Run diagnostics` block, one format for chat, worklog and plan
-import { PLAN_QUESTION_KINDS, SECTION_RECORD_CHOICES } from "./plan-questions.mjs";
+import { PLAN_QUESTION_KINDS, SECTION_RECORD_CHOICES, DATA_ON_OPEN_PREFIX } from "./plan-questions.mjs";
 import { DIRECTIVE_REQUIRES, DIRECTIVE_FILED, DIRECTIVE_JUDGED, directiveRowId, directiveCovers, RUN_SCOPE, userDecision, premiseId } from "./directives.mjs";
 import { isFiledGateRow } from "./split.mjs";
 import { processPagePlanLines, processPageRows, PROCESS_VK_RESOLVERS } from "./process-page.mjs";
@@ -2969,7 +2969,9 @@ function sectionRow(opts) {
 }
 // The section-host registration rows, on the `section` page key. Each is read off the stand after the build: the
 // section record (which pages it opens), the data binding that carries it, and the card it opens for add and edit.
-function sectionRegistrationRows(opts) {
+// A card that writes data when it opens is the exception: opening it as a new record changes the stand, which the
+// checks do not do on their own, so its row is a person's check that names the question and the answer behind it.
+function sectionRegistrationRows(opts, result) {
   const host = hostOf(opts);
   const { reused, others } = sectionRecordSplit(host);
   const keep = others.length ? `; ${others.map(recordOwner).join(", ")} keep their pages and their package` : "";
@@ -2984,9 +2986,23 @@ function sectionRegistrationRows(opts) {
       vk: onstand("sectionRecord", "read of the section record (SysModule: SectionSchemaUId, CardSchemaUId, Code)", "the section record does not open the planned pages") },
     { deliverableId: "section:binding", label: `The section record and its entity row travel in a data binding of \`${esc(opts.targetPackage || "?")}\`; no other package's binding is changed`,
       vk: onstand("sectionBinding", "read of the target package's data bindings that carry the section record", "the section record is not packaged, or another package's binding was changed") },
-    { deliverableId: "section:card", label: `\`${esc(host.formPage || "?")}\` opens for add and edit from the section`,
-      vk: onstand("sectionCard", "open the section, add a record and open an existing one", "the section opens another record page") },
+    sectionCardRow(host, result, onstand),
   ];
+}
+function sectionCardRow(host, result, onstand) {
+  const card = `\`${esc(host.formPage || "?")}\``;
+  const writes = dataWritingPages(result).find((p) => p.pageKey === "main")?.writes || [];
+  if (!writes.length) {
+    return { deliverableId: "section:card", label: `${card} opens for add and edit from the section`,
+      vk: onstand("sectionCard", "open the section, add a record and open an existing one", "the section opens another record page") };
+  }
+  const id = `${DATA_ON_OPEN_PREFIX}main`;
+  const answer = (result?.planQuestions?.questions || []).find((q) => q.id === id)?.answer;
+  const basis = `\`${id}\`${answer ? `, answered by ${esc(answer)}` : ", not answered yet"}`;
+  const label = writes.some((w) => !w.addModeOnly)
+    ? `${card} opens for add and edit from the section — a person's check: the card writes data every time it opens (${basis}), so the checks do not open it on the stand`
+    : `${card} opens for edit from the section — a person's check: the card writes data when it opens as a new record (${basis}), so the checks do not open it in add mode, and an existing record to open may not be on the stand`;
+  return { deliverableId: "section:card", label };
 }
 // List-page contents checklist rows (columns / quick filters / section actions). Returns the rows. Extracted for CC.
 // `result.miniPage` is gated on the SAME `isMain` flag the Form/List split already threads: D3 clears a sub-page's
@@ -4070,7 +4086,7 @@ export function checklistGroups(result, opts = {}) {
   groups.push(...rootSubPageGroups(result, isMain));
   if (isMain && isSectionHost(opts)) {
     if (reusesCard(opts)) keepOnlySectionHostGroups(groups, listConfirmOnMain, ctx);
-    groups.push(pageGroup(SECTION_KEY, "Section registration", sectionRegistrationRows(opts), ctx));
+    groups.push(pageGroup(SECTION_KEY, "Section registration", sectionRegistrationRows(opts, result), ctx));
   }
   // After the splice, so every page key of the tree is present for a directive's scope to name.
   if (isMain) spliceDirectiveRows(groups, result.directives, ctx);
