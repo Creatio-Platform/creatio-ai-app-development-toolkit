@@ -15,33 +15,32 @@
 # release manifests and the workflows that build and publish them. A change here needs a security
 # review (checklist in CONTRIBUTING.md) from the owner group below.
 #
-# PLACEHOLDER: `toolkit-security-reviewers` is not decided yet. Replace it with the real team (or a
-# list of people) before merging. The team must exist and have write access: GitHub silently skips
-# a CODEOWNERS line whose owner is invalid, and the default owner above would then apply instead.
-/skills/                    @Creatio-Platform/toolkit-security-reviewers
-/hooks/                     @Creatio-Platform/toolkit-security-reviewers
-/installer/                 @Creatio-Platform/toolkit-security-reviewers
-/modules/                   @Creatio-Platform/toolkit-security-reviewers
-/runtime/                   @Creatio-Platform/toolkit-security-reviewers
-/rules/                     @Creatio-Platform/toolkit-security-reviewers
-/context/                   @Creatio-Platform/toolkit-security-reviewers
-/runbooks/                  @Creatio-Platform/toolkit-security-reviewers
-/scripts/                   @Creatio-Platform/toolkit-security-reviewers
-/.github/workflows/         @Creatio-Platform/toolkit-security-reviewers
-/.github/plugin/            @Creatio-Platform/toolkit-security-reviewers
-/.github/dependabot.yml     @Creatio-Platform/toolkit-security-reviewers
-/.github/CODEOWNERS         @Creatio-Platform/toolkit-security-reviewers
-/.mcp.json                  @Creatio-Platform/toolkit-security-reviewers
-/.release-manifest.json     @Creatio-Platform/toolkit-security-reviewers
-/.version-bump.json         @Creatio-Platform/toolkit-security-reviewers
-/.agents/                   @Creatio-Platform/toolkit-security-reviewers
-/.claude/                   @Creatio-Platform/toolkit-security-reviewers
-/.claude-plugin/            @Creatio-Platform/toolkit-security-reviewers
-/.codex-plugin/             @Creatio-Platform/toolkit-security-reviewers
-/.cursor-plugin/            @Creatio-Platform/toolkit-security-reviewers
-/AGENTS.md                  @Creatio-Platform/toolkit-security-reviewers
-/CLAUDE.md                  @Creatio-Platform/toolkit-security-reviewers
-/SECURITY.md                @Creatio-Platform/toolkit-security-reviewers
+# Security reviewers: @Alexandr-Kravchuk and @tetiana-moshon. Either one can approve; the pull request
+# author cannot approve their own change, so the other one reviews it. Both need write access.
+/skills/                    @Alexandr-Kravchuk @tetiana-moshon
+/hooks/                     @Alexandr-Kravchuk @tetiana-moshon
+/installer/                 @Alexandr-Kravchuk @tetiana-moshon
+/modules/                   @Alexandr-Kravchuk @tetiana-moshon
+/runtime/                   @Alexandr-Kravchuk @tetiana-moshon
+/rules/                     @Alexandr-Kravchuk @tetiana-moshon
+/context/                   @Alexandr-Kravchuk @tetiana-moshon
+/runbooks/                  @Alexandr-Kravchuk @tetiana-moshon
+/scripts/                   @Alexandr-Kravchuk @tetiana-moshon
+/.github/workflows/         @Alexandr-Kravchuk @tetiana-moshon
+/.github/plugin/            @Alexandr-Kravchuk @tetiana-moshon
+/.github/dependabot.yml     @Alexandr-Kravchuk @tetiana-moshon
+/.github/CODEOWNERS         @Alexandr-Kravchuk @tetiana-moshon
+/.mcp.json                  @Alexandr-Kravchuk @tetiana-moshon
+/.release-manifest.json     @Alexandr-Kravchuk @tetiana-moshon
+/.version-bump.json         @Alexandr-Kravchuk @tetiana-moshon
+/.agents/                   @Alexandr-Kravchuk @tetiana-moshon
+/.claude/                   @Alexandr-Kravchuk @tetiana-moshon
+/.claude-plugin/            @Alexandr-Kravchuk @tetiana-moshon
+/.codex-plugin/             @Alexandr-Kravchuk @tetiana-moshon
+/.cursor-plugin/            @Alexandr-Kravchuk @tetiana-moshon
+/AGENTS.md                  @Alexandr-Kravchuk @tetiana-moshon
+/CLAUDE.md                  @Alexandr-Kravchuk @tetiana-moshon
+/SECURITY.md                @Alexandr-Kravchuk @tetiana-moshon
 
 # --- Dependency lock files ----------------------------------------------------------------------
 # Dev-only tooling that is never shipped (see .release-manifest.json), so the default owners review
