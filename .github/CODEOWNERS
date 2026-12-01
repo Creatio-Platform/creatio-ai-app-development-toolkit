@@ -13,7 +13,7 @@
 # Everything below is delivered to developer machines and steers what a coding agent reads, runs or
 # sends over the network: skill and rule text, hooks, MCP server definitions, the installer, the
 # release manifests and the workflows that build and publish them. A change here needs a security
-# review (checklist in CONTRIBUTING.md) from the owner group below.
+# review (checklist in CONTRIBUTING.md) from the security reviewers named below.
 #
 # Security reviewers: @Alexandr-Kravchuk and @tetiana-moshon. Either one can approve; the pull request
 # author cannot approve their own change, so the other one reviews it. Both need write access.

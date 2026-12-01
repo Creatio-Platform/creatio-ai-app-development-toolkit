@@ -34,12 +34,12 @@ By submitting a pull request you agree that your contribution is licensed under 
 
 This repository is public and its content runs on developers' machines: skills and rules steer what a coding agent reads, runs and sends, hooks and the installer execute code, and the workflows build and publish the release. A pull request that touches one of the paths below therefore needs a security review before merge, on top of the normal review.
 
-**Security-sensitive paths:** `skills/`, `hooks/`, `installer/`, `modules/`, `runtime/`, `rules/`, `context/`, `runbooks/`, `scripts/`, `.github/workflows/`, `.github/plugin/`, `.github/dependabot.yml`, `.mcp.json`, `.release-manifest.json`, `.version-bump.json`, the plugin manifests (`.agents/`, `.claude/`, `.claude-plugin/`, `.codex-plugin/`, `.cursor-plugin/`), `AGENTS.md`, `CLAUDE.md`, `SECURITY.md` and `.github/CODEOWNERS`. [`.github/CODEOWNERS`](.github/CODEOWNERS) maps them to the security reviewers, so GitHub requests their review on such a pull request. This process requires their approval in every case; GitHub blocks the merge on it only while the branch ruleset has code-owner review turned on.
+**Security-sensitive paths:** the entries in the security section of [`.github/CODEOWNERS`](.github/CODEOWNERS), which is the single list of these paths and of their security reviewers. GitHub requests their review on a pull request that touches one of them. This process requires their approval in every case; GitHub blocks the merge on it only while the branch ruleset has code-owner review turned on.
 
 How it works:
 
 1. Fill in the security checklist in the pull request template. Tick an item only when you checked it; write `n/a` and a reason when it does not apply.
-2. A security reviewer who is not the pull request author approves the change. If the author is the only available security reviewer, ask another member of the owner group.
+2. A security reviewer who is not the pull request author approves the change. If the author is one of the listed security reviewers, the other one approves. If neither is available, a maintainer adds another person to the security section of `.github/CODEOWNERS` in a pull request that the remaining owner approves, rather than bypassing the review.
 3. A new push after the approval needs a new approval.
 4. Dependency updates in `package.json` and `package-lock.json` go to the default owners, not the security reviewers. Updates to GitHub Actions touch `.github/workflows/` and need the security review.
 

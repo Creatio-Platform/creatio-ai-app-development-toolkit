@@ -8,10 +8,9 @@
 
 ## Security checklist
 
-Required when the change touches a security-sensitive path (see "Security Review" in
-[CONTRIBUTING.md](../CONTRIBUTING.md)): `skills/`, `hooks/`, `installer/`, `modules/`, `runtime/`,
-`rules/`, `context/`, `runbooks/`, `scripts/`, `.github/`, `.mcp.json`, manifests, `AGENTS.md`,
-`CLAUDE.md`. Otherwise write `n/a`. For each item, tick it or write `n/a` with a reason.
+Required when the change touches a security-sensitive path: the security section of
+[CODEOWNERS](CODEOWNERS) lists them, and "Security Review" in [CONTRIBUTING.md](../CONTRIBUTING.md)
+explains the process. Otherwise write `n/a`. For each item, tick it or write `n/a` with a reason.
 
 - [ ] **Secrets:** no tokens, keys, passwords or connection strings, including in examples, fixtures, tests and docs.
 - [ ] **Internal data:** no internal hostnames, URLs, tenant or customer names, ticket links, personal names or e-mail addresses.
