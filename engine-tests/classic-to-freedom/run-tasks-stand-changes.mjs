@@ -61,18 +61,15 @@ const RERUN_TASKS = [
     "- Stand change (row 1): restart: stand — no decision",
   ].join("\n")),
 ];
-const sectionOf = (md) => {
-  const at = md.indexOf("## Stand and configuration changes");
+// The body of one `## <heading>` section of the result, empty when the result has none.
+const sectionAt = (md, heading) => {
+  const at = md.indexOf(`## ${heading}`);
   if (at < 0) return "";
   const end = md.indexOf("\n## ", at + 3);
   return md.slice(at, end < 0 ? undefined : end);
 };
-const objectWideOf = (md) => {
-  const at = md.indexOf("## Object-wide changes");
-  if (at < 0) return "";
-  const end = md.indexOf("\n## ", at + 3);
-  return md.slice(at, end < 0 ? undefined : end);
-};
+const sectionOf = (md) => sectionAt(md, "Stand and configuration changes");
+const objectWideOf = (md) => sectionAt(md, "Object-wide changes");
 const rowsOfKind = (section, kind) => section.split("\n").filter((l) => new RegExp(String.raw`^\| \d+ \| ${kind} \|`).test(l));
 
 export function runStandChangesChecks({ check, tmp, RUN }) {

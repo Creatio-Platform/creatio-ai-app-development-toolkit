@@ -13,17 +13,19 @@ import { notesMarker, notesMarkers, worklogFieldValues } from "./tasks.mjs";
 
 export const STAND_CHANGE_MARKER = notesMarker("Stand change");
 export const STAND_CHANGE_FIELD = "Stand change:";
-// Kind → the label the result prints, in the order the result lists them.
-export const STAND_CHANGE_KINDS = new Map([
-  ["package", "Package install or update"],
-  ["compile", "Compile"],
-  ["restart", "Restart"],
-  ["import", "Schema import"],
-  ["schema", "Schema outside the plan's pages"],
-  ["add-on", "Add-on"],
+// Kind → the label the result prints and the words it counts it with, in the order the result lists them.
+const KINDS = new Map([
+  ["package", { label: "Package install or update", one: "package install or update", many: "package installs or updates" }],
+  ["compile", { label: "Compile", one: "compile", many: "compiles" }],
+  ["restart", { label: "Restart", one: "restart", many: "restarts" }],
+  ["import", { label: "Schema import", one: "schema import", many: "schema imports" }],
+  ["schema", { label: "Schema outside the plan's pages", one: "schema outside the plan's pages", many: "schemas outside the plan's pages" }],
+  ["add-on", { label: "Add-on", one: "add-on", many: "add-ons" }],
+  ["other", { label: "Other — kind not recognised", one: "other line", many: "other lines" }],
 ]);
 const OTHER = "other";
-const KIND_ORDER = [...STAND_CHANGE_KINDS.keys(), OTHER];
+export const STAND_CHANGE_KINDS = [...KINDS.keys()].filter((k) => k !== OTHER);
+const KIND_RANK = new Map([...KINDS.keys()].map((k, i) => [k, i]));
 const cell = (s) => esc(String(s ?? ""));
 const enc = (f) => encodeURI(String(f || "")).replaceAll("(", "%28").replaceAll(")", "%29");
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -33,56 +35,51 @@ const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 export function parseStandChange(value) {
   const text = String(value || "").replaceAll("**", "").trim();
   const m = /^([a-z-]+)\s*:\s*(.*)$/i.exec(text);
-  const kind = m && STAND_CHANGE_KINDS.has(m[1].toLowerCase()) ? m[1].toLowerCase() : OTHER;
+  const kind = m && STAND_CHANGE_KINDS.includes(m[1].toLowerCase()) ? m[1].toLowerCase() : OTHER;
   return { kind, what: kind === OTHER ? text : m[2].trim(), text };
 }
 // A `schema` line about a schema the run did not create.
 export const isExistingSchema = (c) => c.kind === "schema" && /\(\s*existing\b/i.test(c.what);
 // The mode an `import` line names in parentheses, or null.
 const importMode = (c) => /\(([^)]+)\)/.exec(c.what)?.[1].trim() || null;
+// The object-wide kinds an add-on line maps to, as `--verify` names them.
+export const ADD_ON_RELATED_PAGE = "related-page";
+export const ADD_ON_ENTITY_RULES = "entity-rules";
 // The object an `add-on` line names, and which kind of object-wide change it is.
 export function addOnTarget(c) {
   if (c.kind !== "add-on") return null;
   const rp = /^RelatedPage\s+`?([\w.]+)`?/i.exec(c.what);
-  if (rp) return { kind: "related-page", entity: rp[1] };
+  if (rp) return { kind: ADD_ON_RELATED_PAGE, entity: rp[1] };
   const er = /^entity\s+(?:business\s+)?rules?\s+(?:on\s+)?`?([\w.]+)`?/i.exec(c.what);
-  return er ? { kind: "entity-rules", entity: er[1] } : null;
+  return er ? { kind: ADD_ON_ENTITY_RULES, entity: er[1] } : null;
 }
 
-// Every recorded change: the worklog's lines first, then each task's notes in task order.
-export function readStandChanges(tasks, worklog = "") {
+// Every recorded change: the worklog's lines first, then each task's notes in task order. `recordedRefs(text)`
+// returns the decisions a text cites that `decisions.md` records; each change carries them as `refs`.
+export function readStandChanges(tasks, worklog = "", recordedRefs = () => []) {
   return [
     ...worklogFieldValues(worklog, STAND_CHANGE_FIELD).map((v) => ({ ...parseStandChange(v), where: "`worklog.md`" })),
     ...(tasks || []).flatMap((t) => [...notesMarkers(t.notes, STAND_CHANGE_MARKER)].flatMap(([n, values]) => values.map((v) => ({
       ...parseStandChange(v), task: t, n, where: `[${cell(t.group || t.id)}](${enc(t.file)}), row ${n}` })))),
-  ];
+  ].map((c) => ({ ...c, refs: recordedRefs(c.text) }));
 }
+// The writes to a schema the run did not create that cite no recorded decision.
+const undecidedExisting = (changes) => changes.filter((c) => isExistingSchema(c) && !c.refs.length);
 
 // The blocking verdict reason: a write to a schema the run did not create stands only on a recorded decision.
-// `decisionOf(text)` returns the decisions the text cites that `decisions.md` records.
-export function standChangeReasons(changes, decisionOf) {
-  const open = changes.filter((c) => isExistingSchema(c) && !decisionOf(c.text).length);
+export function standChangeReasons(changes) {
+  const open = undecidedExisting(changes);
   return open.length ? [`${plural(open.length, "write")} to an existing schema the run did not create, without a recorded decision`
     + " — see Stand and configuration changes"] : [];
 }
 
-const KIND_COUNT_LABEL = {
-  package: ["package install or update", "package installs or updates"], compile: ["compile", "compiles"],
-  restart: ["restart", "restarts"], import: ["schema import", "schema imports"],
-  schema: ["schema outside the plan's pages", "schemas outside the plan's pages"], "add-on": ["add-on", "add-ons"],
-  [OTHER]: ["other line", "other lines"],
-};
-const decisionCell = (c, refs) => {
-  if (refs.length) return refs.map((d) => `**${cell(d.ref)}** — ${cell(d.title)}`).join("<br>");
+const decisionCell = (c) => {
+  if (c.refs.length) return c.refs.map((d) => `**${cell(d.ref)}** — ${cell(d.title)}`).join("<br>");
   return isExistingSchema(c) ? "⛔ no decision" : "no decision";
 };
-const changeCell = (c) => {
-  const what = cell(c.what);
-  if (c.kind === "import" && !importMode(c)) return `${what} — ⚠ mode not recorded`;
-  return what;
-};
+const changeCell = (c) => (c.kind === "import" && !importMode(c) ? `${cell(c.what)} — ⚠ mode not recorded` : cell(c.what));
 // The result's section. Always present: a run that recorded nothing says so, and says what that does not prove.
-export function standChangesSection(changes, decisionOf, { unread = null } = {}) {
+export function standChangesSection(changes, { unread = null } = {}) {
   const L = ["", `## Stand and configuration changes (${changes.length})`, "",
     "Every package install or update, compile, restart and schema import of this run, and every schema or add-on it"
       + " wrote outside the pages the plan builds, as the task notes (`Stand change (row N):`) and `worklog.md`"
@@ -92,15 +89,15 @@ export function standChangesSection(changes, decisionOf, { unread = null } = {})
     L.push("", unread ? "No task note records a change." : "No task note and no `worklog.md` line records a change.");
     return L;
   }
-  const sorted = [...changes].sort((a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind));
-  const counts = KIND_ORDER.map((k) => [k, sorted.filter((c) => c.kind === k).length]).filter(([, n]) => n)
-    .map(([k, n]) => plural(n, ...KIND_COUNT_LABEL[k]));
-  const blocked = sorted.filter((c) => isExistingSchema(c) && !decisionOf(c.text).length).length;
+  const sorted = [...changes].sort((a, b) => KIND_RANK.get(a.kind) - KIND_RANK.get(b.kind));
+  const tally = new Map();
+  for (const c of sorted) tally.set(c.kind, (tally.get(c.kind) || 0) + 1);
+  const counts = [...tally].map(([k, n]) => plural(n, KINDS.get(k).one, KINDS.get(k).many));
+  const blocked = undecidedExisting(changes).length;
   L.push("", counts.join(" · ") + ".");
   if (blocked) L.push("", `**${plural(blocked, "write")} to an existing schema the run did not create, with no recorded decision** — a page`
     + " or process of the customer's that uses it changes too. Ask the user, record the answer, or undo the write.");
   L.push("", "| # | Kind | Change | Recorded in | Decision |", "| --- | --- | --- | --- | --- |");
-  sorted.forEach((c, i) => L.push(`| ${i + 1} | ${STAND_CHANGE_KINDS.get(c.kind) || "Other — kind not recognised"} | ${changeCell(c)}`
-    + ` | ${c.where} | ${decisionCell(c, decisionOf(c.text))} |`));
+  sorted.forEach((c, i) => L.push(`| ${i + 1} | ${KINDS.get(c.kind).label} | ${changeCell(c)} | ${c.where} | ${decisionCell(c)} |`));
   return L;
 }

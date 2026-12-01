@@ -28,7 +28,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { esc, planGaps, dataWritingPages, pageTitleOf, adjustmentsSection } from "./designspec.mjs";
-import { readStandChanges, standChangeReasons, standChangesSection, addOnTarget } from "./stand-changes.mjs";
+import { readStandChanges, standChangeReasons, standChangesSection, addOnTarget, ADD_ON_ENTITY_RULES } from "./stand-changes.mjs";
 import { readDecisionLog, orchestratorDecisions, DECISION_HEADING, headingTitle, questionsAfterApproval, PLAN_QUESTION_BUILD_ONLY, approvedObjectWide, userAnswerIds } from "./directives.mjs";
 import { unreadableLedger, notBuiltOpenItems, assertedBoundaryRows, statusMark, ARTIFACT_REFS, notesMarker, notesMarkers, writesPage, readWorklogBrowserAnswer, browserAnswerOf,
   worklogFieldValues, addModeChecks, keptCounters, STAND_DATA_FIELD, STAND_DATA_MARKER,
@@ -818,7 +818,7 @@ function objectWideItems(verifyRes, tasks, decisions, records, standChanges = []
 // line per object and kind, so a wiring task that re-reads a planned add-on adds nothing.
 function recordedAddOnItems(ow, standChanges, decisions, userIds) {
   const listed = new Set([...(ow.rows || []).map((it) => `${it.kind} ${it.entity}`),
-    ...(ow.unplanned || []).map((u) => `entity-rules ${u.entity}`)]);
+    ...(ow.unplanned || []).map((u) => `${ADD_ON_ENTITY_RULES} ${u.entity}`)]);
   const items = [];
   for (const c of standChanges) {
     const target = addOnTarget(c);
@@ -826,7 +826,7 @@ function recordedAddOnItems(ow, standChanges, decisions, userIds) {
     if (!target || listed.has(key)) continue;
     listed.add(key);
     items.push({ pageKey: c.task?.pageKey || "run", change: `${cell(c.what)} (${c.where})`, status: "written by a task, not in the plan",
-      ...approvalOf(citedUserAnswers(c.text, decisions, userIds), decisions, { fallback: "⚠ no answer of the user's cited", open: true }) });
+      ...approvalOf(c.refs.map((d) => d.ref).filter((id) => userIds.has(id)), decisions, { fallback: "⚠ no answer of the user's cited", open: true }) });
   }
   return items;
 }
@@ -1255,9 +1255,9 @@ export function renderFinalReport({ result, verifyRes, set, dir, built = null, r
   const { records: decisionRecords, withoutYou, afterApproval, missed: missedPlanQuestions } = decisionLogSections(dir,
     (result?.planQuestions?.questions || []).map((q) => q.answer).filter(Boolean));
   const answerRead = dir ? readWorklogBrowserAnswer(dir) : { line: null, unread: null };
-  const standChanges = readStandChanges(tasks, answerRead.text);
-  const decisionOf = (text) => decisionRefs(text, decisions).resolved;
-  reasons.push(...standChangeReasons(standChanges, decisionOf));
+  const worklogRead = dir ? answerRead : { unread: "no task folder was given" };
+  const standChanges = readStandChanges(tasks, answerRead.text, (text) => decisionRefs(text, decisions).resolved);
+  reasons.push(...standChangeReasons(standChanges));
   const objectWide = objectWideItems(verifyRes, tasks, decisions, decisionRecords, standChanges);
   const objectWideOpen = objectWide.filter((it) => it.open).length;
   if (objectWideOpen) reasons.push(`${plural(objectWideOpen, "object-wide change")} without a recorded decision — see Object-wide changes`);
@@ -1281,7 +1281,7 @@ export function renderFinalReport({ result, verifyRes, set, dir, built = null, r
   const machineOpen = openMachineSection(verifyRes?.rows, pageName);
   const carryOver = carryOverSection(postponedRows, pageName);
   const browser = browserSection(exercise, pageName, browserAnswer);
-  const standData = standDataSection(result, tasks, dir ? answerRead : { unread: "no task folder was given" }, pageName);
+  const standData = standDataSection(result, tasks, worklogRead, pageName);
   let sec = 3;
   const declined = declinedRows(tasks, decisions);
   const md = [
@@ -1301,7 +1301,7 @@ export function renderFinalReport({ result, verifyRes, set, dir, built = null, r
     ...(afterApproval.length ? ["", ...afterApproval] : []),
     ...(browser.length ? ["", ...browser] : []),
     ...(standData.length ? ["", ...standData] : []),
-    ...standChangesSection(standChanges, decisionOf, { unread: dir ? answerRead.unread : "no task folder was given" }),
+    ...standChangesSection(standChanges, { unread: worklogRead.unread }),
     ...(machineOpen.length ? ["", ...machineOpen] : []),
     "", ...tasksSection(tasks, perTask, pageName, machineOpen.length ? ++sec : sec),
     "", ...detailsSection(tasks, perTask, pageName, sec + 1),
