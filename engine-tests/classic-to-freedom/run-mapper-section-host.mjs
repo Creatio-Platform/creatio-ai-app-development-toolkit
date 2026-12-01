@@ -339,7 +339,7 @@ function runSectionVerdictChecks({ check, runMigration, runMigrate, checklistOpt
     .filter((g) => g.pageKey === SECTION_KEY).flatMap((g) => g.rows).find((x) => x.deliverableId === "section:card");
   const plain = cardRow(base, m);
   check("section verdict (card): a card that writes nothing when it opens is read on the stand for add and edit",
-    () => plain.vk?.evidence === "sectionCard" && /opens for add and edit from the section$/.test(plain.label), () => plain);
+    () => plain.vk?.evidence === "sectionCard" && plain.label.endsWith("opens for add and edit from the section"), () => plain);
   const answered = [{ id: `section-record:${RECORD_ID}`, answer: "D1", choice: "new" }, { id: "data-on-open:main", answer: "D5" }];
   const addOnly = { ...manifest({ planQuestions: answered }), schemas: [{ pkg: "AcmeMembership", body: cardBody(read, true) }] };
   const addResult = runMigration(addOnly);

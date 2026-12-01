@@ -3002,7 +3002,8 @@ function sectionCardRow(host, result) {
   }
   const { id } = dataOnOpenQuestion(root);
   const answer = (result?.planQuestions?.questions || []).find((q) => q.id === id)?.answer;
-  const basis = `\`${id}\`${answer ? `, answered by ${esc(answer)}` : ", not answered yet"}`;
+  const answered = answer ? ", answered by " + esc(answer) : ", not answered yet";
+  const basis = `\`${id}\`${answered}`;
   const always = root.writes.some((w) => !w.addModeOnly);
   const [opens, when, notOpened] = always
     ? ["add and edit", "every time it opens", "on the stand"]
