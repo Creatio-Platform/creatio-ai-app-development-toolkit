@@ -346,19 +346,21 @@ function mayCover(f, ex) {
   return missing <= (1 - MIN_EXPORT_COVERAGE) * size;
 }
 
-// Functions of one module that do what an export of a shared module does: `{ copy, original, coverage }`, the copy
-// `{ module, fnName, line }` and the original `{ module, name, line }`, one per copy (the export it covers most).
-// `modules` are `{ name, functions: [{ name, fn, line }], exports: [{ name, fn, line }] }`; `isShared(name)` says
-// which modules hold the exports to compare against, `skip(module, fnName)` which functions are already reported. A
-// function that calls the export uses it, so it is no copy.
+// Functions of a module that is not shared that do what an export of a shared module does: `{ copy, original,
+// coverage }`, the copy `{ module, fnName, line }` and the original `{ module, name, line }`, one per copy (the export
+// it covers most). `modules` are `{ name, functions: [{ name, fn, line, nested }], exports: [{ name, fn, line }] }`;
+// `isShared(name)` says which modules hold the exports to compare against, `skip(module, fnName)` which functions
+// are already reported. A function that calls the export uses it, so it is no copy. A function nested in another is
+// compared as part of the function it is in, never on its own, so one copy is one finding. Two shared modules are
+// not compared with each other: neither is the one to call.
 export function reimplementedExports(modules, isShared, skip = () => false) {
   const patterns = modules.filter((m) => isShared(m.name)).flatMap((m) => m.exports.filter((ex) => ex.fn)
     .map((ex) => ({ module: m.name, name: ex.name, line: lineOf(ex.fn), ...exportPattern(ex.fn) }))
     .filter((ex) => ex.pattern));
   const out = [];
-  for (const m of modules) {
+  for (const m of modules.filter((x) => !isShared(x.name))) {
     for (const f of m.functions) {
-      if (skip(m.name, f.name)) continue;
+      if (f.nested || skip(m.name, f.name)) continue;
       const facts = stepFacts(f.fn);
       let best = null;
       for (const ex of patterns) {
@@ -377,26 +379,22 @@ export function reimplementedExports(modules, isShared, skip = () => false) {
 
 const inside = (inner, outer) => inner.start >= outer.start && inner.end <= outer.end;
 
-// Groups of two or more functions of one module that each hold the same block: every distinct step of the smaller
-// one (at least MIN_BLOCK_STEPS, in any order: a filter built before or after the model is created is one block) is
-// a step of the other. A function nested in another, or one that calls the other, is not a repeat of it. Each group
-// is its members `{ fnName, line }` in line order; the groups in the order of their first member.
+// Groups of two or more functions of one module that each hold the same block. A group is built around its smallest
+// function, the block: every other member holds every distinct step of it (at least MIN_BLOCK_STEPS, in any order: a
+// filter built before or after the model is created is one block), so all members share that one block, never only a
+// chain of pairs. A function nested in another, or one that calls the other, is not a repeat of it. Each group is
+// its members `{ fnName, line }` in line order; the groups in the order of their first member.
 export function repeatedBlocks(functions) {
-  const items = functions.map((f) => ({ f, set: stepFacts(f.fn).set })).filter((x) => x.set.size >= MIN_BLOCK_STEPS);
-  const parent = items.map((_, i) => i);
-  const root = (i) => (parent[i] === i ? i : (parent[i] = root(parent[i])));
-  for (let i = 0; i < items.length; i++) {
-    for (let j = i + 1; j < items.length; j++) {
-      if (root(i) !== root(j) && sameBlock(items[i], items[j])) parent[root(i)] = root(j);
-    }
+  const items = functions.map((f) => ({ f, set: stepFacts(f.fn).set })).filter((x) => x.set.size >= MIN_BLOCK_STEPS)
+    .sort((a, b) => a.set.size - b.set.size || a.f.line - b.f.line);
+  const groups = [];
+  for (const item of items) {
+    const group = groups.find((g) => sameBlock(g[0], item));
+    if (group) group.push(item);
+    else groups.push([item]);
   }
-  const groups = new Map();
-  items.forEach((x, i) => {
-    if (!groups.has(root(i))) groups.set(root(i), []);
-    groups.get(root(i)).push({ fnName: x.f.name, line: x.f.line });
-  });
-  return [...groups.values()].filter((g) => g.length > 1)
-    .map((g) => g.sort((a, b) => a.line - b.line))
+  return groups.filter((g) => g.length > 1)
+    .map((g) => g.map((x) => ({ fnName: x.f.name, line: x.f.line })).sort((a, b) => a.line - b.line))
     .sort((a, b) => a[0].line - b[0].line);
 }
 
