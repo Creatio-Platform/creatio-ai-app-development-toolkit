@@ -29,7 +29,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { esc, planGaps, dataWritingPages, pageTitleOf, adjustmentsSection } from "./designspec.mjs";
 import { readDecisionLog, orchestratorDecisions, DECISION_HEADING, headingTitle, questionsAfterApproval, PLAN_QUESTION_BUILD_ONLY, approvedObjectWide, userAnswerIds } from "./directives.mjs";
-import { unreadableLedger, notBuiltOpenItems, CHECK_MARKER, verifierGapLines, assertedBoundaryRows, statusMark, ARTIFACT_REFS, notesMarker, notesMarkers, writesPage, readWorklogBrowserAnswer, browserAnswerOf,
+import { unreadableLedger, notBuiltOpenItems, CHECK_MARKER, verifierGapLines, verifierGapHolds, assertedBoundaryRows, statusMark, ARTIFACT_REFS, notesMarker, notesMarkers, writesPage, readWorklogBrowserAnswer, browserAnswerOf,
   worklogFieldValues, addModeChecks, keptCounters, STAND_DATA_FIELD, STAND_DATA_MARKER,
   S_DONE, S_NOT_APPLICABLE, S_WONT_DO, S_POSTPONED, S_PARTIAL, S_IN_PROGRESS, S_TODO, S_BLOCKED, REFUSED_UNREADABLE,
   O_BUILT, O_NOT_BUILT, O_NOT_APPLICABLE, O_WONT_DO, O_POSTPONED } from "./tasks.mjs";
@@ -569,7 +569,7 @@ function verifierGapMarkers(tasks, vidx) {
       const key = taskRowKey(t, row);
       const v = vidx.byKey.get(key);
       if (v?.outcome === "missing") ignored.push({ task: t, n, why: "❌ MISSING row" });
-      else if (!isUnconfirmedMachine(v)) ignored.push({ task: t, n, why: "not a ⚠ row the engine checks" });
+      else if (!verifierGapHolds(v)) ignored.push({ task: t, n, why: "not a ⚠ row the engine checks" });
       else if (check === undefined) ignored.push({ task: t, n, why: "no `Check on stand (row N)` line" });
       else if (!honoured.has(key)) honoured.set(key, { gap, check });
     }

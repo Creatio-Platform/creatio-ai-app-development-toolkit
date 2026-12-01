@@ -3270,9 +3270,11 @@ function markedVerifierGaps(tasks) {
   }
   return out;
 }
-// The marker holds only on a ⚠ row the engine checks: an unconfirmed machine row, never a ❌ MISSING one and never a
-// record only a judge closes.
-const isUnconfirmedMachineRow = (v) => v?.outcome === "unverified" && v.owner !== "verifier" && !v.unjudgedRecord;
+// A `Verifier gap` line holds only on a ⚠ row the engine checks: an unconfirmed machine row (a verify row's `kind`, when
+// it carries one), never a ❌ MISSING one and never a record only a judge closes. The repair rounds and the result
+// report both ask this.
+export const verifierGapHolds = (v) => v?.outcome === "unverified" && (v.kind ?? "machine") === "machine"
+  && v.owner !== "verifier" && !v.unjudgedRecord;
 // The open rows of each page with the decision-settled rows (`boundaries`), the rows unchanged since the round that
 // closed them (`disputed` / `stalled`) and the ⚠ rows a person checks (`personChecks`) taken out; what is left is
 // `gated`, the rows a round may be opened for.
@@ -3292,7 +3294,7 @@ function holdBackRows(tasks, existing, residual, verifyPages, samples) {
       const hit = settled.get(key);
       if (hit) { boundaries.push({ pageKey, row, task: hit.task, reason: hit.row.outcomeReason }); continue; }
       const seen = verifiedRows.get(coverKey(row.deliverable));
-      const gap = isUnconfirmedMachineRow(seen) ? marked.get(gapKey(pageKey, row.deliverable)) : null;
+      const gap = verifierGapHolds(seen) ? marked.get(gapKey(pageKey, row.deliverable)) : null;
       if (gap) { personChecks.push({ pageKey, row, task: gap.task, check: gap.check }); continue; }
       const same = unchangedSinceLastRound(last, key, row, seen, files, pageMovedSince);
       if (same) { (same.hold === "disputed" ? disputed : stalled).push({ pageKey, row, task: same.task }); continue; }
@@ -4782,16 +4784,24 @@ export const PORTED_MARKER = notesMarker("Ported as");
 const GRID_FOR_MARKER = /^[\s*>-]*Grid for[\s*]+`?([A-Za-z_$][\w$]*)`?[\s*]*:[\s*]*`?([A-Za-z_$][\w$]*)`?/i;
 // Every `Grid for` record of the folder: page key -> Classic detail -> built grid. The LATEST record for a detail is
 // the one read: the last line in a task, and a later repair round's over an earlier task's.
+// A record is filed under every page the task's rows belong to: a whole-run task carries rows of several pages under
+// a task page key that is no page.
 export function builtGridNames(set) {
   const found = new Map();
   for (const t of set?.tasks || []) {
-    if (t.unread || !t.pageKey) continue;
-    const round = Number(t.repairRound) || 0;
-    if (!found.has(t.pageKey)) found.set(t.pageKey, new Map());
-    const page = found.get(t.pageKey);
+    if (t.unread) continue;
+    const records = [];
     for (const line of String(t.notes || "").split(/\r?\n/)) {
       const m = GRID_FOR_MARKER.exec(line);
-      if (m && !(page.get(m[1])?.round > round)) page.set(m[1], { grid: m[2], round });
+      if (m) records.push(m);
+    }
+    if (!records.length) continue;
+    const round = Number(t.repairRound) || 0;
+    const pages = new Set([t.pageKey, ...(t.rows || []).map((r) => rowPageOf(t, r))].filter(Boolean));
+    for (const pageKey of pages) {
+      if (!found.has(pageKey)) found.set(pageKey, new Map());
+      const page = found.get(pageKey);
+      for (const m of records) if (!(page.get(m[1])?.round > round)) page.set(m[1], { grid: m[2], round });
     }
   }
   return new Map([...found].filter(([, page]) => page.size)

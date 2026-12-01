@@ -5860,16 +5860,22 @@ const CONFIG_PORTS = [
   { kind: "converter", section: "converters", boundTo: convertedAttributes, unbound: "no view-config binding applies it (`$Attribute | <converter>`)" },
 ];
 // A validator or converter the page declares in its `validators` / `converters` section and binds to an attribute:
-// `{ ok, text }`, `{ ok: false, missing: true, text }` when only one half is on the page, null when neither is.
+// `{ ok, text }`, `{ ok: false, missing: true, text }` when only one half is on the page, null when neither is. A
+// platform one (`crt.Required`, `crt.ToBoolean`) is declared by the platform, so being bound is enough; a page entry
+// that carries no section at all cannot show the declaration, so a bound name there is unverified, not missing.
 function configPortVerdict(sym, ctx) {
   const view = configView(ctx);
+  const platform = sym.startsWith(PLATFORM_REQUEST_PREFIX);
   for (const p of CONFIG_PORTS) {
-    const declared = ctx.customNames?.[p.kind]?.has(sym) === true;
     const attrs = p.boundTo(view, sym);
     const name = `${p.kind} \`${esc(sym)}\``;
-    if (declared && attrs.length) return { ok: true, text: `the page declares ${name} and binds it to ${codeList(attrs)}` };
-    if (declared) return { ok: false, missing: true, text: `the page declares ${name}, but ${p.unbound}` };
-    if (attrs.length) return { ok: false, missing: true, text: `${codeList(attrs)} bind ${name}, but the page's \`${p.section}\` section does not declare it` };
+    const declared = platform || ctx.customNames?.[p.kind]?.has(sym) === true;
+    const how = platform ? `binds platform ${name} on` : `declares ${name} and binds it to`;
+    if (declared && attrs.length) return { ok: true, text: `the page ${how} ${codeList(attrs)}` };
+    if (declared && !platform) return { ok: false, missing: true, text: `the page declares ${name}, but ${p.unbound}` };
+    if (!attrs.length || platform) continue;
+    if (view.entry?.[p.section] == null) return { ok: false, text: `${codeList(attrs)} bind ${name}, but the page entry carries no \`${p.section}\` section to show its declaration — pass get-page's bundle whole` };
+    return { ok: false, missing: true, text: `${codeList(attrs)} bind ${name}, but the page's \`${p.section}\` section does not declare it` };
   }
   return null;
 }
@@ -5919,23 +5925,29 @@ function configSources(v, out) {
   return out;
 }
 function widgetSources(widget, view) {
-  const out = configSources({ ...widget.values, ...widget }, new Set());
-  const attr = typeof widget.items === "string" ? widget.items.replace(/^\$/, "") : null;
+  const merged = { ...widget.values, ...widget };
+  const out = configSources(merged, new Set());
+  const attr = typeof merged.items === "string" ? merged.items.replace(/^\$/, "") : null;
   const ds = attr && view.attributes.get(attr)?.modelConfig?.path;
   const entity = ds && view.entry?.modelConfig?.dataSources?.[ds]?.config?.entitySchemaName;
   if (entity) out.add(entity);
   return [...out];
 }
 // A `Ported as` symbol that names a view-config element: `{ ok, text }` when it is a widget, or a container holding
-// widgets, and every one of them reads a data source; `{ ok: false, missing: true }` when the element holds no widget
-// or a widget reads no data; null when no element carries the name.
+// widgets, and every one of them reads a data source; `{ ok: false, missing: true }` when a container holds no widget
+// or a widget reads no data; null when no element carries the name or it is some other element (a button, a field),
+// which is no dashboard port and keeps the code check's reading.
+const WIDGET_HOLDER_TYPE = /Container|Panel/;
 function widgetPortVerdict(sym, ctx) {
   const view = configView(ctx);
   const root = view.components.find((c) => c.name === sym);
   if (!root) return null;
   const widgets = widgetsUnder(view, root);
   const el = `\`${esc(sym)}\``;
-  if (!widgets.length) return { ok: false, missing: true, text: `${el} is a \`${esc(nodeType(root.node) || "component")}\` that holds no widget` };
+  if (!widgets.length) {
+    const type = nodeType(root.node);
+    return WIDGET_HOLDER_TYPE.test(type) ? { ok: false, missing: true, text: `${el} is a \`${esc(type)}\` that holds no widget` } : null;
+  }
   const read = widgets.map((w) => ({ name: w.name, type: nodeType(w.node), sources: widgetSources(w.node, view) }));
   const blind = read.filter((w) => !w.sources.length);
   if (blind.length) return { ok: false, missing: true, text: `${codeList(blind.map((w) => w.name))} in ${el} read${blind.length > 1 ? "" : "s"} no data source` };
@@ -5955,8 +5967,11 @@ function portedSymbolVerdict(sym, ctx, code, vk = {}) {
   if (verdict.ok) return verdict;
   const widget = widgetPortVerdict(sym, ctx);
   if (widget) return widget;
-  // A Classic validator ported as a Freedom validator the page neither declares nor binds is not on the page.
-  if (vk.category === "validator" && DOTTED_SYMBOL.test(sym) && !requestDeclared(ctx._noComments, sym)) {
+  // A Classic validator ported as a Freedom validator the page neither declares nor binds is not on the page. A name
+  // whose first segment could be a module the page reaches (no `deps` to tell, or one of them) is a possible
+  // `Module.function` port the code check could not measure, so it keeps that reading.
+  const first = sym.split(".")[0];
+  if (vk.category === "validator" && DOTTED_SYMBOL.test(sym) && ctx.aliases && !ctx.aliases.has(first) && !requestDeclared(ctx._noComments, sym)) {
     return { ok: false, missing: true, text: `the page declares no validator \`${esc(sym)}\` and no attribute binds it, and ${verdict.text}` };
   }
   return verdict;

@@ -14,7 +14,7 @@ const verifyRow = (n, deliverable, outcome) => ({ n, deliverable, outcome, owner
 
 export function runVerifierGapRoundChecks({ check, tmp, RUN, OPTS }) {
   // The first page-writing task of the plan, its first row: the row a build agent marks.
-  const folder = (name, notes, outcome) => {
+  const folder = (name, notes, outcome, extra = {}) => {
     const dir = tmp(name);
     const set = syncTaskDir(dir, RUN, OPTS);
     const task = set.tasks.find((t) => t.writesTo && t.rows?.length);
@@ -22,7 +22,7 @@ export function runVerifierGapRoundChecks({ check, tmp, RUN, OPTS }) {
     const file = path.join(dir, task.file);
     fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace(/## Notes\n/, `## Notes\n\n${notes}\n`));
     const pageKey = row.pageKey || task.pageKey;
-    const res = syncRepairDir(dir, RUN, { [pageKey]: { openRows: [verifyRow(1, row.label, outcome)] } }, OPTS);
+    const res = syncRepairDir(dir, RUN, { [pageKey]: { openRows: [{ ...verifyRow(1, row.label, outcome), ...extra }] } }, OPTS);
     fs.rmSync(dir, { recursive: true, force: true });
     return { res, label: row.label, task };
   };
@@ -48,4 +48,9 @@ export function runVerifierGapRoundChecks({ check, tmp, RUN, OPTS }) {
   check("repair: a marker on a ❌ MISSING row holds nothing — a miss is build work whatever the notes say",
     () => missing.res.written.length === 1 && missing.res.personChecks.length === 0,
     () => ({ written: missing.res.written.map((t) => t.file), held: missing.res.personChecks }));
+  const judged = [folder("gap-verifier-owned", `${GAP}\n${CHECK}`, "unverified", { owner: "verifier" }),
+    folder("gap-unjudged", `${GAP}\n${CHECK}`, "unverified", { unjudgedRecord: "evidence:x" })];
+  check("repair: a marker on a row only a judge closes (owned by the verifier, or a record nobody judged) holds nothing — the row gets its round",
+    () => judged.every((j) => j.res.written.length === 1 && j.res.personChecks.length === 0),
+    () => judged.map((j) => ({ written: j.res.written.map((t) => t.file), held: j.res.personChecks })));
 }

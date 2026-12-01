@@ -26,7 +26,7 @@ const STATS_PANEL = { type: "crt.ExpansionPanel", name: "OrderStatsPanel", items
   { type: "crt.ListWidget", name: "RecentOrdersList", items: "$RecentOrdersList", columns: [{ code: "RecentOrdersListDS_Number", path: "Number" }] },
 ] }] };
 function page({ validators = VALIDATORS, converters = CONVERTERS, amountValidators = { NonNegative: { type: "usr.NonNegativeValidator", params: { message: "#ResourceString(NegativeAmount)#" } } },
-  codeControl = "$PDS_Code | usr.ToUpperCase", panel = STATS_PANEL, viewModelConfigDiff } = {}) {
+  codeControl = "$PDS_Code | usr.ToUpperCase", panel = STATS_PANEL, viewModelConfigDiff, deps } = {}) {
   return { parentSchemaName: "PageWithAreaFreedomTemplate", entitySchemaName: "Contract",
     viewConfig: [{ type: "crt.GridContainer", name: "MainContainer", items: [
       { type: "crt.NumberInput", name: "AmountField", control: "$PDS_Amount" },
@@ -41,7 +41,7 @@ function page({ validators = VALIDATORS, converters = CONVERTERS, amountValidato
     ...(viewModelConfigDiff ? { viewModelConfigDiff } : {}),
     modelConfig: { dataSources: { PDS: { type: "crt.EntityDataSource", config: { entitySchemaName: "Contract" } },
       RecentOrdersListDS: { type: "crt.EntityDataSource", scope: "viewElement", config: { entitySchemaName: "Order" } } } },
-    handlers: "[]", validators, converters };
+    handlers: "[]", ...(validators === null ? {} : { validators }), ...(converters === null ? {} : { converters }), ...(deps ? { deps } : {}) };
 }
 
 export function runConfigPortChecks({ check, verifyCtx, resolveVk }) {
@@ -67,11 +67,24 @@ export function runConfigPortChecks({ check, verifyCtx, resolveVk }) {
   check("config ports: a validator an attribute binds but the `validators` section does not declare reads ❌ MISSING",
     () => st(undeclared) === "❌ MISSING" && /`PDS_Amount` bind validator `usr\.NonNegativeValidator`, but the page's `validators` section does not declare it/.test(ev(undeclared)),
     () => undeclared);
-  const absent = H("setValidationConfig", ["usr.NonNegativeValidator"], { validators: "{}", amountValidators: null }, "validator");
-  const absentOther = H("onSaved", ["usr.NonNegativeValidator"], { validators: "{}", amountValidators: null });
+  const absent = H("setValidationConfig", ["usr.NonNegativeValidator"], { validators: "{}", amountValidators: null, deps: ["UsrContractModule"] }, "validator");
+  const absentOther = H("onSaved", ["usr.NonNegativeValidator"], { validators: "{}", amountValidators: null, deps: ["UsrContractModule"] });
   check("config ports: a Classic validator row whose Freedom validator is nowhere on the page reads ❌ MISSING; another row naming an unknown dotted symbol stays ⚠ verify",
     () => st(absent) === "❌ MISSING" && /declares no validator `usr\.NonNegativeValidator`/.test(ev(absent)) && st(absentOther) === "⚠ verify",
     () => [absent, absentOther]);
+  const viaModule = H("isValidAmount", ["UsrAmountRules.isValid"], { deps: ["UsrAmountRules"] }, "validator");
+  const noDeps = H("isValidAmount", ["UsrAmountRules.isValid"], {}, "validator");
+  check("config ports: a validator row ported as a `Module.function` the code check cannot measure (a declared dep without `args`, or no `deps` at all) keeps ⚠ verify, never ❌",
+    () => st(viaModule) === "⚠ verify" && st(noDeps) === "⚠ verify", () => [viaModule, noDeps]);
+  const noSection = H("amountValidator", ["usr.NonNegativeValidator"], { validators: null });
+  check("config ports: a bound validator on a page entry with no `validators` section reads ⚠ verify asking for the whole bundle — the declaration is unknown, not absent",
+    () => st(noSection) === "⚠ verify" && /carries no `validators` section/.test(ev(noSection)), () => noSection);
+  const platform = H("toBoolean", ["crt.ToBoolean"], { codeControl: "$PDS_Code | crt.ToBoolean" });
+  const platformValidator = H("setRequired", ["crt.Required"], { amountValidators: { Req: { type: "crt.Required" } } });
+  check("config ports: a platform converter or validator (`crt.*`) bound on an attribute reads ✅ — the platform declares it",
+    () => st(platform) === "✅ Done" && /binds platform converter `crt\.ToBoolean` on `PDS_Code`/.test(ev(platform))
+      && st(platformValidator) === "✅ Done" && /binds platform validator `crt\.Required` on `PDS_Amount`/.test(ev(platformValidator)),
+    () => [platform, platformValidator]);
 
   // AC-1: a converter the page declares and applies in a binding.
   const conv = H("toUpper", ["usr.ToUpperCase"]);
@@ -100,20 +113,23 @@ export function runConfigPortChecks({ check, verifyCtx, resolveVk }) {
   const blind = H("loadDashboardModule", ["OrderStatsPanel"], { panel: { type: "crt.ExpansionPanel", name: "OrderStatsPanel", items: [indicator("OpenOrdersIndicator", { attribute: "x" })] } });
   check("config ports: a widget that reads no data source reads ❌ MISSING",
     () => st(blind) === "❌ MISSING" && /`OpenOrdersIndicator` in `OrderStatsPanel` reads no data source/.test(ev(blind)), () => blind);
-  const notWidget = H("loadDashboardModule", ["AmountField"]);
-  check("config ports: naming a field instead of a widget reads ❌ MISSING, naming the field's type",
-    () => st(notWidget) === "❌ MISSING" && /`AmountField` is a `crt\.NumberInput` that holds no widget/.test(ev(notWidget)), () => notWidget);
+  const notWidget = H("onAmountClick", ["AmountField"]);
+  check("config ports: a port named after an element that is neither a widget nor a container (a field) is no dashboard port — it reads ⚠ verify, never ❌",
+    () => st(notWidget) === "⚠ verify" && !/holds no widget/.test(ev(notWidget)), () => notWidget);
   const nested = H("loadDashboardModule", ["loadDashboardModule"]);
-  check("config ports: a name that is neither a function nor an element keeps the old reading (⚠ verify, `defines no function`)",
+  check("config ports: a name that is neither a function nor an element reads ⚠ verify (`defines no function`)",
     () => st(nested) === "⚠ verify" && /defines no function `loadDashboardModule`/.test(ev(nested)), () => nested);
   const diffShaped = verifyCtx({ pages: { main: { ...page(), viewConfig: [
     { operation: "insert", name: "OrderStatsPanel", parentName: "MainContainer", values: { type: "crt.ExpansionPanel" } },
     { operation: "insert", name: "OpenOrdersIndicator", parentName: "OrderStatsPanel",
       values: { type: "crt.IndicatorWidget", config: { data: { providing: { schemaName: "Order" } } } } },
+    { operation: "insert", name: "RecentOrdersList", parentName: "OrderStatsPanel", values: { type: "crt.ListWidget", items: "$RecentOrdersList" } },
   ] } } }, "main");
   const fromDiff = resolveVk({ type: "handler", method: "loadDashboardModule", parent: null, triggers: [], portedAs: ["OrderStatsPanel"] }, diffShaped);
-  check("config ports: a view config in diff shape (`parentName`, `values.type`) is read the same way",
-    () => st(fromDiff) === "✅ Done" && /`OpenOrdersIndicator` \(crt\.IndicatorWidget on `Order`\)/.test(ev(fromDiff)), () => fromDiff);
+  check("config ports: a view config in diff shape (`parentName`, `values.type`, a list widget's `values.items`) is read the same way",
+    () => st(fromDiff) === "✅ Done" && /`OpenOrdersIndicator` \(crt\.IndicatorWidget on `Order`\)/.test(ev(fromDiff))
+      && /`RecentOrdersList` \(crt\.ListWidget on `Order`\)/.test(ev(fromDiff)),
+    () => fromDiff);
 
   // AC-3: the grid a build task recorded for a Classic detail.
   // The page's `Grid for` records ride on its verify ctx, as `renderVerify` puts them there.
@@ -145,4 +161,18 @@ export function runConfigPortChecks({ check, verifyCtx, resolveVk }) {
   check("grid record: `Grid for <Detail>: <Grid>` lines are read by page, with or without code spans or bold, the last one of a detail winning; prose and unread files are not records",
     () => recs.get("main")?.get("AccountOrdersDetailV2") === "OrdersGrid" && recs.get("child:C1")?.get("ContactsDetail") === "ContactsGrid" && recs.get("main").size === 1,
     () => [...recs].map(([k, v]) => [k, [...v]]));
+  const rounds = builtGridNames({ tasks: [
+    { pageKey: "main", repairRound: 1, notes: "Grid for AccountOrdersDetailV2: RepairedGrid" },
+    { pageKey: "main", notes: "Grid for AccountOrdersDetailV2: FirstGrid" },
+    { pageKey: "main", notes: "Grid for InvoicesDetail: FirstInvoices" },
+    { pageKey: "main", notes: "Grid for InvoicesDetail: SecondInvoices" },
+  ] });
+  check("grid record: a later repair round's record wins over a plan task listed after it; between equal rounds the later task wins",
+    () => rounds.get("main").get("AccountOrdersDetailV2") === "RepairedGrid" && rounds.get("main").get("InvoicesDetail") === "SecondInvoices",
+    () => [...rounds.get("main")]);
+  const wholeRun = builtGridNames({ tasks: [{ pageKey: "run", rows: [{ label: "a", pageKey: "main" }, { label: "b", pageKey: "child:C1" }],
+    notes: "Grid for AccountOrdersDetailV2: OrdersGrid" }] });
+  check("grid record: a whole-run task (page key `run`) files its record under every page its rows belong to, so each page's verify ctx sees it",
+    () => wholeRun.get("main")?.get("AccountOrdersDetailV2") === "OrdersGrid" && wholeRun.get("child:C1")?.get("AccountOrdersDetailV2") === "OrdersGrid",
+    () => [...wholeRun].map(([k, v]) => [k, [...v]]));
 }
