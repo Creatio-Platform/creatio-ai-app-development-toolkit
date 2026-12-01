@@ -31,19 +31,20 @@ const enc = (f) => encodeURI(String(f || "")).replaceAll("(", "%28").replaceAll(
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 // The decision slot that ends a line: `no decision`, or the decisions it cites (`D46`, `D46, D47`, `Adjustment 2`).
-const DECISION_SLOT = /^(?:no decision|(?:D\d{1,3}|Adjustment\s+\d+)\b.*)$/i;
+const isDecisionSlot = (tail) => tail.toLowerCase() === "no decision" || /^(?:D\d{1,3}|Adjustment \d+)\b/i.test(tail);
 // One recorded line → `{ kind, what, decision, text }`. `decision` is the text after the line's last ` — ` when it
 // is a decision slot, else null: a decision named anywhere else in the line describes the change and approves
 // nothing. A line whose first word is not a known kind is kept as `other`, with its whole text, so a typo still
 // reaches the reader.
 export function parseStandChange(value) {
   const text = String(value || "").replaceAll("**", "").trim();
-  const m = /^([a-z-]+)\s*:\s*(.*)$/i.exec(text);
-  const kind = m && STAND_CHANGE_KINDS.includes(m[1].toLowerCase()) ? m[1].toLowerCase() : OTHER;
-  const body = kind === OTHER ? text : m[2].trim();
+  const colon = text.indexOf(":");
+  const word = colon > 0 ? text.slice(0, colon).trim().toLowerCase() : "";
+  const kind = STAND_CHANGE_KINDS.includes(word) ? word : OTHER;
+  const body = kind === OTHER ? text : text.slice(colon + 1).trim();
   const at = body.lastIndexOf(" — ");
   const tail = at < 0 ? "" : body.slice(at + 3).trim();
-  if (!DECISION_SLOT.test(tail)) return { kind, what: body, decision: null, text };
+  if (!isDecisionSlot(tail)) return { kind, what: body, decision: null, text };
   return { kind, what: body.slice(0, at).trim(), decision: tail, text };
 }
 // A `schema` line about a schema the run did not create.
@@ -53,13 +54,25 @@ const importMode = (c) => /\(([^)]+)\)/.exec(c.what)?.[1].trim() || null;
 // The object-wide kinds an add-on line maps to, as `--verify` names them.
 export const ADD_ON_RELATED_PAGE = "related-page";
 export const ADD_ON_ENTITY_RULES = "entity-rules";
-// The object an `add-on` line names, and which kind of object-wide change it is.
+// A word of an add-on line as a schema name: quotes and trailing punctuation dropped.
+const nameOf = (word) => (word || "").replaceAll(/[^\w.]/g, "") || null;
+// The object an `add-on` line names, and which kind of object-wide change it is: `RelatedPage <Entity> → <page>`,
+// `entity [business] rule(s) [on] <Entity>`. Read word by word, so a line of any length costs one pass.
 export function addOnTarget(c) {
   if (c.kind !== "add-on") return null;
-  const rp = /^RelatedPage\s+`?([\w.]+)`?(?:\s*(?:→|->)\s*`?([\w.]+)`?)?/i.exec(c.what);
-  if (rp) return { kind: ADD_ON_RELATED_PAGE, entity: rp[1], page: rp[2] || null };
-  const er = /^entity\s+(?:business\s+)?rules?\s+(?:on\s+)?`?([\w.]+)`?/i.exec(c.what);
-  return er ? { kind: ADD_ON_ENTITY_RULES, entity: er[1] } : null;
+  const words = c.what.split(" ").filter(Boolean);
+  const lower = words.map((w) => w.toLowerCase());
+  if (lower[0] === "relatedpage") {
+    const arrow = lower.findIndex((w) => w === "→" || w === "->");
+    const entity = nameOf(words[1]);
+    return entity ? { kind: ADD_ON_RELATED_PAGE, entity, page: arrow > 0 ? nameOf(words[arrow + 1]) : null } : null;
+  }
+  if (lower[0] !== "entity") return null;
+  let i = lower[1] === "business" ? 2 : 1;
+  if (lower[i] !== "rule" && lower[i] !== "rules") return null;
+  i += lower[i + 1] === "on" ? 2 : 1;
+  const entity = nameOf(words[i]);
+  return entity ? { kind: ADD_ON_ENTITY_RULES, entity } : null;
 }
 
 // Every recorded change: the worklog's lines first, then each task's notes in task order. `recordedRefs(slot)`

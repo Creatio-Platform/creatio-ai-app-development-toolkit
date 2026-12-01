@@ -10,7 +10,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { renderFinalReport } from "../../skills/classic-to-freedom-migration/engine/report.mjs";
-import { parseStandChange, readStandChanges, STAND_CHANGE_MARKER } from "../../skills/classic-to-freedom-migration/engine/stand-changes.mjs";
+import { parseStandChange, readStandChanges, addOnTarget, STAND_CHANGE_MARKER } from "../../skills/classic-to-freedom-migration/engine/stand-changes.mjs";
 import { notesMarkers } from "../../skills/classic-to-freedom-migration/engine/tasks.mjs";
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -79,8 +79,8 @@ export function runStandChangesChecks({ check, tmp, RUN }) {
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(base, "decisions.md"), DECISIONS);
   fs.writeFileSync(path.join(base, "worklog.md"), WORKLOG);
-  const report = (tasks, verifyRes = { rows: [] }, built = {}) => renderFinalReport({ result: RUN, verifyRes,
-    set: { planVersion: RUN.planVersion, tasks }, dir, built, repair: null });
+  const report = (tasks, verifyRes = null, built = null) => renderFinalReport({ result: RUN, verifyRes: verifyRes ?? { rows: [] },
+    set: { planVersion: RUN.planVersion, tasks }, dir, built: built ?? {}, repair: null });
   const blockingReason = (n) => `${n} write${n === 1 ? "" : "s"} to an existing schema the run did not create, without the user's recorded decision`
     + " — see Stand and configuration changes";
 
@@ -93,12 +93,12 @@ export function runStandChangesChecks({ check, tmp, RUN }) {
       && rowsOfKind(section, "Compile").length === 3 && rowsOfKind(section, "Restart").length === 2
       && rowsOfKind(section, "Schema import").length === 2 && rowsOfKind(section, "Schema import").every((l) => /\(REPLACE\)/.test(l))
       && /UsrVwActiveItems \(new, UsrWork\) — empty SQL script.*\| \*\*D50\*\*/.test(section)
-      && rowsOfKind(section, "Schema outside the plan's pages").filter((l) => /UsrJsConstants \(existing, UsrWork\).*\| ⛔ no decision of the user's \|$/.test(l)).length === 4
+      && rowsOfKind(section, "Schema outside the plan's pages").filter((l) => l.includes("UsrJsConstants (existing, UsrWork)") && l.endsWith("| ⛔ no decision of the user's |")).length === 4
       && rowsOfKind(section, "Add-on").length === 1 && /RelatedPage UsrLimit → UsrLimit_FormPage/.test(section),
     () => section);
   check("stand changes (AC-1): each line names where it was recorded — the task and row, or worklog.md — and each schema or add-on its decision or `no decision`",
     () => /\| \[t-main\]\(t-main\.md\), row 14 \|/.test(section) && /\| `worklog\.md` \| \*\*D31\*\*/.test(section.replaceAll("ˋ", "`"))
-      && rowsOfKind(section, "Restart").some((l) => /\| no decision \|$/.test(l)),
+      && rowsOfKind(section, "Restart").some((l) => l.endsWith("| no decision |")),
     () => section);
   check("stand changes (AC-1): the rows are grouped by kind in a fixed order — packages, compiles, restarts, imports, schemas, add-ons",
     () => {
@@ -155,18 +155,18 @@ export function runStandChangesChecks({ check, tmp, RUN }) {
   check("stand changes (AC-3): a second RelatedPage on a planned object, bound to another page with no answer of the user's, is its own open object-wide change",
     () => /^## Object-wide changes \(2\)$/m.test(objectWideOf(rebound.markdown))
       && /RelatedPage UsrItem → UsrOther_FormPage.*\| ⚠ no answer of the user's cited \|/.test(objectWideOf(rebound.markdown))
-      && rebound.reasons.some((r) => /^1 object-wide change without a recorded decision/.test(r)),
+      && rebound.reasons.some((r) => r.startsWith("1 object-wide change without a recorded decision")),
     () => objectWideOf(rebound.markdown));
   const readRule = report([task("t-rules", "child:UsrItem", "- Stand change (row 4): add-on: entity rules UsrItem — two lookup filters — no decision")],
     { rows: [], objectWide: { rows: [], unplanned: [{ entity: "UsrItem", pageKey: "child:UsrItem", name: "BusinessRule_x1", approvedBy: null }] } });
   check("stand changes (AC-3): an entity-rules line on an object whose rules `--verify` read off the stand is not listed a second time",
     () => /^## Object-wide changes \(1\)$/m.test(objectWideOf(readRule.markdown)) && /BusinessRule_x1/.test(objectWideOf(readRule.markdown))
-      && readRule.reasons.some((r) => /^1 object-wide change without a recorded decision/.test(r)),
+      && readRule.reasons.some((r) => r.startsWith("1 object-wide change without a recorded decision")),
     () => objectWideOf(readRule.markdown));
   const unapprovedAddOn = report([task("t-rules", "child:UsrItem", "- Stand change (row 4): add-on: entity rules UsrItem — two lookup filters — no decision")]);
   check("stand changes (AC-3): an add-on written with no answer of the user's is an open object-wide change, and a verdict reason",
     () => /entity rules UsrItem.*\| ⚠ no answer of the user's cited \|/.test(objectWideOf(unapprovedAddOn.markdown))
-      && unapprovedAddOn.reasons.some((r) => /^1 object-wide change without a recorded decision/.test(r)),
+      && unapprovedAddOn.reasons.some((r) => r.startsWith("1 object-wide change without a recorded decision")),
     () => unapprovedAddOn.reasons);
 
   const odd = report([task("t-odd", "main", ["- Stand change (row 1): import: UsrPage — no decision",
@@ -202,6 +202,21 @@ export function runStandChangesChecks({ check, tmp, RUN }) {
     () => [...notesMarkers("- **Stand change (row 2):** compile: UsrWork — ok", STAND_CHANGE_MARKER)].map(([n, v]) => `${n}=${v.join()}`).join() === "2=compile: UsrWork — ok"
       && parseStandChange("Compile: UsrWork — ok").kind === "compile" && parseStandChange("nonsense").kind === "other"
       && readStandChanges([], "- **Stand change:** restart: stand").map((c) => c.kind).join() === "restart");
+
+  const hostile = ["add-on: RelatedPage " + "`".repeat(20000) + " →" + " ".repeat(20000),
+    "add-on: entity " + "rules ".repeat(5000) + "x", "schema:" + " ".repeat(30000) + ":" + "D1 — ".repeat(3000)];
+  const started = Date.now();
+  const parsed = hostile.map((v) => { const c = parseStandChange(v); return [c.kind, addOnTarget(c)]; });
+  check("stand changes: a long hostile line is parsed in linear time — a kind, an add-on target or none, never a hang",
+    () => Date.now() - started < 500 && parsed[0][0] === "add-on" && parsed[0][1] === null && parsed[1][1]?.entity === "rules" && parsed[2][0] === "schema",
+    () => ({ ms: Date.now() - started, parsed }));
+  check("stand changes: an add-on line is read word by word — the object, the bound page, and the entity-rules forms",
+    () => JSON.stringify(addOnTarget(parseStandChange("add-on: RelatedPage `UsrLimit` → UsrLimit_FormPage, default + add — D19")))
+        === JSON.stringify({ kind: "related-page", entity: "UsrLimit", page: "UsrLimit_FormPage" })
+      && addOnTarget(parseStandChange("add-on: RelatedPage UsrLimit — D19")).page === null
+      && addOnTarget(parseStandChange("add-on: entity business rules on UsrItem — no decision")).entity === "UsrItem"
+      && addOnTarget(parseStandChange("add-on: entity rule UsrItem")).entity === "UsrItem"
+      && addOnTarget(parseStandChange("add-on: entity of some kind")) === null);
 
   const contract = [path.join(SKILL, "engine", "tasks.mjs"), path.join(SKILL, "references", "build-task-execution.md"),
     path.join(SKILL, "references", "orchestrate-build.md")].map((f) => fs.readFileSync(f, "utf8"));
