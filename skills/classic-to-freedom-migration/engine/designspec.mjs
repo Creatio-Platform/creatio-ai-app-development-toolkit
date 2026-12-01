@@ -5897,8 +5897,8 @@ function viewComponents(node, parent = null, out = []) {
   return out;
 }
 // The widgets a component is or holds, walked down its children; a name seen twice is walked once.
-function widgetsUnder(view, root) {
-  if (WIDGET_TYPE.test(nodeType(root.node))) return [root];
+// The components a component holds, walked down its children in page order; a name seen twice is walked once.
+function componentsUnder(view, root) {
   const out = [];
   const seen = new Set([root.name]);
   // Children pushed last-first, so the walk takes them in page order.
@@ -5908,7 +5908,7 @@ function widgetsUnder(view, root) {
     const c = stack.pop();
     if (seen.has(c.name)) continue;
     seen.add(c.name);
-    if (WIDGET_TYPE.test(nodeType(c.node))) out.push(c);
+    out.push(c);
     stack.push(...childrenOf(c.name));
   }
   return out;
@@ -5940,20 +5940,28 @@ function widgetSources(widget, view) {
   return [...out];
 }
 // A `Ported as` symbol that names a view-config element: `{ ok, text }` when it is a widget, or a container holding
-// widgets, and every one of them reads a data source; `{ ok: false, missing: true }` when a container holds no widget
-// or a widget reads no data; null when no element carries the name or it is some other element (a button, a field),
-// which is no dashboard port and keeps the code check's reading.
+// widgets, and every one of them reads a data source; `{ ok: false, missing: true }` when a container that is empty or
+// holds only containers has no widget, or a widget reads no data; null when no element carries the name or it is some
+// other element (a button, a field, a container of fields), which is no dashboard port and keeps the code check's reading.
 const WIDGET_HOLDER_TYPE = /Container|Panel/;
+// A named element that holds no widget is a dashboard short of its widgets only when it is a container that is empty
+// or holds nothing but containers. A container of fields or buttons is a layout element some other port may name (a
+// visibility rule bound on it), so it is no dashboard port: null, and the row keeps the code check's reading.
+function emptyHolderVerdict(root, inside, el) {
+  const type = nodeType(root.node);
+  const onlyContainers = inside.every((c) => WIDGET_HOLDER_TYPE.test(nodeType(c.node)));
+  if (!WIDGET_HOLDER_TYPE.test(type) || !onlyContainers) return null;
+  return { ok: false, missing: true, text: `${el} is a \`${esc(type)}\` that holds no widget` };
+}
 function widgetPortVerdict(sym, ctx) {
   const view = configView(ctx);
   const root = view.components.find((c) => c.name === sym);
   if (!root) return null;
-  const widgets = widgetsUnder(view, root);
+  const isWidget = (c) => WIDGET_TYPE.test(nodeType(c.node));
+  const inside = isWidget(root) ? [] : componentsUnder(view, root);
+  const widgets = isWidget(root) ? [root] : inside.filter(isWidget);
   const el = `\`${esc(sym)}\``;
-  if (!widgets.length) {
-    const type = nodeType(root.node);
-    return WIDGET_HOLDER_TYPE.test(type) ? { ok: false, missing: true, text: `${el} is a \`${esc(type)}\` that holds no widget` } : null;
-  }
+  if (!widgets.length) return emptyHolderVerdict(root, inside, el);
   const read = widgets.map((w) => ({ name: w.name, type: nodeType(w.node), sources: widgetSources(w.node, view) }));
   const blind = read.filter((w) => !w.sources.length);
   if (blind.length) return { ok: false, missing: true, text: `${codeList(blind.map((w) => w.name))} in ${el} read${blind.length > 1 ? "" : "s"} no data source` };

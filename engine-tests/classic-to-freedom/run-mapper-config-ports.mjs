@@ -116,6 +116,15 @@ export function runConfigPortChecks({ check, verifyCtx, resolveVk }) {
   const notWidget = H("onAmountClick", ["AmountField"]);
   check("config ports: a port named after an element that is neither a widget nor a container (a field) is no dashboard port — it reads ⚠ verify, never ❌",
     () => st(notWidget) === "⚠ verify" && !/holds no widget/.test(ev(notWidget)), () => notWidget);
+  const fieldsBox = { type: "crt.FlexContainer", name: "GeneralInfoContainer", items: [
+    { type: "crt.GridContainer", name: "GeneralInfoGrid", items: [{ type: "crt.Input", name: "NameField", control: "$PDS_Name" }, { type: "crt.Button", name: "SaveBtn" }] }] };
+  const layoutPort = H("setFieldsVisible", ["GeneralInfoContainer"], { panel: fieldsBox });
+  const nestedEmpty = H("loadDashboardModule", ["OrderStatsPanel"], { panel: { type: "crt.ExpansionPanel", name: "OrderStatsPanel", items: [
+    { type: "crt.GridContainer", name: "OrderStatsGrid", items: [{ type: "crt.FlexContainer", name: "OrderStatsRow", items: [] }] }] } });
+  check("config ports: a port named after a container of fields or buttons is no dashboard port — ⚠ verify, never ❌; a container holding only empty containers still reads ❌ MISSING",
+    () => st(layoutPort) === "⚠ verify" && !/holds no widget/.test(ev(layoutPort))
+      && st(nestedEmpty) === "❌ MISSING" && /`OrderStatsPanel` is a `crt\.ExpansionPanel` that holds no widget/.test(ev(nestedEmpty)),
+    () => [layoutPort, nestedEmpty]);
   const nested = H("loadDashboardModule", ["loadDashboardModule"]);
   check("config ports: a name that is neither a function nor an element reads ⚠ verify (`defines no function`)",
     () => st(nested) === "⚠ verify" && /defines no function `loadDashboardModule`/.test(ev(nested)), () => nested);
