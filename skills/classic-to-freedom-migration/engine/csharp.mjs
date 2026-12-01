@@ -226,19 +226,18 @@ const IN_PROCESS_SYNC = /\block\s*\(|\bMonitor\.(?:Enter|TryEnter)\b|MethodImplO
 // `SysSettings.SetValue`, also through an alias such as `CoreSysSettings`.
 const SETTING_WRITE = /SysSettings\.(?:SetValue|SetDefValue)\b/;
 const STATIC_NUMBER = /\bstatic\s+(?:volatile\s+)?(?:int|long|uint|ulong)\s+([A-Za-z_]\w*)/g;
+// A name incremented in place: `x++`, `x += …`, `++x`, or handed to `Interlocked` as `ref x`.
+const INCREMENTED = /\b([A-Za-z_]\w*)\s*(?:\+\+|\+=)|\+\+\s*([A-Za-z_]\w*)|\bref\s+([A-Za-z_]\w*)/g;
 function staticCounter(code) {
-  for (const m of code.matchAll(STATIC_NUMBER)) {
-    const name = m[1];
-    if (new RegExp(`(?:\\b${name}\\s*(?:\\+\\+|\\+=)|\\+\\+\\s*${name}\\b|ref\\s+${name}\\b)`).test(code)) return name;
-  }
-  return null;
+  const incremented = new Set([...code.matchAll(INCREMENTED)].map((m) => m[1] || m[2] || m[3]));
+  return [...code.matchAll(STATIC_NUMBER)].map((m) => m[1]).find((name) => incremented.has(name)) || null;
 }
 function counterFindings(name, tokens) {
   const sync = IN_PROCESS_SYNC.exec(tokens.code);
   const field = staticCounter(tokens.code);
   const counter = SETTING_WRITE.test(tokens.code) ? "the counter in a system setting" : field && `the static field \`${field}\``;
   if (!counter || (!sync && !field)) return [];
-  const how = sync ? `\`${sync[0].replace(/\s*\($/, "")}\`` : "a static field";
+  const how = sync ? `\`${sync[0].replace("(", "").trim()}\`` : "a static field";
   return [finding(CSHARP_RULES.inProcessCounter, name, tokens.lineAt(sync ? sync.index : tokens.code.search(STATIC_NUMBER)),
     `keeps ${counter} unique with ${how} inside one process — on a web farm each server has its own, so two nodes can hand out the same number; use a database sequence (\`SequenceMap\`) or an atomic database update, or record a decision`)];
 }

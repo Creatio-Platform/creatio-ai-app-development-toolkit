@@ -261,12 +261,11 @@ export function fieldChangeFindings(asts, bindings, modules = {}) {
   const handlers = handlerEntries(asts).map((h, i) => ({ ...h, ...reach(graph.handlerNode(h, i), graph) }));
   const savers = handlers.filter((h) => h.request === CHANGE_REQUEST && h.savesVia);
   const out = savers.map((h) => finding(RUNTIME_RULES.fieldChangeSavesRecord, "handlers", lineOf(h.handler),
-    `the \`${CHANGE_REQUEST}\` handler${attrText(h.attrs)} sends \`${SAVE_REQUEST}\`${h.savesVia === "handler" ? "" : ` through \`${h.savesVia}\``} — a field change saves the record the user did not save; record a decision, or save on the user's own action`));
+    `the \`${CHANGE_REQUEST}\` handler${attrText(h.attrs)} sends \`${SAVE_REQUEST}\`${throughText(h.savesVia)} — a field change saves the record the user did not save; record a decision, or save on the user's own action`));
   const reported = new Set();
   for (const h of handlers) {
     for (const [attr, via] of h.writes) {
-      const target = savers.find((s) => s.attrs?.has(attr));
-      if (!target || reported.has(attr)) continue;
+      if (!savers.some((s) => s.attrs?.has(attr)) || reported.has(attr)) continue;
       reported.add(attr);
       out.push(finding(RUNTIME_RULES.fieldChangeSavesRecord, "handlers", lineOf(h.handler),
         `the plain write \`$context.${attr} = …\` in \`${via}\` starts the change handler of \`${attr}\`, which saves the record — write it with \`setValue(…, { preventAttributeChangeRequest: true })\`, or record a decision`));
@@ -275,6 +274,8 @@ export function fieldChangeFindings(asts, bindings, modules = {}) {
   return out;
 }
 
+// ` through `Module.fn`` when the save is in a function the handler calls, nothing when the handler sends it itself.
+const throughText = (via) => (via === "handler" ? "" : " through `" + via + "`");
 const attrText = (attrs) => (attrs ? ` for ${[...attrs].map((a) => "`" + a + "`").join(", ")}` : "");
 
 // Nodes are a page handler or `Module.fn`; edges follow local calls and calls through a module parameter.
