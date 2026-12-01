@@ -6067,10 +6067,14 @@ function codeQualityGroups(planGroups, opts, root) {
 // SERVER CODE GROUPS, verify-only like the code-quality ones: one per page whose build task created a C# schema
 // (`Schema created:`), one row per rule, holding that page's schemas. The sources come from the read-back
 // (`built.serverSchemas`, filed as `reads/schemas/<Schema>.cs`), with the existing schemas a task compared with.
-function serverCodeGroups(opts) {
+// A schema whose task named a page the plan does not have goes to the plan's main page (else its first page).
+function serverCodeGroups(planGroups, opts) {
   const created = Array.isArray(opts.createdSchemas) ? opts.createdSchemas : [];
-  const pageKeys = [...new Set(created.map((c) => c.pageKey))];
-  return pageKeys.map((k) => pageGroup(k, "Server code", serverCodeRows(opts, created.filter((c) => c.pageKey === k).map((c) => c.name)), opts));
+  const planKeys = [...new Set(planGroups.map((g) => g.pageKey).filter((k) => k && k !== "run"))];
+  const fallback = planKeys.includes("main") ? "main" : planKeys[0] || "main";
+  const pageOf = (c) => (planKeys.includes(c.pageKey) ? c.pageKey : fallback);
+  const pageKeys = [...new Set(created.map(pageOf))];
+  return pageKeys.map((k) => pageGroup(k, "Server code", serverCodeRows(opts, created.filter((c) => pageOf(c) === k).map((c) => c.name)), opts));
 }
 function serverCodeRows(opts, schemas) {
   const prefix = normalizePrefix(opts.projectConventions?.requestPrefix) || null;
@@ -6811,7 +6815,7 @@ export function renderVerify(result, opts = {}, built = {}, decidedKeys = null) 
   // false premise is answered by asking the person again.
   const premiseTally = verifyTally();
   const premises = premiseGroups(result, opts);
-  const groups = [...planGroups, ...codeQualityGroups(planGroups, opts, root), ...serverCodeGroups(opts), ...premises];
+  const groups = [...planGroups, ...codeQualityGroups(planGroups, opts, root), ...serverCodeGroups(planGroups, opts), ...premises];
   const L = []; let n = 0;
   // EVERY row, not only the open ones: the final report the orchestrated run closes on needs the
   // ☐ confirm-on-stand rows (they are the manual follow-up list) and the ✅ count (what was confirmed), which the

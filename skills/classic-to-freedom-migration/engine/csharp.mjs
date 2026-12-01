@@ -33,7 +33,8 @@ export const CSHARP_ROW_RULES = Object.freeze([
 // ---- tokens ----
 
 // The source split into `code` (string and char literals blanked to `""`, comments to spaces, line breaks kept so a
-// line number still holds), the string literals with their line, and `lineAt(index)` for a position in `code`.
+// line number still holds), the string literals with their line and the index of their `""` in `code` (`at`), and
+// `lineAt(index)` for a position in `code`.
 // Handles `//`, `/* */`, `"…"` with escapes, verbatim `@"…"` (`""` is a quote), interpolated `$"…"`/`$@"…"` (read as
 // one string; a nested string in a hole ends it early, which costs a GUID check at most), raw `"""…"""` and char
 // literals.
@@ -52,7 +53,7 @@ export function csharpTokens(src) {
     if (c === "'") { const stop = charLiteralEnd(s, i); take(s.slice(i, stop)); i = stop; continue; }
     const lit = stringLiteralAt(s, i);
     if (lit) {
-      strings.push({ value: lit.value, line });
+      strings.push({ value: lit.value, line, at: code.length });
       code += '""';
       take(s.slice(i, lit.end).slice(2));
       i = lit.end;
@@ -111,10 +112,10 @@ function stringLiteralAt(s, i) {
 
 // ---- facts ----
 
-// The types a schema declares outside another type: `class`, `interface`, `struct`, `enum` or `record` whose
-// declaration is not nested (inside no braces but a block-scoped namespace's) and not private or protected. One pass
-// carries the brace depth from one declaration to the next.
-const TYPE_DECL = /\b(class|interface|struct|enum|record)\s+([A-Za-z_]\w*)/g;
+// The types a schema declares outside another type: `class`, `interface`, `struct`, `enum`, `record`, `record struct`
+// or `record class` whose declaration is not nested (inside no braces but a block-scoped namespace's) and not private
+// or protected. One pass carries the brace depth from one declaration to the next.
+const TYPE_DECL = /\b(record\s+(?:struct|class)|class|interface|struct|enum|record)\s+([A-Za-z_]\w*)/g;
 const NAMESPACE_BLOCK = /\bnamespace\s+[\w.]+\s*\{/;
 export function declaredTypes(tokens) {
   const { code } = tokens;
@@ -126,21 +127,20 @@ export function declaredTypes(tokens) {
     for (; at < m.index; at += 1) depth += code[at] === "{" ? 1 : code[at] === "}" ? -1 : 0;
     const lead = code.slice(code.lastIndexOf("\n", m.index) + 1, m.index);
     if (/\b(private|protected)\b/.test(lead) || depth > nsLevels) continue;
-    out.push({ kind: m[1], name: m[2], line: tokens.lineAt(m.index) });
+    out.push({ kind: m[1].replace(/\s+/g, " "), name: m[2], line: tokens.lineAt(m.index) });
   }
   return out;
 }
 
-// The objects an `[EntityEventListener(SchemaName = "X")]` attribute subscribes the schema to: the attribute's
-// string is the first string literal on its line not yet taken.
-const LISTENER_ATTR = /\[\s*(?:Terrasoft\.Core\.Entities\.Events\.)?EntityEventListener(?:Attribute)?\s*\(\s*SchemaName\s*=\s*""\s*\)/g;
+// The objects an `[EntityEventListener(… SchemaName = "X" …)]` attribute subscribes the schema to, also when the
+// attribute spans lines or names other arguments: the string is the one whose `""` the match ends on.
+const LISTENER_ATTR = /\[\s*(?:Terrasoft\.Core\.Entities\.Events\.)?EntityEventListener(?:Attribute)?\s*\([^)\]]*?\bSchemaName\s*=\s*""/g;
 function listenedObjects(tokens) {
+  const byAt = new Map(tokens.strings.map((s) => [s.at, s]));
   const out = [];
-  let k = 0;
   for (const m of tokens.code.matchAll(LISTENER_ATTR)) {
-    const line = tokens.lineAt(m.index);
-    while (k < tokens.strings.length && tokens.strings[k].line < line) k += 1;
-    if (k < tokens.strings.length && tokens.strings[k].line === line) { out.push({ object: tokens.strings[k].value, line }); k += 1; }
+    const s = byAt.get(m.index + m[0].length - 2);
+    if (s) out.push({ object: s.value, line: tokens.lineAt(m.index) });
   }
   return out;
 }
@@ -170,6 +170,8 @@ export const hasPrefix = (name, prefix) => {
   const n = String(name || "");
   return !!p && n.length > p.length && n.slice(0, p.length).toLowerCase() === p.toLowerCase() && /[A-Z0-9_]/.test(n[p.length]);
 };
+// An interface carries the prefix after its conventional `I` (`IAbOrderService`), or first (`AbIOrderService`).
+const typeHasPrefix = (t, prefix) => hasPrefix(t.name, prefix) || (t.kind === "interface" && /^I[A-Z]/.test(t.name) && hasPrefix(t.name.slice(1), prefix));
 
 // The findings of one schema. `prefix` is the project's (null skips the prefix rule), `constantsGuids` the record ids
 // a constants class or module holds. `tokens` may be passed when the caller already split the source.
@@ -178,12 +180,17 @@ export function lintServerSchema(name, src, { prefix = null, constantsGuids = ne
   if (prefix) {
     if (!hasPrefix(name, prefix)) out.push(finding(CSHARP_RULES.schemaPrefix, name, 0, `schema \`${name}\` has no \`${prefix}\` prefix`));
     for (const t of declaredTypes(tokens)) {
-      if (!hasPrefix(t.name, prefix)) out.push(finding(CSHARP_RULES.schemaPrefix, name, t.line, `${t.kind} \`${t.name}\` has no \`${prefix}\` prefix`, { name: t.name }));
+      if (!typeHasPrefix(t, prefix)) out.push(finding(CSHARP_RULES.schemaPrefix, name, t.line, `${t.kind} \`${t.name}\` has no \`${prefix}\` prefix`, { name: t.name }));
     }
   }
+  // One finding per line: `using System.Web.Mvc;` matches both System.Web patterns.
+  const frameworkLines = new Set();
   for (const { re, what } of FRAMEWORK_ONLY) {
     for (const m of tokens.code.matchAll(re)) {
-      out.push(finding(CSHARP_RULES.netFrameworkApi, name, tokens.lineAt(m.index),
+      const line = tokens.lineAt(m.index);
+      if (frameworkLines.has(line)) continue;
+      frameworkLines.add(line);
+      out.push(finding(CSHARP_RULES.netFrameworkApi, name, line,
         `${what} compiles on .NET Framework only — use \`Terrasoft.Web.Http.Abstractions\` (\`HttpContextAccessor.GetInstance()\`) or the \`UserConnection\``));
     }
   }

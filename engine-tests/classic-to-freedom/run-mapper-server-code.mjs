@@ -129,6 +129,25 @@ export function runServerCodeChecks({ check, renderVerify, result, opts: pageOpt
   const framework = lintServerSchema("AbOrderLineLockListener", FRAMEWORK_LISTENER, { prefix: "ab" });
   check("csharp-netframework-api: `using System.Web` and `HttpContext.Current` are found at their lines; a comment or a string naming them is not",
     () => rulesIn(framework.findings, C.netFrameworkApi).map((f) => f.line).join() === "3,13", () => framework.findings);
+  const typesOf = (src) => declaredTypes(csharpTokens(src)).map((t) => `${t.kind} ${t.name}`).join();
+  check("csharp tokens: `record struct` and `record class` declare the name after them",
+    () => typesOf("public record struct AbPoint(int X);\npublic record class AbLine;\npublic record AbShape;")
+      === "record struct AbPoint,record class AbLine,record AbShape");
+  const prefixRules = (src) => rulesIn(lintServerSchema("AbTypes", src, { prefix: "ab" }).findings, C.schemaPrefix).map((f) => f.text);
+  check("csharp-schema-prefix: an interface carries the prefix after its `I` or first; one without it is a finding",
+    () => prefixRules("public interface IAbOrderService { }\npublic interface AbIStore { }\npublic record struct AbPoint(int X);").length === 0
+      && prefixRules("public interface IOrderService { }\npublic record struct Point(int X);").join(" | ")
+        === "interface `IOrderService` has no `ab` prefix | record struct `Point` has no `ab` prefix");
+  const mvc = lintServerSchema("AbMvc", "using System.Web.Mvc;\nnamespace Terrasoft.Configuration { }", { prefix: "ab" });
+  check("csharp-netframework-api: one line matching two System.Web forms is one finding",
+    () => rulesIn(mvc.findings, C.netFrameworkApi).length === 1, () => mvc.findings);
+  const spread = lintServerSchemas({
+    AbSpread: "[EntityEventListener(\n\tSchemaName = \"AbOrderLine\")]\npublic class AbSpread { }",
+    AbNamed: "[EntityEventListener(IsAsync = false, SchemaName = \"AbOrderLine\")]\npublic class AbNamed { }",
+  }, ["AbSpread"], { prefix: "ab" });
+  const spreadDup = rulesIn(spread.byName.get("AbSpread"), C.duplicateListener);
+  check("csharp-duplicate-listener: an attribute spanning lines or naming other arguments still names its object",
+    () => spreadDup.length === 1 && !spreadDup[0].advisory && spreadDup[0].others.join() === "AbNamed", () => spreadDup);
   const afterQuote = lintServerSchema("AbQuote", "namespace Terrasoft.Configuration\n{\n\tusing System;\n\tpublic class AbQuote { string q = @\"\"\"\"; }\n\tusing System.Web;\n}", { prefix: "ab" });
   check("csharp tokens: a verbatim string holding one quote (`@\"\"\"\"`) is no raw-string opener, so the code after it is still linted",
     () => rulesIn(afterQuote.findings, C.netFrameworkApi).map((f) => f.line).join() === "5", () => afterQuote.findings);
@@ -204,6 +223,15 @@ export function runServerCodeChecks({ check, renderVerify, result, opts: pageOpt
     () => ({ line: rowLine(noPrefix.markdown, C.schemaPrefix), kind: kindOf(noPrefix, C.schemaPrefix) }));
   check("verify: a noted Server code finding (an id no constants class holds) stays a note (kind `info`)",
     () => kindOf(bad, C.guidLiteral) === "info", () => kindOf(bad, C.guidLiteral));
+  const heldGuid = (opts.constantsGuids || [])[0];
+  const heldBy = renderVerify(result, { ...opts, createdSchemas: [{ name: "AbHeld", pageKey: "main" }] },
+    withSchemas({ AbHeld: `namespace Terrasoft.Configuration { public class AbHeld { Guid Id = new Guid("${String(heldGuid).toUpperCase()}"); } }` }));
+  check("verify: a record id the project's client constants module holds blocks the Server code guid row (the run's own constants index)",
+    () => !!heldGuid && /⚠ verify/.test(rowLine(heldBy.markdown, C.guidLiteral)), () => ({ heldGuid, line: rowLine(heldBy.markdown, C.guidLiteral) }));
+  const offPlan = renderVerify(result, { ...opts, createdSchemas: [{ name: "AbOrderNumberGenerator", pageKey: "no-such-page" }] }, withSchemas({ AbOrderNumberGenerator: PREFIXED }));
+  check("verify: a schema whose task named a page the plan does not have is linted on the plan's main page",
+    () => offPlan.rows.some((r) => r.vkType === "servercode" && r.pageKey === "main") && !offPlan.rows.some((r) => r.pageKey === "no-such-page"),
+    () => offPlan.rows.filter((r) => r.vkType === "servercode").map((r) => r.pageKey));
 
   const src = fs.readFileSync(new URL("../../skills/classic-to-freedom-migration/engine/csharp.mjs", import.meta.url), "utf8");
   check("csharp: csharp.mjs imports only engine siblings (no package)",
