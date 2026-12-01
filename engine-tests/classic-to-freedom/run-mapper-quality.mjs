@@ -1079,7 +1079,7 @@ function spare() { return 1; }`, "{ CLOSED, spare }") });
       () => [single, v5Exports]);
     const mbSingle = (() => {
       const mods = readModuleDir("mbcontract-v4-recorded/modules");
-      const first = Object.keys(mods).find((n) => /PageModule$/.test(n));
+      const first = Object.keys(mods).find((n) => n.endsWith("PageModule"));
       const run = lintRunQuality({ main: { schemaName: first.replace(/Module$/, ""), handlers: "[]", deps: JSON.stringify(Object.keys(mods)) } },
         DEFAULT_QUALITY_THRESHOLDS, new Set(), mods, new Set(), false, new Set());
       return [...run.modules.values()].flatMap((r) => r.findings).filter((f) => [R.sharedExportReimplemented, R.repeatedBlockInModule].includes(f.rule));
