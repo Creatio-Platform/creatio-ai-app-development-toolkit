@@ -15,7 +15,7 @@ timers and charts that answer a question, a
 step-by-step page with a brand-styling request (custom CSS only after a warning and confirmation), and interface copy.
 The `reads-page-reference` graders check that the agent opens the `page-*.md` reference for
 the kind of page the case asks about (record, list, mini page, step-by-step). They are text-only — the agent describes
-the page, it does not build it — so they do not see rendering defects: cut columns, horizontal scrolls, panel toolbars and chip
+the page, it does not build it — so they do not see rendering defects: cut columns, panel toolbars and chip
 contrast are left to the minimum check in `references/visual-check.md`, which these cases cannot run.
 
 Run from the repository root:

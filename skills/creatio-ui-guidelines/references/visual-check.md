@@ -34,20 +34,20 @@ Four facts decide how a rendered page is checked:
 Run these three on every page you build or change, before calling it done; each is a measurement with a result to report:
 
 1. **Style census** against a native reference on the same template — *Compare computed styles with the reference*.
-2. **Overflow** at a 1280 px wide window, the narrowest common desktop, and again with a right panel open — *Measure overflow and clipping*. A page that fits only a wider window fails: size list columns, tiles and titles for 1280 px.
+2. **Overflow** at a 1280 px wide window, the narrowest common desktop, and again with a right panel open — *Measure overflow and clipping*. A page that fits only a wider window fails: size list columns, tiles and titles for 1280 px. Get the width by resizing the browser window with the browser tool (`resize_window` or its equivalent) and confirm `window.innerWidth` is 1280 before measuring. CSS `zoom`, a page scale or a narrowed container are not this width: they change font metrics and layout, so their numbers do not count. When the window cannot be resized, write the 1280 line as *Not checked* with the reason.
 3. **Zoomed crops of each island**, its header and its button row, next to the same crops of the reference — *Inspect zoomed crops*.
 
 Run them on every tab of the page, not only the first one: lists and charts sit on the other tabs. Opening the page to see that its data loaded is not this check.
 
-The check ends with this block in your answer (pass/fail): copy it and fill every line, one line per tab, numbers measured, not estimated. Checking in your own way and describing it in prose does not replace the block.
+The check ends with this block, and your answer for the page starts with it (pass/fail): copy it and fill every line, one line per tab, numbers measured, not estimated. Checking in your own way and describing it in prose does not replace the block.
 
 ```text
-Minimum check — <page>, reference <schema name>, 1280×<height>; right panel open: <same | differences>
-<Tab>: cut values/headers <n> (<where>); horizontal scroll <none | list names>;
+Minimum check — <page>, reference <schema name>, window.innerWidth 1280, height <px>; right panel open: <same | differences>
+<Tab>: cut values/headers <n> (<where>); lists that scroll sideways <none | names and hidden columns>;
        list wider or narrower than its area <none | names>; panel toolbar buttons <width px each>;
        chips <colour reads | grey>; panel toggles <one style | styles found>;
        metric row <tiles equal width yes/no; titles on one line yes/no; values level yes/no>;
-       chart heights <px each>; components among fields aligned <yes | which and offset px>;
+       chart heights <px each; where: open on the tab | in a panel | Analytics tab>; legends <none | which>; components among fields aligned <yes | which and offset px>;
        first-screen: <what the first screen shows, left and right>
 Style census: <n> differences from the reference (<components>)
 Crops compared: <islands>
@@ -111,8 +111,8 @@ A clipped overflow looks fine in a screenshot. Measure it.
 
 1. On the reference run `__vcOverflow('reference')`; on the page under review run `__vcOverflow('ours')`.
 2. Native pages overflow in their own ways (a tab strip that clips vertically, a grid caption a few pixels wider than its cell), so for ours the helper lists **every ellipsis cut** and **other overflow kinds only where the reference has none** on that component type.
-3. Each line names the component (`element-name`), the inner element, how much shows against how much exists, and the start of its text. Findings: a caption or value cut by an ellipsis where the native page shows it whole, a cut button label, a container that clips its children, a horizontal scrollbar inside an island or field group. A related list or section list that scrolls horizontally, or whose last column is cut by the panel edge, is a finding (*List columns* in `block-lists.md`); only a list that serves a chart above it may scroll.
-4. Rerun after every width change, because overflow appears at a width, not on a page: with a right panel open, with the navigation panel expanded, and at a narrower window (resize the browser window, reload by in-app route, run again). Raise `MIN` (the second argument, in CSS pixels) only to silence sub-glyph noise, never to make a real cut disappear.
+3. Each line names the component (`element-name`), the inner element, how much shows against how much exists, and the start of its text. Findings: a caption or value cut by an ellipsis where the native page shows it whole, a cut button label, a container that clips its children, a horizontal scrollbar inside an island or field group. In a related list or section list a cut value or header is a finding, and so is a last column cut by the panel edge without a scroll to reach it; a list that scrolls sideways with its values whole is not (*List columns* in `block-lists.md`).
+4. Rerun after every width change, because overflow appears at a width, not on a page: with a right panel open, with the navigation panel expanded, and at a narrower window (resize the browser window, not the page zoom; reload by in-app route, run again). Raise `MIN` (the second argument, in CSS pixels) only to silence sub-glyph noise, never to make a real cut disappear.
 
 ## Overlay the reference in difference mode
 

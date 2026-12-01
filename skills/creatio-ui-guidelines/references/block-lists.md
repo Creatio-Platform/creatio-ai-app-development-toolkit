@@ -6,9 +6,10 @@ Use this reference for a list on any page: its columns, a related list on a reco
 
 Applies to the section list and every related list. Check the rendered list with demo data (pass/fail).
 
-- **Nothing is cut (pass/fail).** No value or header ends in an ellipsis; money shows the whole amount with its currency. Widen the column or shorten the caption (*Overdue*, not *Is overdue*). The list's own title and the title of the panel it sits in are not cut either.
-- **The columns fill the list's width and no more (pass/fail).** Columns stopping at half the width are a defect, and so is a list wider than its area: a horizontal scroll that hides columns or cuts the last one. Spare width goes to names, descriptions, accounts.
-- **Set a width on every column (default).** The platform gives each column 200–250 px, so a list of six or more columns runs past the edge of a related list. Give each column the width its values need (a date, a code, a count or a checkbox is narrow; a name or a description is wide), and show only as many columns as fit without a horizontal scroll at a 1280 px window (*The minimum check* in `visual-check.md`); the rest stay available in the list's column settings.
+- **Nothing is cut (pass/fail).** No value or header ends in an ellipsis; money shows the whole amount with its currency. Widen the column or shorten the caption (*Overdue*, not *Is overdue*). The list's own title and the title of the panel it sits in are not cut either. A column is never narrowed until its values cut to avoid a horizontal scroll: losing the context is the defect, the scroll is not.
+- **The columns fill the list's width (pass/fail).** Columns stopping at half the width, with the right part empty, are a defect. Spare width goes to names, descriptions, accounts.
+- **A horizontal scroll in a list is allowed (default).** To avoid it, narrow the columns to the width their values need or remove the least needed columns; never cut values or headers for it. When every column the user needs still does not fit at a 1280 px window, the list scrolls.
+- **Set a width on every column (default).** The platform gives each column 200–250 px, so a list of six or more columns runs past the edge of a related list. Give each column the width its values need (a date, a code, a count or a checkbox is narrow; a name or a description is wide), and prefer as many columns as fit at a 1280 px window (*The minimum check* in `visual-check.md`); the rest stay available in the list's column settings.
 - **Height follows the rows (pass/fail).** A related list grows until its rows fit without an inner scroll, with no fixed height leaving a blank band below a short list.
 
 ### Related lists
@@ -26,7 +27,7 @@ Record the choice for each list in the plan. Lookups are not related lists. Buil
 - **`fullWidthHeader: false` with `titleWidth: 20`**, written explicitly, as the Designer and shipped record pages (`Accounts_FormPage`, `Contacts_FormPage`) write it; the toolbar still renders in one row. The runtime falls back to `true` when the property is absent, and where the `get-component-info` recipe writes `true`, this rule wins (*When rules collide* in `SKILL.md`: what native Creatio renders).
 - **`toggleType: "default"`** for the native toggle (*Native appearance* in `layout-mechanics.md`).
 - **The toolbar buttons carry only what the recipe gives them.** Adding `displayType: "text"` or a `size` shrinks each icon button to 16 px with no padding, so `+ ⟳ ⋮ 🔍` render glued together. On the rendered page each toolbar button has its own width and spacing.
-- **The table fits the panel** without a horizontal scroll (*List columns*).
+- **The table shows its values whole**; a horizontal scroll is allowed, a cut value is not (*List columns*).
 
 ### Read-only detail
 
@@ -38,6 +39,6 @@ Record the choice for each list in the plan. Lookups are not related lists. Buil
 
 - A `crt.DataGrid` without `features.editable` renders read-only rows → *Related lists*.
 
-- List columns keep default widths, cutting values while the right part stays empty, or running past the edge behind a horizontal scroll → *List columns*.
+- List columns keep default widths, cutting values while the right part stays empty, or are squeezed until values cut to avoid a horizontal scroll → *List columns*.
 
 - The list's panel keeps `fullWidthHeader: true` from the recipe, has no `toggleType`, or its toolbar buttons get `displayType: "text"` → *Related lists*.
