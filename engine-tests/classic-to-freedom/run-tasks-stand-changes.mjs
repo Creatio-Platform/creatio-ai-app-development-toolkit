@@ -138,6 +138,11 @@ export function runStandChangesChecks({ check, tmp, RUN }) {
     () => orchestratorOnly.reasons.includes(blockingReason(1))
       && /\*\*D60\*\* — Add the missing ids .*\(not the user's answer\)<br>⛔ no decision of the user's/.test(sectionOf(orchestratorOnly.markdown)),
     () => sectionOf(orchestratorOnly.markdown));
+  const unmarked = report([task("t-shared", "child:UsrItem", "- Stand change (row 3): schema: UsrJsConstants — added OrderStatus.Signed — no decision")]);
+  check("stand changes (AC-2): a schema line marked neither new nor existing is read as existing — flagged in the row and blocking without the user's decision",
+    () => unmarked.reasons.includes(blockingReason(1))
+      && /UsrJsConstants — added OrderStatus\.Signed — ⚠ not marked new or existing, read as existing \|.*\| ⛔ no decision of the user's \|/.test(sectionOf(unmarked.markdown)),
+    () => sectionOf(unmarked.markdown));
   const fresh = report([task("t-module", "main", "- Stand change (row 2): schema: UsrPageSharedModule (new, UsrWork) — helpers shared by three page modules — no decision")]);
   check("stand changes (AC-2): a schema the run created needs no decision — it is listed as `no decision` and adds no reason",
     () => !fresh.reasons.some((r) => /existing schema/.test(r)) && /UsrPageSharedModule \(new, UsrWork\).*\| no decision \|/.test(sectionOf(fresh.markdown)),
@@ -163,6 +168,13 @@ export function runStandChangesChecks({ check, tmp, RUN }) {
     () => /^## Object-wide changes \(1\)$/m.test(objectWideOf(readRule.markdown)) && /BusinessRule_x1/.test(objectWideOf(readRule.markdown))
       && readRule.reasons.some((r) => r.startsWith("1 object-wide change without a recorded decision")),
     () => objectWideOf(readRule.markdown));
+  const shapes = report([task("t-rules", "child:UsrQuote", ["- Stand change (row 4): add-on: entity business rules on UsrQuote — one filter — D19",
+    "- Stand change (row 5): add-on: a lookup filter on the quote list — no decision"].join("\n"))]);
+  check("stand changes (AC-3): the `entity business rules on <Entity>` form joins the object-wide changes, and an add-on line whose object cannot be read is listed there too, open",
+    () => /^## Object-wide changes \(2\)$/m.test(objectWideOf(shapes.markdown))
+      && /entity business rules on UsrQuote.*\| \*\*D19\*\*/.test(objectWideOf(shapes.markdown))
+      && /a lookup filter on the quote list.*\| ⚠ no answer of the user's cited \|/.test(objectWideOf(shapes.markdown)),
+    () => objectWideOf(shapes.markdown));
   const unapprovedAddOn = report([task("t-rules", "child:UsrItem", "- Stand change (row 4): add-on: entity rules UsrItem — two lookup filters — no decision")]);
   check("stand changes (AC-3): an add-on written with no answer of the user's is an open object-wide change, and a verdict reason",
     () => /entity rules UsrItem.*\| ⚠ no answer of the user's cited \|/.test(objectWideOf(unapprovedAddOn.markdown))

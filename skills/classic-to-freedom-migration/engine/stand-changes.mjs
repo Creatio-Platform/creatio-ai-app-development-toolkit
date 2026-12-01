@@ -47,8 +47,11 @@ export function parseStandChange(value) {
   if (!isDecisionSlot(tail)) return { kind, what: body, decision: null, text };
   return { kind, what: body.slice(0, at).trim(), decision: tail, text };
 }
-// A `schema` line about a schema the run did not create.
-export const isExistingSchema = (c) => c.kind === "schema" && /\(\s*existing\b/i.test(c.what);
+// A `schema` line about a schema the run did not create: every one not marked `(new, …)`, so a line that leaves the
+// mark out is held to a decision like an `existing` one rather than passing unclassified.
+const markedNew = (c) => /\(\s?new\b/i.test(c.what);
+const markedExisting = (c) => /\(\s?existing\b/i.test(c.what);
+export const isExistingSchema = (c) => c.kind === "schema" && !markedNew(c);
 // The mode an `import` line names in parentheses, or null.
 const importMode = (c) => /\(([^)]+)\)/.exec(c.what)?.[1].trim() || null;
 // The object-wide kinds an add-on line maps to, as `--verify` names them.
@@ -102,7 +105,11 @@ const decisionCell = (c) => {
   if (isExistingSchema(c) && !userRefs(c).length) cited.push("⛔ no decision of the user's");
   return cited.length ? cited.join("<br>") : "no decision";
 };
-const changeCell = (c) => (c.kind === "import" && !importMode(c) ? `${cell(c.what)} — ⚠ mode not recorded` : cell(c.what));
+const changeCell = (c) => {
+  if (c.kind === "import" && !importMode(c)) return `${cell(c.what)} — ⚠ mode not recorded`;
+  if (c.kind === "schema" && !markedNew(c) && !markedExisting(c)) return `${cell(c.what)} — ⚠ not marked new or existing, read as existing`;
+  return cell(c.what);
+};
 // The result's section. Always present: a run that recorded nothing says so, and says what that does not prove.
 export function standChangesSection(changes, { unread = null } = {}) {
   const L = ["", `## Stand and configuration changes (${changes.length})`, "",

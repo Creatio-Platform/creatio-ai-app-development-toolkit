@@ -1328,7 +1328,7 @@ function markersBlock() {
       + " answer covers it. `<kind>` is one of: `package` (an install or update, `<name> <old> → <new>`), `compile`"
       + " (`<package> — <result>`), `restart`, `import` (`<schema> (<mode>)`, the import mode in parentheses), `schema`"
       + " (any other schema you created or changed — a client module, a C# or SQL schema, a constants module —"
-      + " `<schema> (existing|new, <package>) — <what changed>`), `add-on` (`RelatedPage <Entity> → <page>`, `entity"
+      + " `<schema> (existing|new, <package>) — <what changed>`; a line without `(new` is read as existing), `add-on` (`RelatedPage <Entity> → <page>`, `entity"
       + " rules <Entity>`). The migration result lists every line. A write to a schema this run did not create — a"
       + " module the customer's own pages import — needs the user's decision before you make it: without one, do not"
       + " write it; the result reads ⛔ for an `existing` line that cites no decision.",

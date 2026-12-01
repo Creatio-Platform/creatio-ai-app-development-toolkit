@@ -818,7 +818,8 @@ function objectWideItems(verifyRes, tasks, decisions, records, standChanges = []
 // kind and object covers a RelatedPage line only when the line binds the page the plan built for that row (or names
 // none); a line binding another page re-points the object and is listed on its own. Entity rules are covered by the
 // object: `--verify` reads every rule off an object the plan touches and lists each one it does not plan. Two lines
-// binding the same object to the same page are one change.
+// binding the same object to the same page are one change. An add-on line whose object cannot be read is listed on
+// its own, so a line in a shape the engine does not know still reaches the reader as an object-wide change.
 function recordedAddOnItems(ow, standChanges, decisions, schemaOf) {
   const rulesRead = new Set([...(ow.rows || []).filter((it) => it.kind === ADD_ON_ENTITY_RULES).map((it) => it.entity),
     ...(ow.unplanned || []).map((u) => u.entity)]);
@@ -828,9 +829,10 @@ function recordedAddOnItems(ow, standChanges, decisions, schemaOf) {
   const seen = new Set();
   const items = [];
   for (const c of standChanges) {
+    if (c.kind !== "add-on") continue;
     const target = addOnTarget(c);
-    const key = target && `${target.kind} ${target.entity} ${target.page || ""}`;
-    if (!target || seen.has(key) || coveredByPlan(target)) continue;
+    const key = target ? `${target.kind} ${target.entity} ${target.page || ""}` : `unread ${c.what}`;
+    if (seen.has(key) || (target && coveredByPlan(target))) continue;
     seen.add(key);
     items.push({ pageKey: c.task?.pageKey || "run", change: `${cell(c.what)} (${c.where})`, status: "written by a task, not in the plan",
       ...approvalOf(userRefs(c).map((d) => d.ref), decisions, { fallback: "⚠ no answer of the user's cited", open: true }) });
