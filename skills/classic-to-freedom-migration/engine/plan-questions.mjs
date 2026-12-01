@@ -53,6 +53,7 @@ export const DETECTOR_PREFIXES = Object.freeze([
   ["copy-values:", "page that sets values on a copied record"],
   ["opener-refresh:", "page that tells its opener to reload after a save"],
   ["reused-page:", "child list that opens an existing Freedom page"],
+  ["inline-required:", "card whose own rules require fields that a related list adds inline"],
 ].map(([prefix, what]) => ({ prefix, what, raisedFor: "each such page" })));
 // The options of a `section-record` question, as the plan names them.
 export const SECTION_RECORD_CHOICES = Object.freeze({ new: "a new section record", reuse: "re-point this record" });

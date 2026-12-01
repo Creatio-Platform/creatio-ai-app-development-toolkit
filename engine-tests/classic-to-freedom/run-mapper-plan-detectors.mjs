@@ -8,7 +8,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { parseSchema, mergeHierarchy } from "../../skills/classic-to-freedom-migration/engine/engine.mjs";
-import { planSignalsOf, detectorQuestions, cardDashboardsOf }
+import { planSignalsOf, detectorQuestions, cardDashboardsOf, dashboardAudienceIssues }
   from "../../skills/classic-to-freedom-migration/engine/plan-detectors.mjs";
 import { planQuestionsOf, DETECTOR_PREFIXES } from "../../skills/classic-to-freedom-migration/engine/plan-questions.mjs";
 import { sharedDashboardQuestions } from "../../skills/classic-to-freedom-migration/engine/migrate.mjs";
@@ -209,8 +209,48 @@ export function runPlanDetectorChecks({ check, runMigration, CLEAN_SEED, FULL_PL
       && both.find((x) => x.id === "card-dashboards:main")?.pages.join() === "main",
     () => both);
 
+  // One dashboard has one audience across every record of it, and a list-page dashboard left in Classic is not shared.
+  const twoCards = dashboardAudienceIssues([], [{ pageKey: "main", id: "d5", rights: "Sales" }, { pageKey: "child:UsrLicence", id: "d5", rights: false }]);
+  check("plan detectors: one dashboard recorded in two cards with different audiences is a gap naming both records; the same audience is none",
+    () => twoCards.length === 1 && twoCards[0].key === "dashboard-rights:d5" && /"Sales" in `manifest\.cardDashboards\["main"\]`/.test(twoCards[0].problem)
+      && /`manifest\.cardDashboards\["child:UsrLicence"\]`/.test(twoCards[0].problem)
+      && dashboardAudienceIssues([], [{ pageKey: "main", id: "d5", rights: "Sales" }, { pageKey: "child:UsrLicence", id: "d5", rights: "Sales" }]).length === 0,
+    () => twoCards);
+  const skipped = sharedDashboardQuestions(cardDashboardsOf(pages, { cardDashboards: dashboards }).questions, [{ id: "d1", skip: "stays in Classic" }], ["list"]);
+  check("plan detectors: a list-page dashboard left in Classic does not join the card's question, and cannot disagree on its audience",
+    () => skipped.find((x) => x.id === "dashboard-rights:d1")?.pages.join() === "main" && !/holds for both/.test(skipped.find((x) => x.id === "dashboard-rights:d1").question)
+      && dashboardAudienceIssues([{ id: "d2", rights: "Everyone in sales", skip: true }], [{ pageKey: "main", id: "d2", rights: "Finance managers only" }]).length === 0,
+    () => skipped);
+  check("plan detectors: a recorded dashboard caption that is not text is a gap",
+    () => cardDashboardsOf(pages, { cardDashboards: { main: { items: [{ id: "d7", caption: 7, rights: false }] } } })
+      .issues.some((x) => x.key === "card-dashboards:main#0" && /`caption` must be/.test(x.problem)));
+  const parsed = mergeHierarchy([parseSchema('define("UsrX",[],function(){return{entitySchemaName:"UsrX",modules:{UsrDash:{moduleId:"m1",moduleName:"DashboardsModule"}},'
+    + 'methods:{usrShow:function(){this.sandbox.loadModule("UsrDashboardsModule",{renderTo:"C"});}},diff:[]};});', "P")]);
+  check("plan detectors: a parsed page's `modules` entry and its literal `sandbox.loadModule` call both name a dashboards module",
+    () => planSignalsOf(parsed, parsed.methods).dashboardModules.join() === "DashboardsModule,UsrDashboardsModule"
+      && parsed.methods.find((m) => m.name === "usrShow")?.facts?.loadsModules?.join() === "UsrDashboardsModule",
+    () => [planSignalsOf(parsed, parsed.methods), parsed.methods.map((m) => [m.name, m.facts?.loadsModules])]);
+
+  // Inline add never opens the card, so a card's own required rules need an answer for the list that adds inline.
+  check("plan detectors: the card's own required rule is a page fact; the object's columns are not",
+    () => signals.requiredByPage.join() === "UsrEndDate", () => signals);
+  const INLINE = { ...CHILD, detailSchemas: { LicDetail: { entity: "UsrLicence", editPage: "UsrLicencePage",
+    body: 'define("LicDetail",["ConfigurationGrid","ConfigurationGridGenerator","ConfigurationGridUtilities"],function(){return{entitySchemaName:"UsrLicence",mixins:{ConfigurationGridUtilities:"Terrasoft.ConfigurationGridUtilities"},methods:{},diff:[]};});' } } };
+  const inline = runMigration(INLINE);
+  const inlineQ = inline.planQuestions.questions.find((x) => x.id === "inline-required:child:UsrLicence");
+  check("plan detectors: a related list edited inline whose card requires fields by its own rules asks how inline add enforces them",
+    () => inlineQ?.kind === "behaviour" && inlineQ.pages.join() === "child:UsrLicence" && /`UsrEndDate`/.test(inlineQ.question)
+      && /server-side check/.test(inlineQ.question) && /row Save panel/.test(inlineQ.question) && /read-only/.test(inlineQ.question)
+      && /must not skip the required fields silently/.test(inlineQ.question) && inline.planQuestions.open.includes(inlineQ.id),
+    () => [inline.planQuestions.open, inlineQ]);
+  check("plan detectors: the same card opened from a list that is not edited inline asks nothing about inline add",
+    () => !childRead.planQuestions.questions.some((x) => x.id.startsWith("inline-required:")), () => childRead.planQuestions.open);
+  check("plan detectors: a card with no required rule of its own asks nothing about the list that edits its records inline",
+    () => detectorQuestions({ pages: [{ pageKey: "main", label: "Account form page", entity: "UsrAccount", signals: { inlineLists: [{ entity: "UsrLicence", caption: "Licences" }] } },
+      { pageKey: "child:UsrLicence", label: "UsrLicencePage", entity: "UsrLicence", signals: { requiredByPage: [] } }] }).length === 0);
+
   // The rerun classification: each decision the detectors move is raised by them, and the count after approval falls.
-  const raised = new Set([...read.planQuestions.questions, ...wire.planQuestions.questions].map((x) => x.id.slice(0, x.id.indexOf(":") + 1)));
+  const raised = new Set([...read.planQuestions.questions, ...wire.planQuestions.questions, ...inline.planQuestions.questions].map((x) => x.id.slice(0, x.id.indexOf(":") + 1)));
   const moved = classification.filter((d) => d.class === "detector");
   check("plan detectors: the classification covers the 40 decisions taken after approval, each in one class with a reason",
     () => classification.length === 40 && classification.every((d) => ["detector", "plan-time", "build-only"].includes(d.class) && d.reason)
@@ -219,7 +259,7 @@ export function runPlanDetectorChecks({ check, runMigration, CLEAN_SEED, FULL_PL
   check("plan detectors: every decision classified as detected is raised by its detector on the fixture",
     () => moved.every((d) => raised.has(d.detector)),
     () => moved.filter((d) => !raised.has(d.detector)));
-  check("plan detectors: the classification marks 12 of the 40 decisions as asked by a detector, which leaves 28 after approval",
-    () => moved.length === 12 && classification.length - moved.length === 28,
+  check("plan detectors: the classification marks 14 of the 40 decisions as asked by a detector, which leaves 26 after approval",
+    () => moved.length === 14 && classification.length - moved.length === 26,
     () => moved.map((d) => d.id));
 }

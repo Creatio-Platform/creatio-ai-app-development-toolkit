@@ -23,7 +23,7 @@ const RESOURCE_VALUE_CAP = 200;
 const ENTRY_FIELDS = ["asked", "quote"];
 
 // The migration folders beside `migrationDir`, in name order, each with what it decided:
-// `{ name, decisions: [{ id, text }], captions: Map<lower-cased caption, Set<page>> }`. A folder with neither a
+// `{ name, decisions: [{ id, title, decision, text }], captions: Map<lower-cased caption, Set<page>> }`. A folder with neither a
 // readable `decisions.md` nor a readable `built.json` is left out: it decided nothing this run can see.
 export function readEarlierRuns(migrationDir) {
   if (!migrationDir) return [];
@@ -40,7 +40,7 @@ export function readEarlierRuns(migrationDir) {
 function decisionEntries(dir) {
   let log;
   try { log = readDecisionLog(dir); } catch { return []; }
-  return log.records.map((r) => ({ id: r.id, text: [r.title, r.decision || "", ...ENTRY_FIELDS.map((f) => r.fields[f] || "")].join("\n") }));
+  return log.records.map((r) => ({ id: r.id, title: r.title, decision: r.decision || "", text: [r.title, r.decision || "", ...ENTRY_FIELDS.map((f) => r.fields[f] || "")].join("\n") }));
 }
 
 // Every resource string of every page `built.json` records, in every culture, keyed by its lower-cased text, with
@@ -88,11 +88,18 @@ function namedIn(text, m) {
   return !!m.phrase && m.phrase.test(m.longer.reduce((t, c) => t.replaceAll(c, " "), text));
 }
 
-// Where one earlier run decided one dashboard: the decision ids and the pages it built, or null.
+// Where one earlier run decided one dashboard: the decision ids, the decision entries themselves and the pages it
+// built, or null.
 function evidenceFor(run, m) {
-  const decisions = run.decisions.filter((e) => namedIn(e.text, m)).map((e) => e.id);
+  const entries = run.decisions.filter((e) => namedIn(e.text, m));
   const pages = m.caption ? [...(run.captions.get(m.caption.toLowerCase()) || [])] : [];
-  return decisions.length || pages.length ? { decisions, pages } : null;
+  return entries.length || pages.length ? { decisions: entries.map((e) => e.id), entries, pages } : null;
+}
+// One earlier decision as a question quotes it: its id, the run that took it and its words exactly as that run's
+// `decisions.md` records them (the heading title and the `Decision:` line), so it is never answered on a paraphrase.
+export function quotedDecision(runName, e) {
+  const words = [e.title, e.decision].map((x) => String(x || "").trim()).filter(Boolean);
+  return `${e.id} of "${runName}": ${words.length ? words.map((x) => `"${x}"`).join(" — ") : "(recorded with no title and no Decision: line)"}`;
 }
 
 // What this run's plan does with one dashboard, in the user's terms.
@@ -138,8 +145,10 @@ export function earlierRunQuestions(dashboards, runs, pageKeys = []) {
       const where = [...ev.decisions, ...ev.pages.map((p) => `built on ${p}`)].join(", ");
       return `"${dashboardLabel(d)}" (${where}; this plan: ${plannedFate(d)})`;
     });
+    const cited = [...new Map(hits.flatMap(({ ev }) => ev.entries).map((e) => [e.id, e])).values()];
+    const quotes = cited.length ? ` The decisions, as "${run.name}" recorded them: ${cited.map((e) => quotedDecision(run.name, e)).join("; ")}.` : "";
     out.push({ id: `${EARLIER_RUN_PREFIX}${run.name}@${evidenceKey(hits)}`, kind: "earlier-run", pages: pageKeys,
-      question: `The migration in "${run.name}" already decided ${hits.length} of these dashboards: ${lines.join("; ")}. Keep what that migration decided and built, or replace it with this plan — and if you replace it, what happens to what it built?` });
+      question: `The migration in "${run.name}" already decided ${hits.length} of these dashboards: ${lines.join("; ")}.${quotes} Keep what that migration decided and built, or replace it with this plan — and if you replace it, what happens to what it built?` });
   }
   return out;
 }

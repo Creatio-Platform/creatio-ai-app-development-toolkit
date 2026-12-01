@@ -165,6 +165,12 @@ export function runDashboardWidgetChecks({ check, runMigrate, FIX, sectionManife
         && /"Usage limits" \(built on UsrSubscription_FormPage; this plan: migrated to the section's Freedom list page, as a stand-only dashboard\)/.test(asked[0].question)
         && /"Partner apps - ARR" \(D19, built on UsrSubscription_FormPage;/.test(asked[0].question),
       () => asked);
+    check("earlier runs: the question quotes each decision it cites word for word, with its id and its run",
+      () => asked[0].question.includes('D19 of "migration-RecordPage": "Remaining dashboard parts are built, scoped to the subscription" — "The two lists are built with their data limited to this subscription, through a link the orchestrator chooses (D20)."'),
+      () => asked[0].question);
+    check("earlier runs: a decision recorded with no words is quoted as such, not paraphrased",
+      () => /D1 of "r": \(recorded with no title and no Decision: line\)/.test(earlierRunQuestions([{ id: "ABC-1", caption: "Zz" }],
+        [{ name: "r", decisions: [{ id: "D1", text: "Dashboards\nmove abc-1 later" }], captions: new Map() }])[0].question));
     check("earlier runs: a caption is matched as a whole phrase with its case — \"Limits\" is not \"Usage limits\", \"Partner apps\" is not \"Partner apps - ARR\"",
       () => !/"Limits"/.test(asked[0].question) && !/"Partner apps" \(/.test(asked[0].question), () => asked[0].question);
     const earlierId = asked[0].id;

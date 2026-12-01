@@ -169,6 +169,7 @@ each by its id the same way:
 | `copy-values:<pageKey>` | `setCopyColumnValues`: the copied columns, or the same values built on copy |
 | `opener-refresh:<pageKey>` | a message `onSaved` sends to the page that opened it: the platform refresh, or an explicit reload |
 | `reused-page:<pageKey>` | a list that opens an existing Freedom page: what of the Classic page is reconciled onto it, and whether the run's directives apply to it |
+| `inline-required:<pageKey>` | a card whose own rules make fields required while a related list adds its records inline: a server check, a row Save panel, or read-only add (never skipped silently) |
 
 The plan lists them under `### Questions before approval`; an open one keeps `--plan` and `--tasks` at
 exit 2. Ask them with the plan's other decisions (SKILL.md step 6), the independent ones batched;

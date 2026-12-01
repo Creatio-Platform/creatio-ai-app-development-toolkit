@@ -72,7 +72,7 @@ import { renderDesignSpec, renderPlan, renderChecklist, renderVerify, countFormF
   freedomRowActionsToDrop, publishedPageKeys, reEsc, SUMMARIES_KIND, dataWritingPages, counterPages, counterTargets, subPageNodes, pageTree, isReusedChild, mixedNavigationDecisions,
   DETAIL_FEATURE_KIND, detailFeatureItem, detailFeatureQuestions, detailLabel, LIST_PAGE_KEY, detailFeatureBlocks, adjustmentsSection, ADJUSTMENTS_HEADING, TECHNICAL_DETAILS_LINE } from "./designspec.mjs";
 import { planQuestionsOf, dataOnOpenQuestion, dashboardRightsQuestions, sectionRecordQuestion, SECTION_RECORD_PREFIX, planQuestionAnswers, withoutAnswers } from "./plan-questions.mjs";
-import { detectorQuestions, detectorPages, cardDashboardsOf, dashboardAudienceIssues } from "./plan-detectors.mjs";
+import { detectorQuestions, detectorPages, cardDashboardsOf, dashboardAudienceIssues, listedDashboards } from "./plan-detectors.mjs";
 import { readEarlierRuns, earlierRunQuestions, unreadEarlierRunQuestions } from "./earlier-runs.mjs";
 import { blank, readDecisionRecords, directivesOf, provenanceIssues, provenanceById, userDecision, directiveCovers, closedRuleAttributes, decisionRefProblem, approvedObjectWide, premisesOf } from "./directives.mjs";
 import { syncTaskDir, syncRepairDir, freezeSplit, startTask, addTasks, DECL_SHAPE, renderProgress,
@@ -3597,7 +3597,7 @@ function runPlanQuestions(out, manifest, specOpts, pageKeys, earlierRuns) {
 // A dashboard shown inside a card that the list page shows too is one rights question for both pages: the card's
 // question (it asks also for a dashboard everyone sees) names the list page as well.
 export function sharedDashboardQuestions(cardQuestions, dashboards, dashboardPages) {
-  const listed = new Set((dashboards || []).map((d) => String(d?.id ?? "").trim()).filter(Boolean));
+  const listed = listedDashboards(dashboards);
   if (!dashboardPages.length || !listed.size) return cardQuestions;
   return cardQuestions.map((q) => (q.kind === "access-rights" && listed.has(q.id.slice(q.id.indexOf(":") + 1))
     ? { ...q, pages: [...new Set([...q.pages, ...dashboardPages])], question: `${q.question} The list page shows the same dashboard; the answer holds for both.` }

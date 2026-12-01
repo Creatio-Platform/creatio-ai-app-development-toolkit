@@ -19,6 +19,9 @@
 //                               `onSaved`).
 //   reused-page:<pageKey>       a child list opens an EXISTING Freedom page this plan does not rebuild: what of the
 //                               Classic page is reconciled onto it, and whether the run's directives apply to it.
+//   inline-required:<pageKey>   a related list is edited inline, while the card of its records (this page) makes
+//                               fields required by its own rules. Inline add never opens the card, so the question
+//                               asks how inline add enforces them.
 //
 // The page facts come from the mapper (`planSignalsOf`, carried on each page node as `planSignals`) and from the
 // step-5.1 stub scope (the reported triggers). Nothing here reads the stand: what only the stand knows — which
@@ -45,8 +48,8 @@ const list = (xs) => xs.map((x) => "`" + x + "`").join(", ");
 
 // THE PAGE FACTS the detectors read, from one folded page: `eff` the effective page, `methods` its own (non-template)
 // methods, `bodies(m)` the bodies one call of a method runs (mapper.mjs `bodiesRun`: top layer down the `callParent`
-// chain, template layers left out). Every list is empty for a page that has none.
-export function planSignalsOf(eff, methods, bodies = (m) => [m]) {
+// chain, template layers left out), `details` its mapped related lists. Every list is empty for a page that has none.
+export function planSignalsOf(eff, methods, bodies = (m) => [m], details = []) {
   const own = (Array.isArray(methods) ? methods : []).filter((m) => m && !m.fromTemplate);
   const factsOf = (m) => bodies(m).map((b) => b?.facts).filter(Boolean);
   const loaded = own.flatMap((m) => factsOf(m).flatMap((f) => f.loadsModules || []));
@@ -58,15 +61,28 @@ export function planSignalsOf(eff, methods, bodies = (m) => [m]) {
       .map((m) => m.name)),
     copyHooks: own.some((m) => m.name === COPY_HOOK) ? [COPY_HOOK] : [],
     openerMessages: sortedUniq(saveMessages.filter((msg) => msg !== STANDARD_SAVE_MESSAGE)),
+    requiredByPage: requiredByPage(eff),
+    inlineLists: (Array.isArray(details) ? details : []).filter((d) => d?.editable && !blank(d.entity))
+      .map((d) => ({ entity: d.entity, caption: blank(d.caption) ? d.entity : d.caption })),
   };
+}
+// The columns the page itself makes required: a required business rule (BINDPARAMETER on `Required`) or a page
+// attribute declared `isRequired`. The object's own required columns are not page facts and are not listed.
+const REQUIRED_PROPERTY = "Required";
+function requiredByPage(eff) {
+  const ownRule = (r) => r && !r.fromTemplate && !r.removed && r.enabled !== false && r.ruleType === "BINDPARAMETER" && r.property === REQUIRED_PROPERTY;
+  return sortedUniq([
+    ...(eff?.rules || []).filter(ownRule).map((r) => r.attr),
+    ...(eff?.attributes || []).filter((a) => a && !a.fromTemplate && a.isRequired === true).map((a) => a.name),
+  ].filter((x) => !blank(x)));
 }
 
 // The pages the detectors walk, `[{ pageKey, label, signals, stubs }]`, from the page tree (designspec.mjs `pageTree`:
 // the root first, then every sub-page node). The root's facts live on the run result itself.
 export function detectorPages(tree, result) {
   return (tree || []).map(({ pageKey, label, node }) => (node === result
-    ? { pageKey, label, signals: result?.changeSet?.planSignals, stubs: (result?.stubIndex || [])[0]?.stubs }
-    : { pageKey, label, signals: node?.planSignals, stubs: node?.stubScope?.stubs }));
+    ? { pageKey, label, entity: result?.entity, signals: result?.changeSet?.planSignals, stubs: (result?.stubIndex || [])[0]?.stubs }
+    : { pageKey, label, entity: node?.mappedEntity || node?.entity, signals: node?.planSignals, stubs: node?.stubScope?.stubs }));
 }
 
 // ---- card dashboards ----
@@ -115,23 +131,38 @@ function addPageDashboards(out, p, record) {
       + " (no link to it, or a filter pinned to one record): exactly as in Classic, or left out?" },
   ...dashboardRightsQuestions(items, [p.pageKey], { everyone: true, page: p.label }));
 }
-// One dashboard recorded on the list page (`signals.dashboards`) and inside a card (`manifest.cardDashboards`) has one
-// audience: the two records naming different ones is a gap, since the plan asks one rights question for both pages. A
-// list-page record with no rights raises no question of its own, so it cannot disagree.
-export function dashboardAudienceIssues(sectionItems, cardRows) {
-  const section = new Map((Array.isArray(sectionItems) ? sectionItems : []).filter((d) => d && typeof d === "object" && !blank(String(d.id ?? "")))
+// The list-page dashboards the list page carries (`signals.dashboards.items` with an id and no `skip`), by id.
+export function listedDashboards(sectionItems) {
+  return new Map((Array.isArray(sectionItems) ? sectionItems : [])
+    .filter((d) => d && typeof d === "object" && !d.skip && !blank(String(d.id ?? "")))
     .map((d) => [String(d.id).trim(), d]));
-  return (cardRows || []).filter((r) => !r.unread && section.has(r.id)).flatMap((r) => {
-    const listed = audienceOf(section.get(r.id).rights);
+}
+// One dashboard has one audience, and the plan asks one rights question for every page that shows it. So two records
+// of the same dashboard naming different audiences are a gap: two cards (`manifest.cardDashboards`), or a card and the
+// list page (`signals.dashboards`). A list-page record with no rights raises no question of its own, so it cannot
+// disagree; a list-page dashboard left in Classic (`skip`) is not shown by the list page.
+export function dashboardAudienceIssues(sectionItems, cardRows) {
+  const section = listedDashboards(sectionItems);
+  const firstCard = new Map();
+  const issue = (id, a, aWhere, b, bWhere) => ({ key: `${DASHBOARD_RIGHTS_PREFIX}${id}`,
+    problem: `is recorded as shown to "${a}" in ${aWhere} and to "${b}" in ${bWhere} — one dashboard has one audience; correct the record that is wrong` });
+  const cardWhere = (r) => `\`manifest.cardDashboards["${r.pageKey}"]\``;
+  return (cardRows || []).filter((r) => !r.unread).flatMap((r) => {
     const inCard = audienceOf(r.rights);
-    return !listed || listed === inCard ? [] : [{ key: `${DASHBOARD_RIGHTS_PREFIX}${r.id}`,
-      problem: `is recorded as shown to "${listed}" in \`signals.dashboards\` and to "${inCard}" in \`manifest.cardDashboards["${r.pageKey}"]\` — one dashboard has one audience; correct the record that is wrong` }];
+    const out = [];
+    const listed = section.has(r.id) ? audienceOf(section.get(r.id).rights) : null;
+    if (listed && listed !== inCard) out.push(issue(r.id, listed, "`signals.dashboards`", inCard, cardWhere(r)));
+    const first = firstCard.get(r.id);
+    if (!first) firstCard.set(r.id, r);
+    else if (audienceOf(first.rights) !== inCard) out.push(issue(r.id, audienceOf(first.rights), cardWhere(first), inCard, cardWhere(r)));
+    return out;
   });
 }
 function dashboardItemProblems(d) {
   if (!d || typeof d !== "object" || Array.isArray(d)) return ["must be an object `{ id, caption, rights }`"];
   const out = [];
   if (blank(String(d.id ?? ""))) out.push("needs the dashboard's `id` (SysDashboard.Id)");
+  if (d.caption !== undefined && typeof d.caption !== "string") out.push("`caption` must be the dashboard's caption as text");
   if (!(typeof d.rights === "boolean" || (typeof d.rights === "string" && !blank(d.rights)))) {
     out.push("needs `rights`: who the Classic dashboard is shown to, in the user's terms (\"Finance managers only\"), `true` when rights exist but name no audience, `false` when everyone sees it");
   }
@@ -191,6 +222,23 @@ function reusedPageQuestions(reused, directives) {
   });
 }
 
+// A related list edited inline adds and edits its records in the list, so the card of those records never opens and
+// the card's own required rules never run. One question per card whose rules require fields, naming every list that
+// edits its records inline. Silently skipping the required fields is not one of the answers.
+function inlineRequiredQuestions(pages) {
+  const lists = (pages || []).flatMap((p) => (p.signals?.inlineLists || []).map((l) => ({ ...l, on: p.label })));
+  return (pages || []).filter((card) => card.signals?.requiredByPage?.length && !blank(card.entity)).flatMap((card) => {
+    const editing = lists.filter((l) => l.entity === card.entity);
+    if (!editing.length) return [];
+    const where = editing.map((l) => `"${l.caption}" on ${l.on}`).join(", ");
+    return [{ id: `inline-required:${card.pageKey}`, kind: "behaviour", pages: [card.pageKey],
+      question: `${card.entity} records are added and edited inline in the list ${where}, but only ${card.label} makes ${list(card.signals.requiredByPage)} required (its own rules).`
+        + " Inline add never opens that page, so its rules do not run. How must inline add enforce them: (a) a server-side check that refuses"
+        + " the save, (b) a row Save panel that checks them before each row is saved, or (c) the list becomes read-only and records are added"
+        + " through the page? Inline add must not skip the required fields silently." }];
+  });
+}
+
 // Every detector question of a run except the card dashboards' (`cardDashboardsOf`). `ctx`:
 //   pages         — `detectorPages(pageTree(result), result)`
 //   counters      — the counter pages, `{ pageKey, label, targets }` (see `numberingQuestions`)
@@ -198,5 +246,6 @@ function reusedPageQuestions(reused, directives) {
 //   directives    — the run's directives (`result.directives`)
 //   targetPackage — the package a server step would go to
 export function detectorQuestions({ pages = [], counters = [], reused = [], directives = [], targetPackage } = {}) {
-  return [...numberingQuestions(counters, targetPackage), ...pages.flatMap(pageQuestions), ...reusedPageQuestions(reused, directives)];
+  return [...numberingQuestions(counters, targetPackage), ...pages.flatMap(pageQuestions), ...reusedPageQuestions(reused, directives),
+    ...inlineRequiredQuestions(pages)];
 }

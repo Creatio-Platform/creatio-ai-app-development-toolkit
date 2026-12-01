@@ -1,8 +1,21 @@
-define("UsrLicencePage", ["MultiCurrencyEditUtilities"], function() {
+define("UsrLicencePage", ["MultiCurrencyEditUtilities", "BusinessRuleModule"], function(MultiCurrencyEditUtilities, BusinessRuleModule) {
 	return {
 		entitySchemaName: "UsrLicence",
 		mixins: {
 			MultiCurrencyEditUtilities: "Terrasoft.MultiCurrencyEditUtilities"
+		},
+		rules: {
+			UsrEndDate: {
+				RequireEndDate: {
+					ruleType: BusinessRuleModule.enums.RuleType.BINDPARAMETER,
+					property: BusinessRuleModule.enums.Property.REQUIRED,
+					conditions: [{
+						leftExpression: { type: BusinessRuleModule.enums.ValueType.ATTRIBUTE, attribute: "UsrIsTerm" },
+						comparisonType: Terrasoft.ComparisonType.EQUAL,
+						rightExpression: { type: BusinessRuleModule.enums.ValueType.CONSTANT, value: true }
+					}]
+				}
+			}
 		},
 		methods: {
 			onEntityInitialized: function() {
