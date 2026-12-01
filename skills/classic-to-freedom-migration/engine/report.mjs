@@ -27,7 +27,7 @@
 // folder's decisions.md / plan.md; writes nothing.
 import fs from "node:fs";
 import path from "node:path";
-import { esc, planGaps, dataWritingPages, pageTitleOf } from "./designspec.mjs";
+import { esc, planGaps, dataWritingPages, pageTitleOf, adjustmentsSection } from "./designspec.mjs";
 import { readDecisionLog, orchestratorDecisions, DECISION_HEADING, headingTitle, questionsAfterApproval, PLAN_QUESTION_BUILD_ONLY, approvedObjectWide, userAnswerIds } from "./directives.mjs";
 import { unreadableLedger, notBuiltOpenItems, assertedBoundaryRows, statusMark, ARTIFACT_REFS, notesMarker, notesMarkers, writesPage, readWorklogBrowserAnswer, browserAnswerOf,
   worklogFieldValues, addModeChecks, keptCounters, STAND_DATA_FIELD, STAND_DATA_MARKER,
@@ -319,8 +319,7 @@ export function readDecisions(migrationDir) {
   } catch { /* no decisions file — every reference is then "not found", which the report says */ }
   try {
     const plan = fs.readFileSync(path.join(migrationDir, "plan.md"), "utf8");
-    const at = plan.search(/^###\s+Adjustments/m);
-    if (at >= 0) for (const m of plan.slice(at).matchAll(/^(\d+)\.\s+\*\*(.+?)\*\*/gm)) out.set(`Adjustment ${m[1]}`, m[2].trim());
+    for (const m of adjustmentsSection(plan).matchAll(/^(\d+)\.\s+\*\*(.+?)\*\*/gm)) out.set(`Adjustment ${m[1]}`, m[2].trim());
   } catch { /* same */ }
   return out;
 }
@@ -347,12 +346,12 @@ export function readDecisionTexts(migrationDir) {
   } catch { /* no decisions file — the card then carries titles only */ }
   try {
     const plan = fs.readFileSync(path.join(migrationDir, "plan.md"), "utf8");
-    const at = plan.search(/^###\s+Adjustments/m);
-    if (at >= 0) {
-      const lines = plan.slice(at).split(/\r?\n/).slice(1);
+    const section = adjustmentsSection(plan);
+    if (section) {
+      const lines = section.split(/\r?\n/).slice(1);
       collect(lines, (l) => { const m = /^(\d+)\. +\*\*[^*\n]+\*\*/.exec(l); return m ? `Adjustment ${m[1]}` : null; }, heading);
       // An Adjustments item's first line is its title AND its text: keep that line as the start of the body.
-      for (const m of plan.slice(at).matchAll(/^(\d+)\. +\*\*([^*\n]+)\*\*([^\n]*)$/gm)) {
+      for (const m of section.matchAll(/^(\d+)\. +\*\*([^*\n]+)\*\*([^\n]*)$/gm)) {
         const rest = m[3].replace(/^[\s—–:.-]+/, "").trim();
         const key = `Adjustment ${m[1]}`;
         if (rest) out.set(key, [rest, out.get(key)].filter(Boolean).join("\n"));

@@ -212,7 +212,7 @@ stage-history pattern), a disabled or custom add, fixed list filters — is ofte
 customer's top override only tweaks columns. A top-only `body` misses it, and the detail is wrongly shown as
 add/edit/delete; so supply the whole chain as `bodies`.
 
-The same scan finds what users do with each row, and makes each a *Detail features* plan row and a ⚠ Confirm
+The same scan finds what users do with each row, and makes each a row of the list's own block under the plan's *Child page mappings* (the `--spec` *Detail features* table) and a ⚠ Confirm
 question (`detail-feature`) that a build task owns until it is built or a person decides it:
 
 - **row colour** — `prepareResponseCollectionItem` sets `customStyle` (*Row styling*);

@@ -460,8 +460,8 @@ may change it at any time by saying so — update the line first.
    `not-built — needs-decision`.
 
    **Every planning decision is accounted for before the first dispatch.** A `D<N>` that drops no
-   deliverable is listed in `manifest.decisionsWithoutDeliverable: ["D<N>", …]`; the plan prints
-   the list under `### Won't do` so the approver sees it. `--plan` checks this before the approval
+   deliverable is listed in `manifest.decisionsWithoutDeliverable: ["D<N>", …]`; the plan does not
+   repeat the list, since its Adjustments state each decision once. `--plan` checks this before the approval
    and prints `⛔ UNACCOUNTED DECISIONS` with each `D<N>`: settle them there, and the plan is
    approved once. A list item keeps the plan version; a `deliverableStatus` entry changes it, so
    record the statuses before the approval. Until a task is dispatched, `--tasks` (the

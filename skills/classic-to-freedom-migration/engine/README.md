@@ -549,7 +549,9 @@ a plan gap.
 
 The plan prints **Won't do** — `D<N>: <title>` or the engine's reason on the deliverable's own line (the card-action
 Layout row, the method and member tables, the child-scope row) and lists every other closed deliverable under
-`### Won't do` at its end. A run reads one `decisions.md`: from the folder above the task folder when `--tasks` is
+`### Won't do` near its end, one plain-words line each — what is left out, then why, then its `<pageKey>#<id>` key in
+parentheses; a cross-section boundary reads one line per child card that stays Classic. The plan closes with
+`### Technical details` (Project conventions and the record ids), and the agent's `### Adjustments` sit right before it. A run reads one `decisions.md`: from the folder above the task folder when `--tasks` is
 given, else from the `--out` folder. Only `--plan` and `--tasks` require it: any other mode (`--reads`, `--verify --built`,
 `--checklist`, `--spec`, `--stubs`) checks a `D<N>` against decisions.md when it reads one and skips that check
 when it does not. A plan gap (`deliverableStatus INVALID`, exit 2, `--tasks` writes nothing) is raised for an
@@ -569,8 +571,7 @@ record, and `--next` never offers it. `--revoke D<N>` skips a row whose status s
 which clears the cell.
 
 **Decisions that close no deliverable (`manifest.decisionsWithoutDeliverable`).** A list of `D<N>`:
-`["D2", "D4"]`. The plan prints it under `### Won't do` with each title, and prints nothing when the list is empty
-or absent. A plan gap (`decisionsWithoutDeliverable INVALID`, exit 2, `--tasks` writes nothing) is raised for a
+`["D2", "D4"]`. The plan does not print it: the plan's Adjustments state each decision once. A plan gap (`decisionsWithoutDeliverable INVALID`, exit 2, `--tasks` writes nothing) is raised for a
 value that is not a list, an item not shaped `D<N>`, an item decisions.md does not hold (when no decisions.md is read,
 under the same rule as `deliverableStatus`), and an item a `wont-do` status also cites. Before the first dispatch —
 no task with an `agentNonce` or a sub-agent outcome (`built`, `not-built`, or `not-applicable` on a row the plan did

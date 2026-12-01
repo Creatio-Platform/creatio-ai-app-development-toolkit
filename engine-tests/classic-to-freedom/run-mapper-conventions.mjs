@@ -28,9 +28,9 @@ export function runConventionsChecks({ check, runMigration, runMigrate, renderVe
   const ab = runMigration(manifest(DW), { baseDir: dir });
   const section = (plan) => {
     const lines = plan.split("\n");
-    const at = lines.indexOf("### Project conventions");
+    const at = lines.indexOf("#### Project conventions");
     if (at < 0) return "";
-    const end = lines.findIndex((l, i) => i > at && l.startsWith("### "));
+    const end = lines.findIndex((l, i) => i > at && /^#{3,4} /.test(l));
     return lines.slice(at, end < 0 ? undefined : end).join("\n");
   };
   const dwSection = section(ab.plan);

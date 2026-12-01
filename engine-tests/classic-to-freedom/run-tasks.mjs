@@ -10593,6 +10593,12 @@ const locateRow = (dir, label) => {
       () => plan.includes("### Won't do") && end.includes("`main#field:MainG`") && end.includes("`main#related-list:R2D`") && !end.includes("`main#field:MainF`")
         && !end.includes("`main#method:onB`") && !end.includes("`main#card-action:Print`"),
       () => end.slice(0, 900));
+    const listed = end.slice(0, end.indexOf("### Technical details")).split("\n").filter((l) => l.startsWith("- "));
+    check("T4: each `### Won't do` line reads in plain words — what is left out, then why — with its key last, in parentheses",
+      () => /^> What this migration leaves out, and why\./m.test(end) && listed.length > 0
+        && listed.every((l) => /^- (?!`[^`]*#)[^\n]+ — [^\n]+ \(`[^`]+#[^`]+`\)$/.test(l))
+        && listed.some((l) => /^- Field `MainG` — decided in D\d+: /.test(l)) && !/\*\*Won't do\*\*/.test(end),
+      () => listed);
   }
   {
     const issueOf = (status, extra = {}, decisions = DEC) => runMigration(stManifest(status, extra), decisions ? { decisions } : {}).statusIssues || [];
@@ -11097,8 +11103,9 @@ const locateRow = (dir, label) => {
       const withList = runMigration(stManifest(T1_STATUS, { decisionsWithoutDeliverable: ["D7"] }), { decisions: new Map([...DEC, ["D7", "kept as is"]]) });
       const empty = runMigration(stManifest(T1_STATUS, { decisionsWithoutDeliverable: [] }), { decisions: DEC });
       const end = withList.plan.slice(withList.plan.indexOf("### Won't do"));
-      check("T6: the plan lists each decision in `decisionsWithoutDeliverable` with its title under `### Won't do`",
-        () => withList.noDeliverableIssues.length === 0 && /manifest\.decisionsWithoutDeliverable/.test(end) && /- D7 — kept as is/.test(end),
+      check("T6: the plan does not list the decisions in `decisionsWithoutDeliverable` — Adjustments states each decision once, and the plan names no manifest field",
+        () => withList.noDeliverableIssues.length === 0 && !/decisionsWithoutDeliverable/.test(withList.plan) && !/D7 — kept as is/.test(end)
+          && !/close no deliverable/.test(withList.plan),
         () => end.slice(0, 900));
       const noMarkerPlan = (run) => run.plan.replace(/\*\*Plan version:\*\* `plan-[0-9a-f]+`/, "");
       check("T6: an empty or absent `decisionsWithoutDeliverable` prints no line — the plan reads as without the key",
