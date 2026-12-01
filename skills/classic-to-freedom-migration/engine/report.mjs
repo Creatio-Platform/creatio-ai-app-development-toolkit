@@ -135,6 +135,16 @@ export function unexercisedNote(report) {
   return `migrate.mjs: 🟠 BUILT, NOT EXERCISED — no browser check after the last save of ${report.unexercisedPages.join(", ")}.`
     + " Check them on the stand; the migration result report lists what to check.\n";
 }
+// ◐ PARTIAL on stderr, so a caller reading stderr alone learns the run is neither complete nor failed; "" for any
+// other verdict. Like 🟠 it is a note, not an exit-2 leg: nothing is left for the machine, and what is left for a
+// person is named in the report's Open items.
+// Only ⛔ fails the CLI with exit 2; every other verdict leaves the machine nothing to do.
+export const ledgerBlocksExit = (report) => report?.verdictColour === "red";
+export function partialNote(report) {
+  if (!report?.partial) return "";
+  return `migrate.mjs: ◐ PARTIAL — ${report.nonBlocking.join(" · ")}. Nothing blocks the run, and it is NOT complete:`
+    + " present the migration result report verbatim, and never call this run complete — a person checks its Open items.\n";
+}
 // The browser answer could not be read on stderr, so a caller reading stderr alone learns the browser verdict was
 // reached without it; "" when the answer file was read.
 export function browserAnswerUnreadNote(report) {
@@ -393,10 +403,14 @@ function pageNamer(built) {
 // One of: `machine` (a `--verify` resolver read it off the built page), `judge` (an evidence record the agent
 // filed + an independent judge's verdict), `hand` (nothing can read it — a person opens the page), `na` (a boundary
 // the plan approved). Read off the verify rows, joined to the task rows by (page, label).
+// The (page, plan item) key a verify row and a task row join on. Keyed on the ROW's own page, so identically labeled
+// rows on different pages never share state.
+const verifyKey = (r) => `${r.pageKey} ${labelKey(r.deliverable)}`;
+const taskRowKey = (t, r) => `${r.pageKey || t.pageKey} ${labelKey(r.label)}`;
 function verifyIndex(verifyRes) {
   const byKey = new Map(), byLabel = new Map();
   for (const r of verifyRes?.rows || []) {
-    byKey.set(`${r.pageKey} ${labelKey(r.deliverable)}`, r);
+    byKey.set(verifyKey(r), r);
     const lk = labelKey(r.deliverable);
     if (!byLabel.has(lk)) byLabel.set(lk, r);   // first row of a label wins; whole-run tasks resolve here
   }
@@ -439,12 +453,13 @@ function countBucket(t) {
   if (t.status === S_PARTIAL) return isPostponedDerivedPartial(t) ? "postponed" : "partial";
   return COUNT_BUCKET.get(t.status) || "other";
 }
+// `postponed` is not open work — it is a debt with a destination — so it does not count against a run's open total
+// the way `partial` does. The verdict treats it as scheduled elsewhere.
+const OPEN_BUCKETS = new Set(["partial", "inProgress", "todo", "blocked", "unread", "other"]);
 function taskCounts(tasks) {
   const c = { total: tasks.length, done: 0, na: 0, wontDo: 0, postponed: 0, partial: 0, inProgress: 0, todo: 0, blocked: 0, unread: 0, other: 0 };
   for (const t of tasks) c[countBucket(t)]++;
-  // `postponed` is not open work — it is a debt with a destination — so it does not count against a run's
-  // open total the way `partial` does. The three-colour verdict treats it as scheduled elsewhere.
-  c.open = c.partial + c.inProgress + c.todo + c.blocked + c.unread + c.other;
+  c.open = [...OPEN_BUCKETS].reduce((n, b) => n + c[b], 0);
   return c;
 }
 const statusParts = (tc) => {
@@ -493,7 +508,12 @@ function unreadableLedgerReasons(tasks) {
     + ` (${bad.map((t) => esc(t.file)).join(", ")}) — their status is not derived from anything`];
 }
 
-function verdictReasons({ tc, openNotBuilt, unbackedBoundaries, rc, gaps }) {
+const openStatusParts = (tc) => statusParts(tc).filter((s) => !s.startsWith("✅") && !s.startsWith("— not-applicable")
+  && !s.startsWith("⊘ wont-do") && !s.startsWith("⏸ postponed"));
+// BLOCKING reasons only: each one is a real miss or an unanswered question, and one of them makes the run ⛔. The
+// open tasks and unconfirmed rows counted here are the ones `openWork` could not attribute to a browser check or a
+// marked verifier gap; those go to the non-blocking reasons instead.
+function verdictReasons({ openNotBuilt, unbackedBoundaries, rc, gaps, work }) {
   const R = [];
   if (gaps.length) R.push(`PLAN-level gap — ${gaps.join(" · ")} (fix the manifest and re-plan; no build round closes this)`);
   if (openNotBuilt.length) {
@@ -503,24 +523,117 @@ function verdictReasons({ tc, openNotBuilt, unbackedBoundaries, rc, gaps }) {
     R.push(`${plural(openNotBuilt.length, "plan item")} recorded NOT BUILT (${nd} need${nd === 1 ? "s" : ""} a decision${blockedNote})`);
   }
   if (unbackedBoundaries.length) R.push(`${plural(unbackedBoundaries.length, "boundary", "boundaries")} closed by the agent with NO recorded decision`);
-  if (tc.open) R.push(`${plural(tc.open, "task")} not closed (${statusParts(tc).filter((s) => !s.startsWith("✅") && !s.startsWith("— not-applicable") && !s.startsWith("⊘ wont-do") && !s.startsWith("⏸ postponed")).join(" · ")})`);
+  if (work.blockingTasks.open) R.push(`${plural(work.blockingTasks.open, "task")} not closed (${openStatusParts(work.blockingTasks).join(" · ")})`);
   if (rc.missing) R.push(`${plural(rc.missing, "machine-checked plan item")} MISSING from the built page(s)`);
   if (rc.unverified) R.push(`${plural(rc.unverified, "machine row")} not confirmed`);
+  if (work.ignoredMarkers.length) {
+    const where = work.ignoredMarkers.map((m) => esc(m.task.file) + " row " + m.n + ": " + m.why).join(" · ");
+    R.push(`${plural(work.ignoredMarkers.length, "`Verifier gap` line")} not honoured (${where})`
+      + " — a verifier gap is a ⚠ row the engine cannot read, with a `Check on stand (row N)` line; it never excuses a ❌ MISSING row");
+  }
+  return R;
+}
+// NON-BLOCKING reasons: what is left is a person's check, not a build. Each one keeps the run off 🟢, none makes it ⛔.
+function nonBlockingReasons(work) {
+  const R = [];
+  if (work.browserRows.length) R.push(`${plural(work.browserRows.length, "design-pass row")} to check in a browser`);
+  if (work.gaps.length) R.push(`${plural(work.gaps.length, "verifier gap")} to check on the stand`);
+  if (work.browserTasks.open) R.push(`${plural(work.browserTasks.open, "task")} open only for a browser check or a verifier gap (${openStatusParts(work.browserTasks).join(" · ")})`);
   return R;
 }
 
-function tallyRow(c, r) {
+// --- what is left open, by who closes it ----------------------------------------------------------------------
+// `Verifier gap (row N): <what the engine cannot read>` — a row the build agent built but `--verify` cannot confirm
+// from the page (a localized caption, a list it cannot find by name). Honoured only on a ⚠ unverified row whose task
+// also states how a person checks it (`Check on stand (row N)`); then the row is a person's check, not a miss. Keyed
+// by (page, plan item), so it covers the same row in every repair round and once its cause is parked.
+export const VERIFIER_GAP_MARKER = notesMarker("Verifier gap");
+// The design pass is filed and judged after a browser check of the built page: its two rows are what a run waiting
+// for the user's browser leaves open.
+const DESIGN_PASS_IDS = new Set(["quality:ran", "quality:judged"]);
+// A row with no outcome recorded yet (a `not-built` row has one, and is a miss of its own).
+const isUnrecordedRow = (r) => !r.outcomeKind && !r.na && !r.status;
+// Open buckets a task can sit in that a person's browser check may be all that is left of. A declared `blocked`, an
+// unreadable or an unknown task is always a miss.
+const WAITING_BUCKETS = new Set(["partial", "inProgress", "todo"]);
+const isUnconfirmedMachine = (v) => v?.outcome === "unverified" && v.kind === "machine";
+// A design-pass row is a browser check only while its record or its verdict is still to come. One whose verdict was
+// filed with no record, or whose record raises findings no decision takes, is wrong rather than waiting, and blocks.
+const awaitsDesignPass = (v) => !!(v.awaiting || v.unjudgedRecord);
+
+function verifierGapMarkers(tasks, vidx) {
+  const honoured = new Map();
+  const ignored = [];
+  for (const t of tasks) {
+    const gapLines = markers(t.notes, VERIFIER_GAP_MARKER);
+    if (!gapLines.size) continue;
+    const checks = markers(t.notes, CHECK_MARKER);
+    for (const [n, gap] of gapLines) {
+      const row = (t.rows || [])[n - 1];
+      if (!row) { ignored.push({ task: t, n, why: "no such row" }); continue; }
+      const key = taskRowKey(t, row);
+      const v = vidx.byKey.get(key);
+      if (v?.outcome === "missing") ignored.push({ task: t, n, why: "❌ MISSING row" });
+      else if (!isUnconfirmedMachine(v)) ignored.push({ task: t, n, why: "not a ⚠ row the engine checks" });
+      else if (!checks.has(n)) ignored.push({ task: t, n, why: "no `Check on stand (row N)` line" });
+      else if (!honoured.has(key)) honoured.set(key, { gap, check: checks.get(n) });
+    }
+  }
+  return { honoured, ignored };
+}
+
+// Splits what is open into what blocks the run and what is a person's check: unconfirmed rows that are design-pass
+// rows or honoured verifier gaps, and open tasks whose every unrecorded row is one of those. Everything else stays
+// blocking. `personKeys` is the set of unconfirmed verify rows that are a person's check; `rowCounts` counts them
+// apart from the unconfirmed rows that block.
+function openWork(tasks, verifyRows, vidx) {
+  const { honoured, ignored } = verifierGapMarkers(tasks, vidx);
+  const { browserRows, gaps, personKeys } = personCheckRows(tasks, verifyRows, honoured);
+  const blocking = [], waiting = [];
+  for (const t of tasks) {
+    const bucket = countBucket(t);
+    if (OPEN_BUCKETS.has(bucket)) (waitsOnlyForPerson(t, bucket, personKeys) ? waiting : blocking).push(t);
+  }
+  return { browserRows, gaps, personKeys, ignoredMarkers: ignored, blockingTasks: taskCounts(blocking), browserTasks: taskCounts(waiting) };
+}
+// The unconfirmed verify rows a person checks: design-pass rows still waiting for their record or verdict, and rows
+// carrying an honoured verifier gap.
+function personCheckRows(tasks, verifyRows, honoured) {
+  const designPassKeys = new Set(tasks.flatMap((t) => (t.rows || []).filter((r) => DESIGN_PASS_IDS.has(r.deliverableId)).map((r) => taskRowKey(t, r))));
+  const browserRows = [], gaps = [], personKeys = new Set();
+  for (const r of verifyRows || []) {
+    if (!isUnconfirmedMachine(r)) continue;
+    const key = verifyKey(r);
+    const designPass = designPassKeys.has(key) || DESIGN_PASS_IDS.has(r.deliverableId);
+    if (designPass && awaitsDesignPass(r)) browserRows.push(r);
+    else if (!designPass && honoured.has(key)) gaps.push({ v: r, ...honoured.get(key) });
+    else continue;
+    personKeys.add(key);
+  }
+  return { browserRows, gaps, personKeys };
+}
+// An open task waits only for a person when every row it has not recorded is a person's check and none of its rows
+// is recorded NOT BUILT, which is a miss whatever else the task waits for.
+function waitsOnlyForPerson(t, bucket, personKeys) {
+  if (!WAITING_BUCKETS.has(bucket) || (t.rows || []).some((r) => r.outcomeKind === O_NOT_BUILT)) return false;
+  const unrecorded = (t.rows || []).filter(isUnrecordedRow);
+  return unrecorded.length > 0 && unrecorded.every((r) => personKeys.has(taskRowKey(t, r)));
+}
+
+// `personKeys`: unconfirmed rows a person checks (a design pass, a marked verifier gap) — counted as `personCheck`,
+// never as `unverified`, which only counts the unconfirmed rows that block the run.
+function tallyRow(c, r, personKeys) {
   const { how, ok } = howVerified(r);
   if (how === "na") { c.na++; return; }
   if (how === "hand") { c.hand++; return; }
   if (how === "judge") { c.judge++; if (ok) c.judgeOk++; }
   else { c.machine++; if (ok) c.machineOk++; }
   if (r.outcome === "missing") c.missing++;
-  else if (r.outcome === "unverified") c.unverified++;
+  else if (r.outcome === "unverified") c[personKeys.has(verifyKey(r)) ? "personCheck" : "unverified"]++;
 }
-function rowCounts(rows) {
-  const c = { machine: 0, machineOk: 0, judge: 0, judgeOk: 0, hand: 0, na: 0, missing: 0, unverified: 0 };
-  for (const r of rows || []) tallyRow(c, r);
+function rowCounts(rows, personKeys = new Set()) {
+  const c = { machine: 0, machineOk: 0, judge: 0, judgeOk: 0, hand: 0, na: 0, missing: 0, unverified: 0, personCheck: 0 };
+  for (const r of rows || []) tallyRow(c, r, personKeys);
   return c;
 }
 
@@ -1026,12 +1139,46 @@ function postponedUnbackedReasons(postponedRows, decisions) {
     + ` (${where}) — a postponed row is a carry-over only when its decision resolves in decisions.md and it`
     + ` names a destination; otherwise nobody can act on the debt and nothing records who deferred it`];
 }
-// THE VERDICT LADDER, text and colour from one place, first match wins: red, orange, yellow, green.
-function verdictOf({ complete, reasons, unexercised, postponedRows, postponedNote, manualNote, pageName }) {
-  if (!complete) {
+// OPEN ITEMS, by what the reader does about each: decide or fix (only while something blocks the run), check by
+// hand, or nothing (a postponed row already has its destination). Empty on a run with nothing left open.
+function openItemsSection({ reasons, work, unexercised, partial, postponedRows, pageName }) {
+  const decide = reasons.map((r) => `- ${r}`);
+  const check = [
+    ...work.browserRows.map((r) => `- ${pageName(r.pageKey)} — ${cell(r.deliverable)}: the design pass waits for a browser check of the built page`),
+    ...work.gaps.map((g) => `- ${pageName(g.v.pageKey)} — ${cell(g.v.deliverable)}: verifier gap — ${cell(g.gap)}. Check on stand: ${cell(g.check)}`),
+    ...(partial ? unexercised : []).map((p) => `- ${pageName(p.pageKey)}: never opened in a browser after its last save — see the browser section`),
+  ];
+  const nothing = postponedRows.map((p) => `- ${pageName(p.row.pageKey || p.task.pageKey)} — ${cell(p.row.label)}: postponed per ${p.decision || "?"} → ${renderDestination(p.destination)}`);
+  const groups = [[`### Decide or fix — blocks the run (${decide.length})`, decide],
+    [`### Check manually (${check.length})`, check], [`### Nothing to do — carried over (${nothing.length})`, nothing]]
+    .filter(([, items]) => items.length);
+  if (!groups.length) return [];
+  return ["## Open items", "", ...groups.flatMap(([title, items], i) => [...(i ? [""] : []), title, "", ...items]), ""];
+}
+// The ◐ headline: the confirmed count first, then each kind of open item with its count, so a reader tells a
+// nearly finished run from a failed one at a glance.
+function partialHeadline({ rc, work, unexercised, postponedRows }) {
+  const parts = [`${rc.machineOk + rc.judgeOk}/${rc.machine + rc.judge} confirmed`];
+  if (work.browserRows.length) parts.push(`${work.browserRows.length} to check in a browser`);
+  if (work.gaps.length) parts.push(plural(work.gaps.length, "verifier gap"));
+  if (work.browserTasks.open) parts.push(`${plural(work.browserTasks.open, "task")} waiting for that check`);
+  if (unexercised.length) parts.push(`${plural(unexercised.length, "page")} not opened in a browser`);
+  if (postponedRows.length) parts.push(`${postponedRows.length} postponed`);
+  return parts.join(" · ");
+}
+// The verdicts that leave nothing open for the run itself: 🟠 / 🟡 / 🟢.
+const COMPLETE_COLOURS = new Set(["orange", "yellow", "green"]);
+// THE VERDICT LADDER, text and colour from one place, first match wins: red, partial, orange, yellow, green.
+function verdictOf({ reasons, nonBlocking, rc, work, unexercised, postponedRows, postponedNote, manualNote, pageName }) {
+  if (reasons.length) {
     // One real miss makes the whole verdict red — postponed items are LISTED alongside, never a way to
     // hide a shortfall.
     return { verdictColour: "red", verdict: `⛔ **NOT COMPLETE** — ${reasons.join(" · ")}${postponedNote}` };
+  }
+  if (nonBlocking.length) {
+    // Nothing blocks the run, and what is left is a person's check: it is not complete, and it is not a failure.
+    return { verdictColour: "partial", verdict: `◐ **PARTIAL** — ${partialHeadline({ rc, work, unexercised, postponedRows })}`
+      + ` — nothing blocks the run; a person checks the items under Open items, and the run is not complete until they do${manualNote}` };
   }
   if (unexercised.length) {
     // Built is not exercised: the run closed every task, but some page was never opened after a save. Ranked above
@@ -1061,13 +1208,14 @@ export function renderFinalReport({ result, verifyRes, set, dir, built = null, r
   const boundaries = assertedBoundaryRows(tasks).map((b) => ({ ...b, refs: decisionRefs(b.row.outcomeReason, decisions) }));
   const { open: openNotBuilt, decided: decidedNotBuilt } = splitDecided(notBuiltOpenItems(tasks), boundaries);
   const unbackedBoundaries = boundaries.filter((b) => !b.refs.resolved.length);
-  const rc = rowCounts(verifyRes?.rows);
   const gaps = planGaps(result);
   const pageName = pageNamer(built);
   const vidx = verifyIndex(verifyRes);
+  const work = openWork(tasks, verifyRes?.rows, vidx);
+  const rc = rowCounts(verifyRes?.rows, work.personKeys);
   // key on the ROW's own page (a collapsed whole-run task's rows now carry it), so both this set and
   // taskRows' lookup join on (page, label) and state cannot bleed across same-labeled rows on different pages.
-  const keyOf = (it) => `${it.row.pageKey || it.task.pageKey} ${labelKey(it.row.label)}`;
+  const keyOf = (it) => taskRowKey(it.task, it.row);
   const withLabels = (items) => { const ks = new Set(items.map(keyOf)); ks.hasLabel = new Set(items.map((it) => labelKey(it.row.label))); return ks; };
   const keys = { notBuilt: withLabels(openNotBuilt), decided: withLabels(decidedNotBuilt), unbacked: withLabels(unbackedBoundaries) };
   const perTask = new Map(tasks.map((t) => [t.id, taskRows(t, vidx, keys)]));
@@ -1075,9 +1223,9 @@ export function renderFinalReport({ result, verifyRes, set, dir, built = null, r
   // Left by hand = confirm rows that are neither not-built nor boundaries, counted over the plan-vs-built rows so
   // a row in two tasks (a repair round re-lists its source row) is counted once.
   const flaggedLabels = new Set([...openNotBuilt, ...decidedNotBuilt, ...boundaries].map(keyOf));
-  const handLeft = (verifyRes?.rows || []).filter((r) => r.kind === "confirm" && !flaggedLabels.has(`${r.pageKey} ${labelKey(r.deliverable)}`)).length;
+  const handLeft = (verifyRes?.rows || []).filter((r) => r.kind === "confirm" && !flaggedLabels.has(verifyKey(r))).length;
 
-  const reasons = verdictReasons({ tc, openNotBuilt, unbackedBoundaries, rc, gaps });
+  const reasons = verdictReasons({ openNotBuilt, unbackedBoundaries, rc, gaps, work });
   reasons.push(...unreadableLedgerReasons(tasks), ...driftedSettledReasons(tasks));
   if (ledgerRefused) reasons.unshift(ledgerRefused);
   reasons.push(...naUnbackedReasons(tasks, decisions), ...builderDropReasons(tasks, decisions), ...gateReasons(result, gates));
@@ -1090,7 +1238,7 @@ export function renderFinalReport({ result, verifyRes, set, dir, built = null, r
   const objectWide = objectWideItems(verifyRes, tasks, decisions, decisionRecords);
   const objectWideOpen = objectWide.filter((it) => it.open).length;
   if (objectWideOpen) reasons.push(`${plural(objectWideOpen, "object-wide change")} without a recorded decision — see Object-wide changes`);
-  const complete = reasons.length === 0;
+  const nonBlocking = nonBlockingReasons(work);
   const manualNote = handLeft ? `; ${plural(handLeft, "plan item")} still to confirm manually on the stand (see Task details)` : "";
   const postponedCount = postponedRows.length;
   const postponedNote = postponedCount ? `; ${plural(postponedCount, "row")} postponed — see the carry-over section` : "";
@@ -1100,7 +1248,11 @@ export function renderFinalReport({ result, verifyRes, set, dir, built = null, r
   const browserAnswer = { ...answerRead,
     unread: exercise.exercised.length || exercise.unexercised.length ? answerRead.unread : null };
   const { unexercised } = exercise;
-  const { verdict, verdictColour } = verdictOf({ complete, reasons, unexercised, postponedRows, postponedNote, manualNote, pageName });
+  const { verdict, verdictColour } = verdictOf({ reasons, nonBlocking, rc, work, unexercised, postponedRows, postponedNote, manualNote, pageName });
+  // `complete`: nothing left but what 🟠 / 🟡 / 🟢 already say; `partial`: nothing blocks, a person's check is left.
+  const partial = verdictColour === "partial";
+  const complete = COMPLETE_COLOURS.has(verdictColour);
+  const openItems = openItemsSection({ reasons, work, unexercised, partial, postponedRows, pageName });
   // Titled like the plan it reports on. A process page has no entity of its own, and `result.entity` there is the
   // object its first detail lists, which titled a process page's report after a card it only opens.
   const entity = result?.entity || result?.processPage?.pageName ? ` — ${esc(pageTitleOf(result))}` : "";
@@ -1113,6 +1265,7 @@ export function renderFinalReport({ result, verifyRes, set, dir, built = null, r
   const md = [
     `# Migration result${entity}`, "",
     `**Verdict:** ${verdict}`, "",
+    ...openItems,
     `> Plan \`${esc(String(set?.planVersion || result?.planVersion || "—"))}\` · task folder \`${esc(String(dirLabel || dir || ""))}\`. Written by`
       + ` \`migrate.mjs --verify ${source || "--from <migration-folder>"} --tasks <dir>\` from the task files AND the built pages — present it`
       + ` verbatim; it supersedes \`build-tasks/index.md\`.`,
@@ -1130,8 +1283,9 @@ export function renderFinalReport({ result, verifyRes, set, dir, built = null, r
     "", ...tasksSection(tasks, perTask, pageName, machineOpen.length ? ++sec : sec),
     "", ...detailsSection(tasks, perTask, pageName, sec + 1),
   ].join("\n");
-  return { markdown: md, complete, reasons, postponed: postponedRows, verdictColour,
+  return { markdown: md, complete, partial, reasons, nonBlocking, postponed: postponedRows, verdictColour,
     unexercisedPages: unexercised.map((p) => pageName(p.pageKey)), browserAnswerUnread: browserAnswer.unread,
     counts: { tasks: tc, rows: rc, openNotBuilt: openNotBuilt.length, decidedNotBuilt: decidedNotBuilt.length, boundaries: boundaries.length, unbackedBoundaries: unbackedBoundaries.length, handLeft, postponed: postponedCount,
-      unexercised: unexercised.length, capBreaches: exercise.capBreaches.length, missedPlanQuestions } };
+      unexercised: unexercised.length, capBreaches: exercise.capBreaches.length, missedPlanQuestions,
+      waitingTasks: work.browserTasks.open } };
 }
