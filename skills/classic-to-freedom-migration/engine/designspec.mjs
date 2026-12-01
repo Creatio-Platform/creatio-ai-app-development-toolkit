@@ -6075,8 +6075,10 @@ function serverCodeGroups(opts) {
 function serverCodeRows(opts, schemas) {
   const prefix = normalizePrefix(opts.projectConventions?.requestPrefix) || null;
   const constantsGuids = opts.constantsGuids || [];
+  // Without a recorded prefix the prefix row is a check to make by hand (`manualCheck`), never a note that passes.
+  const byHand = { when: "on-stand" };
   return CSHARP_ROW_RULES.map(({ rule, label }) => ({ deliverableId: `server-code:${rule}`, label: `[server-code] ${rule} — ${label}`,
-    vk: { type: "servercode", rule, schemas, prefix, constantsGuids } }));
+    vk: { type: "servercode", rule, schemas, prefix, constantsGuids, ...(rule === CSHARP_RULES.schemaPrefix && !prefix ? { manualCheck: byHand } : {}) } }));
 }
 const schemaList = (names) => names.map((n) => "`" + esc(n) + "`").join(", ");
 // One lint of a page's schemas per payload, shared by its four rows (the rows of a page carry the same inputs).
@@ -6102,7 +6104,7 @@ export function resolveServerCodeVk(vk, ctx) {
   const noted = found.filter((f) => f.advisory);
   if (blocking.length) return ["⚠ verify", `${blocking.length} finding(s): ${listQualityFindings(blocking)} — fix the schema, or record a decision (\`--decide D<N>\`) that accepts it`, "unverified"];
   if (noted.length) return ["ℹ noted", `${noted.length} noted, not blocking: ${listQualityFindings(noted)}`, "skip"];
-  return ["✅ Done", `${vk.schemas.length} schema(s) checked: ${schemaList(vk.schemas)}`, "ok"];
+  return ["✅ Done", `${vk.schemas.length} schema(s) the tasks recorded as \`Schema created:\` checked: ${schemaList(vk.schemas)}`, "ok"];
 }
 // The code-quality rows of one page, one per rule. The thresholds and the constants modules' record ids travel in
 // the row itself, so the resolver needs nothing but the built root.

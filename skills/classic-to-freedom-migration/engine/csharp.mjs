@@ -90,7 +90,8 @@ function stringLiteralAt(s, i) {
   while (j < s.length && j - i < 2 && (s[j] === "$" || s[j] === "@")) { if (s[j] === "@") verbatim = true; j += 1; }
   if (s[j] !== '"') return null;
   if (j > i && s[i] === "@" && s[i - 1] && /\w/.test(s[i - 1])) return null;
-  if (s.startsWith('"""', j)) {
+  // A raw string takes no `@`: `@""""` is a verbatim string holding one quote.
+  if (!verbatim && s.startsWith('"""', j)) {
     const end = s.indexOf('"""', j + 3);
     return { value: s.slice(j + 3, end === -1 ? s.length : end), end: end === -1 ? s.length : end + 3 };
   }

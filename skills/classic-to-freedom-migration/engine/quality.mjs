@@ -259,23 +259,36 @@ function numericValueOf(node, numericNames) {
 }
 
 // The names a source binds to a number (`const EQUAL = 3`) or to a table holding numbers (`const T = { Equal: 3 }`,
-// also through `Object.freeze(…)`): name -> number, or name -> Map(key -> number).
+// also through `Object.freeze(…)`): name -> number, or name -> Map(key -> number). Scope is not tracked, so only a
+// name with ONE binding in the source counts: a `const` declared once and never assigned. A name declared twice (two
+// functions each with their own `CODE`), declared with `let`/`var`, or assigned anywhere is not read as a number.
 function numericBindings(ast) {
   const out = new Map();
+  const declared = new Map();
+  const reassigned = new Set();
   walkAstBounded(ast, (n) => {
-    if (n.type !== "VariableDeclarator" || n.id?.type !== "Identifier" || !n.init) return;
-    const init = frozenObject(n.init);
-    if (init.type === "Literal" && typeof init.value === "number") out.set(n.id.name, init.value);
-    else if (init.type === "ObjectExpression") {
-      const table = new Map();
-      for (const p of init.properties) {
-        const key = p.type === "Property" && typeof p.value?.value === "number" && p.value.type === "Literal" ? staticPropKey(p) : null;
-        if (key != null) table.set(key, p.value.value);
-      }
-      if (table.size) out.set(n.id.name, table);
+    if (n.type === "AssignmentExpression" && n.left?.type === "Identifier") reassigned.add(n.left.name);
+    if (n.type !== "VariableDeclaration") return;
+    for (const d of n.declarations) {
+      if (d.id?.type !== "Identifier") continue;
+      declared.set(d.id.name, (declared.get(d.id.name) || 0) + 1);
+      const held = n.kind === "const" && d.init ? numericHeld(frozenObject(d.init)) : null;
+      if (held != null) out.set(d.id.name, held);
     }
   });
+  for (const name of [...out.keys()]) if (declared.get(name) !== 1 || reassigned.has(name)) out.delete(name);
   return out;
+}
+// A number, or a Map of the number-valued keys of an object literal; null when it holds neither.
+function numericHeld(init) {
+  if (init.type === "Literal") return typeof init.value === "number" ? init.value : null;
+  if (init.type !== "ObjectExpression") return null;
+  const table = new Map();
+  for (const p of init.properties) {
+    const key = p.type === "Property" && p.value?.type === "Literal" && typeof p.value.value === "number" ? staticPropKey(p) : null;
+    if (key != null) table.set(key, p.value.value);
+  }
+  return table.size ? table : null;
 }
 const frozenObject = (init) => (init.type === "CallExpression" && init.callee?.type === "MemberExpression"
   && init.callee.object?.name === "Object" && init.callee.property?.name === "freeze" && init.arguments[0] ? init.arguments[0] : init);

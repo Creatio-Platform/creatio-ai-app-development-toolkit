@@ -75,6 +75,10 @@ export function runServerCodeChecks({ check, renderVerify, result, opts: pageOpt
     () => !pageRules("const f = { comparisonType: sdk.ComparisonType.Equal };").includes(R.numericComparisonType)
       && !pageRules("const T = { Equal: sdk.ComparisonType.Equal }; const f = { comparisonType: T.Equal };").includes(R.numericComparisonType)
       && !pageRules("const T = { Other: 3 }; const f = { comparisonType: T.Equal };").includes(R.numericComparisonType));
+  check("quality: numeric-comparison-type stays silent on a name bound twice, bound with `let`, or reassigned — scope is not tracked, so only a single `const` counts",
+    () => !pageRules("function a() { const CODE = 3; return CODE; }\nfunction b() { const CODE = sdk.ComparisonType.Equal; return { comparisonType: CODE }; }\nb();").includes(R.numericComparisonType)
+      && !pageRules("let CODE = 3; CODE = sdk.ComparisonType.Equal; const f = { comparisonType: CODE };").includes(R.numericComparisonType)
+      && !pageRules("const T = { Equal: 3 }; function g() { const T = sdk.ComparisonType; return { comparisonType: T.Equal }; }").includes(R.numericComparisonType));
   const tableModule = lintModuleQuality("UsrOrderModule", moduleOf("const WIRE = { Equal: 3, LessOrEqual: 6 };\n"
     + "function run(id) { return { comparisonType: WIRE.Equal, value: id }; }"));
   check("quality: the table-held comparison code is found in a client module, named by its table and value",
@@ -125,6 +129,9 @@ export function runServerCodeChecks({ check, renderVerify, result, opts: pageOpt
   const framework = lintServerSchema("AbOrderLineLockListener", FRAMEWORK_LISTENER, { prefix: "ab" });
   check("csharp-netframework-api: `using System.Web` and `HttpContext.Current` are found at their lines; a comment or a string naming them is not",
     () => rulesIn(framework.findings, C.netFrameworkApi).map((f) => f.line).join() === "3,13", () => framework.findings);
+  const afterQuote = lintServerSchema("AbQuote", "namespace Terrasoft.Configuration\n{\n\tusing System;\n\tpublic class AbQuote { string q = @\"\"\"\"; }\n\tusing System.Web;\n}", { prefix: "ab" });
+  check("csharp tokens: a verbatim string holding one quote (`@\"\"\"\"`) is no raw-string opener, so the code after it is still linted",
+    () => rulesIn(afterQuote.findings, C.netFrameworkApi).map((f) => f.line).join() === "5", () => afterQuote.findings);
   check("csharp-netframework-api: `Terrasoft.Web.Http.Abstractions` is the portable form and is clean",
     () => rulesIn(lintServerSchema("AbOrderLineLockListener", PORTABLE_LISTENER, { prefix: "ab" }).findings, C.netFrameworkApi).length === 0);
   const guids = lintServerSchemas({ AbOrderLineLockListener: PORTABLE_LISTENER, AbOrderConsts: CONSTANTS }, ["AbOrderLineLockListener"], { prefix: "ab" });
@@ -172,26 +179,31 @@ export function runServerCodeChecks({ check, renderVerify, result, opts: pageOpt
   const rowLine = (md, rule) => (md.split("\n").find((l) => l.includes(`[server-code] ${rule} —`)) || "").replaceAll("ˋ", "`");
   const withSchemas = (schemas) => ({ ...built(handler("const x = 1;")), serverSchemas: schemas });
   const created = [{ name: "OrderNumberGenerator", pageKey: "main" }, { name: "AbOrderLineLockListener", pageKey: "main" }];
+  const none = renderVerify(result, opts, withSchemas({ OrderNumberGenerator: UNPREFIXED }));
+  check("verify: a run whose tasks created no schema shows no Server code rows",
+    () => !none.markdown.includes("[server-code]"));
   const bad = renderVerify(result, { ...opts, createdSchemas: created }, withSchemas({ OrderNumberGenerator: UNPREFIXED, AbOrderLineLockListener: FRAMEWORK_LISTENER, AbOrderLineListener: OTHER_LISTENER }));
-  check("verify: the Server code rows block on a created schema's prefix, .NET Framework API and duplicated listener, and keep the run from complete",
+  check("verify: the Server code rows block on a created schema's prefix, .NET Framework API and duplicated listener — three more unverified rows than the same run without them",
     () => [C.schemaPrefix, C.netFrameworkApi, C.duplicateListener].every((r) => /⚠ verify/.test(rowLine(bad.markdown, r)))
-      && /ℹ noted/.test(rowLine(bad.markdown, C.guidLiteral)) && !bad.complete,
-    () => CSHARP_ROW_RULES.map((r) => rowLine(bad.markdown, r.rule)));
+      && /ℹ noted/.test(rowLine(bad.markdown, C.guidLiteral)) && bad.unverified === none.unverified + 3 && !bad.complete,
+    () => ({ rows: CSHARP_ROW_RULES.map((r) => rowLine(bad.markdown, r.rule)), bad: bad.unverified, none: none.unverified }));
   const good = renderVerify(result, { ...opts, createdSchemas: [{ name: "AbOrderNumberGenerator", pageKey: "main" }] }, withSchemas({ AbOrderNumberGenerator: PREFIXED }));
-  check("verify: a clean created schema closes the prefix, framework and listener rows ✅",
-    () => [C.schemaPrefix, C.netFrameworkApi, C.guidLiteral, C.duplicateListener].every((r) => /✅ Done/.test(rowLine(good.markdown, r))),
+  check("verify: a clean created schema closes the prefix, framework and listener rows ✅ and adds nothing to verify",
+    () => [C.schemaPrefix, C.netFrameworkApi, C.guidLiteral, C.duplicateListener].every((r) => /✅ Done/.test(rowLine(good.markdown, r)))
+      && good.unverified === none.unverified && good.complete === none.complete,
     () => CSHARP_ROW_RULES.map((r) => rowLine(good.markdown, r.rule)));
   const unread = renderVerify(result, { ...opts, createdSchemas: [{ name: "AbOrderNumberGenerator", pageKey: "main" }] }, withSchemas(undefined));
   check("verify: a created schema the read-back did not file holds the rows ⚠, naming where its source goes",
     () => /⚠ verify/.test(rowLine(unread.markdown, C.netFrameworkApi)) && rowLine(unread.markdown, C.netFrameworkApi).includes("reads/schemas/")
-      && !unread.complete, () => rowLine(unread.markdown, C.netFrameworkApi));
-  const none = renderVerify(result, opts, withSchemas({ OrderNumberGenerator: UNPREFIXED }));
-  check("verify: a run whose tasks created no schema shows no Server code rows",
-    () => !none.markdown.includes("[server-code]"));
+      && unread.unverified > none.unverified, () => rowLine(unread.markdown, C.netFrameworkApi));
   const noPrefix = renderVerify(result, { ...opts, projectConventions: null, createdSchemas: [{ name: "OrderNumberGenerator", pageKey: "main" }] },
     withSchemas({ OrderNumberGenerator: UNPREFIXED }));
-  check("verify: without a recorded project prefix the prefix row asks for a check by hand instead of passing",
-    () => /☐ confirm/.test(rowLine(noPrefix.markdown, C.schemaPrefix)), () => rowLine(noPrefix.markdown, C.schemaPrefix));
+  const kindOf = (res, rule) => res.rows.find((r) => r.deliverable.includes(`[server-code] ${rule} —`))?.kind;
+  check("verify: without a recorded project prefix the prefix row is a check by hand (kind `confirm`), never a note that passes",
+    () => /☐ confirm/.test(rowLine(noPrefix.markdown, C.schemaPrefix)) && kindOf(noPrefix, C.schemaPrefix) === "confirm",
+    () => ({ line: rowLine(noPrefix.markdown, C.schemaPrefix), kind: kindOf(noPrefix, C.schemaPrefix) }));
+  check("verify: a noted Server code finding (an id no constants class holds) stays a note (kind `info`)",
+    () => kindOf(bad, C.guidLiteral) === "info", () => kindOf(bad, C.guidLiteral));
 
   const src = fs.readFileSync(new URL("../../skills/classic-to-freedom-migration/engine/csharp.mjs", import.meta.url), "utf8");
   check("csharp: csharp.mjs imports only engine siblings (no package)",
