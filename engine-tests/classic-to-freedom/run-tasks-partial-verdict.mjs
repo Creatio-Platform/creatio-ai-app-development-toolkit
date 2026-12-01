@@ -200,6 +200,12 @@ export function runPartialVerdictChecks({ check, tmp, RUN }) {
     () => staleAll.verdictColour === "green" && staleAll.complete && !ledgerBlocksExit(staleAll) && staleAll.reasons.length === 0
       && verdictLine(staleAll) === verdictLine(closed()),
     () => ({ verdict: verdictLine(staleAll), reasons: staleAll.reasons }));
+  // A confirmed row needs no person's check, so its gap line asks for no `Check on stand` line either.
+  const staleNoCheck = closed([], ["Browser checks: 1 — loads clean", "- Verifier gap (row 1): the engine matches ASCII only"].join("\n"));
+  check("🟢 (AC-3, AC-6): a `Verifier gap` line with no `Check on stand (row N)` line on a row that now verifies is satisfied too — 🟢 COMPLETE with no reason naming it",
+    () => staleNoCheck.verdictColour === "green" && staleNoCheck.complete && staleNoCheck.reasons.length === 0
+      && verdictLine(staleNoCheck) === verdictLine(closed()),
+    () => ({ verdict: verdictLine(staleNoCheck), reasons: staleNoCheck.reasons }));
 
   // AC-8: every place that tells the agent what to say about the verdict says PARTIAL, exit 0, never complete.
   const read = (f) => fs.readFileSync(path.join(SKILL, f), "utf8");
