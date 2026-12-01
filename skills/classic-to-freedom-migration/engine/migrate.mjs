@@ -5132,7 +5132,7 @@ const FILL_SLOT = /<FILL:/g;
 export function planAgentNote(plan, blocked = false) {
   const fills = (String(plan).match(FILL_SLOT) || []).length;
   const fill = fills
-    ? `${fills} \`<FILL: …>\` slot(s) remain: supply each value through \`manifest.planMeta\` and re-run \`--plan --out\`; never fill one in by hand.`
+    ? `${fills} \`<FILL: …>\` slot(s) remain: supply each one as its text says (most are \`manifest.planMeta\` values) and re-run \`--plan --out\`; never fill one in by hand.`
     : "No `<FILL: …>` slot remains.";
   const present = blocked ? "" : " Present the plan file VERBATIM, not a hand-paste.";
   return `migrate.mjs: ${fill}${present} Corrections and enrichments go in an`

@@ -88,7 +88,7 @@ export function runPlanLayoutChecks({ check, runMigration, runMigrate, CLEAN_SEE
     () => !/<FILL:/.test(plan) && !/VERBATIM/i.test(plan) && !/manifest\.planMeta/.test(plan) && !/Supply the plan values/.test(plan),
     () => plan.split("\n").filter((l) => /VERBATIM|manifest\.planMeta|<FILL:/i.test(l)));
   check("plan layout: the agent note counts the `<FILL: …>` slots left, and drops 'present' for a blocked plan",
-    () => /2 `<FILL: …>` slot\(s\) remain: supply each value through `manifest\.planMeta`/.test(planAgentNote("a <FILL: x> b <FILL: y>"))
+    () => /2 `<FILL: …>` slot\(s\) remain: supply each one as its text says/.test(planAgentNote("a <FILL: x> b <FILL: y>"))
       && /No `<FILL: …>` slot remains\. Present the plan file VERBATIM/.test(planAgentNote("done"))
       && !/Present the plan/.test(planAgentNote("done", true)) && /right before `### Technical details`/.test(planAgentNote("done")),
     () => [planAgentNote("a <FILL: x>"), planAgentNote("done", true)]);
@@ -114,6 +114,34 @@ export function runPlanLayoutChecks({ check, runMigration, runMigrate, CLEAN_SEE
     () => carried.includes(`${ADJ}\n\n${TECHNICAL_DETAILS_HEADING}\n`) && carried.split("### Adjustments").length === 2
       && withCarriedAdjustments(plan, carried) === carried && adjustmentsSection(carried) === ADJ,
     () => carried.slice(-600));
+  const lateItem = "2. **Drop the Fax field** — not used.";
+  const lateHeading = "### Adjustments\n\n3. **Rename the Stages tab** — asked by the user.";
+  const withLate = withCarriedAdjustments(plan, `${carried}\n\n${lateItem}\n`);
+  const withLateHeading = withCarriedAdjustments(plan, `${carried}\n\n${lateHeading}\n`);
+  check("plan layout: an item or an Adjustments block appended after Technical details, once Adjustments sit before it, is carried too — nothing is dropped",
+    () => withLate.includes(`${ADJ}\n\n${lateItem}\n\n${TECHNICAL_DETAILS_HEADING}\n`) && withCarriedAdjustments(plan, withLate) === withLate
+      && withLateHeading.includes(`${ADJ}\n\n${lateHeading}\n\n${TECHNICAL_DETAILS_HEADING}\n`) && lastSectionHeading(withLateHeading) === TECHNICAL_DETAILS_HEADING,
+    () => ({ withLate: withLate.slice(-700), withLateHeading: withLateHeading.slice(-700) }));
+  check("plan layout: numbered items appended after Technical details with no heading are carried under an Adjustments heading",
+    () => adjustmentsSection(`${plan}\n\n${lateItem}\n`) === `### Adjustments\n\n${lateItem}`,
+    () => adjustmentsSection(`${plan}\n\n${lateItem}\n`));
+
+  // AC 2 on a typed run: the root's related lists are read in their blocks; the shared base form has no table.
+  const typedRun = runMigration({ ...manifest, typedPages: [{ schema: "ParTypePage", bindOnly: true }] }, { baseDir: FIX });
+  const shared = sectionOf(typedRun.plan, "### Shared form (base) — bind-only type(s) bind to this by Type");
+  check("plan layout: a typed run reads the root's related lists in their blocks, and the shared base form has no Detail features table",
+    () => shared.length > 0 && !/^#{4,6} Detail features$/m.test(shared)
+      && /\*\*What users can do with this list:\*\*/.test(sectionOf(typedRun.plan, '#### Child page: Stage — opened by detail "StageDetail"')),
+    () => typedRun.plan.split("\n").filter((l) => /^#{3,5} |What users can do/.test(l)));
+
+  // AC 2 — a list is found by its caption; a list with no child entity still gets a block of its own.
+  const captioned = runMigration({ ...manifest, resources: { StagesDetailCaptionOnPage: "Stages" },
+    schemas: [{ pkg: "P", body: manifest.schemas[0].body.replace("details:{", 'details:{Extra:{schemaName:"ExtraDetail"},')
+      .replace("]};});", ',{operation:"insert",name:"Extra",parentName:"T",propertyName:"items",values:{itemType:2}}]};});') }] }, { baseDir: FIX }).plan;
+  check("plan layout: a captioned list's features sit in its child block, and a list with no child entity gets a `Related list:` block",
+    () => /\*\*What users can do with this list:\*\*/.test(sectionOf(captioned, '#### Child page: Stage — opened by detail "Stages"'))
+      && /^#### Related list: ExtraDetail — no child page of its own$/m.test(captioned),
+    () => captioned.split("\n").filter((l) => /^#{4} /.test(l)));
 
   // AC 6 — the layout is not part of the plan version.
   check("plan layout: the plan version of this manifest is the one the earlier layout produced",

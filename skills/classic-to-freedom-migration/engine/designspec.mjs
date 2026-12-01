@@ -2091,8 +2091,8 @@ function takeDetailBlock(pool, via) {
   return at < 0 ? null : pool.splice(at, 1)[0];
 }
 const CHILD_MAPPINGS_INTRO = "> Each related list on the form, in one block: the page it opens, and what users can do with the list.";
-// `blocks` are the root page's `detailFeatureBlocks` when its form leaves them out (a typed run keeps them on each
-// form and passes none); a folded child carries its own as `detailBlocks` for its grandchildren.
+// `blocks` are the root page's `detailFeatureBlocks`, which its form leaves out; a folded child carries its own as
+// `detailBlocks` for its grandchildren.
 function renderChildMappings(childs, pkg, blocks = null) {
   if (!childs.length && !blocks?.length) return [];
   const P = ["### Child page mappings", "", CHILD_MAPPINGS_INTRO, ""];
@@ -2153,7 +2153,7 @@ function renderTemplateBanner(result, entity, typed, someBindOnly, formTpl) {
 // — the shared details/features list built once on the base. Returns the lines. Extracted for Sonar CC 15.
 function renderTypedSharedBlock(result, opts, entity, cs, someBindOnly) {
   if (someBindOnly) return ["### Shared form (base) — bind-only type(s) bind to this by Type", "",
-    renderDesignSpec(result, { ...opts, embedded: true, formOnly: true, statusPageKey: "main" }), ""];
+    renderDesignSpec(result, { ...opts, embedded: true, formOnly: true, statusPageKey: "main", detailFeaturesInMappings: true }), ""];
   const shFeatures = cs.standardFeatures || [], shDetails = cs.details || [];
   if (!(shFeatures.length || shDetails.length)) return [];
   const P = ["### Shared across all typed forms (inherited from the base form)", "",
@@ -2617,9 +2617,9 @@ function renderPlanWith(result, opts) {
   // NB: the Plan-vs-Done checklist is NOT emitted here — the plan is what the user approves BEFORE building, and
   // a control table there is premature. It is produced separately by `renderChecklist` (CLI `--checklist`) and
   // presented AFTER implementation. See renderChecklist below.
-  // a typed run keeps each related list's features on its per-type forms
-  const featureBlocks = typed.length ? null : detailFeatureBlocks(cs);
-  const childMappings = reusesCard(opts) ? [] : renderChildMappings(childs, opts.targetPackage, featureBlocks);
+  // The root page's related lists, typed or not: a per-type form keeps the table of the lists it adds itself, since
+  // those have no block here.
+  const childMappings = reusesCard(opts) ? [] : renderChildMappings(childs, opts.targetPackage, detailFeatureBlocks(cs));
   // Rendered after every other section: the list names only the closed deliverables no line above printed.
   const wontDo = renderWontDoList(opts);
   // The agent's Adjustments go right before Technical details (`withCarriedAdjustments`), so the plan ends with the
@@ -3337,14 +3337,22 @@ export const TECHNICAL_DETAILS_HEADING = "### Technical details";
 export const TECHNICAL_DETAILS_LINE = /^### Technical details[ \t]*$/m;
 // The agent's section of the plan: the engine never renders this heading.
 export const ADJUSTMENTS_HEADING = /^#{2,3}[ \t]+Adjustments\b/m;
-// The plan's Adjustments section: from its heading to the Technical details heading, or to the end of the text.
+// Agent text appended after Technical details: an Adjustments heading or a numbered item, neither of which the
+// engine renders there.
+const LATE_ADJUSTMENT = /^(?:#{2,3}[ \t]+Adjustments\b|\d+\.[ \t]+\*\*)/m;
+// The plan's Adjustments: the section from its heading to the Technical details heading, plus whatever the agent
+// appended after Technical details. Led by an Adjustments heading, so it is found again once carried.
 export function adjustmentsSection(text) {
   const s = String(text || "");
   const at = s.search(ADJUSTMENTS_HEADING);
-  if (at < 0) return "";
-  const rest = s.slice(at);
-  const end = rest.search(TECHNICAL_DETAILS_LINE);
-  return (end < 0 ? rest : rest.slice(0, end)).trimEnd();
+  const tech = s.search(TECHNICAL_DETAILS_LINE);
+  const head = at >= 0 && (tech < 0 || at < tech) ? s.slice(at, tech < 0 ? undefined : tech).trimEnd() : "";
+  const tail = tech < 0 ? "" : s.slice(tech);
+  const late = tail.search(LATE_ADJUSTMENT);
+  const parts = [head, late < 0 ? "" : tail.slice(late).trimEnd()].filter(Boolean);
+  if (!parts.length) return "";
+  return ADJUSTMENTS_HEADING.test(parts[0]) && parts[0].search(ADJUSTMENTS_HEADING) === 0
+    ? parts.join("\n\n") : ["### Adjustments", ...parts].join("\n\n");
 }
 const TECHNICAL_DETAILS_INTRO = "> Reference data for the people and agents who build the pages: the naming the project already uses, and where each record id the pages need is kept. Nothing here is a scope decision.";
 function technicalDetailsLines(conventions, recordIds) {
