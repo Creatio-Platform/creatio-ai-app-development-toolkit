@@ -5124,12 +5124,13 @@ function resolveOnstandExactMatch(want, v) {
 export const BOUND_ROWS_SHAPE = '{ "rows": [{ "schema": "SysModule" | "SysModuleEntity", "id": "<row Id>", "alsoBoundBy": ["<other package>", …] }] }';
 // A bare `true` cannot tell one package from two, so it is not acceptance; a row another package also binds is ❌.
 function resolveOnstandBoundRowsVk(vk, v) {
-  const rows = v && typeof v === "object" && Array.isArray(v.rows) ? v.rows.filter((x) => x && typeof x === "object") : null;
+  const rows = Array.isArray(v?.rows) ? v.rows.filter((x) => x && typeof x === "object") : null;
   const shape = `\`built.reachability.${vk.evidence} = ${BOUND_ROWS_SHAPE}\`, every row the target package binds with the other packages that bind it too`;
   if (!rows || !rows.length) return ["⚠ verify", `not confirmed — supply ${shape}`, "unverified", "verifier"];
   const shared = rows.filter((x) => Array.isArray(x.alsoBoundBy) && x.alsoBoundBy.some((p) => typeof p === "string" && p.trim()));
   if (shared.length) {
-    const list = shared.map((x) => `${esc(x.schema || "?")} \`${esc(x.id || "?")}\` (also ${x.alsoBoundBy.map((p) => `\`${esc(p)}\``).join(", ")})`).join("; ");
+    const quoted = (t) => "`" + esc(t) + "`";
+    const list = shared.map((x) => `${esc(x.schema || "?")} ${quoted(x.id || "?")} (also ${x.alsoBoundBy.map(quoted).join(", ")})`).join("; ");
     return ["❌ MISSING", `two packages carry one row: ${list} — remove it from the target package's binding and depend on the package that owns it`, "missing"];
   }
   if (rows.some((x) => !Array.isArray(x.alsoBoundBy))) return ["⚠ verify", `a row has no \`alsoBoundBy\` — supply ${shape}`, "unverified", "verifier"];

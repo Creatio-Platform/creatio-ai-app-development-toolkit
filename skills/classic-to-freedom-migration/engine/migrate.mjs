@@ -1137,12 +1137,16 @@ function sectionRecordIssues(records) {
 // with the record's creation, so the plan never presents a record no binding carries as one nobody owns. Matched on
 // the leading words, so a note after them ("none (orphan)", "no data binding on this stand") is refused too, while a
 // package whose name only starts with such letters ("NoneSuch") is not.
-const NO_PACKAGE_WORDS = /^\(?\s*(none|no\s+(data\s+)?(package|binding)|null|n\/a|-+|unknown|orphan|stand-only)(?!\w)/i;
+const NO_PACKAGE_WORDS = [/^(none|null|n\/a|-+|unknown|orphan|stand-only)(?!\w)/i, /^no\s+(data\s+)?(package|binding)(?!\w)/i];
+const saysNoPackage = (name) => {
+  const lead = name.trim().replace(/^\(\s*/, "");
+  return NO_PACKAGE_WORDS.some((re) => re.test(lead));
+};
 // A row read with the package of the data binding that carries it: `id`, and `package` named or `null`.
 const isBoundRowRead = (r) => !!r && typeof r === "object" && !Array.isArray(r) && !blank(r.id) && (r.package === null || !blank(r.package));
 // A `package` that says there is none: a row no data binding carries is `package: null`, its owner unknown.
 function noPackageWordIssues(r, at, more = "") {
-  return r.package !== null && NO_PACKAGE_WORDS.test(r.package.trim())
+  return r.package !== null && saysNoPackage(r.package)
     ? [`${at}.package is '${r.package}' — a row no data binding carries has \`package: null\`${more}; its owner is unknown, not "none"`] : [];
 }
 function sectionRecordEntryIssues(r, at) {

@@ -145,7 +145,7 @@ export function runSectionHostChecks({ check, runMigration, runMigrate, checklis
   check("section host (record): the question names the record, its owner package, the pages it opens now and the pages it would open",
     () => q.id === `section-record:${RECORD_ID}` && q.kind === "section-record" && PLAN_QUESTION_KINDS[q.kind] === "Existing section record"
       && /belongs to the package AcmeMembership and opens Membership_ListPage and Membership_FormPage\. Re-point it to UsrMembership_ListPage and UsrMembership_FormPage from the package AcmeWork/.test(q.question)
-      && /register a new section record \(the default, recommended\)\?$/.test(q.question),
+      && q.question.endsWith("register a new section record (the default, recommended)?"),
     () => q);
   const unasked = runMigration(manifest({ planQuestions: null }));
   check("section host (record): unanswered, the question keeps the plan from approval",
@@ -191,7 +191,7 @@ export function runSectionHostChecks({ check, runMigration, runMigrate, checklis
   const orphanQ = sectionRecordQuestion(orphan, { listPage: "UsrMembership_ListPage", formPage: "UsrMembership_FormPage", targetPackage: "AcmeWork" });
   check("section host (owner unknown): the question says no binding carries the record, names its creation and its pages, warns of two packages and recommends a new record",
     () => /is carried by no data binding on this stand, so its owner is unknown — a package installed on another site may bind it \(it was created 2026-03-02 09:15, during the install of the customer's packages\) and opens Membership_ListPage \(no schema on this stand\)/.test(orphanQ.question)
-      && /two packages carry one menu record/.test(orphanQ.question) && /\(the default, recommended\)\?$/.test(orphanQ.question)
+      && /two packages carry one menu record/.test(orphanQ.question) && orphanQ.question.endsWith("(the default, recommended)?")
       && !/package (none|\?)/.test(orphanQ.question),
     () => orphanQ);
   const orphanUnread = sectionRecordQuestion({ ...orphan, createdOn: null, createdDuring: undefined }, {});
@@ -241,21 +241,22 @@ export function runSectionHostChecks({ check, runMigration, runMigrate, checklis
     .find((x) => x.deliverableId === "section:binding");
   const owned = bindingRow(manifest());
   check("section host (binding): the entity row another package binds stays there, and the target package depends on it",
-    () => /^The section record travels in a data binding of `AcmeWork`; its entity row `3e9f8a7b-6c5d-4e3f-8a2b-1c0d9e8f7a6b` stays in the binding of `AcmeMembership` \(not bound again — `AcmeWork` depends on `AcmeMembership`\)/.test(owned?.label || "")
+    () => (owned?.label || "").startsWith("The section record travels in a data binding of `AcmeWork`; its entity row `3e9f8a7b-6c5d-4e3f-8a2b-1c0d9e8f7a6b` stays in the binding of `AcmeMembership` (not bound again — `AcmeWork` depends on `AcmeMembership`)")
       && owned?.vk?.boundRows === true,
     () => owned);
+  const TRAVELS = "The section record travels in a data binding of `AcmeWork`; with its entity row";
   const unboundRow = bindingRow(manifest({ sectionHost: host({ entityRow: { id: ENTITY_ROW_ID, package: null } }) }));
   const noRow = bindingRow(manifest({ sectionHost: host({ entityRow: null }) }));
   const targetRow = bindingRow(manifest({ sectionHost: host({ entityRow: { id: ENTITY_ROW_ID, package: "AcmeWork" } }) }));
   check("section host (binding, anti-vacuity): an entity row no binding carries, one the target package binds, or none at all, travels with the record in the target package",
-    () => /^The section record travels in a data binding of `AcmeWork`; with its entity row `3e9f8a7b-6c5d-4e3f-8a2b-1c0d9e8f7a6b`;/.test(unboundRow?.label || "")
-      && /^The section record travels in a data binding of `AcmeWork`; with its entity row;/.test(noRow?.label || "")
-      && /^The section record travels in a data binding of `AcmeWork`; with its entity row `3e9f8a7b-6c5d-4e3f-8a2b-1c0d9e8f7a6b`;/.test(targetRow?.label || "")
+    () => (unboundRow?.label || "").startsWith(`${TRAVELS} \`${ENTITY_ROW_ID}\`;`)
+      && (noRow?.label || "").startsWith(`${TRAVELS};`)
+      && (targetRow?.label || "").startsWith(`${TRAVELS} \`${ENTITY_ROW_ID}\`;`)
       && !/depends on/.test(targetRow?.label || ""),
     () => [unboundRow?.label, noRow?.label, targetRow?.label]);
   const reusedBinding = bindingRow(reuseManifest);
   check("section host (binding): a re-pointed record another package binds stays in that package's binding",
-    () => /^The re-pointed section record `7d0c1b2e-4a35-4f6b-9a1e-2c3d4e5f6a7b` stays in the binding of `AcmeMembership` \(not bound again — `AcmeWork` depends on `AcmeMembership`\)/.test(reusedBinding?.label || ""),
+    () => (reusedBinding?.label || "").startsWith(`The re-pointed section record \`${RECORD_ID}\` stays in the binding of \`AcmeMembership\` (not bound again — \`AcmeWork\` depends on \`AcmeMembership\`)`),
     () => reusedBinding);
   const missingRow = blockersOf({ id: RECORD_ID, package: "AcmeMembership" }, { entityRow: undefined });
   const partialRow = blockersOf({ id: RECORD_ID, package: "AcmeMembership" }, { entityRow: { id: ENTITY_ROW_ID } });
