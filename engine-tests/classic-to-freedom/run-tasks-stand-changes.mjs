@@ -22,6 +22,7 @@ const DECISIONS = [
   userAnswer("D46", "Update cliogate and import the page parameters"),
   userAnswer("D50", "Grouped products view postponed to the user"),
   userAnswer("D31", "Compile the package for the numbering listener"),
+  "## D60 — Add the missing ids to the shared constants module\n- Kind: answer\n- Decided by: orchestrator\n- Asked: q\n",
 ].join("\n");
 
 const WORKLOG = [
@@ -78,8 +79,10 @@ export function runStandChangesChecks({ check, tmp, RUN }) {
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(base, "decisions.md"), DECISIONS);
   fs.writeFileSync(path.join(base, "worklog.md"), WORKLOG);
-  const report = (tasks, verifyRes = { rows: [] }) => renderFinalReport({ result: RUN, verifyRes,
-    set: { planVersion: RUN.planVersion, tasks }, dir, built: {}, repair: null });
+  const report = (tasks, verifyRes = { rows: [] }, built = {}) => renderFinalReport({ result: RUN, verifyRes,
+    set: { planVersion: RUN.planVersion, tasks }, dir, built, repair: null });
+  const blockingReason = (n) => `${n} write${n === 1 ? "" : "s"} to an existing schema the run did not create, without the user's recorded decision`
+    + " — see Stand and configuration changes";
 
   const rerun = report(RERUN_TASKS);
   const section = sectionOf(rerun.markdown);
@@ -90,7 +93,7 @@ export function runStandChangesChecks({ check, tmp, RUN }) {
       && rowsOfKind(section, "Compile").length === 3 && rowsOfKind(section, "Restart").length === 2
       && rowsOfKind(section, "Schema import").length === 2 && rowsOfKind(section, "Schema import").every((l) => /\(REPLACE\)/.test(l))
       && /UsrVwActiveItems \(new, UsrWork\) — empty SQL script.*\| \*\*D50\*\*/.test(section)
-      && rowsOfKind(section, "Schema outside the plan's pages").filter((l) => /UsrJsConstants \(existing, UsrWork\).*\| ⛔ no decision \|$/.test(l)).length === 4
+      && rowsOfKind(section, "Schema outside the plan's pages").filter((l) => /UsrJsConstants \(existing, UsrWork\).*\| ⛔ no decision of the user's \|$/.test(l)).length === 4
       && rowsOfKind(section, "Add-on").length === 1 && /RelatedPage UsrLimit → UsrLimit_FormPage/.test(section),
     () => section);
   check("stand changes (AC-1): each line names where it was recorded — the task and row, or worklog.md — and each schema or add-on its decision or `no decision`",
@@ -106,8 +109,8 @@ export function runStandChangesChecks({ check, tmp, RUN }) {
     () => section);
   check("stand changes (AC-2): the four writes to the shared constants module with no decision are a blocking reason — the verdict reads ⛔ and names them",
     () => rerun.verdictColour === "red" && rerun.complete === false
-      && rerun.reasons.includes("4 writes to an existing schema the run did not create, without a recorded decision — see Stand and configuration changes")
-      && /\*\*4 writes to an existing schema the run did not create, with no recorded decision\*\*/.test(section),
+      && rerun.reasons.includes(blockingReason(4))
+      && /\*\*4 writes to an existing schema the run did not create, without the user's recorded decision\*\*/.test(section),
     () => rerun.reasons);
   check("stand changes (AC-3): the RelatedPage add-on the corrective task wrote is an object-wide change, approved by the user's answer it cites",
     () => /RelatedPage UsrLimit → UsrLimit_FormPage.*\| written by a task, not in the plan \| \*\*D19\*\* — The limits list opens/.test(objectWideOf(rerun.markdown)),
@@ -121,18 +124,45 @@ export function runStandChangesChecks({ check, tmp, RUN }) {
   const unknownRef = report([task("t-shared", "child:UsrItem",
     "- Stand change (row 3): schema: UsrJsConstants (existing, UsrWork) — added OrderStatus.Signed — D99")]);
   check("stand changes (AC-2): a decision `decisions.md` does not record is no decision",
-    () => unknownRef.reasons.includes("1 write to an existing schema the run did not create, without a recorded decision — see Stand and configuration changes"),
+    () => unknownRef.reasons.includes(blockingReason(1)),
     () => unknownRef.reasons);
+  const inDescription = report([task("t-shared", "child:UsrItem",
+    "- Stand change (row 3): schema: UsrJsConstants (existing, UsrWork) — constants for the D46 page parameters — no decision")]);
+  check("stand changes (AC-2): a decision named in the description is not the line's decision — only the trailing slot counts",
+    () => inDescription.reasons.includes(blockingReason(1))
+      && /constants for the D46 page parameters \| .* \| ⛔ no decision of the user's \|$/m.test(sectionOf(inDescription.markdown)),
+    () => sectionOf(inDescription.markdown));
+  const orchestratorOnly = report([task("t-shared", "child:UsrItem",
+    "- Stand change (row 3): schema: UsrJsConstants (existing, UsrWork) — added OrderStatus.Signed — D60")]);
+  check("stand changes (AC-2): a decision the orchestrator recorded alone does not approve a write to an existing schema",
+    () => orchestratorOnly.reasons.includes(blockingReason(1))
+      && /\*\*D60\*\* — Add the missing ids .*\(not the user's answer\)<br>⛔ no decision of the user's/.test(sectionOf(orchestratorOnly.markdown)),
+    () => sectionOf(orchestratorOnly.markdown));
   const fresh = report([task("t-module", "main", "- Stand change (row 2): schema: UsrPageSharedModule (new, UsrWork) — helpers shared by three page modules — no decision")]);
   check("stand changes (AC-2): a schema the run created needs no decision — it is listed as `no decision` and adds no reason",
     () => !fresh.reasons.some((r) => /existing schema/.test(r)) && /UsrPageSharedModule \(new, UsrWork\).*\| no decision \|/.test(sectionOf(fresh.markdown)),
     () => fresh.reasons);
 
-  const planned = report([task("t-wiring", "main", "- Stand change (row 2): add-on: RelatedPage UsrItem → UsrItem_FormPage — D19")],
-    { rows: [], objectWide: { rows: [{ kind: "related-page", pageKey: "main", entity: "UsrItem", deliverable: "Child page wiring — UsrItem", status: "✅ Done" }] } });
-  check("stand changes (AC-3): an add-on the plan already lists is not listed twice among the object-wide changes",
-    () => /^## Object-wide changes \(1\)$/m.test(objectWideOf(planned.markdown)) && rowsOfKind(sectionOf(planned.markdown), "Add-on").length === 1,
+  const plannedAddOn = { rows: [], objectWide: { rows: [{ kind: "related-page", pageKey: "main", entity: "UsrItem", deliverable: "Child page wiring — UsrItem", status: "✅ Done" }] } };
+  const builtItem = { pages: { main: { schemaName: "UsrItem_FormPage" } } };
+  const planned = report([task("t-wiring", "main", "- Stand change (row 2): add-on: RelatedPage UsrItem → UsrItem_FormPage — no decision")], plannedAddOn, builtItem);
+  check("stand changes (AC-3): an add-on binding the page the plan built for it is the plan's row, not listed twice among the object-wide changes",
+    () => /^## Object-wide changes \(1\)$/m.test(objectWideOf(planned.markdown)) && rowsOfKind(sectionOf(planned.markdown), "Add-on").length === 1
+      && !planned.reasons.some((r) => /object-wide/.test(r)),
     () => objectWideOf(planned.markdown));
+  const rebound = report([task("t-wiring", "main", "- Stand change (row 2): add-on: RelatedPage UsrItem → UsrItem_FormPage — D19"),
+    task("t-fix", "main", "- Stand change (row 1): add-on: RelatedPage UsrItem → UsrOther_FormPage — no decision")], plannedAddOn, builtItem);
+  check("stand changes (AC-3): a second RelatedPage on a planned object, bound to another page with no answer of the user's, is its own open object-wide change",
+    () => /^## Object-wide changes \(2\)$/m.test(objectWideOf(rebound.markdown))
+      && /RelatedPage UsrItem → UsrOther_FormPage.*\| ⚠ no answer of the user's cited \|/.test(objectWideOf(rebound.markdown))
+      && rebound.reasons.some((r) => /^1 object-wide change without a recorded decision/.test(r)),
+    () => objectWideOf(rebound.markdown));
+  const readRule = report([task("t-rules", "child:UsrItem", "- Stand change (row 4): add-on: entity rules UsrItem — two lookup filters — no decision")],
+    { rows: [], objectWide: { rows: [], unplanned: [{ entity: "UsrItem", pageKey: "child:UsrItem", name: "BusinessRule_x1", approvedBy: null }] } });
+  check("stand changes (AC-3): an entity-rules line on an object whose rules `--verify` read off the stand is not listed a second time",
+    () => /^## Object-wide changes \(1\)$/m.test(objectWideOf(readRule.markdown)) && /BusinessRule_x1/.test(objectWideOf(readRule.markdown))
+      && readRule.reasons.some((r) => /^1 object-wide change without a recorded decision/.test(r)),
+    () => objectWideOf(readRule.markdown));
   const unapprovedAddOn = report([task("t-rules", "child:UsrItem", "- Stand change (row 4): add-on: entity rules UsrItem — two lookup filters — no decision")]);
   check("stand changes (AC-3): an add-on written with no answer of the user's is an open object-wide change, and a verdict reason",
     () => /entity rules UsrItem.*\| ⚠ no answer of the user's cited \|/.test(objectWideOf(unapprovedAddOn.markdown))
@@ -142,9 +172,19 @@ export function runStandChangesChecks({ check, tmp, RUN }) {
   const odd = report([task("t-odd", "main", ["- Stand change (row 1): import: UsrPage — no decision",
     "- Stand change (row 1): feature: UsrSomething switched on — no decision"].join("\n"))]);
   check("stand changes: an import without its mode is flagged, and a line of an unknown kind is still listed",
-    () => /UsrPage — no decision — ⚠ mode not recorded/.test(sectionOf(odd.markdown))
+    () => /\| UsrPage — ⚠ mode not recorded \|/.test(sectionOf(odd.markdown))
       && /\| Other — kind not recognised \| feature: UsrSomething switched on/.test(sectionOf(odd.markdown)),
     () => sectionOf(odd.markdown));
+
+  fs.writeFileSync(path.join(base, "worklog.md"), ["Browser: page-smoke (remembered on this machine)",
+    "Stand change: schema: UsrJsConstants (existing, UsrWork) — added OrderStatus.Signed — no decision",
+    "Stand change: add-on: entity rules UsrQuote — one lookup filter — no decision"].join("\n"));
+  const fromWorklog = report([]);
+  check("stand changes (AC-2, AC-3): lines the orchestrator wrote in worklog.md block the verdict and join the object-wide changes as task lines do",
+    () => fromWorklog.reasons.includes(blockingReason(1))
+      && /UsrJsConstants \(existing, UsrWork\).*\| `worklog\.md` \| ⛔ no decision of the user's \|/.test(sectionOf(fromWorklog.markdown))
+      && /entity rules UsrQuote.*\| ⚠ no answer of the user's cited \|/.test(objectWideOf(fromWorklog.markdown)),
+    () => [fromWorklog.reasons, sectionOf(fromWorklog.markdown), objectWideOf(fromWorklog.markdown)]);
 
   fs.writeFileSync(path.join(base, "worklog.md"), "Browser: page-smoke (remembered on this machine)\n");
   const none = report([task("t-quiet", "main", "Browser checks: 1 — loads clean")]);
