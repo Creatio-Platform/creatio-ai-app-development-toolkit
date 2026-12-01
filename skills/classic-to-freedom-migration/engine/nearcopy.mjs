@@ -267,7 +267,7 @@ const STEP_NODES = new Set(["TryStatement", "CatchClause", "IfStatement", "Retur
 // The steps of a function, in order. `wildcard(callee)` marks a call that stands for any one step.
 export function stepsOf(fn, { wildcard = () => false } = {}) {
   const out = [];
-  const push = (t) => { if (out[out.length - 1] !== t) out.push(t); };
+  const push = (t) => { if (out.at(-1) !== t) out.push(t); };
   const visit = (n, depth) => {
     if (!n || depth > MAX_DEPTH) return;
     if (n.type === "CallExpression" && wildcard(n.callee)) push(WILDCARD);
@@ -288,7 +288,7 @@ export function stepsOf(fn, { wildcard = () => false } = {}) {
 // repeats the one before it counted once.
 function withoutKeys(steps) {
   const out = [];
-  for (const t of steps) if (!t.startsWith("key ") && out[out.length - 1] !== t) out.push(t);
+  for (const t of steps) if (!t.startsWith("key ") && out.at(-1) !== t) out.push(t);
   return out;
 }
 
@@ -359,15 +359,8 @@ export function reimplementedExports(modules, isShared, skip = () => false) {
     .filter((ex) => ex.pattern));
   const out = [];
   for (const m of modules.filter((x) => !isShared(x.name))) {
-    for (const f of m.functions) {
-      if (f.nested || skip(m.name, f.name)) continue;
-      const facts = stepFacts(f.fn);
-      let best = null;
-      for (const ex of patterns) {
-        if (ex.module === m.name || facts.plainSet.has("call " + ex.name) || !mayCover(facts, ex)) continue;
-        const coverage = stepsInOrder(ex.pattern, facts.plain) / ex.pattern.length;
-        if (coverage >= MIN_EXPORT_COVERAGE && (!best || coverage > best.coverage)) best = { ex, coverage };
-      }
+    for (const f of m.functions.filter((x) => !x.nested && !skip(m.name, x.name))) {
+      const best = bestExportFor(stepFacts(f.fn), patterns);
       if (best) {
         out.push({ copy: { module: m.name, fnName: f.name, line: f.line },
           original: { module: best.ex.module, name: best.ex.name, line: best.ex.line }, coverage: best.coverage });
@@ -375,6 +368,17 @@ export function reimplementedExports(modules, isShared, skip = () => false) {
     }
   }
   return out;
+}
+
+// The export pattern a function's steps cover most, at MIN_EXPORT_COVERAGE or more: `{ ex, coverage }`, else null.
+function bestExportFor(facts, patterns) {
+  let best = null;
+  for (const ex of patterns) {
+    if (facts.plainSet.has("call " + ex.name) || !mayCover(facts, ex)) continue;
+    const coverage = stepsInOrder(ex.pattern, facts.plain) / ex.pattern.length;
+    if (coverage >= MIN_EXPORT_COVERAGE && (!best || coverage > best.coverage)) best = { ex, coverage };
+  }
+  return best;
 }
 
 const inside = (inner, outer) => inner.start >= outer.start && inner.end <= outer.end;
