@@ -29,7 +29,7 @@ import { LIST_GRID, LIST_FILTER_TYPE, SECRET_TYPE_LABELS, FEATURE_UNAVAILABLE, w
 import { conventionsPlanLines, bundleCustomNames, foreignNames, prefixesOf, NAME_KINDS, moduleAliases, handlerEntriesByRequest, moduleShape, MODULE_SCHEMA_NAME } from "./conventions.mjs";
 import { QUALITY_ROW_RULES, QUALITY_RULES, DEFAULT_QUALITY_THRESHOLDS, MODULE_BODY_RULES, runQualityOf, qualityRunKey, runModuleLint } from "./quality.mjs";
 import { render as renderDiagnosticsBlock, normalize as normalizeDiagnostics } from "./diagnostics.mjs"; // the `### Run diagnostics` block, one format for chat, worklog and plan
-import { PLAN_QUESTION_KINDS, SECTION_RECORD_CHOICES, DATA_ON_OPEN_PREFIX } from "./plan-questions.mjs";
+import { PLAN_QUESTION_KINDS, SECTION_RECORD_CHOICES, dataOnOpenQuestion } from "./plan-questions.mjs";
 import { DIRECTIVE_REQUIRES, DIRECTIVE_FILED, DIRECTIVE_JUDGED, directiveRowId, directiveCovers, RUN_SCOPE, userDecision, premiseId } from "./directives.mjs";
 import { isFiledGateRow } from "./split.mjs";
 import { processPagePlanLines, processPageRows, PROCESS_VK_RESOLVERS } from "./process-page.mjs";
@@ -2292,6 +2292,9 @@ export const EXISTING_SECTION_MODE = "existing-section";
 // `opts.sectionHostCard` carries `{ formPage, listPage, code, rebuildCard, sectionRecords, reuseSectionRecord }`.
 export const SECTION_HOST_MODE = "section-host";
 export const SECTION_KEY = "section";
+// A key that names a page the stand can return. The section registration key carries a section record and its data
+// binding, which have no page schema: no directive is followed on it and no page read is asked for it.
+export const isPageKey = (key) => key !== SECTION_KEY;
 export const isSectionHost = (opts) => opts?.sectionHostMode === SECTION_HOST_MODE;
 // The card is reused as it stands unless the user asked to rebuild it (`sectionHost.rebuildCard: true`).
 export const reusesCard = (opts) => isSectionHost(opts) && opts.sectionHostCard?.rebuildCard !== true;
@@ -2980,29 +2983,32 @@ function sectionRegistrationRows(opts, result) {
   const record = reused
     ? `The existing section record ${recordOwner(reused)} opens the new list page${list} and \`${esc(host.formPage || "?")}\` — the user's answer to \`section-record:${esc(reused.id)}\`${keep}`
     : `A NEW section record (SysModule${code}) opens the new list page${list} and the record page \`${esc(host.formPage || "?")}\`${keep}`;
-  const onstand = (evidence, what, miss) => ({ type: "onstand", evidence, what, miss });
   return [
     { deliverableId: "section:record", label: record,
-      vk: onstand("sectionRecord", "read of the section record (SysModule: SectionSchemaUId, CardSchemaUId, Code)", "the section record does not open the planned pages") },
+      vk: onstandVk("sectionRecord", "read of the section record (SysModule: SectionSchemaUId, CardSchemaUId, Code)", "the section record does not open the planned pages") },
     { deliverableId: "section:binding", label: `The section record and its entity row travel in a data binding of \`${esc(opts.targetPackage || "?")}\`; no other package's binding is changed`,
-      vk: onstand("sectionBinding", "read of the target package's data bindings that carry the section record", "the section record is not packaged, or another package's binding was changed") },
-    sectionCardRow(host, result, onstand),
+      vk: onstandVk("sectionBinding", "read of the target package's data bindings that carry the section record", "the section record is not packaged, or another package's binding was changed") },
+    sectionCardRow(host, result),
   ];
 }
-function sectionCardRow(host, result, onstand) {
+const onstandVk = (evidence, what, miss) => ({ type: "onstand", evidence, what, miss });
+// The section card is the root page, `main`: a row with no `vk` is a person's check.
+function sectionCardRow(host, result) {
   const card = `\`${esc(host.formPage || "?")}\``;
-  const writes = dataWritingPages(result).find((p) => p.pageKey === "main")?.writes || [];
-  if (!writes.length) {
+  const root = dataWritingPages(result).find((p) => p.pageKey === "main");
+  if (!root) {
     return { deliverableId: "section:card", label: `${card} opens for add and edit from the section`,
-      vk: onstand("sectionCard", "open the section, add a record and open an existing one", "the section opens another record page") };
+      vk: onstandVk("sectionCard", "open the section, add a record and open an existing one", "the section opens another record page") };
   }
-  const id = `${DATA_ON_OPEN_PREFIX}main`;
+  const { id } = dataOnOpenQuestion(root);
   const answer = (result?.planQuestions?.questions || []).find((q) => q.id === id)?.answer;
   const basis = `\`${id}\`${answer ? `, answered by ${esc(answer)}` : ", not answered yet"}`;
-  const label = writes.some((w) => !w.addModeOnly)
-    ? `${card} opens for add and edit from the section — a person's check: the card writes data every time it opens (${basis}), so the checks do not open it on the stand`
-    : `${card} opens for edit from the section — a person's check: the card writes data when it opens as a new record (${basis}), so the checks do not open it in add mode, and an existing record to open may not be on the stand`;
-  return { deliverableId: "section:card", label };
+  const always = root.writes.some((w) => !w.addModeOnly);
+  const [opens, when, notOpened] = always
+    ? ["add and edit", "every time it opens", "on the stand"]
+    : ["edit", "when it opens as a new record", "in add mode, and an existing record to open may not be on the stand"];
+  return { deliverableId: "section:card",
+    label: `${card} opens for ${opens} from the section — a person's check: the card writes data ${when} (${basis}), so the checks do not open it ${notOpened}` };
 }
 // List-page contents checklist rows (columns / quick filters / section actions). Returns the rows. Extracted for CC.
 // `result.miniPage` is gated on the SAME `isMain` flag the Form/List split already threads: D3 clears a sub-page's
@@ -4150,7 +4156,7 @@ function spliceDirectiveRows(groups, directives, ctx) {
 // The page keys a set of groups publishes, in emission order — what a directive's `Scope:` may name. The section
 // registration key is left out: it is a section record and a data binding, not a page a directive can be followed on.
 export function publishedPageKeys(groups) {
-  return [...new Set((groups || []).map((g) => g.pageKey).filter((k) => k && k !== SECTION_KEY))];
+  return [...new Set((groups || []).map((g) => g.pageKey).filter((k) => k && isPageKey(k)))];
 }
 // `### User directives` — every directive the user gave, quoted, with the expectation the build is held to and
 // the pages it applies to. In the plan the user approves, so a misread directive is caught before the build.

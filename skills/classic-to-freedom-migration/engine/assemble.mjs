@@ -14,7 +14,8 @@
 // A literal `null` is none of the three and is a problem of its own (see `readJson`).
 import fs from "node:fs";
 import path from "node:path";
-import { READS_DIR, READS_INDEX_FILE, MODULES_DIR, moduleNameOf, isPageKey } from "./reads.mjs";
+import { READS_DIR, READS_INDEX_FILE, MODULES_DIR, moduleNameOf } from "./reads.mjs";
+import { isPageKey } from "./designspec.mjs";
 import { GUID_RE } from "./conventions.mjs";
 
 export const BUILT_FILE = "built.json";
@@ -208,6 +209,7 @@ const READ_LABEL = {
 const PAGE_KINDS = new Set(["pageMeta", "pageBundle"]);
 // The reads `get-page` and the page-rules read answer for one page key.
 const PAGE_READ_KINDS = new Set([...PAGE_KINDS, "businessRules"]);
+const readsNoPage = (r) => PAGE_READ_KINDS.has(r?.kind) && !isPageKey(r.pageKey);
 
 // One entry per kind, keyed the same as `READ_LABEL`. No default arm: an unmapped kind has no entry and is
 // reported rather than dispatched.
@@ -441,7 +443,7 @@ export function assembleBuilt(dir, expect = null) {
   }
   // A page read on a key that is no page answers no row, so an index that still lists one neither holds the gate
   // nor counts as a hand edit.
-  const reads = index.reads.filter((r) => !(PAGE_READ_KINDS.has(r?.kind) && !isPageKey(r.pageKey)));
+  const reads = index.reads.filter((r) => !readsNoPage(r));
   problems.push(...staleIndexProblems({ ...index, reads }, expect, idxFile));
   const acc = newAccumulator(problems);
   const pages = acc.pages;

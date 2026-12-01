@@ -7,7 +7,7 @@
 // mapping recorded, so nothing downstream parses a filename.
 import fs from "node:fs";
 import path from "node:path";
-import { checklistGroups, ENTITY_RULES_SLOT, packageNameOf, SECTION_KEY } from "./designspec.mjs";
+import { checklistGroups, ENTITY_RULES_SLOT, packageNameOf, isPageKey } from "./designspec.mjs";
 import { slugify } from "./tasks.mjs";
 import { renameWithRetry, tempPathFor } from "./fsatomic.mjs";
 
@@ -104,10 +104,6 @@ function addRuleRead(vk, key, ruleKeys, entityRules) {
   if (vk.slot === ENTITY_RULES_SLOT) entityRules.set(key, vk.entity || null);
   else ruleKeys.add(key);
 }
-// A key that names a page the stand can return through `get-page`. The section registration key carries a section
-// record and its data binding, which have no page schema, so a page read for it could never be written and would
-// hold the gate on a file nobody can produce. Its rows are on-stand reads of their own.
-export const isPageKey = (key) => key !== SECTION_KEY;
 function walkGroups(groups) {
   const pageKeys = [];
   const ruleKeys = new Set();

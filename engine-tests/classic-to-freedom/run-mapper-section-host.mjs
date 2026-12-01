@@ -308,14 +308,15 @@ function cardBody(read, addModeOnly) {
 }
 function runSectionVerdictChecks({ check, runMigration, runMigrate, checklistOpts, manifest, read }) {
   const m = manifest();
-  const plan = readPlan(runMigration(m), checklistOpts(m));
-  const pageReadKeys = [...new Set(plan.reads.filter((x) => x.pageKey).map((x) => x.pageKey))];
+  const base = runMigration(m);
+  const plan = readPlan(base, checklistOpts(m));
+  const readTags = (p) => p.reads.map((x) => `${x.kind}:${x.pageKey ?? x.reachabilityKey}`);
+  const hasPageRead = (k) => plan.reads.some((x) => x.pageKey === k);
   check("section verdict (reads): the section registration key gets no page read, and the list page still gets its own",
-    () => !pageReadKeys.includes(SECTION_KEY) && pageReadKeys.includes("list"),
-    () => plan.reads.map((x) => `${x.kind}:${x.pageKey ?? x.reachabilityKey}`));
+    () => !hasPageRead(SECTION_KEY) && hasPageRead("list"), () => readTags(plan));
   check("section verdict (reads): the registration rows keep their on-stand reads — record, binding and card",
     () => ["sectionRecord", "sectionBinding", "sectionCard"].every((k) => plan.reads.some((x) => x.reachabilityKey === k)),
-    () => plan.reads.map((x) => `${x.kind}:${x.pageKey ?? x.reachabilityKey}`));
+    () => readTags(plan));
 
   // An index cut while the registration key still had page reads lists them first, ahead of the reads this plan asks.
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "section-verdict-"));
@@ -334,23 +335,24 @@ function runSectionVerdictChecks({ check, runMigration, runMigrate, checklistOpt
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 
   // The card row follows what the card does when it opens.
-  const cardRow = (mm) => checklistGroups(runMigration(mm), checklistOpts(mm))
+  const cardRow = (res, mm) => checklistGroups(res, checklistOpts(mm))
     .filter((g) => g.pageKey === SECTION_KEY).flatMap((g) => g.rows).find((x) => x.deliverableId === "section:card");
-  const plain = cardRow(m);
+  const plain = cardRow(base, m);
   check("section verdict (card): a card that writes nothing when it opens is read on the stand for add and edit",
     () => plain.vk?.evidence === "sectionCard" && /opens for add and edit from the section$/.test(plain.label), () => plain);
   const answered = [{ id: `section-record:${RECORD_ID}`, answer: "D1", choice: "new" }, { id: "data-on-open:main", answer: "D5" }];
   const addOnly = { ...manifest({ planQuestions: answered }), schemas: [{ pkg: "AcmeMembership", body: cardBody(read, true) }] };
-  const addRow = cardRow(addOnly);
+  const addResult = runMigration(addOnly);
+  const addRow = cardRow(addResult, addOnly);
   check("section verdict (card): a card that writes data as a new record is a person's check of edit only, naming the question and its answer",
     () => !addRow.vk && /opens for edit from the section — a person's check: .*`data-on-open:main`, answered by D5\b.*not open it in add mode/.test(addRow.label),
     () => addRow);
-  const addPlan = readPlan(runMigration(addOnly), checklistOpts(addOnly));
+  const addPlan = readPlan(addResult, checklistOpts(addOnly));
   check("section verdict (card): that person's check asks for no on-stand read, so nothing waits on a file nobody may write",
     () => !addPlan.reads.some((x) => x.reachabilityKey === "sectionCard") && addPlan.reads.some((x) => x.reachabilityKey === "sectionRecord"),
-    () => addPlan.reads.map((x) => `${x.kind}:${x.pageKey ?? x.reachabilityKey}`));
+    () => readTags(addPlan));
   const always = { ...manifest(), schemas: [{ pkg: "AcmeMembership", body: cardBody(read, false) }] };
-  const alwaysRow = cardRow(always);
+  const alwaysRow = cardRow(runMigration(always), always);
   check("section verdict (card): a card that writes data every time it opens is a person's check, and an unanswered question says so",
     () => !alwaysRow.vk && /writes data every time it opens \(`data-on-open:main`, not answered yet\), so the checks do not open it on the stand/.test(alwaysRow.label),
     () => alwaysRow);
