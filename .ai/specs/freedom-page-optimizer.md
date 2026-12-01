@@ -6,11 +6,20 @@ Status: draft, 2026-12-01. Implementation starts from `main` after the Classic�
 ## Goal
 
 A skill that helps developers improve EXISTING Freedom UI pages — any page, not only pages produced by the
-Classic→Freedom migration. Three modes, each usable alone:
+Classic→Freedom migration. Three steps:
 
 1. **Analyse** — read the page, its parent layers and the client modules it imports; produce ranked findings.
-2. **Propose** — turn findings into concrete improvement proposals with before/after code and risk tier.
-3. **Apply** — apply the proposals the developer approved, one at a time, with a safe write cycle.
+2. **Propose** — turn findings into concrete improvement proposals with a diff (or a brief for multi-artifact
+   changes) and a tier.
+3. **Apply** — apply the proposals the developer approved, each approved individually, with a checksum-guarded
+   write cycle.
+
+Live mode (the page read from an environment through clio) supports all three steps. Offline mode (a saved
+`bundle.json` or raw `body.js`) is analysis only: a merged bundle does not map back to the editable body, so it
+yields findings and briefs, never applicable diffs.
+
+[freedom-page-optimizer-plan.md](freedom-page-optimizer-plan.md) is authoritative for tiers, approval, baselines
+and the write protocol; this document summarises them.
 
 ## Decisions (Alex, 2026-12-01)
 
@@ -72,27 +81,33 @@ rules stay in step with clio `PageBodyAstLinter.Quality.cs`.
    replacing schema in a package the developer names.
 2. **Read** — `get-page` into a run folder of the skill (not the shared `.clio-pages` folder, which is
    overwritten); keep the original body; read every client module from `SCHEMA_DEPS` recursively.
-3. **Analyse** — shared engine lint over page + modules (+ sibling pages of the same app when the developer
-   wants run-wide checks); `validate-page` dry-run of the UNMODIFIED body to detect a page that clio already
-   refuses to save; optional `page-smoke` baseline (browser consent, never `click`); UX lens via
-   `creatio-ui-guidelines`.
+3. **Analyse** — shared engine lint over page + its module dependency graph (+ sibling pages when the developer
+   asks for cross-page checks); `validate-page` on the UNMODIFIED editable body records baseline Error findings;
+   UX lens via `creatio-ui-guidelines` (report-only). Runtime baselines follow the safety rules in step 5.
 4. **Propose** — findings grouped into proposals, ranked by impact; each proposal names the rule, the code
    location, the recipe, before/after code and its tier (full catalog: plan §3):
-   - *mechanical* (one artifact, provably behaviour-preserving): `return next?.handle(request)` when the call is
-     the last statement, agent/plan codes removed from comments, a GUID replaced by an exported constant of a
-     module the page already imports;
-   - *guided* (one artifact, changes control flow or error policy, needs a targeted check): `catch` policy,
-     `Promise.all` for loads, a `next` call in the middle of a handler, batched rights reads;
+   - *mechanical* (one page artifact, behaviour-preserving under stated preconditions): agent/plan codes removed
+     from comments (opt-in), a GUID replaced by an exported constant of a module the page already binds through a
+     static AMD slot;
+   - *guided* (one page artifact, may change a return value, control flow or error policy; the concrete diff is
+     reviewed before approval): `return next?.handle(request)` in any position, `catch` policy, `Promise.all`
+     for loads, batched rights reads;
    - *structural* (several artifacts): move logic into `<PageSchema>Module`, replace copies with one shared
      function — handlers are never merged; each feature keeps its own handler, order and `next` behaviour;
    - *report-only*: rules without a recipe (`numeric-comparison-type`, `widget-filter-pinned-record`,
-     `generated-id-not-unique`, `request-without-sender`, `unused-resource-string`, `unused-module-export`).
-5. **Apply** — per approved proposal, a change set with content baselines: re-read and compare hashes →
-   candidate validated offline (no new Error finding; baseline ones may stay) → dry-run → write → re-read,
-   re-lint → runtime check (edit mode on a test record; open-time writes need authorization; `unverified` when no
-   baseline or a list page) → re-analyse and mark stale proposals. Conflict, `package-choice-required`, a hash
-   mismatch or a regression stops and asks. Nothing is applied without the developer's approval. Mechanical
-   apply ships first; guided and structural apply ship only with multi-artifact change sets and compensation.
+     `generated-id-not-unique`, `request-without-sender`, `unused-resource-string`, `unused-module-export`,
+     `designer-readonly-binding`) and any uncatalogued rule.
+5. **Apply** — per approved proposal: re-read and compare with the pre-proposal body and checksum → candidate
+   must pass clio validation with no Error finding (a page already blocked by clio changes only through a repair
+   group that clears every blocking Error) → `update-page` in replace mode with explicit target and checksum,
+   dry-run then write → classify uncertain outcomes → re-read, re-lint → runtime check → re-analyse and mark
+   stale proposals (a changed diff needs approval again). Runtime checks: a Freedom open-effect classifier runs
+   first; known or unknown open-time writes need the developer's authorization; forms open in edit mode on a test
+   record the developer designated; no comparable baseline or a list page → `unverified`. Rollback is per
+   proposal, to its pre-proposal body, only while the page still holds that proposal's last confirmed write.
+   Client modules are not written until clio's `update-client-unit-schema` has a checksum guard and an explicit
+   target; mechanical page edits ship first, guided and structural apply later with multi-artifact change sets
+   and compensation.
 6. **Report** — what was found, applied, skipped and why; remaining findings.
 
 ## Open questions
