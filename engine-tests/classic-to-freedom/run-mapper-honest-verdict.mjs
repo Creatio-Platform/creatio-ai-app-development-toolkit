@@ -95,6 +95,25 @@ export function runHonestVerdictChecks({ check, runMigration, CLEAN_SEED, FULL_S
       && provenanceIssues(mutual).some((x) => x.key === "D3" && /`D7`, which is not an earlier entry/.test(x.problem))
       && rowOf(mutualRows, "D7")?.outcome === "missing" && rowOf(mutualRows, "D3")?.status === "✅ Superseded",
     () => ({ premises: premisesOf(mutual), issues: provenanceIssues(mutual), rows: mutualRows.map((x) => [x.deliverable.slice(0, 20), x.status]) }));
+  // Chronology is where an id first appears; an amendment keeps that place and its latest fields.
+  const amendedText = `${DECISIONS}\n## D3 — Row features of the order lists are not ported (amended)\n- Kind: answer\n- Decided by: user\n`
+    + "- Asked: Port \"Edit selected records\" (product history, order limits) and the row colours (product history) as in Classic, or not?\n"
+    + "- Classic source: OrderPage details ProductHistoryDetail, OrderLimitDetail (plan ⚠ Confirm [detail-feature])\n- Quote: \"not ported, confirmed\"\n";
+  const amended = parseDecisionRecords(amendedText);
+  check("honest verdict (re-ask): an amendment of D3 appended after its re-ask keeps D3's place in the log — D7 still re-asks an earlier entry, D3 stays superseded, and the amendment's fields are the ones read",
+    () => !provenanceIssues(amended).length && premisesOf(amended).find((p) => p.id === "D3")?.supersededBy === "D7"
+      && amended.find((r) => r.id === "D3")?.fields.quote === "not ported, confirmed",
+    () => ({ issues: provenanceIssues(amended), premises: premisesOf(amended) }));
+  const twiceText = `${DECISIONS}\n## D9 — D3 asked once more\n- Kind: answer\n- Decided by: user\n`
+    + "- Asked: In Classic the limits list has no row colours either. Still not ported?\n- Classic source: OrderLimitDetail diff\n- Re-asks: D3\n- Quote: \"yes\"\n";
+  check("honest verdict (re-ask): when two answers re-ask the same question, the later one supersedes it",
+    () => premisesOf(parseDecisionRecords(twiceText)).find((p) => p.id === "D3")?.supersededBy === "D9",
+    () => premisesOf(parseDecisionRecords(twiceText)));
+  const outOfOrderText = DECISIONS.replace("## D3 — Row features", "## D12 — Row features").replace("- Re-asks: D3\n", "- Re-asks: D12\n");
+  const outOfOrder = parseDecisionRecords(outOfOrderText);
+  check("honest verdict (re-ask): \"earlier\" follows the order of the headings in the file, not the D-numbers — D7 may re-ask D12 written above it",
+    () => !provenanceIssues(outOfOrder).length && premisesOf(outOfOrder).find((p) => p.id === "D12")?.supersededBy === "D7",
+    () => ({ issues: provenanceIssues(outOfOrder), premises: premisesOf(outOfOrder) }));
   const both = parseDecisionRecords(DECISIONS.replace("- Re-asks: `D4`\n", "").replace("- Re-asks: D3", "- Re-asks: D3, `D4`"));
   check("honest verdict (re-ask): one answer that re-asks two questions (`Re-asks: D3, D4`) supersedes both premises",
     () => premisesOf(both).filter((p) => p.supersededBy === "D7").map((p) => p.id).join() === "D3,D4" && !provenanceIssues(both).length,
@@ -119,9 +138,25 @@ export function runHonestVerdictChecks({ check, runMigration, CLEAN_SEED, FULL_S
     "- Dropped: the Account metadata field.",
     "- Row 5: the Classic print preview. It was dropped as debug tooling.",
     "- Searched the package; the Classic print button has no Freedom counterpart, so nothing was duplicated.",
+    "- Row 5: the Classic print button. The button was dropped due to tooling limitations.",
+    "- Row 5: the Classic print preview; dropped as debug tooling.",
+    "- Row 5 ok. The Classic debug panel was not ported.",
+    "- Dropped the print button; kept metadata.",
+    "- Row 4: designer metadata (className, key) was dropped.",
+    "- Existence check: row 7 has no Freedom counterpart.",
+    "- Existence check: the Classic print button has no Freedom counterpart.",
+    "1. Dropped: the Classic print button.",
   ];
-  check("honest verdict (drops, anti-vacuity): a drop of a Classic feature is still flagged — beside an existence check or a metadata clause, when the dropped feature's clause names metadata beside Classic, a row or a drop label, and in a no-equivalent claim not labelled as an existence check",
+  check("honest verdict (drops, anti-vacuity): a drop of a Classic feature is still flagged — beside an existence check or a metadata clause, when the dropped item is not itself named as metadata or tooling, when the entry names a row, in a no-equivalent claim not about a page or schema, and behind a numbered-list marker",
     () => genuine.every((line) => dropsOf(line).length === 1), () => genuine.map((line) => [line, dropsOf(line)]));
+  const benign = [
+    "1. Existence check before the create: `list-pages` package `Sales` found only the Classic `OrderPage` and no Freedom counterpart.",
+    "- Existence check before the create: `list-pages` package `Sales` found only the Classic `OrderPage` and no Freedom counterpart.",
+    "2) Every Classic filter is copied unchanged; only designer metadata (className, key, captions) was dropped.",
+    "- The Classic page code is ported; debug logging was dropped.",
+  ];
+  check("honest verdict (drops): an existence check is read the same as a bullet or a numbered item, and a drop whose subject is named metadata or tooling is no drop",
+    () => benign.every((line) => dropsOf(line).length === 0), () => benign.map((line) => [line, dropsOf(line)]));
 
   // The modelled run: ◐ PARTIAL, and ⛔ with one real miss.
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "honest-verdict-"));
@@ -152,5 +187,10 @@ export function runHonestVerdictChecks({ check, runMigration, CLEAN_SEED, FULL_S
     () => dropped.verdictColour === "red" && dropped.reasons.length === 1 && /1 note line where a builder dropped/.test(dropped.reasons[0])
       && /row colours/.test(dropped.reasons[0]) && !/Existence check|designer metadata/.test(dropped.reasons[0]),
     () => dropped.reasons);
+  const toolingExcuse = report({ notes: `${NOTES}- Row 1: the Classic print button. The button was dropped due to tooling limitations.\n` });
+  const existenceOfRow = report({ notes: `${NOTES}- Existence check: row 1 has no Freedom counterpart.\n` });
+  check("honest verdict: a Classic feature dropped \"due to tooling limitations\", and an existence check that claims no Freedom counterpart for a plan row, keep the same run ⛔ NOT COMPLETE",
+    () => [toolingExcuse, existenceOfRow].every((r) => r.verdictColour === "red" && r.reasons.length === 1 && /1 note line where a builder dropped/.test(r.reasons[0])),
+    () => ({ tooling: toolingExcuse.reasons, existence: existenceOfRow.reasons }));
   fs.rmSync(tmp, { recursive: true, force: true });
 }

@@ -136,7 +136,7 @@ function approvalField(line) {
 // for the field lines. The approval is the entry that holds both a non-empty `Approved by:` and a `Plan version:`,
 // the rule the build gate applies; `afterApproval` marks an entry that follows the first one.
 export function parseDecisionLog(text) {
-  const log = { byId: new Map(), cur: null, approved: false, entry: new Set() };   // `entry`: the current entry's approval fields
+  const log = { byId: new Map(), cur: null, approved: false, entry: new Set(), seq: 0 };   // `entry`: the current entry's approval fields
   for (const line of String(text || "").split(/\r?\n/)) {
     if (ANY_HEADING.test(line)) openEntry(log, DECISION_HEADING.exec(line));
     else readEntryLine(log, line);
@@ -156,7 +156,10 @@ function openEntry(log, h) {
   if (!h) { log.cur = null; return; }
   const id = `D${h[1]}`;
   const first = log.byId.get(id);
-  log.cur = { id, title: headingTitle(h[2]), fields: {}, afterApproval: first ? first.afterApproval : log.approved };
+  // `firstAt`: where the id FIRST appears in the file. An amendment (a later heading for the same id) replaces the
+  // entry's fields but not its place in the log's chronology.
+  log.cur = { id, title: headingTitle(h[2]), fields: {}, afterApproval: first ? first.afterApproval : log.approved,
+    firstAt: first ? first.firstAt : log.seq++ };
   log.byId.delete(id);
   log.byId.set(id, log.cur);
 }
@@ -401,7 +404,9 @@ const statesClassicFact = (f) => STATES_CLASSIC_FACT.test(f?.asked || "");
 // A re-ask names an EARLIER entry: the question is asked again after its answer, so a target at or after the re-ask in
 // the log (itself, a later entry, a cycle) supersedes nothing — otherwise two entries re-asking each other would close
 // both premises without a judge's ruling on either.
-const recordsById = (records) => new Map((records || []).map((r, at) => [r.id, { ...r, at }]));
+// The chronology is the order in which ids FIRST appear (`firstAt`, set by the parser); a record built without it falls
+// back to its position in the list.
+const recordsById = (records) => new Map((records || []).map((r, i) => [r.id, { ...r, at: r.firstAt ?? i }]));
 function reAskTargetProblem(r, target, byId) {
   const unresolved = decisionRefProblem(target, { decisions: byId });
   if (unresolved) return `\`Re-asks:\` names \`${target}\`, which ${unresolved}`;

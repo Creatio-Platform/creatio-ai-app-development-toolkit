@@ -1073,37 +1073,35 @@ function gateReasons(result, gates) {
 // and check entries themselves are not drops (a question names its options), and neither is a negated one
 // ("nothing was dropped"). A drop word counts only in an entry about the plan: one that names a row, opens with the
 // drop as its label (`Dropped:`, `Not ported here …`) or names Classic — "dropped the stale import" is not one.
-// Two kinds of entry name no Classic feature at all: an EXISTENCE CHECK, labelled so (`Existence check …:`), which
-// reports that a search for the page or schema about to be created found no Freedom counterpart, and a drop whose every
-// drop clause speaks of METADATA OR TOOLING ("only designer metadata (className, key) was dropped") with no Classic
-// feature, row or drop label in it. A no-equivalent claim in an existence check, and such a drop, are no drop.
+// Two kinds of entry name no Classic feature at all, each on positive evidence and never for an entry that names a row
+// (a plan row's omission always goes to the decision check): an EXISTENCE CHECK, labelled so (`Existence check …:`),
+// that reports a search for a page or schema found no Freedom counterpart; and a drop whose dropped items are all
+// METADATA OR TOOLING by name, as the subject of the drop ("designer metadata (className, key) was dropped", "debug
+// logging was dropped") — "the button was dropped due to tooling limitations" drops a button. The entry's list marker
+// (`-`, `*`, `>`, `1.`, `1)`) is formatting, so a label is read after it.
 export const CHECKED_MARKER = notesMarker("Checked");
 const DROP_WORDS = /\b(?:dropped|won'?t[\s-]do|wont-do|not ported|will not (?:build|port))\b/i;
-const DROP_LABEL = /^[\s*>+-]*(?:dropped|won'?t[\s-]do|wont-do|not ported|will not (?:build|port))\b/i;
+const ENTRY_MARKER = /^[\s*>+-]*(?:\d+[.)]\s+)?[\s*]*/;
+const entryBody = (entry) => entry.replace(ENTRY_MARKER, "");
+const DROP_LABEL = /^(?:dropped|won'?t[\s-]do|wont-do|not ported|will not (?:build|port))\b/i;
 const NEGATED_DROP =/\b(?:nothing|none|no)\b[^.;:]{0,40}\b(?:dropped|not ported|won'?t[\s-]do)\b/i;
 // "no Freedom (list) equivalent" and "Freedom has no …": two small patterns, either one is the claim
 const NO_FREEDOM_EQUIVALENT = /\bno\s(?:[\w-]+\s){0,3}?freedom\s(?:[\w-]+\s){0,2}?(?:equivalent|analog(?:ue)?|counterpart)\b/i;
 const FREEDOM_HAS_NO = /\bfreedom\s(?:has|offers|provides)\sno\b/i;
 const NO_EQUIVALENT = { test: (s) => NO_FREEDOM_EQUIVALENT.test(s) || FREEDOM_HAS_NO.test(s) };
 const ROW_REF = /\brow\s(\d+)\b/i;
-const EXISTENCE_CHECK = /^[\s*>+-]*existence check\b/i;
-const NOT_A_FEATURE = /\b(?:metadata|classname|tooling|debug)\b/i;
+const EXISTENCE_LABEL = /^existence check\b/i;
+const PAGE_OR_SCHEMA = /\b(?:pages?|schemas?|list-pages|find-app|find-entity-schema)\b/i;
+const isExistenceCheck = (entry) => EXISTENCE_LABEL.test(entryBody(entry)) && PAGE_OR_SCHEMA.test(entry) && !ROW_REF.test(entry);
+// "<metadata or tooling> (…) was dropped": the subject of the drop is named as metadata or tooling.
+const METADATA_DROP = /\b(?:(?:designer\s+)?(?:metadata|classname)|(?:debug|tooling)\s+(?:code|logs?|logging|statements?|output))\s*(?:\([^)]*\)\s*)?(?:was|were|is|are|has been|have been)\s+dropped\b/gi;
 // The text names a plan row or Classic, or opens with a drop label: it is about a Classic feature.
-const namesPlanFeature = (s) => ROW_REF.test(s) || DROP_LABEL.test(s) || /\bclassic\b/i.test(s);
-// A clause that opens with a pronoun ("It was dropped …") speaks of the clause before it, so the two are read as one.
-const BACK_REFERENCE = /^(?:it|this|that|they|these|those)\b/i;
-function clausesOf(entry) {
-  const out = [];
-  for (const c of entry.split(/[.;]\s/)) {
-    if (out.length && BACK_REFERENCE.test(c.trim())) out[out.length - 1] += ". " + c;
-    else out.push(c);
-  }
-  return out;
-}
-// Every clause that carries a drop word speaks of metadata or tooling and is not about a Classic feature.
-function dropsOnlyTooling(entry) {
-  const clauses = clausesOf(entry).filter((c) => DROP_WORDS.test(c));
-  return clauses.length > 0 && clauses.every((c) => NOT_A_FEATURE.test(c) && !namesPlanFeature(c));
+const namesPlanFeature = (s) => ROW_REF.test(s) || DROP_LABEL.test(entryBody(s)) || /\bclassic\b/i.test(s);
+// Every drop in the entry is a named metadata or tooling drop, and the entry names no row.
+function dropsOnlyMetadata(entry) {
+  if (ROW_REF.test(entry)) return false;
+  const rest = entry.replace(METADATA_DROP, "");
+  return rest !== entry && !DROP_WORDS.test(rest);
 }
 // A wrapped line is indented and opens no bullet, numbered item, quote or heading of its own.
 const CONTINUATION = /^\s+(?![-*+>#]|\d+[.)]\s)\S/;
@@ -1128,8 +1126,8 @@ function unauthorisedDrops(task, decisions) {
   const out = [];
   for (const entry of noteEntries(task.notes)) {
     if (DECISION_MARKER.test(entry) || CHECKED_MARKER.test(entry)) continue;
-    const dropped = (DROP_WORDS.test(entry) && !NEGATED_DROP.test(entry) && namesPlanFeature(entry) && !dropsOnlyTooling(entry))
-      || (NO_EQUIVALENT.test(entry) && !EXISTENCE_CHECK.test(entry) && !isChecked(ROW_REF.exec(entry)));
+    const dropped = (DROP_WORDS.test(entry) && !NEGATED_DROP.test(entry) && namesPlanFeature(entry) && !dropsOnlyMetadata(entry))
+      || (NO_EQUIVALENT.test(entry) && !isExistenceCheck(entry) && !isChecked(ROW_REF.exec(entry)));
     if (dropped && !decisionRefs(entry, decisions).resolved.some((d) => coversEntry(entry, d))) out.push(entry);
   }
   return out;
