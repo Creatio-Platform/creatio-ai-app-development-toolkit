@@ -528,7 +528,8 @@ function verdictReasons({ openNotBuilt, unbackedBoundaries, rc, gaps, work }) {
   if (rc.missing) R.push(`${plural(rc.missing, "machine-checked plan item")} MISSING from the built page(s)`);
   if (rc.unverified) R.push(`${plural(rc.unverified, "machine row")} not confirmed`);
   if (work.ignoredMarkers.length) {
-    R.push(`${plural(work.ignoredMarkers.length, "`Verifier gap` line")} not honoured (${work.ignoredMarkers.map((m) => `${esc(m.task.file)} row ${m.n}: ${m.why}`).join(" · ")})`
+    const where = work.ignoredMarkers.map((m) => esc(m.task.file) + " row " + m.n + ": " + m.why).join(" · ");
+    R.push(`${plural(work.ignoredMarkers.length, "`Verifier gap` line")} not honoured (${where})`
       + " — a verifier gap is a ⚠ row the engine cannot read, with a `Check on stand (row N)` line; it never excuses a ❌ MISSING row");
   }
   return R;
@@ -588,30 +589,36 @@ function verifierGapMarkers(tasks, vidx) {
 // apart from the unconfirmed rows that block.
 function openWork(tasks, verifyRows, vidx) {
   const { honoured, ignored } = verifierGapMarkers(tasks, vidx);
+  const { browserRows, gaps, personKeys } = personCheckRows(tasks, verifyRows, honoured);
+  const blocking = [], waiting = [];
+  for (const t of tasks) {
+    const bucket = countBucket(t);
+    if (OPEN_BUCKETS.has(bucket)) (waitsOnlyForPerson(t, bucket, personKeys) ? waiting : blocking).push(t);
+  }
+  return { browserRows, gaps, personKeys, ignoredMarkers: ignored, blockingTasks: taskCounts(blocking), browserTasks: taskCounts(waiting) };
+}
+// The unconfirmed verify rows a person checks: design-pass rows still waiting for their record or verdict, and rows
+// carrying an honoured verifier gap.
+function personCheckRows(tasks, verifyRows, honoured) {
   const designPassKeys = new Set(tasks.flatMap((t) => (t.rows || []).filter((r) => DESIGN_PASS_IDS.has(r.deliverableId)).map((r) => taskRowKey(t, r))));
   const browserRows = [], gaps = [], personKeys = new Set();
   for (const r of verifyRows || []) {
     if (!isUnconfirmedMachine(r)) continue;
     const key = verifyKey(r);
-    if (designPassKeys.has(key) || DESIGN_PASS_IDS.has(r.deliverableId)) {
-      if (!awaitsDesignPass(r)) continue;
-      browserRows.push(r);
-    } else if (honoured.has(key)) gaps.push({ v: r, ...honoured.get(key) });
+    const designPass = designPassKeys.has(key) || DESIGN_PASS_IDS.has(r.deliverableId);
+    if (designPass && awaitsDesignPass(r)) browserRows.push(r);
+    else if (!designPass && honoured.has(key)) gaps.push({ v: r, ...honoured.get(key) });
     else continue;
     personKeys.add(key);
   }
-  const personRow = (t, r) => personKeys.has(taskRowKey(t, r));
-  const blocking = [], waiting = [];
-  for (const t of tasks) {
-    const bucket = countBucket(t);
-    if (!OPEN_BUCKETS.has(bucket)) continue;
-    const unrecorded = (t.rows || []).filter(isUnrecordedRow);
-    // A row recorded NOT BUILT is a miss whatever else the task waits for.
-    const onlyPerson = WAITING_BUCKETS.has(bucket) && unrecorded.length > 0 && unrecorded.every((r) => personRow(t, r))
-      && !(t.rows || []).some((r) => r.outcomeKind === O_NOT_BUILT);
-    (onlyPerson ? waiting : blocking).push(t);
-  }
-  return { browserRows, gaps, personKeys, ignoredMarkers: ignored, blockingTasks: taskCounts(blocking), browserTasks: taskCounts(waiting) };
+  return { browserRows, gaps, personKeys };
+}
+// An open task waits only for a person when every row it has not recorded is a person's check and none of its rows
+// is recorded NOT BUILT, which is a miss whatever else the task waits for.
+function waitsOnlyForPerson(t, bucket, personKeys) {
+  if (!WAITING_BUCKETS.has(bucket) || (t.rows || []).some((r) => r.outcomeKind === O_NOT_BUILT)) return false;
+  const unrecorded = (t.rows || []).filter(isUnrecordedRow);
+  return unrecorded.length > 0 && unrecorded.every((r) => personKeys.has(taskRowKey(t, r)));
 }
 
 // `personKeys`: unconfirmed rows a person checks (a design pass, a marked verifier gap) — counted as `personCheck`,
@@ -1135,12 +1142,12 @@ function postponedUnbackedReasons(postponedRows, decisions) {
 }
 // OPEN ITEMS, by what the reader does about each: decide or fix (only while something blocks the run), check by
 // hand, or nothing (a postponed row already has its destination). Empty on a run with nothing left open.
-function openItemsSection({ reasons, work, unexercised, postponedRows, pageName }) {
+function openItemsSection({ reasons, work, unexercised, partial, postponedRows, pageName }) {
   const decide = reasons.map((r) => `- ${r}`);
   const check = [
     ...work.browserRows.map((r) => `- ${pageName(r.pageKey)} — ${cell(r.deliverable)}: the design pass waits for a browser check of the built page`),
     ...work.gaps.map((g) => `- ${pageName(g.v.pageKey)} — ${cell(g.v.deliverable)}: verifier gap — ${cell(g.gap)}. Check on stand: ${cell(g.check)}`),
-    ...unexercised.map((p) => `- ${pageName(p.pageKey)}: never opened in a browser after its last save — see the browser section`),
+    ...(partial ? unexercised : []).map((p) => `- ${pageName(p.pageKey)}: never opened in a browser after its last save — see the browser section`),
   ];
   const nothing = postponedRows.map((p) => `- ${pageName(p.row.pageKey || p.task.pageKey)} — ${cell(p.row.label)}: postponed per ${p.decision || "?"} → ${renderDestination(p.destination)}`);
   const groups = [[`### Decide or fix — blocks the run (${decide.length})`, decide],
@@ -1230,9 +1237,7 @@ export function renderFinalReport({ result, verifyRes, set, dir, built = null, r
   const objectWide = objectWideItems(verifyRes, tasks, decisions, decisionRecords);
   const objectWideOpen = objectWide.filter((it) => it.open).length;
   if (objectWideOpen) reasons.push(`${plural(objectWideOpen, "object-wide change")} without a recorded decision — see Object-wide changes`);
-  const nonBlocking = reasons.length ? [] : nonBlockingReasons(work);
-  const partial = !reasons.length && nonBlocking.length > 0;
-  const complete = !reasons.length && !partial;
+  const nonBlocking = nonBlockingReasons(work);
   const manualNote = handLeft ? `; ${plural(handLeft, "plan item")} still to confirm manually on the stand (see Task details)` : "";
   const postponedCount = postponedRows.length;
   const postponedNote = postponedCount ? `; ${plural(postponedCount, "row")} postponed — see the carry-over section` : "";
@@ -1243,7 +1248,10 @@ export function renderFinalReport({ result, verifyRes, set, dir, built = null, r
     unread: exercise.exercised.length || exercise.unexercised.length ? answerRead.unread : null };
   const { unexercised } = exercise;
   const { verdict, verdictColour } = verdictOf({ reasons, nonBlocking, rc, work, unexercised, postponedRows, postponedNote, manualNote, pageName });
-  const openItems = openItemsSection({ reasons, work, unexercised: partial ? unexercised : [], postponedRows, pageName });
+  // `complete`: nothing left but what 🟠 / 🟡 / 🟢 already say; `partial`: nothing blocks, a person's check is left.
+  const partial = verdictColour === "partial";
+  const complete = verdictColour !== "red" && !partial;
+  const openItems = openItemsSection({ reasons, work, unexercised, partial, postponedRows, pageName });
   // Titled like the plan it reports on. A process page has no entity of its own, and `result.entity` there is the
   // object its first detail lists, which titled a process page's report after a card it only opens.
   const entity = result?.entity || result?.processPage?.pageName ? ` — ${esc(pageTitleOf(result))}` : "";

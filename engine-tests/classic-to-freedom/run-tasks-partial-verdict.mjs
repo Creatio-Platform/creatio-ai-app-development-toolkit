@@ -12,8 +12,9 @@ import { verifyExitLegs, outFileNote } from "../../skills/classic-to-freedom-mig
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 const SKILL = path.join(DIR, "..", "..", "skills", "classic-to-freedom-migration");
 
+const STATUS_OF = { ok: "✅ Done", missing: "❌ MISSING", unverified: "⚠ verify" };
 const vrow = (n, deliverable, outcome, extra = {}) => ({ n, pageKey: "main", group: "Form", deliverable,
-  status: outcome === "ok" ? "✅ Done" : outcome === "missing" ? "❌ MISSING" : "⚠ verify", evidence: outcome, outcome,
+  status: STATUS_OF[outcome], evidence: outcome, outcome,
   kind: "machine", vkType: "fields", owner: "builder", ...extra });
 const built = (label, extra = {}) => ({ label, outcomeKind: "built", outcome: "built", outcomeReason: "", ...extra });
 const openRow = (label, extra = {}) => ({ label, outcome: "", outcomeReason: "", ...extra });

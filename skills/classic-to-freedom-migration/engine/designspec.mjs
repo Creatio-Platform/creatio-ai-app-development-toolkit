@@ -5267,6 +5267,16 @@ function resolveEvidenceFiledPart(vk, ctx) {
   if (evidenceComplete(rec, vk.requires, vk.allowNoDiff)) return ["✅ Done", `evidence filed under \`${esc(vk.id)}\``, "ok"];
   return ["⚠ verify", `no complete evidence record under ${need}`, "unverified", "verifier", { awaiting: true }];
 }
+// The judged half with no complete record under it: a verdict filed over nothing is wrong, and no verdict yet is a
+// row still waiting for its record (`awaiting`).
+function judgedWithoutRecord(judged, need) {
+  if (judged === true) {
+    return ["⚠ verify", `a verdict was filed under ${need} but no complete evidence record was — there is nothing for it to be about`,
+      "unverified", "verifier"];
+  }
+  return ["⚠ verify", `not judged yet — no complete evidence record has been filed under ${need} for a judge to review`,
+    "unverified", "verifier", { awaiting: true }];
+}
 // the JUDGED half in isolation: did an independent judge find the filed record convincing? A run
 // that filed a complete record but was never reviewed reads ⚠ HERE (not ✅, the way a combined row could
 // look identical to a run that skipped the design pass) — distinct from "not judged because there is nothing yet
@@ -5288,12 +5298,7 @@ function resolveEvidenceJudgedPart(vk, ctx) {
   // A VERDICT IS ABOUT A RECORD, so there must be one. Checked BEFORE the verdict closes the row, the way the
   // filed half and the combined row already check it: a `convincing: true` filed under an id carrying no complete
   // record closes a row over nothing.
-  if (!evidenceComplete(rec, vk.requires, vk.allowNoDiff)) {
-    return ["⚠ verify", judged === true
-      ? `a verdict was filed under ${need} but no complete evidence record was — there is nothing for it to be about`
-      : `not judged yet — no complete evidence record has been filed under ${need} for a judge to review`,
-    "unverified", "verifier", judged === true ? null : { awaiting: true }];
-  }
+  if (!evidenceComplete(rec, vk.requires, vk.allowNoDiff)) return judgedWithoutRecord(judged, need);
   // A RAISED FINDING IS OWNED BY A DECISION, NOT BY THE RECORD THAT RAISED IT. The row's label allows a finding to
   // be raised rather than fixed, so the question is not whether findings exist but whether anyone took them: the
   // decision log claims a row by naming its published id, and a record that raises findings under a row no
