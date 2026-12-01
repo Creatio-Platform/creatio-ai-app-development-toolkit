@@ -3,7 +3,8 @@
 // A `## D<N> — <title>` entry may carry provenance lines under its heading:
 //
 //   - Kind: directive | answer
-//   - Decided by: user | orchestrator
+//   - Decided by: user | orchestrator | proxy   (proxy: a stand-in answered — an answer book row, the orchestrator
+//     picking the default; a `Via:` line naming one makes the entry proxy whatever this line says)
 //   - Quote: "<the user's words, verbatim, in the user's language>"
 //   - Asked: <the question the answer replies to>
 //   - Scope: run | <pageKey>[, <pageKey>…]
@@ -36,7 +37,13 @@ const KIND_ANSWER = "answer";
 const KINDS = new Set([KIND_DIRECTIVE, KIND_ANSWER]);
 const DECIDED_BY_USER = "user";
 const DECIDED_BY_ORCHESTRATOR = "orchestrator";
-const DECIDERS = new Set([DECIDED_BY_USER, DECIDED_BY_ORCHESTRATOR]);
+const DECIDED_BY_PROXY = "proxy";
+const DECIDERS = new Set([DECIDED_BY_USER, DECIDED_BY_ORCHESTRATOR, DECIDED_BY_PROXY]);
+// A `Via:` line that names a stand-in: the answer is a proxy's, never the user's own.
+const VIA_STAND_IN = /answer[- ]?book|stand-in|proxy|(?:default|recommended) (?:answer|option)|decided by (?:the )?orchestrator/i;
+const viaStandIn = (f) => VIA_STAND_IN.test(f?.via || "");
+// Who the entry speaks for: `proxy` when a stand-in answered, else its `Decided by:` value.
+const deciderOf = (f) => (viaStandIn(f) ? DECIDED_BY_PROXY : f?.decidedBy || "");
 // A directive scoped to the whole run applies to every page the plan publishes.
 export const RUN_SCOPE = "run";
 // What a builder's record must name for a directive row to count as filed: how the directive was followed, and the
@@ -72,6 +79,7 @@ const FIELD_OF = new Map([
   ["plan question", "planQuestion"],
   ["approves", "approves"],
   ["classic source", "classicSource"],
+  ["via", "via"],
   ["re-asks", "reAsks"],
 ]);
 // The `## D<N> — <title>` heading grammar, shared with the decision-title reader in report.mjs so both read the same
@@ -276,7 +284,7 @@ const RULE_ATTRIBUTE_KEY = /^[^#\s]+#business-rule:[^\s#]+$/;
 // list (`--verify` flags every other rule it reads on the object), `mixed-navigation:<Entity>` for keeping the
 // object's Classic edit card while its related list opens the rebuilt page.
 const OBJECT_WIDE_APPROVAL = /^(?:entity-rule:[A-Za-z_]\w*\.[A-Za-z_]\w*|mixed-navigation:[A-Za-z_]\w*)$/;
-const closesFromUser = (f) => f?.kind === KIND_ANSWER && f.decidedBy === DECIDED_BY_USER && !blank(f.quote);
+const closesFromUser = (f) => f?.kind === KIND_ANSWER && deciderOf(f) === DECIDED_BY_USER && !blank(f.quote);
 const USER_ANSWER_ONLY = `only on the user's own answer — \`Kind: ${KIND_ANSWER}\`, \`Decided by: ${DECIDED_BY_USER}\` and a \`Quote:\``;
 // The address lines a user's answer may carry, each with the shape its addresses must have.
 const ANSWER_LINES = [
@@ -324,7 +332,7 @@ export function provenanceById(records) {
   const out = {};
   for (const r of records || []) {
     const f = r.fields || {};
-    if (!blank(f.decidedBy) || !blank(f.quote)) out[r.id] = { decidedBy: f.decidedBy || "", quote: f.quote || "" };
+    if (!blank(f.decidedBy) || !blank(f.quote)) out[r.id] = { decidedBy: deciderOf(f), quote: f.quote || "" };
   }
   return out;
 }
@@ -337,7 +345,7 @@ export function userDecision(provenance, id) {
 // The entries the orchestrator decided on its own. The final report lists them, so the user sees every choice
 // that was made without asking them.
 export function orchestratorDecisions(records) {
-  return (records || []).filter((r) => r.fields?.decidedBy === DECIDED_BY_ORCHESTRATOR)
+  return (records || []).filter((r) => [DECIDED_BY_ORCHESTRATOR, DECIDED_BY_PROXY].includes(deciderOf(r.fields)))
     .map((r) => ({ id: r.id, title: r.title }));
 }
 
@@ -350,7 +358,7 @@ function fieldIssues(r) {
   const out = [];
   if (!blank(f.kind) && !KINDS.has(f.kind)) out.push(`\`Kind: ${f.kind}\` is not one of \`${KIND_DIRECTIVE}\` / \`${KIND_ANSWER}\``);
   if (usesProvenance(f) && !blank(f.decidedBy) && !DECIDERS.has(f.decidedBy)) {
-    out.push(`\`Decided by: ${f.decidedBy}\` is not one of \`${DECIDED_BY_USER}\` / \`${DECIDED_BY_ORCHESTRATOR}\``);
+    out.push(`\`Decided by: ${f.decidedBy}\` is not one of \`${DECIDED_BY_USER}\` / \`${DECIDED_BY_ORCHESTRATOR}\` / \`${DECIDED_BY_PROXY}\``);
   }
   return out;
 }
@@ -359,10 +367,12 @@ function userWordsIssues(r) {
   const f = r.fields;
   const out = [];
   const userKind = f.kind === KIND_DIRECTIVE || f.kind === KIND_ANSWER;
-  if (userKind && f.decidedBy !== DECIDED_BY_USER) {
+  if (f.decidedBy === DECIDED_BY_USER && viaStandIn(f)) {
+    out.push(`\`Via:\` names a stand-in, so the entry is \`Decided by: ${DECIDED_BY_PROXY}\` — an answer a stand-in gave is never the user's own`);
+  } else if (userKind && !(f.kind === KIND_ANSWER && f.decidedBy === DECIDED_BY_PROXY) && f.decidedBy !== DECIDED_BY_USER) {
     out.push(`a \`${f.kind}\` is the user's own words, so it needs \`Decided by: ${DECIDED_BY_USER}\`; record a choice you made yourself as its own entry with \`Decided by: ${DECIDED_BY_ORCHESTRATOR}\``);
   }
-  if ((userKind || f.decidedBy === DECIDED_BY_USER) && blank(f.quote)) {
+  if ((f.kind === KIND_DIRECTIVE || deciderOf(f) === DECIDED_BY_USER) && blank(f.quote)) {
     out.push(`\`Decided by: ${DECIDED_BY_USER}\` needs \`Quote:\` — the user's words verbatim, in their language; a decision the user did not state in words is the orchestrator's`);
   }
   if (f.kind === KIND_ANSWER && blank(f.asked)) out.push("an `answer` needs `Asked:` — the question it replies to");
@@ -485,7 +495,7 @@ const CHANGES_RIGHTS = [
 function rightsIssues(r) {
   const f = r.fields;
   const text = `${r.title}\n${r.decision || ""}`;
-  if (f.decidedBy !== DECIDED_BY_ORCHESTRATOR || !SPEAKS_OF_RIGHTS.some((re) => re.test(text)) || !CHANGES_RIGHTS.some((re) => re.test(text))) return [];
+  if (![DECIDED_BY_ORCHESTRATOR, DECIDED_BY_PROXY].includes(deciderOf(f)) || !SPEAKS_OF_RIGHTS.some((re) => re.test(text)) || !CHANGES_RIGHTS.some((re) => re.test(text))) return [];
   return ["is the orchestrator's choice about access rights — who may see or change something is the user's to decide:"
     + " ask it (a plan question of kind `access-rights`) and record their answer with `Decided by: user` and the `Quote:` of their words"];
 }
