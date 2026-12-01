@@ -40,6 +40,8 @@ const GAP_NOTES = ["Browser checks: 1 — loads clean",
   `- Check on stand (row 2): open the page in Ukrainian → every caption is translated`,
   `- Verifier gap (row 3): the related list is named after its detail, not the entity`,
   `- Check on stand (row 3): open the Contacts tab → the related list shows the account's contacts`].join("\n");
+const postponeTask = (rows) => ({ id: "postpone", file: "postpone.md", group: "Business rules", pageKey: "main", status: "partial",
+  origin: "engine", dispatched: "yes", agentNonce: "tok-2", notes: "", rows });
 function tasksOf({ notes = GAP_NOTES, pageStatus = "in-progress", pageRows = null, extra = [] } = {}) {
   return [
     { id: "page-main", file: "page-main.md", group: "Page build", pageKey: "main", writesTo: "page:main", status: pageStatus,
@@ -47,8 +49,7 @@ function tasksOf({ notes = GAP_NOTES, pageStatus = "in-progress", pageRows = nul
       rows: pageRows || [built("Field 1"), built(CAPTIONS), built(RELATED), openRow(RAN, { deliverableId: "quality:ran" })] },
     { id: "review-main", file: "review-main.md", group: "Quality gates", pageKey: "main", writesTo: "", status: "todo",
       origin: "engine", dispatched: "no", notes: "", rows: [openRow(JUDGED, { deliverableId: "quality:judged" })] },
-    { id: "postpone", file: "postpone.md", group: "Business rules", pageKey: "main", status: "partial",
-      origin: "engine", dispatched: "yes", agentNonce: "tok-2", notes: "", rows: [postponed("Rule — `A`"), postponed("Rule — `B`")] },
+    postponeTask([postponed("Rule — `A`"), postponed("Rule — `B`")]),
     ...extra,
   ];
 }
@@ -58,8 +59,8 @@ export function runPartialVerdictChecks({ check, tmp, RUN }) {
   const dir = path.join(base, "build-tasks");
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(base, "decisions.md"), "## D19 — defer to backlog\n\n## D22 — keep the Classic captions\n");
-  const report = (tasks, verifyRes = verifyOf()) => renderFinalReport({ result: RUN, verifyRes,
-    set: { planVersion: RUN.planVersion, tasks }, dir, built: {}, repair: null });
+  const report = (tasks, verifyRes = verifyOf(), gates = null) => renderFinalReport({ result: RUN, verifyRes,
+    set: { planVersion: RUN.planVersion, tasks }, dir, built: {}, repair: null, gates });
   const verdictLine = (r) => r.markdown.split("\n").find((l) => l.startsWith("**Verdict:**")) || "";
 
   const ticket = report(tasksOf());
@@ -94,8 +95,7 @@ export function runPartialVerdictChecks({ check, tmp, RUN }) {
     () => notBuilt.verdictColour === "red" && notBuilt.reasons.some((r) => /recorded NOT BUILT \(\d+ needs? a decision · 1 blocked\)/.test(r))
       && notBuiltOpen.verdictColour === "red" && notBuiltOpen.reasons.some((r) => /1 task not closed \(▶ in progress 1\)/.test(r)),
     () => ({ closed: notBuilt.reasons, open: notBuiltOpen.reasons }));
-  const gated = renderFinalReport({ result: RUN, verifyRes: verifyOf(), set: { planVersion: RUN.planVersion, tasks: tasksOf() }, dir,
-    built: {}, repair: null, gates: { dispatchFailed: true } });
+  const gated = report(tasksOf(), verifyOf(), { dispatchFailed: true });
   check("⛔ (AC-2): a failed dispatch gate keeps the run NOT COMPLETE however little else is open",
     () => gated.verdictColour === "red" && gated.reasons.some((r) => /DISPATCH gate failed/.test(r)), () => gated.reasons);
 
@@ -149,8 +149,7 @@ export function runPartialVerdictChecks({ check, tmp, RUN }) {
     rows: [built("Field 1"), built("Field 2"), built("Field 3")] }, ...extraTasks], greenRows);
   const green = closed();
   const orange = closed([], "Browser checks: 0 — read-back only");
-  const yellow = closed([{ id: "postpone", file: "postpone.md", group: "Business rules", pageKey: "main", status: "partial", origin: "engine",
-    dispatched: "yes", agentNonce: "tok-2", notes: "", rows: [postponed("Rule — `A`")] }]);
+  const yellow = closed([postponeTask([postponed("Rule — `A`")])]);
   check("🟢/🟠/🟡 (AC-6): a closed run keeps its colour — 🟢 with a browser check, 🟠 with none after the last save, 🟡 with only a postponed row; none of them reads ◐ or exits 2",
     () => green.verdictColour === "green" && orange.verdictColour === "orange" && yellow.verdictColour === "yellow"
       && [green, orange, yellow].every((r) => r.complete && !r.partial && !ledgerBlocksExit(r) && partialNote(r) === "")

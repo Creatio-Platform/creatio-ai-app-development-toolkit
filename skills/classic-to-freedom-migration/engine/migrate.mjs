@@ -5121,8 +5121,8 @@ function defaultOutFile(fromDir, tasksMode) {
   return path.join(fromDir, tasksMode ? REPORT_FILE : VERIFY_FILE);
 }
 
-function outFileNote(label, outFile, notReady, verifyMode, partial = false) {
-  if (!notReady && partial) {
+function outFileNote(label, outFile, notReady, verifyMode, verdictColour = null) {
+  if (!notReady && verdictColour === "partial") {
     return `migrate.mjs: wrote ${label} to ${outFile} — its verdict is ◐ PARTIAL: nothing blocks the run, and what is left is a person's check, listed under Open items. PRESENT IT VERBATIM and never call the run complete.
 `;
   }
@@ -5722,7 +5722,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     // engine WRITES the artifact (Smell #2): the agent presents this file verbatim instead of hand-pasting stdout.
     try { fs.writeFileSync(outFile, planMode ? withCarriedAdjustments(output, readTextOr(outFile)) : output); }
     catch (e) { fail(`cannot write --out '${outFile}': ${e.message}`); }
-    process.stdout.write(outFileNote(label, outFile, notReady, verifyMode, !!finalReport?.partial));
+    process.stdout.write(outFileNote(label, outFile, notReady, verifyMode, finalReport?.verdictColour));
   } else {
     process.stdout.write(output);
   }
