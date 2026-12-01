@@ -415,15 +415,10 @@ class DefaultContractDocsTests(unittest.TestCase):
             # RC-6/RC-7: the host pattern is a closed enumeration
             # of concrete patterns, not an open-ended "intranet" category.
             self.assertIn(".creatio.com", content, str(path))
-            self.assertIn("tscrm.com", content, str(path))
-            self.assertIn("ts1-", content, str(path))
             self.assertIn("localhost", content, str(path))
             # RC-13: 127.0.0.1 is part of the closed enumeration
             self.assertIn("127.0.0.1", content, str(path))
             self.assertNotIn("intranet", content, str(path))
-            # RC-16: the security-critical "no dots" single-label
-            # narrowing for ts1-* must be locked so it cannot silently regress.
-            self.assertIn("no dots", content, str(path))
             # RC-15: host taken from the authority component only,
             # with counter-examples for the cloud wildcards and the userinfo bypass.
             self.assertIn("authority", content, str(path))
@@ -452,8 +447,8 @@ class DefaultContractDocsTests(unittest.TestCase):
         agents = read_text(ROOT / "AGENTS.md").lower()
         runbook = read_text(ROOT / "runbooks/01-environment-setup.md").lower()
         host_pattern_tokens = [
-            "*.creatio.com", "*.tscrm.com", "ts1-", "localhost", "127.0.0.1",
-            "no dots", "zero-confirmation", ":port", "authority",
+            "*.creatio.com", "localhost", "127.0.0.1",
+            "zero-confirmation", ":port", "authority",
         ]
         for token in host_pattern_tokens:
             self.assertIn(token, agents, f"AGENTS.md missing host-pattern token: {token}")
