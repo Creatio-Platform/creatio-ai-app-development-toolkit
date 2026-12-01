@@ -6079,11 +6079,21 @@ function serverCodeRows(opts, schemas) {
     vk: { type: "servercode", rule, schemas, prefix, constantsGuids } }));
 }
 const schemaList = (names) => names.map((n) => "`" + esc(n) + "`").join(", ");
+// One lint of a page's schemas per payload, shared by its four rows (the rows of a page carry the same inputs).
+const SERVER_LINT = new WeakMap();
+function serverLintOf(root, vk) {
+  const owner = root && typeof root === "object" ? root : SERVER_LINT;
+  if (!SERVER_LINT.has(owner)) SERVER_LINT.set(owner, new Map());
+  const cache = SERVER_LINT.get(owner);
+  const key = JSON.stringify([vk.schemas, vk.prefix, [...vk.constantsGuids].sort()]);
+  if (!cache.has(key)) cache.set(key, lintServerSchemas(root?.serverSchemas, vk.schemas, { prefix: vk.prefix, constantsGuids: vk.constantsGuids }));
+  return cache.get(key);
+}
 export function resolveServerCodeVk(vk, ctx) {
   if (vk.rule === CSHARP_RULES.schemaPrefix && !vk.prefix) {
     return ["☐ confirm on-stand", "the run recorded no `projectConventions` prefix, so the schema names were not checked — confirm each carries the project prefix", "skip"];
   }
-  const run = lintServerSchemas(ctx.root?.serverSchemas, vk.schemas, { prefix: vk.prefix, constantsGuids: vk.constantsGuids });
+  const run = serverLintOf(ctx.root, vk);
   if (run.unread.length) {
     return ["⚠ verify", `${schemaList(run.unread)} not read back — read each source off the stand and copy it whole to \`reads/schemas/<Schema>.cs\`, then re-run`, "unverified"];
   }
@@ -6671,12 +6681,14 @@ function withTextCheck(verdict, vk, ctx) {
   if (substituted.length) return [verdict[0], `${ev}; caption text kept under the page's own key: ${substituted.join(", ")}`, ...verdict.slice(2)];
   return verdict;
 }
+// The row types that lint the run's code: a finding that does not block is a note, not a check to make by hand.
+const CODE_LINT_TYPES = new Set(["quality", "servercode"]);
 function rowKindOf(r, outcome, mark) {
   if (r.na) return "na";
   if (r.info) return "info";
   // A Code quality row that does not block is a note about the page's code, never a plan item to confirm by hand —
   // except a rule with a manual check whose findings it lists (`manualCheckCell`).
-  if (outcome === "skip" && (r.vk?.type === "quality" || r.vk?.type === "servercode")) {
+  if (outcome === "skip" && CODE_LINT_TYPES.has(r.vk?.type)) {
     return r.vk.manualCheck && mark === `☐ confirm ${r.vk.manualCheck.when}` ? "confirm" : "info";
   }
   if (outcome === "skip") return "confirm";

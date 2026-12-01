@@ -253,13 +253,14 @@ function factoryAssignments(body, vars) {
   return assigned;
 }
 // `Ids.Status["New"]` → `{ root: "Ids", keys: ["Status", "New"] }`; null for anything not statically keyed.
+// The key one member expression reads: `a.b` and `a["b"]` give `b`; a computed key that is not a literal gives null.
+export const memberKey = (m) => (!m.computed && m.property?.type === "Identifier" ? m.property.name
+  : m.computed && m.property?.type === "Literal" ? String(m.property.value) : null);
 function memberChain(node) {
   const keys = [];
   let n = node;
   while (n?.type === "MemberExpression") {
-    let key = null;
-    if (!n.computed && n.property.type === "Identifier") key = n.property.name;
-    else if (n.computed && n.property.type === "Literal") key = String(n.property.value);
+    const key = memberKey(n);
     if (key == null) return null;
     keys.unshift(key);
     n = n.object;

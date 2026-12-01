@@ -22,7 +22,7 @@
 // that hold outside a page section run over those too: the read-back files each module's source (`built.modules`),
 // and a page carries the findings of every module it imports, directly or through another module.
 import { parseJsExpression, parseDefineModule, staticPropKey, childNodesOf, isFnNode, isFunction, lineOf, walkAstBounded } from "./engine.mjs";
-import { GUID_RE, bundleDeps } from "./conventions.mjs";
+import { GUID_RE, bundleDeps, memberKey } from "./conventions.mjs";
 import { nearCopies, literalConstantsOf } from "./nearcopy.mjs";
 
 export const QUALITY_RULES = Object.freeze({
@@ -236,28 +236,27 @@ function checkFunctionLength(node, section, { t, fnNames }) {
 // is bound nowhere in the source, so it passes.
 function checkComparisonType(node, section, numericNames = new Map()) {
   if (staticPropKey(node) !== "comparisonType") return null;
-  const v = node.value;
-  if (v?.type === "Literal" && typeof v.value === "number") return finding(QUALITY_RULES.numericComparisonType, section, lineOf(node), `\`comparisonType: ${v.raw}\``);
-  const held = numericValueOf(v, numericNames);
+  const held = numericValueOf(node.value, numericNames);
   if (held == null) return null;
-  return finding(QUALITY_RULES.numericComparisonType, section, lineOf(node),
-    `\`comparisonType: ${held.text}\` is the bare number \`${held.value}\` from a local ${held.table ? "table" : "constant"} — use \`sdk.ComparisonType.<Name>\``);
+  const text = held.from ? `\`comparisonType: ${held.text}\` is the bare number \`${held.value}\` from a local ${held.from} — use \`sdk.ComparisonType.<Name>\``
+    : `\`comparisonType: ${held.text}\``;
+  return finding(QUALITY_RULES.numericComparisonType, section, lineOf(node), text);
 }
 
-// The number a name or `table.member` of the source stands for, or null.
+// The number a comparison code is: a number literal, or a name or `table.member` the source binds to one. `from`
+// says where a bound number comes from.
 function numericValueOf(node, numericNames) {
+  if (node?.type === "Literal") return typeof node.value === "number" ? { text: node.raw, value: node.value } : null;
   if (node?.type === "Identifier") {
     const b = numericNames.get(node.name);
-    return typeof b === "number" ? { text: node.name, value: b } : null;
+    return typeof b === "number" ? { text: node.name, value: b, from: "constant" } : null;
   }
   if (node?.type !== "MemberExpression" || node.object?.type !== "Identifier") return null;
   const table = numericNames.get(node.object.name);
-  const key = memberKeyOf(node);
+  const key = memberKey(node);
   if (!(table instanceof Map) || key == null || !table.has(key)) return null;
-  return { text: `${node.object.name}.${key}`, value: table.get(key), table: true };
+  return { text: `${node.object.name}.${key}`, value: table.get(key), from: "table" };
 }
-const memberKeyOf = (m) => (!m.computed && m.property?.type === "Identifier" ? m.property.name
-  : m.computed && m.property?.type === "Literal" ? String(m.property.value) : null);
 
 // The names a source binds to a number (`const EQUAL = 3`) or to a table holding numbers (`const T = { Equal: 3 }`,
 // also through `Object.freeze(…)`): name -> number, or name -> Map(key -> number).
@@ -270,7 +269,8 @@ function numericBindings(ast) {
     else if (init.type === "ObjectExpression") {
       const table = new Map();
       for (const p of init.properties) {
-        if (p.type === "Property" && p.value?.type === "Literal" && typeof p.value.value === "number" && staticPropKey(p) != null) table.set(staticPropKey(p), p.value.value);
+        const key = p.type === "Property" && typeof p.value?.value === "number" && p.value.type === "Literal" ? staticPropKey(p) : null;
+        if (key != null) table.set(key, p.value.value);
       }
       if (table.size) out.set(n.id.name, table);
     }
@@ -290,10 +290,10 @@ function checkDataServiceUrl(text, node, section) {
     `raw DataService URL \`${text.length > 60 ? text.slice(0, 57) + "…" : text}\` — query through \`sdk.Model\` or send a platform request`);
 }
 function checkClassicGlobal(node, section) {
-  const viaGlobal = node.object?.type === "Identifier" && GLOBAL_OBJECTS.has(node.object.name) && memberKeyOf(node) === "Terrasoft";
+  const viaGlobal = node.object?.type === "Identifier" && GLOBAL_OBJECTS.has(node.object.name) && memberKey(node) === "Terrasoft";
   const bare = node.object?.type === "Identifier" && node.object.name === "Terrasoft";
   if (!viaGlobal && !bare) return null;
-  const text = viaGlobal ? `${node.object.name}.Terrasoft` : `Terrasoft.${memberKeyOf(node) ?? "…"}`;
+  const text = viaGlobal ? `${node.object.name}.Terrasoft` : `Terrasoft.${memberKey(node) ?? "…"}`;
   return finding(QUALITY_RULES.classicApiInFreedomCode, section, lineOf(node),
     `Classic global \`${text}\` — it exists only in the Classic shell; use \`@creatio-devkit/common\` (\`sdk\`)`);
 }

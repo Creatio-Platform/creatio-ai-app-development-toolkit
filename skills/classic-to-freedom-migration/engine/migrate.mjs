@@ -5630,7 +5630,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
           decidedKeys = decidedRowKeys(preMergedSet);
           portedAs = portedRowSymbols(preMergedSet);
           createdModules = createdModuleNames(preMergedSet);
-          createdSchemas = createdSchemaNames(preMergedSet).created;
+          createdSchemas = createdSchemaNames(preMergedSet);
         } else preMergedSet = null;
       } catch { /* folder unreadable — fall back to plan walk; the report leg will name the failure */ }
     }

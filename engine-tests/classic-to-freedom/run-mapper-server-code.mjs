@@ -108,8 +108,8 @@ export function runServerCodeChecks({ check, renderVerify, result, opts: pageOpt
     () => JSON.stringify(tok.strings.map((s) => s.value)) === JSON.stringify(["x\"y", "{a}", "raw"]) && tok.strings[1].line === 2,
     () => tok.strings);
   check("csharp tokens: a nested or private type is not a namespace-level declaration; a file-scoped namespace adds no level",
-    () => JSON.stringify(declaredTypes(csharpTokens(UNPREFIXED).code).map((t) => t.name)) === JSON.stringify(["OrderNumberGenerator"])
-      && declaredTypes(csharpTokens("namespace Terrasoft.Configuration;\npublic enum Stage { A }\npublic class Holder { public class Inner { } }").code)
+    () => JSON.stringify(declaredTypes(csharpTokens(UNPREFIXED)).map((t) => t.name)) === JSON.stringify(["OrderNumberGenerator"])
+      && declaredTypes(csharpTokens("namespace Terrasoft.Configuration;\npublic enum Stage { A }\npublic class Holder { public class Inner { } }"))
         .map((t) => t.name).join() === "Stage,Holder");
   check("csharp prefix: the prefix matches case-insensitively and needs a word boundary after it",
     () => hasPrefix("AbOrder", "ab") && hasPrefix("ABOrder", "Ab") && !hasPrefix("Abort", "ab") && !hasPrefix("Ab", "ab") && !hasPrefix("Order", ""));
@@ -117,7 +117,8 @@ export function runServerCodeChecks({ check, renderVerify, result, opts: pageOpt
   // ---- C# rules ----
   const unprefixed = lintServerSchema("OrderNumberGenerator", UNPREFIXED, { prefix: "ab" });
   check("csharp-schema-prefix: an unprefixed schema and its class are each a finding; the nested private class is not",
-    () => rulesIn(unprefixed.findings, C.schemaPrefix).map((f) => f.name).join() === "OrderNumberGenerator,OrderNumberGenerator",
+    () => rulesIn(unprefixed.findings, C.schemaPrefix).map((f) => f.text).join(" | ")
+      === "schema `OrderNumberGenerator` has no `ab` prefix | class `OrderNumberGenerator` has no `ab` prefix",
     () => unprefixed.findings);
   check("csharp-schema-prefix: the prefixed schema is clean",
     () => lintServerSchema("AbOrderNumberGenerator", PREFIXED, { prefix: "ab" }).findings.length === 0);
@@ -152,9 +153,9 @@ export function runServerCodeChecks({ check, renderVerify, result, opts: pageOpt
     { pageKey: "list", unread: true, notes: "Schema created: AbIgnored" },
   ] };
   const marked = createdSchemaNames(set);
-  check("tasks: `Schema created:` names each schema once with the page of the first task that created it; `Schema compared:` is listed apart",
-    () => JSON.stringify(marked.created) === JSON.stringify([{ name: "AbOrderLineLockListener", pageKey: "list" }, { name: "OrderNumberGenerator", pageKey: "main" }])
-      && marked.compared.join() === "AbOrderLineListener", () => marked);
+  check("tasks: `Schema created:` names each schema once with the page of the first task that created it; a compared schema, prose and an unread task name nothing",
+    () => JSON.stringify(marked) === JSON.stringify([{ name: "AbOrderLineLockListener", pageKey: "list" }, { name: "OrderNumberGenerator", pageKey: "main" }]),
+    () => marked);
 
   // ---- the read-back and the verify table ----
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "server-code-"));

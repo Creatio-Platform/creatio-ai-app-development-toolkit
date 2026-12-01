@@ -4749,20 +4749,15 @@ const MODULE_NAME = /^[A-Za-z_$][\w$]*$/;
 export function createdModuleNames(set) {
   return [...new Set(markedNames(set, MODULE_CREATED_MARKER).map((x) => x.name))].sort((a, b) => a.localeCompare(b));
 }
-// `Schema created: <Schema>` — a C# source-code schema the task created; `Schema compared: <Schema>` — an existing
-// schema the task read to compare a listener of its own with. Same spelling rules as `Module created:`.
+// `Schema created: <Schema>` — a C# source-code schema the task created. Same spelling rules as `Module created:`.
+// (`Schema compared: <Schema>`, an existing schema a task compared a listener with, is for the read-back only.)
 const SCHEMA_CREATED_MARKER = /^[\s*>-]*Schema created[\s:*]*([^\s:*].*)$/i;
-const SCHEMA_COMPARED_MARKER = /^[\s*>-]*Schema compared[\s:*]*([^\s:*].*)$/i;
-// The C# schemas the run's build tasks created, `created: [{ name, pageKey }]` sorted by name: `--verify` lints each
-// on the `Server code` rows of the page whose task created it (the first such task when two name it). `compared`
-// lists the existing schemas a task named for comparison; the read-back files both.
+// The C# schemas the run's build tasks created, `[{ name, pageKey }]` sorted by name: `--verify` lints each on the
+// `Server code` rows of the page whose task created it (the first such task when two name it).
 export function createdSchemaNames(set) {
   const byName = new Map();
   for (const x of markedNames(set, SCHEMA_CREATED_MARKER)) if (!byName.has(x.name)) byName.set(x.name, x.pageKey);
-  const created = [...byName].map(([name, pageKey]) => ({ name, pageKey })).sort((a, b) => a.name.localeCompare(b.name));
-  const compared = [...new Set(markedNames(set, SCHEMA_COMPARED_MARKER).map((x) => x.name))]
-    .filter((n) => !byName.has(n)).sort((a, b) => a.localeCompare(b));
-  return { created, compared };
+  return [...byName].map(([name, pageKey]) => ({ name, pageKey })).sort((a, b) => a.name.localeCompare(b.name));
 }
 // Every name the marker lines of the folder's readable tasks give, with the page of the task that wrote it.
 function markedNames(set, marker) {

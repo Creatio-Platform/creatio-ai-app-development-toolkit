@@ -32,10 +32,11 @@ export const CSHARP_ROW_RULES = Object.freeze([
 
 // ---- tokens ----
 
-// The source split into `code` (string and char literals blanked to `""`, comments to a space, line breaks kept so
-// a line number still holds) and the string literals with their line. Handles `//`, `/* */`, `"…"` with escapes,
-// verbatim `@"…"` (`""` is a quote), interpolated `$"…"`/`$@"…"` (read as one string; a nested string in a hole
-// ends it early, which costs a GUID check at most), raw `"""…"""` and char literals.
+// The source split into `code` (string and char literals blanked to `""`, comments to spaces, line breaks kept so a
+// line number still holds), the string literals with their line, and `lineAt(index)` for a position in `code`.
+// Handles `//`, `/* */`, `"…"` with escapes, verbatim `@"…"` (`""` is a quote), interpolated `$"…"`/`$@"…"` (read as
+// one string; a nested string in a hole ends it early, which costs a GUID check at most), raw `"""…"""` and char
+// literals.
 export function csharpTokens(src) {
   const s = String(src ?? "");
   let code = "";
@@ -61,7 +62,19 @@ export function csharpTokens(src) {
     code += c;
     i += 1;
   }
-  return { code, strings };
+  return { code, strings, lineAt: lineIndex(code) };
+}
+
+// `index -> line` by a binary search over the line starts, built once per source.
+function lineIndex(code) {
+  const starts = [0];
+  for (let i = code.indexOf("\n"); i !== -1; i = code.indexOf("\n", i + 1)) starts.push(i + 1);
+  return (index) => {
+    let lo = 0;
+    let hi = starts.length - 1;
+    while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (starts[mid] <= index) lo = mid; else hi = mid - 1; }
+    return lo + 1;
+  };
 }
 
 function charLiteralEnd(s, i) {
@@ -79,8 +92,7 @@ function stringLiteralAt(s, i) {
   if (j > i && s[i] === "@" && s[i - 1] && /\w/.test(s[i - 1])) return null;
   if (s.startsWith('"""', j)) {
     const end = s.indexOf('"""', j + 3);
-    const stop = end === -1 ? s.length : end + 3;
-    return { value: s.slice(j + 3, end === -1 ? s.length : end), end: stop };
+    return { value: s.slice(j + 3, end === -1 ? s.length : end), end: end === -1 ? s.length : end + 3 };
   }
   let k = j + 1;
   let value = "";
@@ -96,40 +108,38 @@ function stringLiteralAt(s, i) {
   return { value, end: s.length };
 }
 
-const lineAt = (code, index) => code.slice(0, index).split("\n").length;
-
 // ---- facts ----
 
 // The types a schema declares outside another type: `class`, `interface`, `struct`, `enum` or `record` whose
-// declaration is not nested (brace depth at most one, the namespace's) and not private or protected.
+// declaration is not nested (inside no braces but a block-scoped namespace's) and not private or protected. One pass
+// carries the brace depth from one declaration to the next.
 const TYPE_DECL = /\b(class|interface|struct|enum|record)\s+([A-Za-z_]\w*)/g;
-export function declaredTypes(code) {
+const NAMESPACE_BLOCK = /\bnamespace\s+[\w.]+\s*\{/;
+export function declaredTypes(tokens) {
+  const { code } = tokens;
+  const nsLevels = NAMESPACE_BLOCK.test(code) ? 1 : 0;
   const out = [];
+  let depth = 0;
+  let at = 0;
   for (const m of code.matchAll(TYPE_DECL)) {
-    const before = code.slice(0, m.index);
-    const lead = before.slice(before.lastIndexOf("\n") + 1);
-    if (/\b(private|protected)\b/.test(lead)) continue;
-    if (braceDepth(before) - namespaceBraces(before) > 0) continue;
-    out.push({ kind: m[1], name: m[2], line: lineAt(code, m.index) });
+    for (; at < m.index; at += 1) depth += code[at] === "{" ? 1 : code[at] === "}" ? -1 : 0;
+    const lead = code.slice(code.lastIndexOf("\n", m.index) + 1, m.index);
+    if (/\b(private|protected)\b/.test(lead) || depth > nsLevels) continue;
+    out.push({ kind: m[1], name: m[2], line: tokens.lineAt(m.index) });
   }
   return out;
 }
-const braceDepth = (code) => (code.match(/\{/g) || []).length - (code.match(/\}/g) || []).length;
-// A block-scoped `namespace X {` adds one level that is not a type; a file-scoped `namespace X;` adds none.
-const namespaceBraces = (code) => (/\bnamespace\s+[\w.]+\s*\{/.test(code) ? 1 : 0);
 
-// The objects an `[EntityEventListener(SchemaName = "X")]` attribute subscribes the schema to. The attribute's
-// argument is a string, so it is read off the raw source with the comments removed.
+// The objects an `[EntityEventListener(SchemaName = "X")]` attribute subscribes the schema to: the attribute's
+// string is the first string literal on its line not yet taken.
 const LISTENER_ATTR = /\[\s*(?:Terrasoft\.Core\.Entities\.Events\.)?EntityEventListener(?:Attribute)?\s*\(\s*SchemaName\s*=\s*""\s*\)/g;
-export function listenedObjects(tokens) {
+function listenedObjects(tokens) {
   const out = [];
   let k = 0;
-  const stringsByLine = tokens.strings;
   for (const m of tokens.code.matchAll(LISTENER_ATTR)) {
-    const line = lineAt(tokens.code, m.index);
-    // The attribute's string is the first string literal on its line not yet taken.
-    while (k < stringsByLine.length && stringsByLine[k].line < line) k += 1;
-    if (k < stringsByLine.length && stringsByLine[k].line === line) { out.push({ object: stringsByLine[k].value, line }); k += 1; }
+    const line = tokens.lineAt(m.index);
+    while (k < tokens.strings.length && tokens.strings[k].line < line) k += 1;
+    if (k < tokens.strings.length && tokens.strings[k].line === line) { out.push({ object: tokens.strings[k].value, line }); k += 1; }
   }
   return out;
 }
@@ -145,16 +155,10 @@ const FRAMEWORK_ONLY = [
   { re: /\bAppDomain\.CreateDomain\b/g, what: "`AppDomain.CreateDomain`" },
 ];
 
-// The record ids a C# constants class holds: a schema whose name ends in `Const`, `Consts` or `Constants`.
-export const isConstantsSchema = (name) => /Consts?$|Constants$/.test(String(name));
-export function constantsGuidsOf(schemas) {
-  const out = new Set();
-  for (const [name, src] of Object.entries(schemas || {})) {
-    if (!isConstantsSchema(name) || typeof src !== "string") continue;
-    for (const s of csharpTokens(src).strings) if (GUID_RE.test(s.value.trim())) out.add(s.value.trim().toLowerCase());
-  }
-  return out;
-}
+// A C# constants class: a schema whose name ends in `Const`, `Consts` or `Constants`. Its record ids are the ones a
+// typed copy elsewhere should read instead.
+const isConstantsSchema = (name) => /Consts?$|Constants$/.test(String(name));
+const guidsIn = (tokens) => tokens.strings.map((s) => s.value.trim()).filter((v) => GUID_RE.test(v));
 
 // ---- one schema ----
 
@@ -166,28 +170,26 @@ export const hasPrefix = (name, prefix) => {
   return !!p && n.length > p.length && n.slice(0, p.length).toLowerCase() === p.toLowerCase() && /[A-Z0-9_]/.test(n[p.length]);
 };
 
-// The findings of one created schema. `prefix` is the project's (null skips the prefix rule), `constantsGuids` the
-// record ids a constants class or module holds.
-export function lintServerSchema(name, src, { prefix = null, constantsGuids = new Set() } = {}) {
-  const tokens = csharpTokens(src);
+// The findings of one schema. `prefix` is the project's (null skips the prefix rule), `constantsGuids` the record ids
+// a constants class or module holds. `tokens` may be passed when the caller already split the source.
+export function lintServerSchema(name, src, { prefix = null, constantsGuids = new Set() } = {}, tokens = csharpTokens(src)) {
   const out = [];
   if (prefix) {
-    if (!hasPrefix(name, prefix)) out.push(finding(CSHARP_RULES.schemaPrefix, name, 0, `schema \`${name}\` has no \`${prefix}\` prefix`, { name }));
-    for (const t of declaredTypes(tokens.code)) {
+    if (!hasPrefix(name, prefix)) out.push(finding(CSHARP_RULES.schemaPrefix, name, 0, `schema \`${name}\` has no \`${prefix}\` prefix`));
+    for (const t of declaredTypes(tokens)) {
       if (!hasPrefix(t.name, prefix)) out.push(finding(CSHARP_RULES.schemaPrefix, name, t.line, `${t.kind} \`${t.name}\` has no \`${prefix}\` prefix`, { name: t.name }));
     }
   }
   for (const { re, what } of FRAMEWORK_ONLY) {
     for (const m of tokens.code.matchAll(re)) {
-      out.push(finding(CSHARP_RULES.netFrameworkApi, name, lineAt(tokens.code, m.index),
+      out.push(finding(CSHARP_RULES.netFrameworkApi, name, tokens.lineAt(m.index),
         `${what} compiles on .NET Framework only — use \`Terrasoft.Web.Http.Abstractions\` (\`HttpContextAccessor.GetInstance()\`) or the \`UserConnection\``));
     }
   }
   if (!isConstantsSchema(name)) {
     for (const s of tokens.strings) {
       const v = s.value.trim();
-      if (!GUID_RE.test(v)) continue;
-      out.push(finding(CSHARP_RULES.guidLiteral, name, s.line, `\`${v}\``, { advisory: !constantsGuids.has(v.toLowerCase()) }));
+      if (GUID_RE.test(v)) out.push(finding(CSHARP_RULES.guidLiteral, name, s.line, `\`${v}\``, { advisory: !constantsGuids.has(v.toLowerCase()) }));
     }
   }
   return { findings: out, listens: listenedObjects(tokens) };
@@ -202,9 +204,12 @@ export function lintServerSchema(name, src, { prefix = null, constantsGuids = ne
 // can be compared.
 export function lintServerSchemas(schemas, created, opts = {}) {
   const src = schemas && typeof schemas === "object" ? schemas : {};
-  const guids = new Set([...(opts.constantsGuids || []), ...constantsGuidsOf(src)]);
-  const lint = new Map();
-  for (const [name, body] of Object.entries(src)) if (typeof body === "string") lint.set(name, lintServerSchema(name, body, { prefix: opts.prefix, constantsGuids: guids }));
+  const tokensOf = new Map(Object.entries(src).filter(([, body]) => typeof body === "string").map(([name, body]) => [name, csharpTokens(body)]));
+  const guids = new Set([...(opts.constantsGuids || [])].map((g) => String(g).toLowerCase()));
+  for (const [name, tokens] of tokensOf) if (isConstantsSchema(name)) for (const g of guidsIn(tokens)) guids.add(g.toLowerCase());
+  const lint = new Map([...tokensOf].map(([name, tokens]) => [name, lintServerSchema(name, src[name], { prefix: opts.prefix, constantsGuids: guids }, tokens)]));
+  const listenersOf = new Map();
+  for (const [name, l] of lint) for (const { object } of l.listens) listenersOf.set(object, [...(listenersOf.get(object) || []), name]);
   const byName = new Map();
   const unread = [];
   for (const name of created || []) {
@@ -212,10 +217,11 @@ export function lintServerSchemas(schemas, created, opts = {}) {
     if (!own) { unread.push(name); continue; }
     const findings = [...own.findings];
     for (const { object, line } of own.listens) {
-      const others = [...lint].filter(([other, l]) => other !== name && l.listens.some((x) => x.object === object)).map(([other]) => other).sort();
-      findings.push(others.length
-        ? finding(CSHARP_RULES.duplicateListener, name, line, `\`${name}\` listens on \`${object}\`, which ${others.map((o) => "`" + o + "`").join(", ")} already listen(s) on — merge them, or record a decision that keeps both`, { object, others })
-        : finding(CSHARP_RULES.duplicateListener, name, line, `\`${name}\` listens on \`${object}\`; no other listener on it was read back to compare — file the object's existing listeners under \`reads/schemas/\``, { object, others, advisory: true }));
+      const others = [...new Set(listenersOf.get(object))].filter((o) => o !== name).sort();
+      const text = others.length
+        ? `\`${name}\` listens on \`${object}\`, which ${others.map((o) => "`" + o + "`").join(", ")} already listen(s) on — merge them, or record a decision that keeps both`
+        : `\`${name}\` listens on \`${object}\`; no other listener on it was read back to compare — file the object's existing listeners under \`reads/schemas/\``;
+      findings.push(finding(CSHARP_RULES.duplicateListener, name, line, text, { object, others, advisory: !others.length }));
     }
     byName.set(name, findings);
   }
