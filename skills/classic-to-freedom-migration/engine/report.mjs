@@ -826,18 +826,18 @@ function recordedAddOnItems(ow, standChanges, decisions, schemaOf) {
   const coveredByPlan = (target) => (target.kind === ADD_ON_ENTITY_RULES ? rulesRead.has(target.entity)
     : (ow.rows || []).some((it) => it.kind === target.kind && it.entity === target.entity
       && (!target.page || schemaOf(it.pageKey) === target.page)));
-  const seen = new Set();
-  const items = [];
+  const groups = new Map();
   for (const c of standChanges) {
     if (c.kind !== "add-on") continue;
     const target = addOnTarget(c);
+    if (target && coveredByPlan(target)) continue;
     const key = target ? `${target.kind} ${target.entity} ${target.page || ""}` : `unread ${c.what}`;
-    if (seen.has(key) || (target && coveredByPlan(target))) continue;
-    seen.add(key);
-    items.push({ pageKey: c.task?.pageKey || "run", change: `${cell(c.what)} (${c.where})`, status: "written by a task, not in the plan",
-      ...approvalOf(userRefs(c).map((d) => d.ref), decisions, { fallback: "⚠ no answer of the user's cited", open: true }) });
+    groups.set(key, [...(groups.get(key) || []), c]);
   }
-  return items;
+  // One item per change; any of its lines citing the user's answer approves it, whatever the order of the lines.
+  return [...groups.values()].map((lines) => ({ pageKey: lines[0].task?.pageKey || "run",
+    change: `${cell(lines[0].what)} (${lines.map((c) => c.where).join(", ")})`, status: "written by a task, not in the plan",
+    ...approvalOf(lines.flatMap((c) => userRefs(c).map((d) => d.ref)), decisions, { fallback: "⚠ no answer of the user's cited", open: true }) }));
 }
 function objectWideSection(items, pageName) {
   if (!items.length) return [];

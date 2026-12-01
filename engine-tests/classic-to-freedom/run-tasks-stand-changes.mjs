@@ -173,6 +173,13 @@ export function runStandChangesChecks({ check, tmp, RUN }) {
     () => /^## Object-wide changes \(2\)$/m.test(objectWideOf(noBuilt.markdown))
       && /RelatedPage UsrItem → UsrItem_FormPage.*\| ⚠ no answer of the user's cited \|/.test(objectWideOf(noBuilt.markdown)),
     () => objectWideOf(noBuilt.markdown));
+  const laterApproval = report([task("t-a", "main", "- Stand change (row 1): add-on: RelatedPage UsrQuote → UsrQuote_FormPage — no decision"),
+    task("t-b", "main", "- Stand change (row 2): add-on: RelatedPage UsrQuote → UsrQuote_FormPage — D19")]);
+  check("stand changes (AC-3): one add-on recorded twice is approved when any of its lines cites the user's answer, whatever their order",
+    () => /^## Object-wide changes \(1\)$/m.test(objectWideOf(laterApproval.markdown))
+      && /RelatedPage UsrQuote → UsrQuote_FormPage.*\| \*\*D19\*\*/.test(objectWideOf(laterApproval.markdown))
+      && !laterApproval.reasons.some((r) => /object-wide/.test(r)),
+    () => objectWideOf(laterApproval.markdown));
   const rebound = report([task("t-wiring", "main", "- Stand change (row 2): add-on: RelatedPage UsrItem → UsrItem_FormPage — D19"),
     task("t-fix", "main", "- Stand change (row 1): add-on: RelatedPage UsrItem → UsrOther_FormPage — no decision")], plannedAddOn, builtItem);
   check("stand changes (AC-3): a second RelatedPage on a planned object, bound to another page with no answer of the user's, is its own open object-wide change",
