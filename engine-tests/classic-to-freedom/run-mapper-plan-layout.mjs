@@ -143,6 +143,18 @@ export function runPlanLayoutChecks({ check, runMigration, runMigrate, CLEAN_SEE
       && /^#### Related list: ExtraDetail — no child page of its own$/m.test(captioned),
     () => captioned.split("\n").filter((l) => /^#{4} /.test(l)));
 
+  // Two related lists with the same caption: each child block takes the features of its own list, in page order.
+  const twin = runMigration({ ...manifest, resources: { StagesDetailCaptionOnPage: "Lists", RequestsDetailCaptionOnPage: "Lists" },
+    detailSchemas: { ...manifest.detailSchemas, RequestDetail: { ...manifest.detailSchemas.RequestDetail,
+      body: manifest.detailSchemas.RequestDetail.body.replace("diff:[]", 'methods:{isMultiSelectVisible:function(){return false;}},diff:[]') } } }, { baseDir: FIX }).plan;
+  const stageTwin = sectionOf(twin, '#### Child page: Stage — opened by detail "Lists"');
+  const requestTwin = sectionOf(twin, '#### Child page: InternalRequest — opened by detail "Lists"');
+  check("plan layout: two lists with the same caption — each child block holds its own list's features, once, and no `Related list:` block is left over",
+    () => /What users can do with this list/.test(stageTwin) && !/Multi-select/.test(stageTwin)
+      && /\| Multi-select \| switched off/.test(requestTwin) && (twin.match(/\| Multi-select \| switched off/g) || []).length === 1
+      && !/^#### Related list: Lists/m.test(twin),
+    () => ({ stage: stageTwin.slice(0, 600), request: requestTwin.slice(0, 600) }));
+
   // AC 6 — the layout is not part of the plan version.
   check("plan layout: the plan version of this manifest is the one the earlier layout produced",
     () => run.planVersion === PINNED_PLAN_VERSION, () => run.planVersion);
