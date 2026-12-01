@@ -561,23 +561,35 @@ const isUnconfirmedMachine = (v) => v?.outcome === "unverified" && v.kind === "m
 // filed with no record, or whose record raises findings no decision takes, is wrong rather than waiting, and blocks.
 const awaitsDesignPass = (v) => !!(v.awaiting || v.unjudgedRecord);
 
+// Why a `Verifier gap` line on a row with verify row `v` is not honoured, or null when it is. A row the machine
+// confirms needs no person's check, so a line left on it is satisfied, not a mistake: "satisfied".
+function gapLineVerdict(v, hasCheck) {
+  if (v?.outcome === "ok") return "satisfied";
+  if (v?.outcome === "missing") return "❌ MISSING row";
+  if (!isUnconfirmedMachine(v)) return "not a ⚠ row the engine checks";
+  if (!hasCheck) return "no `Check on stand (row N)` line";
+  return null;
+}
+
+// Sorts one task's `Verifier gap` lines into `honoured` (by verify key, the first line wins) and `ignored`.
+function sortTaskGapLines(t, gapLines, vidx, honoured, ignored) {
+  const checks = markers(t.notes, CHECK_MARKER);
+  for (const [n, gap] of gapLines) {
+    const row = (t.rows || [])[n - 1];
+    const key = row && taskRowKey(t, row);
+    const why = row ? gapLineVerdict(vidx.byKey.get(key), checks.has(n)) : "no such row";
+    if (why === "satisfied") continue;
+    if (why) ignored.push({ task: t, n, why });
+    else if (!honoured.has(key)) honoured.set(key, { gap, check: checks.get(n) });
+  }
+}
+
 function verifierGapMarkers(tasks, vidx) {
   const honoured = new Map();
   const ignored = [];
   for (const t of tasks) {
     const gapLines = markers(t.notes, VERIFIER_GAP_MARKER);
-    if (!gapLines.size) continue;
-    const checks = markers(t.notes, CHECK_MARKER);
-    for (const [n, gap] of gapLines) {
-      const row = (t.rows || [])[n - 1];
-      if (!row) { ignored.push({ task: t, n, why: "no such row" }); continue; }
-      const key = taskRowKey(t, row);
-      const v = vidx.byKey.get(key);
-      if (v?.outcome === "missing") ignored.push({ task: t, n, why: "❌ MISSING row" });
-      else if (!isUnconfirmedMachine(v)) ignored.push({ task: t, n, why: "not a ⚠ row the engine checks" });
-      else if (!checks.has(n)) ignored.push({ task: t, n, why: "no `Check on stand (row N)` line" });
-      else if (!honoured.has(key)) honoured.set(key, { gap, check: checks.get(n) });
-    }
+    if (gapLines.size) sortTaskGapLines(t, gapLines, vidx, honoured, ignored);
   }
   return { honoured, ignored };
 }
