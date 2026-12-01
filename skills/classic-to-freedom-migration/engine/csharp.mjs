@@ -10,6 +10,9 @@
 // - `csharp-guid-literal`: no record id typed into the code when a constants class or module already holds it.
 // - `csharp-duplicate-listener`: an entity event listener the run created on an object that another schema read
 //   back for the run already listens on. Two listeners on one object both run on every save, so it is a decision.
+// - `csharp-in-process-counter`: a number or counter kept unique by an in-process `lock`, `Monitor`, `Interlocked`
+//   or static field, while the counter lives in a system setting or that field. Each server of a web farm has its own
+//   lock, so two nodes can hand out the same number; a database sequence or an atomic database update cannot.
 //
 // A token pass, not a parser (the engine takes no dependency: docs/engine-zero-dependency-decision.md): comments are
 // dropped and string literals are kept apart from the code, which is all these rules read.
@@ -20,6 +23,7 @@ export const CSHARP_RULES = Object.freeze({
   netFrameworkApi: "csharp-netframework-api",
   guidLiteral: "csharp-guid-literal",
   duplicateListener: "csharp-duplicate-listener",
+  inProcessCounter: "csharp-in-process-counter",
 });
 
 // What each `Server code` row says it checks, in the order the rows are shown.
@@ -28,6 +32,7 @@ export const CSHARP_ROW_RULES = Object.freeze([
   { rule: CSHARP_RULES.netFrameworkApi, label: "no `System.Web` or other .NET Framework-only API (the schema compiles on .NET 8 too)" },
   { rule: CSHARP_RULES.guidLiteral, label: "no hard-coded record id a constants class or module holds (other ids are noted, not blocking)" },
   { rule: CSHARP_RULES.duplicateListener, label: "no entity event listener on an object another schema already listens on, unless a decision keeps both" },
+  { rule: CSHARP_RULES.inProcessCounter, label: "no number or counter kept unique by an in-process `lock`, `Monitor` or static field (one per server on a web farm)" },
 ]);
 
 // ---- tokens ----
@@ -210,8 +215,32 @@ const typeHasPrefix = (t, prefix) => hasPrefix(t.name, prefix) || (t.kind === "i
 // The findings of one schema. `prefix` is the project's (null skips the prefix rule), `constantsGuids` the record ids
 // a constants class or module holds. `tokens` may be passed when the caller already split the source.
 export function lintServerSchema(name, src, { prefix = null, constantsGuids = new Set() } = {}, tokens = csharpTokens(src)) {
-  const findings = [...prefixFindings(name, tokens, prefix), ...frameworkFindings(name, tokens), ...guidFindings(name, tokens, constantsGuids)];
+  const findings = [...prefixFindings(name, tokens, prefix), ...frameworkFindings(name, tokens), ...guidFindings(name, tokens, constantsGuids),
+    ...counterFindings(name, tokens)];
   return { findings, listens: listenedObjects(tokens) };
+}
+
+// In-process serialization, and the counters it would have to protect: a system setting written back, or a static
+// numeric field incremented.
+const IN_PROCESS_SYNC = /\block\s*\(|\bMonitor\.(?:Enter|TryEnter)\b|MethodImplOptions\.Synchronized|\bInterlocked\.(?:Increment|Add|CompareExchange)\b/;
+// `SysSettings.SetValue`, also through an alias such as `CoreSysSettings`.
+const SETTING_WRITE = /SysSettings\.(?:SetValue|SetDefValue)\b/;
+const STATIC_NUMBER = /\bstatic\s+(?:volatile\s+)?(?:int|long|uint|ulong)\s+([A-Za-z_]\w*)/g;
+function staticCounter(code) {
+  for (const m of code.matchAll(STATIC_NUMBER)) {
+    const name = m[1];
+    if (new RegExp(`(?:\\b${name}\\s*(?:\\+\\+|\\+=)|\\+\\+\\s*${name}\\b|ref\\s+${name}\\b)`).test(code)) return name;
+  }
+  return null;
+}
+function counterFindings(name, tokens) {
+  const sync = IN_PROCESS_SYNC.exec(tokens.code);
+  const field = staticCounter(tokens.code);
+  const counter = SETTING_WRITE.test(tokens.code) ? "the counter in a system setting" : field && `the static field \`${field}\``;
+  if (!counter || (!sync && !field)) return [];
+  const how = sync ? `\`${sync[0].replace(/\s*\($/, "")}\`` : "a static field";
+  return [finding(CSHARP_RULES.inProcessCounter, name, tokens.lineAt(sync ? sync.index : tokens.code.search(STATIC_NUMBER)),
+    `keeps ${counter} unique with ${how} inside one process — on a web farm each server has its own, so two nodes can hand out the same number; use a database sequence (\`SequenceMap\`) or an atomic database update, or record a decision`)];
 }
 
 function prefixFindings(name, tokens, prefix) {

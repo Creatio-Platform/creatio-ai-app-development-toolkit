@@ -24,6 +24,7 @@
 import { parseJsExpression, parseDefineModule, staticPropKey, childNodesOf, isFnNode, isFunction, lineOf, walkAstBounded } from "./engine.mjs";
 import { GUID_RE, bundleDeps, memberKey } from "./conventions.mjs";
 import { nearCopies, literalConstantsOf } from "./nearcopy.mjs";
+import { RUNTIME_RULES, fixedWaitFindings, undocumentedApiFindings, fieldChangeFindings } from "./runtime-rules.mjs";
 
 export const QUALITY_RULES = Object.freeze({
   functionTooLong: "function-too-long",
@@ -52,6 +53,9 @@ export const QUALITY_RULES = Object.freeze({
   widgetFilterPinnedRecord: "widget-filter-pinned-record",
   generatedIdNotUnique: "generated-id-not-unique",
   classicApiInFreedomCode: "classic-api-in-freedom-code",
+  fixedWaitBeforeRead: RUNTIME_RULES.fixedWaitBeforeRead,
+  fieldChangeSavesRecord: RUNTIME_RULES.fieldChangeSavesRecord,
+  undocumentedPlatformApi: RUNTIME_RULES.undocumentedPlatformApi,
 });
 
 // The manifest's `qualityThresholds` override these, key by key.
@@ -81,6 +85,9 @@ export const QUALITY_ROW_RULES = Object.freeze([
   { rule: QUALITY_RULES.pagedReadLoop, label: "no read that pages through every row (a total is one aggregate query)" },
   { rule: QUALITY_RULES.numericComparisonType, label: "no bare numeric `comparisonType`, also through a local constant or table" },
   { rule: QUALITY_RULES.classicApiInFreedomCode, label: "no raw `DataService` URL and no Classic `Terrasoft` global — send a platform request or use the SDK" },
+  { rule: QUALITY_RULES.fixedWaitBeforeRead, label: "no fixed wait before reading data another operation produces — wait for its own result or message" },
+  { rule: QUALITY_RULES.fieldChangeSavesRecord, label: "no field change that saves the record (a change handler sending `crt.SaveRecordRequest`, or a plain write that starts one), unless a decision keeps it" },
+  { rule: QUALITY_RULES.undocumentedPlatformApi, label: "no `crt.*` request or SDK member outside the documented platform surface (`registry/platform-surface.json`)" },
   { rule: QUALITY_RULES.sequentialAwaits, label: "no more than `maxSequentialIndependentAwaits` independent model loads awaited one after another" },
   { rule: QUALITY_RULES.guidLiteral, label: "no hard-coded record id a project constants module holds (the page's configuration is noted, not blocking)" },
   { rule: QUALITY_RULES.widgetFilterPinnedRecord, label: "no widget filtered to one record of the page's own object — a widget on a record page shows the open record" },
@@ -164,6 +171,7 @@ function lintSection(src, section, ctx) {
 function lintTree(ast, comments, section, ctx) {
   ctx.numericNames = numericBindings(ast);
   walkSection(ast, section, false, ctx);
+  ctx.page.findings.push(...fixedWaitFindings(ast, section, ctx.numericNames), ...undocumentedApiFindings(ast, section));
   checkUncheckedWrites(ast, section, ctx.page);
   checkPagedReads(ast, section, ctx.page);
   checkRightsReads(ast, section, ctx.page);
@@ -1182,6 +1190,8 @@ export function lintRunQuality(pages, thresholds = DEFAULT_QUALITY_THRESHOLDS, c
   const byPage = new Map();
   for (const [key, entry] of Object.entries(pages || {})) byPage.set(key, lintPageQuality(entry, thresholds, constantsGuids, { listPage: key === LIST_PAGE }));
   addModuleFindings(byPage, pages || {}, modules || {}, external, thresholds, constantsGuids);
+  // A field change that saves runs through the page's handlers into its modules, so it is read with both at hand.
+  for (const [key, page] of byPage) if (page) page.findings.push(...fieldChangeFindings(page.asts, pageBindings(pages[key]), modules || {}));
   const helperOwners = new Map();
   for (const [key, page] of byPage) {
     for (const h of page?.helpers || []) if (!helperOwners.has(h.shape)) helperOwners.set(h.shape, { key, helper: h });

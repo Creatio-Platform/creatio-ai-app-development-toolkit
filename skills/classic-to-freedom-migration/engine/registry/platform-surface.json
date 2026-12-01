@@ -1,0 +1,63 @@
+{
+  "description": "The documented Freedom UI platform surface the `undocumented-platform-api` rule allows: the built-in `crt.*` request types (clio guidance `page-schema-handlers-requests`, the request catalog `get-request-info` publishes, and the requests the migration's own references instruct), the `@creatio-devkit/common` (`sdk`) members, and the methods of an SDK object a page builds. A request, member or method missing here is a finding for a decision; add it here only with the documented source that names it.",
+  "requests": [
+    "crt.CancelRecordChangesRequest",
+    "crt.ClosePageRequest",
+    "crt.CloseSidebarRequest",
+    "crt.CompleteProcessElementRequest",
+    "crt.CopilotActionRequest",
+    "crt.CopyClipboardRequest",
+    "crt.CopyInputToClipboardRequest",
+    "crt.CopyRecordRequest",
+    "crt.CreateEmailRequest",
+    "crt.CreateRecordRequest",
+    "crt.DeleteRecordRequest",
+    "crt.DeleteRecordsRequest",
+    "crt.EntityStageProgressBarLoadDataRequest",
+    "crt.ExportDataGridToExcelRequest",
+    "crt.GetSidebarStateRequest",
+    "crt.GoToPrintablesRequest",
+    "crt.HandleSidebarCloseRequest",
+    "crt.HandleSidebarOpenRequest",
+    "crt.HandleViewModelAttributeChangeRequest",
+    "crt.HandleViewModelDestroyRequest",
+    "crt.HandleViewModelInitRequest",
+    "crt.HandleViewModelPauseRequest",
+    "crt.HandleViewModelResumeRequest",
+    "crt.HideSidebarNotificationMarkRequest",
+    "crt.ImportDataRequest",
+    "crt.LoadDataRequest",
+    "crt.OpenPageRequest",
+    "crt.OpenSidebarRequest",
+    "crt.PrintablesRequest",
+    "crt.RunBusinessProcessRequest",
+    "crt.SaveDataRequest",
+    "crt.SaveRecordRequest",
+    "crt.ShowDialogRequest",
+    "crt.ShowSidebarNotificationMarkRequest",
+    "crt.SidebarInitRequest",
+    "crt.UpdateRecordRequest",
+    "crt.UploadFileRequest"
+  ],
+  "sdkMembers": [
+    "ComparisonType",
+    "DialogService",
+    "FeatureService",
+    "FilterGroup",
+    "HandlerChainService",
+    "HttpClientService",
+    "MessageChannelService",
+    "Model",
+    "ModelParameterType",
+    "RightsService",
+    "SysSettingsService"
+  ],
+  "sdkClassMethods": {
+    "FilterGroup": [
+      "addSchemaColumnFilterWithParameter",
+      "addSchemaColumnInFilterWithParameters",
+      "addSchemaColumnIsNotNullFilter",
+      "addSchemaColumnIsNullFilter"
+    ]
+  }
+}

@@ -12,6 +12,7 @@ import { CSHARP_RULES, CSHARP_ROW_RULES, csharpTokens, declaredTypes, lintServer
   from "../../skills/classic-to-freedom-migration/engine/csharp.mjs";
 import { createdSchemaNames } from "../../skills/classic-to-freedom-migration/engine/tasks.mjs";
 import { assembleBuilt } from "../../skills/classic-to-freedom-migration/engine/assemble.mjs";
+import { runRuntimePatternChecks } from "./run-mapper-runtime-patterns.mjs";
 
 const R = QUALITY_RULES;
 const C = CSHARP_RULES;
@@ -249,6 +250,8 @@ export function runServerCodeChecks({ check, renderVerify, result, opts: pageOpt
   check("verify: a schema whose task named a page the plan does not have is linted on the plan's main page",
     () => offPlan.rows.some((r) => r.vkType === "servercode" && r.pageKey === "main") && !offPlan.rows.some((r) => r.pageKey === "no-such-page"),
     () => offPlan.rows.filter((r) => r.vkType === "servercode").map((r) => r.pageKey));
+
+  runRuntimePatternChecks(check);
 
   const src = fs.readFileSync(new URL("../../skills/classic-to-freedom-migration/engine/csharp.mjs", import.meta.url), "utf8");
   check("csharp: csharp.mjs imports only engine siblings (no package)",

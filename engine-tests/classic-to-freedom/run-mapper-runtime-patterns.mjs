@@ -1,0 +1,111 @@
+// RUNTIME PATTERNS and the platform surface: the rules that hold page and module code to what survives a real site —
+// no fixed wait before a read, no field change that saves the record, no request or SDK member outside the documented
+// surface — and the C# counter kept unique by an in-process lock. Each fires on the pattern and stays silent on the
+// form it asks for. Imported and run by `run-mapper-server-code.mjs`, which hands it its `check`.
+import { lintModuleQuality, lintRunQuality, QUALITY_RULES, QUALITY_ROW_RULES } from "../../skills/classic-to-freedom-migration/engine/quality.mjs";
+import { CSHARP_RULES, CSHARP_ROW_RULES, lintServerSchema } from "../../skills/classic-to-freedom-migration/engine/csharp.mjs";
+import { platformSurface } from "../../skills/classic-to-freedom-migration/engine/runtime-rules.mjs";
+
+const R = QUALITY_RULES;
+const moduleOf = (body, name = "UsrOrderModule") => `define("${name}", ["@creatio-devkit/common"], function(sdk) {\n${body}\nreturn { run };\n});`;
+const found = (src, rule) => lintModuleQuality("UsrOrderModule", moduleOf(src)).findings.filter((f) => f.rule === rule);
+
+// A generator that keeps its number unique with an in-process lock around a counter in a system setting.
+const LOCKED_GENERATOR = `namespace Terrasoft.Configuration
+{
+\tpublic class AbNumberGenerator
+\t{
+\t\tprivate static readonly object SyncRoot = new object();
+\t\tpublic string Next(UserConnection uc) {
+\t\t\tlock (SyncRoot) {
+\t\t\t\tint next = Convert.ToInt32(CoreSysSettings.GetValue(uc, "AbLastNumber")) + 1;
+\t\t\t\tCoreSysSettings.SetDefValue(uc, "AbLastNumber", next);
+\t\t\t\treturn next.ToString();
+\t\t\t}
+\t\t}
+\t}
+}`;
+const SEQUENCE_GENERATOR = `namespace Terrasoft.Configuration
+{
+\tpublic class AbNumberGenerator
+\t{
+\t\tpublic string Next(UserConnection uc) => new SequenceMap(uc).GetByNameOrDefault("AbNumber").GetNextValue().ToString();
+\t}
+}`;
+
+export function runRuntimePatternChecks(check) {
+  // ---- csharp-in-process-counter ----
+  const counter = (src) => lintServerSchema("AbNumberGenerator", src, { prefix: "ab" }).findings.filter((f) => f.rule === CSHARP_RULES.inProcessCounter);
+  check("csharp-in-process-counter: a lock around a counter in a system setting is a finding naming the web-farm risk and the safe form, at the lock",
+    () => counter(LOCKED_GENERATOR).length === 1 && counter(LOCKED_GENERATOR)[0].line === 7
+      && /web farm/.test(counter(LOCKED_GENERATOR)[0].text) && /SequenceMap/.test(counter(LOCKED_GENERATOR)[0].text),
+    () => counter(LOCKED_GENERATOR));
+  check("csharp-in-process-counter: a static numeric field incremented is a finding without a lock too",
+    () => counter("public class AbCounter { private static int _next; public int Take() { return ++_next; } }").length === 1);
+  check("csharp-in-process-counter: a database sequence, and a lock around a cache with no counter, stay silent",
+    () => counter(SEQUENCE_GENERATOR).length === 0
+      && counter("public class AbCache { private static readonly object Gate = new object(); public void Put(string k) { lock (Gate) { _map[k] = 1; } } }").length === 0);
+  check("csharp-in-process-counter: the rule has its Server code row",
+    () => CSHARP_ROW_RULES.some((r) => r.rule === CSHARP_RULES.inProcessCounter));
+
+  // ---- fixed-wait-before-read ----
+  const waitThenLoad = "const ADDED_PRODUCT_DELAY_MS = 1000;\nconst delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));\n"
+    + "async function run($context, id) {\nawait startProcess(id);\nawait delay(ADDED_PRODUCT_DELAY_MS);\nawait helper.loadLookupValue({ $context, recordId: id });\n}";
+  const waits = found(waitThenLoad, R.fixedWaitBeforeRead);
+  check("fixed-wait-before-read: a constant sleep through a local delay helper, then a load, is a finding at the wait naming the delay",
+    () => waits.length === 1 && waits[0].line === 6 && /1000 ms \(`ADDED_PRODUCT_DELAY_MS`\)/.test(waits[0].text), () => waits);
+  check("fixed-wait-before-read: an inline `new Promise(… setTimeout …)` sleep and a `setTimeout` callback that reads are findings too",
+    () => found("async function run(m) {\nawait new Promise((r) => setTimeout(r, 500));\nreturn m.load();\n}", R.fixedWaitBeforeRead).length === 1
+      && found("function run(m) {\nsetTimeout(() => m.load(), 300);\n}", R.fixedWaitBeforeRead).length === 1);
+  check("fixed-wait-before-read: awaiting the operation's own result, a wait with nothing read after it, and a delay that is not a constant stay silent",
+    () => found("async function run($context, id) {\nconst done = await startProcess(id);\nif (done) await helper.loadLookupValue({ $context, recordId: id });\n}", R.fixedWaitBeforeRead).length === 0
+      && found("const delay = (ms) => new Promise((r) => setTimeout(r, ms));\nasync function run() {\nawait delay(200);\nshowHint();\n}", R.fixedWaitBeforeRead).length === 0
+      && found("const delay = (ms) => new Promise((r) => setTimeout(r, ms));\nasync function run(ms, m) {\nawait delay(ms);\nreturn m.load();\n}", R.fixedWaitBeforeRead).length === 0);
+
+  // ---- undocumented-platform-api ----
+  const surface = platformSurface();
+  const api = (src) => found(src, R.undocumentedPlatformApi).map((f) => f.text);
+  check("undocumented-platform-api: a request outside the documented list is a finding, once per request",
+    () => { const t = api("async function run(r) {\nawait sdk.HandlerChainService.instance.process({ type: \"crt.7XRequest\", $context: r.$context });\nreturn \"crt.7XRequest\";\n}");
+      return t.length === 1 && /`crt\.7XRequest` is not a documented platform request/.test(t[0]); });
+  check("undocumented-platform-api: an SDK object's method outside its documented list is a finding, also when a helper builds the object",
+    () => { const t = api("async function build() { const filters = new sdk.FilterGroup(); await filters.addSchemaColumnFilterWithParameter(sdk.ComparisonType.Equal, \"Type\", 1); return filters; }\n"
+      + "async function run(r) { const filter = await build(); r.parameters = [{ type: \"filter\", value: filter.serializeItem(filter) }]; }");
+      return t.length === 1 && /`filter\.serializeItem` is not a documented `sdk\.FilterGroup` member/.test(t[0]); });
+  check("undocumented-platform-api: an `sdk` member outside the list is a finding; documented requests and members stay silent",
+    () => api("function run() { return sdk.InternalCache.get(); }").length === 1
+      && api("async function run(r) { const m = await sdk.Model.create(\"UsrOrder\"); await sdk.HandlerChainService.instance.process({ type: \"crt.SaveRecordRequest\", $context: r.$context }); return m; }").length === 0);
+  check("undocumented-platform-api: the documented surface is one list holding the platform's own requests and SDK members",
+    () => surface.requests.has("crt.HandleViewModelAttributeChangeRequest") && surface.requests.has("crt.SaveRecordRequest")
+      && !surface.requests.has("crt.7XRequest") && surface.sdkMembers.has("FilterGroup") && !surface.classMethods.get("FilterGroup").has("serializeItem"));
+
+  // ---- field-change-saves-record ----
+  const change = (attr, call) => `{ request: "crt.HandleViewModelAttributeChangeRequest", handler: async (request, next) => {\n`
+    + `const result = await next?.handle(request);\nif (request.attributeName === "${attr}") {\nawait page.${call}(request);\n}\nreturn result;\n} }`;
+  const pageModule = (fillBody) => `define("UsrLinePageModule", ["@creatio-devkit/common"], function(sdk) {
+async function saveQuantity(request) {
+request.$context.Count = 1;
+return sdk.HandlerChainService.instance.process({ type: "crt.SaveRecordRequest", $context: request.$context, scopes: [...request.scopes] });
+}
+async function applyProductChange(request) { return saveQuantity(request); }
+function fillColumns($context, line) { ${fillBody} }
+async function applyOrderLineChange(request) { fillColumns(request.$context, await readLine(request)); }
+async function applyNoteChange(request) { request.$context.NoteLength = 3; }
+return { applyProductChange, applyOrderLineChange, applyNoteChange };
+});`;
+  const runOf = (fillBody, handlers) => lintRunQuality(
+    { main: { handlers: `[${handlers.join(", ")}]`, validators: "{}", converters: "{}", deps: '["UsrLinePageModule"]', args: "(page)" } },
+    undefined, new Set(), { UsrLinePageModule: pageModule(fillBody) }, new Set()).get("main").findings.filter((f) => f.rule === R.fieldChangeSavesRecord);
+  const handlers = [change("Product", "applyProductChange"), change("OrderLine", "applyOrderLineChange"), change("Note", "applyNoteChange")];
+  const plain = runOf("$context.Product = line.product;", handlers);
+  check("field-change-saves-record: a change handler that saves through the module, and a plain write that starts it from another handler, are both findings",
+    () => plain.length === 2 && /handler for `Product` sends `crt\.SaveRecordRequest` through `UsrLinePageModule\.saveQuantity`/.test(plain[0].text)
+      && /plain write `\$context\.Product = …` in `UsrLinePageModule\.fillColumns` starts the change handler of `Product`/.test(plain[1].text), () => plain);
+  const prevented = runOf("$context.setValue({ Product: line.product }, { preventAttributeChangeRequest: true });", handlers);
+  check("field-change-saves-record: a write with `preventAttributeChangeRequest` starts no handler, so only the saving handler stays a finding",
+    () => prevented.length === 1 && /handler for `Product`/.test(prevented[0].text), () => prevented);
+  check("field-change-saves-record: change handlers that do not save stay silent",
+    () => runOf("$context.Product = line.product;", [change("Note", "applyNoteChange")]).length === 0);
+  check("runtime rules: each has its Code quality row",
+    () => [R.fixedWaitBeforeRead, R.fieldChangeSavesRecord, R.undocumentedPlatformApi].every((rule) => QUALITY_ROW_RULES.some((r) => r.rule === rule)));
+}
