@@ -26,6 +26,7 @@
 //     entry. Its answer also records the option the user chose, `"choice": "new" | "reuse"`: the D<N> proves who
 //     answered, the choice is what the build reads, so the record is re-pointed only on `reuse`.
 import { blank, userDecision, decisionRefProblem, DECISION_ID } from "./directives.mjs";
+import { DETECTOR_PREFIXES } from "./plan-detectors.mjs";
 
 export const PLAN_QUESTION_KINDS = Object.freeze({
   behaviour: "Behaviour choice",
@@ -35,6 +36,8 @@ export const PLAN_QUESTION_KINDS = Object.freeze({
   "access-rights": "Who may see it (access rights)",
   "earlier-run": "Decided by an earlier migration",
   "section-record": "Existing section record",
+  "dashboard-in-page": "Dashboards shown inside a page",
+  "reused-page": "Existing Freedom page reused",
 });
 export const DATA_ON_OPEN_PREFIX = "data-on-open:";
 export const DASHBOARD_RIGHTS_PREFIX = "dashboard-rights:";
@@ -49,6 +52,7 @@ const ENGINE_PREFIXES = Object.freeze([
   { prefix: DASHBOARD_RIGHTS_PREFIX, what: "dashboard the run moves with access rights recorded in `signals.dashboards`", raisedFor: "each such dashboard" },
   { prefix: EARLIER_RUN_PREFIX, what: "earlier migration folder that decided one of this run's dashboards", raisedFor: "each such folder" },
   { prefix: SECTION_RECORD_PREFIX, what: "section record in `placement.sectionHost.sectionRecords`", raisedFor: "each such record" },
+  ...DETECTOR_PREFIXES,
 ]);
 
 // The question the engine raises for one page that writes data when it opens. `page` is a `dataWritingPages` entry.
@@ -100,13 +104,15 @@ export function dashboardRightsQuestions(items, pageKeys = []) {
 // Every plan question with its answer, and the problems that keep an entry from standing.
 //   entries — `manifest.planQuestions` as written (undefined when the manifest has none)
 //   derived — the questions the engine raises (`dataOnOpenQuestion` per page)
+//   gaps    — `[{ key, problem }]` the engine found before any question could be asked (a page that shows dashboards
+//             discovery has not read), reported with the entry problems
 //   opts    — the plan options: `decisions` (the D<N> Map of decisions.md, or null when none was read),
 //             `decisionProvenance` (to tell the user's own answer from the orchestrator's choice) and
 //             `decisionsOptional` (a mode that reads no decisions.md: an answer is then taken as written, and an
 //             open question is listed but is no gap)
 // Returns `{ questions: [{ id, kind, question, pages, answer }], open: [ids], issues: [{ key, problem }] }`.
-export function planQuestionsOf({ entries, derived = [], opts = {} } = {}) {
-  const issues = [];
+export function planQuestionsOf({ entries, derived = [], gaps = [], opts = {} } = {}) {
+  const issues = [...gaps];
   const byId = new Map(derived.map((q) => [q.id, { ...q, answer: null }]));
   const engineIds = new Set(byId.keys());
   const seen = new Set();

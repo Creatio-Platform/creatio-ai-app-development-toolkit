@@ -10,6 +10,7 @@ import { runQualityChecks } from "./run-mapper-quality.mjs";
 import { runWritesOnOpenChecks } from "./run-mapper-writes-on-open.mjs";
 import { runCounterOnOpenChecks } from "./run-mapper-counter-on-open.mjs";
 import { runPlanQuestionChecks } from "./run-mapper-plan-questions.mjs";
+import { runPlanDetectorChecks } from "./run-mapper-plan-detectors.mjs";
 import { runSectionHostChecks } from "./run-mapper-section-host.mjs";
 import { runDashboardWidgetChecks } from "./run-mapper-dashboard-widgets.mjs";
 import { runModuleDepChecks } from "./run-mapper-module-deps.mjs";
@@ -10775,6 +10776,7 @@ runQualityChecks({ check, runMigration, renderVerify, checklistOpts, CLEAN_SEED,
 runWritesOnOpenChecks({ check, runMigration, checklistOpts, CLEAN_SEED, FULL_PLANMETA, FULL_SIGNALS, FIX });
 runCounterOnOpenChecks({ check, runMigration, checklistOpts, CLEAN_SEED, FULL_PLANMETA, FULL_SIGNALS, FIX });
 runPlanQuestionChecks({ check, runMigration, runMigrate, CLEAN_SEED, FULL_PLANMETA, FULL_PLACEMENT, FULL_CONVENTIONS, FIX });
+runPlanDetectorChecks({ check, runMigration, CLEAN_SEED, FULL_PLANMETA, FULL_SIGNALS, FIX });
 runSectionHostChecks({ check, runMigration, runMigrate, checklistOpts, CLEAN_SEED, FULL_SIGNALS, FULL_CONVENTIONS, FIX });
 runDashboardWidgetChecks({ check, runMigrate, FIX,
   sectionManifest: (signals, planQuestions) => ({ ...placementBase, placement: FULL_PLACEMENT, signals, ...(planQuestions ? { planQuestions } : {}) }) });

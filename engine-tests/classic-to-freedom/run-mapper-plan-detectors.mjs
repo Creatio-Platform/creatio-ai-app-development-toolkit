@@ -1,0 +1,146 @@
+// PLAN-TIME DETECTORS. The build-time questions the Classic source already shows are raised by the engine with the
+// plan: dashboards a card loads inside itself and who may see each, a number taken in the browser, methods nothing runs,
+// the multi-currency amount control, values set on a copy, a reload the card asks of its opener, and an existing Freedom
+// page a child list reuses. The fixture `fixtures/plan-detectors/UsrLicencePage.js` is one card that shows all of them;
+// `after-approval-classification.json` classifies the decisions a real run took after its plan was approved, and the
+// last checks hold the detectors to that classification.
+// Imported and run by `run-mapper.mjs`, which hands it its `check` and the shared fixtures so the tally stays one number.
+import fs from "node:fs";
+import path from "node:path";
+import { parseSchema, mergeHierarchy } from "../../skills/classic-to-freedom-migration/engine/engine.mjs";
+import { planSignalsOf, detectorQuestions, cardDashboardIssues, cardDashboardRows, DETECTOR_PREFIXES }
+  from "../../skills/classic-to-freedom-migration/engine/plan-detectors.mjs";
+import { planQuestionsOf } from "../../skills/classic-to-freedom-migration/engine/plan-questions.mjs";
+
+const USER = (q) => ({ decidedBy: "user", quote: q });
+
+export function runPlanDetectorChecks({ check, runMigration, CLEAN_SEED, FULL_PLANMETA, FULL_SIGNALS, FIX }) {
+  const dir = path.join(FIX, "plan-detectors");
+  const body = fs.readFileSync(path.join(dir, "UsrLicencePage.js"), "utf8");
+  const classification = JSON.parse(fs.readFileSync(path.join(dir, "after-approval-classification.json"), "utf8")).decisions;
+  const eff = mergeHierarchy([parseSchema(body, "UsrPkg")]);
+  const signals = planSignalsOf(eff, eff.methods);
+
+  // The page facts.
+  check("plan detectors: the facts of the card — the dashboards module it loads from a method, the multi-currency mixin, the copy hook and the opener message",
+    () => signals.dashboardModules.join() === "SectionDashboardsModule" && signals.multiCurrency.join() === "MultiCurrencyEditUtilities"
+      && signals.copyHooks.join() === "setCopyColumnValues" && signals.openerMessages.join() === "UsrReloadOpener",
+    () => signals);
+  check("plan detectors: a method records the module it loads by name, and a module passed in a variable is no name",
+    () => eff.methods.find((m) => m.name === "usrLoadDashboards")?.facts?.loadsModules?.join() === "SectionDashboardsModule"
+      && !eff.methods.find((m) => m.name === "loadModule")?.facts?.loadsModules,
+    () => eff.methods.map((m) => [m.name, m.facts?.loadsModules]));
+  const declared = planSignalsOf({ components: [{ moduleName: "DashboardsModule" }, { schemaName: "SectionActionsDashboard" },
+    { schemaName: "UsrDashboardModule", fromTemplate: true }] }, [
+    { name: "onSaved", facts: { publishes: ["CardModuleResponse"] } }, { name: "usrX", facts: { loadsModules: ["UsrChartModule"] } }]);
+  check("plan detectors: a declared dashboards module counts; the actions dashboard, a template's module, another module and the standard save answer do not",
+    () => declared.dashboardModules.join() === "DashboardsModule" && declared.openerMessages.length === 0,
+    () => declared);
+  check("plan detectors: a page with none of the facts gets empty lists",
+    () => { const s = planSignalsOf({}, []); return Object.values(s).every((v) => Array.isArray(v) && v.length === 0); });
+
+  // The run: every detector of the card raises its question; the dashboards are a gap until discovery records them.
+  const behaviourIndex = { usrExtendSupport: { trigger: "none", whatItDoes: "Moves the support end date to the licence end date.", useCase: "Support coverage." } };
+  const manifest = (extra = {}) => ({ entity: "UsrLicence", targetPackage: "UsrPkg", seed: CLEAN_SEED, schemas: [{ pkg: "UsrPkg", body }],
+    planMeta: FULL_PLANMETA, signals: FULL_SIGNALS, behaviourIndex, ...extra });
+  const unread = runMigration(manifest());
+  check("plan detectors: a card that loads a dashboards module with no record of them is a plan gap naming the module and the manifest key",
+    () => unread.planQuestions.issues.some((x) => x.key === "card-dashboards:main" && /loads `SectionDashboardsModule`/.test(x.problem)
+      && /manifest\.cardDashboards\["main"\]/.test(x.problem))
+      && /\| `main` \| — \| `SectionDashboardsModule` \| ⛔ not read yet/.test(unread.plan),
+    () => [unread.planQuestions.issues, unread.plan.split("\n").filter((l) => /Dashboards shown|not read yet/.test(l))]);
+  const dashboards = { main: { items: [{ id: "d1", caption: "Renewals", rights: false }, { id: "d2", caption: "Margins", rights: "Finance managers only" }] } };
+  const read = runMigration(manifest({ cardDashboards: dashboards }));
+  const ids = read.planQuestions.questions.map((q) => q.id);
+  const q = (id) => read.planQuestions.questions.find((x) => x.id === id);
+  check("plan detectors: the card raises one question per detector, each open until the user answers",
+    () => ["card-dashboards:main", "dashboard-rights:d1", "dashboard-rights:d2", "numbering:main", "no-trigger:main",
+      "multi-currency:main", "copy-values:main", "opener-refresh:main"].every((id) => read.planQuestions.open.includes(id))
+      && read.planQuestions.issues.length === 0,
+    () => [read.planQuestions.open, read.planQuestions.issues]);
+  check("plan detectors: every dashboard shown in the card is asked who may see it — also one Classic shows to everyone",
+    () => /no access rights of its own/.test(q("dashboard-rights:d1")?.question) && /Finance managers only/.test(q("dashboard-rights:d2")?.question)
+      && q("dashboard-rights:d1").kind === "access-rights" && q("dashboard-rights:d1").pages.join() === "main"
+      && /widgets on this page that show only this record's data/.test(q("card-dashboards:main")?.question),
+    () => [q("dashboard-rights:d1"), q("dashboard-rights:d2"), q("card-dashboards:main")]);
+  check("plan detectors: the plan lists each dashboard shown in the card as a row with its Classic audience and its questions",
+    () => /### Dashboards shown inside pages/.test(read.plan)
+      && read.plan.split("\n").some((l) => l.startsWith("| `main` | Renewals (`d1`) | `SectionDashboardsModule` | everyone who opens the page |")
+        && l.includes("`dashboard-rights:d1`"))
+      && read.plan.split("\n").some((l) => l.startsWith("| `main` | Margins (`d2`)") && l.includes("Finance managers only")),
+    () => read.plan.split("\n").filter((l) => l.startsWith("| `main` |")));
+  check("plan detectors: the numbering question asks the server step with its compile and restart, and what a copy gets",
+    () => /UsrLicenceLastNumber/.test(q("numbering:main")?.question) && /compile of the package/.test(q("numbering:main").question)
+      && /restart of the stand/.test(q("numbering:main").question) && /copied record/.test(q("numbering:main").question),
+    () => q("numbering:main"));
+  check("plan detectors: the methods the behaviour analysis found nothing runs are one question, named",
+    () => /`usrExtendSupport`/.test(q("no-trigger:main")?.question) && !/usrTakeNumber/.test(q("no-trigger:main").question),
+    () => q("no-trigger:main"));
+  check("plan detectors: a cardDashboards record changes the plan version; an answer does not",
+    () => read.planVersion !== unread.planVersion
+      && runMigration(manifest({ cardDashboards: dashboards, planQuestions: [{ id: "dashboard-rights:d1", answer: "D1" }] }), { decisionsOptional: true }).planVersion === read.planVersion,
+    () => [read.planVersion, unread.planVersion]);
+
+  // Discovery's record of the dashboards.
+  const pages = [{ pageKey: "main", label: "Licence form page", signals }];
+  const issues = (cardDashboards) => cardDashboardIssues(pages, { cardDashboards }).map((x) => `${x.key}: ${x.problem}`);
+  check("plan detectors: a recorded dashboard needs its id and its rights; a record for a page that loads none is named",
+    () => /card-dashboards:main#0: needs the dashboard's `id`/.test(issues({ main: { items: [{ caption: "X", rights: false }] } }).join())
+      && /card-dashboards:main#0: needs `rights`/.test(issues({ main: { items: [{ id: "d1" }] } }).join())
+      && /card-dashboards:child:X: names a page that loads no dashboards module/.test(issues({ main: { items: [] }, "child:X": { items: [] } }).join())
+      && /must be an object keyed by page key/.test(issues([]).join())
+      && issues({ main: { items: [] } }).length === 0,
+    () => issues({ main: { items: [{ id: "d1" }] } }));
+  check("plan detectors: a page that shows no dashboard (`items: []`) raises no dashboard question and no row",
+    () => !detectorQuestions({ pages, manifest: { cardDashboards: { main: { items: [] } } } }).some((x) => /dashboard/.test(x.id))
+      && cardDashboardRows(pages, { cardDashboards: { main: { items: [] } } }).length === 0);
+  check("plan detectors: dropping a dashboard's rights is never the orchestrator's own answer",
+    () => {
+      const r = planQuestionsOf({ entries: [{ id: "dashboard-rights:d1", answer: "D5" }], derived: detectorQuestions({ pages, manifest: { cardDashboards: dashboards } }),
+        opts: { decisions: new Map([["D5", "Shown to everyone"]]), decisionProvenance: { D5: { decidedBy: "orchestrator", quote: "" } } } });
+      return r.issues.some((x) => x.key === "dashboard-rights:d1" && /not the user's own answer/.test(x.problem));
+    });
+  check("plan detectors: the user's own answer closes a dashboard's rights question",
+    () => {
+      const r = planQuestionsOf({ entries: [{ id: "dashboard-rights:d1", answer: "D5" }], derived: detectorQuestions({ pages, manifest: { cardDashboards: dashboards } }),
+        opts: { decisions: new Map([["D5", "Shown to everyone"]]), decisionProvenance: { D5: USER("everyone") } } });
+      return !r.open.includes("dashboard-rights:d1") && r.issues.length === 0;
+    });
+  check("plan detectors: an entry under a detector's prefix the engine did not raise is named, not added",
+    () => /names `child:Nope`, which is no page that takes a number when it opens/.test(
+      planQuestionsOf({ entries: [{ id: "numbering:child:Nope", answer: "D1" }], opts: { decisionsOptional: true } }).issues[0]?.problem),
+    () => planQuestionsOf({ entries: [{ id: "numbering:child:Nope", answer: "D1" }], opts: { decisionsOptional: true } }).issues);
+
+  // A reused Freedom page.
+  const reused = [{ entity: "UsrSite", via: "Websites", reuseFreedomPage: "UsrSites_FormPage", editPage: "UsrSitePage", pageKey: "child:UsrSite" }];
+  const [withDirectives] = detectorQuestions({ reused, directives: [{ id: "D2" }] });
+  const [noDirectives] = detectorQuestions({ reused: [{ entity: "UsrSite", reuseFreedomPage: "UsrSites_FormPage" }] });
+  check("plan detectors: a child list that opens an existing Freedom page asks what is reconciled onto it, and whether the run's directives apply to it",
+    () => withDirectives.id === "reused-page:child:UsrSite" && withDirectives.kind === "reused-page"
+      && /from the list "Websites"/.test(withDirectives.question) && /`UsrSites_FormPage`/.test(withDirectives.question)
+      && /`UsrSitePage`/.test(withDirectives.question) && /directives \(D2\)/.test(withDirectives.question)
+      && noDirectives.id === "reused-page:child:UsrSite" && !/directives/.test(noDirectives.question) && /the Classic page/.test(noDirectives.question),
+    () => [withDirectives, noDirectives]);
+  const WIRE = { entity: "Par", targetPackage: "TgtPkg", seed: CLEAN_SEED, planMeta: FULL_PLANMETA, signals: FULL_SIGNALS,
+    schemas: [{ pkg: "P", body: 'define("P",[],function(){return{entitySchemaName:"Par",details:{WR:{schemaName:"WRDetail",entitySchemaName:"WRE",filter:{detailColumn:"M",masterColumn:"Id"}}},'
+      + 'diff:[{operation:"insert",name:"T",parentName:"Tabs",propertyName:"tabs",values:{itemType:15}},{operation:"insert",name:"WR",parentName:"T",propertyName:"items",values:{itemType:2}}]};});' }],
+    detailSchemas: { WRDetail: { entity: "WRE", reuseFreedomPage: "WRE_FormPage" } } };
+  const wire = runMigration(WIRE);
+  check("plan detectors: the run raises the reused-page question for the related list that reuses a Freedom page",
+    () => wire.planQuestions.open.some((id) => id.startsWith("reused-page:") && /WRE/.test(id)),
+    () => wire.planQuestions.open);
+
+  // The rerun classification: each decision the detectors move is raised by them, and the count after approval falls.
+  const raised = new Set([...read.planQuestions.questions, ...wire.planQuestions.questions].map((x) => x.id.slice(0, x.id.indexOf(":") + 1)));
+  const moved = classification.filter((d) => d.class === "detector");
+  check("plan detectors: the classification covers the 40 decisions taken after approval, each in one class with a reason",
+    () => classification.length === 40 && classification.every((d) => ["detector", "plan-time", "build-only"].includes(d.class) && d.reason)
+      && moved.every((d) => DETECTOR_PREFIXES.some((p) => p.prefix === d.detector)),
+    () => classification.filter((d) => !d.reason));
+  check("plan detectors: every decision classified as detected is raised by its detector on the fixture",
+    () => moved.every((d) => raised.has(d.detector)),
+    () => moved.filter((d) => !raised.has(d.detector)));
+  check("plan detectors: the decisions left after approval fall from 40 to 28 (12 asked with the plan)",
+    () => moved.length === 12 && classification.length - moved.length === 28,
+    () => moved.map((d) => d.id));
+}

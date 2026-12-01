@@ -596,6 +596,13 @@ dashboards naming its id or caption); the manifest answers each with `{ id, answ
 folder's evidence (the dashboards, decisions and pages), and the keys are part of the plan version: when the folder
 decides or builds more, the old answer is named stale and the question is asked again. An orchestrator entry in `decisions.md` whose title or `Decision:` changes access rights is a
 provenance problem (`directives.mjs`), so dropping rights is never the orchestrator's own choice. The plan lists them under `### Questions before approval`.
+The plan-time detectors (`plan-detectors.mjs`) raise the questions the Classic source already shows, from the page facts
+the mapper records (`changeSet.planSignals`: dashboards modules a page loads, multi-currency mixins, copy hooks, the
+messages `onSaved` sends) and from the behaviour cards: `card-dashboards:<pageKey>` plus `dashboard-rights:<id>` for each
+dashboard a page shows inside itself (read into `manifest.cardDashboards`; a page that loads a dashboards module with no
+record is a plan gap, and the plan lists them under `### Dashboards shown inside pages`), `numbering:<pageKey>`,
+`no-trigger:<pageKey>`, `multi-currency:<pageKey>`, `copy-values:<pageKey>`, `opener-refresh:<pageKey>` and
+`reused-page:<pageKey>`.
 In `--plan` and `--tasks` an open question is a plan gap (`N plan question(s) OPEN`, exit 2, stderr
 `⛔ PLAN QUESTIONS`), and so is an entry that cannot stand (`planQuestions INVALID`: a kind outside the four, no
 question, an id twice, an answer that is not a `D<N>`, that decisions.md does not hold, or that is not the user's

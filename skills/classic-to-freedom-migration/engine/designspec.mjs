@@ -2574,7 +2574,7 @@ function renderPlanWith(result, opts) {
     : [sigLine("dcm", "DCM case"), processesSigLine(sigLine, signals.processes, launchedProcessNames(result.launchedProcesses, esc)), sigLine("printables", "Printables"), ...dashboardsSigLines(signals.dashboards, opts.targetPackage), sigLine("deduplication", "On-save duplicate check")];
   P.push(...planQuestionLines(result.planQuestions?.questions || []),
     "### On-stand signals", ...signalLines, "",
-    ...dataWritingPlanLines(dataWritingPages(result)));
+    ...dataWritingPlanLines(dataWritingPages(result)), ...cardDashboardPlanLines(result.cardDashboards));
   // Main scope = the index of the pages this migration covers; each row is expanded below IN THIS ORDER
   // (list page → form page → child pages) under its own `### … page` / `### Child page mappings` section.
   // Call = Rebuild (no Freedom counterpart — the fully-custom case) OR Update (reconcile) when a Freedom page
@@ -3745,8 +3745,25 @@ function dataWritingPlanLines(pages) {
     ...dataWriteBullets(pages), "",
     ...(counters.length ? [
       `**Build rule — a number taken on open (${counters.map((p) => "`" + esc(p.pageKey) + "`").join(", ")}):** ${COUNTER_RULE}`
-        + " Keeping the Classic behaviour is the user's call: ask it with the browser question, and record a yes as"
+        + " How the number is taken is the user's call, asked before approval as `numbering:<page key>`; record an answer that keeps the Classic counter also as"
         + ` \`${COUNTER_KEPT_FIELD} <page key> (user: "<their words>")\` in \`worklog.md\`.`, ""] : [])];
+}
+// THE DASHBOARDS SHOWN INSIDE A PAGE (plan-detectors.mjs `cardDashboardRows`): a Classic page that loads a dashboards
+// module from its code shows dashboards its body never names. One row per dashboard, with who Classic shows it to and the
+// question that decides it; a page discovery has not read yet is a row of its own. Nothing for a run without such a page.
+const audienceText = (r) => {
+  if (r.unread) return "⛔ not read yet — record them in `manifest.cardDashboards`";
+  if (r.rights === false) return "everyone who opens the page";
+  if (r.rights === true) return "the users and roles its access rights name";
+  return typeof r.rights === "string" && r.rights.trim() ? esc(r.rights.trim()) : "⛔ rights not recorded";
+};
+function cardDashboardPlanLines(rows) {
+  if (!Array.isArray(rows) || !rows.length) return [];
+  return ["### Dashboards shown inside pages", "",
+    "> A Freedom record page has no dashboards module: each dashboard below is carried as the user answers its questions, and its widgets are shown to whoever the rights answer names.", "",
+    "| Page | Dashboard | Loaded by | Shown in Classic to | Questions |", "| --- | --- | --- | --- | --- |",
+    ...rows.map((r) => `| \`${esc(r.pageKey)}\` | ${r.unread ? "—" : `${esc(r.caption || r.id)} (\`${esc(r.id)}\`)`} | ${r.modules.map((m) => "`" + esc(m) + "`").join(", ")}`
+      + ` | ${audienceText(r)} | ${r.unread ? "—" : `\`card-dashboards:${esc(r.pageKey)}\`, \`dashboard-rights:${esc(r.id)}\``} |`), ""];
 }
 // Dedupe on the FINAL `pageKey` (D1), not on `pageDedupeId`. The two agree only because `assignPageKeys` has
 // already guaranteed one key per physical page; keying the splice on the KEY is what makes that guarantee load-
@@ -4179,7 +4196,7 @@ function planQuestionLines(questions) {
   if (!questions.length) return [];
   const pages = (q) => (q.pages || []).map((k) => "`" + esc(k) + "`").join(", ") || "—";
   return ["### Questions before approval", "",
-    "> Only you can answer these, and the build needs the answers: a behaviour choice on a page, a change outside the target package or to the whole object, a page that writes data when it opens, who may see a dashboard, a dashboard an earlier migration already decided, an existing section record this plan could re-point. They are asked before you approve the plan, the independent ones together; an open one keeps the plan from being approved.", "",
+    "> Only you can answer these, and the build needs the answers: a behaviour choice on a page, a change outside the target package or to the whole object, a page that writes data when it opens, a dashboard shown inside a page, who may see a dashboard, a dashboard an earlier migration already decided, an existing section record this plan could re-point, an existing Freedom page this plan reuses. They are asked before you approve the plan, the independent ones together; an open one keeps the plan from being approved.", "",
     "| # | Question | Kind | Pages | Answer |", "| --- | --- | --- | --- | --- |",
     ...questions.map((q, i) => `| ${i + 1} | ${esc(q.question)} | ${esc(PLAN_QUESTION_KINDS[q.kind] || q.kind)} | ${pages(q)} | ${answerCell(q)} |`), ""];
 }
