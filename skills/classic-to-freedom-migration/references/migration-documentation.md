@@ -321,6 +321,10 @@ without them is a plain decision and reads exactly as before.
   such question under **Decision premises** (`premise:D<N>`) and closes it only on a judge's ruling that the
   source bears the statement out (`./references/judge-brief.md`); a premise ruled false is asked again with the
   fact corrected.
+- **`Re-asks: D<N>`** — on the user's answer to a question asked again with its Classic fact corrected: the earlier
+  entry it re-asks. The new `Asked:` states the corrected fact with its own `Classic source:`, and `--verify` then
+  reports `premise:D<N>` of the earlier entry as ✅ Superseded and holds the new premise to the judge instead. Without
+  the line the earlier premise stays ❌ MISSING; on any entry but the user's own answer it is a provenance issue.
 - **`Decided by: user`** always needs `Quote:` — the user's words, not your summary of them. A choice the user
   did not state in words is yours: record it `Decided by: orchestrator`. Never fold your own addition into the
   user's entry; it is a new question before the build, or its own orchestrator entry.
