@@ -226,8 +226,9 @@ const IN_PROCESS_SYNC = /\block\s*\(|\bMonitor\.(?:Enter|TryEnter)\b|MethodImplO
 // `SysSettings.SetValue`, also through an alias such as `CoreSysSettings`.
 const SETTING_WRITE = /SysSettings\.(?:SetValue|SetDefValue)\b/;
 const STATIC_NUMBER = /\bstatic\s+(?:volatile\s+)?(?:int|long|uint|ulong)\s+([A-Za-z_]\w*)/g;
-// A name incremented in place: `x++`, `x += …`, `++x`, or handed to `Interlocked` as `ref x`.
-const INCREMENTED = /\b([A-Za-z_]\w*)\s*(?:\+\+|\+=)|\+\+\s*([A-Za-z_]\w*)|\bref\s+([A-Za-z_]\w*)/g;
+// A name incremented in place: `x++` (the `++` right after the name, so `return ++x` is not `return++`), `x += …`,
+// `++x`, or handed to `Interlocked` as `ref x`.
+const INCREMENTED = /\b([A-Za-z_]\w*)(?:\+\+|\s*\+=)|\+\+\s*([A-Za-z_]\w*)|\bref\s+([A-Za-z_]\w*)/g;
 function staticCounter(code) {
   const incremented = new Set([...code.matchAll(INCREMENTED)].map((m) => m[1] || m[2] || m[3]));
   return [...code.matchAll(STATIC_NUMBER)].map((m) => m[1]).find((name) => incremented.has(name)) || null;
