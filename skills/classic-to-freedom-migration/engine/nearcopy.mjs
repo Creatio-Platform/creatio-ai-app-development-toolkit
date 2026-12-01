@@ -238,3 +238,136 @@ export function literalConstantsOf(factoryBody) {
   }
   return out;
 }
+
+// ---- a function that does what a shared export does, and one block written out several times in one module ----
+//
+// A near-copy keeps the shape of the code it copies. Code written again from the idea of a helper does not: the
+// fail-closed read of a right is a try/catch that logs, flags the failure, sets the flags and tells the user, whether
+// it calls the shared `applyFlagsFailClosed` pattern with the read as a parameter or writes the read out in place.
+// Such code is compared by its STEPS: what it does in order — each call by its method name, each `new`, each API
+// object key and each branch, return or loop — with values, variable names and the variables a call is made on left
+// out, and a step that repeats the one before it (a second filter condition) counted once.
+
+// A shared export's steps are worth calling instead of re-writing from this many on (calls of its own parameters
+// included), of which this many are its own: a call of a parameter stands for any one step of the copy.
+const MIN_EXPORT_STEPS = 8;
+const MIN_EXPORT_OWN_STEPS = 6;
+// A function re-implements an export when its steps hold this share of the export's steps, in their order.
+const MIN_EXPORT_COVERAGE = 0.85;
+// A function more than this many times the export's size does more than the export; it is not compared.
+const MAX_EXPORT_SIZE_RATIO = 1.5;
+// A block is worth one helper from this many distinct steps on.
+const MIN_BLOCK_STEPS = 9;
+// A function more than this many times the size of the other does more than the same block; it is not compared.
+const MAX_SIZE_RATIO = 2.5;
+const WILDCARD = "*";
+const STEP_NODES = new Set(["TryStatement", "CatchClause", "IfStatement", "ReturnStatement", "ThrowStatement",
+  "ForStatement", "ForOfStatement", "ForInStatement", "WhileStatement", "DoWhileStatement", "ConditionalExpression"]);
+
+// The steps of a function, in order. `wildcard(callee)` marks a call that stands for any one step.
+export function stepsOf(fn, { wildcard = () => false, keys = true } = {}) {
+  const out = [];
+  const push = (t) => { if (out[out.length - 1] !== t) out.push(t); };
+  const visit = (n, depth) => {
+    if (!n || depth > MAX_DEPTH) return;
+    if (n.type === "CallExpression" && wildcard(n.callee)) push(WILDCARD);
+    else if (n.type === "CallExpression" || n.type === "NewExpression") {
+      const name = calleeKey(n.callee).key.split(".").pop() || "?";
+      push((n.type === "NewExpression" ? "new " : "call ") + name);
+    } else if (n.type === "Property") {
+      const k = keyToken(n);
+      if (keys && k && k !== "K") push("key " + k);
+    } else if (STEP_NODES.has(n.type)) push(n.type);
+    for (const c of childNodesOf(n)) visit(c, depth + 1);
+  };
+  visit(fn.body, 0);
+  return out;
+}
+
+// How many steps of `pattern` appear in `steps` in the same order; a wildcard in the pattern matches any one step.
+export function stepsInOrder(pattern, steps) {
+  let prev = new Array(steps.length + 1).fill(0);
+  let cur = new Array(steps.length + 1).fill(0);
+  for (let i = 1; i <= pattern.length; i++) {
+    for (let j = 1; j <= steps.length; j++) {
+      cur[j] = pattern[i - 1] === WILDCARD || pattern[i - 1] === steps[j - 1] ? prev[j - 1] + 1 : Math.max(prev[j], cur[j - 1]);
+    }
+    [prev, cur] = [cur, prev];
+  }
+  return prev[steps.length];
+}
+
+const paramNames = (fn) => new Set(fn.params.filter((p) => p.type === "Identifier").map((p) => p.name));
+const callsName = (steps, name) => steps.includes("call " + name);
+
+// The pattern of an export: its steps without object keys (an export and its re-written copy pass their options
+// differently), each call of one of its own parameters a wildcard; null when it is too small to be worth reusing.
+function exportPattern(fn) {
+  const params = paramNames(fn);
+  const pattern = stepsOf(fn, { keys: false, wildcard: (callee) => callee.type === "Identifier" && params.has(callee.name) });
+  const own = pattern.filter((t) => t !== WILDCARD).length;
+  return pattern.length >= MIN_EXPORT_STEPS && own >= MIN_EXPORT_OWN_STEPS ? pattern : null;
+}
+
+// Functions of one module that do what an export of a shared module does: `{ copy, original, coverage }`, the copy
+// `{ module, fnName, line }` and the original `{ module, name, line }`, one per copy (the export it covers most).
+// `modules` are `{ name, functions: [{ name, fn, line }], exports: [{ name, fn, line }] }`; `isShared(name)` says
+// which modules hold the exports to compare against. A function that calls the export uses it, so it is no copy.
+export function reimplementedExports(modules, isShared) {
+  const patterns = modules.filter((m) => isShared(m.name)).flatMap((m) => m.exports
+    .filter((ex) => ex.fn)
+    .map((ex) => ({ module: m.name, name: ex.name, line: lineOf(ex.fn), pattern: exportPattern(ex.fn) }))
+    .filter((ex) => ex.pattern));
+  const out = [];
+  for (const m of modules) {
+    for (const f of m.functions) {
+      const steps = stepsOf(f.fn, { keys: false });
+      let best = null;
+      for (const ex of patterns) {
+        if (ex.module === m.name || callsName(steps, ex.name) || steps.length > MAX_EXPORT_SIZE_RATIO * ex.pattern.length) continue;
+        const coverage = stepsInOrder(ex.pattern, steps) / ex.pattern.length;
+        if (coverage >= MIN_EXPORT_COVERAGE && (!best || coverage > best.coverage)) best = { ex, coverage };
+      }
+      if (best) {
+        out.push({ copy: { module: m.name, fnName: f.name, line: f.line },
+          original: { module: best.ex.module, name: best.ex.name, line: best.ex.line }, coverage: best.coverage });
+      }
+    }
+  }
+  return out;
+}
+
+const inside = (inner, outer) => inner.start >= outer.start && inner.end <= outer.end;
+
+// Groups of two or more functions of one module that each hold the same block: every distinct step of the smaller
+// one (at least MIN_BLOCK_STEPS, in any order: a filter built before or after the model is created is one block) is
+// a step of the other. A function nested in another, or one that calls the other, is not a repeat of it. Each group
+// is its members `{ fnName, line }` in line order; the groups in the order of their first member.
+export function repeatedBlocks(functions) {
+  const items = functions.map((f) => ({ f, steps: stepsOf(f.fn) }))
+    .map((x) => ({ ...x, set: new Set(x.steps) }))
+    .filter((x) => x.set.size >= MIN_BLOCK_STEPS);
+  const parent = items.map((_, i) => i);
+  const root = (i) => (parent[i] === i ? i : (parent[i] = root(parent[i])));
+  for (let i = 0; i < items.length; i++) {
+    for (let j = i + 1; j < items.length; j++) {
+      if (sameBlock(items[i], items[j])) parent[root(i)] = root(j);
+    }
+  }
+  const groups = new Map();
+  items.forEach((x, i) => {
+    if (!groups.has(root(i))) groups.set(root(i), []);
+    groups.get(root(i)).push({ fnName: x.f.name, line: x.f.line });
+  });
+  return [...groups.values()].filter((g) => g.length > 1)
+    .map((g) => g.sort((a, b) => a.line - b.line))
+    .sort((a, b) => a[0].line - b[0].line);
+}
+
+function sameBlock(a, b) {
+  const [small, large] = a.set.size <= b.set.size ? [a, b] : [b, a];
+  if (large.set.size > MAX_SIZE_RATIO * small.set.size) return false;
+  if (inside(small.f.fn, large.f.fn) || inside(large.f.fn, small.f.fn)) return false;
+  if (callsName(large.steps, small.f.name) || callsName(small.steps, large.f.name)) return false;
+  return [...small.set].every((t) => large.set.has(t));
+}

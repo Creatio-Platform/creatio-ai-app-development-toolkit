@@ -12,6 +12,8 @@ import { lintPageQuality, lintRunQuality, lintModuleQuality, runModuleLint, qual
 import { verifyRowKey, checklistGroups } from "../../skills/classic-to-freedom-migration/engine/designspec.mjs";
 import { createdModuleNames } from "../../skills/classic-to-freedom-migration/engine/tasks.mjs";
 import { assembleBuilt } from "../../skills/classic-to-freedom-migration/engine/assemble.mjs";
+import { stepsOf } from "../../skills/classic-to-freedom-migration/engine/nearcopy.mjs";
+import { parseJsExpression } from "../../skills/classic-to-freedom-migration/engine/engine.mjs";
 
 const R = QUALITY_RULES;
 const handler = (request, body) => `{ request: "${request}", handler: async (request, next) => {\n${body}\nreturn next?.handle(request);\n} }`;
@@ -159,6 +161,9 @@ export function runQualityChecks({ check, runMigration, renderVerify, checklistO
   // forbids is found at its line — a Post handler that ends the chain, totals and counts paged in the browser, bulk
   // actions and numbering that only log a failure, and a recalculation whose failure the caller drops.
   const fixtureIn = (dir) => (f) => fs.readFileSync(path.join(FIX, dir, f), "utf8");
+  // A fixture folder of client modules as `{ ModuleName: source }`, in name order.
+  const readModuleDir = (dir) => Object.fromEntries(fs.readdirSync(path.join(FIX, dir)).sort((a, b) => a.localeCompare(b))
+    .map((f) => [f.replace(/\.js$/, ""), fs.readFileSync(path.join(FIX, dir, f), "utf8")]));
   const v2 = fixtureIn("client-modules-v2");
   const at = (page, rule) => page.findings.filter((f) => f.rule === rule && !f.advisory).map((f) => f.line);
   const v2Post = lintPageQuality({ handlers: v2("UsrMbContractsV2App_MbDeliveryNoteFormPage.handlers.js") });
@@ -694,7 +699,7 @@ export function runQualityChecks({ check, runMigration, renderVerify, checklistO
       UsrApp_DeliveryPageModule: goodNoteModule("UsrApp_DeliveryPageModule"), UsrApp_ReturnPageModule: goodNoteModule("UsrApp_ReturnPageModule", 3) });
     const at = (run) => Object.fromEntries([...run].map(([k, p]) => [k, (p?.findings || []).map((f) => f.rule + " " + f.text)]));
     const MODULE_RULES = [R.pageWithoutModule, R.duplicateHandlerAcrossPages, R.duplicateAcrossModules, R.sharedValueInTwoModules,
-      R.unusedModuleExport, R.wrappedCallInlined];
+      R.unusedModuleExport, R.wrappedCallInlined, R.sharedExportReimplemented, R.repeatedBlockInModule];
 
     check("modules: a page with handlers and no `<PageSchema>Module` of its own is reported, each one — a shared module alone is not its module",
       () => count(bad.get("child:Delivery"), R.pageWithoutModule) === 1 && count(bad.get("child:Return"), R.pageWithoutModule) === 1
@@ -743,6 +748,10 @@ export function runQualityChecks({ check, runMigration, renderVerify, checklistO
     check("modules (verify): with module bodies in the payload the owning page's module rows block, and the clean modules close them",
       () => [R.sharedValueInTwoModules, R.unusedModuleExport, R.wrappedCallInlined].every((r) => /⚠ verify/.test(rowOf(badTable, r)) && /✅ Done/.test(rowOf(goodTable, r))),
       () => [R.sharedValueInTwoModules, R.unusedModuleExport, R.wrappedCallInlined].map((r) => [rowOf(badTable, r), rowOf(goodTable, r)]));
+    const v5Table = renderVerify(result, opts, verifyRoot(readModuleDir("module-lint-v5"))).markdown;
+    check("modules (verify): a function doing what a shared export does and a block repeated in one module each block their own Code quality row; the clean modules close both",
+      () => [R.sharedExportReimplemented, R.repeatedBlockInModule].every((r) => /⚠ verify/.test(rowOf(v5Table, r)) && /✅ Done/.test(rowOf(goodTable, r))),
+      () => [R.sharedExportReimplemented, R.repeatedBlockInModule].map((r) => [rowOf(v5Table, r), rowOf(goodTable, r)]));
     // `Module created:` end to end: the task records -> `createdModuleNames` -> `renderVerify`'s `createdModules`.
     const sharedSpare = { UsrApp_FormPageModule: mod("UsrApp_FormPageModule", [], "", "function init(c) { return c; }", "{ init }"),
       UsrApp_SharedModule: mod("UsrApp_SharedModule", [], "", "function spare() { return 1; }", "{ spare }") };
@@ -1010,6 +1019,67 @@ function spare() { return 1; }`, "{ CLOSED, spare }") });
       "const DONE = [\"3a8b2f10-1c2d-4e5f-8a9b-0c1d2e3f4a5b\", \"3a8b2f10-1c2d-4e5f-8a9b-0c1d2e3f4a5c\"];");
     check("shared values: a list of record ids is reported by the record-id check, once per id — not a second time as a list",
       () => guidList.length === 2 && guidList.every((t) => t.startsWith("`3a8b2f10")), () => guidList);
+
+    // module-lint-v5: a module that writes the shared module's fail-closed helper out again (once without importing
+    // the shared module, once although it imports it), and one load-and-take-the-first-row block in four shapes.
+    const v5 = readModuleDir("module-lint-v5");
+    const V5SHARED = "UsrDemoV5App_SharedModule";
+    const v5Pages = Object.fromEntries(Object.keys(v5).filter((n) => n !== V5SHARED).map((n) => [n,
+      { schemaName: n.replace(/Module$/, ""), handlers: "[]", deps: JSON.stringify([n]) }]));
+    const v5Findings = runFindings(v5Pages, v5);
+    const v5Of = (rule) => v5Findings.filter((f) => f.rule === rule).map((f) => f.text);
+    const v5Exports = v5Of(R.sharedExportReimplemented);
+    check("shared export (v5): a function that does what a shared export does with other names, values and its read written in place is reported — `import` it when the module does not",
+      () => once(v5Exports, /^`readEditQuotaRight` of `UsrDemoV5App_QuotaFormPageModule` \(line 12\) does what `UsrDemoV5App_SharedModule\.applyFlagsFailClosed` \(line 7\) does — import `UsrDemoV5App_SharedModule` and call it/),
+      () => v5Exports);
+    check("shared export (v5): the same in a module that already imports the shared module says to call it",
+      () => once(v5Exports, /^`applyEditLock` of `UsrDemoV5App_ItemFormPageModule` \(line \d+\) does what `UsrDemoV5App_SharedModule\.applyFlagsFailClosed` .* — call it instead/),
+      () => v5Exports);
+    check("shared export (v5): a function that calls the export, and the export itself, are not reported",
+      () => v5Exports.length === 2 && !v5Exports.some((t) => /`applyItemFlags`|`applyFlagsFailClosed` of/.test(t)), () => v5Exports);
+    const v5Blocks = v5Of(R.repeatedBlockInModule);
+    check("repeated block (v5): four shapes of one load block in one module — filters built before or after the model, one filter or two, with or without options, the first row returned or used — are one finding naming all four",
+      () => v5Blocks.length === 1 && /^`readItem` \(line 7\), `readItemPrice` \(line \d+\), `readItemUnit` \(line \d+\), `readOpenDiscount` \(line \d+\) in `UsrDemoV5App_ItemFormPageModule`.*extract one helper/.test(v5Blocks[0]),
+      () => v5Blocks);
+    check("repeated block (v5): a function that calls the block's function is a use of it, not a repeat",
+      () => !v5Blocks.some((t) => /readItemName/.test(t)), () => v5Blocks);
+    // The goldens of the earlier benchmark runs: their standard handler wrappers, request dispatch and module calls
+    // give neither finding.
+    const goldenNew = (dir, shared, created) => {
+      const mods = readModuleDir(dir);
+      const pages = Object.fromEntries(Object.keys(mods).filter((n) => n !== shared).map((n) => [n,
+        { schemaName: n.replace(/Module$/, ""), handlers: "[]", args: "(sdk, own, shared)", deps: JSON.stringify(["@creatio-devkit/common", n, shared]) }]));
+      return runFindings(pages, mods, created).filter((f) => [R.sharedExportReimplemented, R.repeatedBlockInModule].includes(f.rule));
+    };
+    for (const [dir, shared] of [["module-lint-v3", SHARED], ["module-lint-v4", V4SHARED], ["mbcontract-v4-recorded/modules", "UsrMbContractsV4App_SharedModule"]]) {
+      const found = goldenNew(dir, shared, new Set([shared]));
+      check(`shared export / repeated block: the ${dir} golden gives neither finding`, () => found.length === 0, () => found);
+    }
+    const dispatchModule = (name) => `define("${name}", ["@creatio-devkit/common"], function(sdk) {
+      function openItem(request) { return sdk.HandlerChainService.instance.process({ type: "crt.OpenPageRequest", schemaName: "UsrItemPage", modelInitConfigs: [{ action: "edit", recordId: request.recordId }], $context: request.$context, scopes: [...request.scopes] }); }
+      function saveRecord(request) { return sdk.HandlerChainService.instance.process({ type: "crt.SaveRecordRequest", preventCardClose: true, $context: request.$context, scopes: [...request.scopes] }); }
+      function reload(request) { return sdk.HandlerChainService.instance.process({ type: "crt.LoadDataRequest", dataSourceName: "PDS", config: { loadType: "reload" }, $context: request.$context, scopes: [...request.scopes] }); }
+      const onSaved = async (request, next) => { await reload(request); return next?.handle(request); };
+      const onOpened = async (request, next) => { await openItem(request); return next?.handle(request); };
+      return { openItem, saveRecord, reload, onSaved, onOpened };
+    });`;
+    const dispatch = runFindings({ a: { schemaName: "UsrA_Page", handlers: "[]", deps: '["UsrA_PageModule"]' } },
+      { UsrA_PageModule: dispatchModule("UsrA_PageModule"), UsrSharedModule: dispatchModule("UsrSharedModule") })
+      .filter((f) => [R.sharedExportReimplemented, R.repeatedBlockInModule].includes(f.rule));
+    check("shared export / repeated block: request dispatch and `next?.handle(request)` wrappers, also the same ones in a shared module, give neither finding",
+      () => dispatch.length === 0, () => dispatch);
+    // The threshold: a block is worth one helper from nine distinct steps on (calls, `new`, API keys, branches,
+    // returns, loops). The open-page request below has nine; without its `action` key it has eight.
+    const openPage = (name, schema, action = "action: \"edit\", ") => `function ${name}(request) { return sdk.HandlerChainService.instance.process({ type: "crt.OpenPageRequest", schemaName: "${schema}", modelInitConfigs: [{ ${action}recordId: request.recordId }], $context: request.$context, scopes: [...request.scopes] }); }`;
+    const blocksIn = (...fns) => runFindings({ a: { schemaName: "UsrA_Page", handlers: "[]", deps: '["UsrA_PageModule"]' } },
+      { UsrA_PageModule: `define("UsrA_PageModule", ["@creatio-devkit/common"], function(sdk) { ${fns.join(" ")} return {}; });` })
+      .filter((f) => f.rule === R.repeatedBlockInModule);
+    const stepCount = (src) => new Set(stepsOf(parseJsExpression(`(${src})`))).size;
+    const nine = blocksIn(openPage("openItem", "UsrItemPage"), openPage("openOrder", "UsrOrderPage"));
+    const eight = blocksIn(openPage("openItem", "UsrItemPage", ""), openPage("openOrder", "UsrOrderPage", ""));
+    check("repeated block: two functions that differ only in a literal are one block — at nine distinct steps it is reported, at eight it is not",
+      () => stepCount(openPage("a", "X")) === 9 && stepCount(openPage("a", "X", "")) === 8 && nine.length === 1 && eight.length === 0,
+      () => [stepCount(openPage("a", "X")), stepCount(openPage("a", "X", "")), nine, eight]);
   }
 
   const src = fs.readFileSync(new URL("../../skills/classic-to-freedom-migration/engine/quality.mjs", import.meta.url), "utf8");

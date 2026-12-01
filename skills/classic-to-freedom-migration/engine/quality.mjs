@@ -20,9 +20,9 @@
 // A page's logic lives in the client modules it imports (`<Prefix><Page>Module`, shared ones beside it), so the rules
 // that hold outside a page section run over those too: the read-back files each module's source (`built.modules`),
 // and a page carries the findings of every module it imports, directly or through another module.
-import { parseJsExpression, parseDefineModule, staticPropKey, childNodesOf, isFnNode, isFunction, lineOf, walkAstBounded } from "./engine.mjs";
+import { parseJsExpression, parseDefineModule, staticPropKey, childNodesOf, isFnNode, isFunction, lineOf, endLineOf, walkAstBounded } from "./engine.mjs";
 import { GUID_RE, bundleDeps } from "./conventions.mjs";
-import { nearCopies, literalConstantsOf } from "./nearcopy.mjs";
+import { nearCopies, literalConstantsOf, reimplementedExports, repeatedBlocks } from "./nearcopy.mjs";
 
 export const QUALITY_RULES = Object.freeze({
   functionTooLong: "function-too-long",
@@ -42,6 +42,8 @@ export const QUALITY_RULES = Object.freeze({
   sharedValueInTwoModules: "shared-value-in-two-modules",
   unusedModuleExport: "unused-module-export",
   wrappedCallInlined: "wrapped-call-inlined",
+  sharedExportReimplemented: "shared-export-reimplemented",
+  repeatedBlockInModule: "repeated-block-in-module",
   handlerWithoutNext: "handler-without-next",
   pagedReadLoop: "paged-read-loop",
   uncheckedWriteResult: "unchecked-write-result",
@@ -90,11 +92,14 @@ export const QUALITY_ROW_RULES = Object.freeze([
   { rule: QUALITY_RULES.sharedValueInTwoModules, label: "no record id or constant value declared in two modules, also under another name — a value the pages share lives in one module" },
   { rule: QUALITY_RULES.unusedModuleExport, label: "no export of a module the run built (a page's own module, or one a build task recorded as `Module created`) that no page or module uses" },
   { rule: QUALITY_RULES.wrappedCallInlined, label: "no call written out where a module export already wraps it" },
+  { rule: QUALITY_RULES.sharedExportReimplemented, label: "no module function that does what an export of a shared module does, also with other names, values or order — call the export" },
+  { rule: QUALITY_RULES.repeatedBlockInModule, label: "no block written out in two or more functions of one module with other values — one helper takes the values" },
 ]);
 
 // The rules that read the run's module bodies (`built.modules`); without them these rows say nothing was checked.
 export const MODULE_BODY_RULES = Object.freeze([QUALITY_RULES.duplicateAcrossModules, QUALITY_RULES.sharedValueInTwoModules,
-  QUALITY_RULES.unusedModuleExport, QUALITY_RULES.wrappedCallInlined]);
+  QUALITY_RULES.unusedModuleExport, QUALITY_RULES.wrappedCallInlined, QUALITY_RULES.sharedExportReimplemented,
+  QUALITY_RULES.repeatedBlockInModule]);
 
 // A named helper smaller than this many AST nodes (`v => v`) is not worth moving to a module, so copies of it are
 // not reported.
@@ -1175,13 +1180,19 @@ function lintRunModules(byPage, pages, modules, wholeRun, external = new Set(), 
     return byPage.modules.get(key);
   };
   const report = (moduleName, rule, line, text) => recordOf(moduleName).findings.push(finding(rule, `module ${moduleName}`, line, text));
+  // Where a copy was already reported, so a function is not reported again as doing what the same export does.
+  const copiedAt = [];
+  const reportCopy = (moduleName, rule, line, text) => { copiedAt.push({ module: moduleName, line }); report(moduleName, rule, line, text); };
   // By name, so which of two copies is the original does not depend on the order the caller listed the modules in.
   const parsed = Object.entries(modules).filter(([, src]) => typeof src === "string")
     .sort(([a], [b]) => a.localeCompare(b)).map(([name, src]) => moduleFacts(name, src));
   for (const m of parsed.filter((x) => x.error)) recordOf(m.name).unreadable.push(`module \`${m.name}\``);
   const read = parsed.filter((m) => !m.error);
-  reportModuleCopies(read, byPage, report);
-  reportNearCopies(read, report);
+  reportModuleCopies(read, byPage, reportCopy);
+  reportNearCopies(read, reportCopy);
+  const own = ownModulesOf(pages, keys, read, wholeRun);
+  reportReimplementedExports(read, own, copiedAt, report);
+  reportRepeatedBlocks(read, report);
   reportSharedValues(read, report);
   const importers = importerFacts(pages, byPage, bindings, read);
   // Judged only where every user is a run page or a run module: a run page's own `<PageSchema>Module`, and a module a
@@ -1192,7 +1203,7 @@ function lintRunModules(byPage, pages, modules, wholeRun, external = new Set(), 
     const own = new Set(keys.map((k) => pageSchemaOf(pages[k])).filter(Boolean).map((s) => s + "Module"));
     reportUnusedExports(read.filter((m) => (own.has(m.name) || created.has(m.name)) && !external.has(m.name)), importers, report);
   }
-  reportInlinedWrappers(read, importers, report, ownModulesOf(pages, keys, read, wholeRun), byPage);
+  reportInlinedWrappers(read, importers, report, own, byPage);
 }
 
 // The page a module's findings belong to: the page whose own module it is, else the first page importing it.
@@ -1280,7 +1291,7 @@ function moduleFacts(name, src) {
   if (facts.truncated) return { name, error: "the body is too large or too deeply nested to read" };
   const functions = [];
   collectNamedFunctions(mod.factory.body, functions);
-  return { name, factory: mod.factory, argOf: argBindings(mod.factory.params, mod.deps), functions, ...facts,
+  return { name, factory: mod.factory, deps: mod.deps || [], argOf: argBindings(mod.factory.params, mod.deps), functions, ...facts,
     exports: exportedNames(mod.returned, functions) };
 }
 
@@ -1386,6 +1397,50 @@ function reportNearCopies(read, report) {
       : linesOfFunctionAt(copy) + " repeat " + linesOfFunctionAt(original);
     report(copy.module, QUALITY_RULES.duplicateAcrossModules, copy.from,
       `${what} with other values — keep one function in the shared module that takes those values as parameters, and call it from both`);
+  }
+}
+
+// A module function that does what an export of a shared module does (nearcopy.mjs): a module is shared when it is no
+// page's own module, or another module imports it. A copy the near-copy check already reported is not reported again.
+function reportReimplementedExports(read, own, copiedAt, report) {
+  const importedByModule = new Set(read.flatMap((m) => m.deps));
+  const isShared = (name) => !own.has(name) || importedByModule.has(name);
+  const byName = new Map(read.map((m) => [m.name, m]));
+  const functionsOf = (m) => m.functions.map((f) => ({ name: f.name, fn: f.fn, line: f.line, end: endLineOf(f.fn) }));
+  const modules = read.map((m) => ({ name: m.name, functions: functionsOf(m), exports: m.exports }));
+  for (const { copy, original } of reimplementedExports(modules, isShared)) {
+    const end = modules.find((m) => m.name === copy.module).functions.find((f) => f.line === copy.line)?.end ?? copy.line;
+    if (copiedAt.some((c) => c.module === copy.module && c.line >= copy.line && c.line <= end)) continue;
+    const how = importsModule(byName, copy.module, original.module) ? "call it" : `import ${codeName(original.module)} and call it`;
+    report(copy.module, QUALITY_RULES.sharedExportReimplemented, copy.line,
+      `${codeName(copy.fnName)} of ${codeName(copy.module)} (line ${copy.line}) does what ${codeName(original.module + "." + original.name)}`
+      + ` (line ${original.line}) does — ${how} instead of writing it again`);
+  }
+}
+
+// Whether module `from` imports module `to`, directly or through another module of the run.
+function importsModule(byName, from, to) {
+  const seen = new Set();
+  const queue = [...(byName.get(from)?.deps || [])];
+  while (queue.length) {
+    const name = queue.shift();
+    if (name === to) return true;
+    if (seen.has(name)) continue;
+    seen.add(name);
+    queue.push(...(byName.get(name)?.deps || []));
+  }
+  return false;
+}
+
+// One block written out in two or more functions of one module with other values (nearcopy.mjs): one finding per
+// group, on its first function.
+function reportRepeatedBlocks(read, report) {
+  for (const m of read) {
+    for (const group of repeatedBlocks(m.functions)) {
+      const list = group.map((g) => `${codeName(g.fnName)} (line ${g.line})`).join(", ");
+      report(m.name, QUALITY_RULES.repeatedBlockInModule, group[0].line,
+        `${list} in ${codeName(m.name)} each write out the same block with other values — extract one helper that takes those values as parameters and call it from each`);
+    }
   }
 }
 
