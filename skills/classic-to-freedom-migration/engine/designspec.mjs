@@ -26,7 +26,7 @@ import { featureVerifyType, featureVerifyExtraTypes, analogsOf, knownCardActions
   STANDARD_COMPONENTS_GUIDANCE_ID, ATTACHMENTS_DATA_SOURCE, FEATURE_ATTACHMENTS, featureGuidanceId, widgetGuidanceId } from "./mapping-table.mjs"; // the feature -> crt.* gate types, from the ONE shared table, and a feature's OTHER required halves
 import { LIST_GRID, LIST_FILTER_TYPE, SECRET_TYPE_LABELS, FEATURE_UNAVAILABLE, withheldFeatureId, withheldIds, ENTITY_RULES_DELIVERABLE,
   LIST_DECISION_KIND, inheritedActionItem } from "./mapper.mjs"; // the grid + filter control the ChangeSet targets — the gate must require the same
-import { conventionsPlanLines, bundleCustomNames, foreignNames, prefixesOf, NAME_KINDS, moduleAliases, handlerEntriesByRequest, moduleShape, MODULE_SCHEMA_NAME } from "./conventions.mjs";
+import { conventionsPlanLines, isObj, bundleCustomNames, foreignNames, prefixesOf, NAME_KINDS, moduleAliases, handlerEntriesByRequest, moduleShape, MODULE_SCHEMA_NAME } from "./conventions.mjs";
 import { QUALITY_ROW_RULES, QUALITY_RULES, DEFAULT_QUALITY_THRESHOLDS, MODULE_BODY_RULES, runQualityOf, qualityRunKey, runModuleLint } from "./quality.mjs";
 import { render as renderDiagnosticsBlock, normalize as normalizeDiagnostics } from "./diagnostics.mjs"; // the `### Run diagnostics` block, one format for chat, worklog and plan
 import { PLAN_QUESTION_KINDS, SECTION_RECORD_CHOICES } from "./plan-questions.mjs";
@@ -3482,11 +3482,11 @@ function externalModulesOf(opts) {
 // What a page's imported modules owe the code rows: a module the read-back did not file cannot be measured.
 const MODULE_READ_HINT = "`get-page` each one and copy its `.clio-pages/<Module>/body.js` to `reads/modules/<Module>.js`, then re-run"
   + " — a module that is existing project code, not written by this run, goes in `projectConventions.helperModules` instead";
-const moduleList = (names) => names.map((n) => "`" + esc(n) + "`").join(", ");
+const codeList = (names) => names.map((n) => "`" + esc(String(n)) + "`").join(", ");
 // What a page's imported modules leave unmeasured: one not filed, or one filed that does not parse. Null when neither.
 function moduleGapText(run) {
   const parts = [];
-  if (run?.unreadModules?.length) parts.push(`imports ${moduleList(run.unreadModules)}, whose source the read-back did not file — ${MODULE_READ_HINT}`);
+  if (run?.unreadModules?.length) parts.push(`imports ${codeList(run.unreadModules)}, whose source the read-back did not file — ${MODULE_READ_HINT}`);
   if (run?.unparsedModules?.length) {
     parts.push(`${run.unparsedModules.map((n) => "`reads/modules/" + esc(n) + ".js`").join(", ")} does not parse, so that module and the`
       + " modules it imports were not measured — re-copy the module's `.clio-pages/<Module>/body.js` whole, then re-run");
@@ -5547,11 +5547,11 @@ function gridNamedAfter(ops, n) {
   return found.length ? { grid: found[0] } : {};
 }
 const ambiguousGrids = (w) => esc(String(w.n)) + " (" + w.ambiguous.map((g) => esc(g)).join(", ") + ")";
-// The grid of a Classic detail: the grid a build task recorded for it (`Grid for <Detail>: <Grid>`, carried as
-// `vk.builtGrids`), else the grid named after the detail. A recorded name no grid on the page carries falls back to
-// the Classic name, and the text says so.
-function gridForDetail(ctx, vk, n) {
-  const recorded = vk.builtGrids?.[n];
+// The grid of a Classic detail: the grid a build task recorded for it (`Grid for <Detail>: <Grid>`, the page's
+// records on `ctx.builtGrids`), else the grid named after the detail. A recorded name no grid on the page carries
+// falls back to the Classic name, and the text says so.
+function gridForDetail(ctx, n) {
+  const recorded = ctx.builtGrids?.get(n);
   if (recorded) {
     const grid = ctx.ops.find((o) => o.name === recorded && GRID_TYPE.test(o.type || ""));
     if (grid) return { grid, recorded };
@@ -5573,7 +5573,7 @@ function resolveDetailGridVk(vk, ctx, what, gapOf) {
   const unverified = [];
   let byRecord = 0;
   for (const l of lists) {
-    const found = gridForDetail(ctx, vk, l.name);
+    const found = gridForDetail(ctx, l.name);
     const gap = found.grid ? gapOf(found.grid, l, ctx) : null;
     if (found.recorded) byRecord++;
     if (found.ambiguous) unverified.push(`more than one grid is named after ${ambiguousGrids({ n: l.name, ambiguous: found.ambiguous })}`);
@@ -5817,15 +5817,13 @@ function moduleFunctionVerdict(sym, [, module, fn], ctx, code) {
   return { ok: false, text: `no handler calls \`${esc(sym)}\` or \`${esc(alias)}.${esc(fn)}\`${unfiled}` };
 }
 // ===== ports that are page configuration, not handler code: a validator, a converter, a dashboard widget ======
-const isPlainObject = (v) => !!v && typeof v === "object" && !Array.isArray(v);
-const codeList = (names) => names.map((n) => "`" + esc(String(n)) + "`").join(", ");
 // The view-model attributes of a built page by name: get-page's merged `viewModelConfig.attributes`, and the ones a
 // `viewModelConfigDiff` merges in (`path: ["attributes"]`, or `values.attributes` at the root).
 function pageAttributes(entry) {
   const out = new Map();
   const add = (attrs) => {
-    if (!isPlainObject(attrs)) return;
-    for (const [k, v] of Object.entries(attrs)) if (isPlainObject(v)) out.set(k, { ...out.get(k), ...v });
+    if (!isObj(attrs)) return;
+    for (const [k, v] of Object.entries(attrs)) if (isObj(v)) out.set(k, { ...out.get(k), ...v });
   };
   add(entry?.viewModelConfig?.attributes);
   for (const op of Array.isArray(entry?.viewModelConfigDiff) ? entry.viewModelConfigDiff : []) {
@@ -5834,15 +5832,28 @@ function pageAttributes(entry) {
   }
   return out;
 }
+// What the configuration ports read off one built page, built once and kept on the page's verify ctx: the entry, its
+// attributes, its view config as JSON (for converter bindings), and its components with each one's children.
+function configView(ctx) {
+  if (ctx._configView) return ctx._configView;
+  const entry = entryObject(ctx.page);
+  const components = viewComponents(entry?.viewConfig ?? null);
+  const children = new Map();
+  for (const c of components) {
+    if (!children.has(c.parent)) children.set(c.parent, []);
+    children.get(c.parent).push(c);
+  }
+  ctx._configView = { entry, attributes: pageAttributes(entry), viewJson: JSON.stringify(entry?.viewConfig ?? null), components, children };
+  return ctx._configView;
+}
 // The attributes that carry validator `sym`: an entry of their `validators` whose `type` is the name.
-const validatedAttributes = (entry, sym) => [...pageAttributes(entry)]
-  .filter(([, a]) => isPlainObject(a.validators) && Object.values(a.validators).some((v) => v?.type === sym)).map(([k]) => k);
+const validatedAttributes = (view, sym) => [...view.attributes]
+  .filter(([, a]) => isObj(a.validators) && Object.values(a.validators).some((v) => v?.type === sym)).map(([k]) => k);
 // The attributes converter `sym` is applied to: a view-config binding `"$Attribute | sym"`, after other converters
 // of the same chain too, with or without a `: parameter`.
-function convertedAttributes(entry, sym) {
-  const json = JSON.stringify(entry?.viewConfig ?? null);
+function convertedAttributes(view, sym) {
   const re = new RegExp(String.raw`"\$([\w.]+)[^"]*?\|\s*${reEsc(sym)}(?![\w.$])`, "g");
-  return [...new Set([...json.matchAll(re)].map((m) => m[1]))];
+  return [...new Set([...view.viewJson.matchAll(re)].map((m) => m[1]))];
 }
 const CONFIG_PORTS = [
   { kind: "validator", section: "validators", boundTo: validatedAttributes, unbound: "no view-model attribute lists it under `validators`" },
@@ -5851,10 +5862,10 @@ const CONFIG_PORTS = [
 // A validator or converter the page declares in its `validators` / `converters` section and binds to an attribute:
 // `{ ok, text }`, `{ ok: false, missing: true, text }` when only one half is on the page, null when neither is.
 function configPortVerdict(sym, ctx) {
-  const entry = entryObject(ctx.page);
+  const view = configView(ctx);
   for (const p of CONFIG_PORTS) {
     const declared = ctx.customNames?.[p.kind]?.has(sym) === true;
-    const attrs = p.boundTo(entry, sym);
+    const attrs = p.boundTo(view, sym);
     const name = `${p.kind} \`${esc(sym)}\``;
     if (declared && attrs.length) return { ok: true, text: `the page declares ${name} and binds it to ${codeList(attrs)}` };
     if (declared) return { ok: false, missing: true, text: `the page declares ${name}, but ${p.unbound}` };
@@ -5870,21 +5881,28 @@ const nodeType = (n) => String(n?.type ?? n?.values?.type ?? "");
 // Array children only, as `walkViewConfig` reads them: a name inside a widget's config is not a component.
 function viewComponents(node, parent = null, out = []) {
   if (Array.isArray(node)) { for (const n of node) viewComponents(n, parent, out); return out; }
-  if (!isPlainObject(node)) return out;
+  if (!isObj(node)) return out;
   const named = node.name == null ? null : String(node.name);
   if (named) out.push({ node, name: named, parent: node.parentName ?? parent });
   for (const v of Object.values(node)) if (Array.isArray(v)) viewComponents(v, named ?? parent, out);
   return out;
 }
-function widgetsUnder(all, root) {
+// The widgets a component is or holds, walked down its children; a name seen twice is walked once.
+function widgetsUnder(view, root) {
   if (WIDGET_TYPE.test(nodeType(root.node))) return [root];
-  const inside = new Set([root.name]);
-  let grew = true;
-  while (grew) {
-    grew = false;
-    for (const c of all) if (!inside.has(c.name) && inside.has(c.parent)) { inside.add(c.name); grew = true; }
+  const out = [];
+  const seen = new Set([root.name]);
+  // Children pushed last-first, so the walk takes them in page order.
+  const childrenOf = (name) => [...(view.children.get(name) || [])].reverse();
+  const stack = childrenOf(root.name);
+  while (stack.length) {
+    const c = stack.pop();
+    if (seen.has(c.name)) continue;
+    seen.add(c.name);
+    if (WIDGET_TYPE.test(nodeType(c.node))) out.push(c);
+    stack.push(...childrenOf(c.name));
   }
-  return all.filter((c) => c.name !== root.name && inside.has(c.name) && WIDGET_TYPE.test(nodeType(c.node)));
+  return out;
 }
 // The entities a widget reads: a `schemaName` / `entitySchemaName` in its config (an indicator, a chart series, a
 // pivot), the object of an aggregation variable of a calculated indicator, or, for a list widget bound to
@@ -5892,7 +5910,7 @@ function widgetsUnder(all, root) {
 const SOURCE_KEYS = new Set(["schemaName", "entitySchemaName"]);
 function configSources(v, out) {
   if (Array.isArray(v)) { for (const x of v) configSources(x, out); return out; }
-  if (!isPlainObject(v)) return out;
+  if (!isObj(v)) return out;
   for (const [k, x] of Object.entries(v)) {
     if (SOURCE_KEYS.has(k) && typeof x === "string" && x) out.add(x);
     else if (k === "value" && typeof x === "string" && /AggregationVariableConfig$/.test(String(v.typeName))) out.add(x);
@@ -5900,11 +5918,11 @@ function configSources(v, out) {
   }
   return out;
 }
-function widgetSources(widget, entry) {
+function widgetSources(widget, view) {
   const out = configSources({ ...widget.values, ...widget }, new Set());
   const attr = typeof widget.items === "string" ? widget.items.replace(/^\$/, "") : null;
-  const ds = attr && pageAttributes(entry).get(attr)?.modelConfig?.path;
-  const entity = ds && entry?.modelConfig?.dataSources?.[ds]?.config?.entitySchemaName;
+  const ds = attr && view.attributes.get(attr)?.modelConfig?.path;
+  const entity = ds && view.entry?.modelConfig?.dataSources?.[ds]?.config?.entitySchemaName;
   if (entity) out.add(entity);
   return [...out];
 }
@@ -5912,14 +5930,13 @@ function widgetSources(widget, entry) {
 // widgets, and every one of them reads a data source; `{ ok: false, missing: true }` when the element holds no widget
 // or a widget reads no data; null when no element carries the name.
 function widgetPortVerdict(sym, ctx) {
-  const entry = entryObject(ctx.page);
-  const all = ctx._viewComponents ?? (ctx._viewComponents = viewComponents(entry?.viewConfig ?? null));
-  const root = all.find((c) => c.name === sym);
+  const view = configView(ctx);
+  const root = view.components.find((c) => c.name === sym);
   if (!root) return null;
-  const widgets = widgetsUnder(all, root);
+  const widgets = widgetsUnder(view, root);
   const el = `\`${esc(sym)}\``;
   if (!widgets.length) return { ok: false, missing: true, text: `${el} is a \`${esc(nodeType(root.node) || "component")}\` that holds no widget` };
-  const read = widgets.map((w) => ({ name: w.name, type: nodeType(w.node), sources: widgetSources(w.node, entry) }));
+  const read = widgets.map((w) => ({ name: w.name, type: nodeType(w.node), sources: widgetSources(w.node, view) }));
   const blind = read.filter((w) => !w.sources.length);
   if (blind.length) return { ok: false, missing: true, text: `${codeList(blind.map((w) => w.name))} in ${el} read${blind.length > 1 ? "" : "s"} no data source` };
   const shown = read.map((w) => `\`${esc(w.name)}\` (${esc(w.type)} on ${codeList(w.sources)})`).join(", ");
@@ -5968,7 +5985,7 @@ function portedAsMatch(vk, ctx, code) {
   const syms = vk.portedAs || [];
   if (!syms.length) return null;
   const verdicts = syms.map((s) => portedSymbolVerdict(s, ctx, code, vk));
-  const label = syms.map((s) => `\`${esc(s)}\``).join(", ");
+  const label = codeList(syms);
   if (verdicts.every((v) => v.ok)) return { verdict: ["✅ Done", `ported as ${label}: ${verdicts.map((v) => v.text).join("; ")}`, "ok"] };
   const why = verdicts.filter((v) => !v.ok).map((v) => v.text).join("; ");
   if (verdicts.some((v) => v.missing)) return { failed: ["❌ MISSING", `\`Ported as\` names ${label}, which is short on the built page: ${why} — build what is short`, "missing"] };
@@ -6640,10 +6657,11 @@ function moduleSourcesOf(root) {
   return MODULE_SOURCES.get(root);
 }
 // `createdPackage` is the run's, not a page's: every page and add-on is compared against the package create-app made.
-function verifyCtxFactory(root, reconcileMode = null, createdPackage = null) {
+// `builtGrids` is the run's `Grid for <Detail>: <Grid>` records by page; each page's ctx carries its own.
+function verifyCtxFactory(root, reconcileMode = null, createdPackage = null, builtGrids = null) {
   const cache = new Map();
   return (pageKey) => {
-    if (!cache.has(pageKey)) cache.set(pageKey, { ...verifyCtx(root, pageKey, reconcileMode), createdPackage });
+    if (!cache.has(pageKey)) cache.set(pageKey, { ...verifyCtx(root, pageKey, reconcileMode), createdPackage, builtGrids: builtGrids?.get(pageKey) || null });
     return cache.get(pageKey);
   };
 }
@@ -6871,13 +6889,6 @@ function withPortedAs(r, page, portedAs) {
   const syms = r.vk?.type === "handler" ? portedAs?.get(verifyRowKey(page, r.label)) : null;
   return syms?.length ? { ...r, vk: { ...r.vk, portedAs: syms } } : r;
 }
-// The grids build tasks recorded for Classic details (`Grid for <Detail>: <Grid>`, by page) reach the rows that find
-// a related list's grid by name.
-const GRID_ROW_TYPES = new Set(["rowtoolbar", "rowlinks", "listsort"]);
-function withBuiltGrids(r, page, builtGrids) {
-  const byDetail = GRID_ROW_TYPES.has(r.vk?.type) ? builtGrids?.get(page) : null;
-  return byDetail?.size ? { ...r, vk: { ...r.vk, builtGrids: Object.fromEntries(byDetail) } } : r;
-}
 // DECISION PREMISES (see `premisesOf`). Each question that told the user a fact about the Classic page is held to a
 // judge's ruling on that fact, read against the Classic source the entry cites. The rows are the run's, not a page's:
 // no build task owns them, so they are checked here and never cut into the task folder.
@@ -6908,7 +6919,7 @@ const tallyOf = (r, planTally, premiseTally) => (isPremiseRow(r) ? premiseTally 
 const closedByTaskDecision = (r, page, decidedKeys) => !isPremiseRow(r) && !!decidedKeys?.has(verifyRowKey(page, r.label));
 export function renderVerify(result, opts = {}, built = {}, decidedKeys = null) {
   const root = entryObject(built) || {};
-  const ctxFor = verifyCtxFactory(root, opts.reconcileMode || null, opts.createdPackage || null);
+  const ctxFor = verifyCtxFactory(root, opts.reconcileMode || null, opts.createdPackage || null, opts.builtGrids || null);
   const tally = verifyTally();
   // `opts.scopePageKey` narrows the table AND the verdict to ONE page — the in-context single-unit gate's view
   // of the run, the same scoping `renderChecklist` already applies. The UNSCOPED sweep is the post-hoc gate and is
@@ -6939,7 +6950,7 @@ export function renderVerify(result, opts = {}, built = {}, decidedKeys = null) 
     // The row's OWN page (a whole-run task's rows carry it), else the group's page — same rule
     // `buildVerifyRow` applies inside.
     const rowPage = r0.pageKey || g.pageKey || "main";
-    const r = withBuiltGrids(withPortedAs(withPagePeers(r0, peers), rowPage, opts.portedAs), rowPage, opts.builtGrids);
+    const r = withPortedAs(withPagePeers(r0, peers), rowPage, opts.portedAs);
     // Registered whether or not the row is decided below: a decided row is still a PLAN row, so its
     // evidence id is one the run publishes, and an evidence record under it is not an orphan.
     const evidenceId = publishedRecordId(r);

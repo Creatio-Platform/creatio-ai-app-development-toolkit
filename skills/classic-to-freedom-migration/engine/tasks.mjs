@@ -1279,6 +1279,15 @@ export const notesMarker = (label) => new RegExp(String.raw`^[\s*>-]*${label} \(
 // `--verify` cannot read off the page; honoured beside a `Check on stand` line for the same row.
 export const CHECK_MARKER = notesMarker("Check on stand");
 export const VERIFIER_GAP_MARKER = notesMarker("Verifier gap");
+// Each `Verifier gap (row N)` line of a task: the row it names (null when the task has no row N), the gap text, and
+// the first `Check on stand (row N)` line for the same row (undefined when there is none). The repair rounds and the
+// result report read marked rows through this one reader.
+export function verifierGapLines(t) {
+  const gaps = notesMarkers(t.notes, VERIFIER_GAP_MARKER);
+  if (!gaps.size) return [];
+  const checks = notesMarkers(t.notes, CHECK_MARKER);
+  return [...gaps].map(([n, values]) => ({ n, row: (t.rows || [])[n - 1] || null, gap: values[0], check: checks.get(n)?.[0] }));
+}
 // Every value of one marker in `notes`, by row number, in file order.
 export function notesMarkers(notes, re) {
   const out = new Map();
@@ -3254,16 +3263,16 @@ function markedVerifierGaps(tasks) {
   const out = new Map();
   for (const t of tasks || []) {
     if (t.unread) continue;
-    const gaps = notesMarkers(t.notes, VERIFIER_GAP_MARKER);
-    if (!gaps.size) continue;
-    const checks = notesMarkers(t.notes, CHECK_MARKER);
-    for (const n of gaps.keys()) {
-      const row = t.rows?.[n - 1];
-      if (row && checks.has(n)) out.set(gapKey(rowPageOf(t, row), row.label), { task: t, check: checks.get(n).at(-1) });
+    for (const { row, check } of verifierGapLines(t)) {
+      const key = row && check !== undefined ? gapKey(rowPageOf(t, row), row.label) : null;
+      if (key && !out.has(key)) out.set(key, { task: t, check });
     }
   }
   return out;
 }
+// The marker holds only on a ⚠ row the engine checks: an unconfirmed machine row, never a ❌ MISSING one and never a
+// record only a judge closes.
+const isUnconfirmedMachineRow = (v) => v?.outcome === "unverified" && v.owner !== "verifier" && !v.unjudgedRecord;
 // The open rows of each page with the decision-settled rows (`boundaries`), the rows unchanged since the round that
 // closed them (`disputed` / `stalled`) and the ⚠ rows a person checks (`personChecks`) taken out; what is left is
 // `gated`, the rows a round may be opened for.
@@ -3283,9 +3292,9 @@ function holdBackRows(tasks, existing, residual, verifyPages, samples) {
       const hit = settled.get(key);
       if (hit) { boundaries.push({ pageKey, row, task: hit.task, reason: hit.row.outcomeReason }); continue; }
       const seen = verifiedRows.get(coverKey(row.deliverable));
-      const gap = seen?.outcome === "unverified" && !seen.unjudgedRecord ? marked.get(gapKey(pageKey, row.deliverable)) : null;
+      const gap = isUnconfirmedMachineRow(seen) ? marked.get(gapKey(pageKey, row.deliverable)) : null;
       if (gap) { personChecks.push({ pageKey, row, task: gap.task, check: gap.check }); continue; }
-      const same = unchangedSinceLastRound(last, key, row, verifiedRows.get(coverKey(row.deliverable)), files, pageMovedSince);
+      const same = unchangedSinceLastRound(last, key, row, seen, files, pageMovedSince);
       if (same) { (same.hold === "disputed" ? disputed : stalled).push({ pageKey, row, task: same.task }); continue; }
       keep.push(row);
     }
@@ -4774,22 +4783,19 @@ const GRID_FOR_MARKER = /^[\s*>-]*Grid for[\s*]+`?([A-Za-z_$][\w$]*)`?[\s*]*:[\s
 // Every `Grid for` record of the folder: page key -> Classic detail -> built grid. The LATEST record for a detail is
 // the one read: the last line in a task, and a later repair round's over an earlier task's.
 export function builtGridNames(set) {
-  const out = new Map();
-  const round = new Map();
+  const found = new Map();
   for (const t of set?.tasks || []) {
     if (t.unread || !t.pageKey) continue;
-    const r = Number(t.repairRound) || 0;
+    const round = Number(t.repairRound) || 0;
+    if (!found.has(t.pageKey)) found.set(t.pageKey, new Map());
+    const page = found.get(t.pageKey);
     for (const line of String(t.notes || "").split(/\r?\n/)) {
       const m = GRID_FOR_MARKER.exec(line);
-      if (!m) continue;
-      const key = `${t.pageKey} ${m[1]}`;
-      if (round.has(key) && round.get(key) > r) continue;
-      round.set(key, r);
-      if (!out.has(t.pageKey)) out.set(t.pageKey, new Map());
-      out.get(t.pageKey).set(m[1], m[2]);
+      if (m && !(page.get(m[1])?.round > round)) page.set(m[1], { grid: m[2], round });
     }
   }
-  return out;
+  return new Map([...found].filter(([, page]) => page.size)
+    .map(([pageKey, page]) => [pageKey, new Map([...page].map(([detail, rec]) => [detail, rec.grid]))]));
 }
 // `Module created: <Module>` — a client module the task created (its schema did not exist before the task). Not tied
 // to a row: one line per module, the schema name as a code span or a bare word.

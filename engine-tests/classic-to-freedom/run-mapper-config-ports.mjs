@@ -116,23 +116,25 @@ export function runConfigPortChecks({ check, verifyCtx, resolveVk }) {
     () => st(fromDiff) === "✅ Done" && /`OpenOrdersIndicator` \(crt\.IndicatorWidget on `Order`\)/.test(ev(fromDiff)), () => fromDiff);
 
   // AC-3: the grid a build task recorded for a Classic detail.
-  const gridPage = (items) => verifyCtx({ pages: { main: { parentSchemaName: "FormPageTemplate", entitySchemaName: "Account", viewConfig: { items } } } }, "main");
-  const toolbar = (builtGrids) => ({ type: "rowtoolbar", n: 1, lists: [{ name: "AccountOrdersDetailV2", drop: ["crt.CopyRecordRequest"] }], ...(builtGrids ? { builtGrids } : {}) });
-  const renamed = gridPage([{ type: "crt.DataGrid", name: "OrdersGrid", rowToolbarItems: [] }]);
-  const without = resolveVk(toolbar(null), renamed);
-  const withRecord = resolveVk(toolbar({ AccountOrdersDetailV2: "OrdersGrid" }), renamed);
+  // The page's `Grid for` records ride on its verify ctx, as `renderVerify` puts them there.
+  const gridPage = (items, grid = null) => ({ ...verifyCtx({ pages: { main: { parentSchemaName: "FormPageTemplate", entitySchemaName: "Account", viewConfig: { items } } } }, "main"),
+    builtGrids: grid ? new Map([["AccountOrdersDetailV2", grid]]) : null });
+  const toolbar = { type: "rowtoolbar", n: 1, lists: [{ name: "AccountOrdersDetailV2", drop: ["crt.CopyRecordRequest"] }] };
+  const renamedItems = [{ type: "crt.DataGrid", name: "OrdersGrid", rowToolbarItems: [] }];
+  const without = resolveVk(toolbar, gridPage(renamedItems));
+  const withRecord = resolveVk(toolbar, gridPage(renamedItems, "OrdersGrid"));
   check("grid record: a grid renamed from the Classic detail is not found by the Classic name alone (⚠), and is found by the recorded name (✅), the text saying so",
     () => st(without) === "⚠ verify" && /Grid for <Detail>: <Grid>/.test(ev(without))
       && st(withRecord) === "✅ Done" && /recorded \(1 of 1\)/.test(ev(withRecord)),
     () => [without, withRecord]);
-  const stale = resolveVk(toolbar({ AccountOrdersDetailV2: "GoneGrid" }), gridPage([{ type: "crt.DataGrid", name: "AccountOrdersDetailV2", rowToolbarItems: [] }]));
-  const staleNone = resolveVk(toolbar({ AccountOrdersDetailV2: "GoneGrid" }), renamed);
+  const stale = resolveVk(toolbar, gridPage([{ type: "crt.DataGrid", name: "AccountOrdersDetailV2", rowToolbarItems: [] }], "GoneGrid"));
+  const staleNone = resolveVk(toolbar, gridPage(renamedItems, "GoneGrid"));
   check("grid record: a recorded name no grid carries falls back to the Classic name — ✅ when the Classic-named grid is there, ⚠ naming both names when neither is",
     () => st(stale) === "✅ Done" && st(staleNone) === "⚠ verify" && /no grid named `GoneGrid` \(the grid recorded for AccountOrdersDetailV2\) and no grid named after AccountOrdersDetailV2/.test(ev(staleNone)),
     () => [stale, staleNone]);
-  const wrongSetting = resolveVk(toolbar({ AccountOrdersDetailV2: "OrdersGrid" }), gridPage([{ type: "crt.DataGrid", name: "OrdersGrid" }]));
-  const links = resolveVk({ type: "rowlinks", n: 1, lists: [{ name: "AccountOrdersDetailV2" }], builtGrids: { AccountOrdersDetailV2: "OrdersGrid" } },
-    gridPage([{ type: "crt.DataGrid", name: "OrdersGrid", features: { cells: { disableLinks: true } } }]));
+  const wrongSetting = resolveVk(toolbar, gridPage([{ type: "crt.DataGrid", name: "OrdersGrid" }], "OrdersGrid"));
+  const links = resolveVk({ type: "rowlinks", n: 1, lists: [{ name: "AccountOrdersDetailV2" }] },
+    gridPage([{ type: "crt.DataGrid", name: "OrdersGrid", features: { cells: { disableLinks: true } } }], "OrdersGrid"));
   check("grid record: the recorded grid is still held to the Classic setting (no `rowToolbarItems` → ❌), and the row-link check finds it too",
     () => st(wrongSetting) === "❌ MISSING" && st(links) === "✅ Done", () => [wrongSetting, links]);
   const recs = builtGridNames({ tasks: [

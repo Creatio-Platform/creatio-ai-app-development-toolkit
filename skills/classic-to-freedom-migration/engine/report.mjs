@@ -29,7 +29,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { esc, planGaps, dataWritingPages, pageTitleOf, adjustmentsSection } from "./designspec.mjs";
 import { readDecisionLog, orchestratorDecisions, DECISION_HEADING, headingTitle, questionsAfterApproval, PLAN_QUESTION_BUILD_ONLY, approvedObjectWide, userAnswerIds } from "./directives.mjs";
-import { unreadableLedger, notBuiltOpenItems, CHECK_MARKER, VERIFIER_GAP_MARKER, assertedBoundaryRows, statusMark, ARTIFACT_REFS, notesMarker, notesMarkers, writesPage, readWorklogBrowserAnswer, browserAnswerOf,
+import { unreadableLedger, notBuiltOpenItems, CHECK_MARKER, verifierGapLines, assertedBoundaryRows, statusMark, ARTIFACT_REFS, notesMarker, notesMarkers, writesPage, readWorklogBrowserAnswer, browserAnswerOf,
   worklogFieldValues, addModeChecks, keptCounters, STAND_DATA_FIELD, STAND_DATA_MARKER,
   S_DONE, S_NOT_APPLICABLE, S_WONT_DO, S_POSTPONED, S_PARTIAL, S_IN_PROGRESS, S_TODO, S_BLOCKED, REFUSED_UNREADABLE,
   O_BUILT, O_NOT_BUILT, O_NOT_APPLICABLE, O_WONT_DO, O_POSTPONED } from "./tasks.mjs";
@@ -48,7 +48,6 @@ const labelKey = (s) => String(s || "").replaceAll("ˋ", "`").replace(/\s+/g, " 
 // that talk about a decision, trimmed — and when there is nothing to find, the report says the agent did not
 // state the question, which is itself the finding.
 export const DECISION_MARKER = notesMarker("Decision needed");
-export { CHECK_MARKER, VERIFIER_GAP_MARKER };
 // The FIRST line of each row: the report quotes one sentence per row.
 const markers = (notes, re) => new Map([...notesMarkers(notes, re)].map(([n, values]) => [n, values[0]]));
 // `Browser checks: N — <what each check answered>`, the line every page-writing task writes under `## Notes`. The
@@ -565,18 +564,14 @@ function verifierGapMarkers(tasks, vidx) {
   const honoured = new Map();
   const ignored = [];
   for (const t of tasks) {
-    const gapLines = markers(t.notes, VERIFIER_GAP_MARKER);
-    if (!gapLines.size) continue;
-    const checks = markers(t.notes, CHECK_MARKER);
-    for (const [n, gap] of gapLines) {
-      const row = (t.rows || [])[n - 1];
+    for (const { n, row, gap, check } of verifierGapLines(t)) {
       if (!row) { ignored.push({ task: t, n, why: "no such row" }); continue; }
       const key = taskRowKey(t, row);
       const v = vidx.byKey.get(key);
       if (v?.outcome === "missing") ignored.push({ task: t, n, why: "❌ MISSING row" });
       else if (!isUnconfirmedMachine(v)) ignored.push({ task: t, n, why: "not a ⚠ row the engine checks" });
-      else if (!checks.has(n)) ignored.push({ task: t, n, why: "no `Check on stand (row N)` line" });
-      else if (!honoured.has(key)) honoured.set(key, { gap, check: checks.get(n) });
+      else if (check === undefined) ignored.push({ task: t, n, why: "no `Check on stand (row N)` line" });
+      else if (!honoured.has(key)) honoured.set(key, { gap, check });
     }
   }
   return { honoured, ignored };
