@@ -270,7 +270,7 @@ function numericBindings(ast) {
   const bind = (pattern) => { for (const name of bindingNames(pattern)) declared.set(name, (declared.get(name) || 0) + 1); };
   walkAstBounded(ast, (n) => {
     if (n.type === "AssignmentExpression") for (const name of assignedNames(n.left)) reassigned.add(name);
-    if (isFunction(n)) { if (n.id) bind(n.id); n.params.forEach(bind); }
+    if (isFunction(n)) [n.id, ...n.params].filter(Boolean).forEach(bind);
     if (n.type === "CatchClause") bind(n.param);
     if (n.type !== "VariableDeclaration") return;
     for (const d of n.declarations) {
