@@ -103,7 +103,8 @@ function addPageDashboards(out, p, record) {
   const items = [];
   record.items.forEach((d, i) => {
     out.issues.push(...dashboardItemProblems(d).map((problem) => ({ key: `${key}#${i}`, problem })));
-    if (d && typeof d === "object" && !blank(String(d.id ?? ""))) items.push({ ...d, id: String(d.id).trim(), caption: dashboardLabel(d) });
+    // A card dashboard is always asked, so only what discovery reads is carried: its id, caption and rights.
+    if (d && typeof d === "object" && !blank(String(d.id ?? ""))) items.push({ id: String(d.id).trim(), caption: dashboardLabel(d), rights: d.rights });
   });
   if (!items.length) return;
   out.rows.push(...items.map((d) => ({ pageKey: p.pageKey, modules, id: d.id, caption: d.caption, rights: d.rights })));

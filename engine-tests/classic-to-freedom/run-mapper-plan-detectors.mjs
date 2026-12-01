@@ -11,6 +11,7 @@ import { parseSchema, mergeHierarchy } from "../../skills/classic-to-freedom-mig
 import { planSignalsOf, detectorQuestions, cardDashboardsOf }
   from "../../skills/classic-to-freedom-migration/engine/plan-detectors.mjs";
 import { planQuestionsOf, DETECTOR_PREFIXES } from "../../skills/classic-to-freedom-migration/engine/plan-questions.mjs";
+import { sharedDashboardQuestions } from "../../skills/classic-to-freedom-migration/engine/migrate.mjs";
 
 const USER = (q) => ({ decidedBy: "user", quote: q });
 
@@ -165,6 +166,19 @@ export function runPlanDetectorChecks({ check, runMigration, CLEAN_SEED, FULL_PL
     () => withMini.planQuestions.open.some((id) => id.startsWith("opener-refresh:mini")) && withMini.planQuestions.open.includes("opener-refresh:main"),
     () => withMini.planQuestions.open);
 
+  const TYPED = { ...manifest({ cardDashboards: { ...dashboards, "typed:UsrLicenceTypePage": { items: [{ id: "d3", caption: "Usage", rights: true }] } } }),
+    typedPages: [{ schema: "UsrLicenceTypePage", type: "Cloud" }],
+    typedPageSchemas: { UsrLicenceTypePage: { entity: "UsrLicence", seed: CLEAN_SEED,
+      schemas: [{ pkg: "UsrPkg", body: body.replace('define("UsrLicencePage"', 'define("UsrLicenceTypePage"') }] } } };
+  const typed = runMigration(TYPED);
+  check("plan detectors: a typed page's dashboards and facts reach the plan under its own page key",
+    () => typed.planQuestions.questions.find((x) => x.id === "dashboard-rights:d3")?.pages.join() === "typed:UsrLicenceTypePage"
+      && typed.planQuestions.open.includes("card-dashboards:typed:UsrLicenceTypePage") && typed.planQuestions.open.includes("copy-values:typed:UsrLicenceTypePage"),
+    () => [typed.planQuestions.open, typed.planQuestions.issues]);
+  check("plan detectors: a card dashboard recorded with `skip` is still asked who may see it",
+    () => cardDashboardsOf(pages, { cardDashboards: { main: { items: [{ id: "d9", caption: "X", rights: "Sales", skip: true }] } } })
+      .questions.some((x) => x.id === "dashboard-rights:d9"));
+
   // The numbering question names the counter only, and two raises of one id must agree.
   const [numbered] = detectorQuestions({ counters: [{ pageKey: "main", label: "Licence form page", targets: ["UsrLicenceLastNumber"] }] });
   check("plan detectors: the numbering question names the counter it was given, not the page's other writes",
@@ -180,6 +194,20 @@ export function runPlanDetectorChecks({ check, runMigration, CLEAN_SEED, FULL_PL
     () => sectionAndCard("Everyone in sales").planQuestions.issues.some((x) => x.key === "dashboard-rights:d2" && /one dashboard has one audience/.test(x.problem))
       && !sectionAndCard("Finance managers only").planQuestions.issues.some((x) => x.key === "dashboard-rights:d2"),
     () => sectionAndCard("Everyone in sales").planQuestions.issues);
+  const listAndCard = runMigration(manifest({ cardDashboards: dashboards,
+    signals: { ...FULL_SIGNALS, dashboards: { resolved: true, present: true, items: [{ id: "d1", caption: "Renewals", rights: false }] } } }));
+  const shared = listAndCard.planQuestions.questions.filter((x) => x.id === "dashboard-rights:d1");
+  check("plan detectors: a dashboard everyone sees, recorded on the list page and in a card, is one question in the card's wording with no audience gap",
+    () => shared.length === 1 && /no access rights of its own/.test(shared[0].question)
+      && !listAndCard.planQuestions.issues.some((x) => x.key === "dashboard-rights:d1"),
+    () => [shared, listAndCard.planQuestions.issues]);
+  const both = sharedDashboardQuestions(cardDashboardsOf(pages, { cardDashboards: dashboards }).questions, [{ id: "d1" }], ["list"]);
+  check("plan detectors: the card's rights question for a dashboard the list page shows too names the list page, and says the answer holds for both",
+    () => both.find((x) => x.id === "dashboard-rights:d1")?.pages.join() === "main,list"
+      && /the answer holds for both/.test(both.find((x) => x.id === "dashboard-rights:d1").question)
+      && both.find((x) => x.id === "dashboard-rights:d2")?.pages.join() === "main"
+      && both.find((x) => x.id === "card-dashboards:main")?.pages.join() === "main",
+    () => both);
 
   // The rerun classification: each decision the detectors move is raised by them, and the count after approval falls.
   const raised = new Set([...read.planQuestions.questions, ...wire.planQuestions.questions].map((x) => x.id.slice(0, x.id.indexOf(":") + 1)));

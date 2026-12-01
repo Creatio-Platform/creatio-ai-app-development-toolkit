@@ -3581,16 +3581,36 @@ function withInheritedActions(section, sectionSeed, seedEntries, bodyOf) {
 // whose Classic access rights limit who sees them, dashboards an earlier migration beside this one already decided,
 // and the existing section records a section-host run could re-point.
 // `earlierRuns` is undefined when no migration folder was read, and the manifest's recorded answers then stand.
-function derivedPlanQuestions(out, manifest, signals, pageKeys, earlierRuns, pages, cardQuestions) {
-  const dashboards = signals?.dashboards?.present ? signals.dashboards.items : [];
+// The run's plan questions: the manifest's entries, the questions the engine raises and the gaps found before any
+// question could be asked. Sets `out.cardDashboards` (the plan rows) on the way.
+function runPlanQuestions(out, manifest, specOpts, pageKeys, earlierRuns) {
+  const pages = detectorPages(pageTree(out), out);
+  const card = cardDashboardsOf(pages, manifest);
+  out.cardDashboards = card.rows;
+  const dashboards = specOpts.signals?.dashboards?.present ? specOpts.signals.dashboards.items : [];
   const dashboardPages = pageKeys.includes(LIST_PAGE_KEY) ? [LIST_PAGE_KEY] : [];
+  return planQuestionsOf({ entries: manifest.planQuestions, opts: specOpts,
+    derived: derivedPlanQuestions(out, manifest, { dashboards, dashboardPages, earlierRuns, pages },
+      sharedDashboardQuestions(card.questions, dashboards, dashboardPages)),
+    gaps: [...card.issues, ...dashboardAudienceIssues(dashboards, card.rows)] });
+}
+// A dashboard shown inside a card that the list page shows too is one rights question for both pages: the card's
+// question (it asks also for a dashboard everyone sees) names the list page as well.
+export function sharedDashboardQuestions(cardQuestions, dashboards, dashboardPages) {
+  const listed = new Set((dashboards || []).map((d) => String(d?.id ?? "").trim()).filter(Boolean));
+  if (!dashboardPages.length || !listed.size) return cardQuestions;
+  return cardQuestions.map((q) => (q.kind === "access-rights" && listed.has(q.id.slice(q.id.indexOf(":") + 1))
+    ? { ...q, pages: [...new Set([...q.pages, ...dashboardPages])], question: `${q.question} The list page shows the same dashboard; the answer holds for both.` }
+    : q));
+}
+function derivedPlanQuestions(out, manifest, { dashboards, dashboardPages, earlierRuns, pages }, cardQuestions) {
   const earlier = earlierRuns === undefined ? unreadEarlierRunQuestions(manifest.planQuestions, dashboardPages)
     : earlierRunQuestions(dashboards, earlierRuns, dashboardPages);
   const writing = dataWritingPages(out);
   const counters = counterPages(writing).map((p) => ({ pageKey: p.pageKey, label: p.label, targets: counterTargets(p) }));
   const detected = detectorQuestions({ pages, counters, reused: subPageNodes(out).filter(isReusedChild),
     directives: out.directives, targetPackage: manifest.targetPackage });
-  return [...writing.map(dataOnOpenQuestion), ...dashboardRightsQuestions(dashboards, dashboardPages), ...cardQuestions, ...earlier,
+  return [...writing.map(dataOnOpenQuestion), ...cardQuestions, ...dashboardRightsQuestions(dashboards, dashboardPages), ...earlier,
     ...detected, ...sectionRecordQuestions(manifest)];
 }
 
@@ -3963,12 +3983,7 @@ export function runMigration(manifest, opts = {}) {
     out.noDeliverableIssues = noDeliverableIssues(manifest.decisionsWithoutDeliverable, specOpts);
     const pageKeys = publishedPageKeys(planGroups);
     out.provenanceIssues = provenanceIssues(decisionRecords, pageKeys);
-    const pages = detectorPages(pageTree(out), out);
-    const card = cardDashboardsOf(pages, manifest);
-    out.cardDashboards = card.rows;
-    out.planQuestions = planQuestionsOf({ entries: manifest.planQuestions, opts: specOpts,
-      derived: derivedPlanQuestions(out, manifest, specOpts.signals, pageKeys, opts.earlierRuns, pages, card.questions),
-      gaps: [...card.issues, ...dashboardAudienceIssues(specOpts.signals?.dashboards?.present ? specOpts.signals.dashboards.items : [], card.rows)] });
+    out.planQuestions = runPlanQuestions(out, manifest, specOpts, pageKeys, opts.earlierRuns);
     out.unaccountedDecisions = planUncitedDecisions(specOpts, planGroups, opts.decisionTasks);
   }
   // a SUB-PAGE's design spec (child / mini / typed per-type form) is only ever EMBEDDED into
