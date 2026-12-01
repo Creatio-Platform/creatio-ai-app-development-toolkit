@@ -276,7 +276,7 @@ function numericBindings(ast) {
       if (held != null) out.set(d.id.name, held);
     }
   });
-  for (const name of [...out.keys()]) if (declared.get(name) !== 1 || reassigned.has(name)) out.delete(name);
+  for (const name of out.keys()) if (declared.get(name) !== 1 || reassigned.has(name)) out.delete(name);
   return out;
 }
 // A number, or a Map of the number-valued keys of an object literal; null when it holds neither.

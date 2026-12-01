@@ -46,25 +46,34 @@ export function csharpTokens(src) {
   let i = 0;
   const take = (text) => { code += text.replace(/[^\n]/g, " "); line += (text.match(/\n/g) || []).length; };
   while (i < s.length) {
-    const c = s[i];
-    const next = s[i + 1];
-    if (c === "/" && next === "/") { const end = s.indexOf("\n", i); const stop = end === -1 ? s.length : end; take(s.slice(i, stop)); i = stop; continue; }
-    if (c === "/" && next === "*") { const end = s.indexOf("*/", i + 2); const stop = end === -1 ? s.length : end + 2; take(s.slice(i, stop)); i = stop; continue; }
-    if (c === "'") { const stop = charLiteralEnd(s, i); take(s.slice(i, stop)); i = stop; continue; }
-    const lit = stringLiteralAt(s, i);
-    if (lit) {
+    const skipped = blankedEnd(s, i);
+    const lit = skipped === -1 ? stringLiteralAt(s, i) : null;
+    if (skipped !== -1) {
+      take(s.slice(i, skipped));
+      i = skipped;
+    } else if (lit) {
       strings.push({ value: lit.value, line, at: code.length });
       code += '""';
       take(s.slice(i, lit.end).slice(2));
       i = lit.end;
-      continue;
+    } else {
+      if (s[i] === "\n") line += 1;
+      code += s[i];
+      i += 1;
     }
-    if (c === "\n") line += 1;
-    code += c;
-    i += 1;
   }
   return { code, strings, lineAt: lineIndex(code) };
 }
+
+// The end of a comment or a char literal starting at `i`, or -1: the code no rule reads.
+function blankedEnd(s, i) {
+  if (s.startsWith("//", i)) return endOr(s, s.indexOf("\n", i), 0);
+  if (s.startsWith("/*", i)) return endOr(s, s.indexOf("*/", i + 2), 2);
+  if (s[i] === "'") return charLiteralEnd(s, i);
+  return -1;
+}
+// `found + extra`, or the end of the source when nothing was found.
+const endOr = (s, found, extra) => (found === -1 ? s.length : found + extra);
 
 // `index -> line` by a binary search over the line starts, built once per source.
 function lineIndex(code) {
@@ -84,30 +93,54 @@ function charLiteralEnd(s, i) {
   return Math.min(s.length, j + 1);
 }
 
-// A string literal starting at `i` (after its `$`/`@` prefix), or null. `end` is the index past its closing quote.
+// A string literal starting at `i` (at its `$`/`@` prefix or its quote), or null. `end` is the index past its
+// closing quote.
 function stringLiteralAt(s, i) {
-  let j = i;
-  let verbatim = false;
-  while (j < s.length && j - i < 2 && (s[j] === "$" || s[j] === "@")) { if (s[j] === "@") verbatim = true; j += 1; }
-  if (s[j] !== '"') return null;
-  if (j > i && s[i] === "@" && s[i - 1] && /\w/.test(s[i - 1])) return null;
+  const { quote, verbatim } = literalPrefix(s, i);
+  if (s[quote] !== '"') return null;
+  // `@"…"` right after a word character is not a literal's start (`a@"b"` does not occur in C#; be safe).
+  if (quote > i && s[i] === "@" && /\w/.test(s[i - 1] || "")) return null;
   // A raw string takes no `@`: `@""""` is a verbatim string holding one quote.
-  if (!verbatim && s.startsWith('"""', j)) {
-    const end = s.indexOf('"""', j + 3);
-    return { value: s.slice(j + 3, end === -1 ? s.length : end), end: end === -1 ? s.length : end + 3 };
+  if (!verbatim && s.startsWith('"""', quote)) {
+    const end = s.indexOf('"""', quote + 3);
+    return { value: s.slice(quote + 3, end === -1 ? s.length : end), end: endOr(s, end, 3) };
   }
-  let k = j + 1;
+  return verbatim ? verbatimBody(s, quote + 1) : regularBody(s, quote + 1);
+}
+
+// Up to two prefix characters (`$`, `@`, in either order) before the quote; `verbatim` when one is `@`.
+function literalPrefix(s, i) {
+  let quote = i;
+  let verbatim = false;
+  while (quote - i < 2 && (s[quote] === "$" || s[quote] === "@")) {
+    if (s[quote] === "@") verbatim = true;
+    quote += 1;
+  }
+  return { quote, verbatim };
+}
+
+// A verbatim body: `""` is one quote, a backslash is text, a line break is part of the string.
+function verbatimBody(s, start) {
   let value = "";
+  let k = start;
   while (k < s.length) {
-    const ch = s[k];
-    if (verbatim && ch === '"' && s[k + 1] === '"') { value += '"'; k += 2; continue; }
-    if (ch === '"') return { value, end: k + 1 };
-    if (!verbatim && ch === "\\") { value += s.slice(k, k + 2); k += 2; continue; }
-    if (!verbatim && ch === "\n") return { value, end: k };
-    value += ch;
-    k += 1;
+    if (s[k] === '"' && s[k + 1] !== '"') return { value, end: k + 1 };
+    value += s[k];
+    k += s[k] === '"' ? 2 : 1;
   }
   return { value, end: s.length };
+}
+
+// A regular body: a backslash escapes the next character, and the line ends an unterminated string.
+function regularBody(s, start) {
+  let value = "";
+  let k = start;
+  while (k < s.length && s[k] !== '"' && s[k] !== "\n") {
+    const step = s[k] === "\\" ? 2 : 1;
+    value += s.slice(k, k + step);
+    k += step;
+  }
+  return { value, end: s[k] === '"' ? k + 1 : k };
 }
 
 // ---- facts ----
@@ -117,6 +150,7 @@ function stringLiteralAt(s, i) {
 // or protected. One pass carries the brace depth from one declaration to the next.
 const TYPE_DECL = /\b(record\s+(?:struct|class)|class|interface|struct|enum|record)\s+([A-Za-z_]\w*)/g;
 const NAMESPACE_BLOCK = /\bnamespace\s+[\w.]+\s*\{/;
+const BRACE_DELTA = { "{": 1, "}": -1 };
 export function declaredTypes(tokens) {
   const { code } = tokens;
   const nsLevels = NAMESPACE_BLOCK.test(code) ? 1 : 0;
@@ -124,7 +158,7 @@ export function declaredTypes(tokens) {
   let depth = 0;
   let at = 0;
   for (const m of code.matchAll(TYPE_DECL)) {
-    for (; at < m.index; at += 1) depth += code[at] === "{" ? 1 : code[at] === "}" ? -1 : 0;
+    for (; at < m.index; at += 1) depth += BRACE_DELTA[code[at]] || 0;
     const lead = code.slice(code.lastIndexOf("\n", m.index) + 1, m.index);
     if (/\b(private|protected)\b/.test(lead) || depth > nsLevels) continue;
     out.push({ kind: m[1].replace(/\s+/g, " "), name: m[2], line: tokens.lineAt(m.index) });
@@ -176,31 +210,36 @@ const typeHasPrefix = (t, prefix) => hasPrefix(t.name, prefix) || (t.kind === "i
 // The findings of one schema. `prefix` is the project's (null skips the prefix rule), `constantsGuids` the record ids
 // a constants class or module holds. `tokens` may be passed when the caller already split the source.
 export function lintServerSchema(name, src, { prefix = null, constantsGuids = new Set() } = {}, tokens = csharpTokens(src)) {
-  const out = [];
-  if (prefix) {
-    if (!hasPrefix(name, prefix)) out.push(finding(CSHARP_RULES.schemaPrefix, name, 0, `schema \`${name}\` has no \`${prefix}\` prefix`));
-    for (const t of declaredTypes(tokens)) {
-      if (!typeHasPrefix(t, prefix)) out.push(finding(CSHARP_RULES.schemaPrefix, name, t.line, `${t.kind} \`${t.name}\` has no \`${prefix}\` prefix`, { name: t.name }));
-    }
+  const findings = [...prefixFindings(name, tokens, prefix), ...frameworkFindings(name, tokens), ...guidFindings(name, tokens, constantsGuids)];
+  return { findings, listens: listenedObjects(tokens) };
+}
+
+function prefixFindings(name, tokens, prefix) {
+  if (!prefix) return [];
+  const out = hasPrefix(name, prefix) ? [] : [finding(CSHARP_RULES.schemaPrefix, name, 0, `schema \`${name}\` has no \`${prefix}\` prefix`)];
+  for (const t of declaredTypes(tokens).filter((x) => !typeHasPrefix(x, prefix))) {
+    out.push(finding(CSHARP_RULES.schemaPrefix, name, t.line, `${t.kind} \`${t.name}\` has no \`${prefix}\` prefix`, { name: t.name }));
   }
-  // One finding per line: `using System.Web.Mvc;` matches both System.Web patterns.
-  const frameworkLines = new Set();
+  return out;
+}
+
+// One finding per line: `using System.Web.Mvc;` matches both System.Web patterns.
+function frameworkFindings(name, tokens) {
+  const byLine = new Map();
   for (const { re, what } of FRAMEWORK_ONLY) {
     for (const m of tokens.code.matchAll(re)) {
       const line = tokens.lineAt(m.index);
-      if (frameworkLines.has(line)) continue;
-      frameworkLines.add(line);
-      out.push(finding(CSHARP_RULES.netFrameworkApi, name, line,
-        `${what} compiles on .NET Framework only — use \`Terrasoft.Web.Http.Abstractions\` (\`HttpContextAccessor.GetInstance()\`) or the \`UserConnection\``));
+      if (!byLine.has(line)) byLine.set(line, what);
     }
   }
-  if (!isConstantsSchema(name)) {
-    for (const s of tokens.strings) {
-      const v = s.value.trim();
-      if (GUID_RE.test(v)) out.push(finding(CSHARP_RULES.guidLiteral, name, s.line, `\`${v}\``, { advisory: !constantsGuids.has(v.toLowerCase()) }));
-    }
-  }
-  return { findings: out, listens: listenedObjects(tokens) };
+  return [...byLine].sort((a, b) => a[0] - b[0]).map(([line, what]) => finding(CSHARP_RULES.netFrameworkApi, name, line,
+    `${what} compiles on .NET Framework only — use \`Terrasoft.Web.Http.Abstractions\` (\`HttpContextAccessor.GetInstance()\`) or the \`UserConnection\``));
+}
+
+function guidFindings(name, tokens, constantsGuids) {
+  if (isConstantsSchema(name)) return [];
+  return tokens.strings.map((s) => ({ ...s, value: s.value.trim() })).filter((s) => GUID_RE.test(s.value))
+    .map((s) => finding(CSHARP_RULES.guidLiteral, name, s.line, `\`${s.value}\``, { advisory: !constantsGuids.has(s.value.toLowerCase()) }));
 }
 
 // ---- the run ----
@@ -222,16 +261,17 @@ export function lintServerSchemas(schemas, created, opts = {}) {
   const unread = [];
   for (const name of created || []) {
     const own = lint.get(name);
-    if (!own) { unread.push(name); continue; }
-    const findings = [...own.findings];
-    for (const { object, line } of own.listens) {
-      const others = [...new Set(listenersOf.get(object))].filter((o) => o !== name).sort();
-      const text = others.length
-        ? `\`${name}\` listens on \`${object}\`, which ${others.map((o) => "`" + o + "`").join(", ")} already listen(s) on — merge them, or record a decision that keeps both`
-        : `\`${name}\` listens on \`${object}\`; no other listener on it was read back to compare — file the object's existing listeners under \`reads/schemas/\``;
-      findings.push(finding(CSHARP_RULES.duplicateListener, name, line, text, { object, others, advisory: !others.length }));
-    }
-    byName.set(name, findings);
+    if (own) byName.set(name, [...own.findings, ...own.listens.map((x) => listenerFinding(name, x, listenersOf))]);
+    else unread.push(name);
   }
   return { byName, unread };
+}
+
+// A created listener's finding: blocking when another filed schema listens on the same object, noted when none does.
+function listenerFinding(name, { object, line }, listenersOf) {
+  const others = [...new Set(listenersOf.get(object))].filter((o) => o !== name).sort((a, b) => a.localeCompare(b));
+  const text = others.length
+    ? `\`${name}\` listens on \`${object}\`, which ${others.map((o) => "`" + o + "`").join(", ")} already listen(s) on — merge them, or record a decision that keeps both`
+    : `\`${name}\` listens on \`${object}\`; no other listener on it was read back to compare — file the object's existing listeners under \`reads/schemas/\``;
+  return finding(CSHARP_RULES.duplicateListener, name, line, text, { object, others, advisory: !others.length });
 }

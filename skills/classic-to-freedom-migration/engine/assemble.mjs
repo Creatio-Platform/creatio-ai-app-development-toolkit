@@ -362,6 +362,11 @@ function mergeSideFiles(dir, built, acc, problems) {
   }
   const proc = readSideFile(dir, PROCESS_FILE, problems, "the process steps and stand check");
   for (const key of ["processSteps", "processStandCheck", "processPagesMigrated"]) if (proc?.[key] != null) built[key] = proc[key];
+  mergeSourceFolders(dir, built, problems);
+}
+
+// The module and C# schema sources the read-back filed, each under its own key of the payload.
+function mergeSourceFolders(dir, built, problems) {
   const modules = readSourceFiles(dir, problems, MODULE_SOURCES);
   if (modules) built.modules = modules;
   const schemas = readSourceFiles(dir, problems, SCHEMA_SOURCES);

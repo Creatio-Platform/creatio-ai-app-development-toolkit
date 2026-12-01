@@ -129,6 +129,14 @@ export function runServerCodeChecks({ check, renderVerify, result, opts: pageOpt
   const framework = lintServerSchema("AbOrderLineLockListener", FRAMEWORK_LISTENER, { prefix: "ab" });
   check("csharp-netframework-api: `using System.Web` and `HttpContext.Current` are found at their lines; a comment or a string naming them is not",
     () => rulesIn(framework.findings, C.netFrameworkApi).map((f) => f.line).join() === "3,13", () => framework.findings);
+  const valuesOf = (src) => csharpTokens(src).strings.map((s) => s.value);
+  check("csharp tokens: a `$@` or `@$` prefix makes the string verbatim (`\"\"` is a quote, a backslash is text); `$` alone keeps escapes",
+    () => JSON.stringify(valuesOf("var a = $@\"x\"\"{b}\"; var c = @$\"p\\q\"; var d = $\"e\\\"f\"; var g = @\"multi\nline\";"))
+      === JSON.stringify(["x\"{b}", "p\\q", "e\\\"f", "multi\nline"]),
+    () => valuesOf("var a = $@\"x\"\"{b}\"; var c = @$\"p\\q\"; var d = $\"e\\\"f\"; var g = @\"multi\nline\";"));
+  check("csharp tokens: a prefix with no quote after it is code, and an unterminated regular string ends at its line",
+    () => valuesOf("var x = $y; var @class = 1;\nvar s = \"open\nusing System.Web;").join() === "open"
+      && rulesIn(lintServerSchema("AbOpen", "var s = \"open\nusing System.Web;", {}).findings, C.netFrameworkApi).length === 1);
   const typesOf = (src) => declaredTypes(csharpTokens(src)).map((t) => `${t.kind} ${t.name}`).join();
   check("csharp tokens: `record struct` and `record class` declare the name after them",
     () => typesOf("public record struct AbPoint(int X);\npublic record class AbLine;\npublic record AbShape;")

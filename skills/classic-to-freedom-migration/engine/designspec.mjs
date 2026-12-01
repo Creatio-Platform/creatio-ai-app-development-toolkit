@@ -6091,7 +6091,7 @@ function serverLintOf(root, vk) {
   const owner = root && typeof root === "object" ? root : SERVER_LINT;
   if (!SERVER_LINT.has(owner)) SERVER_LINT.set(owner, new Map());
   const cache = SERVER_LINT.get(owner);
-  const key = JSON.stringify([vk.schemas, vk.prefix, [...vk.constantsGuids].sort()]);
+  const key = JSON.stringify([vk.schemas, vk.prefix, [...vk.constantsGuids].sort((a, b) => String(a).localeCompare(String(b)))]);
   if (!cache.has(key)) cache.set(key, lintServerSchemas(root?.serverSchemas, vk.schemas, { prefix: vk.prefix, constantsGuids: vk.constantsGuids }));
   return cache.get(key);
 }
