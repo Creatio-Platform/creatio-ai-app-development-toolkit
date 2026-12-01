@@ -55,6 +55,9 @@ const OTHER_LISTENER = `namespace Terrasoft.Configuration
 \t[EntityEventListener(SchemaName = "AbOrderLine")]
 \tpublic class AbOrderLineListener : BaseEntityEventListener { }
 }`;
+// String literals under each prefix: `$@` verbatim with a doubled quote, `@$` verbatim with a backslash, `$` alone
+// with an escaped quote, and a verbatim string across two lines.
+const PREFIXED_STRINGS = String.raw`var a = $@"x""{b}"; var c = @$"p\q"; var d = $"e\"f"; var g = @"multi` + "\n" + `line";`;
 const CONSTANTS = `namespace Terrasoft.Configuration
 {
 \tpublic static class AbOrderConsts
@@ -138,9 +141,8 @@ export function runServerCodeChecks({ check, renderVerify, result, opts: pageOpt
     () => rulesIn(framework.findings, C.netFrameworkApi).map((f) => f.line).join() === "3,13", () => framework.findings);
   const valuesOf = (src) => csharpTokens(src).strings.map((s) => s.value);
   check("csharp tokens: a `$@` or `@$` prefix makes the string verbatim (`\"\"` is a quote, a backslash is text); `$` alone keeps escapes",
-    () => JSON.stringify(valuesOf("var a = $@\"x\"\"{b}\"; var c = @$\"p\\q\"; var d = $\"e\\\"f\"; var g = @\"multi\nline\";"))
-      === JSON.stringify(["x\"{b}", "p\\q", "e\\\"f", "multi\nline"]),
-    () => valuesOf("var a = $@\"x\"\"{b}\"; var c = @$\"p\\q\"; var d = $\"e\\\"f\"; var g = @\"multi\nline\";"));
+    () => JSON.stringify(valuesOf(PREFIXED_STRINGS)) === JSON.stringify(['x"{b}', String.raw`p\q`, String.raw`e\"f`, "multi\nline"]),
+    () => valuesOf(PREFIXED_STRINGS));
   check("csharp tokens: a prefix with no quote after it is code, and an unterminated regular string ends at its line",
     () => valuesOf("var x = $y; var @class = 1;\nvar s = \"open\nusing System.Web;").join() === "open"
       && rulesIn(lintServerSchema("AbOpen", "var s = \"open\nusing System.Web;", {}).findings, C.netFrameworkApi).length === 1);
