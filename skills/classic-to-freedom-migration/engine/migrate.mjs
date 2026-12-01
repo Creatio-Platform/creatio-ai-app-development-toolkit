@@ -1237,7 +1237,7 @@ export function checklistOpts(manifest, opts = {}) {
     // `--verify` accepts an unplanned rule on the object only under one of them.
     objectWideApprovals: opts.objectWideApprovals || (opts.decisionRecords ? approvedObjectWide(opts.decisionRecords) : null),
     decisionsOptional: opts.decisionsOptional === true,
-    // Root-only, like the plan's `### Won't do` list it is printed in.
+    // Root-only: the coverage check before the first dispatch reads it for the whole run.
     decisionsWithoutDeliverable: Array.isArray(manifest.decisionsWithoutDeliverable) ? manifest.decisionsWithoutDeliverable : [],
     // The D<N> a plan question's answer names: the plan shows the question it answers, so it is accounted for.
     planQuestionAnswers: planQuestionAnswers(manifest.planQuestions),

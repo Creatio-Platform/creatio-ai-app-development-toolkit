@@ -1285,7 +1285,9 @@ const summariesTarget = (directive) => (directive
   ? `\`crt.Summaries\` / \`crt.SummaryItem\` (user directive ${esc(directive)})`
   : "⚠ Decision needed — `crt.Summaries`, or plain labels as Classic had");
 // A related list's display name in the plan's tables.
-export const detailName = (d) => esc(d.caption || d.detailSchema || d.entity || "detail");
+export const detailName = (d) => esc(detailRawName(d) || "detail");
+// The same name unescaped: the `via` a child page entry carries (`enumerateChildPages`).
+const detailRawName = (d) => d.caption || d.detailSchema || d.entity;
 // The feature rows of ONE related list, each led by the detail's display name.
 function oneDetailFeatureRows(d) {
   const name = detailName(d);
@@ -1313,7 +1315,7 @@ export function detailFeatureRows(cs) {
 // inherited detail has no child page and gets a block of its own (`via: null`).
 export function detailFeatureBlocks(cs) {
   return [
-    ...(cs.details || []).map((d) => ({ via: d.caption || d.detailSchema || d.entity, name: detailName(d), kind: "detail", rows: oneDetailFeatureRows(d) })),
+    ...(cs.details || []).map((d) => ({ via: detailRawName(d), name: detailName(d), kind: "detail", rows: oneDetailFeatureRows(d) })),
     ...(cs.inheritedDetails || []).map((d) => ({ via: null, name: esc(d.schemaName || d.key), kind: "inherited", rows: [inheritedDetailRow(d)] })),
     ...(cs.inheritanceUnchecked || []).map((n) => ({ via: null, name: esc(n), kind: "unchecked", rows: [uncheckedDetailRow(n)] })),
   ];
@@ -1353,15 +1355,17 @@ function renderDetailFeaturesBlock(cs) {
   if (!rows.length) return [];
   return ["#### Detail features", "",
     "> What users can do with each related list besides reading its columns. A row marked ⚠ is decided in ⚠ Confirm or built as it says; the standard tools menu is one line.", "",
-    "| Detail | Feature | Classic | Freedom |", "| --- | --- | --- | --- |",
-    ...rows.map((r) => `| ${r.join(" | ")} |`), ""];
+    ...featureTableLines("Detail", rows)];
+}
+// A feature table whose first column names what each row belongs to.
+function featureTableLines(first, rows) {
+  return [`| ${first} | Feature | Classic | Freedom |`, "| --- | --- | --- | --- |", ...rows.map((r) => `| ${r.join(" | ")} |`), ""];
 }
 // The plan's form page when its related lists are read in `### Child page mappings`: only the page's own summary
 // container is left here, since it belongs to no list.
 function renderPageSummariesBlock(cs) {
   if (!cs.summaryBar) return [];
-  return ["#### Summaries", "", "| Container | Feature | Classic | Freedom |", "| --- | --- | --- | --- |",
-    `| ${summaryBarRow(cs.summaryBar).join(" | ")} |`, ""];
+  return ["#### Summaries", "", ...featureTableLines("Container", [summaryBarRow(cs.summaryBar)])];
 }
 
 export function renderDesignSpec(result, opts = {}) {
@@ -2086,12 +2090,11 @@ function takeDetailBlock(pool, via) {
   const at = pool ? pool.findIndex((b) => b.via !== null && b.via === via) : -1;
   return at < 0 ? null : pool.splice(at, 1)[0];
 }
-export const CHILD_MAPPINGS_INTRO = "> Each related list on the form, in one block: the page it opens, and what users can do with the list.";
+const CHILD_MAPPINGS_INTRO = "> Each related list on the form, in one block: the page it opens, and what users can do with the list.";
 // `blocks` are the root page's `detailFeatureBlocks` when its form leaves them out (a typed run keeps them on each
 // form and passes none); a folded child carries its own as `detailBlocks` for its grandchildren.
 function renderChildMappings(childs, pkg, blocks = null) {
-  const pool = blocks ? [...blocks] : null;
-  if (!childs.length && !pool?.length) return [];
+  if (!childs.length && !blocks?.length) return [];
   const P = ["### Child page mappings", "", CHILD_MAPPINGS_INTRO, ""];
   const shared = sharedWiringEntities(childs);
   const renderChild = (c, lvl, siblings) => {
@@ -2102,14 +2105,16 @@ function renderChildMappings(childs, pkg, blocks = null) {
     // A `>` line right after the wiring lines would join them into one quoted paragraph.
     const gap = !features.length && wiring.length && String(body[0] ?? "").startsWith(">") ? [">"] : [];
     P.push(head, ...wiring, ...gap, ...features, ...body);
-    if (recurse) renderLevel(c.childPages || [], lvl + 1, c.detailBlocks ? [...c.detailBlocks] : null); // EMBED grandchildren recursively
+    if (recurse) renderLevel(c.childPages || [], lvl + 1, c.detailBlocks); // EMBED grandchildren recursively
     P.push("");
   };
-  const renderLevel = (list, lvl, siblings) => {
+  // each level takes blocks from its own copy, so a fold shared by two parents keeps its blocks
+  const renderLevel = (list, lvl, blocksOfLevel) => {
+    const siblings = blocksOfLevel ? [...blocksOfLevel] : null;
     for (const c of list) renderChild(c, lvl, siblings);
     for (const b of siblings || []) P.push(...detailOnlyLines(b, lvl));
   };
-  renderLevel(childs, 4, pool);
+  renderLevel(childs, 4, blocks);
   return P;
 }
 
@@ -2352,7 +2357,7 @@ function childScopeMeta(c) {
   // Only a recorded "no *Page exists" is `Without edit page` — `editable:false` does NOT reach this arm. The scope
   // table must never claim a row is settled while the gate blocks on it, nor the reverse (same rule as `cyclic`).
   if (c.editPage === false)
-    return { target: "— no separate page (read/attach-only)", call: "Without edit page", label: esc(c.entity), closed: true };
+    return { target: "— no separate page (read/attach-only)", call: "Without edit page", label: esc(c.entity), closed: true, reason: "no separate page (read/attach-only)" };
   return { target: "⚠ verify — does a Classic `*Page` exist for this child?", call: "⚠ resolve", label: esc(c.entity) };
 }
 function buildChildScopeRows(childs, opts = {}) {
@@ -3231,7 +3236,7 @@ function cardActionReason(row, ctx) {
 function childPageReason(row) {
   if (!row.child || row.child.pageRows) return null;
   const meta = childScopeMeta(row.child);
-  return meta.closed ? meta.target : null;
+  return meta.closed ? (meta.reason || meta.target) : null;
 }
 const EXISTING_SECTION_REASON = "`placement.sectionHost.mode = existing-section` — the section and its pages already exist; nothing is registered and each page keeps its own template";
 const EXISTING_SECTION_IDS = new Set(["page:section", "page:list-template"]);
@@ -3277,8 +3282,12 @@ export function deliverableStatusOf(pageKey, row, ctx = {}) {
 const isStatusEntry = (e) => e?.status === STATUS_WONT_DO || e?.status === STATUS_BUILD;
 // A closed status as plan text: `**Won't do** — D6: <title>` or `**Won't do** — <engine reason>`.
 function statusText(st, ctx) {
-  if (st.kind === "not-applicable") return `**Won't do** — ${st.reason}`;
-  return `**Won't do** — ${esc(st.decision || "?")}: ${esc(ctx?.decisions?.get?.(st.decision) || "?")}`;
+  return `**Won't do** — ${statusReason(st, ctx)}`;
+}
+// Why a deliverable is closed: the engine's reason, or `D6: <title>`.
+function statusReason(st, ctx) {
+  if (st.kind === "not-applicable") return st.reason;
+  return `${esc(st.decision || "?")}: ${esc(ctx?.decisions?.get?.(st.decision) || "?")}`;
 }
 // The status text for a deliverable's own plan line, or null when it is built. The line is recorded as printed,
 // so the end-of-plan list names only the closed deliverables that have no line.
@@ -3299,7 +3308,7 @@ function withStatus(r, pageKey, ctx) {
 // "Won't do" at the end of the plan: every closed deliverable whose own line did not already say so. Rendered from
 // the root run's `opts.planGroups`; a run without them renders no list.
 // The decisions that drop nothing are not listed: the plan's Adjustments states each decision once.
-export const WONT_DO_INTRO = "> What this migration leaves out, and why. The code after each item is its reference in the migration files.";
+const WONT_DO_INTRO = "> What this migration leaves out, and why. The code after each item is its reference in the migration files.";
 function renderWontDoList(opts) {
   if (!opts.planGroups) return [];
   const printed = opts.printedStatus || new Set();
@@ -3316,11 +3325,9 @@ function wontDoLines(pageKey, r, ctx) {
   if (r.wontDoItems?.length) return r.wontDoItems.map((item) => `- ${item}${key}`);
   return [`- ${r.label.split(" — ")[0]} — ${wontDoReason(r.na ? { kind: "not-applicable", reason: r.na } : r.status, ctx)}${key}`];
 }
-// A reason that starts with its own dash (a Main-scope target such as `— no separate page`) loses it after the
-// line's `—`.
 function wontDoReason(st, ctx) {
-  if (st.kind === "not-applicable") return String(st.reason).replace(/^[—–-]\s*/, "");
-  return `decided in ${esc(st.decision || "?")}: ${esc(ctx?.decisions?.get?.(st.decision) || "?")}`;
+  if (st.kind === "not-applicable") return st.reason;
+  return `decided in ${statusReason(st, ctx)}`;
 }
 // The plan's closing section: what builders take from the plan besides its scope. Builders' task files carry the
 // conventions block of their own (`conventionsTaskLines`).
@@ -3337,7 +3344,7 @@ export function adjustmentsSection(text) {
   const end = rest.search(TECHNICAL_DETAILS_LINE);
   return (end < 0 ? rest : rest.slice(0, end)).trimEnd();
 }
-export const TECHNICAL_DETAILS_INTRO = "> Reference data for the people and agents who build the pages: the naming the project already uses, and where each record id the pages need is kept. Nothing here is a scope decision.";
+const TECHNICAL_DETAILS_INTRO = "> Reference data for the people and agents who build the pages: the naming the project already uses, and where each record id the pages need is kept. Nothing here is a scope decision.";
 function technicalDetailsLines(conventions, recordIds) {
   return ["", TECHNICAL_DETAILS_HEADING, "", TECHNICAL_DETAILS_INTRO, "", ...conventionsPlanLines(conventions, recordIds, esc)];
 }
