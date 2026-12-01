@@ -12,6 +12,7 @@ import { lintPageQuality, lintRunQuality, lintModuleQuality, runModuleLint, qual
 import { verifyRowKey, checklistGroups } from "../../skills/classic-to-freedom-migration/engine/designspec.mjs";
 import { createdModuleNames } from "../../skills/classic-to-freedom-migration/engine/tasks.mjs";
 import { assembleBuilt } from "../../skills/classic-to-freedom-migration/engine/assemble.mjs";
+import { runServerCodeChecks } from "./run-mapper-server-code.mjs";
 
 const R = QUALITY_RULES;
 const handler = (request, body) => `{ request: "${request}", handler: async (request, next) => {\n${body}\nreturn next?.handle(request);\n} }`;
@@ -1011,6 +1012,8 @@ function spare() { return 1; }`, "{ CLOSED, spare }") });
     check("shared values: a list of record ids is reported by the record-id check, once per id — not a second time as a list",
       () => guidList.length === 2 && guidList.every((t) => t.startsWith("`3a8b2f10")), () => guidList);
   }
+
+  runServerCodeChecks({ check, renderVerify, result, opts, built });
 
   const src = fs.readFileSync(new URL("../../skills/classic-to-freedom-migration/engine/quality.mjs", import.meta.url), "utf8");
   check("quality: quality.mjs imports only engine siblings (no package)",

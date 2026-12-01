@@ -44,6 +44,10 @@ goes into. Run those reads; nothing else.
   run `get-page` on the module and copy its `.clio-pages/<Module>/body.js` whole to
   `reads/modules/<Module>.js`. The page's code is measured there too; a module left out is named by
   the `Page code` and `Code quality` rows as unread.
+- **Then the C# schemas the build tasks named.** For every schema a task's `## Notes` name under
+  `Schema created:` or `Schema compared:`, read its source off the stand and copy it whole to
+  `reads/schemas/<Schema>.cs`. The `Server code` rows lint each created schema there; one left out
+  holds them as unread.
 - **Copy, do not print.** Use `--output-file` where the command supports it, so the body goes
   from the stand straight to its slot; otherwise put it there with `cp` or a shell redirect
   (`> <slot>`). A response an MCP tool returns is already in your conversation once it arrives:

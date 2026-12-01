@@ -1320,6 +1320,12 @@ function markersBlock() {
     "  - for every client module this task created (its schema did not exist before the task): `Module created:"
       + " <ModuleSchemaName>`, one line per module. `--verify` holds a module to \"no export nobody uses\" only when it"
       + " is a page's own module or a build task of this run created it.",
+    "  - for every C# source-code schema this task created: `Schema created: <SchemaName>`, one line per schema. Its"
+      + " schema name and every type it declares carry the project prefix, and it uses no `System.Web` or other"
+      + " .NET Framework-only API (`Terrasoft.Web.Http.Abstractions` is the HTTP context on every runtime). Before"
+      + " you add an entity event listener, look for the listeners already on that object and name each one you"
+      + " found: `Schema compared: <SchemaName>`. `--verify` lints each created schema and compares its listeners"
+      + " with theirs.",
     "  - when this task saved nothing to the page's body (it only recorded outcomes, read the stand, or changed a"
       + " client module): `Page saved: no`. The page then stands as its last save left it, and the browser check made"
       + " after that save still counts; leave the line out whenever you saved the page.",
@@ -4741,15 +4747,34 @@ const MODULE_NAME = /^[A-Za-z_$][\w$]*$/;
 // The client modules the run's build tasks created, sorted: the modules `--verify` holds to "no export nobody uses"
 // beside each page's own module. A module an earlier run created is not on it, so its exports are not judged.
 export function createdModuleNames(set) {
-  const out = new Set();
+  return [...new Set(markedNames(set, MODULE_CREATED_MARKER).map((x) => x.name))].sort((a, b) => a.localeCompare(b));
+}
+// `Schema created: <Schema>` — a C# source-code schema the task created; `Schema compared: <Schema>` — an existing
+// schema the task read to compare a listener of its own with. Same spelling rules as `Module created:`.
+const SCHEMA_CREATED_MARKER = /^[\s*>-]*Schema created[\s:*]*([^\s:*].*)$/i;
+const SCHEMA_COMPARED_MARKER = /^[\s*>-]*Schema compared[\s:*]*([^\s:*].*)$/i;
+// The C# schemas the run's build tasks created, `created: [{ name, pageKey }]` sorted by name: `--verify` lints each
+// on the `Server code` rows of the page whose task created it (the first such task when two name it). `compared`
+// lists the existing schemas a task named for comparison; the read-back files both.
+export function createdSchemaNames(set) {
+  const byName = new Map();
+  for (const x of markedNames(set, SCHEMA_CREATED_MARKER)) if (!byName.has(x.name)) byName.set(x.name, x.pageKey);
+  const created = [...byName].map(([name, pageKey]) => ({ name, pageKey })).sort((a, b) => a.name.localeCompare(b.name));
+  const compared = [...new Set(markedNames(set, SCHEMA_COMPARED_MARKER).map((x) => x.name))]
+    .filter((n) => !byName.has(n)).sort((a, b) => a.localeCompare(b));
+  return { created, compared };
+}
+// Every name the marker lines of the folder's readable tasks give, with the page of the task that wrote it.
+function markedNames(set, marker) {
+  const out = [];
   for (const t of set?.tasks || []) {
     if (t.unread) continue;
     for (const line of String(t.notes || "").split(/\r?\n/)) {
-      const m = MODULE_CREATED_MARKER.exec(line);
-      if (m) for (const name of moduleNamesIn(m[1])) out.add(name);
+      const m = marker.exec(line);
+      if (m) for (const name of moduleNamesIn(m[1])) out.push({ name, pageKey: t.pageKey || "main" });
     }
   }
-  return [...out].sort((a, b) => a.localeCompare(b));
+  return out;
 }
 // The names a `Module created:` line gives: its code spans, else its words when every word is a module name. Prose
 // (`not a module name`) names nothing rather than its first word.

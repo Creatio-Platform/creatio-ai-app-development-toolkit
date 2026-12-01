@@ -14,7 +14,7 @@
 // A literal `null` is none of the three and is a problem of its own (see `readJson`).
 import fs from "node:fs";
 import path from "node:path";
-import { READS_DIR, READS_INDEX_FILE, MODULES_DIR, moduleNameOf } from "./reads.mjs";
+import { READS_DIR, READS_INDEX_FILE, MODULES_DIR, SCHEMAS_DIR, moduleNameOf, schemaNameOf } from "./reads.mjs";
 import { GUID_RE } from "./conventions.mjs";
 
 export const BUILT_FILE = "built.json";
@@ -364,6 +364,27 @@ function mergeSideFiles(dir, built, acc, problems) {
   for (const key of ["processSteps", "processStandCheck", "processPagesMigrated"]) if (proc?.[key] != null) built[key] = proc[key];
   const modules = readModuleSources(dir, problems);
   if (modules) built.modules = modules;
+  const schemas = readSourceFiles(dir, problems, SCHEMAS_DIR, (n) => schemaNameOf(n), "C# schema");
+  if (schemas) built.serverSchemas = schemas;
+}
+
+// `{ schemaName: source }` from `reads/schemas/*.cs`: the C# schemas the run created and the ones a task compared
+// them with. Null when the folder is absent; a file that is not a `<Schema>.cs` is not read.
+function readSourceFiles(dir, problems, sub, nameOf, what) {
+  const rel = path.posix.join(READS_DIR, sub);
+  const root = path.join(dir, READS_DIR, sub);
+  if (!fs.existsSync(root)) return null;
+  let entries;
+  try { entries = fs.readdirSync(root, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name)); }
+  catch (e) { problems.push({ file: rel, what: `the ${what} sources`, why: `not readable as a folder (${e.message})` }); return null; }
+  const out = Object.create(null);
+  for (const entry of entries) {
+    const name = nameOf(entry.name);
+    if (!name || !entry.isFile()) continue;
+    try { out[name] = fs.readFileSync(path.join(root, entry.name), "utf8"); }
+    catch (e) { problems.push({ file: `${rel}/${entry.name}`, what: `${what} \`${name}\``, why: `not readable (${e.message})` }); }
+  }
+  return out;
 }
 
 // `{ moduleName: source }` from `reads/modules/*.js`, or null when the folder is absent. A file whose name is not a

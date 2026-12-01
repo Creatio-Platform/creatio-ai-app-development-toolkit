@@ -12,7 +12,8 @@
 // done. Both sides are kept in step by hand — a rule or threshold changed here is changed there too. These rules are
 // checked here only: `paged-read-loop`, `unchecked-write-result`, `widget-filter-pinned-record` and
 // `generated-id-not-unique`. `handler-without-next` shares its id with clio, and
-// both require the handler to RETURN what `next.handle(…)` gives, not only to call it.
+// both require the handler to RETURN what `next.handle(…)` gives, not only to call it. `classic-api-in-freedom-code`
+// and the table-held form of `numeric-comparison-type` are clio's too, matched the same way.
 //
 // Everything is read from get-page's bundle as the read-back filed it (`handlers`, `validators`, `converters` are
 // SOURCE strings; `viewConfig`, `viewModelConfig`, `modelConfig`, `resources` are JSON). Nothing is evaluated.
@@ -50,6 +51,7 @@ export const QUALITY_RULES = Object.freeze({
   designerReadonlyBinding: "designer-readonly-binding",
   widgetFilterPinnedRecord: "widget-filter-pinned-record",
   generatedIdNotUnique: "generated-id-not-unique",
+  classicApiInFreedomCode: "classic-api-in-freedom-code",
 });
 
 // The manifest's `qualityThresholds` override these, key by key.
@@ -77,7 +79,8 @@ export const QUALITY_ROW_RULES = Object.freeze([
       action: "after any Designer edit of this page, check these fields are still read-only exactly when they should be" } },
   { rule: QUALITY_RULES.uncheckedWriteResult, label: "no write whose failure result the caller ignores" },
   { rule: QUALITY_RULES.pagedReadLoop, label: "no read that pages through every row (a total is one aggregate query)" },
-  { rule: QUALITY_RULES.numericComparisonType, label: "no bare numeric `comparisonType`" },
+  { rule: QUALITY_RULES.numericComparisonType, label: "no bare numeric `comparisonType`, also through a local constant or table" },
+  { rule: QUALITY_RULES.classicApiInFreedomCode, label: "no raw `DataService` URL and no Classic `Terrasoft` global — send a platform request or use the SDK" },
   { rule: QUALITY_RULES.sequentialAwaits, label: "no more than `maxSequentialIndependentAwaits` independent model loads awaited one after another" },
   { rule: QUALITY_RULES.guidLiteral, label: "no hard-coded record id a project constants module holds (the page's configuration is noted, not blocking)" },
   { rule: QUALITY_RULES.widgetFilterPinnedRecord, label: "no widget filtered to one record of the page's own object — a widget on a record page shows the open record" },
@@ -159,6 +162,7 @@ function lintSection(src, section, ctx) {
 
 // The rules every source gets: the per-node ones, the unchecked writes and the plan codes in comments.
 function lintTree(ast, comments, section, ctx) {
+  ctx.numericNames = numericBindings(ast);
   walkSection(ast, section, false, ctx);
   checkUncheckedWrites(ast, section, ctx.page);
   checkPagedReads(ast, section, ctx.page);
@@ -212,8 +216,10 @@ const isElementObject = (obj) => obj.properties.some((p) => p.type === "Property
 function checkNode(node, section, isElementId, ctx) {
   if (isFunction(node)) return checkFunctionLength(node, section, ctx);
   if (node.type === "CatchClause") return checkCatch(node, section);
-  if (node.type === "Property") return checkComparisonType(node, section);
-  if (node.type === "Literal" && typeof node.value === "string") return checkStringLiteral(node, section, isElementId, ctx);
+  if (node.type === "Property") return checkComparisonType(node, section, ctx.numericNames);
+  if (node.type === "MemberExpression") return checkClassicGlobal(node, section);
+  if (node.type === "TemplateLiteral") return checkDataServiceUrl(node.quasis.map((q) => q.value.cooked ?? q.value.raw).join(""), node, section);
+  if (node.type === "Literal" && typeof node.value === "string") return checkDataServiceUrl(node.value, node, section) || checkStringLiteral(node, section, isElementId, ctx);
   return null;
 }
 
@@ -225,9 +231,71 @@ function checkFunctionLength(node, section, { t, fnNames }) {
     { name, value: lines, limit: t.maxFunctionLines });
 }
 
-function checkComparisonType(node, section) {
-  if (staticPropKey(node) !== "comparisonType" || node.value?.type !== "Literal" || typeof node.value.value !== "number") return null;
-  return finding(QUALITY_RULES.numericComparisonType, section, lineOf(node), `\`comparisonType: ${node.value.raw}\``);
+// A comparison code is bare when it is a number literal, or a name or member that the same source binds to one: a
+// `const EQUAL = 3`, or a local table (`const WIRE = { Equal: 3 }` read as `WIRE.Equal`). `sdk.ComparisonType.Equal`
+// is bound nowhere in the source, so it passes.
+function checkComparisonType(node, section, numericNames = new Map()) {
+  if (staticPropKey(node) !== "comparisonType") return null;
+  const v = node.value;
+  if (v?.type === "Literal" && typeof v.value === "number") return finding(QUALITY_RULES.numericComparisonType, section, lineOf(node), `\`comparisonType: ${v.raw}\``);
+  const held = numericValueOf(v, numericNames);
+  if (held == null) return null;
+  return finding(QUALITY_RULES.numericComparisonType, section, lineOf(node),
+    `\`comparisonType: ${held.text}\` is the bare number \`${held.value}\` from a local ${held.table ? "table" : "constant"} — use \`sdk.ComparisonType.<Name>\``);
+}
+
+// The number a name or `table.member` of the source stands for, or null.
+function numericValueOf(node, numericNames) {
+  if (node?.type === "Identifier") {
+    const b = numericNames.get(node.name);
+    return typeof b === "number" ? { text: node.name, value: b } : null;
+  }
+  if (node?.type !== "MemberExpression" || node.object?.type !== "Identifier") return null;
+  const table = numericNames.get(node.object.name);
+  const key = memberKeyOf(node);
+  if (!(table instanceof Map) || key == null || !table.has(key)) return null;
+  return { text: `${node.object.name}.${key}`, value: table.get(key), table: true };
+}
+const memberKeyOf = (m) => (!m.computed && m.property?.type === "Identifier" ? m.property.name
+  : m.computed && m.property?.type === "Literal" ? String(m.property.value) : null);
+
+// The names a source binds to a number (`const EQUAL = 3`) or to a table holding numbers (`const T = { Equal: 3 }`,
+// also through `Object.freeze(…)`): name -> number, or name -> Map(key -> number).
+function numericBindings(ast) {
+  const out = new Map();
+  walkAstBounded(ast, (n) => {
+    if (n.type !== "VariableDeclarator" || n.id?.type !== "Identifier" || !n.init) return;
+    const init = frozenObject(n.init);
+    if (init.type === "Literal" && typeof init.value === "number") out.set(n.id.name, init.value);
+    else if (init.type === "ObjectExpression") {
+      const table = new Map();
+      for (const p of init.properties) {
+        if (p.type === "Property" && p.value?.type === "Literal" && typeof p.value.value === "number" && staticPropKey(p) != null) table.set(staticPropKey(p), p.value.value);
+      }
+      if (table.size) out.set(n.id.name, table);
+    }
+  });
+  return out;
+}
+const frozenObject = (init) => (init.type === "CallExpression" && init.callee?.type === "MemberExpression"
+  && init.callee.object?.name === "Object" && init.callee.property?.name === "freeze" && init.arguments[0] ? init.arguments[0] : init);
+
+// Classic API in Freedom code: a raw DataService URL is a request the platform's own model and request pipeline would
+// send, signed and handled, and a `Terrasoft` global exists only while the Classic shell is loaded.
+const DATASERVICE_URL = /(?:^|\/)DataService\//i;
+const GLOBAL_OBJECTS = new Set(["globalThis", "window", "self"]);
+function checkDataServiceUrl(text, node, section) {
+  if (!DATASERVICE_URL.test(text)) return null;
+  return finding(QUALITY_RULES.classicApiInFreedomCode, section, lineOf(node),
+    `raw DataService URL \`${text.length > 60 ? text.slice(0, 57) + "…" : text}\` — query through \`sdk.Model\` or send a platform request`);
+}
+function checkClassicGlobal(node, section) {
+  const viaGlobal = node.object?.type === "Identifier" && GLOBAL_OBJECTS.has(node.object.name) && memberKeyOf(node) === "Terrasoft";
+  const bare = node.object?.type === "Identifier" && node.object.name === "Terrasoft";
+  if (!viaGlobal && !bare) return null;
+  const text = viaGlobal ? `${node.object.name}.Terrasoft` : `Terrasoft.${memberKeyOf(node) ?? "…"}`;
+  return finding(QUALITY_RULES.classicApiInFreedomCode, section, lineOf(node),
+    `Classic global \`${text}\` — it exists only in the Classic shell; use \`@creatio-devkit/common\` (\`sdk\`)`);
 }
 
 function checkStringLiteral(node, section, isElementId, ctx) {
