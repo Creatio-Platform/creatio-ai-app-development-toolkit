@@ -66,8 +66,8 @@ complete dependency/export map, the extraction steps and the CI paths are in
 | `nearcopy.mjs` | Re-pointed to the shared AST slice (it imports `./engine.mjs`). |
 | `quality.mjs` | Positional signatures kept for the migration; a trailing options bag adds `planCodes` (the `D\d+` regex misfires on ordinary code); migration decisions stay in verify, outside lint; a `lintPage(entry, options)` adapter serves the optimizer. |
 | `conventions.mjs` bundle readers (`bundleDeps`, `bundleArgs`, `moduleAliases`, `moduleShape`, `handlerEntriesByRequest`, `bundleCustomNames`, `foreignNames`, GUID index) | Split out; manifest-bound functions stay in the migration engine. |
-| `codemap.mjs` core (`analyzePageCode`, `renderCodeMap`, `runModuleFindings`) | Move; break the `codemap.mjs` ↔ `designspec.mjs` import cycle (`esc`, `verifyCtx`). |
-| Module dependency closure | Read with `importClosure` (`codemap.mjs`, parsed `define` dependency arrays). `walkModuleCalls` (`designspec.mjs`, regex call reachability) is extracted only as an advisory helper — it skips uncalled imports and is no proof that behaviour is preserved. |
+| `codemap.mjs` | Not shared: the optimizer does not need the migration's `Page code` row, and sharing it would mean breaking both the direct `designspec.mjs` cycle and the indirect one through `reads.mjs`. |
+| Module dependency closure | The migration's private `importClosure` stays as it is; the optimizer gets its own `dependencyGraph(entry, readBody)` with classified edges (static, dynamic, text-fallback, convention-only, platform) and read/missing/unreadable nodes. `walkModuleCalls` (`designspec.mjs`, regex call reachability) is extracted only as an advisory helper — it skips uncalled imports and is no proof that behaviour is preserved. |
 | Vendored acorn | Stays in place for location B. For location A the whole distribution moves (`acorn.cjs`, `acorn-LICENSE.txt`, `provenance.json`, `verify-vendor*.mjs`) with every path consumer: `pr.yml`, `scripts/audit-vendored-acorn.mjs`, `eslint.config.mjs`, root `package.json`, `.sonarcloud.properties`, `run-infra.mjs`. |
 
 Constraints: the migration engine goldens import by path (keep re-exports or update `run-mapper-quality.mjs`,
@@ -79,8 +79,10 @@ rules stay in step with clio `PageBodyAstLinter.Quality.cs`.
 1. **Scope** — environment, page schema name; resolve the layer chain (`get-page-hierarchy`) and which layer
    belongs to the developer's package. OOTB / foreign-package layers are read-only; a change to them means a
    replacing schema in a package the developer names.
-2. **Read** — `get-page` into a run folder of the skill (not the shared `.clio-pages` folder, which is
-   overwritten); keep the original body; read every client module from `SCHEMA_DEPS` recursively.
+2. **Read** — `get-page` writes to the clio host's `.clio-pages/<schema>/` and overwrites it on the next read, so
+   the skill copies `body.js`, `bundle.json` and `meta.json` into its run folder right after the read and works only
+   from that copy; every client module of the dependency graph is read the same way. Proposals and approvals are
+   persisted (`proposals.json`, `approvals.json`) so a run can resume.
 3. **Analyse** — shared engine lint over page + its module dependency graph (+ sibling pages when the developer
    asks for cross-page checks); `validate-page` on the UNMODIFIED editable body records baseline Error findings;
    UX lens via `creatio-ui-guidelines` (report-only). Runtime baselines follow the safety rules in step 5.
@@ -97,17 +99,17 @@ rules stay in step with clio `PageBodyAstLinter.Quality.cs`.
    - *report-only*: rules without a recipe (`numeric-comparison-type`, `widget-filter-pinned-record`,
      `generated-id-not-unique`, `request-without-sender`, `unused-resource-string`, `unused-module-export`,
      `designer-readonly-binding`) and any uncatalogued rule.
-5. **Apply** — per approved proposal: re-read and compare with the pre-proposal body and checksum → candidate
-   must pass clio validation with no Error finding (a page already blocked by clio changes only through a repair
-   group that clears every blocking Error) → `update-page` in replace mode with explicit target and checksum,
-   dry-run then write → classify uncertain outcomes → re-read, re-lint → runtime check → re-analyse and mark
-   stale proposals (a changed diff needs approval again). Runtime checks: a Freedom open-effect classifier runs
-   first; known or unknown open-time writes need the developer's authorization; forms open in edit mode on a test
-   record the developer designated; no comparable baseline or a list page → `unverified`. Rollback is per
-   proposal, to its pre-proposal body, only while the page still holds that proposal's last confirmed write.
-   Client modules are not written until clio's `update-client-unit-schema` has a checksum guard and an explicit
-   target; mechanical page edits ship first, guided and structural apply later with multi-artifact change sets
-   and compensation.
+5. **Apply** — writes only where clio 8.1.0.161 can guard them: the existing unlocked editable layer that
+   `get-page` resolved, on a target the developer declared exclusive, with a non-blank server checksum, on a page
+   without baseline Error findings (those pages stay analysis-only). Per approved proposal: runtime baseline →
+   re-read and compare with the pre-proposal body and checksum → candidate with no Error finding → `update-page`
+   in replace mode with explicit target and checksum, dry-run then write → checkpoint right after the write →
+   byte-exact read-back → re-lint and runtime check → on failure, rollback of this change set with the checkpoint
+   checksum as pin. Runtime checks classify every request on the exercised path (open, platform loads, attribute
+   changes, navigation away); known or unknown writes need the developer's authorization; forms open on a test
+   record the developer designated; no baseline or a list page → `unverified`. Mechanical page edits ship first
+   (PR-D), guided page edits next (PR-E1); non-exclusive targets wait for a clio conditional save, structural
+   apply (modules, schemas, resources) waits for clio's guarded module write and guarded delete (PR-E2).
 6. **Report** — what was found, applied, skipped and why; remaining findings.
 
 ## Open questions
