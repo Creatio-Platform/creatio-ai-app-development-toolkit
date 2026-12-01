@@ -2345,8 +2345,8 @@ function buildCallerIndex(methods) {
 // hook reaches a data-writing call — the counter idiom `postSysSettingsValue
 // ("XLastNumber", next)` that assigns the next number, an insert / update
 // query, the number generator, a save — changes the stand every time anything
-// opens it. A browser check opens pages, so on the benchmark Contracts page the
-// consent probe and one builder consumed 2 contract numbers and nobody was told.
+// opens it. A browser check opens pages, so it would use up such numbers
+// without anyone noticing.
 // The walk starts at the hooks the platform runs while the page opens and
 // follows `this.<method>` calls through the page's own methods, so a helper one
 // hop away (`onEntityInitialized → mbAssignNumber`) is found where it writes.
