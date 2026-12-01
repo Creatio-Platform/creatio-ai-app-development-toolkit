@@ -2,7 +2,7 @@
 
 Use this reference for a page that leads the user through ordered stages of one task. Where a rule's strength is not obvious, its lead sentence names it: **pass/fail**, **default** or **heuristic** (`SKILL.md`, *When rules collide*).
 
-By default the indicator sits in its own island on top and the stepper in a separate island below. A record's stage bar is not a stepper: `page-patterns.md`, *Stage bar is not a stepper*.
+A record's stage bar is not a stepper: `page-patterns.md`, *Stage bar is not a stepper*.
 
 - **Applies to** a page that leads the user through the ordered stages of one task (a configurator, an onboarding, a multi-stage request). A record's ordered process state is the DCM progress bar (*Choosing the page template (before you create the page)* in `page-record.md`); areas the user switches freely are tabs.
 - **A stepper is several components, each placed once (pass/fail).** `crt.Stepper` holds the steps (`crt.StepperItem`) and shows one at a time; a separate `crt.StepperIndicator`, linked by `for`, shows and switches the steps; one set of Previous, Next and Finish buttons serves all steps. Take the property contract (`activeStep`, `linear`, the generated `<StepperName>_*` attributes, the navigation buttons) from `get-component-info`. Always place an indicator; never copy it or the buttons into each step.

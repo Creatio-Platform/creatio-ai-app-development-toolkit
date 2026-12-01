@@ -1,6 +1,6 @@
 ---
 name: creatio-ui-guidelines
-description: 'Creatio Freedom UI page design, layout, and review guidance. Apply proactively whenever creating, editing, or reviewing Creatio Freedom UI pages or their parts, building pages via clio MCP (create-app, create-app-section, create-page, update-page, sync-pages), choosing a page template, comparing a built page with a native one, or auditing layout, components, lookups, accessibility, and copy (captions, error messages, empty states). Keywords: Creatio, Freedom UI, record page, form page, list page, detail, expanded list, expansion panel, datagrid, lookup, field group, tab, profile island, mini page, dialog, section, stepper, wizard, dashboard, home page, page layout, UI review, UX audit.'
+description: 'Creatio Freedom UI page design, layout, and review guidance. Apply proactively whenever creating, editing, or reviewing Creatio Freedom UI pages or their parts, placing metrics, charts, timers or status colours on a page, checking a built page in the browser, building pages via clio MCP (create-app, create-app-section, create-page, update-page, sync-pages), choosing a page template, comparing a built page with a native one, or auditing layout, components, lookups, accessibility, and copy (captions, error messages, empty states). Keywords: Creatio, Freedom UI, record page, form page, list page, detail, expanded list, expansion panel, datagrid, lookup, field group, tab, profile island, mini page, dialog, section, stepper, wizard, dashboard, home page, page layout, UI review, UX audit. Runs alongside the app-creation and migration skills, not instead of them.'
 ---
 
 # Creatio UI guidelines
@@ -13,24 +13,12 @@ Use this skill to create or review Creatio Freedom UI pages that look native, ar
 
 **The native look wins.** When a general-purpose design skill (frontend-design, ui-ux-pro-max, taste and the like) is loaded too, this skill wins for Freedom UI pages: the base Creatio look over a distinctive one.
 
-## Product telemetry — this skill has no workflow of its own
-
-This is an **overlay**: it supplies naming/design rules to whichever flow is running, and it never owns a
-run. Do **not** emit a separate telemetry session for it — the enclosing flow (app creation, migration,
-mobile conversion, branding) already reports its own stages, and a second session would double-count.
-
-The one exception is running **standalone**: if the developer invoked this skill directly and no other
-CAADT flow is active, yet the run goes on to change the environment, that run is a targeted edit — emit
-the `app-maintenance` stages from `../../context/product-telemetry.md` (`workflow_started`,
-`plan_skipped`, `work_item_completed`, `workflow_completed` / `workflow_failed`) so the change is not
-invisible. Telemetry is non-blocking and never gates the review or the edit.
-
 ## When rules collide
 
 Apply the first that decides:
 
 1. **The user's decision in this task**, taken through *The consistency guard* in `./references/design-judgement.md` (state the conflict, offer the options, record the choice).
-2. **What the stand already renders** — for looks only (toggle, border, radius, spacing, colours, sizes), measured, not remembered: this page, the other pages of this app or environment, and only then a shipped page on the same template (*Match existing styles* in `./references/layout-mechanics.md`). The concrete values this skill names are defaults for a stand with no convention of its own.
+2. **What the stand already renders** — for styles only (toggle, border, radius, spacing, colours, label position, chart and tab style), measured, not remembered: this page, the other pages of this app or environment, and only then a shipped page on the same template (*Match existing styles* in `./references/layout-mechanics.md`). The style values this skill names are defaults for a stand with no convention of its own; sizes and layout limits are rules of this skill (rule 4), not styles.
 3. **The component or template contract** — what `get-component-info` and `list-page-templates` return for the target environment.
 4. **The layout and behaviour rules of this skill** — a native page that breaks one (an unbalanced column, a field cut by an ellipsis) does not overrule it.
 5. **Judgement** — `./references/design-judgement.md` and `./references/visual-judgement.md`.
@@ -41,6 +29,8 @@ Every rule has one of three strengths, stated in its home section when it is not
 - **default** — do it unless the plan names the reason not to.
 - **heuristic** — a signal for judgement; name your reasoning in the plan.
 
+An example in a rule (a field name, a template name, a caption, a value) shows the rule on one case; the rule is the sentence around it.
+
 ## Where to read — by task
 
 The references are split by what you arrive with:
@@ -48,10 +38,10 @@ The references are split by what you arrive with:
 - **A kind of page** → its `page-*.md` file in `./references/`, read whole: `page-record.md`, `page-list.md`, `page-step-by-step.md`, `page-dialogs-and-mini.md`. Kinds without a file of their own (dashboard, worklist, feed, settings, AI approval) are in `./references/page-patterns.md`.
 - **One element** → its section in a `block-*.md` file in `./references/`: `block-fields.md` (fields, lookups, chips, guidance, connections), `block-lists.md` (columns, related lists, read-only lists), `block-actions.md` (buttons and menus), `block-widgets.md` (metrics and charts).
 - **Before every `update-page`** → look up `./references/layout-mechanics.md` by section: list its headings, then read the section for the element you are placing — start with *Choosing the component (source of truth)*, and resolve every component name through `get-component-info`, never from memory.
+- **Contrast, colour, charts, tabs or custom components** → look up `./references/accessibility-and-colors.md` by section: list its headings, then read the section for the element you are placing.
+- **An audit** → read `./references/review-checklists.md` whole only for a full audit; for one check, look up its section by heading.
 
 **Read a large reference by section, never whole.** List its headings with their line numbers (`grep -n '^#'`), then read that one section's lines (the file-reading tool's offset and limit, or `sed -n '<from>,<to>p'`). A read with no offset or limit, a full-file shell `cat`, and a series of ranged passes that walks the whole file each cost a full read, and a truncated `cat` also hides the part it cut off. The `page-*.md` files are short and read whole.
-
-For contrast, colour, charts, tabs or custom components, look up `./references/accessibility-and-colors.md` by section: list its headings, then read the section for the element you are placing. For an audit, read `./references/review-checklists.md` whole only for a full audit; for one check, look up its section by heading.
 
 | Task | Read, in this order |
 |---|---|
@@ -76,28 +66,29 @@ Each line is the rule and its check; the full rule, its reasons and exceptions a
 
 - **Components come from the catalog, composites from their whole recipe.** Resolve every `crt.*` type with `get-component-info`; for a Designer combination (Expanded list, Attachments, Approvals…) fetch `get-component-info composite='<caption>'`, build every part it names, and name the recipe and its parts in your evidence. *Choosing the component (source of truth)* in `./references/layout-mechanics.md`.
 - **Choose the template before `create-page`.** The template cannot be changed afterwards; a record with ordered stages needs a template with the progress bar. Resolve names with `list-page-templates`. *Choosing the page template* in `./references/page-record.md`.
-- **Keep the stand's look.** Before building, read the conventions of this page, the app's other pages and the environment's custom pages, then a shipped page on the same template, and reuse them for every element; name them in the plan. Never restyle components across a form. Every `crt.ExpansionPanel` sets `toggleType` explicitly, and all panels on a page, side islands included, share one toggle (the stand's, else `"default"`); without it the panel loses its native toggle. Custom CSS (`styles`, `classes`, raw-CSS `extraStyles`) only after native inputs are exhausted, with an upgrade-risk warning and the user's confirmation. *Match existing styles*, *Native appearance*, *Custom CSS* in `./references/layout-mechanics.md`.
+- **Keep the stand's style.** Before building, read the style conventions of this page, the app's other pages and the environment's custom pages, then a shipped page on the same template, reuse them for every element and name them in the plan; sizes and layout limits stay this skill's rules. Never restyle components across a form. All expansion panels on a page, side islands included, set one toggle explicitly. Custom CSS (`styles`, `classes`, raw-CSS `extraStyles`) only after native inputs are exhausted, with an upgrade-risk warning and the user's confirmation. *Match existing styles*, *Native appearance*, *Custom CSS* in `./references/layout-mechanics.md`.
 - **Grid mechanics.** Read the container's column count before placing fields; stack ExpansionPanels full width, never side by side. *Layout coordinates and container nesting*, *Containers for grouping inputs* in `./references/layout-mechanics.md`.
 - **No empty layout gaps.** Inside each container, number rows 1, 2, 3… with no skipped row, counting the rows its existing children — the template's included — already take; only a container you create starts at row 1. *Layout coordinates and container nesting* in `./references/layout-mechanics.md`.
 - **An insert's `index` counts the children the parent already has — the parent template's included**, not only the inserts you emit. Read the parent's node in the `get-page` bundle before you set it; in a grid container the order in `items` follows `layoutConfig` row, then column. Worked example and several inserts into one parent: *Layout coordinates and container nesting* in `./references/layout-mechanics.md`.
 - **A balanced, aligned record page.** The left column reaches the length of the right content, filled only with blocks that pass the subtract check; a component placed among fields lines up with them on both axes (within 2px on the rendered page). *Balance the page* in `./references/page-record.md`, *Component alignment* in `./references/layout-mechanics.md`.
 - **Fields.** Required fields are the real minimum and sit on the first screen (default); few-value lookups are simple lookups (dropdowns); status-like lookups get colored chips by meaning, a saturated colour stored on every value, never a pastel (*Lookup chip colours* in `./references/accessibility-and-colors.md`; how to set them: clio `get-guidance name=lookup-colors`); non-obvious and read-only fields get a placeholder or tooltip as localizable strings. *Required fields*, *Lookups and status chips*, *Field guidance* in `./references/block-fields.md`.
 - **Every field on a mini page or a modal sets `labelPosition: "above"` explicitly.** *Label position* in `./references/page-dialogs-and-mini.md`.
-- **Lists.** Every related list is editable inline (`features.editable` with `enable: true` and `itemsCreation: true` on its `crt.DataGrid`) and also gets a mini page and a full page; only a tiny list goes without pages, and inline is off only when the user asks. Its panel takes the stand's panel settings, else `fullWidthHeader: false` and `titleWidth: 20`, with the page's one toggle, and its header toolbar buttons get nothing the recipe does not give them. Every column gets a width: values whole and the list's width filled; a horizontal scroll is allowed, a cut value is not. *Related lists*, *List columns* in `./references/block-lists.md`. On a list page, filters go before `SearchFilter`: *Filters and search* in `./references/page-list.md`.
+- **Lists.** Every related list is editable inline and also gets a mini page and a full page; only a tiny list goes without pages, and inline is off only when the user asks. Its panel follows the stand's panel style, else the Designer's panel settings, with the page's one toggle. Every column gets a width: values whole and the list's width filled; a horizontal scroll is allowed, a cut value is not. *Related lists*, *List columns* in `./references/block-lists.md`. On a list page, filters go before `SearchFilter`: *Filters and search* in `./references/page-list.md`.
 - **Field companions.** A deadline the user acts on soon gets a timer with a caption and explicit colours; a business Contact or Account gets its profile island; an amount gets a metric or chart only when it answers the page's question — in its own island or beside the data it sums, every compared measure present. *Field-driven companions* in `./references/page-record.md`.
-- **Analytics is supporting information.** Side-column tiles are small (the stand's tile style, else `rowSpan: 2`, `fontSizeMode: "small"`) in an island under the profile; tiles in one row are one size with one-line titles; a chart standing on a data tab is at most 6 rows, so the data and the next islands start on the first screen. Several measures of one record go on one series with no legend. A chart that needs its legend and more height goes into its own expansion panel on its data tab; an Analytics tab only on a page with four or more charts. *Charts and metric tiles* in `./references/block-widgets.md`.
-- **Every action has one place, by what it belongs to:** a header button for the one key action of the record's current state, the header's `⋯` menu for other actions on the record, beside the block it acts on, or on its related list. *Where an action goes* in `./references/block-actions.md`.
+- **Analytics is supporting information.** Side-column tiles are small, in an island under the profile; on a record page the tiles of one metric row are one size with one-line titles; a chart standing on a data tab is at most 6 rows, so the list it sums up starts on the first screen of the tab. Several measures of one record are one series with no legend; a chart that needs its legend goes into its own expansion panel; an Analytics tab only from four charts. *Charts and metric tiles* in `./references/block-widgets.md`.
+- **Every action has one place, by what it belongs to:** header buttons (at most 2–3, flat) for the key actions of the record's current state, the header's `⋯` menu for other actions on the record, beside the block it acts on, or on its related list. *Where an action goes* in `./references/block-actions.md`.
 - **Accessibility basics on every page.** Text contrast ≥ 4.5:1 (large text ≥ 3:1), every component has a real accessible name, colour is never the only signal. *Creatio accessibility baseline* in `./references/accessibility-and-colors.md`.
 - **Check the rendered page before calling it done.** Run the minimum check in `./references/visual-check.md` in a browser window resized to 1280 px (not a zoomed page) on every tab against a native page on the same template and start your answer with its filled report block; then answer *Self-critique before delivering* in `./references/review-checklists.md` in writing; fix what is weak and check again. Seeing that the page opens with data is not this check.
 
 ## Page creation workflow
 
 1. **Scenario**: the page's one question, its users, primary and secondary tasks, and whether it is a monitor, a worklist or a report (`./references/design-judgement.md`).
-2. **Pattern and template**: the page's pattern in `./references/page-patterns.md` and its template from `list-page-templates`; for a complex page, two structurally different options chosen on written criteria.
-3. **Structure**: header, primary display field, required fields, tabs, groups, islands, related lists, companions and metrics — the biggest block answers the page's question.
+2. **Pattern, template and the stand's conventions**: the page's pattern in `./references/page-patterns.md`, its template from `list-page-templates`, and the stand's style conventions (*Match existing styles* in `./references/layout-mechanics.md`); for a complex page, two structurally different options chosen on written criteria.
+3. **Structure**: header, primary display field, required fields, tabs, groups, islands, related lists, companions and metrics — the most prominent block answers the page's question.
 4. **Actions**: header actions by frequency, menu and row actions, confirmations, progress and undo.
 5. **Fields and copy**: order, labels, placeholders, tooltips, defaults, required marks, lookups (`./references/ux-writing.md`).
-6. **Build, then check**: the minimum check and the self-critique, as *Check the rendered page before calling it done* in Core rules says; fix and check again.
+6. **Proposal**: `./assets/templates/page-design.md`, when you design before building.
+7. **Build, then check**: the minimum check and the self-critique, as *Check the rendered page before calling it done* in Core rules says; fix and check again.
 
 ## What to deliver
 
@@ -105,6 +96,10 @@ Each line is the rule and its check; the full rule, its reasons and exceptions a
 |---|---|---|
 | Page design proposal | `./assets/templates/page-design.md`, its *How it will be checked* section included | when you design a page before building it |
 | Built page | the filled minimum check report block first (*The minimum check* in `./references/visual-check.md`), before any summary of what was built; then your plan's record per list, companion and action place, the self-critique answers, and *Report a delivered design* in `./references/review-checklists.md` | after every built page; a page without the report block is not done, and what you could not measure goes into its *Not checked* line |
-| Audit | `./assets/templates/audit.md`, following *Audit output template*, *Citing the source of a finding* and *Severity model* in `./references/review-checklists.md` | for every audit |
+| Audit | `./assets/templates/audit.md`, following *Audit output template*, *Citing the source of a finding* and *Severity model* in `./references/review-checklists.md`; for a full audit also the scored *Quality rubric* there | for every audit |
 | Verdict file | `./assets/templates/verdict.md`, per *Verdict file* in `./references/review-checklists.md` | for a full audit or acceptance run |
 | Pixel review | `./assets/templates/pixel-review.md` | on request |
+
+## Product telemetry — this skill has no workflow of its own
+
+This is an **overlay**: the enclosing flow (app creation, migration, mobile conversion, branding) reports its own stages, and a second session from this skill would double-count, so emit none. The one exception is a **standalone** run: invoked directly, with no other CAADT flow active, a run that changes the environment is a targeted edit — emit the `app-maintenance` stages from `../../context/product-telemetry.md` (`workflow_started`, `plan_skipped`, `work_item_completed`, `workflow_completed` / `workflow_failed`). Telemetry is non-blocking and never gates the review or the edit.

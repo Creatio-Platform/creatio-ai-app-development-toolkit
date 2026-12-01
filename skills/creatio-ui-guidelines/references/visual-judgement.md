@@ -39,7 +39,7 @@ Rules here are questions, not counts (*Design principles* in `design-judgement.m
 
 | composed | assembled |
 |---|---|
-| block sizes vary by importance and land on the same grid lines | every block takes the cell it happened to land in |
+| the main block is set apart by size, colour or place, and blocks land on the same grid lines | every block takes the cell it happened to land in |
 | containers end where their content ends | islands stretched to match their neighbours |
 | one clear place the eye lands first | every block at the same weight |
 | space carries the grouping | borders and extra islands carry the grouping |
@@ -54,9 +54,9 @@ Rules here are questions, not counts (*Design principles* in `design-judgement.m
 Two opposite failures with one root: no decision about relative importance was made.
 
 - **Fragmentation**: many small islands or expansion panels of two or three fields each. The page reads as a filing cabinet, every boundary costs attention, nothing dominates. It comes from turning the data model's column list into the page structure. The fix is regrouping, not styling: a dozen small panels are usually three real business blocks (see *Grouping and page flow* in `page-record.md`).
-- **Monotony**: identical blocks in a row, such as six metric widgets of one size or four islands of one height. Consistent, defensible, and silent. The fix is hierarchy: the block that answers the page's question gets more room or a more prominent place; the rest get less.
+- **Monotony**: identical blocks in a row, such as six metric widgets of one size or four islands of one height. Consistent, defensible, and silent. The fix is emphasis: the block that answers the page's question is set apart by colour, by place (first in the row, a row or an island of its own) or by size, and the rest recede. A block made larger stands first in its row, never in the middle. On a record page the tiles of one metric row stay one size (*Charts and metric tiles* in `block-widgets.md`).
 
-Keep spacing, typography presets, component behaviour, colour meanings and action placement consistent; vary span, height and position by importance.
+Keep spacing, typography presets, component behaviour, colour meanings and action placement consistent; set the main block apart by colour, place or size.
 
 ## Hierarchy and the focal point
 
@@ -105,7 +105,7 @@ Enterprise software that reads as mature is visually quiet:
 - **Icons with jobs**: the platform's icon family, where the native component carries one or a glyph is faster than a word; not one per caption for decoration.
 - **No gradients** on islands, buttons, text or backgrounds unless the theme ships them.
 
-Island appearance comes from the template and *New island / card container — standard settings* (`layout-mechanics.md`); copy it from a shipped page on the same template rather than choosing it.
+Island appearance comes from the template and *New island / card container — standard settings* (`layout-mechanics.md`); copy it from the stand's own page that sets the convention (*Match existing styles* in `layout-mechanics.md`), else a shipped page on the same template, rather than choosing it.
 
 ## The colour budget and colour roles
 
@@ -172,7 +172,7 @@ Every interactive element needs an answer for each state. Native components draw
 
 ## What native Creatio looks like
 
-Observations measured on running Creatio pages (computed styles and geometry, not screenshots). They are not values to type into a page; they describe native, so a deviation reads as a defect. Confirm against a shipped page of the same kind on the target environment before relying on one.
+Observations measured on running Creatio pages (computed styles and geometry, not screenshots). They are not values to type into a page; they describe native, so a deviation reads as a defect. Confirm against a shipped page of the same kind on the target environment before relying on one. Where the stand has a style convention of its own, that convention is the reference for the style (*Match existing styles* in `layout-mechanics.md`).
 
 **Islands and the page ground**
 

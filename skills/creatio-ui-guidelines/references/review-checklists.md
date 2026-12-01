@@ -51,7 +51,8 @@ Many defects show only on the render (an under-filled column, a heading that doe
 - [ ] Each related list has inline adding and editing on, and + Add opens a registered page; exceptions are named in the plan. **L-08** `[tool]` (*Related lists* in `block-lists.md`)
 - [ ] Every related list is the Expanded list composite, matching `get-component-info composite='Expanded list'` and `get-guidance name=related-list`. **L-09** `[tool]` (*Related lists* in `block-lists.md`)
 - [ ] Each list panel takes the stand's panel settings, else `fullWidthHeader: false` and `titleWidth: 20`, with the page's one `toggleType`; its header toolbar buttons keep the recipe's props and render spaced, in one row. **L-10** `[render]` (*Related lists* in `block-lists.md`)
-- [ ] Left and right columns are balanced; the profile island comes first with the metrics island under it, and with more than two left islands the longer ones collapse as whole islands. **L-11** `[render]` (*Balance the page* in `page-record.md`)
+- [ ] Left and right columns are balanced. **L-11** `[render]` (*Balance the page* in `page-record.md`)
+- [ ] The profile island comes first in the side column with the metrics island under it; with more than two side islands the longer ones collapse as whole islands. **L-38** `[render]` (*Balance the page* in `page-record.md`)
 - [ ] Every field group, profile block and related list sits in a card island (white, rounded, padded), never on bare background. **L-12** `[render]` (*New island / card container — standard settings* in `layout-mechanics.md`)
 - [ ] A stepper page has indicator and stepper in separate islands, indicator on top, one navigation button set, an instruction header per step. **L-13** `[render]` (*Step-by-step page (stepper)* in `page-step-by-step.md`)
 - [ ] Standard record fields use two columns; one- and two-column mixes keep the reading flow. **L-14** `[render]` (*Field layout and order* in `block-fields.md`; *Island structure* in `page-record.md`)
@@ -61,20 +62,24 @@ Many defects show only on the render (an under-filled column, a heading that doe
 - [ ] Every insert's `index` counts the parent's existing children, the template's included (its node in `get-page`); grid order follows row, then column. **L-18** `[tool]` (*Layout coordinates and container nesting (avoiding gaps)* in `layout-mechanics.md`)
 - [ ] Expansion panels are full width and stacked vertically, never side by side or with a partial `colSpan`. **L-19** `[tool]` (*Containers for grouping inputs* in `layout-mechanics.md`)
 - [ ] Read-only details take all three steps: no add button, no inline editing, `rowToolbarItems` holds only Open (localized caption, `edit-row-action`, `crt.UpdateRecordRequest`), never `[]` or `features.rows.toolbar: false`. **L-20** `[tool]` (*Read-only detail* in `block-lists.md`)
-- [ ] Side-column metrics are small (the stand's tile style, else `rowSpan: 2`, `fontSizeMode: "small"`), two per row or one across the island for a long value, the block at most a third of the first screen. **L-21** `[render]` (*Charts and metric tiles* in `block-widgets.md`)
-- [ ] A chart standing on a data tab sits above the data it sums up and is at most 6 rows high, so that data starts on the first screen; several measures of one record are one series with no legend; a chart that needs its legend and more height is in its own expansion panel; an Analytics tab exists only on a page with four or more charts and then holds them all. **L-22** `[render]` (*Charts and metric tiles* in `block-widgets.md`)
+- [ ] Side-column metrics are small (`rowSpan: 2`, `fontSizeMode: "small"`), two per row or one across the island for a long value. **L-21** `[tool]` (*Charts and metric tiles* in `block-widgets.md`)
+- [ ] The side-column metrics block takes at most a third of the first screen. **L-39** `[render]` (*Charts and metric tiles* in `block-widgets.md`)
+- [ ] A chart standing on a data tab sits above the data it sums up and is at most 6 rows high, so that data starts on the first screen. **L-22** `[render]` (*Charts and metric tiles* in `block-widgets.md`)
+- [ ] Several measures of one record are one series with no legend. **L-35** `[tool]` (*Charts and metric tiles* in `block-widgets.md`)
+- [ ] A chart that needs its legend and more than 6 rows is in its own expansion panel on its data tab. **L-36** `[tool]` (*Charts and metric tiles* in `block-widgets.md`)
+- [ ] An Analytics tab exists only on a page with four or more charts, and then holds them all. **L-37** `[tool]` (*Charts and metric tiles* in `block-widgets.md`)
 - [ ] Every chart answers a named question: every measure has data, values differ, numbers are formatted, status colours follow meaning. **L-23** `[render]` (*Charts and metric tiles* in `block-widgets.md`; *Which chart* in `design-judgement.md`)
 - [ ] A problem metric (overdue, failed) takes the negative or attention colour from clio's `widget-color-and-icon`; neutral metrics never take it. **L-24** `[tool]` (*Charts and metric tiles* in `block-widgets.md`)
 - [ ] A timer, badge or button among fields aligns with them on both axes. **L-25** `[render]` (*Component alignment* in `layout-mechanics.md`)
 - [ ] Every list shows its demo data whole: no cut value, header or title, no empty right part; a horizontal scroll is allowed, columns squeezed until values cut are not. **L-26** `[render]` (*List columns* in `block-lists.md`)
 - [ ] On a list page, custom filters sit before `SearchFilter` in `LeftFilterContainerInner`, actions in `ActionButtonsContainer`, analytics in the Dashboard component. **L-27** `[tool]` (*Filters and search* in `page-list.md`)
-- [ ] **Style parity:** added components' props (colour, padding, radius, gap, `toggleType`, `labelPosition`, sizes) match the stand's existing pages, else a shipped same-template page. **L-28** `[tool]` (*Match existing styles* in `layout-mechanics.md`)
+- [ ] **Style parity:** added components' props (colour, padding, radius, gap, `toggleType`, `labelPosition`, chart style) match the stand's existing pages, else a shipped same-template page. **L-28** `[tool]` (*Match existing styles* in `layout-mechanics.md`)
 - [ ] Spacing fits the content: inputs have column but no row spacing, widgets proportional spacing, sibling gaps even. **L-29** `[render]` (*New island / card container — standard settings* in `layout-mechanics.md`)
 - [ ] Reference context (customer summary, connected accounts) opens in a closable contextual side panel, not inline or in a modal. **L-30** `[judgement]` (*Contextual side panel* in `page-record.md`)
 - [ ] A long-form content page uses a full-width reading column with a meta row, not the field grid. **L-31** `[render]` (*Article page* in `page-record.md`)
 - [ ] Every `crt.ExpansionPanel` sets `toggleType`, and all panels on the page, side islands included, share one `toggleType` and `togglePosition` (the stand's, else `"default"`). **L-32** `[tool]` (*Native appearance* in `layout-mechanics.md`)
 - [ ] No field group or panel title is cut by an ellipsis on the rendered page. **L-33** `[render]` (*List columns* in `block-lists.md`; *Field groups* in `page-record.md`)
-- [ ] Tiles in one metric row have the same size, their titles fit one line at 1280 px, and their values sit at one height. **L-34** `[render]` (*Charts and metric tiles* in `block-widgets.md`)
+- [ ] On a record page, tiles in one metric row have the same size, their titles fit one line at 1280 px, and their values sit at one height. **L-34** `[render]` (*Charts and metric tiles* in `block-widgets.md`)
 
 ### Fields and data entry
 
@@ -103,12 +108,13 @@ Many defects show only on the render (an under-filled column, a heading that doe
 - [ ] Page-level actions sit in `ActionButtonsContainer` top right; a context action sits beside the component showing its result. **B-01** `[tool]` (*Button placement* in `block-actions.md`)
 - [ ] Buttons sit in a `crt.FlexContainer`, not on a grid; a button beside an input shares its flex. **B-02** `[tool]` (*Button placement* in `block-actions.md`)
 - [ ] Each context has at most one Primary button; a split button counts as that one. **B-03** `[tool]` (*Button styles* in `block-actions.md`)
-- [ ] Each action has one place: the state's key header button, the header `⋯` menu, its block, or its list. **B-04** `[judgement]` (*Where an action goes* in `block-actions.md`)
+- [ ] Each action has one place: the state's header buttons, the header `⋯` menu, its block, or its list. **B-04** `[judgement]` (*Where an action goes* in `block-actions.md`)
 - [ ] A mini page is captioned with its object, holds the defining fields, suggests no duplicate number, and pairs only short fields. **B-05** `[tool]` (*Mini pages* in `page-dialogs-and-mini.md`)
 - [ ] Buttons, menu items and multiple filters have distinct, consistent icons where icons aid recognition. **B-06** `[render]` (*Icons* in `block-actions.md`)
 - [ ] Buttons share one height and alignment. **B-07** `[render]` (*Button placement* in `block-actions.md`)
 - [ ] Buttons are visible or active only when their action applies. **B-08** `[render]` (*Button placement* in `block-actions.md`)
 - [ ] Destructive or irreversible actions ask for confirmation, offer undo, or can be cancelled (SC 3.3.4). **B-09** `[render]` (*Confirm, undo or neither* in `design-judgement.md`)
+- [ ] A record page header's first row holds at most 2–3 of the record's own action buttons besides Close (or Save · Cancel) and the lock, flat and not primary; its second row holds only the toggle buttons of panels. **B-19** `[render]` (*Where an action goes* in `block-actions.md`)
 - [ ] Long-running actions warn and show progress; over 30 seconds or of unknown duration they run asynchronously and notify. **B-10** `[judgement]` (*7. System status and progress* in `ux-writing.md`)
 - [ ] Dialogs follow Creatio mini-page styling and place instructions before controls. **B-11** `[render]` (*Dialogs and modals* in `page-dialogs-and-mini.md`)
 - [ ] Every field on a mini page or modal sets `labelPosition`: `above` on S/M; `left` only on L/XL, then on every field. **B-12** `[tool]` (*Label position* in `page-dialogs-and-mini.md`)
@@ -205,17 +211,17 @@ Answer these twelve questions **in writing** before anyone else sees the page, l
 11. **Does it hold at real data volume**: thousands of rows, long names, empty optional fields?
 12. **Does it look deliberate rather than assembled?** Could you explain why each block has its size and place?
 
-**If two or more answers are weak, revise before delivering.** A weakness you keep is a decision: name it in the report's *Not checked* line or as an open item.
+**If two or more answers are weak, revise before delivering.** A weakness you keep is a decision: name it under *Kept weaknesses* in *Report a delivered design*, with its reason.
 
 ## Quality rubric
 
-Use the rubric to find **which** dimension is weak, not to produce a total. Score each dimension 1–5, then write **one line for every dimension scoring 3 or below**, saying what specifically is wrong. That list is the revision plan; a score with no line is not a finding.
+Score the rubric in every full audit, in the audit's *Quality rubric* section (`../assets/templates/audit.md`). Use it to find **which** dimension is weak, not to produce a total. Score each dimension 1–5, then write **one line for every dimension scoring 3 or below**, saying what specifically is wrong. That list is the revision plan; a score with no line is not a finding.
 
 | Dimension | 1 — broken | 3 — acceptable | 5 — excellent |
 |---|---|---|---|
 | **Purpose** | no discernible question answered | a purpose can be inferred | one question, answered by the most prominent block |
-| **Hierarchy** | everything the same weight | a title leads, the rest is flat | one focal point, clear second and third tiers |
-| **Composition** | arbitrary placement, holes, orphans, unbalanced columns | consistent grid, uniform spans | spans follow importance within the container's column count; edges line up; columns balanced |
+| **Hierarchy** | everything the same weight | a title leads, the rest is flat | the main item set apart by size, colour or place; clear second and third tiers |
+| **Composition** | arbitrary placement, holes, orphans, unbalanced columns | consistent grid, nothing set apart | the main block set apart (a larger one first in its row), one size per metric row on a record page; edges line up; columns balanced |
 | **Density** | consumer-airy or packed beyond reading | consistent, unexamined | matched to the task and defensible |
 | **Grouping** | many thin groups, or one undifferentiated wall | groups exist but split related fields | native containers carry the grouping; each group is a logical block |
 | **Colour** | decorative, inconsistent, custom | semantic but overused | on data and status only; one role per hue; theme colours only |
@@ -268,5 +274,6 @@ When delivering a page design or a built page, state:
 2. **The layout decision and why**, with the rejected alternative and the criterion it lost on ("progress-bar template rejected: the record has no ordered stages").
 3. **What you assumed** where you could not ask.
 4. **Not checked** — what you did not verify: "keyboard pass done, no screen reader; one window width, panels closed" is useful; "accessible" with no method is not.
+5. **Kept weaknesses** — what you saw was weak and left, and why (*Self-critique before delivering*).
 
 A design delivered with its reasoning can be argued with; one delivered as a finished artefact can only be accepted or rejected.

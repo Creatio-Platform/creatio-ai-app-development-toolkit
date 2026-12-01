@@ -3,6 +3,9 @@
 ## Summary
 [Brief overall assessment]
 
+## Quality rubric
+[Full audit only: one line per dimension scoring 3 or below, with what is wrong (*Quality rubric* in ../../references/review-checklists.md). Omit for a narrower audit.]
+
 ## Audited pages
 - <Page title> (`<SchemaName>`, <form/list/mini/dialog>)
 - <Page title> (`<SchemaName>`, …)

@@ -5,7 +5,7 @@ Use this reference for what goes where on a record page: template, islands, bala
 ## What the page must do
 
 - **The template fits the composition (default)** — side profile column, header above tabs, or the progress-bar template for a staged record (*Choosing the page template (before you create the page)*). Native shapes and island look: *What native Creatio looks like* in `visual-judgement.md`.
-- **The header carries the decision (default).** If the page exists to make a decision (Approve, Escalate), that decision is its key header button for the record's current state (*Where an action goes* in `block-actions.md`).
+- **The header carries the decision (default).** If the page exists to make a decision (Approve, Escalate), that decision is in its header buttons for the record's current state, both outcomes of a two-outcome decision (Approve and Reject) included (*Where an action goes* in `block-actions.md`).
 - **State is in the first screenful (default)** — stage, overdue, at risk, approved — via the stage progress bar or a status in the profile island, never in a later tab.
 - **Each tab answers its own question (heuristic)**, so two tabs never show the same grid of fields; a tab strip needs two or more meaningful tabs (*Tabs* in `page-patterns.md`).
 

@@ -23,8 +23,9 @@ This reference names components by UX concept: profile island, field group, deta
   2. **the other pages of this app or package**, and on a customer environment one or two of its other custom record and list pages (`list-pages`, then `get-page`);
   3. **a shipped Freedom page on the same template**, when the stand has nothing of its own.
 
-  Note each convention you find: panel toggle type and position, `fullWidthHeader` and title width, island colour, padding, radius and gaps, `labelPosition`, column count, button styles and where actions sit, chip colours of the stand's lookups, widget sizes, font modes and colours, list column widths, the theme. Reuse them for every new element, and name them in the plan with the page they came from. A differently styled component next to existing ones is a defect.
-- **The values this skill names are defaults for a stand with no convention of its own.** `toggleType: "default"`, `fullWidthHeader: false`, the chip colours of *Lookup chip colours*, the metric and chart sizes of `block-widgets.md`, the header layout of *Where an action goes*: when the stand's pages consistently do it differently, follow the stand and say so in the plan. Layout and behaviour rules (nothing cut, no gaps, balanced columns, an action in one place) still hold: a stand that breaks them is not a convention to copy (*When rules collide* in `SKILL.md`).
+  Note each style convention you find, for example: panel toggle type and position, `fullWidthHeader` and title width, island colour, padding, radius and gaps, field `labelPosition`, column count, tab style, button styles and icons inside components, chart style (fully filled, say), chip colours of the stand's lookups, widget colours, the theme. Reuse them for every new element, and name them in the plan with the page they came from. A differently styled component next to existing ones is a defect.
+- **The style values this skill names are defaults for a stand with no convention of its own.** `toggleType: "default"`, `fullWidthHeader: false`, the chip colours of *Lookup chip colours*: when the stand's pages consistently do it differently, follow the stand and say so in the plan.
+- **The stand owns styles, not sizes.** Sizes and layout limits are this skill's rules, and a stand's pages do not override them: tile and chart sizes, at most 6 rows for a chart open on a data tab, one size per metric row on a record page (*Charts and metric tiles* in `block-widgets.md`), the header's 2–3 action buttons (*Where an action goes* in `block-actions.md`). Layout and behaviour rules (nothing cut, no gaps, balanced columns, an action in one place) hold too. A stand that breaks them is not a convention to copy, and neither is a pastel chip colour (*Lookup chip colours* in `accessibility-and-colors.md`; *When rules collide* in `SKILL.md`).
 - **Compare the rendered page with a native page on the same template before calling it done (pass/fail)**: `visual-check.md`.
 
 ### Native appearance
@@ -61,7 +62,7 @@ This reference names components by UX concept: profile island, field group, deta
 
 ### New island / card container — standard settings
 
-A new island (a `crt.GridContainer` or card-style group) takes these settings, not the Designer defaults. They are the expected native values; when a shipped page on the same template measures otherwise, the measurement wins (*When rules collide* in `SKILL.md`; how to measure: `visual-check.md`).
+A new island (a `crt.GridContainer` or card-style group) takes these settings, not the Designer defaults. They are the expected native values; when the stand's own page that sets the convention (*Match existing styles*), else a shipped page on the same template, measures otherwise, the measurement wins (*When rules collide* in `SKILL.md`; how to measure: `visual-check.md`).
 
 - **Column spacing:** Large
 - **Row spacing:** None

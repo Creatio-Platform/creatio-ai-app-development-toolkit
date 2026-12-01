@@ -99,7 +99,7 @@ When a field needs guidance, choosing between placeholder, tooltip and descripti
 
 ## 4. Errors: prevention, then recovery
 
-Error rules already in place: ux-writing.md, *11. Style basics* (admin and regular-user messages differ) and *Dialogs and modals* (dialog errors say what to do next); accessibility-and-colors.md, *Inputs, forms & validation* (errors identified, required marked at entry). This section is the wording and where each kind of message comes from.
+Error rules already in place: ux-writing.md, *11. Style basics* (admin and regular-user messages differ) and *Dialogs and modals* in `page-dialogs-and-mini.md` (dialog errors say what to do next); accessibility-and-colors.md, *Inputs, forms & validation* (errors identified, required marked at entry). This section is the wording and where each kind of message comes from.
 
 **The best error message is the one never shown.** Design the error out first with what Creatio already provides: a simple lookup with filtered values instead of free text, defaults and auto-substitution, a date-only column for a date, business rules that make a field required, read-only or hidden until it applies and that filter lookup values, and action buttons hidden or disabled while they cannot be used (block-actions.md, *Button placement*).
 

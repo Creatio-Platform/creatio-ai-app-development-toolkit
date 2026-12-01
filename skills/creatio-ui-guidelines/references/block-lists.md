@@ -2,7 +2,7 @@
 
 Use this reference for a list on any page: its columns, a related list on a record page and a read-only list. Where a rule's strength is not obvious, its lead sentence names it: **pass/fail**, **default** or **heuristic** (`SKILL.md`, *When rules collide*).
 
-### List columns
+## List columns
 
 Applies to the section list and every related list. Check the rendered list with demo data (pass/fail).
 
@@ -12,7 +12,7 @@ Applies to the section list and every related list. Check the rendered list with
 - **Set a width on every column (default).** The platform gives each column 200–250 px, so a list of six or more columns runs past the edge of a related list. Give each column the width its values need (a date, a code, a count or a checkbox is narrow; a name or a description is wide), and prefer as many columns as fit at a 1280 px window (*The minimum check* in `visual-check.md`); the rest stay available in the list's column settings.
 - **Height follows the rows (pass/fail).** A related list grows until its rows fit without an inner scroll, with no fixed height leaving a blank band below a short list.
 
-### Related lists
+## Related lists
 
 **Every 1:M child object of this record gets a related list on the record page, with a working add flow (default).** Do not omit a list because the app is simple. A list whose records cannot be created, or whose "+ Add" opens a page not registered for the object, is a defect (pass/fail). The default is two layers together:
 
@@ -24,12 +24,12 @@ Record the choice for each list in the plan. Lookups are not related lists. Buil
 
 **The list's panel looks like the one the Designer drops (pass/fail on the rendered page)**; the stand's own convention wins where its pages consistently differ (*Match existing styles* in `layout-mechanics.md`):
 
-- **`fullWidthHeader: false` with `titleWidth: 20`**, written explicitly, as the Designer and shipped record pages (`Accounts_FormPage`, `Contacts_FormPage`) write it; the toolbar still renders in one row. The runtime falls back to `true` when the property is absent, and where the `get-component-info` recipe writes `true`, this rule wins (*When rules collide* in `SKILL.md`: what native Creatio renders).
+- **`fullWidthHeader: false` with `titleWidth: 20`**, written explicitly, as the Designer and shipped record pages (`Accounts_FormPage`, `Contacts_FormPage`) write it; the toolbar still renders in one row. The runtime falls back to `true` when the property is absent, and where the `get-component-info` recipe writes `true`, this rule wins (*When rules collide* in `SKILL.md`, rule 2: what the stand renders, else a shipped page).
 - **The page's one `toggleType`**, written explicitly (*Native appearance* in `layout-mechanics.md`).
 - **The header toolbar buttons carry only what the recipe gives them.** Adding `displayType: "text"` or a `size` shrinks each icon button to 16 px with no padding, so `+ ⟳ ⋮ 🔍` render glued together. On the rendered page each toolbar button has its own width and spacing.
 - **The table shows its values whole**; a horizontal scroll is allowed, a cut value is not (*List columns*).
 
-### Read-only detail
+## Read-only detail
 
 - **A read-only detail must be read-only on its rows too, not just have its add button hidden (pass/fail).** Making a detail (child list) non-editable takes THREE changes: (1) hide/remove the add (`+`) button; (2) clear the inline-editing flag on the List component itself; (3) remove the row **Copy** and **Delete** actions from the List's rows, while **keeping records opening from the list** (open-on-click) so users can still view them. Hiding only the add button still leaves existing rows editable in place (and often a new-row affordance), and a row that still offers Copy or Delete still creates and destroys records, so the detail is not actually read-only. Removing Copy/Delete is not a reason to stop rows opening: a read-only list is for looking records up. On a `crt.DataGrid` the recipe is: `features.editable` set to `{ enable: false, itemsCreation: false }`, and `rowToolbarItems` set to exactly one `crt.MenuItem` that mirrors the platform's own Open item: a localized `caption` (a page resource string such as `#ResourceString(<List>_OpenMenuItem_caption)#`, never a hard-coded English `"Open"` literal), `icon: "edit-row-action"`, and `clicked` set to `{ request: "crt.UpdateRecordRequest", params: { itemsAttributeName: "<Items>", recordId: "$<Items>.<DS>_Id" }, useRelativeContext: true }` (`<Items>` is the list's items attribute, `<DS>` its data source). Keep the platform item's two guards as well: it is hidden when the list's entity has no edit page, and disabled while the parent record is still in create mode (not saved yet) — so leave the item out for an entity with no edit page, and bind its `disabled` to the page's create-mode state. The platform adds its default row actions (Open, Copy, Delete) only while `rowToolbarItems` is unset, and any value you give replaces all three — so `rowToolbarItems: []` or `features.rows.toolbar: false` leaves the rows with no Open at all, and leaving it unset keeps Copy and Delete. Before building, confirm the shape on the target version with `get-component-info` for the list component, or copy it from an out-of-the-box page whose list rows offer Open alone.
 
