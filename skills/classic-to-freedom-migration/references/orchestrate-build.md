@@ -179,6 +179,18 @@ builders write theirs as the `Stand data changed (row N):` marker of their notes
 migration result report lists every such line, from `worklog.md` and from the task notes, under
 **Stand data this run changed**.
 
+A change to the stand or its configuration that you make yourself — a package install or update, a compile, a
+restart, a schema import, a section-registration row (`SysModule`, `SysModuleEntity`, `SysModuleInWorkplace`), a
+data binding, a schema or add-on written outside the plan's pages — is a
+`Stand change: <kind>: <what> — D<N>` line in `worklog.md` (`no decision` when no answer covers it; the kinds are
+`package`, `compile`, `restart`, `import`, `schema`, `section`, `binding`, `add-on`, and a `schema`, `section` or
+`binding` line names `(new|existing, <package>)` right after its name); the builders write theirs as the
+`Stand change (row N):` marker of their notes. The result lists every one under **Stand and configuration changes**,
+and a `schema`, `section` or `binding` line not marked `(new, …)` right after its name is read as existing: unless its
+closing `D<N>` is the user's own answer, it is a blocking verdict reason. The result also lists every read-only
+binding a Freedom Designer edit would replace (*Manual checks after a Designer edit*) and gives a recipe for every
+process step the run did not re-point (*Process steps to re-point by hand*).
+
 The engine reads the LAST `Browser:` line: until it names one of `page-smoke` · `surface` · `none`,
 `--next` withholds and `--start` refuses every task that writes a page, and `--handoff` refuses the
 folder. A folder whose page work has already begun (a page task in progress or built) is not held:
@@ -362,8 +374,17 @@ may change it at any time by saying so — update the line first.
    (`### Questions before approval`); every question you put to the user after the approval is one it
    did not. Record its answer with a `Plan question:` line (`missed` or `build-only — <what the build
    learned>`, `./migration-documentation.md` → *Directives and answers*); the migration result counts them
-   under **Questions after plan approval**. When several build questions are open at once and do not
-   depend on each other, ask them in one message.
+   under **Questions after plan approval**.
+
+   **Build questions go out together, and only their rows wait.** A builder never stops its task on a
+   question: it leaves that row `not-built — needs-decision` with its `Decision needed (row N)` line and
+   builds the rest. Collect every open `Decision needed` line of the tasks that have returned and send
+   them in ONE message — `AskUserQuestion` with up to 4 questions, or one numbered plain-text list —
+   each naming its task and row; never one question per turn. While the answers are out, keep
+   dispatching every task the queue offers: the engine holds back only a task whose every open row waits
+   on a decision, so the rest of the build goes on. End the turn to wait only when nothing else can
+   run, and say which rows wait on which question. Each answer goes back with `--decide D<N> … --row
+   <task>:<n>`.
 
    **The queue order it answers in is leaf-first, and that is a build requirement, not a
    preference:** a related list's Add/Edit opens the child's own form, so the child page exists

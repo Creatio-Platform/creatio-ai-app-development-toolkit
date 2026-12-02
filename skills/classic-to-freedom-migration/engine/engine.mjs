@@ -750,6 +750,10 @@ const ARG_SINKS = [
   [/(?:^|\.)set$/, "writes"],
   [/(?:^|\.)sandbox\.publish$/, "publishes"],
   [/(?:^|\.)sandbox\.subscribe$/, "subscribes"],
+  // `this.loadModule("SectionDashboardsModule", …)` / `this.sandbox.loadModule("…")`: a module the page renders INSIDE
+  // itself from code, outside its `modules` block. A dashboards module loaded this way is a dashboard shown in the card,
+  // which only the source names (plan-detectors.mjs).
+  [/(?:^|\.)loadModule$/, "loadsModules"],
 ];
 
 // A factory names the class it builds in a STRING argument — `Ext.create("Terrasoft.EntitySchemaQuery", …)` is the
@@ -843,7 +847,7 @@ function addModeCallNodes(body) {
 
 function walkMethodBody(fnNode) {
   const calls = new Set(), kinds = new Set(), reads = new Set(), writes = new Set();
-  const publishes = new Set(), subscribes = new Set(), dataWrites = new Map();
+  const publishes = new Set(), subscribes = new Set(), dataWrites = new Map(), loadsModules = new Set();
   const addModeCalls = new Set(), openCalls = new Set();
   const guarded = addModeCallNodes(fnNode.body);
   // `new Terrasoft.EntitySchemaQuery({…})` is a NewExpression, NOT a CallExpression — handling only the latter
@@ -851,7 +855,7 @@ function walkMethodBody(fnNode) {
   // and fell back to the name heuristic. Both node types carry `callee` + `arguments`, so one branch covers them.
   const { truncated } = walkAstBounded(fnNode.body, (node) => {
     if (node.type === "CallExpression" || node.type === "NewExpression")
-      recordCall(node, { calls, kinds, reads, writes, publishes, subscribes, dataWrites, addModeCalls, openCalls }, guarded.has(node));
+      recordCall(node, { calls, kinds, reads, writes, publishes, subscribes, dataWrites, loadsModules, addModeCalls, openCalls }, guarded.has(node));
   });
   const sorted = (s) => [...s].sort(byLocale);
   // `this.get("Resources.Strings.X")` is a RESOURCE read, not an attribute read — the classic API uses the same
@@ -862,6 +866,8 @@ function walkMethodBody(fnNode) {
     readsAttrs: sorted(reads).filter((n) => !isRes(n)), readsResources: sorted(reads).filter(isRes),
     writesAttrs: sorted(writes),
     publishes: sorted(publishes), subscribes: sorted(subscribes),
+    // only when the body loads a module by name: most bodies load none, and the key then stays out of the facts
+    ...(loadsModules.size ? { loadsModules: sorted(loadsModules) } : {}),
     // `{ call, target, addModeOnly }` per distinct data-writing call (CALL_KIND_RX `data-write`, and saves), so a
     // plan can name WHAT it writes and whether only a new card runs it
     dataWrites: [...dataWrites.keys()].sort(byLocale).map((k) => dataWrites.get(k)),

@@ -25,6 +25,7 @@
 //     (`sectionHost.sectionRecords`), because re-pointing a record another package owns changes that package's menu
 //     entry. Its answer also records the option the user chose, `"choice": "new" | "reuse"`: the D<N> proves who
 //     answered, the choice is what the build reads, so the record is re-pointed only on `reuse`.
+// The plan-time detectors (plan-detectors.mjs) raise the rest, under the prefixes of `DETECTOR_PREFIXES`.
 import { blank, userDecision, decisionRefProblem, DECISION_ID } from "./directives.mjs";
 
 export const PLAN_QUESTION_KINDS = Object.freeze({
@@ -35,20 +36,35 @@ export const PLAN_QUESTION_KINDS = Object.freeze({
   "access-rights": "Who may see it (access rights)",
   "earlier-run": "Decided by an earlier migration",
   "section-record": "Existing section record",
+  "dashboard-in-page": "Dashboards shown inside a page",
+  "reused-page": "Existing Freedom page reused",
 });
 export const DATA_ON_OPEN_PREFIX = "data-on-open:";
 export const DASHBOARD_RIGHTS_PREFIX = "dashboard-rights:";
 export const EARLIER_RUN_PREFIX = "earlier-run:";
 export const SECTION_RECORD_PREFIX = "section-record:";
+export const CARD_DASHBOARDS_PREFIX = "card-dashboards:";
+// The plan-time detectors' questions, each raised for one page (a reused page: for the list that opens it).
+export const DETECTOR_PREFIXES = Object.freeze([
+  [CARD_DASHBOARDS_PREFIX, "page that loads a dashboards module"],
+  ["numbering:", "page that takes a number when it opens"],
+  ["no-trigger:", "page with methods nothing runs in Classic"],
+  ["multi-currency:", "page with the multi-currency amount control"],
+  ["copy-values:", "page that sets values on a copied record"],
+  ["opener-refresh:", "page that tells its opener to reload after a save"],
+  ["reused-page:", "child list that opens an existing Freedom page"],
+  ["inline-required:", "card whose own rules require fields that a related list adds inline"],
+].map(([prefix, what]) => ({ prefix, what, raisedFor: "each such page" })));
 // The options of a `section-record` question, as the plan names them.
 export const SECTION_RECORD_CHOICES = Object.freeze({ new: "a new section record", reuse: "re-point this record" });
 // The ids only the engine raises: a manifest entry under one of these prefixes answers the engine's question and
 // cannot add one of its own.
 const ENGINE_PREFIXES = Object.freeze([
   { prefix: DATA_ON_OPEN_PREFIX, what: "page that writes data when opened", raisedFor: "each such page" },
-  { prefix: DASHBOARD_RIGHTS_PREFIX, what: "dashboard the run moves with access rights recorded in `signals.dashboards`", raisedFor: "each such dashboard" },
+  { prefix: DASHBOARD_RIGHTS_PREFIX, what: "dashboard recorded with access rights in `signals.dashboards`, or in `manifest.cardDashboards`", raisedFor: "each such dashboard" },
   { prefix: EARLIER_RUN_PREFIX, what: "earlier migration folder that decided one of this run's dashboards", raisedFor: "each such folder" },
   { prefix: SECTION_RECORD_PREFIX, what: "section record in `placement.sectionHost.sectionRecords`", raisedFor: "each such record" },
+  ...DETECTOR_PREFIXES,
 ]);
 
 // The question the engine raises for one page that writes data when it opens. `page` is a `dataWritingPages` entry.
@@ -99,28 +115,44 @@ export function dashboardLabel(d) {
 // `signals.dashboards.items`; `rights` is who the Classic dashboard is shown to, in the user's terms ("Finance
 // managers only"), and `true` when discovery found rights but could not name the audience. A dashboard left behind
 // (`skip`) keeps its Classic rights, so it raises nothing.
-export function dashboardRightsQuestions(items, pageKeys = []) {
+// `opts.everyone` asks also for a dashboard everyone sees (`rights: false`), and `opts.page` names the page that shows
+// it: a dashboard inside a card is asked whatever its rights, since only the user decides who sees its widgets.
+export function dashboardRightsQuestions(items, pageKeys = [], { everyone = false, page = "" } = {}) {
+  const on = page ? ` on ${page}` : "";
   return (Array.isArray(items) ? items : []).filter((d) => dashboardLabel(d) && !d.skip && !blank(String(d.id || ""))
-    && (d.rights === true || !blank(d.rights)))
+    && (d.rights === true || !blank(d.rights) || (everyone && d.rights === false)))
     .map((d) => {
       const caption = dashboardLabel(d);
-      const who = d.rights === true ? "only the users and roles its access rights name" : d.rights.trim();
-      return { id: `${DASHBOARD_RIGHTS_PREFIX}${String(d.id).trim()}`, kind: "access-rights", pages: pageKeys,
-        question: `In Classic the dashboard "${caption}" is shown to ${who}. A Freedom dashboard is shown to everyone who can open its page. Keep the Classic audience (rights on the dashboard, or the dashboard hidden from everyone else), or show it to everyone who can open the page?` };
+      const id = `${DASHBOARD_RIGHTS_PREFIX}${String(d.id).trim()}`;
+      if (d.rights === false) {
+        return { id, kind: "access-rights", pages: pageKeys,
+          question: `In Classic the dashboard "${caption}"${on} has no access rights of its own: everyone who opens the page sees it. A Freedom dashboard is shown to everyone who can open its page too. Keep it shown to everyone, or limit it to the roles you name?` };
+      }
+      const who = audienceOf(d.rights);
+      return { id, kind: "access-rights", pages: pageKeys,
+        question: `In Classic the dashboard "${caption}"${on} is shown to ${who}. A Freedom dashboard is shown to everyone who can open its page. Keep the Classic audience (rights on the dashboard, or the dashboard hidden from everyone else), or show it to everyone who can open the page?` };
     });
+}
+// Who a Classic dashboard is shown to, from its recorded `rights`, in the words the plan uses for it.
+export function audienceOf(rights) {
+  if (rights === false) return "everyone who opens the page";
+  if (rights === true) return "only the users and roles its access rights name";
+  return typeof rights === "string" ? rights.trim() : "";
 }
 
 // Every plan question with its answer, and the problems that keep an entry from standing.
 //   entries — `manifest.planQuestions` as written (undefined when the manifest has none)
 //   derived — the questions the engine raises (`dataOnOpenQuestion` per page)
+//   gaps    — `[{ key, problem }]` the engine found before any question could be asked (a page that shows dashboards
+//             discovery has not read), reported with the entry problems
 //   opts    — the plan options: `decisions` (the D<N> Map of decisions.md, or null when none was read),
 //             `decisionProvenance` (to tell the user's own answer from the orchestrator's choice) and
 //             `decisionsOptional` (a mode that reads no decisions.md: an answer is then taken as written, and an
 //             open question is listed but is no gap)
 // Returns `{ questions: [{ id, kind, question, pages, answer }], open: [ids], issues: [{ key, problem }] }`.
-export function planQuestionsOf({ entries, derived = [], opts = {} } = {}) {
-  const issues = [];
-  const byId = new Map(derived.map((q) => [q.id, { ...q, answer: null }]));
+export function planQuestionsOf({ entries, derived = [], gaps = [], opts = {} } = {}) {
+  const issues = [...gaps];
+  const byId = derivedById(derived, issues);
   const engineIds = new Set(byId.keys());
   const seen = new Set();
   if (entries !== undefined && !Array.isArray(entries)) issues.push({ key: "planQuestions", problem: "must be a list of questions" });
@@ -140,6 +172,19 @@ export function planQuestionsOf({ entries, derived = [], opts = {} } = {}) {
   const invalid = new Set(issues.map((x) => x.key));
   const open = opts.decisionsOptional ? [] : questions.filter((q) => !q.answer && !invalid.has(q.id)).map((q) => q.id);
   return { questions, open, issues };
+}
+// The engine's questions by id. One id raised twice (a dashboard on the list page and inside a card) is one question,
+// asked for every page that raised it; the first wording stands (`dashboardAudienceIssues` holds the two audiences equal).
+// Two raises of one id that disagree on its kind are one question asked two ways: named, never merged.
+function derivedById(derived, issues) {
+  const byId = new Map();
+  for (const q of derived) {
+    const seen = byId.get(q.id);
+    if (!seen) byId.set(q.id, { ...q, pages: [...(q.pages || [])], answer: null });
+    else if (seen.kind === q.kind) seen.pages = [...new Set([...seen.pages, ...(q.pages || [])])];
+    else issues.push({ key: q.id, problem: `is raised as \`${seen.kind}\` and as \`${q.kind}\` — one question cannot be both` });
+  }
+  return byId;
 }
 // The problems of one entry: an answer to an earlier-run question whose evidence key moved names the question asked
 // now; any other entry is checked by its own rules.
