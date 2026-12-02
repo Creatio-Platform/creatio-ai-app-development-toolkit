@@ -12,6 +12,7 @@ import { lintPageQuality, lintRunQuality, lintModuleQuality, runModuleLint, qual
 import { verifyRowKey, checklistGroups } from "../../skills/classic-to-freedom-migration/engine/designspec.mjs";
 import { createdModuleNames } from "../../skills/classic-to-freedom-migration/engine/tasks.mjs";
 import { assembleBuilt } from "../../skills/classic-to-freedom-migration/engine/assemble.mjs";
+import { runServerCodeChecks } from "./run-mapper-server-code.mjs";
 import { stepsOf, reimplementedExports } from "../../skills/classic-to-freedom-migration/engine/nearcopy.mjs";
 import { parseJsExpression } from "../../skills/classic-to-freedom-migration/engine/engine.mjs";
 
@@ -1223,6 +1224,8 @@ function spare() { return 1; }`, "{ CLOSED, spare }") });
       () => stepCount(openPage("a", "X")) === 9 && stepCount(openPage("a", "X", "")) === 8 && nine.length === 1 && eight.length === 0,
       () => [stepCount(openPage("a", "X")), stepCount(openPage("a", "X", "")), nine, eight]);
   }
+
+  runServerCodeChecks({ check, renderVerify, result, opts, built });
 
   const src = fs.readFileSync(new URL("../../skills/classic-to-freedom-migration/engine/quality.mjs", import.meta.url), "utf8");
   check("quality: quality.mjs imports only engine siblings (no package)",

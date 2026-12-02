@@ -26,8 +26,9 @@ import { featureVerifyType, featureVerifyExtraTypes, analogsOf, knownCardActions
   STANDARD_COMPONENTS_GUIDANCE_ID, ATTACHMENTS_DATA_SOURCE, FEATURE_ATTACHMENTS, featureGuidanceId, widgetGuidanceId } from "./mapping-table.mjs"; // the feature -> crt.* gate types, from the ONE shared table, and a feature's OTHER required halves
 import { LIST_GRID, LIST_FILTER_TYPE, SECRET_TYPE_LABELS, FEATURE_UNAVAILABLE, withheldFeatureId, withheldIds, ENTITY_RULES_DELIVERABLE,
   LIST_DECISION_KIND, inheritedActionItem } from "./mapper.mjs"; // the grid + filter control the ChangeSet targets — the gate must require the same
-import { conventionsPlanLines, isObj, bundleCustomNames, foreignNames, prefixesOf, NAME_KINDS, moduleAliases, handlerEntriesByRequest, moduleShape, MODULE_SCHEMA_NAME } from "./conventions.mjs";
+import { conventionsPlanLines, isObj, bundleCustomNames, foreignNames, prefixesOf, NAME_KINDS, moduleAliases, handlerEntriesByRequest, moduleShape, MODULE_SCHEMA_NAME, normalizePrefix } from "./conventions.mjs";
 import { QUALITY_ROW_RULES, QUALITY_RULES, DEFAULT_QUALITY_THRESHOLDS, MODULE_BODY_RULES, runQualityOf, qualityRunKey, runModuleLint } from "./quality.mjs";
+import { CSHARP_ROW_RULES, CSHARP_RULES, lintServerSchemas } from "./csharp.mjs";
 import { render as renderDiagnosticsBlock, normalize as normalizeDiagnostics } from "./diagnostics.mjs"; // the `### Run diagnostics` block, one format for chat, worklog and plan
 import { PLAN_QUESTION_KINDS, CARD_DASHBOARDS_PREFIX, DASHBOARD_RIGHTS_PREFIX, audienceOf, sectionRecordOwner, dataOnOpenQuestion, DATA_ON_OPEN_CHOICES, choiceLabel } from "./plan-questions.mjs";
 import { DIRECTIVE_REQUIRES, DIRECTIVE_FILED, DIRECTIVE_JUDGED, directiveRowId, directiveCovers, RUN_SCOPE, userDecision, premiseId } from "./directives.mjs";
@@ -6418,6 +6419,55 @@ function codeQualityGroups(planGroups, opts, root) {
   const pageKeys = [...new Set(planGroups.map((g) => g.pageKey).filter((k) => k && k !== "run"))];
   return pageKeys.map((k) => pageGroup(k, "Code quality", codeQualityRows(opts, k, root), opts));
 }
+// SERVER CODE GROUPS, verify-only like the code-quality ones: one per page whose build task created a C# schema
+// (`Schema created:`), one row per rule, holding that page's schemas. The sources come from the read-back
+// (`built.serverSchemas`, filed as `reads/schemas/<Schema>.cs`), with the existing schemas a task compared with.
+// A schema whose task named a page the plan does not have goes to the plan's main page (else its first page).
+// Owners are resolved against the WHOLE plan and only then narrowed to `scopePageKey`, so a page's rows are the same
+// in the single-page view and in the full sweep.
+function serverCodeGroups(planGroups, opts, scopePageKey = null) {
+  const created = Array.isArray(opts.createdSchemas) ? opts.createdSchemas : [];
+  const planKeys = [...new Set(planGroups.map((g) => g.pageKey).filter((k) => k && k !== "run"))];
+  const fallback = planKeys.includes("main") ? "main" : planKeys[0] || "main";
+  const pageOf = (c) => (planKeys.includes(c.pageKey) ? c.pageKey : fallback);
+  const pageKeys = [...new Set(created.map(pageOf))];
+  const groups = pageKeys.map((k) => pageGroup(k, "Server code", serverCodeRows(opts, created.filter((c) => pageOf(c) === k).map((c) => c.name)), opts));
+  return scopeGroups(groups, scopePageKey);
+}
+function serverCodeRows(opts, schemas) {
+  const prefix = normalizePrefix(opts.projectConventions?.requestPrefix) || null;
+  const constantsGuids = opts.constantsGuids || [];
+  // Without a recorded prefix the prefix row is a check to make by hand (`manualCheck`), never a note that passes.
+  const byHand = { when: "on-stand" };
+  return CSHARP_ROW_RULES.map(({ rule, label }) => ({ deliverableId: `server-code:${rule}`, label: `[server-code] ${rule} — ${label}`,
+    vk: { type: "servercode", rule, schemas, prefix, constantsGuids, ...(rule === CSHARP_RULES.schemaPrefix && !prefix ? { manualCheck: byHand } : {}) } }));
+}
+const schemaList = (names) => names.map((n) => "`" + esc(n) + "`").join(", ");
+// One lint of a page's schemas per payload, shared by its four rows (the rows of a page carry the same inputs).
+const SERVER_LINT = new WeakMap();
+function serverLintOf(root, vk) {
+  const owner = root && typeof root === "object" ? root : SERVER_LINT;
+  if (!SERVER_LINT.has(owner)) SERVER_LINT.set(owner, new Map());
+  const cache = SERVER_LINT.get(owner);
+  const key = JSON.stringify([vk.schemas, vk.prefix, [...vk.constantsGuids].sort((a, b) => String(a).localeCompare(String(b)))]);
+  if (!cache.has(key)) cache.set(key, lintServerSchemas(root?.serverSchemas, vk.schemas, { prefix: vk.prefix, constantsGuids: vk.constantsGuids }));
+  return cache.get(key);
+}
+export function resolveServerCodeVk(vk, ctx) {
+  if (vk.rule === CSHARP_RULES.schemaPrefix && !vk.prefix) {
+    return ["☐ confirm on-stand", "the run recorded no `projectConventions` prefix, so the schema names were not checked — confirm each carries the project prefix", "skip"];
+  }
+  const run = serverLintOf(ctx.root, vk);
+  if (run.unread.length) {
+    return ["⚠ verify", `${schemaList(run.unread)} not read back — read each source off the stand and copy it whole to \`reads/schemas/<Schema>.cs\`, then re-run`, "unverified"];
+  }
+  const found = vk.schemas.flatMap((n) => run.byName.get(n) || []).filter((f) => f.rule === vk.rule);
+  const blocking = found.filter((f) => !f.advisory);
+  const noted = found.filter((f) => f.advisory);
+  if (blocking.length) return ["⚠ verify", `${blocking.length} finding(s): ${listQualityFindings(blocking)} — fix the schema, or record a decision (\`--decide D<N>\`) that accepts it`, "unverified"];
+  if (noted.length) return ["ℹ noted", `${noted.length} noted, not blocking: ${listQualityFindings(noted)}`, "skip"];
+  return ["✅ Done", `${vk.schemas.length} schema(s) the tasks recorded as \`Schema created:\` checked: ${schemaList(vk.schemas)}`, "ok"];
+}
 // The code-quality rows of one page, one per rule. The thresholds and the constants modules' record ids travel in
 // the row itself, so the resolver needs nothing but the built root.
 function codeQualityRows(opts, pageKey, root) {
@@ -6451,7 +6501,8 @@ const QUALITY_LISTED = 5;
 const MODULE_QUALITY_RULES = new Set([QUALITY_RULES.catchLogOnly, QUALITY_RULES.numericComparisonType,
   QUALITY_RULES.sequentialAwaits, QUALITY_RULES.guidLiteral, QUALITY_RULES.planCodeInComment,
   QUALITY_RULES.uncheckedWriteResult, QUALITY_RULES.pagedReadLoop, QUALITY_RULES.catchDiscardsError,
-  QUALITY_RULES.rightsReadNotBatched]);
+  QUALITY_RULES.rightsReadNotBatched, QUALITY_RULES.classicApiInFreedomCode, QUALITY_RULES.fixedWaitBeforeRead,
+  QUALITY_RULES.fieldChangeSavesRecord, QUALITY_RULES.undocumentedPlatformApi]);
 // A blocking finding is the BUILDER's to fix — or the user's to accept, by a decision or a raised threshold in
 // `manifest.qualityThresholds` — never a pass. An advisory one is noted. A page that was not read, or is reported
 // not built, has no code to measure: the page's own rows already block on that, so these rows only say so.
@@ -6550,7 +6601,7 @@ const VK_CATEGORY = [[VK_STRUCTURAL, resolveStructuralVk], [VK_COUNT, resolveCou
   [VK_PLACEMENT, resolvePlacementVk], [VK_ENTITY, resolveEntityVk], [VK_PROCESS_PARAMS, resolveProcessParametersVk], [VK_CHILDPAGE, resolveChildPageVk], [VK_EVIDENCE, resolveEvidenceVk]];
 const VK_BY_TYPE = new Map([["detailfilter", (vk, ctx) => resolveQuickFilterVk(vk, ctx, "detail")], ["readonly", resolveReadonlyVk], ["rowtoolbar", resolveRowToolbarVk], ["rowlinks", resolveRowLinksVk], ["listsort", resolveListSortVk],
   ["handler", resolveHandlerVk], ["pagecode", resolvePageCodeVk], ["vmattr", resolveVmAttrVk], ["layout", resolveLayoutVk], ["cardnative", resolveCardNativeVk],
-  ["relatedpage", resolveRelatedPageVk], ["namespace", resolveNamespaceVk], ["moduledep", resolveModuleDepVk], ["quality", resolveQualityVk],
+  ["relatedpage", resolveRelatedPageVk], ["namespace", resolveNamespaceVk], ["moduledep", resolveModuleDepVk], ["quality", resolveQualityVk], ["servercode", resolveServerCodeVk],
   ["unrouted", resolveUnroutedVk], ["premise", resolvePremiseVk], ["adjustment", resolveAdjustmentVk],
   ...[...PROCESS_VK_RESOLVERS, ...LAUNCHED_VK_RESOLVERS].map(([t, fn]) => [t, (vk, ctx) => fn(vk, ctx, { absentEntry, esc })])]);
 export function resolveVk(vk, ctx) {
@@ -6996,12 +7047,14 @@ function withTextCheck(verdict, vk, ctx) {
   if (substituted.length) return [verdict[0], `${ev}; caption text kept under the page's own key: ${substituted.join(", ")}`, ...verdict.slice(2)];
   return verdict;
 }
+// The row types that lint the run's code: a finding that does not block is a note, not a check to make by hand.
+const CODE_LINT_TYPES = new Set(["quality", "servercode"]);
 function rowKindOf(r, outcome, mark) {
   if (r.na) return "na";
   if (r.info) return "info";
   // A Code quality row that does not block is a note about the page's code, never a plan item to confirm by hand —
   // except a rule with a manual check whose findings it lists (`manualCheckCell`).
-  if (outcome === "skip" && r.vk?.type === "quality") {
+  if (outcome === "skip" && CODE_LINT_TYPES.has(r.vk?.type)) {
     return r.vk.manualCheck && mark === `☐ confirm ${r.vk.manualCheck.when}` ? "confirm" : "info";
   }
   if (outcome === "skip") return "confirm";
@@ -7186,13 +7239,14 @@ export function renderVerify(result, opts = {}, built = {}, decidedKeys = null) 
   // of the run, the same scoping `renderChecklist` already applies. The UNSCOPED sweep is the post-hoc gate and is
   // the same row set the full table renders, so the two never disagree about a page; scoping only drops OTHER pages'
   // rows, leaving the kept page's rows (and thus its tally) identical.
-  const planGroups = opts.scopePageKey ? scopeGroups(checklistGroups(result, opts), opts.scopePageKey) : checklistGroups(result, opts);
+  const allPlanGroups = checklistGroups(result, opts);
+  const planGroups = opts.scopePageKey ? scopeGroups(allPlanGroups, opts.scopePageKey) : allPlanGroups;
   // The premise rows are the run's, not a page's: only the unscoped sweep carries them, and they count toward its
   // verdict through a tally of their own — never a page's open rows, which become a builder's repair round, while a
   // false premise is answered by asking the person again.
   const premiseTally = verifyTally();
   const premises = premiseGroups(result, opts);
-  const groups = [...planGroups, ...codeQualityGroups(planGroups, opts, root), ...premises, ...adjustmentGroups(opts)];
+  const groups = [...planGroups, ...codeQualityGroups(planGroups, opts, root), ...serverCodeGroups(allPlanGroups, opts, opts.scopePageKey), ...premises, ...adjustmentGroups(opts)];
   const L = []; let n = 0;
   // EVERY row, not only the open ones: the final report the orchestrated run closes on needs the
   // ☐ confirm-on-stand rows (they are the manual follow-up list) and the ✅ count (what was confirmed), which the

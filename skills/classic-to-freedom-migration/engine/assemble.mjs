@@ -14,7 +14,7 @@
 // A literal `null` is none of the three and is a problem of its own (see `readJson`).
 import fs from "node:fs";
 import path from "node:path";
-import { READS_DIR, READS_INDEX_FILE, MODULES_DIR, moduleNameOf } from "./reads.mjs";
+import { READS_DIR, READS_INDEX_FILE, MODULES_DIR, SCHEMAS_DIR, moduleNameOf, schemaNameOf } from "./reads.mjs";
 import { isPageKey } from "./designspec.mjs";
 import { GUID_RE } from "./conventions.mjs";
 
@@ -371,32 +371,44 @@ function mergeSideFiles(dir, built, acc, problems) {
   }
   const proc = readSideFile(dir, PROCESS_FILE, problems, "the process steps and stand check");
   for (const key of ["processSteps", "processStandCheck", "processPagesMigrated"]) if (proc?.[key] != null) built[key] = proc[key];
-  const modules = readModuleSources(dir, problems);
-  if (modules) built.modules = modules;
+  mergeSourceFolders(dir, built, problems);
 }
 
-// `{ moduleName: source }` from `reads/modules/*.js`, or null when the folder is absent. A file whose name is not a
-// module name is not read; a folder named like a module, or a folder or file that cannot be read, is a problem, never
-// a crash.
-function readModuleSources(dir, problems) {
-  const rel = path.posix.join(READS_DIR, MODULES_DIR);
-  const root = path.join(dir, READS_DIR, MODULES_DIR);
+// The module and C# schema sources the read-back filed, each under its own key of the payload.
+function mergeSourceFolders(dir, built, problems) {
+  const modules = readSourceFiles(dir, problems, MODULE_SOURCES);
+  if (modules) built.modules = modules;
+  const schemas = readSourceFiles(dir, problems, SCHEMA_SOURCES);
+  if (schemas) built.serverSchemas = schemas;
+}
+
+// The source folders of `reads/`: the client modules the built pages import (`<Module>.js`, each a module's get-page
+// `body.js`) and the C# schemas the tasks created or compared with (`<Schema>.cs`).
+const MODULE_SOURCES = { sub: MODULES_DIR, nameOf: moduleNameOf, folder: "the client module sources", item: "module",
+  nonFile: ["a client module file", "is not a file — copy each module's `body.js` in as one `<Module>.js` file"] };
+const SCHEMA_SOURCES = { sub: SCHEMAS_DIR, nameOf: schemaNameOf, folder: "the C# schema sources", item: "C# schema",
+  nonFile: ["a C# schema file", "is not a file — copy each schema's source in as one `<Schema>.cs` file"] };
+// `{ name: source }` from one of those folders, or null when it is absent. A file whose name is not a source name is
+// not read; a folder named like one, or a folder or file that cannot be read, is a problem, never a crash.
+function readSourceFiles(dir, problems, { sub, nameOf, folder, item, nonFile }) {
+  const rel = path.posix.join(READS_DIR, sub);
+  const root = path.join(dir, READS_DIR, sub);
   if (!fs.existsSync(root)) return null;
   let entries;
   try { entries = fs.readdirSync(root, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name)); }
-  catch (e) { problems.push({ file: rel, what: "the client module sources", why: `not readable as a folder (${e.message})` }); return null; }
-  const modules = Object.create(null);
+  catch (e) { problems.push({ file: rel, what: folder, why: `not readable as a folder (${e.message})` }); return null; }
+  const out = Object.create(null);
   for (const entry of entries) {
-    const name = moduleNameOf(entry.name);
+    const name = nameOf(entry.name);
     if (!name) continue;
     if (!entry.isFile()) {
-      problems.push({ file: `${rel}/${entry.name}`, what: "a client module file", why: "is not a file — copy each module's `body.js` in as one `<Module>.js` file" });
+      problems.push({ file: `${rel}/${entry.name}`, what: nonFile[0], why: nonFile[1] });
       continue;
     }
-    try { modules[name] = fs.readFileSync(path.join(root, entry.name), "utf8"); }
-    catch (e) { problems.push({ file: `${rel}/${entry.name}`, what: `module \`${name}\``, why: `not readable (${e.message})` }); }
+    try { out[name] = fs.readFileSync(path.join(root, entry.name), "utf8"); }
+    catch (e) { problems.push({ file: `${rel}/${entry.name}`, what: `${item} \`${name}\``, why: `not readable (${e.message})` }); }
   }
-  return modules;
+  return out;
 }
 
 // Reads `<dir>/reads/index.json` and everything it names. Returns the payload AND the problems, never a payload
