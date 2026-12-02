@@ -322,7 +322,7 @@ function runSectionVerdictChecks({ check, runMigration, runMigrate, checklistOpt
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "section-verdict-"));
   try {
     const sectionRead = (kind, i) => ({ kind, pageKey: SECTION_KEY, file: path.posix.join(READS_DIR, `9${i}-${kind}-${SECTION_KEY}.json`) });
-    const stale = ["pageMeta", "pageBundle"].map(sectionRead);
+    const stale = ["pageMeta", "pageBundle"].map((kind, i) => sectionRead(kind, i));
     const writeIndex = (reads) => {
       fs.mkdirSync(path.join(dir, READS_DIR), { recursive: true });
       fs.writeFileSync(path.join(dir, READS_DIR, READS_INDEX_FILE), JSON.stringify({ ...plan, reads }));
