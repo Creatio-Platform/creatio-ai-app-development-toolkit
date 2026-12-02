@@ -55,7 +55,8 @@ handler's row only, so another handler that drops `next` still opens a row of it
   written in place — calls the export, importing the shared module when it does not yet
   (`shared-export-reimplemented`). A block one module writes out in two or more functions with other values (load
   a record by id and take the first row, with one filter or two, with or without paging) is one helper that takes
-  those values (`repeated-block-in-module`: from nine distinct steps — calls, API keys, branches — on).
+  those values (`repeated-block-in-module`: from nine distinct steps — calls, API keys, branches — on, five of them
+  more than control flow, logging or array helpers, made in the same order).
 - **A repeat finding is fixed by sharing, never by rewording.** When the code map reports code or a value that
   repeats another module's, move it into the shared module (the differing value made a parameter) and call or
   import it from both places. Writing the copy another way until the check stops matching (inlining it, reading the

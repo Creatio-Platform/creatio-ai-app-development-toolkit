@@ -110,23 +110,24 @@ function valueShape(n, out, depth = 0) {
 }
 
 // The statement lists of one module worth comparing: the body of each function (an expression body is one
-// statement) and every block inside it, each with the function it belongs to. The module's own top level is a list
-// of declarations, not code that runs, so it is not one of them; the functions declared there are.
+// statement) and every block inside it, each with the function it belongs to (`owner`, its node; `fnName`, its
+// name). The module's own top level is a list of declarations, not code that runs, so it is not one of them; the
+// functions declared there are.
 function statementLists(factoryBody) {
   const lists = [];
-  const visit = (node, fnName, depth) => {
+  const visit = (node, fnName, owner, depth) => {
     if (!node || depth > MAX_DEPTH) return;
     if (isFunction(node)) {
       const name = node.id?.name ?? fnName;
       const statements = node.body.type === "BlockStatement" ? node.body.body : [node.body];
-      lists.push({ fn: node, fnName: name, statements });
-      for (const child of statements) visit(child, name, depth + 1);
+      lists.push({ fn: node, owner: node, fnName: name, statements });
+      for (const child of statements) visit(child, name, node, depth + 1);
       return;
     }
-    if (node.type === "BlockStatement") lists.push({ fn: null, fnName, statements: node.body });
-    for (const child of childNodesOf(node)) visit(child, nameOfFunctionAt(node) ?? fnName, depth + 1);
+    if (node.type === "BlockStatement") lists.push({ fn: null, owner, fnName, statements: node.body });
+    for (const child of childNodesOf(node)) visit(child, nameOfFunctionAt(node) ?? fnName, owner, depth + 1);
   };
-  for (const st of factoryBody.body) visit(st, null, 1);
+  for (const st of factoryBody.body) visit(st, null, null, 1);
   return lists;
 }
 
@@ -171,7 +172,7 @@ function windowsFrom(m, list, shaped, i) {
     key.push(shaped[j].id);
     const whole = !!list.fn && i === 0 && j === shaped.length - 1;
     if (count < (whole ? MIN_WHOLE_FUNCTION_NODES : MIN_NEAR_COPY_NODES)) continue;
-    out.push({ module: m.name, fnName: list.fnName, fn: list.fn, whole,
+    out.push({ module: m.name, fnName: list.fnName, fn: list.fn, owner: list.owner, whole,
       from: lineOf(shaped[i].st), to: endLineOf(shaped[j].st), count, key: key.join() });
   }
   return out;
@@ -256,13 +257,27 @@ const MIN_EXPORT_OWN_STEPS = 6;
 const MIN_EXPORT_COVERAGE = 0.85;
 // A function more than this many times the export's size does more than the export; it is not compared.
 const MAX_EXPORT_SIZE_RATIO = 1.5;
-// A block is worth one helper from this many distinct steps on.
+// A block is worth one helper from this many distinct steps on, of which this many say what the block does: a call,
+// a `new` or an API key that is not common vocabulary (GENERIC_STEPS). Two functions that share only a try/catch,
+// a log line, array helpers and a return share no block.
 const MIN_BLOCK_STEPS = 9;
+const MIN_BLOCK_OWN_STEPS = 5;
+// Every member makes the block's calls and branches (its steps without object keys: the order of an object's keys
+// changes nothing) in this share in the block's order: the same calls in another order are other code.
+const MIN_BLOCK_ORDER = 0.8;
 // A function more than this many times the size of the other does more than the same block; it is not compared.
 const MAX_SIZE_RATIO = 2.5;
 const WILDCARD = "*";
 const STEP_NODES = new Set(["TryStatement", "CatchClause", "IfStatement", "ReturnStatement", "ThrowStatement",
   "ForStatement", "ForOfStatement", "ForInStatement", "WhileStatement", "DoWhileStatement", "ConditionalExpression"]);
+// Steps any function may hold whatever it does: control flow, logging, language and array helpers, the request's
+// own `$context` and `scopes`.
+const GENERIC_STEPS = new Set([...STEP_NODES,
+  ...["error", "log", "warn", "info", "debug", "push", "pop", "shift", "unshift", "includes", "indexOf", "map", "filter",
+    "forEach", "find", "findIndex", "some", "every", "reduce", "join", "split", "slice", "concat", "keys", "values",
+    "entries", "assign", "isArray", "Number", "String", "Boolean", "parseInt", "parseFloat", "toString", "trim",
+    "stringify", "parse", "then", "resolve", "all"].map((n) => "call " + n),
+  ...["Date", "Map", "Set", "Error", "Promise"].map((n) => "new " + n), "key $context", "key scopes"]);
 
 // The steps of a function, in order. `wildcard(callee)` marks a call that stands for any one step.
 export function stepsOf(fn, { wildcard = () => false } = {}) {
@@ -349,8 +364,8 @@ function mayCover(f, ex) {
 // Functions of a module that is not shared that do what an export of a shared module does: `{ copy, original,
 // coverage }`, the copy `{ module, fnName, line }` and the original `{ module, name, line }`, one per copy (the export
 // it covers most). `modules` are `{ name, functions: [{ name, fn, line, nested }], exports: [{ name, fn, line }] }`;
-// `isShared(name)` says which modules hold the exports to compare against, `skip(module, fnName)` which functions
-// are already reported. A function that calls the export uses it, so it is no copy. A function nested in another is
+// `isShared(name)` says which modules hold the exports to compare against, `skip(fn)` which function nodes a
+// copy check already reported. A function that calls the export uses it, so it is no copy. A function nested in another is
 // compared as part of the function it is in, never on its own, so one copy is one finding. Two shared modules are
 // not compared with each other: neither is the one to call.
 export function reimplementedExports(modules, isShared, skip = () => false) {
@@ -359,7 +374,7 @@ export function reimplementedExports(modules, isShared, skip = () => false) {
     .filter((ex) => ex.pattern));
   const out = [];
   for (const m of modules.filter((x) => !isShared(x.name))) {
-    for (const f of m.functions.filter((x) => !x.nested && !skip(m.name, x.name))) {
+    for (const f of m.functions.filter((x) => !x.nested && !skip(x.fn))) {
       const best = bestExportFor(stepFacts(f.fn), patterns);
       if (best) {
         out.push({ copy: { module: m.name, fnName: f.name, line: f.line },
@@ -384,12 +399,14 @@ function bestExportFor(facts, patterns) {
 const inside = (inner, outer) => inner.start >= outer.start && inner.end <= outer.end;
 
 // Groups of two or more functions of one module that each hold the same block. A group is built around its smallest
-// function, the block: every other member holds every distinct step of it (at least MIN_BLOCK_STEPS, in any order: a
-// filter built before or after the model is created is one block), so all members share that one block, never only a
-// chain of pairs. A function nested in another, or one that calls the other, is not a repeat of it. Each group is
+// function, the block: every other member holds every distinct step of it (at least MIN_BLOCK_STEPS, MIN_BLOCK_OWN_STEPS
+// of them its own) and its steps in their order at MIN_BLOCK_ORDER (a filter built before or after the model is
+// created is still one block), so all members share that one block, never only a chain of pairs. A function nested in another, or one that calls the other, is not a repeat of it. Each group is
 // its members `{ fnName, line }` in line order; the groups in the order of their first member.
 export function repeatedBlocks(functions) {
-  const items = functions.map((f) => ({ f, set: stepFacts(f.fn).set })).filter((x) => x.set.size >= MIN_BLOCK_STEPS)
+  const ownSteps = (set) => [...set].filter((t) => !GENERIC_STEPS.has(t)).length;
+  const items = functions.map((f) => ({ f, ...stepFacts(f.fn) }))
+    .filter((x) => x.set.size >= MIN_BLOCK_STEPS && ownSteps(x.set) >= MIN_BLOCK_OWN_STEPS)
     .sort((a, b) => a.set.size - b.set.size || a.f.line - b.f.line);
   const groups = [];
   for (const item of items) {
@@ -406,6 +423,7 @@ function sameBlock(a, b) {
   const [small, large] = a.set.size <= b.set.size ? [a, b] : [b, a];
   if (large.set.size > MAX_SIZE_RATIO * small.set.size) return false;
   if (![...small.set].every((t) => large.set.has(t))) return false;
+  if (stepsInOrder(small.plain, large.plain) < MIN_BLOCK_ORDER * small.plain.length) return false;
   if (inside(small.f.fn, large.f.fn) || inside(large.f.fn, small.f.fn)) return false;
   return !large.set.has("call " + small.f.name) && !small.set.has("call " + large.f.name);
 }

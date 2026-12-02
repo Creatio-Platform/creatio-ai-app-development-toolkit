@@ -1178,7 +1178,7 @@ function lintRunModules(byPage, pages, modules, wholeRun, external = new Set(), 
   // copy check calls the copy follows the modules' names, not which one is shared.
   const copied = new Set([...reportModuleCopies(read, byPage, report), ...reportNearCopies(read, report)]);
   const pageModules = new Set(keys.map((k) => pageSchemaOf(pages[k])).filter(Boolean).map((s) => s + "Module"));
-  reportReimplementedExports(read, pageModules, wholeRun, modules, (m, fnName) => copied.has(copyKey(m, fnName)), report);
+  reportReimplementedExports(read, pageModules, wholeRun, modules, (fn) => copied.has(fn), report);
   reportRepeatedBlocks(read, report);
   reportSharedValues(read, report);
   const importers = importerFacts(pages, byPage, bindings, read);
@@ -1350,11 +1350,9 @@ function exportedFunction(value, byName) {
   return isFunction(value) ? value : null;
 }
 
-// The key of a module function a copy check reported.
-const copyKey = (moduleName, fnName) => moduleName + ":" + fnName;
-
 // A function in one module whose body is a copy of one declared earlier — in another module, or on a page. Returns
-// the module functions of every pair it reported, both sides (`copyKey`).
+// the function nodes of every pair it reported, both sides: a node, never a name, so two functions of one name in
+// a module stay apart.
 function reportModuleCopies(read, byPage, report) {
   const first = new Map();
   const reported = [];
@@ -1363,7 +1361,7 @@ function reportModuleCopies(read, byPage, report) {
       const owner = first.get(f.shape);
       if (!owner) first.set(f.shape, { m, f });
       else if (owner.m !== m) {
-        reported.push(copyKey(m.name, f.name), copyKey(owner.m.name, owner.f.name));
+        reported.push(f.fn, owner.f.fn);
         report(m.name, QUALITY_RULES.duplicateAcrossModules, f.line,
           `\`${f.name}\` of \`${m.name}\` copies \`${owner.f.name}\` of \`${owner.m.name}\` (line ${owner.f.line}) — keep one and import it`);
       }
@@ -1380,8 +1378,8 @@ function reportModuleCopies(read, byPage, report) {
 }
 
 // Code in one module that is code of another module with other values (nearcopy.mjs): a function, or a run of its
-// statements. An exact copy is left to `reportModuleCopies`. Returns the module functions of every pair it reported,
-// both sides (`copyKey`).
+// statements. An exact copy is left to `reportModuleCopies`. Returns the nodes of the functions that hold either side
+// of every pair it reported.
 function reportNearCopies(read, report) {
   const reported = [];
   const shapeOf = new Map(read.flatMap((m) => m.functions.map((f) => [f.fn, f.shape])));
@@ -1390,7 +1388,7 @@ function reportNearCopies(read, report) {
     const what = copy.whole && original.whole
       ? wholeFunctionAt(copy) + " is " + wholeFunctionAt(original)
       : linesOfFunctionAt(copy) + " repeat " + linesOfFunctionAt(original);
-    reported.push(copyKey(copy.module, copy.fnName), copyKey(original.module, original.fnName));
+    reported.push(copy.owner, original.owner);
     report(copy.module, QUALITY_RULES.duplicateAcrossModules, copy.from,
       `${what} with other values — keep one function in the shared module that takes those values as parameters, and call it from both`);
   }
@@ -1401,7 +1399,7 @@ function reportNearCopies(read, report) {
 // a page's own module: a run page's `<PageSchema>Module`, or - with one page in hand, whose siblings are unknown - a
 // module named like one (`…Page…Module`). A module another module imports is shared whatever its name. How many
 // pages import a module says nothing here: a shared module only one page imports so far is still shared.
-// `skip(module, fnName)` names the functions a copy check already reported.
+// `skip(fn)` says whether a copy check already reported that function node.
 function reportReimplementedExports(read, pageModules, wholeRun, sources, skip, report) {
   const importedByModule = new Set(read.flatMap((m) => m.deps));
   const ownModule = (name) => pageModules.has(name) || (!wholeRun && /Page\w*Module$/.test(name));

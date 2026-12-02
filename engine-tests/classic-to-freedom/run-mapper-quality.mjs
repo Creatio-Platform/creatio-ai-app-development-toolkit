@@ -1064,6 +1064,22 @@ function spare() { return 1; }`, "{ CLOSED, spare }") });
     const copiedRun = lintRunQuality({ c: { schemaName: "UsrC_Page", handlers: "[]", deps: '["UsrC_PageModule"]' } }, DEFAULT_QUALITY_THRESHOLDS, new Set(),
       { UsrC_PageModule: copiedModule, [V5SHARED]: v5[V5SHARED] }, new Set(), true, new Set());
     const copiedFindings = [...copiedRun.modules.values()].flatMap((r) => r.findings).filter((f) => /applyLocksFailClosed/.test(f.text));
+    // A reported copy is told apart by its function, not its name: a nested `lock` the near-copy check reports does not
+    // hide a top-level `lock` of the same module that writes the shared helper out again.
+    const openSrc = (name, schema) => `function ${name}(request) { return sdk.HandlerChainService.instance.process({ type: "crt.OpenPageRequest", schemaName: "${schema}", modelInitConfigs: [{ action: "edit", recordId: request.recordId }], $context: request.$context, scopes: [...request.scopes] }); }`;
+    const twoLocks = quotaAs("UsrP_PageModule", ["UsrDemoHelperModule"], "helper")
+      .replace("async function readEditQuotaRight", "async function lock").replace("readEditQuotaRight: readEditQuotaRight", "lock: lock")
+      .replace("\n\treturn {", `\n\tfunction setup(request) { ${openSrc("lock", "UsrItemPage")} return lock(request); }\n\treturn {`);
+    const sameNameRun = lintRunQuality({ p: { schemaName: "UsrP_Page", handlers: "[]", deps: '["UsrP_PageModule"]' },
+      q: { schemaName: "UsrQ_Page", handlers: "[]", deps: '["UsrQ_PageModule"]' } }, DEFAULT_QUALITY_THRESHOLDS, new Set(), {
+      UsrP_PageModule: twoLocks, [V5SHARED]: v5[V5SHARED],
+      UsrQ_PageModule: `define("UsrQ_PageModule", ["@creatio-devkit/common"], function(sdk) { ${openSrc("openOther", "UsrOrderPage")} return { openOther }; });` },
+    new Set(), true, new Set());
+    const sameName = [...sameNameRun.modules.values()].flatMap((r) => r.findings).filter((f) => /`lock`/.test(f.text));
+    check("shared export: a nested function the copy check reports does not hide another function of the same name in the module",
+      () => sameName.some((f) => f.rule === R.duplicateAcrossModules)
+        && sameName.filter((f) => f.rule === R.sharedExportReimplemented && /^`lock` of `UsrP_PageModule`/.test(f.text)).length === 1,
+      () => sameName);
     check("shared export: a function the copy check already reports — on either side of the pair — is not reported again as doing what the export does",
       () => copiedFindings.some((f) => f.rule === R.duplicateAcrossModules) && !copiedFindings.some((f) => f.rule === R.sharedExportReimplemented),
       () => copiedFindings);
@@ -1119,8 +1135,10 @@ function spare() { return 1; }`, "{ CLOSED, spare }") });
     // returns, loops). The open-page request below has nine; without its `action` key it has eight.
     const openPage = (name, schema, action = "action: \"edit\", ") => `function ${name}(request) { return sdk.HandlerChainService.instance.process({ type: "crt.OpenPageRequest", schemaName: "${schema}", modelInitConfigs: [{ ${action}recordId: request.recordId }], $context: request.$context, scopes: [...request.scopes] }); }`;
     const blocksIn = (...fns) => runFindings({ a: { schemaName: "UsrA_Page", handlers: "[]", deps: '["UsrA_PageModule"]' } },
-      { UsrA_PageModule: `define("UsrA_PageModule", ["@creatio-devkit/common"], function(sdk) { ${fns.join(" ")} return {}; });` })
+      { UsrA_PageModule: `define("UsrA_PageModule", ["@creatio-devkit/common"], function(sdk) {\n${fns.join("\n")}\nreturn {};\n});` })
       .filter((f) => f.rule === R.repeatedBlockInModule);
+    // The members a finding names, in its order.
+    const membersOf = (f) => [...f.text.matchAll(/`(\w+)` \(line \d+\)/g)].map((m) => m[1]);
     const nine = blocksIn(openPage("openItem", "UsrItemPage"), openPage("openOrder", "UsrOrderPage"));
     const eight = blocksIn(openPage("openItem", "UsrItemPage", ""), openPage("openOrder", "UsrOrderPage", ""));
     // Two different blocks that a third function both holds are two groups, never one chained through the third.
@@ -1134,7 +1152,28 @@ function spare() { return 1; }`, "{ CLOSED, spare }") });
       + " modelInitConfigs: [{ action: \"edit\", recordId: id }], $context: request.$context, scopes: [...request.scopes] }); }";
     const chained = blocksIn(loadOne("readItem"), openPage("openItem", "UsrItemPage"), both);
     check("repeated block: two different blocks that one larger function both holds are two groups around the larger one, never one group of all three",
-      () => chained.length >= 1 && !chained.some((f) => /`readItem`/.test(f.text) && /`openItem`/.test(f.text)), () => chained);
+      () => chained.length === 1 && membersOf(chained[0]).join() === "readItem,loadAndOpen", () => chained);
+    // Common vocabulary is no block: two unrelated functions that share only a try/catch, logging, array helpers and
+    // returns are not reported, although every distinct step of the smaller one is a step of the larger.
+    const notes = "async function saveNotes(rows, id) { try { const items = rows.filter((r) => r.id).map((r) => r.text);"
+      + " items.forEach((t) => console.log(t)); if (!items.length) { return false; } return items.includes(id); } catch (e) { console.error(e); return false; } }";
+    const tags = "async function syncTags(model, id) { try { const rows = await model.load({ attributes: [\"Tag\"] }); const items = rows.filter((r) => r.Tag).map((r) => r.Tag);"
+      + " items.forEach((t) => console.log(t)); items.push(id); if (!items.length) { return false; } return items.includes(id); } catch (e) { console.error(e); return false; } }";
+    const stepSet = (src) => new Set(stepsOf(parseJsExpression(`(${src})`)));
+    const vocabulary = blocksIn(notes, tags);
+    check("repeated block: two unrelated functions that share only common vocabulary (try/catch, console, array helpers, return) are no block",
+      () => stepSet(notes).size >= 9 && [...stepSet(notes)].every((t) => stepSet(tags).has(t)) && vocabulary.length === 0,
+      () => [stepSet(notes).size, vocabulary]);
+    // The same calls in another order are other code; the same request with its keys in another order is the same.
+    const calls = (name, order) => `function ${name}(x) { ${order.map((c) => `x.${c}();`).join(" ")} }`;
+    const steps9 = ["open", "lock", "read", "check", "write", "save", "close", "notify", "unlock"];
+    const sameOrder = blocksIn(calls("first", steps9), calls("second", steps9));
+    const reversedCalls = blocksIn(calls("first", steps9), calls("second", [...steps9].reverse()));
+    const reordered = "function openOrder(request) { return sdk.HandlerChainService.instance.process({ scopes: [...request.scopes], $context: request.$context,"
+      + " modelInitConfigs: [{ recordId: request.recordId, action: \"edit\" }], schemaName: \"UsrOrderPage\", type: \"crt.OpenPageRequest\" }); }";
+    const keysMoved = blocksIn(openPage("openItem", "UsrItemPage"), reordered);
+    check("repeated block: the same nine calls in the same order are one block, in reverse order they are not; a request with its keys in another order is the same block",
+      () => sameOrder.length === 1 && reversedCalls.length === 0 && keysMoved.length === 1, () => [sameOrder, reversedCalls, keysMoved]);
     check("repeated block: two functions that differ only in a literal are one block — at nine distinct steps it is reported, at eight it is not",
       () => stepCount(openPage("a", "X")) === 9 && stepCount(openPage("a", "X", "")) === 8 && nine.length === 1 && eight.length === 0,
       () => [stepCount(openPage("a", "X")), stepCount(openPage("a", "X", "")), nine, eight]);
