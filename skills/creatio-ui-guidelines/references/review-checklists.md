@@ -44,7 +44,7 @@ Many defects show only on the render (an under-filled column, a heading that doe
 - [ ] The page uses the template its composition needs (`list-page-templates`); a record with stages uses the progress-bar template, not a hand-placed bar, and keeps it while its DCM case is not set up yet. **L-01** `[tool]` (*Choosing the page template (before you create the page)* in `page-record.md`)
 - [ ] The header is not overloaded with fields or buttons. **L-02** `[render]` (*Where an action goes* in `block-actions.md`)
 - [ ] A page longer than about two screens is split into tabs, groups or steps; the tab row starts on the first screen. **L-03** `[render]` (*Island structure* in `page-record.md`)
-- [ ] Every field group has a clear name and a logically related block: no lone-field container, no group titled like its only field. **L-04** `[render]` (*Field groups* in `page-record.md`)
+- [ ] Every field group has a clear name and a logically related block: no lone-field container, no group titled like its only field; a tab's single group is named by the tab instead (L-42). **L-04** `[render]` (*Field groups* in `page-record.md`)
 - [ ] No group or panel caption repeats the name of the tab it sits on; a tab holding one group shows no group caption. **L-42** `[tool]` (*Field groups* in `page-record.md`)
 - [ ] Fields are grouped by business meaning, related fields side by side. **L-05** `[judgement]` (*Field groups* in `page-record.md`)
 - [ ] The profile island and first tab carry the record's who, what, when and status, not just Name. **L-06** `[judgement]` (*Grouping and page flow* in `page-record.md`)

@@ -96,6 +96,7 @@
     });
     store[`overflow_${MODE}`] = found;
     store[`overflow_${MODE}_width`] = innerWidth;
+    store[`overflow_${MODE}_seq`] = store.seq = (store.seq || 0) + 1;
     const ref = MODE === 'ours' && store.overflow_reference;
     const keep = ref ? found.filter(f => f.key.startsWith('text cut') || !ref.some(r => r.key === f.key)) : found;
     return page(`overflow_${MODE}_lines`, `${MODE}: ${found.length} overflowing, ${keep.length} listed`
@@ -126,17 +127,26 @@
         + (filler ? '' : ', no filler column: width minus columns'));
     }
     store.listFill_width = innerWidth;
+    store.listFill_seq = store.seq = (store.seq || 0) + 1;
     return page('listFill', `${out.length} lists at window.innerWidth ${innerWidth}; a share over `
       + `${Math.round(MAX_SHARE * 100)}% is a finding`, out);
   };
 
-  // Writing the report block by hand is where measured lines turned into "OK" and a check at the wrong
-  // width passed unnoticed, so the measured part is printed from what the helpers stored; only an eye fills <look>.
+  // The measured part of the report block is printed from what the helpers stored, with a warning for a
+  // measurement that is missing, taken at the wrong width or already reported for another tab; only an eye fills <look>.
   window.__vcReport = (TAB = '<tab>') => {
     const look = '<look>';
     const cuts = store.overflow_ours_lines, ow = store.overflow_ours_width;
     const fill = store.listFill, fw = store.listFill_width, census = store.census_diff;
     const warn = [];
+    // The store keeps only the last run of each helper, so a tab whose measurements were skipped would
+    // otherwise print the previous tab's numbers under its own name.
+    const last = store.reported;
+    if (last && last.tab !== TAB) {
+      if (cuts && last.overflow === store.overflow_ours_seq) warn.push(`overflow is the measurement already reported for ${last.tab}: run __vcOverflow('ours') on this tab`);
+      if (fill && last.fill === store.listFill_seq) warn.push(`list fill is the measurement already reported for ${last.tab}: run __vcListFill() on this tab`);
+    }
+    store.reported = { tab: TAB, overflow: store.overflow_ours_seq, fill: store.listFill_seq };
     // About 1470 px is the common laptop width; a little wider is fine, a 1920 px desktop is not the check.
     const offWidth = w => w < 1440 || w > 1600;
     if (!cuts) warn.push("overflow not measured: run __vcOverflow('ours') at a window about 1470 px wide");
@@ -145,12 +155,16 @@
     else if (offWidth(fw)) warn.push(`list fill measured at window.innerWidth ${fw}, not about 1470: resize the window (not the zoom) and run it again`);
     const where = l => l.split(' | ')[1];
     const cut = (cuts || []).filter(l => l.startsWith('text cut'));
-    const scroll = (cuts || []).filter(l => l.startsWith('scrolls horizontally'));
+    const clip = (cuts || []).filter(l => l.startsWith('clipped'));
+    // Every element that scrolls sideways is named, also where the reference scrolls the same way:
+    // each list that scrolls is named in the report, so the reference filter does not apply here.
+    const scroll = (store.overflow_ours || []).map(f => f.line).filter(l => l.startsWith('scrolls horizontally'));
     const gaps = (fill || []).filter(l => !l.startsWith('fills'));
     return [
       ...warn.map(w => `WARNING: ${w}`),
       `Minimum check — <page>, reference <schema name>, window.innerWidth ${ow ?? '<not measured>'}, height ${innerHeight}; right panel open: ${look}`,
       `${TAB}: cut values/headers ${cuts ? cut.length : '<not measured>'}${cut.length ? ` (${cut.map(where).join(', ')})` : ''}; `
+        + `clipped ${cuts ? clip.length : '<not measured>'}${clip.length ? ` (${clip.map(where).join(', ')})` : ''}; `
         + `lists that scroll sideways ${look} names and hidden columns (elements scrolling: ${cuts ? (scroll.map(where).join(', ') || 'none') : '<not measured>'});`,
       `       list fill (innerWidth ${fw ?? '<not measured>'}) ${fill ? (gaps.length ? gaps.join('; ') : 'all fill') : '<not measured>'}; panel toolbar buttons ${look};`,
       `       holes ${look}; rule-driven states looked at ${look}; wrapped labels/values ${look};`,

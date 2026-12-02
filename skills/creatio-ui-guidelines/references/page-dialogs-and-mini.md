@@ -17,7 +17,7 @@ Use this reference for mini pages, modals and add or edit forms. Where a rule's 
 ### Label position
 
 - **Inputs in one group share one label position, and no component is restyled to get it (default).** Prefer a concrete value (`"above"` or `"left"`). Never change a component's `appearance` (`crt.Input` `legacy` to `outline`) to make a position render: the base look wins. If an explicit position needs that, keep the default appearance; `"auto"` is acceptable on a record page when it renders consistently.
-- **Every field on a mini page or a modal sets `labelPosition: "above"` explicitly (pass/fail).** A `left` label column squeezes the input at that width, and the default `auto` switches between `left` and `above` by container width, so a field without the property can render its label beside the input. The one exception is a wide page, size L or XL, where `left` may be set if it reads cleanly; on S and M it is `above`. One position across the dialog. Shipped mini pages write `above` on each field with the default appearance; do not switch to `outline` to make it render.
+- **Every field on a mini page or a modal sets `labelPosition` explicitly: `above`, or `left` on an L or XL page (pass/fail).** A `left` label column squeezes the input at that width, and the default `auto` switches between `left` and `above` by container width, so a field without the property can render its label beside the input. The one exception is a wide page, size L or XL, where `left` may be set if it reads cleanly; on S and M it is `above`. One position across the dialog. Shipped mini pages write `above` on each field with the default appearance; do not switch to `outline` to make it render.
 
 ## Dialogs and modals
 
