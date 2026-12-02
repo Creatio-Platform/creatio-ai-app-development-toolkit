@@ -13,7 +13,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { checklistOpts } from "../../skills/classic-to-freedom-migration/engine/migrate.mjs";
 import { renderVerify } from "../../skills/classic-to-freedom-migration/engine/designspec.mjs";
-import { parseDecisionRecords, provenanceIssues, premisesOf } from "../../skills/classic-to-freedom-migration/engine/directives.mjs";
+import { parseDecisionRecords, provenanceIssues, premisesOf, provenanceById, approvedObjectWide, userAnswerIds, orchestratorDecisions, userDecision, closedRuleAttributes } from "../../skills/classic-to-freedom-migration/engine/directives.mjs";
 import { builderDropReasons, renderFinalReport } from "../../skills/classic-to-freedom-migration/engine/report.mjs";
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -145,7 +145,15 @@ export function runHonestVerdictChecks({ check, runMigration, CLEAN_SEED, FULL_S
     "- Row 4: designer metadata (className, key) was dropped.",
     "- Existence check: row 7 has no Freedom counterpart.",
     "- Existence check: the Classic print button has no Freedom counterpart.",
+    "- Existence check: the Classic OrderPage print button has no Freedom counterpart.",
+    "- Existence check: the print button that `get-page` shows on the Classic card has no Freedom counterpart.",
+    "- Existence check before the create: the Work package holds no Freedom counterpart of OrderPage.",
     "1. Dropped: the Classic print button.",
+    "- Existence check: get-page confirmed the Classic print button has no Freedom counterpart.",
+    "- Existence check: `get-page` confirmed the Classic print button has no Freedom counterpart.",
+    "- Existence check: `get-page` `OrderPage` found no Freedom counterpart of the print button.",
+    "- Existence check: `list-pages` package `Work` found no Freedom counterpart of `OrderPage`. The Classic print button has no Freedom counterpart.",
+    "- Existence check: `list-pages` package `Work` found no Freedom counterpart; the Classic print button was dropped.",
   ];
   check("honest verdict (drops, anti-vacuity): a drop of a Classic feature is still flagged — beside an existence check or a metadata clause, when the dropped item is not itself named as metadata or tooling, when the entry names a row, in a no-equivalent claim not about a page or schema, and behind a numbered-list marker",
     () => genuine.every((line) => dropsOf(line).length === 1), () => genuine.map((line) => [line, dropsOf(line)]));
@@ -154,6 +162,9 @@ export function runHonestVerdictChecks({ check, runMigration, CLEAN_SEED, FULL_S
     "- Existence check before the create: `list-pages` package `Sales` found only the Classic `OrderPage` and no Freedom counterpart.",
     "2) Every Classic filter is copied unchanged; only designer metadata (className, key, captions) was dropped.",
     "- The Classic page code is ported; debug logging was dropped.",
+    "- Existence check: `get-entity-schema-properties` `Subscription` returned no Freedom counterpart, so nothing was created twice.",
+    "- Existence check: `list-app-sections` found no Freedom counterpart of the Orders section.",
+    "- Existence check: `list-pages` package `Work` found no Freedom counterpart of `OrderPage`. Created `UsrOrderPage` in `Work`.",
   ];
   check("honest verdict (drops): an existence check is read the same as a bullet or a numbered item, and a drop whose subject is named metadata or tooling is no drop",
     () => benign.every((line) => dropsOf(line).length === 0), () => benign.map((line) => [line, dropsOf(line)]));
@@ -192,5 +203,81 @@ export function runHonestVerdictChecks({ check, runMigration, CLEAN_SEED, FULL_S
   check("honest verdict: a Classic feature dropped \"due to tooling limitations\", and an existence check that claims no Freedom counterpart for a plan row, keep the same run ⛔ NOT COMPLETE",
     () => [toolingExcuse, existenceOfRow].every((r) => r.verdictColour === "red" && r.reasons.length === 1 && /1 note line where a builder dropped/.test(r.reasons[0])),
     () => ({ tooling: toolingExcuse.reasons, existence: existenceOfRow.reasons }));
+  const pageFeature = report({ notes: `${NOTES}- Existence check: the Classic page print button has no Freedom counterpart.\n` });
+  const pageLookup = report({ notes: `${NOTES}- Existence check: \`find-entity-schema\` \`OrderPage\` found no Freedom page schema of that name.\n` });
+  check("honest verdict: an existence check whose \"page\" describes a Classic feature (\"the Classic page print button\") is a drop and keeps the run ⛔ NOT COMPLETE; one that names the lookup of the page or schema itself passes",
+    () => pageFeature.verdictColour === "red" && pageFeature.reasons.length === 1 && /print button/.test(pageFeature.reasons[0])
+      && pageLookup.verdictColour === "partial" && pageLookup.reasons.length === 0,
+    () => ({ feature: pageFeature.reasons, lookup: pageLookup.reasons }));
+  const lookupConfirmsFeature = report({ notes: `${NOTES}- Existence check: \`get-page\` confirmed the Classic print button has no Freedom counterpart.\n` });
+  const lookupThenFeature = report({ notes: `${NOTES}- Existence check: \`list-pages\` package \`Work\` found no Freedom counterpart of \`OrderPage\`. The Classic print button has no Freedom counterpart.\n` });
+  check("honest verdict: a leading lookup tool exempts only the page or schema existence claim — a lookup that \"confirmed\" a Classic feature has no counterpart, and a feature claim after the lookup in the same note, keep the run ⛔ NOT COMPLETE",
+    () => [lookupConfirmsFeature, lookupThenFeature].every((r) => r.verdictColour === "red" && r.reasons.length === 1 && /print button/.test(r.reasons[0])),
+    () => ({ confirms: lookupConfirmsFeature.reasons, followedBy: lookupThenFeature.reasons }));
+
+  // A stand-in's answer is a proxy's, never the user's: it approves no object-wide change.
+  const viaLine = (via) => (via ? "- Via: " + via + "\n" : "");
+  const listenerEntry = (via, decidedBy = "user") => `\n## D24 — Order numbering listener on the object\n- Kind: answer\n- Decided by: ${decidedBy}\n`
+    + viaLine(via) + `- Asked: Number new orders with a server listener that applies to every insert?\n- Quote: "a"\n`
+    + "- Approves: `mixed-navigation:Order`\n";
+  const ANSWER_BOOK = "answer book row 12 (recommended option)";
+  const fromBook = parseDecisionRecords(DECISIONS + listenerEntry(ANSWER_BOOK));
+  const proxyLine = parseDecisionRecords(DECISIONS + listenerEntry("", "proxy"));
+  const relayed = parseDecisionRecords(DECISIONS + listenerEntry("the user's answer, relayed from session local_0123"));
+  check("honest verdict (proxy): an answer from an answer-book row reads `proxy` — `Decided by: user` beside a stand-in's `Via:` is a provenance issue — it is listed as decided without the user, and its `Approves:` approves nothing; an answer the user gave in another session and was relayed stays the user's",
+    () => provenanceById(fromBook).D24?.decidedBy === "proxy" && provenanceById(proxyLine).D24?.decidedBy === "proxy"
+      && provenanceIssues(fromBook).some((x) => x.key === "D24" && /`Via:` is not one of the forms that name the user's answer and its session .*, so the entry is `Decided by: proxy`/.test(x.problem))
+      && provenanceIssues(proxyLine).some((x) => x.key === "D24" && /`Approves:` approves an object-wide change only on the user's own answer/.test(x.problem))
+      && !provenanceIssues(proxyLine).some((x) => x.key === "D24" && /needs `Decided by: user`|needs `Quote:`/.test(x.problem))
+      && [fromBook, proxyLine].every((recs) => !Object.keys(approvedObjectWide(recs)).length && !userAnswerIds(recs).has("D24")
+        && orchestratorDecisions(recs).some((d) => d.id === "D24"))
+      && provenanceById(relayed).D24?.decidedBy === "user" && approvedObjectWide(relayed)["mixed-navigation:Order"] === "D24",
+    () => ({ book: provenanceIssues(fromBook), proxy: provenanceIssues(proxyLine), relayed: approvedObjectWide(relayed) }));
+  const deciderUnder = (via) => provenanceById(parseDecisionRecords(DECISIONS + listenerEntry(via))).D24?.decidedBy;
+  const standIns = ["the orchestrator picked the first option", "agent chose", "auto-answered",
+    "session \"Migration rerun\", relayed to the build session (default option)",
+    "the orchestrator's pick, relayed to the build session", "agent relayed the choice", "relayed from the orchestrator's pick",
+    "session \"Migration rerun\" (local_0123), relayed to the build session",
+    "the user's question, relayed from session local_0123, answered by the build agent",
+    "user's question relayed from session local_0123; the agent answered",
+    "the user's answer, relayed from session local_0123, then completed by the agent",
+    "user session local_0123, question relayed, answered by the orchestrator",
+    "user session", "user session local_session", "the user's answer, relayed", "the user's answer, relayed from session"];
+  const users = ["", "user session local_0123", "user session `local_0123`.", "the user's answer, relayed from session local_0123",
+    "The user's own answer relayed from user session local_0123"];
+  check("honest verdict (proxy, fail closed): a `Via:` counts as the user's only when it is, in full, a form that names the user's answer and its session id — a relayed question an agent answered, a missing or digit-less session id, extra wording, a bare \"relayed\" and a relay that names a stand-in are a proxy's answer — while an answer given in the session (no `Via:`, with its `Quote:`) or relayed from the user stays the user's",
+    () => standIns.every((v) => deciderUnder(v) === "proxy") && users.every((v) => deciderUnder(v) === "user"),
+    () => Object.fromEntries([...standIns, ...users].map((v) => [v || "(no Via)", deciderUnder(v)])));
+  const agentAnswered = parseDecisionRecords(DECISIONS + listenerEntry("the user's question, relayed from session local_0123, answered by the build agent"));
+  check("honest verdict (proxy): a relayed user QUESTION that an agent answered approves no object-wide change, is listed as decided without the user and is a provenance issue under `Decided by: user`",
+    () => provenanceById(agentAnswered).D24?.decidedBy === "proxy" && !Object.keys(approvedObjectWide(agentAnswered)).length
+      && !userAnswerIds(agentAnswered).has("D24") && orchestratorDecisions(agentAnswered).some((d) => d.id === "D24")
+      && provenanceIssues(agentAnswered).some((x) => x.key === "D24" && /`Via:` is not one of the forms that name the user's answer/.test(x.problem)),
+    () => ({ decider: provenanceById(agentAnswered).D24, approved: approvedObjectWide(agentAnswered), issues: provenanceIssues(agentAnswered) }));
+  // A proxy's answer closes nothing, re-asks nothing and is no user decision; the same entry from the user does all three.
+  const closesEntry = (via, decidedBy = "user") => `\n## D25 — Amount rule built in the handler\n- Kind: answer\n- Decided by: ${decidedBy}\n`
+    + viaLine(via) + "- Asked: Accept the Amount rule as built in the save handler?\n- Quote: \"yes\"\n- Closes: `main#business-rule:Amount`\n";
+  const closesOf = (text) => closedRuleAttributes(parseDecisionRecords(DECISIONS + text)).map((c) => `${c.key}:${c.decision}`).join();
+  const reAskBy = (from, to) => premisesOf(parseDecisionRecords(DECISIONS.replace("- Decided by: user\n- Asked: Correction of D3", from + to)))
+    .find((p) => p.id === "D3")?.supersededBy ?? null;
+  const decisionOf = (text, id) => userDecision(provenanceById(parseDecisionRecords(DECISIONS + text)), id);
+  check("honest verdict (proxy): a proxy's answer closes no rule (`Closes:`), supersedes no premise (`Re-asks:`) and is no user decision — `Decided by: proxy` and a stand-in's `Via:` alike — while the same entry in the user's own words does all three",
+    () => closesOf(closesEntry(ANSWER_BOOK)) === "" && closesOf(closesEntry("", "proxy")) === "" && closesOf(closesEntry("")) === "main#business-rule:Amount:D25"
+      && reAskBy("- Decided by: proxy\n", "- Asked: Correction of D3") === null
+      && reAskBy("- Decided by: user\n- Via: answer book row 7\n", "- Asked: Correction of D3") === null
+      && reAskBy("- Decided by: user\n", "- Asked: Correction of D3") === "D7"
+      && decisionOf(listenerEntry(ANSWER_BOOK), "D24") === null && decisionOf(listenerEntry("", "proxy"), "D24") === null
+      && decisionOf(listenerEntry(""), "D24")?.quote === "a",
+    () => ({ closes: [closesOf(closesEntry(ANSWER_BOOK)), closesOf(closesEntry(""))], reAsk: reAskBy("- Decided by: proxy\n", "- Asked: Correction of D3") }));
+  const LISTENER_NOTE ="- Object-wide (row 1): a server listener numbers every new Order, from any source — per D24\n";
+  const withLog = (text, notes) => { fs.writeFileSync(path.join(tmp, "decisions.md"), text); return report({ notes: `${NOTES}${notes}` }); };
+  const bookRun = withLog(DECISIONS + listenerEntry(ANSWER_BOOK), LISTENER_NOTE);
+  const userRun = withLog(DECISIONS + listenerEntry(""), LISTENER_NOTE);
+  fs.writeFileSync(path.join(tmp, "decisions.md"), DECISIONS);
+  check("honest verdict (proxy): an object-wide change the builder cites an answer-book answer for stays unapproved and keeps the run ⛔ NOT COMPLETE; the user's own answer approves it and the run reads ◐ PARTIAL",
+    () => bookRun.verdictColour === "red" && bookRun.reasons.some((x) => /1 object-wide change without a recorded decision/.test(x))
+      && /⚠ no answer of the user's cited/.test(bookRun.markdown) && /## Decided without you \(1\)/.test(bookRun.markdown)
+      && userRun.verdictColour === "partial" && /\*\*D24\*\* — Order numbering listener/.test(userRun.markdown),
+    () => ({ book: bookRun.reasons, user: userRun.reasons }));
   fs.rmSync(tmp, { recursive: true, force: true });
 }

@@ -181,7 +181,10 @@ export function planQuestionsOf({ entries, derived = [], gaps = [], opts = {} } 
   }
   const questions = [...byId.values()];
   for (const q of questions) {
-    const problem = q.answer && (answerProblem(q.answer, opts) || reuseAnswerProblem(q, opts));
+    // A dangling reference first. A quote that reached the run through a relay is then reported as that relay, which
+    // a re-point never accepts; any other answer meets the general own-answer rule before the re-point rule.
+    const problem = q.answer && (answerRefProblem(q.answer, opts) || relayedQuoteReuseProblem(q, opts)
+      || answerProblem(q.answer, opts) || reuseAnswerProblem(q, opts));
     if (problem) issues.push({ key: q.id, problem });
   }
   // A question whose entry cannot stand is reported once, as that problem, never also as open.
@@ -281,9 +284,15 @@ function reuseAnswerProblem(q, opts) {
   return names(p.asked) || names(p.quote) ? null
     : `\`${q.answer}\` does not name the section record ${id} in its \`Asked:\` or \`Quote:\` — a re-point needs an answer about that record`;
 }
-function answerProblem(answer, opts) {
+function relayedQuoteReuseProblem(q, opts) {
+  const p = opts.decisionProvenance && Object.hasOwn(opts.decisionProvenance, q.answer) ? opts.decisionProvenance[q.answer] : null;
+  return !blank(p?.via) && !blank(p.quote) ? reuseAnswerProblem(q, opts) : null;
+}
+function answerRefProblem(answer, opts) {
   const ref = decisionRefProblem(answer, opts);
-  if (ref) return `\`${answer}\` ${ref}`;
+  return ref ? `\`${answer}\` ${ref}` : null;
+}
+function answerProblem(answer, opts) {
   if (opts.decisions && !userDecision(opts.decisionProvenance, answer)) {
     return `\`${answer}\` is not the user's own answer — record it with \`Kind: answer\`, \`Decided by: user\` and the \`Quote:\` of their words`;
   }

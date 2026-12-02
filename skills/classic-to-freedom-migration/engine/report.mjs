@@ -1016,13 +1016,13 @@ const renderDestination = (d) => {
   if (ISSUE_KEY_RE.test(s)) return `[${cell(s)}](https://creatio.atlassian.net/browse/${encodeURIComponent(s)})`;
   return cell(s);
 };
-// Every decisions.md entry recorded `Decided by: orchestrator`: choices the agent made without asking the person who
-// owns the migration. Listed so that person can see each one and overturn it; a choice they never hear about is one
-// they cannot overturn.
+// Every decisions.md entry decided by the orchestrator or answered by a stand-in (`Decided by: orchestrator` /
+// `proxy`): choices made without asking the person who owns the migration. Listed so that person can see each one and
+// overturn it; a choice they never hear about is one they cannot overturn.
 function decidedWithoutYouSection(entries) {
   if (!entries.length) return [];
   return [`## Decided without you (${entries.length})`, "",
-    "The agent made these choices itself (`Decided by: orchestrator` in `decisions.md`). Each is open to change: say so, and it becomes a question.", "",
+    "The agent or a stand-in made these choices (`Decided by: orchestrator` or `proxy` in `decisions.md`). Each is open to change: say so, and it becomes a question.", "",
     ...entries.map((d) => `- **${esc(d.id)}** — ${esc(d.title || "?")}`)];
 }
 // The decisions.md above the task folder `dir`, read once: its records (for the object-wide approvals), the two
@@ -1131,9 +1131,35 @@ const NO_FREEDOM_EQUIVALENT = /\bno\s(?:[\w-]+\s){0,3}?freedom\s(?:[\w-]+\s){0,2
 const FREEDOM_HAS_NO = /\bfreedom\s(?:has|offers|provides)\sno\b/i;
 const NO_EQUIVALENT = { test: (s) => NO_FREEDOM_EQUIVALENT.test(s) || FREEDOM_HAS_NO.test(s) };
 const ROW_REF = /\brow\s(\d+)\b/i;
-const EXISTENCE_LABEL = /^existence check\b/i;
-const PAGE_OR_SCHEMA = /\b(?:pages?|schemas?|list-pages|find-app|find-entity-schema)\b/i;
-const isExistenceCheck = (entry) => EXISTENCE_LABEL.test(entryBody(entry)) && PAGE_OR_SCHEMA.test(entry) && !ROW_REF.test(entry);
+// An existence check reports a lookup of a page or a schema, and only that claim is exempt. The claim is the first
+// sentence after the label (`Existence check …:`): it opens with the lookup tool (any `get-` / `list-` / `find-`
+// tool), says what the lookup found, and names nothing but the lookup's targets — "`list-pages` package `Work` found no
+// Freedom counterpart". Every plain lowercase word in it is lookup vocabulary; names (backticked, Capitalized, in
+// parentheses) are the targets. A feature named in it ("`get-page` confirmed the Classic print button has no Freedom
+// counterpart") makes it no existence claim. The sentences after the claim are read as notes of their own.
+const EXISTENCE_PREFIX = /^existence check\b[^:]*:\s*/i;
+const LEADING_LOOKUP = /^`?(?:get|list|find)-[a-z]+(?:-[a-z]+)*`?\s/;
+const LOOKUP_RESULT = /\b(?:found|returned|listed|lists|shows|showed)\b/;
+const LOOKUP_NAMES = [/`[^`]*`/g, /\([^()]*\)/g, /\b(?:get|list|find)-[a-z-]+/g, /\b[A-Z][\w*-]*/g, /[\d*]+/g];
+const withoutNames = (s) => LOOKUP_NAMES.reduce((t, re) => t.replace(re, " "), s);
+const LOOKUP_WORDS = new Set(["the", "a", "an", "and", "or", "of", "in", "for", "by", "on", "with", "no", "not", "any", "only",
+  "found", "returned", "listed", "lists", "shows", "showed", "counterpart", "counterparts", "equivalent", "equivalents", "page",
+  "pages", "schema", "schemas", "section", "sections", "entity", "entities", "object", "objects", "app", "apps",
+  "application", "package", "packages", "name", "named", "that", "this", "match", "matches", "result", "results",
+  "record", "records", "parent", "so", "nothing", "was", "were", "is", "it", "created", "duplicated", "twice", "again"]);
+const SENTENCE_END = /[.;!?](?:\s+|$)/;
+const lookupWordsOnly = (s) => (withoutNames(s).match(/[a-z][\w'-]*/gi) || []).every((w) => LOOKUP_WORDS.has(w.toLowerCase()));
+// The text of the entry left after its existence claim, or null when the entry is no existence check.
+function afterExistenceClaim(entry) {
+  const body = entryBody(entry);
+  if (!EXISTENCE_PREFIX.test(body) || ROW_REF.test(entry)) return null;
+  const rest = body.replace(EXISTENCE_PREFIX, "");
+  const end = SENTENCE_END.exec(rest);
+  const claim = end ? rest.slice(0, end.index) : rest;
+  const isClaim = LEADING_LOOKUP.test(claim) && LOOKUP_RESULT.test(claim) && lookupWordsOnly(claim);
+  if (!isClaim) return null;
+  return end ? rest.slice(end.index + end[0].length) : "";
+}
 // "<metadata or tooling> (…) was dropped": the subject of the drop is named as metadata or tooling.
 const METADATA_DROP = /\b(?:designer\s+)?(?:metadata|classname)\s*(?:\([^)]*\)\s*)?(?:was|were|been)\s+dropped\b/gi;
 const TOOLING_DROP = /\b(?:debug|tooling)\s+(?:code|log\w*|statements?|output)\s+(?:was|were|been)\s+dropped\b/gi;
@@ -1168,8 +1194,9 @@ function unauthorisedDrops(task, decisions) {
   const out = [];
   for (const entry of noteEntries(task.notes)) {
     if (DECISION_MARKER.test(entry) || CHECKED_MARKER.test(entry)) continue;
-    const dropped = (DROP_WORDS.test(entry) && !NEGATED_DROP.test(entry) && namesPlanFeature(entry) && !dropsOnlyMetadata(entry))
-      || (NO_EQUIVALENT.test(entry) && !isExistenceCheck(entry) && !isChecked(ROW_REF.exec(entry)));
+    const text = afterExistenceClaim(entry) ?? entry;
+    const dropped = (DROP_WORDS.test(text) && !NEGATED_DROP.test(text) && namesPlanFeature(text) && !dropsOnlyMetadata(text))
+      || (NO_EQUIVALENT.test(text) && !isChecked(ROW_REF.exec(text)));
     if (dropped && !decisionRefs(entry, decisions).resolved.some((d) => coversEntry(entry, d))) out.push(entry);
   }
   return out;

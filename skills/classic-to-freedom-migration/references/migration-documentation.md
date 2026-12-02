@@ -328,7 +328,15 @@ without them is a plain decision and reads exactly as before.
 - **`Decided by: user`** always needs `Quote:` — the user's words, not your summary of them. A choice the user
   did not state in words is yours: record it `Decided by: orchestrator`. Never fold your own addition into the
   user's entry; it is a new question before the build, or its own orchestrator entry.
-- **`Decided by: orchestrator`** entries are listed in the final report under *Decided without you*.
+- **`Decided by: proxy`** — a stand-in answered: an answer-book row, the orchestrator picking the recommended or
+  default option, any agent that answered for the user. Name it on a `Via:` line. A `Via:` line counts as the user's
+  only when it is, in full, `user session <id>` or `the user's answer, relayed from session <id>` — the user's
+  answer and the session it came from, nothing more. A relayed question an agent answered, a missing session id or
+  extra wording all read as proxy; any other `Via:` makes the entry proxy even under `Decided by: user` (and is reported). With no
+  `Via:` line the answer was given in the session, and its `Quote:` is the user's words. A proxy answer is never the user's own: it approves no
+  object-wide change (`Approves:`, an `Object-wide (row N)` line citing it), no stand change and no takeover of an
+  existing record, closes no rule (`Closes:`) and re-asks nothing (`Re-asks:`) — those wait for the user's words.
+- **`Decided by: orchestrator`** and **`proxy`** entries are listed in the final report under *Decided without you*.
 - **`Via:`** — on an answer that reached this run through someone else: another session relaying the user, or an
   answer book of prepared replies. Write who relayed it; never drop the line to make the answer read as given here.
   A re-point of an existing section record (`section-record:<id>` answered `choice: "reuse"`) refuses such an

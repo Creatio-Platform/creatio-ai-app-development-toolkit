@@ -244,9 +244,15 @@ export function runSectionHostChecks({ check, runMigration, runMigrate, checklis
   check("section host (reuse): an answer that names no record never re-points one",
     () => /`D1` does not name the section record 7d0c1b2e-4a35-4f6b-9a1e-2c3d4e5f6a7b/.test(unnamed), () => unnamed);
   const ownWords = reuseProblems(`- Asked: Re-point section record ${RECORD_ID.slice(0, 8)}…, or register a new one?\n- Quote: "Re-point it."\n`);
-  const relayedNew = reuseProblems(`${VIA}${ASKED}- Quote: "2a."\n`, "new");
-  check("section host (reuse, anti-vacuity): the user's own answer naming the record re-points it, and a relayed answer choosing a new record is accepted",
+  const USER_RELAY = "- Via: user session local_0123\n";
+  const relayedNew = reuseProblems(`${USER_RELAY}${ASKED}- Quote: "2a."\n`, "new");
+  const relayedReuse = reuseProblems(`${USER_RELAY}${ASKED}- Quote: "1a."\n`);
+  const answerBookNew = reuseProblems(`${VIA}${ASKED}- Quote: "2a."\n`, "new");
+  check("section host (reuse, anti-vacuity): the user's own answer naming the record re-points it, and the user's relayed answer choosing a new record is accepted",
     () => ownWords === "" && relayedNew === "", () => [ownWords, relayedNew]);
+  check("section host (reuse): the user's relayed answer still never re-points a record, and an answer book choosing a new record is a stand-in's answer, not the user's",
+    () => /`D1` reached this run through `Via: user session local_0123/.test(relayedReuse) && NOT_OWN.test(answerBookNew),
+    () => [relayedReuse, answerBookNew]);
 
   // A row another package's binding carries is never bound again into the target package.
   const bindingRow = (m) => checklistGroups(runMigration(m), checklistOpts(m)).filter((g) => g.pageKey === SECTION_KEY).flatMap((g) => g.rows)
