@@ -4759,14 +4759,17 @@ export function createdSchemaNames(set) {
   for (const x of markedNames(set, SCHEMA_CREATED_MARKER)) if (!byName.has(x.name)) byName.set(x.name, x.pageKey);
   return [...byName].map(([name, pageKey]) => ({ name, pageKey })).sort((a, b) => a.name.localeCompare(b.name));
 }
-// Every name the marker lines of the folder's readable tasks give, with the page of the task that wrote it.
+// Every name the marker lines of the folder's readable tasks give, with the page of the task that wrote it. A
+// placeholder (`Schema created: none`, `no`, `nothing`) names nothing: a builder that created nothing may say so.
+const PLACEHOLDER_NAMES = new Set(["none", "no", "nothing", "na", "nil", "null", "empty"]);
 function markedNames(set, marker) {
   const out = [];
   for (const t of set?.tasks || []) {
     if (t.unread) continue;
     for (const line of String(t.notes || "").split(/\r?\n/)) {
       const m = marker.exec(line);
-      if (m) for (const name of moduleNamesIn(m[1])) out.push({ name, pageKey: t.pageKey || "main" });
+      const names = m ? moduleNamesIn(m[1]).filter((name) => !PLACEHOLDER_NAMES.has(name.toLowerCase())) : [];
+      for (const name of names) out.push({ name, pageKey: t.pageKey || "main" });
     }
   }
   return out;

@@ -67,26 +67,44 @@ function constantDelay(arg, numericNames) {
 }
 
 // The constant delay an awaited expression sleeps for, or null: `await delay(1000)` through a local helper whose body
-// builds a promise around `setTimeout`, or `await new Promise((r) => setTimeout(r, 1000))` written in place.
+// builds a timer-only promise, or `await new Promise((r) => setTimeout(r, 1000))` written in place.
 function sleepDelay(expr, sleepHelpers, numericNames) {
   const call = unwrapAwait(expr);
   if (call?.type === "CallExpression" && call.callee?.type === "Identifier" && sleepHelpers.has(call.callee.name)) {
     return constantDelay(call.arguments[0], numericNames);
   }
-  if (call?.type === "NewExpression" && call.callee?.name === "Promise") {
-    let delay = null;
-    walkAstBounded(call, (n) => { if (!delay && isSetTimeoutCall(n)) delay = constantDelay(n.arguments[1], numericNames); });
-    return delay;
-  }
-  return null;
+  const timer = timerOnlyPromise(call);
+  return timer ? constantDelay(timer.arguments[1], numericNames) : null;
+}
+
+// The `setTimeout` call of `new Promise((resolve) => …)` when the timer is the promise's only way to resolve: the
+// executor hands `resolve` to nothing but `setTimeout`. A promise that also resolves on a message
+// (`channel.subscribe(resolve)`) is waiting for the operation, with a timeout as a guard, so it is no fixed sleep.
+function timerOnlyPromise(node) {
+  if (node?.type !== "NewExpression" || node.callee?.name !== "Promise" || !isFunction(node.arguments[0])) return null;
+  const executor = node.arguments[0];
+  const resolve = executor.params[0]?.type === "Identifier" ? executor.params[0].name : null;
+  let timer = null;
+  let otherUse = false;
+  walkAstBounded(executor.body, (n) => {
+    if (isSetTimeoutCall(n)) { timer ||= n; return; }
+    if (n.type === "CallExpression" && n.arguments.some((a) => a?.type === "Identifier" && a.name === resolve)) otherUse = true;
+    if (n.type === "CallExpression" && n.callee?.type === "Identifier" && n.callee.name === resolve && !insideTimer(executor.body, n)) otherUse = true;
+  });
+  return timer && resolve && !otherUse ? timer : null;
+}
+// True when `node` sits inside a `setTimeout(…)` call of `body`.
+function insideTimer(body, node) {
+  let inside = false;
+  walkAstBounded(body, (n) => { if (!inside && isSetTimeoutCall(n) && n !== node) inside = containsNode(n, (x) => x === node); });
+  return inside;
 }
 
 // A wait the code makes before it reads: an awaited fixed sleep followed, in the same block, by a read; or a
 // `setTimeout` whose callback reads, with a constant delay.
 export function fixedWaitFindings(ast, section, numericNames = new Map()) {
   const helpers = namedFunctionsIn(ast);
-  const sleepHelpers = new Set([...helpers].filter(([, fn]) => containsNode(fn, (n) => n.type === "NewExpression" && n.callee?.name === "Promise")
-    && containsNode(fn, isSetTimeoutCall)).map(([name]) => name));
+  const sleepHelpers = new Set([...helpers].filter(([, fn]) => containsNode(fn, (n) => timerOnlyPromise(n) !== null)).map(([name]) => name));
   const out = [];
   walkAstBounded(ast, (n) => {
     if (n.type === "BlockStatement" || n.type === "Program") out.push(...waitsInBlock(n.body, section, sleepHelpers, numericNames));
@@ -116,10 +134,14 @@ const waitFinding = (section, line, what, delay) => finding(RUNTIME_RULES.fixedW
 // ---- undocumented-platform-api ----
 
 const CRT_REQUEST = /^crt\.\w+Request$/;
-// Each undocumented request, `sdk` member and SDK-object method of one source, once per name.
+// Each undocumented request, `sdk` member and SDK-object method of one source, once per name. A request outside the
+// list blocks: the list is the platform's documented request catalog. An `sdk` member or an SDK-object method outside
+// it is noted, not blocking: the SDK list is hand-kept from the package and cannot be proven complete.
 export function undocumentedApiFindings(ast, section, surface = platformSurface()) {
   const out = new Map();
-  const note = (key, line, text) => { if (!out.has(key)) out.set(key, finding(RUNTIME_RULES.undocumentedPlatformApi, section, line, text)); };
+  const note = (key, line, text) => {
+    if (!out.has(key)) out.set(key, finding(RUNTIME_RULES.undocumentedPlatformApi, section, line, text, key.startsWith("request ") ? {} : { advisory: true }));
+  };
   const types = sdkObjectTypes(ast);
   walkAstBounded(ast, (n) => {
     if (n.type === "Literal" && typeof n.value === "string" && CRT_REQUEST.test(n.value) && !surface.requests.has(n.value)) {
@@ -265,7 +287,8 @@ export function fieldChangeFindings(asts, bindings, modules = {}) {
   const reported = new Set();
   for (const h of handlers) {
     for (const [attr, via] of h.writes) {
-      if (!savers.some((s) => s.attrs?.has(attr)) || reported.has(attr)) continue;
+      // A saving handler that tests no attribute (`attrs` null) reacts to every attribute, so every plain write starts it.
+      if (!savers.some((s) => !s.attrs || s.attrs.has(attr)) || reported.has(attr)) continue;
       reported.add(attr);
       out.push(finding(RUNTIME_RULES.fieldChangeSavesRecord, "handlers", lineOf(h.handler),
         `the plain write \`$context.${attr} = …\` in \`${via}\` starts the change handler of \`${attr}\`, which saves the record — write it with \`setValue(…, { preventAttributeChangeRequest: true })\`, or record a decision`));

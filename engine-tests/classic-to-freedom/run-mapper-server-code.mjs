@@ -156,6 +156,14 @@ export function runServerCodeChecks({ check, renderVerify, result, opts: pageOpt
     () => prefixRules("public interface IAbOrderService { }\npublic interface AbIStore { }\npublic record struct AbPoint(int X);").length === 0
       && prefixRules("public interface IOrderService { }\npublic record struct Point(int X);").join(" | ")
         === "interface `IOrderService` has no `ab` prefix | record struct `Point` has no `ab` prefix");
+  check("csharp-schema-prefix: `class` / `struct` in a generic constraint, on the declaration line or the next, is no type declaration",
+    () => prefixRules("namespace Terrasoft.Configuration\n{\n\tpublic class AbRepo<T, U> where T : class where U : struct\n\t{\n\t}\n"
+      + "\tpublic class AbStore<T>\n\t\twhere T : class, new()\n\t{\n\t}\n}").length === 0);
+  check("csharp-schema-prefix: a type inside nested block namespaces is a namespace-level type; a class nested in a type there is not",
+    () => prefixRules("namespace Terrasoft\n{\n\tnamespace Configuration\n\t{\n\t\tpublic class OrderHelper\n\t\t{\n\t\t\tpublic class Inner { }\n\t\t}\n\t}\n}").join(" | ")
+      === "class `OrderHelper` has no `ab` prefix");
+  check("csharp-schema-prefix: a second block namespace after the first closes counts one level, not two",
+    () => prefixRules("namespace A { public class AbOne { } }\nnamespace B { public class AbTwo { public class Nested { } } }").length === 0);
   const mvc = lintServerSchema("AbMvc", "using System.Web.Mvc;\nnamespace Terrasoft.Configuration { }", { prefix: "ab" });
   check("csharp-netframework-api: one line matching two System.Web forms is one finding",
     () => rulesIn(mvc.findings, C.netFrameworkApi).length === 1, () => mvc.findings);
@@ -200,6 +208,10 @@ export function runServerCodeChecks({ check, renderVerify, result, opts: pageOpt
   check("tasks: `Schema created:` names each schema once with the page of the first task that created it; a compared schema, prose and an unread task name nothing",
     () => JSON.stringify(marked) === JSON.stringify([{ name: "AbOrderLineLockListener", pageKey: "list" }, { name: "OrderNumberGenerator", pageKey: "main" }]),
     () => marked);
+
+  const placeholders = createdSchemaNames({ tasks: ["none", "No", "nothing", "`none`", "n/a", "AbReal, none"].map((v) => ({ pageKey: "main", notes: `Schema created: ${v}` })) });
+  check("tasks: a placeholder word in `Schema created:` (`none`, `No`, `nothing`, as a code span too) names no schema; a real name beside it still counts",
+    () => JSON.stringify(placeholders) === JSON.stringify([{ name: "AbReal", pageKey: "main" }]), () => placeholders);
 
   // ---- the read-back and the verify table ----
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "server-code-"));

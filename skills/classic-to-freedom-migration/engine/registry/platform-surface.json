@@ -1,5 +1,5 @@
 {
-  "description": "The documented Freedom UI platform surface the `undocumented-platform-api` rule allows: the built-in `crt.*` request types (clio guidance `page-schema-handlers-requests`, the request catalog `get-request-info` publishes, and the requests the migration's own references instruct), the `@creatio-devkit/common` (`sdk`) members, and the methods of an SDK object a page builds. A request, member or method missing here is a finding for a decision; add it here only with the documented source that names it.",
+  "description": "The documented Freedom UI platform surface the `undocumented-platform-api` rule allows: the built-in `crt.*` request types (clio guidance `page-schema-handlers-requests`, the request catalog `get-request-info` publishes, and the requests the migration's own references instruct), the `@creatio-devkit/common` (`sdk`) exports, and the methods of an SDK object a page builds. A request missing here is a finding for a decision; an `sdk` member or method missing here is noted (this list is kept by hand from the package and may lag it). Add a name only with the documented source or package version that has it.",
   "requests": [
     "crt.CancelRecordChangesRequest",
     "crt.ClosePageRequest",
@@ -40,20 +40,29 @@
     "crt.UploadFileRequest"
   ],
   "sdkMembers": [
+    "AggregationEvalType",
+    "AggregationType",
     "ComparisonType",
     "DialogService",
     "FeatureService",
     "FilterGroup",
+    "FilterType",
     "HandlerChainService",
     "HttpClientService",
+    "LicenseService",
+    "LogicalOperatorType",
     "MessageChannelService",
     "Model",
     "ModelParameterType",
+    "ProcessEngineService",
     "RightsService",
-    "SysSettingsService"
+    "SchemaModalService",
+    "SysSettingsService",
+    "SysValuesService"
   ],
   "sdkClassMethods": {
     "FilterGroup": [
+      "addSchemaColumnBetweenFilterWithParameters",
       "addSchemaColumnFilterWithParameter",
       "addSchemaColumnInFilterWithParameters",
       "addSchemaColumnIsNotNullFilter",

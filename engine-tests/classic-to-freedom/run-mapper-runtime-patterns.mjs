@@ -45,6 +45,23 @@ export function runRuntimePatternChecks(check) {
   check("csharp-in-process-counter: a database sequence, and a lock around a cache with no counter, stay silent",
     () => counter(SEQUENCE_GENERATOR).length === 0
       && counter("public class AbCache { private static readonly object Gate = new object(); public void Put(string k) { lock (Gate) { _map[k] = 1; } } }").length === 0);
+  const unrelated = counter("public class AbCache {\n\tprivate static readonly object Gate = new object();\n"
+    + "\tpublic void Put(string k) { lock (Gate) { _map[k] = 1; } }\n"
+    + "\tpublic void Remember(UserConnection uc, string v) { SysSettings.SetValue(uc, \"AbLastUser\", v); }\n}");
+  check("csharp-in-process-counter: a lock and a setting write in another method only note a look, never block",
+    () => unrelated.length === 1 && unrelated[0].advisory === true && /outside the guarded code/.test(unrelated[0].text), () => unrelated);
+  const monitor = counter("public class AbGen { static readonly object G = new object();\n"
+    + "public int Next(UserConnection uc) { Monitor.Enter(G); try { SysSettings.SetDefValue(uc, \"AbNo\", 1); return 1; } finally { Monitor.Exit(G); } } }");
+  const synced = counter("public class AbGen {\n[MethodImpl(MethodImplOptions.Synchronized)]\npublic void Next(UserConnection uc) { SysSettings.SetValue(uc, \"AbNo\", 1); }\n}");
+  const viaHelper = counter("public class AbGen {\n\tprivate static readonly object G = new object();\n"
+    + "\tpublic string Next(UserConnection uc) {\n\t\tlock (G) {\n\t\t\treturn TakeNumber(uc).ToString();\n\t\t}\n\t}\n"
+    + "\tprivate int TakeNumber(UserConnection uc) { int n = Read(uc) + 1; Store(uc, n); return n; }\n"
+    + "\tprivate void Store(UserConnection uc, int n) { CoreSysSettings.SetDefValue(uc, \"AbNo\", n); }\n}");
+  check("csharp-in-process-counter: a lock around the schema's own method that writes the setting (two calls deep) blocks at the lock",
+    () => viaHelper.length === 1 && !viaHelper[0].advisory && viaHelper[0].line === 4, () => viaHelper);
+  check("csharp-in-process-counter: a setting write between `Monitor.Enter` and `Monitor.Exit`, or in a synchronized method, blocks",
+    () => monitor.length === 1 && !monitor[0].advisory && /`Monitor\.Enter`/.test(monitor[0].text)
+      && synced.length === 1 && !synced[0].advisory && /MethodImplOptions\.Synchronized/.test(synced[0].text), () => ({ monitor, synced }));
   check("csharp-in-process-counter: the rule has its Server code row",
     () => CSHARP_ROW_RULES.some((r) => r.rule === CSHARP_RULES.inProcessCounter));
 
@@ -62,6 +79,12 @@ export function runRuntimePatternChecks(check) {
       && found("const delay = (ms) => new Promise((r) => setTimeout(r, ms));\nasync function run() {\nawait delay(200);\nshowHint();\n}", R.fixedWaitBeforeRead).length === 0
       && found("const delay = (ms) => new Promise((r) => setTimeout(r, ms));\nasync function run(ms, m) {\nawait delay(ms);\nreturn m.load();\n}", R.fixedWaitBeforeRead).length === 0);
 
+  check("fixed-wait-before-read: a promise that resolves on a message, with a constant timer only as a guard, waits for the operation and stays silent",
+    () => found("async function run(m, channel) {\nawait new Promise((resolve) => { channel.subscribe(resolve); setTimeout(resolve, 10000); });\nreturn m.load();\n}", R.fixedWaitBeforeRead).length === 0
+      && found("async function run(m, channel) {\nawait new Promise((resolve) => { channel.subscribe(() => resolve()); setTimeout(resolve, 10000); });\nreturn m.load();\n}", R.fixedWaitBeforeRead).length === 0);
+  check("fixed-wait-before-read: a timer-only promise whose timer calls `resolve` in a callback is still a fixed sleep",
+    () => found("async function run(m) {\nawait new Promise((resolve) => setTimeout(() => resolve(), 800));\nreturn m.load();\n}", R.fixedWaitBeforeRead).length === 1);
+
   // ---- undocumented-platform-api ----
   const surface = platformSurface();
   const api = (src) => found(src, R.undocumentedPlatformApi).map((f) => f.text);
@@ -75,6 +98,15 @@ export function runRuntimePatternChecks(check) {
   check("undocumented-platform-api: an `sdk` member outside the list is a finding; documented requests and members stay silent",
     () => api("function run() { return sdk.InternalCache.get(); }").length === 1
       && api("async function run(r) { const m = await sdk.Model.create(\"UsrOrder\"); await sdk.HandlerChainService.instance.process({ type: \"crt.SaveRecordRequest\", $context: r.$context }); return m; }").length === 0);
+  const severity = (src) => found(src, R.undocumentedPlatformApi).map((f) => (f.advisory ? "noted" : "blocking")).join();
+  check("undocumented-platform-api: an undocumented request blocks; an SDK member or SDK-object method outside the hand-kept list is noted, not blocking",
+    () => severity("function run() { return \"crt.7XRequest\"; }") === "blocking"
+      && severity("function run() { return sdk.InternalCache.get(); }") === "noted"
+      && severity("function run() { const f = new sdk.FilterGroup(); return f.serializeItem(f); }") === "noted");
+  check("undocumented-platform-api: the package's documented exports and FilterGroup methods are on the list (no finding)",
+    () => found("function run() { const f = new sdk.FilterGroup(); f.addSchemaColumnBetweenFilterWithParameters(sdk.ComparisonType.Between, \"Amount\", 1, 9);\n"
+      + "return [sdk.AggregationType.Count, sdk.AggregationEvalType.All, sdk.FilterType.Compare, sdk.LogicalOperatorType.And, sdk.SysValuesService, sdk.ProcessEngineService]; }",
+    R.undocumentedPlatformApi).length === 0);
   check("undocumented-platform-api: the documented surface is one list holding the platform's own requests and SDK members",
     () => surface.requests.has("crt.HandleViewModelAttributeChangeRequest") && surface.requests.has("crt.SaveRecordRequest")
       && !surface.requests.has("crt.7XRequest") && surface.sdkMembers.has("FilterGroup") && !surface.classMethods.get("FilterGroup").has("serializeItem"));
@@ -104,6 +136,12 @@ return { applyProductChange, applyOrderLineChange, applyNoteChange };
   const prevented = runOf("$context.setValue({ Product: line.product }, { preventAttributeChangeRequest: true });", handlers);
   check("field-change-saves-record: a write with `preventAttributeChangeRequest` starts no handler, so only the saving handler stays a finding",
     () => prevented.length === 1 && /handler for `Product`/.test(prevented[0].text), () => prevented);
+  const unfiltered = `{ request: "crt.HandleViewModelAttributeChangeRequest", handler: async (request, next) => {\n`
+    + `const result = await next?.handle(request);\nawait page.applyProductChange(request);\nreturn result;\n} }`;
+  const any = runOf("$context.Product = line.product;", [unfiltered, change("OrderLine", "applyOrderLineChange")]);
+  check("field-change-saves-record: a saving change handler that tests no attribute reacts to every write, so the plain write that starts it is a finding too",
+    () => any.length >= 2 && /handler sends `crt\.SaveRecordRequest`/.test(any[0].text)
+      && any.some((f) => /plain write `\$context\.Product = …` in `UsrLinePageModule\.fillColumns`/.test(f.text)), () => any);
   check("field-change-saves-record: change handlers that do not save stay silent",
     () => runOf("$context.Product = line.product;", [change("Note", "applyNoteChange")]).length === 0);
   check("runtime rules: each has its Code quality row",

@@ -151,24 +151,36 @@ function regularBody(s, start) {
 // ---- facts ----
 
 // The types a schema declares outside another type: `class`, `interface`, `struct`, `enum`, `record`, `record struct`
-// or `record class` whose declaration is not nested (inside no braces but a block-scoped namespace's) and not private
-// or protected. One pass carries the brace depth from one declaration to the next.
+// or `record class` whose declaration is inside no braces but block-scoped namespaces' (nested ones too) and is not
+// private or protected. A `class` or `struct` right after `:` or `,` is a generic constraint (`where T : class`), not a
+// declaration. One pass carries the brace depth and the open namespace blocks from one declaration to the next.
 const TYPE_DECL = /\b(record\s+(?:struct|class)|class|interface|struct|enum|record)\s+([A-Za-z_]\w*)/g;
-const NAMESPACE_BLOCK = /\bnamespace\s+[\w.]+\s*\{/;
+const NAMESPACE_BLOCK = /\bnamespace\s+[\w.]+\s*\{/g;
 const BRACE_DELTA = { "{": 1, "}": -1 };
 export function declaredTypes(tokens) {
   const { code } = tokens;
-  const nsLevels = NAMESPACE_BLOCK.test(code) ? 1 : 0;
+  const namespaceBraces = new Set([...code.matchAll(NAMESPACE_BLOCK)].map((m) => m.index + m[0].length - 1));
+  const scan = { depth: 0, at: 0, namespaces: [] };
   const out = [];
-  let depth = 0;
-  let at = 0;
   for (const m of code.matchAll(TYPE_DECL)) {
-    for (; at < m.index; at += 1) depth += BRACE_DELTA[code[at]] || 0;
+    advanceTo(code, m.index, scan, namespaceBraces);
     const lead = code.slice(code.lastIndexOf("\n", m.index) + 1, m.index);
-    if (/\b(private|protected)\b/.test(lead) || depth > nsLevels) continue;
+    if (/\b(private|protected)\b/.test(lead) || /[:,]\s*$/.test(code.slice(Math.max(0, m.index - 40), m.index))) continue;
+    if (scan.depth > scan.namespaces.length) continue;
     out.push({ kind: m[1].replace(/\s+/g, " "), name: m[2], line: tokens.lineAt(m.index) });
   }
   return out;
+}
+
+// Moves the scan to `index`: the brace depth, and the stack of namespace blocks still open (a namespace's `{` opens
+// one, the `}` that brings the depth back below it closes it).
+function advanceTo(code, index, scan, namespaceBraces) {
+  for (; scan.at < index; scan.at += 1) {
+    const ch = code[scan.at];
+    scan.depth += BRACE_DELTA[ch] || 0;
+    if (ch === "{" && namespaceBraces.has(scan.at)) scan.namespaces.push(scan.depth);
+    if (ch === "}" && scan.namespaces.at(-1) > scan.depth) scan.namespaces.pop();
+  }
 }
 
 // The objects an `[EntityEventListener(… SchemaName = "X" …)]` attribute subscribes the schema to, also when the
@@ -220,9 +232,8 @@ export function lintServerSchema(name, src, { prefix = null, constantsGuids = ne
   return { findings, listens: listenedObjects(tokens) };
 }
 
-// In-process serialization, and the counters it would have to protect: a system setting written back, or a static
-// numeric field incremented.
-const IN_PROCESS_SYNC = /\block\s*\(|\bMonitor\.(?:Enter|TryEnter)\b|MethodImplOptions\.Synchronized|\bInterlocked\.(?:Increment|Add|CompareExchange)\b/;
+// The counters an in-process guard would have to protect: a system setting written back, or a static numeric field
+// incremented (also through `Interlocked`, which is atomic on one server only).
 // `SysSettings.SetValue`, also through an alias such as `CoreSysSettings`.
 const SETTING_WRITE = /SysSettings\.(?:SetValue|SetDefValue)\b/;
 const STATIC_NUMBER = /\bstatic\s+(?:volatile\s+)?(?:int|long|uint|ulong)\s+([A-Za-z_]\w*)/g;
@@ -233,14 +244,85 @@ function staticCounter(code) {
   const incremented = new Set([...code.matchAll(INCREMENTED)].map((m) => m[1] || m[2] || m[3]));
   return [...code.matchAll(STATIC_NUMBER)].map((m) => m[1]).find((name) => incremented.has(name)) || null;
 }
+// The counter is kept unique in-process when a system-setting write sits INSIDE the code the lock guards: a
+// `lock (…) { … }` block, the code from `Monitor.Enter` to `Monitor.Exit`, or a method marked
+// `MethodImplOptions.Synchronized`, together with the schema's own methods called from there. A static numeric field incremented is such a counter on its own (one per server).
+// A lock and a setting write that never meet are noted for a look, not blocking: the lock may guard something else.
+const SAFE_FORM = "on a web farm each server has its own, so two nodes can hand out the same number; use a database sequence (`SequenceMap`) or an atomic database update, or record a decision";
 function counterFindings(name, tokens) {
-  const sync = IN_PROCESS_SYNC.exec(tokens.code);
-  const field = staticCounter(tokens.code);
-  const counter = SETTING_WRITE.test(tokens.code) ? "the counter in a system setting" : field && `the static field \`${field}\``;
-  if (!counter || (!sync && !field)) return [];
-  const how = sync ? `\`${sync[0].replace("(", "").trim()}\`` : "a static field";
-  return [finding(CSHARP_RULES.inProcessCounter, name, tokens.lineAt(sync ? sync.index : tokens.code.search(STATIC_NUMBER)),
-    `keeps ${counter} unique with ${how} inside one process — on a web farm each server has its own, so two nodes can hand out the same number; use a database sequence (\`SequenceMap\`) or an atomic database update, or record a decision`)];
+  const { code } = tokens;
+  const field = staticCounter(code);
+  const counters = [...code.matchAll(new RegExp(SETTING_WRITE.source, "g"))].map((m) => m.index);
+  const guarded = guardedRanges(code);
+  const methods = methodBodies(code);
+  const guard = guarded.find((g) => coveredRanges(code, g, methods).some((r) => counters.some((at) => at > r.start && at < r.end)));
+  if (guard) {
+    return [finding(CSHARP_RULES.inProcessCounter, name, tokens.lineAt(guard.start),
+      `keeps the counter in a system setting unique with \`${guard.how}\` inside one process — ${SAFE_FORM}`)];
+  }
+  if (field) {
+    return [finding(CSHARP_RULES.inProcessCounter, name, tokens.lineAt(code.search(STATIC_NUMBER)),
+      `keeps the static field \`${field}\` as a counter inside one process — ${SAFE_FORM}`)];
+  }
+  if (guarded.length && counters.length) {
+    return [finding(CSHARP_RULES.inProcessCounter, name, tokens.lineAt(guarded[0].start),
+      `\`${guarded[0].how}\` and a system-setting write are in this schema but the write is outside the guarded code — check the setting is not a counter kept unique by it`, { advisory: true })];
+  }
+  return [];
+}
+
+// The code each in-process guard covers, as `{ start, end, how }` offsets into `code`.
+function guardedRanges(code) {
+  const out = [];
+  for (const m of code.matchAll(/\block\s*\(/g)) {
+    const open = code.indexOf("{", m.index);
+    if (open !== -1) out.push({ start: m.index, end: blockEnd(code, open), how: "lock" });
+  }
+  for (const m of code.matchAll(/\bMonitor\.(?:Enter|TryEnter)\b/g)) {
+    const exit = code.indexOf("Monitor.Exit", m.index);
+    out.push({ start: m.index, end: exit === -1 ? code.length : exit, how: "Monitor.Enter" });
+  }
+  for (const m of code.matchAll(/MethodImplOptions\.Synchronized/g)) {
+    const open = code.indexOf("{", m.index);
+    if (open !== -1) out.push({ start: m.index, end: blockEnd(code, open), how: "MethodImplOptions.Synchronized" });
+  }
+  return out.sort((a, b) => a.start - b.start);
+}
+
+// The schema's own method bodies by name: `Name(…) {` that is not a statement keyword (`if (…) {`, `lock (…) {`).
+const NOT_METHODS = new Set(["if", "for", "foreach", "while", "switch", "catch", "using", "lock", "fixed", "return", "new", "when", "nameof", "typeof"]);
+function methodBodies(code) {
+  const out = new Map();
+  for (const m of code.matchAll(/\b([A-Za-z_]\w*)\s*\([^;{}()]*(?:\([^;{}()]*\)[^;{}()]*)*\)\s*\{/g)) {
+    if (NOT_METHODS.has(m[1]) || out.has(m[1])) continue;
+    const open = m.index + m[0].length - 1;
+    out.set(m[1], { start: open, end: blockEnd(code, open) });
+  }
+  return out;
+}
+
+// The code a guard covers: its own range and, transitively, the bodies of the schema's methods called inside it
+// (a `lock` around `TakeNext()` guards what `TakeNext` writes).
+function coveredRanges(code, guard, methods) {
+  const ranges = [guard];
+  const seen = new Set();
+  for (let i = 0; i < ranges.length; i += 1) {
+    for (const m of code.slice(ranges[i].start, ranges[i].end).matchAll(/\b([A-Za-z_]\w*)\s*\(/g)) {
+      const body = methods.get(m[1]);
+      if (body && !seen.has(m[1])) { seen.add(m[1]); ranges.push(body); }
+    }
+  }
+  return ranges;
+}
+
+// The index of the `}` that closes the block opened at `open`, or the end of the code.
+function blockEnd(code, open) {
+  let depth = 0;
+  for (let i = open; i < code.length; i += 1) {
+    depth += BRACE_DELTA[code[i]] || 0;
+    if (depth === 0) return i;
+  }
+  return code.length;
 }
 
 function prefixFindings(name, tokens, prefix) {
