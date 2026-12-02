@@ -42,7 +42,7 @@ import { writeFileAtomic, pauseSync, tempPathFor, FileBusyError } from "./fsatom
 import { checklistGroups, subPageNodes, LIST_PAGE_KEY, SECTION_KEY, verifyRowKey, STATUS_WONT_DO, esc, dataWritingPages, dataWriteBullets,
   MIXED_NAVIGATION, pageTitleOf, counterPages, COUNTER_KEPT_FIELD, COUNTER_RULE } from "./designspec.mjs";
 import { conventionsTaskLines } from "./conventions.mjs";
-import { directiveCovers, parseDirectiveRowId, parseDecisionLog } from "./directives.mjs";
+import { directiveCovers, parseDirectiveRowId, parseDecisionLog, plainLine } from "./directives.mjs";
 import { SPLIT_FILE, resolveSplit, reconcile, splitProblems, parseSplit,
   slotIndex, takeSlot, coverageProblem, isRetiredAggregate, isFiledGateRow } from "./split.mjs";
 import { RECONCILE_MODES } from "./reconcile-modes.mjs";
@@ -5586,8 +5586,6 @@ export const RESUME_MANIFEST_FILE = "resume-manifest.json";
 // fresh session would have to decide how to dispatch, which is exactly what the line exists to settle.
 export const DISPATCH_ROUTES = Object.freeze(["agent", "codex", "copilot", "inline"]);
 
-// A line with its list marker, bold and backticks dropped.
-const plainLine = (line) => line.replace(/^\s*[-*]\s*/, "").replaceAll("**", "").replaceAll("`", "").trim();
 // The `decisions.md` entries that carry a non-empty `Approved by:` field, each as the `Plan version:` lines it holds
 // (`[line, value]`), read by the one decision-log parser (`parseDecisionLog`), so `--handoff`, the build gate and the
 // result report cannot disagree on what an approval is.

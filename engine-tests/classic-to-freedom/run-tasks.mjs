@@ -2884,6 +2884,20 @@ console.log("\n===== migrate.mjs --tasks / --start (CLI): the plan approval gate
     fs.rmSync(base, { recursive: true, force: true });
   }
 
+  // T3b — decisions.md exists but cannot be read: the gate refuses with its path, never as "no approval recorded".
+  {
+    const base = tmp("approval-unreadable");
+    const dir = path.join(base, "build-tasks");
+    fs.mkdirSync(path.join(base, "decisions.md"));
+    const run = cliUnapproved(["--tasks", dir], MANIFEST);
+    const said = `${run.stdout || ""}${run.stderr || ""}`;
+    check("approval gate T3b: a decisions.md that cannot be read stops `--tasks` naming the file, writes no task folder, and is not reported as a missing approval",
+      () => run.status !== 0 && !fs.existsSync(dir) && said.includes(`cannot read ${path.join(base, "decisions.md")}`)
+        && !/records no approval of plan version/.test(said) && !said.includes("    at "),
+      () => ({ status: run.status, said: said.slice(0, 500) }));
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+
   // T4 — a matching approval: the mode runs and prints as it does on any approved folder.
   {
     const base = tmp("approval-ok");

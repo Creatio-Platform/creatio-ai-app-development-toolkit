@@ -91,25 +91,25 @@ export function viewRequests(viewConfig) {
   return out;
 }
 
-// The `{ request, handler }` entries of a handlers source, or null when it does not parse as a handlers array.
-function handlerEntries(handlersSrc) {
-  const text = String(handlersSrc ?? "").trim();
-  if (!text) return [];
+// The `{ request, handler }` entries of a non-empty handlers source as `{ entries }`, or `{ error }` when it does not
+// parse as a handlers array.
+function handlerEntries(text) {
   let expr;
   try { expr = getAcornParse()(`(${text}\n)`, { ecmaVersion: "latest", sourceType: "script", locations: true }).body[0]?.expression; }
-  catch { return null; }
-  return expr?.type === "ArrayExpression" ? expr.elements.map(handlerEntryOf).filter(Boolean) : null;
+  catch (e) { return { error: `the handler source does not parse: ${String(e?.message || e)}` }; }
+  if (expr?.type !== "ArrayExpression") return { error: "the handler source is not an array of `{ request, handler }` entries" };
+  return { entries: expr.elements.map(handlerEntryOf).filter(Boolean) };
 }
-// The requests one page SENDS: every string its handlers mention, bar each handler's own `request:` name, and every
-// request its view sends. A page's own declaration is not a send, so two pages that each declare a request nobody
-// sends do not credit each other. A handler source that does not parse sends nothing here; its own `Page code` row
-// reports the parse failure.
+// THE REQUESTS A PAGE SENDS: every string its handlers mention, bar each handler's own `request:` name
+// (`handlerFacts`), and every request its view sends. A page's own declaration is not a send, so two pages that each
+// declare a request nobody sends do not credit each other.
+const sentBy = (handlers, viewConfig) => new Set([...handlers.flatMap((h) => [...h.literals]), ...viewRequests(viewConfig)]);
+// The same set for another page of the payload. A handler source that does not parse sends nothing here; its own
+// `Page code` row reports the parse failure.
 export function pageSentRequests(handlersSrc, viewConfig = null) {
-  const out = new Set(viewRequests(viewConfig));
-  for (const h of (handlerEntries(handlersSrc) || []).map(handlerFacts)) {
-    if (!h.truncated) for (const literal of h.literals) out.add(literal);
-  }
-  return out;
+  const text = String(handlersSrc ?? "").trim();
+  const { entries = [] } = text ? handlerEntries(text) : {};
+  return sentBy(entries.map(handlerFacts).filter((h) => !h.truncated), viewConfig);
 }
 
 // The analysis. `{ error }` when the source cannot be read as a handlers array; otherwise every fact the map and
@@ -127,15 +127,12 @@ export function analyzePageCode(handlersSrc, viewConfig = null, sentElsewhere = 
   const lint = lintPageQuality({ handlers: text || "[]", ...others }, thresholds);
   if (lint?.unreadable.length) return { error: `the page's ${lint.unreadable.map((s) => "`" + s + "`").join(", ")} does not parse` };
   if (!text) return { handlers: [], findings: lengthFindings(lint, []), sendsChecked, maxFunctionLines };
-  let expr;
-  try { expr = getAcornParse()(`(${text}\n)`, { ecmaVersion: "latest", sourceType: "script", locations: true }).body[0]?.expression; }
-  catch (e) { return { error: `the handler source does not parse: ${String(e?.message || e)}` }; }
-  if (expr?.type !== "ArrayExpression") return { error: "the handler source is not an array of `{ request, handler }` entries" };
-  const entries = expr.elements.map(handlerEntryOf).filter(Boolean);
+  const { entries, error } = handlerEntries(text);
+  if (error) return { error };
   const handlers = entries.map(handlerFacts);
   if (handlers.some((h) => h.truncated)) return { error: "a handler is too large or too deeply nested to analyse — split it" };
   const of = (rule) => (lint?.findings || []).filter((f) => f.rule === rule);
-  const sent = new Set([...handlers.flatMap((h) => [...h.literals]), ...viewRequests(viewConfig), ...sentElsewhere]);
+  const sent = new Set([...sentBy(handlers, viewConfig), ...sentElsewhere]);
   const unsent = sendsChecked ? [...new Set(entries.filter((e) => e.declared).map((e) => e.request))]
     .filter((r) => !r.startsWith(PLATFORM_PREFIX) && !sent.has(r)) : [];
   return {

@@ -6214,13 +6214,21 @@ function handlerOpenText(vk, code) {
   return `no handler recognised for \`${esc(vk.method)}\`${parentNote}${trigNote}.${definedOnly} Record the port as \`Ported as (row N): <symbol>\` — the request the page sends, or the page function or \`Module.function\` a handler calls; a port that is not code (a declarative rule) is confirmed on the stand with a \`Check on stand\` line`;
 }
 // What the OTHER built pages of the payload send (`pageSentRequests`): a name their handlers send, or a request in
-// their view; never their own `request:` declarations.
+// their view; never their own `request:` declarations. Each page's set is computed once per payload, so a run of n
+// pages parses each page's handlers once, not once per other page.
+const SENT_REQUESTS = new WeakMap();
+function sentRequestsByPage(root) {
+  let byPage = SENT_REQUESTS.get(root);
+  if (!byPage) {
+    byPage = new Map(Object.entries(root?.pages || {}).filter(([, e]) => e && typeof e === "object")
+      .map(([key, e]) => [key, pageSentRequests(typeof e.handlers === "string" ? e.handlers : "", e.viewConfig)]));
+    if (root && typeof root === "object") SENT_REQUESTS.set(root, byPage);
+  }
+  return byPage;
+}
 export function requestsSentElsewhere(root, pageKey) {
   const out = new Set();
-  for (const [key, e] of Object.entries(root?.pages || {})) {
-    if (key === pageKey || !e || typeof e !== "object") continue;
-    for (const r of pageSentRequests(typeof e.handlers === "string" ? e.handlers : "", e.viewConfig)) out.add(r);
-  }
+  for (const [key, sent] of sentRequestsByPage(root)) if (key !== pageKey) for (const r of sent) out.add(r);
   return out;
 }
 // The `Page code` row. Not provided ⇒ not checkable, the same non-gating answer a handler row gives; findings ⇒

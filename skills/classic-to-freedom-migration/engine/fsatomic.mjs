@@ -11,6 +11,17 @@ import fs from "node:fs";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
 
+// A text file, or null when it does not exist. Any other failure (a locked file, a folder in its place) is thrown
+// with the file's path: a record that exists but cannot be read must never pass for one that is absent.
+export function readTextIfPresent(file) {
+  try {
+    return fs.readFileSync(file, "utf8");
+  } catch (e) {
+    if (e?.code === "ENOENT") return null;
+    throw new Error(`cannot read ${file}: ${e?.message || e}`, { cause: e });
+  }
+}
+
 // TWO RETRY BUDGETS, because the two callers can afford different answers to a busy file.
 // The record-file merge (`reads.mjs`) is opportunistic: a file it cannot replace is left to the other writer and
 // reported, and the mode still answers. It tries RENAME_ATTEMPTS times, pausing 25, 50, 75 ms (about 150 ms).

@@ -31,8 +31,8 @@
 // append-only log, and an old file parses unchanged. The engine turns each directive into a pair of evidence rows
 // on every page its scope names (see `directiveRows` in designspec.mjs): the builder files how it followed the
 // directive, and an independent judge rules on that record against the built page.
-import fs from "node:fs";
 import path from "node:path";
+import { readTextIfPresent } from "./fsatomic.mjs";
 
 const KIND_DIRECTIVE = "directive";
 const KIND_ANSWER = "answer";
@@ -94,9 +94,8 @@ const FIELD_OF = new Map([
   ["re-asks", "reAsks"],
   ["via", "via"],
 ]);
-// The `## D<N> — <title>` heading grammar, shared with the decision-title reader in report.mjs so both read the same
-// entries and the same titles.
-export const DECISION_HEADING = /^#{1,4}\s+D(\d+)\b(.*)$/;
+// The `## D<N> — <title>` heading grammar.
+const DECISION_HEADING = /^#{1,4}\s+D(\d+)\b(.*)$/;
 const ANY_HEADING = /^(#{1,4})\s/;
 // A field label: letters, spaces and hyphens (`Re-asks`), starting with a letter.
 const LABEL = /^[A-Za-z][A-Za-z -]*$/;
@@ -137,7 +136,7 @@ function cleanValue(field, raw) {
   return v;
 }
 // A heading's title: the text after `D<N>`, with the separator that follows the id stripped.
-export function headingTitle(raw) {
+function headingTitle(raw) {
   return String(raw || "").replace(/^[\s—–:.-]+/, "").trim();
 }
 
@@ -146,8 +145,10 @@ export function headingTitle(raw) {
 // dropped, so `` Plan version: `plan-4f9c` `` names the version `plan-4f9c`.
 const APPROVED_BY = "approved by";
 const PLAN_VERSION = "plan version";
+// A line with its list marker, bold and backticks dropped.
+export const plainLine = (line) => line.replace(/^\s*[-*]\s*/, "").replaceAll("**", "").replaceAll("`", "").trim();
 function approvalField(line) {
-  const plain = line.replace(/^\s*[-*]\s*/, "").replaceAll("**", "").replaceAll("`", "").trim();
+  const plain = plainLine(line);
   const colon = plain.indexOf(":");
   const label = colon > 0 ? plain.slice(0, colon).trim().toLowerCase() : "";
   return label === APPROVED_BY || label === PLAN_VERSION ? { label, value: plain.slice(colon + 1).trim() } : null;
@@ -254,17 +255,11 @@ function planQuestionIssues(r) {
   return [];
 }
 
-// The log of `<migrationDir>/decisions.md`; an empty one when the file is absent. Any other read failure is thrown: a
-// decisions.md that exists but cannot be read would otherwise drop every directive in it without a word.
+// The log of `<migrationDir>/decisions.md`; an empty one when the file is absent. Any other read failure is thrown
+// with the file's path: a decisions.md that exists but cannot be read would otherwise drop every directive in it
+// without a word.
 export function readDecisionLog(migrationDir) {
-  let text;
-  try {
-    text = fs.readFileSync(path.join(migrationDir, "decisions.md"), "utf8");
-  } catch (e) {
-    if (e?.code === "ENOENT") return { records: [], approved: false };
-    throw e;
-  }
-  return parseDecisionLog(text);
+  return parseDecisionLog(readTextIfPresent(path.join(migrationDir, "decisions.md")) ?? "");
 }
 export const readDecisionRecords = (migrationDir) => readDecisionLog(migrationDir).records;
 

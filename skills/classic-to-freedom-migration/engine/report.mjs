@@ -25,8 +25,8 @@
 //
 // Pure rendering: reads the run result, the verify result, the merged task set and (read-only) the migration
 // folder's decisions.md / plan.md; writes nothing.
-import fs from "node:fs";
 import path from "node:path";
+import { readTextIfPresent } from "./fsatomic.mjs";
 import { esc, planGaps, dataWritingPages, pageTitleOf, adjustmentsSection } from "./designspec.mjs";
 import { designerBindingsSection, processRepointSection } from "./manual-handover.mjs";
 import { readStandChanges, standChangeReasons, standChangesSection, addOnTarget, userRefs, ADD_ON_ENTITY_RULES } from "./stand-changes.mjs";
@@ -289,16 +289,6 @@ function decisionTitle(raw) {
   if (dot >= 15) t = t.slice(0, dot);
   return t.trim().slice(0, 120).trim();
 }
-// A file of the migration folder, or null when it does not exist. Any other failure (a locked file, a folder in its
-// place) is thrown: a file that exists but cannot be read must not pass for one that is absent.
-function readIfPresent(file) {
-  try {
-    return fs.readFileSync(file, "utf8");
-  } catch (e) {
-    if (e?.code === "ENOENT") return null;
-    throw new Error(`cannot read ${file}: ${e.message}`, { cause: e });
-  }
-}
 // `references/migration-documentation.md` sanctions three shapes. STRUCTURED decisions — a markdown HEADING
 // (`## D1 — …`, read by the decision-log parser) or a TABLE ROW (`| D1 | **title** | … |`) — are authoritative and
 // read first; a plain dated line (`D1 — …` / `D1: …`) is read ONLY when the file carries no structured decisions, so
@@ -325,9 +315,9 @@ function readDecisionsMd(text, out) {
 // but cannot be read is thrown with its path.
 export function readDecisions(migrationDir) {
   const out = new Map();
-  const decisions = readIfPresent(path.join(migrationDir, "decisions.md"));
+  const decisions = readTextIfPresent(path.join(migrationDir, "decisions.md"));
   if (decisions != null) readDecisionsMd(decisions, out);
-  const plan = readIfPresent(path.join(migrationDir, "plan.md"));
+  const plan = readTextIfPresent(path.join(migrationDir, "plan.md"));
   if (plan != null) for (const m of adjustmentsSection(plan).matchAll(/^(\d+)\.\s+\*\*(.+?)\*\*/gm)) out.set(`Adjustment ${m[1]}`, m[2].trim());
   return out;
 }
@@ -337,14 +327,14 @@ export function readDecisions(migrationDir) {
 // to read the files. A missing file adds nothing; one that cannot be read is thrown with its path.
 export function readDecisionTexts(migrationDir) {
   const out = new Map();
-  const decisions = readIfPresent(path.join(migrationDir, "decisions.md"));
+  const decisions = readTextIfPresent(path.join(migrationDir, "decisions.md"));
   if (decisions != null) {
     for (const r of parseDecisionLog(decisions).records) {
       const text = r.body.join("\n").trim();
       if (text) out.set(r.id, text);
     }
   }
-  const plan = readIfPresent(path.join(migrationDir, "plan.md"));
+  const plan = readTextIfPresent(path.join(migrationDir, "plan.md"));
   const section = plan == null ? "" : adjustmentsSection(plan);
   if (section) adjustmentTexts(section, out);
   return out;

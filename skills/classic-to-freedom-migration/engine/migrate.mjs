@@ -57,6 +57,7 @@
 // Prefer inline "body" (get-classic-page-sources writes bodies inline into the manifest) over "file" to avoid path fragility.
 import fs from "node:fs";
 import path from "node:path";
+import { readTextIfPresent } from "./fsatomic.mjs";
 import { createHash } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import { parseSchema, mergeHierarchy, enumDriftIssues, VIEW_ITEM_TYPE } from "./engine.mjs";
@@ -4491,7 +4492,9 @@ const approvalLineFor = (decisionsText, result) =>
   planVersionsOf(result).map((v) => planApprovalLine(decisionsText, v)).find(Boolean) || null;
 function planApprovalRefusal(result, dir, written) {
   const folder = path.dirname(path.resolve(dir));
-  const decisions = readTextOr(path.join(folder, "decisions.md"));
+  let decisions;
+  try { decisions = readTextIfPresent(path.join(folder, "decisions.md")) ?? ""; }
+  catch (e) { return `migrate.mjs: ⛔ NOTHING WRITTEN — ${e.message}. Make the file readable, then re-run.\n`; }
   if (approvalLineFor(decisions, result)) return null;
   const recorded = approvedPlanVersions(decisions);
   const why = recorded.length
@@ -4499,7 +4502,7 @@ function planApprovalRefusal(result, dir, written) {
       + ` manifest renders \`${result.planVersion}\` — the plan changed after it was approved.`
     : `decisions.md in ${folder} records no approval of plan version \`${result.planVersion}\`.`;
   return `migrate.mjs: ⛔ NOTHING WRITTEN — no ${written} for a plan that is not approved: ${why}`
-    + ` An approval is a \`## \` entry holding both \`Plan version: ${result.planVersion}\` and a non-empty`
+    + ` An approval is an entry holding both \`Plan version: ${result.planVersion}\` and a non-empty`
     + " `Approved by:` field. Present the plan, record the user's approval naming that version and who approved it"
     + " (orchestrate-build.md 7.1 step 1), then re-run.\n";
 }
@@ -4847,9 +4850,12 @@ function handoffCauses(result, dir, folder, opts) {
     causes.push(`the plan is not sliced — there is no task folder at ${dir} (no ${TASK_INDEX_FILE}). Slice it first`
       + ` (orchestrate-build.md 7.1): \`${TASKS_FLAG} ${shellArg(dir)} ${SPLIT_FLAG} split.json\`, then hand off.`);
   }
-  const approvalLine = approvalLineFor(readTextOr(path.join(folder, "decisions.md")), result);
+  let decisionsText = "";
+  try { decisionsText = readTextIfPresent(path.join(folder, "decisions.md")) ?? ""; }
+  catch (e) { causes.push(`${e.message}. Make the file readable, then hand off.`); }
+  const approvalLine = approvalLineFor(decisionsText, result);
   if (!approvalLine) {
-    causes.push(`decisions.md in ${folder} records no approval of plan version \`${result.planVersion}\` (no \`## \``
+    causes.push(`decisions.md in ${folder} records no approval of plan version \`${result.planVersion}\` (no`
       + ` entry holds both a \`Plan version: ${result.planVersion}\` field and a non-empty \`Approved by:\` field). Record`
       + " the approval naming that version and who approved it (orchestrate-build.md 7.1 step 1), then hand off — a"
       + " fresh session builds only the plan an approval names.");
@@ -5508,9 +5514,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   try {
     decisions = decisionsRead ? readDecisions(decisionsFolder) : null;
     decisionTexts = decisionsRead ? readDecisionTexts(decisionsFolder) : null;
+    decisionRecords = decisionsRead ? readDecisionRecords(decisionsFolder) : [];
   } catch (e) { fail(e.message); }
-  try { decisionRecords = decisionsRead ? readDecisionRecords(decisionsFolder) : []; }
-  catch (e) { fail(`cannot read ${path.join(decisionsFolder, "decisions.md")}: ${e.message}`); }
   // Every mode re-derives the rows from the same opts: the manifest and the answers decisions.md carries, so the
   // cut, the read plan and `--verify` close the same rule attributes the plan run did.
   const runOpts = () => checklistOpts(manifest, { decisionRecords });
