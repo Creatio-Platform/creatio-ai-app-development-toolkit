@@ -213,7 +213,7 @@ export function runHonestVerdictChecks({ check, runMigration, CLEAN_SEED, FULL_S
   const lookupThenFeature = report({ notes: `${NOTES}- Existence check: \`list-pages\` package \`Work\` found no Freedom counterpart of \`OrderPage\`. The Classic print button has no Freedom counterpart.\n` });
   check("honest verdict: a leading lookup tool exempts only the page or schema existence claim — a lookup that \"confirmed\" a Classic feature has no counterpart, and a feature claim after the lookup in the same note, keep the run ⛔ NOT COMPLETE",
     () => [lookupConfirmsFeature, lookupThenFeature].every((r) => r.verdictColour === "red" && r.reasons.length === 1 && /print button/.test(r.reasons[0])),
-    () => ({ confirms: lookupConfirmsFeature.reasons, then: lookupThenFeature.reasons }));
+    () => ({ confirms: lookupConfirmsFeature.reasons, followedBy: lookupThenFeature.reasons }));
 
   // A stand-in's answer is a proxy's, never the user's: it approves no object-wide change.
   const viaLine = (via) => (via ? "- Via: " + via + "\n" : "");

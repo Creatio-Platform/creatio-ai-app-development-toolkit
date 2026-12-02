@@ -1140,14 +1140,15 @@ const ROW_REF = /\brow\s(\d+)\b/i;
 const EXISTENCE_PREFIX = /^existence check\b[^:]*:\s*/i;
 const LEADING_LOOKUP = /^`?(?:get|list|find)-[a-z]+(?:-[a-z]+)*`?\s/;
 const LOOKUP_RESULT = /\b(?:found|returned|listed|lists|shows|showed)\b/;
-const LOOKUP_NAMES = /`[^`]*`|\([^)]*\)|\b(?:get|list|find)-[a-z]+(?:-[a-z]+)*\b|\b[A-Z][\w*-]*|[\d*]+/g;
+const LOOKUP_NAMES = [/`[^`]*`/g, /\([^)]*\)/g, /\b(?:get|list|find)-[a-z-]+/g, /\b[A-Z][\w*-]*/g, /[\d*]+/g];
+const withoutNames = (s) => LOOKUP_NAMES.reduce((t, re) => t.replace(re, " "), s);
 const LOOKUP_WORDS = new Set(["the", "a", "an", "and", "or", "of", "in", "for", "by", "on", "with", "no", "not", "any", "only",
   "found", "returned", "listed", "lists", "shows", "showed", "counterpart", "counterparts", "equivalent", "equivalents", "page",
   "pages", "schema", "schemas", "section", "sections", "entity", "entities", "object", "objects", "app", "apps",
   "application", "package", "packages", "name", "named", "that", "this", "match", "matches", "result", "results",
   "record", "records", "parent", "so", "nothing", "was", "were", "is", "it", "created", "duplicated", "twice", "again"]);
 const SENTENCE_END = /[.;!?](?:\s+|$)/;
-const lookupWordsOnly = (s) => (s.replace(LOOKUP_NAMES, " ").match(/[a-z][\w'-]*/gi) || []).every((w) => LOOKUP_WORDS.has(w.toLowerCase()));
+const lookupWordsOnly = (s) => (withoutNames(s).match(/[a-z][\w'-]*/gi) || []).every((w) => LOOKUP_WORDS.has(w.toLowerCase()));
 // The text of the entry left after its existence claim, or null when the entry is no existence check.
 function afterExistenceClaim(entry) {
   const body = entryBody(entry);
@@ -1156,7 +1157,8 @@ function afterExistenceClaim(entry) {
   const end = SENTENCE_END.exec(rest);
   const claim = end ? rest.slice(0, end.index) : rest;
   const isClaim = LEADING_LOOKUP.test(claim) && LOOKUP_RESULT.test(claim) && lookupWordsOnly(claim);
-  return isClaim ? (end ? rest.slice(end.index + end[0].length) : "") : null;
+  if (!isClaim) return null;
+  return end ? rest.slice(end.index + end[0].length) : "";
 }
 // "<metadata or tooling> (…) was dropped": the subject of the drop is named as metadata or tooling.
 const METADATA_DROP = /\b(?:designer\s+)?(?:metadata|classname)\s*(?:\([^)]*\)\s*)?(?:was|were|been)\s+dropped\b/gi;
