@@ -363,7 +363,7 @@ function exportPattern(fn) {
 }
 
 // The request types a function's steps dispatch, as one sorted text: `type=crt.SaveRecordRequest|...`.
-const requestTypes = (steps) => [...new Set(steps.filter((t) => t.startsWith("key type=")))].sort().join("|");
+const requestTypes = (steps) => [...new Set(steps.filter((t) => t.startsWith("key type=")))].sort((a, b) => a.localeCompare(b)).join("|");
 
 // Whether a function's steps can cover the share of the export's pattern a copy needs: its size, and how many of the
 // export's own steps it has at all, bound how many the ordered match can find.
