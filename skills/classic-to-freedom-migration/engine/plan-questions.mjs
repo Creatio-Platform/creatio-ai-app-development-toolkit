@@ -94,17 +94,30 @@ export function dataOnOpenQuestion(page) {
 }
 
 // The question the engine raises for one existing section record of the object. `record` is a
-// `sectionHost.sectionRecords` entry `{ id, code?, package, listPage?, formPage? }`; `host` names the pages this plan
-// registers and the target package. The default is a new section record: re-pointing this one moves the menu entry of
-// the package that owns it.
+// `sectionHost.sectionRecords` entry `{ id, code?, package, listPage?, formPage?, createdOn?, createdDuring? }`;
+// `host` names the pages this plan registers and the target package. The default is a new section record:
+// re-pointing this one moves the menu entry of the package that owns it. A record no data binding carries
+// (`package: null`) has an unknown owner: a package installed on another site may bind it, so the question says
+// so, with when the record was created, instead of naming no owner at all.
 export function sectionRecordQuestion(record, host = {}) {
   const pages = [record.listPage, record.formPage].filter((p) => !blank(p)).join(" and ") || "pages that are not named";
   const code = blank(record.code) ? "" : ` (Code ${record.code})`;
   const target = [host.listPage, host.formPage].filter((p) => !blank(p)).join(" and ") || "the pages of this plan";
-  const question = `The section record ${record.id}${code} belongs to the package ${record.package || "?"} and opens ${pages}.`
+  const question = `The section record ${record.id}${code} ${sectionRecordOwnerText(record)} and opens ${pages}.`
     + ` Re-point it to ${target} from the package ${host.targetPackage || "?"} (then two packages carry one menu record, and the one installed last decides which pages it opens),`
-    + " or leave it as it is and register a new section record (the default)?";
+    + " or leave it as it is and register a new section record (the default, recommended)?";
   return { id: `${SECTION_RECORD_PREFIX}${record.id}`, kind: "section-record", question, pages: ["section"] };
+}
+// Whose a section record is, as the question and the plan say it: the package whose data binding carries it, or
+// "owner unknown" with its creation when no binding on this stand carries it.
+const ownerUnknown = (record) => record?.package === null;
+// The short form the plan names a record's owner with.
+export const sectionRecordOwner = (record) => (ownerUnknown(record) ? "owner unknown — no data binding on this stand carries it" : `package ${record.package || "?"}`);
+export function sectionRecordOwnerText(record) {
+  if (!ownerUnknown(record)) return `belongs to the ${sectionRecordOwner(record)}`;
+  const created = blank(record.createdOn) ? "its creation date was not read" : `it was created ${record.createdOn.trim()}`;
+  const during = blank(record.createdDuring) ? "" : `, ${record.createdDuring.trim()}`;
+  return `is carried by no data binding on this stand, so its owner is unknown — a package installed on another site may bind it (${created}${during})`;
 }
 
 // How a `signals.dashboards` item is named in a question: its caption, else its id; empty for an item that is not
@@ -168,7 +181,7 @@ export function planQuestionsOf({ entries, derived = [], gaps = [], opts = {} } 
   }
   const questions = [...byId.values()];
   for (const q of questions) {
-    const problem = q.answer && answerProblem(q.answer, opts);
+    const problem = q.answer && (answerProblem(q.answer, opts) || reuseAnswerProblem(q, opts));
     if (problem) issues.push({ key: q.id, problem });
   }
   // A question whose entry cannot stand is reported once, as that problem, never also as open.
@@ -247,6 +260,26 @@ function entryProblems(e, key, engineRaised, seen) {
   }
   if (blank(e.question)) out.push("needs `question` — what the user is asked, in product terms");
   return out;
+}
+// Re-pointing an existing section record takes over a menu entry another package may own, so only the user's own
+// answer about that record allows it: an answer that reached the run through someone else (`Via:` — a relaying
+// session, an answer book) never does, and the answer must name the record it re-points, in its question or in the
+// user's words. An answer whose provenance was not read, or does not show the user's own words, never allows it.
+function reuseAnswerProblem(q, opts) {
+  if (!q.id.startsWith(SECTION_RECORD_PREFIX) || q.choice !== "reuse") return null;
+  const p = opts.decisionProvenance && Object.hasOwn(opts.decisionProvenance, q.answer) ? opts.decisionProvenance[q.answer] : null;
+  const instead = `record a new section record (\`choice: "new"\`) or ask the user`;
+  if (!blank(p?.via)) {
+    return `\`${q.answer}\` reached this run through \`Via: ${p.via.trim()}\` — re-pointing an existing section record needs the user's own answer, asked in this run; ${instead}`;
+  }
+  if (!userDecision(opts.decisionProvenance, q.answer)) {
+    return `\`${q.answer}\` is not the user's own recorded answer — re-pointing an existing section record needs \`Decided by: user\` with the \`Quote:\` of their words in decisions.md; ${instead}`;
+  }
+  const id = q.id.slice(SECTION_RECORD_PREFIX.length).toLowerCase();
+  const shortId = id.slice(0, 8);
+  const names = (t) => typeof t === "string" && t.toLowerCase().includes(shortId);
+  return names(p.asked) || names(p.quote) ? null
+    : `\`${q.answer}\` does not name the section record ${id} in its \`Asked:\` or \`Quote:\` — a re-point needs an answer about that record`;
 }
 function answerProblem(answer, opts) {
   const ref = decisionRefProblem(answer, opts);
