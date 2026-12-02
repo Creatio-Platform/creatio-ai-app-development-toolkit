@@ -220,8 +220,9 @@ export function runSectionHostChecks({ check, runMigration, runMigrate, checklis
     () => blockersOf({ id: RECORD_ID, package: "AcmeMembership" }));
 
   // A re-point needs the user's own answer about that record.
-  const answerRecords = (lines, decidedBy = "- Decided by: user\n") => parseDecisionRecords(`# Membership — decisions\n\n## D1 — The existing section record\n- Kind: answer\n${decidedBy}${lines}`);
-  const reuseProblems = (lines, choice = "reuse", decidedBy) => problemsOf(runMigration(manifest({ planQuestions: answered(choice) }), { decisions: new Map([["D1", "The existing section record"]]), decisionRecords: answerRecords(lines, decidedBy) }));
+  const USER_DECIDED = "- Decided by: user\n";
+  const answerRecords = (lines, decidedBy = USER_DECIDED) => parseDecisionRecords(`# Membership — decisions\n\n## D1 — The existing section record\n- Kind: answer\n${decidedBy}${lines}`);
+  const reuseProblems = (lines, choice = "reuse", decidedBy = USER_DECIDED) => problemsOf(runMigration(manifest({ planQuestions: answered(choice) }), { decisions: new Map([["D1", "The existing section record"]]), decisionRecords: answerRecords(lines, decidedBy) }));
   const VIA = `- Via: session "Rerun orchestrator", answer book row 1a\n`;
   const ASKED = `- Asked: Re-point section record ${RECORD_ID}, or register a new one?\n`;
   const relayed = reuseProblems(`${VIA}${ASKED}- Quote: "1a."\n`);
