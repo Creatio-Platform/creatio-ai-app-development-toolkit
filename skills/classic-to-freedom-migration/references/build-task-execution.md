@@ -245,7 +245,13 @@ wait for the user to ask for a UI review.
      it. A page whose file carries a **Build rule** for a number taken on open gets that number on save,
      on the server, never from a browser write of a system setting, unless the file says the user kept
      the Classic counter. Any data a check of yours changes on any page (a `click` that saved, `click.created`) gets the
-     same line. Between edits the evidence is the
+     same line. Every change to the stand or its configuration beyond this plan's page bodies — a package
+     install or update, a compile, a restart, a schema import, a section-registration row, a data binding, any
+     other schema or add-on you write — gets
+     `Stand change (row N): <kind>: <what> — D<N>` (`no decision` when no answer covers it), with the kinds
+     your task file lists. A schema, section record or binding this run did not create (a module the customer's
+     own pages import) is written only on the user's decision — an id missing from a shared constants module goes
+     into the page's own module or becomes a question; an `existing` line citing none makes the result read ⛔. Between edits the evidence is the
      saved schema read back with `get-page`, which also answers while a tab is frozen; any other
      question between saves is answered by that `get-page` read-back, never by opening the page.
      At most TWO browser checks per task: the second is allowed only to confirm the fix of a defect

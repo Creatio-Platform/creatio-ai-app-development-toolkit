@@ -1319,8 +1319,8 @@ function markersBlock() {
       + " checks it. Never write it for a row that is not built: a ❌ MISSING row stays a miss, and the result names the line.",
     "  - for every change you made that reaches beyond this page and that the engine cannot read — an object"
       + " column's setting, a system setting: `Object-wide (row N): <what changed, on which object> — D<N>`, citing"
-      + " the user's answer that approved it (entity rules, add-on entries and edit cards are listed from the plan"
-      + " and the stand, so they get no line). Make no object-wide change the plan or a user's answer does not name:"
+      + " the user's answer that approved it (entity rules and edit cards are listed from the plan and the stand, and"
+      + " an add-on entry you write gets the `Stand change` line below, so none of them gets this line). Make no object-wide change the plan or a user's answer does not name:"
       + " never by analogy with one that was approved. The result report lists every line, and one citing no answer"
       + " of the user's leaves the run incomplete.",
     "  - for every `Handler — …` row you ported under another name: `Ported as (row N): <symbol>` — the request"
@@ -1344,6 +1344,19 @@ function markersBlock() {
     "  - when this task saved nothing to the page's body (it only recorded outcomes, read the stand, or changed a"
       + " client module): `Page saved: no`. The page then stands as its last save left it, and the browser check made"
       + " after that save still counts; leave the line out whenever you saved the page.",
+    "  - for every change to the stand or its configuration beyond the page bodies this plan builds:"
+      + " `Stand change (row N): <kind>: <what> — D<N>`, N the row it served, `no decision` in place of `D<N>` when no"
+      + " answer covers it. `<kind>` is one of: `package` (an install or update, `<name> <old> → <new>`), `compile`"
+      + " (`<package> — <result>`), `restart`, `import` (`<schema> (<mode>)`, the import mode in parentheses), `schema`"
+      + " (any other schema you created or changed — a client module, a C# or SQL schema, a constants module —"
+      + " `<schema> (existing|new, <package>) — <what changed>`), `section` (a section-registration row — `SysModule`,"
+      + " `SysModuleEntity`, `SysModuleInWorkplace` — `<table> <code or id> (existing|new, <package>) — <old> → <new>`),"
+      + " `binding` (a data binding you created or extended, `<binding> (existing|new, <package>) — <rows>`), `add-on`"
+      + " (`RelatedPage <Entity> → <page>`, `entity rules <Entity>`). For `schema`, `section` and `binding` the"
+      + " parentheses follow the name and name the package; a line without `(new` is read as existing. The migration"
+      + " result lists every line. A write to a schema, section record or binding this run did not create — a module"
+      + " the customer's own pages import — needs the user's decision before you make it: without one, do not write it;"
+      + " the result reads ⛔ for an `existing` line that cites no decision.",
     "  - for every record or setting a browser check of yours created or changed (a `click` that saved,"
       + " `click.created`, an agreed add-mode check that took a number): `Stand data changed (row N): <what> <before> →"
       + " <after> (<page>)`, N the row whose check did it, one line per value. The migration result lists every one.",

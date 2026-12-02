@@ -29,7 +29,7 @@ import { LIST_GRID, LIST_FILTER_TYPE, SECRET_TYPE_LABELS, FEATURE_UNAVAILABLE, w
 import { conventionsPlanLines, isObj, bundleCustomNames, foreignNames, prefixesOf, NAME_KINDS, moduleAliases, handlerEntriesByRequest, moduleShape, MODULE_SCHEMA_NAME } from "./conventions.mjs";
 import { QUALITY_ROW_RULES, QUALITY_RULES, DEFAULT_QUALITY_THRESHOLDS, MODULE_BODY_RULES, runQualityOf, qualityRunKey, runModuleLint } from "./quality.mjs";
 import { render as renderDiagnosticsBlock, normalize as normalizeDiagnostics } from "./diagnostics.mjs"; // the `### Run diagnostics` block, one format for chat, worklog and plan
-import { PLAN_QUESTION_KINDS, SECTION_RECORD_CHOICES } from "./plan-questions.mjs";
+import { PLAN_QUESTION_KINDS, SECTION_RECORD_CHOICES, CARD_DASHBOARDS_PREFIX, DASHBOARD_RIGHTS_PREFIX, audienceOf } from "./plan-questions.mjs";
 import { DIRECTIVE_REQUIRES, DIRECTIVE_FILED, DIRECTIVE_JUDGED, directiveRowId, directiveCovers, RUN_SCOPE, userDecision, premiseId } from "./directives.mjs";
 import { isFiledGateRow } from "./split.mjs";
 import { processPagePlanLines, processPageRows, PROCESS_VK_RESOLVERS } from "./process-page.mjs";
@@ -2574,7 +2574,7 @@ function renderPlanWith(result, opts) {
     : [sigLine("dcm", "DCM case"), processesSigLine(sigLine, signals.processes, launchedProcessNames(result.launchedProcesses, esc)), sigLine("printables", "Printables"), ...dashboardsSigLines(signals.dashboards, opts.targetPackage), sigLine("deduplication", "On-save duplicate check")];
   P.push(...planQuestionLines(result.planQuestions?.questions || []),
     "### On-stand signals", ...signalLines, "",
-    ...dataWritingPlanLines(dataWritingPages(result)));
+    ...dataWritingPlanLines(dataWritingPages(result)), ...cardDashboardPlanLines(result.cardDashboards));
   // Main scope = the index of the pages this migration covers; each row is expanded below IN THIS ORDER
   // (list page → form page → child pages) under its own `### … page` / `### Child page mappings` section.
   // Call = Rebuild (no Freedom counterpart — the fully-custom case) OR Update (reconcile) when a Freedom page
@@ -3220,7 +3220,7 @@ export const RULE_ATTR_PREFIX = "business-rule:";
 export const ruleAttrId = (attr) => `${RULE_ATTR_PREFIX}${attr}`;
 // The kinds of `manifest.deliverableStatus` issue; `related` lists the deliverables that need a status of their own.
 export const STATUS_ISSUE = Object.freeze({ unknownId: "unknown-id", status: "status", engineClosed: "engine-closed", decision: "decision", related: "related", twice: "twice", otherPage: "other-page" });
-const isReusedChild = (c) => typeof c?.reuseFreedomPage === "string" && !!c.reuseFreedomPage;
+export const isReusedChild = (c) => typeof c?.reuseFreedomPage === "string" && !!c.reuseFreedomPage;
 // The context a status is resolved in: the run's opts (the manifest entries, `isChildPage`, the host mode, the
 // decisions.md titles) plus the on-stand signals.
 function statusCtx(result, opts) {
@@ -3699,16 +3699,20 @@ export function subPageNodes(result, seen = new Set(), out = []) {
   return out;
 }
 
+// THE PAGE TREE as the plan names it: the root form page (`main`, its node the result itself) and every sub-page node,
+// `[{ pageKey, label, node }]`. Every per-page section of the plan walks this one list, so they name a page the same way.
+export function pageTree(result) {
+  const root = { pageKey: "main", label: `${result?.entity || "?"} form page`, node: result };
+  return [root, ...subPageNodes(result || {}).map((n) => ({ pageKey: n.pageKey, label: n.schema || n.entity || n.pageKey, node: n }))];
+}
 // THE PAGES THAT WRITE DATA WHEN THEY OPEN, over the whole page tree: the root form page (`main`) and
 // every sub-page node, each with the writes `writesOnOpen` in mapper.mjs found from its open hooks. One walk, so the
 // plan, the task files and the result report name the same pages. `{ pageKey, label, writes }`, empty for none.
 const dataWritingMemo = new WeakMap();   // one walk per result: every task file of a run asks for the same list
 export function dataWritingPages(result) {
   if (result && dataWritingMemo.has(result)) return dataWritingMemo.get(result);
-  const root = { pageKey: "main", label: `${result?.entity || "?"} form page`, writes: result?.changeSet?.writesOnOpen || [] };
-  const subs = subPageNodes(result || {}).map((n) => ({ pageKey: n.pageKey, label: n.schema || n.entity || n.pageKey,
-    writes: n.writesOnOpen || [] }));
-  const pages = [root, ...subs].filter((p) => p.writes.length);
+  const pages = pageTree(result).map(({ pageKey, label, node }) => ({ pageKey, label,
+    writes: (node === result ? result?.changeSet?.writesOnOpen : node.writesOnOpen) || [] })).filter((p) => p.writes.length);
   if (result && typeof result === "object") dataWritingMemo.set(result, pages);
   return pages;
 }
@@ -3726,6 +3730,10 @@ export const dataWriteBullets = (pages, indent = "") =>
 // without the right to change system settings gets none, so the build rule moves it to the save, on the server.
 const COUNTER_CALL_RX = /(?:^|\.)post(?:Personal)?SysSettingsValue$|(?:^|\.)getIncrement(?:Code|Number|Value)\w*$/;
 export const counterPages = (pages) => (pages || []).filter((p) => p.writes.some((w) => w.writes.some((x) => COUNTER_CALL_RX.test(x.call))));
+// What one such page takes as its number: the system settings and generator calls of its counter writes, and no other
+// data it writes on open.
+export const counterTargets = (page) => [...new Set((page?.writes || []).flatMap((w) => w.writes
+  .filter((x) => COUNTER_CALL_RX.test(x.call)).map((x) => x.target || x.call)))];
 export const COUNTER_KEPT_FIELD = "Client counter kept:";
 export const COUNTER_RULE = "the number is taken when the record is SAVED, on the server — the column's platform"
   + " autonumbering where the stand offers it, an entity event or business process on insert, or a configuration"
@@ -3745,8 +3753,28 @@ function dataWritingPlanLines(pages) {
     ...dataWriteBullets(pages), "",
     ...(counters.length ? [
       `**Build rule — a number taken on open (${counters.map((p) => "`" + esc(p.pageKey) + "`").join(", ")}):** ${COUNTER_RULE}`
-        + " Keeping the Classic behaviour is the user's call: ask it with the browser question, and record a yes as"
+        + " How the number is taken is the user's call, asked before approval as `numbering:<page key>`; record an answer that keeps the Classic counter also as"
         + ` \`${COUNTER_KEPT_FIELD} <page key> (user: "<their words>")\` in \`worklog.md\`.`, ""] : [])];
+}
+// THE DASHBOARDS SHOWN INSIDE A PAGE (plan-detectors.mjs `cardDashboardRows`): a Classic page that loads a dashboards
+// module from its code shows dashboards its body never names. One row per dashboard, with who Classic shows it to and the
+// question that decides it; a page discovery has not read yet is a row of its own. Nothing for a run without such a page.
+const audienceText = (r) => {
+  if (r.unread) return "⛔ not read yet — record them in `manifest.cardDashboards`";
+  return esc(audienceOf(r.rights)) || "⛔ rights not recorded";
+};
+function cardDashboardPlanLines(rows) {
+  if (!Array.isArray(rows) || !rows.length) return [];
+  return ["### Dashboards shown inside pages", "",
+    "> A Freedom record page has no dashboards module: each dashboard below is carried as the user answers its questions, and its widgets are shown to whoever the rights answer names.", "",
+    "| Page | Dashboard | Loaded by | Shown in Classic to | Questions |", "| --- | --- | --- | --- | --- |",
+    ...rows.map(cardDashboardRow), ""];
+}
+const codeSpan = (x) => "`" + esc(x) + "`";
+function cardDashboardRow(r) {
+  const dashboard = r.unread ? "—" : `${esc(r.caption)} (${codeSpan(r.id)})`;
+  const questions = r.unread ? "—" : [CARD_DASHBOARDS_PREFIX + r.pageKey, DASHBOARD_RIGHTS_PREFIX + r.id].map(codeSpan).join(", ");
+  return `| ${codeSpan(r.pageKey)} | ${dashboard} | ${r.modules.map(codeSpan).join(", ")} | ${audienceText(r)} | ${questions} |`;
 }
 // Dedupe on the FINAL `pageKey` (D1), not on `pageDedupeId`. The two agree only because `assignPageKeys` has
 // already guaranteed one key per physical page; keying the splice on the KEY is what makes that guarantee load-
@@ -4179,7 +4207,7 @@ function planQuestionLines(questions) {
   if (!questions.length) return [];
   const pages = (q) => (q.pages || []).map((k) => "`" + esc(k) + "`").join(", ") || "—";
   return ["### Questions before approval", "",
-    "> Only you can answer these, and the build needs the answers: a behaviour choice on a page, a change outside the target package or to the whole object, a page that writes data when it opens, who may see a dashboard, a dashboard an earlier migration already decided, an existing section record this plan could re-point. They are asked before you approve the plan, the independent ones together; an open one keeps the plan from being approved.", "",
+    "> Only you can answer these, and the build needs the answers: a behaviour choice on a page, a change outside the target package or to the whole object, a page that writes data when it opens, a dashboard shown inside a page, who may see a dashboard, a dashboard an earlier migration already decided, an existing section record this plan could re-point, an existing Freedom page this plan reuses. They are asked before you approve the plan, the independent ones together; an open one keeps the plan from being approved.", "",
     "| # | Question | Kind | Pages | Answer |", "| --- | --- | --- | --- | --- |",
     ...questions.map((q, i) => `| ${i + 1} | ${esc(q.question)} | ${esc(PLAN_QUESTION_KINDS[q.kind] || q.kind)} | ${pages(q)} | ${answerCell(q)} |`), ""];
 }

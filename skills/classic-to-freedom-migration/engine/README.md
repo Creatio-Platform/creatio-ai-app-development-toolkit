@@ -343,7 +343,13 @@ context. The properties that decide its behaviour are stated in full in `tasks.m
   tells its builder to open it in edit mode (`page-smoke` with `record-id`) unless an `Add-mode check:` line in
   `worklog.md` names its page key (`addModeChecks` in `tasks.mjs` reads it on every sync and writes the consent into
   the file), and the result report lists every `Stand data changed:` line of `worklog.md` and every
-  `Stand data changed (row N):` marker of the task notes.
+  `Stand data changed (row N):` marker of the task notes. Changes to the stand's configuration — package installs,
+  compiles, restarts, schema imports, section-registration rows, data bindings, schemas and add-ons outside the
+  plan's pages — are `Stand change:` lines and
+  `Stand change (row N):` markers read by `stand-changes.mjs`; the result lists them under *Stand and configuration
+  changes*, an add-on line joins *Object-wide changes*, and an `existing` schema line without a decision is a
+  blocking verdict reason. `manual-handover.mjs` adds what is left to a person by hand: every Designer-fragile
+  read-only binding of a built page, and a re-point recipe for every process step the run did not re-point.
 
 - **The task FILE is the record; `index.md` is DERIVED.** The index is regenerated from the files on every run and
   carries no fact of its own, so a write killed halfway costs one task's file rather than the run's state. Editing
@@ -596,6 +602,13 @@ dashboards naming its id or caption); the manifest answers each with `{ id, answ
 folder's evidence (the dashboards, decisions and pages), and the keys are part of the plan version: when the folder
 decides or builds more, the old answer is named stale and the question is asked again. An orchestrator entry in `decisions.md` whose title or `Decision:` changes access rights is a
 provenance problem (`directives.mjs`), so dropping rights is never the orchestrator's own choice. The plan lists them under `### Questions before approval`.
+The plan-time detectors (`plan-detectors.mjs`) raise the questions the Classic source already shows, from the page facts
+the mapper records (`changeSet.planSignals`: dashboards modules a page loads, multi-currency mixins, copy hooks, the
+messages `onSaved` sends, the fields a page's own rules make required, the related lists edited inline) and from the behaviour cards: `card-dashboards:<pageKey>` plus `dashboard-rights:<id>` for each
+dashboard a page shows inside itself (read into `manifest.cardDashboards`; a page that loads a dashboards module with no
+record is a plan gap, and the plan lists them under `### Dashboards shown inside pages`), `numbering:<pageKey>`,
+`no-trigger:<pageKey>`, `multi-currency:<pageKey>`, `copy-values:<pageKey>`, `opener-refresh:<pageKey>`,
+`reused-page:<pageKey>` and `inline-required:<pageKey>`.
 In `--plan` and `--tasks` an open question is a plan gap (`N plan question(s) OPEN`, exit 2, stderr
 `⛔ PLAN QUESTIONS`), and so is an entry that cannot stand (`planQuestions INVALID`: a kind outside the four, no
 question, an id twice, an answer that is not a `D<N>`, that decisions.md does not hold, or that is not the user's
