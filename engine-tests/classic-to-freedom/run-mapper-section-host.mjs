@@ -243,7 +243,7 @@ export function runSectionHostChecks({ check, runMigration, runMigrate, checklis
   check("section host (reuse): an answer that names no record never re-points one",
     () => /`D1` does not name the section record 7d0c1b2e-4a35-4f6b-9a1e-2c3d4e5f6a7b/.test(unnamed), () => unnamed);
   const ownWords = reuseProblems(`- Asked: Re-point section record ${RECORD_ID.slice(0, 8)}…, or register a new one?\n- Quote: "Re-point it."\n`);
-  const USER_RELAY = "- Via: user session local_0123, the user's answer relayed to the build session\n";
+  const USER_RELAY = "- Via: user session local_0123\n";
   const relayedNew = reuseProblems(`${USER_RELAY}${ASKED}- Quote: "2a."\n`, "new");
   const relayedReuse = reuseProblems(`${USER_RELAY}${ASKED}- Quote: "1a."\n`);
   const answerBookNew = reuseProblems(`${VIA}${ASKED}- Quote: "2a."\n`, "new");

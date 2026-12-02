@@ -42,15 +42,17 @@ const DECIDED_BY_ORCHESTRATOR = "orchestrator";
 const DECIDED_BY_PROXY = "proxy";
 const DECIDERS = new Set([DECIDED_BY_USER, DECIDED_BY_ORCHESTRATOR, DECIDED_BY_PROXY]);
 // WHO ANSWERED, FAIL CLOSED. With no `Via:` line the answer was given in the session itself, and its `Quote:` is the
-// user's words. A `Via:` line says the answer came from somewhere else, so it counts as the user's only when it names
-// the USER as the one whose words were relayed (`user session <id>`, `the user's answer, relayed from session <id>`)
-// and names no stand-in. Any other `Via:` (an answer book, "the orchestrator's pick, relayed to the build session",
-// "agent relayed the choice", "auto-answered") is a proxy's answer, whatever `Decided by:` says.
-const VIA_USER_SESSION = /^user session\b/i;
-const VIA_USER_RELAYED = /\buser(?:'s)?\b[^.]*\brelayed\b/i;
-const VIA_USER = { test: (s) => VIA_USER_SESSION.test(s) || VIA_USER_RELAYED.test(s) };
-const VIA_STAND_IN = /answer[- ]?book|stand-in|proxy|(?:default|recommended) (?:answer|option)|decided by (?:the )?orchestrator/i;
-const viaIsUsers = (f) => VIA_USER.test(f.via.trim()) && !VIA_STAND_IN.test(f.via);
+// user's words. A `Via:` line says the answer came from somewhere else, so it counts as the user's only when it is,
+// in full, one of the two forms that name the user's ANSWER and the session it came from: `user session <id>` or
+// `the user's answer, relayed from session <id>`, where the id carries a digit. Anything else — an answer book, a
+// relayed question an agent answered, "the user's question relayed …", a form with no session id or with more text
+// after it — is a proxy's answer, whatever `Decided by:` says: provenance that does not prove the user answered is
+// not the user's.
+const VIA_USER_FORMS = [
+  /^user session [`"']?([\w-]+)[`"']?\.?$/i,
+  /^the user['’]s (?:own )?answer,? relayed from (?:user )?session [`"']?([\w-]+)[`"']?\.?$/i,
+];
+const viaIsUsers = (f) => VIA_USER_FORMS.some((re) => /\d/.test(re.exec(f.via.trim())?.[1] || ""));
 const viaStandIn = (f) => !blank(f?.via) && !viaIsUsers(f);
 // Who the entry speaks for: `proxy` when a stand-in answered, else its `Decided by:` value.
 const deciderOf = (f) => (viaStandIn(f) ? DECIDED_BY_PROXY : f?.decidedBy || "");
@@ -380,7 +382,7 @@ function userWordsIssues(r) {
   const out = [];
   const userKind = f.kind === KIND_DIRECTIVE || f.kind === KIND_ANSWER;
   if (f.decidedBy === DECIDED_BY_USER && viaStandIn(f)) {
-    out.push(`\`Via:\` does not name the user as the one whose words were relayed (\`user session <id>\`, \`the user's answer, relayed from session <id>\`), so the entry is \`Decided by: ${DECIDED_BY_PROXY}\` — an answer a stand-in gave is never the user's own`);
+    out.push(`\`Via:\` is not one of the forms that name the user's answer and its session (\`user session <id>\`, \`the user's answer, relayed from session <id>\`), so the entry is \`Decided by: ${DECIDED_BY_PROXY}\` — an answer a stand-in gave is never the user's own`);
   } else if (userKind && !(f.kind === KIND_ANSWER && f.decidedBy === DECIDED_BY_PROXY) && f.decidedBy !== DECIDED_BY_USER) {
     out.push(`a \`${f.kind}\` is the user's own words, so it needs \`Decided by: ${DECIDED_BY_USER}\`; record a choice you made yourself as its own entry with \`Decided by: ${DECIDED_BY_ORCHESTRATOR}\``);
   }

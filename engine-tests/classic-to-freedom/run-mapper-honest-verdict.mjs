@@ -149,6 +149,11 @@ export function runHonestVerdictChecks({ check, runMigration, CLEAN_SEED, FULL_S
     "- Existence check: the print button that `get-page` shows on the Classic card has no Freedom counterpart.",
     "- Existence check before the create: the Work package holds no Freedom counterpart of OrderPage.",
     "1. Dropped: the Classic print button.",
+    "- Existence check: get-page confirmed the Classic print button has no Freedom counterpart.",
+    "- Existence check: `get-page` confirmed the Classic print button has no Freedom counterpart.",
+    "- Existence check: `get-page` `OrderPage` found no Freedom counterpart of the print button.",
+    "- Existence check: `list-pages` package `Work` found no Freedom counterpart of `OrderPage`. The Classic print button has no Freedom counterpart.",
+    "- Existence check: `list-pages` package `Work` found no Freedom counterpart; the Classic print button was dropped.",
   ];
   check("honest verdict (drops, anti-vacuity): a drop of a Classic feature is still flagged — beside an existence check or a metadata clause, when the dropped item is not itself named as metadata or tooling, when the entry names a row, in a no-equivalent claim not about a page or schema, and behind a numbered-list marker",
     () => genuine.every((line) => dropsOf(line).length === 1), () => genuine.map((line) => [line, dropsOf(line)]));
@@ -159,6 +164,7 @@ export function runHonestVerdictChecks({ check, runMigration, CLEAN_SEED, FULL_S
     "- The Classic page code is ported; debug logging was dropped.",
     "- Existence check: `get-entity-schema-properties` `Subscription` returned no Freedom counterpart, so nothing was created twice.",
     "- Existence check: `list-app-sections` found no Freedom counterpart of the Orders section.",
+    "- Existence check: `list-pages` package `Work` found no Freedom counterpart of `OrderPage`. Created `UsrOrderPage` in `Work`.",
   ];
   check("honest verdict (drops): an existence check is read the same as a bullet or a numbered item, and a drop whose subject is named metadata or tooling is no drop",
     () => benign.every((line) => dropsOf(line).length === 0), () => benign.map((line) => [line, dropsOf(line)]));
@@ -203,6 +209,11 @@ export function runHonestVerdictChecks({ check, runMigration, CLEAN_SEED, FULL_S
     () => pageFeature.verdictColour === "red" && pageFeature.reasons.length === 1 && /print button/.test(pageFeature.reasons[0])
       && pageLookup.verdictColour === "partial" && pageLookup.reasons.length === 0,
     () => ({ feature: pageFeature.reasons, lookup: pageLookup.reasons }));
+  const lookupConfirmsFeature = report({ notes: `${NOTES}- Existence check: \`get-page\` confirmed the Classic print button has no Freedom counterpart.\n` });
+  const lookupThenFeature = report({ notes: `${NOTES}- Existence check: \`list-pages\` package \`Work\` found no Freedom counterpart of \`OrderPage\`. The Classic print button has no Freedom counterpart.\n` });
+  check("honest verdict: a leading lookup tool exempts only the page or schema existence claim — a lookup that \"confirmed\" a Classic feature has no counterpart, and a feature claim after the lookup in the same note, keep the run ⛔ NOT COMPLETE",
+    () => [lookupConfirmsFeature, lookupThenFeature].every((r) => r.verdictColour === "red" && r.reasons.length === 1 && /print button/.test(r.reasons[0])),
+    () => ({ confirms: lookupConfirmsFeature.reasons, then: lookupThenFeature.reasons }));
 
   // A stand-in's answer is a proxy's, never the user's: it approves no object-wide change.
   const viaLine = (via) => (via ? "- Via: " + via + "\n" : "");
@@ -215,7 +226,7 @@ export function runHonestVerdictChecks({ check, runMigration, CLEAN_SEED, FULL_S
   const relayed = parseDecisionRecords(DECISIONS + listenerEntry("the user's answer, relayed from session local_0123"));
   check("honest verdict (proxy): an answer from an answer-book row reads `proxy` — `Decided by: user` beside a stand-in's `Via:` is a provenance issue — it is listed as decided without the user, and its `Approves:` approves nothing; an answer the user gave in another session and was relayed stays the user's",
     () => provenanceById(fromBook).D24?.decidedBy === "proxy" && provenanceById(proxyLine).D24?.decidedBy === "proxy"
-      && provenanceIssues(fromBook).some((x) => x.key === "D24" && /`Via:` does not name the user as the one whose words were relayed .*, so the entry is `Decided by: proxy`/.test(x.problem))
+      && provenanceIssues(fromBook).some((x) => x.key === "D24" && /`Via:` is not one of the forms that name the user's answer and its session .*, so the entry is `Decided by: proxy`/.test(x.problem))
       && provenanceIssues(proxyLine).some((x) => x.key === "D24" && /`Approves:` approves an object-wide change only on the user's own answer/.test(x.problem))
       && !provenanceIssues(proxyLine).some((x) => x.key === "D24" && /needs `Decided by: user`|needs `Quote:`/.test(x.problem))
       && [fromBook, proxyLine].every((recs) => !Object.keys(approvedObjectWide(recs)).length && !userAnswerIds(recs).has("D24")
@@ -226,11 +237,23 @@ export function runHonestVerdictChecks({ check, runMigration, CLEAN_SEED, FULL_S
   const standIns = ["the orchestrator picked the first option", "agent chose", "auto-answered",
     "session \"Migration rerun\", relayed to the build session (default option)",
     "the orchestrator's pick, relayed to the build session", "agent relayed the choice", "relayed from the orchestrator's pick",
-    "session \"Migration rerun\" (local_0123), relayed to the build session"];
-  const users = ["", "user session local_0123", "the user's answer, relayed from session local_0123"];
-  check("honest verdict (proxy, fail closed): any `Via:` that does not name the user as the one whose words were relayed is a proxy's answer — unlisted wording, a bare \"relayed\" and a relay that names a stand-in included — while an answer given in the session (no `Via:`, with its `Quote:`) or relayed from the user stays the user's",
+    "session \"Migration rerun\" (local_0123), relayed to the build session",
+    "the user's question, relayed from session local_0123, answered by the build agent",
+    "user's question relayed from session local_0123; the agent answered",
+    "the user's answer, relayed from session local_0123, then completed by the agent",
+    "user session local_0123, question relayed, answered by the orchestrator",
+    "user session", "user session local_session", "the user's answer, relayed", "the user's answer, relayed from session"];
+  const users = ["", "user session local_0123", "user session `local_0123`.", "the user's answer, relayed from session local_0123",
+    "The user's own answer relayed from user session local_0123"];
+  check("honest verdict (proxy, fail closed): a `Via:` counts as the user's only when it is, in full, a form that names the user's answer and its session id — a relayed question an agent answered, a missing or digit-less session id, extra wording, a bare \"relayed\" and a relay that names a stand-in are a proxy's answer — while an answer given in the session (no `Via:`, with its `Quote:`) or relayed from the user stays the user's",
     () => standIns.every((v) => deciderUnder(v) === "proxy") && users.every((v) => deciderUnder(v) === "user"),
     () => Object.fromEntries([...standIns, ...users].map((v) => [v || "(no Via)", deciderUnder(v)])));
+  const agentAnswered = parseDecisionRecords(DECISIONS + listenerEntry("the user's question, relayed from session local_0123, answered by the build agent"));
+  check("honest verdict (proxy): a relayed user QUESTION that an agent answered approves no object-wide change, is listed as decided without the user and is a provenance issue under `Decided by: user`",
+    () => provenanceById(agentAnswered).D24?.decidedBy === "proxy" && !Object.keys(approvedObjectWide(agentAnswered)).length
+      && !userAnswerIds(agentAnswered).has("D24") && orchestratorDecisions(agentAnswered).some((d) => d.id === "D24")
+      && provenanceIssues(agentAnswered).some((x) => x.key === "D24" && /`Via:` is not one of the forms that name the user's answer/.test(x.problem)),
+    () => ({ decider: provenanceById(agentAnswered).D24, approved: approvedObjectWide(agentAnswered), issues: provenanceIssues(agentAnswered) }));
   // A proxy's answer closes nothing, re-asks nothing and is no user decision; the same entry from the user does all three.
   const closesEntry = (via, decidedBy = "user") => `\n## D25 — Amount rule built in the handler\n- Kind: answer\n- Decided by: ${decidedBy}\n`
     + viaLine(via) + "- Asked: Accept the Amount rule as built in the save handler?\n- Quote: \"yes\"\n- Closes: `main#business-rule:Amount`\n";

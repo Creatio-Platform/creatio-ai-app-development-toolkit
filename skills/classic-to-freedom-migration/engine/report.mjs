@@ -1131,15 +1131,32 @@ const NO_FREEDOM_EQUIVALENT = /\bno\s(?:[\w-]+\s){0,3}?freedom\s(?:[\w-]+\s){0,2
 const FREEDOM_HAS_NO = /\bfreedom\s(?:has|offers|provides)\sno\b/i;
 const NO_EQUIVALENT = { test: (s) => NO_FREEDOM_EQUIVALENT.test(s) || FREEDOM_HAS_NO.test(s) };
 const ROW_REF = /\brow\s(\d+)\b/i;
-// An existence check reports a lookup, so the lookup IS its target: the label (`Existence check …:`) is followed at
-// once by the tool that looked the page or schema up (any `get-` / `list-` / `find-` tool) — "`list-pages` package
-// `Work` found no Freedom counterpart". A schema name or a tool word elsewhere in the entry can sit inside a feature's
-// description ("the Classic OrderPage print button has no Freedom counterpart"), so it is no evidence.
+// An existence check reports a lookup of a page or a schema, and only that claim is exempt. The claim is the first
+// sentence after the label (`Existence check …:`): it opens with the lookup tool (any `get-` / `list-` / `find-`
+// tool), says what the lookup found, and names nothing but the lookup's targets — "`list-pages` package `Work` found no
+// Freedom counterpart". Every plain lowercase word in it is lookup vocabulary; names (backticked, Capitalized, in
+// parentheses) are the targets. A feature named in it ("`get-page` confirmed the Classic print button has no Freedom
+// counterpart") makes it no existence claim. The sentences after the claim are read as notes of their own.
 const EXISTENCE_PREFIX = /^existence check\b[^:]*:\s*/i;
 const LEADING_LOOKUP = /^`?(?:get|list|find)-[a-z]+(?:-[a-z]+)*`?\s/;
-function isExistenceCheck(entry) {
+const LOOKUP_RESULT = /\b(?:found|returned|listed|lists|shows|showed)\b/;
+const LOOKUP_NAMES = /`[^`]*`|\([^)]*\)|\b(?:get|list|find)-[a-z]+(?:-[a-z]+)*\b|\b[A-Z][\w*-]*|[\d*]+/g;
+const LOOKUP_WORDS = new Set(["the", "a", "an", "and", "or", "of", "in", "for", "by", "on", "with", "no", "not", "any", "only",
+  "found", "returned", "listed", "lists", "shows", "showed", "counterpart", "counterparts", "equivalent", "equivalents", "page",
+  "pages", "schema", "schemas", "section", "sections", "entity", "entities", "object", "objects", "app", "apps",
+  "application", "package", "packages", "name", "named", "that", "this", "match", "matches", "result", "results",
+  "record", "records", "parent", "so", "nothing", "was", "were", "is", "it", "created", "duplicated", "twice", "again"]);
+const SENTENCE_END = /[.;!?](?:\s+|$)/;
+const lookupWordsOnly = (s) => (s.replace(LOOKUP_NAMES, " ").match(/[a-z][\w'-]*/gi) || []).every((w) => LOOKUP_WORDS.has(w.toLowerCase()));
+// The text of the entry left after its existence claim, or null when the entry is no existence check.
+function afterExistenceClaim(entry) {
   const body = entryBody(entry);
-  return EXISTENCE_PREFIX.test(body) && LEADING_LOOKUP.test(body.replace(EXISTENCE_PREFIX, "")) && !ROW_REF.test(entry);
+  if (!EXISTENCE_PREFIX.test(body) || ROW_REF.test(entry)) return null;
+  const rest = body.replace(EXISTENCE_PREFIX, "");
+  const end = SENTENCE_END.exec(rest);
+  const claim = end ? rest.slice(0, end.index) : rest;
+  const isClaim = LEADING_LOOKUP.test(claim) && LOOKUP_RESULT.test(claim) && lookupWordsOnly(claim);
+  return isClaim ? (end ? rest.slice(end.index + end[0].length) : "") : null;
 }
 // "<metadata or tooling> (…) was dropped": the subject of the drop is named as metadata or tooling.
 const METADATA_DROP = /\b(?:designer\s+)?(?:metadata|classname)\s*(?:\([^)]*\)\s*)?(?:was|were|been)\s+dropped\b/gi;
@@ -1175,8 +1192,9 @@ function unauthorisedDrops(task, decisions) {
   const out = [];
   for (const entry of noteEntries(task.notes)) {
     if (DECISION_MARKER.test(entry) || CHECKED_MARKER.test(entry)) continue;
-    const dropped = (DROP_WORDS.test(entry) && !NEGATED_DROP.test(entry) && namesPlanFeature(entry) && !dropsOnlyMetadata(entry))
-      || (NO_EQUIVALENT.test(entry) && !isExistenceCheck(entry) && !isChecked(ROW_REF.exec(entry)));
+    const text = afterExistenceClaim(entry) ?? entry;
+    const dropped = (DROP_WORDS.test(text) && !NEGATED_DROP.test(text) && namesPlanFeature(text) && !dropsOnlyMetadata(text))
+      || (NO_EQUIVALENT.test(text) && !isChecked(ROW_REF.exec(text)));
     if (dropped && !decisionRefs(entry, decisions).resolved.some((d) => coversEntry(entry, d))) out.push(entry);
   }
   return out;
