@@ -246,8 +246,14 @@ function staticCounter(code) {
 }
 // The counter is kept unique in-process when a system-setting write sits INSIDE the code the lock guards: a
 // `lock (…) { … }` block, the code from `Monitor.Enter` to `Monitor.Exit`, or a method marked
-// `MethodImplOptions.Synchronized`, together with the schema's own methods called from there. A static numeric field incremented is such a counter on its own (one per server).
-// A lock and a setting write that never meet are noted for a look, not blocking: the lock may guard something else.
+// `MethodImplOptions.Synchronized`, together with the schema's own methods called from there. It blocks only when
+// that guarded code also steps a number (`x++`, `x += n`, `x + n`, `Interlocked.Increment`) outside a `for` header:
+// a guarded write of another kind of value (a Boolean preference) is noted for a look. A static numeric field
+// incremented is such a counter on its own (one per server). A lock and a setting write that never meet are noted too:
+// the lock may guard something else.
+const COUNTER_STEP = /\+\+|\+=|\+\s*\d|Interlocked\.(?:Increment|Add)\b/;
+const FOR_HEADER = /\bfor\s*\([^)]*\)/g;
+const stepsNumber = (code, ranges) => ranges.some((r) => COUNTER_STEP.test(code.slice(r.start, r.end).replace(FOR_HEADER, "")));
 const SAFE_FORM = "on a web farm each server has its own, so two nodes can hand out the same number; use a database sequence (`SequenceMap`) or an atomic database update, or record a decision";
 function counterFindings(name, tokens) {
   const { code } = tokens;
@@ -255,7 +261,9 @@ function counterFindings(name, tokens) {
   const counters = [...code.matchAll(new RegExp(SETTING_WRITE.source, "g"))].map((m) => m.index);
   const guarded = guardedRanges(code);
   const methods = methodBodies(code);
-  const guard = guarded.find((g) => coveredRanges(code, g, methods).some((r) => counters.some((at) => at > r.start && at < r.end)));
+  const writing = guarded.map((g) => ({ ...g, ranges: coveredRanges(code, g, methods) }))
+    .filter((g) => g.ranges.some((r) => counters.some((at) => at > r.start && at < r.end)));
+  const guard = writing.find((g) => stepsNumber(code, g.ranges));
   if (guard) {
     return [finding(CSHARP_RULES.inProcessCounter, name, tokens.lineAt(guard.start),
       `keeps the counter in a system setting unique with \`${guard.how}\` inside one process — ${SAFE_FORM}`)];
@@ -263,6 +271,10 @@ function counterFindings(name, tokens) {
   if (field) {
     return [finding(CSHARP_RULES.inProcessCounter, name, tokens.lineAt(code.search(STATIC_NUMBER)),
       `keeps the static field \`${field}\` as a counter inside one process — ${SAFE_FORM}`)];
+  }
+  if (writing.length) {
+    return [finding(CSHARP_RULES.inProcessCounter, name, tokens.lineAt(writing[0].start),
+      `\`${writing[0].how}\` guards a system-setting write, but no number is stepped there — check the setting is not a counter kept unique by it`, { advisory: true })];
   }
   if (guarded.length && counters.length) {
     return [finding(CSHARP_RULES.inProcessCounter, name, tokens.lineAt(guarded[0].start),

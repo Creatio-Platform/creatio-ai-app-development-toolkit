@@ -6068,13 +6068,16 @@ function codeQualityGroups(planGroups, opts, root) {
 // (`Schema created:`), one row per rule, holding that page's schemas. The sources come from the read-back
 // (`built.serverSchemas`, filed as `reads/schemas/<Schema>.cs`), with the existing schemas a task compared with.
 // A schema whose task named a page the plan does not have goes to the plan's main page (else its first page).
-function serverCodeGroups(planGroups, opts) {
+// Owners are resolved against the WHOLE plan and only then narrowed to `scopePageKey`, so a page's rows are the same
+// in the single-page view and in the full sweep.
+function serverCodeGroups(planGroups, opts, scopePageKey = null) {
   const created = Array.isArray(opts.createdSchemas) ? opts.createdSchemas : [];
   const planKeys = [...new Set(planGroups.map((g) => g.pageKey).filter((k) => k && k !== "run"))];
   const fallback = planKeys.includes("main") ? "main" : planKeys[0] || "main";
   const pageOf = (c) => (planKeys.includes(c.pageKey) ? c.pageKey : fallback);
   const pageKeys = [...new Set(created.map(pageOf))];
-  return pageKeys.map((k) => pageGroup(k, "Server code", serverCodeRows(opts, created.filter((c) => pageOf(c) === k).map((c) => c.name)), opts));
+  const groups = pageKeys.map((k) => pageGroup(k, "Server code", serverCodeRows(opts, created.filter((c) => pageOf(c) === k).map((c) => c.name)), opts));
+  return scopeGroups(groups, scopePageKey);
 }
 function serverCodeRows(opts, schemas) {
   const prefix = normalizePrefix(opts.projectConventions?.requestPrefix) || null;
@@ -6810,13 +6813,14 @@ export function renderVerify(result, opts = {}, built = {}, decidedKeys = null) 
   // of the run, the same scoping `renderChecklist` already applies. The UNSCOPED sweep is the post-hoc gate and is
   // the same row set the full table renders, so the two never disagree about a page; scoping only drops OTHER pages'
   // rows, leaving the kept page's rows (and thus its tally) identical.
-  const planGroups = opts.scopePageKey ? scopeGroups(checklistGroups(result, opts), opts.scopePageKey) : checklistGroups(result, opts);
+  const allPlanGroups = checklistGroups(result, opts);
+  const planGroups = opts.scopePageKey ? scopeGroups(allPlanGroups, opts.scopePageKey) : allPlanGroups;
   // The premise rows are the run's, not a page's: only the unscoped sweep carries them, and they count toward its
   // verdict through a tally of their own — never a page's open rows, which become a builder's repair round, while a
   // false premise is answered by asking the person again.
   const premiseTally = verifyTally();
   const premises = premiseGroups(result, opts);
-  const groups = [...planGroups, ...codeQualityGroups(planGroups, opts, root), ...serverCodeGroups(planGroups, opts), ...premises];
+  const groups = [...planGroups, ...codeQualityGroups(planGroups, opts, root), ...serverCodeGroups(allPlanGroups, opts, opts.scopePageKey), ...premises];
   const L = []; let n = 0;
   // EVERY row, not only the open ones: the final report the orchestrated run closes on needs the
   // ☐ confirm-on-stand rows (they are the manual follow-up list) and the ✅ count (what was confirmed), which the

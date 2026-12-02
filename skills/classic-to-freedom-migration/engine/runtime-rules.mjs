@@ -70,12 +70,30 @@ function constantDelay(arg, numericNames) {
 // builds a timer-only promise, or `await new Promise((r) => setTimeout(r, 1000))` written in place.
 function sleepDelay(expr, sleepHelpers, numericNames) {
   const call = unwrapAwait(expr);
-  if (call?.type === "CallExpression" && call.callee?.type === "Identifier" && sleepHelpers.has(call.callee.name)) {
-    return constantDelay(call.arguments[0], numericNames);
-  }
+  const helper = call?.type === "CallExpression" && call.callee?.type === "Identifier" ? sleepHelpers.get(call.callee.name) : null;
+  if (helper) return constantDelay(helperDelayArg(helper, call), numericNames);
   const timer = timerOnlyPromise(call);
   return timer ? constantDelay(timer.arguments[1], numericNames) : null;
 }
+
+// The sleep helpers of a source by name, each with the delay its timer uses: the parameter it passes on (by index, with
+// its default) or the expression written in the helper (`setTimeout(resolve, 1000)` in `waitForProcess()`).
+function sleepHelpersIn(ast) {
+  const out = new Map();
+  for (const [name, fn] of namedFunctionsIn(ast)) {
+    let timer = null;
+    walkAstBounded(fn.body, (n) => { timer ||= timerOnlyPromise(n); });
+    if (!timer) continue;
+    const delay = timer.arguments[1];
+    const index = delay?.type === "Identifier" ? fn.params.findIndex((p) => paramName(p) === delay.name) : -1;
+    out.set(name, index === -1 ? { delay } : { index, fallback: fn.params[index].type === "AssignmentPattern" ? fn.params[index].right : null });
+  }
+  return out;
+}
+const paramName = (p) => (p.type === "AssignmentPattern" ? p.left : p)?.name;
+// The expression a helper call sleeps for: the call's argument for a passed-on parameter (else that parameter's
+// default), or the helper's own delay expression.
+const helperDelayArg = (helper, call) => ("index" in helper ? call.arguments[helper.index] || helper.fallback : helper.delay);
 
 // The `setTimeout` call of `new Promise((resolve) => …)` when the timer is the promise's only way to resolve: the
 // executor hands `resolve` to nothing but `setTimeout`. A promise that also resolves on a message
@@ -103,8 +121,7 @@ function insideTimer(body, node) {
 // A wait the code makes before it reads: an awaited fixed sleep followed, in the same block, by a read; or a
 // `setTimeout` whose callback reads, with a constant delay.
 export function fixedWaitFindings(ast, section, numericNames = new Map()) {
-  const helpers = namedFunctionsIn(ast);
-  const sleepHelpers = new Set([...helpers].filter(([, fn]) => containsNode(fn, (n) => timerOnlyPromise(n) !== null)).map(([name]) => name));
+  const sleepHelpers = sleepHelpersIn(ast);
   const out = [];
   walkAstBounded(ast, (n) => {
     if (n.type === "BlockStatement" || n.type === "Program") out.push(...waitsInBlock(n.body, section, sleepHelpers, numericNames));
@@ -208,21 +225,43 @@ function bodyFacts(fn) {
   return facts;
 }
 
-// One module read for the rule: its functions by name, its exports (export name -> local function name), and the
-// module each `define` parameter names.
+// One module read for the rule: its functions by name, its exports (export name -> function name), and the module
+// each `define` parameter names. An export is a local function the returned object names (`return { save }`), or a
+// function written as its value (`return { save(request) { … } }`, `save: function () { … }`); when the module returns
+// a local object, that object's properties and the functions assigned to it (`api.save = function () { … }`) count
+// too. A function written in place is filed under its export name (`<name>#export` when a local function has it).
 function moduleUnit(name, src) {
   const mod = parseDefineModule(src, { locations: true });
   if (mod.error || !mod.factory) return null;
   const functions = namedFunctionsIn(mod.factory.body);
   const exports = new Map();
-  if (mod.returned?.type === "ObjectExpression") {
-    for (const p of mod.returned.properties) {
-      const key = p.type === "Property" ? staticPropKey(p) : null;
-      if (key && p.value?.type === "Identifier" && functions.has(p.value.name)) exports.set(key, p.value.name);
+  const addExport = (key, value) => {
+    if (!key) return;
+    if (value?.type === "Identifier" && functions.has(value.name)) exports.set(key, value.name);
+    else if (isFunction(value)) {
+      const local = functions.has(key) ? `${key}#export` : key;
+      functions.set(local, value);
+      exports.set(key, local);
     }
-  }
+  };
+  for (const [key, value] of exportedProperties(mod.returned, mod.factory.body)) addExport(key, value);
   const aliases = new Map(mod.factory.params.map((p, i) => [p.type === "Identifier" ? p.name : null, mod.deps[i]]).filter(([a, d]) => a && d));
   return { name, functions, exports, aliases, facts: new Map([...functions].map(([fn, node]) => [fn, bodyFacts(node)])) };
+}
+
+// The `[key, value]` pairs a module's returned value exports: an object literal's properties, or, for a returned local
+// name, the properties of the object it was declared with and the members assigned to it in the factory.
+function exportedProperties(returned, body) {
+  const props = (obj) => (obj?.type === "ObjectExpression"
+    ? obj.properties.filter((p) => p.type === "Property").map((p) => [staticPropKey(p), p.value]) : []);
+  if (returned?.type !== "Identifier") return props(returned);
+  const out = [];
+  walkAstBounded(body, (n) => {
+    if (n.type === "VariableDeclarator" && n.id?.type === "Identifier" && n.id.name === returned.name) out.push(...props(n.init));
+    if (n.type === "AssignmentExpression" && n.operator === "=" && n.left?.type === "MemberExpression" && !n.left.computed
+      && n.left.object?.type === "Identifier" && n.left.object.name === returned.name) out.push([memberKey(n.left), n.right]);
+  });
+  return out;
 }
 
 // The closure of a start node over the call graph: does it reach a save (and through which function), and which

@@ -9547,6 +9547,14 @@ check("childpage: resolved from the EXTRACTED CONTENT — an entry that yields Z
   pgChildEmpty.pages["child:U1"].unverified === 1 && /yielded NO components/.test(pgChildEmpty.markdown)
   && pgChildBuilt.pages["child:U1"].unverified === 0 && pgChildBuilt.pages["child:U1"].missing === 0,
   () => ({ empty: pgChildEmpty.pages["child:U1"], built: pgChildBuilt.pages["child:U1"] }));
+// A schema a child page's task created keeps its Server code rows on that page, the same in the full sweep and in that
+// page's own view; the main page's own view does not take them.
+const pgServerPages = (scopePageKey) => renderVerify(pgRun, { ...pgOpts, createdSchemas: [{ name: "UsrOrderGenerator", pageKey: "child:U1" }], ...(scopePageKey ? { scopePageKey } : {}) },
+  { pages: { main: pgFullMain }, serverSchemas: { UsrOrderGenerator: "public class UsrOrderGenerator { }" } }).rows.filter((r) => r.vkType === "servercode").map((r) => r.pageKey);
+check("server code: a child page's schema has the same rows on its page in the full sweep and in that page's own view, and none in main's view",
+  pgServerPages(null).length > 0 && pgServerPages(null).every((k) => k === "child:U1")
+  && pgServerPages("child:U1").join() === pgServerPages(null).join() && pgServerPages("main").length === 0,
+  () => ({ full: pgServerPages(null), child: pgServerPages("child:U1"), main: pgServerPages("main") }));
 /* ---- F4/D3: "every published key carries at least one gated row" means a row that CANNOT be closed by nothing.
    The unresolved child's `childpage` vk closes on `ops.length >= 1`, and `walkViewConfig` counts a node as a
    component when it carries a `name` OR a `type` — so the one-key literal `{"viewConfig":{"name":"x"}}` closed

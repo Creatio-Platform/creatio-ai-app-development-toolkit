@@ -51,8 +51,8 @@ export function runRuntimePatternChecks(check) {
   check("csharp-in-process-counter: a lock and a setting write in another method only note a look, never block",
     () => unrelated.length === 1 && unrelated[0].advisory === true && /outside the guarded code/.test(unrelated[0].text), () => unrelated);
   const monitor = counter("public class AbGen { static readonly object G = new object();\n"
-    + "public int Next(UserConnection uc) { Monitor.Enter(G); try { SysSettings.SetDefValue(uc, \"AbNo\", 1); return 1; } finally { Monitor.Exit(G); } } }");
-  const synced = counter("public class AbGen {\n[MethodImpl(MethodImplOptions.Synchronized)]\npublic void Next(UserConnection uc) { SysSettings.SetValue(uc, \"AbNo\", 1); }\n}");
+    + "public int Next(UserConnection uc) { Monitor.Enter(G); try { int n = Read(uc) + 1; SysSettings.SetDefValue(uc, \"AbNo\", n); return n; } finally { Monitor.Exit(G); } } }");
+  const synced = counter("public class AbGen {\n[MethodImpl(MethodImplOptions.Synchronized)]\npublic void Next(UserConnection uc) { SysSettings.SetValue(uc, \"AbNo\", Read(uc) + 1); }\n}");
   const viaHelper = counter("public class AbGen {\n\tprivate static readonly object G = new object();\n"
     + "\tpublic string Next(UserConnection uc) {\n\t\tlock (G) {\n\t\t\treturn TakeNumber(uc).ToString();\n\t\t}\n\t}\n"
     + "\tprivate int TakeNumber(UserConnection uc) { int n = Read(uc) + 1; Store(uc, n); return n; }\n"
@@ -62,6 +62,11 @@ export function runRuntimePatternChecks(check) {
   check("csharp-in-process-counter: a setting write between `Monitor.Enter` and `Monitor.Exit`, or in a synchronized method, blocks",
     () => monitor.length === 1 && !monitor[0].advisory && /`Monitor\.Enter`/.test(monitor[0].text)
       && synced.length === 1 && !synced[0].advisory && /MethodImplOptions\.Synchronized/.test(synced[0].text), () => ({ monitor, synced }));
+  const preference = counter("public class AbTips {\n\tprivate static readonly object G = new object();\n"
+    + "\tpublic void Show(UserConnection uc, bool value) {\n\t\tlock (G) {\n\t\t\tfor (int i = 0; i < 3; i++) { Log(i); }\n"
+    + "\t\t\tSysSettings.SetValue(uc, \"UsrShowTips\", value);\n\t\t}\n\t}\n}");
+  check("csharp-in-process-counter: a guarded write of a value no step builds (a Boolean preference; a `for` loop's `i++` is no counter) is noted, never blocking",
+    () => preference.length === 1 && preference[0].advisory === true && /no number is stepped/.test(preference[0].text), () => preference);
   check("csharp-in-process-counter: the rule has its Server code row",
     () => CSHARP_ROW_RULES.some((r) => r.rule === CSHARP_RULES.inProcessCounter));
 
@@ -82,6 +87,12 @@ export function runRuntimePatternChecks(check) {
   check("fixed-wait-before-read: a promise that resolves on a message, with a constant timer only as a guard, waits for the operation and stays silent",
     () => found("async function run(m, channel) {\nawait new Promise((resolve) => { channel.subscribe(resolve); setTimeout(resolve, 10000); });\nreturn m.load();\n}", R.fixedWaitBeforeRead).length === 0
       && found("async function run(m, channel) {\nawait new Promise((resolve) => { channel.subscribe(() => resolve()); setTimeout(resolve, 10000); });\nreturn m.load();\n}", R.fixedWaitBeforeRead).length === 0);
+  const ownTimer = found("function waitForProcess() { return new Promise((resolve) => setTimeout(resolve, 1000)); }\n"
+    + "async function run(m, id) {\nawait startProcess(id);\nawait waitForProcess();\nreturn m.load();\n}", R.fixedWaitBeforeRead);
+  const byDefault = found("const pause = (ms = 700) => new Promise((resolve) => setTimeout(resolve, ms));\nasync function run(m) {\nawait pause();\nreturn m.load();\n}", R.fixedWaitBeforeRead);
+  check("fixed-wait-before-read: a helper's delay is read from its own timer — a constant written in the helper, or the default of the parameter it passes on",
+    () => ownTimer.length === 1 && ownTimer[0].value === 1000 && ownTimer[0].line === 5 && byDefault.length === 1 && byDefault[0].value === 700,
+    () => ({ ownTimer, byDefault }));
   check("fixed-wait-before-read: a timer-only promise whose timer calls `resolve` in a callback is still a fixed sleep",
     () => found("async function run(m) {\nawait new Promise((resolve) => setTimeout(() => resolve(), 800));\nreturn m.load();\n}", R.fixedWaitBeforeRead).length === 1);
 
@@ -142,6 +153,22 @@ return { applyProductChange, applyOrderLineChange, applyNoteChange };
   check("field-change-saves-record: a saving change handler that tests no attribute reacts to every write, so the plain write that starts it is a finding too",
     () => any.length >= 2 && /handler sends `crt\.SaveRecordRequest`/.test(any[0].text)
       && any.some((f) => /plain write `\$context\.Product = …` in `UsrLinePageModule\.fillColumns`/.test(f.text)), () => any);
+  // The same module with its saving function written as the exported value, or assigned to a returned local object.
+  const inlineModule = (exportsBlock) => `define("UsrLinePageModule", ["@creatio-devkit/common"], function(sdk) {
+async function saveQuantity(request) {
+return sdk.HandlerChainService.instance.process({ type: "crt.SaveRecordRequest", $context: request.$context, scopes: [...request.scopes] });
+}
+${exportsBlock}
+});`;
+  const inlineRun = (exportsBlock) => lintRunQuality(
+    { main: { handlers: `[${change("Product", "applyProductChange")}]`, validators: "{}", converters: "{}", deps: '["UsrLinePageModule"]', args: "(page)" } },
+    undefined, new Set(), { UsrLinePageModule: inlineModule(exportsBlock) }, new Set()).get("main").findings.filter((f) => f.rule === R.fieldChangeSavesRecord);
+  const method = inlineRun("return { applyProductChange(request) { return saveQuantity(request); } };");
+  const property = inlineRun("return { applyProductChange: function (request) { return saveQuantity(request); } };");
+  const assigned = inlineRun("const api = {};\napi.applyProductChange = async (request) => saveQuantity(request);\nreturn api;");
+  check("field-change-saves-record: a saving function exported in place — a method, a function-valued property, or a member assigned to the returned object — is followed to the save",
+    () => [method, property, assigned].every((f) => f.length === 1 && /through `UsrLinePageModule\.saveQuantity`/.test(f[0].text)),
+    () => ({ method, property, assigned }));
   check("field-change-saves-record: change handlers that do not save stay silent",
     () => runOf("$context.Product = line.product;", [change("Note", "applyNoteChange")]).length === 0);
   check("runtime rules: each has its Code quality row",
