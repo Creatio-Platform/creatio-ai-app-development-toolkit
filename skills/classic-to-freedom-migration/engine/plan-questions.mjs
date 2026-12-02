@@ -201,13 +201,16 @@ function entryProblems(e, key, engineRaised, seen) {
 // Re-pointing an existing section record takes over a menu entry another package may own, so only the user's own
 // answer about that record allows it: an answer that reached the run through someone else (`Via:` — a relaying
 // session, an answer book) never does, and the answer must name the record it re-points, in its question or in the
-// user's words. Read only when decisions.md was read.
+// user's words. An answer whose provenance was not read, or does not show the user's own words, never allows it.
 function reuseAnswerProblem(q, opts) {
-  if (!q.id.startsWith(SECTION_RECORD_PREFIX) || q.choice !== "reuse" || !opts.decisionProvenance) return null;
-  const p = Object.hasOwn(opts.decisionProvenance, q.answer) ? opts.decisionProvenance[q.answer] : null;
-  if (!p) return null;
-  if (!blank(p.via)) {
-    return `\`${q.answer}\` reached this run through \`Via: ${p.via.trim()}\` — re-pointing an existing section record needs the user's own answer, asked in this run; record a new section record (\`choice: "new"\`) or ask the user`;
+  if (!q.id.startsWith(SECTION_RECORD_PREFIX) || q.choice !== "reuse") return null;
+  const p = opts.decisionProvenance && Object.hasOwn(opts.decisionProvenance, q.answer) ? opts.decisionProvenance[q.answer] : null;
+  const instead = `record a new section record (\`choice: "new"\`) or ask the user`;
+  if (!blank(p?.via)) {
+    return `\`${q.answer}\` reached this run through \`Via: ${p.via.trim()}\` — re-pointing an existing section record needs the user's own answer, asked in this run; ${instead}`;
+  }
+  if (!userDecision(opts.decisionProvenance, q.answer)) {
+    return `\`${q.answer}\` is not the user's own recorded answer — re-pointing an existing section record needs \`Decided by: user\` with the \`Quote:\` of their words in decisions.md; ${instead}`;
   }
   const id = q.id.slice(SECTION_RECORD_PREFIX.length).toLowerCase();
   const shortId = id.slice(0, 8);

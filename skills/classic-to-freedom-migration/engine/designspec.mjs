@@ -5126,7 +5126,7 @@ export const BOUND_ROWS_SHAPE = '{ "rows": [{ "schema": "SysModule" | "SysModule
 function resolveOnstandBoundRowsVk(vk, v) {
   const rows = Array.isArray(v?.rows) ? v.rows.filter((x) => x && typeof x === "object") : null;
   const shape = `\`built.reachability.${vk.evidence} = ${BOUND_ROWS_SHAPE}\`, every row the target package binds with the other packages that bind it too`;
-  if (!rows || !rows.length) return ["⚠ verify", `not confirmed — supply ${shape}`, "unverified", "verifier"];
+  if (!rows?.length) return ["⚠ verify", `not confirmed — supply ${shape}`, "unverified", "verifier"];
   const shared = rows.filter((x) => Array.isArray(x.alsoBoundBy) && x.alsoBoundBy.some((p) => typeof p === "string" && p.trim()));
   if (shared.length) {
     const quoted = (t) => "`" + esc(t) + "`";

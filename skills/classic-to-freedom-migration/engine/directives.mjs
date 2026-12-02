@@ -320,14 +320,14 @@ function answerLineIssues(r) {
     return keys.filter((k) => !re.test(k)).map((k) => `\`${label}\` names \`${k}\`, which is not ${shape}`);
   });
 }
-// Who decided each entry, and in what words: `{ D<N>: { decidedBy, quote } }` for the entries that carry either
-// line, as a plain object so it rides on a run result the way the directives do. An entry without provenance is
-// absent, which reads as "not the user's own words".
+// Who decided each entry, how it reached the run, and in what words: `{ D<N>: { decidedBy, quote, asked, via } }`
+// for the entries that carry any of those lines, as a plain object so it rides on a run result the way the
+// directives do. An entry without provenance is absent, which reads as "not the user's own words".
 export function provenanceById(records) {
   const out = {};
   for (const r of records || []) {
     const f = r.fields || {};
-    if (!blank(f.decidedBy) || !blank(f.quote)) {
+    if ([f.decidedBy, f.quote, f.asked, f.via].some((x) => !blank(x))) {
       out[r.id] = { decidedBy: f.decidedBy || "", quote: f.quote || "", asked: f.asked || "", via: f.via || "" };
     }
   }

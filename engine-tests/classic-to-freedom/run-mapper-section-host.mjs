@@ -220,14 +220,24 @@ export function runSectionHostChecks({ check, runMigration, runMigrate, checklis
     () => blockersOf({ id: RECORD_ID, package: "AcmeMembership" }));
 
   // A re-point needs the user's own answer about that record.
-  const answerRecords = (lines) => parseDecisionRecords(`# Membership — decisions\n\n## D1 — The existing section record\n- Kind: answer\n- Decided by: user\n${lines}`);
-  const reuseProblems = (lines, choice = "reuse") => problemsOf(runMigration(manifest({ planQuestions: answered(choice) }), { decisions: new Map([["D1", "The existing section record"]]), decisionRecords: answerRecords(lines) }));
+  const answerRecords = (lines, decidedBy = "- Decided by: user\n") => parseDecisionRecords(`# Membership — decisions\n\n## D1 — The existing section record\n- Kind: answer\n${decidedBy}${lines}`);
+  const reuseProblems = (lines, choice = "reuse", decidedBy) => problemsOf(runMigration(manifest({ planQuestions: answered(choice) }), { decisions: new Map([["D1", "The existing section record"]]), decisionRecords: answerRecords(lines, decidedBy) }));
   const VIA = `- Via: session "Rerun orchestrator", answer book row 1a\n`;
   const ASKED = `- Asked: Re-point section record ${RECORD_ID}, or register a new one?\n`;
   const relayed = reuseProblems(`${VIA}${ASKED}- Quote: "1a."\n`);
   check("section host (reuse): an answer relayed through another session or an answer book never re-points a record",
     () => /`D1` reached this run through `Via: session "Rerun orchestrator", answer book row 1a` — re-pointing an existing section record needs the user's own answer/.test(relayed),
     () => relayed);
+  const NOT_OWN = /`D\d` is not the user's own (recorded )?answer/;
+  const askedOnly = reuseProblems(ASKED, "reuse", "");
+  const viaAskedOnly = reuseProblems(`${VIA}${ASKED}`, "reuse", "");
+  const unread = problemsOf(runMigration(manifest({ planQuestions: answered("reuse") }), { decisionsOptional: true }));
+  const unknownRef = problemsOf(runMigration(manifest({ planQuestions: [{ id: `section-record:${RECORD_ID}`, answer: "D2", choice: "reuse" }] }),
+    { decisions: new Map([["D1", "The existing section record"], ["D2", "Another entry"]]), decisionRecords: answerRecords(`${ASKED}- Quote: "Re-point it."\n`) }));
+  check("section host (reuse): an answer with no `Decided by:` or `Quote:`, provenance that was not read, or a D-ref with no provenance never re-points a record",
+    () => NOT_OWN.test(askedOnly) && NOT_OWN.test(viaAskedOnly) && NOT_OWN.test(unknownRef)
+      && /`D1` is not the user's own recorded answer — re-pointing an existing section record needs `Decided by: user` with the `Quote:` of their words/.test(unread),
+    () => ({ askedOnly, viaAskedOnly, unread, unknownRef }));
   const unnamed = reuseProblems(`- Asked: Re-point the stale menu record, or register a new one?\n- Quote: "Re-point it."\n`);
   check("section host (reuse): an answer that names no record never re-points one",
     () => /`D1` does not name the section record 7d0c1b2e-4a35-4f6b-9a1e-2c3d4e5f6a7b/.test(unnamed), () => unnamed);
@@ -393,12 +403,11 @@ export function runSectionHostChecks({ check, runMigration, runMigrate, checklis
     const ownerDir = path.join(tmp, "owner-unknown");
     fs.mkdirSync(ownerDir);
     const orphanHost = host({ sectionRecords: [orphan], entityRow: { id: ENTITY_ROW_ID, package: "AcmeMembership" } });
-    const ownerDecisions = (lines) => fs.writeFileSync(path.join(ownerDir, "decisions.md"), `# Membership — decisions
+    const ownerDecisions = (lines, decidedBy = "- Decided by: user\n") => fs.writeFileSync(path.join(ownerDir, "decisions.md"), `# Membership — decisions
 
 ## D1 — The section record of unknown owner
 - Kind: answer
-- Decided by: user
-${lines}`);
+${decidedBy}${lines}`);
     const ownerPlan = (choice) => {
       const out = path.join(ownerDir, "plan.md");
       fs.rmSync(out, { force: true });
@@ -414,6 +423,17 @@ ${lines}`);
     check("section host golden (owner unknown, CLI): a re-point answered through an answer book stops the plan and names the relay",
       () => proxyReuse.status === 2 && /reached this run through `Via: session "Rerun orchestrator", answer book row 1a`/.test(proxyReuse.stderr + proxyReuse.plan),
       () => ({ status: proxyReuse.status, stderr: proxyReuse.stderr.slice(0, 800) }));
+    ownerDecisions(`- Via: session "Rerun orchestrator", answer book row 1a
+- Asked: The stale menu record ${ORPHAN_ID}: re-point it, or create another new menu record?
+`, "");
+    const bareReuse = ownerPlan("reuse");
+    ownerDecisions(`- Asked: The section record ${ORPHAN_ID} is carried by no data binding on this stand. Re-point it, or register a new section record?
+`, "");
+    const askedReuse = ownerPlan("reuse");
+    check("section host golden (owner unknown, CLI): a re-point whose answer has `Via:` or `Asked:` but no `Decided by:` or `Quote:` stops the plan",
+      () => bareReuse.status === 2 && /`D1` is not the user's own answer/.test(bareReuse.stderr + bareReuse.plan)
+        && askedReuse.status === 2 && /`D1` is not the user's own answer/.test(askedReuse.stderr + askedReuse.plan),
+      () => [bareReuse, askedReuse].map((r) => ({ status: r.status, stderr: r.stderr.slice(0, 800) })));
     ownerDecisions(`- Asked: The section record ${ORPHAN_ID} is carried by no data binding on this stand. Re-point it, or register a new section record?
 - Quote: "Register a new one."
 - Decision: A new section record is registered in AcmeWork; ${ORPHAN_ID} is not changed.
