@@ -43,7 +43,7 @@ export const GUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
 const GUID_IN_TEXT = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
 
 // Local, not imported: migrate.mjs and reads.mjs keep their own, and both sit above this module in the imports.
-const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+export const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
 // `ab`, `ab.`, ` Ab ` and `AB` are one namespace: recorded lower-case, as the reference tells the agent to write it
 // (a `SchemaNamePrefix` of `Usr` is the namespace `usr`), so the mapper emits and `--verify` reads the same spelling.
 export const normalizePrefix = (v) => (typeof v === "string" ? stripTrailingDots(v.trim()).toLowerCase() : "");

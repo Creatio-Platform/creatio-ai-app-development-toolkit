@@ -786,9 +786,24 @@ function recordCall(node, sinks, guarded = false) {
   for (const k of built) sinks.kinds.add(k);
   if (own.includes("save") || own.includes("data-write") || built.includes("data-write"))
     recordDataWrite(node, sinks.dataWrites, { p, arg, factory, save: own.includes("save"), guarded });
+  if (own.includes("esq") || built.includes("esq")) recordQuery(node, sinks.queries);
   if (!arg) return;
+  if (COLUMN_VALIDATOR_RX.test(p)) recordColumnValidator(node, arg, sinks.columnValidators);
   const hit = ARG_SINKS.find(([rx]) => rx.test(p));
   if (hit) sinks[hit[1]].add(arg);
+}
+// The entity a query reads: the `rootSchemaName` of its config object, when a literal names it.
+function recordQuery(node, queries) {
+  const entity = dataWriteTarget(node, null);
+  if (entity) queries.add(entity);
+}
+// `this.addColumnValidator("Amount", this.amountValidator)`: the column a validator guards, `{ column, method }` by
+// `column method`. A validator passed as anything but `this.<method>` (an inline function) names no method: `null`.
+const COLUMN_VALIDATOR_RX = /(?:^|\.)addColumnValidator$/;
+function recordColumnValidator(node, column, out) {
+  const fn = node.arguments?.[1];
+  const method = fn?.type === "MemberExpression" && fn.object?.type === "ThisExpression" && !fn.computed ? fn.property?.name ?? null : null;
+  out.set(`${column} ${method ?? ""}`, { column, method });
 }
 
 // push every child NODE of `node` onto the walk stack. Generic (every own value that is a node or array of
@@ -848,14 +863,14 @@ function addModeCallNodes(body) {
 function walkMethodBody(fnNode) {
   const calls = new Set(), kinds = new Set(), reads = new Set(), writes = new Set();
   const publishes = new Set(), subscribes = new Set(), dataWrites = new Map(), loadsModules = new Set();
-  const addModeCalls = new Set(), openCalls = new Set();
+  const addModeCalls = new Set(), openCalls = new Set(), queries = new Set(), columnValidators = new Map();
   const guarded = addModeCallNodes(fnNode.body);
   // `new Terrasoft.EntitySchemaQuery({…})` is a NewExpression, NOT a CallExpression — handling only the latter
   // missed the single most common classic data-access idiom, so an ESQ-querying method reported no calls at all
   // and fell back to the name heuristic. Both node types carry `callee` + `arguments`, so one branch covers them.
   const { truncated } = walkAstBounded(fnNode.body, (node) => {
     if (node.type === "CallExpression" || node.type === "NewExpression")
-      recordCall(node, { calls, kinds, reads, writes, publishes, subscribes, dataWrites, loadsModules, addModeCalls, openCalls }, guarded.has(node));
+      recordCall(node, { calls, kinds, reads, writes, publishes, subscribes, dataWrites, loadsModules, addModeCalls, openCalls, queries, columnValidators }, guarded.has(node));
   });
   const sorted = (s) => [...s].sort(byLocale);
   // `this.get("Resources.Strings.X")` is a RESOURCE read, not an attribute read — the classic API uses the same
@@ -868,6 +883,10 @@ function walkMethodBody(fnNode) {
     publishes: sorted(publishes), subscribes: sorted(subscribes),
     // only when the body loads a module by name: most bodies load none, and the key then stays out of the facts
     ...(loadsModules.size ? { loadsModules: sorted(loadsModules) } : {}),
+    // the entities the body's queries read, and `{ column, method }` per `addColumnValidator` call: only when there
+    // are some, like `loadsModules`
+    ...(queries.size ? { queries: sorted(queries) } : {}),
+    ...(columnValidators.size ? { columnValidators: sorted(columnValidators.keys()).map((k) => columnValidators.get(k)) } : {}),
     // `{ call, target, addModeOnly }` per distinct data-writing call (CALL_KIND_RX `data-write`, and saves), so a
     // plan can name WHAT it writes and whether only a new card runs it
     dataWrites: [...dataWrites.keys()].sort(byLocale).map((k) => dataWrites.get(k)),

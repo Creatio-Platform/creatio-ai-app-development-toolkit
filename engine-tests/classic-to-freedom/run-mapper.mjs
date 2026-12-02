@@ -14,6 +14,8 @@ import { runPlanQuestionChecks } from "./run-mapper-plan-questions.mjs";
 import { runPlanDetectorChecks } from "./run-mapper-plan-detectors.mjs";
 import { runSectionHostChecks } from "./run-mapper-section-host.mjs";
 import { runDashboardWidgetChecks } from "./run-mapper-dashboard-widgets.mjs";
+import { runConfigPortChecks } from "./run-mapper-config-ports.mjs";
+import { runPlanAdjustmentChecks } from "./run-mapper-plan-adjustments.mjs";
 import { runModuleDepChecks } from "./run-mapper-module-deps.mjs";
 import { runModuleClosureChecks } from "./run-mapper-module-closure.mjs";
 import { runModuleReexportChecks } from "./run-mapper-module-reexports.mjs";
@@ -10767,6 +10769,8 @@ check("renderVerify: `rows` carries every table row with its page, kind (machine
       && v.rows.some((r) => r.kind === "machine" && r.outcome === "ok") && v.rows.every((r) => ["machine", "confirm", "na", "info"].includes(r.kind));
   }, () => { const v = renderVerify(m12Run, m12Opts, m12Built(m12Page(M12_NAMED))); return { rows: v.rows?.length, kinds: [...new Set((v.rows || []).map((r) => r.kind))] }; });
 runMachineRowChecks({ check, verifyCtx, resolveVk, renderVerify, checklistGroups, m12Run, m12Opts, m12Built, m12Page, M12_NAMED, lpRun, lpOpts });
+runConfigPortChecks({ check, verifyCtx, resolveVk });
+runPlanAdjustmentChecks({ check, renderVerify, run: m12Run, opts: m12Opts });
 runConventionsChecks({ check, runMigration, runMigrate, renderVerify, checklistOpts, CLEAN_SEED, FULL_PLANMETA, FULL_SIGNALS, FULL_PLACEMENT, FULL_CONVENTIONS, FIX, ENGINE_DIR });
 runDetailFeaturesChecks({ check, runMigration, CLEAN_SEED, FULL_SIGNALS, docPlanMeta });
 runPlanLayoutChecks({ check, runMigration, runMigrate, CLEAN_SEED, FULL_PLANMETA, FULL_SIGNALS, FULL_PLACEMENT, FULL_CONVENTIONS, FIX });

@@ -2318,6 +2318,27 @@ export const STANDARD_CLASSIC_METHODS = new Set([
 // moves with its caller, not as a handler of its own).
 // ---------------------------------------------------------------------------
 
+// What a port of a method must be checked against on the built page, read off the Classic source: the columns an
+// `addColumnValidator` call guards with it (`validates`) and the entities its own queries read (`queries`). Keys
+// only when there is something to carry.
+function validatedColumns(methods) {
+  const out = new Map();
+  for (const m of methods) {
+    for (const { column, method } of m.facts?.columnValidators || []) {
+      if (!method) continue;
+      if (!out.has(method)) out.set(method, new Set());
+      out.get(method).add(column);
+    }
+  }
+  return out;
+}
+function portTargetsOf(name, facts, guarded) {
+  const validates = [...(guarded.get(name) || [])].sort((a, b) => a.localeCompare(b));
+  // A method that registers validators guards the columns it registers them on.
+  for (const { column } of facts?.columnValidators || []) if (!validates.includes(column)) validates.push(column);
+  return { ...(validates.length ? { validates } : {}), ...(facts?.queries?.length ? { queries: facts.queries } : {}) };
+}
+
 // `this.foo` / `this.foo.bind` / `this.foo.call` → "foo". Only `this.`-rooted
 // paths: `esq.addColumn` or `Terrasoft.each` are framework calls, not siblings.
 function internalCallTarget(path) {
@@ -2528,6 +2549,7 @@ function mapRemainingLogic(eff, payloadMethods, payloadComponents) {
   // without the excluded names the difference reads as a contradiction and gets reconciled by hand. It is a
   // deterministic filter — publishing the names makes the reconciliation a set difference instead of a diff.
   const standardMethodsFiltered = payloadMethods.filter(m => isScaffoldingMethod(m)).map(m => m.name);
+  const guarded = validatedColumns(payloadMethods);
   const handlerStubs = customMethods.map(m => {
     const f = m.facts || null;
     return {
@@ -2546,6 +2568,7 @@ function mapRemainingLogic(eff, payloadMethods, payloadComponents) {
         publishes: f.publishes, subscribes: f.subscribes, readsResources: f.readsResources, truncated: f.truncated } : null,
       triggers: m.triggers || [],
       draft: true,
+      ...portTargetsOf(m.name, f, guarded),
     };
   });
   // Fill the trigger of every row the DECLARATION pass left empty, from the inverse call graph. Declared triggers

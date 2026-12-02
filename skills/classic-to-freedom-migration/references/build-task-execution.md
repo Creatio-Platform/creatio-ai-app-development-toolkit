@@ -48,16 +48,32 @@ its `## Deliverables` table is where you say what happened to each one. Nothing 
    question"; without the second the user is sent to your notes to find the check.
    **A row you built that `--verify` still reads ⚠** (a localized caption it cannot match, a related list it
    cannot find by name) gets `Verifier gap (row N): <what the engine cannot read, and why>` beside its
-   `Check on stand (row N)` line. The run then reads ◐ PARTIAL over that row instead of ⛔ NOT COMPLETE, and a
-   person checks it. Never write it for a row you did not build: on a ❌ MISSING row it is ignored and named.
+   `Check on stand (row N)` line. The run then reads ◐ PARTIAL over that row instead of ⛔ NOT COMPLETE, a
+   person checks it, and no repair round is opened for it. Never write it for a row you did not build: on a
+   ❌ MISSING row it is ignored and named.
    **A `Handler — …` row ported under another name gets a third line:** `Ported as (row N): <symbol>` — the
    request type the page sends (`usr.SetCanEditRequest`), the page function a handler calls, or
    `Module.function` from a module the page lists in its `define()` deps, or from a module one of those modules
    imports (write the module's schema name, even where the code calls it through a factory parameter, as in
-   `contractPage.refreshCanEditFields(…)`); several symbols go in as code spans.
-   `--verify` closes the row only when the built page reaches the symbol: the request is sent by a handler or an
-   element, the function is called. **Never add a function named after the Classic method to close the row** —
-   a definition no handler calls ports nothing, and `--verify` leaves the row open and says so.
+   `contractPage.refreshCanEditFields(…)`); several symbols go in as code spans. A port that is page
+   configuration names it the same way: the validator or converter (`usr.NonNegativeValidator`) — the page must
+   declare it in `validators` / `converters` and bind it on the attribute of the Classic field (the column
+   `addColumnValidator` guarded, the attribute a dependency recomputed) — or, for a dashboard rebuilt as
+   widgets, the widget elements or the panel that holds them, each widget reading an entity the Classic method
+   queried. `--verify` closes the row only when the built page reaches the symbol: the request is sent by a handler
+   or an element, the function is called, the validator or converter is bound on the Classic field, every widget
+   reads one of the Classic method's entities. Bound on another field, or widgets that read none of those entities,
+   read ❌ MISSING; when the Classic source names no field or no entity, the row stays ⚠ for the stand. **Never add a
+   function named after the Classic method to close the row** — a definition no handler calls ports nothing, and
+   `--verify` leaves the row open and says so.
+   **Every item of the plan's `Adjustments` list your task built or ruled out gets one line:**
+   `Adjustment (A11): built — <where>`, or `not-built — <why>`, `not-applicable — <reason>`, `wont-do — D<N>`,
+   `postponed — D<N>` (a numbered item is `Adjustment (3)`). `--verify --tasks` checks every adjustment as a row
+   of the run: one recorded not built, or recorded by no task, reads ❌ MISSING. An adjustment you leave to another
+   task is recorded by that task, not by yours.
+   **A Classic detail you built as a grid under another name gets one line per detail:** `Grid for
+   <ClassicDetail>: <GridName>` (`Grid for AccountOrdersDetailV2: OrdersGrid`). The row-action, row-link and
+   sort checks find the list by that name, else by the Classic detail's name.
    **Append it with an in-place edit — never a shell heredoc, never a whole-file write.** A note put through the
    shell breaks on quoting and on command-length limits, and the table above your notes is the engine's: rewriting
    the file drops the `Outcome` cells your status is computed from.
