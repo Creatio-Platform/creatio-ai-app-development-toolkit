@@ -1102,14 +1102,16 @@ const NO_FREEDOM_EQUIVALENT = /\bno\s(?:[\w-]+\s){0,3}?freedom\s(?:[\w-]+\s){0,2
 const FREEDOM_HAS_NO = /\bfreedom\s(?:has|offers|provides)\sno\b/i;
 const NO_EQUIVALENT = { test: (s) => NO_FREEDOM_EQUIVALENT.test(s) || FREEDOM_HAS_NO.test(s) };
 const ROW_REF = /\brow\s(\d+)\b/i;
-const EXISTENCE_LABEL = /^existence check\b/i;
-// What shows the check targets a page or schema itself: a lookup tool (any `get-` / `list-` / `find-` tool) or a
-// schema name (`OrderPage`, `UsrOrderSection`, `OrderSchema`). A word like "page" alone, or a backticked feature name,
-// can describe a feature ("the Classic page print button"), so neither is evidence.
-const LOOKUP_TOOL = /\b(?:get|list|find)-[a-z]+(?:-[a-z]+)*\b/;
-const SCHEMA_NAME = /\b[A-Z]\w*(?:Page|Section|Schema)\w*\b/;
-const targetsPageOrSchema = (entry) => LOOKUP_TOOL.test(entry) || SCHEMA_NAME.test(entry);
-const isExistenceCheck = (entry) => EXISTENCE_LABEL.test(entryBody(entry)) && targetsPageOrSchema(entry) && !ROW_REF.test(entry);
+// An existence check reports a lookup, so the lookup IS its target: the label (`Existence check …:`) is followed at
+// once by the tool that looked the page or schema up (any `get-` / `list-` / `find-` tool) — "`list-pages` package
+// `Work` found no Freedom counterpart". A schema name or a tool word elsewhere in the entry can sit inside a feature's
+// description ("the Classic OrderPage print button has no Freedom counterpart"), so it is no evidence.
+const EXISTENCE_PREFIX = /^existence check\b[^:]*:\s*/i;
+const LEADING_LOOKUP = /^`?(?:get|list|find)-[a-z]+(?:-[a-z]+)*`?\s/;
+function isExistenceCheck(entry) {
+  const body = entryBody(entry);
+  return EXISTENCE_PREFIX.test(body) && LEADING_LOOKUP.test(body.replace(EXISTENCE_PREFIX, "")) && !ROW_REF.test(entry);
+}
 // "<metadata or tooling> (…) was dropped": the subject of the drop is named as metadata or tooling.
 const METADATA_DROP = /\b(?:designer\s+)?(?:metadata|classname)\s*(?:\([^)]*\)\s*)?(?:was|were|been)\s+dropped\b/gi;
 const TOOLING_DROP = /\b(?:debug|tooling)\s+(?:code|log\w*|statements?|output)\s+(?:was|were|been)\s+dropped\b/gi;

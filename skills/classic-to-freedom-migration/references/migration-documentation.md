@@ -330,8 +330,8 @@ without them is a plain decision and reads exactly as before.
   user's entry; it is a new question before the build, or its own orchestrator entry.
 - **`Decided by: proxy`** — a stand-in answered: an answer-book row, the orchestrator picking the recommended or
   default option, any agent that answered for the user. Name it on a `Via:` line. A `Via:` line counts as the user's
-  only when it says the user's own words were relayed (`… relayed to the build session`, `user session <id>`) and
-  names no stand-in; any other `Via:` makes the entry proxy even under `Decided by: user` (and is reported). With no
+  only when it names the user as the one whose words were relayed (`user session <id>`, `the user's answer,
+  relayed from session <id>`) and names no stand-in — a bare "relayed" is not enough; any other `Via:` makes the entry proxy even under `Decided by: user` (and is reported). With no
   `Via:` line the answer was given in the session, and its `Quote:` is the user's words. A proxy answer is never the user's own: it approves no
   object-wide change (`Approves:`, an `Object-wide (row N)` line citing it), no stand change and no takeover of an
   existing record, closes no rule (`Closes:`) and re-asks nothing (`Re-asks:`) — those wait for the user's words.
