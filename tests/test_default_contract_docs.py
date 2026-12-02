@@ -439,6 +439,13 @@ class DefaultContractDocsTests(unittest.TestCase):
             self.assertIn("argv", content, str(path))
             # carve-out boundary that bounds the rule
             self.assertIn("ambiguous", content, str(path))
+            # The zero-confirmation list is closed to localhost and
+            # 127.0.0.1; wording that widens it to "internal dev" hosts, or names
+            # specific internal host families, must not come back.
+            self.assertNotIn("internal dev", content, str(path))
+            self.assertNotIn("tscrm", content, str(path))
+            self.assertNotIn("ts1-", content, str(path))
+            self.assertIn("closed list", content, str(path))
 
     def test_docs_host_pattern_enumeration_consistent_across_docs(self):
         # RC-23: the host-pattern trust boundary is stated in
