@@ -83,7 +83,7 @@ import { syncTaskDir, syncRepairDir, freezeSplit, startTask, addTasks, DECL_SHAP
   RESUME_FILE, RESUME_MANIFEST_FILE, DISPATCH_ROUTES, planApprovalLine, approvedPlanVersions, worklogRoute, readWorklogBrowser, BROWSER_ANSWERS, browserAnswerOwed, browserAnswerUngated, readTimingsFile, renderResume,
   REFUSED_UNREADABLE, REFUSED_UNRESOLVED, REFUSED_COVERAGE, REFUSED_CUT, REFUSED_TIMINGS, REFUSED_TIMINGS_LOCKED, REFUSED_LEDGER_BUSY, TIMINGS_LOCK, REFUSED_RETIRED, TIMINGS_FILE, SPLIT_HANDED,
   RECONCILE_MODES, RECONCILE_MODE_LIST, RECONCILE_MODE_CLASSIC, readFrozenModeState, effectiveFrozenMode, stampedModes, rawStampedValues,
-  uncitedDecisions, firstDispatchPending } from "./tasks.mjs";
+  uncitedDecisions, firstDispatchPending, REFS_DIR } from "./tasks.mjs";
 import { parseSplit, SPLIT_FILE, SPLIT_SHAPE } from "./split.mjs";
 import { readPlan, renderReadPlan, writeReadIndex, ensureRecordFiles, recordFilesWarning, READS_DIR as READS_DIR_NAME } from "./reads.mjs";
 import { assembleBuilt, writeBuilt, problemLines, problemBanner, BUILT_FILE, VERIFY_FILE, REPORT_FILE, GUID_RE } from "./assemble.mjs";
@@ -4426,17 +4426,41 @@ function splitDriftLines(set) {
 // A PLAN-LEVEL GAP TOUCHES NOTHING. `gate` / `structure` / `coverage` describe the PLAN and no build round closes
 // one, so every mode that opens a task folder refuses on the same terms — one function, because two copies of a
 // refusal are two chances for one of them to soften.
-// The one decisions.md a run resolves against, read once: the folder above the task folder (`--tasks`), else the
-// migration folder the plan is written into (`--out`), else the first of the `--from` / `--reads` migration folder and
-// the folder of the `--built` file that holds a decisions.md. Null when the run names none of them. Only `--plan` and
-// `--tasks` require it; any other mode resolves a status's D<N> when decisions.md is read and skips the check when it
-// is not. The later sources are read so a per-page `--verify` carries the user's directives, which are checklist rows:
-// without them it would report a page complete that never had its directive checked.
-function planDecisionsFolder({ outFile, tasksDir, fromDir, readsDir, builtFile }) {
+// The one decisions.md a run resolves against, read once:
+//   1. the folder above the task folder (`--tasks`);
+//   2. the migration folder the run names (`--from`, else `--reads`), whether or not it holds a decisions.md yet: the
+//      payload is composed from that folder, so its answers are the only ones that belong to it;
+//   3. the folder of the `--built` file, when it holds a decisions.md;
+//   4. the folder the output is written into (`--out`). A `--plan` starts a run of its own there, so it steps out
+//      of that run's `refs/` and no further. Every other mode works on a run that exists, and takes the nearest
+//      folder at or above the output that holds a decisions.md, or the output's own folder when none does.
+// Null when the run names none of them. Only `--plan` and `--tasks` require it; any other mode resolves a status's
+// D<N> when decisions.md is read and skips the check when it is not. The `--from` / `--reads` / `--built` sources are
+// read so a per-page `--verify` carries the user's directives, which are checklist rows: without them it would report
+// a page complete that never had its directive checked.
+export function planDecisionsFolder({ outFile, tasksDir, fromDir, readsDir, builtFile, planMode = false }) {
   if (tasksDir) return path.join(path.resolve(tasksDir), "..");
-  if (outFile) return path.dirname(path.resolve(outFile));
-  const candidates = [fromDir, readsDir, builtFile && path.dirname(builtFile)].filter(Boolean).map((d) => path.resolve(d));
-  return candidates.find((d) => fs.existsSync(path.join(d, "decisions.md"))) || null;
+  const named = fromDir || readsDir;
+  if (named) return path.resolve(named);
+  const builtDir = builtFile && path.dirname(path.resolve(builtFile));
+  if (builtDir && holdsDecisions(builtDir)) return builtDir;
+  if (!outFile) return null;
+  const out = path.dirname(path.resolve(outFile));
+  return planMode ? outputMigrationFolder(out) : nearestDecisionsFolder(out) || out;
+}
+const holdsDecisions = (dir) => fs.existsSync(path.join(dir, "decisions.md"));
+// The migration folder a new plan is written into: the output's own folder, or the folder above it when the output
+// goes to the migration folder's `refs/`. Exactly that one step: a folder further up is another run's.
+function outputMigrationFolder(dir) {
+  const parent = path.dirname(dir);
+  return !holdsDecisions(dir) && path.basename(dir) === REFS_DIR && holdsDecisions(parent) ? parent : dir;
+}
+// The nearest folder at or above `dir` that holds a decisions.md, or null.
+function nearestDecisionsFolder(dir) {
+  for (let d = dir; ; d = path.dirname(d)) {
+    if (holdsDecisions(d)) return d;
+    if (path.dirname(d) === d) return null;
+  }
 }
 // The task folder SKILL.md step 7 cuts into, beside decisions.md.
 const BUILD_TASKS_DIR = "build-tasks";
@@ -5471,11 +5495,14 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (reconcileModeArg && !manifest.planMeta?.freedomExists) fail(`\`${RECONCILE_MODE_FLAG}\` applies only to an existing-Freedom reconcile (planMeta.freedomExists); this plan rebuilds the page from scratch, where there is nothing to reconcile onto.`);
   let result;
   // The decision titles and their provenance records (the directives, who decided what) come from the same file.
-  const decisionsFolder = planDecisionsFolder({ outFile, tasksDir, fromDir, readsDir, builtFile });
-  const decisions = decisionsFolder ? readDecisions(decisionsFolder) : null;
-  const decisionTexts = decisionsFolder ? readDecisionTexts(decisionsFolder) : null;
+  const decisionsFolder = planDecisionsFolder({ outFile, tasksDir, fromDir, readsDir, builtFile, planMode });
+  // Only `--plan` and `--tasks` require decisions.md; every other mode reads it when the folder holds one and skips
+  // the D<N> check when it does not.
+  const decisionsRead = Boolean(decisionsFolder) && (planMode || tasksMode || holdsDecisions(decisionsFolder));
+  const decisions = decisionsRead ? readDecisions(decisionsFolder) : null;
+  const decisionTexts = decisionsRead ? readDecisionTexts(decisionsFolder) : null;
   let decisionRecords = [];
-  try { decisionRecords = decisionsFolder ? readDecisionRecords(decisionsFolder) : []; }
+  try { decisionRecords = decisionsRead ? readDecisionRecords(decisionsFolder) : []; }
   catch (e) { fail(`cannot read ${path.join(decisionsFolder, "decisions.md")}: ${e.message}`); }
   // Every mode re-derives the rows from the same opts: the manifest and the answers decisions.md carries, so the
   // cut, the read plan and `--verify` close the same rule attributes the plan run did.

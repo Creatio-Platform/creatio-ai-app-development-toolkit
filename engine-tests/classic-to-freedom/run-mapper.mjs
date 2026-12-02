@@ -10775,7 +10775,7 @@ runHonestVerdictChecks({ check, runMigration, CLEAN_SEED, FULL_SIGNALS, docPlanM
 runProcessPageChecks({ check, runMigration, runMigrate, renderVerify, checklistOpts, CLEAN_SEED, FULL_PLANMETA, FULL_PLACEMENT, FULL_CONVENTIONS, FIX });
 runLaunchedProcessesChecks({ check, runMigration, runMigrate, renderVerify, checklistOpts, CLEAN_SEED, FULL_PLANMETA, FULL_SIGNALS, FULL_PLACEMENT, FULL_CONVENTIONS, FIX });
 runQualityChecks({ check, runMigration, renderVerify, checklistOpts, CLEAN_SEED, FULL_PLANMETA, FULL_SIGNALS, FULL_PLACEMENT, FIX });
-runWritesOnOpenChecks({ check, runMigration, checklistOpts, CLEAN_SEED, FULL_PLANMETA, FULL_SIGNALS, FIX });
+runWritesOnOpenChecks({ check, runMigration, runMigrate, checklistOpts, CLEAN_SEED, FULL_PLANMETA, FULL_SIGNALS, FIX });
 runCounterOnOpenChecks({ check, runMigration, checklistOpts, CLEAN_SEED, FULL_PLANMETA, FULL_SIGNALS, FIX });
 runPlanQuestionChecks({ check, runMigration, runMigrate, CLEAN_SEED, FULL_PLANMETA, FULL_PLACEMENT, FULL_CONVENTIONS, FIX });
 runPlanDetectorChecks({ check, runMigration, CLEAN_SEED, FULL_PLANMETA, FULL_SIGNALS, FIX });
@@ -15419,7 +15419,13 @@ check("`entitySchemaName` is derived from the PRIMARY data source, and is null w
   // different engine build. Under a matching stamp a per-read diff would find nothing this does not.
   const d = asFolder();
   try {
-    const files = (ks) => ({ planVersion: "plan-aaaa1111", reads: ks.map((f) => ({ file: f })) });
+    // Each read as the plan writes it: its kind and key, which the check compares, read back off the file name.
+    const KINDS = { meta: "pageMeta", bundle: "pageBundle", rules: "businessRules" };
+    const asRead = (f) => {
+      const [, stem, key] = /^reads\/\d+-([a-z]+)-(.+)\.json$/.exec(f) || [null, f, ""];
+      return stem === "reachability" ? { file: f, kind: stem, reachabilityKey: key } : { file: f, kind: KINDS[stem] || stem, pageKey: key };
+    };
+    const files = (ks) => ({ planVersion: "plan-aaaa1111", reads: ks.map(asRead) });
     const ALL = ["reads/01-meta-main.json", "reads/02-bundle-main.json", "reads/03-rules-main.json",
       "reads/04-reachability-sectionRegistered.json"];
     check("an index that matches the plan's read list under the same stamp is clean — the common case must be silent or the check is noise",

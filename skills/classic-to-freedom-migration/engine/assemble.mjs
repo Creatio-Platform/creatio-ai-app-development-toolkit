@@ -15,6 +15,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { READS_DIR, READS_INDEX_FILE, MODULES_DIR, moduleNameOf } from "./reads.mjs";
+import { isPageKey } from "./designspec.mjs";
 import { GUID_RE } from "./conventions.mjs";
 
 export const BUILT_FILE = "built.json";
@@ -114,12 +115,15 @@ function readSideFile(dir, file, problems, what) {
   catch (e) { problems.push({ file, what, why: `not readable as JSON (${e.message})` }); return null; }
 }
 
+// What one read answers: its kind and the page or on-stand key it is for (a dashboards read is one per run).
+const readIdentity = (r) => `${r.kind}:${r.pageKey ?? r.reachabilityKey ?? ""}`;
+
 // THE STALE-INDEX CHECK. The index is a file from an EARLIER command. A key that disappeared still has its file
 // and is read harmlessly; a key that was ADDED is in no read, so nothing is opened, nothing is recorded, and its
 // rows read ⚠ with no sign that nobody tried.
 //
 // TWO CHECKS, for two different causes. The VERSION says the plan moved between the commands — re-cut it rather
-// than re-run a dozen reads. The FILE SET catches what the version cannot: `computePlanVersion` hashes the whole
+// than re-run a dozen reads. The READ SET catches what the version cannot: `computePlanVersion` hashes the whole
 // manifest, so one stamp means one read list by construction, and a set that still differs was hand-edited or
 // written by a different engine build. Under a matching stamp a per-read diff would find nothing more.
 // An index stamped with `expect.legacyPlanVersion` — the same plan under the previous version scheme — is current.
@@ -133,13 +137,15 @@ function staleIndexProblems(index, expect, idxFile) {
       why: `was cut against plan \`${index.planVersion}\` and this run verifies plan \`${expect.planVersion}\``
         + " — re-run `--reads <dir>` and redo the reads it names" }];
   }
-  // Compared on the FILE the read names — the one thing both sides agree is the read's identity, and the thing a
-  // hand edit changes when it drops or renames a line.
-  const have = new Set(index.reads.map((r) => r.file).filter(Boolean));
-  const want = new Set(expect.reads.map((r) => r.file).filter(Boolean));
+  // Compared on what each read answers (`readIdentity`), not on its numbered file name: the number is the read's
+  // position in the plan, so a read the plan stops asking renumbers every read after it, while the index still
+  // names the files its own reads were written to. The message quotes each side's file.
+  const byId = (reads) => new Map(reads.filter((r) => r?.file).map((r) => [readIdentity(r), r.file]));
+  const have = byId(index.reads);
+  const want = byId(expect.reads);
   const quoted = (fs_) => fs_.map((f) => `\`${f}\``).join(", ");
-  const missing = [...want].filter((f) => !have.has(f));
-  const extra = [...have].filter((f) => !want.has(f));
+  const missing = [...want].filter(([id]) => !have.has(id)).map(([, f]) => f);
+  const extra = [...have].filter(([id]) => !want.has(id)).map(([, f]) => f);
   if (!missing.length && !extra.length) return [];
   // Built as statements, not nested inside the template: the clauses are conditional and the nesting was three
   // levels deep.
@@ -206,6 +212,9 @@ const READ_LABEL = {
 // `false` on one page file is PART of a denial; both files have to say it (see `resolveDenials`). The other
 // kinds have no `false` form.
 const PAGE_KINDS = new Set(["pageMeta", "pageBundle"]);
+// A `get-page` read keyed to a key that is no page (`isPageKey`) answers no row: the read-back drops it, so an index
+// that still lists one is neither a read problem nor a mismatch. Every other read the plan does not ask stays one.
+const readsNoPage = (r) => PAGE_KINDS.has(r?.kind) && !isPageKey(r.pageKey);
 
 // One entry per kind, keyed the same as `READ_LABEL`. No default arm: an unmapped kind has no entry and is
 // reported rather than dispatched.
@@ -437,10 +446,13 @@ export function assembleBuilt(dir, expect = null) {
     if (index) problems.push({ file: idxFile, what: "the read plan", index: true, why: "has no `reads` array — re-run `--reads <dir>`" });
     return { built: null, problems };
   }
-  problems.push(...staleIndexProblems(index, expect, idxFile));
+  // A page read on a key that is no page answers no row, so an index that still lists one neither holds the gate
+  // nor counts as a hand edit.
+  const reads = index.reads.filter((r) => !readsNoPage(r));
+  problems.push(...staleIndexProblems({ ...index, reads }, expect, idxFile));
   const acc = newAccumulator(problems);
   const pages = acc.pages;
-  for (const r of index.reads) composeOneRead(dir, r, acc);
+  for (const r of reads) composeOneRead(dir, r, acc);
   for (const k of misCopiedKeys(acc)) delete pages[k];
   dropUnusableEntries(acc, pages);
   // After the sweep: a denial outlives what drops a half-read entry.

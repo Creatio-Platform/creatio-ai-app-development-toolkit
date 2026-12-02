@@ -24,7 +24,7 @@ function factsOf(body, name) {
   return parseSchema(body, "UsrPkg").methodFacts.find((f) => f.name === name) || null;
 }
 
-export function runWritesOnOpenChecks({ check, runMigration, checklistOpts, CLEAN_SEED, FULL_PLANMETA, FULL_SIGNALS, FIX }) {
+export function runWritesOnOpenChecks({ check, runMigration, runMigrate, checklistOpts, CLEAN_SEED, FULL_PLANMETA, FULL_SIGNALS, FIX }) {
   const golden = fs.readFileSync(path.join(FIX, "writes-on-open", "MbContractPage.js"), "utf8");
   const assign = factsOf(golden, "mbAssignNumber");
 
@@ -160,6 +160,31 @@ export function runWritesOnOpenChecks({ check, runMigration, checklistOpts, CLEA
       && answered.plan.split("\n").some((l) => l.startsWith("| 2 | In Classic MbContract form page takes the next number") && l.endsWith("| `main` | D8 |"))
       && answered.planVersion === run.planVersion,
     () => [answered.planQuestions, answered.planVersion, run.planVersion]);
+  // A page run's spec written into `<migration folder>/refs/` resolves the answers against that folder's decisions.md.
+  const specDir = fs.mkdtempSync(path.join(os.tmpdir(), "writes-on-open-spec-"));
+  try {
+    const answeredManifest = { ...manifest(golden), planQuestions: [{ id: "data-on-open:main", answer: "D7", choice: "edit" }, { id: "numbering:main", answer: "D8" }] };
+    const specIn = (name, decisions) => {
+      const folder = path.join(specDir, name);
+      fs.mkdirSync(path.join(folder, "refs"), { recursive: true });
+      if (decisions) fs.writeFileSync(path.join(folder, "decisions.md"), "# MbContract — decisions\n\n" + decisions);
+      const r = runMigrate(["-", "--spec", "--out", path.join(folder, "refs", "spec.md")], { input: JSON.stringify(answeredManifest), encoding: "utf8" });
+      return { status: r.status, text: `${r.stdout || ""}${r.stderr || ""}` };
+    };
+    const records = '## D7 — Add-mode checks of the contract page refused\n- Kind: answer\n- Decided by: user\n'
+      + '- Asked: May the checks open the contract page as a new record?\n- Quote: "only existing contracts"\n\n'
+      + '## D8 — Numbers assigned on the server at save\n- Kind: answer\n- Decided by: user\n'
+      + '- Asked: How does Freedom assign the contract number?\n- Quote: "a"\n';
+    const resolved = specIn("answered", records);
+    // The fixture leaves the details unfetched, so the gate blocks on those; the answers are what this checks.
+    check("writes-on-open (--spec): a page run's spec written below its migration folder resolves the answers there",
+      () => /wrote design spec/.test(resolved.text) && !/D[78]` does not resolve|does not resolve to an entry/.test(resolved.text),
+      () => ({ status: resolved.status, text: resolved.text.slice(0, 1200) }));
+    const unresolved = specIn("unanswered", "## D1 — Something else\n- Kind: answer\n");
+    check("writes-on-open (--spec, anti-vacuity): with a decisions.md in that folder that lacks them, the answers do not resolve",
+      () => unresolved.status !== 0 && /D7` does not resolve/.test(unresolved.text),
+      () => ({ status: unresolved.status, text: unresolved.text.slice(0, 1200) }));
+  } finally { fs.rmSync(specDir, { recursive: true, force: true }); }
   check("writes-on-open: a plan without such a page has no such section",
     () => !/Pages that write data when opened/.test(plain.plan) && dataWritingPages(plain).length === 0,
     () => dataWritingPages(plain));

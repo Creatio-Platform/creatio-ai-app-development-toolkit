@@ -29,7 +29,7 @@ import { LIST_GRID, LIST_FILTER_TYPE, SECRET_TYPE_LABELS, FEATURE_UNAVAILABLE, w
 import { conventionsPlanLines, bundleCustomNames, foreignNames, prefixesOf, NAME_KINDS, moduleAliases, handlerEntriesByRequest, moduleShape, MODULE_SCHEMA_NAME } from "./conventions.mjs";
 import { QUALITY_ROW_RULES, QUALITY_RULES, DEFAULT_QUALITY_THRESHOLDS, MODULE_BODY_RULES, runQualityOf, qualityRunKey, runModuleLint } from "./quality.mjs";
 import { render as renderDiagnosticsBlock, normalize as normalizeDiagnostics } from "./diagnostics.mjs"; // the `### Run diagnostics` block, one format for chat, worklog and plan
-import { PLAN_QUESTION_KINDS, SECTION_RECORD_CHOICES, CARD_DASHBOARDS_PREFIX, DASHBOARD_RIGHTS_PREFIX, audienceOf, sectionRecordOwner } from "./plan-questions.mjs";
+import { PLAN_QUESTION_KINDS, CARD_DASHBOARDS_PREFIX, DASHBOARD_RIGHTS_PREFIX, audienceOf, sectionRecordOwner, dataOnOpenQuestion, DATA_ON_OPEN_CHOICES, choiceLabel } from "./plan-questions.mjs";
 import { DIRECTIVE_REQUIRES, DIRECTIVE_FILED, DIRECTIVE_JUDGED, directiveRowId, directiveCovers, RUN_SCOPE, userDecision, premiseId } from "./directives.mjs";
 import { isFiledGateRow } from "./split.mjs";
 import { processPagePlanLines, processPageRows, PROCESS_VK_RESOLVERS } from "./process-page.mjs";
@@ -2292,6 +2292,9 @@ export const EXISTING_SECTION_MODE = "existing-section";
 // `opts.sectionHostCard` carries `{ formPage, listPage, code, rebuildCard, sectionRecords, entityRow, reuseSectionRecord }`.
 export const SECTION_HOST_MODE = "section-host";
 export const SECTION_KEY = "section";
+// A key that names a page the stand can return. The section registration key carries a section record and its data
+// binding, which have no page schema: no directive is followed on it and no page read is asked for it.
+export const isPageKey = (key) => key !== SECTION_KEY;
 export const isSectionHost = (opts) => opts?.sectionHostMode === SECTION_HOST_MODE;
 // The card is reused as it stands unless the user asked to rebuild it (`sectionHost.rebuildCard: true`).
 export const reusesCard = (opts) => isSectionHost(opts) && opts.sectionHostCard?.rebuildCard !== true;
@@ -2969,7 +2972,9 @@ function sectionRow(opts) {
 }
 // The section-host registration rows, on the `section` page key. Each is read off the stand after the build: the
 // section record (which pages it opens), the data binding that carries it, and the card it opens for add and edit.
-function sectionRegistrationRows(opts) {
+// A card that writes data when it opens is the exception: opening it as a new record changes the stand, which the
+// checks do not do on their own, so its row is a person's check that names the question and the answer behind it.
+function sectionRegistrationRows(opts, result) {
   const host = hostOf(opts);
   const { reused, others } = sectionRecordSplit(host);
   const keep = others.length ? `; ${others.map(recordOwner).join(", ")} keep their pages and their package` : "";
@@ -2978,15 +2983,54 @@ function sectionRegistrationRows(opts) {
   const record = reused
     ? `The existing section record ${recordOwner(reused)} opens the new list page${list} and \`${esc(host.formPage || "?")}\` — the user's answer to \`section-record:${esc(reused.id)}\`${keep}`
     : `A NEW section record (SysModule${code}) opens the new list page${list} and the record page \`${esc(host.formPage || "?")}\`${keep}`;
-  const onstand = (evidence, what, miss) => ({ type: "onstand", evidence, what, miss });
   return [
     { deliverableId: "section:record", label: record,
-      vk: onstand("sectionRecord", "read of the section record (SysModule: SectionSchemaUId, CardSchemaUId, Code)", "the section record does not open the planned pages") },
+      vk: onstandVk("sectionRecord", "read of the section record (SysModule: SectionSchemaUId, CardSchemaUId, Code)", "the section record does not open the planned pages") },
     { deliverableId: "section:binding", label: sectionBindingLabel(host, reused, opts.targetPackage),
-      vk: { ...onstand("sectionBinding", "read of the target package's data bindings that carry the section record and its entity row, and of every other package's binding of the same rows", "the section record is not packaged, or a row another package binds is bound again"), boundRows: true } },
-    { deliverableId: "section:card", label: `\`${esc(host.formPage || "?")}\` opens for add and edit from the section`,
-      vk: onstand("sectionCard", "open the section, add a record and open an existing one", "the section opens another record page") },
+      vk: { ...onstandVk("sectionBinding", "read of the target package's data bindings that carry the section record and its entity row, and of every other package's binding of the same rows", "the section record is not packaged, or a row another package binds is bound again"), boundRows: true } },
+    sectionCardRow(host, result),
   ];
+}
+// `noRecord` names what blocked the row when the stand holds no record to open: the read then records "no-record"
+// and the row becomes a person's check instead of a miss.
+// The add form is opened and closed without saving: a saved record is data the checks do not create.
+const SECTION_CARD_ADD_AND_EDIT = "open the section, open its add form without saving it, and open an existing record";
+const onstandVk = (evidence, what, miss, noRecord) => ({ type: "onstand", evidence, what, miss, ...(noRecord ? { noRecord } : {}) });
+// The section card is the root page, `main`. A card that writes nothing is opened for add and edit. A card that
+// writes data when it opens follows its `data-on-open:main` answer: `add` lets the checks open it as a new record
+// too, `edit` opens existing records only, and `none`, an answer that records no choice, or no answer at all leaves
+// the row to a person (a row with no `vk`), naming the question and its answer.
+function sectionCardRow(host, result) {
+  const card = `\`${esc(host.formPage || "?")}\``;
+  const root = dataWritingPages(result).find((p) => p.pageKey === "main");
+  if (!root) {
+    return { deliverableId: "section:card", label: `${card} opens for add and edit from the section`,
+      vk: onstandVk("sectionCard", SECTION_CARD_ADD_AND_EDIT, "the section opens another record page",
+        "the card writes no data as it opens, and the checks do not create a record to open") };
+  }
+  const { id } = dataOnOpenQuestion(root);
+  const q = (result?.planQuestions?.questions || []).find((x) => x.id === id);
+  const basis = `\`${id}\`${q?.answer ? ", answered by " + esc(q.answer) : ", not answered yet"}`;
+  const always = root.writes.some((w) => !w.addModeOnly);
+  const choice = q?.answer ? q.choice : null;
+  if (choice === "add") {
+    return { deliverableId: "section:card", label: `${card} opens for add and edit from the section (${basis}: ${DATA_ON_OPEN_CHOICES.add})`,
+      vk: onstandVk("sectionCard", SECTION_CARD_ADD_AND_EDIT, "the section opens another record page",
+        `the checks create no record to open without asking (${basis})`) };
+  }
+  if (choice === "edit") {
+    const writes = always ? "writes data every time it opens" : "writes data when it opens as a new record";
+    return { deliverableId: "section:card",
+      label: `${card} opens for edit from the section — add is not checked: the card ${writes} and ${basis} keeps the checks to existing records`,
+      vk: onstandVk("sectionCard", "open the section and open an existing record; do not open its add form", "the section opens another record page",
+        `${basis} refuses add, so the checks create no record to open`) };
+  }
+  const [opens, when, notOpened] = always
+    ? ["add and edit", "every time it opens", "on the stand"]
+    : ["edit, and for add where the answer allows it,", "when it opens as a new record", "as a new record, and an existing record to open may not be on the stand"];
+  const why = choice === "none" ? "the answer keeps the checks off it" : `the checks do not open it ${notOpened}`;
+  return { deliverableId: "section:card",
+    label: `${card} opens for ${opens} from the section — a person's check: the card writes data ${when} (${basis}), so ${why}; the person opens it as that answer allows` };
 }
 // What the registration's data binding carries. A row another package's binding already carries (the re-pointed
 // record, the object's entity row) stays in that package: binding it again makes two packages carry one row, and the
@@ -4114,7 +4158,7 @@ export function checklistGroups(result, opts = {}) {
   groups.push(...rootSubPageGroups(result, isMain));
   if (isMain && isSectionHost(opts)) {
     if (reusesCard(opts)) keepOnlySectionHostGroups(groups, listConfirmOnMain, ctx);
-    groups.push(pageGroup(SECTION_KEY, "Section registration", sectionRegistrationRows(opts), ctx));
+    groups.push(pageGroup(SECTION_KEY, "Section registration", sectionRegistrationRows(opts, result), ctx));
   }
   // After the splice, so every page key of the tree is present for a directive's scope to name.
   if (isMain) spliceDirectiveRows(groups, result.directives, ctx);
@@ -4178,7 +4222,7 @@ function spliceDirectiveRows(groups, directives, ctx) {
 // The page keys a set of groups publishes, in emission order — what a directive's `Scope:` may name. The section
 // registration key is left out: it is a section record and a data binding, not a page a directive can be followed on.
 export function publishedPageKeys(groups) {
-  return [...new Set((groups || []).map((g) => g.pageKey).filter((k) => k && k !== SECTION_KEY))];
+  return [...new Set((groups || []).map((g) => g.pageKey).filter((k) => k && isPageKey(k)))];
 }
 // `### User directives` — every directive the user gave, quoted, with the expectation the build is held to and
 // the pages it applies to. In the plan the user approves, so a misread directive is caught before the build.
@@ -4214,10 +4258,10 @@ function planQuestionBanners(result) {
       "Correct each entry, then re-run `migrate.mjs --plan`."),
   ];
 }
-// The answer and, for a section record, the option it chose.
+// The answer and the option it chose, where its question records one.
 const answerCell = (q) => {
   if (!q.answer) return "⚠ open";
-  return q.choice ? `${esc(q.answer)} — ${esc(SECTION_RECORD_CHOICES[q.choice] || q.choice)}` : esc(q.answer);
+  return q.choice ? `${esc(q.answer)} — ${esc(choiceLabel(q))}` : esc(q.answer);
 };
 function planQuestionLines(questions) {
   if (!questions.length) return [];
@@ -5147,6 +5191,8 @@ function resolveOnstandExactMatch(want, v) {
   }
   return ["✅ Done", `bound to exactly ${want} workplace${want === 1 ? "" : "s"}${onstandNames(v)}`, "ok"];
 }
+// The value an on-stand read records when the stand holds no record to open.
+export const NO_RECORD = "no-record";
 // The bound-rows form of an `onstand` row: the read lists each row the target package's bindings carry for this
 // deliverable, with every OTHER package whose binding carries the same row (`BOUND_ROWS_SHAPE`).
 export const BOUND_ROWS_SHAPE = '{ "rows": [{ "schema": "SysModule" | "SysModuleEntity", "id": "<row Id>", "alsoBoundBy": ["<other package>", …] }] }';
@@ -5168,6 +5214,7 @@ function resolveOnstandVk(vk, ctx) {
   const v = reachabilityValue(ctx.root, vk.evidence);
   const what = vk.what ? ` — run the on-stand ${vk.what}` : "";
   if (vk.expectCount) return resolveOnstandCountVk(vk, v);
+  if (v === NO_RECORD && vk.noRecord) return ["☐ confirm on-stand", `no record on the stand to open — ${vk.noRecord}; a person opens one`, "skip"];
   if (v === false) return ["❌ MISSING", `NOT wired (built.${vk.evidence} = false)${vk.miss ? " — " + vk.miss : ""}`, "missing"];
   if (vk.boundRows) return resolveOnstandBoundRowsVk(vk, v);
   if (v === true) return ["✅ Done", `${vk.evidence} confirmed on-stand`, "ok"];

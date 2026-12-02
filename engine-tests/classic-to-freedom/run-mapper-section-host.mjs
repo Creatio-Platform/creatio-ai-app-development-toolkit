@@ -9,14 +9,15 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { inheritedSectionActions, defineNameOf } from "../../skills/classic-to-freedom-migration/engine/migrate.mjs";
+import { inheritedSectionActions, defineNameOf, planDecisionsFolder } from "../../skills/classic-to-freedom-migration/engine/migrate.mjs";
 import { parseSchema } from "../../skills/classic-to-freedom-migration/engine/engine.mjs";
-import { checklistGroups, resolveVk, SECTION_KEY } from "../../skills/classic-to-freedom-migration/engine/designspec.mjs";
+import { checklistGroups, renderVerify, resolveVk, SECTION_KEY, NO_RECORD } from "../../skills/classic-to-freedom-migration/engine/designspec.mjs";
 import { LIST_DECISION_KIND } from "../../skills/classic-to-freedom-migration/engine/mapper.mjs";
 import { sectionRecordQuestion, PLAN_QUESTION_KINDS } from "../../skills/classic-to-freedom-migration/engine/plan-questions.mjs";
 import { buildTaskSet, syncTaskDir, readMergedTaskDir } from "../../skills/classic-to-freedom-migration/engine/tasks.mjs";
-import { readPlan } from "../../skills/classic-to-freedom-migration/engine/reads.mjs";
 import { parseDecisionRecords } from "../../skills/classic-to-freedom-migration/engine/directives.mjs";
+import { readPlan, READS_DIR, READS_INDEX_FILE } from "../../skills/classic-to-freedom-migration/engine/reads.mjs";
+import { assembleBuilt, problemBanner, problemLines } from "../../skills/classic-to-freedom-migration/engine/assemble.mjs";
 
 const RECORD_ID = "7d0c1b2e-4a35-4f6b-9a1e-2c3d4e5f6a7b";
 const ENTITY_ROW_ID = "3e9f8a7b-6c5d-4e3f-8a2b-1c0d9e8f7a6b";
@@ -361,6 +362,8 @@ export function runSectionHostChecks({ check, runMigration, runMigrate, checklis
   check("section host (card): a reused card that writes data when it opens still raises its data-on-open question",
     () => writingCard.planQuestions.open.includes("data-on-open:main"), () => writingCard.planQuestions);
 
+  runSectionVerdictChecks({ check, runMigration, runMigrate, checklistOpts, manifest, read });
+
   // AC-6 — the plan through the CLI, against decisions.md: the questions, Main scope and inherited actions.
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "section-host-"));
   try {
@@ -446,4 +449,217 @@ ${decidedBy}${lines}`);
       () => ownerNew.status === 0 && ownerGolden === read("section-host-owner-unknown-plan.golden.md"),
       () => ({ status: ownerNew.status, stderr: ownerNew.stderr.slice(0, 800), ownerGolden }));
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+}
+
+// A SECTION RUN READS GREEN WHEN NOTHING IS MISSING. The section registration is no page, so it is given no page
+// read; an index cut with such reads neither holds the gate nor reads as hand-edited; a card that writes data when it
+// opens is a person's check rather than an on-stand read nobody may perform; and `--spec` written below the migration
+// folder still resolves the answers recorded in that folder's decisions.md.
+const CARD_WRITE = "Terrasoft.SysSettings.postSysSettingsValue(\"UsrMembershipLastNumber\", 1);";
+function cardBody(read, addModeOnly) {
+  const write = addModeOnly ? `if (this.isAddMode()) {\n\t\t\t\t\t${CARD_WRITE}\n\t\t\t\t}` : CARD_WRITE;
+  return read("MembershipPage.js").replace("methods: {",
+    `methods: {\n\t\t\tonEntityInitialized: function() {\n\t\t\t\tthis.callParent(arguments);\n\t\t\t\t${write}\n\t\t\t},`);
+}
+function runSectionVerdictChecks({ check, runMigration, runMigrate, checklistOpts, manifest, read }) {
+  const m = manifest();
+  const base = runMigration(m);
+  const plan = readPlan(base, checklistOpts(m));
+  const readTags = (p) => p.reads.map((x) => `${x.kind}:${x.pageKey ?? x.reachabilityKey}`);
+  const hasPageRead = (k) => plan.reads.some((x) => x.pageKey === k);
+  check("section verdict (reads): the section registration key gets no page read, and the list page still gets its own",
+    () => !hasPageRead(SECTION_KEY) && hasPageRead("list"), () => readTags(plan));
+  check("section verdict (reads): the registration rows keep their on-stand reads — record, binding and card",
+    () => ["sectionRecord", "sectionBinding", "sectionCard"].every((k) => plan.reads.some((x) => x.reachabilityKey === k)),
+    () => readTags(plan));
+
+  // The index the engine wrote before the registration key lost its page reads: two `section` reads ahead of the
+  // registration reads, so every file after them carries a number two higher than this plan gives it.
+  const legacy = JSON.parse(read("legacy-reads-index.json"));
+  check("section verdict (read-back): the earlier index fixture is cut against this plan's version",
+    () => legacy.planVersion === plan.planVersion, () => ({ fixture: legacy.planVersion, plan: plan.planVersion }));
+  const stale = legacy.reads.filter((r) => r.pageKey === SECTION_KEY);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "section-verdict-"));
+  try {
+    const writeIndex = (reads) => {
+      fs.mkdirSync(path.join(dir, READS_DIR), { recursive: true });
+      fs.writeFileSync(path.join(dir, READS_DIR, READS_INDEX_FILE), JSON.stringify({ ...legacy, reads }));
+      return assembleBuilt(dir, plan);
+    };
+    const report = (problems) => [...problemBanner(problems), ...problemLines(problems, dir)];
+    const namesStale = (lines) => lines.some((l) => stale.some((s) => l.includes(s.file)));
+    const card = legacy.reads.find((r) => r.reachabilityKey === "sectionCard");
+    fs.mkdirSync(path.join(dir, READS_DIR), { recursive: true });
+    fs.writeFileSync(path.join(dir, card.file), "true");
+    const { problems, built } = writeIndex(legacy.reads);
+    check("section verdict (read-back): the earlier index numbers its files differently from this plan",
+      () => stale.length === 2 && card.file !== plan.reads.find((r) => r.reachabilityKey === "sectionCard")?.file, () => legacy.reads);
+    check("section verdict (read-back): that index is no problem and no index mismatch, and its page reads of the registration key are dropped",
+      () => !problems.some((p) => stale.some((s) => p.file === s.file) || p.index), () => problems);
+    const lines = report(problems);
+    check("section verdict (read-back): the banner and the stderr block name no page read of the registration key and report no stale read plan",
+      () => lines.length > 0 && !namesStale(lines) && !lines.some((l) => /does not match|STALE READ PLAN/.test(l)),
+      () => lines);
+    check("section verdict (read-back): a read is taken from the file the index names",
+      () => built?.reachability?.sectionCard === true && !problems.some((p) => p.file === card.file), () => ({ built: built?.reachability, problems }));
+    check("section verdict (read-back, anti-vacuity): the reads the index names and nobody wrote are still problems",
+      () => legacy.reads.filter((r) => r.pageKey !== SECTION_KEY && r !== card).every((x) => problems.some((p) => p.file === x.file && /not written/.test(p.why))),
+      () => problems.map((p) => `${p.file}: ${p.why}`));
+    // Only a `get-page` read on the registration key is dropped: a rules read there, or a read the plan asks that the
+    // index lost, is still a mismatch, reported beside the dropped reads.
+    const rules = { kind: "businessRules", pageKey: SECTION_KEY, file: path.posix.join(READS_DIR, `99-rules-${SECTION_KEY}.json`) };
+    const lost = legacy.reads.find((r) => r.reachabilityKey === "sectionBinding");
+    const mixed = report(writeIndex([...legacy.reads.filter((r) => r !== lost), rules]).problems);
+    const mismatch = mixed.filter((l) => /does not match this engine's plan/.test(l));
+    const planned = plan.reads.find((r) => r.reachabilityKey === "sectionBinding").file;
+    check("section verdict (read-back): an index that also carries a rules read on the registration key and lacks a planned read still reports both",
+      () => mismatch.length === 2 && mismatch.every((l) => l.includes(rules.file) && l.includes(planned)) && !namesStale(mixed),
+      () => mixed);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+
+  // The card row follows what the card does when it opens and, when it writes data, the answer to its question.
+  const cardRow = (res, mm) => checklistGroups(res, checklistOpts(mm))
+    .filter((g) => g.pageKey === SECTION_KEY).flatMap((g) => g.rows).find((x) => x.deliverableId === "section:card");
+  const plain = cardRow(base, m);
+  check("section verdict (card): a card that writes nothing when it opens is read on the stand for add and edit",
+    () => plain.vk?.evidence === "sectionCard" && /add form without saving/.test(plain.vk.what) && Boolean(plain.vk.noRecord), () => plain);
+  const writing = (addModeOnly, dataOnOpen) => {
+    const planQuestions = [{ id: `section-record:${RECORD_ID}`, answer: "D1", choice: "new" }, ...(dataOnOpen ? [{ id: "data-on-open:main", ...dataOnOpen }] : [])];
+    const mm = { ...manifest({ planQuestions }), schemas: [{ pkg: "AcmeMembership", body: cardBody(read, addModeOnly) }] };
+    const res = runMigration(mm);
+    return { mm, res, row: cardRow(res, mm) };
+  };
+  const names = (row, answer) => row.label.includes("`data-on-open:main`") && row.label.includes(answer);
+  const noChoice = writing(true, { answer: "D5" });
+  check("section verdict (card): add-mode writes answered without a choice → a person's check naming the question and its answer",
+    () => !noChoice.row.vk && names(noChoice.row, "answered by D5"), () => noChoice.row);
+  const refused = writing(true, { answer: "D6", choice: "edit" });
+  check("section verdict (card): add-mode writes, add refused → an on-stand read of edit only, naming the question and its answer",
+    () => refused.row.vk?.evidence === "sectionCard" && !/without saving/.test(refused.row.vk.what) && /do not open its add form/.test(refused.row.vk.what)
+      && names(refused.row, "answered by D6") && refused.row.vk.noRecord?.includes("D6"),
+    () => refused.row);
+  const allowed = writing(true, { answer: "D7", choice: "add" });
+  check("section verdict (card): add-mode writes, add allowed → an on-stand read of add and edit",
+    () => allowed.row.vk?.evidence === "sectionCard" && /add form without saving/.test(allowed.row.vk.what) && names(allowed.row, "answered by D7"),
+    () => allowed.row);
+  const kept = writing(false, { answer: "D8", choice: "none" });
+  check("section verdict (card): the answer keeps the checks off the card → a person's check naming the question and its answer",
+    () => !kept.row.vk && names(kept.row, "answered by D8"), () => kept.row);
+  const always = writing(false, null);
+  check("section verdict (card): writes on every open, question unanswered → a person's check that says so",
+    () => !always.row.vk && names(always.row, "not answered yet"), () => always.row);
+  const tags = (x) => readTags(readPlan(x.res, checklistOpts(x.mm)));
+  check("section verdict (card): an on-stand card row asks for its read, and a person's check asks for none",
+    () => tags(refused).includes("reachability:sectionCard") && !tags(noChoice).includes("reachability:sectionCard")
+      && tags(noChoice).includes("reachability:sectionRecord"),
+    () => ({ refused: tags(refused), noChoice: tags(noChoice) }));
+  const cardRead = (x) => readPlan(x.res, checklistOpts(x.mm)).reads.find((r) => r.reachabilityKey === "sectionCard")?.what || "";
+  check("section verdict (card): the read tells the reader to open the add form without saving, and to record \"no-record\" instead of creating a record",
+    () => /add form without saving/.test(cardRead(allowed)) && /do not open its add form/.test(cardRead(refused))
+      && [allowed, refused].every((x) => cardRead(x).includes(`"${NO_RECORD}"`) && /never create one/.test(cardRead(x))),
+    () => ({ allowed: cardRead(allowed), refused: cardRead(refused) }));
+  const badChoice = writing(true, { answer: "D5", choice: "maybe" });
+  check("section verdict (card): a data-on-open choice outside add / edit / none is a plan-question problem",
+    () => JSON.stringify(badChoice.res.planQuestions?.issues || []).includes("maybe"), () => badChoice.res.planQuestions?.issues);
+
+  // `--verify` counts a person's check as a row to confirm by hand, which the verdict never reads as a miss. An
+  // on-stand card row is a machine row; a read that finds no record to open turns it into a person's check naming
+  // what blocked it, and any other row keeps reading that value as unconfirmed.
+  const verified = (x, reachability = {}) => renderVerify(x.res, checklistOpts(x.mm), { pages: {}, reachability }).rows;
+  const cardOf = (rows) => rows.find((r) => r.pageKey === SECTION_KEY && /from the section/.test(r.deliverable));
+  const recordOf = (rows) => rows.find((r) => r.pageKey === SECTION_KEY && /section record/i.test(r.deliverable) && !/from the section/.test(r.deliverable));
+  const asPlain = { res: base, mm: m };
+  check("section verdict (card): `--verify` counts the person's check as a row to confirm by hand, and the on-stand card row as a machine row",
+    () => cardOf(verified(noChoice))?.kind === "confirm" && cardOf(verified(asPlain))?.kind === "machine",
+    () => ({ noChoice: cardOf(verified(noChoice)), plain: cardOf(verified(asPlain)) }));
+  const noRecordRows = verified(refused, { sectionCard: NO_RECORD, sectionRecord: NO_RECORD });
+  const blocked = cardOf(noRecordRows);
+  check("section verdict (card): no record on the stand → the edit-only row is a person's check naming the answer that refused add",
+    () => blocked?.kind === "confirm" && JSON.stringify(blocked).includes("D6"), () => blocked);
+  check("section verdict (card): no record on the stand → the plain card row is a person's check too",
+    () => cardOf(verified(asPlain, { sectionCard: NO_RECORD }))?.kind === "confirm", () => cardOf(verified(asPlain, { sectionCard: NO_RECORD })));
+  check("section verdict (card, anti-vacuity): a row that names no blocker keeps reading \"no-record\" as unconfirmed",
+    () => recordOf(noRecordRows)?.kind === "machine", () => recordOf(noRecordRows));
+
+  // `--spec` into `<migration folder>/refs/` resolves against the migration folder's decisions.md.
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "section-spec-"));
+  try {
+    const specIn = (folder, decisions) => {
+      fs.mkdirSync(path.join(folder, "refs"), { recursive: true });
+      if (decisions !== null) fs.writeFileSync(path.join(folder, "decisions.md"), decisions);
+      const res = runMigrate(["-", "--spec", "--out", path.join(folder, "refs", "spec.md")], { input: JSON.stringify(m) });
+      return { status: res.status, text: `${res.stdout || ""}${res.stderr || ""}` };
+    };
+    const resolved = specIn(path.join(tmp, "answered"), read("decisions.md"));
+    check("section verdict (--spec): written below the migration folder, the spec resolves its answers there and exits 0",
+      () => resolved.status === 0 && !/D1\b[^\n]*does not resolve|BLOCKED/.test(resolved.text),
+      () => ({ status: resolved.status, text: resolved.text.slice(0, 1200) }));
+    const unresolved = specIn(path.join(tmp, "unanswered"), "# Membership — decisions\n");
+    check("section verdict (--spec, anti-vacuity): the migration folder's decisions.md is the one read — without D1 there the answer does not resolve",
+      () => unresolved.status !== 0 && /D1/.test(unresolved.text),
+      () => ({ status: unresolved.status, text: unresolved.text.slice(0, 1200) }));
+    // A new migration folder inside a folder that holds a decisions.md is a run of its own: its plan reads none of
+    // the outer answers.
+    const outer = path.join(tmp, "outer");
+    fs.mkdirSync(path.join(outer, "inner"), { recursive: true });
+    fs.writeFileSync(path.join(outer, "decisions.md"), read("decisions.md"));
+    const nested = runMigrate(["-", "--plan", "--out", path.join(outer, "inner", "plan.md")], { input: JSON.stringify(m) });
+    check("section verdict (--plan): a plan written into a new folder does not take an outer folder's decisions.md — D1 stays unanswered",
+      () => nested.status === 2 && /D1/.test(`${nested.stdout || ""}${nested.stderr || ""}`),
+      () => ({ status: nested.status, text: `${nested.stdout || ""}${nested.stderr || ""}`.slice(0, 1200) }));
+    // `--verify` composes the payload from the `--from` run, so it reads that run's answers and never those of the
+    // run its output is written into: with none of its own, it reads as a run with no decisions.md anywhere. The
+    // other run's decisions.md lacks D1, so reading it would report D1 as unresolved.
+    const lacksD1 = "# Membership — decisions\n";
+    const verifyFrom = (name, { own, out: outDecisions }) => {
+      const runA = path.join(tmp, name), out = path.join(tmp, `${name}-out`);
+      fs.mkdirSync(runA, { recursive: true });
+      fs.mkdirSync(out, { recursive: true });
+      if (outDecisions) fs.writeFileSync(path.join(out, "decisions.md"), outDecisions);
+      if (own) fs.writeFileSync(path.join(runA, "decisions.md"), own);
+      runMigrate(["-", "--reads", runA], { input: JSON.stringify(m) });
+      const res = runMigrate(["-", "--verify", "--from", runA, "--out", path.join(out, "verify.md")], { input: JSON.stringify(m) });
+      const text = `${res.stdout || ""}${res.stderr || ""}${fs.existsSync(path.join(out, "verify.md")) ? fs.readFileSync(path.join(out, "verify.md"), "utf8") : ""}`;
+      return { status: res.status, text: text.split(runA).join("<run>").split(out).join("<out>") };
+    };
+    const foreign = verifyFrom("run-a", { own: null, out: lacksD1 });
+    const none = verifyFrom("run-b", { own: null, out: null });
+    // A decisions.md of its own that lacks D1: the answer is checked against it, so it does not resolve.
+    const own = verifyFrom("run-c", { own: lacksD1, out: read("decisions.md") });
+    check("section verdict (--verify --from): a run without decisions.md takes no answers from the run its output goes to — it reads as a run with none",
+      () => !/D1` does not resolve/.test(foreign.text) && foreign.status === none.status && foreign.text === none.text,
+      () => ({ foreign: foreign.text.slice(0, 600), none: none.text.slice(0, 600) }));
+    check("section verdict (--verify --from, anti-vacuity): the run's own decisions.md is the one read — without D1 there, D1 does not resolve",
+      () => /D1` does not resolve/.test(own.text), () => own.text.slice(0, 600));
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+
+  // The order the sources are taken in: the task folder, then the migration folder the run names, then a `--built`
+  // file's folder that holds a decisions.md, then the folder the output goes to.
+  const order = fs.mkdtempSync(path.join(os.tmpdir(), "section-decisions-order-"));
+  try {
+    const folder = (name, decisions) => {
+      const d = path.join(order, name);
+      fs.mkdirSync(path.join(d, "refs", "x"), { recursive: true });
+      if (decisions) fs.writeFileSync(path.join(d, "decisions.md"), "# decisions\n");
+      return d;
+    };
+    const a = folder("a", true), b = folder("b", true), bare = folder("bare", false);
+    const spec = (d) => path.join(d, "refs", "spec.md");
+    const deep = (d) => path.join(d, "refs", "x", "spec.md");
+    const cases = [
+      ["a named folder holding decisions.md wins over the output's", planDecisionsFolder({ fromDir: a, outFile: spec(b) }), a],
+      ["an explicit `--from` without a decisions.md stays the run's folder — the output's run is another run", planDecisionsFolder({ fromDir: bare, outFile: deep(b) }), bare],
+      ["`--reads` names the run's folder the same way", planDecisionsFolder({ readsDir: bare, outFile: spec(b) }), bare],
+      ["the task folder wins over both", planDecisionsFolder({ tasksDir: path.join(b, "build-tasks"), fromDir: a, outFile: spec(a) }), b],
+      ["a `--built` file's folder counts only when it holds a decisions.md", planDecisionsFolder({ builtFile: path.join(bare, "built.json"), outFile: spec(b) }), b],
+      ["outside `--plan`, the output takes the nearest folder above it that holds a decisions.md", planDecisionsFolder({ outFile: deep(a) }), a],
+      ["outside `--plan`, an output with no decisions.md above it stays in its own folder", planDecisionsFolder({ outFile: deep(bare) }), path.join(bare, "refs", "x")],
+      ["`--plan` steps out of `refs/` to its migration folder", planDecisionsFolder({ outFile: spec(a), planMode: true }), a],
+      ["`--plan` steps no further: an output below `refs/` stays in its own folder", planDecisionsFolder({ outFile: deep(a), planMode: true }), path.join(a, "refs", "x")],
+      ["`--plan` into `refs/` of a folder without decisions.md stays `refs/`", planDecisionsFolder({ outFile: spec(bare), planMode: true }), path.join(bare, "refs")],
+    ];
+    for (const [what, got, want] of cases) {
+      check(`section verdict (decisions folder): ${what}`, () => got === path.resolve(want), () => ({ got, want }));
+    }
+  } finally { fs.rmSync(order, { recursive: true, force: true }); }
 }

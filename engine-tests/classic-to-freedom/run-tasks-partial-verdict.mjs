@@ -194,6 +194,24 @@ export function runPartialVerdictChecks({ check, tmp, RUN }) {
       && !/## Open items/.test(green.markdown) && !/## Open items/.test(orange.markdown) && /### Nothing to do — carried over \(1\)/.test(yellow.markdown),
     () => ({ green: green.verdictColour, orange: orange.verdictColour, yellow: yellow.verdictColour }));
 
+  // A section run whose only open row is the section card a person checks: the row is confirmed by hand, never a miss.
+  const CARD = "`UsrMembership_FormPage` opens for edit from the section";
+  const cardRows = (kind) => ({ rows: [...greenRows.rows, vrow(4, CARD, "unverified", { pageKey: "section", kind, vkType: kind === "machine" ? "onstand" : undefined })] });
+  const sectionTasks = [{ id: "section", file: "section.md", group: "Page build", pageKey: "section", writesTo: "page:section", status: "done",
+    origin: "engine", dispatched: "yes", agentNonce: "tok-3", notes: "Browser checks: 0 — read-back only", rows: [built(CARD)] }];
+  const personCard = report([{ id: "page-main", file: "page-main.md", group: "Page build", pageKey: "main", writesTo: "page:main", status: "done",
+    origin: "engine", dispatched: "yes", agentNonce: "tok-1", notes: "Browser checks: 0 — read-back only",
+    rows: [built("Field 1"), built("Field 2"), built("Field 3")] }, ...sectionTasks], cardRows("confirm"));
+  const machineCard = report([{ id: "page-main", file: "page-main.md", group: "Page build", pageKey: "main", writesTo: "page:main", status: "done",
+    origin: "engine", dispatched: "yes", agentNonce: "tok-1", notes: "Browser checks: 0 — read-back only",
+    rows: [built("Field 1"), built("Field 2"), built("Field 3")] }, ...sectionTasks], cardRows("machine"));
+  check("🟠 (section card): a closed run whose only open row is the section card a person checks reads 🟠 BUILT, NOT EXERCISED, not ⛔, and does not exit 2",
+    () => personCard.verdictColour === "orange" && personCard.reasons.length === 0 && !ledgerBlocksExit(personCard),
+    () => ({ colour: personCard.verdictColour, reasons: personCard.reasons, line: verdictLine(personCard) }));
+  check("⛔ (section card, anti-vacuity): the same row as an unconfirmed machine row is a miss — ⛔ NOT COMPLETE",
+    () => machineCard.verdictColour === "red" && machineCard.reasons.some((r) => /1 machine row not confirmed/.test(r)),
+    () => ({ colour: machineCard.verdictColour, reasons: machineCard.reasons }));
+
   const staleAll = closed([], ["Browser checks: 1 — loads clean", "- Verifier gap (row 1): the engine matches ASCII only",
     "- Check on stand (row 1): open the page in Ukrainian"].join("\n"));
   check("🟢 (AC-6): a closed run whose only `Verifier gap` line names a row that now verifies is 🟢 COMPLETE, exactly as with the line removed",
