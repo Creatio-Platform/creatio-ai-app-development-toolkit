@@ -91,6 +91,27 @@ export function viewRequests(viewConfig) {
   return out;
 }
 
+// The `{ request, handler }` entries of a handlers source, or null when it does not parse as a handlers array.
+function handlerEntries(handlersSrc) {
+  const text = String(handlersSrc ?? "").trim();
+  if (!text) return [];
+  let expr;
+  try { expr = getAcornParse()(`(${text}\n)`, { ecmaVersion: "latest", sourceType: "script", locations: true }).body[0]?.expression; }
+  catch { return null; }
+  return expr?.type === "ArrayExpression" ? expr.elements.map(handlerEntryOf).filter(Boolean) : null;
+}
+// The requests one page SENDS: every string its handlers mention, bar each handler's own `request:` name, and every
+// request its view sends. A page's own declaration is not a send, so two pages that each declare a request nobody
+// sends do not credit each other. A handler source that does not parse sends nothing here; its own `Page code` row
+// reports the parse failure.
+export function pageSentRequests(handlersSrc, viewConfig = null) {
+  const out = new Set(viewRequests(viewConfig));
+  for (const h of (handlerEntries(handlersSrc) || []).map(handlerFacts)) {
+    if (!h.truncated) for (const literal of h.literals) out.add(literal);
+  }
+  return out;
+}
+
 // The analysis. `{ error }` when the source cannot be read as a handlers array; otherwise every fact the map and
 // the verify row report. Pure: no file system, no stand. Without a `viewConfig` nobody knows what the buttons send,
 // so the unsent-request check is skipped (`sendsChecked: false`) rather than reporting every button's request.

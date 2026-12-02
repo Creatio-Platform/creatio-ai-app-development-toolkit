@@ -52,7 +52,8 @@ its `## Deliverables` table is where you say what happened to each one. Nothing 
    person checks it, and no repair round is opened for it. Never write it for a row you did not build: on a
    ❌ MISSING row it is ignored and named.
    **A `Handler — …` row ported under another name gets a third line:** `Ported as (row N): <symbol>` — the
-   request type the page sends (`usr.SetCanEditRequest`), the page function a handler calls, or
+   request type the page sends (`usr.SetCanEditRequest`; `usr.` stands for the project's request prefix,
+   `./project-conventions.md`), the page function a handler calls, or
    `Module.function` from a module the page lists in its `define()` deps, or from a module one of those modules
    imports (write the module's schema name, even where the code calls it through a factory parameter, as in
    `contractPage.refreshCanEditFields(…)`); several symbols go in as code spans. A port that is page

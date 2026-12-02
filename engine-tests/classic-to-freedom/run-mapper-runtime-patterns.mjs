@@ -105,6 +105,12 @@ export function runRuntimePatternChecks(check) {
       && found("const delay = (ms) => new Promise((r) => setTimeout(r, ms));\nasync function run() {\nawait delay(200);\nshowHint();\n}", R.fixedWaitBeforeRead).length === 0
       && found("const delay = (ms) => new Promise((r) => setTimeout(r, ms));\nasync function run(ms, m) {\nawait delay(ms);\nreturn m.load();\n}", R.fixedWaitBeforeRead).length === 0);
 
+  check("fixed-wait-before-read: `setTimeout(fn, 0)` defers to the next turn and is no wait; any positive constant delay still is",
+    () => found("function run(m) {\nsetTimeout(() => m.refresh(), 0);\n}", R.fixedWaitBeforeRead).length === 0
+      && found("const NEXT_TICK = 0;\nfunction run(m) {\nsetTimeout(() => m.refresh(), NEXT_TICK);\n}", R.fixedWaitBeforeRead).length === 0
+      && found("const delay = (ms) => new Promise((r) => setTimeout(r, ms));\nasync function run(m) {\nawait delay(0);\nreturn m.load();\n}", R.fixedWaitBeforeRead).length === 0
+      && found("function run(m) {\nsetTimeout(() => m.refresh(), 1000);\n}", R.fixedWaitBeforeRead).length === 1
+      && found("function run(m) {\nsetTimeout(() => m.refresh(), 1);\n}", R.fixedWaitBeforeRead).length === 1);
   check("fixed-wait-before-read: a promise that resolves on a message, with a constant timer only as a guard, waits for the operation and stays silent",
     () => found("async function run(m, channel) {\nawait new Promise((resolve) => { channel.subscribe(resolve); setTimeout(resolve, 10000); });\nreturn m.load();\n}", R.fixedWaitBeforeRead).length === 0
       && found("async function run(m, channel) {\nawait new Promise((resolve) => { channel.subscribe(() => resolve()); setTimeout(resolve, 10000); });\nreturn m.load();\n}", R.fixedWaitBeforeRead).length === 0);

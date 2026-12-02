@@ -467,8 +467,10 @@ may change it at any time by saying so — update the line first.
    `` - Closes: `<pageKey>#business-rule:<Attribute>`[, …] ``, naming only attributes the page's rule
    rows list; `--verify` reads it as the same `built-elsewhere` status, with the same quote.
 
-   **An object-wide change the plan does not list needs the user's answer before it is built.** An
-   entity rule reaches every page and list of its object, so a builder asking for one the plan has
+   **An object-wide change the plan does not list needs the user's answer before it is built.** What
+   counts as object-wide is defined once, in `./build-page.md` (*Object-wide changes are built only as
+   approved*): an entity rule, an object column's setting, a RelatedPage add-on entry, a system
+   setting. An entity rule reaches every page and list of its object, so a builder asking for one the plan has
    not got (the same filter "by analogy" on another lookup) is a new question for the user, never a
    wider reading of an earlier answer. Record the answer as a `Kind: answer` entry with the line
    `` - Approves: `entity-rule:<Entity>.<Attribute>`[, …] ``. `--verify` reads the object's rules and

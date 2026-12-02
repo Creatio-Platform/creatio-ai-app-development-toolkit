@@ -5504,9 +5504,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   // Only `--plan` and `--tasks` require decisions.md; every other mode reads it when the folder holds one and skips
   // the D<N> check when it does not.
   const decisionsRead = Boolean(decisionsFolder) && (planMode || tasksMode || holdsDecisions(decisionsFolder));
-  const decisions = decisionsRead ? readDecisions(decisionsFolder) : null;
-  const decisionTexts = decisionsRead ? readDecisionTexts(decisionsFolder) : null;
-  let decisionRecords = [];
+  let decisions = null, decisionTexts = null, decisionRecords = [];
+  try {
+    decisions = decisionsRead ? readDecisions(decisionsFolder) : null;
+    decisionTexts = decisionsRead ? readDecisionTexts(decisionsFolder) : null;
+  } catch (e) { fail(e.message); }
   try { decisionRecords = decisionsRead ? readDecisionRecords(decisionsFolder) : []; }
   catch (e) { fail(`cannot read ${path.join(decisionsFolder, "decisions.md")}: ${e.message}`); }
   // Every mode re-derives the rows from the same opts: the manifest and the answers decisions.md carries, so the
@@ -5518,7 +5520,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   // mode reads them when the section has dashboards, so an answered `earlier-run:` question resolves in `--verify` as in
   // `--plan`; with no migration folder there is nothing to read them beside (`undefined`).
   let earlierRuns = [];
-  if (manifest.signals?.dashboards?.present) earlierRuns = decisionsFolder ? readEarlierRuns(decisionsFolder) : undefined;
+  if (manifest.signals?.dashboards?.present) {
+    try { earlierRuns = decisionsFolder ? readEarlierRuns(decisionsFolder) : undefined; }
+    catch (e) { fail(`an earlier migration beside this one: ${e.message}`); }
+  }
   try { result = runMigration(manifest, { baseDir: fromFile ? path.dirname(path.resolve(arg)) : process.cwd(), decisions, decisionRecords, earlierRuns, decisionsOptional: !planMode && !tasksMode, decisionTasks }); }
   catch (e) { fail(e.message); } // e.g. a schema `file` that does not exist
   // `--plan` ⇒ the whole plan skeleton; `--spec` ⇒ the design spec alone; default ⇒ full JSON.

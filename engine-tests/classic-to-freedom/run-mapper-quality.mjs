@@ -73,6 +73,17 @@ export function runQualityChecks({ check, runMigration, renderVerify, checklistO
   check("quality: clean validators and converters raise nothing", () => cleanSections.findings.length === 0, () => cleanSections.findings);
   const prose = lintPageQuality(pageOf(handler("usr.Commented", "// Uses ISO-8601 dates, HTTP/2 and the v2 API; step 3 of the wizard.\nconst x = 1;")));
   check("quality: ordinary technical tokens in a comment are not plan codes", () => count(prose, R.planCodeInComment) === 0, () => prose.findings);
+  const commentCodes = (comment) => lintPageQuality(pageOf(handler("usr.Commented", `${comment}
+const x = 1;`))).findings
+    .filter((f) => f.rule === R.planCodeInComment).map((f) => f.text);
+  check("quality: a library name and a language standard in a comment are not plan codes (`D3.js`, a bare `C99`)",
+    () => commentCodes("// works with D3.js and C99").length === 0 && commentCodes("// see Chapter C12 of the spec").length === 0,
+    () => commentCodes("// works with D3.js and C99"));
+  check("quality: a decision id is a plan code, and a bare card id beside it is one too",
+    () => /`D8`, `C04`/.test(commentCodes("// D8: see C04")[0] || "") && commentCodes("// shared/C04 locks it").length === 1
+      && /^1 plan code/.test(commentCodes("// built for card C04")[0] || "")
+      && commentCodes("// D8.").length === 1 && commentCodes("// AC-2 holds").length === 1,
+    () => [commentCodes("// D8: see C04"), commentCodes("// D8.")]);
 
   // The handler chain: each way a handler can pass the request on, and each way it can end the chain.
   const passesOn = [

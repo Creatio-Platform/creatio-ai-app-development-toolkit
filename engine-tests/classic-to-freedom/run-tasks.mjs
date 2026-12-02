@@ -11,7 +11,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { spawnSync } from "node:child_process";
 import { runMigration, checklistOpts, repairRoundLines } from "../../skills/classic-to-freedom-migration/engine/migrate.mjs";
 import { checklistGroups, subPageNodes, planGaps, LIST_PAGE_KEY, renderVerify, verifyRowKey, mixedNavigationDecisions } from "../../skills/classic-to-freedom-migration/engine/designspec.mjs";
-import { renderFinalReport, browserChecksOf, savedPage, readDecisionTexts, unexercisedNote, browserAnswerUnreadNote } from "../../skills/classic-to-freedom-migration/engine/report.mjs";
+import { renderFinalReport, browserChecksOf, savedPage, readDecisions, readDecisionTexts, unexercisedNote, browserAnswerUnreadNote } from "../../skills/classic-to-freedom-migration/engine/report.mjs";
 import { buildTaskSet, mergeTaskSet, parseTaskFile, renderTaskFile, renderTaskIndex, syncTaskDir, notBuiltRows, notBuiltOpenRows, notBuiltOpenItems, NOT_BUILT_CAUSES, assertedBoundaryRows,
   taskFileName, addTasks, unreadableLedger, TASK_STATUSES, TASK_ORIGINS, TASK_INDEX_FILE, TASK_BUDGET,
   ARTIFACT_SCAFFOLD, ARTIFACT_REFS, ARTIFACT_WHOLE, REFS_DIR, buildRepairTasks, syncRepairDir,
@@ -37,8 +37,9 @@ import { readPlan, ensureRecordFiles, recordFilesWarning, MERGE_ATTEMPTS, RENAME
 // rather than a module that does not link.
 import * as TASKS_MODULE from "../../skills/classic-to-freedom-migration/engine/tasks.mjs";
 import { approvePlan, recordBrowserAnswer, setOutcome } from "./_testkit.mjs";
-import { parseDecisionRecords, provenanceIssues, directivesOf, orchestratorDecisions, scopeKeys, approvedObjectWide }
-  from "../../skills/classic-to-freedom-migration/engine/directives.mjs";
+import { parseDecisionRecords, provenanceIssues, directivesOf, orchestratorDecisions, scopeKeys, approvedObjectWide,
+  parseDecisionLog, readDecisionLog, questionsAfterApproval } from "../../skills/classic-to-freedom-migration/engine/directives.mjs";
+import { readEarlierRuns } from "../../skills/classic-to-freedom-migration/engine/earlier-runs.mjs";
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 const ENGINE_DIR = path.join(DIR, "..", "..", "skills", "classic-to-freedom-migration", "engine");
@@ -6853,6 +6854,61 @@ console.log("\n===== migrate.mjs --tasks <dir> --next (CLI) =====");
     () => alone.status === 1 && /--tasks/.test(alone.stderr || ""),
     () => ({ status: alone.status, stderr: alone.stderr }));
   fs.rmSync(base, { recursive: true, force: true });
+}
+
+console.log("\n===== one decision-log reader: the build gate, --handoff and the report agree =====");
+{
+  // Every reader of decisions.md asks `parseDecisionLog`, so a sub-heading inside the approval entry cannot make one
+  // gate see an approved plan and another an unapproved one.
+  const V = "plan-4f9c2ab17e03";
+  const subHeading = `# Decisions\n\n## D1 — Plan approved\n- Approved by: user\n### Details\n- Plan version: \`${V}\`\n\n`
+    + "## D2 — Field order\n- Kind: answer\n- Decided by: user\n- Quote: \"keep it\"\n";
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "decision-log-"));
+  fs.writeFileSync(path.join(folder, "decisions.md"), subHeading);
+  const log = readDecisionLog(folder);
+  check("decision log: a `###` sub-heading inside the approval entry keeps it ONE entry — the build gate, --handoff and the report all read the plan as approved",
+    () => planApprovalLine(subHeading, V) === `Plan version: \`${V}\`` && approvedPlanVersions(subHeading).join() === V
+      && parseDecisionLog(subHeading).approved && log.approved && questionsAfterApproval(log).approved
+      && log.records.find((r) => r.id === "D2")?.afterApproval === true,
+    () => ({ gate: planApprovalLine(subHeading, V), log: parseDecisionLog(subHeading) }));
+  check("decision log: the sub-heading's lines are part of the decision's text the task card carries",
+    () => /### Details\n- Plan version/.test(readDecisionTexts(folder).get("D1") || ""), () => readDecisionTexts(folder).get("D1"));
+  const split = `## Decisions\n### D1 — Approval\n- Approved by: user\n### D2 — Version\n- Plan version: ${V}\n`;
+  check("decision log: `### D<N>` headings under one `## ` are separate entries — an `Approved by:` in one and a `Plan version:` in the next approve nothing, in every reader",
+    () => planApprovalLine(split, V) === null && approvedPlanVersions(split).length === 0 && !parseDecisionLog(split).approved,
+    () => parseDecisionLog(split));
+  const deeperDecision = `## D1 — Plan approved\n- Approved by: user\n#### D2 — Detail\n- Plan version: ${V}\n`;
+  check("decision log: a deeper heading that IS a `D<N>` still opens its own entry",
+    () => planApprovalLine(deeperDecision, V) === null && parseDecisionLog(deeperDecision).records.map((r) => r.id).join() === "D1,D2");
+  fs.rmSync(folder, { recursive: true, force: true });
+}
+
+console.log("\n===== a decisions record that exists but cannot be read is reported, never read as absent =====");
+{
+  const parent = fs.mkdtempSync(path.join(os.tmpdir(), "unreadable-records-"));
+  const own = path.join(parent, "own");
+  fs.mkdirSync(own);
+  check("readDecisions / readDecisionTexts: no decisions.md and no plan.md read as nothing recorded",
+    () => readDecisions(own).size === 0 && readDecisionTexts(own).size === 0);
+  fs.mkdirSync(path.join(own, "decisions.md"));
+  const thrown = (fn) => { try { fn(); return ""; } catch (e) { return e.message; } };
+  const decisionsPath = path.join(own, "decisions.md");
+  check("readDecisions / readDecisionTexts: a decisions.md that cannot be read is thrown with its path",
+    () => thrown(() => readDecisions(own)).includes(decisionsPath) && thrown(() => readDecisionTexts(own)).includes(decisionsPath),
+    () => [thrown(() => readDecisions(own)), thrown(() => readDecisionTexts(own))]);
+  fs.rmSync(decisionsPath, { recursive: true, force: true });
+  fs.mkdirSync(path.join(parent, "earlier"));
+  check("readEarlierRuns: a sibling folder with no decisions.md and no built.json decided nothing",
+    () => readEarlierRuns(own).length === 0);
+  const builtPath = path.join(parent, "earlier", "built.json");
+  fs.writeFileSync(builtPath, "{ not json");
+  check("readEarlierRuns: a sibling's corrupt built.json is thrown with its path",
+    () => thrown(() => readEarlierRuns(own)).includes(builtPath), () => thrown(() => readEarlierRuns(own)));
+  fs.rmSync(builtPath);
+  fs.mkdirSync(path.join(parent, "earlier", "decisions.md"));
+  check("readEarlierRuns: a sibling's unreadable decisions.md is thrown with its path",
+    () => thrown(() => readEarlierRuns(own)).includes(path.join(parent, "earlier", "decisions.md")), () => thrown(() => readEarlierRuns(own)));
+  fs.rmSync(parent, { recursive: true, force: true });
 }
 
 console.log("\n===== the hand-off readers: planApprovalLine / worklogRoute =====");

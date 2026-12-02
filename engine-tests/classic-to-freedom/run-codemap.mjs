@@ -7,13 +7,13 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { analyzePageCode, renderCodeMap, findingCount, findingPhrases, codeMapRoot, runModuleFindings, readModuleDir }
+import { analyzePageCode, renderCodeMap, findingCount, findingPhrases, codeMapRoot, runModuleFindings, readModuleDir, pageSentRequests }
   from "../../skills/classic-to-freedom-migration/engine/codemap.mjs";
 import { QUALITY_RULES, DEFAULT_QUALITY_THRESHOLDS } from "../../skills/classic-to-freedom-migration/engine/quality.mjs";
 
 const LIMIT = DEFAULT_QUALITY_THRESHOLDS.maxFunctionLines;
 const ofRule = (a, rule) => a.findings.filter((f) => f.rule === rule);
-import { renderVerify, esc } from "../../skills/classic-to-freedom-migration/engine/designspec.mjs";
+import { renderVerify, esc, requestsSentElsewhere as requestsSentElsewhereOf } from "../../skills/classic-to-freedom-migration/engine/designspec.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const CLI = path.resolve(here, "../../skills/classic-to-freedom-migration/engine/codemap.mjs");
@@ -89,6 +89,22 @@ check("without a viewConfig nobody knows what the buttons send: the unsent check
     && renderCodeMap(a, "P").includes("Requests sent from the view were not checked"); });
 check("a platform request is never reported as unsent", () => !unsent.some((f) => f.request.startsWith("crt.")));
 check("an empty body has no handlers and no findings", () => { const a = analyzePageCode("", []); return a.handlers.length === 0 && findingCount(a) === 0; });
+
+console.log("— requests sent from another page");
+{
+  const declares = (request) => `[{ request: "${request}", handler: async (request, next) => { await save(); return next?.handle(request); } }]`;
+  const sends = (request) => `[{ request: "usr.Open", handler: async (request, next) => { await request.$context.executeRequest({ type: "${request}" }); return next?.handle(request); } }]`;
+  const payload = { pages: { a: { handlers: declares("usr.A"), viewConfig: [] }, b: { handlers: declares("usr.B"), viewConfig: [] },
+    c: { handlers: `[${declares("usr.Both").slice(1, -1)}]`, viewConfig: [] }, d: { handlers: `[${declares("usr.Both").slice(1, -1)}]`, viewConfig: [] } } };
+  const unsentOn = (key) => unsentOf(analyzePageCode(payload.pages[key].handlers, [], requestsSentElsewhereOf(payload, key)));
+  check("two pages that each DECLARE a request nobody sends both report it: a page's own declaration is not a send",
+    () => unsentOn("c") === "usr.Both" && unsentOn("d") === "usr.Both" && unsentOn("a") === "usr.A", () => [unsentOn("c"), unsentOn("d")]);
+  const withSender = { pages: { ...payload.pages, mini: { handlers: sends("usr.A"), viewConfig: [] } } };
+  check("a request another page's handler sends is still credited",
+    () => unsentOf(analyzePageCode(withSender.pages.a.handlers, [], requestsSentElsewhereOf(withSender, "a"))) === "");
+  check("a request another page's view sends is still credited",
+    () => pageSentRequests("", [{ clicked: { request: "usr.B" } }]).has("usr.B") && !pageSentRequests(declares("usr.B"), []).has("usr.B"));
+}
 
 console.log("— input that cannot be read");
 check("a body that does not parse gives an error, not a throw", () => /does not parse/.test(analyzePageCode("[ { request: ").error || ""));

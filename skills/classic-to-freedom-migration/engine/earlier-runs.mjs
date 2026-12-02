@@ -24,14 +24,20 @@ const ENTRY_FIELDS = ["asked", "quote"];
 
 // The migration folders beside `migrationDir`, in name order, each with what it decided:
 // `{ name, decisions: [{ id, title, decision, text }], captions: Map<lower-cased caption, Set<page>> }`. A folder with neither a
-// readable `decisions.md` nor a readable `built.json` is left out: it decided nothing this run can see.
+// `decisions.md` nor a `built.json` is left out: it decided nothing this run can see. A file that exists but cannot be
+// read or parsed is thrown with its path: a locked or corrupt record must not pass for a folder that decided nothing.
+// `absent` when `file` does not exist; any other failure is thrown, naming the file.
+function absentOrThrow(e, file, absent) {
+  if (e?.code === "ENOENT") return absent;
+  throw new Error(`cannot read ${file}: ${e?.message || e}`, { cause: e });
+}
 export function readEarlierRuns(migrationDir) {
   if (!migrationDir) return [];
   const own = path.resolve(migrationDir);
   const parent = path.dirname(own);
   let names;
   try { names = fs.readdirSync(parent, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).sort(); }
-  catch { return []; }
+  catch (e) { return absentOrThrow(e, parent, []); }
   return names.filter((name) => path.join(parent, name) !== own)
     .map((name) => ({ name, decisions: decisionEntries(path.join(parent, name)), captions: builtCaptions(path.join(parent, name)) }))
     .filter((run) => run.decisions.length || run.captions.size);
@@ -39,7 +45,7 @@ export function readEarlierRuns(migrationDir) {
 
 function decisionEntries(dir) {
   let log;
-  try { log = readDecisionLog(dir); } catch { return []; }
+  try { log = readDecisionLog(dir); } catch (e) { return absentOrThrow(e, path.join(dir, "decisions.md"), []); }
   return log.records.map((r) => ({ id: r.id, title: r.title, decision: r.decision || "", text: [r.title, r.decision || "", ...ENTRY_FIELDS.map((f) => r.fields[f] || "")].join("\n") }));
 }
 
@@ -48,8 +54,9 @@ function decisionEntries(dir) {
 function builtCaptions(dir) {
   const out = new Map();
   let built;
-  try { built = JSON.parse(fs.readFileSync(path.join(dir, "built.json"), "utf8").replace(/^\uFEFF/, "")); }
-  catch { return out; }
+  const file = path.join(dir, "built.json");
+  try { built = JSON.parse(fs.readFileSync(file, "utf8").replace(/^\uFEFF/, "")); }
+  catch (e) { return absentOrThrow(e, file, out); }
   const pages = built?.pages && typeof built.pages === "object" ? built.pages : {};
   for (const [key, entry] of Object.entries(pages)) {
     const page = typeof entry?.schemaName === "string" && entry.schemaName ? entry.schemaName : key;

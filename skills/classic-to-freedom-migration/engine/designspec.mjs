@@ -17,7 +17,7 @@
 // enters the Markdown — this alone kills all line-based injection (headings/quotes/fences/new table rows),
 // since an injected char cannot start a new line. Safe for engine-authored text too (single-line).
 import { RECONCILE_MODE_CLASSIC } from "./reconcile-modes.mjs";
-import { analyzePageCode, findingCount, findingPhrases, viewRequests } from "./codemap.mjs"; // the `Page code` row measures what the writer's code map shows
+import { analyzePageCode, findingCount, findingPhrases, pageSentRequests } from "./codemap.mjs"; // the `Page code` row measures what the writer's code map shows
 import { resourceKey, HEADER_TOP_REGION } from "./engine.mjs"; // canonical resource-key normalization + the shared "Header / top" region sentinel
 import { featureVerifyType, featureVerifyExtraTypes, analogsOf, knownCardActions, cardActionSignals,
   // the guidance item that OWNS the canonical settings for Feed / Attachments, the companion artifact an
@@ -6213,13 +6213,13 @@ function handlerOpenText(vk, code) {
     ? ` A handler defines \`${esc(vk.method)}\` but nothing calls it: a definition is not a port.` : "";
   return `no handler recognised for \`${esc(vk.method)}\`${parentNote}${trigNote}.${definedOnly} Record the port as \`Ported as (row N): <symbol>\` — the request the page sends, or the page function or \`Module.function\` a handler calls; a port that is not code (a declarative rule) is confirmed on the stand with a \`Check on stand\` line`;
 }
-// What the OTHER built pages of the payload send: a quoted name in their handler source, or a request in their view.
-function requestsSentElsewhere(root, pageKey) {
+// What the OTHER built pages of the payload send (`pageSentRequests`): a name their handlers send, or a request in
+// their view; never their own `request:` declarations.
+export function requestsSentElsewhere(root, pageKey) {
   const out = new Set();
   for (const [key, e] of Object.entries(root?.pages || {})) {
     if (key === pageKey || !e || typeof e !== "object") continue;
-    for (const m of String(typeof e.handlers === "string" ? e.handlers : "").matchAll(/["'`]([\w.$-]+)["'`]/g)) out.add(m[1]);
-    for (const r of viewRequests(e.viewConfig)) out.add(r);
+    for (const r of pageSentRequests(typeof e.handlers === "string" ? e.handlers : "", e.viewConfig)) out.add(r);
   }
   return out;
 }

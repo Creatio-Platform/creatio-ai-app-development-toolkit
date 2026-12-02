@@ -507,7 +507,7 @@ new session, here, or `/compact`.
 
 ### 8. Validate
 
-Validate narrowest-reliable-first, then broaden: page schema validation → package build → unit tests for helper logic → **render the built page in the browser** (schema validation + a save `success` do NOT catch runtime/render failures) → E2E for user-visible flows. Do this per page before anything depends on it, not just at the end.
+Validate narrowest-reliable-first, then broaden: page schema validation → package build → unit tests for helper logic → **render the built page in the browser** (schema validation + a save `success` do NOT catch runtime/render failures; after a `Browser: none` answer, none: 7.0b) → E2E for user-visible flows. Do this per page, before anything depends on it.
 
 **How to do the browser check: `./references/freedom-ui-browser-check.md`.** Read it BEFORE opening a page, not after it misbehaves. Console first, error boundary second, component census last — and **one `Request timed out` from a tab that was answering is the diagnosis, not a reason to retry**: `execute_javascript` runs on the page's main thread, so a blocked page can never answer anything, including `document.title`. A measured run spent 8 of its 18.6 browser minutes re-probing a frozen tab.
 

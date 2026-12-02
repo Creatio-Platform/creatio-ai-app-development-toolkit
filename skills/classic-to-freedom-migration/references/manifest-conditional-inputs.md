@@ -65,8 +65,9 @@ than an empty one — a packaged dashboard reads as stand-only. Worked example:
 dashboard carries its own read rights. Read them from the object that holds `SysDashboard`'s record
 rights (find it with `find-entity-schema`), as a user who sees all, and record who may read the
 dashboard in the item's `rights`, in the user's terms (`"rights": "Finance managers only"`); `true`
-when the rights limit it but you cannot name the audience. Leave `rights` out when every user who
-can open the section reads the dashboard. For every moved dashboard with `rights`, the engine asks
+when the rights limit it but you cannot name the audience; `false` when every user who can open the
+section reads the dashboard. Write `rights` on every item, as for the dashboards shown inside a page
+below. For every moved dashboard whose `rights` limit it, the engine asks
 the plan question `dashboard-rights:<id>` (kind `access-rights`): a Freedom dashboard is shown to
 everyone who opens its page, so keeping or dropping the Classic audience is the user's answer —
 never an orchestrator decision (`--plan` refuses one that decides rights on its own).

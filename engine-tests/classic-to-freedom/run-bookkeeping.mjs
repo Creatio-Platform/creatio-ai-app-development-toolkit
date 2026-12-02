@@ -408,6 +408,12 @@ console.log("\n===== E12, E13a: the report title and the progress counters =====
   check("a process page's report is titled by the page, as its plan is — not by the entity its first detail lists",
     () => title(asProcessPage) === "# Migration result — ReviewOrderPage (process page)", () => title(asProcessPage));
   check("a section's report is still titled by its entity", () => title(RUN) === "# Migration result — M", () => title(RUN));
+  const decisionsPath = path.join(base, "decisions.md");
+  fs.mkdirSync(decisionsPath);
+  const unreadable = renderFinalReport({ result: RUN, verifyRes: null, set: { tasks: [], planVersion: RUN.planVersion }, dir }).markdown;
+  check("a decisions.md that exists but cannot be read does not stop the report: a ⚠ line names it",
+    () => unreadable.split("\n").some((l) => l.startsWith("> ⚠ cannot read") && l.includes("decisions.md")), () => unreadable.slice(0, 600));
+  fs.rmSync(decisionsPath, { recursive: true, force: true });
   const repair = { id: "r1", order: Number.MAX_SAFE_INTEGER - 1, step: 3, status: "in-progress", group: "Repair round 1 — other",
     pageKey: "main", weight: 1, rows: [] };
   const built = (id, order) => ({ id, order, step: order, status: "done", group: "Page build", pageKey: "main", weight: 1, rows: [] });
