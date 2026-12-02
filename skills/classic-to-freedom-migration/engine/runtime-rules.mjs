@@ -9,7 +9,8 @@
 //   `$context.<Attr> = …` write that starts the change handler of `<Attr>` when that handler saves. One pick of the
 //   user then saves the record without a click.
 // - `undocumented-platform-api`: a `crt.*Request`, an `sdk.*` member or a method of an SDK object outside the
-//   documented surface (`registry/platform-surface.json`, the one list of it).
+//   documented surface (`registry/platform-surface.json`, generated from the CDN request registry and the clio-knowledge
+//   guides by `scripts/build-platform-surface.mjs`).
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -24,11 +25,12 @@ export const RUNTIME_RULES = Object.freeze({
 
 const SURFACE_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), "registry", "platform-surface.json");
 let surfaceCache = null;
-// The documented surface: request types, `sdk` members and the methods of each SDK class, as Sets.
+// The documented surface: request types, `sdk` members and the methods of each SDK class, as Sets, with the `meta` of
+// the generated file (`scripts/build-platform-surface.mjs`).
 export function platformSurface() {
   if (!surfaceCache) {
     const raw = JSON.parse(fs.readFileSync(SURFACE_PATH, "utf8"));
-    surfaceCache = { requests: new Set(raw.requests), sdkMembers: new Set(raw.sdkMembers),
+    surfaceCache = { meta: raw.meta || null, requests: new Set(raw.requests), sdkMembers: new Set(raw.sdkMembers),
       classMethods: new Map(Object.entries(raw.sdkClassMethods || {}).map(([c, ms]) => [c, new Set(ms)])) };
   }
   return surfaceCache;
