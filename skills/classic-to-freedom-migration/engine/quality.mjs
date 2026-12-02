@@ -118,7 +118,14 @@ const SECTIONS = ["handlers", "validators", "converters"];
 // A plan code: a decision id (`D8`, never part of a dotted name such as `D3.js`), an AC number (`AC-16`), a
 // scope-qualified or named card id (`shared/C04`, `card C04`), a card path (`card PIS/`), or a bare card id (`C04`,
 // the `bare` group). A bare card id alone reads like ordinary text (`C99`), so it counts only beside another code.
-const PLAN_CODE = /(?<![.\w])D\d+(?!\.?\w)|\bAC-\d+\b|\b[\w-]+\/C\d{2,}\b|\bcard C\d{2,}\b|\bcard [\w-]+\/|(?<bare>(?<![./\w])C\d{2,}(?!\.?\w))/g;
+const PLAN_CODE = new RegExp([
+  /(?<![.\w])D\d+(?!\.?\w)/.source,
+  /\bAC-\d+\b/.source,
+  /\b[\w-]+\/C\d{2,}\b/.source,
+  /\bcard C\d{2,}\b/.source,
+  /\bcard [\w-]+\//.source,
+  /(?<bare>(?<![./\w])C\d{2,}(?!\.?\w))/.source,
+].join("|"), "g");
 // The keys that make an object a page element (a list column, a field) rather than data: its `id` is a generated
 // local id, which only has to be unique on the page, not a record id.
 const ELEMENT_KEYS = new Set(["code", "path", "caption", "title", "width"]);

@@ -81,7 +81,7 @@ const x = 1;`))).findings
     () => commentCodes("// works with D3.js and C99"));
   check("quality: a decision id is a plan code, and a bare card id beside it is one too",
     () => /`D8`, `C04`/.test(commentCodes("// D8: see C04")[0] || "") && commentCodes("// shared/C04 locks it").length === 1
-      && /^1 plan code/.test(commentCodes("// built for card C04")[0] || "")
+      && (commentCodes("// built for card C04")[0] || "").startsWith("1 plan code")
       && commentCodes("// D8.").length === 1 && commentCodes("// AC-2 holds").length === 1,
     () => [commentCodes("// D8: see C04"), commentCodes("// D8.")]);
 

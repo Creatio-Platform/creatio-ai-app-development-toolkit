@@ -19,7 +19,10 @@ const INCORRECT = /^\s*\/\/\s*Incorrect\b/;
 export function correctExamples(markdown) {
   const out = [];
   let lang = null, cur = null;
-  const close = () => { if (cur) out.push({ line: cur.line, code: cur.lines.join("\n") }); cur = null; };
+  const close = () => {
+    if (cur) out.push({ line: cur.line, code: cur.lines.join("\n") });
+    cur = null;
+  };
   markdown.split(/\r?\n/).forEach((text, i) => {
     const fence = FENCE.exec(text);
     if (fence) {
