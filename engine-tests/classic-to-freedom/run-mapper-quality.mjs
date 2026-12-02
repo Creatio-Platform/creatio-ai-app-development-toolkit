@@ -1078,7 +1078,7 @@ function spare() { return 1; }`, "{ CLOSED, spare }") });
     const sameName = [...sameNameRun.modules.values()].flatMap((r) => r.findings).filter((f) => /`lock`/.test(f.text));
     check("shared export: a nested function the copy check reports does not hide another function of the same name in the module",
       () => sameName.some((f) => f.rule === R.duplicateAcrossModules)
-        && sameName.filter((f) => f.rule === R.sharedExportReimplemented && /^`lock` of `UsrP_PageModule`/.test(f.text)).length === 1,
+        && sameName.filter((f) => f.rule === R.sharedExportReimplemented && f.text.startsWith("`lock` of `UsrP_PageModule`")).length === 1,
       () => sameName);
     check("shared export: a function the copy check already reports — on either side of the pair — is not reported again as doing what the export does",
       () => copiedFindings.some((f) => f.rule === R.duplicateAcrossModules) && !copiedFindings.some((f) => f.rule === R.sharedExportReimplemented),
@@ -1165,7 +1165,10 @@ function spare() { return 1; }`, "{ CLOSED, spare }") });
       () => stepSet(notes).size >= 9 && [...stepSet(notes)].every((t) => stepSet(tags).has(t)) && vocabulary.length === 0,
       () => [stepSet(notes).size, vocabulary]);
     // The same calls in another order are other code; the same request with its keys in another order is the same.
-    const calls = (name, order) => `function ${name}(x) { ${order.map((c) => `x.${c}();`).join(" ")} }`;
+    const calls = (name, order) => {
+      const body = order.map((c) => "x." + c + "();").join(" ");
+      return `function ${name}(x) { ${body} }`;
+    };
     const steps9 = ["open", "lock", "read", "check", "write", "save", "close", "notify", "unlock"];
     const sameOrder = blocksIn(calls("first", steps9), calls("second", steps9));
     const reversedCalls = blocksIn(calls("first", steps9), calls("second", [...steps9].reverse()));
