@@ -306,8 +306,9 @@ function methodBodies(code) {
 function coveredRanges(code, guard, methods) {
   const ranges = [guard];
   const seen = new Set();
-  for (let i = 0; i < ranges.length; i += 1) {
-    for (const m of code.slice(ranges[i].start, ranges[i].end).matchAll(/\b([A-Za-z_]\w*)\s*\(/g)) {
+  // An array iterator reads the length on every step, so the bodies pushed below are walked in turn.
+  for (const range of ranges) {
+    for (const m of code.slice(range.start, range.end).matchAll(/\b([A-Za-z_]\w*)\s*\(/g)) {
       const body = methods.get(m[1]);
       if (body && !seen.has(m[1])) { seen.add(m[1]); ranges.push(body); }
     }
