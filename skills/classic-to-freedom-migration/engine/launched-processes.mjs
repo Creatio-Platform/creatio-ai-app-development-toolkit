@@ -21,10 +21,14 @@ const KEEP_TEXT = "kept Classic — the user's decision";
 const DECIDE_TEXT = "decide with the user: migrate it with the process-page profile, or keep it Classic";
 
 // `manifest.launchedProcesses` — what the discovery step recorded:
-//   { resolved: true, evidence?, processes: [{ name, caption?, boundary?,
+//   { resolved: true, evidence?: "<why>" | { "<start>": "<why>" }, processes: [{ name, caption?, boundary?, startedFrom?,
 //       userTasks?: [{ element, page, ui: "classic" | "freedom", decision?: "migrate" | "keep-classic" }] }] }
 // `userTasks: []` records a process with no user-task page; `boundary` records why its pages are out of this
 // migration's scope. An entry with neither is not followed yet.
+// A start that names its process at runtime is accounted for on its own, by the start it comes from (`page <Name>`,
+// `section`): a process the code does not name, recorded with `startedFrom: "<start>"` (or a list of them), or a reason
+// in `evidence` keyed by that start. A process without `startedFrom`, or a plain-text `evidence`, accounts for a runtime
+// start only when the run has exactly one, so naming one start's process never closes another.
 function userTaskOf(t) {
   return {
     element: isStr(t.element) ? t.element : null,
@@ -37,11 +41,18 @@ const isEntry = (p) => p && typeof p === "object" && isStr(p.name);
 const processOf = (p) => ({
   name: p.name,
   boundary: isStr(p.boundary) ? p.boundary : null,
+  startedFrom: [p.startedFrom].flat().filter(isStr),
   userTasks: Array.isArray(p.userTasks) ? p.userTasks.filter((t) => t && typeof t === "object").map(userTaskOf) : null,
 });
+// `evidence` as `{ text, byStart }`: plain text for the run, or a reason per start.
+function evidenceOf(raw) {
+  if (isStr(raw)) return { text: raw, byStart: {} };
+  const byStart = Object.fromEntries(Object.entries(plainObject(raw)).filter(([, why]) => isStr(why)));
+  return Object.keys(byStart).length ? { text: null, byStart } : null;
+}
 function recordedProcessesOf(manifest) {
   const rec = plainObject(manifest?.launchedProcesses);
-  return { resolved: rec.resolved === true, evidence: isStr(rec.evidence) ? rec.evidence : null,
+  return { resolved: rec.resolved === true, evidence: evidenceOf(rec.evidence),
     processes: (Array.isArray(rec.processes) ? rec.processes : []).filter(isEntry).map(processOf) };
 }
 
@@ -60,18 +71,27 @@ function launchedOf(sources) {
 
 const unresolvedIssue = (names) => `launchedProcesses.resolved not recorded — the code starts ${names.length ? names.join(", ") : "a business process it names at runtime"}; read each process with \`describe-business-process\`, record its user-task pages in manifest.launchedProcesses with resolved: true`;
 const unfollowedIssue = (name, from) => `launchedProcesses names no entry for ${name}, which the ${from.join(" and ")} starts — record its user-task pages or a boundary`;
-const runtimeIssue = (from) => `the ${from.join(" and ")} starts a business process it names at runtime — record that process in launchedProcesses.processes, or say in launchedProcesses.evidence why no process can be named`;
+const runtimeIssue = (from) => `the ${from.join(" and ")} starts a business process it names at runtime — record that process in launchedProcesses.processes with startedFrom: ${from.map((f) => JSON.stringify(f)).join(" / ")}, or say in launchedProcesses.evidence, keyed by that start, why no process can be named`;
 function followIssues(p) {
   if (p.boundary) return [];
   if (!p.userTasks) return [`launchedProcesses entry ${JSON.stringify(p.name)} records neither its user-task pages nor a boundary — read it with \`describe-business-process\` and record its Pre-configured page steps (\`userTasks\`, an empty list when it has none), or a \`boundary\` saying why its pages are out of scope`];
   return p.userTasks.filter((t) => !t.page || !t.ui)
     .map((t) => `launchedProcesses entry ${JSON.stringify(p.name)}: a user task ${JSON.stringify(t.element || "?")} names no ${t.page ? "`ui` (classic | freedom)" : "page"}`);
 }
+// The runtime starts no recorded process or reason accounts for: each is matched by its own start, and an entry that
+// names no start counts only when there is a single runtime start to match.
+function openRuntimeStarts(unnamedFrom, recorded, extra) {
+  const single = unnamedFrom.length === 1;
+  const ev = recorded.evidence;
+  return unnamedFrom.filter((from) => !extra.some((p) => (p.startedFrom.length ? p.startedFrom.includes(from) : single))
+    && !(ev?.byStart[from] || (ev?.text && single)));
+}
 function issuesOf(launched, unnamedFrom, recorded, extra) {
   if (!recorded.resolved) return [unresolvedIssue([...launched.keys()])];
   const names = new Set(recorded.processes.map((p) => p.name));
   const missing = [...launched].filter(([name]) => !names.has(name)).map(([name, from]) => unfollowedIssue(name, from));
-  const unnamed = unnamedFrom.length && !extra.length && !recorded.evidence ? [runtimeIssue(unnamedFrom)] : [];
+  const open = openRuntimeStarts(unnamedFrom, recorded, extra);
+  const unnamed = open.length ? [runtimeIssue(open)] : [];
   return [...missing, ...unnamed, ...recorded.processes.flatMap(followIssues)];
 }
 
@@ -120,7 +140,8 @@ export function launchedProcessesPlanLines(info, esc) {
   if (!info) return [];
   const started = info.processes.filter((p) => p.from.length)
     .map((p) => `${code(esc(p.name))} (from the ${p.from.map(esc).join(" and ")})`).join(", ");
-  const evidenceNote = info.evidence ? ` (${esc(info.evidence)})` : "";
+  const reasons = info.evidence ? [info.evidence.text, ...Object.entries(info.evidence.byStart).map(([from, why]) => `${from}: ${why}`)] : [];
+  const evidenceNote = reasons.some(Boolean) ? ` (${reasons.filter(Boolean).map(esc).join("; ")})` : "";
   const runtime = info.unnamedFrom.length ? `The ${info.unnamedFrom.map(esc).join(" and ")} also starts a process it names at runtime${evidenceNote}. ` : "";
   return ["### Processes this page starts",
     `The page code starts ${started || "a business process"}. ${runtime}A process's user-task pages are not in this page's chain: each Classic one is a decision — migrate it with the process-page profile, or keep it Classic.`,

@@ -296,10 +296,12 @@ const RULE_ATTRIBUTE_KEY = /^[^#\s]+#business-rule:[^\s#]+$/;
 // list (`--verify` flags every other rule it reads on the object), `mixed-navigation:<Entity>` for keeping the
 // object's Classic edit card while its related list opens the rebuilt page.
 const OBJECT_WIDE_APPROVAL = /^(?:entity-rule:[A-Za-z_]\w*\.[A-Za-z_]\w*|mixed-navigation:[A-Za-z_]\w*)$/;
-// A WRITE TO SOMETHING THE RUN DID NOT CREATE (`Approves: write:<kind>:<Name>`): a schema, a section-registration row or
-// a data binding the customer's own pages use. It stands only on the user's own answer naming that kind and that name,
-// so an answer about something else, or one refusing the write, approves no write.
-const WRITE_APPROVAL = /^write:(?:schema|section|binding):\S(?:.*\S)?$/i;
+// A WRITE TO SOMETHING THE RUN DID NOT CREATE (`Approves: write:<kind>:<Name>@<Package>:<operation>`): a schema, a
+// section-registration row or a data binding the customer's own pages use. It stands only on the user's own answer
+// naming that kind, that name, the package it lives in and the operation (add, change, replace or remove), so an
+// answer about something else, about the same name in another package, about another operation, or one refusing the
+// write, approves no write.
+const WRITE_APPROVAL = /^write:(?:schema|section|binding):[^@\s][^@]*@[^@:\s]+:(?:add|change|replace|remove)$/i;
 const APPROVES_ADDRESS = { test: (k) => OBJECT_WIDE_APPROVAL.test(k) || WRITE_APPROVAL.test(k) };
 // One spelling of a write address for comparing: ticks dropped, spaces collapsed, lower case.
 export const writeAddressKey = (s) => String(s || "").replaceAll("`", "").replaceAll(/\s+/g, " ").trim().toLowerCase();
@@ -311,7 +313,7 @@ const ANSWER_LINES = [
     shape: "a business-rule attribute (`<pageKey>#business-rule:<Attribute>`)" },
   { field: "approves", label: "Approves:", acts: "approves an object-wide change", re: APPROVES_ADDRESS,
     shape: "an object-wide change (`entity-rule:<Entity>.<Attribute>` or `mixed-navigation:<Entity>`) or a write the run"
-      + " did not create (`write:schema:<Name>`, `write:section:<Name>`, `write:binding:<Name>`)" },
+      + " did not create (`write:<schema|section|binding>:<Name>@<Package>:<add|change|replace|remove>`)" },
 ];
 // The well-formed addresses of one line across the user's own answers, as `[{ key, decision }]`, in file order.
 function userAnswerKeys(records, field, re) {

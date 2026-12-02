@@ -8,7 +8,9 @@
 // create and `(new, <package>)` for one it did; an `import` line names its mode in parentheses; an `add-on` line names
 // the add-on and its object (`RelatedPage <Entity> → <Page>`, `entity rules <Entity>`).
 // A `schema`, `section` or `binding` line about something the run did not create stands only when the decision it cites
-// is the user's own answer approving that write: `- Approves: write:<kind>:<name>` in decisions.md.
+// is the user's own answer approving that write — its kind, name, package and operation:
+// `- Approves: write:<kind>:<name>@<package>:<operation>` in decisions.md. The operation is the first word of the change
+// (`added …` → `add`, `replaced …` → `replace`), so the line opens its description with it.
 // A change made without its line is not listed: the section says so rather than reading "nothing changed".
 import { esc } from "./designspec.mjs";
 import { notesMarker, notesMarkers, worklogFieldValues } from "./tasks.mjs";
@@ -105,12 +107,27 @@ export function addOnTarget(c) {
   return entity ? { kind: ADD_ON_ENTITY_RULES, entity } : null;
 }
 
-// The `Approves:` address of an owned-kind line: `write:<kind>:<name>`, the name being the words before the line's
-// first parenthesised group (or before its description when it has none).
+// The operation a change's description opens with, by its verb; null when the first word is none of them.
+const OPERATION_VERBS = new Map(Object.entries({
+  add: ["add", "added", "adds", "insert", "inserted", "append", "appended"],
+  change: ["change", "changed", "update", "updated", "edit", "edited", "modify", "modified", "rename", "renamed", "set"],
+  replace: ["replace", "replaced", "rewrite", "rewrote", "rewritten", "overwrite", "overwrote", "overwritten"],
+  remove: ["remove", "removed", "delete", "deleted", "drop", "dropped"],
+}).flatMap(([op, verbs]) => verbs.map((v) => [v, op])));
+function operationOf(c) {
+  const at = c.what.indexOf(" — ");
+  const first = at < 0 ? "" : c.what.slice(at + 3).trim().split(/\s+/)[0].toLowerCase();
+  return OPERATION_VERBS.get(first.replaceAll(/[^a-z]/g, "")) || null;
+}
+// The `Approves:` address of an owned-kind line: `write:<kind>:<name>@<package>:<operation>`, the name being the words
+// before the line's first parenthesised group (or before its description when it has none). Null when the line records
+// no package or opens its change with no operation: such a write cannot be approved.
 export function writeAddressOf(c) {
   const open = c.what.indexOf("(");
-  const name = open < 0 ? c.what.split(" — ")[0] : c.what.slice(0, open);
-  return `write:${c.kind}:${name.replaceAll("`", "").replaceAll(/\s+/g, " ").trim()}`;
+  const name = (open < 0 ? c.what.split(" — ")[0] : c.what.slice(0, open)).replaceAll("`", "").replaceAll(/\s+/g, " ").trim();
+  const { pkg } = targetMark(c);
+  const op = operationOf(c);
+  return pkg && op ? `write:${c.kind}:${name}@${pkg.replaceAll("`", "").trim()}:${op}` : null;
 }
 
 // Every recorded change: the worklog's lines first, then each task's notes in task order. `recordedRefs(slot)`
@@ -126,12 +143,21 @@ export function readStandChanges(tasks, worklog = "", recordedRefs = () => []) {
 }
 // The user's own answers a change cites.
 export const userRefs = (c) => c.refs.filter((d) => d.user);
-// The user's answers a change cites that approve this very write (`Approves: write:<kind>:<name>`): an answer about
-// something else, or one refusing the write, approves nothing.
+// The user's answers a change cites that approve this very write — its kind, name, package and operation: an answer
+// about something else, the same name in another package, another operation, or one refusing the write, approves nothing.
 const approvingRefs = (c) => {
-  const key = writeAddressKey(writeAddressOf(c));
+  const address = writeAddressOf(c);
+  if (!address) return [];
+  const key = writeAddressKey(address);
   return userRefs(c).filter((d) => d.approves?.has(key));
 };
+// Why a write the user's cited answers do not approve stays open.
+function unapprovedCell(c) {
+  if (!userRefs(c).length) return "⛔ no decision of the user's";
+  const address = writeAddressOf(c);
+  if (address) return `⛔ no answer of the user's approves \`${cell(address)}\``;
+  return targetMark(c).pkg ? "⛔ the change does not open with its operation (add, change, replace or remove)" : "⛔ the package is not recorded";
+}
 // The writes to something the run did not create that cite no answer of the user's approving them.
 const undecidedExisting = (changes) => changes.filter((c) => isExistingTarget(c) && !approvingRefs(c).length);
 
@@ -146,7 +172,7 @@ export function standChangeReasons(changes) {
 const decisionCell = (c) => {
   const cited = c.refs.map((d) => `**${cell(d.ref)}** — ${cell(d.title)}${d.user ? "" : " (not the user's answer)"}`);
   if (isExistingTarget(c) && !approvingRefs(c).length) {
-    cited.push(userRefs(c).length ? `⛔ no answer of the user's approves \`${cell(writeAddressOf(c))}\`` : "⛔ no decision of the user's");
+    cited.push(unapprovedCell(c));
   }
   return cited.length ? cited.join("<br>") : "no decision";
 };
@@ -178,7 +204,7 @@ export function standChangesSection(changes, { unread = null } = {}) {
   L.push("", counts.join(" · ") + ".");
   if (blocked) L.push("", `**${plural(blocked, "write")} to an existing schema, section record or binding the run did not create, without the user's recorded decision** — a page`
     + " or process of the customer's that uses it changes too. Ask the user and record their answer with an `Approves:` line"
-    + " naming the write (`write:schema:<Name>`), or undo the write.");
+    + " naming the write, its package and its operation (`write:schema:<Name>@<Package>:add`), or undo the write.");
   L.push("", "| # | Kind | Change | Recorded in | Decision |", "| --- | --- | --- | --- | --- |");
   sorted.forEach((c, i) => L.push(`| ${i + 1} | ${KINDS.get(c.kind).label} | ${changeCell(c)} | ${c.where} | ${decisionCell(c)} |`));
   return L;

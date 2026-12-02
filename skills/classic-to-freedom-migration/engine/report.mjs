@@ -1132,7 +1132,11 @@ const ROW_REF = /\brow\s(\d+)\b/i;
 // tool), says what the lookup found, and names nothing but the lookup's targets — "`list-pages` package `Work` found no
 // Freedom counterpart". Every plain lowercase word in it is lookup vocabulary; names (backticked, Capitalized, in
 // parentheses) are the targets. A feature named in it ("`get-page` confirmed the Classic print button has no Freedom
-// counterpart") makes it no existence claim. The sentences after the claim are read as notes of their own.
+// counterpart") makes it no existence claim. Each name must be a page or a schema itself, or what the lookup was given:
+// the tool, a package (`package <Name>`), the tool's argument (a page tool's a page or a pattern), a name ending in
+// `Page`, `Section` or `Schema`, or one followed by the word page, schema, section, entity or object. A control or any
+// other part of a page (`PrintButton`) is a feature, backticked or not. The sentences after the claim are read as
+// notes of their own.
 const EXISTENCE_PREFIX = /^existence check\b[^:]*:\s*/i;
 const LEADING_LOOKUP = /^`?(?:get|list|find)-[a-z]+(?:-[a-z]+)*`?\s/;
 const LOOKUP_RESULT = /\b(?:found|returned|listed|lists|shows|showed)\b/;
@@ -1145,6 +1149,22 @@ const LOOKUP_WORDS = new Set(["the", "a", "an", "and", "or", "of", "in", "for", 
   "record", "records", "parent", "so", "nothing", "was", "were", "is", "it", "created", "duplicated", "twice", "again"]);
 const SENTENCE_END = /[.;!?](?:\s+|$)/;
 const lookupWordsOnly = (s) => (withoutNames(s).match(/[a-z][\w'-]*/gi) || []).every((w) => LOOKUP_WORDS.has(w.toLowerCase()));
+const CLAIM_NAME = /`([^`]*)`|\b([A-Z][\w*-]*)/g;
+const LOOKUP_TOOL = /^(?:get|list|find)-[a-z]+(?:-[a-z]+)*$/;
+const PAGE_OR_SCHEMA_NAME = /(?:Page|Section|Schema)$/;
+const NAMES_A_TARGET = /^\s+(?:page|pages|schema|schemas|section|sections|entity|object)\b/i;
+const AFTER_PACKAGE = /\bpackages?\s+$/i;
+const AFTER_TOOL = /`?((?:get|list|find)-[a-z]+(?:-[a-z]+)*)`?\s+$/;
+const MARK_WORDS = new Set(["classic", "freedom"]);
+// One name of the claim is a lookup target: see the rule above.
+function isLookupTarget(name, before, after) {
+  if (LOOKUP_TOOL.test(name) || MARK_WORDS.has(name.toLowerCase()) || AFTER_PACKAGE.test(before)) return true;
+  if (PAGE_OR_SCHEMA_NAME.test(name) || NAMES_A_TARGET.test(after)) return true;
+  const tool = AFTER_TOOL.exec(before)?.[1];
+  return !!tool && (!tool.includes("page") || name.includes("*"));
+}
+const namesOnlyTargets = (claim) => [...claim.matchAll(CLAIM_NAME)]
+  .every((m) => isLookupTarget(m[1] ?? m[2], claim.slice(0, m.index), claim.slice(m.index + m[0].length)));
 // The text of the entry left after its existence claim, or null when the entry is no existence check.
 function afterExistenceClaim(entry) {
   const body = entryBody(entry);
@@ -1152,7 +1172,7 @@ function afterExistenceClaim(entry) {
   const rest = body.replace(EXISTENCE_PREFIX, "");
   const end = SENTENCE_END.exec(rest);
   const claim = end ? rest.slice(0, end.index) : rest;
-  const isClaim = LEADING_LOOKUP.test(claim) && LOOKUP_RESULT.test(claim) && lookupWordsOnly(claim);
+  const isClaim = LEADING_LOOKUP.test(claim) && LOOKUP_RESULT.test(claim) && lookupWordsOnly(claim) && namesOnlyTargets(claim);
   if (!isClaim) return null;
   return end ? rest.slice(end.index + end[0].length) : "";
 }

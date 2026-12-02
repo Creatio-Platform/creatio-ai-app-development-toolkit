@@ -134,6 +134,23 @@ export function runLaunchedProcessesChecks({ check, runMigration, runMigrate, re
       return /names at runtime/.test(at({ resolved: true, processes: [] }).join())
         && at({ resolved: true, processes: [{ name: "MbOtherProcess", userTasks: [] }] }).length === 0
         && at({ resolved: true, evidence: "the process name comes from a system setting the user named", processes: [] }).length === 0; });
+  // Each runtime start is resolved on its own: a recorded process or reason names the start it accounts for
+  // (`startedFrom`, or an `evidence` keyed by the start), so accounting for one start leaves the others open.
+  const twoRuntime = [{ from: "page MbContractPage", launch: true, names: [] }, { from: "section", launch: true, names: [] }];
+  const runtimeIssuesOf = (rec) => info({ resolved: true, ...rec }, twoRuntime).issues.filter((i) => /names at runtime/.test(i));
+  const cardOnly = runtimeIssuesOf({ processes: [{ name: "MbCardFlow", userTasks: [], startedFrom: "page MbContractPage" }] });
+  const unattributed = runtimeIssuesOf({ processes: [{ name: "MbCardFlow", userTasks: [] }] });
+  const sharedReason = runtimeIssuesOf({ evidence: "named by a system setting", processes: [] });
+  const both = runtimeIssuesOf({ processes: [{ name: "MbCardFlow", userTasks: [], startedFrom: "page MbContractPage" }],
+    evidence: { section: "the section reads the name from the MbSectionFlow system setting" } });
+  check("started processes: with runtime starts on a card and on its section, the card's process accounts for the card only — the section's start stays a blocker",
+    () => cardOnly.length === 1 && /the section starts a business process it names at runtime/.test(cardOnly[0]) && !/MbContractPage/.test(cardOnly[0]),
+    () => cardOnly);
+  check("started processes: with two runtime starts, a process or a reason that names no start accounts for neither",
+    () => [unattributed, sharedReason].every((x) => x.length === 1 && /page MbContractPage and section/.test(x[0])),
+    () => ({ unattributed, sharedReason }));
+  check("started processes: both runtime starts clear once each is accounted for — a process from the card, a reason for the section",
+    () => both.length === 0, () => both);
   // Each launch call is read on its own: a call whose arguments name the process is a known start, and a call that
   // takes the name from a value is a start named at runtime, even on a page whose other call names its process.
   const BOTH = CONTRACT.replace('ProcessModuleUtilities.executeProcess({',
