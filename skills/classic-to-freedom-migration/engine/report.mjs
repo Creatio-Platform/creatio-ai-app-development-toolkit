@@ -310,17 +310,43 @@ function readDecisionsMd(text, out) {
     if (p) add(p[1], p[2]);
   }
 }
+// THE DECISION RECORDS OF A MIGRATION FOLDER, each file read on its own: `titles` (`D<N>` and `Adjustment <n>` →
+// title), `texts` (the same keys → the text under them), `records` (the decision-log entries) and `unread`, one
+// `{ file, message }` per record that exists but cannot be read. A missing file adds nothing; an unreadable one
+// leaves what the other file holds in place.
+export function readDecisionFolder(migrationDir) {
+  const out = { titles: new Map(), texts: new Map(), records: [], unread: [] };
+  const read = (file, use) => {
+    try {
+      const text = readTextIfPresent(path.join(migrationDir, file));
+      if (text != null) use(text);
+    } catch (e) { out.unread.push({ file, message: e.message }); }
+  };
+  read("decisions.md", (text) => {
+    readDecisionsMd(text, out.titles);
+    out.records = parseDecisionLog(text).records;
+    for (const r of out.records) {
+      const body = r.body.join("\n").trim();
+      if (body) out.texts.set(r.id, body);
+    }
+  });
+  read("plan.md", (text) => {
+    adjustmentTitles(text, out.titles);
+    const section = adjustmentsSection(text);
+    if (section) adjustmentTexts(section, out.texts);
+  });
+  return out;
+}
+// The same records where an unreadable one stops the caller: its error is thrown with its path.
+function readDecisionFolderOrThrow(migrationDir) {
+  const folder = readDecisionFolder(migrationDir);
+  if (folder.unread.length) throw new Error(folder.unread[0].message);
+  return folder;
+}
 // The decision titles of the migration folder, `D<N>` → title, and the `### Adjustments` items of its plan. A missing
 // decisions.md or plan.md adds nothing (every reference is then "not found", which the report says); one that exists
 // but cannot be read is thrown with its path.
-export function readDecisions(migrationDir) {
-  const out = new Map();
-  const decisions = readTextIfPresent(path.join(migrationDir, "decisions.md"));
-  if (decisions != null) readDecisionsMd(decisions, out);
-  const plan = readTextIfPresent(path.join(migrationDir, "plan.md"));
-  if (plan != null) adjustmentTitles(plan, out);
-  return out;
-}
+export const readDecisions = (migrationDir) => readDecisionFolderOrThrow(migrationDir).titles;
 // The numbered `### Adjustments` items of a plan.md text, keyed `Adjustment <n>`.
 function adjustmentTitles(plan, out) {
   for (const m of adjustmentsSection(plan).matchAll(/^(\d+)\.\s+\*\*(.+?)\*\*/gm)) out.set(`Adjustment ${m[1]}`, m[2].trim());
@@ -329,20 +355,7 @@ function adjustmentTitles(plan, out) {
 // parser bounds it, and the lines of a numbered `### Adjustments` item up to the next item. A table or plain-line
 // decision has only its title, so it has no entry here. The task card hands this text to a writer that is told not
 // to read the files. A missing file adds nothing; one that cannot be read is thrown with its path.
-export function readDecisionTexts(migrationDir) {
-  const out = new Map();
-  const decisions = readTextIfPresent(path.join(migrationDir, "decisions.md"));
-  if (decisions != null) {
-    for (const r of parseDecisionLog(decisions).records) {
-      const text = r.body.join("\n").trim();
-      if (text) out.set(r.id, text);
-    }
-  }
-  const plan = readTextIfPresent(path.join(migrationDir, "plan.md"));
-  const section = plan == null ? "" : adjustmentsSection(plan);
-  if (section) adjustmentTexts(section, out);
-  return out;
-}
+export const readDecisionTexts = (migrationDir) => readDecisionFolderOrThrow(migrationDir).texts;
 // The text of each numbered `### Adjustments` item, up to the next item or heading. An item's first line is its
 // title AND its text: the rest of that line starts the body.
 function adjustmentTexts(section, out) {
@@ -1289,19 +1302,10 @@ function verdictOf({ reasons, nonBlocking, rc, work, unexercised, postponedRows,
 // plan.md that exists but cannot be read does not stop the report: `unread` names it, and the report says so.
 // The decision titles the report resolves references against, and one warning per record that cannot be read. Each
 // file is read on its own, so a readable decisions.md keeps its titles when plan.md cannot be read, and the reverse.
+const LOST_WITH = { "decisions.md": "every D<N> decision it names", "plan.md": "every Adjustment it names" };
 function decisionsForReport(dir) {
-  const folder = path.join(dir || ".", "..");
-  const decisions = new Map();
-  const unread = [];
-  const readInto = (file, add, lost) => {
-    try {
-      const text = readTextIfPresent(path.join(folder, file));
-      if (text != null) add(text, decisions);
-    } catch (e) { unread.push(`${e.message} — ${lost} reads as not found in this report.`); }
-  };
-  readInto("decisions.md", readDecisionsMd, "every D<N> decision it names");
-  readInto("plan.md", adjustmentTitles, "every Adjustment it names");
-  return { decisions, unread };
+  const { titles, unread } = readDecisionFolder(path.join(dir || ".", ".."));
+  return { decisions: titles, unread: unread.map((u) => `${u.message} — ${LOST_WITH[u.file]} reads as not found in this report.`) };
 }
 export function renderFinalReport({ result, verifyRes, set, dir, built = null, repair = null, dirLabel = null, gates = null, source = null }) {
   const ledgerRefused = ledgerReason(set);

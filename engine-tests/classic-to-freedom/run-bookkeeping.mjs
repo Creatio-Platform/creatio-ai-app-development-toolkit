@@ -398,6 +398,37 @@ console.log("\n===== E11: an Outcome written after a stray empty column =====");
   fs.rmSync(base, { recursive: true, force: true });
 }
 
+console.log("\n===== the final report over a decision record that cannot be read =====");
+{
+  // Planning and task writes stop on an unreadable record; the final report keeps the run's result, names the file,
+  // keeps what the other record holds, fails the verification and writes no repair round from incomplete evidence.
+  for (const file of ["decisions.md", "plan.md"]) {
+    const { base, dir, cli } = closedFolder(`unread-${file.replace(".", "-")}`);
+    const builtFile = path.join(base, "built.json");
+    fs.writeFileSync(builtFile, JSON.stringify({ pages: { main: false } }));
+    const target = path.join(base, file);
+    const other = file === "decisions.md" ? "plan.md" : "decisions.md";
+    fs.rmSync(target, { force: true });
+    fs.mkdirSync(target);
+    const repairs = () => readTaskDir(dir).filter((t) => t.kind === "repair").length;
+    const before = repairs();
+    const run = cli("--verify", "--built", builtFile, "--tasks", dir);
+    const stdout = run.stdout || "";
+    const warnings = stdout.split("\n").filter((l) => l.startsWith("> ⚠ cannot read"));
+    check(`\`--verify --tasks\` over an unreadable ${file}: the migration result is printed, its one ⚠ line names ${file} and not ${other}, the run exits 2 naming the file on stderr, and no repair round is written`,
+      () => run.status === 2 && /^# Migration result/m.test(stdout) && warnings.length === 1 && warnings[0].includes(target)
+        && !warnings[0].includes(other) && (run.stderr || "").includes(`COULD NOT READ 1 decision record`)
+        && (run.stderr || "").includes(target) && /NO REPAIR TASKS WRITTEN/.test(outOf(run)) && repairs() === before
+        && !(run.stderr || "").includes("    at "),
+      () => ({ status: run.status, warnings, stderr: (run.stderr || "").slice(0, 800), repairs: repairs(), before }));
+    if (file === "plan.md") {
+      check("`--verify --tasks` over an unreadable plan.md keeps the readable decisions.md: its D<N> titles still resolve in the report",
+        () => !/D5.*reads as not found|every D<N> decision/.test(stdout), () => warnings);
+    }
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+}
+
 console.log("\n===== E12, E13a: the report title and the progress counters =====");
 {
   const base = tmp("e12");

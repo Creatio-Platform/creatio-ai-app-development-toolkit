@@ -641,7 +641,10 @@ section: `--plan --out` rewrites the file, so an appended index is lost on every
 `--out <file>` writes the `--plan`/`--spec` output to a file so the agent presents the file verbatim instead
 of hand-pasting stdout (its Overview/Main-scope values come from `manifest.planMeta`).
 
-**Exit codes & gates.** Bad input (missing/invalid manifest, unreadable schema `file`) → exit **1**. Otherwise
+**Exit codes & gates.** Bad input (missing/invalid manifest, unreadable schema `file`) → exit **1**. A
+`decisions.md` or `plan.md` that exists but cannot be read is bad input too, except in the final report
+(`--verify --tasks`): there the report is still printed with a ⚠ line naming the file, keeps what the readable
+record holds, writes no repair round, and the run exits **2**. Otherwise
 the run computes four gates — `gate.blocked` (correctness: parse errors / unresolved parents / merge warnings /
 skeletal seed), `structure.complete` (input completeness: unresolved detail / child-page schemas),
 `coverage.complete` (member coverage: every schema member accounted for) and `listGate.blocked` (the LIST
