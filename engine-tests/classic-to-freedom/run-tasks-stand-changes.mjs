@@ -24,6 +24,9 @@ const DECISIONS = [
   userAnswer("D50", "Grouped products view postponed to the user"),
   userAnswer("D31", "Compile the package for the numbering listener"),
   "## D60 — Add the missing ids to the shared constants module\n- Kind: answer\n- Decided by: orchestrator\n- Asked: q\n",
+  `${userAnswer("D61", "Add the order statuses to the shared constants module")}- Approves: \`write:schema:UsrJsConstants\`\n`,
+  userAnswer("D62", "Do not edit the shared constants module UsrJsConstants").replace('"yes"', '"no, leave UsrJsConstants alone"'),
+  `${userAnswer("D63", "Add the ids to the other constants module")}- Approves: \`write:schema:UsrOtherConstants\`, \`write:section:UsrJsConstants\`\n`,
 ].join("\n");
 
 const WORKLOG = [
@@ -118,10 +121,25 @@ export function runStandChangesChecks({ check, tmp, RUN }) {
     () => objectWideOf(rerun.markdown));
 
   const decided = report([task("t-shared", "child:UsrItem",
-    "- Stand change (row 3): schema: UsrJsConstants (existing, UsrWork) — added OrderStatus.Signed — D46")]);
-  check("stand changes (AC-2): a write to an existing schema that cites a recorded decision is listed with it and adds no reason",
-    () => !decided.reasons.some((r) => /existing schema/.test(r)) && /UsrJsConstants .*\| \*\*D46\*\*/.test(sectionOf(decided.markdown)),
+    "- Stand change (row 3): schema: UsrJsConstants (existing, UsrWork) — added OrderStatus.Signed — D61")]);
+  check("stand changes (AC-2): a write to an existing schema that cites the user's answer approving that write (`Approves: write:schema:<Name>`) is listed with it and adds no reason",
+    () => !decided.reasons.some((r) => /existing schema/.test(r)) && /UsrJsConstants .*\| \*\*D61\*\* — Add the order statuses/.test(sectionOf(decided.markdown)),
     () => decided.reasons);
+  // A user's answer stands for a write only when it approves that write: the target and the operation it names.
+  const notApproving = (ref) => report([task("t-shared", "child:UsrItem",
+    `- Stand change (row 3): schema: UsrJsConstants (existing, UsrWork) — added OrderStatus.Signed — ${ref}`)]);
+  const unrelated = notApproving("D46"), refused = notApproving("D62"), otherTarget = notApproving("D63");
+  check("stand changes (AC-2): the user's answer about something else (a cliogate update) does not approve a write to an existing schema — the verdict stays ⛔ and the row says no answer approves it",
+    () => unrelated.verdictColour === "red" && unrelated.reasons.includes(blockingReason(1))
+      && /\*\*D46\*\* — Update cliogate.*<br>⛔ no answer of the user's approves `write:schema:UsrJsConstants` \|$/m.test(sectionOf(unrelated.markdown)),
+    () => sectionOf(unrelated.markdown));
+  check("stand changes (AC-2): the user's refusal to edit the module does not approve the write to it — the verdict stays ⛔",
+    () => refused.verdictColour === "red" && refused.reasons.includes(blockingReason(1))
+      && /\*\*D62\*\* — Do not edit the shared constants module.*⛔ no answer of the user's approves/.test(sectionOf(refused.markdown)),
+    () => [refused.reasons, sectionOf(refused.markdown)]);
+  check("stand changes (AC-2): an answer approving another target, or another operation on the same name, does not approve this write",
+    () => otherTarget.verdictColour === "red" && otherTarget.reasons.includes(blockingReason(1)),
+    () => otherTarget.reasons);
   const unknownRef = report([task("t-shared", "child:UsrItem",
     "- Stand change (row 3): schema: UsrJsConstants (existing, UsrWork) — added OrderStatus.Signed — D99")]);
   check("stand changes (AC-2): a decision `decisions.md` does not record is no decision",
@@ -152,10 +170,10 @@ export function runStandChangesChecks({ check, tmp, RUN }) {
   const wordyTail = report([task("t-shared", "child:UsrItem",
     "- Stand change (row 3): schema: UsrJsConstants (existing, UsrWork) — added ids — D46 page parameters")]);
   const twoRefs = report([task("t-shared", "child:UsrItem",
-    "- Stand change (row 3): schema: UsrJsConstants (existing, UsrWork) — added ids — D19, D46")]);
+    "- Stand change (row 3): schema: UsrJsConstants (existing, UsrWork) — added ids — D19, D61")]);
   check("stand changes (AC-2): a tail with words beside its D<N> is description, not a decision slot; a tail of references only is one",
     () => wordyTail.reasons.includes(blockingReason(1)) && /D46 page parameters \| .* \| ⛔ no decision of the user's \|$/m.test(sectionOf(wordyTail.markdown))
-      && !twoRefs.reasons.some((r) => /existing schema/.test(r)) && /\*\*D19\*\*.*<br>\*\*D46\*\*/.test(sectionOf(twoRefs.markdown)),
+      && !twoRefs.reasons.some((r) => /existing schema/.test(r)) && /\*\*D19\*\*.*<br>\*\*D61\*\*/.test(sectionOf(twoRefs.markdown)),
     () => [sectionOf(wordyTail.markdown), sectionOf(twoRefs.markdown)]);
   const fresh = report([task("t-module", "main", "- Stand change (row 2): schema: UsrPageSharedModule (new, UsrWork) — helpers shared by three page modules — no decision")]);
   check("stand changes (AC-2): a schema the run created needs no decision — it is listed as `no decision` and adds no reason",

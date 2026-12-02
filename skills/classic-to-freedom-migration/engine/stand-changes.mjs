@@ -7,9 +7,12 @@
 // `<kind>` is one of STAND_CHANGE_KINDS. A `schema` line says `(existing, <package>)` for a schema the run did not
 // create and `(new, <package>)` for one it did; an `import` line names its mode in parentheses; an `add-on` line names
 // the add-on and its object (`RelatedPage <Entity> → <Page>`, `entity rules <Entity>`).
+// A `schema`, `section` or `binding` line about something the run did not create stands only when the decision it cites
+// is the user's own answer approving that write: `- Approves: write:<kind>:<name>` in decisions.md.
 // A change made without its line is not listed: the section says so rather than reading "nothing changed".
 import { esc } from "./designspec.mjs";
 import { notesMarker, notesMarkers, worklogFieldValues } from "./tasks.mjs";
+import { writeAddressKey } from "./directives.mjs";
 
 export const STAND_CHANGE_MARKER = notesMarker("Stand change");
 export const STAND_CHANGE_FIELD = "Stand change:";
@@ -102,9 +105,18 @@ export function addOnTarget(c) {
   return entity ? { kind: ADD_ON_ENTITY_RULES, entity } : null;
 }
 
+// The `Approves:` address of an owned-kind line: `write:<kind>:<name>`, the name being the words before the line's
+// first parenthesised group (or before its description when it has none).
+export function writeAddressOf(c) {
+  const open = c.what.indexOf("(");
+  const name = open < 0 ? c.what.split(" — ")[0] : c.what.slice(0, open);
+  return `write:${c.kind}:${name.replaceAll("`", "").replaceAll(/\s+/g, " ").trim()}`;
+}
+
 // Every recorded change: the worklog's lines first, then each task's notes in task order. `recordedRefs(slot)`
-// returns the decisions a line's decision slot cites that `decisions.md` records, each `{ ref, title, user }` —
-// `user` true for the user's own answer; each change carries them as `refs`.
+// returns the decisions a line's decision slot cites that `decisions.md` records, each `{ ref, title, user, approves }` —
+// `user` true for the user's own answer, `approves` the write address keys its `Approves:` line names; each change
+// carries them as `refs`.
 export function readStandChanges(tasks, worklog = "", recordedRefs = () => []) {
   return [
     ...worklogFieldValues(worklog, STAND_CHANGE_FIELD).map((v) => ({ ...parseStandChange(v), where: "`worklog.md`" })),
@@ -114,10 +126,17 @@ export function readStandChanges(tasks, worklog = "", recordedRefs = () => []) {
 }
 // The user's own answers a change cites.
 export const userRefs = (c) => c.refs.filter((d) => d.user);
-// The writes to a schema the run did not create that cite no answer of the user's.
-const undecidedExisting = (changes) => changes.filter((c) => isExistingTarget(c) && !userRefs(c).length);
+// The user's answers a change cites that approve this very write (`Approves: write:<kind>:<name>`): an answer about
+// something else, or one refusing the write, approves nothing.
+const approvingRefs = (c) => {
+  const key = writeAddressKey(writeAddressOf(c));
+  return userRefs(c).filter((d) => d.approves?.has(key));
+};
+// The writes to something the run did not create that cite no answer of the user's approving them.
+const undecidedExisting = (changes) => changes.filter((c) => isExistingTarget(c) && !approvingRefs(c).length);
 
-// The blocking verdict reason: a write to a schema the run did not create stands only on the user's recorded answer.
+// The blocking verdict reason: a write to something the run did not create stands only on the user's own answer whose
+// `Approves:` line names that write.
 export function standChangeReasons(changes) {
   const open = undecidedExisting(changes);
   return open.length ? [`${plural(open.length, "write")} to an existing schema, section record or binding the run did not create, without the user's recorded decision`
@@ -126,7 +145,9 @@ export function standChangeReasons(changes) {
 
 const decisionCell = (c) => {
   const cited = c.refs.map((d) => `**${cell(d.ref)}** — ${cell(d.title)}${d.user ? "" : " (not the user's answer)"}`);
-  if (isExistingTarget(c) && !userRefs(c).length) cited.push("⛔ no decision of the user's");
+  if (isExistingTarget(c) && !approvingRefs(c).length) {
+    cited.push(userRefs(c).length ? `⛔ no answer of the user's approves \`${cell(writeAddressOf(c))}\`` : "⛔ no decision of the user's");
+  }
   return cited.length ? cited.join("<br>") : "no decision";
 };
 const changeCell = (c) => {
@@ -156,7 +177,8 @@ export function standChangesSection(changes, { unread = null } = {}) {
   const blocked = undecidedExisting(changes).length;
   L.push("", counts.join(" · ") + ".");
   if (blocked) L.push("", `**${plural(blocked, "write")} to an existing schema, section record or binding the run did not create, without the user's recorded decision** — a page`
-    + " or process of the customer's that uses it changes too. Ask the user, record the answer, or undo the write.");
+    + " or process of the customer's that uses it changes too. Ask the user and record their answer with an `Approves:` line"
+    + " naming the write (`write:schema:<Name>`), or undo the write.");
   L.push("", "| # | Kind | Change | Recorded in | Decision |", "| --- | --- | --- | --- | --- |");
   sorted.forEach((c, i) => L.push(`| ${i + 1} | ${KINDS.get(c.kind).label} | ${changeCell(c)} | ${c.where} | ${decisionCell(c)} |`));
   return L;
