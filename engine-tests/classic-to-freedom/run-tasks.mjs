@@ -29,6 +29,8 @@ import { buildTaskSet, mergeTaskSet, parseTaskFile, renderTaskFile, renderTaskIn
   RECONCILE_MODE_DEFAULT, TASK_CARD_HEADING } from "../../skills/classic-to-freedom-migration/engine/tasks.mjs";
 import { writeFileAtomic, FileBusyError, LEDGER_RENAME } from "../../skills/classic-to-freedom-migration/engine/fsatomic.mjs";
 import { runPartialVerdictChecks } from "./run-tasks-partial-verdict.mjs";
+import { runVerifierGapRoundChecks } from "./run-tasks-verifier-gap-rounds.mjs";
+import { runStandChangesChecks } from "./run-tasks-stand-changes.mjs";
 import { parseSplit, resolveSplit, rowKey, splitProblems, SPLIT_FILE, isFiledGateRow } from "../../skills/classic-to-freedom-migration/engine/split.mjs";
 import { readPlan, ensureRecordFiles, recordFilesWarning, MERGE_ATTEMPTS, RENAME_ATTEMPTS, isRenameLockError } from "../../skills/classic-to-freedom-migration/engine/reads.mjs";
 // The build-phase tables, read as a namespace so the guard over them reports a missing export as a failed check
@@ -669,6 +671,9 @@ check("owner: the next task on the page still goes to a DIFFERENT sub-agent, whi
   check("task card: a repeat finding is fixed by sharing, never by rewording — the judge rejects a rewritten copy",
     () => /A repeat finding is fixed by sharing, never by rewording/.test(card) && /also not under another name/.test(card)
       && /does not fix it, and the judge\s+rejects it/.test(card), () => card);
+  check("task card: the self-check names both repeat checks — call a shared export instead of writing it again, and one helper for a block repeated in the module",
+    () => /Call a shared export, never write it again/.test(card) && /import the module when yours does not yet/.test(card)
+      && card.includes("`shared-export-reimplemented`") && card.includes("`repeated-block-in-module`"), () => card);
   check("task file: the builder records each client module it created as `Module created: <ModuleSchemaName>`",
     () => carded.includes("`Module created: <ModuleSchemaName>`") && /a build task of this run created it/.test(carded), () => carded);
   check("task card: the decisions in force are inline, verbatim, the plan's Adjustments included",
@@ -12912,6 +12917,8 @@ console.log("\n===== object-wide changes: asked before the build, flagged when u
 }
 
 runPartialVerdictChecks({ check, tmp, RUN });
+runVerifierGapRoundChecks({ check, tmp, RUN, OPTS });
+runStandChangesChecks({ check, tmp, RUN });
 
 console.log(`\n=================\nTASK-SLICING GOLDEN: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

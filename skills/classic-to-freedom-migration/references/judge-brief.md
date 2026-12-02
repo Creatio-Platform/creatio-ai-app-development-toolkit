@@ -113,7 +113,8 @@ out of reach. A `#quality-gates`
 record that calls the page clean while either row reads `⚠ verify` is not convincing; quote the row
 in `why`.
 
-A repeat across modules (`duplicate-function-across-modules`, `shared-value-in-two-modules`) is fixed
+A repeat across modules (`duplicate-function-across-modules`, `shared-value-in-two-modules`,
+`shared-export-reimplemented`) or inside one (`repeated-block-in-module`) is fixed
 only by sharing: the code or the value moves into the shared module and both places call or import
 it. When a builder's `## Notes` say such a finding was cleared, open the module code at the place the
 finding named and check that it now calls the shared function or imports the shared value. A finding
@@ -148,7 +149,8 @@ on the card, in Classic either"). Each such `decisions.md` entry names the Class
 `Asked:` in it, and write `convincing: true` only when the source shows the statement holds, quoting
 the line that shows it in `why`. A statement the source contradicts, or does not mention, is
 `convincing: false` with the line that contradicts it (or "the source does not show it") in `why`:
-the row is then `❌ MISSING` and the question is asked again with the fact corrected. You rule on the
+the row is then `❌ MISSING` and the question is asked again with the fact corrected; the new answer's
+`Re-asks: D<N>` line supersedes the old premise, and you rule on the new one's corrected statement. You rule on the
 premise only, never on the answer the user gave.
 
 ## What your verdict does in the final report

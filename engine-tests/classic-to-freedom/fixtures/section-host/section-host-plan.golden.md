@@ -1,10 +1,10 @@
 ### Questions before approval
 
-> Only you can answer these, and the build needs the answers: a behaviour choice on a page, a change outside the target package or to the whole object, a page that writes data when it opens, who may see a dashboard, a dashboard an earlier migration already decided, an existing section record this plan could re-point. They are asked before you approve the plan, the independent ones together; an open one keeps the plan from being approved.
+> Only you can answer these, and the build needs the answers: a behaviour choice on a page, a change outside the target package or to the whole object, a page that writes data when it opens, a dashboard shown inside a page, who may see a dashboard, a dashboard an earlier migration already decided, an existing section record this plan could re-point, an existing Freedom page this plan reuses. They are asked before you approve the plan, the independent ones together; an open one keeps the plan from being approved.
 
 | # | Question | Kind | Pages | Answer |
 | --- | --- | --- | --- | --- |
-| 1 | The section record 7d0c1b2e-4a35-4f6b-9a1e-2c3d4e5f6a7b (Code Membership) belongs to the package AcmeMembership and opens Membership_ListPage and Membership_FormPage. Re-point it to UsrMembership_ListPage and UsrMembership_FormPage from the package AcmeWork (then two packages carry one menu record, and the one installed last decides which pages it opens), or leave it as it is and register a new section record (the default)? | Existing section record | `section` | D1 — a new section record |
+| 1 | The section record 7d0c1b2e-4a35-4f6b-9a1e-2c3d4e5f6a7b (Code Membership) belongs to the package AcmeMembership and opens Membership_ListPage and Membership_FormPage. Re-point it to UsrMembership_ListPage and UsrMembership_FormPage from the package AcmeWork (then two packages carry one menu record, and the one installed last decides which pages it opens), or leave it as it is and register a new section record (the default, recommended)? | Existing section record | `section` | D1 — a new section record |
 
 ### Main scope
 | Classic | Freedom target | Call |

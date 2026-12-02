@@ -9,15 +9,18 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { inheritedSectionActions, defineNameOf } from "../../skills/classic-to-freedom-migration/engine/migrate.mjs";
+import { inheritedSectionActions, defineNameOf, planDecisionsFolder } from "../../skills/classic-to-freedom-migration/engine/migrate.mjs";
 import { parseSchema } from "../../skills/classic-to-freedom-migration/engine/engine.mjs";
-import { checklistGroups, SECTION_KEY } from "../../skills/classic-to-freedom-migration/engine/designspec.mjs";
+import { checklistGroups, renderVerify, resolveVk, SECTION_KEY, NO_RECORD } from "../../skills/classic-to-freedom-migration/engine/designspec.mjs";
 import { LIST_DECISION_KIND } from "../../skills/classic-to-freedom-migration/engine/mapper.mjs";
 import { sectionRecordQuestion, PLAN_QUESTION_KINDS } from "../../skills/classic-to-freedom-migration/engine/plan-questions.mjs";
 import { buildTaskSet, syncTaskDir, readMergedTaskDir } from "../../skills/classic-to-freedom-migration/engine/tasks.mjs";
 import { parseDecisionRecords } from "../../skills/classic-to-freedom-migration/engine/directives.mjs";
+import { readPlan, READS_DIR, READS_INDEX_FILE } from "../../skills/classic-to-freedom-migration/engine/reads.mjs";
+import { assembleBuilt, problemBanner, problemLines } from "../../skills/classic-to-freedom-migration/engine/assemble.mjs";
 
 const RECORD_ID = "7d0c1b2e-4a35-4f6b-9a1e-2c3d4e5f6a7b";
+const ENTITY_ROW_ID = "3e9f8a7b-6c5d-4e3f-8a2b-1c0d9e8f7a6b";
 const SEED = [["CrtUIPlatform7x", "BaseDataView.js"], ["AcmeOverride", "BaseDataView_Folders.js"], ["CrtUIPlatform7x", "BaseSectionV2.js"],
   ["Vendor.GroupEdit", "BaseSectionV2_GroupEdit.js"], ["Vendor.Reload", "BaseSectionV2_Reload.js"], ["Vendor.Phone", "BaseSectionV2_Phone.js"]];
 
@@ -29,7 +32,8 @@ export function runSectionHostChecks({ check, runMigration, runMigrate, checklis
     return files.get(f);
   };
   const host = (extra = {}) => ({ resolved: true, mode: "section-host", formPage: "UsrMembership_FormPage", listPage: "UsrMembership_ListPage",
-    code: "Membership", sectionRecords: [{ id: RECORD_ID, code: "Membership", package: "AcmeMembership", listPage: "Membership_ListPage", formPage: "Membership_FormPage" }], ...extra });
+    code: "Membership", sectionRecords: [{ id: RECORD_ID, code: "Membership", package: "AcmeMembership", listPage: "Membership_ListPage", formPage: "Membership_FormPage" }],
+    entityRow: { id: ENTITY_ROW_ID, package: "AcmeMembership" }, ...extra });
   const manifest = ({ sectionHost = host(), seed = SEED, behaviourIndex, planQuestions = [{ id: `section-record:${RECORD_ID}`, answer: "D1", choice: "new" }] } = {}) => ({
     entity: "Membership", targetPackage: "AcmeWork", seed: CLEAN_SEED, addRecordMiniPage: false,
     schemas: [{ pkg: "AcmeMembership", body: read("MembershipPage.js") }],
@@ -142,7 +146,7 @@ export function runSectionHostChecks({ check, runMigration, runMigrate, checklis
   check("section host (record): the question names the record, its owner package, the pages it opens now and the pages it would open",
     () => q.id === `section-record:${RECORD_ID}` && q.kind === "section-record" && PLAN_QUESTION_KINDS[q.kind] === "Existing section record"
       && /belongs to the package AcmeMembership and opens Membership_ListPage and Membership_FormPage\. Re-point it to UsrMembership_ListPage and UsrMembership_FormPage from the package AcmeWork/.test(q.question)
-      && /register a new section record \(the default\)/.test(q.question),
+      && q.question.endsWith("register a new section record (the default, recommended)?"),
     () => q);
   const unasked = runMigration(manifest({ planQuestions: null }));
   check("section host (record): unanswered, the question keeps the plan from approval",
@@ -180,6 +184,119 @@ export function runSectionHostChecks({ check, runMigration, runMigrate, checklis
     () => noRecords.placementBlockers.some((x) => /sectionHost\.sectionRecords is not a list/.test(x))
       && runMigration(manifest({ sectionHost: host({ sectionRecords: [] }), planQuestions: null })).placementBlockers.length === 0,
     () => noRecords.placementBlockers);
+
+  // A record no data binding carries has an unknown owner: a package installed on another site may bind it.
+  const ORPHAN_ID = "5a4b3c2d-1e0f-4a9b-8c7d-6e5f4a3b2c1d";
+  const orphan = { id: ORPHAN_ID, code: "Membership", package: null, createdOn: "2026-03-02 09:15", createdDuring: "during the install of the customer's packages",
+    listPage: "Membership_ListPage (no schema on this stand)", formPage: "Membership_FormPage (no schema on this stand)" };
+  const orphanQ = sectionRecordQuestion(orphan, { listPage: "UsrMembership_ListPage", formPage: "UsrMembership_FormPage", targetPackage: "AcmeWork" });
+  check("section host (owner unknown): the question says no binding carries the record, names its creation and its pages, warns of two packages and recommends a new record",
+    () => /is carried by no data binding on this stand, so its owner is unknown — a package installed on another site may bind it \(it was created 2026-03-02 09:15, during the install of the customer's packages\) and opens Membership_ListPage \(no schema on this stand\)/.test(orphanQ.question)
+      && /two packages carry one menu record/.test(orphanQ.question) && orphanQ.question.endsWith("(the default, recommended)?")
+      && !/package (none|\?)/.test(orphanQ.question),
+    () => orphanQ);
+  const orphanUnread = sectionRecordQuestion({ ...orphan, createdOn: null, createdDuring: undefined }, {});
+  check("section host (owner unknown): a creation date that could not be read is said so, not left out",
+    () => /owner is unknown — a package installed on another site may bind it \(its creation date was not read\)/.test(orphanUnread.question), () => orphanUnread);
+  const orphanRun = runMigration(manifest({ sectionHost: host({ sectionRecords: [orphan] }), planQuestions: [{ id: `section-record:${ORPHAN_ID}`, answer: "D1", choice: "new" }] }));
+  check("section host (owner unknown): the plan names the record as owner unknown and never as belonging to no package",
+    () => orphanRun.placementBlockers.length === 0
+      && /`5a4b3c2d-1e0f-4a9b-8c7d-6e5f4a3b2c1d` \(owner unknown — no data binding on this stand carries it\) are not re-pointed or re-bound/.test(orphanRun.plan)
+      && !/package none/i.test(orphanRun.plan),
+    () => orphanRun.placementBlockers);
+  const blockersOf = (rec, extra = {}) => runMigration(manifest({ sectionHost: host({ sectionRecords: [rec], ...extra }), planQuestions: null })).placementBlockers.join(" | ");
+  check("section host (owner unknown): a package that says there is none is refused — a record no binding carries is `package: null` with its creation",
+    () => /sectionRecords\[0\]\.package is 'none' — a row no data binding carries has `package: null`/.test(blockersOf({ ...orphan, package: "none" }))
+      && /sectionRecords\[0\]\.package is 'stand-only row, no data binding'/.test(blockersOf({ ...orphan, package: "stand-only row, no data binding" }))
+      && /sectionRecords\[0\]\.package is 'no data binding'/.test(blockersOf({ ...orphan, package: "no data binding" }))
+      && /sectionRecords\[0\]\.package is 'none \(orphan\)'/.test(blockersOf({ ...orphan, package: "none (orphan)" }))
+      && !/package is/.test(blockersOf({ ...orphan, package: "NoneSuch" }))
+      && /is carried by no data binding \(`package: null`\) but has no `createdOn`/.test(blockersOf({ ...orphan, createdOn: undefined })),
+    () => blockersOf({ ...orphan, package: "none" }));
+  check("section host (owner unknown): a page named only by its UId is refused — the question names pages",
+    () => /sectionRecords\[0\]\.listPage is a bare UId/.test(blockersOf({ ...orphan, listPage: "0f1e2d3c-4b5a-4697-8877-665544332211" })),
+    () => blockersOf({ ...orphan, listPage: "0f1e2d3c-4b5a-4697-8877-665544332211" }));
+  check("section host (owner unknown, anti-vacuity): a record a package's binding carries keeps its known owner and raises no placement issue",
+    () => blockersOf({ id: RECORD_ID, package: "AcmeMembership", listPage: "Membership_ListPage", formPage: "Membership_FormPage" }) === "",
+    () => blockersOf({ id: RECORD_ID, package: "AcmeMembership" }));
+
+  // A re-point needs the user's own answer about that record.
+  const USER_DECIDED = "- Decided by: user\n";
+  const answerRecords = (lines, decidedBy = USER_DECIDED) => parseDecisionRecords(`# Membership — decisions\n\n## D1 — The existing section record\n- Kind: answer\n${decidedBy}${lines}`);
+  const reuseProblems = (lines, choice = "reuse", decidedBy = USER_DECIDED) => problemsOf(runMigration(manifest({ planQuestions: answered(choice) }), { decisions: new Map([["D1", "The existing section record"]]), decisionRecords: answerRecords(lines, decidedBy) }));
+  const VIA = `- Via: session "Rerun orchestrator", answer book row 1a\n`;
+  const ASKED = `- Asked: Re-point section record ${RECORD_ID}, or register a new one?\n`;
+  const relayed = reuseProblems(`${VIA}${ASKED}- Quote: "1a."\n`);
+  check("section host (reuse): an answer relayed through another session or an answer book never re-points a record",
+    () => /`D1` reached this run through `Via: session "Rerun orchestrator", answer book row 1a` — re-pointing an existing section record needs the user's own answer/.test(relayed),
+    () => relayed);
+  const NOT_OWN = /`D\d` is not the user's own (recorded )?answer/;
+  const askedOnly = reuseProblems(ASKED, "reuse", "");
+  const viaAskedOnly = reuseProblems(`${VIA}${ASKED}`, "reuse", "");
+  const unread = problemsOf(runMigration(manifest({ planQuestions: answered("reuse") }), { decisionsOptional: true }));
+  const unknownRef = problemsOf(runMigration(manifest({ planQuestions: [{ id: `section-record:${RECORD_ID}`, answer: "D2", choice: "reuse" }] }),
+    { decisions: new Map([["D1", "The existing section record"], ["D2", "Another entry"]]), decisionRecords: answerRecords(`${ASKED}- Quote: "Re-point it."\n`) }));
+  check("section host (reuse): an answer with no `Decided by:` or `Quote:`, provenance that was not read, or a D-ref with no provenance never re-points a record",
+    () => NOT_OWN.test(askedOnly) && NOT_OWN.test(viaAskedOnly) && NOT_OWN.test(unknownRef)
+      && /`D1` is not the user's own recorded answer — re-pointing an existing section record needs `Decided by: user` with the `Quote:` of their words/.test(unread),
+    () => ({ askedOnly, viaAskedOnly, unread, unknownRef }));
+  const unnamed = reuseProblems(`- Asked: Re-point the stale menu record, or register a new one?\n- Quote: "Re-point it."\n`);
+  check("section host (reuse): an answer that names no record never re-points one",
+    () => /`D1` does not name the section record 7d0c1b2e-4a35-4f6b-9a1e-2c3d4e5f6a7b/.test(unnamed), () => unnamed);
+  const ownWords = reuseProblems(`- Asked: Re-point section record ${RECORD_ID.slice(0, 8)}…, or register a new one?\n- Quote: "Re-point it."\n`);
+  const USER_RELAY = "- Via: user session local_0123\n";
+  const relayedNew = reuseProblems(`${USER_RELAY}${ASKED}- Quote: "2a."\n`, "new");
+  const relayedReuse = reuseProblems(`${USER_RELAY}${ASKED}- Quote: "1a."\n`);
+  const answerBookNew = reuseProblems(`${VIA}${ASKED}- Quote: "2a."\n`, "new");
+  check("section host (reuse, anti-vacuity): the user's own answer naming the record re-points it, and the user's relayed answer choosing a new record is accepted",
+    () => ownWords === "" && relayedNew === "", () => [ownWords, relayedNew]);
+  check("section host (reuse): the user's relayed answer still never re-points a record, and an answer book choosing a new record is a stand-in's answer, not the user's",
+    () => /`D1` reached this run through `Via: user session local_0123/.test(relayedReuse) && NOT_OWN.test(answerBookNew),
+    () => [relayedReuse, answerBookNew]);
+
+  // A row another package's binding carries is never bound again into the target package.
+  const bindingRow = (m) => checklistGroups(runMigration(m), checklistOpts(m)).filter((g) => g.pageKey === SECTION_KEY).flatMap((g) => g.rows)
+    .find((x) => x.deliverableId === "section:binding");
+  const owned = bindingRow(manifest());
+  check("section host (binding): the entity row another package binds stays there, and the target package depends on it",
+    () => (owned?.label || "").startsWith("The section record travels in a data binding of `AcmeWork`; its entity row `3e9f8a7b-6c5d-4e3f-8a2b-1c0d9e8f7a6b` stays in the binding of `AcmeMembership` (not bound again — `AcmeWork` depends on `AcmeMembership`)")
+      && owned?.vk?.boundRows === true,
+    () => owned);
+  const TRAVELS = "The section record travels in a data binding of `AcmeWork`; with its entity row";
+  const unboundRow = bindingRow(manifest({ sectionHost: host({ entityRow: { id: ENTITY_ROW_ID, package: null } }) }));
+  const noRow = bindingRow(manifest({ sectionHost: host({ entityRow: null }) }));
+  const targetRow = bindingRow(manifest({ sectionHost: host({ entityRow: { id: ENTITY_ROW_ID, package: "AcmeWork" } }) }));
+  check("section host (binding, anti-vacuity): an entity row no binding carries, one the target package binds, or none at all, travels with the record in the target package",
+    () => (unboundRow?.label || "").startsWith(`${TRAVELS} \`${ENTITY_ROW_ID}\`;`)
+      && (noRow?.label || "").startsWith(`${TRAVELS};`)
+      && (targetRow?.label || "").startsWith(`${TRAVELS} \`${ENTITY_ROW_ID}\`;`)
+      && !/depends on/.test(targetRow?.label || ""),
+    () => [unboundRow?.label, noRow?.label, targetRow?.label]);
+  const reusedBinding = bindingRow(reuseManifest);
+  check("section host (binding): a re-pointed record another package binds stays in that package's binding",
+    () => (reusedBinding?.label || "").startsWith(`The re-pointed section record \`${RECORD_ID}\` stays in the binding of \`AcmeMembership\` (not bound again — \`AcmeWork\` depends on \`AcmeMembership\`)`),
+    () => reusedBinding);
+  const missingRow = blockersOf({ id: RECORD_ID, package: "AcmeMembership" }, { entityRow: undefined });
+  const partialRow = blockersOf({ id: RECORD_ID, package: "AcmeMembership" }, { entityRow: { id: ENTITY_ROW_ID } });
+  check("section host (binding): the object's entity row is read before the plan — a missing read is a placement issue, `null` is an answer",
+    () => /sectionHost\.entityRow is not recorded/.test(missingRow) && /entityRow needs `id` and `package`/.test(partialRow)
+      && blockersOf({ id: RECORD_ID, package: "AcmeMembership" }, { entityRow: null }) === ""
+      && /sectionHost\.entityRow\.package is 'none'/.test(blockersOf({ id: RECORD_ID, package: "AcmeMembership" }, { entityRow: { id: ENTITY_ROW_ID, package: "none" } })),
+    () => [missingRow, partialRow]);
+  const bindingVerdict = (v) => resolveVk(owned.vk, { root: { reachability: { sectionBinding: v } } });
+  const bindingRead = readPlan(runMigration(manifest()), checklistOpts(manifest())).reads.find((x) => x.reachabilityKey === "sectionBinding");
+  check("section host (binding): the read plan asks for the bound rows with the other packages that bind each, not a flag",
+    () => /the ROWS, not a flag/.test(bindingRead?.what || "") && /"alsoBoundBy"/.test(bindingRead?.what || ""),
+    () => bindingRead);
+  const shared = bindingVerdict({ rows: [{ schema: "SysModule", id: "a1b2c3d4", alsoBoundBy: [] }, { schema: "SysModuleEntity", id: ENTITY_ROW_ID, alsoBoundBy: ["AcmeMembership"] }] });
+  check("section host (binding): a row the target package binds that another package binds too is ❌, naming the row and the package",
+    () => shared[0] === "❌ MISSING" && /two packages carry one row: SysModuleEntity `3e9f8a7b-6c5d-4e3f-8a2b-1c0d9e8f7a6b` \(also `AcmeMembership`\)/.test(shared[1]),
+    () => shared);
+  check("section host (binding): `true` cannot tell one package from two and is not acceptance; rows bound by no other package are ✅",
+    () => bindingVerdict(true)[0] === "⚠ verify" && bindingVerdict(false)[0] === "❌ MISSING" && bindingVerdict({ rows: [] })[0] === "⚠ verify"
+      && bindingVerdict({ rows: [{ schema: "SysModule", id: "a1b2c3d4" }] })[0] === "⚠ verify"
+      && bindingVerdict({ rows: [{ schema: "SysModule", id: "a1b2c3d4", alsoBoundBy: [] }] })[0] === "✅ Done",
+    () => [bindingVerdict(true), bindingVerdict({ rows: [{ schema: "SysModule", id: "a1b2c3d4", alsoBoundBy: [] }] })]);
 
   // AC-5 — a behaviour-index key resolves with or without the root page's prefix.
   const answer = { trigger: "click", from: "RenewButton", card: "C1", ac: ["AC-1"] };
@@ -251,6 +368,8 @@ export function runSectionHostChecks({ check, runMigration, runMigrate, checklis
   check("section host (card): a reused card that writes data when it opens still raises its data-on-open question",
     () => writingCard.planQuestions.open.includes("data-on-open:main"), () => writingCard.planQuestions);
 
+  runSectionVerdictChecks({ check, runMigration, runMigrate, checklistOpts, manifest, read });
+
   // AC-6 — the plan through the CLI, against decisions.md: the questions, Main scope and inherited actions.
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "section-host-"));
   try {
@@ -289,5 +408,264 @@ export function runSectionHostChecks({ check, runMigration, runMigrate, checklis
       () => accepted.status === 0 && /\| Section registration \| the existing section record `7d0c1b2e-4a35-4f6b-9a1e-2c3d4e5f6a7b` \(package AcmeMembership\) re-pointed/.test(accepted.plan)
         && /\| D2 — re-point this record \|/.test(accepted.plan),
       () => ({ status: accepted.status, stderr: accepted.stderr.slice(0, 800) }));
+    // A section record no binding carries, created while the customer's packages were installed, with the object's
+    // entity row bound by the customer's package; the re-point was answered through an answer book.
+    const ownerDir = path.join(tmp, "owner-unknown");
+    fs.mkdirSync(ownerDir);
+    const orphanHost = host({ sectionRecords: [orphan], entityRow: { id: ENTITY_ROW_ID, package: "AcmeMembership" } });
+    const ownerDecisions = (lines, decidedBy = "- Decided by: user\n") => fs.writeFileSync(path.join(ownerDir, "decisions.md"), `# Membership — decisions
+
+## D1 — The section record of unknown owner
+- Kind: answer
+${decidedBy}${lines}`);
+    const ownerPlan = (choice) => {
+      const out = path.join(ownerDir, "plan.md");
+      fs.rmSync(out, { force: true });
+      const res = runMigrate(["-", "--plan", "--out", out], { input: JSON.stringify(manifest({ sectionHost: orphanHost,
+        planQuestions: [{ id: `section-record:${ORPHAN_ID}`, answer: "D1", choice }] })) });
+      return { status: res.status, stderr: res.stderr || "", plan: fs.existsSync(out) ? fs.readFileSync(out, "utf8") : "" };
+    };
+    ownerDecisions(`- Via: session "Rerun orchestrator", answer book row 1a
+- Asked: The stale menu record ${ORPHAN_ID}: re-point it, or create another new menu record?
+- Quote: "1a — register the section like the other one."
+`);
+    const proxyReuse = ownerPlan("reuse");
+    check("section host golden (owner unknown, CLI): a re-point answered through an answer book stops the plan and names the relay",
+      () => proxyReuse.status === 2 && /reached this run through `Via: session "Rerun orchestrator", answer book row 1a`/.test(proxyReuse.stderr + proxyReuse.plan),
+      () => ({ status: proxyReuse.status, stderr: proxyReuse.stderr.slice(0, 800) }));
+    ownerDecisions(`- Via: session "Rerun orchestrator", answer book row 1a
+- Asked: The stale menu record ${ORPHAN_ID}: re-point it, or create another new menu record?
+`, "");
+    const bareReuse = ownerPlan("reuse");
+    ownerDecisions(`- Asked: The section record ${ORPHAN_ID} is carried by no data binding on this stand. Re-point it, or register a new section record?
+`, "");
+    const askedReuse = ownerPlan("reuse");
+    check("section host golden (owner unknown, CLI): a re-point whose answer has `Via:` or `Asked:` but no `Decided by:` or `Quote:` stops the plan",
+      () => bareReuse.status === 2 && /`D1` is not the user's own answer/.test(bareReuse.stderr + bareReuse.plan)
+        && askedReuse.status === 2 && /`D1` is not the user's own answer/.test(askedReuse.stderr + askedReuse.plan),
+      () => [bareReuse, askedReuse].map((r) => ({ status: r.status, stderr: r.stderr.slice(0, 800) })));
+    ownerDecisions(`- Asked: The section record ${ORPHAN_ID} is carried by no data binding on this stand. Re-point it, or register a new section record?
+- Quote: "Register a new one."
+- Decision: A new section record is registered in AcmeWork; ${ORPHAN_ID} is not changed.
+`);
+    const ownerNew = ownerPlan("new");
+    const ownerSection = (heading) => { const at = ownerNew.plan.indexOf(heading); return at < 0 ? "" : ownerNew.plan.slice(at, ownerNew.plan.indexOf("\n### ", at + heading.length)); };
+    const ownerGolden = [ownerSection("### Questions before approval"), ownerSection("### Main scope")].join("\n");
+    check("section host golden (owner unknown, CLI): the user's new record plans, and its question and Main scope match the golden",
+      () => ownerNew.status === 0 && ownerGolden === read("section-host-owner-unknown-plan.golden.md"),
+      () => ({ status: ownerNew.status, stderr: ownerNew.stderr.slice(0, 800), ownerGolden }));
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+}
+
+// A SECTION RUN READS GREEN WHEN NOTHING IS MISSING. The section registration is no page, so it is given no page
+// read; an index cut with such reads neither holds the gate nor reads as hand-edited; a card that writes data when it
+// opens is a person's check rather than an on-stand read nobody may perform; and `--spec` written below the migration
+// folder still resolves the answers recorded in that folder's decisions.md.
+const CARD_WRITE = "Terrasoft.SysSettings.postSysSettingsValue(\"UsrMembershipLastNumber\", 1);";
+function cardBody(read, addModeOnly) {
+  const write = addModeOnly ? `if (this.isAddMode()) {\n\t\t\t\t\t${CARD_WRITE}\n\t\t\t\t}` : CARD_WRITE;
+  return read("MembershipPage.js").replace("methods: {",
+    `methods: {\n\t\t\tonEntityInitialized: function() {\n\t\t\t\tthis.callParent(arguments);\n\t\t\t\t${write}\n\t\t\t},`);
+}
+function runSectionVerdictChecks({ check, runMigration, runMigrate, checklistOpts, manifest, read }) {
+  const m = manifest();
+  const base = runMigration(m);
+  const plan = readPlan(base, checklistOpts(m));
+  const readTags = (p) => p.reads.map((x) => `${x.kind}:${x.pageKey ?? x.reachabilityKey}`);
+  const hasPageRead = (k) => plan.reads.some((x) => x.pageKey === k);
+  check("section verdict (reads): the section registration key gets no page read, and the list page still gets its own",
+    () => !hasPageRead(SECTION_KEY) && hasPageRead("list"), () => readTags(plan));
+  check("section verdict (reads): the registration rows keep their on-stand reads — record, binding and card",
+    () => ["sectionRecord", "sectionBinding", "sectionCard"].every((k) => plan.reads.some((x) => x.reachabilityKey === k)),
+    () => readTags(plan));
+
+  // The index the engine wrote before the registration key lost its page reads: two `section` reads ahead of the
+  // registration reads, so every file after them carries a number two higher than this plan gives it.
+  const legacy = JSON.parse(read("legacy-reads-index.json"));
+  check("section verdict (read-back): the earlier index fixture is cut against this plan's version",
+    () => legacy.planVersion === plan.planVersion, () => ({ fixture: legacy.planVersion, plan: plan.planVersion }));
+  const stale = legacy.reads.filter((r) => r.pageKey === SECTION_KEY);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "section-verdict-"));
+  try {
+    const writeIndex = (reads) => {
+      fs.mkdirSync(path.join(dir, READS_DIR), { recursive: true });
+      fs.writeFileSync(path.join(dir, READS_DIR, READS_INDEX_FILE), JSON.stringify({ ...legacy, reads }));
+      return assembleBuilt(dir, plan);
+    };
+    const report = (problems) => [...problemBanner(problems), ...problemLines(problems, dir)];
+    const namesStale = (lines) => lines.some((l) => stale.some((s) => l.includes(s.file)));
+    const card = legacy.reads.find((r) => r.reachabilityKey === "sectionCard");
+    fs.mkdirSync(path.join(dir, READS_DIR), { recursive: true });
+    fs.writeFileSync(path.join(dir, card.file), "true");
+    const { problems, built } = writeIndex(legacy.reads);
+    check("section verdict (read-back): the earlier index numbers its files differently from this plan",
+      () => stale.length === 2 && card.file !== plan.reads.find((r) => r.reachabilityKey === "sectionCard")?.file, () => legacy.reads);
+    check("section verdict (read-back): that index is no problem and no index mismatch, and its page reads of the registration key are dropped",
+      () => !problems.some((p) => stale.some((s) => p.file === s.file) || p.index), () => problems);
+    const lines = report(problems);
+    check("section verdict (read-back): the banner and the stderr block name no page read of the registration key and report no stale read plan",
+      () => lines.length > 0 && !namesStale(lines) && !lines.some((l) => /does not match|STALE READ PLAN/.test(l)),
+      () => lines);
+    check("section verdict (read-back): a read is taken from the file the index names",
+      () => built?.reachability?.sectionCard === true && !problems.some((p) => p.file === card.file), () => ({ built: built?.reachability, problems }));
+    check("section verdict (read-back, anti-vacuity): the reads the index names and nobody wrote are still problems",
+      () => legacy.reads.filter((r) => r.pageKey !== SECTION_KEY && r !== card).every((x) => problems.some((p) => p.file === x.file && /not written/.test(p.why))),
+      () => problems.map((p) => `${p.file}: ${p.why}`));
+    // Only a `get-page` read on the registration key is dropped: a rules read there, or a read the plan asks that the
+    // index lost, is still a mismatch, reported beside the dropped reads.
+    const rules = { kind: "businessRules", pageKey: SECTION_KEY, file: path.posix.join(READS_DIR, `99-rules-${SECTION_KEY}.json`) };
+    const lost = legacy.reads.find((r) => r.reachabilityKey === "sectionBinding");
+    const mixed = report(writeIndex([...legacy.reads.filter((r) => r !== lost), rules]).problems);
+    const mismatch = mixed.filter((l) => /does not match this engine's plan/.test(l));
+    const planned = plan.reads.find((r) => r.reachabilityKey === "sectionBinding").file;
+    check("section verdict (read-back): an index that also carries a rules read on the registration key and lacks a planned read still reports both",
+      () => mismatch.length === 2 && mismatch.every((l) => l.includes(rules.file) && l.includes(planned)) && !namesStale(mixed),
+      () => mixed);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+
+  // The card row follows what the card does when it opens and, when it writes data, the answer to its question.
+  const cardRow = (res, mm) => checklistGroups(res, checklistOpts(mm))
+    .filter((g) => g.pageKey === SECTION_KEY).flatMap((g) => g.rows).find((x) => x.deliverableId === "section:card");
+  const plain = cardRow(base, m);
+  check("section verdict (card): a card that writes nothing when it opens is read on the stand for add and edit",
+    () => plain.vk?.evidence === "sectionCard" && /add form without saving/.test(plain.vk.what) && Boolean(plain.vk.noRecord), () => plain);
+  const writing = (addModeOnly, dataOnOpen) => {
+    const planQuestions = [{ id: `section-record:${RECORD_ID}`, answer: "D1", choice: "new" }, ...(dataOnOpen ? [{ id: "data-on-open:main", ...dataOnOpen }] : [])];
+    const mm = { ...manifest({ planQuestions }), schemas: [{ pkg: "AcmeMembership", body: cardBody(read, addModeOnly) }] };
+    const res = runMigration(mm);
+    return { mm, res, row: cardRow(res, mm) };
+  };
+  const names = (row, answer) => row.label.includes("`data-on-open:main`") && row.label.includes(answer);
+  const noChoice = writing(true, { answer: "D5" });
+  check("section verdict (card): add-mode writes answered without a choice → a person's check naming the question and its answer",
+    () => !noChoice.row.vk && names(noChoice.row, "answered by D5"), () => noChoice.row);
+  const refused = writing(true, { answer: "D6", choice: "edit" });
+  check("section verdict (card): add-mode writes, add refused → an on-stand read of edit only, naming the question and its answer",
+    () => refused.row.vk?.evidence === "sectionCard" && !/without saving/.test(refused.row.vk.what) && /do not open its add form/.test(refused.row.vk.what)
+      && names(refused.row, "answered by D6") && refused.row.vk.noRecord?.includes("D6"),
+    () => refused.row);
+  const allowed = writing(true, { answer: "D7", choice: "add" });
+  check("section verdict (card): add-mode writes, add allowed → an on-stand read of add and edit",
+    () => allowed.row.vk?.evidence === "sectionCard" && /add form without saving/.test(allowed.row.vk.what) && names(allowed.row, "answered by D7"),
+    () => allowed.row);
+  const kept = writing(false, { answer: "D8", choice: "none" });
+  check("section verdict (card): the answer keeps the checks off the card → a person's check naming the question and its answer",
+    () => !kept.row.vk && names(kept.row, "answered by D8"), () => kept.row);
+  const always = writing(false, null);
+  check("section verdict (card): writes on every open, question unanswered → a person's check that says so",
+    () => !always.row.vk && names(always.row, "not answered yet"), () => always.row);
+  const tags = (x) => readTags(readPlan(x.res, checklistOpts(x.mm)));
+  check("section verdict (card): an on-stand card row asks for its read, and a person's check asks for none",
+    () => tags(refused).includes("reachability:sectionCard") && !tags(noChoice).includes("reachability:sectionCard")
+      && tags(noChoice).includes("reachability:sectionRecord"),
+    () => ({ refused: tags(refused), noChoice: tags(noChoice) }));
+  const cardRead = (x) => readPlan(x.res, checklistOpts(x.mm)).reads.find((r) => r.reachabilityKey === "sectionCard")?.what || "";
+  check("section verdict (card): the read tells the reader to open the add form without saving, and to record \"no-record\" instead of creating a record",
+    () => /add form without saving/.test(cardRead(allowed)) && /do not open its add form/.test(cardRead(refused))
+      && [allowed, refused].every((x) => cardRead(x).includes(`"${NO_RECORD}"`) && /never create one/.test(cardRead(x))),
+    () => ({ allowed: cardRead(allowed), refused: cardRead(refused) }));
+  const badChoice = writing(true, { answer: "D5", choice: "maybe" });
+  check("section verdict (card): a data-on-open choice outside add / edit / none is a plan-question problem",
+    () => JSON.stringify(badChoice.res.planQuestions?.issues || []).includes("maybe"), () => badChoice.res.planQuestions?.issues);
+
+  // `--verify` counts a person's check as a row to confirm by hand, which the verdict never reads as a miss. An
+  // on-stand card row is a machine row; a read that finds no record to open turns it into a person's check naming
+  // what blocked it, and any other row keeps reading that value as unconfirmed.
+  const verified = (x, reachability = {}) => renderVerify(x.res, checklistOpts(x.mm), { pages: {}, reachability }).rows;
+  const cardOf = (rows) => rows.find((r) => r.pageKey === SECTION_KEY && /from the section/.test(r.deliverable));
+  const recordOf = (rows) => rows.find((r) => r.pageKey === SECTION_KEY && /section record/i.test(r.deliverable) && !/from the section/.test(r.deliverable));
+  const asPlain = { res: base, mm: m };
+  check("section verdict (card): `--verify` counts the person's check as a row to confirm by hand, and the on-stand card row as a machine row",
+    () => cardOf(verified(noChoice))?.kind === "confirm" && cardOf(verified(asPlain))?.kind === "machine",
+    () => ({ noChoice: cardOf(verified(noChoice)), plain: cardOf(verified(asPlain)) }));
+  const noRecordRows = verified(refused, { sectionCard: NO_RECORD, sectionRecord: NO_RECORD });
+  const blocked = cardOf(noRecordRows);
+  check("section verdict (card): no record on the stand → the edit-only row is a person's check naming the answer that refused add",
+    () => blocked?.kind === "confirm" && JSON.stringify(blocked).includes("D6"), () => blocked);
+  check("section verdict (card): no record on the stand → the plain card row is a person's check too",
+    () => cardOf(verified(asPlain, { sectionCard: NO_RECORD }))?.kind === "confirm", () => cardOf(verified(asPlain, { sectionCard: NO_RECORD })));
+  check("section verdict (card, anti-vacuity): a row that names no blocker keeps reading \"no-record\" as unconfirmed",
+    () => recordOf(noRecordRows)?.kind === "machine", () => recordOf(noRecordRows));
+
+  // `--spec` into `<migration folder>/refs/` resolves against the migration folder's decisions.md.
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "section-spec-"));
+  try {
+    const specIn = (folder, decisions) => {
+      fs.mkdirSync(path.join(folder, "refs"), { recursive: true });
+      if (decisions !== null) fs.writeFileSync(path.join(folder, "decisions.md"), decisions);
+      const res = runMigrate(["-", "--spec", "--out", path.join(folder, "refs", "spec.md")], { input: JSON.stringify(m) });
+      return { status: res.status, text: `${res.stdout || ""}${res.stderr || ""}` };
+    };
+    const resolved = specIn(path.join(tmp, "answered"), read("decisions.md"));
+    check("section verdict (--spec): written below the migration folder, the spec resolves its answers there and exits 0",
+      () => resolved.status === 0 && !/D1\b[^\n]*does not resolve|BLOCKED/.test(resolved.text),
+      () => ({ status: resolved.status, text: resolved.text.slice(0, 1200) }));
+    const unresolved = specIn(path.join(tmp, "unanswered"), "# Membership — decisions\n");
+    check("section verdict (--spec, anti-vacuity): the migration folder's decisions.md is the one read — without D1 there the answer does not resolve",
+      () => unresolved.status !== 0 && /D1/.test(unresolved.text),
+      () => ({ status: unresolved.status, text: unresolved.text.slice(0, 1200) }));
+    // A new migration folder inside a folder that holds a decisions.md is a run of its own: its plan reads none of
+    // the outer answers.
+    const outer = path.join(tmp, "outer");
+    fs.mkdirSync(path.join(outer, "inner"), { recursive: true });
+    fs.writeFileSync(path.join(outer, "decisions.md"), read("decisions.md"));
+    const nested = runMigrate(["-", "--plan", "--out", path.join(outer, "inner", "plan.md")], { input: JSON.stringify(m) });
+    check("section verdict (--plan): a plan written into a new folder does not take an outer folder's decisions.md — D1 stays unanswered",
+      () => nested.status === 2 && /D1/.test(`${nested.stdout || ""}${nested.stderr || ""}`),
+      () => ({ status: nested.status, text: `${nested.stdout || ""}${nested.stderr || ""}`.slice(0, 1200) }));
+    // `--verify` composes the payload from the `--from` run, so it reads that run's answers and never those of the
+    // run its output is written into: with none of its own, it reads as a run with no decisions.md anywhere. The
+    // other run's decisions.md lacks D1, so reading it would report D1 as unresolved.
+    const lacksD1 = "# Membership — decisions\n";
+    const verifyFrom = (name, { own, out: outDecisions }) => {
+      const runA = path.join(tmp, name), out = path.join(tmp, `${name}-out`);
+      fs.mkdirSync(runA, { recursive: true });
+      fs.mkdirSync(out, { recursive: true });
+      if (outDecisions) fs.writeFileSync(path.join(out, "decisions.md"), outDecisions);
+      if (own) fs.writeFileSync(path.join(runA, "decisions.md"), own);
+      runMigrate(["-", "--reads", runA], { input: JSON.stringify(m) });
+      const res = runMigrate(["-", "--verify", "--from", runA, "--out", path.join(out, "verify.md")], { input: JSON.stringify(m) });
+      const text = `${res.stdout || ""}${res.stderr || ""}${fs.existsSync(path.join(out, "verify.md")) ? fs.readFileSync(path.join(out, "verify.md"), "utf8") : ""}`;
+      return { status: res.status, text: text.split(runA).join("<run>").split(out).join("<out>") };
+    };
+    const foreign = verifyFrom("run-a", { own: null, out: lacksD1 });
+    const none = verifyFrom("run-b", { own: null, out: null });
+    // A decisions.md of its own that lacks D1: the answer is checked against it, so it does not resolve.
+    const own = verifyFrom("run-c", { own: lacksD1, out: read("decisions.md") });
+    check("section verdict (--verify --from): a run without decisions.md takes no answers from the run its output goes to — it reads as a run with none",
+      () => !/D1` does not resolve/.test(foreign.text) && foreign.status === none.status && foreign.text === none.text,
+      () => ({ foreign: foreign.text.slice(0, 600), none: none.text.slice(0, 600) }));
+    check("section verdict (--verify --from, anti-vacuity): the run's own decisions.md is the one read — without D1 there, D1 does not resolve",
+      () => /D1` does not resolve/.test(own.text), () => own.text.slice(0, 600));
+  } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+
+  // The order the sources are taken in: the task folder, then the migration folder the run names, then a `--built`
+  // file's folder that holds a decisions.md, then the folder the output goes to.
+  const order = fs.mkdtempSync(path.join(os.tmpdir(), "section-decisions-order-"));
+  try {
+    const folder = (name, decisions) => {
+      const d = path.join(order, name);
+      fs.mkdirSync(path.join(d, "refs", "x"), { recursive: true });
+      if (decisions) fs.writeFileSync(path.join(d, "decisions.md"), "# decisions\n");
+      return d;
+    };
+    const a = folder("a", true), b = folder("b", true), bare = folder("bare", false);
+    const spec = (d) => path.join(d, "refs", "spec.md");
+    const deep = (d) => path.join(d, "refs", "x", "spec.md");
+    const cases = [
+      ["a named folder holding decisions.md wins over the output's", planDecisionsFolder({ fromDir: a, outFile: spec(b) }), a],
+      ["an explicit `--from` without a decisions.md stays the run's folder — the output's run is another run", planDecisionsFolder({ fromDir: bare, outFile: deep(b) }), bare],
+      ["`--reads` names the run's folder the same way", planDecisionsFolder({ readsDir: bare, outFile: spec(b) }), bare],
+      ["the task folder wins over both", planDecisionsFolder({ tasksDir: path.join(b, "build-tasks"), fromDir: a, outFile: spec(a) }), b],
+      ["a `--built` file's folder counts only when it holds a decisions.md", planDecisionsFolder({ builtFile: path.join(bare, "built.json"), outFile: spec(b) }), b],
+      ["outside `--plan`, the output takes the nearest folder above it that holds a decisions.md", planDecisionsFolder({ outFile: deep(a) }), a],
+      ["outside `--plan`, an output with no decisions.md above it stays in its own folder", planDecisionsFolder({ outFile: deep(bare) }), path.join(bare, "refs", "x")],
+      ["`--plan` steps out of `refs/` to its migration folder", planDecisionsFolder({ outFile: spec(a), planMode: true }), a],
+      ["`--plan` steps no further: an output below `refs/` stays in its own folder", planDecisionsFolder({ outFile: deep(a), planMode: true }), path.join(a, "refs", "x")],
+      ["`--plan` into `refs/` of a folder without decisions.md stays `refs/`", planDecisionsFolder({ outFile: spec(bare), planMode: true }), path.join(bare, "refs")],
+    ];
+    for (const [what, got, want] of cases) {
+      check(`section verdict (decisions folder): ${what}`, () => got === path.resolve(want), () => ({ got, want }));
+    }
+  } finally { fs.rmSync(order, { recursive: true, force: true }); }
 }

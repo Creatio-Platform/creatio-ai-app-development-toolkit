@@ -705,6 +705,9 @@ check("cba workflow: the verdict is computed AFTER the repair round — hoisting
     () => /A helper or a constant two modules use lives in the shared module/.test(contract)
       && /with another value[\s\S]{0,120}is the same code: make that value a\s+parameter/.test(contract)
       && /including a copy that differs only in its values/.test(contract));
+  check("page-code-architecture.md: a shared export is called, never written again, and a block repeated in one module is one helper — the threshold stated",
+    () => /A shared export is called, never written again/.test(contract) && contract.includes("`shared-export-reimplemented`")
+      && contract.includes("`repeated-block-in-module`") && /from nine distinct steps/.test(contract));
   check("page-code-architecture.md: a constant is one value under any name, and a repeat finding is fixed by sharing, never by rewording",
     () => /under\s+the same name or another one/.test(contract) && /A repeat finding is fixed by sharing, never by rewording/.test(contract)
       && /the judge rejects a record that relies on it/.test(contract)

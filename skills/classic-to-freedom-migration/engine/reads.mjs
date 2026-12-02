@@ -7,7 +7,7 @@
 // mapping recorded, so nothing downstream parses a filename.
 import fs from "node:fs";
 import path from "node:path";
-import { checklistGroups, ENTITY_RULES_SLOT, packageNameOf } from "./designspec.mjs";
+import { checklistGroups, ENTITY_RULES_SLOT, packageNameOf, isPageKey, NO_RECORD, BOUND_ROWS_SHAPE } from "./designspec.mjs";
 import { slugify } from "./tasks.mjs";
 import { renameWithRetry, tempPathFor } from "./fsatomic.mjs";
 
@@ -91,6 +91,8 @@ function reachabilityWhat(key, vk) {
     : `the file holds the VALUE for \`reachability.${key}\``;
   return `${vk.what || "on-stand check"} — ${holds}`
     + (vk.expectCount ? ` (a COUNT, not a flag: \`{ "workplaces": <n>, "names": [...] }\`)` : "")
+    + (vk.boundRows ? ` (the ROWS, not a flag: \`${BOUND_ROWS_SHAPE}\`)` : "")
+    + (vk.noRecord ? ` — or the string \`"${NO_RECORD}"\` when the stand holds no existing record to open; never create one to open` : "")
     // The engine fixes WHICH read happens; without the query it leaves HOW to the reader, and the known-wrong
     // how is exactly what a repair round was spent on. Carried on the vk so the row and the gate agree.
     + (vk.query ? ` — run: ${vk.query}` : "");
@@ -121,7 +123,7 @@ function walkGroups(groups) {
   const dashboards = [];
   const rows = groups.flatMap((g) => g.rows.map((r) => [r, r.pageKey || g.pageKey || "main"]));
   for (const [r, key] of rows) {
-    if (!pageKeys.includes(key)) pageKeys.push(key);
+    if (isPageKey(key) && !pageKeys.includes(key)) pageKeys.push(key);
     const vk = r.vk;
     if (!vk) continue;
     if (vk.type === "rule") addRuleRead(vk, key, ruleKeys, entityRules);

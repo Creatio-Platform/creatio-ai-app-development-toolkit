@@ -9,7 +9,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { detectAddMode, scanDetailFeatures, classifyDetailFilters, DETAIL_FEATURE_SCAN_FNS, attachDetailFeatureDecisions,
   applySummariesDirective } from "../../skills/classic-to-freedom-migration/engine/migrate.mjs";
-import { checklistGroups, resolveVk, verifyCtx, renderDesignSpec, detailFeatureRows } from "../../skills/classic-to-freedom-migration/engine/designspec.mjs";
+import { checklistGroups, resolveVk, verifyCtx, renderDesignSpec, detailFeatureRows, renderVerify } from "../../skills/classic-to-freedom-migration/engine/designspec.mjs";
 import { GROUP_PHASE } from "../../skills/classic-to-freedom-migration/engine/tasks.mjs";
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -585,6 +585,18 @@ export function runDetailFeaturesChecks({ check, runMigration, CLEAN_SEED, FULL_
       && resolveVk(byType("listsort").vk, builtWith(kept))[0] === "⚠ verify"
       && byType("listsort").label.endsWith("keep Classic's row order in `sortingConfig.default`: `D` (PayDate desc)"),
     () => payChecks.filter((r) => /rowtoolbar|rowlinks|listsort/.test(r.vk?.type || "")));
+  // The grid a build task recorded for the Classic detail reaches the row-action, row-link and sort rows through
+  // `renderVerify`'s `builtGrids` (page -> Classic detail -> built grid).
+  const renamedPage = { pages: { main: { parentSchemaName: "FormPageTemplate", entitySchemaName: "X",
+    viewConfig: { items: [{ ...kept, name: "PaymentsGrid" }] }, viewModelConfig: { attributes: sortAttrs("desc") } } } };
+  const gridLines = (opts) => renderVerify(payments, opts, renamedPage).markdown.split("\n")
+    .filter((l) => /changed row actions|rows open nothing|keep Classic's row order/.test(l));
+  const recorded = gridLines({ builtGrids: new Map([["main", new Map([["D", "PaymentsGrid"]])]]) });
+  const unrecorded = gridLines({});
+  check("detail features: --verify finds a list built under another name by the grid a build task recorded for the detail — row actions, row links and sort read ✅; without the record they stay ⚠",
+    () => recorded.length === 3 && recorded.every((l) => /✅ Done/.test(l) && /recorded/.test(l))
+      && unrecorded.length === 3 && unrecorded.every((l) => /⚠ verify/.test(l)),
+    () => ({ recorded, unrecorded }));
   const decisionOf = (r) => r.changeSet.needsDecision.find((n) => n.kind === "detail-row-actions");
   const settingRows = (r, schema) => planDetailRows(r.plan).filter((l) => new RegExp(String.raw`^\| ${schema} \| (Row actions|Row links|Sort) \|`).test(l));
   const openOnly = run("ViewOnlyDetail", "Line", OPEN_ONLY_BODY);

@@ -53,6 +53,11 @@ Provenance (important):
   short function that is all of another one, a test of whether a value is set written two ways, a value declared
   again under another name, and shared-module exports nothing uses. `run-mapper-quality.mjs` asserts those
   findings and that an entity name and a column name with the same text are not reported.
+- `module-lint-v5/` — **synthetic**, modelled on a benchmark run's modules with every name and value made up: a
+  shared module with a fail-closed flags helper, a page module that writes that helper out again without importing
+  the shared module, and a page module that imports it, uses it once, writes it out again once and loads one record
+  by a filter and takes the first row in four shapes. `run-mapper-quality.mjs` asserts the
+  `shared-export-reimplemented` and `repeated-block-in-module` findings.
 - `mbcontract-v3-browser/` — **real task notes** from a migration benchmark run of the synthetic `MbContract` test
   package (no customer data): every page-writing task of the run, in queue order, with its status, its `order` and its last
   `Browser checks:` line, and `unsaved: true` on the tasks whose notes say they saved no page. Generated from the

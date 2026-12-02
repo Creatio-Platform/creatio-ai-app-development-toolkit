@@ -4,14 +4,18 @@ import { runConventionsChecks } from "./run-mapper-conventions.mjs";
 import { runPlanLayoutChecks } from "./run-mapper-plan-layout.mjs";
 import { runDetailFeaturesChecks } from "./run-mapper-detail-features.mjs";
 import { runSilentDropsChecks } from "./run-mapper-silent-drops.mjs";
+import { runHonestVerdictChecks } from "./run-mapper-honest-verdict.mjs";
 import { runProcessPageChecks } from "./run-mapper-process-page.mjs";
 import { runLaunchedProcessesChecks } from "./run-mapper-launched-processes.mjs";
 import { runQualityChecks } from "./run-mapper-quality.mjs";
 import { runWritesOnOpenChecks } from "./run-mapper-writes-on-open.mjs";
 import { runCounterOnOpenChecks } from "./run-mapper-counter-on-open.mjs";
 import { runPlanQuestionChecks } from "./run-mapper-plan-questions.mjs";
+import { runPlanDetectorChecks } from "./run-mapper-plan-detectors.mjs";
 import { runSectionHostChecks } from "./run-mapper-section-host.mjs";
 import { runDashboardWidgetChecks } from "./run-mapper-dashboard-widgets.mjs";
+import { runConfigPortChecks } from "./run-mapper-config-ports.mjs";
+import { runPlanAdjustmentChecks } from "./run-mapper-plan-adjustments.mjs";
 import { runModuleDepChecks } from "./run-mapper-module-deps.mjs";
 import { runModuleClosureChecks } from "./run-mapper-module-closure.mjs";
 import { runModuleReexportChecks } from "./run-mapper-module-reexports.mjs";
@@ -10773,16 +10777,20 @@ check("renderVerify: `rows` carries every table row with its page, kind (machine
       && v.rows.some((r) => r.kind === "machine" && r.outcome === "ok") && v.rows.every((r) => ["machine", "confirm", "na", "info"].includes(r.kind));
   }, () => { const v = renderVerify(m12Run, m12Opts, m12Built(m12Page(M12_NAMED))); return { rows: v.rows?.length, kinds: [...new Set((v.rows || []).map((r) => r.kind))] }; });
 runMachineRowChecks({ check, verifyCtx, resolveVk, renderVerify, checklistGroups, m12Run, m12Opts, m12Built, m12Page, M12_NAMED, lpRun, lpOpts });
+runConfigPortChecks({ check, verifyCtx, resolveVk });
+runPlanAdjustmentChecks({ check, renderVerify, run: m12Run, opts: m12Opts });
 runConventionsChecks({ check, runMigration, runMigrate, renderVerify, checklistOpts, CLEAN_SEED, FULL_PLANMETA, FULL_SIGNALS, FULL_PLACEMENT, FULL_CONVENTIONS, FIX, ENGINE_DIR });
 runDetailFeaturesChecks({ check, runMigration, CLEAN_SEED, FULL_SIGNALS, docPlanMeta });
 runPlanLayoutChecks({ check, runMigration, runMigrate, CLEAN_SEED, FULL_PLANMETA, FULL_SIGNALS, FULL_PLACEMENT, FULL_CONVENTIONS, FIX });
 runSilentDropsChecks({ check, runMigration, CLEAN_SEED, FULL_SIGNALS, docPlanMeta });
+runHonestVerdictChecks({ check, runMigration, CLEAN_SEED, FULL_SIGNALS, docPlanMeta });
 runProcessPageChecks({ check, runMigration, runMigrate, renderVerify, checklistOpts, CLEAN_SEED, FULL_PLANMETA, FULL_PLACEMENT, FULL_CONVENTIONS, FIX });
 runLaunchedProcessesChecks({ check, runMigration, runMigrate, renderVerify, checklistOpts, CLEAN_SEED, FULL_PLANMETA, FULL_SIGNALS, FULL_PLACEMENT, FULL_CONVENTIONS, FIX });
 runQualityChecks({ check, runMigration, renderVerify, checklistOpts, CLEAN_SEED, FULL_PLANMETA, FULL_SIGNALS, FULL_PLACEMENT, FIX });
-runWritesOnOpenChecks({ check, runMigration, checklistOpts, CLEAN_SEED, FULL_PLANMETA, FULL_SIGNALS, FIX });
+runWritesOnOpenChecks({ check, runMigration, runMigrate, checklistOpts, CLEAN_SEED, FULL_PLANMETA, FULL_SIGNALS, FIX });
 runCounterOnOpenChecks({ check, runMigration, checklistOpts, CLEAN_SEED, FULL_PLANMETA, FULL_SIGNALS, FIX });
 runPlanQuestionChecks({ check, runMigration, runMigrate, CLEAN_SEED, FULL_PLANMETA, FULL_PLACEMENT, FULL_CONVENTIONS, FIX });
+runPlanDetectorChecks({ check, runMigration, CLEAN_SEED, FULL_PLANMETA, FULL_SIGNALS, FIX });
 runSectionHostChecks({ check, runMigration, runMigrate, checklistOpts, CLEAN_SEED, FULL_SIGNALS, FULL_CONVENTIONS, FIX });
 runDashboardWidgetChecks({ check, runMigrate, FIX,
   sectionManifest: (signals, planQuestions) => ({ ...placementBase, placement: FULL_PLACEMENT, signals, ...(planQuestions ? { planQuestions } : {}) }) });
@@ -15423,7 +15431,13 @@ check("`entitySchemaName` is derived from the PRIMARY data source, and is null w
   // different engine build. Under a matching stamp a per-read diff would find nothing this does not.
   const d = asFolder();
   try {
-    const files = (ks) => ({ planVersion: "plan-aaaa1111", reads: ks.map((f) => ({ file: f })) });
+    // Each read as the plan writes it: its kind and key, which the check compares, read back off the file name.
+    const KINDS = { meta: "pageMeta", bundle: "pageBundle", rules: "businessRules" };
+    const asRead = (f) => {
+      const [, stem, key] = /^reads\/\d+-([a-z]+)-(.+)\.json$/.exec(f) || [null, f, ""];
+      return stem === "reachability" ? { file: f, kind: stem, reachabilityKey: key } : { file: f, kind: KINDS[stem] || stem, pageKey: key };
+    };
+    const files = (ks) => ({ planVersion: "plan-aaaa1111", reads: ks.map(asRead) });
     const ALL = ["reads/01-meta-main.json", "reads/02-bundle-main.json", "reads/03-rules-main.json",
       "reads/04-reachability-sectionRegistered.json"];
     check("an index that matches the plan's read list under the same stamp is clean — the common case must be silent or the check is noise",

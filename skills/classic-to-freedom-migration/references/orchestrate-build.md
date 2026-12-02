@@ -179,6 +179,18 @@ builders write theirs as the `Stand data changed (row N):` marker of their notes
 migration result report lists every such line, from `worklog.md` and from the task notes, under
 **Stand data this run changed**.
 
+A change to the stand or its configuration that you make yourself — a package install or update, a compile, a
+restart, a schema import, a section-registration row (`SysModule`, `SysModuleEntity`, `SysModuleInWorkplace`), a
+data binding, a schema or add-on written outside the plan's pages — is a
+`Stand change: <kind>: <what> — D<N>` line in `worklog.md` (`no decision` when no answer covers it; the kinds are
+`package`, `compile`, `restart`, `import`, `schema`, `section`, `binding`, `add-on`, and a `schema`, `section` or
+`binding` line names `(new|existing, <package>)` right after its name); the builders write theirs as the
+`Stand change (row N):` marker of their notes. The result lists every one under **Stand and configuration changes**,
+and a `schema`, `section` or `binding` line not marked `(new, …)` right after its name is read as existing: unless its
+closing `D<N>` is the user's own answer, it is a blocking verdict reason. The result also lists every read-only
+binding a Freedom Designer edit would replace (*Manual checks after a Designer edit*) and gives a recipe for every
+process step the run did not re-point (*Process steps to re-point by hand*).
+
 The engine reads the LAST `Browser:` line: until it names one of `page-smoke` · `surface` · `none`,
 `--next` withholds and `--start` refuses every task that writes a page, and `--handoff` refuses the
 folder. A folder whose page work has already begun (a page task in progress or built) is not held:
@@ -362,8 +374,17 @@ may change it at any time by saying so — update the line first.
    (`### Questions before approval`); every question you put to the user after the approval is one it
    did not. Record its answer with a `Plan question:` line (`missed` or `build-only — <what the build
    learned>`, `./migration-documentation.md` → *Directives and answers*); the migration result counts them
-   under **Questions after plan approval**. When several build questions are open at once and do not
-   depend on each other, ask them in one message.
+   under **Questions after plan approval**.
+
+   **Build questions go out together, and only their rows wait.** A builder never stops its task on a
+   question: it leaves that row `not-built — needs-decision` with its `Decision needed (row N)` line and
+   builds the rest. Collect every open `Decision needed` line of the tasks that have returned and send
+   them in ONE message — `AskUserQuestion` with up to 4 questions, or one numbered plain-text list —
+   each naming its task and row; never one question per turn. While the answers are out, keep
+   dispatching every task the queue offers: the engine holds back only a task whose every open row waits
+   on a decision, so the rest of the build goes on. End the turn to wait only when nothing else can
+   run, and say which rows wait on which question. Each answer goes back with `--decide D<N> … --row
+   <task>:<n>`.
 
    **The queue order it answers in is leaf-first, and that is a build requirement, not a
    preference:** a related list's Add/Edit opens the child's own form, so the child page exists
@@ -623,7 +644,8 @@ its own verdict, so:
   `evidence[<id>]` record and must be able to say no. It also rules on every `premise:D<N>` row the
   verify table lists under **Decision premises** — a question that told the user a Classic fact —
   against the `Classic source:` the entry cites. No task carries those ids: hand them to the judge
-  yourself, and ask a question again when its premise is ruled false.
+  yourself, and ask a question again when its premise is ruled false, recording the answer with
+  `Re-asks: D<N>` so the false premise reads superseded rather than missing.
 
 Neither is a build task and neither writes to the stand. Run them once every task is closed or
 parked, then step 8.
@@ -746,8 +768,9 @@ decision or blocked), a gate, a task with any other open row. One blocking reaso
 `⛔ NOT COMPLETE` and exits 2. With none, any non-blocking reason reads `◐ PARTIAL — <confirmed>/<total>
 confirmed · <what is left, counted>` and **exits 0**: nothing is left for the machine, and an **Open
 items** block under the verdict lists what a person checks (*Check manually*) and what is carried over
-(*Nothing to do*). Present it as it is and never call it complete. Repair rounds still run for open rows
-as usual; a marked row stays non-blocking through them and once its cause is parked.
+(*Nothing to do*). Present it as it is and never call it complete. Repair rounds still run for the other
+open rows; a marked row gets none (the round report lists it under `CHECK ON STAND`), and stays
+non-blocking through a round opened before it was marked and once its cause is parked.
 A run that meets all of that but has a page with no `Browser checks: ≥1` after its LAST SAVE — the
 last built task, in queue order, that saved the page body (a check an earlier chunk ran does not cover
 a later save; a task that writes `Page saved: no` saved nothing, so the check before it still stands)
@@ -865,9 +888,13 @@ migration is **not complete while the verdict says ⛔** — fix the gaps on-sta
 **Pass `bundle.handlers` and `bundle.viewModelConfig` too** (verbatim, beside `viewConfig`): with
 them the handler rows, the virtual-attribute rows, the per-tab layout rows and the native
 card-actions row are machine-checked (a handler is matched by the build agent's `Ported as (row N)`
-symbol when it wrote one — a request the page sends, a function a handler calls — else by a CALL of
+symbol when it wrote one — a request the page sends, a function a handler calls, a validator or converter
+the page declares in `bundle.validators` / `bundle.converters` and binds on the Classic field, a widget (or a
+panel of widgets) that reads an entity the Classic method queried — else by a CALL of
 the method name or of the caller it was folded under, or a branch on its Classic trigger attribute;
-a function that only carries the Classic name and is never called matches nothing. A `Module.function`
+a function that only carries the Classic name and is never called matches nothing. A related list's
+row-action, row-link and sort rows find its grid by the build agent's `Grid for <ClassicDetail>: <GridName>`
+line, else by the Classic detail's name. A `Module.function`
 symbol is checked against the page entry's optional `"deps"` and `"args"` (get-page's `bundle.deps` and
 `bundle.args`: the page's `define()` dependencies and the names its factory gives them), and is reached by a call
 of `Module.function` or of `<the module's name in args>.function`; a tab by the plan's caption words

@@ -1170,6 +1170,12 @@ function taskCardBlock(task, set = {}) {
     "- **A helper or constant two modules use lives in the shared module.** Code that does what another module's code"
       + " does with another value is the same code: give it that value as a parameter, keep it once in the shared"
       + " module and import it; declare a constant there once, never again in a page module, also not under another name.",
+    "- **Call a shared export, never write it again.** Before you write a helper, read the shared module's exports: a"
+      + " function that does what one of them does — also with other names, values or order, or with the read it takes"
+      + " as a parameter written in place — calls that export (import the module when yours does not yet). A block your"
+      + " module writes out in two or more functions with other values (load a record by id and take the first row)"
+      + " becomes one helper that takes those values. `--verify` checks both (`shared-export-reimplemented`,"
+      + " `repeated-block-in-module`).",
     "- **A repeat finding is fixed by sharing, never by rewording.** Move the code or the value the code map flags into"
       + " the shared module and call or import it from both places. Writing the copy another way until the check stops"
       + " matching (inlining it, reading the data another way, renaming the constant) does not fix it, and the judge"
@@ -1275,6 +1281,19 @@ function oneAgentBlock(task) {
 // One `## Notes` marker line, `<Label> (row N): <value>`: a list bullet, a quote mark and bold around it are
 // allowed, so every marker accepts the same formatting a build agent gives it.
 export const notesMarker = (label) => new RegExp(String.raw`^[\s*>-]*${label} \(row (\d+)\)[\s:*]*([^\s:*].*)$`, "i");
+// `Check on stand (row N)`: how a person confirms a row. `Verifier gap (row N)`: a row the build agent built that
+// `--verify` cannot read off the page; honoured beside a `Check on stand` line for the same row.
+export const CHECK_MARKER = notesMarker("Check on stand");
+export const VERIFIER_GAP_MARKER = notesMarker("Verifier gap");
+// Each `Verifier gap (row N)` line of a task: the row it names (null when the task has no row N), the gap text, and
+// the first `Check on stand (row N)` line for the same row (undefined when there is none). The repair rounds and the
+// result report read marked rows through this one reader.
+export function verifierGapLines(t) {
+  const gaps = notesMarkers(t.notes, VERIFIER_GAP_MARKER);
+  if (!gaps.size) return [];
+  const checks = notesMarkers(t.notes, CHECK_MARKER);
+  return [...gaps].map(([n, values]) => ({ n, row: (t.rows || [])[n - 1] || null, gap: values[0], check: checks.get(n)?.[0] }));
+}
 // Every value of one marker in `notes`, by row number, in file order.
 export function notesMarkers(notes, re) {
   const out = new Map();
@@ -1306,17 +1325,25 @@ function markersBlock() {
       + " checks it. Never write it for a row that is not built: a ❌ MISSING row stays a miss, and the result names the line.",
     "  - for every change you made that reaches beyond this page and that the engine cannot read — an object"
       + " column's setting, a system setting: `Object-wide (row N): <what changed, on which object> — D<N>`, citing"
-      + " the user's answer that approved it (entity rules, add-on entries and edit cards are listed from the plan"
-      + " and the stand, so they get no line). Make no object-wide change the plan or a user's answer does not name:"
+      + " the user's answer that approved it (entity rules and edit cards are listed from the plan and the stand, and"
+      + " an add-on entry you write gets the `Stand change` line below, so none of them gets this line). Make no object-wide change the plan or a user's answer does not name:"
       + " never by analogy with one that was approved. The result report lists every line, and one citing no answer"
       + " of the user's leaves the run incomplete.",
     "  - for every `Handler — …` row you ported under another name: `Ported as (row N): <symbol>` — the request"
       + " type the page sends (`usr.SetCanEditRequest`), the page function a handler calls, or `Module.function`"
       + " (the module's schema name, also when the page calls it through its `define()` parameter, and also for a"
-      + " module that one of the page's modules imports or re-exports from)"
+      + " module that one of the page's modules imports or re-exports from), the validator or converter the page"
+      + " declares and binds (`usr.NonNegativeValidator`), or the widget element (or the panel holding the widgets)"
+      + " a dashboard became"
       + " (several as code spans). `--verify` closes the row only when the built page reaches that symbol. Never add"
       + " a function named after the Classic method to satisfy the check: a definition alone does not close the row,"
       + " only a call or a `Ported as` line does.",
+    `  - ${ADJUSTMENT_RECORD_RULE}: \`Adjustment (A11): built — <where>\`,`
+      + " or `not-built — <why>`, `not-applicable — <reason>`, `wont-do — D<N>`, `postponed — D<N>` (a numbered item"
+      + " is `Adjustment (3)`). `--verify` checks every adjustment: one recorded not built, or recorded by no task, reads ❌ MISSING.",
+    "  - for every Classic detail you built as a grid under another name: `Grid for <ClassicDetail>: <GridName>`"
+      + " (`Grid for AccountOrdersDetailV2: OrdersGrid`), one line per detail. The row-action, row-link and sort"
+      + " checks find the list by that name, else by the Classic detail's name.",
     "  - for every client module this task created (its schema did not exist before the task): `Module created:"
       + " <ModuleSchemaName>`, one line per module. `--verify` holds a module to \"no export nobody uses\" only when it"
       + " is a page's own module or a build task of this run created it.",
@@ -1329,6 +1356,19 @@ function markersBlock() {
     "  - when this task saved nothing to the page's body (it only recorded outcomes, read the stand, or changed a"
       + " client module): `Page saved: no`. The page then stands as its last save left it, and the browser check made"
       + " after that save still counts; leave the line out whenever you saved the page.",
+    "  - for every change to the stand or its configuration beyond the page bodies this plan builds:"
+      + " `Stand change (row N): <kind>: <what> — D<N>`, N the row it served, `no decision` in place of `D<N>` when no"
+      + " answer covers it. `<kind>` is one of: `package` (an install or update, `<name> <old> → <new>`), `compile`"
+      + " (`<package> — <result>`), `restart`, `import` (`<schema> (<mode>)`, the import mode in parentheses), `schema`"
+      + " (any other schema you created or changed — a client module, a C# or SQL schema, a constants module —"
+      + " `<schema> (existing|new, <package>) — <what changed>`), `section` (a section-registration row — `SysModule`,"
+      + " `SysModuleEntity`, `SysModuleInWorkplace` — `<table> <code or id> (existing|new, <package>) — <old> → <new>`),"
+      + " `binding` (a data binding you created or extended, `<binding> (existing|new, <package>) — <rows>`), `add-on`"
+      + " (`RelatedPage <Entity> → <page>`, `entity rules <Entity>`). For `schema`, `section` and `binding` the"
+      + " parentheses follow the name and name the package; a line without `(new` is read as existing. The migration"
+      + " result lists every line. A write to a schema, section record or binding this run did not create — a module"
+      + " the customer's own pages import — needs the user's decision before you make it: without one, do not write it;"
+      + " the result reads ⛔ for an `existing` line that cites no decision.",
     "  - for every record or setting a browser check of yours created or changed (a `click` that saved,"
       + " `click.created`, an agreed add-mode check that took a number): `Stand data changed (row N): <what> <before> →"
       + " <after> (<page>)`, N the row whose check did it, one line per value. The migration result lists every one.",
@@ -3243,29 +3283,62 @@ function pageMovedSinceFor(tasks, samples) {
       && ROUND_ATTEMPTED.has(t.status) && (closedAt.get(t.id) ?? -1) > since);
   };
 }
-// The open rows of each page with the decision-settled rows (`boundaries`) and the rows unchanged since the round
-// that closed them (`disputed` / `stalled`) taken out; what is left is `gated`, the rows a round may be opened for.
+// A ROW ONLY A PERSON CAN CONFIRM IS NOT REPAIR WORK. The build agent built it and marked it `Verifier gap (row N)`
+// beside a `Check on stand (row N)` line: `--verify` cannot read it off the page, so a sub-agent sent to it can only
+// file the same record again. Keyed by (page, plan item), the backtick the task table renders (ˋ) read as the plain one.
+const gapKey = (pageKey, label) => `${pageKey} ${coverKey(String(label || "").replaceAll("ˋ", "`"))}`;
+function markedVerifierGaps(tasks) {
+  const out = new Map();
+  for (const t of tasks || []) {
+    if (t.unread) continue;
+    for (const { row, check } of verifierGapLines(t)) {
+      const key = row && check !== undefined ? gapKey(rowPageOf(t, row), row.label) : null;
+      if (key && !out.has(key)) out.set(key, { task: t, check });
+    }
+  }
+  return out;
+}
+// A `Verifier gap` line holds only on a ⚠ row the engine checks: an unconfirmed machine row (a verify row's `kind`, when
+// it carries one), never a ❌ MISSING one and never a record only a judge closes. The repair rounds and the result
+// report both ask this.
+export const verifierGapHolds = (v) => v?.outcome === "unverified" && (v.kind ?? "machine") === "machine"
+  && v.owner !== "verifier" && !v.unjudgedRecord;
+// Why one open row is held back, `{ list, entry }`, or null when a round may be opened for it. `seen` is the row
+// `--verify` reported, if any.
+function heldRow(h, pageKey, row, seen) {
+  const key = `${pageKey} ${coverKey(row.deliverable)}`;
+  const hit = h.settled.get(key);
+  if (hit) return { list: "boundaries", entry: { pageKey, row, task: hit.task, reason: hit.row.outcomeReason } };
+  const gap = verifierGapHolds(seen) ? h.marked.get(gapKey(pageKey, row.deliverable)) : null;
+  if (gap) return { list: "personChecks", entry: { pageKey, row, task: gap.task, check: gap.check } };
+  const same = unchangedSinceLastRound(h.last, key, row, seen, h.files, h.pageMovedSince);
+  if (!same) return null;
+  return { list: same.hold === "disputed" ? "disputed" : "stalled", entry: { pageKey, row, task: same.task } };
+}
+// The open rows of each page with the decision-settled rows (`boundaries`), the rows unchanged since the round that
+// closed them (`disputed` / `stalled`) and the ⚠ rows a person checks (`personChecks`) taken out; what is left is
+// `gated`, the rows a round may be opened for.
 function holdBackRows(tasks, existing, residual, verifyPages, samples) {
   const settled = settledBoundaries(tasks);
+  const marked = markedVerifierGaps(tasks);
   const last = lastRoundRows(tasks, existing);
   const files = new Set(existing.map((e) => e.file));
   const pageMovedSince = pageMovedSinceFor(tasks, samples);
-  const boundaries = [], disputed = [], stalled = [];
+  const boundaries = [], disputed = [], stalled = [], personChecks = [];
+  const lists = { boundaries, disputed, stalled, personChecks };
+  const holds = { settled, marked, last, files, pageMovedSince };
   const gated = {};
   for (const [pageKey, page] of Object.entries(mergePages({ residual, verified: verifyPages }))) {
     const keep = [];
     const verifiedRows = new Map((verifyPages[pageKey]?.openRows || []).map((r) => [coverKey(r.deliverable), r]));
     for (const row of page.openRows || []) {
-      const key = `${pageKey} ${coverKey(row.deliverable)}`;
-      const hit = settled.get(key);
-      if (hit) { boundaries.push({ pageKey, row, task: hit.task, reason: hit.row.outcomeReason }); continue; }
-      const same = unchangedSinceLastRound(last, key, row, verifiedRows.get(coverKey(row.deliverable)), files, pageMovedSince);
-      if (same) { (same.hold === "disputed" ? disputed : stalled).push({ pageKey, row, task: same.task }); continue; }
-      keep.push(row);
+      const held = heldRow(holds, pageKey, row, verifiedRows.get(coverKey(row.deliverable)));
+      if (held) lists[held.list].push(held.entry);
+      else keep.push(row);
     }
     gated[pageKey] = { ...page, openRows: keep };
   }
-  return { gated, boundaries, disputed, stalled };
+  return { gated, boundaries, disputed, stalled, personChecks };
 }
 // Writes the folder and returns what it wrote. Engine tasks are rewritten (the rows are the plan's), orchestrator
 // tasks are left exactly as they are, a file the engine could not read in full is never touched, and nothing is
@@ -3281,7 +3354,7 @@ export function syncRepairDir(dir, result, verifyPages, opts = {}) {
   const fresh = taskSetFor(dir, result, opts);
   const mergedForResidual = readMergedTaskDir(dir, result, opts, null, fresh);
   // A refused split writes NOTHING, for the reason `syncTaskDir` refuses: half a folder schedules half a plan.
-  if (mergedForResidual.refused) return { ...mergedForResidual, written: [], parked: [], pending: [], disputed: [], stalled: [], set: mergedForResidual };
+  if (mergedForResidual.refused) return { ...mergedForResidual, written: [], parked: [], pending: [], disputed: [], stalled: [], personChecks: [], set: mergedForResidual };
   const existing = readExisting(dir);
   // The rows a BUILD agent recorded as not built are routed here too, and only here: one trigger, one grouping,
   // one round cap for both kinds of open row. Read off the merged set because the Outcome cells live in the
@@ -3289,8 +3362,9 @@ export function syncRepairDir(dir, result, verifyPages, opts = {}) {
   const residual = notBuiltOpenRows(mergedForResidual.tasks);
   // Filtered against what the ledger has already settled by decision, and against the round that last closed
   // each row. Nothing is dropped silently: a decision-settled row is returned as `boundaries` and named on the
-  // index; an unchanged row as `disputed` or `stalled`, which the round report names.
-  const { gated, boundaries, disputed, stalled } = holdBackRows(mergedForResidual.tasks, existing, residual, verifyPages, readTimingsFile(dir).samples);
+  // index; an unchanged row as `disputed` or `stalled`, and a marked verifier gap as `personChecks`, which the round
+  // report names.
+  const { gated, boundaries, disputed, stalled, personChecks } = holdBackRows(mergedForResidual.tasks, existing, residual, verifyPages, readTimingsFile(dir).samples);
   const { tasks, parked, pending } = buildRepairTasks(result, gated, opts, existing);
   const onDisk = new Set(existing.map((e) => e.file));
   fs.mkdirSync(dir, { recursive: true });
@@ -3319,7 +3393,7 @@ export function syncRepairDir(dir, result, verifyPages, opts = {}) {
   // ATTACHED BEFORE THE WRITE, or the index on disk carries none of the held-back rows.
   merged.boundariesHeldBack = boundaries;
   persistTaskSet(dir, merged);
-  return { written, parked, pending, boundaries, disputed, stalled, set: merged };
+  return { written, parked, pending, boundaries, disputed, stalled, personChecks, set: merged };
 }
 
 // A STALLED ROW IS NOT SCHEDULED WORK. No round is opened for it, so its owed rows read unrouted (as a parked
@@ -4740,6 +4814,80 @@ export function decidedRowKeys(set) {
 // symbols are written as code spans (`` `a`, `b` ``); without code spans the first word is the symbol, so prose
 // after it is never read as a claim.
 export const PORTED_MARKER = notesMarker("Ported as");
+// `Grid for <ClassicDetail>: <GridName>` — a build agent's record, under `## Notes`, of the grid it built for a
+// Classic detail under another name. Not tied to a row: a detail appears in several rows (row actions, row links,
+// sort). Code spans around either name are allowed.
+const GRID_FOR_MARKER = /^[\s*>-]*Grid for[\s*]+`?([a-z_$][\w$]*)`?[\s*]*:[\s*]*`?([a-z_$][\w$]*)`?/i;
+// Every `Grid for` record of the folder: page key -> Classic detail -> built grid. The LATEST record for a detail is
+// the one read: the last line in a task, and a later repair round's over an earlier task's.
+// A record is filed under every page the task's rows belong to: a whole-run task carries rows of several pages under
+// a task page key that is no page.
+const gridRecordsIn = (notes) => String(notes || "").split(/\r?\n/).map((line) => GRID_FOR_MARKER.exec(line)).filter(Boolean);
+const taskPages = (t) => new Set([t.pageKey, ...(t.rows || []).map((r) => rowPageOf(t, r))].filter(Boolean));
+// One page's records, detail -> `{ grid, round }`: a record from an earlier round never replaces a later one.
+function fileGridRecords(page, records, round) {
+  for (const m of records) {
+    const prev = page.get(m[1]);
+    if (!prev || prev.round <= round) page.set(m[1], { grid: m[2], round });
+  }
+}
+export function builtGridNames(set) {
+  const found = new Map();
+  for (const t of set?.tasks || []) {
+    const records = t.unread ? [] : gridRecordsIn(t.notes);
+    if (!records.length) continue;
+    const round = Number(t.repairRound) || 0;
+    for (const pageKey of taskPages(t)) {
+      if (!found.has(pageKey)) found.set(pageKey, new Map());
+      fileGridRecords(found.get(pageKey), records, round);
+    }
+  }
+  return new Map([...found].filter(([, page]) => page.size)
+    .map(([pageKey, page]) => [pageKey, new Map([...page].map(([detail, rec]) => [detail, rec.grid]))]));
+}
+// THE ADJUSTMENT RECORD RULE, as the task files state it. A run whose task files carry it told every build agent to
+// record each adjustment, so an adjustment no task recorded was skipped and reads ❌ MISSING; a run whose files do not
+// carry it was written by an engine that asked for no record, and its unrecorded adjustments read ⚠ verify.
+export const ADJUSTMENT_RECORD_RULE = "for every item of the plan's `Adjustments` list this task built or ruled out";
+export const asksAdjustmentRecords = (taskText) => String(taskText || "").includes(ADJUSTMENT_RECORD_RULE);
+// Whether the task folder's files carry the rule: any task file does.
+export function adjustmentRecordsAsked(dir) {
+  if (!dir || !fs.existsSync(dir)) return false;
+  return fs.readdirSync(dir).filter((f) => f.endsWith(".md") && f !== TASK_INDEX_FILE)
+    .some((f) => asksAdjustmentRecords(fs.readFileSync(path.join(dir, f), "utf8")));
+}
+// `Adjustment (A11): built — <where>` — a build agent's record of one item of the plan's Adjustments list: `built`,
+// `not-built`, `not-applicable` (with its reason), `wont-do` / `postponed` (citing the `D<N>` that settled it). The
+// id is the item's own: `A11` for an `A11 — …` bullet, `3` for a numbered item (`Adjustment 3`).
+// Read in three linear steps: the id in parentheses, the outcome word, then the text after its separator.
+const ADJUSTMENT_MARKER_ID = /^[\s*>-]*Adjustment[\s*]*\(\s*(A\d+|\d+)\s*\)/i;
+const ADJUSTMENT_OUTCOME = /^[\s*:]*(built|not-built|not-applicable|wont-do|postponed)\b/i;
+const ADJUSTMENT_TEXT_SEPARATOR = /^[\s*—–:,-]+/;
+const adjustmentId = (raw) => (/^\d+$/.test(raw) ? `Adjustment ${raw}` : raw.toUpperCase());
+function adjustmentRecordOf(line) {
+  const head = ADJUSTMENT_MARKER_ID.exec(line);
+  const rest = head ? line.slice(head[0].length) : "";
+  const outcome = head && ADJUSTMENT_OUTCOME.exec(rest);
+  if (!outcome) return null;
+  const after = rest.slice(outcome[0].length);
+  const sep = ADJUSTMENT_TEXT_SEPARATOR.exec(after);
+  return { id: adjustmentId(head[1]), outcome: outcome[1].toLowerCase(), text: (sep ? after.slice(sep[0].length) : after).trim() };
+}
+// Every `Adjustment (…)` record of the folder, by adjustment id: `{ outcome, text, file }`. The LATEST record is the
+// one read: the last line in a task, and a later repair round's over an earlier task's.
+export function adjustmentRecords(set) {
+  const out = new Map();
+  for (const t of set?.tasks || []) {
+    if (t.unread) continue;
+    const round = Number(t.repairRound) || 0;
+    for (const line of String(t.notes || "").split(/\r?\n/)) {
+      const rec = adjustmentRecordOf(line);
+      const prev = rec && out.get(rec.id);
+      if (rec && (!prev || prev.round <= round)) out.set(rec.id, { outcome: rec.outcome, text: rec.text, file: t.file, round });
+    }
+  }
+  return out;
+}
 // `Module created: <Module>` — a client module the task created (its schema did not exist before the task). Not tied
 // to a row: one line per module, the schema name as a code span or a bare word.
 const MODULE_CREATED_MARKER = /^[\s*>-]*Module created[\s:*]*([^\s:*].*)$/i;

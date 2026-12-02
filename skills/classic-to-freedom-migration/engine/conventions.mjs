@@ -43,7 +43,7 @@ export const GUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
 const GUID_IN_TEXT = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
 
 // Local, not imported: migrate.mjs and reads.mjs keep their own, and both sit above this module in the imports.
-const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+export const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
 // `ab`, `ab.`, ` Ab ` and `AB` are one namespace: recorded lower-case, as the reference tells the agent to write it
 // (a `SchemaNamePrefix` of `Usr` is the namespace `usr`), so the mapper emits and `--verify` reads the same spelling.
 export const normalizePrefix = (v) => (typeof v === "string" ? stripTrailingDots(v.trim()).toLowerCase() : "");
@@ -588,7 +588,7 @@ export function conventionsTaskLines(c, esc) {
     `- **Custom requests:** in the ${w.code(c.requestPrefix + ".")} namespace — never \`usr.\` unless that is the prefix here. Keep the request names the plan gives (a button's or menu item's is ${w.code(c.requestPrefix + ".<Element>Clicked")}); name a new one in the same namespace.`,
     `- **Validators / converters:** ${w.code(c.validatorPrefix + ".")} / ${w.code(c.converterPrefix + ".")}.`,
     `- **Helper modules:** ${w.list(c.helperModules)} — reuse what they already provide instead of writing it again.`,
-    `- **Constants modules:** ${w.list(c.constantsModules)} — reference existing record ids through them: add the module to the page's SCHEMA_DEPS and use the named value; never paste a GUID. The plan's *Project conventions* section maps each id to its path.`,
+    `- **Constants modules:** ${w.list(c.constantsModules)} — reference existing record ids through them: add the module to the page's SCHEMA_DEPS and use the named value; never paste a GUID. The plan's *Project conventions* section maps each id to its path. An id the module does not hold is NOT added to it: the module belongs to the project and its own pages import it. Ask (\`Decision needed\`), or add the id to a module this run created (the page's own module) — a write to a constants module the run did not create needs the user's decision and a \`Stand change\` line.`,
     "- Freedom pages CAN import these client-unit modules: list the module in SCHEMA_DEPS and take it as a factory argument.",
     "",
   ];
