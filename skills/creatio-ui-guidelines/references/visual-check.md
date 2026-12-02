@@ -34,23 +34,23 @@ Four facts decide how a rendered page is checked:
 Run these four on every page you build or change, before calling it done; each is a measurement or a look with a result to report:
 
 1. **Style census** against a native reference on the same template, and against the stand page a followed convention came from — *Choose the native reference*, *Compare computed styles with the reference*.
-2. **Overflow** at a 1280 px wide window, the narrowest common desktop, and again with a right panel open — *Measure overflow and clipping*. A page that fits only a wider window fails: size list columns, tiles and titles for 1280 px; a list may scroll sideways with its values whole (*List columns* in `block-lists.md`). Get the width by resizing the browser window with the browser tool (`resize_window` or its equivalent) and confirm `window.innerWidth` is 1280 before measuring. CSS `zoom`, a page scale or a narrowed container are not this width: they change font metrics and layout, so their numbers do not count. When the window cannot be resized, write the 1280 line as *Not checked* with the reason.
+2. **Overflow** at a window about 1470 px wide, the common laptop width (a little wider is fine, never 1920 px), and again with a right panel open — *Measure overflow and clipping*. Every check of the rendered page runs at this width: cut values and headers, horizontal scroll, list fill, metric titles on one line, the first screen. A page that fits only a wider window fails: size list columns, tiles and titles so their values stay whole at this width; a horizontal scroll in a list is the last resort, with its values whole (*List columns* in `block-lists.md`). Get the width by resizing the browser window with the browser tool (`resize_window` or its equivalent) and confirm `window.innerWidth` is between 1440 and 1600 before measuring. CSS `zoom`, a page scale or a narrowed container are not this width: they change font metrics and layout, so their numbers do not count. When the window cannot be resized, write the width line as *Not checked* with the reason.
 3. **Zoomed crops of each island**, its header and its button row, next to the same crops of the reference — *Inspect zoomed crops*.
 4. **Holes and empty width**, looked for on the screenshot of each tab, in every state a rule changes. A defect your own screenshot shows is a defect, even when no measurement flags it.
    - **Every field or block a rule hides or shows:** put a record in each state and look again. A hidden field leaves no gap and no empty grid row (*Flex vs Grid* in `layout-mechanics.md`).
    - **No hole in a field grid:** no empty cell with filled cells after it, and no conditional field left alone in its row while its partner sits elsewhere (*Field layout and order* in `block-fields.md`).
-   - **No empty part of the width:** a list whose columns stop short of its panel, or a field group that uses a third of its row, fails (*List columns* in `block-lists.md`, *Field layout and order* in `block-fields.md`). Read a list's fill with `__vcListFill()` (*Measure overflow and clipping*), not by eye.
+   - **No empty part of the width:** a list whose columns stop short of its panel, or a record-page field group that uses a third of its row, fails (*List columns* in `block-lists.md`, *Field layout and order* in `block-fields.md`). Read a list's fill with `__vcListFill()` (*Measure overflow and clipping*), not by eye.
    - **No wrapped label or value** where the column could hold it on one line: a field label, a timer, a chip.
    - **No island, group or panel with one field** (*Field groups* in `page-record.md`), and no timer on an empty date.
 
 Run them on every tab of the page, not only the first one: lists and charts sit on the other tabs. Opening the page to see that its data loaded is not this check.
 
-The check ends with this block, and your answer for the page starts with it (pass/fail): copy it and fill every line, one line per tab, numbers measured, not estimated. Checking in your own way and describing it in prose does not replace the block.
+The check ends with this block, and your answer for the page starts with it (pass/fail): copy it and fill every line, one line per tab, numbers measured, not estimated. Checking in your own way and describing it in prose does not replace the block. After the measurements on a tab, run `__vcReport('<tab>')`: it prints the block with the measured lines filled from what the helpers stored (window width, cuts, scrolling elements, list fill, census) and a warning when a measurement was taken at the wrong width or not at all; paste it and fill every `<look>` field from the screenshots.
 
 ```text
-Minimum check — <page>, reference <schema name>, window.innerWidth 1280, height <px>; right panel open: <same | differences>
+Minimum check — <page>, reference <schema name>, window.innerWidth <1440–1600>, height <px>; right panel open: <same | differences>
 <Tab>: cut values/headers <n> (<where>); lists that scroll sideways <none | names and hidden columns>;
-       list wider or narrower than its area <none | names and empty px from __vcListFill>; panel toolbar buttons <width px each>;
+       list fill <all fill | names and empty px from __vcListFill>; panel toolbar buttons <width px each>;
        holes <none | where>; rule-driven states looked at <all | which not>; wrapped labels/values <none | which>;
        chips <colour reads | grey>; panel toggles <one style | styles found>;
        metric row <tiles equal width yes/no; titles on one line yes/no; values level yes/no>;
@@ -88,7 +88,7 @@ Freedom UI renders as custom elements whose tag is the component's name: `crt-fl
 
 ## Install the visual-check helpers
 
-Paste the content of `../scripts/visual-check.js` into the browser's JavaScript tool (for example `javascript_tool`) once in the open Creatio tab. It defines `__vcCensus`, `__vcOverflow`, `__vcListFill`, `__vcRects`, `__vcOverlay` and `__vcOverlayOff` on `window`, keeps full results in `window.__visualCheck`, and returns the list of installed helpers; it changes nothing on the page except the temporary frame `__vcOverlay` adds. The functions survive an in-app route change (clicking through, or setting `location.hash`), so open the reference and the page under review by route in the same tab; a reload or a typed URL discards them, and then the script is pasted again.
+Paste the content of `../scripts/visual-check.js` into the browser's JavaScript tool (for example `javascript_tool`) once in the open Creatio tab. It defines `__vcCensus`, `__vcOverflow`, `__vcListFill`, `__vcReport`, `__vcRects`, `__vcOverlay` and `__vcOverlayOff` on `window`, keeps full results in `window.__visualCheck`, and returns the list of installed helpers; it changes nothing on the page except the temporary frame `__vcOverlay` adds. The functions survive an in-app route change (clicking through, or setting `location.hash`), so open the reference and the page under review by route in the same tab; a reload or a typed URL discards them, and then the script is pasted again.
 
 Output is paged at twelve lines because browser tools cut long results; read the rest with the `slice(12)` expression the output prints.
 
@@ -120,9 +120,9 @@ A clipped overflow looks fine in a screenshot. Measure it.
 
 1. On the reference run `__vcOverflow('reference')`; on the page under review run `__vcOverflow('ours')`.
 2. Native pages overflow in their own ways (a tab strip that clips vertically, a grid caption a few pixels wider than its cell), so for ours the helper lists **every ellipsis cut** and **other overflow kinds only where the reference has none** on that component type.
-3. Each line names the component (`element-name`), the inner element, how much shows against how much exists, and the start of its text. Findings: a caption or value cut by an ellipsis where the native page shows it whole, a cut button label, a container that clips its children, a horizontal scrollbar inside an island or field group. In a related list or section list a cut value or header is a finding, and so is a last column cut by the panel edge without a scroll to reach it; a list that scrolls sideways with its values whole is not (*List columns* in `block-lists.md`).
-4. **Lists that do not fill their width.** Run `__vcListFill()`. A list whose columns stop short of its width renders a filler column between the last data column and the toolbar column; the helper prints its width per list and marks `EMPTY WIDTH` when it takes over 10% of the list. That is a finding under *List columns* in `block-lists.md`: widen the columns that hold names and descriptions, or add a column the user needs. Fixed column widths sized for a 1280 px window leave this gap at a wider one, so run it at 1280 px and at the widest window you can get.
-5. Rerun after every width change, because overflow appears at a width, not on a page: with a right panel open and with the navigation panel expanded, each at the 1280 px window (resize the browser window, not the page zoom; reload by in-app route, run again). Raise `MIN` (the second argument, in CSS pixels) only to silence sub-glyph noise, never to make a real cut disappear.
+3. Each line names the component (`element-name`), the inner element, how much shows against how much exists, and the start of its text. Findings: a caption or value cut by an ellipsis where the native page shows it whole, a cut button label, a container that clips its children, a horizontal scrollbar inside an island or field group. In a related list or section list a cut value or header is a finding, and so is a last column cut by the panel edge without a scroll to reach it; a list that scrolls sideways with its values whole is not a cut, but the scroll is the last resort and the report names the list and its hidden columns (*List columns* in `block-lists.md`).
+4. **Lists that do not fill their width.** Run `__vcListFill()`. A list whose columns stop short of its width renders a filler column between the last data column and the toolbar column; the helper prints its width per list and marks `EMPTY WIDTH` when it takes over 10% of the list. That is a finding under *List columns* in `block-lists.md`: widen the columns that hold names and descriptions, or add a column the user needs. Run it at the check width, a window about 1470 px wide, not at the widest window you can get.
+5. Rerun after every width change, because overflow appears at a width, not on a page: with a right panel open and with the navigation panel expanded, each at the window about 1470 px wide (resize the browser window, not the page zoom; reload by in-app route, run again). Raise `MIN` (the second argument, in CSS pixels) only to silence sub-glyph noise, never to make a real cut disappear.
 
 ## Overlay the reference in difference mode
 
@@ -158,7 +158,7 @@ A visual check reports its method, not a feeling. Include:
 - **Findings** as numbered issues in the format of *Pixel review format* in `review-checklists.md`: a "Now — build" / "Should be — native" crop pair, the measured numbers in the labels, the `element-name` and page-body node to change, and a `Done when:` line.
 - **Not checked**: what was not verified, from the list above — for example "census and overflow at the default width with panels closed; not checked with the right panel open or in another language".
 
-"Looks native" with no method behind it is not a result. **A verdict follows its own report (pass/fail):** a *pass* next to a line that names a cut value, a scroll or a hole is a fail, and *OK* without the measured lines is no check.
+"Looks native" with no method behind it is not a result. **A verdict follows its own report (pass/fail):** a *pass* next to a line that names a cut value, a hole or a scroll the report does not justify is a fail, and *OK* without the measured lines is no check.
 
 ## Optional: deep review (on request or for a hero block)
 

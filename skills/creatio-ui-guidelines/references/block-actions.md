@@ -12,7 +12,7 @@ Use this reference for buttons, menus and actions: placement, how many in the he
 
 ## Where an action goes
 
-**Every action has one place, chosen by what it belongs to (default).** Name the place and the reason for each action in the plan; an action never appears in two places.
+**Every action has one place, chosen by what it belongs to (default).** Name the place and the reason for each action in the plan; an action never appears in two places, except on a list page, where *Actions on the list* in `page-list.md` gives the main row action and a daily action a second way to them.
 
 **Trimming the header moves actions, it never removes them (pass/fail).** When the header is cut to 2–3 buttons, every other working action goes to the `⋯` menu (2), beside its block (3) or onto its list (4). Removing an action is a separate decision for the user to make, not a side effect of the layout; the plan and the report name where each moved action went.
 

@@ -157,7 +157,7 @@ Must it be finished before anything else can continue?
           └─ no  → what is it?
                     ├─ key stable identity or state of this record → PROFILE ISLAND (side column)
                     ├─ another record the user must reach          → RELATED-RECORD PROFILE ISLAND
-                    ├─ metrics about this record                   → a metrics island directly under the profile island, or first in the tab
+                    ├─ metrics about this record                   → a metrics island directly under the profile island (above it when its figures are the page's answer), or first in the tab
                     ├─ related fields read or filled together      → FIELD GROUP in an EXPANSION PANEL (collapsed if only some visits)
                     ├─ a peer set consulted one at a time          → TAB
                     └─ a short explanation tied to one control     → TOOLTIP (Freedom UI has no general popover; do not build one)

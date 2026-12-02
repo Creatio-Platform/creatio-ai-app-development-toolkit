@@ -41,10 +41,11 @@ Many defects show only on the render (an under-filled column, a heading that doe
 
 ### Layout and structure
 
-- [ ] The page uses the template its composition needs (`list-page-templates`); ordered stages use the progress-bar template, not a hand-placed bar. **L-01** `[tool]` (*Choosing the page template (before you create the page)* in `page-record.md`)
+- [ ] The page uses the template its composition needs (`list-page-templates`); a record with stages uses the progress-bar template, not a hand-placed bar, and keeps it while its DCM case is not set up yet. **L-01** `[tool]` (*Choosing the page template (before you create the page)* in `page-record.md`)
 - [ ] The header is not overloaded with fields or buttons. **L-02** `[render]` (*Where an action goes* in `block-actions.md`)
 - [ ] A page longer than about two screens is split into tabs, groups or steps; the tab row starts on the first screen. **L-03** `[render]` (*Island structure* in `page-record.md`)
 - [ ] Every field group has a clear name and a logically related block: no lone-field container, no group titled like its only field. **L-04** `[render]` (*Field groups* in `page-record.md`)
+- [ ] No group or panel caption repeats the name of the tab it sits on; a tab holding one group shows no group caption. **L-42** `[tool]` (*Field groups* in `page-record.md`)
 - [ ] Fields are grouped by business meaning, related fields side by side. **L-05** `[judgement]` (*Field groups* in `page-record.md`)
 - [ ] The profile island and first tab carry the record's who, what, when and status, not just Name. **L-06** `[judgement]` (*Grouping and page flow* in `page-record.md`)
 - [ ] Every 1:M child object in the plan is a related list on the parent page; lookups are not related lists. **L-07** `[tool]` (*Related lists* in `block-lists.md`)
@@ -52,7 +53,7 @@ Many defects show only on the render (an under-filled column, a heading that doe
 - [ ] Every related list is the Expanded list composite, matching `get-component-info composite='Expanded list'` and `get-guidance name=related-list`. **L-09** `[tool]` (*Related lists* in `block-lists.md`)
 - [ ] Each list panel takes the stand's panel settings, else `fullWidthHeader: false` and `titleWidth: 20`, with the page's one `toggleType`; its header toolbar buttons keep the recipe's props and render spaced, in one row. **L-10** `[render]` (*Related lists* in `block-lists.md`)
 - [ ] Left and right columns are balanced. **L-11** `[render]` (*Balance the page* in `page-record.md`)
-- [ ] The profile island comes first in the side column with the metrics island under it; with more than two side islands the longer ones collapse as whole islands. **L-38** `[render]` (*Balance the page* in `page-record.md`)
+- [ ] The side column starts with the profile island and the metrics island directly under it, or the metrics island above it when its figures are the page's answer; with more than two side islands the longer ones collapse as whole islands. **L-38** `[render]` (*Balance the page* in `page-record.md`)
 - [ ] Every field group, profile block and related list sits in a card island (white, rounded, padded), never on bare background. **L-12** `[render]` (*New island / card container — standard settings* in `layout-mechanics.md`)
 - [ ] A stepper page has indicator and stepper in separate islands, indicator on top, one navigation button set, an instruction header per step. **L-13** `[render]` (*Step-by-step page (stepper)* in `page-step-by-step.md`)
 - [ ] Standard record fields use two columns; one- and two-column mixes keep the reading flow. **L-14** `[render]` (*Field layout and order* in `block-fields.md`; *Island structure* in `page-record.md`)
@@ -71,7 +72,8 @@ Many defects show only on the render (an under-filled column, a heading that doe
 - [ ] Every chart answers a named question: every measure has data, values differ, numbers are formatted, status colours follow meaning. **L-23** `[render]` (*Charts and metric tiles* in `block-widgets.md`; *Which chart* in `design-judgement.md`)
 - [ ] A problem metric (overdue, failed) takes the negative or attention colour from clio's `widget-color-and-icon`; neutral metrics never take it. **L-24** `[tool]` (*Charts and metric tiles* in `block-widgets.md`)
 - [ ] A timer, badge or button among fields aligns with them on both axes. **L-25** `[render]` (*Component alignment* in `layout-mechanics.md`)
-- [ ] Every list shows its demo data whole: no cut value, header or title, no empty right part; a horizontal scroll is allowed, columns squeezed until values cut are not. **L-26** `[render]` (*List columns* in `block-lists.md`)
+- [ ] At a window about 1470 px wide, every list shows its demo data whole (no cut value, header or title) and its columns fill its width (`__vcListFill`); a horizontal scroll only as the last resort, columns squeezed until values cut fail. **L-26** `[render]` (*List columns* in `block-lists.md`)
+- [ ] Every list shows the record's name and its status without a horizontal scroll; a list that scrolls has its hidden columns named in the report. **L-43** `[render]` (*List columns* in `block-lists.md`)
 - [ ] On a list page, custom filters sit before `SearchFilter` in `LeftFilterContainerInner`, actions in `ActionButtonsContainer`, analytics in the Dashboard component. **L-27** `[tool]` (*Filters and search* in `page-list.md`)
 - [ ] **Style parity:** added components' props (colour, padding, radius, gap, `toggleType`, `labelPosition`, chart style) match the stand's existing pages, else a shipped same-template page. **L-28** `[tool]` (*Match existing styles* in `layout-mechanics.md`)
 - [ ] Spacing fits the content: inputs have column but no row spacing, widgets proportional spacing, sibling gaps even. **L-29** `[render]` (*New island / card container — standard settings* in `layout-mechanics.md`)
@@ -79,7 +81,11 @@ Many defects show only on the render (an under-filled column, a heading that doe
 - [ ] A long-form content page uses a full-width reading column with a meta row, not the field grid. **L-31** `[render]` (*Article page* in `page-record.md`)
 - [ ] Every `crt.ExpansionPanel` sets `toggleType`, and all panels on the page, side islands included, share one `toggleType` and `togglePosition` (the stand's, else `"default"`). **L-32** `[tool]` (*Native appearance* in `layout-mechanics.md`)
 - [ ] No field group or panel title is cut by an ellipsis on the rendered page. **L-33** `[render]` (*List columns* in `block-lists.md`; *Field groups* in `page-record.md`)
-- [ ] On a record page, tiles in one metric row have the same size, their titles fit one line at 1280 px, and their values sit at one height. **L-34** `[render]` (*Charts and metric tiles* in `block-widgets.md`)
+- [ ] On a record page, tiles in one metric row have the same size, their titles fit one line at a window about 1470 px wide, and their values sit at one height. **L-34** `[render]` (*Charts and metric tiles* in `block-widgets.md`)
+- [ ] Every metric row is full: no row left half empty. **L-40** `[render]` (*Charts and metric tiles* in `block-widgets.md`)
+- [ ] No metric value is cut by an ellipsis (`__vcOverflow`). **L-41** `[render]` (*Charts and metric tiles* in `block-widgets.md`)
+- [ ] On a home page or dashboard, each group caption sits right above its own row, with no band of bare background, and the content keeps the page's inner padding. **L-44** `[render]` (*Overview, dashboard and home page* in `page-patterns.md`)
+- [ ] Every widget title on a page takes the same colour. **L-45** `[render]` (*Overview, dashboard and home page* in `page-patterns.md`)
 
 ### Fields and data entry
 
@@ -95,12 +101,14 @@ Many defects show only on the render (an under-filled column, a heading that doe
 - [ ] Only fields the record cannot be created without are required. **F-10** `[judgement]` (*Required fields* in `block-fields.md`)
 - [ ] Checkboxes and logical fields follow the fields they relate to. **F-11** `[tool]` (*Field layout and order* in `block-fields.md`)
 - [ ] Each field's guidance uses one fitting channel: placeholder for format, tooltip on demand, description line for must-see. **F-12** `[tool]` (*Field guidance* in `block-fields.md`)
+- [ ] Every placeholder is a format or a short sample, never a sentence of instructions. **F-21** `[tool]` (*Field guidance* in `block-fields.md`)
 - [ ] An optional field that usually stays empty on a saved record shows an actionable "Add …" placeholder. **F-13** `[render]` (*Field guidance* in `block-fields.md`)
 - [ ] Toggles serve settings and modes; checkboxes serve plain record booleans. **F-14** `[tool]` (*Choice controls* in `block-fields.md`)
 - [ ] A consequential two- or three-way choice uses selectable cards; ordinary value picks stay dropdowns. **F-15** `[judgement]` (*Choice controls* in `block-fields.md`)
 - [ ] A bounded numeric set by feel uses a slider; an exact value keeps a numeric input. **F-16** `[judgement]` (*Special field controls* in `block-fields.md`)
 - [ ] Every amount the page asks a question about has analytics named in the plan, not a repeat of its own value. **F-17** `[judgement]` (*Field-driven companions* in `page-record.md`)
 - [ ] Every deadline acted on within the page's working horizon has a captioned, coloured timer beside it, *Overdue* text set, date visible. **F-18** `[tool]` (*Field-driven companions* in `page-record.md`)
+- [ ] Every timer shows only a true state: hidden while its date is empty, the negative text and colour once the date has passed. **F-20** `[render]` (*Field-driven companions* in `page-record.md`)
 - [ ] Every business-relationship Contact or Account lookup has a read-only profile island, captioned for the relationship, shown when filled. **F-19** `[tool]` (*Field-driven companions* in `page-record.md`)
 
 ### Buttons, actions, and dialogs
@@ -108,17 +116,19 @@ Many defects show only on the render (an under-filled column, a heading that doe
 - [ ] Page-level actions sit in `ActionButtonsContainer` top right; a context action sits beside the component showing its result. **B-01** `[tool]` (*Button placement* in `block-actions.md`)
 - [ ] Buttons sit in a `crt.FlexContainer`, not on a grid; a button beside an input shares its flex. **B-02** `[tool]` (*Button placement* in `block-actions.md`)
 - [ ] Each context has at most one Primary button; a split button counts as that one. **B-03** `[tool]` (*Button styles* in `block-actions.md`)
-- [ ] Each action has one place: the state's header buttons, the header `⋯` menu, its block, or its list. **B-04** `[judgement]` (*Where an action goes* in `block-actions.md`)
+- [ ] Each action has one place: the state's header buttons, the header `⋯` menu, its block, or its list; on a list page, only the second ways *Actions on the list* allows. **B-04** `[judgement]` (*Where an action goes* in `block-actions.md`; *Actions on the list* in `page-list.md`)
 - [ ] A mini page is captioned with its object, holds the defining fields, suggests no duplicate number, and pairs only short fields. **B-05** `[tool]` (*Mini pages* in `page-dialogs-and-mini.md`)
 - [ ] Buttons, menu items and multiple filters have distinct, consistent icons where icons aid recognition. **B-06** `[render]` (*Icons* in `block-actions.md`)
 - [ ] Buttons share one height and alignment. **B-07** `[render]` (*Button placement* in `block-actions.md`)
 - [ ] Buttons are visible or active only when their action applies. **B-08** `[render]` (*Button placement* in `block-actions.md`)
 - [ ] Destructive or irreversible actions ask for confirmation, offer undo, or can be cancelled (SC 3.3.4). **B-09** `[render]` (*Confirm, undo or neither* in `design-judgement.md`)
 - [ ] A record page header's first row holds at most 2–3 of the record's own action buttons besides Close (or Save · Cancel) and the lock, in one of the offered styles and the same style on every record page of the app; its second row holds only the toggle buttons of panels. **B-19** `[render]` (*Where an action goes* in `block-actions.md`)
+- [ ] Every working action trimmed from the header has a new place named in the plan and the report; none was dropped as a side effect of the layout. **B-20** `[judgement]` (*Where an action goes* in `block-actions.md`)
 - [ ] Long-running actions warn and show progress; over 30 seconds or of unknown duration they run asynchronously and notify. **B-10** `[judgement]` (*7. System status and progress* in `ux-writing.md`)
 - [ ] Dialogs follow Creatio mini-page styling and place instructions before controls. **B-11** `[render]` (*Dialogs and modals* in `page-dialogs-and-mini.md`)
 - [ ] Every field on a mini page or modal sets `labelPosition`: `above` on S/M; `left` only on L/XL, then on every field. **B-12** `[tool]` (*Label position* in `page-dialogs-and-mini.md`)
 - [ ] A text-heavy dialog uses real heading levels, consistent fonts and spaced blocks, not a wall of text. **B-13** `[render]` (*Text-heavy modals* in `page-dialogs-and-mini.md`)
+- [ ] In every dialog, message dialogs included, text longer than a line or two has a visible structure, not one paragraph. **B-21** `[render]` (*Text-heavy modals* in `page-dialogs-and-mini.md`)
 - [ ] Long or conditional explanations sit in an `i` tooltip next to the control, not inline. **B-14** `[render]` (*Text-heavy modals* in `page-dialogs-and-mini.md`)
 - [ ] Actions on a profile island's record sit in that island below its fields, not in the header. **B-15** `[tool]` (*Button placement* in `block-actions.md`)
 - [ ] Report printing uses the platform's Print button, not a custom button or menu. **B-16** `[tool]` (*Button styles* in `block-actions.md`)
@@ -131,6 +141,8 @@ Many defects show only on the render (an under-filled column, a heading that doe
 - [ ] Button and dialog button labels are short, consistent and name the result. **C-02** `[tool]` (*1. Buttons and actions* in `ux-writing.md`)
 - [ ] Checkbox captions name the state (*Overdue*), not a question (*Is overdue*); tab captions name their content, never *Details* or *Other*. **C-03** `[tool]` (*3. Field labels and helper text* in `ux-writing.md`)
 - [ ] Error messages say what the user can do next. **C-04** `[render]` (*4. Errors: prevention, then recovery* in `ux-writing.md`)
+- [ ] A problem with one field is shown at that field (a page validator or a business rule), not in a dialog on save. **C-09** `[tool]` (*4. Errors: prevention, then recovery* in `ux-writing.md`)
+- [ ] A list's empty state is bound to the list's own data, not to a flag a handler sets. **C-10** `[tool]` (*5. Empty states* in `ux-writing.md`)
 - [ ] Regular users see no admin technical details unless they need them. **C-05** `[judgement]`
 - [ ] All user-facing text is localized to every enabled language, with no unintended language mix (SC 3.1.1, 3.1.2). **C-06** `[render]` (*10. Writing for localisation* in `ux-writing.md`)
 - [ ] Tooltip, placeholder and description texts are localizable resource strings, not inline literals. **C-07** `[tool]` (*Field guidance* in `block-fields.md`)
@@ -276,5 +288,6 @@ When delivering a page design or a built page, state:
 3. **What you assumed** where you could not ask.
 4. **Not checked** — what you did not verify: "keyboard pass done, no screen reader; one window width, panels closed" is useful; "accessible" with no method is not.
 5. **Kept weaknesses** — what you saw was weak and left, and why (*Self-critique before delivering*).
+6. **Not built yet** — what the brief asked for that the page does not have yet, and why: a stage bar that fills once its DCM case is set up (*Choosing the page template (before you create the page)* in `page-record.md`), a composite that could not be placed (question 13 above). Actions moved out of the header are named in the plan's record of action places.
 
 A design delivered with its reasoning can be argued with; one delivered as a finished artefact can only be accepted or rejected.

@@ -52,7 +52,7 @@
 [What the page needs but the target version cannot show natively. Omit if none.]
 
 ## How it will be checked
-[After the build: the browser window resized to 1280 px, confirmed by `window.innerWidth` (not page zoom); the minimum check on every tab, again with the right panel open, against the reference page (*The minimum check* in ../../references/visual-check.md); the filled report block opens the answer for the built page. Name what the check will look at on this page: cut values, lists that scroll sideways, panel toggles, the metric row, chart heights.]
+[After the build: the browser window resized to about 1470 px wide, confirmed by `window.innerWidth` (not page zoom); the minimum check on every tab, again with the right panel open, against the reference page (*The minimum check* in ../../references/visual-check.md); the filled report block opens the answer for the built page. Name what the check will look at on this page: cut values, lists that scroll sideways, list fill, holes and rule-driven states, panel toggles, the metric row, chart heights.]
 
 ## Acceptance checklist
 - [ ] <checklist ID>: ...

@@ -8,10 +8,13 @@ The `ui-*` cases measure the design judgement of `skills/creatio-ui-guidelines`:
 user's task, record state and required fields on the first screen, column balance, metrics that
 answer a question, template choice for a thin object, label position on mini pages, filter
 placement on list pages, related lists editable inline and through pages, status chips
-colored by meaning with saturated chip colours, each action in one place by what it belongs to,
+colored by meaning with saturated chip colours, each action in one place by what it belongs to
+(actions trimmed from the header keep a named place; a list page's main row action first on the selection bar),
+quick filters with dropdowns before checkboxes, group captions that do not repeat their tab, short fields two to a row,
+a one-field error shown at its field,
 analytics kept low enough that the data stays on the first screen, collapsible side islands,
 the stand's existing styles followed over the skill's defaults (styles only; sizes and layout limits stay the skill's),
-a record with stages built on the progress-bar template, a full audit of a described page (audit shape, a source for
+a record with stages built on the progress-bar template with its DCM case set up in the same run, a full audit of a described page (audit shape, a source for
 every finding, severity by the model, the scored rubric),
 timers and charts that answer a question, a
 step-by-step page with a brand-styling request (custom CSS only after a warning and confirmation), and interface copy.
@@ -19,6 +22,9 @@ The `reads-page-reference` graders check that the agent opens the `page-*.md` re
 the kind of page the case asks about (record, list, mini page, step-by-step). The cases are text-only — the agent describes
 the page, it does not build it — so they do not see rendering defects: cut columns, panel toolbars and chip
 contrast are left to the minimum check in `references/visual-check.md`, which these cases cannot run.
+The same holds for the render-only rules: a full metric row, a metric value never cut, home-page groups that sit tight,
+one widget title colour, a timer that shows only a true state, an empty state bound to the list's data, and list fill
+at about 1470 px. No text case grades them; only the minimum check and the audit checklist do.
 A grader on the render check grades the check plan the answer writes (*How it will be checked* in
 `assets/templates/page-design.md`), not the check's result.
 

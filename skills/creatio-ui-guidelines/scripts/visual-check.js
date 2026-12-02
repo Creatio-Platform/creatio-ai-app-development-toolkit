@@ -1,6 +1,6 @@
 // Visual-check helpers for a rendered Freedom UI page (see references/visual-check.md).
 // Paste the whole file into the browser's JavaScript tool on an open Creatio tab. It defines
-// __vcCensus, __vcOverflow, __vcListFill, __vcRects, __vcOverlay and __vcOverlayOff on window, keeps full results in
+// __vcCensus, __vcOverflow, __vcListFill, __vcReport, __vcRects, __vcOverlay and __vcOverlayOff on window, keeps full results in
 // window.__visualCheck, and returns the list of installed helpers. It changes nothing on the page except
 // the temporary overlay frame that __vcOverlay adds and __vcOverlayOff removes.
 (() => {
@@ -95,6 +95,7 @@
         line: `${kind} | ${h ? h.getAttribute('element-name') : '-'} > ${tag} | shows ${el.clientWidth}x${el.clientHeight} of ${el.scrollWidth}x${el.scrollHeight} | "${(el.innerText || '').trim().replace(/\s+/g, ' ').slice(0, 40)}"` });
     });
     store[`overflow_${MODE}`] = found;
+    store[`overflow_${MODE}_width`] = innerWidth;
     const ref = MODE === 'ours' && store.overflow_reference;
     const keep = ref ? found.filter(f => f.key.startsWith('text cut') || !ref.some(r => r.key === f.key)) : found;
     return page(`overflow_${MODE}_lines`, `${MODE}: ${found.length} overflowing, ${keep.length} listed`
@@ -103,23 +104,64 @@
 
   // A list whose columns stop short of its width gets a filler column (mat-column-autoResized) that holds
   // the empty part between the last data column and the toolbar column. Its width is the unused width.
+  // The class is internal to the grid, so without it the empty part is the list's width minus its columns:
+  // a renamed class must not turn every list into a silent "fills".
   window.__vcListFill = (MAX_SHARE = 0.1) => {
     const out = [];
     for (const root of roots()) for (const grid of root.querySelectorAll('crt-data-grid')) {
       const g = grid.getBoundingClientRect();
       if (!shown(grid)) continue;
+      const h = grid.closest('[element-name]');
+      const name = h ? h.getAttribute('element-name') : '-';
       const head = grid.querySelector('tr.mat-mdc-header-row');
-      if (!head) continue;
+      if (!head) { out.push(`UNKNOWN | ${name} | no header row, fill not measured`); continue; }
       const cells = [...head.children];
       const filler = cells.find(th => th.classList.contains('mat-column-autoResized'));
       const data = cells.filter(th => th !== filler && !th.classList.contains('crt-toolbar-cell') && shown(th));
-      const empty = filler ? Math.round(filler.getBoundingClientRect().width) : 0;
+      const used = cells.filter(th => th !== filler && shown(th)).reduce((s, th) => s + th.getBoundingClientRect().width, 0);
+      const empty = Math.round(filler ? filler.getBoundingClientRect().width : Math.max(0, g.width - used));
       const share = g.width ? empty / g.width : 0;
-      const h = grid.closest('[element-name]');
-      out.push(`${share > MAX_SHARE ? 'EMPTY WIDTH' : 'fills'} | ${h ? h.getAttribute('element-name') : '-'} | `
-        + `list ${Math.round(g.width)} px, ${data.length} columns, empty ${empty} px (${Math.round(share * 100)}%)`);
+      out.push(`${share > MAX_SHARE ? 'EMPTY WIDTH' : 'fills'} | ${name} | `
+        + `list ${Math.round(g.width)} px, ${data.length} columns, empty ${empty} px (${Math.round(share * 100)}%)`
+        + (filler ? '' : ', no filler column: width minus columns'));
     }
-    return page('listFill', `${out.length} lists; a share over ${Math.round(MAX_SHARE * 100)}% is a finding`, out);
+    store.listFill_width = innerWidth;
+    return page('listFill', `${out.length} lists at window.innerWidth ${innerWidth}; a share over `
+      + `${Math.round(MAX_SHARE * 100)}% is a finding`, out);
+  };
+
+  // Writing the report block by hand is where measured lines turned into "OK" and a check at the wrong
+  // width passed unnoticed, so the measured part is printed from what the helpers stored; only an eye fills <look>.
+  window.__vcReport = (TAB = '<tab>') => {
+    const look = '<look>';
+    const cuts = store.overflow_ours_lines, ow = store.overflow_ours_width;
+    const fill = store.listFill, fw = store.listFill_width, census = store.census_diff;
+    const warn = [];
+    // About 1470 px is the common laptop width; a little wider is fine, a 1920 px desktop is not the check.
+    const offWidth = w => w < 1440 || w > 1600;
+    if (!cuts) warn.push("overflow not measured: run __vcOverflow('ours') at a window about 1470 px wide");
+    else if (offWidth(ow)) warn.push(`overflow measured at window.innerWidth ${ow}, not about 1470: resize the window (not the zoom) and run it again`);
+    if (!fill) warn.push('list fill not measured: run __vcListFill() at a window about 1470 px wide');
+    else if (offWidth(fw)) warn.push(`list fill measured at window.innerWidth ${fw}, not about 1470: resize the window (not the zoom) and run it again`);
+    const where = l => l.split(' | ')[1];
+    const cut = (cuts || []).filter(l => l.startsWith('text cut'));
+    const scroll = (cuts || []).filter(l => l.startsWith('scrolls horizontally'));
+    const gaps = (fill || []).filter(l => !l.startsWith('fills'));
+    return [
+      ...warn.map(w => `WARNING: ${w}`),
+      `Minimum check — <page>, reference <schema name>, window.innerWidth ${ow ?? '<not measured>'}, height ${innerHeight}; right panel open: ${look}`,
+      `${TAB}: cut values/headers ${cuts ? cut.length : '<not measured>'}${cut.length ? ` (${cut.map(where).join(', ')})` : ''}; `
+        + `lists that scroll sideways ${look} names and hidden columns (elements scrolling: ${cuts ? (scroll.map(where).join(', ') || 'none') : '<not measured>'});`,
+      `       list fill (innerWidth ${fw ?? '<not measured>'}) ${fill ? (gaps.length ? gaps.join('; ') : 'all fill') : '<not measured>'}; panel toolbar buttons ${look};`,
+      `       holes ${look}; rule-driven states looked at ${look}; wrapped labels/values ${look};`,
+      `       chips ${look}; panel toggles ${look};`,
+      `       metric row ${look};`,
+      `       chart heights ${look}; legends ${look}; components among fields aligned ${look};`,
+      `       first-screen: ${look}`,
+      `Style census: ${census ? `${census.length} differences from the reference` : '<not run>'}`,
+      `Crops compared: ${look}`,
+      `Not checked: ${look}`,
+    ].join('\n');
   };
 
   window.__vcRects = (SHOT_WIDTH = innerWidth) => {
@@ -164,5 +206,5 @@
   };
   window.__vcOverlayOff = () => { document.getElementById('__vc_overlay')?.remove(); return 'overlay removed'; };
 
-  return 'installed: __vcCensus, __vcOverflow, __vcListFill, __vcRects, __vcOverlay, __vcOverlayOff';
+  return 'installed: __vcCensus, __vcOverflow, __vcListFill, __vcReport, __vcRects, __vcOverlay, __vcOverlayOff';
 })();

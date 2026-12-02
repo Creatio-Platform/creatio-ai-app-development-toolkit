@@ -6,7 +6,7 @@ max_turns: 20
 allowed_tools: [Read, Glob, Grep, Skill]
 ---
 
-Our Service request record page in Creatio (Freedom UI) is already built, and before release I want a full UI audit of it. I can't give you access to the environment, so here is what the page looks like at a 1280 px window:
+Our Service request record page in Creatio (Freedom UI) is already built, and before release I want a full UI audit of it. I can't give you access to the environment, so here is what the page looks like at a window about 1470 px wide:
 
 - Template with a side profile column. The profile island holds the request number, the customer (Contact) and the status. The status lookup values (New, In progress, Waiting for customer, Resolved, Closed) have the colours `#CCF4DC`, `#D6E4FF`, `#FFF1C2`, `#CCF4DC` and none; the chips render as grey text on almost white.
 - The header holds Close, the lock and five buttons: Assign to me, Escalate, Send email, Print and Delete; Escalate is a blue primary button.
