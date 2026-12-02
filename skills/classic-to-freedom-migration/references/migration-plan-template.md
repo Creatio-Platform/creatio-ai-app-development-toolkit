@@ -157,6 +157,20 @@ packages, write each question the build will need into `manifest.planQuestions`,
 - **`data-on-open`** — the engine raises it itself, as `data-on-open:<pageKey>`, for each page under
   **Pages that write data when opened**; answer it by that id with `{ "id", "answer" }`.
 
+The engine raises more questions itself from the Classic source (`engine/plan-detectors.mjs`); answer
+each by its id the same way:
+
+| Id | Raised for |
+|---|---|
+| `card-dashboards:<pageKey>`, `dashboard-rights:<id>` | a page that loads a dashboards module: how its dashboards are carried, and who may see each (`./manifest-conditional-inputs.md` → *Card dashboards*) |
+| `numbering:<pageKey>` | a page that takes the next number in the browser when it opens: how Freedom assigns it, the server step's compile and restart, what a copy gets |
+| `no-trigger:<pageKey>` | methods the behaviour cards report with `trigger: "none"`: left out as Classic behaves, or built as new behaviour |
+| `multi-currency:<pageKey>` | the multi-currency amount control: separate fields, or the amount only |
+| `copy-values:<pageKey>` | `setCopyColumnValues`: the copied columns, or the same values built on copy |
+| `opener-refresh:<pageKey>` | a message `onSaved` sends to the page that opened it: the platform refresh, or an explicit reload |
+| `reused-page:<pageKey>` | a list that opens an existing Freedom page: what of the Classic page is reconciled onto it, and whether the run's directives apply to it |
+| `inline-required:<pageKey>` | a card whose own rules make fields required while a related list adds its records inline: a server check, a row Save panel, or read-only add (never skipped silently) |
+
 The plan lists them under `### Questions before approval`; an open one keeps `--plan` and `--tasks` at
 exit 2. Ask them with the plan's other decisions (SKILL.md step 6), the independent ones batched;
 record each answer in `decisions.md` as the user's `Kind: answer`, put its `D<N>` as the question's

@@ -78,7 +78,10 @@ export function processTemplateOfManifest(manifest) {
 
 // `manifest.processPage` — what the discovery step recorded about the process steps that open this page:
 //   { stepsResolved: true, evidence, steps: [{ process, element, caption?, buttons?: [{ tag, performClosePage,
-//     performSaveData }], resultBranches: bool, consent: "approved" | "declined" | "pending" }] }
+//     performSaveData }], resultBranches: bool, consent: "approved" | "declined" | "pending", activeVersion?,
+//     parameters?: [{ page, process }] }] }
+// `activeVersion` and `parameters` (each page parameter and the process parameter the element maps into it, read with
+// `describe-business-process`) feed the re-point recipe the result gives for a step the run does not re-point.
 // `stepsResolved: true` with `steps: []` is a valid answer ("the user named no process"); never asked is not.
 // `handlers: { <Classic button name>: "complete-save" | "complete-no-save" | "close-open" }` records what the user
 // decided a customer handler does to the step (the plan's ⚠ row); the button is then mapped and checked like a
@@ -99,6 +102,9 @@ function processStepsOf(manifest) {
     buttons: Array.isArray(s.buttons) ? s.buttons.filter((b) => isStr(b?.tag)) : null,
     resultBranches: s.resultBranches === true,
     consent: ["approved", "declined"].includes(s.consent) ? s.consent : "pending",
+    activeVersion: isStr(s.activeVersion) || Number.isFinite(s.activeVersion) ? String(s.activeVersion) : null,
+    parameters: Array.isArray(s.parameters) ? s.parameters.filter((m) => isStr(m?.page) && isStr(m?.process))
+      .map((m) => ({ page: m.page, process: m.process })) : [],
   }));
   return { resolved: pp.stepsResolved === true, evidence: isStr(pp.evidence) ? pp.evidence : null, steps };
 }

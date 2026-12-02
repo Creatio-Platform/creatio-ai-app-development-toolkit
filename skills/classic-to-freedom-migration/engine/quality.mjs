@@ -282,7 +282,7 @@ function readsAny(node, names, depth = 0) {
 // Every `readonly` bound to an attribute (`"$CanEdit | crt.InvertBooleanValue"`) in a page's view config. An edit of an
 // element's Read-only setting in the Freedom Designer writes a literal over every binding to the same attribute, so the
 // read-only rule is lost without a warning: each one is a check after a Designer edit, not a defect to fix.
-function readonlyBindings(viewConfig) {
+export function readonlyBindings(viewConfig) {
   const out = [];
   // An element is named on itself (a merged view config) or on the diff operation that holds its `values`.
   // Each array item is an element (or a diff operation) of its own, so it does not inherit a name from above it.
@@ -1549,3 +1549,6 @@ function fileInlinedCall(w, s, n, report, byPage) {
   if (s.name) report(s.name, QUALITY_RULES.wrappedCallInlined, 0, text);
   else byPage.get(s.page)?.findings.push(finding(QUALITY_RULES.wrappedCallInlined, "handlers", 0, text));
 }
+
+// The manual check a Designer-fragile read-only binding needs, as the `Code quality` row states it.
+export const DESIGNER_READONLY_CHECK = QUALITY_ROW_RULES.find((r) => r.rule === QUALITY_RULES.designerReadonlyBinding).manualCheck;

@@ -142,18 +142,22 @@ export function runWritesOnOpenChecks({ check, runMigration, checklistOpts, CLEA
         && /MbContractLastNumber/.test(l) && /in add mode/.test(l))
       && /EDIT mode on an existing record/.test(run.plan),
     () => run.plan.split("\n").filter((l) => /write data|MbContractLastNumber/.test(l)));
-  check("writes-on-open: the page is a question before approval — `data-on-open:main` is open and listed in the plan until the user answers it",
-    () => run.planQuestions.open.join() === "data-on-open:main"
+  check("writes-on-open: the page is a question before approval — `data-on-open:main` is open and listed in the plan until the user answers it; the counter it takes is `numbering:main`",
+    () => run.planQuestions.open.join() === "data-on-open:main,numbering:main"
       && run.plan.split("\n").some((l) => l.startsWith("| 1 | Opening MbContract form page as a new record changes data on the stand")
         && l.endsWith("| Data written when the page opens | `main` | ⚠ open |")),
     () => [run.planQuestions, run.plan.split("\n").filter((l) => /Questions before approval|data-on-open|Opening/.test(l))]);
   const consent = parseDecisionRecords('## D7 — Add-mode checks of the contract page allowed\n- Kind: answer\n- Decided by: user\n'
     + '- Asked: May the checks open the contract page as a new record?\n- Quote: "yes, once"\n');
-  const answered = runMigration({ ...manifest(golden), planQuestions: [{ id: "data-on-open:main", answer: "D7" }] },
-    { decisions: new Map([["D7", "Add-mode checks of the contract page allowed"]]), decisionRecords: consent });
-  check("writes-on-open: the manifest answers the engine's question by its id — the gap closes, the plan row names the D<N>, and the plan version stays as it was",
+  const numbered = parseDecisionRecords('## D8 — Numbers assigned on the server at save\n- Kind: answer\n- Decided by: user\n'
+    + '- Asked: How does Freedom assign the contract number?\n- Quote: "a"\n');
+  const answered = runMigration({ ...manifest(golden), planQuestions: [{ id: "data-on-open:main", answer: "D7" }, { id: "numbering:main", answer: "D8" }] },
+    { decisions: new Map([["D7", "Add-mode checks of the contract page allowed"], ["D8", "Numbers assigned on the server at save"]]),
+      decisionRecords: [...consent, ...numbered] });
+  check("writes-on-open: the manifest answers the engine's questions by their ids — the gap closes, the plan rows name the D<N>, and the plan version stays as it was",
     () => answered.planQuestions.open.length === 0 && answered.planQuestions.issues.length === 0
       && answered.plan.split("\n").some((l) => l.startsWith("| 1 | Opening MbContract form page") && l.endsWith("| `main` | D7 |"))
+      && answered.plan.split("\n").some((l) => l.startsWith("| 2 | In Classic MbContract form page takes the next number") && l.endsWith("| `main` | D8 |"))
       && answered.planVersion === run.planVersion,
     () => [answered.planQuestions, answered.planVersion, run.planVersion]);
   check("writes-on-open: a plan without such a page has no such section",
