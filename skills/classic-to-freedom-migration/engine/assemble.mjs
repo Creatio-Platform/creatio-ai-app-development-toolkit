@@ -115,12 +115,15 @@ function readSideFile(dir, file, problems, what) {
   catch (e) { problems.push({ file, what, why: `not readable as JSON (${e.message})` }); return null; }
 }
 
+// What one read answers: its kind and the page or on-stand key it is for (a dashboards read is one per run).
+const readIdentity = (r) => `${r.kind}:${r.pageKey ?? r.reachabilityKey ?? ""}`;
+
 // THE STALE-INDEX CHECK. The index is a file from an EARLIER command. A key that disappeared still has its file
 // and is read harmlessly; a key that was ADDED is in no read, so nothing is opened, nothing is recorded, and its
 // rows read ⚠ with no sign that nobody tried.
 //
 // TWO CHECKS, for two different causes. The VERSION says the plan moved between the commands — re-cut it rather
-// than re-run a dozen reads. The FILE SET catches what the version cannot: `computePlanVersion` hashes the whole
+// than re-run a dozen reads. The READ SET catches what the version cannot: `computePlanVersion` hashes the whole
 // manifest, so one stamp means one read list by construction, and a set that still differs was hand-edited or
 // written by a different engine build. Under a matching stamp a per-read diff would find nothing more.
 // An index stamped with `expect.legacyPlanVersion` — the same plan under the previous version scheme — is current.
@@ -134,13 +137,15 @@ function staleIndexProblems(index, expect, idxFile) {
       why: `was cut against plan \`${index.planVersion}\` and this run verifies plan \`${expect.planVersion}\``
         + " — re-run `--reads <dir>` and redo the reads it names" }];
   }
-  // Compared on the FILE the read names — the one thing both sides agree is the read's identity, and the thing a
-  // hand edit changes when it drops or renames a line.
-  const have = new Set(index.reads.map((r) => r.file).filter(Boolean));
-  const want = new Set(expect.reads.map((r) => r.file).filter(Boolean));
+  // Compared on what each read answers (`readIdentity`), not on its numbered file name: the number is the read's
+  // position in the plan, so a read the plan stops asking renumbers every read after it, while the index still
+  // names the files its own reads were written to. The message quotes each side's file.
+  const byId = (reads) => new Map(reads.filter((r) => r?.file).map((r) => [readIdentity(r), r.file]));
+  const have = byId(index.reads);
+  const want = byId(expect.reads);
   const quoted = (fs_) => fs_.map((f) => `\`${f}\``).join(", ");
-  const missing = [...want].filter((f) => !have.has(f));
-  const extra = [...have].filter((f) => !want.has(f));
+  const missing = [...want].filter(([id]) => !have.has(id)).map(([, f]) => f);
+  const extra = [...have].filter(([id]) => !want.has(id)).map(([, f]) => f);
   if (!missing.length && !extra.length) return [];
   // Built as statements, not nested inside the template: the clauses are conditional and the nesting was three
   // levels deep.

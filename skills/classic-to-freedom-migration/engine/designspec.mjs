@@ -2993,6 +2993,8 @@ function sectionRegistrationRows(opts, result) {
 }
 // `noRecord` names what blocked the row when the stand holds no record to open: the read then records "no-record"
 // and the row becomes a person's check instead of a miss.
+// The add form is opened and closed without saving: a saved record is data the checks do not create.
+const SECTION_CARD_ADD_AND_EDIT = "open the section, open its add form without saving it, and open an existing record";
 const onstandVk = (evidence, what, miss, noRecord) => ({ type: "onstand", evidence, what, miss, ...(noRecord ? { noRecord } : {}) });
 // The section card is the root page, `main`. A card that writes nothing is opened for add and edit. A card that
 // writes data when it opens follows its `data-on-open:main` answer: `add` lets the checks open it as a new record
@@ -3003,7 +3005,7 @@ function sectionCardRow(host, result) {
   const root = dataWritingPages(result).find((p) => p.pageKey === "main");
   if (!root) {
     return { deliverableId: "section:card", label: `${card} opens for add and edit from the section`,
-      vk: onstandVk("sectionCard", "open the section, add a record and open an existing one", "the section opens another record page",
+      vk: onstandVk("sectionCard", SECTION_CARD_ADD_AND_EDIT, "the section opens another record page",
         "the card writes no data as it opens, and the checks do not create a record to open") };
   }
   const { id } = dataOnOpenQuestion(root);
@@ -3013,14 +3015,14 @@ function sectionCardRow(host, result) {
   const choice = q?.answer ? q.choice : null;
   if (choice === "add") {
     return { deliverableId: "section:card", label: `${card} opens for add and edit from the section (${basis}: ${DATA_ON_OPEN_CHOICES.add})`,
-      vk: onstandVk("sectionCard", "open the section, add a record and open an existing one", "the section opens another record page",
+      vk: onstandVk("sectionCard", SECTION_CARD_ADD_AND_EDIT, "the section opens another record page",
         `the checks create no record to open without asking (${basis})`) };
   }
   if (choice === "edit") {
     const writes = always ? "writes data every time it opens" : "writes data when it opens as a new record";
     return { deliverableId: "section:card",
       label: `${card} opens for edit from the section — add is not checked: the card ${writes} and ${basis} keeps the checks to existing records`,
-      vk: onstandVk("sectionCard", "open the section and open an existing record — do not add one", "the section opens another record page",
+      vk: onstandVk("sectionCard", "open the section and open an existing record; do not open its add form", "the section opens another record page",
         `${basis} refuses add, so the checks create no record to open`) };
   }
   const [opens, when, notOpened] = always
