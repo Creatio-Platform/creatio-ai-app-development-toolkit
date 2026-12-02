@@ -318,8 +318,12 @@ export function readDecisions(migrationDir) {
   const decisions = readTextIfPresent(path.join(migrationDir, "decisions.md"));
   if (decisions != null) readDecisionsMd(decisions, out);
   const plan = readTextIfPresent(path.join(migrationDir, "plan.md"));
-  if (plan != null) for (const m of adjustmentsSection(plan).matchAll(/^(\d+)\.\s+\*\*(.+?)\*\*/gm)) out.set(`Adjustment ${m[1]}`, m[2].trim());
+  if (plan != null) adjustmentTitles(plan, out);
   return out;
+}
+// The numbered `### Adjustments` items of a plan.md text, keyed `Adjustment <n>`.
+function adjustmentTitles(plan, out) {
+  for (const m of adjustmentsSection(plan).matchAll(/^(\d+)\.\s+\*\*(.+?)\*\*/gm)) out.set(`Adjustment ${m[1]}`, m[2].trim());
 }
 // THE TEXT under each decision, keyed like `readDecisions`: the body of a `D<N>` heading entry as the decision-log
 // parser bounds it, and the lines of a numbered `### Adjustments` item up to the next item. A table or plain-line
@@ -1283,12 +1287,21 @@ function verdictOf({ reasons, nonBlocking, rc, work, unexercised, postponedRows,
 }
 // The decision titles the report resolves references against, read beside the task folder `dir`. A decisions.md or
 // plan.md that exists but cannot be read does not stop the report: `unread` names it, and the report says so.
+// The decision titles the report resolves references against, and one warning per record that cannot be read. Each
+// file is read on its own, so a readable decisions.md keeps its titles when plan.md cannot be read, and the reverse.
 function decisionsForReport(dir) {
-  try {
-    return { decisions: readDecisions(path.join(dir || ".", "..")), unread: null };
-  } catch (e) {
-    return { decisions: new Map(), unread: e.message };
-  }
+  const folder = path.join(dir || ".", "..");
+  const decisions = new Map();
+  const unread = [];
+  const readInto = (file, add, lost) => {
+    try {
+      const text = readTextIfPresent(path.join(folder, file));
+      if (text != null) add(text, decisions);
+    } catch (e) { unread.push(`${e.message} — ${lost} reads as not found in this report.`); }
+  };
+  readInto("decisions.md", readDecisionsMd, "every D<N> decision it names");
+  readInto("plan.md", adjustmentTitles, "every Adjustment it names");
+  return { decisions, unread };
 }
 export function renderFinalReport({ result, verifyRes, set, dir, built = null, repair = null, dirLabel = null, gates = null, source = null }) {
   const ledgerRefused = ledgerReason(set);
@@ -1362,7 +1375,7 @@ export function renderFinalReport({ result, verifyRes, set, dir, built = null, r
     `# Migration result${entity}`, "",
     `**Verdict:** ${verdict}`, "",
     ...openItems,
-    ...(decisionsUnread ? [`> ⚠ ${esc(decisionsUnread)} — every decision it names reads as not found in this report.`, ""] : []),
+    ...decisionsUnread.flatMap((u) => [`> ⚠ ${esc(u)}`, ""]),
     `> Plan \`${esc(String(set?.planVersion || result?.planVersion || "—"))}\` · task folder \`${esc(String(dirLabel || dir || ""))}\`. Written by`
       + ` \`migrate.mjs --verify ${source || "--from <migration-folder>"} --tasks <dir>\` from the task files AND the built pages — present it`
       + ` verbatim; it supersedes \`build-tasks/index.md\`.`,

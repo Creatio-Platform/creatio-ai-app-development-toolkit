@@ -414,6 +414,16 @@ console.log("\n===== E12, E13a: the report title and the progress counters =====
   check("a decisions.md that exists but cannot be read does not stop the report: a ⚠ line names it",
     () => unreadable.split("\n").some((l) => l.startsWith("> ⚠ cannot read") && l.includes("decisions.md")), () => unreadable.slice(0, 600));
   fs.rmSync(decisionsPath, { recursive: true, force: true });
+  fs.writeFileSync(decisionsPath, "## D1 — Field order\n- Kind: answer\n");
+  const planPath = path.join(base, "plan.md");
+  fs.mkdirSync(planPath);
+  const planUnread = renderFinalReport({ result: RUN, verifyRes: null, set: { tasks: [], planVersion: RUN.planVersion }, dir }).markdown;
+  const warnings = planUnread.split("\n").filter((l) => l.startsWith("> ⚠ cannot read"));
+  check("a plan.md that cannot be read beside a readable decisions.md: the one ⚠ line names plan.md and its Adjustments, not decisions.md",
+    () => warnings.length === 1 && warnings[0].includes("plan.md") && warnings[0].includes("Adjustment") && !warnings[0].includes("decisions.md"),
+    () => warnings);
+  fs.rmSync(planPath, { recursive: true, force: true });
+  fs.rmSync(decisionsPath);
   const repair = { id: "r1", order: Number.MAX_SAFE_INTEGER - 1, step: 3, status: "in-progress", group: "Repair round 1 — other",
     pageKey: "main", weight: 1, rows: [] };
   const built = (id, order) => ({ id, order, step: order, status: "done", group: "Page build", pageKey: "main", weight: 1, rows: [] });

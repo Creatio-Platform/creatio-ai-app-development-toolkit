@@ -187,7 +187,7 @@ data binding, a schema or add-on written outside the plan's pages — is a
 `binding` line names `(new|existing, <package>)` right after its name); the builders write theirs as the
 `Stand change (row N):` marker of their notes. The result lists every one under **Stand and configuration changes**,
 and a `schema`, `section` or `binding` line not marked `(new, …)` right after its name is read as existing: unless its
-closing `D<N>` is the user's own answer approving that write — `- Approves: write:<kind>:<Name>` (`write:schema:UsrJsConstants`); an
+closing `D<N>` is the user's own answer approving that write — `` - Approves: `write:<kind>:<Name>` `` (`write:schema:UsrJsConstants`); an
 answer about something else, or a refusal, approves nothing — it is a blocking verdict reason. The result also lists every read-only
 binding a Freedom Designer edit would replace (*Manual checks after a Designer edit*) and gives a recipe for every
 process step the run did not re-point (*Process steps to re-point by hand*).
@@ -224,7 +224,7 @@ onto). Per-mode placement procedure: `./references/existing-freedom-reconcile.md
 
 1. Record the approval in `decisions.md`, naming the **plan version** string `plan.md` prints
    (`**Plan version:**`). Build only against the plan that entry names. The engine enforces it: an
-   approval is a `## ` entry holding both `Plan version: <the version>` and a non-empty
+   approval is a decisions.md entry holding both `Plan version: <the version>` and a non-empty
    `Approved by:` field, and without one for the version the manifest renders now, `--tasks`
    (with or without `--split`), `--tasks --start` and `--tasks --route` write nothing and **exit
    `2`** — the refusal names the version it expected and any earlier version `decisions.md`
@@ -301,7 +301,7 @@ from the folder, so **never write `resume.md` yourself** — and it copies the m
 `resume-manifest.json`, which `resume.md` names, so a resumed session never needs your temporary
 input folder. It refuses (exit **2**, nothing written), in stages, naming every cause of a stage at
 once: a plan with gaps; a manifest path that does not exist, or a manifest on stdin; then together a
-folder not sliced, no `## ` entry in `decisions.md` holding both `Plan version:` with exactly the
+folder not sliced, no entry in `decisions.md` holding both `Plan version:` with exactly the
 current version and a non-empty `Approved by:`, and no `worklog.md` `Route:` naming one of the 7.0
 routes; then a `D<N>` in `decisions.md` nothing cites; then a `--next` answer of `ledger` or
 `stuck`. Fix what it names and run it again.

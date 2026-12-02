@@ -4853,11 +4853,13 @@ function handoffCauses(result, dir, folder, opts) {
     causes.push(`the plan is not sliced — there is no task folder at ${dir} (no ${TASK_INDEX_FILE}). Slice it first`
       + ` (orchestrate-build.md 7.1): \`${TASKS_FLAG} ${shellArg(dir)} ${SPLIT_FLAG} split.json\`, then hand off.`);
   }
-  let decisionsText = "";
+  // A decisions.md that cannot be read is that one cause: whether it records an approval is unknown, so it is never
+  // also reported as recording none.
+  let decisionsText = null;
   try { decisionsText = readTextIfPresent(path.join(folder, "decisions.md")) ?? ""; }
   catch (e) { causes.push(`${e.message}. Make the file readable, then hand off.`); }
-  const approvalLine = approvalLineFor(decisionsText, result);
-  if (!approvalLine) {
+  const approvalLine = decisionsText == null ? null : approvalLineFor(decisionsText, result);
+  if (decisionsText != null && !approvalLine) {
     causes.push(`decisions.md in ${folder} records no approval of plan version \`${result.planVersion}\` (no`
       + ` entry holds both a \`Plan version: ${result.planVersion}\` field and a non-empty \`Approved by:\` field). Record`
       + " the approval naming that version and who approved it (orchestrate-build.md 7.1 step 1), then hand off — a"
@@ -5747,6 +5749,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     let createdModules = [];
     let createdSchemas = [];
     let preMergedSet = null;
+    // The plan's Adjustments live in plan.md beside the task folder; each item is a checked row. A plan.md that
+    // cannot be read stops the run naming it, never reads as a plan with no Adjustments.
+    let planText = "";
+    if (tasksMode) {
+      try { planText = readTextIfPresent(path.join(tasksDir, "..", "plan.md")) ?? ""; }
+      catch (e) { fail(e.message); }
+    }
     if (tasksMode) {
       try {
         preMergedSet = readMergedTaskDir(tasksDir, result, runOpts());
@@ -5756,8 +5765,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
           builtGrids = builtGridNames(preMergedSet);
           adjustmentRecs = adjustmentRecords(preMergedSet);
           adjustmentsAsked = adjustmentRecordsAsked(tasksDir);
-          // The plan's Adjustments live in plan.md beside the task folder; each item is a checked row.
-          adjustments = planAdjustments(readTextOr(path.join(tasksDir, "..", "plan.md")));
+          adjustments = planAdjustments(planText);
           createdModules = createdModuleNames(preMergedSet);
           createdSchemas = createdSchemaNames(preMergedSet);
         } else preMergedSet = null;

@@ -2884,7 +2884,8 @@ console.log("\n===== migrate.mjs --tasks / --start (CLI): the plan approval gate
     fs.rmSync(base, { recursive: true, force: true });
   }
 
-  // T3b — decisions.md exists but cannot be read: the gate refuses with its path, never as "no approval recorded".
+  // T3b — decisions.md exists but cannot be read: `--tasks` and `--handoff` stop at its read naming the path, never
+  // report it as recording no approval.
   {
     const base = tmp("approval-unreadable");
     const dir = path.join(base, "build-tasks");
@@ -2895,6 +2896,14 @@ console.log("\n===== migrate.mjs --tasks / --start (CLI): the plan approval gate
       () => run.status !== 0 && !fs.existsSync(dir) && said.includes(`cannot read ${path.join(base, "decisions.md")}`)
         && !/records no approval of plan version/.test(said) && !said.includes("    at "),
       () => ({ status: run.status, said: said.slice(0, 500) }));
+    const manifestFile = path.join(base, "manifest.json");
+    fs.writeFileSync(manifestFile, JSON.stringify(MANIFEST));
+    const handoff = spawnSync(process.execPath, [MIGRATE, manifestFile, "--tasks", dir, "--handoff"], { cwd: DIR, encoding: "utf8" });
+    const handoffSaid = `${handoff.stdout || ""}${handoff.stderr || ""}`;
+    check("approval gate T3b: `--handoff` over a decisions.md that cannot be read names the file and does not also report a missing approval",
+      () => handoff.status !== 0 && handoffSaid.includes(`cannot read ${path.join(base, "decisions.md")}`)
+        && !/records no approval of plan version/.test(handoffSaid) && !handoffSaid.includes("    at "),
+      () => ({ status: handoff.status, said: handoffSaid.slice(0, 500) }));
     fs.rmSync(base, { recursive: true, force: true });
   }
 
@@ -6870,7 +6879,7 @@ console.log("\n===== migrate.mjs --tasks <dir> --next (CLI) =====");
   fs.rmSync(base, { recursive: true, force: true });
 }
 
-console.log("\n===== one decision-log reader: the build gate, --handoff and the report agree =====");
+console.log("\n===== one decision-log reader: the readers the build gate, --handoff and the report share agree =====");
 {
   // Every reader of decisions.md asks `parseDecisionLog`, so a sub-heading inside the approval entry cannot make one
   // gate see an approved plan and another an unapproved one.
@@ -6880,7 +6889,7 @@ console.log("\n===== one decision-log reader: the build gate, --handoff and the 
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), "decision-log-"));
   fs.writeFileSync(path.join(folder, "decisions.md"), subHeading);
   const log = readDecisionLog(folder);
-  check("decision log: a `###` sub-heading inside the approval entry keeps it ONE entry — the build gate, --handoff and the report all read the plan as approved",
+  check("decision log: a `###` sub-heading inside the approval entry keeps it ONE entry — planApprovalLine, approvedPlanVersions, parseDecisionLog, readDecisionLog and questionsAfterApproval all read the plan as approved",
     () => planApprovalLine(subHeading, V) === `Plan version: \`${V}\`` && approvedPlanVersions(subHeading).join() === V
       && parseDecisionLog(subHeading).approved && log.approved && questionsAfterApproval(log).approved
       && log.records.find((r) => r.id === "D2")?.afterApproval === true,
@@ -6911,6 +6920,14 @@ console.log("\n===== a decisions record that exists but cannot be read is report
     () => thrown(() => readDecisions(own)).includes(decisionsPath) && thrown(() => readDecisionTexts(own)).includes(decisionsPath),
     () => [thrown(() => readDecisions(own)), thrown(() => readDecisionTexts(own))]);
   fs.rmSync(decisionsPath, { recursive: true, force: true });
+  const planPath = path.join(own, "plan.md");
+  fs.writeFileSync(decisionsPath, "## D1 — Field order\n- Kind: answer\n");
+  fs.mkdirSync(planPath);
+  check("readDecisions / readDecisionTexts: a plan.md that cannot be read is thrown with its path",
+    () => thrown(() => readDecisions(own)).includes(planPath) && thrown(() => readDecisionTexts(own)).includes(planPath),
+    () => [thrown(() => readDecisions(own)), thrown(() => readDecisionTexts(own))]);
+  fs.rmSync(planPath, { recursive: true, force: true });
+  fs.rmSync(decisionsPath);
   fs.mkdirSync(path.join(parent, "earlier"));
   check("readEarlierRuns: a sibling folder with no decisions.md and no built.json decided nothing",
     () => readEarlierRuns(own).length === 0);
