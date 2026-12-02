@@ -19,6 +19,8 @@
 //     a `customizations-*` section>   (required when `Asked:` states a fact about the Classic page — see `premisesOf`)
 //   - Re-asks: D<N>   (an answer only: the earlier question this one asks again with its Classic fact corrected, which
 //     closes that question's premise as superseded — see `premisesOf`)
+//   - Via: <who relayed the answer to this run, e.g. another session or an answer book>   (an answer that did not come
+//     from the user in this run; a re-point of an existing section record refuses it — see `reuseAnswerProblem`)
 //
 // A `directive` is an instruction the user gave without being asked ("use the Summaries component"). An `answer`
 // is the user's reply to a question the orchestrator asked, including a reply outside the offered options. Both
@@ -87,8 +89,8 @@ const FIELD_OF = new Map([
   ["plan question", "planQuestion"],
   ["approves", "approves"],
   ["classic source", "classicSource"],
-  ["via", "via"],
   ["re-asks", "reAsks"],
+  ["via", "via"],
 ]);
 // The `## D<N> — <title>` heading grammar, shared with the decision-title reader in report.mjs so both read the same
 // entries and the same titles.
@@ -333,14 +335,16 @@ function answerLineIssues(r) {
     return keys.filter((k) => !re.test(k)).map((k) => `\`${label}\` names \`${k}\`, which is not ${shape}`);
   });
 }
-// Who decided each entry, and in what words: `{ D<N>: { decidedBy, quote } }` for the entries that carry either
-// line, as a plain object so it rides on a run result the way the directives do. An entry without provenance is
-// absent, which reads as "not the user's own words".
+// Who decided each entry, how it reached the run, and in what words: `{ D<N>: { decidedBy, quote, asked, via } }`
+// for the entries that carry any of those lines, as a plain object so it rides on a run result the way the
+// directives do. An entry without provenance is absent, which reads as "not the user's own words".
 export function provenanceById(records) {
   const out = {};
   for (const r of records || []) {
     const f = r.fields || {};
-    if (!blank(f.decidedBy) || !blank(f.quote)) out[r.id] = { decidedBy: deciderOf(f), quote: f.quote || "" };
+    if ([f.decidedBy, f.quote, f.asked, f.via].some((x) => !blank(x))) {
+      out[r.id] = { decidedBy: deciderOf(f), quote: f.quote || "", asked: f.asked || "", via: f.via || "" };
+    }
   }
   return out;
 }

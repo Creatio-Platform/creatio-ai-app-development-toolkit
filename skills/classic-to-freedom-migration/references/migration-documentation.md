@@ -336,6 +336,11 @@ without them is a plain decision and reads exactly as before.
   object-wide change (`Approves:`, an `Object-wide (row N)` line citing it), no stand change and no takeover of an
   existing record, closes no rule (`Closes:`) and re-asks nothing (`Re-asks:`) — those wait for the user's words.
 - **`Decided by: orchestrator`** and **`proxy`** entries are listed in the final report under *Decided without you*.
+- **`Via:`** — on an answer that reached this run through someone else: another session relaying the user, or an
+  answer book of prepared replies. Write who relayed it; never drop the line to make the answer read as given here.
+  A re-point of an existing section record (`section-record:<id>` answered `choice: "reuse"`) refuses such an
+  answer, and also one whose `Asked:` and `Quote:` do not name the record: taking over a menu entry another package
+  may own needs the user's own words about that record.
 - **Access rights are never yours to decide**, also when the user delegated "the minor points": who may see or
   change a dashboard, a list or a record is a question for the user (kind `access-rights`). An orchestrator entry
   whose title or `Decision:` changes access rights makes the plan and `--verify` incomplete.

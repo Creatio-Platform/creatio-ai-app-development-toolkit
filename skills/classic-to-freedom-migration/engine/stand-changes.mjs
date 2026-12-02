@@ -1,0 +1,163 @@
+// STAND AND CONFIGURATION CHANGES. A run changes more of the stand than the pages it builds: it installs or updates
+// packages, compiles, restarts, imports schemas, and writes schemas and add-ons that no page of the plan is. Each one
+// is recorded as one line in a fixed shape, so the migration result can list them all and the verdict can hold a
+// write to a schema the run did not create:
+//   - a builder, under `## Notes`: `Stand change (row N): <kind>: <what> — <D<N> | no decision>`;
+//   - the orchestrator, in `worklog.md`: `Stand change: <kind>: <what> — <D<N> | no decision>`.
+// `<kind>` is one of STAND_CHANGE_KINDS. A `schema` line says `(existing, <package>)` for a schema the run did not
+// create and `(new, <package>)` for one it did; an `import` line names its mode in parentheses; an `add-on` line names
+// the add-on and its object (`RelatedPage <Entity> → <Page>`, `entity rules <Entity>`).
+// A change made without its line is not listed: the section says so rather than reading "nothing changed".
+import { esc } from "./designspec.mjs";
+import { notesMarker, notesMarkers, worklogFieldValues } from "./tasks.mjs";
+
+export const STAND_CHANGE_MARKER = notesMarker("Stand change");
+export const STAND_CHANGE_FIELD = "Stand change:";
+// Kind → the label the result prints and the words it counts it with, in the order the result lists them.
+const KINDS = new Map([
+  ["package", { label: "Package install or update", one: "package install or update", many: "package installs or updates" }],
+  ["compile", { label: "Compile", one: "compile", many: "compiles" }],
+  ["restart", { label: "Restart", one: "restart", many: "restarts" }],
+  ["import", { label: "Schema import", one: "schema import", many: "schema imports" }],
+  ["schema", { label: "Schema outside the plan's pages", one: "schema outside the plan's pages", many: "schemas outside the plan's pages" }],
+  ["section", { label: "Section registration", one: "section registration row", many: "section registration rows" }],
+  ["binding", { label: "Data binding", one: "data binding", many: "data bindings" }],
+  ["add-on", { label: "Add-on", one: "add-on", many: "add-ons" }],
+  ["other", { label: "Other — kind not recognised", one: "other line", many: "other lines" }],
+]);
+const OTHER = "other";
+export const STAND_CHANGE_KINDS = [...KINDS.keys()].filter((k) => k !== OTHER);
+const KIND_RANK = new Map([...KINDS.keys()].map((k, i) => [k, i]));
+const cell = (s) => esc(String(s ?? ""));
+const enc = (f) => encodeURI(String(f || "")).replaceAll("(", "%28").replaceAll(")", "%29");
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+// The decision slot that ends a line: `no decision`, or the decisions it cites (`D46`, `D46, D47`, `Adjustment 2`).
+// A tail that is ONLY decision references (`D46`, `D46, D47`, `D46 and Adjustment 2`), or `no decision`: a tail with any
+// other word (`D46 page parameters`) describes the change and is no decision slot.
+const isDecisionSlot = (tail) => tail.toLowerCase() === "no decision"
+  || tail.split(/,|;|&| and /i).every((ref) => /^(?:D\d{1,3}|Adjustment \d+)$/i.test(ref.trim()));
+// One recorded line → `{ kind, what, decision, text }`. `decision` is the text after the line's last ` — ` when it
+// is a decision slot, else null: a decision named anywhere else in the line describes the change and approves
+// nothing. A line whose first word is not a known kind is kept as `other`, with its whole text, so a typo still
+// reaches the reader.
+export function parseStandChange(value) {
+  const text = String(value || "").replaceAll("**", "").trim();
+  const colon = text.indexOf(":");
+  const word = colon > 0 ? text.slice(0, colon).trim().toLowerCase() : "";
+  const kind = STAND_CHANGE_KINDS.includes(word) ? word : OTHER;
+  const body = kind === OTHER ? text : text.slice(colon + 1).trim();
+  const at = body.lastIndexOf(" — ");
+  const tail = at < 0 ? "" : body.slice(at + 3).trim();
+  if (!isDecisionSlot(tail)) return { kind, what: body, decision: null, text };
+  return { kind, what: body.slice(0, at).trim(), decision: tail, text };
+}
+// A `schema` line about a schema the run did not create: every one not marked `(new, …)`, so a line that leaves the
+// mark out is held to a decision like an `existing` one rather than passing unclassified.
+// The kinds whose line names a thing the run may not own — a schema, a section-registration row, a data binding — with
+// `(new|existing, <package>)` right after its name (a section row's name is its table and its code or id).
+const OWNED_KINDS = new Set(["schema", "section", "binding"]);
+// The mark and the package are read only from the first parenthesised group of the line, which follows the name, so a
+// `(new …)` in the description of the change cannot mark the thing new. `{ mark: "new" | "existing" | null, pkg }`.
+function targetMark(c) {
+  const open = c.what.indexOf("(");
+  const before = open < 0 ? "" : c.what.slice(0, open);
+  if (open < 0 || before.includes(" — ")) return { mark: null, pkg: null };
+  const close = c.what.indexOf(")", open);
+  const [first, ...rest] = c.what.slice(open + 1, close < 0 ? undefined : close).split(",");
+  const word = first.trim().toLowerCase();
+  const mark = ["new", "existing"].includes(word) ? word : null;
+  return { mark, pkg: rest.join(",").trim() || null };
+}
+// A line about something the run did not create: every owned-kind line not marked `(new, …)`, so a line that leaves
+// the mark out is held to a decision like an `existing` one rather than passing unclassified.
+const isExistingTarget = (c) => OWNED_KINDS.has(c.kind) && targetMark(c).mark !== "new";
+// The mode an `import` line names in parentheses, or null.
+function importMode(c) {
+  const open = c.what.indexOf("(");
+  const close = open < 0 ? -1 : c.what.indexOf(")", open);
+  return close < 0 ? null : c.what.slice(open + 1, close).trim() || null;
+}
+// The object-wide kinds an add-on line maps to, as `--verify` names them.
+export const ADD_ON_RELATED_PAGE = "related-page";
+export const ADD_ON_ENTITY_RULES = "entity-rules";
+// A word of an add-on line as a schema name: quotes and trailing punctuation dropped.
+const nameOf = (word) => (word || "").replaceAll(/[^\w.]/g, "") || null;
+// The object an `add-on` line names, and which kind of object-wide change it is: `RelatedPage <Entity> → <page>`,
+// `entity [business] rule(s) [on] <Entity>`. Read word by word, so a line of any length costs one pass.
+export function addOnTarget(c) {
+  if (c.kind !== "add-on") return null;
+  const words = c.what.split(" ").filter(Boolean);
+  const lower = words.map((w) => w.toLowerCase());
+  if (lower[0] === "relatedpage") {
+    const arrow = lower.findIndex((w) => w === "→" || w === "->");
+    const entity = nameOf(words[1]);
+    return entity ? { kind: ADD_ON_RELATED_PAGE, entity, page: arrow > 0 ? nameOf(words[arrow + 1]) : null } : null;
+  }
+  if (lower[0] !== "entity") return null;
+  let i = lower[1] === "business" ? 2 : 1;
+  if (lower[i] !== "rule" && lower[i] !== "rules") return null;
+  i += lower[i + 1] === "on" ? 2 : 1;
+  const entity = nameOf(words[i]);
+  return entity ? { kind: ADD_ON_ENTITY_RULES, entity } : null;
+}
+
+// Every recorded change: the worklog's lines first, then each task's notes in task order. `recordedRefs(slot)`
+// returns the decisions a line's decision slot cites that `decisions.md` records, each `{ ref, title, user }` —
+// `user` true for the user's own answer; each change carries them as `refs`.
+export function readStandChanges(tasks, worklog = "", recordedRefs = () => []) {
+  return [
+    ...worklogFieldValues(worklog, STAND_CHANGE_FIELD).map((v) => ({ ...parseStandChange(v), where: "`worklog.md`" })),
+    ...(tasks || []).flatMap((t) => [...notesMarkers(t.notes, STAND_CHANGE_MARKER)].flatMap(([n, values]) => values.map((v) => ({
+      ...parseStandChange(v), task: t, n, where: `[${cell(t.group || t.id)}](${enc(t.file)}), row ${n}` })))),
+  ].map((c) => ({ ...c, refs: c.decision ? recordedRefs(c.decision) : [] }));
+}
+// The user's own answers a change cites.
+export const userRefs = (c) => c.refs.filter((d) => d.user);
+// The writes to a schema the run did not create that cite no answer of the user's.
+const undecidedExisting = (changes) => changes.filter((c) => isExistingTarget(c) && !userRefs(c).length);
+
+// The blocking verdict reason: a write to a schema the run did not create stands only on the user's recorded answer.
+export function standChangeReasons(changes) {
+  const open = undecidedExisting(changes);
+  return open.length ? [`${plural(open.length, "write")} to an existing schema, section record or binding the run did not create, without the user's recorded decision`
+    + " — see Stand and configuration changes"] : [];
+}
+
+const decisionCell = (c) => {
+  const cited = c.refs.map((d) => `**${cell(d.ref)}** — ${cell(d.title)}${d.user ? "" : " (not the user's answer)"}`);
+  if (isExistingTarget(c) && !userRefs(c).length) cited.push("⛔ no decision of the user's");
+  return cited.length ? cited.join("<br>") : "no decision";
+};
+const changeCell = (c) => {
+  if (c.kind === "import" && !importMode(c)) return `${cell(c.what)} — ⚠ mode not recorded`;
+  if (!OWNED_KINDS.has(c.kind)) return cell(c.what);
+  const { mark, pkg } = targetMark(c);
+  if (!mark) return `${cell(c.what)} — ⚠ not marked new or existing, read as existing`;
+  if (!pkg) return `${cell(c.what)} — ⚠ package not recorded`;
+  return cell(c.what);
+};
+// The result's section. Always present: a run that recorded nothing says so, and says what that does not prove.
+export function standChangesSection(changes, { unread = null } = {}) {
+  const L = ["", `## Stand and configuration changes (${changes.length})`, "",
+    "Every package install or update, compile, restart and schema import of this run, and every schema, section"
+      + " registration row, data binding or add-on it wrote outside the pages the plan builds, with the package each"
+      + " lives in, as the task notes (`Stand change (row N):`) and `worklog.md`"
+      + " (`Stand change:`) record them. A change made without its line is not listed here."];
+  if (unread) L.push("", `\`worklog.md\` was not read (${cell(unread)}), so the changes recorded there are not listed; only the task notes were read.`);
+  if (!changes.length) {
+    L.push("", unread ? "No task note records a change." : "No task note and no `worklog.md` line records a change.");
+    return L;
+  }
+  const sorted = [...changes].sort((a, b) => KIND_RANK.get(a.kind) - KIND_RANK.get(b.kind));
+  const tally = new Map();
+  for (const c of sorted) tally.set(c.kind, (tally.get(c.kind) || 0) + 1);
+  const counts = [...tally].map(([k, n]) => plural(n, KINDS.get(k).one, KINDS.get(k).many));
+  const blocked = undecidedExisting(changes).length;
+  L.push("", counts.join(" · ") + ".");
+  if (blocked) L.push("", `**${plural(blocked, "write")} to an existing schema, section record or binding the run did not create, without the user's recorded decision** — a page`
+    + " or process of the customer's that uses it changes too. Ask the user, record the answer, or undo the write.");
+  L.push("", "| # | Kind | Change | Recorded in | Decision |", "| --- | --- | --- | --- | --- |");
+  sorted.forEach((c, i) => L.push(`| ${i + 1} | ${KINDS.get(c.kind).label} | ${changeCell(c)} | ${c.where} | ${decisionCell(c)} |`));
+  return L;
+}

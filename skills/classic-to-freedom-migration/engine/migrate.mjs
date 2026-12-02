@@ -38,6 +38,7 @@
 //     "createdApp": { primaryPackage }, // optional; the package create-app made, recorded after scaffolding. `--verify` compares built pages and RelatedPage add-ons against it (`packageNameOf`); outside the plan version
 //     "decisionsWithoutDeliverable": ["D<N>", …] // optional; the decisions.md entries that close no deliverable (see noDeliverableIssues). Before the first dispatch every D<N> must be cited by a status, a task `decisions:` entry, a plan question's answer or this list
 //     "planQuestions": [{ id, kind, question, pages?, answer?: "D<N>" }, …] // optional; the questions only the user can answer that the build will need, asked before approval (see plan-questions.mjs). An open one is a plan gap in `--plan` and `--tasks`; the plan version reads the questions, not their answers
+//     "cardDashboards": { "<pageKey>": { items: [{ id, caption, rights }] } } // required for a page that loads a dashboards module (plan-detectors.mjs): which dashboards it shows and who may see each
 // CLI: `--plan`/`--spec`/`--checklist` print the artifact; add `--out <file>` to WRITE it (the agent presents the
 // file, not stdout). `--checklist` = the Plan-vs-Done control table, produced AFTER implementation (not in `--plan`).
 // THE PLAN VERSION: `--plan` prints `**Plan version:** \`plan-<hash>\`` in its Overview — a deterministic hash over
@@ -68,9 +69,10 @@ import { renderDesignSpec, renderPlan, renderChecklist, renderVerify, countFormF
   planGaps, planQuestionGaps, isTabOp, IMPERATIVE_MEMBER_KINDS,
   boundaryChild, MEMBER_WORKLIST_KINDS, isNestedFold, withheldFeatureStatus, withheldPageKey, statusKey, STATUS_WONT_DO, STATUS_BUILD, STATUS_BUILT_ELSEWHERE, RULE_ATTR_PREFIX, ruleAttrId, STATUS_ISSUE, engineStatusReason,
   reconcilesExisting, EXISTING_SECTION_MODE, SECTION_HOST_MODE, reusesCard,
-  freedomRowActionsToDrop, publishedPageKeys, reEsc, SUMMARIES_KIND, dataWritingPages, mixedNavigationDecisions,
+  freedomRowActionsToDrop, publishedPageKeys, reEsc, SUMMARIES_KIND, dataWritingPages, counterPages, counterTargets, subPageNodes, pageTree, isReusedChild, mixedNavigationDecisions,
   DETAIL_FEATURE_KIND, detailFeatureItem, detailFeatureQuestions, detailLabel, LIST_PAGE_KEY, detailFeatureBlocks, adjustmentsSection, ADJUSTMENTS_HEADING, TECHNICAL_DETAILS_LINE } from "./designspec.mjs";
 import { planQuestionsOf, dataOnOpenQuestion, dashboardRightsQuestions, sectionRecordQuestion, SECTION_RECORD_PREFIX, planQuestionAnswers, withoutAnswers } from "./plan-questions.mjs";
+import { detectorQuestions, detectorPages, cardDashboardsOf, dashboardAudienceIssues, listedDashboards } from "./plan-detectors.mjs";
 import { readEarlierRuns, earlierRunQuestions, unreadEarlierRunQuestions } from "./earlier-runs.mjs";
 import { blank, readDecisionRecords, directivesOf, provenanceIssues, provenanceById, userDecision, directiveCovers, closedRuleAttributes, decisionRefProblem, approvedObjectWide, premisesOf } from "./directives.mjs";
 import { syncTaskDir, syncRepairDir, freezeSplit, startTask, addTasks, DECL_SHAPE, renderProgress,
@@ -1131,8 +1133,38 @@ function sectionRecordIssues(records) {
   if (!Array.isArray(records)) {
     return [`placement.sectionHost.mode is '${SECTION_HOST_MODE}' but sectionHost.sectionRecords is not a list — read the object's section records (SysModule with this object's Code, each with the package of the data binding that carries it and the pages it opens) and ${SECTION_HOST_FIX}.sectionRecords; [] is the answer when there is none`];
   }
-  return records.flatMap((r, i) => (r && typeof r === "object" && !blank(r.id) && !blank(r.package) ? []
-    : [`placement.sectionHost.sectionRecords[${i}] needs \`id\` and \`package\` — the section record and the package of the data binding that carries it`]));
+  return records.flatMap((r, i) => sectionRecordEntryIssues(r, `placement.sectionHost.sectionRecords[${i}]`));
+}
+// A package name that says "no package" is no package: the record's owner is then unknown, which is `package: null`
+// with the record's creation, so the plan never presents a record no binding carries as one nobody owns. Matched on
+// the leading words, so a note after them ("none (orphan)", "no data binding on this stand") is refused too, while a
+// package whose name only starts with such letters ("NoneSuch") is not.
+const NO_PACKAGE_WORDS = [/^(none|null|n\/a|-+|unknown|orphan|stand-only)(?!\w)/i, /^no\s+(data\s+)?(package|binding)(?!\w)/i];
+const saysNoPackage = (name) => {
+  const lead = name.trim().replace(/^\(\s*/, "");
+  return NO_PACKAGE_WORDS.some((re) => re.test(lead));
+};
+// A row read with the package of the data binding that carries it: `id`, and `package` named or `null`.
+const isBoundRowRead = (r) => !!r && typeof r === "object" && !Array.isArray(r) && !blank(r.id) && (r.package === null || !blank(r.package));
+// A `package` that says there is none: a row no data binding carries is `package: null`, its owner unknown.
+function noPackageWordIssues(r, at, more = "") {
+  return r.package !== null && saysNoPackage(r.package)
+    ? [`${at}.package is '${r.package}' — a row no data binding carries has \`package: null\`${more}; its owner is unknown, not "none"`] : [];
+}
+function sectionRecordEntryIssues(r, at) {
+  if (!isBoundRowRead(r)) {
+    return [`${at} needs \`id\` and \`package\` — the section record and the package of the data binding that carries it (\`null\` when no binding carries it)`];
+  }
+  const issues = [...noPackageWordIssues(r, at, " and its `createdOn` (the SysModule CreatedOn, `null` when it cannot be read)")];
+  if (r.package === null && r.createdOn === undefined) {
+    issues.push(`${at} is carried by no data binding (\`package: null\`) but has no \`createdOn\` — read the SysModule CreatedOn (and, when it falls in a package install, name it in \`createdDuring\`); \`null\` when it cannot be read`);
+  }
+  for (const page of ["listPage", "formPage"]) {
+    if (typeof r[page] === "string" && GUID_RE.test(r[page].trim())) {
+      issues.push(`${at}.${page} is a bare UId — name the page the record opens (its schema name); a page whose schema is not on this stand is named with " (no schema on this stand)"`);
+    }
+  }
+  return issues;
 }
 function sectionHostIssues(host, planMeta) {
   const issues = [];
@@ -1142,12 +1174,25 @@ function sectionHostIssues(host, planMeta) {
   if (planMeta?.freedomExists !== true) {
     issues.push(`placement.sectionHost.mode is '${SECTION_HOST_MODE}' but planMeta.freedomExists is not true — the section host reuses an existing Freedom record page; set planMeta.freedomExists: true.`);
   }
-  issues.push(...sectionRecordIssues(host.sectionRecords));
+  issues.push(...sectionRecordIssues(host.sectionRecords), ...entityRowIssues(host.entityRow));
   const ids = Array.isArray(host.sectionRecords) ? host.sectionRecords.map((r) => r?.id) : [];
   if (!blank(host.reuseSectionRecord) && !ids.includes(host.reuseSectionRecord)) {
     issues.push(`placement.sectionHost.reuseSectionRecord '${host.reuseSectionRecord}' is not one of sectionHost.sectionRecords — only a listed record, whose question the user answered, may be re-pointed`);
   }
   return issues;
+}
+// The object's SysModuleEntity row, which the section registration needs and which a package may already bind:
+// `{ id, package }`, `package: null` when no binding on this stand carries it, and `entityRow: null` when the object
+// has no such row yet. Read before the plan, because binding a row another package binds makes two packages carry it.
+function entityRowIssues(row) {
+  if (row === null) return [];
+  if (row === undefined) {
+    return [`placement.sectionHost.mode is '${SECTION_HOST_MODE}' but sectionHost.entityRow is not recorded — read the object's SysModuleEntity row and the package of the data binding that carries it, and ${SECTION_HOST_FIX}.entityRow as { "id": "<SysModuleEntity Id>", "package": "<package>" | null }; null when the object has no such row`];
+  }
+  if (!isBoundRowRead(row)) {
+    return ["placement.sectionHost.entityRow needs `id` and `package` — the SysModuleEntity row and the package of the data binding that carries it (`null` when no binding carries it)"];
+  }
+  return noPackageWordIssues(row, "placement.sectionHost.entityRow");
 }
 // A section record is re-pointed only on the user's answer: its `section-record:<id>` entry in `manifest.planQuestions`
 // carries a D<N> (who answered) and `choice: "reuse"` (what they chose). The ids so chosen, in list order.
@@ -1174,6 +1219,7 @@ function sectionHostCardOf(host, planQuestions) {
   return { formPage: host.formPage ?? null, listPage: host.listPage ?? null, code: host.code ?? null,
     rebuildCard: host.rebuildCard === true,
     sectionRecords: Array.isArray(host.sectionRecords) ? host.sectionRecords.filter((r) => r && typeof r === "object") : [],
+    entityRow: host.entityRow && typeof host.entityRow === "object" ? host.entityRow : null,
     reuseSectionRecord: chosen.length === 1 ? chosen[0] : null };
 }
 // The engine's `section-record:<id>` questions of a section-host run, one per listed record.
@@ -1334,6 +1380,12 @@ function publishPage(node, baseKey, alt, dedupeId, rowsFor) {
   node.pageKey = baseKey;
   node.pageRows = rowsFor(baseKey);
 }
+// The per-page facts the root plan reads off a folded sub-page: the data it writes when it opens (the plan names the
+// page) and the facts the plan-time detectors read. Every fold site carries them the same way.
+function carryPageFacts(node, res) {
+  node.writesOnOpen = res.changeSet?.writesOnOpen;
+  node.planSignals = res.changeSet?.planSignals;
+}
 // Fold each child page (recursive sub-migration) via foldSubPage, writing the mapping onto each childPages entry.
 // isChildPage → child-scoped rendering (few-fields modal nudge, no section-level Print/Process). Extracted for CC.
 function foldChildPages(childPages, childSchemas, foldCtx) {
@@ -1419,7 +1471,7 @@ function foldOneChildPage(c, pageKey, childSchemas, foldCtx) {
   c.childCoverage = res.coverage || null;   // the child's own member ledger — aggregated into the parent's gate
   c.treeCyclic = !!res.treeCyclic;
   c.stubScope = stubScope("child page", key, res.changeSet, res.changeSet?.standardMethodsFiltered);
-  c.writesOnOpen = res.changeSet?.writesOnOpen;   // the plan names a page that writes data when opened
+  carryPageFacts(c, res);
   // Grandchildren only. The nested run's own index opens with ITS main-page scope — the very rows just captured
   // above as `c.stubScope` — so carrying the whole array would list every child page twice.
   c.childStubScopes = (res.stubIndex || []).slice(1);
@@ -1459,7 +1511,7 @@ function foldTypedPages(typedPages, typedSchemas, foldCtx) {
     // A typed page is a FIRST-CLASS scope of the surface (step 5.1: "every record page including typed variants"): it
     // renders its own ⚠ Imperative logic table, so its rows must ride the handoff like a child page's.
     t.stubScope = stubScope("typed page", tkey, res.changeSet, res.changeSet?.standardMethodsFiltered);
-    t.writesOnOpen = res.changeSet?.writesOnOpen;
+    carryPageFacts(t, res);
     t.childStubScopes = (res.stubIndex || []).slice(1); // drop the nested run's own main-page scope (captured above)
     // …and its own page-scoped checklist rows. The expected template is whatever the manifest declared for THIS
     // typed page (there is no per-type template rule to derive one from); with none declared the page emits no
@@ -1496,7 +1548,7 @@ function foldMiniPage(mpName, mpDecl, miniPageSchemas, foldCtx) {
     miniPage.structIncomplete = !!(res.structure && !res.structure.complete); miniPage.treeCyclic = !!res.treeCyclic;
     miniPage.coverage = res.coverage || null;   // aggregated into the parent's coverage gate
     miniPage.stubScope = stubScope("mini page", mkey, res.changeSet, res.changeSet?.standardMethodsFiltered);
-    miniPage.writesOnOpen = res.changeSet?.writesOnOpen;
+    carryPageFacts(miniPage, res);
     // The mini page's own rows. Its template is not a choice — a quick-add shell IS the mini-page template — so it
     // comes from the same shared mapping the child rule uses, and its layout stops being a single boolean row.
     publishPage(miniPage, `mini:${miniPage.schema}`, mkey, `mini::${mkey}`,
@@ -3573,13 +3625,37 @@ function withInheritedActions(section, sectionSeed, seedEntries, bodyOf) {
 // whose Classic access rights limit who sees them, dashboards an earlier migration beside this one already decided,
 // and the existing section records a section-host run could re-point.
 // `earlierRuns` is undefined when no migration folder was read, and the manifest's recorded answers then stand.
-function derivedPlanQuestions(out, manifest, signals, pageKeys, earlierRuns) {
-  const dashboards = signals?.dashboards?.present ? signals.dashboards.items : [];
+// The run's plan questions: the manifest's entries, the questions the engine raises and the gaps found before any
+// question could be asked. Sets `out.cardDashboards` (the plan rows) on the way.
+function runPlanQuestions(out, manifest, specOpts, pageKeys, earlierRuns) {
+  const pages = detectorPages(pageTree(out), out);
+  const card = cardDashboardsOf(pages, manifest);
+  out.cardDashboards = card.rows;
+  const dashboards = specOpts.signals?.dashboards?.present ? specOpts.signals.dashboards.items : [];
   const dashboardPages = pageKeys.includes(LIST_PAGE_KEY) ? [LIST_PAGE_KEY] : [];
+  return planQuestionsOf({ entries: manifest.planQuestions, opts: specOpts,
+    derived: derivedPlanQuestions(out, manifest, { dashboards, dashboardPages, earlierRuns, pages },
+      sharedDashboardQuestions(card.questions, dashboards, dashboardPages)),
+    gaps: [...card.issues, ...dashboardAudienceIssues(dashboards, card.rows)] });
+}
+// A dashboard shown inside a card that the list page shows too is one rights question for both pages: the card's
+// question (it asks also for a dashboard everyone sees) names the list page as well.
+export function sharedDashboardQuestions(cardQuestions, dashboards, dashboardPages) {
+  const listed = listedDashboards(dashboards);
+  if (!dashboardPages.length || !listed.size) return cardQuestions;
+  return cardQuestions.map((q) => (q.kind === "access-rights" && listed.has(q.id.slice(q.id.indexOf(":") + 1))
+    ? { ...q, pages: [...new Set([...q.pages, ...dashboardPages])], question: `${q.question} The list page shows the same dashboard; the answer holds for both.` }
+    : q));
+}
+function derivedPlanQuestions(out, manifest, { dashboards, dashboardPages, earlierRuns, pages }, cardQuestions) {
   const earlier = earlierRuns === undefined ? unreadEarlierRunQuestions(manifest.planQuestions, dashboardPages)
     : earlierRunQuestions(dashboards, earlierRuns, dashboardPages);
-  return [...dataWritingPages(out).map(dataOnOpenQuestion), ...dashboardRightsQuestions(dashboards, dashboardPages), ...earlier,
-    ...sectionRecordQuestions(manifest)];
+  const writing = dataWritingPages(out);
+  const counters = counterPages(writing).map((p) => ({ pageKey: p.pageKey, label: p.label, targets: counterTargets(p) }));
+  const detected = detectorQuestions({ pages, counters, reused: subPageNodes(out).filter(isReusedChild),
+    directives: out.directives, targetPackage: manifest.targetPackage });
+  return [...writing.map(dataOnOpenQuestion), ...cardQuestions, ...dashboardRightsQuestions(dashboards, dashboardPages), ...earlier,
+    ...detected, ...sectionRecordQuestions(manifest)];
 }
 
 export function runMigration(manifest, opts = {}) {
@@ -3951,8 +4027,7 @@ export function runMigration(manifest, opts = {}) {
     out.noDeliverableIssues = noDeliverableIssues(manifest.decisionsWithoutDeliverable, specOpts);
     const pageKeys = publishedPageKeys(planGroups);
     out.provenanceIssues = provenanceIssues(decisionRecords, pageKeys);
-    out.planQuestions = planQuestionsOf({ entries: manifest.planQuestions, opts: specOpts,
-      derived: derivedPlanQuestions(out, manifest, specOpts.signals, pageKeys, opts.earlierRuns) });
+    out.planQuestions = runPlanQuestions(out, manifest, specOpts, pageKeys, opts.earlierRuns);
     out.unaccountedDecisions = planUncitedDecisions(specOpts, planGroups, opts.decisionTasks);
   }
   // a SUB-PAGE's design spec (child / mini / typed per-type form) is only ever EMBEDDED into
