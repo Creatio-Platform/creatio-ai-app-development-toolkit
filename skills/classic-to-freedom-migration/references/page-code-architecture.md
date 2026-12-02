@@ -50,6 +50,14 @@ handler's row only, so another handler that drops `next` still opens a row of it
   parameter, keep one function in the shared module, and call it from both. A constant two modules declare, under
   the same name or another one (`DATA_VALUE_TYPE_GUID = 0`, `HISTORY_DATA_SOURCE` and `NOTE_HISTORY_DATA_SOURCE` both
   `"DocumentLogDS"`, the same attribute list as an array and as a `Set`), is declared once there and imported.
+- **A shared export is called, never written again.** A module function that does what an export of the shared
+  module does — the same steps with other names or values, or with the read the export takes as a parameter
+  written in place — calls the export, importing the shared module itself when it is not one of its own
+  dependencies (`shared-export-reimplemented`: the export's own calls in their order and the same request
+  types; a wrapper that dispatches another request, or other calls in the same control flow, does other work). A block one module writes out in two or more functions with other values (load
+  a record by id and take the first row, with one filter or two, with or without paging) is one helper that takes
+  those values (`repeated-block-in-module`: from nine distinct steps — calls, API keys, branches — on, five of them
+  more than control flow, logging or array helpers, made in the same order).
 - **A repeat finding is fixed by sharing, never by rewording.** When the code map reports code or a value that
   repeats another module's, move it into the shared module (the differing value made a parameter) and call or
   import it from both places. Writing the copy another way until the check stops matching (inlining it, reading the

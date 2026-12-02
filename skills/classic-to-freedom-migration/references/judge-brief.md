@@ -113,7 +113,8 @@ out of reach. A `#quality-gates`
 record that calls the page clean while either row reads `⚠ verify` is not convincing; quote the row
 in `why`.
 
-A repeat across modules (`duplicate-function-across-modules`, `shared-value-in-two-modules`) is fixed
+A repeat across modules (`duplicate-function-across-modules`, `shared-value-in-two-modules`,
+`shared-export-reimplemented`) or inside one (`repeated-block-in-module`) is fixed
 only by sharing: the code or the value moves into the shared module and both places call or import
 it. When a builder's `## Notes` say such a finding was cleared, open the module code at the place the
 finding named and check that it now calls the shared function or imports the shared value. A finding

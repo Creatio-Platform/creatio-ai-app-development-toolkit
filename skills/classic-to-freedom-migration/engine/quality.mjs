@@ -22,7 +22,7 @@
 // and a page carries the findings of every module it imports, directly or through another module.
 import { parseJsExpression, parseDefineModule, staticPropKey, childNodesOf, isFnNode, isFunction, lineOf, walkAstBounded } from "./engine.mjs";
 import { GUID_RE, bundleDeps } from "./conventions.mjs";
-import { nearCopies, literalConstantsOf } from "./nearcopy.mjs";
+import { nearCopies, literalConstantsOf, reimplementedExports, repeatedBlocks, bindingNames } from "./nearcopy.mjs";
 
 export const QUALITY_RULES = Object.freeze({
   functionTooLong: "function-too-long",
@@ -42,6 +42,8 @@ export const QUALITY_RULES = Object.freeze({
   sharedValueInTwoModules: "shared-value-in-two-modules",
   unusedModuleExport: "unused-module-export",
   wrappedCallInlined: "wrapped-call-inlined",
+  sharedExportReimplemented: "shared-export-reimplemented",
+  repeatedBlockInModule: "repeated-block-in-module",
   handlerWithoutNext: "handler-without-next",
   pagedReadLoop: "paged-read-loop",
   uncheckedWriteResult: "unchecked-write-result",
@@ -90,11 +92,14 @@ export const QUALITY_ROW_RULES = Object.freeze([
   { rule: QUALITY_RULES.sharedValueInTwoModules, label: "no record id or constant value declared in two modules, also under another name — a value the pages share lives in one module" },
   { rule: QUALITY_RULES.unusedModuleExport, label: "no export of a module the run built (a page's own module, or one a build task recorded as `Module created`) that no page or module uses" },
   { rule: QUALITY_RULES.wrappedCallInlined, label: "no call written out where a module export already wraps it" },
+  { rule: QUALITY_RULES.sharedExportReimplemented, label: "no module function that does what an export of a shared module does, also with other names, values or order — call the export" },
+  { rule: QUALITY_RULES.repeatedBlockInModule, label: "no block written out in two or more functions of one module with other values — one helper takes the values" },
 ]);
 
 // The rules that read the run's module bodies (`built.modules`); without them these rows say nothing was checked.
 export const MODULE_BODY_RULES = Object.freeze([QUALITY_RULES.duplicateAcrossModules, QUALITY_RULES.sharedValueInTwoModules,
-  QUALITY_RULES.unusedModuleExport, QUALITY_RULES.wrappedCallInlined]);
+  QUALITY_RULES.unusedModuleExport, QUALITY_RULES.wrappedCallInlined, QUALITY_RULES.sharedExportReimplemented,
+  QUALITY_RULES.repeatedBlockInModule]);
 
 // A named helper smaller than this many AST nodes (`v => v`) is not worth moving to a module, so copies of it are
 // not reported.
@@ -886,17 +891,6 @@ function describeHelper(name, anchor, fn, nested) {
 // cannot be declared once in a module without changing its signature, so its copies are not reported as copies.
 const usesHandlerVariables = (helper, handlerNames) => helper.free.some((n) => handlerNames.has(n));
 
-// The names a binding pattern binds: `a`, `{ a, b: c }`, `[a, ...b]`, `a = 1`.
-function bindingNames(pattern, out = new Set()) {
-  if (!pattern) return out;
-  if (pattern.type === "Identifier") out.add(pattern.name);
-  else if (pattern.type === "ObjectPattern") pattern.properties.forEach((p) => bindingNames(p.type === "RestElement" ? p.argument : p.value, out));
-  else if (pattern.type === "ArrayPattern") pattern.elements.forEach((e) => bindingNames(e, out));
-  else if (pattern.type === "RestElement") bindingNames(pattern.argument, out);
-  else if (pattern.type === "AssignmentPattern") bindingNames(pattern.left, out);
-  return out;
-}
-
 // The names a function body declares: variables, functions and catch parameters, and - with `intoFunctions` - the
 // declarations and parameters of the functions inside it too.
 function declaredNamesIn(node, { intoFunctions }, out = new Set(), depth = 0) {
@@ -1180,8 +1174,12 @@ function lintRunModules(byPage, pages, modules, wholeRun, external = new Set(), 
     .sort(([a], [b]) => a.localeCompare(b)).map(([name, src]) => moduleFacts(name, src));
   for (const m of parsed.filter((x) => x.error)) recordOf(m.name).unreadable.push(`module \`${m.name}\``);
   const read = parsed.filter((m) => !m.error);
-  reportModuleCopies(read, byPage, report);
-  reportNearCopies(read, report);
+  // A function on either side of a reported copy is not reported again as doing what an export does: which side the
+  // copy check calls the copy follows the modules' names, not which one is shared.
+  const copied = new Set([...reportModuleCopies(read, byPage, report), ...reportNearCopies(read, report)]);
+  const pageModules = new Set(keys.map((k) => pageSchemaOf(pages[k])).filter(Boolean).map((s) => s + "Module"));
+  reportReimplementedExports(read, pageModules, wholeRun, (fn) => copied.has(fn), report);
+  reportRepeatedBlocks(read, report);
   reportSharedValues(read, report);
   const importers = importerFacts(pages, byPage, bindings, read);
   // Judged only where every user is a run page or a run module: a run page's own `<PageSchema>Module`, and a module a
@@ -1189,8 +1187,7 @@ function lintRunModules(byPage, pages, modules, wholeRun, external = new Set(), 
   // before this one also imports), a project module or another app's can serve pages outside the run, whose imports
   // nothing here sees: its exports are never judged.
   if (wholeRun) {
-    const own = new Set(keys.map((k) => pageSchemaOf(pages[k])).filter(Boolean).map((s) => s + "Module"));
-    reportUnusedExports(read.filter((m) => (own.has(m.name) || created.has(m.name)) && !external.has(m.name)), importers, report);
+    reportUnusedExports(read.filter((m) => (pageModules.has(m.name) || created.has(m.name)) && !external.has(m.name)), importers, report);
   }
   reportInlinedWrappers(read, importers, report, ownModulesOf(pages, keys, read, wholeRun), byPage);
 }
@@ -1280,7 +1277,7 @@ function moduleFacts(name, src) {
   if (facts.truncated) return { name, error: "the body is too large or too deeply nested to read" };
   const functions = [];
   collectNamedFunctions(mod.factory.body, functions);
-  return { name, factory: mod.factory, argOf: argBindings(mod.factory.params, mod.deps), functions, ...facts,
+  return { name, factory: mod.factory, deps: mod.deps, argOf: argBindings(mod.factory.params, mod.deps), functions, ...facts,
     exports: exportedNames(mod.returned, functions) };
 }
 
@@ -1353,14 +1350,18 @@ function exportedFunction(value, byName) {
   return isFunction(value) ? value : null;
 }
 
-// A function in one module whose body is a copy of one declared earlier — in another module, or on a page.
+// A function in one module whose body is a copy of one declared earlier — in another module, or on a page. Returns
+// the function nodes of every pair it reported, both sides: a node, never a name, so two functions of one name in
+// a module stay apart.
 function reportModuleCopies(read, byPage, report) {
   const first = new Map();
+  const reported = [];
   for (const m of read) {
     for (const f of m.functions.filter((x) => !x.nested && x.nodeCount >= MIN_DUPLICATE_FUNCTION_NODES)) {
       const owner = first.get(f.shape);
       if (!owner) first.set(f.shape, { m, f });
       else if (owner.m !== m) {
+        reported.push(f.fn, owner.f.fn);
         report(m.name, QUALITY_RULES.duplicateAcrossModules, f.line,
           `\`${f.name}\` of \`${m.name}\` copies \`${owner.f.name}\` of \`${owner.m.name}\` (line ${owner.f.line}) — keep one and import it`);
       }
@@ -1373,19 +1374,56 @@ function reportModuleCopies(read, byPage, report) {
         `\`${h.name}\` copies \`${owner.f.name}\` of \`${owner.m.name}\` — call the module's function`));
     }
   }
+  return reported;
 }
 
 // Code in one module that is code of another module with other values (nearcopy.mjs): a function, or a run of its
-// statements. An exact copy is left to `reportModuleCopies`.
+// statements. An exact copy is left to `reportModuleCopies`. Returns the nodes of the functions that hold either side
+// of every pair it reported.
 function reportNearCopies(read, report) {
+  const reported = [];
   const shapeOf = new Map(read.flatMap((m) => m.functions.map((f) => [f.fn, f.shape])));
   const exact = (a, b) => shapeOf.has(a) && shapeOf.get(a) === shapeOf.get(b);
   for (const { copy, original } of nearCopies(read, exact)) {
     const what = copy.whole && original.whole
       ? wholeFunctionAt(copy) + " is " + wholeFunctionAt(original)
       : linesOfFunctionAt(copy) + " repeat " + linesOfFunctionAt(original);
+    reported.push(copy.owner, original.owner);
     report(copy.module, QUALITY_RULES.duplicateAcrossModules, copy.from,
       `${what} with other values — keep one function in the shared module that takes those values as parameters, and call it from both`);
+  }
+  return reported;
+}
+
+// A module function that does what an export of a shared module does (nearcopy.mjs). A module is shared unless it is
+// a page's own module: a run page's `<PageSchema>Module`, or - with one page in hand, whose siblings are unknown - a
+// module named like one (`…Page…Module`). A module another module imports is shared whatever its name. How many
+// pages import a module says nothing here: a shared module only one page imports so far is still shared.
+// `skip(fn)` says whether a copy check already reported that function node.
+function reportReimplementedExports(read, pageModules, wholeRun, skip, report) {
+  const importedByModule = new Set(read.flatMap((m) => m.deps));
+  const ownModule = (name) => pageModules.has(name) || (!wholeRun && /Page\w*Module$/.test(name));
+  const isShared = (name) => importedByModule.has(name) || !ownModule(name);
+  // Only a module's own dependencies are bindings of its factory: a module it reaches through another one exposes no
+  // more than that one returns, so the module is told to import the shared module itself.
+  const depsOf = new Map(read.map((m) => [m.name, m.deps]));
+  for (const { copy, original } of reimplementedExports(read, isShared, skip)) {
+    const how = (depsOf.get(copy.module) || []).includes(original.module) ? "call it" : `import ${codeName(original.module)} and call it`;
+    report(copy.module, QUALITY_RULES.sharedExportReimplemented, copy.line,
+      `${codeName(copy.fnName)} of ${codeName(copy.module)} (line ${copy.line}) does what ${codeName(original.module + "." + original.name)}`
+      + ` (line ${original.line}) does — ${how} instead of writing it again`);
+  }
+}
+
+// One block written out in two or more functions of one module with other values (nearcopy.mjs): one finding per
+// group, on its first function.
+function reportRepeatedBlocks(read, report) {
+  for (const m of read) {
+    for (const group of repeatedBlocks(m.functions)) {
+      const list = group.map((g) => `${codeName(g.fnName)} (line ${g.line})`).join(", ");
+      report(m.name, QUALITY_RULES.repeatedBlockInModule, group[0].line,
+        `${list} in ${codeName(m.name)} each write out the same block with other values — extract one helper that takes those values as parameters and call it from each`);
+    }
   }
 }
 

@@ -671,6 +671,9 @@ check("owner: the next task on the page still goes to a DIFFERENT sub-agent, whi
   check("task card: a repeat finding is fixed by sharing, never by rewording — the judge rejects a rewritten copy",
     () => /A repeat finding is fixed by sharing, never by rewording/.test(card) && /also not under another name/.test(card)
       && /does not fix it, and the judge\s+rejects it/.test(card), () => card);
+  check("task card: the self-check names both repeat checks — call a shared export instead of writing it again, and one helper for a block repeated in the module",
+    () => /Call a shared export, never write it again/.test(card) && /import the module when yours does not yet/.test(card)
+      && card.includes("`shared-export-reimplemented`") && card.includes("`repeated-block-in-module`"), () => card);
   check("task file: the builder records each client module it created as `Module created: <ModuleSchemaName>`",
     () => carded.includes("`Module created: <ModuleSchemaName>`") && /a build task of this run created it/.test(carded), () => carded);
   check("task card: the decisions in force are inline, verbatim, the plan's Adjustments included",

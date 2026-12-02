@@ -1170,6 +1170,12 @@ function taskCardBlock(task, set = {}) {
     "- **A helper or constant two modules use lives in the shared module.** Code that does what another module's code"
       + " does with another value is the same code: give it that value as a parameter, keep it once in the shared"
       + " module and import it; declare a constant there once, never again in a page module, also not under another name.",
+    "- **Call a shared export, never write it again.** Before you write a helper, read the shared module's exports: a"
+      + " function that does what one of them does — also with other names, values or order, or with the read it takes"
+      + " as a parameter written in place — calls that export (import the module when yours does not yet). A block your"
+      + " module writes out in two or more functions with other values (load a record by id and take the first row)"
+      + " becomes one helper that takes those values. `--verify` checks both (`shared-export-reimplemented`,"
+      + " `repeated-block-in-module`).",
     "- **A repeat finding is fixed by sharing, never by rewording.** Move the code or the value the code map flags into"
       + " the shared module and call or import it from both places. Writing the copy another way until the check stops"
       + " matching (inlining it, reading the data another way, renaming the constant) does not fix it, and the judge"
