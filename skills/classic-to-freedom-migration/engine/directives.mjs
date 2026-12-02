@@ -44,7 +44,9 @@ const DECIDERS = new Set([DECIDED_BY_USER, DECIDED_BY_ORCHESTRATOR, DECIDED_BY_P
 // the USER as the one whose words were relayed (`user session <id>`, `the user's answer, relayed from session <id>`)
 // and names no stand-in. Any other `Via:` (an answer book, "the orchestrator's pick, relayed to the build session",
 // "agent relayed the choice", "auto-answered") is a proxy's answer, whatever `Decided by:` says.
-const VIA_USER = /^user session\b|\buser(?:'s)?\b[^.]*\brelayed\b/i;
+const VIA_USER_SESSION = /^user session\b/i;
+const VIA_USER_RELAYED = /\buser(?:'s)?\b[^.]*\brelayed\b/i;
+const VIA_USER = { test: (s) => VIA_USER_SESSION.test(s) || VIA_USER_RELAYED.test(s) };
 const VIA_STAND_IN = /answer[- ]?book|stand-in|proxy|(?:default|recommended) (?:answer|option)|decided by (?:the )?orchestrator/i;
 const viaIsUsers = (f) => VIA_USER.test(f.via.trim()) && !VIA_STAND_IN.test(f.via);
 const viaStandIn = (f) => !blank(f?.via) && !viaIsUsers(f);
