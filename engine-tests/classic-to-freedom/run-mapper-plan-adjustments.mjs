@@ -1,7 +1,8 @@
 // PLAN ADJUSTMENTS ARE CHECKED ROWS. Each item of the plan's `Adjustments` list (an `A<N> — …` bullet or a numbered
 // `N. **Title**` item) becomes a `--verify` row of the run, closed only by a build agent's `Adjustment (A<N>): …`
-// record: built reads ✅, a reasoned not-applicable and a decision-cited wont-do / postponed are settled, and an
-// adjustment no task recorded, or recorded not built, reads ❌ MISSING.
+// record: built reads ✅, a reasoned not-applicable and a decision-cited wont-do / postponed are settled, an
+// adjustment recorded not built reads ❌ MISSING, and one no task recorded reads ⚠ verify. The rows belong to the run:
+// they never become a page's open rows, so no repair round is opened for them.
 // Imported and run by `run-mapper.mjs`, which hands it its `check`, `renderVerify` and a gate-clean run.
 import { planAdjustments } from "../../skills/classic-to-freedom-migration/engine/designspec.mjs";
 import { adjustmentRecords } from "../../skills/classic-to-freedom-migration/engine/tasks.mjs";
@@ -36,15 +37,22 @@ export function runPlanAdjustmentChecks({ check, renderVerify, run, opts }) {
     () => [...recs]);
 
   // The golden: one built and one unbuilt adjustment report one confirmed and one MISSING.
-  const golden = renderVerify(run, { ...opts, adjustments: planAdjustments(PLAN).slice(0, 2), adjustmentRecords: adjustmentRecords({ tasks: [
-    { file: "task-build.md", notes: "Adjustment (A1): built — `ProductsList` loads every row" }] }) }, {});
+  const golden = renderVerify(run, { ...opts, adjustments: planAdjustments(PLAN).slice(0, 3), adjustmentRecords: adjustmentRecords({ tasks: [
+    { file: "task-build.md", notes: "Adjustment (A1): built — `ProductsList` loads every row\nAdjustment (A2): not-built — inline add skips the card's required rules" }] }) }, {});
   const rowOf = (id) => golden.rows.find((r) => r.vkType === "adjustment" && r.deliverable.includes(`\`${id}\``));
   const baseline = renderVerify(run, opts, {});
   check("plan adjustments (golden): a plan with one built and one unbuilt adjustment reports one ✅ confirmed and one ❌ MISSING, and the MISSING adds to the run's missing count",
     () => rowOf("A1")?.status === "✅ Done" && /recorded built on task-build\.md/.test(rowOf("A1").evidence)
-      && rowOf("A2")?.status === "❌ MISSING" && /no build task recorded `A2`/.test(rowOf("A2").evidence)
+      && rowOf("A2")?.status === "❌ MISSING" && /recorded NOT BUILT on task-build\.md/.test(rowOf("A2").evidence)
       && golden.missing === baseline.missing + 1 && /Plan adjustment `A2`/.test(golden.markdown),
     () => ({ rows: golden.rows.filter((r) => r.vkType === "adjustment"), missing: [golden.missing, baseline.missing] }));
+  check("plan adjustments: an adjustment no task recorded reads ⚠ verify, not ❌ — a builder that does not write the record cannot be told from one that skipped the item",
+    () => rowOf("A3")?.status === "⚠ verify" && rowOf("A3").outcome === "unverified" && /no build task recorded `A3`/.test(rowOf("A3").evidence)
+      && golden.unverified === baseline.unverified + 1,
+    () => rowOf("A3"));
+  const pageOpenRows = Object.values(golden.pages || {}).flatMap((p) => p.openRows || []);
+  check("plan adjustments: the open adjustment rows never become a page's open rows, so no repair round is opened for them",
+    () => golden.pages && !pageOpenRows.some((r) => /Plan adjustment/.test(r.deliverable)), () => pageOpenRows.map((r) => r.deliverable));
 
   const settled = renderVerify(run, { ...opts, adjustments: planAdjustments(PLAN), adjustmentRecords: adjustmentRecords({ tasks: [{ file: "t.md", notes: [
     "Adjustment (A1): not-built — the list widget cannot page off",

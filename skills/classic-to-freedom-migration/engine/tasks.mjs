@@ -1334,7 +1334,7 @@ function markersBlock() {
       + " only a call or a `Ported as` line does.",
     "  - for every item of the plan's `Adjustments` list this task built or ruled out: `Adjustment (A11): built — <where>`,"
       + " or `not-built — <why>`, `not-applicable — <reason>`, `wont-do — D<N>`, `postponed — D<N>` (a numbered item"
-      + " is `Adjustment (3)`). `--verify` checks every adjustment; one no task recorded built reads ❌ MISSING.",
+      + " is `Adjustment (3)`). `--verify` checks every adjustment: one recorded not built reads ❌ MISSING, one no task recorded reads ⚠.",
     "  - for every Classic detail you built as a grid under another name: `Grid for <ClassicDetail>: <GridName>`"
       + " (`Grid for AccountOrdersDetailV2: OrdersGrid`), one line per detail. The row-action, row-link and sort"
       + " checks find the list by that name, else by the Classic detail's name.",

@@ -111,8 +111,8 @@ export function runConfigPortChecks({ check, verifyCtx, resolveVk }) {
   check("config ports: a panel that holds no widget reads ❌ MISSING — the dashboard is not on the page",
     () => st(empty) === "❌ MISSING" && /`OrderStatsPanel` is a `crt\.ExpansionPanel` that holds no widget/.test(ev(empty)), () => empty);
   const blind = H("loadDashboardModule", ["OrderStatsPanel"], { panel: { type: "crt.ExpansionPanel", name: "OrderStatsPanel", items: [indicator("OpenOrdersIndicator", { attribute: "x" })] } });
-  check("config ports: a widget that reads no data source reads ❌ MISSING",
-    () => st(blind) === "❌ MISSING" && /`OpenOrdersIndicator` in `OrderStatsPanel` reads no data source/.test(ev(blind)), () => blind);
+  check("config ports: a widget that is there but reads no data source the engine can see reads ⚠ verify, never ❌ — a widget can bind data in shapes the engine does not read",
+    () => st(blind) === "⚠ verify" && /`OpenOrdersIndicator` in `OrderStatsPanel` reads no data source the engine can see/.test(ev(blind)), () => blind);
   const notWidget = H("onAmountClick", ["AmountField"]);
   check("config ports: a port named after an element that is neither a widget nor a container (a field) is no dashboard port — it reads ⚠ verify, never ❌",
     () => st(notWidget) === "⚠ verify" && !/holds no widget/.test(ev(notWidget)), () => notWidget);

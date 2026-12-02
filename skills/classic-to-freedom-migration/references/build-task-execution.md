@@ -66,7 +66,7 @@ its `## Deliverables` table is where you say what happened to each one. Nothing 
    **Every item of the plan's `Adjustments` list your task built or ruled out gets one line:**
    `Adjustment (A11): built — <where>`, or `not-built — <why>`, `not-applicable — <reason>`, `wont-do — D<N>`,
    `postponed — D<N>` (a numbered item is `Adjustment (3)`). `--verify --tasks` checks every adjustment as a row
-   of the run: one no task recorded, or recorded not built, reads ❌ MISSING. An adjustment you leave to another
+   of the run: one recorded not built reads ❌ MISSING, one no task recorded reads ⚠ verify. An adjustment you leave to another
    task is recorded by that task, not by yours.
    **A Classic detail you built as a grid under another name gets one line per detail:** `Grid for
    <ClassicDetail>: <GridName>` (`Grid for AccountOrdersDetailV2: OrdersGrid`). The row-action, row-link and

@@ -5969,8 +5969,10 @@ function widgetSources(widget, view) {
 }
 // A `Ported as` symbol that names a view-config element: `{ ok, text }` when it is a widget, or a container holding
 // widgets, and every one of them reads a data source; `{ ok: false, missing: true }` when a container that is empty or
-// holds only containers has no widget, or a widget reads no data; null when no element carries the name or it is some
-// other element (a button, a field, a container of fields), which is no dashboard port and keeps the code check's reading.
+// holds only containers has no widget; `{ ok: false }` (⚠, not measurable) when a widget is there but the engine reads
+// no data source off its config, since a widget can bind data in shapes the engine does not read; null when no element
+// carries the name or it is some other element (a button, a field, a container of fields), which is no dashboard port
+// and keeps the code check's reading.
 const WIDGET_HOLDER_TYPE = /Container|Panel/;
 // A named element that holds no widget is a dashboard short of its widgets only when it is a container that is empty
 // or holds nothing but containers. A container of fields or buttons is a layout element some other port may name (a
@@ -5992,7 +5994,10 @@ function widgetPortVerdict(sym, ctx) {
   if (!widgets.length) return emptyHolderVerdict(root, inside, el);
   const read = widgets.map((w) => ({ name: w.name, type: nodeType(w.node), sources: widgetSources(w.node, view) }));
   const blind = read.filter((w) => !w.sources.length);
-  if (blind.length) return { ok: false, missing: true, text: `${codeList(blind.map((w) => w.name))} in ${el} read${blind.length > 1 ? "" : "s"} no data source` };
+  if (blind.length) {
+    const verb = blind.length > 1 ? "read" : "reads";
+    return { ok: false, text: `${codeList(blind.map((w) => w.name))} in ${el} ${verb} no data source the engine can see — confirm on the stand that it shows the data the plan names` };
+  }
   const shown = read.map((w) => `\`${esc(w.name)}\` (${esc(w.type)} on ${codeList(w.sources)})`).join(", ");
   const what = widgets.length > 1 ? widgets.length + " widgets" : "the widget";
   const where = root.node === widgets[0].node ? "" : "in " + el + ": ";
@@ -6978,7 +6983,8 @@ function resolvePremiseVk(vk, ctx) {
 // PLAN ADJUSTMENTS. Each item of the plan's `Adjustments` list is a deliverable the generated tables do not carry,
 // so `--verify --tasks` checks it like any other plan item: an `A<N> — …` bullet is `A<N>`, a numbered `N. **Title**`
 // item is `Adjustment N`. The page cannot show an adjustment's text, so the row closes on the build agent's record,
-// `Adjustment (A11): built — …`; with no record, or recorded not built, it reads ❌ MISSING.
+// `Adjustment (A11): built — …`. Recorded not built, it reads ❌ MISSING; with no record it reads ⚠ verify, since a
+// builder that does not write the record cannot be told from one that skipped the item.
 // The id part of an item, then the text after its separator (`—`, `–`, `:`, `-`), read in two linear steps.
 const ADJUSTMENT_BULLET_ID = /^[-*][ \t]+\**(A\d+)\**/;
 const ADJUSTMENT_SEPARATOR = /^[\s—–:-]+/;
@@ -7010,7 +7016,7 @@ const DECISION_CITED = /\bD\d+\b/;
 function resolveAdjustmentVk(vk) {
   const rec = vk.record;
   const id = `\`${esc(vk.id)}\``;
-  if (!rec) return ["❌ MISSING", `no build task recorded ${id} — build it and write \`Adjustment (${esc(vk.id)}): built — <where>\`, or record why it is not built`, "missing"];
+  if (!rec) return ["⚠ verify", `no build task recorded ${id} — the task that built it writes \`Adjustment (${esc(vk.id)}): built — <where>\`, or records why it is not built`, "unverified"];
   const where = esc(rec.file || "a task");
   const why = esc(rec.text || "");
   const tail = why ? ": " + why : "";
