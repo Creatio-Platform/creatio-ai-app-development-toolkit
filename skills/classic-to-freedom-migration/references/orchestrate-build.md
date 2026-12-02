@@ -179,6 +179,18 @@ builders write theirs as the `Stand data changed (row N):` marker of their notes
 migration result report lists every such line, from `worklog.md` and from the task notes, under
 **Stand data this run changed**.
 
+A change to the stand or its configuration that you make yourself — a package install or update, a compile, a
+restart, a schema import, a section-registration row (`SysModule`, `SysModuleEntity`, `SysModuleInWorkplace`), a
+data binding, a schema or add-on written outside the plan's pages — is a
+`Stand change: <kind>: <what> — D<N>` line in `worklog.md` (`no decision` when no answer covers it; the kinds are
+`package`, `compile`, `restart`, `import`, `schema`, `section`, `binding`, `add-on`, and a `schema`, `section` or
+`binding` line names `(new|existing, <package>)` right after its name); the builders write theirs as the
+`Stand change (row N):` marker of their notes. The result lists every one under **Stand and configuration changes**,
+and a `schema`, `section` or `binding` line not marked `(new, …)` right after its name is read as existing: unless its
+closing `D<N>` is the user's own answer, it is a blocking verdict reason. The result also lists every read-only
+binding a Freedom Designer edit would replace (*Manual checks after a Designer edit*) and gives a recipe for every
+process step the run did not re-point (*Process steps to re-point by hand*).
+
 The engine reads the LAST `Browser:` line: until it names one of `page-smoke` · `surface` · `none`,
 `--next` withholds and `--start` refuses every task that writes a page, and `--handoff` refuses the
 folder. A folder whose page work has already begun (a page task in progress or built) is not held:
