@@ -11,13 +11,15 @@ import os from "node:os";
 import path from "node:path";
 import { inheritedSectionActions, defineNameOf } from "../../skills/classic-to-freedom-migration/engine/migrate.mjs";
 import { parseSchema } from "../../skills/classic-to-freedom-migration/engine/engine.mjs";
-import { checklistGroups, SECTION_KEY } from "../../skills/classic-to-freedom-migration/engine/designspec.mjs";
+import { checklistGroups, resolveVk, SECTION_KEY } from "../../skills/classic-to-freedom-migration/engine/designspec.mjs";
 import { LIST_DECISION_KIND } from "../../skills/classic-to-freedom-migration/engine/mapper.mjs";
 import { sectionRecordQuestion, PLAN_QUESTION_KINDS } from "../../skills/classic-to-freedom-migration/engine/plan-questions.mjs";
 import { buildTaskSet, syncTaskDir, readMergedTaskDir } from "../../skills/classic-to-freedom-migration/engine/tasks.mjs";
+import { readPlan } from "../../skills/classic-to-freedom-migration/engine/reads.mjs";
 import { parseDecisionRecords } from "../../skills/classic-to-freedom-migration/engine/directives.mjs";
 
 const RECORD_ID = "7d0c1b2e-4a35-4f6b-9a1e-2c3d4e5f6a7b";
+const ENTITY_ROW_ID = "3e9f8a7b-6c5d-4e3f-8a2b-1c0d9e8f7a6b";
 const SEED = [["CrtUIPlatform7x", "BaseDataView.js"], ["AcmeOverride", "BaseDataView_Folders.js"], ["CrtUIPlatform7x", "BaseSectionV2.js"],
   ["Vendor.GroupEdit", "BaseSectionV2_GroupEdit.js"], ["Vendor.Reload", "BaseSectionV2_Reload.js"], ["Vendor.Phone", "BaseSectionV2_Phone.js"]];
 
@@ -29,7 +31,8 @@ export function runSectionHostChecks({ check, runMigration, runMigrate, checklis
     return files.get(f);
   };
   const host = (extra = {}) => ({ resolved: true, mode: "section-host", formPage: "UsrMembership_FormPage", listPage: "UsrMembership_ListPage",
-    code: "Membership", sectionRecords: [{ id: RECORD_ID, code: "Membership", package: "AcmeMembership", listPage: "Membership_ListPage", formPage: "Membership_FormPage" }], ...extra });
+    code: "Membership", sectionRecords: [{ id: RECORD_ID, code: "Membership", package: "AcmeMembership", listPage: "Membership_ListPage", formPage: "Membership_FormPage" }],
+    entityRow: { id: ENTITY_ROW_ID, package: "AcmeMembership" }, ...extra });
   const manifest = ({ sectionHost = host(), seed = SEED, behaviourIndex, planQuestions = [{ id: `section-record:${RECORD_ID}`, answer: "D1", choice: "new" }] } = {}) => ({
     entity: "Membership", targetPackage: "AcmeWork", seed: CLEAN_SEED, addRecordMiniPage: false,
     schemas: [{ pkg: "AcmeMembership", body: read("MembershipPage.js") }],
@@ -142,7 +145,7 @@ export function runSectionHostChecks({ check, runMigration, runMigrate, checklis
   check("section host (record): the question names the record, its owner package, the pages it opens now and the pages it would open",
     () => q.id === `section-record:${RECORD_ID}` && q.kind === "section-record" && PLAN_QUESTION_KINDS[q.kind] === "Existing section record"
       && /belongs to the package AcmeMembership and opens Membership_ListPage and Membership_FormPage\. Re-point it to UsrMembership_ListPage and UsrMembership_FormPage from the package AcmeWork/.test(q.question)
-      && /register a new section record \(the default\)/.test(q.question),
+      && q.question.endsWith("register a new section record (the default, recommended)?"),
     () => q);
   const unasked = runMigration(manifest({ planQuestions: null }));
   check("section host (record): unanswered, the question keeps the plan from approval",
@@ -180,6 +183,113 @@ export function runSectionHostChecks({ check, runMigration, runMigrate, checklis
     () => noRecords.placementBlockers.some((x) => /sectionHost\.sectionRecords is not a list/.test(x))
       && runMigration(manifest({ sectionHost: host({ sectionRecords: [] }), planQuestions: null })).placementBlockers.length === 0,
     () => noRecords.placementBlockers);
+
+  // A record no data binding carries has an unknown owner: a package installed on another site may bind it.
+  const ORPHAN_ID = "5a4b3c2d-1e0f-4a9b-8c7d-6e5f4a3b2c1d";
+  const orphan = { id: ORPHAN_ID, code: "Membership", package: null, createdOn: "2026-03-02 09:15", createdDuring: "during the install of the customer's packages",
+    listPage: "Membership_ListPage (no schema on this stand)", formPage: "Membership_FormPage (no schema on this stand)" };
+  const orphanQ = sectionRecordQuestion(orphan, { listPage: "UsrMembership_ListPage", formPage: "UsrMembership_FormPage", targetPackage: "AcmeWork" });
+  check("section host (owner unknown): the question says no binding carries the record, names its creation and its pages, warns of two packages and recommends a new record",
+    () => /is carried by no data binding on this stand, so its owner is unknown — a package installed on another site may bind it \(it was created 2026-03-02 09:15, during the install of the customer's packages\) and opens Membership_ListPage \(no schema on this stand\)/.test(orphanQ.question)
+      && /two packages carry one menu record/.test(orphanQ.question) && orphanQ.question.endsWith("(the default, recommended)?")
+      && !/package (none|\?)/.test(orphanQ.question),
+    () => orphanQ);
+  const orphanUnread = sectionRecordQuestion({ ...orphan, createdOn: null, createdDuring: undefined }, {});
+  check("section host (owner unknown): a creation date that could not be read is said so, not left out",
+    () => /owner is unknown — a package installed on another site may bind it \(its creation date was not read\)/.test(orphanUnread.question), () => orphanUnread);
+  const orphanRun = runMigration(manifest({ sectionHost: host({ sectionRecords: [orphan] }), planQuestions: [{ id: `section-record:${ORPHAN_ID}`, answer: "D1", choice: "new" }] }));
+  check("section host (owner unknown): the plan names the record as owner unknown and never as belonging to no package",
+    () => orphanRun.placementBlockers.length === 0
+      && /`5a4b3c2d-1e0f-4a9b-8c7d-6e5f4a3b2c1d` \(owner unknown — no data binding on this stand carries it\) are not re-pointed or re-bound/.test(orphanRun.plan)
+      && !/package none/i.test(orphanRun.plan),
+    () => orphanRun.placementBlockers);
+  const blockersOf = (rec, extra = {}) => runMigration(manifest({ sectionHost: host({ sectionRecords: [rec], ...extra }), planQuestions: null })).placementBlockers.join(" | ");
+  check("section host (owner unknown): a package that says there is none is refused — a record no binding carries is `package: null` with its creation",
+    () => /sectionRecords\[0\]\.package is 'none' — a row no data binding carries has `package: null`/.test(blockersOf({ ...orphan, package: "none" }))
+      && /sectionRecords\[0\]\.package is 'stand-only row, no data binding'/.test(blockersOf({ ...orphan, package: "stand-only row, no data binding" }))
+      && /sectionRecords\[0\]\.package is 'no data binding'/.test(blockersOf({ ...orphan, package: "no data binding" }))
+      && /sectionRecords\[0\]\.package is 'none \(orphan\)'/.test(blockersOf({ ...orphan, package: "none (orphan)" }))
+      && !/package is/.test(blockersOf({ ...orphan, package: "NoneSuch" }))
+      && /is carried by no data binding \(`package: null`\) but has no `createdOn`/.test(blockersOf({ ...orphan, createdOn: undefined })),
+    () => blockersOf({ ...orphan, package: "none" }));
+  check("section host (owner unknown): a page named only by its UId is refused — the question names pages",
+    () => /sectionRecords\[0\]\.listPage is a bare UId/.test(blockersOf({ ...orphan, listPage: "0f1e2d3c-4b5a-4697-8877-665544332211" })),
+    () => blockersOf({ ...orphan, listPage: "0f1e2d3c-4b5a-4697-8877-665544332211" }));
+  check("section host (owner unknown, anti-vacuity): a record a package's binding carries keeps its known owner and raises no placement issue",
+    () => blockersOf({ id: RECORD_ID, package: "AcmeMembership", listPage: "Membership_ListPage", formPage: "Membership_FormPage" }) === "",
+    () => blockersOf({ id: RECORD_ID, package: "AcmeMembership" }));
+
+  // A re-point needs the user's own answer about that record.
+  const USER_DECIDED = "- Decided by: user\n";
+  const answerRecords = (lines, decidedBy = USER_DECIDED) => parseDecisionRecords(`# Membership — decisions\n\n## D1 — The existing section record\n- Kind: answer\n${decidedBy}${lines}`);
+  const reuseProblems = (lines, choice = "reuse", decidedBy = USER_DECIDED) => problemsOf(runMigration(manifest({ planQuestions: answered(choice) }), { decisions: new Map([["D1", "The existing section record"]]), decisionRecords: answerRecords(lines, decidedBy) }));
+  const VIA = `- Via: session "Rerun orchestrator", answer book row 1a\n`;
+  const ASKED = `- Asked: Re-point section record ${RECORD_ID}, or register a new one?\n`;
+  const relayed = reuseProblems(`${VIA}${ASKED}- Quote: "1a."\n`);
+  check("section host (reuse): an answer relayed through another session or an answer book never re-points a record",
+    () => /`D1` reached this run through `Via: session "Rerun orchestrator", answer book row 1a` — re-pointing an existing section record needs the user's own answer/.test(relayed),
+    () => relayed);
+  const NOT_OWN = /`D\d` is not the user's own (recorded )?answer/;
+  const askedOnly = reuseProblems(ASKED, "reuse", "");
+  const viaAskedOnly = reuseProblems(`${VIA}${ASKED}`, "reuse", "");
+  const unread = problemsOf(runMigration(manifest({ planQuestions: answered("reuse") }), { decisionsOptional: true }));
+  const unknownRef = problemsOf(runMigration(manifest({ planQuestions: [{ id: `section-record:${RECORD_ID}`, answer: "D2", choice: "reuse" }] }),
+    { decisions: new Map([["D1", "The existing section record"], ["D2", "Another entry"]]), decisionRecords: answerRecords(`${ASKED}- Quote: "Re-point it."\n`) }));
+  check("section host (reuse): an answer with no `Decided by:` or `Quote:`, provenance that was not read, or a D-ref with no provenance never re-points a record",
+    () => NOT_OWN.test(askedOnly) && NOT_OWN.test(viaAskedOnly) && NOT_OWN.test(unknownRef)
+      && /`D1` is not the user's own recorded answer — re-pointing an existing section record needs `Decided by: user` with the `Quote:` of their words/.test(unread),
+    () => ({ askedOnly, viaAskedOnly, unread, unknownRef }));
+  const unnamed = reuseProblems(`- Asked: Re-point the stale menu record, or register a new one?\n- Quote: "Re-point it."\n`);
+  check("section host (reuse): an answer that names no record never re-points one",
+    () => /`D1` does not name the section record 7d0c1b2e-4a35-4f6b-9a1e-2c3d4e5f6a7b/.test(unnamed), () => unnamed);
+  const ownWords = reuseProblems(`- Asked: Re-point section record ${RECORD_ID.slice(0, 8)}…, or register a new one?\n- Quote: "Re-point it."\n`);
+  const relayedNew = reuseProblems(`${VIA}${ASKED}- Quote: "2a."\n`, "new");
+  check("section host (reuse, anti-vacuity): the user's own answer naming the record re-points it, and a relayed answer choosing a new record is accepted",
+    () => ownWords === "" && relayedNew === "", () => [ownWords, relayedNew]);
+
+  // A row another package's binding carries is never bound again into the target package.
+  const bindingRow = (m) => checklistGroups(runMigration(m), checklistOpts(m)).filter((g) => g.pageKey === SECTION_KEY).flatMap((g) => g.rows)
+    .find((x) => x.deliverableId === "section:binding");
+  const owned = bindingRow(manifest());
+  check("section host (binding): the entity row another package binds stays there, and the target package depends on it",
+    () => (owned?.label || "").startsWith("The section record travels in a data binding of `AcmeWork`; its entity row `3e9f8a7b-6c5d-4e3f-8a2b-1c0d9e8f7a6b` stays in the binding of `AcmeMembership` (not bound again — `AcmeWork` depends on `AcmeMembership`)")
+      && owned?.vk?.boundRows === true,
+    () => owned);
+  const TRAVELS = "The section record travels in a data binding of `AcmeWork`; with its entity row";
+  const unboundRow = bindingRow(manifest({ sectionHost: host({ entityRow: { id: ENTITY_ROW_ID, package: null } }) }));
+  const noRow = bindingRow(manifest({ sectionHost: host({ entityRow: null }) }));
+  const targetRow = bindingRow(manifest({ sectionHost: host({ entityRow: { id: ENTITY_ROW_ID, package: "AcmeWork" } }) }));
+  check("section host (binding, anti-vacuity): an entity row no binding carries, one the target package binds, or none at all, travels with the record in the target package",
+    () => (unboundRow?.label || "").startsWith(`${TRAVELS} \`${ENTITY_ROW_ID}\`;`)
+      && (noRow?.label || "").startsWith(`${TRAVELS};`)
+      && (targetRow?.label || "").startsWith(`${TRAVELS} \`${ENTITY_ROW_ID}\`;`)
+      && !/depends on/.test(targetRow?.label || ""),
+    () => [unboundRow?.label, noRow?.label, targetRow?.label]);
+  const reusedBinding = bindingRow(reuseManifest);
+  check("section host (binding): a re-pointed record another package binds stays in that package's binding",
+    () => (reusedBinding?.label || "").startsWith(`The re-pointed section record \`${RECORD_ID}\` stays in the binding of \`AcmeMembership\` (not bound again — \`AcmeWork\` depends on \`AcmeMembership\`)`),
+    () => reusedBinding);
+  const missingRow = blockersOf({ id: RECORD_ID, package: "AcmeMembership" }, { entityRow: undefined });
+  const partialRow = blockersOf({ id: RECORD_ID, package: "AcmeMembership" }, { entityRow: { id: ENTITY_ROW_ID } });
+  check("section host (binding): the object's entity row is read before the plan — a missing read is a placement issue, `null` is an answer",
+    () => /sectionHost\.entityRow is not recorded/.test(missingRow) && /entityRow needs `id` and `package`/.test(partialRow)
+      && blockersOf({ id: RECORD_ID, package: "AcmeMembership" }, { entityRow: null }) === ""
+      && /sectionHost\.entityRow\.package is 'none'/.test(blockersOf({ id: RECORD_ID, package: "AcmeMembership" }, { entityRow: { id: ENTITY_ROW_ID, package: "none" } })),
+    () => [missingRow, partialRow]);
+  const bindingVerdict = (v) => resolveVk(owned.vk, { root: { reachability: { sectionBinding: v } } });
+  const bindingRead = readPlan(runMigration(manifest()), checklistOpts(manifest())).reads.find((x) => x.reachabilityKey === "sectionBinding");
+  check("section host (binding): the read plan asks for the bound rows with the other packages that bind each, not a flag",
+    () => /the ROWS, not a flag/.test(bindingRead?.what || "") && /"alsoBoundBy"/.test(bindingRead?.what || ""),
+    () => bindingRead);
+  const shared = bindingVerdict({ rows: [{ schema: "SysModule", id: "a1b2c3d4", alsoBoundBy: [] }, { schema: "SysModuleEntity", id: ENTITY_ROW_ID, alsoBoundBy: ["AcmeMembership"] }] });
+  check("section host (binding): a row the target package binds that another package binds too is ❌, naming the row and the package",
+    () => shared[0] === "❌ MISSING" && /two packages carry one row: SysModuleEntity `3e9f8a7b-6c5d-4e3f-8a2b-1c0d9e8f7a6b` \(also `AcmeMembership`\)/.test(shared[1]),
+    () => shared);
+  check("section host (binding): `true` cannot tell one package from two and is not acceptance; rows bound by no other package are ✅",
+    () => bindingVerdict(true)[0] === "⚠ verify" && bindingVerdict(false)[0] === "❌ MISSING" && bindingVerdict({ rows: [] })[0] === "⚠ verify"
+      && bindingVerdict({ rows: [{ schema: "SysModule", id: "a1b2c3d4" }] })[0] === "⚠ verify"
+      && bindingVerdict({ rows: [{ schema: "SysModule", id: "a1b2c3d4", alsoBoundBy: [] }] })[0] === "✅ Done",
+    () => [bindingVerdict(true), bindingVerdict({ rows: [{ schema: "SysModule", id: "a1b2c3d4", alsoBoundBy: [] }] })]);
 
   // AC-5 — a behaviour-index key resolves with or without the root page's prefix.
   const answer = { trigger: "click", from: "RenewButton", card: "C1", ac: ["AC-1"] };
@@ -289,5 +399,51 @@ export function runSectionHostChecks({ check, runMigration, runMigrate, checklis
       () => accepted.status === 0 && /\| Section registration \| the existing section record `7d0c1b2e-4a35-4f6b-9a1e-2c3d4e5f6a7b` \(package AcmeMembership\) re-pointed/.test(accepted.plan)
         && /\| D2 — re-point this record \|/.test(accepted.plan),
       () => ({ status: accepted.status, stderr: accepted.stderr.slice(0, 800) }));
+    // A section record no binding carries, created while the customer's packages were installed, with the object's
+    // entity row bound by the customer's package; the re-point was answered through an answer book.
+    const ownerDir = path.join(tmp, "owner-unknown");
+    fs.mkdirSync(ownerDir);
+    const orphanHost = host({ sectionRecords: [orphan], entityRow: { id: ENTITY_ROW_ID, package: "AcmeMembership" } });
+    const ownerDecisions = (lines, decidedBy = "- Decided by: user\n") => fs.writeFileSync(path.join(ownerDir, "decisions.md"), `# Membership — decisions
+
+## D1 — The section record of unknown owner
+- Kind: answer
+${decidedBy}${lines}`);
+    const ownerPlan = (choice) => {
+      const out = path.join(ownerDir, "plan.md");
+      fs.rmSync(out, { force: true });
+      const res = runMigrate(["-", "--plan", "--out", out], { input: JSON.stringify(manifest({ sectionHost: orphanHost,
+        planQuestions: [{ id: `section-record:${ORPHAN_ID}`, answer: "D1", choice }] })) });
+      return { status: res.status, stderr: res.stderr || "", plan: fs.existsSync(out) ? fs.readFileSync(out, "utf8") : "" };
+    };
+    ownerDecisions(`- Via: session "Rerun orchestrator", answer book row 1a
+- Asked: The stale menu record ${ORPHAN_ID}: re-point it, or create another new menu record?
+- Quote: "1a — register the section like the other one."
+`);
+    const proxyReuse = ownerPlan("reuse");
+    check("section host golden (owner unknown, CLI): a re-point answered through an answer book stops the plan and names the relay",
+      () => proxyReuse.status === 2 && /reached this run through `Via: session "Rerun orchestrator", answer book row 1a`/.test(proxyReuse.stderr + proxyReuse.plan),
+      () => ({ status: proxyReuse.status, stderr: proxyReuse.stderr.slice(0, 800) }));
+    ownerDecisions(`- Via: session "Rerun orchestrator", answer book row 1a
+- Asked: The stale menu record ${ORPHAN_ID}: re-point it, or create another new menu record?
+`, "");
+    const bareReuse = ownerPlan("reuse");
+    ownerDecisions(`- Asked: The section record ${ORPHAN_ID} is carried by no data binding on this stand. Re-point it, or register a new section record?
+`, "");
+    const askedReuse = ownerPlan("reuse");
+    check("section host golden (owner unknown, CLI): a re-point whose answer has `Via:` or `Asked:` but no `Decided by:` or `Quote:` stops the plan",
+      () => bareReuse.status === 2 && /`D1` is not the user's own answer/.test(bareReuse.stderr + bareReuse.plan)
+        && askedReuse.status === 2 && /`D1` is not the user's own answer/.test(askedReuse.stderr + askedReuse.plan),
+      () => [bareReuse, askedReuse].map((r) => ({ status: r.status, stderr: r.stderr.slice(0, 800) })));
+    ownerDecisions(`- Asked: The section record ${ORPHAN_ID} is carried by no data binding on this stand. Re-point it, or register a new section record?
+- Quote: "Register a new one."
+- Decision: A new section record is registered in AcmeWork; ${ORPHAN_ID} is not changed.
+`);
+    const ownerNew = ownerPlan("new");
+    const ownerSection = (heading) => { const at = ownerNew.plan.indexOf(heading); return at < 0 ? "" : ownerNew.plan.slice(at, ownerNew.plan.indexOf("\n### ", at + heading.length)); };
+    const ownerGolden = [ownerSection("### Questions before approval"), ownerSection("### Main scope")].join("\n");
+    check("section host golden (owner unknown, CLI): the user's new record plans, and its question and Main scope match the golden",
+      () => ownerNew.status === 0 && ownerGolden === read("section-host-owner-unknown-plan.golden.md"),
+      () => ({ status: ownerNew.status, stderr: ownerNew.stderr.slice(0, 800), ownerGolden }));
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 }
