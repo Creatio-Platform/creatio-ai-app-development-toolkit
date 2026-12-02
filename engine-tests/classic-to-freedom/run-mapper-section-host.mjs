@@ -11,13 +11,13 @@ import os from "node:os";
 import path from "node:path";
 import { inheritedSectionActions, defineNameOf, planDecisionsFolder } from "../../skills/classic-to-freedom-migration/engine/migrate.mjs";
 import { parseSchema } from "../../skills/classic-to-freedom-migration/engine/engine.mjs";
-import { checklistGroups, renderVerify, SECTION_KEY } from "../../skills/classic-to-freedom-migration/engine/designspec.mjs";
+import { checklistGroups, renderVerify, SECTION_KEY, NO_RECORD } from "../../skills/classic-to-freedom-migration/engine/designspec.mjs";
 import { LIST_DECISION_KIND } from "../../skills/classic-to-freedom-migration/engine/mapper.mjs";
 import { sectionRecordQuestion, PLAN_QUESTION_KINDS } from "../../skills/classic-to-freedom-migration/engine/plan-questions.mjs";
 import { buildTaskSet, syncTaskDir, readMergedTaskDir } from "../../skills/classic-to-freedom-migration/engine/tasks.mjs";
 import { parseDecisionRecords } from "../../skills/classic-to-freedom-migration/engine/directives.mjs";
 import { readPlan, READS_DIR, READS_INDEX_FILE } from "../../skills/classic-to-freedom-migration/engine/reads.mjs";
-import { assembleBuilt } from "../../skills/classic-to-freedom-migration/engine/assemble.mjs";
+import { assembleBuilt, problemBanner, problemLines } from "../../skills/classic-to-freedom-migration/engine/assemble.mjs";
 
 const RECORD_ID = "7d0c1b2e-4a35-4f6b-9a1e-2c3d4e5f6a7b";
 const SEED = [["CrtUIPlatform7x", "BaseDataView.js"], ["AcmeOverride", "BaseDataView_Folders.js"], ["CrtUIPlatform7x", "BaseSectionV2.js"],
@@ -321,50 +321,95 @@ function runSectionVerdictChecks({ check, runMigration, runMigrate, checklistOpt
   // An index cut while the registration key still had page reads lists them first, ahead of the reads this plan asks.
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "section-verdict-"));
   try {
-    const stale = ["pageMeta", "pageBundle", "businessRules"].map((kind, i) => ({ kind, pageKey: SECTION_KEY,
-      file: path.posix.join(READS_DIR, `9${i}-${kind}-${SECTION_KEY}.json`) }));
-    fs.mkdirSync(path.join(dir, READS_DIR), { recursive: true });
-    fs.writeFileSync(path.join(dir, READS_DIR, READS_INDEX_FILE), JSON.stringify({ ...plan, reads: [...stale, ...plan.reads] }));
-    const { problems } = assembleBuilt(dir, plan);
+    const sectionRead = (kind, i) => ({ kind, pageKey: SECTION_KEY, file: path.posix.join(READS_DIR, `9${i}-${kind}-${SECTION_KEY}.json`) });
+    const stale = ["pageMeta", "pageBundle"].map(sectionRead);
+    const writeIndex = (reads) => {
+      fs.mkdirSync(path.join(dir, READS_DIR), { recursive: true });
+      fs.writeFileSync(path.join(dir, READS_DIR, READS_INDEX_FILE), JSON.stringify({ ...plan, reads }));
+      return assembleBuilt(dir, plan).problems;
+    };
+    const report = (problems) => [...problemBanner(problems), ...problemLines(problems, dir)];
+    const namesStale = (lines) => lines.some((l) => stale.some((s) => l.includes(s.file)));
+    const problems = writeIndex([...stale, ...plan.reads]);
     check("section verdict (read-back): a page read listed for the registration key is no problem and no index mismatch",
-      () => !problems.some((p) => stale.some((s) => p.file === s.file) || /does not match this engine's plan/.test(p.why)),
+      () => !problems.some((p) => stale.some((s) => p.file === s.file) || p.index),
       () => problems);
+    const lines = report(problems);
+    check("section verdict (read-back): the banner and the stderr block name no page read of the registration key and report no stale read plan",
+      () => lines.length > 0 && !namesStale(lines) && !lines.some((l) => /does not match|STALE READ PLAN/.test(l)),
+      () => lines);
     check("section verdict (read-back, anti-vacuity): the reads this plan asks for and nobody wrote are still problems",
       () => plan.reads.every((x) => problems.some((p) => p.file === x.file && /not written/.test(p.why))),
       () => problems.map((p) => `${p.file}: ${p.why}`));
+    // Only a `get-page` read on the registration key is dropped: a rules read there, or a read the plan asks that the
+    // index lost, is still a mismatch, reported beside the dropped reads.
+    const rules = sectionRead("businessRules", 2);
+    const [dropped, ...rest] = plan.reads;
+    const mixed = report(writeIndex([...stale, rules, ...rest]));
+    const mismatch = mixed.filter((l) => /does not match this engine's plan/.test(l));
+    check("section verdict (read-back): an index that also carries a rules read on the registration key and lacks a planned read still reports both",
+      () => mismatch.length === 2 && mismatch.every((l) => l.includes(rules.file) && l.includes(dropped.file)) && !namesStale(mixed),
+      () => mixed);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 
-  // The card row follows what the card does when it opens.
+  // The card row follows what the card does when it opens and, when it writes data, the answer to its question.
   const cardRow = (res, mm) => checklistGroups(res, checklistOpts(mm))
     .filter((g) => g.pageKey === SECTION_KEY).flatMap((g) => g.rows).find((x) => x.deliverableId === "section:card");
   const plain = cardRow(base, m);
   check("section verdict (card): a card that writes nothing when it opens is read on the stand for add and edit",
-    () => plain.vk?.evidence === "sectionCard" && plain.label.endsWith("opens for add and edit from the section"), () => plain);
-  const answered = [{ id: `section-record:${RECORD_ID}`, answer: "D1", choice: "new" }, { id: "data-on-open:main", answer: "D5" }];
-  const addOnly = { ...manifest({ planQuestions: answered }), schemas: [{ pkg: "AcmeMembership", body: cardBody(read, true) }] };
-  const addResult = runMigration(addOnly);
-  const addRow = cardRow(addResult, addOnly);
-  check("section verdict (card): a card that writes data as a new record is a person's check that follows the answer, naming the question and its answer",
-    () => !addRow.vk && /opens for edit, and for add where the answer allows it, from the section — a person's check: .*`data-on-open:main`, answered by D5\b.*do not open it as a new record.*as that answer allows$/.test(addRow.label),
-    () => addRow);
-  const addPlan = readPlan(addResult, checklistOpts(addOnly));
-  check("section verdict (card): that person's check asks for no on-stand read, so nothing waits on a file nobody may write",
-    () => !addPlan.reads.some((x) => x.reachabilityKey === "sectionCard") && addPlan.reads.some((x) => x.reachabilityKey === "sectionRecord"),
-    () => readTags(addPlan));
-  // `--verify` counts that row as one to confirm by hand, which the verdict never reads as a miss; the on-stand row
-  // with no read is a machine row, which it does.
-  const verifiedCard = (res, mm) => renderVerify(res, checklistOpts(mm), { pages: {}, reachability: {} }).rows
-    .find((x) => x.pageKey === SECTION_KEY && /from the section/.test(x.deliverable));
-  const addVerified = verifiedCard(addResult, addOnly);
-  const plainVerified = verifiedCard(base, m);
+    () => plain.vk?.evidence === "sectionCard" && /add a record/.test(plain.vk.what) && Boolean(plain.vk.noRecord), () => plain);
+  const writing = (addModeOnly, dataOnOpen) => {
+    const planQuestions = [{ id: `section-record:${RECORD_ID}`, answer: "D1", choice: "new" }, ...(dataOnOpen ? [{ id: "data-on-open:main", ...dataOnOpen }] : [])];
+    const mm = { ...manifest({ planQuestions }), schemas: [{ pkg: "AcmeMembership", body: cardBody(read, addModeOnly) }] };
+    const res = runMigration(mm);
+    return { mm, res, row: cardRow(res, mm) };
+  };
+  const names = (row, answer) => row.label.includes("`data-on-open:main`") && row.label.includes(answer);
+  const noChoice = writing(true, { answer: "D5" });
+  check("section verdict (card): add-mode writes answered without a choice → a person's check naming the question and its answer",
+    () => !noChoice.row.vk && names(noChoice.row, "answered by D5"), () => noChoice.row);
+  const refused = writing(true, { answer: "D6", choice: "edit" });
+  check("section verdict (card): add-mode writes, add refused → an on-stand read of edit only, naming the question and its answer",
+    () => refused.row.vk?.evidence === "sectionCard" && !/add a record/.test(refused.row.vk.what) && /do not add/.test(refused.row.vk.what)
+      && names(refused.row, "answered by D6") && refused.row.vk.noRecord?.includes("D6"),
+    () => refused.row);
+  const allowed = writing(true, { answer: "D7", choice: "add" });
+  check("section verdict (card): add-mode writes, add allowed → an on-stand read of add and edit",
+    () => allowed.row.vk?.evidence === "sectionCard" && /add a record/.test(allowed.row.vk.what) && names(allowed.row, "answered by D7"),
+    () => allowed.row);
+  const kept = writing(false, { answer: "D8", choice: "none" });
+  check("section verdict (card): the answer keeps the checks off the card → a person's check naming the question and its answer",
+    () => !kept.row.vk && names(kept.row, "answered by D8"), () => kept.row);
+  const always = writing(false, null);
+  check("section verdict (card): writes on every open, question unanswered → a person's check that says so",
+    () => !always.row.vk && names(always.row, "not answered yet"), () => always.row);
+  const tags = (x) => readTags(readPlan(x.res, checklistOpts(x.mm)));
+  check("section verdict (card): an on-stand card row asks for its read, and a person's check asks for none",
+    () => tags(refused).includes("reachability:sectionCard") && !tags(noChoice).includes("reachability:sectionCard")
+      && tags(noChoice).includes("reachability:sectionRecord"),
+    () => ({ refused: tags(refused), noChoice: tags(noChoice) }));
+  const badChoice = writing(true, { answer: "D5", choice: "maybe" });
+  check("section verdict (card): a data-on-open choice outside add / edit / none is a plan-question problem",
+    () => JSON.stringify(badChoice.res.planQuestions?.issues || []).includes("maybe"), () => badChoice.res.planQuestions?.issues);
+
+  // `--verify` counts a person's check as a row to confirm by hand, which the verdict never reads as a miss. An
+  // on-stand card row is a machine row; a read that finds no record to open turns it into a person's check naming
+  // what blocked it, and any other row keeps reading that value as unconfirmed.
+  const verified = (x, reachability = {}) => renderVerify(x.res, checklistOpts(x.mm), { pages: {}, reachability }).rows;
+  const cardOf = (rows) => rows.find((r) => r.pageKey === SECTION_KEY && /from the section/.test(r.deliverable));
+  const recordOf = (rows) => rows.find((r) => r.pageKey === SECTION_KEY && /section record/i.test(r.deliverable) && !/from the section/.test(r.deliverable));
+  const asPlain = { res: base, mm: m };
   check("section verdict (card): `--verify` counts the person's check as a row to confirm by hand, and the on-stand card row as a machine row",
-    () => addVerified?.kind === "confirm" && plainVerified?.kind === "machine",
-    () => ({ addVerified, plainVerified }));
-  const always = { ...manifest(), schemas: [{ pkg: "AcmeMembership", body: cardBody(read, false) }] };
-  const alwaysRow = cardRow(runMigration(always), always);
-  check("section verdict (card): a card that writes data every time it opens is a person's check, and an unanswered question says so",
-    () => !alwaysRow.vk && /writes data every time it opens \(`data-on-open:main`, not answered yet\), so the checks do not open it on the stand/.test(alwaysRow.label),
-    () => alwaysRow);
+    () => cardOf(verified(noChoice))?.kind === "confirm" && cardOf(verified(asPlain))?.kind === "machine",
+    () => ({ noChoice: cardOf(verified(noChoice)), plain: cardOf(verified(asPlain)) }));
+  const noRecordRows = verified(refused, { sectionCard: NO_RECORD, sectionRecord: NO_RECORD });
+  const blocked = cardOf(noRecordRows);
+  check("section verdict (card): no record on the stand → the edit-only row is a person's check naming the answer that refused add",
+    () => blocked?.kind === "confirm" && JSON.stringify(blocked).includes("D6"), () => blocked);
+  check("section verdict (card): no record on the stand → the plain card row is a person's check too",
+    () => cardOf(verified(asPlain, { sectionCard: NO_RECORD }))?.kind === "confirm", () => cardOf(verified(asPlain, { sectionCard: NO_RECORD })));
+  check("section verdict (card, anti-vacuity): a row that names no blocker keeps reading \"no-record\" as unconfirmed",
+    () => recordOf(noRecordRows)?.kind === "machine", () => recordOf(noRecordRows));
 
   // `--spec` into `<migration folder>/refs/` resolves against the migration folder's decisions.md.
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "section-spec-"));

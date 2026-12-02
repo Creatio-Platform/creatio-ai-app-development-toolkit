@@ -7,7 +7,7 @@
 // mapping recorded, so nothing downstream parses a filename.
 import fs from "node:fs";
 import path from "node:path";
-import { checklistGroups, ENTITY_RULES_SLOT, packageNameOf, isPageKey } from "./designspec.mjs";
+import { checklistGroups, ENTITY_RULES_SLOT, packageNameOf, isPageKey, NO_RECORD } from "./designspec.mjs";
 import { slugify } from "./tasks.mjs";
 import { renameWithRetry, tempPathFor } from "./fsatomic.mjs";
 
@@ -83,6 +83,7 @@ function reachabilityWhat(key, vk) {
     : `the file holds the VALUE for \`reachability.${key}\``;
   return `${vk.what || "on-stand check"} — ${holds}`
     + (vk.expectCount ? ` (a COUNT, not a flag: \`{ "workplaces": <n>, "names": [...] }\`)` : "")
+    + (vk.noRecord ? ` — or the string \`"${NO_RECORD}"\` when the stand holds no record to open` : "")
     // The engine fixes WHICH read happens; without the query it leaves HOW to the reader, and the known-wrong
     // how is exactly what a repair round was spent on. Carried on the vk so the row and the gate agree.
     + (vk.query ? ` — run: ${vk.query}` : "");

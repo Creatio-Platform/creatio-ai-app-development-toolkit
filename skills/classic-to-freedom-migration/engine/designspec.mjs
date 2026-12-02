@@ -29,7 +29,7 @@ import { LIST_GRID, LIST_FILTER_TYPE, SECRET_TYPE_LABELS, FEATURE_UNAVAILABLE, w
 import { conventionsPlanLines, bundleCustomNames, foreignNames, prefixesOf, NAME_KINDS, moduleAliases, handlerEntriesByRequest, moduleShape, MODULE_SCHEMA_NAME } from "./conventions.mjs";
 import { QUALITY_ROW_RULES, QUALITY_RULES, DEFAULT_QUALITY_THRESHOLDS, MODULE_BODY_RULES, runQualityOf, qualityRunKey, runModuleLint } from "./quality.mjs";
 import { render as renderDiagnosticsBlock, normalize as normalizeDiagnostics } from "./diagnostics.mjs"; // the `### Run diagnostics` block, one format for chat, worklog and plan
-import { PLAN_QUESTION_KINDS, SECTION_RECORD_CHOICES, CARD_DASHBOARDS_PREFIX, DASHBOARD_RIGHTS_PREFIX, audienceOf, dataOnOpenQuestion } from "./plan-questions.mjs";
+import { PLAN_QUESTION_KINDS, CARD_DASHBOARDS_PREFIX, DASHBOARD_RIGHTS_PREFIX, audienceOf, dataOnOpenQuestion, DATA_ON_OPEN_CHOICES, choiceLabel } from "./plan-questions.mjs";
 import { DIRECTIVE_REQUIRES, DIRECTIVE_FILED, DIRECTIVE_JUDGED, directiveRowId, directiveCovers, RUN_SCOPE, userDecision, premiseId } from "./directives.mjs";
 import { isFiledGateRow } from "./split.mjs";
 import { processPagePlanLines, processPageRows, PROCESS_VK_RESOLVERS } from "./process-page.mjs";
@@ -2991,25 +2991,44 @@ function sectionRegistrationRows(opts, result) {
     sectionCardRow(host, result),
   ];
 }
-const onstandVk = (evidence, what, miss) => ({ type: "onstand", evidence, what, miss });
-// The section card is the root page, `main`: a row with no `vk` is a person's check.
+// `noRecord` names what blocked the row when the stand holds no record to open: the read then records "no-record"
+// and the row becomes a person's check instead of a miss.
+const onstandVk = (evidence, what, miss, noRecord) => ({ type: "onstand", evidence, what, miss, ...(noRecord ? { noRecord } : {}) });
+// The section card is the root page, `main`. A card that writes nothing is opened for add and edit. A card that
+// writes data when it opens follows its `data-on-open:main` answer: `add` lets the checks open it as a new record
+// too, `edit` opens existing records only, and `none`, an answer that records no choice, or no answer at all leaves
+// the row to a person (a row with no `vk`), naming the question and its answer.
 function sectionCardRow(host, result) {
   const card = `\`${esc(host.formPage || "?")}\``;
   const root = dataWritingPages(result).find((p) => p.pageKey === "main");
   if (!root) {
     return { deliverableId: "section:card", label: `${card} opens for add and edit from the section`,
-      vk: onstandVk("sectionCard", "open the section, add a record and open an existing one", "the section opens another record page") };
+      vk: onstandVk("sectionCard", "open the section, add a record and open an existing one", "the section opens another record page",
+        "the card writes no data as it opens, and the checks do not create a record to open") };
   }
   const { id } = dataOnOpenQuestion(root);
-  const answer = (result?.planQuestions?.questions || []).find((q) => q.id === id)?.answer;
-  const answered = answer ? ", answered by " + esc(answer) : ", not answered yet";
-  const basis = `\`${id}\`${answered}`;
+  const q = (result?.planQuestions?.questions || []).find((x) => x.id === id);
+  const basis = `\`${id}\`${q?.answer ? ", answered by " + esc(q.answer) : ", not answered yet"}`;
   const always = root.writes.some((w) => !w.addModeOnly);
+  const choice = q?.answer ? q.choice : null;
+  if (choice === "add") {
+    return { deliverableId: "section:card", label: `${card} opens for add and edit from the section (${basis}: ${DATA_ON_OPEN_CHOICES.add})`,
+      vk: onstandVk("sectionCard", "open the section, add a record and open an existing one", "the section opens another record page",
+        `the checks create no record to open without asking (${basis})`) };
+  }
+  if (choice === "edit") {
+    const writes = always ? "writes data every time it opens" : "writes data when it opens as a new record";
+    return { deliverableId: "section:card",
+      label: `${card} opens for edit from the section — add is not checked: the card ${writes} and ${basis} keeps the checks to existing records`,
+      vk: onstandVk("sectionCard", "open the section and open an existing record — do not add one", "the section opens another record page",
+        `${basis} refuses add, so the checks create no record to open`) };
+  }
   const [opens, when, notOpened] = always
     ? ["add and edit", "every time it opens", "on the stand"]
     : ["edit, and for add where the answer allows it,", "when it opens as a new record", "as a new record, and an existing record to open may not be on the stand"];
+  const why = choice === "none" ? "the answer keeps the checks off it" : `the checks do not open it ${notOpened}`;
   return { deliverableId: "section:card",
-    label: `${card} opens for ${opens} from the section — a person's check: the card writes data ${when} (${basis}), so the checks do not open it ${notOpened}; the person opens it as that answer allows` };
+    label: `${card} opens for ${opens} from the section — a person's check: the card writes data ${when} (${basis}), so ${why}; the person opens it as that answer allows` };
 }
 // List-page contents checklist rows (columns / quick filters / section actions). Returns the rows. Extracted for CC.
 // `result.miniPage` is gated on the SAME `isMain` flag the Form/List split already threads: D3 clears a sub-page's
@@ -4221,10 +4240,10 @@ function planQuestionBanners(result) {
       "Correct each entry, then re-run `migrate.mjs --plan`."),
   ];
 }
-// The answer and, for a section record, the option it chose.
+// The answer and the option it chose, where its question records one.
 const answerCell = (q) => {
   if (!q.answer) return "⚠ open";
-  return q.choice ? `${esc(q.answer)} — ${esc(SECTION_RECORD_CHOICES[q.choice] || q.choice)}` : esc(q.answer);
+  return q.choice ? `${esc(q.answer)} — ${esc(choiceLabel(q))}` : esc(q.answer);
 };
 function planQuestionLines(questions) {
   if (!questions.length) return [];
@@ -5154,11 +5173,14 @@ function resolveOnstandExactMatch(want, v) {
   }
   return ["✅ Done", `bound to exactly ${want} workplace${want === 1 ? "" : "s"}${onstandNames(v)}`, "ok"];
 }
+// The value an on-stand read records when the stand holds no record to open.
+export const NO_RECORD = "no-record";
 function resolveOnstandVk(vk, ctx) {
   const v = reachabilityValue(ctx.root, vk.evidence);
   const what = vk.what ? ` — run the on-stand ${vk.what}` : "";
   if (vk.expectCount) return resolveOnstandCountVk(vk, v);
   if (v === true) return ["✅ Done", `${vk.evidence} confirmed on-stand`, "ok"];
+  if (v === NO_RECORD && vk.noRecord) return ["☐ confirm on-stand", `no record on the stand to open — ${vk.noRecord}; a person opens one`, "skip"];
   if (v === false) return ["❌ MISSING", `NOT wired (built.${vk.evidence} = false)${vk.miss ? " — " + vk.miss : ""}`, "missing"];
   return ["⚠ verify", `not confirmed — supply built.${vk.evidence} (true/false)${what}`, "unverified", "verifier"];
 }

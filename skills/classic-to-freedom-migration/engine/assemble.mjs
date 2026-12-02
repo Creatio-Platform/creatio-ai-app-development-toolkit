@@ -207,9 +207,9 @@ const READ_LABEL = {
 // `false` on one page file is PART of a denial; both files have to say it (see `resolveDenials`). The other
 // kinds have no `false` form.
 const PAGE_KINDS = new Set(["pageMeta", "pageBundle"]);
-// The reads `get-page` and the page-rules read answer for one page key.
-const PAGE_READ_KINDS = new Set([...PAGE_KINDS, "businessRules"]);
-const readsNoPage = (r) => PAGE_READ_KINDS.has(r?.kind) && !isPageKey(r.pageKey);
+// A `get-page` read keyed to a key that is no page (`isPageKey`) answers no row: the read-back drops it, so an index
+// that still lists one is neither a read problem nor a mismatch. Every other read the plan does not ask stays one.
+const readsNoPage = (r) => PAGE_KINDS.has(r?.kind) && !isPageKey(r.pageKey);
 
 // One entry per kind, keyed the same as `READ_LABEL`. No default arm: an unmapped kind has no entry and is
 // reported rather than dispatched.

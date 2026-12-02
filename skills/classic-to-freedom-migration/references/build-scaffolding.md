@@ -65,10 +65,13 @@ key, queued after every page task, because it needs both pages:
    DB-first binding commands: `create-data-binding-db` on the target package for `SysModule` and
    `SysModuleEntity`, `upsert-data-binding-row-db` for each row, and `read-data-binding-db` to read back which
    columns ship. The `section:record` and `section:card` checks read that `SysModule` row (`SectionSchemaUId`,
-   `CardSchemaUId`, `Code`); `section:binding` reads the binding. When the card writes data as it opens (its
-   `data-on-open:main` question), `section:card` is a person's check instead: the checks do not open the card as a
-   new record, and the row names the question and its answer. The `section` key is no page, so the read plan asks
-   no `get-page` for it. An image column (`Image32`, `Logo`) is refused
+   `CardSchemaUId`, `Code`); `section:binding` reads the binding. When the card writes data as it opens, its
+   `data-on-open:main` answer decides the `section:card` check: `"choice": "add"` opens it for add and edit,
+   `"edit"` opens an existing record only, and `"none"`, an answer without a choice or no answer leaves the row to
+   a person, naming the question and its answer. When the stand holds no record to open, the read records
+   `"no-record"` and the row becomes a person's check that names what blocked it; the checks never create a record
+   the answer does not allow. The `section` key is no page, so the read plan asks no `get-page` for it. An image
+   column (`Image32`, `Logo`) is refused
    by a DB-first binding: say so in the result instead of leaving the icon to travel unannounced.
 3. Re-point an existing record only when the user answered its question that way: its `planQuestions`
    entry carries the user's D<N> and `"choice": "reuse"`. `sectionHost.reuseSectionRecord` may restate it, and a

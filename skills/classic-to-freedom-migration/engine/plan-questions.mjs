@@ -15,7 +15,9 @@
 // The engine adds questions by itself, and the manifest answers each with `{ "id": "<its id>", "answer": "D<N>" }`;
 // kind and question are the engine's:
 //   - `data-on-open:<pageKey>` — every page that writes data when it opens (`dataWritingPages`), because a browser
-//     check that opens it as a new record changes the stand;
+//     check that opens it as a new record changes the stand. Its answer may also record how the checks may open the
+//     page, `"choice": "add" | "edit" | "none"` (`DATA_ON_OPEN_CHOICES`); an answer without one leaves the page to a
+//     person's check wherever the build reads it;
 //   - `dashboard-rights:<dashboard id>` — every Classic dashboard the run moves whose access rights limit who sees it
 //     (`signals.dashboards.items[].rights`), because the Freedom dashboard shows to everyone who opens its page unless
 //     the user decides otherwise;
@@ -57,6 +59,20 @@ export const DETECTOR_PREFIXES = Object.freeze([
 ].map(([prefix, what]) => ({ prefix, what, raisedFor: "each such page" })));
 // The options of a `section-record` question, as the plan names them.
 export const SECTION_RECORD_CHOICES = Object.freeze({ new: "a new section record", reuse: "re-point this record" });
+// The options of a `data-on-open` question: how the checks may open the page on the stand.
+export const DATA_ON_OPEN_CHOICES = Object.freeze({
+  add: "the checks may open it as a new record and open existing records",
+  edit: "the checks open existing records only",
+  none: "the checks do not open it on the stand",
+});
+// The options each question kind records with its answer, by id prefix, and whether its answer needs one.
+const CHOICES_BY_PREFIX = Object.freeze([
+  { prefix: SECTION_RECORD_PREFIX, choices: SECTION_RECORD_CHOICES, required: true },
+  { prefix: DATA_ON_OPEN_PREFIX, choices: DATA_ON_OPEN_CHOICES, required: false },
+]);
+const choicesOf = (key) => CHOICES_BY_PREFIX.find((c) => key.startsWith(c.prefix)) || null;
+// The option a question's answer chose, as the plan names it.
+export const choiceLabel = (q) => choicesOf(q.id || "")?.choices[q.choice] || q.choice;
 // The ids only the engine raises: a manifest entry under one of these prefixes answers the engine's question and
 // cannot add one of its own.
 const ENGINE_PREFIXES = Object.freeze([
@@ -200,16 +216,18 @@ function mergedQuestion(key, e, base) {
     pages: base?.pages || (e.pages || []).filter((p) => !blank(p)).map((p) => p.trim()),
     answer: blank(e.answer) ? null : e.answer.trim(),
   };
-  if (key.startsWith(SECTION_RECORD_PREFIX)) q.choice = blank(e.choice) ? null : e.choice.trim();
+  if (choicesOf(key)) q.choice = blank(e.choice) ? null : e.choice.trim();
   return q;
 }
-// A `section-record` answer names the option the user chose; a choice with no answer is no answer.
+// A `section-record` answer names the option the user chose, and a `data-on-open` answer may; a choice with no
+// answer is no answer.
 function choiceProblems(e, key) {
-  if (!key.startsWith(SECTION_RECORD_PREFIX)) return blank(e.choice) ? [] : ["`choice` is read only on a `section-record` question"];
-  const options = Object.keys(SECTION_RECORD_CHOICES).map((c) => "`" + c + "`").join(" or ");
+  const own = choicesOf(key);
+  if (!own) return blank(e.choice) ? [] : ["`choice` is read only on a `section-record` or `data-on-open` question"];
+  const options = Object.keys(own.choices).map((c) => "`" + c + "`").join(" or ");
   if (blank(e.answer)) return blank(e.choice) ? [] : ["has a `choice` but no `answer` — record the user's answer in decisions.md and name its D<N>"];
-  if (blank(e.choice)) return [`\`answer\` needs the option the user chose: \`choice\` ${options}`];
-  return Object.hasOwn(SECTION_RECORD_CHOICES, e.choice.trim()) ? [] : [`\`choice\` must be ${options} (got \`${e.choice}\`)`];
+  if (blank(e.choice)) return own.required ? [`\`answer\` needs the option the user chose: \`choice\` ${options}`] : [];
+  return Object.hasOwn(own.choices, e.choice.trim()) ? [] : [`\`choice\` must be ${options} (got \`${e.choice}\`)`];
 }
 function entryProblems(e, key, engineRaised, seen) {
   if (!e || typeof e !== "object" || Array.isArray(e)) return ["must be an object with an `id`"];
