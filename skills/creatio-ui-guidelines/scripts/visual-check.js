@@ -1,6 +1,6 @@
 // Visual-check helpers for a rendered Freedom UI page (see references/visual-check.md).
 // Paste the whole file into the browser's JavaScript tool on an open Creatio tab. It defines
-// __vcCensus, __vcOverflow, __vcRects, __vcOverlay and __vcOverlayOff on window, keeps full results in
+// __vcCensus, __vcOverflow, __vcListFill, __vcRects, __vcOverlay and __vcOverlayOff on window, keeps full results in
 // window.__visualCheck, and returns the list of installed helpers. It changes nothing on the page except
 // the temporary overlay frame that __vcOverlay adds and __vcOverlayOff removes.
 (() => {
@@ -101,6 +101,27 @@
       + (ref ? ' (every ellipsis cut, other kinds only where the reference has none)' : ''), keep.map(f => f.line));
   };
 
+  // A list whose columns stop short of its width gets a filler column (mat-column-autoResized) that holds
+  // the empty part between the last data column and the toolbar column. Its width is the unused width.
+  window.__vcListFill = (MAX_SHARE = 0.1) => {
+    const out = [];
+    for (const root of roots()) for (const grid of root.querySelectorAll('crt-data-grid')) {
+      const g = grid.getBoundingClientRect();
+      if (!shown(grid)) continue;
+      const head = grid.querySelector('tr.mat-mdc-header-row');
+      if (!head) continue;
+      const cells = [...head.children];
+      const filler = cells.find(th => th.classList.contains('mat-column-autoResized'));
+      const data = cells.filter(th => th !== filler && !th.classList.contains('crt-toolbar-cell') && shown(th));
+      const empty = filler ? Math.round(filler.getBoundingClientRect().width) : 0;
+      const share = g.width ? empty / g.width : 0;
+      const h = grid.closest('[element-name]');
+      out.push(`${share > MAX_SHARE ? 'EMPTY WIDTH' : 'fills'} | ${h ? h.getAttribute('element-name') : '-'} | `
+        + `list ${Math.round(g.width)} px, ${data.length} columns, empty ${empty} px (${Math.round(share * 100)}%)`);
+    }
+    return page('listFill', `${out.length} lists; a share over ${Math.round(MAX_SHARE * 100)}% is a finding`, out);
+  };
+
   window.__vcRects = (SHOT_WIDTH = innerWidth) => {
     const k = SHOT_WIDTH / innerWidth, out = [];
     for (const root of roots()) for (const el of root.querySelectorAll('[element-name]')) {
@@ -143,5 +164,5 @@
   };
   window.__vcOverlayOff = () => { document.getElementById('__vc_overlay')?.remove(); return 'overlay removed'; };
 
-  return 'installed: __vcCensus, __vcOverflow, __vcRects, __vcOverlay, __vcOverlayOff';
+  return 'installed: __vcCensus, __vcOverflow, __vcListFill, __vcRects, __vcOverlay, __vcOverlayOff';
 })();

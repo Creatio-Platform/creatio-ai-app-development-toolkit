@@ -32,6 +32,8 @@ Use this reference for mini pages, modals and add or edit forms. Where a rule's 
 
 Lots of copy gets typography, spacing and hierarchy, not a wall of text.
 
+- **Text longer than a line or two has a visible structure (pass/fail)**, in every dialog: a message dialog (`crt.ShowDialogRequest`) as much as a modal page. The user should see the point at once: the conclusion first, then labelled lines, bullets for a list of items, and the numbers that matter set apart. A run-on paragraph that buries the conclusion or strings figures into a sentence fails. Check the rendered dialog: when a message dialog shows the text as one paragraph whatever you pass it, show the result in a modal page with labelled fields instead.
+
 - **The shell comes from the template (pass/fail)**: title, close icon, actions row and outer padding are not restyled. Configure only the content area.
 - **Typography through the `labelType` preset (pass/fail)**, never `labelFontSize` / `labelLineHeight` / `labelStyle`, which fight the preset and break theme switching. A subheading you add: `labelType: "headline-3"` (≈ 18/24). Explanatory copy: `labelType: "body"` (≈ 13/20), muted through the `labelColor` theme token (design reference `#757575`, never hardcoded). Hints: `labelType: "caption"` (≈ 12/16), muted. Weight: `labelThickness`.
 - **Spacing through `gap` and `padding` `SizeEnum` keywords (pass/fail)** (`none`, `small`, `medium`, `large`), not pixels. A control and its description share a column flex with a small gap (≈ 8px); blocks are separated by `medium` or `large` (≈ 16px). The pixel figures are intent to compare against, not values to write. No paragraph runs into the next block without a gap; everything aligns to one left edge.

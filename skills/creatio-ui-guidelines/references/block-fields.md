@@ -7,6 +7,7 @@ Use this reference for one field or field-like control: layout and order, requir
 ### Field layout and order
 
 - Prefer a two-column layout for standard record fields.
+- **A field's width follows the length of its value (default).** Short values (email, phone, date, number, code, lookup) sit two to a row; a full-width row is for long text, a long URL or a rich-text field. A group of short fields each on a full-width row, with the values using less than half of it, fails. A label that wraps onto two lines is a sign the column is too narrow for it.
 - Keep labels concise; explanations go in a placeholder or tooltip (*Field guidance*).
 - Order fields by task flow and requiredness (*Required fields*).
 - Put checkboxes after the related inputs, usually at the bottom of a group or island.

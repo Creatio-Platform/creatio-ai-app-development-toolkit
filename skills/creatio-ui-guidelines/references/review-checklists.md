@@ -196,7 +196,7 @@ Before building a page, write the proposal in the shape of `../assets/templates/
 
 ## Self-critique before delivering
 
-Answer these twelve questions **in writing** before anyone else sees the page, looking at the rendered page; "yes, probably" is how a weak page survives.
+Answer these thirteen questions **in writing** before anyone else sees the page, looking at the rendered page; "yes, probably" is how a weak page survives.
 
 1. **Is the most important information immediately recognisable?** Squint: is what survives the answer to the page's question?
 2. **Is the space used deliberately?** No region is stretched to fill or left holed, and the columns are balanced (*Balance the page* in `page-record.md`).
@@ -210,6 +210,7 @@ Answer these twelve questions **in writing** before anyone else sees the page, l
 10. **Are the labels and messages specific?** Any *Submit*, *Manage*, *Process*, *OK*, *An error occurred*?
 11. **Does it hold at real data volume**: thousands of rows, long names, empty optional fields?
 12. **Does it look deliberate rather than assembled?** Could you explain why each block has its size and place?
+13. **Is every pre-built composite the brief calls for on the page?** An approval step in the brief means the *Approval list* composite with its module (*Choosing the component* in `layout-mechanics.md`), not a hand-built island of approver fields. When a composite cannot be placed, say so and why in the report.
 
 **If two or more answers are weak, revise before delivering.** A weakness you keep is a decision: name it under *Kept weaknesses* in *Report a delivered design*, with its reason.
 
