@@ -1140,7 +1140,7 @@ const ROW_REF = /\brow\s(\d+)\b/i;
 const EXISTENCE_PREFIX = /^existence check\b[^:]*:\s*/i;
 const LEADING_LOOKUP = /^`?(?:get|list|find)-[a-z]+(?:-[a-z]+)*`?\s/;
 const LOOKUP_RESULT = /\b(?:found|returned|listed|lists|shows|showed)\b/;
-const LOOKUP_NAMES = [/`[^`]*`/g, /\([^)]*\)/g, /\b(?:get|list|find)-[a-z-]+/g, /\b[A-Z][\w*-]*/g, /[\d*]+/g];
+const LOOKUP_NAMES = [/`[^`]*`/g, /\([^()]*\)/g, /\b(?:get|list|find)-[a-z-]+/g, /\b[A-Z][\w*-]*/g, /[\d*]+/g];
 const withoutNames = (s) => LOOKUP_NAMES.reduce((t, re) => t.replace(re, " "), s);
 const LOOKUP_WORDS = new Set(["the", "a", "an", "and", "or", "of", "in", "for", "by", "on", "with", "no", "not", "any", "only",
   "found", "returned", "listed", "lists", "shows", "showed", "counterpart", "counterparts", "equivalent", "equivalents", "page",
