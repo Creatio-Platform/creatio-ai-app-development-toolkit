@@ -41,6 +41,7 @@ Run these four on every page you build or change, before calling it done; each i
    - **No hole in a field grid:** no empty cell with filled cells after it, and no conditional field left alone in its row while its partner sits elsewhere (*Field layout and order* in `block-fields.md`).
    - **No empty part of the width:** a list whose columns stop short of its panel, or a field group that uses a third of its row, fails (*List columns* in `block-lists.md`, *Field layout and order* in `block-fields.md`). Read a list's fill with `__vcListFill()` (*Measure overflow and clipping*), not by eye.
    - **No wrapped label or value** where the column could hold it on one line: a field label, a timer, a chip.
+   - **No island, group or panel with one field** (*Field groups* in `page-record.md`), and no timer on an empty date.
 
 Run them on every tab of the page, not only the first one: lists and charts sit on the other tabs. Opening the page to see that its data loaded is not this check.
 
@@ -157,7 +158,7 @@ A visual check reports its method, not a feeling. Include:
 - **Findings** as numbered issues in the format of *Pixel review format* in `review-checklists.md`: a "Now — build" / "Should be — native" crop pair, the measured numbers in the labels, the `element-name` and page-body node to change, and a `Done when:` line.
 - **Not checked**: what was not verified, from the list above — for example "census and overflow at the default width with panels closed; not checked with the right panel open or in another language".
 
-"Looks native" with no method behind it is not a result.
+"Looks native" with no method behind it is not a result. **A verdict follows its own report (pass/fail):** a *pass* next to a line that names a cut value, a scroll or a hole is a fail, and *OK* without the measured lines is no check.
 
 ## Optional: deep review (on request or for a hero block)
 

@@ -122,6 +122,7 @@ When an error does happen, its text has three jobs:
 - **Required by a business rule.** The platform shows its own required message under the field; the field's label already says *what*, so make the label specific instead of adding a custom validator that restates "required".
 - **A page validator on a field** (the page schema's `validators`, attached to the field's attribute). The message renders under its field, so it only needs to say *why* and *what to do* — the field already says what. Pass the message as a localizable string (`#ResourceString(<Key>)#`), never as an inline literal, and resolve the exact validator shape for the target version rather than writing it from memory.
 - **A server-side check that rejects the save** (an event listener, a process, a web service). Its text reaches the user as written. Write it for the end user, localize it, and keep the technical detail — exception type, stack, query — in the log.
+- **A problem with one field is shown at that field (pass/fail):** a page validator or a business rule, not a dialog that opens on save and names a field the user then has to find.
 - **An error about the whole record or a bulk action**, not one field: show it where it stays until the user acts on it — a dialog with the next step, or a message area on the page. A snack-bar that disappears while the user is still reading is for status, not for errors.
 
 **Partial failure gets real words.** *12 selected, 3 failed* is a different message from *Done*, and it needs a way to reach the three.
@@ -142,6 +143,7 @@ Four situations that are routinely given one generic text:
 | **Could not load** (failure) | that it is a failure, not emptiness, and what to try: *Couldn't load cases. Retry* |
 
 - **Check what the component lets you author.** Resolve the list, detail or widget with `get-component-info`; if it exposes an empty-state text input, write it per the table. If it does not, the component's own text stands — do not lay a hand-built message over it.
+- **Bind the empty state to the list's own data (pass/fail).** Its visibility follows the platform's no-items converter on the grid's collection (`crt.DataGridHasNoItems` on a recent build; resolve it on the stand), never a flag a handler sets: a handler flag goes stale when a row is added, and the empty text then covers the new row. Check it on the rendered page by adding a row.
 - **Keep the filtered case honest.** A filtered-to-nothing list that reads like an empty one sends people to support, believing their records vanished. When you add custom filters (page-list.md, *Filters and search*), make sure their active state stays visible on the rendered page, so an empty result reads as filtered.
 - **Where only the surrounding copy is yours**, use the one-line helper under the heading (ux-writing.md, *11. Style basics*) to say what the area is for.
 - Keep it to a line or two: say what is missing and offer the next step; do not teach the whole page.

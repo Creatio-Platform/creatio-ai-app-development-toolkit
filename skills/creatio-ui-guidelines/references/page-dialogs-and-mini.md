@@ -22,10 +22,11 @@ Use this reference for mini pages, modals and add or edit forms. Where a rule's 
 ## Dialogs and modals
 
 - Dialogs follow the styling of Creatio mini pages: predictable title, button placement and hierarchy.
-- **A focused set of action parameters is collected in a modal, not a full page (default).** When an operation needs a few self-contained inputs (closing an opportunity with a loss reason), ask for exactly those: required ones marked, instructions above the inputs, one primary confirm action.
+- **A focused set of action parameters is collected in a modal, not a full page (default).** When an operation needs a few self-contained inputs (closing an opportunity with a loss reason), ask for exactly those: required ones marked, a one-line instruction above the inputs only when the fields alone do not say what to do, one primary confirm action.
 - Labels: *Label position*. Explanatory text comes before the fields and buttons that depend on it.
 - Use consistent action labels ("Save", "Cancel", domain result verbs) and Plain style for neutral close and cancel.
 - Dialog errors say what the user can do next, without admin-only technical text.
+- **A business rule is explained once, where it changes what the user does (default).** Not in the list's empty state, again on top of the add dialog and again in a tooltip. A dialog that adds a record does not open with a paragraph about the process behind it; the record's status after saving shows what happens next.
 - **A side panel belongs to what it sits beside (heuristic)**, and nothing the user needs lives only in a panel. Which shape fits a need (side panel, mini page, modal, tooltip): *Panels, dialogs and mini pages* in `page-patterns.md`.
 
 ### Text-heavy modals
@@ -35,7 +36,7 @@ Lots of copy gets typography, spacing and hierarchy, not a wall of text.
 - **Text longer than a line or two has a visible structure (pass/fail)**, in every dialog: a message dialog (`crt.ShowDialogRequest`) as much as a modal page. The user should see the point at once: the conclusion first, then labelled lines, bullets for a list of items, and the numbers that matter set apart. A run-on paragraph that buries the conclusion or strings figures into a sentence fails. Check the rendered dialog: when a message dialog shows the text as one paragraph whatever you pass it, show the result in a modal page with labelled fields instead.
 
 - **The shell comes from the template (pass/fail)**: title, close icon, actions row and outer padding are not restyled. Configure only the content area.
-- **Typography through the `labelType` preset (pass/fail)**, never `labelFontSize` / `labelLineHeight` / `labelStyle`, which fight the preset and break theme switching. A subheading you add: `labelType: "headline-3"` (≈ 18/24). Explanatory copy: `labelType: "body"` (≈ 13/20), muted through the `labelColor` theme token (design reference `#757575`, never hardcoded). Hints: `labelType: "caption"` (≈ 12/16), muted. Weight: `labelThickness`.
+- **Typography through the `labelType` preset (pass/fail)**, never `labelFontSize` / `labelLineHeight` / `labelStyle`, which fight the preset and break theme switching. A subheading you add: `labelType: "headline-3"` (≈ 18/24). Explanatory copy: `labelType: "body"` (≈ 13/20), muted through the theme token: `labelColor: "var(--crt-color-text-muted)"`, never a hex value (`#757575` is the disabled text colour, not the muted one). Hints: `labelType: "caption"` (≈ 12/16), muted. Weight: `labelThickness`.
 - **Spacing through `gap` and `padding` `SizeEnum` keywords (pass/fail)** (`none`, `small`, `medium`, `large`), not pixels. A control and its description share a column flex with a small gap (≈ 8px); blocks are separated by `medium` or `large` (≈ 16px). The pixel figures are intent to compare against, not values to write. No paragraph runs into the next block without a gap; everything aligns to one left edge.
 - **Long or conditional explanations go into a tooltip beside the control (default)**, with a link to the instruction when there is one; visible copy stays one short line.
 - If the content cannot be reduced, a full page may fit better than a modal.

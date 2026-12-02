@@ -20,6 +20,12 @@ A section page has its own container slots; put things in the right one.
 
 - **Additional filters go into the filter row before the search (pass/fail).** The row is `LeftFilterContainerInner` (inside `LeftFilterContainer`): folder actions, the filter menu, the quick filters, `SearchFilter` last. Insert ahead of `SearchFilter`, reading the row's children in the `get-page` bundle to set the `index`; anything after the search field jumps while the user searches. `RightFilterContainer` holds the list's own tools (summaries, refresh, view switch), not filters; no filter goes inline in the grid.
 - **Each quick filter has its own icon (pass/fail)**, distinct and fitting its meaning; filters sharing an icon cannot be told apart.
+- **Dropdown filters first, then checkbox filters (default)**, then the search. A checkbox filter's caption is one to three words (*Paid and written off*, not *Show paid and written off*).
+
+### Actions on the list
+
+- **The list's main per-record action is one selection away (default).** The action users take on most rows (*Log call* on a collector's worklist) stands first on the selection bar, the bar that opens when rows are selected; the row menu may offer it too, as a second way to the same row action. Only in the row menu, beside *Open*, it hides the page's main work.
+- **An action the user needs every day is visible without a selection (heuristic).** Actions that live only on the selection bar are invisible until a row is checked: give the daily one a visible place as well (a header button or the list's toolbar), and leave the rare ones on the bar.
 
 ## Traps
 

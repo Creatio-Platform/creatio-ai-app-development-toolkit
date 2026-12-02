@@ -14,6 +14,8 @@ Use this reference for buttons, menus and actions: placement, how many in the he
 
 **Every action has one place, chosen by what it belongs to (default).** Name the place and the reason for each action in the plan; an action never appears in two places.
 
+**Trimming the header moves actions, it never removes them (pass/fail).** When the header is cut to 2–3 buttons, every other working action goes to the `⋯` menu (2), beside its block (3) or onto its list (4). Removing an action is a separate decision for the user to make, not a side effect of the layout; the plan and the report name where each moved action went.
+
 1. **A header button** — a key action of the record that must stay reachable from any tab and scroll position. **The header's first row holds at most 2–3 of the record's own action buttons (default)**, besides Close (or Save · Cancel) and the lock, chosen by the record's state: *Submit for approval* on a draft, *Update template* on a rejected one, none once there is nothing to do. A decision with two outcomes (Approve / Reject) takes two of them. They sit left of Save / Cancel or Close; on a read-only page the header is [actions] · Close. **How they look is a choice from these options (heuristic)**; pick one per app and keep it on every record page of the app:
    - **Icon-only, flat, with a tooltip**, one colour with Close — for frequent actions with a well-known icon. Reference: the Opportunity record page, whose first row holds *Run opportunity management process*, *Create new order* and *Attach quotation* this way, then Close and the lock.
    - **Short text, flat**, like Close — when no icon says the action unambiguously.
