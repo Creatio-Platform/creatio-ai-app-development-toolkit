@@ -2288,6 +2288,7 @@ function analyzeSectionChain(sectionSchemas, resolvedListColumns = null, listCol
     sectionView,
     processLaunch: sectionSchemas.some((l) => l.processLaunch),
     processNames: [...new Set(sectionSchemas.flatMap((l) => l.processLaunch?.names || []))],
+    processRuntimeLaunches: sectionSchemas.reduce((n, l) => n + (l.processLaunch?.runtime || 0), 0),
   };
 }
 
@@ -3594,14 +3595,16 @@ const processPageBlockersOf = (profile) => profile?.issues || [];
 // The processes each page of the run starts: this page's own, then every folded sub-page's (child, typed, mini), so the
 // root run sees the whole tree.
 function processStartsOf(schemas, eff, folded) {
-  const own = { from: `page ${schemas.at(-1)?.moduleName || "?"}`, launch: !!eff.processLaunch, names: eff.processNames };
+  const own = { from: `page ${schemas.at(-1)?.moduleName || "?"}`, launch: !!eff.processLaunch, names: eff.processNames,
+    runtime: eff.processRuntimeLaunches || 0 };
   return [own, ...folded.flatMap((f) => f.processStarts || [])];
 }
 // The processes the run's pages and its section start (launched-processes.mjs): the root run follows them for the
 // whole tree; a nested fold only reports its own upward.
 function launchedProcessesOfRun(manifest, opts, processStarts, section) {
   if (isNestedFold(opts)) return null;
-  const sectionStart = { from: "section", launch: !!section?.processLaunch, names: section?.processNames };
+  const sectionStart = { from: "section", launch: !!section?.processLaunch, names: section?.processNames,
+    runtime: section?.processRuntimeLaunches || 0 };
   return launchedProcessesInfo({ sources: [...processStarts, sectionStart], manifest });
 }
 // A process page is opened by its process step: it has no section, so no add-record mini page is folded for it.

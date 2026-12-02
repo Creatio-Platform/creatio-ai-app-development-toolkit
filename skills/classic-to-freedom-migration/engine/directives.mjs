@@ -296,14 +296,22 @@ const RULE_ATTRIBUTE_KEY = /^[^#\s]+#business-rule:[^\s#]+$/;
 // list (`--verify` flags every other rule it reads on the object), `mixed-navigation:<Entity>` for keeping the
 // object's Classic edit card while its related list opens the rebuilt page.
 const OBJECT_WIDE_APPROVAL = /^(?:entity-rule:[A-Za-z_]\w*\.[A-Za-z_]\w*|mixed-navigation:[A-Za-z_]\w*)$/;
+// A WRITE TO SOMETHING THE RUN DID NOT CREATE (`Approves: write:<kind>:<Name>`): a schema, a section-registration row or
+// a data binding the customer's own pages use. It stands only on the user's own answer naming that kind and that name,
+// so an answer about something else, or one refusing the write, approves no write.
+const WRITE_APPROVAL = /^write:(?:schema|section|binding):\S(?:.*\S)?$/i;
+const APPROVES_ADDRESS = { test: (k) => OBJECT_WIDE_APPROVAL.test(k) || WRITE_APPROVAL.test(k) };
+// One spelling of a write address for comparing: ticks dropped, spaces collapsed, lower case.
+export const writeAddressKey = (s) => String(s || "").replaceAll("`", "").replaceAll(/\s+/g, " ").trim().toLowerCase();
 const closesFromUser = (f) => f?.kind === KIND_ANSWER && deciderOf(f) === DECIDED_BY_USER && !blank(f.quote);
 const USER_ANSWER_ONLY = `only on the user's own answer — \`Kind: ${KIND_ANSWER}\`, \`Decided by: ${DECIDED_BY_USER}\` and a \`Quote:\``;
 // The address lines a user's answer may carry, each with the shape its addresses must have.
 const ANSWER_LINES = [
   { field: "closes", label: "Closes:", acts: "closes a rule", re: RULE_ATTRIBUTE_KEY,
     shape: "a business-rule attribute (`<pageKey>#business-rule:<Attribute>`)" },
-  { field: "approves", label: "Approves:", acts: "approves an object-wide change", re: OBJECT_WIDE_APPROVAL,
-    shape: "an object-wide change (`entity-rule:<Entity>.<Attribute>` or `mixed-navigation:<Entity>`)" },
+  { field: "approves", label: "Approves:", acts: "approves an object-wide change", re: APPROVES_ADDRESS,
+    shape: "an object-wide change (`entity-rule:<Entity>.<Attribute>` or `mixed-navigation:<Entity>`) or a write the run"
+      + " did not create (`write:schema:<Name>`, `write:section:<Name>`, `write:binding:<Name>`)" },
 ];
 // The well-formed addresses of one line across the user's own answers, as `[{ key, decision }]`, in file order.
 function userAnswerKeys(records, field, re) {
@@ -318,6 +326,15 @@ export function approvedObjectWide(records) {
   const out = {};
   for (const { key, decision } of userAnswerKeys(records, "approves", OBJECT_WIDE_APPROVAL)) {
     if (!Object.hasOwn(out, key)) out[key] = decision;
+  }
+  return out;
+}
+// `Map<D<N>, Set<write address key>>`: the writes each of the user's own answers approves.
+export function approvedWrites(records) {
+  const out = new Map();
+  for (const { key, decision } of userAnswerKeys(records, "approves", WRITE_APPROVAL)) {
+    if (!out.has(decision)) out.set(decision, new Set());
+    out.get(decision).add(writeAddressKey(key));
   }
   return out;
 }

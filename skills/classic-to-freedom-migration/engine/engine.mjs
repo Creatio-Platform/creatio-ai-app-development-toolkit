@@ -59,6 +59,43 @@ export function getAcornParse() {
   return __acornParse;
 }
 
+// A quoted single identifier named like a process schema. The two `[\w.]` runs are bounded so the scan stays linear on
+// a hostile body; a dotted match (`Resources.Strings.*Caption`) is a path, not a process name.
+const PROCESS_NAME_LITERAL = /["']([A-Za-z][\w.]{0,128}(?:Process|SecurityCheck|Recruiting)[\w.]{0,128})["']/g;
+const processNameLiterals = (text) => [...new Set([...text.matchAll(PROCESS_NAME_LITERAL)].map(mt => mt[1]).filter(n => !n.includes(".")))];
+// A call that starts a process (`executeProcess(…)`, `runProcess(…)`, …) or builds a run request
+// (`Ext.create("Terrasoft.RunProcessRequest", {…})`). A function DECLARED under one of these names starts nothing.
+const PROCESS_LAUNCH_CALL = /\b(?:executeProcess|runProcess|showProcessPage|openProcessByRecord)\s*\(|RunProcessRequest\b/g;
+const LAUNCH_ARGS_MAX = 4000;
+// The text from `src[start]` (an opening bracket) to its matching close, or the next LAUNCH_ARGS_MAX characters when
+// it does not close within them.
+function bracketed(src, start) {
+  const open = src[start], close = open === "(" ? ")" : "}";
+  const end = Math.min(src.length, start + LAUNCH_ARGS_MAX);
+  let depth = 0;
+  for (let i = start; i < end; i++) {
+    if (src[i] === open) depth++;
+    else if (src[i] === close && --depth === 0) return src.slice(start, i + 1);
+  }
+  return src.slice(start, end);
+}
+// The arguments of one launch call: the call's parentheses, or the configuration object of a run request.
+function launchArgs(src, m) {
+  if (m[0].endsWith("(")) return bracketed(src, m.index + m[0].length - 1);
+  const brace = src.indexOf("{", m.index);
+  return brace < 0 || brace - m.index > 80 ? "" : bracketed(src, brace);
+}
+// The launch calls whose own arguments name no process: each starts a process it picks at runtime (a value, a setting,
+// a parameter). Counted per call, so a page that also starts a named process still reports them.
+function runtimeProcessLaunches(src) {
+  let n = 0;
+  for (const m of src.matchAll(PROCESS_LAUNCH_CALL)) {
+    if (/\bfunction\s+$/.test(src.slice(Math.max(0, m.index - 12), m.index))) continue;
+    if (!processNameLiterals(launchArgs(src, m)).length) n++;
+  }
+  return n;
+}
+
 // Build the parse RESULT from the extracted schema object `s` (+ text-scanned signals from `src`).
 // Kept separate from the AST extraction so the "what fields the merge consumes" shape lives in one place.
 function buildSchemaResult(pkg, src, parseError, s, amdDeps) {
@@ -113,17 +150,10 @@ function buildSchemaResult(pkg, src, parseError, s, amdDeps) {
     // mapper can name them; a run-process action maps to a Freedom "Run process" card action / handler.
     processLaunch: (() => {
       if (!/ProcessModuleUtilities|executeProcess|RunProcessRequest|\brunProcess\b|showProcessPage|openProcessByRecord|ProcessSchemaManager/.test(src)) return null;
-      // The two `[\w.]*` runs around the literal alternation are BOUNDED ({0,128}) so this stays linear on a
-      // hostile body: the previous unbounded form was polynomial (~O(n²)) ReDoS on `src` — a long unterminated
-      // quoted run with many "Process" substrings drove per-schema parse time to seconds/tens-of-seconds (~32 s
-      // at 700 KB, a size real Classic bodies reach), defeating the "must not hang on hostile input" guarantee
-      // this file's MAX_AST_DEPTH / rowSpan clamps already defend. Real schema names are far under 128 chars.
-      // A dotted match (`Resources.Strings.*Caption`, `Terrasoft.*`) is a path, not a process schema name: every
-      // consumer of `names` (the run-process decision, the section line, the started-process list) gets only the
-      // single identifiers.
-      const names = [...new Set([...src.matchAll(/["']([A-Za-z][\w.]{0,128}(?:Process|SecurityCheck|Recruiting)[\w.]{0,128})["']/g)]
-        .map(mt => mt[1]).filter(n => !n.includes(".")))];
-      return { names };
+      // `names`: every process the body names (the run-process decision, the section line and the started-process
+      // list read only these single identifiers). `runtime`: the launch calls that name none.
+      const names = processNameLiterals(src);
+      return { names, runtime: runtimeProcessLaunches(src) };
     })(),
     // ---- SECTION-schema signals (meaningful for *Section schemas; empty/null for pages) ----
     // add-record mini page: whether the section adds records via a quick-add MINI PAGE (and which one),
@@ -2653,6 +2683,7 @@ export function mergeHierarchy(schemas /* base->top */, opts = {}) {
   // process by record" is template-provided; here we surface the CLIENT page's own process launch).
   const processLaunch = schemas.some(l => l.processLaunch);
   const processNames = [...new Set(schemas.flatMap(l => l.processLaunch?.names || []))].sort(byLocale);
+  const processRuntimeLaunches = schemas.reduce((n, l) => n + (l.processLaunch?.runtime || 0), 0);
   // referenced UI modules the SCHEMA's own schemas pull in via define() (not the base template) — their
   // rendered UI is outside the page-schema migration unit; the mapper flags them (referenced-module).
   const referencedModules = [...new Set(schemas.flatMap(l => l.refModules || []))].sort(byLocale);
@@ -2748,7 +2779,7 @@ export function mergeHierarchy(schemas /* base->top */, opts = {}) {
     noParentTemplate: opts.noParentTemplate === true,
     features, // feature toggles gating runtime visibility (the rendered page shows one feature-state)
     cardActionHints, // custom card actions found in getActions bodies (imperative — surfaced for review)
-    processLaunch, processNames, // #8c — the page launches a business process (a "Run process" action)
+    processLaunch, processNames, processRuntimeLaunches, // #8c — the page launches a business process (a "Run process" action)
     referencedModules, // custom UI-rendering modules pulled via define() deps — outside the migration unit
   };
 }

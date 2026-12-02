@@ -134,6 +134,23 @@ export function runLaunchedProcessesChecks({ check, runMigration, runMigrate, re
       return /names at runtime/.test(at({ resolved: true, processes: [] }).join())
         && at({ resolved: true, processes: [{ name: "MbOtherProcess", userTasks: [] }] }).length === 0
         && at({ resolved: true, evidence: "the process name comes from a system setting the user named", processes: [] }).length === 0; });
+  // Each launch call is read on its own: a call whose arguments name the process is a known start, and a call that
+  // takes the name from a value is a start named at runtime, even on a page whose other call names its process.
+  const BOTH = CONTRACT.replace('ProcessModuleUtilities.executeProcess({',
+    'ProcessModuleUtilities.executeProcess({\n\t\t\t\t\tsysProcessName: this.get("MbSelectedFlowName")\n\t\t\t\t});\n\t\t\t\tProcessModuleUtilities.executeProcess({');
+  const bothRun = runMigration({ ...manifest(followed()), schemas: [{ pkg: "MbMigrationBench", body: BOTH }] });
+  check("started processes: a page with a known start and a start named at runtime keeps the runtime blocker after the known process is followed",
+    () => BOTH !== CONTRACT && bothRun.launchedProcesses.unnamedFrom.join() === "page MbContractPage"
+      && bothRun.launchedProcessesBlockers.some((i) => /page MbContractPage starts a business process it names at runtime/.test(i))
+      && /also starts a process it names at runtime/.test(bothRun.plan),
+    () => [bothRun.launchedProcesses?.unnamedFrom, bothRun.launchedProcessesBlockers]);
+  const bothBounded = runMigration({ ...manifest({ ...followed(), evidence: "the process name comes from the MbApprovalProcess system setting" }),
+    schemas: [{ pkg: "MbMigrationBench", body: BOTH }] });
+  check("started processes: the runtime start on that page clears once the record says why its process cannot be named, and the known process stays followed",
+    () => bothBounded.launchedProcessesBlockers.length === 0 && /\| `MbApproveContractProcess` \| `ApproveContractPageUserTask` \|/.test(bothBounded.plan),
+    () => bothBounded.launchedProcessesBlockers);
+  check("started processes: a page whose every start names its process is no runtime start",
+    () => pending.launchedProcesses.unnamedFrom.length === 0, () => pending.launchedProcesses.unnamedFrom);
   check("started processes: a page that starts no process gets no section and no blocker",
     () => launchedProcessesInfo({ sources: [{ from: "page X", launch: false, names: [] }, { from: "section" }], manifest: {} }) === null);
   // A folded sub-page that starts a process is followed by the root run too: here the add-record mini page.

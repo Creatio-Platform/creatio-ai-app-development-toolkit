@@ -187,7 +187,8 @@ data binding, a schema or add-on written outside the plan's pages — is a
 `binding` line names `(new|existing, <package>)` right after its name); the builders write theirs as the
 `Stand change (row N):` marker of their notes. The result lists every one under **Stand and configuration changes**,
 and a `schema`, `section` or `binding` line not marked `(new, …)` right after its name is read as existing: unless its
-closing `D<N>` is the user's own answer, it is a blocking verdict reason. The result also lists every read-only
+closing `D<N>` is the user's own answer approving that write — `- Approves: write:<kind>:<Name>` (`write:schema:UsrJsConstants`); an
+answer about something else, or a refusal, approves nothing — it is a blocking verdict reason. The result also lists every read-only
 binding a Freedom Designer edit would replace (*Manual checks after a Designer edit*) and gives a recipe for every
 process step the run did not re-point (*Process steps to re-point by hand*).
 

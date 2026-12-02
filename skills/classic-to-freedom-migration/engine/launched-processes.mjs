@@ -76,11 +76,13 @@ function issuesOf(launched, unnamedFrom, recorded, extra) {
 }
 
 // The started processes, their user-task pages and the plan's open questions — or null when the code starts none.
-// `sources`: `[{ from, launch, names }]`, one per page the run covers (the page, its section, its folded sub-pages).
+// `sources`: `[{ from, launch, names, runtime }]`, one per page the run covers (the page, its section, its folded
+// sub-pages); `runtime` counts the launch calls that name no process. A page starts a process named at runtime when one
+// of its calls does, or when it launches and names none: a named start on the same page never hides it.
 export function launchedProcessesInfo({ sources, manifest }) {
-  const facts = sources.map((s) => ({ from: s.from, launch: !!s.launch, names: s.names || [] }));
+  const facts = sources.map((s) => ({ from: s.from, launch: !!s.launch, names: s.names || [], runtime: s.runtime || 0 }));
   const launched = launchedOf(facts);
-  const unnamedFrom = facts.filter((s) => s.launch && !s.names.length).map((s) => s.from);
+  const unnamedFrom = facts.filter((s) => s.launch && (!s.names.length || s.runtime > 0)).map((s) => s.from);
   if (!launched.size && !unnamedFrom.length) return null;
   const recorded = recordedProcessesOf(manifest);
   const byName = new Map(recorded.processes.map((p) => [p.name, p]));
