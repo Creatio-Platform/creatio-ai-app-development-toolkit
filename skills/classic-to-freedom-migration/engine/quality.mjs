@@ -1178,7 +1178,7 @@ function lintRunModules(byPage, pages, modules, wholeRun, external = new Set(), 
   // copy check calls the copy follows the modules' names, not which one is shared.
   const copied = new Set([...reportModuleCopies(read, byPage, report), ...reportNearCopies(read, report)]);
   const pageModules = new Set(keys.map((k) => pageSchemaOf(pages[k])).filter(Boolean).map((s) => s + "Module"));
-  reportReimplementedExports(read, pageModules, wholeRun, modules, (fn) => copied.has(fn), report);
+  reportReimplementedExports(read, pageModules, wholeRun, (fn) => copied.has(fn), report);
   reportRepeatedBlocks(read, report);
   reportSharedValues(read, report);
   const importers = importerFacts(pages, byPage, bindings, read);
@@ -1400,14 +1400,15 @@ function reportNearCopies(read, report) {
 // module named like one (`…Page…Module`). A module another module imports is shared whatever its name. How many
 // pages import a module says nothing here: a shared module only one page imports so far is still shared.
 // `skip(fn)` says whether a copy check already reported that function node.
-function reportReimplementedExports(read, pageModules, wholeRun, sources, skip, report) {
+function reportReimplementedExports(read, pageModules, wholeRun, skip, report) {
   const importedByModule = new Set(read.flatMap((m) => m.deps));
   const ownModule = (name) => pageModules.has(name) || (!wholeRun && /Page\w*Module$/.test(name));
   const isShared = (name) => importedByModule.has(name) || !ownModule(name);
+  // Only a module's own dependencies are bindings of its factory: a module it reaches through another one exposes no
+  // more than that one returns, so the module is told to import the shared module itself.
   const depsOf = new Map(read.map((m) => [m.name, m.deps]));
-  const imports = (from, to) => importedModulesOf(depsOf.get(from), sources, new Set(), (n) => depsOf.get(n) || []).read.includes(to);
   for (const { copy, original } of reimplementedExports(read, isShared, skip)) {
-    const how = imports(copy.module, original.module) ? "call it" : `import ${codeName(original.module)} and call it`;
+    const how = (depsOf.get(copy.module) || []).includes(original.module) ? "call it" : `import ${codeName(original.module)} and call it`;
     report(copy.module, QUALITY_RULES.sharedExportReimplemented, copy.line,
       `${codeName(copy.fnName)} of ${codeName(copy.module)} (line ${copy.line}) does what ${codeName(original.module + "." + original.name)}`
       + ` (line ${original.line}) does — ${how} instead of writing it again`);

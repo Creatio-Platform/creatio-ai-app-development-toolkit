@@ -12,7 +12,7 @@ import { lintPageQuality, lintRunQuality, lintModuleQuality, runModuleLint, qual
 import { verifyRowKey, checklistGroups } from "../../skills/classic-to-freedom-migration/engine/designspec.mjs";
 import { createdModuleNames } from "../../skills/classic-to-freedom-migration/engine/tasks.mjs";
 import { assembleBuilt } from "../../skills/classic-to-freedom-migration/engine/assemble.mjs";
-import { stepsOf } from "../../skills/classic-to-freedom-migration/engine/nearcopy.mjs";
+import { stepsOf, reimplementedExports } from "../../skills/classic-to-freedom-migration/engine/nearcopy.mjs";
 import { parseJsExpression } from "../../skills/classic-to-freedom-migration/engine/engine.mjs";
 
 const R = QUALITY_RULES;
@@ -1058,8 +1058,8 @@ function spare() { return 1; }`, "{ CLOSED, spare }") });
       UsrA_PageModule: quotaAs("UsrA_PageModule", ["UsrDemoHelperModule", "UsrB_HelperModule"], "helper, b"),
       UsrB_HelperModule: `define("UsrB_HelperModule", ["${V5SHARED}"], function(shared) { return { idOf: shared.idOf }; });`,
       [V5SHARED]: v5[V5SHARED] });
-    check("shared export: a module that reaches the shared module through another module it imports is told to call it, not to import it",
-      () => transitive.length === 1 && /— call it instead/.test(transitive[0]) && !/import `/.test(transitive[0]), () => transitive);
+    check("shared export: a module that reaches the shared module only through another module, which does not return the export, is told to import the shared module",
+      () => transitive.length === 1 && /— import `UsrDemoV5App_SharedModule` and call it/.test(transitive[0]), () => transitive);
     const copiedModule = v5[V5SHARED].replace(`define("${V5SHARED}"`, "define(\"UsrC_PageModule\"").replace("async function applyFlagsFailClosed", "async function applyLocksFailClosed");
     const copiedRun = lintRunQuality({ c: { schemaName: "UsrC_Page", handlers: "[]", deps: '["UsrC_PageModule"]' } }, DEFAULT_QUALITY_THRESHOLDS, new Set(),
       { UsrC_PageModule: copiedModule, [V5SHARED]: v5[V5SHARED] }, new Set(), true, new Set());
@@ -1131,6 +1131,47 @@ function spare() { return 1; }`, "{ CLOSED, spare }") });
     check("shared export / repeated block: dispatchers of different requests, a shared dispatch export and `next?.handle(request)` wrappers — each at its rule's threshold — give neither finding",
       () => stepCount(openItemSrc) >= 9 && stepCount(reloadSrc) >= 9 && ownSteps(dispatchSrc) >= 8 && ownSteps(guardedSrc) >= 8 && dispatch.length === 0,
       () => [stepCount(openItemSrc), stepCount(reloadSrc), ownSteps(dispatchSrc), ownSteps(guardedSrc), dispatch]);
+    // Request wrappers share their control flow — try, a mode check, dispatch, a failure branch, `next?.handle`, a catch
+    // fallback — whatever they do. What one does is the request it dispatches and the calls it makes: a page wrapper
+    // that sends another request, or makes other calls in the same shape, is not the shared wrapper written again.
+    const wrapper = (name, params, dispatched, onFail, fallback = "return false;") => `async function ${name}(${params}) { try {`
+      + ` if (await request.$context.IsAddMode) { console.log("add"); } const result = await sdk.HandlerChainService.instance.process(${dispatched});`
+      + ` if (!result?.success) { ${onFail} return false; } const ids = (result.rows || []).filter((r) => r.id).map((r) => r.id); ids.forEach((id) => console.log(id));`
+      + ` return next?.handle(request); } catch (e) { console.error(e); ${fallback} } }`;
+    const newRequest = (type) => `{ type: "${type}", $context: request.$context, scopes: [...request.scopes] }`;
+    const warn = "await helper.showInformationDialog({ $context: request.$context, message: \"Not saved\" });";
+    // The rule alone (`reimplementedExports`), with no copy check before it: a shared module holding one wrapper and a
+    // page module holding another, each one function.
+    const fnOf = (src) => { const fn = parseJsExpression(`(${src})`); return { name: fn.id.name, fn, line: 1 }; };
+    const wrapperRun = (sharedFn, pageFn) => reimplementedExports([
+      { name: "UsrW_SharedModule", functions: [fnOf(sharedFn)], exports: [fnOf(sharedFn)] },
+      { name: "UsrW_PageModule", functions: [fnOf(pageFn)], exports: [] }], (name) => name === "UsrW_SharedModule")
+      .map((r) => `${r.copy.fnName} ~ ${r.original.name}`);
+    const forward = wrapper("forward", "request, next", "request", warn);
+    const saveOrWarn = wrapper("saveOrWarn", "request, next", newRequest("crt.SaveRecordRequest"), warn);
+    const saveNew = wrapper("saveRecord", "request, next", newRequest("crt.SaveRecordRequest"), warn, "return next?.handle(request);");
+    const reloadOrWarn = wrapper("reloadOrWarn", "request, next", newRequest("crt.LoadDataRequest"), warn);
+    const otherCalls = wrapper("closeOrNavigate", "request, next", "request", "await helper.navigateBack({ $context: request.$context, message: \"Not closed\" });")
+      .replace("sdk.HandlerChainService.instance.process", "request.$context.closePage");
+    const saveCopy = wrapper("persistRecord", "req, next", newRequest("crt.SaveRecordRequest"), "console.warn(result); " + warn).replaceAll("request", "req");
+    const wrapperCases = [[forward, saveNew], [saveOrWarn, reloadOrWarn], [forward, otherCalls]].map(([a, b]) => wrapperRun(a, b));
+    check("shared export: request wrappers of one control-flow shape are not copies of each other — one that dispatches a new request is not the wrapper that dispatches the incoming one, another request type is another wrapper, and other calls in the same shape are other work",
+      () => ownSteps(forward) >= 8 && wrapperCases.every((f) => f.length === 0), () => [ownSteps(forward), wrapperCases]);
+    check("shared export: the same wrapper — same request, same calls — under other names and with a log line more is reported",
+      () => wrapperRun(saveOrWarn, saveCopy).join() === "persistRecord ~ saveOrWarn", () => wrapperRun(saveOrWarn, saveCopy));
+    // The same through the lint: a page wrapper that dispatches a new save request, checks Add mode and passes the
+    // request on from its catch is not told to call the shared wrapper that dispatches the incoming request.
+    const saveInPage = "async function saveRecord(req, next) { try { const isNew = await req.$context.IsAddMode; if (isNew) { console.log(\"new\"); }"
+      + " const saved = await sdk.HandlerChainService.instance.process({ type: \"crt.SaveRecordRequest\", scopes: [...req.scopes], $context: req.$context });"
+      + " if (!saved?.success) { console.warn(saved); await helper.showInformationDialog({ message: \"Save failed\", $context: req.$context }); return false; }"
+      + " const rowIds = (saved.rows || []).filter((row) => row.id).map((row) => row.id); for (const id of rowIds) { console.log(id); }"
+      + " return next?.handle(req); } catch (error) { console.error(error); return next?.handle(req); } }";
+    const lintWrappers = runFindings({ a: { schemaName: "UsrW_Page", handlers: "[]", deps: '["UsrW_PageModule"]' } }, {
+      UsrW_PageModule: `define("UsrW_PageModule", ["@creatio-devkit/common", "UsrW_SharedModule", "UsrHelperModule"], function(sdk, shared, helper) { ${saveInPage} return {}; });`,
+      UsrW_SharedModule: `define("UsrW_SharedModule", ["@creatio-devkit/common", "UsrHelperModule"], function(sdk, helper) { ${forward} return { forward }; });` })
+      .filter((f) => f.rule === R.sharedExportReimplemented);
+    check("shared export: through the lint, a page wrapper that saves a new record is not told to call the shared wrapper that dispatches the incoming request",
+      () => lintWrappers.length === 0, () => lintWrappers);
     // The threshold: a block is worth one helper from nine distinct steps on (calls, `new`, API keys, branches,
     // returns, loops). The open-page request below has nine; without its `action` key it has eight.
     const openPage = (name, schema, action = "action: \"edit\", ") => `function ${name}(request) { return sdk.HandlerChainService.instance.process({ type: "crt.OpenPageRequest", schemaName: "${schema}", modelInitConfigs: [{ ${action}recordId: request.recordId }], $context: request.$context, scopes: [...request.scopes] }); }`;
@@ -1151,8 +1192,9 @@ function spare() { return 1; }`, "{ CLOSED, spare }") });
       + " if (!rows?.[0]) { return null; } return sdk.HandlerChainService.instance.process({ type: \"crt.OpenPageRequest\", schemaName: \"UsrItemPage\","
       + " modelInitConfigs: [{ action: \"edit\", recordId: id }], $context: request.$context, scopes: [...request.scopes] }); }";
     const chained = blocksIn(loadOne("readItem"), openPage("openItem", "UsrItemPage"), both);
-    check("repeated block: two different blocks that one larger function both holds are two groups around the larger one, never one group of all three",
-      () => chained.length === 1 && membersOf(chained[0]).join() === "readItem,loadAndOpen", () => chained);
+    check("repeated block: two different blocks that one larger function both holds are two groups, the larger function in each, never one group of all three",
+      () => chained.length === 2 && membersOf(chained[0]).join() === "readItem,loadAndOpen" && membersOf(chained[1]).join() === "openItem,loadAndOpen",
+      () => chained);
     // Common vocabulary is no block: two unrelated functions that share only a try/catch, logging, array helpers and
     // returns are not reported, although every distinct step of the smaller one is a step of the larger.
     const notes = "async function saveNotes(rows, id) { try { const items = rows.filter((r) => r.id).map((r) => r.text);"

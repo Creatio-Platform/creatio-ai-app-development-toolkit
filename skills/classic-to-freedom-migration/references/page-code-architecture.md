@@ -52,8 +52,9 @@ handler's row only, so another handler that drops `next` still opens a row of it
   `"DocumentLogDS"`, the same attribute list as an array and as a `Set`), is declared once there and imported.
 - **A shared export is called, never written again.** A module function that does what an export of the shared
   module does — the same steps with other names or values, or with the read the export takes as a parameter
-  written in place — calls the export, importing the shared module when it does not yet
-  (`shared-export-reimplemented`). A block one module writes out in two or more functions with other values (load
+  written in place — calls the export, importing the shared module itself when it is not one of its own
+  dependencies (`shared-export-reimplemented`: the export's own calls in their order and the same request
+  types; a wrapper that dispatches another request, or other calls in the same control flow, does other work). A block one module writes out in two or more functions with other values (load
   a record by id and take the first row, with one filter or two, with or without paging) is one helper that takes
   those values (`repeated-block-in-module`: from nine distinct steps — calls, API keys, branches — on, five of them
   more than control flow, logging or array helpers, made in the same order).
