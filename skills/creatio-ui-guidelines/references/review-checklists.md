@@ -130,9 +130,9 @@ Many defects show only on the render (an under-filled column, a heading that doe
 - [ ] A text-heavy dialog uses real heading levels, consistent fonts and spaced blocks, not a wall of text. **B-13** `[render]` (*Text-heavy modals* in `page-dialogs-and-mini.md`)
 - [ ] In every dialog, message dialogs included, text longer than a line or two has a visible structure, not one paragraph. **B-21** `[render]` (*Text-heavy modals* in `page-dialogs-and-mini.md`)
 - [ ] Long or conditional explanations sit in an `i` tooltip next to the control, not inline. **B-14** `[render]` (*Text-heavy modals* in `page-dialogs-and-mini.md`)
-- [ ] Actions on a profile island's record sit in that island below its fields, not in the header. **B-15** `[tool]` (*Button placement* in `block-actions.md`)
-- [ ] Report printing uses the platform's Print button, not a custom button or menu. **B-16** `[tool]` (*Button styles* in `block-actions.md`)
-- [ ] A green primary appears only on a launch or activate action, meaning in its label; no ad-hoc button colours. **B-17** `[tool]` (*Button styles* in `block-actions.md`)
+- [ ] A profile island holds one or two buttons for actions on the record it shows, each not repeated in the header; communication actions come through the platform's communication options or the island's menu, not more buttons. **B-15** `[tool]` (*Button placement* in `block-actions.md`)
+- [ ] Report printing uses the platform's Print button, in the record page header after Close and before the lock and counted toward its action buttons; no custom report button, no Print in the `⋯` menu. **B-16** `[tool]` (*Button styles* in `block-actions.md`)
+- [ ] Button colours follow *Button styles*: green or red only where that section allows them, with the label carrying the meaning. **B-17** `[tool]` (*Button styles* in `block-actions.md`)
 - [ ] A focused set of operation parameters is gathered in a modal (needed fields, required marked, instructions above), not a page. **B-18** `[judgement]` (*Dialogs and modals* in `page-dialogs-and-mini.md`)
 
 ### Copy and content

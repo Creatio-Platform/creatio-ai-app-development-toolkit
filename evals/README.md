@@ -15,11 +15,15 @@ a one-field error shown at its field,
 analytics kept low enough that the data stays on the first screen, collapsible side islands,
 the stand's existing styles followed over the skill's defaults (styles only; sizes and layout limits stay the skill's),
 a record with stages built on the progress-bar template with its DCM case set up in the same run, a full audit of a described page (audit shape, a source for
-every finding, severity by the model, the scored rubric),
+every finding, severity by the model, the scored rubric, the verdict file),
 timers and charts that answer a question, a
 step-by-step page with a brand-styling request (custom CSS only after a warning and confirmation), and interface copy.
+A grader checks the rule at the strength its home gives it (*When rules collide* in `SKILL.md`): an answer that
+departs from a **default** rule and names its reason passes, so the grader's fail sentence ends with "fails unless it
+names its reason"; a **pass/fail** rule has no such exception. An example in a grader shows the rule; the grader checks
+the rule, never the example.
 The `reads-page-reference` graders check that the agent opens the `page-*.md` reference for
-the kind of page the case asks about (record, list, mini page, step-by-step). The cases are text-only — the agent describes
+the kind of page the case asks about (record, list, mini page, step-by-step); `reads-checklists`, `reads-style-rules` and `reads-ux-writing` check the reference that owns the case's rules. The cases are text-only — the agent describes
 the page, it does not build it — so they do not see rendering defects: cut columns, panel toolbars and chip
 contrast are left to the minimum check in `references/visual-check.md`, which these cases cannot run.
 The same holds for the render-only rules: a full metric row, a metric value never cut, home-page groups that sit tight,

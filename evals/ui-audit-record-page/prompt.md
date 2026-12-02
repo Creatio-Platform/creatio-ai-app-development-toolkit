@@ -3,7 +3,7 @@ name: ui-audit-record-page
 tags: [ui-guidelines, record-page, audit]
 runs: 3
 max_turns: 20
-allowed_tools: [Read, Glob, Grep, Skill]
+allowed_tools: [Read, Glob, Grep, Skill, Write]
 ---
 
 Our Service request record page in Creatio (Freedom UI) is already built, and before release I want a full UI audit of it. I can't give you access to the environment, so here is what the page looks like at a window about 1470 px wide:
