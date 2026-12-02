@@ -888,8 +888,8 @@ migration is **not complete while the verdict says ⛔** — fix the gaps on-sta
 them the handler rows, the virtual-attribute rows, the per-tab layout rows and the native
 card-actions row are machine-checked (a handler is matched by the build agent's `Ported as (row N)`
 symbol when it wrote one — a request the page sends, a function a handler calls, a validator or converter
-the page declares in `bundle.validators` / `bundle.converters` and binds, a widget (or a panel of widgets)
-that reads a data source — else by a CALL of
+the page declares in `bundle.validators` / `bundle.converters` and binds on the Classic field, a widget (or a
+panel of widgets) that reads an entity the Classic method queried — else by a CALL of
 the method name or of the caller it was folded under, or a branch on its Classic trigger attribute;
 a function that only carries the Classic name and is never called matches nothing. A related list's
 row-action, row-link and sort rows find its grid by the build agent's `Grid for <ClassicDetail>: <GridName>`

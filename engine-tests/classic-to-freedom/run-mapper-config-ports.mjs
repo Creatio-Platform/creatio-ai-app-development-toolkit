@@ -5,6 +5,17 @@
 // row-action, row-link and sort checks find the list by it, else by the Classic name.
 // Imported and run by `run-mapper.mjs`, which hands it its `check`, `verifyCtx` and `resolveVk`.
 import { builtGridNames } from "../../skills/classic-to-freedom-migration/engine/tasks.mjs";
+import { parseSchema, mergeHierarchy } from "../../skills/classic-to-freedom-migration/engine/engine.mjs";
+import { mapToFreedom } from "../../skills/classic-to-freedom-migration/engine/mapper.mjs";
+
+// A Classic card whose validator config guards two columns (one with a page method, one inline) and whose statistics
+// method opens two queries (a factory and a constructor).
+const CLASSIC_CARD = `define("UsrOrderPage", [], function() { return { entitySchemaName: "Order", methods: {
+  setValidationConfig: function() { this.callParent(arguments); this.addColumnValidator("Amount", this.amountValidator); this.addColumnValidator("Code", function() {}); },
+  amountValidator: function() { return { invalidMessage: "" }; },
+  loadStats: function() { var esq = Ext.create("Terrasoft.EntitySchemaQuery", { rootSchemaName: "Order" });
+    var lines = new Terrasoft.EntitySchemaQuery({ rootSchemaName: "OrderProduct" }); esq.getEntityCollection(function() {}, this); }
+}, diff: [] }; });`;
 
 // A record page with an amount field, a code field and a statistics panel, in get-page's bundle shape.
 const VALIDATORS = `{
@@ -46,17 +57,36 @@ function page({ validators = VALIDATORS, converters = CONVERTERS, amountValidato
 
 export function runConfigPortChecks({ check, verifyCtx, resolveVk }) {
   const ctxOf = (opts) => verifyCtx({ pages: { main: page(opts) } }, "main");
-  const H = (method, portedAs, opts = {}, category = null) => resolveVk({ type: "handler", method, parent: null, triggers: [], category, portedAs }, ctxOf(opts));
+  const H = (method, portedAs, opts = {}, category = null, extra = {}) => resolveVk({ type: "handler", method, parent: null, triggers: [], category, portedAs, ...extra }, ctxOf(opts));
+  // What the Classic source says a port must sit on: the column `addColumnValidator` guards, the attribute an
+  // attribute-dependency recomputes, the entities a statistics method queries.
+  const AMOUNT = { validates: ["Amount"] };
+  const CODE_DEP = { triggers: [{ kind: "attribute-dependency", attribute: "Code", columns: [] }] };
+  const STATS = { queries: ["Order", "OrderProduct"] };
   const st = (r) => r[0], ev = (r) => r[1];
+
+  // What a port is held to comes from the Classic source.
+  const stubs = mapToFreedom(mergeHierarchy([parseSchema(CLASSIC_CARD, "UsrPkg")]), {}).handlerStubs || [];
+  const stub = (n) => stubs.find((h) => h.sourceMethod === n) || {};
+  check("config ports: a Classic method carries the columns its validators guard and the entities its queries read — the validator method its `addColumnValidator` column, the method that registers validators every column it registers them on",
+    () => stub("amountValidator").validates?.join() === "Amount" && stub("setValidationConfig").validates?.join() === "Amount,Code"
+      && stub("loadStats").queries?.join() === "Order,OrderProduct" && !("validates" in stub("loadStats")) && !("queries" in stub("amountValidator")),
+    () => stubs.map((h) => [h.sourceMethod, h.validates, h.queries]));
 
   // AC-1: a validator the page declares and binds closes the Classic rows ported as it — the method that attached the
   // validator, the validator itself, and a helper folded under it.
-  const rows = [H("setValidationConfig", ["usr.NonNegativeValidator"], {}, "validator"), H("amountValidator", ["usr.NonNegativeValidator"]),
-    H("isValidAmount", ["usr.NonNegativeValidator"])];
-  check("config ports: a Classic validator ported as a Freedom validator the page declares in `validators` and binds on an attribute reads ✅, naming the attribute",
-    () => rows.every((r) => st(r) === "✅ Done" && /declares validator `usr\.NonNegativeValidator` and binds it to `PDS_Amount`/.test(ev(r))), () => rows);
+  const rows = [H("setValidationConfig", ["usr.NonNegativeValidator"], {}, "validator", AMOUNT), H("amountValidator", ["usr.NonNegativeValidator"], {}, null, AMOUNT),
+    H("isValidAmount", ["usr.NonNegativeValidator"], {}, null, AMOUNT)];
+  check("config ports: a Classic validator ported as a Freedom validator the page declares in `validators` and binds on the attribute of the column the Classic validator guards reads ✅, naming the attribute and the column",
+    () => rows.every((r) => st(r) === "✅ Done" && /declares validator `usr\.NonNegativeValidator` and binds it to `PDS_Amount`, the Classic field `Amount`/.test(ev(r))), () => rows);
+  const wrongField = H("amountValidator", ["usr.NonNegativeValidator"], {}, null, { validates: ["Code"] });
+  check("config ports: a validator bound only to another field than the column the Classic validator guards reads ❌ MISSING, naming both",
+    () => st(wrongField) === "❌ MISSING" && wrongField[2] === "missing" && /binds it to `PDS_Amount`, not to the Classic field `Code`/.test(ev(wrongField)), () => wrongField);
+  const noField = H("amountValidator", ["usr.NonNegativeValidator"]);
+  check("config ports: a bound validator whose Classic method names no field reads ⚠ verify, a stand check — a binding to any attribute proves nothing",
+    () => st(noField) === "⚠ verify" && /names no field to hold it to — confirm on the stand/.test(ev(noField)) && !/name the symbol/.test(ev(noField)), () => noField);
   const viaDiff = H("amountValidator", ["usr.NonNegativeValidator"], { amountValidators: null, viewModelConfigDiff: [{ operation: "merge", path: ["attributes"],
-    values: { PDS_Amount: { validators: { NonNegative: { type: "usr.NonNegativeValidator" } } } } }] });
+    values: { PDS_Amount: { validators: { NonNegative: { type: "usr.NonNegativeValidator" } } } } }] }, null, AMOUNT);
   check("config ports: a validator bound through `viewModelConfigDiff` (`path: [\"attributes\"]`) is bound too",
     () => st(viaDiff) === "✅ Done", () => viaDiff);
   const unbound = H("amountValidator", ["usr.NonNegativeValidator"], { amountValidators: null });
@@ -79,34 +109,46 @@ export function runConfigPortChecks({ check, verifyCtx, resolveVk }) {
   const noSection = H("amountValidator", ["usr.NonNegativeValidator"], { validators: null });
   check("config ports: a bound validator on a page entry with no `validators` section reads ⚠ verify asking for the whole bundle — the declaration is unknown, not absent",
     () => st(noSection) === "⚠ verify" && /carries no `validators` section/.test(ev(noSection)), () => noSection);
-  const platform = H("toBoolean", ["crt.ToBoolean"], { codeControl: "$PDS_Code | crt.ToBoolean" });
-  const platformValidator = H("setRequired", ["crt.Required"], { amountValidators: { Req: { type: "crt.Required" } } });
+  const platform = H("toBoolean", ["crt.ToBoolean"], { codeControl: "$PDS_Code | crt.ToBoolean" }, null, CODE_DEP);
+  const platformValidator = H("setRequired", ["crt.Required"], { amountValidators: { Req: { type: "crt.Required" } } }, null, AMOUNT);
   check("config ports: a platform converter or validator (`crt.*`) bound on an attribute reads ✅ — the platform declares it",
     () => st(platform) === "✅ Done" && /binds platform converter `crt\.ToBoolean` on `PDS_Code`/.test(ev(platform))
       && st(platformValidator) === "✅ Done" && /binds platform validator `crt\.Required` on `PDS_Amount`/.test(ev(platformValidator)),
     () => [platform, platformValidator]);
 
   // AC-1: a converter the page declares and applies in a binding.
-  const conv = H("toUpper", ["usr.ToUpperCase"]);
-  const chained = H("toUpper", ["usr.ToUpperCase"], { codeControl: "$PDS_Code | crt.ToBoolean | usr.ToUpperCase : 'x'" });
+  const conv = H("toUpper", ["usr.ToUpperCase"], {}, null, CODE_DEP);
+  const chained = H("toUpper", ["usr.ToUpperCase"], { codeControl: "$PDS_Code | crt.ToBoolean | usr.ToUpperCase : 'x'" }, null, CODE_DEP);
   check("config ports: a converter the page declares in `converters` and applies in a binding (`$PDS_Code | usr.ToUpperCase`, also later in a chain with a parameter) reads ✅",
-    () => st(conv) === "✅ Done" && /declares converter `usr\.ToUpperCase` and binds it to `PDS_Code`/.test(ev(conv)) && st(chained) === "✅ Done",
+    () => st(conv) === "✅ Done" && /declares converter `usr\.ToUpperCase` and binds it to `PDS_Code`, the Classic field `Code`/.test(ev(conv)) && st(chained) === "✅ Done",
     () => [conv, chained]);
+  const convWrong = H("toUpper", ["usr.ToUpperCase"], {}, null, { triggers: [{ kind: "attribute-dependency", attribute: "Amount", columns: ["Amount"] }] });
+  check("config ports: a converter applied only to another field than the one the Classic method's attribute dependency names reads ❌ MISSING",
+    () => st(convWrong) === "❌ MISSING" && /binds it to `PDS_Code`, not to the Classic field `Amount`/.test(ev(convWrong)), () => convWrong);
   const convUnbound = H("toUpper", ["usr.ToUpperCase"], { codeControl: "$PDS_Code" });
   check("config ports: a converter the page declares but no binding applies reads ❌ MISSING",
     () => st(convUnbound) === "❌ MISSING" && /no view-config binding applies it/.test(ev(convUnbound)), () => convUnbound);
 
   // AC-2: a dashboard ported as widgets is confirmed from the widget elements, not from a function.
-  const panel = H("loadDashboardModule", ["OrderStatsPanel"]);
-  check("config ports: a dashboard ported as the panel holding its widgets reads ✅, naming each widget's type and the entity it reads — a filtered indicator, a calculated indicator, a list widget through its data source",
-    () => st(panel) === "✅ Done" && /3 widgets in `OrderStatsPanel`/.test(ev(panel))
+  const panel = H("loadDashboardModule", ["OrderStatsPanel"], {}, null, STATS);
+  check("config ports: a dashboard ported as the panel holding its widgets reads ✅ when every widget reads an entity the Classic method queries, naming each widget's type and the entity it reads — a filtered indicator, a calculated indicator, a list widget through its data source",
+    () => st(panel) === "✅ Done" && /3 widgets in `OrderStatsPanel`/.test(ev(panel)) && /reading the Classic method's `Order`, `OrderProduct`/.test(ev(panel))
       && /`OpenOrdersIndicator` \(crt\.IndicatorWidget on `Order`\)/.test(ev(panel))
       && /`ShareIndicator` \(crt\.IndicatorWidget on `OrderProduct`\)/.test(ev(panel))
       && /`RecentOrdersList` \(crt\.ListWidget on `Order`\)/.test(ev(panel)),
     () => panel);
-  const single = H("getDashboardModuleName", ["OpenOrdersIndicator", "RecentOrdersList"]);
+  const single = H("getDashboardModuleName", ["OpenOrdersIndicator", "RecentOrdersList"], {}, null, STATS);
   check("config ports: widgets named one by one read ✅",
     () => st(single) === "✅ Done" && /the widget `OpenOrdersIndicator`/.test(ev(single)), () => single);
+  const wrongSource = H("loadDashboardModule", ["OrderStatsPanel"], {}, null, { queries: ["Contact"] });
+  check("config ports: a dashboard whose widgets read none of the entities the Classic method queries reads ❌ MISSING — it shows other data",
+    () => st(wrongSource) === "❌ MISSING" && /none reads the Classic method's `Contact`/.test(ev(wrongSource)), () => wrongSource);
+  const someOff = H("loadDashboardModule", ["OrderStatsPanel"], {}, null, { queries: ["Order"] });
+  check("config ports: a dashboard where only some widgets read the Classic method's entities reads ⚠ verify, naming the widget that reads another",
+    () => st(someOff) === "⚠ verify" && /`ShareIndicator` reads none of the Classic method's `Order`/.test(ev(someOff)), () => someOff);
+  const noQueries = H("loadDashboardModule", ["OrderStatsPanel"]);
+  check("config ports: a dashboard whose Classic method queries no entity the engine reads reads ⚠ verify, a stand check — a source alone proves nothing",
+    () => st(noQueries) === "⚠ verify" && /queries no entity to hold them to — confirm on the stand/.test(ev(noQueries)) && !/name the symbol/.test(ev(noQueries)), () => noQueries);
   const empty = H("loadDashboardModule", ["OrderStatsPanel"], { panel: { type: "crt.ExpansionPanel", name: "OrderStatsPanel", items: [{ type: "crt.GridContainer", name: "OrderStatsGrid", items: [] }] } });
   check("config ports: a panel that holds no widget reads ❌ MISSING — the dashboard is not on the page",
     () => st(empty) === "❌ MISSING" && /`OrderStatsPanel` is a `crt\.ExpansionPanel` that holds no widget/.test(ev(empty)), () => empty);
@@ -134,7 +176,7 @@ export function runConfigPortChecks({ check, verifyCtx, resolveVk }) {
       values: { type: "crt.IndicatorWidget", config: { data: { providing: { schemaName: "Order" } } } } },
     { operation: "insert", name: "RecentOrdersList", parentName: "OrderStatsPanel", values: { type: "crt.ListWidget", items: "$RecentOrdersList" } },
   ] } } }, "main");
-  const fromDiff = resolveVk({ type: "handler", method: "loadDashboardModule", parent: null, triggers: [], portedAs: ["OrderStatsPanel"] }, diffShaped);
+  const fromDiff = resolveVk({ type: "handler", method: "loadDashboardModule", parent: null, triggers: [], portedAs: ["OrderStatsPanel"], ...STATS }, diffShaped);
   check("config ports: a view config in diff shape (`parentName`, `values.type`, a list widget's `values.items`) is read the same way",
     () => st(fromDiff) === "✅ Done" && /`OpenOrdersIndicator` \(crt\.IndicatorWidget on `Order`\)/.test(ev(fromDiff))
       && /`RecentOrdersList` \(crt\.ListWidget on `Order`\)/.test(ev(fromDiff)),
@@ -148,7 +190,7 @@ export function runConfigPortChecks({ check, verifyCtx, resolveVk }) {
   ] } };
   const arrays = verifyCtx({ pages: { main: { ...page(), viewConfig: [[{ type: "crt.Input", name: "First" }],
     [{ type: "crt.FlexContainer", name: "ChartPanel", items: [{ type: "crt.Label", name: "Caption" }, chart] }]] } } }, "main");
-  const fromArrays = resolveVk({ type: "handler", method: "loadDashboardModule", parent: null, triggers: [], portedAs: ["ChartPanel"] }, arrays);
+  const fromArrays = resolveVk({ type: "handler", method: "loadDashboardModule", parent: null, triggers: [], portedAs: ["ChartPanel"], ...STATS }, arrays);
   check("config ports: components after the first of a list, in nested arrays, are walked, and a data source only a later chart series carries is read",
     () => st(fromArrays) === "✅ Done" && /`OrdersChart` \(crt\.ChartWidget on `OrderProduct`\)/.test(ev(fromArrays)), () => fromArrays);
 

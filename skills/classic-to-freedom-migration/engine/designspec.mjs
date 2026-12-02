@@ -3080,6 +3080,12 @@ export function scopeGroups(groups, pageKey) {
   if (pageKey == null || pageKey === "") return groups;
   return (groups || []).filter((g) => g.pageKey === pageKey);
 }
+// The Classic columns a handler's validators guard (`validates`) or the entities its queries read (`queries`), its
+// caller's too for a folded helper: what a configuration port of the row must match on the built page.
+function portTargetsField(key, h, caller) {
+  const all = [...new Set([...(h[key] || []), ...(caller?.[key] || [])])];
+  return all.length ? { [key]: all } : {};
+}
 // ONE row per handler. A helper the plan folded under a caller says so, or the row reads as a demand for its own
 // Freedom artifact. Shared by every page kind: two renderings of one stub list would disagree about what is built.
 function handlerStubRows(cs) {
@@ -3096,10 +3102,12 @@ function handlerStubRows(cs) {
     const unfolded = h.listMapped ? ` (${LIST_MAPPED_TARGET})` : "";
     const note = (parent ? ` (ported with \`${esc(parent)}\`)` : "") + unfolded;
     const own = (h.triggers || []).map(rootTrigger).filter(Boolean);
-    const viaParent = parent ? (stubByName.get(parent)?.triggers || []).map(rootTrigger).filter(Boolean) : [];
+    const caller = parent ? stubByName.get(parent) : null;
+    const viaParent = (caller?.triggers || []).map(rootTrigger).filter(Boolean);
     return { deliverableId: methodId(h.sourceMethod), label: `Handler — \`${esc(h.sourceMethod)}\`` + note, ...cardField(h), ...writesField(h),
       ...(h.dormant ? { dormant: true } : {}),
-      vk: { type: "handler", method: h.sourceMethod, parent: parent || null, triggers: [...own, ...viaParent], category: h.category || null } };
+      vk: { type: "handler", method: h.sourceMethod, parent: parent || null, triggers: [...own, ...viaParent], category: h.category || null,
+        ...portTargetsField("validates", h, caller), ...portTargetsField("queries", h, caller) } };
   });
 }
 // The attributes a handler's own body sets (`this.set("X", …)`), as a raw list on the row: a split is refused
@@ -5887,11 +5895,36 @@ const CONFIG_PORTS = [
   { kind: "validator", section: "validators", boundTo: validatedAttributes, unbound: "no view-model attribute lists it under `validators`" },
   { kind: "converter", section: "converters", boundTo: convertedAttributes, unbound: "no view-config binding applies it (`$Attribute | <converter>`)" },
 ];
-// A validator or converter the page declares in its `validators` / `converters` section and binds to an attribute:
-// `{ ok, text }`, `{ ok: false, missing: true, text }` when only one half is on the page, null when neither is. A
+// The Classic fields a handler row's port must sit on: the columns its validators guard and the attribute and columns
+// of an attribute-dependency trigger. Empty when the Classic source names none.
+function intendedFields(vk) {
+  const out = new Set(vk.validates || []);
+  for (const t of vk.triggers || []) {
+    if (t?.attribute) out.add(t.attribute);
+    for (const c of t?.columns || []) out.add(c);
+  }
+  return out;
+}
+// The names an attribute answers to: its own, and the column its `modelConfig.path` reads (`PDS.Amount` → `Amount`).
+function attributeFieldNames(view, attr) {
+  const p = view.attributes.get(attr)?.modelConfig?.path;
+  return typeof p === "string" && p.includes(".") ? [attr, p.slice(p.indexOf(".") + 1)] : [attr];
+}
+// A declared port bound to `attrs`, held to the Classic field: ✅ when one of the attributes is that field, ❌ MISSING
+// when none is, ⚠ when the Classic source names no field, since a binding to any attribute proves nothing then.
+function boundFieldVerdict(view, attrs, fields, lead) {
+  if (!fields.size) return { ok: false, onStand: true, text: `${lead} ${codeList(attrs)}, but the Classic method names no field to hold it to — confirm on the stand that it sits on the field the plan names` };
+  const onField = attrs.filter((a) => attributeFieldNames(view, a).some((n) => fields.has(n)));
+  const wanted = codeList([...fields]);
+  if (onField.length) return { ok: true, text: `${lead} ${codeList(onField)}, the Classic field ${wanted}` };
+  return { ok: false, missing: true, text: `${lead} ${codeList(attrs)}, not to the Classic field ${wanted}` };
+}
+// A validator or converter the page declares in its `validators` / `converters` section and binds to an attribute,
+// held to the Classic field (`boundFieldVerdict`); `{ ok: false, missing: true, text }` when only one half is on the
+// page, null when neither is. A
 // platform one (a `crt.` name) is declared by the platform, so being bound is enough; a page entry
 // that carries no section at all cannot show the declaration, so a bound name there is unverified, not missing.
-function configPortVerdict(sym, ctx) {
+function configPortVerdict(sym, ctx, vk = {}) {
   const view = configView(ctx);
   const platform = sym.startsWith(PLATFORM_REQUEST_PREFIX);
   for (const p of CONFIG_PORTS) {
@@ -5899,7 +5932,7 @@ function configPortVerdict(sym, ctx) {
     const name = `${p.kind} \`${esc(sym)}\``;
     const declared = platform || ctx.customNames?.[p.kind]?.has(sym) === true;
     const how = platform ? `binds platform ${name} on` : `declares ${name} and binds it to`;
-    if (declared && attrs.length) return { ok: true, text: `the page ${how} ${codeList(attrs)}` };
+    if (declared && attrs.length) return boundFieldVerdict(view, attrs, intendedFields(vk), `the page ${how}`);
     if (declared && !platform) return { ok: false, missing: true, text: `the page declares ${name}, but ${p.unbound}` };
     if (!attrs.length || platform) continue;
     if (view.entry?.[p.section] == null) return { ok: false, text: `${codeList(attrs)} bind ${name}, but the page entry carries no \`${p.section}\` section to show its declaration — pass get-page's bundle whole` };
@@ -5967,12 +6000,12 @@ function widgetSources(widget, view) {
   if (entity) out.add(entity);
   return [...out];
 }
-// A `Ported as` symbol that names a view-config element: `{ ok, text }` when it is a widget, or a container holding
-// widgets, and every one of them reads a data source; `{ ok: false, missing: true }` when a container that is empty or
-// holds only containers has no widget; `{ ok: false }` (⚠, not measurable) when a widget is there but the engine reads
-// no data source off its config, since a widget can bind data in shapes the engine does not read; null when no element
-// carries the name or it is some other element (a button, a field, a container of fields), which is no dashboard port
-// and keeps the code check's reading.
+// A `Ported as` symbol that names a view-config element: when it is a widget, or a container holding widgets, and
+// every one of them reads a data source, the sources held to the Classic method's queries (`widgetSourceVerdict`);
+// `{ ok: false, missing: true }` when a container that is empty or holds only containers has no widget; `{ ok: false }`
+// (⚠, not measurable) when a widget is there but the engine reads no data source off its config, since a widget can
+// bind data in shapes the engine does not read; null when no element carries the name or it is some other element (a
+// button, a field, a container of fields), which is no dashboard port and keeps the code check's reading.
 const WIDGET_HOLDER_TYPE = /Container|Panel/;
 // A named element that holds no widget is a dashboard short of its widgets only when it is a container that is empty
 // or holds nothing but containers. A container of fields or buttons is a layout element some other port may name (a
@@ -5983,7 +6016,19 @@ function emptyHolderVerdict(root, inside, el) {
   if (!WIDGET_HOLDER_TYPE.test(type) || !onlyContainers) return null;
   return { ok: false, missing: true, text: `${el} is a \`${esc(type)}\` that holds no widget` };
 }
-function widgetPortVerdict(sym, ctx) {
+// Widgets that each read a data source, held to the entities the Classic method queries (`vk.queries`): ✅ when every
+// widget reads one of them; ❌ MISSING when none does, the dashboard showing other data; ⚠ when only some do, or when
+// the Classic method queries no entity the engine reads, since a source alone proves nothing then.
+function widgetSourceVerdict(read, expected, intro) {
+  const shown = (ws) => ws.map((w) => `\`${esc(w.name)}\` (${esc(w.type)} on ${codeList(w.sources)})`).join(", ");
+  if (!expected.size) return { ok: false, onStand: true, text: `${intro}${shown(read)}, but the Classic method queries no entity to hold them to — confirm on the stand that they show the data the plan names` };
+  const off = read.filter((w) => !w.sources.some((s) => expected.has(s)));
+  const wanted = codeList([...expected]);
+  if (!off.length) return { ok: true, text: `${intro}${shown(read)}, reading the Classic method's ${wanted}` };
+  if (off.length === read.length) return { ok: false, missing: true, text: `${intro}${shown(read)}, and none reads the Classic method's ${wanted}` };
+  return { ok: false, onStand: true, text: `${intro}${shown(read)}; ${codeList(off.map((w) => w.name))} read${off.length > 1 ? "" : "s"} none of the Classic method's ${wanted} — confirm on the stand that it shows the data the plan names` };
+}
+function widgetPortVerdict(sym, ctx, vk = {}) {
   const view = configView(ctx);
   const root = view.components.find((c) => c.name === sym);
   if (!root) return null;
@@ -5996,12 +6041,11 @@ function widgetPortVerdict(sym, ctx) {
   const blind = read.filter((w) => !w.sources.length);
   if (blind.length) {
     const verb = blind.length > 1 ? "read" : "reads";
-    return { ok: false, text: `${codeList(blind.map((w) => w.name))} in ${el} ${verb} no data source the engine can see — confirm on the stand that it shows the data the plan names` };
+    return { ok: false, onStand: true, text: `${codeList(blind.map((w) => w.name))} in ${el} ${verb} no data source the engine can see — confirm on the stand that it shows the data the plan names` };
   }
-  const shown = read.map((w) => `\`${esc(w.name)}\` (${esc(w.type)} on ${codeList(w.sources)})`).join(", ");
   const what = widgets.length > 1 ? widgets.length + " widgets" : "the widget";
   const where = root.node === widgets[0].node ? "" : "in " + el + ": ";
-  return { ok: true, text: `the page shows ${what} ${where}${shown}` };
+  return widgetSourceVerdict(read, new Set(vk.queries || []), `the page shows ${what} ${where}`);
 }
 
 // One `Ported as (row N): <symbol>` claim against the built page: `{ ok, text }`, with `missing: true` when the
@@ -6010,11 +6054,11 @@ function widgetPortVerdict(sym, ctx) {
 // function (`Module.fn`) a handler calls from a module the page declares in its `define()` deps, a validator or
 // converter the page declares and binds, a dashboard widget that reads data.
 function portedSymbolVerdict(sym, ctx, code, vk = {}) {
-  const config = configPortVerdict(sym, ctx);
+  const config = configPortVerdict(sym, ctx, vk);
   if (config) return config;
   const verdict = codePortVerdict(sym, ctx, code);
   if (verdict.ok) return verdict;
-  const widget = widgetPortVerdict(sym, ctx);
+  const widget = widgetPortVerdict(sym, ctx, vk);
   if (widget) return widget;
   // A Classic validator ported as a Freedom validator the page neither declares nor binds is not on the page. A name
   // whose first segment could be a module the page reaches (no `deps` to tell, or one of them) is a possible
@@ -6053,6 +6097,8 @@ function portedAsMatch(vk, ctx, code) {
   if (verdicts.every((v) => v.ok)) return { verdict: ["✅ Done", `ported as ${label}: ${verdicts.map((v) => v.text).join("; ")}`, "ok"] };
   const why = verdicts.filter((v) => !v.ok).map((v) => v.text).join("; ");
   if (verdicts.some((v) => v.missing)) return { failed: ["❌ MISSING", `\`Ported as\` names ${label}, which is short on the built page: ${why} — build what is short`, "missing"] };
+  // A port that is on the page, held to nothing the engine can compare it with, is a stand check, not a wrong symbol.
+  if (verdicts.every((v) => v.ok || v.onStand)) return { failed: ["⚠ verify", `\`Ported as\` names ${label}, which the engine cannot hold to the Classic method: ${why}`, "unverified"] };
   return { failed: ["⚠ verify", `\`Ported as\` names ${label}, which does not hold on the built page: ${why} — name the symbol the page actually reaches`, "unverified"] };
 }
 export function resolveHandlerVk(vk, ctx) {
@@ -6983,8 +7029,9 @@ function resolvePremiseVk(vk, ctx) {
 // PLAN ADJUSTMENTS. Each item of the plan's `Adjustments` list is a deliverable the generated tables do not carry,
 // so `--verify --tasks` checks it like any other plan item: an `A<N> — …` bullet is `A<N>`, a numbered `N. **Title**`
 // item is `Adjustment N`. The page cannot show an adjustment's text, so the row closes on the build agent's record,
-// `Adjustment (A11): built — …`. Recorded not built, it reads ❌ MISSING; with no record it reads ⚠ verify, since a
-// builder that does not write the record cannot be told from one that skipped the item.
+// `Adjustment (A11): built — …`. Recorded not built, it reads ❌ MISSING. With no record it reads ❌ MISSING too when the
+// run's task files ask every build agent for the record (`opts.adjustmentRecordsAsked`), and ⚠ verify in a run whose
+// task files do not, since there a builder that wrote no record cannot be told from one that skipped the item.
 // The id part of an item, then the text after its separator (`—`, `–`, `:`, `-`), read in two linear steps.
 const ADJUSTMENT_BULLET_ID = /^[-*][ \t]+\**(A\d+)\**/;
 const ADJUSTMENT_SEPARATOR = /^[\s—–:-]+/;
@@ -7008,7 +7055,7 @@ function adjustmentGroups(opts) {
   if (opts.scopePageKey || !opts.adjustments?.length) return [];
   const rows = opts.adjustments.map((a) => ({ deliverableId: `adjustment:${a.id}`,
     label: `Plan adjustment \`${esc(a.id)}\` — ${esc(briefText(a.text))}`,
-    vk: { type: "adjustment", id: a.id, record: opts.adjustmentRecords?.get(a.id) || null } }));
+    vk: { type: "adjustment", id: a.id, record: opts.adjustmentRecords?.get(a.id) || null, asked: opts.adjustmentRecordsAsked === true } }));
   return [pageGroup("main", "Plan adjustments", rows, opts)];
 }
 // `wont-do` and `postponed` hold only with the decision that settled them; `not-applicable` only with its reason.
@@ -7016,7 +7063,7 @@ const DECISION_CITED = /\bD\d+\b/;
 function resolveAdjustmentVk(vk) {
   const rec = vk.record;
   const id = `\`${esc(vk.id)}\``;
-  if (!rec) return ["⚠ verify", `no build task recorded ${id} — the task that built it writes \`Adjustment (${esc(vk.id)}): built — <where>\`, or records why it is not built`, "unverified"];
+  if (!rec) return unrecordedAdjustment(vk, id);
   const where = esc(rec.file || "a task");
   const why = esc(rec.text || "");
   const tail = why ? ": " + why : "";
@@ -7026,6 +7073,13 @@ function resolveAdjustmentVk(vk) {
     return [`${rec.outcome} — ${why}`, `settled by the decision cited on ${where}`, "skip"];
   }
   return ["❌ MISSING", `${id} ${adjustmentShortfall(rec.outcome)} on ${where}${tail}`, "missing"];
+}
+// The record line for an adjustment, in the id form the record parser reads: `A11`, or `3` for `Adjustment 3`.
+const adjustmentRecordId = (id) => String(id).replace(/^Adjustment\s+/, "");
+function unrecordedAdjustment(vk, id) {
+  const line = `\`Adjustment (${esc(adjustmentRecordId(vk.id))}): built — <where>\``;
+  if (vk.asked) return ["❌ MISSING", `no build task recorded ${id}, though every task of this run asks for the record — build it and write ${line}, or record why it is not built`, "missing"];
+  return ["⚠ verify", `no build task recorded ${id}, and this run's task files predate the adjustment record — the task that built it writes ${line}, or records why it is not built`, "unverified"];
 }
 // Why a recorded adjustment does not close: recorded not built, or settled without the reason / decision it needs.
 function adjustmentShortfall(outcome) {

@@ -57,16 +57,19 @@ its `## Deliverables` table is where you say what happened to each one. Nothing 
    imports (write the module's schema name, even where the code calls it through a factory parameter, as in
    `contractPage.refreshCanEditFields(…)`); several symbols go in as code spans. A port that is page
    configuration names it the same way: the validator or converter (`usr.NonNegativeValidator`) — the page must
-   declare it in `validators` / `converters` and bind it on an attribute — or, for a dashboard rebuilt as
-   widgets, the widget elements or the panel that holds them, each widget reading a data source.
-   `--verify` closes the row only when the built page reaches the symbol: the request is sent by a handler or an
-   element, the function is called, the validator or converter is bound, the widget reads data. **Never add a
+   declare it in `validators` / `converters` and bind it on the attribute of the Classic field (the column
+   `addColumnValidator` guarded, the attribute a dependency recomputed) — or, for a dashboard rebuilt as
+   widgets, the widget elements or the panel that holds them, each widget reading an entity the Classic method
+   queried. `--verify` closes the row only when the built page reaches the symbol: the request is sent by a handler
+   or an element, the function is called, the validator or converter is bound on the Classic field, every widget
+   reads one of the Classic method's entities. Bound on another field, or widgets that read none of those entities,
+   read ❌ MISSING; when the Classic source names no field or no entity, the row stays ⚠ for the stand. **Never add a
    function named after the Classic method to close the row** — a definition no handler calls ports nothing, and
    `--verify` leaves the row open and says so.
    **Every item of the plan's `Adjustments` list your task built or ruled out gets one line:**
    `Adjustment (A11): built — <where>`, or `not-built — <why>`, `not-applicable — <reason>`, `wont-do — D<N>`,
    `postponed — D<N>` (a numbered item is `Adjustment (3)`). `--verify --tasks` checks every adjustment as a row
-   of the run: one recorded not built reads ❌ MISSING, one no task recorded reads ⚠ verify. An adjustment you leave to another
+   of the run: one recorded not built, or recorded by no task, reads ❌ MISSING. An adjustment you leave to another
    task is recorded by that task, not by yours.
    **A Classic detail you built as a grid under another name gets one line per detail:** `Grid for
    <ClassicDetail>: <GridName>` (`Grid for AccountOrdersDetailV2: OrdersGrid`). The row-action, row-link and

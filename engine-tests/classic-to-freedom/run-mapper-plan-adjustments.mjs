@@ -1,11 +1,15 @@
 // PLAN ADJUSTMENTS ARE CHECKED ROWS. Each item of the plan's `Adjustments` list (an `A<N> — …` bullet or a numbered
 // `N. **Title**` item) becomes a `--verify` row of the run, closed only by a build agent's `Adjustment (A<N>): …`
 // record: built reads ✅, a reasoned not-applicable and a decision-cited wont-do / postponed are settled, an
-// adjustment recorded not built reads ❌ MISSING, and one no task recorded reads ⚠ verify. The rows belong to the run:
-// they never become a page's open rows, so no repair round is opened for them.
+// adjustment recorded not built reads ❌ MISSING, and one no task recorded reads ❌ MISSING in a run whose task files ask
+// for the record and ⚠ verify in a run whose task files predate it. The rows belong to the run: they never become a
+// page's open rows, so no repair round is opened for them.
 // Imported and run by `run-mapper.mjs`, which hands it its `check`, `renderVerify` and a gate-clean run.
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { planAdjustments } from "../../skills/classic-to-freedom-migration/engine/designspec.mjs";
-import { adjustmentRecords } from "../../skills/classic-to-freedom-migration/engine/tasks.mjs";
+import { adjustmentRecords, adjustmentRecordsAsked, asksAdjustmentRecords, renderTaskFile } from "../../skills/classic-to-freedom-migration/engine/tasks.mjs";
 
 const PLAN = [
   "## Overview", "", "Generated tables.", "",
@@ -46,10 +50,41 @@ export function runPlanAdjustmentChecks({ check, renderVerify, run, opts }) {
       && rowOf("A2")?.status === "❌ MISSING" && /recorded NOT BUILT on task-build\.md/.test(rowOf("A2").evidence)
       && golden.missing === baseline.missing + 1 && /Plan adjustment `A2`/.test(golden.markdown),
     () => ({ rows: golden.rows.filter((r) => r.vkType === "adjustment"), missing: [golden.missing, baseline.missing] }));
-  check("plan adjustments: an adjustment no task recorded reads ⚠ verify, not ❌ — a builder that does not write the record cannot be told from one that skipped the item",
-    () => rowOf("A3")?.status === "⚠ verify" && rowOf("A3").outcome === "unverified" && /no build task recorded `A3`/.test(rowOf("A3").evidence)
+  check("plan adjustments: in a run whose task files predate the adjustment record, an adjustment no task recorded reads ⚠ verify, not ❌ — its builder was never asked for the record",
+    () => rowOf("A3")?.status === "⚠ verify" && rowOf("A3").outcome === "unverified" && /no build task recorded `A3`, and this run's task files predate the adjustment record/.test(rowOf("A3").evidence)
       && golden.unverified === baseline.unverified + 1,
     () => rowOf("A3"));
+
+  // The record rule as the task files state it: every task file the engine writes now carries it.
+  const taskText = renderTaskFile({ id: "t1", pageKey: "main", group: "Build", rows: [], gatedRows: 0, naRows: 0, step: 1, notes: "" }, {});
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "adjustment-rule-"));
+  const asked = (() => {
+    try {
+      fs.writeFileSync(path.join(dir, "index.md"), taskText);
+      const indexOnly = adjustmentRecordsAsked(dir);
+      fs.writeFileSync(path.join(dir, "task-old.md"), "---\nid: t0\n---\n\n## Notes\n");
+      const oldOnly = adjustmentRecordsAsked(dir);
+      fs.writeFileSync(path.join(dir, "task-1.md"), taskText);
+      return { indexOnly, oldOnly, withRule: adjustmentRecordsAsked(dir), missingDir: adjustmentRecordsAsked(path.join(dir, "nope")) };
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  })();
+  check("plan adjustments: a task file the engine writes asks for the adjustment record, and a task folder asks for it when one of its task files carries the rule — not the index, not a file without it, not a missing folder",
+    () => asksAdjustmentRecords(taskText) && !asksAdjustmentRecords("## Notes") && !asked.indexOnly && !asked.oldOnly && asked.withRule && !asked.missingDir,
+    () => asked);
+  const current = renderVerify(run, { ...opts, adjustments: planAdjustments(PLAN), adjustmentRecordsAsked: true, adjustmentRecords: adjustmentRecords({ tasks: [
+    { file: "task-build.md", notes: "Adjustment (A1): built — `ProductsList` loads every row" }] }) }, {});
+  const cur = (id) => current.rows.find((r) => r.vkType === "adjustment" && r.deliverable.includes(`\`${id}\``));
+  check("plan adjustments: in a run whose task files ask for the record, an adjustment no task recorded reads ❌ MISSING and adds to the run's missing count; a recorded one is unchanged",
+    () => cur("A1")?.status === "✅ Done" && cur("A3")?.status === "❌ MISSING" && cur("A3").outcome === "missing"
+      && /no build task recorded `A3`, though every task of this run asks for the record/.test(cur("A3").evidence)
+      && current.missing === baseline.missing + 3,
+    () => current.rows.filter((r) => r.vkType === "adjustment"));
+  const recordLine = /`(Adjustment \(4\): built — <where>)`/.exec(cur("Adjustment 4")?.evidence || "")?.[1];
+  const parsedBack = recordLine && adjustmentRecords({ tasks: [{ file: "t.md", notes: recordLine.replace("<where>", "the Notes tab") }] });
+  check("plan adjustments: the record line an unrecorded numbered adjustment asks for is `Adjustment (4)`, which the record parser reads back as that adjustment",
+    () => recordLine === "Adjustment (4): built — <where>" && parsedBack?.get("Adjustment 4")?.outcome === "built"
+      && /`Adjustment \(A3\): built — <where>`/.test(cur("A3").evidence),
+    () => [cur("Adjustment 4")?.evidence, parsedBack && [...parsedBack]]);
   const pageOpenRows = Object.values(golden.pages || {}).flatMap((p) => p.openRows || []);
   check("plan adjustments: the open adjustment rows never become a page's open rows, so no repair round is opened for them",
     () => golden.pages && !pageOpenRows.some((r) => /Plan adjustment/.test(r.deliverable)), () => pageOpenRows.map((r) => r.deliverable));

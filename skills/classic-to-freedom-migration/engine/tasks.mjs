@@ -1332,9 +1332,9 @@ function markersBlock() {
       + " (several as code spans). `--verify` closes the row only when the built page reaches that symbol. Never add"
       + " a function named after the Classic method to satisfy the check: a definition alone does not close the row,"
       + " only a call or a `Ported as` line does.",
-    "  - for every item of the plan's `Adjustments` list this task built or ruled out: `Adjustment (A11): built — <where>`,"
+    `  - ${ADJUSTMENT_RECORD_RULE}: \`Adjustment (A11): built — <where>\`,`
       + " or `not-built — <why>`, `not-applicable — <reason>`, `wont-do — D<N>`, `postponed — D<N>` (a numbered item"
-      + " is `Adjustment (3)`). `--verify` checks every adjustment: one recorded not built reads ❌ MISSING, one no task recorded reads ⚠.",
+      + " is `Adjustment (3)`). `--verify` checks every adjustment: one recorded not built, or recorded by no task, reads ❌ MISSING.",
     "  - for every Classic detail you built as a grid under another name: `Grid for <ClassicDetail>: <GridName>`"
       + " (`Grid for AccountOrdersDetailV2: OrdersGrid`), one line per detail. The row-action, row-link and sort"
       + " checks find the list by that name, else by the Classic detail's name.",
@@ -4832,6 +4832,17 @@ export function builtGridNames(set) {
   }
   return new Map([...found].filter(([, page]) => page.size)
     .map(([pageKey, page]) => [pageKey, new Map([...page].map(([detail, rec]) => [detail, rec.grid]))]));
+}
+// THE ADJUSTMENT RECORD RULE, as the task files state it. A run whose task files carry it told every build agent to
+// record each adjustment, so an adjustment no task recorded was skipped and reads ❌ MISSING; a run whose files do not
+// carry it was written by an engine that asked for no record, and its unrecorded adjustments read ⚠ verify.
+export const ADJUSTMENT_RECORD_RULE = "for every item of the plan's `Adjustments` list this task built or ruled out";
+export const asksAdjustmentRecords = (taskText) => String(taskText || "").includes(ADJUSTMENT_RECORD_RULE);
+// Whether the task folder's files carry the rule: any task file does.
+export function adjustmentRecordsAsked(dir) {
+  if (!dir || !fs.existsSync(dir)) return false;
+  return fs.readdirSync(dir).filter((f) => f.endsWith(".md") && f !== TASK_INDEX_FILE)
+    .some((f) => asksAdjustmentRecords(fs.readFileSync(path.join(dir, f), "utf8")));
 }
 // `Adjustment (A11): built — <where>` — a build agent's record of one item of the plan's Adjustments list: `built`,
 // `not-built`, `not-applicable` (with its reason), `wont-do` / `postponed` (citing the `D<N>` that settled it). The
