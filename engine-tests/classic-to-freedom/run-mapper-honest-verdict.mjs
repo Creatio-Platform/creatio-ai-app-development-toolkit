@@ -154,6 +154,10 @@ export function runHonestVerdictChecks({ check, runMigration, CLEAN_SEED, FULL_S
     "- Existence check: `get-page` `OrderPage` found no Freedom counterpart of the print button.",
     "- Existence check: `list-pages` package `Work` found no Freedom counterpart of `OrderPage`. The Classic print button has no Freedom counterpart.",
     "- Existence check: `list-pages` package `Work` found no Freedom counterpart; the Classic print button was dropped.",
+    "- Existence check: `list-pages` package `Work` found no Freedom counterpart of `PrintButton`.",
+    "- Existence check: `list-pages` package `Work` found no Freedom counterpart of PrintButton.",
+    "- Existence check: `list-pages` package `Work` found no Freedom counterpart (`PrintButton`).",
+    "- Existence check: `get-page` `PrintButton` found no Freedom counterpart.",
   ];
   check("honest verdict (drops, anti-vacuity): a drop of a Classic feature is still flagged — beside an existence check or a metadata clause, when the dropped item is not itself named as metadata or tooling, when the entry names a row, in a no-equivalent claim not about a page or schema, and behind a numbered-list marker",
     () => genuine.every((line) => dropsOf(line).length === 1), () => genuine.map((line) => [line, dropsOf(line)]));
@@ -165,6 +169,8 @@ export function runHonestVerdictChecks({ check, runMigration, CLEAN_SEED, FULL_S
     "- Existence check: `get-entity-schema-properties` `Subscription` returned no Freedom counterpart, so nothing was created twice.",
     "- Existence check: `list-app-sections` found no Freedom counterpart of the Orders section.",
     "- Existence check: `list-pages` package `Work` found no Freedom counterpart of `OrderPage`. Created `UsrOrderPage` in `Work`.",
+    "- Existence check: `find-entity-schema` `UsrOrder` found no Freedom counterpart of the `UsrOrder` schema.",
+    "- Existence check: `list-pages` `*Order*` found no Freedom counterpart of `UsrOrder_FormPage`.",
   ];
   check("honest verdict (drops): an existence check is read the same as a bullet or a numbered item, and a drop whose subject is named metadata or tooling is no drop",
     () => benign.every((line) => dropsOf(line).length === 0), () => benign.map((line) => [line, dropsOf(line)]));
@@ -214,6 +220,15 @@ export function runHonestVerdictChecks({ check, runMigration, CLEAN_SEED, FULL_S
   check("honest verdict: a leading lookup tool exempts only the page or schema existence claim — a lookup that \"confirmed\" a Classic feature has no counterpart, and a feature claim after the lookup in the same note, keep the run ⛔ NOT COMPLETE",
     () => [lookupConfirmsFeature, lookupThenFeature].every((r) => r.verdictColour === "red" && r.reasons.length === 1 && /print button/.test(r.reasons[0])),
     () => ({ confirms: lookupConfirmsFeature.reasons, followedBy: lookupThenFeature.reasons }));
+
+  const backtickedControl = report({ notes: `${NOTES}- Existence check: \`list-pages\` package \`Work\` found no Freedom counterpart of \`PrintButton\`.
+` });
+  const schemaLookup = report({ notes: `${NOTES}- Existence check: \`find-entity-schema\` \`UsrOrder\` found no Freedom counterpart of the \`UsrOrder\` schema.
+` });
+  check("honest verdict: an existence check whose found-nothing target is a Classic control, even in backticks (`PrintButton`), keeps the run ⛔ NOT COMPLETE; a lookup of the schema itself passes",
+    () => backtickedControl.verdictColour === "red" && backtickedControl.reasons.length === 1 && /PrintButton/.test(backtickedControl.reasons[0])
+      && schemaLookup.verdictColour === "partial" && schemaLookup.reasons.length === 0,
+    () => ({ control: backtickedControl.reasons, schema: schemaLookup.reasons }));
 
   // A stand-in's answer is a proxy's, never the user's: it approves no object-wide change.
   const viaLine = (via) => (via ? "- Via: " + via + "\n" : "");

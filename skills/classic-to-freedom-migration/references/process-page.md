@@ -150,8 +150,10 @@ incomplete (⛔ *started processes not followed*) until `manifest.launchedProces
 
 1. For each process the banner names, read it with `describe-business-process` and take each Pre-configured page
    step: the element name, the page it opens, and whether that page is Classic or Freedom UI.
-2. A process the code names at runtime (no literal name): ask the user which process it is and record it, or say in
-   `evidence` why none can be named.
+2. A process the code names at runtime (no literal name): ask the user which process it is and record it with
+   `"startedFrom": "<start>"`, the start the banner names (`"page MbContractPage"`, `"section"`), or say why none can
+   be named in `evidence` keyed by that start (`"evidence": { "section": "<why>" }`). Each runtime start is accounted
+   for on its own: a process or a reason that names no start counts only when the run has a single runtime start.
 3. Record it:
 
 ```json
