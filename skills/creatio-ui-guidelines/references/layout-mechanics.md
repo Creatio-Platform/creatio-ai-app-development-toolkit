@@ -62,11 +62,11 @@ This reference names components by UX concept: profile island, field group, deta
 
 ### Spacing grid
 
-**Every spacing is a step of one scale: 8, 12, 16, 24 or 32 px, on a base of 8 (pass/fail, measured).** Gaps between cards, groups and fields, a card's padding and the space around a button all take one of these values, or none; no other value appears.
+**In the containers you add, every spacing is a step of one scale: 8, 12, 16, 24 or 32 px, on a base of 8 (pass/fail, measured).** The gaps between groups, fields and buttons and the padding of a plain container take one of these values, or none; no other value appears.
 
+- **Islands, tabs and template containers take their native recipe (pass/fail).** A new island takes *New island / card container — standard settings*; tab and template containers stay as the template ships them. The grid does not replace a recipe, and a padding is never invented: an island whose padding differs from its recipe is the defect.
 - **The deeper inside a card, the smaller the step (default).** The largest steps (24–32) separate cards and the page's outer blocks, the middle ones (16–24) the groups inside a card, the smallest (8–12) a field from its label and from the fields beside it.
 - **One rule for all spacing: objects on one level of nesting have the same space around them (pass/fail, measured).** Siblings in one container are spaced evenly, and two cards side by side or one under another get the same gap.
-- **A card's padding is the same on all four sides (pass/fail, measured)**: one step of the scale on the left, top, right and bottom, so its content keeps one rhythm.
 - **Write the `gap` and `padding` keywords, not pixels (pass/fail)**: no pixel number in `gap` or `padding`, and a spacing in `styles` is custom CSS (*Custom CSS*). Each keyword renders a fixed step (the platform's container classes, read from a stand's stylesheet, version 10.3.1281):
 
   | Keyword | Renders | On the scale |
@@ -79,16 +79,16 @@ This reference names components by UX concept: profile island, field group, deta
 
   The steps of 12 and 32 px have no keyword: they come from the components and templates themselves, not from a value you write. Keywords above `large` (`extra-large`, `xxl`, `xxxl`) render no spacing class on that version; do not use them.
 
-The grid is this skill's rule, like the layout sizes: a stand whose pages space otherwise does not override it (*Match existing styles*). The template's own containers keep their native spacing; the grid applies to the containers you add or change. How to measure: *The minimum check* in `visual-check.md`.
+The grid is this skill's rule, like the layout sizes: a stand whose pages space otherwise does not override it (*Match existing styles*). How to measure: *The minimum check* in `visual-check.md`.
 
 ### New island / card container — standard settings
 
-A new island (a `crt.GridContainer` or card-style group) takes these settings, not the Designer defaults. The padding follows *Spacing grid*; the other values are the expected native ones, and when the stand's own page that sets the convention (*Match existing styles*), else a shipped page on the same template, measures otherwise, the measurement wins (*When rules collide* in `SKILL.md`; how to measure: `visual-check.md`).
+A new island (a `crt.GridContainer` or card-style group) takes these settings, not the Designer defaults. They are the expected native values; when the stand's own page that sets the convention (*Match existing styles*), else a shipped page on the same template, measures otherwise, the measurement wins (*When rules collide* in `SKILL.md`; how to measure: `visual-check.md`).
 
 - **Column spacing:** Large
 - **Row spacing:** None
 - **Border radius:** Medium
-- **Spacing (padding):** Large on all four sides (24 px; equal sides: *Spacing grid*)
+- **Spacing (padding):** Top = Medium, Bottom = Medium, Left = Large, Right = Large
 - **Color:** White (the card background)
 
 Resolve the property keys and enums with `get-component-info crt.GridContainer`. "Column spacing" and "Row spacing" are the `gap.columnGap` / `gap.rowGap` object (there are no `columnSpacing` / `rowSpacing` properties); the card look is `color`, `borderRadius` and the per-side `padding` object.

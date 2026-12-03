@@ -210,7 +210,7 @@ class ReportTests(unittest.TestCase):
         self.assertIn("elements scrolling: ContactsList > div", report)
         self.assertIn("list fill (innerWidth 1470) all fill", report)
         self.assertIn("Style census: 2 differences", report)
-        self.assertIn("spacing on the scale, cards even", report)
+        self.assertIn("spacing on the scale, islands on the recipe", report)
         self.assertIn("holes <look>", report)
 
     def test_only_a_window_from_1440_to_1600_is_the_check_width(self):
@@ -264,24 +264,31 @@ class SpacingTests(unittest.TestCase):
         return run({"dom": {"elements": list(elements)}, "call": "__vcSpacing()", "as": "spacing"},
                    {"call": "__vcListFill()"}, REPORT)
 
-    def test_spacing_on_the_scale_and_an_even_card_pass(self):
+    def test_spacing_on_the_scale_and_an_island_on_the_recipe_pass(self):
         out = self.spacing(
             el("crt-grid-container", "GeneralIsland", props=padding(
-                "24px", "24px", "24px", "24px", **{"background-color": "rgb(255, 255, 255)",
+                "16px", "24px", "16px", "24px", **{"background-color": "rgb(255, 255, 255)",
                                                    "row-gap": "0px", "column-gap": "24px"})),
             el("crt-flex-container", "ButtonsFlex", props={"row-gap": "8px", "column-gap": "8px"}))
         self.assertIn("0 spacing findings", out["spacing"])
-        self.assertIn("spacing on the scale, cards even", out["report"])
+        self.assertIn("spacing on the scale, islands on the recipe", out["report"])
 
     def test_a_gap_off_the_scale_is_named(self):
         out = self.spacing(el("crt-flex-container", "NotesFlex", props={"row-gap": "4px", "column-gap": "20px"}))
         self.assertIn("OFF SCALE | NotesFlex (crt-flex-container) | row-gap 4px, column-gap 20px", out["spacing"])
         self.assertIn("spacing OFF SCALE NotesFlex (crt-flex-container)", out["report"])
 
-    def test_a_card_with_unequal_padding_is_named(self):
+    def test_an_island_off_its_recipe_is_named(self):
         out = self.spacing(el("crt-grid-container", "TermsIsland", props=padding(
-            "16px", "24px", "16px", "24px", **{"background-color": "rgb(255, 255, 255)"})))
-        self.assertIn("UNEQUAL PADDING | TermsIsland (crt-grid-container) | 16px 24px 16px 24px", out["spacing"])
+            "24px", "24px", "24px", "24px", **{"background-color": "rgb(255, 255, 255)"})))
+        self.assertIn("OFF RECIPE | TermsIsland (crt-grid-container) | padding 24px 24px 24px 24px, "
+                      "recipe 16px 24px 16px 24px", out["spacing"])
+
+    def test_a_stand_recipe_can_be_passed(self):
+        island = el("crt-grid-container", "TermsIsland", props=padding(
+            "24px", "24px", "24px", "24px", **{"background-color": "rgb(255, 255, 255)"}))
+        out = run({"dom": {"elements": [island]}, "call": "__vcSpacing([24, 24, 24, 24])", "as": "spacing"})
+        self.assertIn("0 spacing findings", out["spacing"])
 
     def test_a_plain_container_may_pad_one_side(self):
         out = self.spacing(el("crt-flex-container", "Row", props=padding("0px", "0px", "8px", "0px")))

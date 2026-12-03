@@ -133,11 +133,11 @@
   };
 
 
-  // The spacing grid: every gap and padding of a layout container is on one scale, and a card's padding is
-  // the same on all four sides (layout-mechanics.md, Spacing grid). Containers only: a component's own
-  // inner spacing is the platform's.
+  // The spacing grid: every gap and padding of a layout container is on one scale, and a card keeps the
+  // island recipe's padding (layout-mechanics.md, Spacing grid; New island / card container). Containers
+  // only: a component's own inner spacing is the platform's.
   const SCALE = [0, 8, 12, 16, 24, 32];
-  window.__vcSpacing = () => {
+  window.__vcSpacing = (RECIPE = [16, 24, 16, 24]) => {
     const out = [];
     for (const root of roots()) each(root, el => {
       const name = el.getAttribute('element-name');
@@ -152,7 +152,8 @@
       if (off.length) out.push(`OFF SCALE | ${name} (${tag}) | ${off.join(', ')}`);
       const card = !blank(g('background-color')) || !/^(0px ?)+$/.test(g('border-radius') || '0px')
         || ['top', 'right', 'bottom', 'left'].some(side => g(`border-${side}-style`) !== 'none' && g(`border-${side}-width`) !== '0px');
-      if (card && pad.some(v => v !== pad[0])) out.push(`UNEQUAL PADDING | ${name} (${tag}) | ${pad.map(v => `${v}px`).join(' ')} (top right bottom left)`);
+      const ps = a => a.map(v => `${v}px`).join(' ');
+      if (card && pad.some((v, i) => v !== RECIPE[i])) out.push(`OFF RECIPE | ${name} (${tag}) | padding ${ps(pad)}, recipe ${ps(RECIPE)} (top right bottom left)`);
     });
     store.spacing_seq = store.seq = (store.seq || 0) + 1;
     return page('spacing', `${out.length} spacing findings; the scale is ${SCALE.join(', ')} px`, out);
@@ -195,7 +196,7 @@
         + `clipped ${cuts ? clip.length : '<not measured>'}${clip.length ? ` (${clip.map(where).join(', ')})` : ''}; `
         + `lists that scroll sideways ${look} names and hidden columns (elements scrolling: ${cuts ? (scroll.map(where).join(', ') || 'none') : '<not measured>'});`,
       `       list fill (innerWidth ${fw ?? '<not measured>'}) ${fill ? (gaps.length ? gaps.join('; ') : 'all fill') : '<not measured>'}; panel toolbar buttons ${look};`,
-      `       spacing ${spacing ? (spacing.length ? spacing.map(l => l.split(' | ').slice(0, 2).join(' ')).join('; ') : 'on the scale, cards even') : '<not measured>'};`,
+      `       spacing ${spacing ? (spacing.length ? spacing.map(l => l.split(' | ').slice(0, 2).join(' ')).join('; ') : 'on the scale, islands on the recipe') : '<not measured>'};`,
       `       holes ${look}; rule-driven states looked at ${look}; wrapped labels/values ${look};`,
       `       chips ${look}; panel toggles ${look};`,
       `       metric row ${look};`,

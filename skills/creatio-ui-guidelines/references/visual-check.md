@@ -42,7 +42,7 @@ Run these five on every page you build or change, before calling it done; each i
    - **No empty part of the width:** a list whose columns stop short of its panel, or a record-page field group that uses a third of its row, fails (*List columns* in `block-lists.md`, *Field layout and order* in `block-fields.md`). Read a list's fill with `__vcListFill()` (*Measure overflow and clipping*), not by eye.
    - **No wrapped label or value** where the column could hold it on one line: a field label, a timer, a chip.
    - **No island, group or panel with one field** (*Field groups* in `page-record.md`), and no timer on an empty date.
-5. **Spacing on the grid**, measured with `__vcSpacing()` (*Measure spacing*): every gap and padding of a container is a step of the scale, and every card's padding is the same on all four sides (*Spacing grid* in `layout-mechanics.md`). A line for a template container you did not add or change is noted, not fixed.
+5. **Spacing on the grid**, measured with `__vcSpacing()` (*Measure spacing*): every gap and padding of a container you added is a step of the scale, and every island you added has the padding of its recipe (*Spacing grid*, *New island / card container — standard settings* in `layout-mechanics.md`). A line for a tab or template container you did not add or change is noted, not fixed.
 
 Run them on every tab of the page, not only the first one: lists and charts sit on the other tabs. Opening the page to see that its data loaded is not this check.
 
@@ -52,7 +52,7 @@ The check ends with this block, and your answer for the page starts with it (pas
 Minimum check — <page>, reference <schema name>, window.innerWidth <1440–1600>, height <px>; right panel open: <same | differences>
 <Tab>: cut values/headers <n> (<where>); clipped <n> (<where>); lists that scroll sideways <none | names and hidden columns>;
        list fill <all fill | names and empty px from __vcListFill>; panel toolbar buttons <width px each>;
-       spacing <on the scale, cards even | containers off the scale or with unequal padding, from __vcSpacing>;
+       spacing <on the scale, islands on the recipe | containers off the scale or islands off the recipe, from __vcSpacing>;
        holes <none | where>; rule-driven states looked at <all | which not>; wrapped labels/values <none | which>;
        chips <colour reads | grey>; panel toggles <one style | styles found>;
        metric row <tiles equal width yes/no; titles on one line yes/no; values level yes/no>;
@@ -131,7 +131,7 @@ A clipped overflow looks fine in a screenshot. Measure it.
 Spacing one step off the grid does not show in a screenshot. Measure it.
 
 1. On the page under review run `__vcSpacing()`. It reads the computed padding and gaps of every named layout container (a tag ending in `-container`) and leaves components' own inner spacing to the platform.
-2. `OFF SCALE` lines name a container with a gap or padding that is not 0, 8, 12, 16, 24 or 32 px. `UNEQUAL PADDING` lines name a card (a container with a background, a border or a radius) whose padding differs between sides.
+2. `OFF SCALE` lines name a container with a gap or padding that is not 0, 8, 12, 16, 24 or 32 px. `OFF RECIPE` lines name a card (a container with a background, a border or a radius) whose padding is not the island recipe, 16 px top and bottom and 24 px left and right (*New island / card container — standard settings* in `layout-mechanics.md`); pass another recipe as `__vcSpacing([top, right, bottom, left])` when the stand's convention measures otherwise.
 3. Fix a finding through the container's `gap` and `padding` keywords (*Spacing grid* in `layout-mechanics.md`), never by typing the measured pixels. Run it on every tab and again after every fix.
 
 ## Overlay the reference in difference mode

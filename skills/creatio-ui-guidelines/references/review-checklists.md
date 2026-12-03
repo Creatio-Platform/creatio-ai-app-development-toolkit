@@ -86,7 +86,7 @@ Many defects show only on the render (an under-filled column, a heading that doe
 - [ ] No metric value is cut by an ellipsis (`__vcOverflow`). **L-41** `[render]` (*Charts and metric tiles* in `block-widgets.md`)
 - [ ] On a home page or dashboard, each group caption sits right above its own row, with no band of bare background, and the content keeps the page's inner padding. **L-44** `[render]` (*Overview, dashboard and home page* in `page-patterns.md`)
 - [ ] Every widget title on a page takes the same colour. **L-45** `[render]` (*Overview, dashboard and home page* in `page-patterns.md`)
-- [ ] Every gap and padding of the containers you added is a step of 8, 12, 16, 24 or 32 px set by keyword, smaller the deeper inside a card, even on one nesting level, and every card's padding is the same on all four sides (`__vcSpacing`). **L-46** `[render]` (*Spacing grid* in `layout-mechanics.md`)
+- [ ] Every gap and padding of the containers you added is a step of 8, 12, 16, 24 or 32 px set by keyword, smaller the deeper inside a card and even on one nesting level; every island you added has its recipe's padding (`__vcSpacing`). **L-46** `[render]` (*Spacing grid* in `layout-mechanics.md`)
 - [ ] Fields a business rule hides or shows sit in a `crt.FlexContainer`, so hiding them leaves no gap. **L-47** `[render]` (*Flex vs Grid* in `layout-mechanics.md`)
 
 ### Fields and data entry
