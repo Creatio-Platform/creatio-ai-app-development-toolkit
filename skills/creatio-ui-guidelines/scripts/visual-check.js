@@ -1,6 +1,6 @@
 // Visual-check helpers for a rendered Freedom UI page (see references/visual-check.md).
 // Paste the whole file into the browser's JavaScript tool on an open Creatio tab. It defines
-// __vcCensus, __vcOverflow, __vcListFill, __vcReport, __vcRects, __vcOverlay and __vcOverlayOff on window, keeps full results in
+// __vcCensus, __vcOverflow, __vcListFill, __vcSpacing, __vcReport, __vcRects, __vcOverlay and __vcOverlayOff on window, keeps full results in
 // window.__visualCheck, and returns the list of installed helpers. It changes nothing on the page except
 // the temporary overlay frame that __vcOverlay adds and __vcOverlayOff removes.
 (() => {
@@ -132,12 +132,38 @@
       + `${Math.round(MAX_SHARE * 100)}% is a finding`, out);
   };
 
+
+  // The spacing grid: every gap and padding of a layout container is on one scale, and a card's padding is
+  // the same on all four sides (layout-mechanics.md, Spacing grid). Containers only: a component's own
+  // inner spacing is the platform's.
+  const SCALE = [0, 8, 12, 16, 24, 32];
+  window.__vcSpacing = () => {
+    const out = [];
+    for (const root of roots()) each(root, el => {
+      const name = el.getAttribute('element-name');
+      if (!name || !/-container$/i.test(el.tagName) || !shown(el)) return;
+      const cs = getComputedStyle(el), g = p => cs.getPropertyValue(p);
+      const px = v => (v === 'normal' || v === '' ? 0 : parseFloat(v));
+      const pad = ['top', 'right', 'bottom', 'left'].map(side => px(g(`padding-${side}`)));
+      const vals = { 'padding-top': pad[0], 'padding-right': pad[1], 'padding-bottom': pad[2], 'padding-left': pad[3],
+        'row-gap': px(g('row-gap')), 'column-gap': px(g('column-gap')) };
+      const off = Object.entries(vals).filter(([, v]) => !SCALE.includes(Math.round(v))).map(([k, v]) => `${k} ${v}px`);
+      const tag = el.tagName.toLowerCase();
+      if (off.length) out.push(`OFF SCALE | ${name} (${tag}) | ${off.join(', ')}`);
+      const card = !blank(g('background-color')) || !/^(0px ?)+$/.test(g('border-radius') || '0px')
+        || ['top', 'right', 'bottom', 'left'].some(side => g(`border-${side}-style`) !== 'none' && g(`border-${side}-width`) !== '0px');
+      if (card && pad.some(v => v !== pad[0])) out.push(`UNEQUAL PADDING | ${name} (${tag}) | ${pad.map(v => `${v}px`).join(' ')} (top right bottom left)`);
+    });
+    store.spacing_seq = store.seq = (store.seq || 0) + 1;
+    return page('spacing', `${out.length} spacing findings; the scale is ${SCALE.join(', ')} px`, out);
+  };
+
   // The measured part of the report block is printed from what the helpers stored, with a warning for a
   // measurement that is missing, taken at the wrong width or already reported for another tab; only an eye fills <look>.
   window.__vcReport = (TAB = '<tab>') => {
     const look = '<look>';
     const cuts = store.overflow_ours_lines, ow = store.overflow_ours_width;
-    const fill = store.listFill, fw = store.listFill_width, census = store.census_diff;
+    const fill = store.listFill, fw = store.listFill_width, census = store.census_diff, spacing = store.spacing;
     const warn = [];
     // The store keeps only the last run of each helper, so a tab whose measurements were skipped would
     // otherwise print the previous tab's numbers under its own name.
@@ -145,14 +171,16 @@
     if (last && last.tab !== TAB) {
       if (cuts && last.overflow === store.overflow_ours_seq) warn.push(`overflow is the measurement already reported for ${last.tab}: run __vcOverflow('ours') on this tab`);
       if (fill && last.fill === store.listFill_seq) warn.push(`list fill is the measurement already reported for ${last.tab}: run __vcListFill() on this tab`);
+      if (spacing && last.spacing === store.spacing_seq) warn.push(`spacing is the measurement already reported for ${last.tab}: run __vcSpacing() on this tab`);
     }
-    store.reported = { tab: TAB, overflow: store.overflow_ours_seq, fill: store.listFill_seq };
+    store.reported = { tab: TAB, overflow: store.overflow_ours_seq, fill: store.listFill_seq, spacing: store.spacing_seq };
     // About 1470 px is the common laptop width; a little wider is fine, a 1920 px desktop is not the check.
     const offWidth = w => w < 1440 || w > 1600;
     if (!cuts) warn.push("overflow not measured: run __vcOverflow('ours') at a window about 1470 px wide");
     else if (offWidth(ow)) warn.push(`overflow measured at window.innerWidth ${ow}, not about 1470: resize the window (not the zoom) and run it again`);
     if (!fill) warn.push('list fill not measured: run __vcListFill() at a window about 1470 px wide');
     else if (offWidth(fw)) warn.push(`list fill measured at window.innerWidth ${fw}, not about 1470: resize the window (not the zoom) and run it again`);
+    if (!spacing) warn.push('spacing not measured: run __vcSpacing()');
     const where = l => l.split(' | ')[1];
     const cut = (cuts || []).filter(l => l.startsWith('text cut'));
     const clip = (cuts || []).filter(l => l.startsWith('clipped'));
@@ -167,6 +195,7 @@
         + `clipped ${cuts ? clip.length : '<not measured>'}${clip.length ? ` (${clip.map(where).join(', ')})` : ''}; `
         + `lists that scroll sideways ${look} names and hidden columns (elements scrolling: ${cuts ? (scroll.map(where).join(', ') || 'none') : '<not measured>'});`,
       `       list fill (innerWidth ${fw ?? '<not measured>'}) ${fill ? (gaps.length ? gaps.join('; ') : 'all fill') : '<not measured>'}; panel toolbar buttons ${look};`,
+      `       spacing ${spacing ? (spacing.length ? spacing.map(l => l.split(' | ').slice(0, 2).join(' ')).join('; ') : 'on the scale, cards even') : '<not measured>'};`,
       `       holes ${look}; rule-driven states looked at ${look}; wrapped labels/values ${look};`,
       `       chips ${look}; panel toggles ${look};`,
       `       metric row ${look};`,
@@ -220,5 +249,5 @@
   };
   window.__vcOverlayOff = () => { document.getElementById('__vc_overlay')?.remove(); return 'overlay removed'; };
 
-  return 'installed: __vcCensus, __vcOverflow, __vcListFill, __vcReport, __vcRects, __vcOverlay, __vcOverlayOff';
+  return 'installed: __vcCensus, __vcOverflow, __vcListFill, __vcSpacing, __vcReport, __vcRects, __vcOverlay, __vcOverlayOff';
 })();

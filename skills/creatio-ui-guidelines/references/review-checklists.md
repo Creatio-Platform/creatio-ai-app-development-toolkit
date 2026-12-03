@@ -76,7 +76,7 @@ Many defects show only on the render (an under-filled column, a heading that doe
 - [ ] Every list shows the record's name and its status without a horizontal scroll; a list that scrolls has its hidden columns named in the report. **L-43** `[render]` (*List columns* in `block-lists.md`)
 - [ ] On a list page, custom filters sit before `SearchFilter` in `LeftFilterContainerInner`, actions in `ActionButtonsContainer`, analytics in the Dashboard component. **L-27** `[tool]` (*Filters and search* in `page-list.md`)
 - [ ] **Style parity:** added components' props (colour, padding, radius, gap, `toggleType`, `labelPosition`, chart style) match the stand's existing pages, else a shipped same-template page. **L-28** `[tool]` (*Match existing styles* in `layout-mechanics.md`)
-- [ ] Spacing fits the content: inputs have column but no row spacing, widgets proportional spacing, sibling gaps even. **L-29** `[render]` (*New island / card container — standard settings* in `layout-mechanics.md`)
+- [ ] Spacing fits the content: inputs have column but no row spacing, widgets proportional spacing, sibling gaps even, every value on the spacing grid. **L-29** `[render]` (*New island / card container — standard settings* in `layout-mechanics.md`)
 - [ ] Reference context (customer summary, connected accounts) opens in a closable contextual side panel, not inline or in a modal. **L-30** `[judgement]` (*Contextual side panel* in `page-record.md`)
 - [ ] A long-form content page uses a full-width reading column with a meta row, not the field grid. **L-31** `[render]` (*Article page* in `page-record.md`)
 - [ ] Every `crt.ExpansionPanel` sets `toggleType`, and all panels on the page, side islands included, share one `toggleType` and `togglePosition` (the stand's, else `"default"`). **L-32** `[tool]` (*Native appearance* in `layout-mechanics.md`)
@@ -86,6 +86,7 @@ Many defects show only on the render (an under-filled column, a heading that doe
 - [ ] No metric value is cut by an ellipsis (`__vcOverflow`). **L-41** `[render]` (*Charts and metric tiles* in `block-widgets.md`)
 - [ ] On a home page or dashboard, each group caption sits right above its own row, with no band of bare background, and the content keeps the page's inner padding. **L-44** `[render]` (*Overview, dashboard and home page* in `page-patterns.md`)
 - [ ] Every widget title on a page takes the same colour. **L-45** `[render]` (*Overview, dashboard and home page* in `page-patterns.md`)
+- [ ] Every gap and padding of the containers you added is a step of 8, 12, 16, 24 or 32 px set by keyword, smaller the deeper inside a card, even on one nesting level, and every card's padding is the same on all four sides (`__vcSpacing`). **L-46** `[render]` (*Spacing grid* in `layout-mechanics.md`)
 
 ### Fields and data entry
 

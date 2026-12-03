@@ -25,7 +25,7 @@ This reference names components by UX concept: profile island, field group, deta
 
   Note each style convention you find, for example: panel toggle type and position, `fullWidthHeader` and title width, island colour, padding, radius and gaps, field `labelPosition`, column count, tab style, button styles and icons inside components, chart style (fully filled, say), chip colours of the stand's lookups, widget colours, the theme. Reuse them for every new element, and name them in the plan with the page they came from. A differently styled component next to existing ones is a defect.
 - **The style values this skill names are defaults for a stand with no convention of its own.** `toggleType: "default"`, `fullWidthHeader: false`, the chip colours of *Lookup chip colours*: when the stand's pages consistently do it differently, follow the stand and say so in the plan.
-- **The stand owns styles, not sizes.** Sizes and layout limits are this skill's rules, and a stand's pages do not override them: tile and chart sizes, at most 6 rows for a chart open on a data tab, one size per metric row on a record page (*Charts and metric tiles* in `block-widgets.md`), the header's button limits (*The record page header* in `block-actions.md`). Layout and behaviour rules (nothing cut, no gaps, balanced columns, an action in one place) hold too. A stand that breaks them is not a convention to copy, and neither is a pastel chip colour (*Lookup chip colours* in `accessibility-and-colors.md`; *When rules collide* in `SKILL.md`).
+- **The stand owns styles, not sizes.** Sizes and layout limits are this skill's rules, and a stand's pages do not override them: tile and chart sizes, at most 6 rows for a chart open on a data tab, one size per metric row on a record page (*Charts and metric tiles* in `block-widgets.md`), the spacing grid (*Spacing grid*), the header's button limits (*The record page header* in `block-actions.md`). Layout and behaviour rules (nothing cut, no gaps, balanced columns, an action in one place) hold too. A stand that breaks them is not a convention to copy, and neither is a pastel chip colour (*Lookup chip colours* in `accessibility-and-colors.md`; *When rules collide* in `SKILL.md`).
 - **Compare the rendered page with a native page on the same template before calling it done (pass/fail)**: `visual-check.md`.
 
 ### Native appearance
@@ -60,14 +60,35 @@ This reference names components by UX concept: profile island, field group, deta
 - Buttons go in a flex because they resize to their label (*Button placement* in `block-actions.md`).
 - A grid is for static layouts whose visible items do not change at runtime.
 
+### Spacing grid
+
+**Every spacing is a step of one scale: 8, 12, 16, 24 or 32 px, on a base of 8 (pass/fail, measured).** Gaps between cards, groups and fields, a card's padding and the space around a button all take one of these values, or none; no other value appears.
+
+- **The deeper inside a card, the smaller the step (default).** The largest steps (24–32) separate cards and the page's outer blocks, the middle ones (16–24) the groups inside a card, the smallest (8–12) a field from its label and from the fields beside it.
+- **One rule for all spacing: objects on one level of nesting have the same space around them (pass/fail, measured).** Siblings in one container are spaced evenly, and two cards side by side or one under another get the same gap.
+- **A card's padding is the same on all four sides (pass/fail, measured)**: one step of the scale on the left, top, right and bottom, so its content keeps one rhythm.
+- **Write the `gap` and `padding` keywords, not pixels (pass/fail)**: no pixel number in `gap` or `padding`, and a spacing in `styles` is custom CSS (*Custom CSS*). Each keyword renders a fixed step (the platform's container classes, read from a stand's stylesheet, version 10.3.1281):
+
+  | Keyword | Renders | On the scale |
+  |---|---|---|
+  | `none` | 0 | no space |
+  | `extra-small` | 4 px | no: not used for spacing between blocks |
+  | `small` | 8 px | yes |
+  | `medium` | 16 px | yes |
+  | `large` | 24 px | yes |
+
+  The steps of 12 and 32 px have no keyword: they come from the components and templates themselves, not from a value you write. Keywords above `large` (`extra-large`, `xxl`, `xxxl`) render no spacing class on that version; do not use them.
+
+The grid is this skill's rule, like the layout sizes: a stand whose pages space otherwise does not override it (*Match existing styles*). The template's own containers keep their native spacing; the grid applies to the containers you add or change. How to measure: *The minimum check* in `visual-check.md`.
+
 ### New island / card container — standard settings
 
-A new island (a `crt.GridContainer` or card-style group) takes these settings, not the Designer defaults. They are the expected native values; when the stand's own page that sets the convention (*Match existing styles*), else a shipped page on the same template, measures otherwise, the measurement wins (*When rules collide* in `SKILL.md`; how to measure: `visual-check.md`).
+A new island (a `crt.GridContainer` or card-style group) takes these settings, not the Designer defaults. The padding follows *Spacing grid*; the other values are the expected native ones, and when the stand's own page that sets the convention (*Match existing styles*), else a shipped page on the same template, measures otherwise, the measurement wins (*When rules collide* in `SKILL.md`; how to measure: `visual-check.md`).
 
 - **Column spacing:** Large
 - **Row spacing:** None
 - **Border radius:** Medium
-- **Spacing (padding):** Top = Medium, Bottom = Medium, Left = Large, Right = Large
+- **Spacing (padding):** Large on all four sides (24 px; equal sides: *Spacing grid*)
 - **Color:** White (the card background)
 
 Resolve the property keys and enums with `get-component-info crt.GridContainer`. "Column spacing" and "Row spacing" are the `gap.columnGap` / `gap.rowGap` object (there are no `columnSpacing` / `rowSpacing` properties); the card look is `color`, `borderRadius` and the per-side `padding` object.
@@ -80,7 +101,7 @@ Resolve the property keys and enums with `get-component-info crt.GridContainer`.
 - **Spacing (padding):** None on all sides
 - **Color:** Transparent (the parent shows through)
 
-**Spacing fits the content (default).** Inputs: no row spacing, column spacing kept so the columns do not touch. Widgets, charts and metrics: proportional row and column spacing, consistent with each other and with the widgets' size, never zero. On the rendered page, gaps between siblings look even.
+**Spacing fits the content (default).** Inputs: no row spacing, column spacing kept so the columns do not touch. Widgets, charts and metrics: proportional row and column spacing, consistent with each other and with the widgets' size, never zero. Every value is a step of *Spacing grid*, and gaps between siblings are even.
 
 ## Placement
 

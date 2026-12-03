@@ -201,7 +201,8 @@ class ReportTests(unittest.TestCase):
             "overflow_ours_width": 1470,
             "listFill": ["fills | InvoicesList | list 1000 px, 6 columns, empty 0 px (0%)"],
             "listFill_width": 1470,
-            "census_diff": ["+ a", "- b"]}}, REPORT)
+            "census_diff": ["+ a", "- b"],
+            "spacing": []}}, REPORT)
         report = out["report"]
         self.assertNotIn("WARNING", report)
         self.assertIn("window.innerWidth 1470", report)
@@ -209,6 +210,7 @@ class ReportTests(unittest.TestCase):
         self.assertIn("elements scrolling: ContactsList > div", report)
         self.assertIn("list fill (innerWidth 1470) all fill", report)
         self.assertIn("Style census: 2 differences", report)
+        self.assertIn("spacing on the scale, cards even", report)
         self.assertIn("holes <look>", report)
 
     def test_only_a_window_from_1440_to_1600_is_the_check_width(self):
@@ -227,13 +229,15 @@ class ReportTests(unittest.TestCase):
         report = run(REPORT)["report"]
         self.assertIn("WARNING: overflow not measured", report)
         self.assertIn("WARNING: list fill not measured", report)
+        self.assertIn("WARNING: spacing not measured", report)
+        self.assertIn("spacing <not measured>", report)
         self.assertIn("cut values/headers <not measured>; clipped <not measured>;", report)
         self.assertIn("elements scrolling: <not measured>", report)
         self.assertIn("Style census: <not run>", report)
 
     def test_a_tab_without_its_own_measurements_is_warned(self):
         measure = [{"dom": {"elements": [scrolling_list("OrdersList")]}, "call": "__vcOverflow('ours')"},
-                   {"call": "__vcListFill()"}]
+                   {"call": "__vcListFill()"}, {"call": "__vcSpacing()"}]
         out = run(
             *measure,
             {"call": "__vcReport('General')", "as": "first"},
@@ -246,7 +250,46 @@ class ReportTests(unittest.TestCase):
         self.assertNotIn("WARNING", out["again"])
         self.assertIn("WARNING: overflow is the measurement already reported for General", out["stale"])
         self.assertIn("WARNING: list fill is the measurement already reported for General", out["stale"])
+        self.assertIn("WARNING: spacing is the measurement already reported for General", out["stale"])
         self.assertNotIn("WARNING", out["fresh"])
+
+
+def padding(top, right, bottom, left, **more):
+    return {"padding-top": top, "padding-right": right, "padding-bottom": bottom, "padding-left": left, **more}
+
+
+@unittest.skipIf(shutil.which("node") is None, "node is not on PATH")
+class SpacingTests(unittest.TestCase):
+    def spacing(self, *elements):
+        return run({"dom": {"elements": list(elements)}, "call": "__vcSpacing()", "as": "spacing"},
+                   {"call": "__vcListFill()"}, REPORT)
+
+    def test_spacing_on_the_scale_and_an_even_card_pass(self):
+        out = self.spacing(
+            el("crt-grid-container", "GeneralIsland", props=padding(
+                "24px", "24px", "24px", "24px", **{"background-color": "rgb(255, 255, 255)",
+                                                   "row-gap": "0px", "column-gap": "24px"})),
+            el("crt-flex-container", "ButtonsFlex", props={"row-gap": "8px", "column-gap": "8px"}))
+        self.assertIn("0 spacing findings", out["spacing"])
+        self.assertIn("spacing on the scale, cards even", out["report"])
+
+    def test_a_gap_off_the_scale_is_named(self):
+        out = self.spacing(el("crt-flex-container", "NotesFlex", props={"row-gap": "4px", "column-gap": "20px"}))
+        self.assertIn("OFF SCALE | NotesFlex (crt-flex-container) | row-gap 4px, column-gap 20px", out["spacing"])
+        self.assertIn("spacing OFF SCALE NotesFlex (crt-flex-container)", out["report"])
+
+    def test_a_card_with_unequal_padding_is_named(self):
+        out = self.spacing(el("crt-grid-container", "TermsIsland", props=padding(
+            "16px", "24px", "16px", "24px", **{"background-color": "rgb(255, 255, 255)"})))
+        self.assertIn("UNEQUAL PADDING | TermsIsland (crt-grid-container) | 16px 24px 16px 24px", out["spacing"])
+
+    def test_a_plain_container_may_pad_one_side(self):
+        out = self.spacing(el("crt-flex-container", "Row", props=padding("0px", "0px", "8px", "0px")))
+        self.assertIn("0 spacing findings", out["spacing"])
+
+    def test_components_that_are_not_containers_are_left_to_the_platform(self):
+        out = self.spacing(el("crt-input", "Name", props=padding("6px", "10px", "6px", "10px")))
+        self.assertIn("0 spacing findings", out["spacing"])
 
 
 @unittest.skipIf(shutil.which("node") is None, "node is not on PATH")
