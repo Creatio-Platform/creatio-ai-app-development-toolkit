@@ -584,24 +584,33 @@ function gapLineVerdict(v, hasCheck) {
   return null;
 }
 
-// Sorts one task's `Verifier gap` lines into `honoured` (by verify key, the first line wins) and `ignored`.
-function sortTaskGapLines(t, vidx, honoured, ignored) {
+// The rows a decision closed, by verify key: any task's row recorded `wont-do`, `postponed` or `not-applicable` (through
+// `--decide`, a later repair round, or a `deliverableStatus` the plan applied). A person decided the row, so nobody
+// checks it on the stand any more.
+const DECIDED_OUTCOMES = new Set([O_WONT_DO, O_POSTPONED, O_NOT_APPLICABLE]);
+const decidedRowKeys = (tasks) => new Set(tasks.flatMap((t) => (t.rows || [])
+  .filter((r) => DECIDED_OUTCOMES.has(r.outcomeKind)).map((r) => taskRowKey(t, r))));
+
+// Sorts one task's `Verifier gap` lines into `honoured` (by verify key, the first line wins), `superseded` (its row was
+// closed by a decision, so the line asks for a check nobody owes) and `ignored`.
+function sortTaskGapLines(t, vidx, decided, out) {
   for (const { n, row, gap, check } of verifierGapLines(t)) {
     const key = row && taskRowKey(t, row);
     const why = row ? gapLineVerdict(vidx.byKey.get(key), check !== undefined) : "no such row";
     if (why === "satisfied") continue;
-    if (why) ignored.push({ task: t, n, why });
-    else if (!honoured.has(key)) honoured.set(key, { gap, check });
+    if (row && decided.has(key)) out.superseded.push({ task: t, n, row });
+    else if (why) out.ignored.push({ task: t, n, why });
+    else if (!out.honoured.has(key)) out.honoured.set(key, { gap, check });
   }
 }
 
 function verifierGapMarkers(tasks, vidx) {
-  const honoured = new Map();
-  const ignored = [];
+  const out = { honoured: new Map(), ignored: [], superseded: [] };
+  const decided = decidedRowKeys(tasks);
   for (const t of tasks) {
-    sortTaskGapLines(t, vidx, honoured, ignored);
+    sortTaskGapLines(t, vidx, decided, out);
   }
-  return { honoured, ignored };
+  return out;
 }
 
 // Splits what is open into what blocks the run and what is a person's check: unconfirmed rows that are design-pass
@@ -609,14 +618,15 @@ function verifierGapMarkers(tasks, vidx) {
 // blocking. `personKeys` is the set of unconfirmed verify rows that are a person's check; `rowCounts` counts them
 // apart from the unconfirmed rows that block.
 function openWork(tasks, verifyRows, vidx) {
-  const { honoured, ignored } = verifierGapMarkers(tasks, vidx);
+  const { honoured, ignored, superseded } = verifierGapMarkers(tasks, vidx);
   const { browserRows, gaps, personKeys } = personCheckRows(tasks, verifyRows, honoured);
   const blocking = [], waiting = [];
   for (const t of tasks) {
     const bucket = countBucket(t);
     if (OPEN_BUCKETS.has(bucket)) (waitsOnlyForPerson(t, bucket, personKeys) ? waiting : blocking).push(t);
   }
-  return { browserRows, gaps, personKeys, ignoredMarkers: ignored, blockingTasks: taskCounts(blocking), browserTasks: taskCounts(waiting) };
+  return { browserRows, gaps, personKeys, ignoredMarkers: ignored, supersededMarkers: superseded,
+    blockingTasks: taskCounts(blocking), browserTasks: taskCounts(waiting) };
 }
 // The unconfirmed verify rows a person checks: design-pass rows still waiting for their record or verdict, and rows
 // carrying an honoured verifier gap.
@@ -1141,18 +1151,22 @@ const NO_EQUIVALENT = { test: (s) => NO_FREEDOM_EQUIVALENT.test(s) || FREEDOM_HA
 const ROW_REF = /\brow\s(\d+)\b/i;
 // An existence check reports a lookup of a page or a schema, and only that claim is exempt. The claim is the first
 // sentence after the label (`Existence check …:`): it opens with the lookup tool (any `get-` / `list-` / `find-`
-// tool), says what the lookup found, and names nothing but the lookup's targets — "`list-pages` package `Work` found no
-// Freedom counterpart". Every plain lowercase word in it is lookup vocabulary; names (backticked, Capitalized, in
-// parentheses) are the targets. A feature named in it ("`get-page` confirmed the Classic print button has no Freedom
-// counterpart") makes it no existence claim. Each name must be a page or a schema itself, or what the lookup was given:
-// the tool, a package or the parent schema (`package <Name>`, `parent <Name>`), the tool's argument (a page tool's a page or a pattern), a name ending in
-// `Page`, `Section` or `Schema`, or one followed by the word page, schema, section, entity or object. A control or any
-// other part of a page (`PrintButton`) is a feature, backticked or not. The sentences after the claim are read as
-// notes of their own.
+// tool), says what the lookup found, and names the page or schema it looked up and nothing else — "`list-pages`
+// package `Work` found no Freedom counterpart of `OrderPage`". Every plain lowercase word in it, inside parentheses
+// too, is lookup vocabulary; names (backticked or Capitalized) are the targets. A feature named in it ("`get-page`
+// confirmed the Classic print button has no Freedom counterpart", "… for (print button)") makes it no existence claim.
+// Each name is the subject of the lookup — the tool's argument (a page tool's a page or a pattern), a name ending in
+// `Page`, `Section` or `Schema`, or one followed by the word page, schema, section, entity or object — or what the
+// lookup ran with: the tool, a package (`package <Name>`), the parent schema (`parent <Name>`), `Classic` or `Freedom`.
+// The subjects are ONE target: at least one, and every one that is not a pattern is the same name, so a lookup that
+// names no page or schema, or reaches a conclusion about a second identifier (`OrderPage` … for `PrintPage`), is no
+// existence claim. A control or any other
+// part of a page (`PrintButton`) is a feature, backticked or not. The sentences after the claim are read as notes of
+// their own.
 const EXISTENCE_PREFIX = /^existence check\b[^:]*:\s*/i;
 const LEADING_LOOKUP = /^`?(?:get|list|find)-[a-z]+(?:-[a-z]+)*`?\s/;
 const LOOKUP_RESULT = /\b(?:found|returned|listed|lists|shows|showed)\b/;
-const LOOKUP_NAMES = [/`[^`]*`/g, /\([^()]*\)/g, /\b(?:get|list|find)-[a-z-]+/g, /\b[A-Z][\w*-]*/g, /[\d*]+/g];
+const LOOKUP_NAMES = [/`[^`]*`/g, /[()]/g, /\b(?:get|list|find)-[a-z-]+/g, /\b[A-Z][\w*-]*/g, /[\d*]+/g];
 const withoutNames = (s) => LOOKUP_NAMES.reduce((t, re) => t.replace(re, " "), s);
 const LOOKUP_WORDS = new Set(["the", "a", "an", "and", "or", "of", "in", "for", "by", "on", "with", "no", "not", "any", "only",
   "found", "returned", "listed", "lists", "shows", "showed", "counterpart", "counterparts", "equivalent", "equivalents", "page",
@@ -1165,18 +1179,25 @@ const CLAIM_NAME = /`([^`]*)`|\b([A-Z][\w*-]*)/g;
 const LOOKUP_TOOL = /^(?:get|list|find)-[a-z]+(?:-[a-z]+)*$/;
 const PAGE_OR_SCHEMA_NAME = /(?:Page|Section|Schema)$/;
 const NAMES_A_TARGET = /^\s+(?:page|pages|schema|schemas|section|sections|entity|object)\b/i;
-const AFTER_PACKAGE = /\b(?:packages?|parent)\s+$/i;
+const AFTER_PACKAGE = /\bpackages?\s+$/i;
+const AFTER_PARENT = /\bparent\s+$/i;
 const AFTER_TOOL = /`?((?:get|list|find)-[a-z]+(?:-[a-z]+)*)`?\s+$/;
 const MARK_WORDS = new Set(["classic", "freedom"]);
-// One name of the claim is a lookup target: see the rule above.
-function isLookupTarget(name, before, after) {
-  if (LOOKUP_TOOL.test(name) || MARK_WORDS.has(name.toLowerCase()) || AFTER_PACKAGE.test(before)) return true;
-  if (PAGE_OR_SCHEMA_NAME.test(name) || NAMES_A_TARGET.test(after)) return true;
+const SUBJECT = "subject", CONTEXT = "context";
+// What one name of the claim is to the lookup — its SUBJECT, the CONTEXT it ran in, or null (a feature): see the rule above.
+function lookupRole(name, before, after) {
+  if (LOOKUP_TOOL.test(name) || MARK_WORDS.has(name.toLowerCase()) || AFTER_PACKAGE.test(before) || AFTER_PARENT.test(before)) return CONTEXT;
+  if (PAGE_OR_SCHEMA_NAME.test(name) || NAMES_A_TARGET.test(after)) return SUBJECT;
   const tool = AFTER_TOOL.exec(before)?.[1];
-  return !!tool && (!tool.includes("page") || name.includes("*"));
+  return tool && (!tool.includes("page") || name.includes("*")) ? SUBJECT : null;
 }
-const namesOnlyTargets = (claim) => [...claim.matchAll(CLAIM_NAME)]
-  .every((m) => isLookupTarget(m[1] ?? m[2], claim.slice(0, m.index), claim.slice(m.index + m[0].length)));
+function namesOnlyTargets(claim) {
+  const named = [...claim.matchAll(CLAIM_NAME)].map((m) => ({ name: m[1] ?? m[2],
+    role: lookupRole(m[1] ?? m[2], claim.slice(0, m.index), claim.slice(m.index + m[0].length)) }));
+  const subjects = named.filter((n) => n.role === SUBJECT);
+  const targets = new Set(subjects.map((n) => n.name).filter((name) => !name.includes("*")));
+  return subjects.length > 0 && targets.size <= 1 && named.every((n) => n.role);
+}
 // The text of the entry left after its existence claim, or null when the entry is no existence check.
 function afterExistenceClaim(entry) {
   const body = entryBody(entry);
@@ -1266,7 +1287,10 @@ function openItemsSection({ reasons, work, unexercised, partial, postponedRows, 
     ...work.gaps.map((g) => `- ${pageName(g.v.pageKey)} — ${cell(g.v.deliverable)}: verifier gap — ${cell(g.gap)}. Check on stand: ${cell(g.check)}`),
     ...(partial ? unexercised : []).map((p) => `- ${pageName(p.pageKey)}: never opened in a browser after its last save — see the browser section`),
   ];
-  const nothing = postponedRows.map((p) => `- ${pageName(p.row.pageKey || p.task.pageKey)} — ${cell(p.row.label)}: postponed per ${p.decision || "?"} → ${renderDestination(p.destination)}`);
+  const nothing = [
+    ...postponedRows.map((p) => `- ${pageName(p.row.pageKey || p.task.pageKey)} — ${cell(p.row.label)}: postponed per ${p.decision || "?"} → ${renderDestination(p.destination)}`),
+    ...work.supersededMarkers.map((m) => `- ${esc(m.task.file)} row ${m.n}: \`Verifier gap\` line superseded — a later decision closed the row (${cell(m.row.label)})`),
+  ];
   const groups = [[`### Decide or fix — blocks the run (${decide.length})`, decide],
     [`### Check manually (${check.length})`, check], [`### Nothing to do — carried over (${nothing.length})`, nothing]]
     .filter(([, items]) => items.length);

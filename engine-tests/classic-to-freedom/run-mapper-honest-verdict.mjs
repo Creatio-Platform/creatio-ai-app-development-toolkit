@@ -158,6 +158,11 @@ export function runHonestVerdictChecks({ check, runMigration, CLEAN_SEED, FULL_S
     "- Existence check: `list-pages` package `Work` found no Freedom counterpart of PrintButton.",
     "- Existence check: `list-pages` package `Work` found no Freedom counterpart (`PrintButton`).",
     "- Existence check: `get-page` `PrintButton` found no Freedom counterpart.",
+    "- Existence check: get-page found no Freedom counterpart for (print button).",
+    "- Existence check: `get-page` `OrderPage` found no Freedom counterpart for (print button).",
+    "- Existence check: `list-pages` package `Work` found no Freedom counterpart.",
+    "- Existence check: `get-page` `OrderPage` found no Freedom counterpart for `PrintPage`.",
+    "- Existence check: `get-page` `OrderPage` found no Freedom counterpart of `UsrPrintPage` page.",
   ];
   check("honest verdict (drops, anti-vacuity): a drop of a Classic feature is still flagged — beside an existence check or a metadata clause, when the dropped item is not itself named as metadata or tooling, when the entry names a row, in a no-equivalent claim not about a page or schema, and behind a numbered-list marker",
     () => genuine.every((line) => dropsOf(line).length === 1), () => genuine.map((line) => [line, dropsOf(line)]));
@@ -221,6 +226,14 @@ export function runHonestVerdictChecks({ check, runMigration, CLEAN_SEED, FULL_S
     () => [lookupConfirmsFeature, lookupThenFeature].every((r) => r.verdictColour === "red" && r.reasons.length === 1 && /print button/.test(r.reasons[0])),
     () => ({ confirms: lookupConfirmsFeature.reasons, followedBy: lookupThenFeature.reasons }));
 
+  const pageNamedControl = report({ notes: `${NOTES}- Existence check: \`get-page\` \`OrderPage\` found no Freedom counterpart for \`PrintPage\`.\n` });
+  check("honest verdict: a control whose name ends in `Page`, beside the page the lookup names, is a second identifier — the note is a drop and keeps the run ⛔ NOT COMPLETE",
+    () => pageNamedControl.verdictColour === "red" && pageNamedControl.reasons.length === 1 && /PrintPage/.test(pageNamedControl.reasons[0]),
+    () => pageNamedControl.reasons);
+  const parenthesisedControl = report({ notes: `${NOTES}- Existence check: \`get-page\` \`OrderPage\` found no Freedom counterpart for (print button).\n` });
+  check("honest verdict: a control named in parentheses beside a genuine page lookup is a drop and keeps the run ⛔ NOT COMPLETE",
+    () => parenthesisedControl.verdictColour === "red" && parenthesisedControl.reasons.length === 1 && /print button/.test(parenthesisedControl.reasons[0]),
+    () => parenthesisedControl.reasons);
   const backtickedControl = report({ notes: `${NOTES}- Existence check: \`list-pages\` package \`Work\` found no Freedom counterpart of \`PrintButton\`.
 ` });
   const schemaLookup = report({ notes: `${NOTES}- Existence check: \`find-entity-schema\` \`UsrOrder\` found no Freedom counterpart of the \`UsrOrder\` schema.

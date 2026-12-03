@@ -151,6 +151,47 @@ export function runLaunchedProcessesChecks({ check, runMigration, runMigrate, re
     () => ({ unattributed, sharedReason }));
   check("started processes: both runtime starts clear once each is accounted for — a process from the card, a reason for the section",
     () => both.length === 0, () => both);
+  // Two runtime launch calls on one page are two launch sites, each with its own id (the page and the method that makes
+  // the call), and each is accounted for on its own.
+  const twoSites = [{ from: "page MbContractPage", launch: true, names: [], runtime: ["method mbStartApproval", "method mbStartReview"] }];
+  const siteIssuesOf = (rec) => info({ resolved: true, ...rec }, twoSites).issues.filter((i) => /names at runtime/.test(i));
+  const firstSite = siteIssuesOf({ processes: [{ name: "MbFirstFlow", userTasks: [], startedFrom: "page MbContractPage: method mbStartApproval" }] });
+  const pageOnly = siteIssuesOf({ processes: [{ name: "MbFirstFlow", userTasks: [], startedFrom: "page MbContractPage" }] });
+  const bothSites = siteIssuesOf({ processes: [{ name: "MbFirstFlow", userTasks: [], startedFrom: "page MbContractPage: method mbStartApproval" },
+    { name: "MbSecondFlow", userTasks: [], startedFrom: "page MbContractPage: method mbStartReview" }] });
+  check("started processes: two runtime launches on one page are two sites — recording the first one's process leaves the second a blocker",
+    () => info({ resolved: true }, twoSites).unnamedFrom.join() === "page MbContractPage: method mbStartApproval,page MbContractPage: method mbStartReview"
+      && firstSite.length === 1 && /page MbContractPage: method mbStartReview starts/.test(firstSite[0]) && !/mbStartApproval/.test(firstSite[0]),
+    () => firstSite);
+  check("started processes: a process recorded for the page as a whole accounts for neither of its two runtime launches; one per site clears both",
+    () => pageOnly.length === 1 && /mbStartApproval and page MbContractPage: method mbStartReview/.test(pageOnly[0]) && bothSites.length === 0,
+    () => ({ pageOnly, bothSites }));
+  const TWO_RUNTIME = CONTRACT.replace("mbStartApproval: function() {",
+    'mbStartReview: function() {\n\t\t\t\tProcessModuleUtilities.executeProcess({ sysProcessName: this.get("MbReviewFlowName") });\n\t\t\t},\n\n\t\t\tmbStartApproval: function() {\n\t\t\t\tProcessModuleUtilities.executeProcess({ sysProcessName: this.get("MbApprovalFlowName") });');
+  const twoRun = runMigration({ ...manifest(followed()), schemas: [{ pkg: "MbMigrationBench", body: TWO_RUNTIME }] });
+  check("started processes: the parser gives each runtime launch call on the page its own site, named by the method that makes it",
+    () => TWO_RUNTIME !== CONTRACT && twoRun.launchedProcesses.unnamedFrom.join() === "page MbContractPage: method mbStartReview,page MbContractPage: method mbStartApproval",
+    () => twoRun.launchedProcesses?.unnamedFrom);
+  // The process a call starts is read from its target (`sysProcessName`, `processName`, `schemaName`, or the first
+  // argument): a literal is a known start, anything else a runtime site — a string inside it (`this.get("…Name")`)
+  // names a value, not a process — and a branch that stays unresolved keeps the runtime site beside a literal one.
+  const targetRun = (target) => runMigration({ ...manifest(followed()), schemas: [{ pkg: "MbMigrationBench",
+    body: CONTRACT.replace('sysProcessName: "MbApproveContractProcess"', `sysProcessName: ${target}`) }] });
+  const fromValue = targetRun('this.get("ApprovalProcessName")');
+  const branchy = targetRun('this.isNewMode() ? "MbApproveContractProcess" : this.get("MbOtherFlowName")');
+  check("started processes: `sysProcessName: this.get(\"ApprovalProcessName\")` is a runtime site, not a known start of ApprovalProcessName",
+    () => fromValue.launchedProcesses.unnamedFrom.join() === "page MbContractPage"
+      && !fromValue.launchedProcesses.processes.some((p) => p.name === "ApprovalProcessName"),
+    () => fromValue.launchedProcesses);
+  check("started processes: a target with one literal branch and one runtime branch is a known start of the literal AND a runtime site",
+    () => branchy.launchedProcesses.unnamedFrom.join() === "page MbContractPage"
+      && branchy.launchedProcesses.processes.some((p) => p.name === PROCESS && p.from.includes("page MbContractPage")),
+    () => branchy.launchedProcesses);
+  // A process the code starts by name may also be what a runtime site starts: its `startedFrom` resolves that site.
+  const knownAtRuntime = info({ resolved: true, processes: [{ name: PROCESS, userTasks: [TASK], startedFrom: "page MbContractPage" }] },
+    [{ from: "page MbContractPage", launch: true, names: [PROCESS], runtime: ["method mbStartFromList"] }]);
+  check("started processes: a process both started by name and recorded with `startedFrom` for the page's runtime site resolves that site",
+    () => !knownAtRuntime.issues.some((i) => /names at runtime/.test(i)), () => knownAtRuntime.issues);
   // Each launch call is read on its own: a call whose arguments name the process is a known start, and a call that
   // takes the name from a value is a start named at runtime, even on a page whose other call names its process.
   const BOTH = CONTRACT.replace('ProcessModuleUtilities.executeProcess({',

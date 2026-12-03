@@ -25,10 +25,12 @@ const DECIDE_TEXT = "decide with the user: migrate it with the process-page prof
 //       userTasks?: [{ element, page, ui: "classic" | "freedom", decision?: "migrate" | "keep-classic" }] }] }
 // `userTasks: []` records a process with no user-task page; `boundary` records why its pages are out of this
 // migration's scope. An entry with neither is not followed yet.
-// A start that names its process at runtime is accounted for on its own, by the start it comes from (`page <Name>`,
-// `section`): a process the code does not name, recorded with `startedFrom: "<start>"` (or a list of them), or a reason
-// in `evidence` keyed by that start. A process without `startedFrom`, or a plain-text `evidence`, accounts for a runtime
-// start only when the run has exactly one, so naming one start's process never closes another.
+// A launch site that names its process at runtime is accounted for on its own, by its id: the page it is on
+// (`page <Name>`, `section`), and, when that page has more than one such site, the method that makes the call
+// (`page <Name>: method <method>`). A process the code does not name is recorded with `startedFrom: "<site id>"` (or a
+// list of them), or a reason in `evidence` keyed by the site id. A process without `startedFrom`, or a plain-text
+// `evidence`, accounts for a runtime site only when the run has exactly one, so naming one site's process never
+// closes another.
 function userTaskOf(t) {
   return {
     element: isStr(t.element) ? t.element : null,
@@ -78,12 +80,15 @@ function followIssues(p) {
   return p.userTasks.filter((t) => !t.page || !t.ui)
     .map((t) => `launchedProcesses entry ${JSON.stringify(p.name)}: a user task ${JSON.stringify(t.element || "?")} names no ${t.page ? "`ui` (classic | freedom)" : "page"}`);
 }
-// The runtime starts no recorded process or reason accounts for: each is matched by its own start, and an entry that
-// names no start counts only when there is a single runtime start to match.
+// The runtime starts no recorded process or reason accounts for. Each is matched by its own start: any recorded
+// process whose `startedFrom` names it — one the code also starts by name included — or a reason keyed by it. An entry
+// the code does not start by name and that names no start, or a plain-text reason, counts only when there is a single
+// runtime start to match.
 function openRuntimeStarts(unnamedFrom, recorded, extra) {
   const single = unnamedFrom.length === 1;
   const ev = recorded.evidence;
-  return unnamedFrom.filter((from) => !extra.some((p) => (p.startedFrom.length ? p.startedFrom.includes(from) : single))
+  const unattributed = single && extra.some((p) => !p.startedFrom.length);
+  return unnamedFrom.filter((from) => !unattributed && !recorded.processes.some((p) => p.startedFrom.includes(from))
     && !(ev?.byStart[from] || (ev?.text && single)));
 }
 function issuesOf(launched, unnamedFrom, recorded, extra) {
@@ -95,14 +100,29 @@ function issuesOf(launched, unnamedFrom, recorded, extra) {
   return [...missing, ...unnamed, ...recorded.processes.flatMap(followIssues)];
 }
 
+// The ids of one page's runtime launch sites: the page alone when it has one, else the page and each site; a site
+// named twice (two calls in one method, or one method in two layers) is told apart by its count (`method a, call 2`).
+function runtimeSiteIds({ from, launch, names, runtime }) {
+  if (runtime.length > 1) {
+    const seen = new Map();
+    return runtime.map((site) => {
+      const n = (seen.get(site) || 0) + 1;
+      seen.set(site, n);
+      const label = n > 1 ? `${site}, call ${n}` : site;
+      return `${from}: ${label}`;
+    });
+  }
+  return launch && (!names.length || runtime.length) ? [from] : [];
+}
 // The started processes, their user-task pages and the plan's open questions — or null when the code starts none.
 // `sources`: `[{ from, launch, names, runtime }]`, one per page the run covers (the page, its section, its folded
-// sub-pages); `runtime` counts the launch calls that name no process. A page starts a process named at runtime when one
-// of its calls does, or when it launches and names none: a named start on the same page never hides it.
+// sub-pages); `runtime` lists the page's launch calls that name no process, one site each (`method <name>`). A page
+// starts a process named at runtime when one of its calls does, or when it launches and names none: a named start on
+// the same page never hides it, and each runtime site is its own open item.
 export function launchedProcessesInfo({ sources, manifest }) {
-  const facts = sources.map((s) => ({ from: s.from, launch: !!s.launch, names: s.names || [], runtime: s.runtime || 0 }));
+  const facts = sources.map((s) => ({ from: s.from, launch: !!s.launch, names: s.names || [], runtime: Array.isArray(s.runtime) ? s.runtime : [] }));
   const launched = launchedOf(facts);
-  const unnamedFrom = facts.filter((s) => s.launch && (!s.names.length || s.runtime > 0)).map((s) => s.from);
+  const unnamedFrom = facts.flatMap(runtimeSiteIds);
   if (!launched.size && !unnamedFrom.length) return null;
   const recorded = recordedProcessesOf(manifest);
   const byName = new Map(recorded.processes.map((p) => [p.name, p]));

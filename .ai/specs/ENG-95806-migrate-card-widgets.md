@@ -1,7 +1,5 @@
 # ENG-95806 — CAADT: migrate card widgets
 
-> Jira: https://creatio.atlassian.net/browse/ENG-95806 · Parent: ENG-96392 "(RFMT) Pages" · Component: pixel ninjas
-
 ## Summary
 
 Classic Creatio record pages can embed small "card widgets" — record-scoped indicators (e.g. three KPI charts on a Campaign page) stored in `SysWidgetDashboard`. When the `classic-to-freedom-migration` skill converts such a page to Freedom UI, it currently cannot convert these widgets: it just tells the operator "propose the closest component and confirm." This task turns that vague hand-off into a mechanical step. The migration engine recognizes each card widget and carries the exact coordinates needed to convert it (`recordId` + `widgetKey`), and the skill obtains a ready Freedom element from the migrator's `ConvertCardWidgetsProcess` and places it — instead of anyone hand-building a chart. The result: card widgets migrate deterministically, grouped efficiently by record, with failures staying visibly blocked rather than silently substituted.
@@ -84,8 +82,6 @@ Update `fixtures/supportunitemployee/SupportService.js` (add a `recordId` so its
 
 ## References
 
-- Jira issue: https://creatio.atlassian.net/browse/ENG-95806
-- Parent: ENG-96392 "(RFMT) Pages"
 - Code: `skills/classic-to-freedom-migration/engine/{engine.mjs:674, mapper.mjs:1385/1019/1344/39, designspec.mjs}`, `SKILL.md` step 7, `references/classic-to-freedom-mapping.md`, `engine-tests/classic-to-freedom/`
 - Env: clio `TestEnv`
 

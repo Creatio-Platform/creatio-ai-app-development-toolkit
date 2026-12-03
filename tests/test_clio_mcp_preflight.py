@@ -308,10 +308,10 @@ class ClioMcpPreflightBehaviorTests(unittest.TestCase):
         # RC-4: inline URL credentials in a clio error string must be
         # redacted before `detail` reaches console/JSON/CI logs.
         scrubbed = pf._truncate_detail(
-            "cannot reach https://admin:s3cr3t@ts1-core-dev04:88/0/ServiceModel — timeout")
+            "cannot reach https://admin:s3cr3t@dev-host.example.test:88/0/ServiceModel — timeout")
         self.assertNotIn("s3cr3t", scrubbed)
         self.assertIn("***:***@", scrubbed)
-        self.assertIn("ts1-core-dev04", scrubbed)  # host preserved; only credentials redacted
+        self.assertIn("dev-host.example.test", scrubbed)  # host preserved; only credentials redacted
 
     def test_truncate_detail_scrubs_connection_string_and_token_secrets(self):
         # R2-2: redaction must also cover connection-string secrets, auth tokens,
@@ -351,7 +351,7 @@ class ClioMcpPreflightBehaviorTests(unittest.TestCase):
         # redaction must hold at the PUBLIC classify() boundary, not only the private
         # helper — a refactor that bypasses _truncate_detail on one branch would leak
         # a credential into result.detail.
-        leaky = RuntimeError("cannot reach https://admin:s3cr3t@ts1-core-dev04/api; Password=hunter2")
+        leaky = RuntimeError("cannot reach https://admin:s3cr3t@dev-host.example.test/api; Password=hunter2")
         resolver_result = pf.classify(resolver=lambda: (_ for _ in ()).throw(leaky),
                                       prober=lambda t: {"success": True})
         self.assertNotIn("s3cr3t", resolver_result.detail)

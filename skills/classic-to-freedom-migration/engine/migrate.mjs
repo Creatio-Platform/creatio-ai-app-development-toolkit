@@ -2289,7 +2289,7 @@ function analyzeSectionChain(sectionSchemas, resolvedListColumns = null, listCol
     sectionView,
     processLaunch: sectionSchemas.some((l) => l.processLaunch),
     processNames: [...new Set(sectionSchemas.flatMap((l) => l.processLaunch?.names || []))],
-    processRuntimeLaunches: sectionSchemas.reduce((n, l) => n + (l.processLaunch?.runtime || 0), 0),
+    processRuntimeLaunches: sectionSchemas.flatMap((l) => l.processLaunch?.runtime || []),
   };
 }
 
@@ -3597,7 +3597,7 @@ const processPageBlockersOf = (profile) => profile?.issues || [];
 // root run sees the whole tree.
 function processStartsOf(schemas, eff, folded) {
   const own = { from: `page ${schemas.at(-1)?.moduleName || "?"}`, launch: !!eff.processLaunch, names: eff.processNames,
-    runtime: eff.processRuntimeLaunches || 0 };
+    runtime: eff.processRuntimeLaunches || [] };
   return [own, ...folded.flatMap((f) => f.processStarts || [])];
 }
 // The processes the run's pages and its section start (launched-processes.mjs): the root run follows them for the
@@ -3605,7 +3605,7 @@ function processStartsOf(schemas, eff, folded) {
 function launchedProcessesOfRun(manifest, opts, processStarts, section) {
   if (isNestedFold(opts)) return null;
   const sectionStart = { from: "section", launch: !!section?.processLaunch, names: section?.processNames,
-    runtime: section?.processRuntimeLaunches || 0 };
+    runtime: section?.processRuntimeLaunches || [] };
   return launchedProcessesInfo({ sources: [...processStarts, sectionStart], manifest });
 }
 // A process page is opened by its process step: it has no section, so no add-record mini page is folded for it.

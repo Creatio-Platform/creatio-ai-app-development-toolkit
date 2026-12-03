@@ -187,10 +187,11 @@ data binding, a schema or add-on written outside the plan's pages — is a
 `binding` line names `(new|existing, <package>)` right after its name); the builders write theirs as the
 `Stand change (row N):` marker of their notes. The result lists every one under **Stand and configuration changes**,
 and a `schema`, `section` or `binding` line not marked `(new, …)` right after its name is read as existing: unless its
-closing `D<N>` is the user's own answer approving that write — `` - Approves: `write:<kind>:<Name>@<Package>:<operation>` ``
-(`write:schema:UsrJsConstants@UsrWork:add`, the operation `add`, `change`, `replace` or `remove`, which the line's change
-opens with: `added …`); an answer about something else, the same name in another package, another operation, or a
-refusal, approves nothing — it is a blocking verdict reason. The result also lists every read-only
+closing `D<N>` is the user's own answer approving that write, one address per member it writes —
+`` - Approves: `write:<kind>:<Name>@<Package>:<operation>:<Member>` `` (`write:schema:UsrJsConstants@UsrWork:add:OrderStatus.Signed`,
+the operation `add`, `change`, `replace` or `remove`, which the line's change opens with, and the members it names after
+it: `added OrderStatus.Signed`); an answer about something else, the same name in another package, another operation,
+another member, or a refusal, approves nothing — it is a blocking verdict reason. The result also lists every read-only
 binding a Freedom Designer edit would replace (*Manual checks after a Designer edit*) and gives a recipe for every
 process step the run did not re-point (*Process steps to re-point by hand*).
 
@@ -768,7 +769,8 @@ a decision, no boundary was asserted without one, and every machine-checked plan
 Each reason short of that is BLOCKING or NON-BLOCKING. Non-blocking means a person's check is all that
 is left: a design-pass row (`quality:ran` / `quality:judged`) waiting for a browser check, a ⚠ row the
 build agent marked `Verifier gap (row N)` next to its `Check on stand (row N)` line, and a task open only
-for those rows. Everything else blocks: a ❌ MISSING item, a plan item recorded NOT BUILT (needs a
+for those rows. A `Verifier gap` line on a row a decision later closed (`wont-do`, `postponed`,
+`not-applicable`) is superseded: it blocks nothing and is listed under *Nothing to do*. Everything else blocks: a ❌ MISSING item, a plan item recorded NOT BUILT (needs a
 decision or blocked), a gate, a task with any other open row. One blocking reason reads
 `⛔ NOT COMPLETE` and exits 2. With none, any non-blocking reason reads `◐ PARTIAL — <confirmed>/<total>
 confirmed · <what is left, counted>` and **exits 0**: nothing is left for the machine, and an **Open

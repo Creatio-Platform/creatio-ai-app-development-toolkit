@@ -254,9 +254,10 @@ wait for the user to ask for a UI review.
      other schema or add-on you write — gets
      `Stand change (row N): <kind>: <what> — D<N>` (`no decision` when no answer covers it), with the kinds
      your task file lists. A schema, section record or binding this run did not create (a module the customer's
-     own pages import) is written only on the user's answer approving that write — its name, package and
-     operation (`` - Approves: `write:schema:<Name>@<Package>:add` `` in decisions.md, the operation `add`, `change`,
-     `replace` or `remove`, and the line's change opening with that verb: `added …`, `replaced …`) — an id missing from a shared constants module goes into the page's own module or becomes a
+     own pages import) is written only on the user's answer approving that write — its name, package, operation
+     and each member it writes (`` - Approves: `write:schema:<Name>@<Package>:add:<Member>` `` in decisions.md, one address
+     per member, the operation `add`, `change`, `replace` or `remove`, and the line's change opening with that verb
+     and naming each member: `added OrderStatus.Signed`, `replaced formatDate`) — an id missing from a shared constants module goes into the page's own module or becomes a
      question; an `existing` line citing no such answer makes the result read ⛔. Between edits the evidence is the
      saved schema read back with `get-page`, which also answers while a tab is frozen; any other
      question between saves is answered by that `get-page` read-back, never by opening the page.
