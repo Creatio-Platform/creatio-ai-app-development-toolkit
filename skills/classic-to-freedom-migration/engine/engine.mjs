@@ -126,9 +126,14 @@ const NAME_VALUE = /^[A-Za-z_$][\w$.]*$/;
 function nodeValues(node) {
   if (node.type === "ConditionalExpression") return [...nodeValues(node.consequent), ...nodeValues(node.alternate)];
   if (node.type === "LogicalExpression" && node.operator !== "&&") return [...nodeValues(node.left), ...nodeValues(node.right)];
-  const text = node.type === "Literal" ? node.value
-    : node.type === "TemplateLiteral" && node.expressions.length === 0 ? node.quasis[0].value.cooked : null;
-  return [typeof text === "string" && NAME_VALUE.test(text) ? text : null];
+  return [stringValue(node)];
+}
+// The process name a node spells out: a string literal, or a template without substitutions; null otherwise.
+function stringValue(node) {
+  let text = null;
+  if (node.type === "Literal") text = node.value;
+  else if (node.type === "TemplateLiteral" && node.expressions.length === 0) text = node.quasis[0].value.cooked;
+  return typeof text === "string" && NAME_VALUE.test(text) ? text : null;
 }
 // The values a launch target expression can take, read from its JavaScript AST; one runtime value when it does not
 // parse on its own.

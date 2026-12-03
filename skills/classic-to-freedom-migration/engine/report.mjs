@@ -1181,7 +1181,7 @@ function lookupRole(name, before, after) {
   return tool && (!tool.includes("page") || name.includes("*")) ? SUBJECT : null;
 }
 // A lookup pattern (`Order*`, `*Order*`) as a whole-name matcher; Creatio schema names compare case-insensitively.
-const patternMatcher = (pattern) => new RegExp(`^${pattern.split("*").map((part) => part.replaceAll(/[.+?^${}()|[\]\\-]/g, "\\$&")).join(".*")}$`, "i");
+const patternMatcher = (pattern) => new RegExp(`^${pattern.split("*").map((part) => part.replaceAll(/[.+?^${}()|[\]\\-]/g, String.raw`\$&`)).join(".*")}$`, "i");
 function namesOnlyTargets(claim) {
   const named = [...claim.matchAll(CLAIM_NAME)].map((m) => ({ name: m[1] ?? m[2],
     role: lookupRole(m[1] ?? m[2], claim.slice(0, m.index), claim.slice(m.index + m[0].length)) }));
