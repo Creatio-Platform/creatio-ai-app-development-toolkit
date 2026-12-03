@@ -6927,6 +6927,10 @@ console.log("\n===== a decisions record that exists but cannot be read is report
     () => thrown(() => readDecisions(own)).includes(planPath) && thrown(() => readDecisionTexts(own)).includes(planPath),
     () => [thrown(() => readDecisions(own)), thrown(() => readDecisionTexts(own))]);
   fs.rmSync(planPath, { recursive: true, force: true });
+  fs.writeFileSync(decisionsPath, Buffer.from([0x23, 0x23, 0x20, 0x44, 0x31, 0x20, 0xff, 0xfe, 0x0a]));
+  check("readDecisions / readDecisionLog: a decisions.md holding bytes that are not valid UTF-8 is thrown with its path, never read as a log with no entries",
+    () => thrown(() => readDecisions(own)).includes(decisionsPath) && thrown(() => readDecisionLog(own)).includes(decisionsPath),
+    () => [thrown(() => readDecisions(own)), thrown(() => readDecisionLog(own))]);
   fs.rmSync(decisionsPath);
   fs.mkdirSync(path.join(parent, "earlier"));
   check("readEarlierRuns: a sibling folder with no decisions.md and no built.json decided nothing",

@@ -1349,6 +1349,9 @@ export function renderFinalReport({ result, verifyRes, set, dir, built = null, r
   const standChanges = readStandChanges(tasks, answerRead.text,
     (slot) => decisionRefs(slot, decisions).resolved.map((d) => ({ ...d, user: userIds.has(d.ref), approves: writes.get(d.ref) })));
   reasons.push(...standChangeReasons(standChanges));
+  // A decision record that cannot be read blocks the verdict: rows the report cannot match to their decisions are
+  // not confirmed.
+  reasons.push(...decisionsUnread);
   const objectWide = objectWideItems(verifyRes, tasks, decisions, decisionRecords, standChanges, (key) => built?.pages?.[key]?.schemaName || null);
   const objectWideOpen = objectWide.filter((it) => it.open).length;
   if (objectWideOpen) reasons.push(`${plural(objectWideOpen, "object-wide change")} without a recorded decision — see Object-wide changes`);

@@ -453,6 +453,22 @@ console.log("\n===== E12, E13a: the report title and the progress counters =====
     () => warnings);
   fs.rmSync(planPath, { recursive: true, force: true });
   fs.rmSync(decisionsPath);
+  // With otherwise passing evidence the verdict is COMPLETE; an unreadable record turns it, naming the file.
+  const passing = { markdown: "", missing: 0, unverified: 0, complete: true, pages: {}, rows: [] };
+  const verdictOf = () => renderFinalReport({ result: RUN, verifyRes: passing, set: { tasks: [], planVersion: RUN.planVersion }, dir });
+  const control = verdictOf();
+  check("control: with no decision record and passing evidence the final report is COMPLETE",
+    () => control.complete === true, () => ({ complete: control.complete, reasons: control.reasons }));
+  for (const file of ["decisions.md", "plan.md"]) {
+    const target = path.join(base, file);
+    fs.mkdirSync(target);
+    const blocked = verdictOf();
+    check(`an unreadable ${file} with otherwise passing evidence: the report is NOT complete, a blocking reason names the file, and the verdict is not the COMPLETE one`,
+      () => blocked.complete === false && blocked.reasons.some((r) => r.includes(target))
+        && blocked.verdictColour !== control.verdictColour,
+      () => ({ complete: blocked.complete, reasons: blocked.reasons, head: blocked.markdown.slice(0, 400) }));
+    fs.rmSync(target, { recursive: true, force: true });
+  }
   const repair = { id: "r1", order: Number.MAX_SAFE_INTEGER - 1, step: 3, status: "in-progress", group: "Repair round 1 — other",
     pageKey: "main", weight: 1, rows: [] };
   const built = (id, order) => ({ id, order, step: order, status: "done", group: "Page build", pageKey: "main", weight: 1, rows: [] });
