@@ -1,10 +1,49 @@
 # Code owners for the Creatio AI App Development Toolkit.
 #
-# When the branch ruleset on `main` requires code-owner review, every pull
-# request needs an approval from a member of the team below. The team has
-# write/admin access, so its members are valid reviewers.
+# When the branch ruleset requires code-owner review, every pull request needs an approval from an
+# owner of each file it touches. GitHub ignores the pull request author's own approval, so an author
+# who is the only member of an owner group cannot approve their own change.
 #
 # Order matters: the last matching pattern takes precedence.
 
 # Default owners for everything in the repository.
 *       @Creatio-Platform/toolkit-contributors
+
+# --- Security-sensitive paths -------------------------------------------------------------------
+# Everything below is delivered to developer machines and steers what a coding agent reads, runs or
+# sends over the network: skill and rule text, hooks, MCP server definitions, the installer, the
+# release manifests and the workflows that build and publish them. A change here needs a security
+# review (checklist in CONTRIBUTING.md) from the security reviewers named below.
+#
+# Security reviewers: @Alexandr-Kravchuk and @tetiana-moshon. Either one can approve; the pull request
+# author cannot approve their own change, so the other one reviews it. Both need write access.
+/skills/                    @Alexandr-Kravchuk @tetiana-moshon
+/hooks/                     @Alexandr-Kravchuk @tetiana-moshon
+/installer/                 @Alexandr-Kravchuk @tetiana-moshon
+/modules/                   @Alexandr-Kravchuk @tetiana-moshon
+/runtime/                   @Alexandr-Kravchuk @tetiana-moshon
+/rules/                     @Alexandr-Kravchuk @tetiana-moshon
+/context/                   @Alexandr-Kravchuk @tetiana-moshon
+/runbooks/                  @Alexandr-Kravchuk @tetiana-moshon
+/scripts/                   @Alexandr-Kravchuk @tetiana-moshon
+/.github/workflows/         @Alexandr-Kravchuk @tetiana-moshon
+/.github/plugin/            @Alexandr-Kravchuk @tetiana-moshon
+/.github/dependabot.yml     @Alexandr-Kravchuk @tetiana-moshon
+/.github/CODEOWNERS         @Alexandr-Kravchuk @tetiana-moshon
+/.mcp.json                  @Alexandr-Kravchuk @tetiana-moshon
+/.release-manifest.json     @Alexandr-Kravchuk @tetiana-moshon
+/.version-bump.json         @Alexandr-Kravchuk @tetiana-moshon
+/.agents/                   @Alexandr-Kravchuk @tetiana-moshon
+/.claude/                   @Alexandr-Kravchuk @tetiana-moshon
+/.claude-plugin/            @Alexandr-Kravchuk @tetiana-moshon
+/.codex-plugin/             @Alexandr-Kravchuk @tetiana-moshon
+/.cursor-plugin/            @Alexandr-Kravchuk @tetiana-moshon
+/AGENTS.md                  @Alexandr-Kravchuk @tetiana-moshon
+/CLAUDE.md                  @Alexandr-Kravchuk @tetiana-moshon
+/SECURITY.md                @Alexandr-Kravchuk @tetiana-moshon
+
+# --- Dependency lock files ----------------------------------------------------------------------
+# Dev-only tooling that is never shipped (see .release-manifest.json), so the default owners review
+# it and dependency-bot pull requests do not wait for the security group.
+/package.json               @Creatio-Platform/toolkit-contributors
+/package-lock.json          @Creatio-Platform/toolkit-contributors
