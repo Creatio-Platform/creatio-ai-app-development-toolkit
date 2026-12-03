@@ -767,7 +767,8 @@ a decision, no boundary was asserted without one, and every machine-checked plan
 Each reason short of that is BLOCKING or NON-BLOCKING. Non-blocking means a person's check is all that
 is left: a design-pass row (`quality:ran` / `quality:judged`) waiting for a browser check, a ⚠ row the
 build agent marked `Verifier gap (row N)` next to its `Check on stand (row N)` line, and a task open only
-for those rows. Everything else blocks: a ❌ MISSING item, a plan item recorded NOT BUILT (needs a
+for those rows. A `Verifier gap` line on a row a decision later closed (`wont-do`, `postponed`,
+`not-applicable`) is superseded: it blocks nothing and is listed under *Nothing to do*. Everything else blocks: a ❌ MISSING item, a plan item recorded NOT BUILT (needs a
 decision or blocked), a gate, a task with any other open row. One blocking reason reads
 `⛔ NOT COMPLETE` and exits 2. With none, any non-blocking reason reads `◐ PARTIAL — <confirmed>/<total>
 confirmed · <what is left, counted>` and **exits 0**: nothing is left for the machine, and an **Open

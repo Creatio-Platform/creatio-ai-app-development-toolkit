@@ -111,6 +111,22 @@ export function runPartialVerdictChecks({ check, tmp, RUN }) {
     () => noCheck.verdictColour === "red" && noCheck.reasons.some((r) => /1 machine row not confirmed/.test(r))
       && noCheck.reasons.some((r) => /row 3: no `Check on stand \(row N\)` line/.test(r)),
     () => noCheck.reasons);
+  // A repair round marks a row as a verifier gap, and a later round closes the same row by a decision (wont-do): the
+  // decision supersedes the line, which is named as superseded and blocks nothing. A marker on a ❌ MISSING row with no
+  // decision still blocks (above).
+  const repairRound = (id, rows, notes = "") => ({ id, file: `${id}.md`, group: "Repair", pageKey: "main", status: "done",
+    origin: "repair", dispatched: "yes", agentNonce: `tok-${id}`, notes, rows });
+  const wontDo = (label) => ({ label, outcomeKind: "wont-do", outcome: "wont-do — the user declined the localized captions, per decision (D22)",
+    outcomeReason: "the user declined the localized captions, per decision (D22)" });
+  const decidedLater = report(tasksOf({ notes: GAP_NOTES.split("\n").filter((l) => !/\(row 2\)/.test(l)).join("\n"), extra: [
+    repairRound("repair-r1", [built(CAPTIONS)], ["- Verifier gap (row 1): the captions are localized, the engine matches ASCII only",
+      "- Check on stand (row 1): open the page in Ukrainian → every caption is translated"].join("\n")),
+    repairRound("repair-r2", [wontDo(CAPTIONS)])] }),
+  { rows: verifyOf().rows.map((r) => (r.deliverable === CAPTIONS ? { ...r, kind: "na", outcome: "na", status: "⊘ wont-do" } : r)) });
+  check("◐ (AC-3): a `Verifier gap` line on a row a later decision closed (wont-do) is superseded — no blocking reason, the run stays ◐ PARTIAL, and the line is named as superseded",
+    () => decidedLater.verdictColour === "partial" && !decidedLater.reasons.some((r) => /not honoured/.test(r))
+      && /repair-r1\.md row 1: `Verifier gap` line superseded — a later decision closed the row/.test(decidedLater.markdown),
+    () => ({ colour: decidedLater.verdictColour, reasons: decidedLater.reasons, nonBlocking: decidedLater.nonBlocking }));
   // A `Verifier gap` line stays in the ledger after a repair round makes its row verify: a row the machine confirms
   // needs no person's check, so its line is satisfied — neither honoured as a gap nor named as a line not honoured.
   const captionsOk = { rows: verifyOf().rows.map((r) => (r.deliverable === CAPTIONS ? { ...r, outcome: "ok", status: STATUS_OF.ok } : r)) };

@@ -572,24 +572,33 @@ function gapLineVerdict(v, hasCheck) {
   return null;
 }
 
-// Sorts one task's `Verifier gap` lines into `honoured` (by verify key, the first line wins) and `ignored`.
-function sortTaskGapLines(t, vidx, honoured, ignored) {
+// The rows a decision closed, by verify key: any task's row recorded `wont-do`, `postponed` or `not-applicable` (through
+// `--decide`, a later repair round, or a `deliverableStatus` the plan applied). A person decided the row, so nobody
+// checks it on the stand any more.
+const DECIDED_OUTCOMES = new Set([O_WONT_DO, O_POSTPONED, O_NOT_APPLICABLE]);
+const decidedRowKeys = (tasks) => new Set(tasks.flatMap((t) => (t.rows || [])
+  .filter((r) => DECIDED_OUTCOMES.has(r.outcomeKind)).map((r) => taskRowKey(t, r))));
+
+// Sorts one task's `Verifier gap` lines into `honoured` (by verify key, the first line wins), `superseded` (its row was
+// closed by a decision, so the line asks for a check nobody owes) and `ignored`.
+function sortTaskGapLines(t, vidx, decided, out) {
   for (const { n, row, gap, check } of verifierGapLines(t)) {
     const key = row && taskRowKey(t, row);
     const why = row ? gapLineVerdict(vidx.byKey.get(key), check !== undefined) : "no such row";
     if (why === "satisfied") continue;
-    if (why) ignored.push({ task: t, n, why });
-    else if (!honoured.has(key)) honoured.set(key, { gap, check });
+    if (row && decided.has(key)) out.superseded.push({ task: t, n, row });
+    else if (why) out.ignored.push({ task: t, n, why });
+    else if (!out.honoured.has(key)) out.honoured.set(key, { gap, check });
   }
 }
 
 function verifierGapMarkers(tasks, vidx) {
-  const honoured = new Map();
-  const ignored = [];
+  const out = { honoured: new Map(), ignored: [], superseded: [] };
+  const decided = decidedRowKeys(tasks);
   for (const t of tasks) {
-    sortTaskGapLines(t, vidx, honoured, ignored);
+    sortTaskGapLines(t, vidx, decided, out);
   }
-  return { honoured, ignored };
+  return out;
 }
 
 // Splits what is open into what blocks the run and what is a person's check: unconfirmed rows that are design-pass
@@ -597,14 +606,15 @@ function verifierGapMarkers(tasks, vidx) {
 // blocking. `personKeys` is the set of unconfirmed verify rows that are a person's check; `rowCounts` counts them
 // apart from the unconfirmed rows that block.
 function openWork(tasks, verifyRows, vidx) {
-  const { honoured, ignored } = verifierGapMarkers(tasks, vidx);
+  const { honoured, ignored, superseded } = verifierGapMarkers(tasks, vidx);
   const { browserRows, gaps, personKeys } = personCheckRows(tasks, verifyRows, honoured);
   const blocking = [], waiting = [];
   for (const t of tasks) {
     const bucket = countBucket(t);
     if (OPEN_BUCKETS.has(bucket)) (waitsOnlyForPerson(t, bucket, personKeys) ? waiting : blocking).push(t);
   }
-  return { browserRows, gaps, personKeys, ignoredMarkers: ignored, blockingTasks: taskCounts(blocking), browserTasks: taskCounts(waiting) };
+  return { browserRows, gaps, personKeys, ignoredMarkers: ignored, supersededMarkers: superseded,
+    blockingTasks: taskCounts(blocking), browserTasks: taskCounts(waiting) };
 }
 // The unconfirmed verify rows a person checks: design-pass rows still waiting for their record or verdict, and rows
 // carrying an honoured verifier gap.
@@ -1261,7 +1271,10 @@ function openItemsSection({ reasons, work, unexercised, partial, postponedRows, 
     ...work.gaps.map((g) => `- ${pageName(g.v.pageKey)} — ${cell(g.v.deliverable)}: verifier gap — ${cell(g.gap)}. Check on stand: ${cell(g.check)}`),
     ...(partial ? unexercised : []).map((p) => `- ${pageName(p.pageKey)}: never opened in a browser after its last save — see the browser section`),
   ];
-  const nothing = postponedRows.map((p) => `- ${pageName(p.row.pageKey || p.task.pageKey)} — ${cell(p.row.label)}: postponed per ${p.decision || "?"} → ${renderDestination(p.destination)}`);
+  const nothing = [
+    ...postponedRows.map((p) => `- ${pageName(p.row.pageKey || p.task.pageKey)} — ${cell(p.row.label)}: postponed per ${p.decision || "?"} → ${renderDestination(p.destination)}`),
+    ...work.supersededMarkers.map((m) => `- ${esc(m.task.file)} row ${m.n}: \`Verifier gap\` line superseded — a later decision closed the row (${cell(m.row.label)})`),
+  ];
   const groups = [[`### Decide or fix — blocks the run (${decide.length})`, decide],
     [`### Check manually (${check.length})`, check], [`### Nothing to do — carried over (${nothing.length})`, nothing]]
     .filter(([, items]) => items.length);
