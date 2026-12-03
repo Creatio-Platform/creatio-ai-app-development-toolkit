@@ -140,8 +140,9 @@ export function launchedProcessesPlanLines(info, esc) {
   if (!info) return [];
   const started = info.processes.filter((p) => p.from.length)
     .map((p) => `${code(esc(p.name))} (from the ${p.from.map(esc).join(" and ")})`).join(", ");
-  const reasons = info.evidence ? [info.evidence.text, ...Object.entries(info.evidence.byStart).map(([from, why]) => `${from}: ${why}`)] : [];
-  const evidenceNote = reasons.some(Boolean) ? ` (${reasons.filter(Boolean).map(esc).join("; ")})` : "";
+  const reasons = info.evidence ? [info.evidence.text, ...Object.entries(info.evidence.byStart).map(([from, why]) => `${from}: ${why}`)]
+    .filter(Boolean) : [];
+  const evidenceNote = reasons.length ? ` (${esc(reasons.join("; "))})` : "";
   const runtime = info.unnamedFrom.length ? `The ${info.unnamedFrom.map(esc).join(" and ")} also starts a process it names at runtime${evidenceNote}. ` : "";
   return ["### Processes this page starts",
     `The page code starts ${started || "a business process"}. ${runtime}A process's user-task pages are not in this page's chain: each Classic one is a decision — migrate it with the process-page profile, or keep it Classic.`,
