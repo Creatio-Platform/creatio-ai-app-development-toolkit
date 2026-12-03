@@ -24,12 +24,12 @@ const DECISIONS = [
   userAnswer("D50", "Grouped products view postponed to the user"),
   userAnswer("D31", "Compile the package for the numbering listener"),
   "## D60 — Add the missing ids to the shared constants module\n- Kind: answer\n- Decided by: orchestrator\n- Asked: q\n",
-  `${userAnswer("D61", "Add the order statuses to the shared constants module")}- Approves: \`write:schema:UsrJsConstants@UsrWork:add\`\n`,
+  `${userAnswer("D61", "Add the order statuses to the shared constants module")}- Approves: \`write:schema:UsrJsConstants@UsrWork:add:OrderStatus.Signed\`\n`,
   userAnswer("D62", "Do not edit the shared constants module UsrJsConstants").replace('"yes"', '"no, leave UsrJsConstants alone"'),
-  `${userAnswer("D63", "Add the ids to the other constants module")}- Approves: \`write:schema:UsrOtherConstants@UsrWork:add\`,`
-    + " `write:section:UsrJsConstants@UsrWork:add`\n",
+  `${userAnswer("D63", "Add the ids to the other constants module")}- Approves: \`write:schema:UsrOtherConstants@UsrWork:add:OrderStatus.Signed\`,`
+    + " `write:section:UsrJsConstants@UsrWork:add:OrderStatus.Signed`\n",
   `${userAnswer("D64", "Add a status constant to UsrJsConstants")}- Approves: \`write:schema:UsrJsConstants\`\n`,
-  `${userAnswer("D65", "Add a status constant to UsrJsConstants in Sales")}- Approves: \`write:schema:UsrJsConstants@Sales:add\`\n`,
+  `${userAnswer("D65", "Add a status constant to UsrJsConstants in Sales")}- Approves: \`write:schema:UsrJsConstants@Sales:add:OrderStatus.Signed\`\n`,
 ].join("\n");
 
 const WORKLOG = [
@@ -134,7 +134,7 @@ export function runStandChangesChecks({ check, tmp, RUN }) {
   const unrelated = notApproving("D46"), refused = notApproving("D62"), otherTarget = notApproving("D63");
   check("stand changes (AC-2): the user's answer about something else (a cliogate update) does not approve a write to an existing schema — the verdict stays ⛔ and the row says no answer approves it",
     () => unrelated.verdictColour === "red" && unrelated.reasons.includes(blockingReason(1))
-      && /\*\*D46\*\* — Update cliogate.*<br>⛔ no answer of the user's approves `write:schema:UsrJsConstants@UsrWork:add` \|$/m.test(sectionOf(unrelated.markdown)),
+      && /\*\*D46\*\* — Update cliogate.*<br>⛔ no answer of the user's approves `write:schema:UsrJsConstants@UsrWork:add:OrderStatus.Signed` \|$/m.test(sectionOf(unrelated.markdown)),
     () => sectionOf(unrelated.markdown));
   check("stand changes (AC-2): the user's refusal to edit the module does not approve the write to it — the verdict stays ⛔",
     () => refused.verdictColour === "red" && refused.reasons.includes(blockingReason(1))
@@ -150,12 +150,12 @@ export function runStandChangesChecks({ check, tmp, RUN }) {
   const siblingReplace = writeCiting("UsrJsConstants (existing, Billing) — replaced the formatDate function — D65");
   const secondOperation = writeCiting("UsrJsConstants (existing, Sales) — replaced the formatDate function — D65");
   const nameOnly = writeCiting("UsrJsConstants (existing, Billing) — replaced the formatDate function — D64");
-  check("stand changes (AC-2): an answer approving an add to UsrJsConstants in Sales (`write:schema:UsrJsConstants@Sales:add`) approves that add",
+  check("stand changes (AC-2): an answer approving an add to UsrJsConstants in Sales (`write:schema:UsrJsConstants@Sales:add:OrderStatus.Signed`) approves that add",
     () => !salesAdd.reasons.some((r) => /existing schema/.test(r)) && /\*\*D65\*\* — Add a status constant/.test(sectionOf(salesAdd.markdown)),
     () => [salesAdd.reasons, sectionOf(salesAdd.markdown)]);
   check("stand changes (AC-2): that answer does not approve replacing a function in the same-named schema of another package — the verdict stays ⛔ and the row names the write it needs",
     () => siblingReplace.verdictColour === "red" && siblingReplace.reasons.includes(blockingReason(1))
-      && /⛔ no answer of the user's approves `write:schema:UsrJsConstants@Billing:replace` \|$/m.test(sectionOf(siblingReplace.markdown)),
+      && /⛔ no answer of the user's approves `write:schema:UsrJsConstants@Billing:replace:formatDate` \|$/m.test(sectionOf(siblingReplace.markdown)),
     () => [siblingReplace.reasons, sectionOf(siblingReplace.markdown)]);
   check("stand changes (AC-2): nor a second operation (a replace) on the approved schema in the approved package",
     () => secondOperation.verdictColour === "red" && secondOperation.reasons.includes(blockingReason(1)),
@@ -168,6 +168,22 @@ export function runStandChangesChecks({ check, tmp, RUN }) {
     () => unknownOperation.reasons.includes(blockingReason(1))
       && /⛔ the change does not open with its operation \(add, change, replace or remove\)/.test(sectionOf(unknownOperation.markdown)),
     () => sectionOf(unknownOperation.markdown));
+  // The approval binds the member too: an answer approving one addition approves no other addition to the module.
+  const unrelatedMember = writeCiting("UsrJsConstants (existing, Sales) — added FeatureFlags.NewCheckout — D65");
+  const approvedAndNot = writeCiting("UsrJsConstants (existing, Sales) — added OrderStatus.Signed, FeatureFlags.NewCheckout — D65");
+  const noMember = writeCiting("UsrJsConstants (existing, Sales) — added the missing ids — D65");
+  check("stand changes (AC-2): an answer approving the addition of OrderStatus.Signed does not approve adding an unrelated feature flag to the same module — the row names the write it needs",
+    () => unrelatedMember.verdictColour === "red" && unrelatedMember.reasons.includes(blockingReason(1))
+      && /⛔ no answer of the user's approves `write:schema:UsrJsConstants@Sales:add:FeatureFlags\.NewCheckout` \|$/m.test(sectionOf(unrelatedMember.markdown)),
+    () => [unrelatedMember.reasons, sectionOf(unrelatedMember.markdown)]);
+  check("stand changes (AC-2): a line adding two members, one approved and one not, stays ⛔ and names only the unapproved one",
+    () => approvedAndNot.verdictColour === "red" && approvedAndNot.reasons.includes(blockingReason(1))
+      && /approves `write:schema:UsrJsConstants@Sales:add:FeatureFlags\.NewCheckout` \|$/m.test(sectionOf(approvedAndNot.markdown))
+      && !/approves `[^`]*OrderStatus\.Signed`/.test(sectionOf(approvedAndNot.markdown)),
+    () => sectionOf(approvedAndNot.markdown));
+  check("stand changes (AC-2): a write that names no member it changes cannot be approved — the row says to name it",
+    () => noMember.reasons.includes(blockingReason(1)) && /⛔ the change names no member it writes/.test(sectionOf(noMember.markdown)),
+    () => sectionOf(noMember.markdown));
   const unknownRef = report([task("t-shared", "child:UsrItem",
     "- Stand change (row 3): schema: UsrJsConstants (existing, UsrWork) — added OrderStatus.Signed — D99")]);
   check("stand changes (AC-2): a decision `decisions.md` does not record is no decision",
@@ -198,7 +214,7 @@ export function runStandChangesChecks({ check, tmp, RUN }) {
   const wordyTail = report([task("t-shared", "child:UsrItem",
     "- Stand change (row 3): schema: UsrJsConstants (existing, UsrWork) — added ids — D46 page parameters")]);
   const twoRefs = report([task("t-shared", "child:UsrItem",
-    "- Stand change (row 3): schema: UsrJsConstants (existing, UsrWork) — added ids — D19, D61")]);
+    "- Stand change (row 3): schema: UsrJsConstants (existing, UsrWork) — added OrderStatus.Signed — D19, D61")]);
   check("stand changes (AC-2): a tail with words beside its D<N> is description, not a decision slot; a tail of references only is one",
     () => wordyTail.reasons.includes(blockingReason(1)) && /D46 page parameters \| .* \| ⛔ no decision of the user's \|$/m.test(sectionOf(wordyTail.markdown))
       && !twoRefs.reasons.some((r) => /existing schema/.test(r)) && /\*\*D19\*\*.*<br>\*\*D61\*\*/.test(sectionOf(twoRefs.markdown)),

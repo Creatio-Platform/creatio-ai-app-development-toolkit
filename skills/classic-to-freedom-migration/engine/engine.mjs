@@ -85,15 +85,24 @@ function launchArgs(src, m) {
   const brace = src.indexOf("{", m.index);
   return brace < 0 || brace - m.index > 80 ? "" : bracketed(src, brace);
 }
+// A method of the schema (`name: function(`): where it starts in the body, and its name.
+const METHOD_START = /\b([A-Za-z_$][\w$]{0,128})\s*:\s*function\b/g;
 // The launch calls whose own arguments name no process: each starts a process it picks at runtime (a value, a setting,
-// a parameter). Counted per call, so a page that also starts a named process still reports them.
+// a parameter). One site per call, named by the method the call is in (`method mbStart`), or by its place among the
+// launch calls (`call 2`) outside any method. So a page that also starts a named process still reports them, and two
+// runtime calls on one page are two sites.
 function runtimeProcessLaunches(src) {
-  let n = 0;
+  const methods = [...src.matchAll(METHOD_START)].map((mt) => ({ at: mt.index, name: mt[1] }));
+  const sites = [];
+  let call = 0;
   for (const m of src.matchAll(PROCESS_LAUNCH_CALL)) {
     if (/\bfunction\s+$/.test(src.slice(Math.max(0, m.index - 12), m.index))) continue;
-    if (!processNameLiterals(launchArgs(src, m)).length) n++;
+    call++;
+    if (processNameLiterals(launchArgs(src, m)).length) continue;
+    const method = methods.findLast((x) => x.at < m.index)?.name;
+    sites.push(method ? `method ${method}` : `call ${call}`);
   }
-  return n;
+  return sites;
 }
 
 // Build the parse RESULT from the extracted schema object `s` (+ text-scanned signals from `src`).
@@ -2683,7 +2692,7 @@ export function mergeHierarchy(schemas /* base->top */, opts = {}) {
   // process by record" is template-provided; here we surface the CLIENT page's own process launch).
   const processLaunch = schemas.some(l => l.processLaunch);
   const processNames = [...new Set(schemas.flatMap(l => l.processLaunch?.names || []))].sort(byLocale);
-  const processRuntimeLaunches = schemas.reduce((n, l) => n + (l.processLaunch?.runtime || 0), 0);
+  const processRuntimeLaunches = schemas.flatMap(l => l.processLaunch?.runtime || []);
   // referenced UI modules the SCHEMA's own schemas pull in via define() (not the base template) — their
   // rendered UI is outside the page-schema migration unit; the mapper flags them (referenced-module).
   const referencedModules = [...new Set(schemas.flatMap(l => l.refModules || []))].sort(byLocale);
