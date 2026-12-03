@@ -119,28 +119,26 @@ function objectProperties(objText) {
   }
   return props;
 }
-// The `:` that closes the ternary whose `?` is at `q`, skipping nested ternaries.
-function ternaryColon(e, top, q) {
-  let nested = 0;
-  for (const i of top) {
-    if (i <= q) continue;
-    if (isTernaryMark(e, i)) nested++;
-    else if (e[i] === ":" && nested-- === 0) return i;
-  }
-  return -1;
+const NAME_VALUE = /^[A-Za-z_$][\w$.]*$/;
+// The values an expression node can take, each a process name or null (a value known only at runtime): both branches
+// of a ternary (`c ? a : b`) and of `||` / `??`, a string literal or a template without substitutions as a name.
+// Parentheses are no node of their own, so a grouped choice reads as the bare one.
+function nodeValues(node) {
+  if (node.type === "ConditionalExpression") return [...nodeValues(node.consequent), ...nodeValues(node.alternate)];
+  if (node.type === "LogicalExpression" && node.operator !== "&&") return [...nodeValues(node.left), ...nodeValues(node.right)];
+  const text = node.type === "Literal" ? node.value
+    : node.type === "TemplateLiteral" && node.expressions.length === 0 ? node.quasis[0].value.cooked : null;
+  return [typeof text === "string" && NAME_VALUE.test(text) ? text : null];
 }
-const isTernaryMark = (e, i) => e[i] === "?" && e[i + 1] !== "?" && e[i + 1] !== "." && e[i - 1] !== "?";
-const isEitherOperator = (e, i) => (e[i] === "|" && e[i + 1] === "|") || (e[i] === "?" && e[i + 1] === "?");
-// The values an expression can take: the branches of a ternary (`c ? a : b`) and of `||` / `??`, each its own branch.
-function expressionBranches(expr) {
-  const e = expr.trim();
-  const top = topLevelIndexes(e);
-  const q = top.find((i) => isTernaryMark(e, i));
-  const colon = q === undefined ? -1 : ternaryColon(e, top, q);
-  if (colon > q) return [...expressionBranches(e.slice(q + 1, colon)), ...expressionBranches(e.slice(colon + 1))];
-  const or = top.find((i) => isEitherOperator(e, i));
-  if (or !== undefined) return [...expressionBranches(e.slice(0, or)), ...expressionBranches(e.slice(or + 2))];
-  return [e];
+// The values a launch target expression can take, read from its JavaScript AST; one runtime value when it does not
+// parse on its own.
+function expressionValues(expr) {
+  try {
+    const ast = getAcornParse()(`(${expr}\n)`, { ecmaVersion: "latest", sourceType: "script" });
+    return nodeValues(ast.body[0].expression);
+  } catch {
+    return [null];
+  }
 }
 // The properties a launch call names its process by, in the order they are read.
 const LAUNCH_TARGET_PROPS = ["sysProcessName", "processName", "schemaName", "processSchemaName"];
@@ -155,13 +153,12 @@ function launchTarget(src, m) {
   const key = LAUNCH_TARGET_PROPS.find((k) => props.has(k));
   return key ? props.get(key) : null;
 }
-const NAME_LITERAL = /^(["'])([A-Za-z_$][\w$.]*)\1$/;
 // One launch call: the processes its target names as literals, and whether any branch of it stays unresolved.
 function launchCall(src, m) {
   const target = launchTarget(src, m);
   if (!target) return { names: [], runtime: true };
-  const branches = expressionBranches(target).map((b) => NAME_LITERAL.exec(b)?.[2] ?? null);
-  return { names: branches.filter(Boolean), runtime: branches.includes(null) };
+  const values = expressionValues(target);
+  return { names: [...new Set(values.filter(Boolean))], runtime: values.includes(null) };
 }
 // A method of the schema (`name: function(`): where it starts in the body, and its name.
 const METHOD_START = /\b([A-Za-z_$][\w$]{0,128})\s*:\s*function\b/g;

@@ -162,6 +162,9 @@ export function runHonestVerdictChecks({ check, runMigration, CLEAN_SEED, FULL_S
     "- Existence check: `get-page` `OrderPage` found no Freedom counterpart for (print button).",
     "- Existence check: `list-pages` package `Work` found no Freedom counterpart.",
     "- Existence check: `get-page` `OrderPage` found no Freedom counterpart for `PrintPage`.",
+    "- Existence check: `list-pages` `OrderPage*` found no Freedom counterpart for `PrintPage`.",
+    "- Existence check: `list-pages` `Order*` found no Freedom counterpart of `PrintPage`.",
+    "- Existence check: `list-pages` `Order*` found no Freedom counterpart of `Print*`.",
     "- Existence check: `get-page` `OrderPage` found no Freedom counterpart of `UsrPrintPage` page.",
   ];
   check("honest verdict (drops, anti-vacuity): a drop of a Classic feature is still flagged — beside an existence check or a metadata clause, when the dropped item is not itself named as metadata or tooling, when the entry names a row, in a no-equivalent claim not about a page or schema, and behind a numbered-list marker",
@@ -230,6 +233,13 @@ export function runHonestVerdictChecks({ check, runMigration, CLEAN_SEED, FULL_S
   check("honest verdict: a control whose name ends in `Page`, beside the page the lookup names, is a second identifier — the note is a drop and keeps the run ⛔ NOT COMPLETE",
     () => pageNamedControl.verdictColour === "red" && pageNamedControl.reasons.length === 1 && /PrintPage/.test(pageNamedControl.reasons[0]),
     () => pageNamedControl.reasons);
+  // A pattern is the lookup's argument too: a concrete name beside it is its subject only when the pattern matches it.
+  const patternControl = report({ notes: `${NOTES}- Existence check: \`list-pages\` \`OrderPage*\` found no Freedom counterpart for \`PrintPage\`.\n` });
+  const patternPage = report({ notes: `${NOTES}- Existence check: \`list-pages\` \`Order*\` found no Freedom counterpart of \`OrderPage\`.\n` });
+  check("honest verdict: a wildcard lookup (`OrderPage*`) beside a control it does not match (`PrintPage`) is a drop and keeps the run ⛔ NOT COMPLETE; a page the pattern matches is the lookup's subject",
+    () => patternControl.verdictColour === "red" && patternControl.reasons.length === 1 && /PrintPage/.test(patternControl.reasons[0])
+      && patternPage.verdictColour === "partial" && patternPage.reasons.length === 0,
+    () => ({ control: patternControl.reasons, page: patternPage.reasons }));
   const parenthesisedControl = report({ notes: `${NOTES}- Existence check: \`get-page\` \`OrderPage\` found no Freedom counterpart for (print button).\n` });
   check("honest verdict: a control named in parentheses beside a genuine page lookup is a drop and keeps the run ⛔ NOT COMPLETE",
     () => parenthesisedControl.verdictColour === "red" && parenthesisedControl.reasons.length === 1 && /print button/.test(parenthesisedControl.reasons[0]),
