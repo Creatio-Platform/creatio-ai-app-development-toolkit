@@ -16,19 +16,19 @@ Use this reference for buttons, menus and actions: placement, how many in the he
 
 **Trimming the header moves actions, it never removes them (pass/fail).** When the header holds more than its limits allow (*The record page header*), every other working action goes to the *Actions* menu (2), beside its block (3) or onto its list (4). Removing an action is a separate decision for the user to make, not a side effect of the layout; the plan and the report name where each moved action went.
 
-1. **A header button** — a key action of the record that must stay reachable from any tab and scroll position, chosen by the record's state: *Submit for approval* on a draft, *Update template* on a rejected one, none once there is nothing to do. A decision with two outcomes (Approve / Reject) takes both. Their group, number and look: *The record page header*.
+1. **A header button** — a key action of the record that must stay reachable from any tab and scroll position, chosen by the record's state: *Send for approval* on a draft, *Update template* on a rejected one, none once there is nothing to do. A decision with two outcomes (Approve / Reject) takes both. Their group, number and look: *The record page header*.
 2. **The header's *Actions* menu** — the record's other actions once there are more than three of them, and, as its items, actions on the record as a whole needed rarely (*Put on hold*, *Copy*). One text button *Actions* with a caret, last in the content group, right before Close; in that group it is preferred over an icon `⋯`.
 3. **Beside the block it acts on** — an action performed in the context of one card, field group or island (*Request inspection* beside the inspection data, *Open case* in the card about that case). An action on the record a profile island shows may sit in that island instead of the header: *Button placement*.
 4. **On the related list** — an action on a detail: adding a record is the `+` of its list, and an action on the list's rows lives in the list panel's header toolbar or its row menu. It is not repeated in the header.
 
 ### The record page header
 
-**The header's first row holds two groups of buttons, left to right (default):** the actions on the record's content (business actions such as *Approve*, *Submit*, *Renew*), then the actions on the card itself (Close, Print, the lock, and when needed others such as full screen), rightmost. Buttons that look alike stand together, and within a group buttons go by priority, from bigger to smaller.
+**The header's first row holds two groups of buttons, left to right (default):** the actions on the record's content (business actions such as *Approve*, *Send for approval*, *Renew*), then the actions on the card itself (Close, Print, the lock, and when needed others such as full screen), rightmost. Buttons that look alike stand together, and within a group buttons go by priority, from bigger to smaller.
 
-- **The content group: text buttons, exactly one of them primary (pass/fail)** — the page's main action in the record's current state, blue, first in the group. A header never has two primaries.
+- **The content group: text buttons, exactly one of them primary when the state has an action (pass/fail)** — the page's main action in the record's current state, blue, first in the group; in edit mode Save is that primary (*Button styles*). A header never has two primaries.
 - **At most one coloured second action, and only of the same decision (pass/fail)**, right after the primary: red (warning) for its negative outcome, green (secondary) for a positive alternative to it. Which colour value is which: *Button styles*.
 - **The other content actions are white buttons with dark text, at most three (pass/fail).** When there are more than three, they go into the text button *Actions* with a caret (2), the last button of the group, so it stands right before Close.
-- **The card group: Close (or Save · Cancel in edit mode), then its icon buttons (default)**, with the platform's Print button beside the lock (*Button styles*). When the card group has many icon buttons, they may fold into one icon button `⋯` right of Close **(heuristic)**.
+- **The card group: Close (or Save · Cancel in edit mode), then its icon buttons (default)**, with the platform's Print button beside the lock (*Button styles*). When the card group has many icon buttons, they may fold into one icon button `⋯` right of Close, Print excepted **(heuristic)**.
 - **At most one `⋯` in the header, and only in the card group (pass/fail);** a header with none is better: the content group's extra actions go into *Actions*, not `⋯`.
 
 On a read-only page the header is [content actions] · Close · [icon buttons] · the lock. **Its second row holds the toggle buttons of the toggle panels** (Feed, Attachments, and panels such as Next steps or Playbook): they open a panel, are not action buttons, do not count toward any limit, and no ordinary action goes there. No split button in the header: *Actions* opens its menu from the whole button. These limits are layout rules: a stand whose pages carry more header buttons does not override them (*Match existing styles* in `layout-mechanics.md`). Examples: the record header component *Header | Case* in the Creatio Design System 1.0 Figma file and the record-page prototypes in its Sandbox file.
@@ -46,8 +46,8 @@ On a read-only page the header is [content actions] · Close · [icon buttons] �
 
   The label still carries the meaning (`Approve`, `Reject`), and no other button colours appear. Resolve the values via `get-component-info` for `crt.Button`.
 - **One Primary button per context (pass/fail)**, for the main action or the active dialog action. In a record page header it is the content group's primary (*The record page header*); in edit mode Save is the primary, so the content group's primary waits until the record is saved. Save and Apply stay the default primary.
-- At most one green (`accent`) button for a positive confirmation per context; white (`default`) buttons freely for neutral actions, within the header's limit.
-- **A primary action with close variants is a split button (default)** (Save / Save and new / Save and close) in a dialog or a toolbar; it counts as the single primary. The record page header has none (*Where an action goes*).
+- At most one green (`accent`) button per context, for a positive confirmation; in the record page header only as the coloured second action (*The record page header*). White (`default`) buttons for neutral actions, within the header's limit.
+- **A primary action with close variants is a split button (default)** (Save / Save and new / Save and close) in a dialog or a toolbar; it counts as the single primary. The record page header has none (*The record page header*).
 - **Reports print through the platform's Print button (pass/fail)**, whose dropdown follows the reports registered for the object; a hand-built report button drifts out of date. Resolve it via `get-component-info`. On a record page it stands in the header's card group, after Close and beside the lock; it does not count toward the content group's limits and is never hidden in a menu.
 
 ## Icons
@@ -57,4 +57,4 @@ On a read-only page the header is [content actions] · Close · [icon buttons] �
 
 ## Button vs menu action vs checkbox
 
-- A visible button for actions used on most visits that change data or start a process; a menu action for rare ones; a checkbox for state data that runs no process.
+- A visible button for a key action of the record's current state that changes data or starts a process (*Where an action goes*); a menu item for rare ones; a checkbox for state data that runs no process.

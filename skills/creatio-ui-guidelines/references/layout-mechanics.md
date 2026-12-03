@@ -62,11 +62,11 @@ This reference names components by UX concept: profile island, field group, deta
 
 ### Spacing grid
 
-**In the containers you add, every spacing is a step of one scale: 8, 12, 16, 24 or 32 px, on a base of 8 (pass/fail, measured).** The gaps between groups, fields and buttons and the padding of a plain container take one of these values, or none; no other value appears.
+**In the containers you add, every spacing is a step of one scale: 8, 12, 16, 24 or 32 px, on a base of 8 (pass/fail, measured with `__vcSpacing()`).** The gaps between groups, fields and buttons and the padding of a plain container take one of these values, or none; no other value appears.
 
 - **Islands, tabs and template containers take their native recipe (pass/fail).** A new island takes *New island / card container — standard settings*; tab and template containers stay as the template ships them. The grid does not replace a recipe, and a padding is never invented: an island whose padding differs from its recipe is the defect.
-- **The deeper inside a card, the smaller the step (default).** The largest steps (24–32) separate cards and the page's outer blocks, the middle ones (16–24) the groups inside a card, the smallest (8–12) a field from its label and from the fields beside it.
-- **One rule for all spacing: objects on one level of nesting have the same space around them (pass/fail, measured).** Siblings in one container are spaced evenly, and two cards side by side or one under another get the same gap.
+- **The deeper inside a card, the smaller the step (default).** The largest steps (24–32) separate cards and the page's outer blocks, the middle ones (16–24) the groups inside a card, the smallest (8–12) a field from its label and from the field above or below it; field columns keep the island recipe's Large column gap, since field rows have no gap between them.
+- **One rule for all spacing: objects on one level of nesting have the same space around them (pass/fail on the rendered page).** Siblings in one container are spaced evenly, and two cards side by side or one under another get the same gap.
 - **Write the `gap` and `padding` keywords (default); never a value off the scale, and never a spacing in `styles` (pass/fail).** A spacing in `styles` is custom CSS (*Custom CSS*). Each keyword renders a fixed step (the platform's container classes, read from a stand's stylesheet, version 10.3.1281):
 
   | Keyword | Renders | On the scale |
@@ -101,7 +101,7 @@ Resolve the property keys and enums with `get-component-info crt.GridContainer`.
 - **Spacing (padding):** None on all sides
 - **Color:** Transparent (the parent shows through)
 
-**Spacing fits the content (default).** Inputs: no row spacing, column spacing kept so the columns do not touch. Widgets, charts and metrics: proportional row and column spacing, consistent with each other and with the widgets' size, never zero. Every value is a step of *Spacing grid*, and gaps between siblings are even.
+**Spacing fits the content (default).** Inputs: no row spacing, column spacing kept so the columns do not touch. Widgets, charts and metrics: proportional row and column spacing, consistent with each other and with the widgets' size, never zero (*Spacing grid*).
 
 ## Placement
 

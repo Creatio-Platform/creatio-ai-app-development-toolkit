@@ -74,7 +74,7 @@ Build hierarchy from the quietest lever that works, in this order: position and 
 
 **Density follows the task** (*How dense* in `design-judgement.md`) and comes from structure, not compression: if the only route to density is smaller text or removed spacing, the composition is not found yet.
 
-**Grouping, in order of preference.** Space signals belonging more reliably than lines, and it is free, provided the space inside a group is smaller than the space around it. Then:
+**Grouping, in order of preference.** Space signals belonging more reliably than lines, and it is free, provided the space inside a group is smaller than the space around it (*Spacing grid* in `layout-mechanics.md`). Then:
 
 1. **Proximity**: related fields adjacent in one grid.
 2. **A shared surface**: fields inside one island read as one block, with no border of their own.
@@ -112,7 +112,7 @@ Island appearance comes from the template and *New island / card container — s
 **Most of the page is neutral; colour sits on the data (default).** Native working pages carry only a few percent of coloured pixels. Spend colour on:
 
 - **the data components that carry colour natively:** the stage bar; status chips by meaning on every value (*Lookups and status chips* in `block-fields.md`); metric tiles, which may differ in colour, with colours from clio's `widget-color-and-icon` and the attention colour on a problem metric (*Analytics and metric widgets* in `block-widgets.md`); chart series; the text of a `crt.Label` that carries a status;
-- **the primary action and interactive affordance** (links, selection).
+- **the primary action, the one coloured second action of the same decision and interactive affordance** (links, selection; *Button styles* in `block-actions.md`).
 
 The attention colours (red, amber) go only on what needs action; what is fine never borrows them. List rows and list headers are not coloured: native lists never colour them. Group captions, island headers, decorative icons and accent bars stay neutral. A background takes a colour only when that colour has a role you can name and the pair passes *Contrast rules* in `accessibility-and-colors.md`; a background coloured for variety or "to break things up" is a defect.
 

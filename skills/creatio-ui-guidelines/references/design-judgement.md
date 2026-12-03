@@ -157,7 +157,7 @@ Must it be finished before anything else can continue?
           └─ no  → what is it?
                     ├─ key stable identity or state of this record → PROFILE ISLAND (side column)
                     ├─ another record the user must reach          → RELATED-RECORD PROFILE ISLAND
-                    ├─ metrics about this record                   → a metrics island directly under the profile island (above it when its figures are the page's answer), or first in the tab
+                    ├─ metrics about this record                   → a metrics island (*Charts and metric tiles* in `block-widgets.md`), or first in the tab
                     ├─ related fields read or filled together      → FIELD GROUP in an EXPANSION PANEL (collapsed if only some visits)
                     ├─ a peer set consulted one at a time          → TAB
                     └─ a short explanation tied to one control     → TOOLTIP (Freedom UI has no general popover; do not build one)
@@ -176,7 +176,7 @@ What is the person doing with this?
 └─ filling it in (a form, a mini page, a step)       → GENEROUS: errors are expensive, and crowding causes them
 ```
 
-In Creatio density is set through structure, not spacing: which columns a list shows, how many fields sit on the surface or behind a panel, the container's column count, how much one step holds. Spacing comes from the template and the standard island settings, never from custom values; use a list's native density option where it has one, and do not build one where it has not. Long text goes in the reading column of *Page composition*, not across a wide grid.
+In Creatio density is set through structure, not spacing: which columns a list shows, how many fields sit on the surface or behind a panel, the container's column count, how much one step holds. Spacing comes from the template, the standard island settings and *Spacing grid* in `layout-mechanics.md`, never from custom CSS; use a list's native density option where it has one, and do not build one where it has not. Long text goes in the reading column of *Page composition*, not across a wide grid.
 
 ### Table, list or cards
 

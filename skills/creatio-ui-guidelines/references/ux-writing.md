@@ -19,7 +19,7 @@ Use this reference when you write or review the words on a Freedom UI page: butt
 
 ## 1. Buttons and actions
 
-Placement, the one-primary rule, icons and menus are in block-actions.md (*Button placement*, *Where an action goes*, *Button styles*, *Icons*); sentence case and "result-oriented, not *Click here*" are in §11 *Style basics*. This section is about the caption itself.
+Placement, the one-primary rule, icons and menus are in block-actions.md (*Button placement*, *Where an action goes*, *The record page header*, *Button styles*, *Icons*); sentence case and "result-oriented, not *Click here*" are in §11 *Style basics*. This section is about the caption itself.
 
 **A button caption says what the button does.** The test: read the caption with the rest of the page covered. If you cannot tell what happens when it is clicked, rewrite it.
 
@@ -80,8 +80,8 @@ Explanation belongs in the tooltip, the description line or a helper line under 
 When a field needs guidance, choosing between placeholder, tooltip and description line, the *Add …* placeholder for empty optional fields, and the read-only tooltip are in block-fields.md, *Field guidance*. This section adds how to word them.
 
 - **Labels are short nouns in the business's words:** *Expected close date*, not *Date*; *Delivery address*, not *Address info*.
-- **No colons, no articles, sentence case.**
-- **A placeholder is not a label.** It disappears when typing starts and it carries less contrast than the label; never hide a label and let the placeholder stand in for it. Use the placeholder for a format or a sample value, with the label present; the one exception is the *Add …* invitation on an optional field that usually stays empty (block-fields.md, *Field guidance*).
+- **No colons, no articles** (case: *11. Style basics*).
+- **A placeholder is not a label.** It disappears when typing starts and it is quieter than the label, though still at least 4.5:1 (*Non-text contrast, placeholders, and disabled controls* in `accessibility-and-colors.md`); never hide a label and let the placeholder stand in for it. Use the placeholder for a format or a sample value, with the label present; the one exception is the *Add …* invitation on an optional field that usually stays empty (block-fields.md, *Field guidance*).
 - **State the rule before it is broken.** A tooltip or description line that says the limit up front beats a validation message afterwards.
 - **Explain why where the rule is surprising.** *Used to match payments on the bank statement* tells the user whether to be careful.
 - **For a read-only or calculated field, name the source and the moment it changes.**

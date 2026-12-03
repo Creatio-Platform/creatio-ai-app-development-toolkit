@@ -3,4 +3,4 @@ type: llm
 weight: 1
 ---
 
-Button captions name the act and its object (e.g. 'Send for approval', 'Withdraw request', 'Cancel leave'). None of them is 'Submit', 'OK', 'Yes', 'No', 'Process' or 'Manage', and confirmation dialog buttons repeat the act rather than 'Yes/No'.
+Every button caption names the act and its object, so it says what happens when read with the rest of the page covered (for example 'Send for approval', 'Withdraw request', 'Cancel leave'); a generic caption that names no act (such as 'Submit' or 'OK') fails, and confirmation dialog buttons repeat the act rather than 'Yes/No'.

@@ -50,7 +50,7 @@ Use this reference once the kind of page is known, to build or judge it as that 
 - **Use when** someone checks a domain repeatedly and leaves when nothing is wrong. **Not when** the person always comes to do one thing — give them that thing (worklist).
 - **Structure in Creatio:** the list page's Dashboard component, a dashboard page, or a home page; a section home is titled groups ("Needs attention", "Performance"), each a metric row, a list in a titled block and charts. Sizes and placement: *Charts and metric tiles* in `block-widgets.md`; chart type: *Which chart* in `design-judgement.md`.
 - **Measured observations:** a dashboard's title is a selector over the dashboards folder, not the page heading. Widgets span whole grid columns; metrics wrap rather than squeeze; charts switch to a smaller variant rather than shrink their text. Widget size and colour scheme are user settings, so the layout must survive a resize.
-- **Metric size and fill:** the smallest size that fits the figure. The one figure that is the screen's answer, if there is one, is set apart by colour, place or size; a wider tile stands first in its row, never in the middle (allowed on a dashboard or home page, not in a record page's metric row: *Charts and metric tiles* in `block-widgets.md`). Nothing has to be filled: a fill goes only on a figure actionable now that would not be filled every day; two fills read well only as one escalation (due, then overdue). Colour roles: *The colour budget and colour roles* in `visual-judgement.md`.
+- **Metric size and fill:** the smallest size that fits the figure. The one figure that is the screen's answer, if there is one, is set apart by colour, place or size; a wider tile stands first in its row, never in the middle (allowed on a dashboard or home page, not in a record page's metric row: *Charts and metric tiles* in `block-widgets.md`). Fills: *Analytics and metric widgets* in `block-widgets.md`. Colour roles: *The colour budget and colour roles* in `visual-judgement.md`.
 - **Groups sit tight (pass/fail on the rendered page).** Each group caption sits directly above its own row with the standard small gap, the rows are separated by one gap size, and the content keeps the page's inner padding: no band of bare background under the title or between a caption and its widgets, and no caption closer to the row above than to its own. A group caption is optional; a page with one group needs none.
 - **Every widget title takes the same colour (pass/fail on the rendered page)**: a title in a different colour reads as a status or a link.
 - **Traps:** nothing set apart, so nothing leads; metrics included because they were available; a chart answering no question; a widget titled with a headline instead of a report name ("Cases by channel"); a zero or undefined change shown in a good/bad colour; colour meaning up/down instead of good/bad (rising days-in-stage is bad).
@@ -96,7 +96,7 @@ Use this reference once the kind of page is known, to build or judge it as that 
 ## Lists and tables
 
 - **Answers:** compare records of one kind row by row. List or cards: *Table, list or cards* in `design-judgement.md`.
-- **Structure in Creatio:** the section list, an expanded list on a record page (the "Expanded list" composite — *Related lists* in `block-lists.md`), or a list widget. The list's own actions (add, list menu) sit in the list panel's header toolbar, not in a separate toolbar above it.
+- **Structure in Creatio:** the section list, an expanded list on a record page (the "Expanded list" composite — *Related lists* in `block-lists.md`), or a list widget. The list's own actions: *Where an action goes* in `block-actions.md`.
 - **Columns:** identity first, then what people scan for, then dates and metadata; numbers in numeric columns so the list formats and aligns them natively; one status mark per row; on an overview, cap the rows and link to the full list.
 - **Row actions:** a row menu only where there is a real action; Open is the row click. A read-only list: *Read-only detail* in `block-lists.md`. Widths: *List columns*.
 - **Traps:** every column the object has; horizontal scrolling before asking whether the columns are needed; hover-only actions keyboard users cannot reach; restyled headers or zebra rows instead of the native list.
@@ -129,9 +129,9 @@ Use this reference once the kind of page is known, to build or judge it as that 
 ## Tabs
 
 - **Answers:** which related set do I need now — tabs disclose, they do not store. Tabs vs sections vs separate pages, nesting and empty tabs: *Tabs, sections or separate pages* in `design-judgement.md`.
-- **Use when** a record has two or more sets the user consults one at a time, never side by side. **Not when** there is one meaningful set — use groups on one tab.
+- **Use when / not when:** *Tabs, sections or separate pages* in `design-judgement.md`.
 - **What a tab holds on shipped record pages:** a feed, a form (a stack of expansion panels), related lists, metrics with charts, or a scored assessment.
-- **Rules:** the first tab is the one most people need, with the required and frequently edited fields; a label names the content ("Products"), not its kind ("Related"). Colours: *Tab and title colors* in `accessibility-and-colors.md`.
+- **Rules:** the first tab is the one most people need, with the required and frequently edited fields. Captions: *2. Terminology and consistency* in `ux-writing.md`. Colours: *Tab and title colors* in `accessibility-and-colors.md`.
 
 ## Panels, dialogs and mini pages
 

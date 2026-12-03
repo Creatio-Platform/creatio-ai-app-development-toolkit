@@ -11,7 +11,7 @@ Use this reference for one field or field-like control: layout and order, requir
 - Keep labels concise; explanations go in a placeholder or tooltip (*Field guidance*).
 - Order fields by task flow and requiredness (*Required fields*).
 - Put checkboxes after the related inputs, usually at the bottom of a group or island.
-- Information read faster visually than as fields goes into widgets (*Analytics and metric widgets* in `block-widgets.md`).
+- Information read faster visually than as fields goes into widgets when it answers the page's question (*Field-driven companions* in `page-record.md`; *Analytics and metric widgets* in `block-widgets.md`).
 
 ### Required fields
 
@@ -22,7 +22,7 @@ Use this reference for one field or field-like control: layout and order, requir
 
 - **A lookup to a small fixed catalog is a simple lookup, a dropdown (pass/fail).** Small fixed catalog: values that admins maintain and users only pick, 20 values or fewer (two included): status, type, category, stage, priority. This is set on the entity column, not the page: set `IsSimpleLookup` (clio `simple-lookup: true` on a `modify` or `add` column operation). Lookups to records users create, or catalogs that grow past 20 values (Contact, Account, a parent record), keep the selection window. The page binds `crt.ComboBox` either way.
 - **Filter lookups to relevant values (default)** (only responsible colleagues), with a hint when the user could miss the filter.
-- **A status-like lookup gets colored chips (default).** When a small-catalog lookup's values carry a state or a level the user scans for (status, stage, priority, health, risk, result), color its values without being asked; the form field and every list then show colored chips with no page change. Color follows meaning, one meaning per color across the app, from the scale in `accessibility-and-colors.md`, *Freedom UI color guidance*, never palette order: *Red* health in a green chip is a defect. Use the saturated colours of *Lookup chip colours* there, never a pastel, and give every value a colour, neutral ones included. The chip keeps its text; check its contrast on the rendered page. Lookups without state (country, product line) stay plain. How to write the colors is owned by clio: `get-guidance name=lookup-colors`, with the colors from the scale. Afterwards, confirm the chips render on the page and in a list.
+- **A status-like lookup gets colored chips (default).** When a small-catalog lookup's values carry a state or a level the user scans for (status, stage, priority, health, risk, result), color its values without being asked; the form field and every list then show colored chips with no page change. Color follows meaning, one meaning per color across the app, from the scale in `accessibility-and-colors.md`, *Freedom UI color guidance*, never palette order: *Red* health in a green chip is a defect. The colour values, every value coloured and the rendered check: *Lookup chip colours* in `accessibility-and-colors.md`. The chip keeps its text. Lookups without state (country, product line) stay plain. How to write the colors is owned by clio: `get-guidance name=lookup-colors`, with the colors from the scale. Afterwards, confirm the chips render on the page and in a list.
 
 ### Field guidance
 

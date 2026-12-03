@@ -7,7 +7,7 @@ Use this reference when creating or reviewing Creatio Freedom UI pages for WCAG/
 - Creatio provides built-in accessibility features for Freedom UI. Since Creatio 8.2.2 Energy, Creatio states compatibility with WCAG 2.0-2.2 AA, Revised Section 508, EN 301 549, and ISO/IEC 40500.
 
 
-- **Checked on every page you build, not only in an audit (pass/fail).** Standard and small text has at least 4.5:1 contrast, large text 3:1, custom tabs, areas, charts, backgrounds, images, dialogs and components included. Every component's accessible name (title, `aria-label`, tooltip, alt text) carries a real value, never empty or a placeholder default. Colour supports information and is never its only channel.
+- **Checked on every page you build, not only in an audit (pass/fail).** Text contrast per *Contrast rules*, custom tabs, areas, charts, backgrounds, images, dialogs and components included; every component's accessible name carries a real value (*Inputs, forms & validation*); colour is never the only channel (*Freedom UI color guidance*).
 
 ## WCAG principles to apply
 
@@ -101,7 +101,7 @@ Native components bring their own roles, names, and keyboard behaviour. A confor
 
 ## Freedom UI color guidance
 
-- Widget Color parameter in Freedom UI Designer and Dashboard Designer shows WCAG-compliant colors; choosing from it is usually safe.
+- Widget colours: pick per clio's `get-guidance name=widget-color-and-icon`; the Widget Color picker in the Designers also offers colours below 3:1, so a colour from it is not safe by itself.
 - Pipeline, Sales pipeline, Full pipeline, Doughnut, and Progress bar widgets use preset accessible color sequences and are not user-configurable.
 - Tabs and Area backgrounds require manual validation because text/background combinations can fail contrast.
 - **Assign status colors from a consistent semantic scale, and always pair the color with text.** When you color a status, use one meaning-to-color scale across the app: green = on-track / ready / positive / done; amber = paused / waiting / needs attention; red = a problem that needs action — stopped / overdue / failed / at-risk; blue = in progress / active, not yet judged; neutral gray = draft / inactive / not started / closed, and a routine outcome of the process such as *Lost* or *Rejected*, which must not look like a failure (`visual-judgement.md`). A status such as *In progress* may be blue (active, not yet judged) or green (on track): both are positive, so either is right; keep the one you pick across the app. The same state uses the same color everywhere, the label states the status in words (color is never the only signal), and every pair meets the contrast minimums above.
@@ -115,7 +115,7 @@ Native components bring their own roles, names, and keyboard behaviour. A confor
 | positive, done, on track | `#22AC14` | dark green text on a light green tint |
 | needs attention, waiting, paused | `#FFAC07` | dark amber text on a light amber tint |
 | problem that needs action | `#FF4013` | dark red text on a light red tint |
-| in progress, active, not yet judged | `#0058EF` | dark blue text on a light blue tint |
+| in progress, active, not yet judged | `#0058EF` (or green, per the scale) | dark blue text on a light blue tint |
 | neutral: draft, not started, closed, a routine outcome | `#757575` | dark grey text on a light grey tint |
 
 Every value of a coloured lookup gets a colour, the neutral ones included: a value left without one renders as plain text and drops out of the row of chips. Check the rendered chip: its text reads as the colour, not grey, and meets 4.5:1 against the tint. How to write the colour: clio `get-guidance name=lookup-colors`.

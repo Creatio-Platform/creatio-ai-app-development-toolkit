@@ -13,7 +13,7 @@ Use this reference for a section list page: its slots, filters and dashboards. C
 
 A section page has its own container slots; put things in the right one.
 
-- **Additional list actions (pass/fail)** go in `ActionButtonsContainer` (top right).
+- **Additional list actions (pass/fail)** go in `ActionButtonsContainer` (top right; *Button placement* in `block-actions.md`).
 - **Analytics and dashboards (pass/fail)** go into the Dashboard component (`crt.Dashboards`), or `DashboardsTabContainer` when you are unsure how to configure it; never into the grid or filter areas.
 
 ### Filters and search
