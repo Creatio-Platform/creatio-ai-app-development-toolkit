@@ -5534,10 +5534,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   // the run's result is never lost to one bad file. Its `D<N>` references are then not checked against a log nobody
   // could read.
   let decisions = null, decisionTexts = null, decisionRecords = [], recordProblems = [];
+  // The records already found unreadable, by resolved path, so a later read of the same file is not a second problem.
+  const unreadRecords = new Set();
   if (decisionsRead) {
     const folder = readDecisionFolder(decisionsFolder);
     if (folder.unread.length && !(verifyMode && tasksMode)) fail(folder.unread[0].message);
     recordProblems = folder.unread.map((u) => u.message);
+    for (const u of folder.unread) unreadRecords.add(path.resolve(decisionsFolder, u.file));
     const logUnread = folder.unread.some((u) => u.file === "decisions.md");
     decisions = logUnread ? null : folder.titles;
     decisionTexts = folder.texts;
@@ -5775,9 +5778,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     // The plan's Adjustments live in plan.md beside the task folder; each item is a checked row. A plan.md that
     // cannot be read stops the run naming it, never reads as a plan with no Adjustments.
     let planText = "";
-    if (tasksMode) {
-      try { planText = readTextIfPresent(path.join(tasksDir, "..", "plan.md")) ?? ""; }
-      catch (e) { if (!recordProblems.includes(e.message)) recordProblems.push(e.message); }
+    const planFile = path.resolve(tasksDir || ".", "..", "plan.md");
+    if (tasksMode && !unreadRecords.has(planFile)) {
+      try { planText = readTextIfPresent(planFile) ?? ""; }
+      catch (e) { recordProblems.push(e.message); }
     }
     if (tasksMode) {
       try {

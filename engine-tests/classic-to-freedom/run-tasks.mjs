@@ -6904,6 +6904,45 @@ console.log("\n===== one decision-log reader: the readers the build gate, --hand
   check("decision log: a deeper heading that IS a `D<N>` still opens its own entry",
     () => planApprovalLine(deeperDecision, V) === null && parseDecisionLog(deeperDecision).records.map((r) => r.id).join() === "D1,D2");
   fs.rmSync(folder, { recursive: true, force: true });
+
+  // The same sub-heading log through the CLI entry points that read it: the build gate, the hand-off and the report.
+  const cliBase = tmp("decision-log-cli");
+  const manifestFile = path.join(cliBase, "manifest.json");
+  const cliManifest = { ...MANIFEST, decisionsWithoutDeliverable: ["D1", "D2"] };
+  const cliRun = runMigration(cliManifest);
+  fs.writeFileSync(manifestFile, JSON.stringify(cliManifest));
+  const cli = (...args) => spawnSync(process.execPath, [MIGRATE, manifestFile, ...args], { encoding: "utf8" });
+  const migrationOf = (name, decisions) => {
+    const mig = path.join(cliBase, name);
+    fs.mkdirSync(mig, { recursive: true });
+    fs.writeFileSync(path.join(mig, "decisions.md"), decisions.replaceAll(V, cliRun.planVersion));
+    fs.writeFileSync(path.join(mig, "worklog.md"), "# Worklog\n\n## Build sliced\nRoute: agent\nBrowser: page-smoke\n");
+    return path.join(mig, "build-tasks");
+  };
+  const taskDir = migrationOf("sub-heading", subHeading.replace("- Kind: answer\n", "- Kind: answer\n- Asked: \"Which field order?\"\n"));
+  const sliced = cli("--tasks", taskDir);
+  check("decision log (CLI): the build gate `--tasks` slices a plan whose approval entry carries a `###` sub-heading",
+    () => sliced.status === 0 && fs.existsSync(taskDir) && fs.readdirSync(taskDir).length > 0,
+    () => ({ status: sliced.status, stdout: sliced.stdout, stderr: sliced.stderr }));
+  const splitDir = migrationOf("split", split);
+  const refused = cli("--tasks", splitDir);
+  check("decision log (CLI, control): the same gate refuses the log whose `Plan version:` sits in a separate `### D2` entry",
+    () => refused.status !== 0 && /records no approval/.test(refused.stdout + refused.stderr),
+    () => ({ status: refused.status, stdout: refused.stdout, stderr: refused.stderr }));
+  const handoff = cli("--tasks", taskDir, "--handoff");
+  const resumeFile = path.join(cliBase, "sub-heading", "resume.md");
+  const resumeText = fs.existsSync(resumeFile) ? fs.readFileSync(resumeFile, "utf8") : "";
+  check("decision log (CLI): `--handoff` reads the same entry as an approval and writes resume.md with the approved version",
+    () => handoff.status === 0 && !/records no approval/.test(handoff.stdout + handoff.stderr)
+      && resumeText.includes(`**Approved plan version:** \`${cliRun.planVersion}\``),
+    () => ({ status: handoff.status, stdout: handoff.stdout, stderr: handoff.stderr, resumeText }));
+  const reportVerify = { markdown: "### Plan-vs-Done", missing: 0, unverified: 0, complete: true, pages: {}, rows: [] };
+  const report = renderFinalReport({ result: cliRun, verifyRes: reportVerify, set: readMergedTaskDir(taskDir, cliRun, optsOf(cliManifest)), dir: taskDir }).markdown;
+  check("decision log (report): the rendered report reads the plan as approved and counts D2 as a question after approval, with no unread warning",
+    () => /## Questions after plan approval \(1\)/.test(report) && /\| D2 \| Field order \|/.test(report)
+      && !report.includes("could not be read"),
+    () => report.split("\n").filter((l) => /approval|D2|could not/.test(l)));
+  fs.rmSync(cliBase, { recursive: true, force: true });
 }
 
 console.log("\n===== a decisions record that exists but cannot be read is reported, never read as absent =====");

@@ -84,6 +84,12 @@ const x = 1;`))).findings
       && (commentCodes("// built for card C04")[0] || "").startsWith("1 plan code")
       && commentCodes("// D8.").length === 1 && commentCodes("// AC-2 holds").length === 1,
     () => [commentCodes("// D8: see C04"), commentCodes("// D8.")]);
+  const fileNames = ["// Loaded by Common/C04.js", "// Loaded by Common/C04.test.ts", "// Loaded by card C04.js"];
+  check("quality: a scoped or named card id that is the start of a dotted file name is not a plan code (`Common/C04.js`, `card C04.js`)",
+    () => fileNames.every((c) => commentCodes(c).length === 0), () => fileNames.map((c) => [c, commentCodes(c)]));
+  const sentenceEnds = ["// Locked by Common/C04.", "// Built for card C04.", "// Locked by Common/C04, see the plan"];
+  check("quality: a scoped or named card id at the end of a sentence is still a plan code (`Common/C04.`, `card C04.`)",
+    () => sentenceEnds.every((c) => commentCodes(c).length === 1), () => sentenceEnds.map((c) => [c, commentCodes(c)]));
 
   // The handler chain: each way a handler can pass the request on, and each way it can end the chain.
   const passesOn = [

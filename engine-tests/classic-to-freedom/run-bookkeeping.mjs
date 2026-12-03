@@ -423,6 +423,11 @@ for (const file of ["decisions.md", "plan.md"]) {
   if (file === "plan.md") {
     check("`--verify --tasks` over an unreadable plan.md keeps the readable decisions.md: its D<N> titles still resolve in the report",
       () => !/D5.*reads as not found|every D<N> decision/.test(stdout), () => warnings);
+    const relative = spawnSync(process.execPath, [MIGRATE, path.join(base, "m.json"), "--verify", "--built", builtFile, "--tasks", "build-tasks"],
+      { cwd: base, encoding: "utf8" });
+    check("`--verify --tasks build-tasks` (a relative folder) over an unreadable plan.md reports it once, not once per spelling of its path",
+      () => relative.status === 2 && (relative.stderr || "").includes("COULD NOT READ 1 decision record"),
+      () => ({ status: relative.status, stderr: (relative.stderr || "").slice(0, 800) }));
   }
   fs.rmSync(base, { recursive: true, force: true });
 }

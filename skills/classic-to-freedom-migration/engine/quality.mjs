@@ -115,14 +115,16 @@ export const MODULE_BODY_RULES = Object.freeze([QUALITY_RULES.duplicateAcrossMod
 // not reported.
 const MIN_DUPLICATE_FUNCTION_NODES = 8;
 const SECTIONS = ["handlers", "validators", "converters"];
-// A plan code: a decision id (`D8`, never part of a dotted name such as `D3.js`), an AC number (`AC-16`), a
-// scope-qualified or named card id (`shared/C04`, `card C04`), a card path (`card PIS/`), or a bare card id (`C04`,
-// the `bare` group). A bare card id alone reads like ordinary text (`C99`), so it counts only beside another code.
+// A plan code: a decision id (`D8`), an AC number (`AC-16`), a scope-qualified or named card id (`shared/C04`,
+// `card C04`), a card path (`card PIS/`), or a bare card id (`C04`,
+// the `bare` group). A decision or card id that starts a dotted name (`D3.js`, `Common/C04.js`, `card C04.js`) is a
+// file or library name, not a code. A bare card id alone reads like ordinary text (`C99`), so it counts only beside
+// another code.
 const PLAN_CODE = new RegExp([
   /(?<![.\w])D\d+(?!\.?\w)/.source,
   /\bAC-\d+\b/.source,
-  /\b[\w-]+\/C\d{2,}\b/.source,
-  /\bcard C\d{2,}\b/.source,
+  /\b[\w-]+\/C\d{2,}(?!\.?\w)/.source,
+  /\bcard C\d{2,}(?!\.?\w)/.source,
   /\bcard [\w-]+\//.source,
   /(?<bare>(?<![./\w])C\d{2,}(?!\.?\w))/.source,
 ].join("|"), "g");
