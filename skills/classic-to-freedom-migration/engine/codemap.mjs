@@ -52,12 +52,14 @@ function handlerEntryOf(el, i) {
   return { request: request ?? `#${i + 1}`, declared: request !== null, fn };
 }
 
-// One walk per handler: the helpers it defines and every string literal it mentions — a request is SENT when its
-// name appears in a handler (`executeRequest({ type: "usr.X" })`) or in the view.
+// One walk per handler: the helpers it defines and every string it mentions — a request is SENT when its name appears
+// in a handler (`executeRequest({ type: "usr.X" })`, or a template literal with no substitutions, `` `usr.X` ``) or in
+// the view.
 function handlerFacts(entry) {
   const helpers = new Set(), literals = new Set();
   const walk = entry.fn ? walkAstBounded(entry.fn.body, (n) => {
     if (n.type === "Literal" && typeof n.value === "string") literals.add(n.value);
+    if (n.type === "TemplateLiteral" && !n.expressions.length && n.quasis[0]?.value.cooked != null) literals.add(n.quasis[0].value.cooked);
     const named = namedFunctionOf(n);
     if (named) helpers.add(named.name);
   }) : { truncated: false };

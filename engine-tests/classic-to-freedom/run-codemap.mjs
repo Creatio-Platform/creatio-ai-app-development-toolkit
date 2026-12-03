@@ -102,6 +102,15 @@ console.log("— requests sent from another page");
   const withSender = { pages: { ...payload.pages, mini: { handlers: sends("usr.A"), viewConfig: [] } } };
   check("a request another page's handler sends is still credited",
     () => unsentOf(analyzePageCode(withSender.pages.a.handlers, [], requestsSentElsewhereOf(withSender, "a"))) === "");
+  const sendsTemplate = sends("usr.A").replace('type: "usr.A"', "type: `usr.A`");
+  const withTemplateSender = { pages: { ...payload.pages, mini: { handlers: sendsTemplate, viewConfig: [] } } };
+  check("a request another page sends as a template literal with no substitutions (`` type: `usr.A` ``) is credited too",
+    () => sendsTemplate.includes("`usr.A`") && pageSentRequests(sendsTemplate, []).has("usr.A")
+      && unsentOf(analyzePageCode(withTemplateSender.pages.a.handlers, [], requestsSentElsewhereOf(withTemplateSender, "a"))) === "",
+    () => [...pageSentRequests(sendsTemplate, [])]);
+  const sendsComputed = sends("usr.A").replace('type: "usr.A"', "type: `usr.${name}`");
+  check("a template literal with a substitution names no request: it is not counted as a send",
+    () => !pageSentRequests(sendsComputed, []).has("usr.A") && !pageSentRequests(sendsComputed, []).has("usr."), () => [...pageSentRequests(sendsComputed, [])]);
   check("a request another page's view sends is still credited",
     () => pageSentRequests("", [{ clicked: { request: "usr.B" } }]).has("usr.B") && !pageSentRequests(declares("usr.B"), []).has("usr.B"));
 }
