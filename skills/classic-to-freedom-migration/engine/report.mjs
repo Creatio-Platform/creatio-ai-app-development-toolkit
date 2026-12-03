@@ -1168,9 +1168,9 @@ function lookupRole(name, before, after) {
   return tool && (!tool.includes("page") || name.includes("*")) ? SUBJECT : null;
 }
 function namesOnlyTargets(claim) {
-  const roles = [...claim.matchAll(CLAIM_NAME)]
-    .map((m) => lookupRole(m[1] ?? m[2], claim.slice(0, m.index), claim.slice(m.index + m[0].length)));
-  return roles.includes(SUBJECT) && !roles.includes(null);
+  const roles = new Set([...claim.matchAll(CLAIM_NAME)]
+    .map((m) => lookupRole(m[1] ?? m[2], claim.slice(0, m.index), claim.slice(m.index + m[0].length))));
+  return roles.has(SUBJECT) && !roles.has(null);
 }
 // The text of the entry left after its existence claim, or null when the entry is no existence check.
 function afterExistenceClaim(entry) {

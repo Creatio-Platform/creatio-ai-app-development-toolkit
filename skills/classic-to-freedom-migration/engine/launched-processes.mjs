@@ -105,7 +105,8 @@ function runtimeSiteIds({ from, launch, names, runtime }) {
     return runtime.map((site) => {
       const n = (seen.get(site) || 0) + 1;
       seen.set(site, n);
-      return `${from}: ${n > 1 ? `${site}, call ${n}` : site}`;
+      const label = n > 1 ? `${site}, call ${n}` : site;
+      return `${from}: ${label}`;
     });
   }
   return launch && (!names.length || runtime.length) ? [from] : [];

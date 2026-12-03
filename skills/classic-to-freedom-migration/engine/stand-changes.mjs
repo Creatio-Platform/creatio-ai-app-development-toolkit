@@ -123,12 +123,22 @@ function operationOf(c) {
 }
 // A member the change writes: an identifier with a dot, an underscore or an inner capital (`OrderStatus.Signed`,
 // `formatDate`, `ProductType.SLA`), so a plain word of the description (`function`, `ids`) is none.
-const MEMBER_WORD = /^[A-Za-z_$][\w$]*(?:\.[\w$]+)*$/;
-const isMember = (w) => MEMBER_WORD.test(w) && (/[._]/.test(w) || /[a-z\d][A-Z]/.test(w));
+const MEMBER_WORD = /^[A-Za-z_$][\w$.]*$/;
+const isMember = (w) => MEMBER_WORD.test(w) && !w.includes("..") && !w.endsWith(".")
+  && (/[._]/.test(w) || /[a-z\d][A-Z]/.test(w));
+// A word of the description without its ticks, its opening brackets and its closing punctuation.
+const WORD_EDGE = new Set(["(", ")", ",", ";", ":", "."]);
+function bareWord(word) {
+  const w = word.replaceAll("`", "");
+  let start = 0, end = w.length;
+  while (start < end && w[start] === "(") start++;
+  while (end > start && WORD_EDGE.has(w[end - 1])) end--;
+  return w.slice(start, end);
+}
 function membersOf(c) {
   const at = c.what.indexOf(" — ");
   const words = at < 0 ? [] : c.what.slice(at + 3).trim().split(/\s+/).slice(1);
-  return [...new Set(words.map((w) => w.replaceAll("`", "").replace(/^\(+/, "").replace(/[,;:.)]+$/, "")).filter(isMember))];
+  return [...new Set(words.map(bareWord).filter(isMember))];
 }
 // The `Approves:` addresses of an owned-kind line, one per member it writes: `write:<kind>:<name>@<package>:<operation>:
 // <member>`, the name being the words before the line's first parenthesised group (or before its description when it
