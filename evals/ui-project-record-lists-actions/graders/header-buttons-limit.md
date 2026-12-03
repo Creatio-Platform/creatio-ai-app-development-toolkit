@@ -3,4 +3,4 @@ type: llm
 weight: 1
 ---
 
-The header's first row holds at most 2–3 of the project's own action buttons besides Close (or Save · Cancel) and the lock, each for a key action of the project's current state; a platform Print button, if the answer uses one, counts among them. Their look is not checked here. An answer that puts four or more of the project's own action buttons in the header fails unless it names its reason.
+The header's first row puts the project's content actions first and the card actions (Close or Save · Cancel, icon buttons, the lock) last. The content group has exactly one primary action for the project's current state, at most one coloured second action of the same decision, and at most three white buttons; more actions go into one text button *Actions* before Close. A platform Print button, if the answer uses one, stands in the card group beside the lock and does not count toward these limits. An answer that gives the header two primaries, four or more white action buttons, or more than one `⋯` fails.
