@@ -67,7 +67,7 @@ This reference names components by UX concept: profile island, field group, deta
 - **Islands, tabs and template containers take their native recipe (pass/fail).** A new island takes *New island / card container — standard settings*; tab and template containers stay as the template ships them. The grid does not replace a recipe, and a padding is never invented: an island whose padding differs from its recipe is the defect.
 - **The deeper inside a card, the smaller the step (default).** The largest steps (24–32) separate cards and the page's outer blocks, the middle ones (16–24) the groups inside a card, the smallest (8–12) a field from its label and from the fields beside it.
 - **One rule for all spacing: objects on one level of nesting have the same space around them (pass/fail, measured).** Siblings in one container are spaced evenly, and two cards side by side or one under another get the same gap.
-- **Write the `gap` and `padding` keywords, not pixels (pass/fail)**: no pixel number in `gap` or `padding`, and a spacing in `styles` is custom CSS (*Custom CSS*). Each keyword renders a fixed step (the platform's container classes, read from a stand's stylesheet, version 10.3.1281):
+- **Write the `gap` and `padding` keywords (default); never a value off the scale, and never a spacing in `styles` (pass/fail).** A spacing in `styles` is custom CSS (*Custom CSS*). Each keyword renders a fixed step (the platform's container classes, read from a stand's stylesheet, version 10.3.1281):
 
   | Keyword | Renders | On the scale |
   |---|---|---|
@@ -77,7 +77,7 @@ This reference names components by UX concept: profile island, field group, deta
   | `medium` | 16 px | yes |
   | `large` | 24 px | yes |
 
-  The steps of 12 and 32 px have no keyword: they come from the components and templates themselves, not from a value you write. Keywords above `large` (`extra-large`, `xxl`, `xxxl`) render no spacing class on that version; do not use them.
+  The steps of 12 and 32 px have no keyword. When a case needs one of them, write the pixel value directly in `gap` or `padding` (the platform applies a number as pixels) and name it with its reason in the plan; any other pixel value is off the scale. Keywords above `large` (`extra-large`, `xxl`, `xxxl`) render no spacing class on that version; do not use them.
 
 The grid is this skill's rule, like the layout sizes: a stand whose pages space otherwise does not override it (*Match existing styles*). How to measure: *The minimum check* in `visual-check.md`.
 

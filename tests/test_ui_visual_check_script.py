@@ -290,6 +290,11 @@ class SpacingTests(unittest.TestCase):
         out = run({"dom": {"elements": [island]}, "call": "__vcSpacing([24, 24, 24, 24])", "as": "spacing"})
         self.assertIn("0 spacing findings", out["spacing"])
 
+    def test_steps_without_a_keyword_written_as_pixels_are_on_the_scale(self):
+        out = self.spacing(el("crt-flex-container", "HintFlex", props=padding(
+            "12px", "0px", "32px", "0px", **{"row-gap": "12px", "column-gap": "32px"})))
+        self.assertIn("0 spacing findings", out["spacing"])
+
     def test_a_plain_container_may_pad_one_side(self):
         out = self.spacing(el("crt-flex-container", "Row", props=padding("0px", "0px", "8px", "0px")))
         self.assertIn("0 spacing findings", out["spacing"])
