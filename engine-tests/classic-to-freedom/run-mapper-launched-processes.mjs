@@ -172,6 +172,26 @@ export function runLaunchedProcessesChecks({ check, runMigration, runMigrate, re
   check("started processes: the parser gives each runtime launch call on the page its own site, named by the method that makes it",
     () => TWO_RUNTIME !== CONTRACT && twoRun.launchedProcesses.unnamedFrom.join() === "page MbContractPage: method mbStartReview,page MbContractPage: method mbStartApproval",
     () => twoRun.launchedProcesses?.unnamedFrom);
+  // The process a call starts is read from its target (`sysProcessName`, `processName`, `schemaName`, or the first
+  // argument): a literal is a known start, anything else a runtime site — a string inside it (`this.get("…Name")`)
+  // names a value, not a process — and a branch that stays unresolved keeps the runtime site beside a literal one.
+  const targetRun = (target) => runMigration({ ...manifest(followed()), schemas: [{ pkg: "MbMigrationBench",
+    body: CONTRACT.replace('sysProcessName: "MbApproveContractProcess"', `sysProcessName: ${target}`) }] });
+  const fromValue = targetRun('this.get("ApprovalProcessName")');
+  const branchy = targetRun('this.isNewMode() ? "MbApproveContractProcess" : this.get("MbOtherFlowName")');
+  check("started processes: `sysProcessName: this.get(\"ApprovalProcessName\")` is a runtime site, not a known start of ApprovalProcessName",
+    () => fromValue.launchedProcesses.unnamedFrom.join() === "page MbContractPage"
+      && !fromValue.launchedProcesses.processes.some((p) => p.name === "ApprovalProcessName"),
+    () => fromValue.launchedProcesses);
+  check("started processes: a target with one literal branch and one runtime branch is a known start of the literal AND a runtime site",
+    () => branchy.launchedProcesses.unnamedFrom.join() === "page MbContractPage"
+      && branchy.launchedProcesses.processes.some((p) => p.name === PROCESS && p.from.includes("page MbContractPage")),
+    () => branchy.launchedProcesses);
+  // A process the code starts by name may also be what a runtime site starts: its `startedFrom` resolves that site.
+  const knownAtRuntime = info({ resolved: true, processes: [{ name: PROCESS, userTasks: [TASK], startedFrom: "page MbContractPage" }] },
+    [{ from: "page MbContractPage", launch: true, names: [PROCESS], runtime: ["method mbStartFromList"] }]);
+  check("started processes: a process both started by name and recorded with `startedFrom` for the page's runtime site resolves that site",
+    () => !knownAtRuntime.issues.some((i) => /names at runtime/.test(i)), () => knownAtRuntime.issues);
   // Each launch call is read on its own: a call whose arguments name the process is a known start, and a call that
   // takes the name from a value is a start named at runtime, even on a page whose other call names its process.
   const BOTH = CONTRACT.replace('ProcessModuleUtilities.executeProcess({',

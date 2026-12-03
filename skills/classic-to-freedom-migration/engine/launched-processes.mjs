@@ -80,12 +80,15 @@ function followIssues(p) {
   return p.userTasks.filter((t) => !t.page || !t.ui)
     .map((t) => `launchedProcesses entry ${JSON.stringify(p.name)}: a user task ${JSON.stringify(t.element || "?")} names no ${t.page ? "`ui` (classic | freedom)" : "page"}`);
 }
-// The runtime starts no recorded process or reason accounts for: each is matched by its own start, and an entry that
-// names no start counts only when there is a single runtime start to match.
+// The runtime starts no recorded process or reason accounts for. Each is matched by its own start: any recorded
+// process whose `startedFrom` names it — one the code also starts by name included — or a reason keyed by it. An entry
+// the code does not start by name and that names no start, or a plain-text reason, counts only when there is a single
+// runtime start to match.
 function openRuntimeStarts(unnamedFrom, recorded, extra) {
   const single = unnamedFrom.length === 1;
   const ev = recorded.evidence;
-  return unnamedFrom.filter((from) => !extra.some((p) => (p.startedFrom.length ? p.startedFrom.includes(from) : single))
+  const unattributed = single && extra.some((p) => !p.startedFrom.length);
+  return unnamedFrom.filter((from) => !unattributed && !recorded.processes.some((p) => p.startedFrom.includes(from))
     && !(ev?.byStart[from] || (ev?.text && single)));
 }
 function issuesOf(launched, unnamedFrom, recorded, extra) {

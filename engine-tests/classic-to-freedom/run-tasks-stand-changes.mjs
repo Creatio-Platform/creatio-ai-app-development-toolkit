@@ -147,9 +147,9 @@ export function runStandChangesChecks({ check, tmp, RUN }) {
   // operation on the approved schema, is a write nobody approved.
   const writeCiting = (line) => report([task("t-shared", "child:UsrItem", `- Stand change (row 3): schema: ${line}`)]);
   const salesAdd = writeCiting("UsrJsConstants (existing, Sales) — added OrderStatus.Signed — D65");
-  const siblingReplace = writeCiting("UsrJsConstants (existing, Billing) — replaced the formatDate function — D65");
-  const secondOperation = writeCiting("UsrJsConstants (existing, Sales) — replaced the formatDate function — D65");
-  const nameOnly = writeCiting("UsrJsConstants (existing, Billing) — replaced the formatDate function — D64");
+  const siblingReplace = writeCiting("UsrJsConstants (existing, Billing) — replaced formatDate — D65");
+  const secondOperation = writeCiting("UsrJsConstants (existing, Sales) — replaced formatDate — D65");
+  const nameOnly = writeCiting("UsrJsConstants (existing, Billing) — replaced formatDate — D64");
   check("stand changes (AC-2): an answer approving an add to UsrJsConstants in Sales (`write:schema:UsrJsConstants@Sales:add:OrderStatus.Signed`) approves that add",
     () => !salesAdd.reasons.some((r) => /existing schema/.test(r)) && /\*\*D65\*\* — Add a status constant/.test(sectionOf(salesAdd.markdown)),
     () => [salesAdd.reasons, sectionOf(salesAdd.markdown)]);
@@ -181,9 +181,24 @@ export function runStandChangesChecks({ check, tmp, RUN }) {
       && /approves `write:schema:UsrJsConstants@Sales:add:FeatureFlags\.NewCheckout` \|$/m.test(sectionOf(approvedAndNot.markdown))
       && !/approves `[^`]*OrderStatus\.Signed`/.test(sectionOf(approvedAndNot.markdown)),
     () => sectionOf(approvedAndNot.markdown));
-  check("stand changes (AC-2): a write that names no member it changes cannot be approved — the row says to name it",
-    () => noMember.reasons.includes(blockingReason(1)) && /⛔ the change names no member it writes/.test(sectionOf(noMember.markdown)),
+  check("stand changes (AC-2): a write that does not list the members it changes cannot be approved — the row says to list them",
+    () => noMember.reasons.includes(blockingReason(1)) && /⛔ the change does not list the members it writes/.test(sectionOf(noMember.markdown)),
     () => sectionOf(noMember.markdown));
+  // The member list is read as a list: every identifier counts, lowercase ones too, a list with anything else in it is
+  // malformed, and a member is matched case-sensitively, as JavaScript names are.
+  const lowercaseMember = writeCiting("UsrJsConstants (existing, Sales) — added OrderStatus.Signed and enabled — D65");
+  const otherCase = writeCiting("UsrJsConstants (existing, Sales) — added orderStatus.signed — D65");
+  const malformed = writeCiting("UsrJsConstants (existing, Sales) — added OrderStatus.Signed plus the flag — D65");
+  check("stand changes (AC-2): a lowercase member beside an approved one (`added OrderStatus.Signed and enabled`) is a member of its own — the write stays ⛔ and the row names `…:add:enabled`",
+    () => lowercaseMember.verdictColour === "red" && lowercaseMember.reasons.includes(blockingReason(1))
+      && /approves `write:schema:UsrJsConstants@Sales:add:enabled` \|$/m.test(sectionOf(lowercaseMember.markdown)),
+    () => sectionOf(lowercaseMember.markdown));
+  check("stand changes (AC-2): a member is matched case-sensitively — `orderStatus.signed` is not the approved `OrderStatus.Signed`",
+    () => otherCase.verdictColour === "red" && /approves `write:schema:UsrJsConstants@Sales:add:orderStatus\.signed` \|$/m.test(sectionOf(otherCase.markdown)),
+    () => sectionOf(otherCase.markdown));
+  check("stand changes (AC-2): a member list with words that are not one identifier each is malformed and cannot be approved",
+    () => malformed.verdictColour === "red" && /⛔ the change does not list the members it writes/.test(sectionOf(malformed.markdown)),
+    () => sectionOf(malformed.markdown));
   const unknownRef = report([task("t-shared", "child:UsrItem",
     "- Stand change (row 3): schema: UsrJsConstants (existing, UsrWork) — added OrderStatus.Signed — D99")]);
   check("stand changes (AC-2): a decision `decisions.md` does not record is no decision",

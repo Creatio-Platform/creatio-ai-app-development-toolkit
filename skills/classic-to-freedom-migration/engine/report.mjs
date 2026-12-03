@@ -1144,9 +1144,11 @@ const ROW_REF = /\brow\s(\d+)\b/i;
 // too, is lookup vocabulary; names (backticked or Capitalized) are the targets. A feature named in it ("`get-page`
 // confirmed the Classic print button has no Freedom counterpart", "… for (print button)") makes it no existence claim.
 // Each name is the subject of the lookup — the tool's argument (a page tool's a page or a pattern), a name ending in
-// `Page`, `Section` or `Schema`, one followed by the word page, schema, section, entity or object, or the parent schema
-// (`parent <Name>`) — or what the lookup ran with: the tool, a package (`package <Name>`), `Classic` or `Freedom`. At
-// least one name is a subject, so a lookup that names no page or schema is no existence claim. A control or any other
+// `Page`, `Section` or `Schema`, or one followed by the word page, schema, section, entity or object — or what the
+// lookup ran with: the tool, a package (`package <Name>`), the parent schema (`parent <Name>`), `Classic` or `Freedom`.
+// The subjects are ONE target: at least one, and every one that is not a pattern is the same name, so a lookup that
+// names no page or schema, or reaches a conclusion about a second identifier (`OrderPage` … for `PrintPage`), is no
+// existence claim. A control or any other
 // part of a page (`PrintButton`) is a feature, backticked or not. The sentences after the claim are read as notes of
 // their own.
 const EXISTENCE_PREFIX = /^existence check\b[^:]*:\s*/i;
@@ -1172,15 +1174,17 @@ const MARK_WORDS = new Set(["classic", "freedom"]);
 const SUBJECT = "subject", CONTEXT = "context";
 // What one name of the claim is to the lookup — its SUBJECT, the CONTEXT it ran in, or null (a feature): see the rule above.
 function lookupRole(name, before, after) {
-  if (LOOKUP_TOOL.test(name) || MARK_WORDS.has(name.toLowerCase()) || AFTER_PACKAGE.test(before)) return CONTEXT;
-  if (PAGE_OR_SCHEMA_NAME.test(name) || NAMES_A_TARGET.test(after) || AFTER_PARENT.test(before)) return SUBJECT;
+  if (LOOKUP_TOOL.test(name) || MARK_WORDS.has(name.toLowerCase()) || AFTER_PACKAGE.test(before) || AFTER_PARENT.test(before)) return CONTEXT;
+  if (PAGE_OR_SCHEMA_NAME.test(name) || NAMES_A_TARGET.test(after)) return SUBJECT;
   const tool = AFTER_TOOL.exec(before)?.[1];
   return tool && (!tool.includes("page") || name.includes("*")) ? SUBJECT : null;
 }
 function namesOnlyTargets(claim) {
-  const roles = new Set([...claim.matchAll(CLAIM_NAME)]
-    .map((m) => lookupRole(m[1] ?? m[2], claim.slice(0, m.index), claim.slice(m.index + m[0].length))));
-  return roles.has(SUBJECT) && !roles.has(null);
+  const named = [...claim.matchAll(CLAIM_NAME)].map((m) => ({ name: m[1] ?? m[2],
+    role: lookupRole(m[1] ?? m[2], claim.slice(0, m.index), claim.slice(m.index + m[0].length)) }));
+  const subjects = named.filter((n) => n.role === SUBJECT);
+  const targets = new Set(subjects.map((n) => n.name).filter((name) => !name.includes("*")));
+  return subjects.length > 0 && targets.size <= 1 && named.every((n) => n.role);
 }
 // The text of the entry left after its existence claim, or null when the entry is no existence check.
 function afterExistenceClaim(entry) {

@@ -303,8 +303,13 @@ const OBJECT_WIDE_APPROVAL = /^(?:entity-rule:[A-Za-z_]\w*\.[A-Za-z_]\w*|mixed-n
 // operation or another member, or one refusing the write, approves no write.
 const WRITE_APPROVAL = /^write:(?:schema|section|binding):[^@\s][^@]*@[^@:\s]+:(?:add|change|replace|remove):[^\s:@]+$/i;
 const APPROVES_ADDRESS = { test: (k) => OBJECT_WIDE_APPROVAL.test(k) || WRITE_APPROVAL.test(k) };
-// One spelling of a write address for comparing: ticks dropped, spaces collapsed, lower case.
-export const writeAddressKey = (s) => String(s || "").replaceAll("`", "").replaceAll(/\s+/g, " ").trim().toLowerCase();
+// One spelling of a write address for comparing: ticks dropped, spaces collapsed, lower case — except the member after
+// the last `:`, a JavaScript name, which keeps its case.
+export function writeAddressKey(s) {
+  const text = String(s || "").replaceAll("`", "").replaceAll(/\s+/g, " ").trim();
+  const at = text.lastIndexOf(":");
+  return at < 0 ? text.toLowerCase() : text.slice(0, at).toLowerCase() + text.slice(at);
+}
 const closesFromUser = (f) => f?.kind === KIND_ANSWER && deciderOf(f) === DECIDED_BY_USER && !blank(f.quote);
 const USER_ANSWER_ONLY = `only on the user's own answer — \`Kind: ${KIND_ANSWER}\`, \`Decided by: ${DECIDED_BY_USER}\` and a \`Quote:\``;
 // The address lines a user's answer may carry, each with the shape its addresses must have.

@@ -85,24 +85,100 @@ function launchArgs(src, m) {
   const brace = src.indexOf("{", m.index);
   return brace < 0 || brace - m.index > 80 ? "" : bracketed(src, brace);
 }
+// The characters of `text` at bracket depth 0 and outside string literals, by index.
+const QUOTES = new Set(['"', "'", "`"]);
+const OPENING = new Set(["(", "[", "{"]), CLOSING = new Set([")", "]", "}"]);
+function topLevelIndexes(text) {
+  const out = [];
+  let depth = 0, quote = null;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quote) {
+      if (ch === "\\") i++;
+      else if (ch === quote) quote = null;
+    } else if (QUOTES.has(ch)) quote = ch;
+    else if (OPENING.has(ch)) depth++;
+    else if (CLOSING.has(ch)) depth--;
+    else if (depth === 0) out.push(i);
+  }
+  return out;
+}
+// `text` split at its top-level `sep` characters.
+function splitTopLevel(text, sep) {
+  const cuts = topLevelIndexes(text).filter((i) => text[i] === sep);
+  return [-1, ...cuts].map((at, k) => text.slice(at + 1, cuts[k] ?? text.length));
+}
+// The top-level properties of an object literal's text, `key → value text`.
+function objectProperties(objText) {
+  const props = new Map();
+  for (const part of splitTopLevel(objText.slice(1, objText.lastIndexOf("}")), ",")) {
+    const colon = topLevelIndexes(part).find((i) => part[i] === ":");
+    if (colon === undefined) continue;
+    const key = part.slice(0, colon).trim().replaceAll(/["']/g, "");
+    if (/^[A-Za-z_$][\w$]*$/.test(key)) props.set(key, part.slice(colon + 1));
+  }
+  return props;
+}
+// The `:` that closes the ternary whose `?` is at `q`, skipping nested ternaries.
+function ternaryColon(e, top, q) {
+  let nested = 0;
+  for (const i of top) {
+    if (i <= q) continue;
+    if (isTernaryMark(e, i)) nested++;
+    else if (e[i] === ":" && nested-- === 0) return i;
+  }
+  return -1;
+}
+const isTernaryMark = (e, i) => e[i] === "?" && e[i + 1] !== "?" && e[i + 1] !== "." && e[i - 1] !== "?";
+const isEitherOperator = (e, i) => (e[i] === "|" && e[i + 1] === "|") || (e[i] === "?" && e[i + 1] === "?");
+// The values an expression can take: the branches of a ternary (`c ? a : b`) and of `||` / `??`, each its own branch.
+function expressionBranches(expr) {
+  const e = expr.trim();
+  const top = topLevelIndexes(e);
+  const q = top.find((i) => isTernaryMark(e, i));
+  const colon = q === undefined ? -1 : ternaryColon(e, top, q);
+  if (colon > q) return [...expressionBranches(e.slice(q + 1, colon)), ...expressionBranches(e.slice(colon + 1))];
+  const or = top.find((i) => isEitherOperator(e, i));
+  if (or !== undefined) return [...expressionBranches(e.slice(0, or)), ...expressionBranches(e.slice(or + 2))];
+  return [e];
+}
+// The properties a launch call names its process by, in the order they are read.
+const LAUNCH_TARGET_PROPS = ["sysProcessName", "processName", "schemaName", "processSchemaName"];
+// The expression a launch call names its process with: the target property of its configuration object, or its first
+// argument. Null when the call names no target (an object without one of those properties).
+function launchTarget(src, m) {
+  const args = launchArgs(src, m).trim();
+  const inner = args.startsWith("(") ? args.slice(1, args.lastIndexOf(")")) : args;
+  const first = splitTopLevel(inner, ",")[0].trim();
+  if (!first.startsWith("{")) return first || null;
+  const props = objectProperties(first);
+  const key = LAUNCH_TARGET_PROPS.find((k) => props.has(k));
+  return key ? props.get(key) : null;
+}
+const NAME_LITERAL = /^(["'])([A-Za-z_$][\w$.]*)\1$/;
+// One launch call: the processes its target names as literals, and whether any branch of it stays unresolved.
+function launchCall(src, m) {
+  const target = launchTarget(src, m);
+  if (!target) return { names: [], runtime: true };
+  const branches = expressionBranches(target).map((b) => NAME_LITERAL.exec(b)?.[2] ?? null);
+  return { names: branches.filter(Boolean), runtime: branches.includes(null) };
+}
 // A method of the schema (`name: function(`): where it starts in the body, and its name.
 const METHOD_START = /\b([A-Za-z_$][\w$]{0,128})\s*:\s*function\b/g;
-// The launch calls whose own arguments name no process: each starts a process it picks at runtime (a value, a setting,
-// a parameter). One site per call, named by the method the call is in (`method mbStart`), or by its place among the
-// launch calls (`call 2`) outside any method. So a page that also starts a named process still reports them, and two
-// runtime calls on one page are two sites.
-function runtimeProcessLaunches(src) {
+// Every launch call of the body: the processes its target names, and its runtime site when a branch of the target
+// stays unresolved (a value, a setting, a parameter — `this.get("…Name")` names a value, not a process). The site is
+// named by the method the call is in (`method mbStart`), or by its place among the launch calls (`call 2`) outside any
+// method. So a page that also starts a named process still reports its runtime calls, and two runtime calls on one
+// page are two sites.
+function processLaunchCalls(src) {
   const methods = [...src.matchAll(METHOD_START)].map((mt) => ({ at: mt.index, name: mt[1] }));
-  const sites = [];
-  let call = 0;
+  const calls = [];
   for (const m of src.matchAll(PROCESS_LAUNCH_CALL)) {
     if (/\bfunction\s+$/.test(src.slice(Math.max(0, m.index - 12), m.index))) continue;
-    call++;
-    if (processNameLiterals(launchArgs(src, m)).length) continue;
     const method = methods.findLast((x) => x.at < m.index)?.name;
-    sites.push(method ? `method ${method}` : `call ${call}`);
+    calls.push({ ...launchCall(src, m), site: method ? `method ${method}` : `call ${calls.length + 1}` });
   }
-  return sites;
+  return calls;
 }
 
 // Build the parse RESULT from the extracted schema object `s` (+ text-scanned signals from `src`).
@@ -159,10 +235,12 @@ function buildSchemaResult(pkg, src, parseError, s, amdDeps) {
     // mapper can name them; a run-process action maps to a Freedom "Run process" card action / handler.
     processLaunch: (() => {
       if (!/ProcessModuleUtilities|executeProcess|RunProcessRequest|\brunProcess\b|showProcessPage|openProcessByRecord|ProcessSchemaManager/.test(src)) return null;
-      // `names`: every process the body names (the run-process decision, the section line and the started-process
-      // list read only these single identifiers). `runtime`: the launch calls that name none.
-      const names = processNameLiterals(src);
-      return { names, runtime: runtimeProcessLaunches(src) };
+      // `names`: the processes the launch calls name (the run-process decision, the section line and the
+      // started-process list read only these); a body that starts a process through another API names what it quotes.
+      // `runtime`: the sites of the calls whose target stays unresolved.
+      const calls = processLaunchCalls(src);
+      const names = calls.length ? [...new Set(calls.flatMap((c) => c.names))] : processNameLiterals(src);
+      return { names, runtime: calls.filter((c) => c.runtime).map((c) => c.site) };
     })(),
     // ---- SECTION-schema signals (meaningful for *Section schemas; empty/null for pages) ----
     // add-record mini page: whether the section adds records via a quick-add MINI PAGE (and which one),
