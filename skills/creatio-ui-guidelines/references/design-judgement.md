@@ -206,7 +206,7 @@ What is the question?
 └─ "what is the single number?"       → an INDICATOR widget, not a chart
 ```
 
-Resolve the chart, indicator, gauge, list and pipeline widgets with `get-component-info` (`search='chart' | 'indicator' | 'gauge' | 'pipeline'`). Size and place them per *Charts and metric tiles* in `block-widgets.md`. Series colours: *Recommended multi-series chart order* in `accessibility-and-colors.md`. Before adding any chart, ask whether a list widget would answer better — it is readable, sortable and accessible by default.
+Resolve the chart, indicator, gauge, list and pipeline widgets with `get-component-info` (`search='chart' | 'indicator' | 'gauge' | 'pipeline'`). Size and place them per *Charts and metric tiles* in `block-widgets.md`. Series colours: clio's `widget-color-and-icon` guide (`get-guidance`); a status split into series: *Charts and metric tiles* in `block-widgets.md`. Before adding any chart, ask whether a list widget would answer better — it is readable, sortable and accessible by default.
 
 ### Colour or not
 

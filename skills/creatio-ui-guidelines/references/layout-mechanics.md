@@ -93,6 +93,8 @@ A new island (a `crt.GridContainer` or card-style group) takes these settings, n
 
 Resolve the property keys and enums with `get-component-info crt.GridContainer`. "Column spacing" and "Row spacing" are the `gap.columnGap` / `gap.rowGap` object (there are no `columnSpacing` / `rowSpacing` properties); the card look is `color`, `borderRadius` and the per-side `padding` object.
 
+**A collapsible island takes the same recipe on the panel itself (pass/fail).** When an island collapses (*Balance the page* in `page-record.md`), the `crt.ExpansionPanel` is the island, with no container around it, so the card look goes on the panel: `color: "primary"` (white), `borderRadius: "medium"` and `padding: { top: "medium", bottom: "medium", left: "large", right: "large" }`. The panel has these properties (`get-component-info crt.ExpansionPanel`); its own default padding is `small` top and bottom and none at the sides, so a panel left at the default is off the recipe. Write keywords here: the panel applies `padding`, `color` and `borderRadius` as the platform's container classes on its first inner element (`crt-expansion-panel > div`), and a pixel value or a hex colour is not applied there (Freedom UI component source; not yet measured on a stand). The fields inside sit in a plain grid (below), and the panel's body adds its own 8 px above them.
+
 **Plain grid for inputs (not an island) (default).** A bare `crt.GridContainer` that only lays out inputs inside an island, panel or tab has no card chrome:
 
 - **Column spacing:** Large

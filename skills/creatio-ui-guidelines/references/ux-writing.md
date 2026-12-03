@@ -109,6 +109,8 @@ When an error does happen, its text has three jobs:
 2. **Say what to do about it.**
 3. **Say it without blame or jargon.**
 
+**An error message does not apologise (pass/fail).** No *Sorry*, *Unfortunately* or *We apologise*: the words go to what happened and what to do.
+
 | Before | After |
 |---|---|
 | Invalid input | Enter a date in the future |

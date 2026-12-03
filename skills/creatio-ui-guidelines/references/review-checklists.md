@@ -142,7 +142,7 @@ Many defects show only on the render (an under-filled column, a heading that doe
 - [ ] Labels and headings are short, clear and in Sentence case, not Title Case or all caps. **C-01** `[tool]` (*11. Style basics* in `ux-writing.md`)
 - [ ] Button and dialog button labels are short, consistent and name the result. **C-02** `[tool]` (*1. Buttons and actions* in `ux-writing.md`)
 - [ ] Checkbox captions name the state (*Overdue*), not a question (*Is overdue*); tab captions name their content, never *Details* or *Other*. **C-03** `[tool]` (*3. Field labels and helper text*, *2. Terminology and consistency* in `ux-writing.md`)
-- [ ] Error messages say what the user can do next. **C-04** `[render]` (*4. Errors: prevention, then recovery* in `ux-writing.md`)
+- [ ] Error messages say what the user can do next, without an apology. **C-04** `[render]` (*4. Errors: prevention, then recovery* in `ux-writing.md`)
 - [ ] A problem with one field is shown at that field (a page validator or a business rule), not in a dialog on save. **C-09** `[tool]` (*4. Errors: prevention, then recovery* in `ux-writing.md`)
 - [ ] A list's empty state is bound to the list's own data, not to a flag a handler sets. **C-10** `[tool]` (*5. Empty states* in `ux-writing.md`)
 - [ ] Regular users see no admin technical details unless they need them. **C-05** `[judgement]`

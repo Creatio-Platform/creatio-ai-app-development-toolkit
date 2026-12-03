@@ -17,7 +17,9 @@ Use this reference for mini pages, modals and add or edit forms. Where a rule's 
 ### Label position
 
 - **Inputs in one group share one label position, and no component is restyled to get it (default).** Prefer a concrete value (`"above"` or `"left"`). Never change a component's `appearance` (`crt.Input` `legacy` to `outline`) to make a position render: the base look wins. If an explicit position needs that, keep the default appearance; `"auto"` is acceptable on a record page when it renders consistently.
-- **Every field on a mini page or a modal sets `labelPosition` explicitly: `above`, or `left` on an L or XL page (pass/fail).** A `left` label column squeezes the input at that width, and the default `auto` switches between `left` and `above` by container width, so a field without the property can render its label beside the input. The one exception is a wide page, size L or XL, where `left` may be set if it reads cleanly; on S and M it is `above`. One position across the dialog. Shipped mini pages write `above` on each field with the default appearance; do not switch to `outline` to make it render.
+- **Every field on a mini page or a modal sets `labelPosition` explicitly (pass/fail).** The default `auto` switches between `left` and `above` by container width, so a field without the property can render its label beside the input. One position across the dialog. Shipped mini pages write `above` on each field with the default appearance; do not switch to `outline` to make it render.
+- **On an S or M page the position is `above` (pass/fail).** A `left` label column squeezes the input at that width; a stand whose M pages put labels on the left does not override this (*Match existing styles* in `layout-mechanics.md`).
+- **On an L or XL page the position is your choice (heuristic):** `left`, `above` or another position that reads cleanly at that width, the stand's own included.
 
 ## Dialogs and modals
 
@@ -25,6 +27,7 @@ Use this reference for mini pages, modals and add or edit forms. Where a rule's 
 - **A focused set of action parameters is collected in a modal, not a full page (default).** When an operation needs a few self-contained inputs (closing an opportunity with a loss reason), ask for exactly those: required ones marked, a one-line instruction above the inputs only when the fields alone do not say what to do, one primary confirm action.
 - Labels: *Label position*. Explanatory text comes before the fields and buttons that depend on it.
 - Use consistent action labels ("Save", "Cancel", domain result verbs) and Plain style for neutral close and cancel.
+- **A dialog's buttons follow the header's colour logic (pass/fail):** its main action is the one blue primary (*Select*, *Save*); when it needs one more positive action, that one may be green (`accent`), and there is at most one. The colour values: *Button styles* in `block-actions.md`.
 - Dialog errors say what the user can do next, without admin-only technical text.
 - **A business rule is explained once, where it changes what the user does (default).** Not in the list's empty state, again on top of the add dialog and again in a tooltip. A dialog that adds a record does not open with a paragraph about the process behind it; the record's status after saving shows what happens next.
 - **A side panel belongs to what it sits beside (heuristic)**, and nothing the user needs lives only in a panel. Which shape fits a need (side panel, mini page, modal, tooltip): *Panels, dialogs and mini pages* in `page-patterns.md`.

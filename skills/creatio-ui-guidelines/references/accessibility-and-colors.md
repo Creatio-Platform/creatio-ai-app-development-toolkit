@@ -101,7 +101,7 @@ Native components bring their own roles, names, and keyboard behaviour. A confor
 
 ## Freedom UI color guidance
 
-- Widget colours: pick per clio's `get-guidance name=widget-color-and-icon`; the Widget Color picker in the Designers also offers colours below 3:1, so a colour from it is not safe by itself.
+- Widget colours, a chart's series colours included: pick per clio's `get-guidance name=widget-color-and-icon`, which owns that palette; the Widget Color picker in the Designers also offers colours below 3:1, so a colour from it is not safe by itself.
 - Pipeline, Sales pipeline, Full pipeline, Doughnut, and Progress bar widgets use preset accessible color sequences and are not user-configurable.
 - Tabs and Area backgrounds require manual validation because text/background combinations can fail contrast.
 - **Assign status colors from a consistent semantic scale, and always pair the color with text.** When you color a status, use one meaning-to-color scale across the app: green = on-track / ready / positive / done; amber = paused / waiting / needs attention; red = a problem that needs action — stopped / overdue / failed / at-risk; blue = in progress / active, not yet judged; neutral gray = draft / inactive / not started / closed, and a routine outcome of the process such as *Lost* or *Rejected*, which must not look like a failure (`visual-judgement.md`). A status such as *In progress* may be blue (active, not yet judged) or green (on track): both are positive, so either is right; keep the one you pick across the app. The same state uses the same color everywhere, the label states the status in words (color is never the only signal), and every pair meets the contrast minimums above.
@@ -119,19 +119,6 @@ Native components bring their own roles, names, and keyboard behaviour. A confor
 | neutral: draft, not started, closed, a routine outcome | `#757575` | dark grey text on a light grey tint |
 
 Every value of a coloured lookup gets a colour, the neutral ones included: a value left without one renders as plain text and drops out of the row of chips. Check the rendered chip: its text reads as the colour, not grey, and meets 4.5:1 against the tint. How to write the colour: clio `get-guidance name=lookup-colors`.
-
-## Recommended multi-series chart order
-
-For bars, stacked bars, lines, and stacked areas with multiple series, use this order to maximize distinction between adjacent series:
-
-1. Blue — `#0058EF`
-2. Burnt coral — `#BE1B5A`
-3. Dark turquoise — `#08857E`
-4. Rusty orange — `#F86700`
-5. Light blue — `#009DE3`
-6. Purple — `#B87CCF`
-
-If combining bars and lines, validate carefully because similar colors can appear near each other and reduce distinction.
 
 ## Tab and title colors
 

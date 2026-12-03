@@ -10,6 +10,6 @@ We're building an Office renovation app in Creatio (Freedom UI). The Renovation 
 
 Related records: work packages (name, phase, responsible, start, end, estimated hours, spent hours, status), materials (item, quantity, unit, unit price, supplier), change orders (number, title, amount, status, requested on), and site photos (file, caption).
 
-Users open a project to check whether it is on track and to update work packages and materials during the week. On the page they need to: submit a change order (several times a week), export the project to PDF, recalculate the cost, archive the project, and copy it as a template (the last three a few times a year).
+Users open a project to check whether it is on track and to update work packages and materials during the week. On the page they need to: submit a change order (several times a week), recalculate the cost, archive the project, and copy it as a template (the last three a few times a year).
 
 Design the Renovation project record page: template, what goes where, which components, how the related lists work, and any metrics or charts. I will build it with clio afterwards, so describe the structure rather than writing code.

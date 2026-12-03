@@ -135,14 +135,19 @@
 
   // The spacing grid: every gap and padding of a layout container is on one scale, and a card keeps the
   // island recipe's padding (layout-mechanics.md, Spacing grid; New island / card container). Containers
-  // only: a component's own inner spacing is the platform's.
+  // only: a component's own inner spacing is the platform's. A crt.ExpansionPanel counts too, because a
+  // collapsible island is the panel itself; it puts its padding, colour and radius classes on its first
+  // inner div, not on the host (whose own 8px radius every panel has), so that div is what is read.
   const SCALE = [0, 8, 12, 16, 24, 32];
   window.__vcSpacing = (RECIPE = [16, 24, 16, 24]) => {
     const out = [];
     for (const root of roots()) each(root, el => {
       const name = el.getAttribute('element-name');
-      if (!name || !/-container$/i.test(el.tagName) || !shown(el)) return;
-      const cs = getComputedStyle(el), g = p => cs.getPropertyValue(p);
+      const panel = /^crt-expansion-panel$/i.test(el.tagName);
+      if (!name || !(panel || /-container$/i.test(el.tagName)) || !shown(el)) return;
+      const box = panel ? el.firstElementChild : el;
+      if (!box || (panel && box.tagName !== 'DIV')) return;
+      const cs = getComputedStyle(box), g = p => cs.getPropertyValue(p);
       const px = v => (v === 'normal' || v === '' ? 0 : parseFloat(v));
       const pad = ['top', 'right', 'bottom', 'left'].map(side => px(g(`padding-${side}`)));
       const vals = { 'padding-top': pad[0], 'padding-right': pad[1], 'padding-bottom': pad[2], 'padding-left': pad[3],
