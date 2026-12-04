@@ -1,5 +1,25 @@
 // Golden test for the mapper: merge -> map -> assert Freedom ChangeSet.
 import { runMachineRowChecks } from "./run-mapper-machine-rows.mjs";
+import { runConventionsChecks } from "./run-mapper-conventions.mjs";
+import { runPlanLayoutChecks } from "./run-mapper-plan-layout.mjs";
+import { runDetailFeaturesChecks } from "./run-mapper-detail-features.mjs";
+import { runSilentDropsChecks } from "./run-mapper-silent-drops.mjs";
+import { runHonestVerdictChecks } from "./run-mapper-honest-verdict.mjs";
+import { runProcessPageChecks } from "./run-mapper-process-page.mjs";
+import { runLaunchedProcessesChecks } from "./run-mapper-launched-processes.mjs";
+import { runQualityChecks } from "./run-mapper-quality.mjs";
+import { runWritesOnOpenChecks } from "./run-mapper-writes-on-open.mjs";
+import { runCounterOnOpenChecks } from "./run-mapper-counter-on-open.mjs";
+import { runPlanQuestionChecks } from "./run-mapper-plan-questions.mjs";
+import { runPlanDetectorChecks } from "./run-mapper-plan-detectors.mjs";
+import { runSectionHostChecks } from "./run-mapper-section-host.mjs";
+import { runDashboardWidgetChecks } from "./run-mapper-dashboard-widgets.mjs";
+import { runConfigPortChecks } from "./run-mapper-config-ports.mjs";
+import { runPlanAdjustmentChecks } from "./run-mapper-plan-adjustments.mjs";
+import { runModuleDepChecks } from "./run-mapper-module-deps.mjs";
+import { runModuleClosureChecks } from "./run-mapper-module-closure.mjs";
+import { runModuleReexportChecks } from "./run-mapper-module-reexports.mjs";
+import { runVerifyFalseNegativeChecks, runCaptionKeyChecks, runEntityRuleChecks } from "./run-mapper-verify-false-negatives.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
@@ -13,7 +33,9 @@ import { MAPPING_ROWS, MATCH, TIER, OWNER, SOURCE, GATE_KIND, resolveRow, rowFor
   widgetsByMatch, profileCardsByEntity, knownCardActions, analogsOf, satisfiedLegacyTypes, gateForComponentType, gateConflicts, gateShapeIssues, rowComponentType } from "../../skills/classic-to-freedom-migration/engine/mapping-table.mjs";
 import { validateTable, validateRow, vendoredIndex, isAdvisory, resolveRunIndex, validateRun, indexFromRegistryExport, runTypes, carriesComponent } from "../../skills/classic-to-freedom-migration/engine/mapping-registry.mjs";
 import { runMigration as runMigrationRaw, buildCoverage, detectAddMode, ROW_ACTION_SCAN_FNS, checklistOpts, attachDetailAddModes, mergeRowActions, registrySettleGuidance, mergeSectionActions, reportRegistryFindings, buildCompositeOnlyDecisions, dedupeStubScopes } from "../../skills/classic-to-freedom-migration/engine/migrate.mjs";
-import { renderDesignSpec, renderVerify, renderChecklist, renderPlan, captionGroupLabel, checklistGroups, childTemplateChoice, CHILD_TEMPLATE_SCHEMA, scopeGroups, subPageNodes, HANDOFF_MEMBER_KINDS, IMPERATIVE_MEMBER_KINDS, resolveVk, resolveRuleVk, resolveComponentVk, verifyCtx, posCell, boundAttributeOf, nativeTabFieldNames, elementColumnsOf, componentAnalogsOf, CHILD_PAGE_ANSWERS, planGaps, MEMBER_WORKLIST_KINDS, processActionNote, printActionNote, engineStatusReason } from "../../skills/classic-to-freedom-migration/engine/designspec.mjs";
+import { renderDesignSpec, renderVerify, renderChecklist, renderPlan, captionGroupLabel, checklistGroups, childTemplateChoice, CHILD_TEMPLATE_SCHEMA, scopeGroups, subPageNodes, HANDOFF_MEMBER_KINDS, IMPERATIVE_MEMBER_KINDS, resolveVk, resolveRuleVk, resolveComponentVk, verifyCtx, posCell, boundAttributeOf, nativeTabFieldNames, elementColumnsOf, componentAnalogsOf, CHILD_PAGE_ANSWERS, planGaps, MEMBER_WORKLIST_KINDS, processActionNote, printActionNote, engineStatusReason, DORMANT_REASON } from "../../skills/classic-to-freedom-migration/engine/designspec.mjs";
+import { parseDecisionRecords } from "../../skills/classic-to-freedom-migration/engine/directives.mjs";
+import { portedRowSymbols } from "../../skills/classic-to-freedom-migration/engine/tasks.mjs";
 import { readPlan, renderReadPlan, slugKey, pageKeyDescription, ensureRecordFiles, READS_DIR, READS_INDEX_FILE } from "../../skills/classic-to-freedom-migration/engine/reads.mjs";
 import { assembleBuilt, entityOfBundle } from "../../skills/classic-to-freedom-migration/engine/assemble.mjs";
 import { spawnSync } from "node:child_process";
@@ -582,6 +604,70 @@ check("entity-filter: dynamic filter → incomplete + folded into ONE concrete e
 }
 check("entity-filter: static filter marked complete + NOT in the folded line",
   st?.complete === true && !efcs.needsDecision.some(n => n.kind === "entity-filter" && /\bSt by\b/.test(n.reason)));
+
+/* ---- object-wide scope: a Classic FILTRATION is page-scoped, its Freedom entity rule is object-wide ---- */
+// Freedom page rules carry no lookup filter, so every FILTRATION becomes an entity rule that reaches every page and
+// list of the object. The plan states that on the rule and asks the user once per page before anything is built.
+{
+  const scope = efcs.needsDecision.filter((n) => n.kind === "object-wide-scope");
+  check("object-wide scope: every entity rule names the object it reaches and says it applies on all its pages",
+    () => efcs.entityBusinessRules.length === 2
+      && efcs.entityBusinessRules.every((r) => r.entity === "X" && /applies on ALL pages and lists of the object/.test(r.note)),
+    () => efcs.entityBusinessRules.map((r) => [r.entity, r.note]));
+  check("object-wide scope: ONE folded decision per page, fixed item, naming every filtered lookup",
+    () => scope.length === 1 && scope[0].item === "entity business rules"
+      && /\bLk\b/.test(scope[0].reason) && /\bSt\b/.test(scope[0].reason),
+    () => scope);
+  check("object-wide scope: the decision tells the agent to name the other pages and what a refusal means",
+    () => /list-pages/.test(scope[0]?.reason) && /ALL pages and lists of X/.test(scope[0]?.reason)
+      && /not migrated — add manually: Freedom page rules have no lookup filter/.test(scope[0]?.reason)
+      && /`wont-do`/.test(scope[0]?.reason) && /--decide D<N> --wont-do/.test(scope[0]?.reason),
+    () => scope[0]?.reason);
+  const spec = renderDesignSpec({ entity: "X", changeSet: efcs });
+  check("object-wide scope: the plan's rule row carries the label and ⚠ Confirm carries the folded row",
+    () => /entity business rule — applies on ALL pages of `X`/.test(spec)
+      && /- \*\*\[object-wide-scope\]\*\* entity business rules — /.test(spec),
+    () => spec.split("\n").filter((l) => /entity business rule|object-wide/.test(l)).join("\n"));
+  const groups = checklistGroups({ entity: "X", changeSet: efcs }, {})
+    .filter((g) => g.baseTitle === "⚠ Confirm worklist").flatMap((g) => g.rows);
+  check("object-wide scope: the decision reaches the checklist, not only plan.md",
+    () => groups.filter((r) => r.confirm?.kind === "object-wide-scope").length === 1,
+    () => groups.map((r) => r.label));
+  // The decline path names a deliverable id; it must be a row of this plan that holds the entity rules and nothing
+  // else, so closing it `wont-do` leaves the page rules to be built.
+  const named = /`<pageKey>#([\w-]+)`/.exec(scope[0]?.reason || "")?.[1];
+  const mixed = { ...efcs, pageBusinessRules: [{ action: "show", element: "Shown", inverseAction: "hide" }] };
+  const rows = checklistGroups({ entity: "X", changeSet: mixed }, {}).flatMap((g) => g.rows);
+  const declined = rows.find((r) => r.deliverableId === named);
+  const pageRules = rows.find((r) => r.deliverableId === "business-rules");
+  check("object-wide scope: the id the decline path names is a checklist row holding exactly the entity rules",
+    () => named === "entity-rules" && declined?.vk?.type === "rule"
+      && [...declined.vk.names].sort().join() === "Lk,St"
+      && pageRules?.vk?.names.join() === "Shown" && !pageRules.vk.names.some((n) => declined.vk.names.includes(n)),
+    () => ({ named, declined, pageRules }));
+  const closed = checklistGroups({ entity: "X", changeSet: mixed },
+    { deliverableStatus: { "main#entity-rules": { status: "wont-do", decision: "D1" } } }).flatMap((g) => g.rows);
+  check("object-wide scope: closing `main#entity-rules` wont-do closes only that row; the page rules stay open",
+    () => closed.find((r) => r.deliverableId === "entity-rules")?.status?.kind === "wont-do"
+      && closed.find((r) => r.deliverableId === "business-rules")?.status?.kind !== "wont-do",
+    () => closed.filter((r) => /rules/.test(r.deliverableId || "")).map((r) => [r.deliverableId, r.status]));
+}
+// With no entity on the page, the row and the decision still read as instructions the agent can follow.
+{
+  const noEnt = mapToFreedom(mergeHierarchy([L("Client", {
+    diff: [di({ name: "Lk", parentName: "Header", propertyName: "items", bindTo: "Lk" })],
+    businessRules: { Lk: { r: { ruleType: 1, baseAttributePatch: "OtherCol" } } } })]));
+  const d = (noEnt.needsDecision || []).find((n) => n.kind === "object-wide-scope");
+  const spec = renderDesignSpec({ entity: null, changeSet: noEnt });
+  check("object-wide scope (no entity): the decision asks for the entity first instead of `list-pages` by a placeholder, and the rule row names the object generically",
+    () => noEnt.entity === "?" && /read this page's entity on-stand/.test(d?.reason) && !/by entity (the object|\?)/.test(d?.reason)
+      && !/ALL pages and lists of \?/.test(d?.reason) && !/ALL pages of `\?`/.test(spec)
+      && /entity business rule — applies on ALL pages of the object/.test(spec),
+    () => ({ entity: noEnt.entity, reason: d?.reason }));
+}
+check("object-wide scope (negative): a page with no FILTRATION raises no object-wide decision",
+  () => !dcs.needsDecision.some((n) => n.kind === "object-wide-scope") && (dcs.entityBusinessRules || []).length === 0,
+  () => dcs.needsDecision.map((n) => n.kind));
 
 /* ---- image component + tooltip carry (Product gaps) ---- */
 const imgCs = mapToFreedom(mergeHierarchy([L("Client", { entity: "X", diff: [
@@ -2714,8 +2800,9 @@ check("--plan: result.plan is the full skeleton (title + Overview + <FILL:> + Ma
   && !/## Design spec/.test(cli.plan));
 check("--plan: Size counts are pre-filled by the engine (not a FILL placeholder)",
   /\*\*Size:\*\* \d+ fields/.test(cli.plan));
-check("--plan: verbatim / Adjustments guardrail present (agent must not edit generated tables)",
-  /present this VERBATIM/i.test(cli.plan) && /Adjustments/.test(cli.plan));
+check("--plan: the plan carries no closing instruction meant for the agent — no VERBATIM, no Adjustments guardrail",
+  !/VERBATIM/i.test(cli.plan) && !/Supply the plan values/.test(cli.plan) && !/Adjustments/.test(cli.plan),
+  () => cli.plan.split("\n").filter((l) => /VERBATIM|manifest\.planMeta|Adjustments/i.test(l)).map((l) => l.slice(0, 240)));
 // This fixture records no child editPage, so its children are `⚠ resolve` (NOT Rebuild) — a real Rebuild (child)
 // row is covered by recCs (#7b) with a folded child. Here we only guard that recursion surfaces childPages AND
 // renders their rows inside Main scope, not a separate section. (Matching `Rebuild (child)` from the
@@ -2738,15 +2825,19 @@ const FULL_PLACEMENT = {
   targetPackageInApplication: { resolved: true, value: true },
   sectionHost: { resolved: true, mode: "existing-app" },
 };
+// settled PROJECT CONVENTIONS — the verified fallback (no custom requests, SchemaNamePrefix = Usr). A `--plan` run
+// is not approvable without a resolved block (conventions.mjs), exactly like placement.
+const FULL_CONVENTIONS = { resolved: true, requestPrefix: "usr", helperModules: [], constantsModules: [],
+  source: "fallback", evidence: "no custom requests in the target packages; SchemaNamePrefix = Usr", confirmedBy: "plan" };
 const planRun = runMigrate(["-", "--plan"], {
-  input: JSON.stringify({ entity: "SupportUnit", entityColumns: SU_COLS, schemas: SU_SCHEMAS, seed: CLEAN_SEED, detailSchemas: SU_DETAILS, targetPackage: "UsrSU", planMeta: FULL_PLANMETA, signals: FULL_SIGNALS, placement: FULL_PLACEMENT }), encoding: "utf8" });
+  input: JSON.stringify({ entity: "SupportUnit", entityColumns: SU_COLS, schemas: SU_SCHEMAS, seed: CLEAN_SEED, detailSchemas: SU_DETAILS, targetPackage: "UsrSU", planMeta: FULL_PLANMETA, signals: FULL_SIGNALS, placement: FULL_PLACEMENT, projectConventions: FULL_CONVENTIONS }), encoding: "utf8" });
 check("migrate.mjs --plan: gate-clean, planMeta-complete run prints the plan skeleton (## … Classic → Freedom UI), no JSON envelope, exit 0",
   planRun.status === 0 && /Classic → Freedom UI/.test(planRun.stdout || "") && !/"changeSet"/.test(planRun.stdout || "") && !/GATE BLOCKED/.test(planRun.stdout || "") && !/PLAN INCOMPLETE/.test(planRun.stdout || ""));
 // ⛔ PLACEMENT GATE — the app-hosting facts. A run once cleared every other gate, built five pages, and only then
 // found that `create-app-section` could not run at all: the owning app was an install-time wrapper with no primary
 // package, its one package was locked, and the editable target package was not in the app's composition. Each leg
 // below is one of those three, plus the "never checked" case the whole gate exists for.
-const placementBase = { entity: "SupportUnit", entityColumns: SU_COLS, schemas: SU_SCHEMAS, seed: CLEAN_SEED, detailSchemas: SU_DETAILS, targetPackage: "UsrSU", planMeta: FULL_PLANMETA, signals: FULL_SIGNALS };
+const placementBase = { entity: "SupportUnit", entityColumns: SU_COLS, schemas: SU_SCHEMAS, seed: CLEAN_SEED, detailSchemas: SU_DETAILS, targetPackage: "UsrSU", planMeta: FULL_PLANMETA, signals: FULL_SIGNALS, projectConventions: FULL_CONVENTIONS };
 const runWithPlacement = (placement, mode) => runMigrate(["-", mode], {
   input: JSON.stringify(placement === undefined ? placementBase : { ...placementBase, placement }), encoding: "utf8" });
 const planWithPlacement = (placement) => runWithPlacement(placement, "--plan");
@@ -2934,7 +3025,7 @@ const outPath = path.join(os.tmpdir(), `c2f_planout_test_${process.pid}.md`);
 try {
   fs.rmSync(outPath, { force: true });
   const outRun = runMigrate(["-", "--plan", "--out", outPath], {
-    input: JSON.stringify({ entity: "X", seed: CLEAN_SEED, targetPackage: "UsrSU", planMeta: FULL_PLANMETA, signals: FULL_SIGNALS, placement: FULL_PLACEMENT, schemas: [{ pkg: "P", body: `define("P",[],function(){return{entitySchemaName:"X",diff:[{operation:"insert",name:"F",parentName:"ProfileContainer",propertyName:"items",values:{bindTo:"Name"}}]};});` }] }), encoding: "utf8" });
+    input: JSON.stringify({ entity: "X", seed: CLEAN_SEED, targetPackage: "UsrSU", planMeta: FULL_PLANMETA, signals: FULL_SIGNALS, placement: FULL_PLACEMENT, projectConventions: FULL_CONVENTIONS, schemas: [{ pkg: "P", body: `define("P",[],function(){return{entitySchemaName:"X",diff:[{operation:"insert",name:"F",parentName:"ProfileContainer",propertyName:"items",values:{bindTo:"Name"}}]};});` }] }), encoding: "utf8" });
   const outWritten = fs.existsSync(outPath) ? fs.readFileSync(outPath, "utf8") : "";
   check("--out: engine WRITES the plan to the file; stdout is a confirmation, not the plan body",
     outRun.status === 0 && /Classic → Freedom UI/.test(outWritten)
@@ -3914,8 +4005,8 @@ check("child page wiring: the row names the opening related list, the child page
   && wireRow("WAE").vk.package === "TgtPkg" && wireRow("WAE").vk.childKey === "child:WAE"
   && wireRow("WBE").vk.childKey === "child:WBE" && wireRow("WAE").deliverableId === "child-page-wiring:WADetail",
   () => wireRows.map((r) => [r.label, r.vk]));
-check("child page wiring: the wiring line is its own quoted paragraph — a bare `>` separates it from a quoted body that follows",
-  /#### Child page: WBE — opened by detail "WBDetail"\n> \*\*Wiring:\*\* [^\n]*\n>\n> ⚠ \*\*`WBEPage` is a REAL Classic edit page/.test(wireRun.plan),
+check("child page wiring: the wiring line is its own quoted paragraph — the list's features table, or a bare `>`, separates it from a quoted body that follows",
+  /#### Child page: WBE — opened by detail "WBDetail"\n> \*\*Wiring:\*\* [^\n]*\n\n\*\*What users can do with this list:\*\*\n\n\| Feature \| Classic \| Freedom \|\n[^#]*?\n\n> ⚠ \*\*`WBEPage` is a REAL Classic edit page/.test(wireRun.plan),
   () => wireRun.plan.split("\n").filter((l, i, a) => /Child page: WBE/.test(a[i - 1] || "") || /Child page: WBE/.test(l) || /Child page: WBE/.test(a[i - 2] || "")));
 {
   // A reused Freedom form sets the same add-on as a rebuilt page of the same entity, so the two cannot both hold.
@@ -5173,13 +5264,24 @@ const rsHostile = (() => {
 check("hostile input: a huge layout.rowSpan is clamped (no OOM/throw) and the field still maps",
   rsHostile.ok === true && rsHostile.fields >= 1 && rsHostile.ms < 5000,
   () => rsHostile);
-// detail-placement — a detail whose owning tab cannot be resolved (declared in `details`, never placed in a tab).
+// A detail declared in `details` and placed in no tab is not shown in Classic: it is an approval row, not a placement
+// question, and the mapped record says so.
 const dpCs = mapToFreedom(mergeHierarchy([L("P", { entity: "X",
   diff: [di({ name: "F", parentName: "Header", propertyName: "items", bindTo: "F" })],
   details: { LooseDetail: { schemaName: "LooseDetail", entitySchemaName: "LooseE" } } })]));
-check("T3: a detail with no resolvable tab → detail-placement decision",
-  dpCs.needsDecision.some((n) => n.kind === "detail-placement" && n.item === "LooseDetail"),
+check("T3: a detail declared but placed in no tab → detail-unplaced approval decision, no detail-placement question, record marked unplaced",
+  dpCs.needsDecision.some((n) => n.kind === "detail-unplaced" && n.item === "LooseDetail" && /Nothing is built for it until the user answers/.test(n.reason))
+    && !dpCs.needsDecision.some((n) => n.kind === "detail-placement" && n.item === "LooseDetail")
+    && dpCs.details.find((d) => d.detailSchema === "LooseDetail")?.unplaced === true,
   () => dpCs.needsDecision.map((n) => `${n.kind}:${n.item}`));
+// A detail whose diff item names a parent the engine cannot resolve is still a placement question.
+const dpUnresolved = mapToFreedom(mergeHierarchy([L("P", { entity: "X",
+  diff: [di({ name: "F", parentName: "Header", propertyName: "items", bindTo: "F" }), di({ name: "LooseDetail", parentName: "NoSuchContainer", propertyName: "items", itemType: 2 })],
+  details: { LooseDetail: { schemaName: "LooseDetail", entitySchemaName: "LooseE" } } })]));
+check("T3: a detail placed under a container the engine cannot resolve → detail-placement decision",
+  dpUnresolved.needsDecision.some((n) => n.kind === "detail-placement" && n.item === "LooseDetail")
+    && !dpUnresolved.needsDecision.some((n) => n.kind === "detail-unplaced"),
+  () => dpUnresolved.needsDecision.map((n) => `${n.kind}:${n.item}`));
 
 /* ---- E5/T5: a schema entry with neither `body` nor a string `file` gives a CLEAR error (not a cryptic
    path.resolve(undefined) TypeError), and a `file` that escapes the manifest base dir is rejected (no traversal). ---- */
@@ -6236,6 +6338,7 @@ const dashMani = (dashboards) => ({
   schemas: [{ pkg: "P", body: `define("P",[],function(){return{entitySchemaName:"X",diff:[{operation:"insert",name:"F",parentName:"ProfileContainer",propertyName:"items",values:{bindTo:"Name"}}]};});` }],
   signals: dashboards === undefined ? OTHER_SIGNALS : { ...OTHER_SIGNALS, dashboards },
   placement: { ...FULL_PLACEMENT, primaryPackage: { resolved: true, name: "P", editable: true } },
+  projectConventions: FULL_CONVENTIONS,
 });
 const dashCliRun = (mani, args = ["--plan"]) => runMigrate(["-", ...args], { input: JSON.stringify(mani), encoding: "utf8" });
 const dashRow = (md, needle) => md.split("\n").find((l) => l.includes(needle)) || "";
@@ -6652,6 +6755,77 @@ check("dedup signal: the On-stand signals section states which of the two servic
   /\*\*On-save duplicate check:\*\* active/.test(dedupNoSvc.plan)
   && !/\*\*On-save duplicate check:\*\* present.*build it/.test(dedupNoSvc.plan),
   () => dedupNoSvc.plan.split("\n").filter((l) => /On-save duplicate check/.test(l)));
+
+/* ---- `manifest.siblingOf` — a page that matches one an EARLIER migration already built. A process page migrated
+   in a second run, with the user saying it is identical to the first apart from its buttons, came out as a ~22 KB
+   copy of the first page's handlers in two independent runs. Recorded at discovery, the fact becomes a ⚠ Confirm
+   offering reuse / one shared module / a separate page, so the copy is a question and never a default. */
+const siblingRun = (siblingOf) => runMigration({ ...sigBase, signals: FULL_SIGNALS, siblingOf });
+const siblingRows = (r) => (r.changeSet?.needsDecision || []).filter((d) => d.kind === "sibling-page");
+const siblingNone = siblingRun(undefined);
+check("siblingOf: absent → no sibling-page row (a page with no earlier twin is never asked about one)",
+  siblingRows(siblingNone).length === 0 && !/\[sibling-page\]/.test(siblingNone.plan),
+  () => siblingRows(siblingNone));
+const siblingArg = { folder: "migrations/OrderPage", page: "UsrOrder_FormPage", reason: "the user: the two pages are identical except for their buttons" };
+const siblingSet = siblingRun(siblingArg);
+const siblingRow = siblingRows(siblingSet)[0];
+const siblingReason = siblingRow?.reason ?? "";
+check("siblingOf: present → ONE sibling-page row naming the earlier page and its migration folder, with the user's reason",
+  siblingRows(siblingSet).length === 1 && siblingRow.item === "UsrOrder_FormPage"
+  && siblingReason.includes("migrations/OrderPage") && siblingReason.includes("identical except for their buttons"),
+  () => siblingRows(siblingSet));
+check("siblingOf: the row offers all three answers — reuse the built page, one shared module, a separate page — and says copying is none of them",
+  [/REUSE/, /SHARED MODULE/, /SEPARATE PAGE/, /never cop/i].every((re) => re.test(siblingReason)),
+  () => siblingReason);
+check("siblingOf: the row reaches the RENDERED plan's ⚠ Confirm worklist, and its identifiers survive `esc` (no backticks in the reason)",
+  /\[sibling-page\]/.test(siblingSet.plan) && siblingSet.plan.includes("UsrOrder_FormPage")
+  && !siblingSet.plan.split("\n").some((l) => /\[sibling-page\]/.test(l) && /\u02cb/.test(l)),
+  () => siblingSet.plan.split("\n").filter((l) => /sibling-page/.test(l)));
+const siblingLabels = checklistGroups(siblingSet, checklistOpts({ ...sigBase, signals: FULL_SIGNALS, siblingOf: siblingArg }))
+  .flatMap((g) => g.rows.map((r) => r.label));
+check("siblingOf: the Plan-vs-Done checklist carries a row for it, so the answer is reported, not just asked",
+  siblingLabels.some((l) => /sibling-page/.test(l) && /UsrOrder_FormPage/.test(l)),
+  () => siblingLabels.filter((l) => /Confirm|sibling/i.test(l)));
+// The answer closes the row the way every ⚠ Confirm row closes (manifest-conditional-inputs.md → siblingOf): an
+// evidence record under its id, then an independent judge. A record nobody judged keeps it open.
+{
+  const id = "main#confirm:sibling-page:UsrOrder_FormPage";
+  const page = { viewConfig: { items: [] }, parentSchemaName: "T", schemaUId: "11111111-1111-4111-8111-111111111111" };
+  const rec = { referencePage: "UsrOrder_FormPage", components: ["UsrOrderFormPageModule"], findings: ["SHARED MODULE chosen by the user"] };
+  const rowOf = (evidence, judge) => renderVerify(siblingSet, {}, { pages: { main: page }, evidence, judge })
+    .markdown.split("\n").find((l) => /\[sibling-page\]/.test(l)) || "";
+  check("siblingOf: the answer closes the row — open with no record, still open with an unjudged record, ✅ Done once the record is judged convincing",
+    () => !/✅ Done/.test(rowOf({}, {})) && /NOT judged/.test(rowOf({ [id]: rec }, {}))
+      && /✅ Done/.test(rowOf({ [id]: rec }, { [id]: { convincing: true, why: "both pages import the module" } })),
+    () => [rowOf({}, {}), rowOf({ [id]: rec }, {}), rowOf({ [id]: rec }, { [id]: { convincing: true } })]);
+}
+// `siblingOf` is the bundle's own fact: a typed page folded into the same run must not raise a second question.
+{
+  const pg = (n) => ({ pkg: "P", body: `define("${n}",[],function(){return{entitySchemaName:"X",diff:[]};});` });
+  const folded = runMigration({ ...sigBase, signals: FULL_SIGNALS, siblingOf: siblingArg,
+    typedPages: [{ schema: "XTypedPage" }], typedPageSchemas: { XTypedPage: { entity: "X", noParentTemplate: true, schemas: [pg("XTypedPage")] } } });
+  const hits = [];
+  const walk = (o) => {
+    if (!o || typeof o !== "object") return;
+    if (Array.isArray(o)) { o.forEach(walk); return; }
+    if (o.kind === "sibling-page") hits.push(o);
+    for (const [k, v] of Object.entries(o)) if (k !== "plan") walk(v);
+  };
+  walk(folded);
+  check("siblingOf: a folded typed page does not inherit it — the whole result carries the root's one sibling-page row and no other",
+    () => folded.typedPages?.[0]?.resolved === "fold" && siblingRows(folded).length === 1 && hits.length === 1,
+    () => ({ typed: folded.typedPages?.[0]?.resolved, hits: hits.length }));
+}
+check("siblingOf: a bare value (not an object) is reported as the wrong shape, not as a missing page",
+  () => ["UsrOrder_FormPage", ["UsrOrder_FormPage"]].every((v) => siblingRows(siblingRun(v)).length === 1
+    && /must be an object/.test(siblingRows(siblingRun(v))[0].reason) && !/no page/.test(siblingRows(siblingRun(v))[0].reason)));
+check("siblingOf: the SHARED MODULE answer tells the user it edits the earlier page",
+  /SHARED MODULE[^;]*edits UsrOrder_FormPage to import it/.test(siblingReason), () => siblingReason);
+const siblingBad = siblingRun({ folder: "migrations/OrderPage" });
+check("siblingOf: recorded without a page → still a row, saying what is missing — a malformed fact is never dropped in silence",
+  siblingRows(siblingBad).length === 1 && /no page/i.test(siblingRows(siblingBad)[0].reason),
+  () => siblingRows(siblingBad));
+
 // review finding 1 (child half) — a child edit page migrates a DIFFERENT entity, so the parent's verdict would
 // state a fact about the wrong entity; but silence is the exact silent loss this row exists to prevent. So the
 // child branch carries a child-scoped INSTRUCTION (the `processActionNote`/`printActionNote` convention), gated
@@ -7014,6 +7188,69 @@ check("category precedence: save + lookup is lookup",
   comboCat("saveAndLookup") === "lookup", () => comboCat("saveAndLookup"));
 check("category precedence: a body whose ONLY kind is save still categorises as save",
   comboCat("saveOnly") === "save", () => comboCat("saveOnly"));
+
+/* ---- DORMANT methods: nothing in Classic starts them, so the plan does not port them ---- */
+{
+  const DORMANT_BODY = `define("DormPage", [], function() { return {
+  entitySchemaName: "Deal",
+  attributes: { Stage: { dependencies: [{ columns: ["Stage"], methodName: "onStageChanged" }] } },
+  methods: {
+    onStageChanged: function() { this.set("Amount", 1); this.recalcTotals(); },
+    recalcTotals: function() { this.set("Total", 2); },
+    setCanEditFieldsRaw: function() { this.set("CanEdit", true); },
+    onCallbackDone: function() { this.set("Done", true); },
+    loadThing: function() { var esq = Ext.create("Terrasoft.EntitySchemaQuery", { rootSchemaName: "Deal" }); esq.getEntityCollection(function() {}, { callback: this.onCallbackDone, scope: this }); },
+    onBound: function() { this.set("B", 1); },
+    onNamedInString: function() { this.set("C", 1); }
+  },
+  messages: { "Ping": { mode: "ptp", direction: "subscribe" } },
+  diff: [{ operation: "insert", name: "Btn", parentName: "Header", propertyName: "items", values: { itemType: 5, click: { bindTo: "onBound" } } }],
+  rules: { X: { tip: "onNamedInString" } }
+}; });`;
+  const BASE_BODY = `define("DormPageBase", [], function() { return { entitySchemaName: "Deal", methods: {
+    setCanEditFieldsRaw: function() { return true; } }, diff: [] }; });`;
+  // A COMPLETE base chain (150+ methods): with an absent or possibly partial one a base override would look like
+  // the page's own method, so no row is dormant.
+  const FULL_SEED = [{ pkg: "BaseModulePageV2", body: `define("BaseModulePageV2",[],function(){return{diff:[{operation:"insert",name:"ProfileContainer",values:{itemType:15}},{operation:"insert",name:"Tabs",values:{itemType:15}}],methods:{${Array.from({ length: 150 }, (_, i) => `base${i}:function(){return ${i};}`).join(",")}}};});` }];
+  const dorm = runMigration({ entity: "Deal", seed: FULL_SEED, schemas: [{ pkg: "P", body: DORMANT_BODY }] }, { baseDir: FIX });
+  const stub = (m) => dorm.changeSet.handlerStubs.find((h) => h.sourceMethod === m);
+  const rows = checklistGroups(dorm, {}).flatMap((g) => g.rows);
+  const row = (m) => rows.find((r) => r.deliverableId === `method:${m}`);
+  const plan = renderPlan(dorm, {});
+  const planLine = (m) => plan.split("\n").find((l) => l.startsWith(`| ${m} |`)) || "";
+  check("dormant: a method with no trigger, no caller and no reference anywhere in the Classic source is closed `not-applicable — dormant` in the checklist and shown `Won't do — dormant` in the plan",
+    () => stub("setCanEditFieldsRaw").dormant === true && row("setCanEditFieldsRaw").na === DORMANT_REASON
+      && /\*\*Won't do\*\* — dormant: no trigger, no caller and no reference in this page's Classic schemas/.test(planLine("setCanEditFieldsRaw")),
+    () => [stub("setCanEditFieldsRaw"), row("setCanEditFieldsRaw"), planLine("setCanEditFieldsRaw")]);
+  check("dormant (guard): a method passed as a callback (`callback: this.onCallbackDone`), one bound by a diff element and one named in a string are normal rows — the call index alone sees only `this.X(…)` calls",
+    () => ["onCallbackDone", "onBound", "onNamedInString"].every((m) => !stub(m)?.dormant && !row(m)?.na),
+    () => ["onCallbackDone", "onBound", "onNamedInString"].map((m) => [m, stub(m)?.dormant, row(m)?.na, stub(m)?.triggers]));
+  check("dormant (guard): a method with a declared trigger and a helper it calls are normal rows",
+    () => !stub("onStageChanged").dormant && !stub("recalcTotals").dormant && !row("recalcTotals").na,
+    () => [stub("onStageChanged"), stub("recalcTotals")]);
+  const over = runMigration({ entity: "Deal", seed: FULL_SEED, schemas: [{ pkg: "B", body: BASE_BODY }, { pkg: "P", body: DORMANT_BODY }] }, { baseDir: FIX });
+  check("dormant (guard): a method that overrides a lower layer's method is a normal row — the base may call it",
+    () => !over.changeSet.handlerStubs.find((h) => h.sourceMethod === "setCanEditFieldsRaw")?.dormant,
+    () => over.changeSet.handlerStubs.find((h) => h.sourceMethod === "setCanEditFieldsRaw"));
+  const doubt = (manifest) => runMigration(manifest, { baseDir: FIX }).changeSet.handlerStubs.find((h) => h.sourceMethod === "setCanEditFieldsRaw");
+  const MIXIN_BODY = DORMANT_BODY.replace('entitySchemaName: "Deal",', 'entitySchemaName: "Deal", mixins: { UsrRightsMixin: "Terrasoft.UsrRightsMixin" },');
+  check("dormant (guard): no base chain, a possibly partial one (under 150 methods) and a page mixing in another schema each keep the method a normal row",
+    () => [doubt({ entity: "Deal", schemas: [{ pkg: "P", body: DORMANT_BODY }] }),
+      doubt({ entity: "Deal", seed: CLEAN_SEED, schemas: [{ pkg: "P", body: DORMANT_BODY }] }),
+      doubt({ entity: "Deal", seed: FULL_SEED, schemas: [{ pkg: "P", body: MIXIN_BODY }] })].every((s) => s && !s.dormant),
+    () => [doubt({ entity: "Deal", seed: CLEAN_SEED, schemas: [{ pkg: "P", body: DORMANT_BODY }] })]);
+  const decided = { entity: "Deal", seed: FULL_SEED, schemas: [{ pkg: "P", body: DORMANT_BODY }], deliverableStatus: { "main#method:setCanEditFieldsRaw": { status: "build" } } };
+  const decidedRun = runMigration(decided, { baseDir: FIX });
+  const decidedRow = checklistGroups(decidedRun, checklistOpts(decided)).flatMap((g) => g.rows).find((r) => r.deliverableId === "method:setCanEditFieldsRaw");
+  check("dormant: a `deliverableStatus` `build` entry turns a dormant row into a normal deliverable row, and the entry is valid (no status issue)",
+    () => decidedRow && !decidedRow.na && decidedRow.status?.kind === "build" && !(decidedRun.statusIssues || []).length
+      && !/dormant/.test(decidedRun.plan.split("\n").find((l) => l.startsWith("| setCanEditFieldsRaw |")) || ""),
+    () => ({ row: decidedRow, issues: decidedRun.statusIssues }));
+  const hard = engineStatusReason({ fieldType: "Hashed text (not migrated)" }, {});
+  check("dormant: a hard engine conclusion (a hashed column) stays non-overridable — only the soft dormant reason yields to a `build` entry",
+    () => typeof hard === "string" && /hashed or encrypted/.test(hard) && engineStatusReason({ dormant: true }, {}) == null,
+    () => hard);
+}
 
 /* ---- the category is EVIDENCE ONLY, and the Body-does cell says what it actually read ---- */
 // A category derived from the METHOD'S NAME picks a Freedom target nothing in the body supports and reads exactly
@@ -9169,6 +9406,44 @@ const PG_MANIFEST = {
   signals: { dcm: { resolved: true, present: false }, processes: { resolved: true, present: false }, printables: { resolved: true, present: false }, deduplication: { resolved: true, present: false } },
 };
 const pgRun = runMigration(PG_MANIFEST, { baseDir: FIX });
+// `Ported as` end to end through `--verify`: the task records -> `portedRowSymbols` -> `renderVerify`'s `portedAs`
+// -> the handler row's `vk`. One task carries a main-page handler row and a child-page handler row whose own
+// `pageKey` differs from the task's, so the lookup key is the row's page, not the task's.
+{
+  const PA_MANIFEST = {
+    entity: "M", seed: PG_SEED,
+    schemas: [{ pkg: "P", body: `define("MPage",[],function(){return{entitySchemaName:"M",details:{R1:{schemaName:"R1D",entitySchemaName:"C1",filter:{detailColumn:"m",masterColumn:"Id"}}},methods:{setCanEditFieldsRaw:function(){return 1;}},diff:[{operation:"insert",name:"T",parentName:"Tabs",values:{itemType:15,isTab:true}},{operation:"insert",name:"R1",parentName:"T",values:{itemType:2}},{operation:"insert",name:"MainF",parentName:"ProfileContainer",propertyName:"items",values:{bindTo:"MainF"}}]};});` }],
+    detailSchemas: { R1D: { entity: "C1", columns: ["Number"], editPage: "C1Page" } },
+    childPageSchemas: { C1Page: { entity: "C1", seed: PG_SEED, schemas: [{ pkg: "P", body: `define("C1Page",[],function(){return{entitySchemaName:"C1",methods:{onVisaSaved:function(){return 2;}},diff:[{operation:"insert",name:"C1F",parentName:"ProfileContainer",propertyName:"items",values:{bindTo:"C1F"}}]};});` }] } },
+    planMeta: PG_MANIFEST.planMeta, signals: PG_MANIFEST.signals,
+  };
+  const paRun = runMigration(PA_MANIFEST, { baseDir: FIX });
+  const handlerRows = checklistGroups(paRun, checklistOpts(PA_MANIFEST)).flatMap((g) => g.rows.map((r) => ({ ...r, pageKey: r.pageKey || g.pageKey })))
+    .filter((r) => r.vk?.type === "handler");
+  const mainRow = handlerRows.find((r) => r.vk.method === "setCanEditFieldsRaw");
+  const childRow = handlerRows.find((r) => r.vk.method === "onVisaSaved");
+  const portedAs = portedRowSymbols({ tasks: [{ pageKey: "main",
+    rows: [{ label: mainRow?.label }, { label: childRow?.label, pageKey: childRow?.pageKey }],
+    notes: "## Notes\nPorted as (row 1): `usr.XRequest`\nPorted as (row 2): `applyVisa`" }] });
+  const built = { pages: {
+    main: { viewConfig: { items: [{ name: "MainF", type: "crt.Input" }] }, handlers: `[{ request: "crt.HandleViewModelInitRequest", handler: async (request, next) => {
+        await request.$context.executeRequest({ type: "usr.XRequest", $context: request.$context }); return next?.handle(request); } }]` },
+    "child:C1": { viewConfig: { items: [{ name: "C1F", type: "crt.Input" }] }, handlers: `[{ request: "crt.SaveRecordRequest", handler: async (request, next) => {
+        async function applyVisa(r) { return r; }
+        const res = await next?.handle(request); await applyVisa(request); return res; } }]` },
+  } };
+  const lineOf = (md, method) => md.split("\n").find((l) => l.includes(`Handler — \`${method}\``)) || "";
+  const withRecords = renderVerify(paRun, { ...checklistOpts(PA_MANIFEST), portedAs }, built).markdown;
+  const withoutRecords = renderVerify(paRun, checklistOpts(PA_MANIFEST), built).markdown;
+  check("Ported as (--verify end to end): the records reach their handler rows through `portedRowSymbols` and `renderVerify`'s `portedAs` — the main-page row reads ✅ ported as `usr.XRequest`, the child-page row (its own pageKey `child:C1`, not the task's `main`) reads ✅ ported as `applyVisa` — and the same run without the records closes neither",
+    () => mainRow?.pageKey === "main" && childRow?.pageKey === "child:C1"
+      && /✅ Done \| ported as ˋusr\.XRequestˋ/.test(lineOf(withRecords, "setCanEditFieldsRaw"))
+      && /✅ Done \| ported as ˋapplyVisaˋ/.test(lineOf(withRecords, "onVisaSaved"))
+      && !/✅ Done/.test(lineOf(withoutRecords, "setCanEditFieldsRaw")) && !/✅ Done/.test(lineOf(withoutRecords, "onVisaSaved")),
+    () => ({ rows: handlerRows.map((r) => [r.pageKey, r.label]), keys: [...portedAs.keys()],
+      with: [lineOf(withRecords, "setCanEditFieldsRaw"), lineOf(withRecords, "onVisaSaved")],
+      without: [lineOf(withoutRecords, "setCanEditFieldsRaw"), lineOf(withoutRecords, "onVisaSaved")] }));
+}
 const pgOpts = checklistOpts(PG_MANIFEST);
 // Two related lists on `main` open the SAME physical child page: one add-on, one page, so there is no conflict to
 // report, while each list keeps its own wiring row and the stand is read once.
@@ -9276,6 +9551,14 @@ check("childpage: resolved from the EXTRACTED CONTENT — an entry that yields Z
   pgChildEmpty.pages["child:U1"].unverified === 1 && /yielded NO components/.test(pgChildEmpty.markdown)
   && pgChildBuilt.pages["child:U1"].unverified === 0 && pgChildBuilt.pages["child:U1"].missing === 0,
   () => ({ empty: pgChildEmpty.pages["child:U1"], built: pgChildBuilt.pages["child:U1"] }));
+// A schema a child page's task created keeps its Server code rows on that page, the same in the full sweep and in that
+// page's own view; the main page's own view does not take them.
+const pgServerPages = (scopePageKey) => renderVerify(pgRun, { ...pgOpts, createdSchemas: [{ name: "UsrOrderGenerator", pageKey: "child:U1" }], ...(scopePageKey ? { scopePageKey } : {}) },
+  { pages: { main: pgFullMain }, serverSchemas: { UsrOrderGenerator: "public class UsrOrderGenerator { }" } }).rows.filter((r) => r.vkType === "servercode").map((r) => r.pageKey);
+check("server code: a child page's schema has the same rows on its page in the full sweep and in that page's own view, and none in main's view",
+  pgServerPages(null).length > 0 && pgServerPages(null).every((k) => k === "child:U1")
+  && pgServerPages("child:U1").join() === pgServerPages(null).join() && pgServerPages("main").length === 0,
+  () => ({ full: pgServerPages(null), child: pgServerPages("child:U1"), main: pgServerPages("main") }));
 /* ---- F4/D3: "every published key carries at least one gated row" means a row that CANNOT be closed by nothing.
    The unresolved child's `childpage` vk closes on `ops.length >= 1`, and `walkViewConfig` counts a node as a
    component when it carries a `name` OR a `type` — so the one-key literal `{"viewConfig":{"name":"x"}}` closed
@@ -10494,6 +10777,26 @@ check("renderVerify: `rows` carries every table row with its page, kind (machine
       && v.rows.some((r) => r.kind === "machine" && r.outcome === "ok") && v.rows.every((r) => ["machine", "confirm", "na", "info"].includes(r.kind));
   }, () => { const v = renderVerify(m12Run, m12Opts, m12Built(m12Page(M12_NAMED))); return { rows: v.rows?.length, kinds: [...new Set((v.rows || []).map((r) => r.kind))] }; });
 runMachineRowChecks({ check, verifyCtx, resolveVk, renderVerify, checklistGroups, m12Run, m12Opts, m12Built, m12Page, M12_NAMED, lpRun, lpOpts });
+runConfigPortChecks({ check, verifyCtx, resolveVk });
+runPlanAdjustmentChecks({ check, renderVerify, run: m12Run, opts: m12Opts });
+runConventionsChecks({ check, runMigration, runMigrate, renderVerify, checklistOpts, CLEAN_SEED, FULL_PLANMETA, FULL_SIGNALS, FULL_PLACEMENT, FULL_CONVENTIONS, FIX, ENGINE_DIR });
+runDetailFeaturesChecks({ check, runMigration, CLEAN_SEED, FULL_SIGNALS, docPlanMeta });
+runPlanLayoutChecks({ check, runMigration, runMigrate, CLEAN_SEED, FULL_PLANMETA, FULL_SIGNALS, FULL_PLACEMENT, FULL_CONVENTIONS, FIX });
+runSilentDropsChecks({ check, runMigration, CLEAN_SEED, FULL_SIGNALS, docPlanMeta });
+runHonestVerdictChecks({ check, runMigration, CLEAN_SEED, FULL_SIGNALS, docPlanMeta });
+runProcessPageChecks({ check, runMigration, runMigrate, renderVerify, checklistOpts, CLEAN_SEED, FULL_PLANMETA, FULL_PLACEMENT, FULL_CONVENTIONS, FIX });
+runLaunchedProcessesChecks({ check, runMigration, runMigrate, renderVerify, checklistOpts, CLEAN_SEED, FULL_PLANMETA, FULL_SIGNALS, FULL_PLACEMENT, FULL_CONVENTIONS, FIX });
+runQualityChecks({ check, runMigration, renderVerify, checklistOpts, CLEAN_SEED, FULL_PLANMETA, FULL_SIGNALS, FULL_PLACEMENT, FIX });
+runWritesOnOpenChecks({ check, runMigration, runMigrate, checklistOpts, CLEAN_SEED, FULL_PLANMETA, FULL_SIGNALS, FIX });
+runCounterOnOpenChecks({ check, runMigration, checklistOpts, CLEAN_SEED, FULL_PLANMETA, FULL_SIGNALS, FIX });
+runPlanQuestionChecks({ check, runMigration, runMigrate, CLEAN_SEED, FULL_PLANMETA, FULL_PLACEMENT, FULL_CONVENTIONS, FIX });
+runPlanDetectorChecks({ check, runMigration, CLEAN_SEED, FULL_PLANMETA, FULL_SIGNALS, FIX });
+runSectionHostChecks({ check, runMigration, runMigrate, checklistOpts, CLEAN_SEED, FULL_SIGNALS, FULL_CONVENTIONS, FIX });
+runDashboardWidgetChecks({ check, runMigrate, FIX,
+  sectionManifest: (signals, planQuestions) => ({ ...placementBase, placement: FULL_PLACEMENT, signals, ...(planQuestions ? { planQuestions } : {}) }) });
+runModuleDepChecks({ check, verifyCtx, resolveVk, FIX });
+runModuleClosureChecks({ check, verifyCtx, resolveVk, FIX });
+runModuleReexportChecks({ check, verifyCtx, resolveVk, FIX });
 
 /* ---- COMPONENT rows: D6's tri-state (`feature` / `dcm-bar` / `dcm-next`) ----
    `resolveComponentVk` had no `ctx.entryAbsent` branch, unlike `resolveFormPageVk` / `resolveImageVk` /
@@ -13108,6 +13411,7 @@ const n2TreeManifest = (titleA, titleB) => ({
       return run.changeSet.resources.GeneralInfoTabCaption === "General information"
         && run.changeSet.resourceCultures.GeneralInfoTabCaption["en-US"] === "General information" && row.includes("✅");
     });
+  runCaptionKeyChecks({ check, runMigration, checklistOpts, renderVerify, verifyCtx, coTextsManifest, FIX });
   // A folded child page and a mini page check their own texts in every culture, like the typed page.
   {
     const m = coTextsManifest();
@@ -13451,10 +13755,15 @@ const n2TreeManifest = (titleA, titleB) => ({
     const rr = { changeSet: { viewConfigDiff: [], images: [], standardFeatures: [], details: [], cardActions: [],
       pageBusinessRules: [{ action: "show", element: "Contact", inverseAction: "hide" }],
       entityBusinessRules: [{ action: "apply-static-filter", targetAttribute: "Owner" }] }, signals: {} };
-    const ruleRow = checklistGroups(rr, {}).flatMap((g) => g.rows).find((r) => r.label.startsWith("Business rules ×"));
-    check("T4 (R3): the Business rules checklist row carries a `rule` vk (never a vk-less skip) with the expected identities",
-      ruleRow?.vk?.type === "rule" && ruleRow.vk.names.includes("Contact") && ruleRow.vk.names.includes("Owner"),
-      () => ruleRow);
+    const rrRows = checklistGroups(rr, {}).flatMap((g) => g.rows);
+    const ruleRow = rrRows.find((r) => r.label.startsWith("Business rules ×"));
+    const entityRow = rrRows.find((r) => r.label.startsWith("Entity business rules ×"));
+    check("T4 (R3): the page and entity business-rule rows each carry a `rule` vk (never a vk-less skip) with their own identities",
+      ruleRow?.vk?.type === "rule" && ruleRow.deliverableId === "business-rules"
+        && ruleRow.vk.names.join() === "Contact" && ruleRow.vk.n === 1
+        && entityRow?.vk?.type === "rule" && entityRow.deliverableId === "entity-rules"
+        && entityRow.vk.names.join() === "Owner" && entityRow.vk.n === 1,
+      () => ({ ruleRow, entityRow }));
   }
   // Applicant-case contract fixture — a built payload mirroring the real Applicant page: 11 business rules read off
   // the slot and the native crt.CommunicationOptions. The whole point of N1: NONE of this reads ❌ MISSING now.
@@ -15122,7 +15431,13 @@ check("`entitySchemaName` is derived from the PRIMARY data source, and is null w
   // different engine build. Under a matching stamp a per-read diff would find nothing this does not.
   const d = asFolder();
   try {
-    const files = (ks) => ({ planVersion: "plan-aaaa1111", reads: ks.map((f) => ({ file: f })) });
+    // Each read as the plan writes it: its kind and key, which the check compares, read back off the file name.
+    const KINDS = { meta: "pageMeta", bundle: "pageBundle", rules: "businessRules" };
+    const asRead = (f) => {
+      const [, stem, key] = /^reads\/\d+-([a-z]+)-(.+)\.json$/.exec(f) || [null, f, ""];
+      return stem === "reachability" ? { file: f, kind: stem, reachabilityKey: key } : { file: f, kind: KINDS[stem] || stem, pageKey: key };
+    };
+    const files = (ks) => ({ planVersion: "plan-aaaa1111", reads: ks.map(asRead) });
     const ALL = ["reads/01-meta-main.json", "reads/02-bundle-main.json", "reads/03-rules-main.json",
       "reads/04-reachability-sectionRegistered.json"];
     check("an index that matches the plan's read list under the same stamp is clean — the common case must be silent or the check is noise",
@@ -15605,6 +15920,42 @@ check("the rendered read plan tells the agent how to report a page the stand DEN
   }
 }
 {
+  // THE RUN'S CLIENT MODULES. The read-back copies each imported module's body into `reads/modules/`, beside the
+  // indexed reads: the folder needs no index entry, because the code rows name every import whose source is not filed.
+  const plan = readPlan(lpRun, checklistOpts(LP_MANIFEST));
+  check("read plan: no indexed `modules` read — the module folder is filled as the read plan's prose says",
+    () => !plan.reads.some((r) => r.kind === "modules"), () => plan.reads.map((r) => r.kind));
+  const compose = (files) => {
+    const d = fs.mkdtempSync(path.join(os.tmpdir(), "c2f_mod_"));
+    fs.mkdirSync(path.join(d, "reads"), { recursive: true });
+    fs.writeFileSync(path.join(d, "reads", "index.json"), JSON.stringify({ version: 1, reads: [] }));
+    if (files) {
+      fs.mkdirSync(path.join(d, "reads", "modules"));
+      for (const [n, body] of Object.entries(files)) {
+        if (body === null) fs.mkdirSync(path.join(d, "reads", "modules", n));
+        else fs.writeFileSync(path.join(d, "reads", "modules", n), body);
+      }
+    }
+    try { return assembleBuilt(d); } finally { fs.rmSync(d, { recursive: true, force: true }); }
+  };
+  const modProblems = (r) => r.problems.filter((p) => /^reads\/modules/.test(p.file));
+  const filled = compose({ "UsrApp_FormPageModule.js": "define(\"UsrApp_FormPageModule\", [], function() { return {}; });", "notes.txt": "x" });
+  check("compose: every `<Module>.js` in the folder lands in `built.modules` as source text; a file named otherwise is not read",
+    () => Object.keys(filled.built.modules).join() === "UsrApp_FormPageModule" && /define/.test(filled.built.modules.UsrApp_FormPageModule)
+      && modProblems(filled).length === 0,
+    () => filled);
+  const empty = compose({});
+  check("compose: an EMPTY folder is no problem, and `built.modules` is an empty map",
+    () => modProblems(empty).length === 0 && Object.keys(empty.built.modules).length === 0, () => empty);
+  const odd = compose({ "Folder.js": null, "__proto__.js": "x" });
+  check("compose: a folder named like a module is reported and a prototype name is skipped, never read or crashed on",
+    () => modProblems(odd).some((p) => /Folder\.js/.test(p.file) && /not a file/.test(p.why)) && !modProblems(odd).some((p) => /__proto__/.test(p.file))
+      && Object.keys(odd.built.modules).length === 0, () => odd);
+  const missing = compose(null);
+  check("compose: a MISSING folder leaves `built.modules` absent — the code rows then name each import as not filed",
+    () => modProblems(missing).length === 0 && !missing.built?.modules, () => missing);
+}
+{
   // THE PRESCRIBED GATE COMMAND. `--from` and `--tasks` together is what step 7.5
   // (`references/orchestrate-build.md`) and SKILL.md step 8 tell the orchestrator to run, and it is not a union of the two halves: `--from` defaults `--out` into the folder, the
   // report replaces the table as the artifact, and the repair round reads the same open rows. An unread page
@@ -15856,6 +16207,69 @@ check("identity T6b: the list-column verdict is untouched by the unwrap — a gr
   () => ["PDS_Job", "PDS_Owner"].map((c) => resolveVk({ type: "listcolumns", n: 1, columns: [{ name: "Job", code: "PDS_Job" }] },
     recCtxOf({ viewConfig: { items: [{ name: "JobField", type: "crt.ComboBox", control: "$PDS_Job" },
       { name: LIST_GRID, type: "crt.DataGrid", columns: [{ id: c, code: c }] }] } })).slice(0, 2)));
+
+// A business-rule attribute the USER accepted as built another way (`built-elsewhere` on their own decision) is
+// not reported missing; the same status on an orchestrator's decision closes nothing and is a plan-level issue.
+{
+  const DECISIONS_MD = [
+    "## D4 — Keep the support-unit filter in code",
+    "- Kind: answer", "- Decided by: user", "- Quote: \"leave that filter in the handler, it is fine\"", "- Asked: Rebuild the ParentSupportUnit filter as a business rule?",
+    "## D5 — Calendar rule as an entity rule",
+    "- Decided by: orchestrator",
+    "## D6 — Legacy note", "- Decision: nothing",
+  ].join("\n");
+  const records = parseDecisionRecords(DECISIONS_MD);
+  const decisions = new Map(records.map((r) => [r.id, r.title]));
+  const su = JSON.parse(verifyManifest);
+  const withStatus = (status) => ({ ...su, deliverableStatus: status });
+  const run = (m) => runMigration(m, { baseDir: DIR, decisions, decisionRecords: records });
+  // Page rules and entity rules are two rows (`business-rules`, `entity-rules`): the row is the one that names the attribute.
+  const ruleRowOf = (res, m, attr) => checklistGroups(res, checklistOpts(m)).flatMap((g) => g.rows)
+    .find((r) => r.vk?.type === "rule" && r.vk.names.includes(attr));
+  const userM = withStatus({ "main#business-rule:ParentSupportUnit": { status: "built-elsewhere", decision: "D4" },
+    "main#business-rule:Calendar": { status: "built-elsewhere", decision: "D4" } });
+  const userRun = run(userM);
+  const entityRow = ruleRowOf(userRun, userM, "ParentSupportUnit");
+  const pageRow = ruleRowOf(userRun, userM, "Calendar");
+  const decidedOn = (row, attr) => row?.vk.decided?.[attr]?.decision === "D4" && row.vk.decided[attr].quote === "leave that filter in the handler, it is fine";
+  check("rules (built-elsewhere): a `built-elsewhere` entry on the user's own decision closes that rule attribute — the row's vk carries it with the quote, on the entity-rules row and on the page-rules row alike, in the plan run and in a later mode that re-derives the groups from the manifest alone",
+    () => !(userRun.statusIssues || []).length && entityRow !== pageRow
+      && decidedOn(entityRow, "ParentSupportUnit") && decidedOn(pageRow, "Calendar"),
+    () => ({ issues: userRun.statusIssues, entity: entityRow?.vk, page: pageRow?.vk }));
+  const names = pageRow.vk.names;
+  const governs = (attr) => ({ name: `BusinessRule_${attr}`, condition: {}, actions: [{ type: "make-required", items: [`${attr}Field`] }] });
+  const built = (rules) => verifyCtx({ pages: { main: { viewConfig: { items: [] }, businessRules: { count: rules.length, rules } } } }, "main");
+  const others = names.filter((n) => n !== "Calendar");
+  const allBuilt = resolveRuleVk(pageRow.vk, built(others.map(governs)));
+  const oneShort = resolveRuleVk(pageRow.vk, built(others.slice(1).map(governs)));
+  check("rules (built-elsewhere): the decided attribute is not counted missing — the other rules built read ✅ and quote the decision; a shortfall names only the attributes still owed",
+    () => others.length > 0 && allBuilt[2] === "ok" && /built another way on the user's decision: Calendar \(D4: “leave that filter in the handler, it is fine”\)/.test(allBuilt[1])
+      && oneShort[2] === "unverified" && new RegExp(`missing: ${others[0]}`).test(oneShort[1]) && !/missing:[^;]*Calendar/.test(oneShort[1]),
+    () => [names, allBuilt, oneShort]);
+  const onlyPsu = { type: "rule", n: 1, names: ["ParentSupportUnit"], decided: entityRow.vk.decided };
+  const onlyDecided = resolveRuleVk(onlyPsu, built([]));
+  check("rules (built-elsewhere): a row whose every attribute was built another way on the user's decision is ✅ on the decisions alone; a page reported NOT BUILT is still ❌",
+    () => onlyDecided[2] === "ok"
+      && resolveRuleVk(onlyPsu, verifyCtx({ pages: { main: false } }, "main"))[2] === "missing",
+    () => onlyDecided);
+  const orchM = withStatus({ "main#business-rule:Calendar": { status: "built-elsewhere", decision: "D5" } });
+  const orchRun = run(orchM);
+  const plainM = withStatus({ "main#business-rule:Calendar": { status: "built-elsewhere", decision: "D6" } });
+  const plainRun = run(plainM);
+  check("rules (built-elsewhere): the same status on an orchestrator's decision, or on an entry with no provenance, closes nothing — the attribute stays expected and the plan reports a `deliverableStatus` issue",
+    () => [[orchRun, orchM], [plainRun, plainM]].every(([r, m]) => !ruleRowOf(r, m, "Calendar").vk.decided
+        && (r.statusIssues || []).some((x) => x.key === "main#business-rule:Calendar" && x.kind === "decision" && /not the user's own decision/.test(x.problem))
+        && planGaps(r).some((g) => /deliverableStatus INVALID/.test(g))),
+    () => [orchRun.statusIssues, plainRun.statusIssues]);
+  const badAttr = run(withStatus({ "main#business-rule:Nope": { status: "built-elsewhere", decision: "D4" } }));
+  const badStatus = run(withStatus({ "main#business-rule:Calendar": { status: "wont-do", decision: "D4" } }));
+  const misplaced = run(withStatus({ "main#business-rules": { status: "built-elsewhere", decision: "D4" } }));
+  check("rules (built-elsewhere): an attribute the page's rules do not name, another status on a rule attribute, and `built-elsewhere` on a whole deliverable are each a named issue",
+    () => badAttr.statusIssues?.[0]?.kind === "unknown-id" && badAttr.statusIssues[0].valid.includes("main#business-rule:Calendar")
+      && badStatus.statusIssues?.[0]?.kind === "status" && misplaced.statusIssues?.[0]?.kind === "status"
+      && /business-rule attribute/.test(misplaced.statusIssues[0].problem),
+    () => [badAttr.statusIssues, badStatus.statusIssues, misplaced.statusIssues]);
+}
 
 // T7 — the same two legs end to end through `migrate.mjs --verify`, on the gate-clean SupportUnit manifest. Its
 // expected names are read from the plan it produces, and every built element is named so that it CANNOT match by
@@ -16351,6 +16765,10 @@ check("identity T6b: the list-column verdict is untouched by the unwrap — a gr
       && lineDrifts(multi, [at("Card action — Run report", false)]).length === 1
       && itemsOf("| — | — | **Won't do** — none |").length === 0);
 }
+
+runVerifyFalseNegativeChecks({ check, runMigration, runMigrate, checklistOpts, checklistGroups, renderVerify, resolveVk, resolveRuleVk,
+  verifyCtx, parseDecisionRecords, verifyManifest, DIR });
+runEntityRuleChecks({ check, runMigration, checklistOpts, checklistGroups, resolveRuleVk, verifyCtx, readPlan, assembleBuilt, verifyManifest, DIR });
 
 console.log(`\n=================\nMAPPER GOLDEN: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

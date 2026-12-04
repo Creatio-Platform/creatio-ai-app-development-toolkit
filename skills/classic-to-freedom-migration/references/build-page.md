@@ -4,7 +4,8 @@ Handed, with `./references/build-task-execution.md`, to every page build and rep
 also pointed at `./references/classic-to-freedom-mapping.md`. The mapping is a reference: look up by
 heading (`grep -n '^#'` lists them) and read every section that applies to your page — a pointer
 below names the section most tasks need, not the only one — but it is never read whole. The five
-rules in `build-task-execution.md` override every convenience in this file.
+rules in `build-task-execution.md` override every convenience in this file. A task that writes page
+code is also handed its shape, `./references/page-code-architecture.md`.
 
 ## Everything else about building a page
 
@@ -20,6 +21,12 @@ clio-safety rules apply to every write.
    write. Build the page YOUR task names and no other, even when its spec mentions a child: reaching
    into another page's task is how two sub-agents write the same schema. Your page's own spec is the
    one under `### Child page mappings` when your page key is a child.
+   **Your task file's `## Project conventions` block is the project's namespace and modules**: name custom
+   requests, validators and converters in its prefix (over any guide that says `usr.`), reuse its helper
+   modules, and reference record ids through its constants modules in SCHEMA_DEPS, never as pasted GUIDs.
+   `--verify` checks both, on the form page and on the list page: a foreign name keeps the page open, and so
+   does a declared module the CLASSIC page imported, or the plan maps your page's record ids to, that yours
+   does not import (the other declared modules are informational rows).
 2. Subtask order INSIDE your task, in the order the platform requires: template creation or
    existing-page selection → entity/data-source adjustments → layout → business rules →
    details/related lists/standard features → handlers/converters/validators → backend/service →
@@ -27,6 +34,18 @@ clio-safety rules apply to every write.
    scaffolding is its own task, ahead of every page, and a switch-over happens only when the user
    approved one.) The existence re-check before every create (`build-task-execution.md`) holds for
    each subtask here too.
+   - **Object-wide changes are built only as approved, never by analogy.** An entity business rule,
+     an object column's setting, a RelatedPage add-on entry and a system setting reach every page and
+     list of the object, not only the page you build. Build the ones the plan lists, under the answer
+     its ⚠ Confirm item recorded, and no other: a rule that "would fit the same decision" is a new
+     object-wide change. Ask the user first; record the answer as its own `D<N>`, and for an entity
+     rule add `- Approves: entity-rule:<Entity>.<Attribute>` to it (the user's own answer, quoted).
+     For a change the engine cannot read — a column's setting, a system setting — write
+     `Object-wide (row N): <what changed, on which object> — D<N>` under `## Notes`, citing that
+     answer; entity rules, add-on entries and edit cards are listed from the plan and the stand and
+     get no line. `--verify` reads the object's rules and fails the run on any rule the plan does
+     not list and no `Approves:` names, and the result report lists every object-wide change with the
+     user's answer behind it.
    - **On a RECONCILE (existing Freedom page), apply the `reconcileMode:` in your task's front matter.**
      `overlay` (or no key) — add the client delta onto the existing Freedom layout, keeping base
      positions and base "extra" elements. `classic-layout` — re-lay the page so every FIELD and DETAIL
@@ -105,6 +124,16 @@ clio-safety rules apply to every write.
      `card-widget` set stays `TODO`/`BLOCKED`. **Full result-envelope contract + field breakdown:**
      the mapping reference → *Card widgets* (`references/classic-to-freedom-mapping.md`) — the
      single canonical description.
+   - **A widget you build by hand on a record page shows the OPEN record.** When a decision has you
+     rebuild a Classic dashboard's widgets on a record page, a Classic filter on one record of the
+     page's object (a sample record the dashboard was set up with) becomes the page's record: bind it
+     through the widget's `dependencies` (`attributePath` = the column, `relationPath` = `PDS.Id`),
+     never a literal record id. When the Classic filter cannot be told apart from a deliberate one
+     (the widget really is about one record), record the row `not-built — needs-decision`. `--verify`
+     blocks on `widget-filter-pinned-record`. Every element id you generate (`columns[].id`, an
+     expression schema's `uId`) comes from `crypto.randomUUID()`, once: keep it on every later save
+     of the page, and never type ids in sequence (`generated-id-not-unique`). Per-dashboard access
+     rights are the user's to drop, never yours: the plan asks them (`access-rights`).
    - Resolve any `detail-unresolved` (auto-named `SchemaNDetail`) by fetching the detail schema
      first. For every `detail-editpage` flag, confirm a Freedom form exists for the child entity or
      migrate it as a follow-on page.
@@ -115,6 +144,23 @@ clio-safety rules apply to every write.
      and waits on the last build task of each child page and of the page holding the lists, so both
      exist when you start. Read the add-on first: `get-related-page-addon` with
      `entity-schema-name` = the child entity and `package-name` = the target package.
+     **The add-on is per object, not per page:** whatever it names as default or add page opens the
+     records of that entity from EVERY related list, section and lookup, not only from the page you
+     built. When the add-on you read already has a general default or add entry naming ANOTHER page
+     (Freedom or Classic), stop and ask the user before moving it, naming that page; record the answer
+     as its own `D<N>` in `decisions.md`. An add-on with no such entry is written without asking.
+     Then read the entity's `SysModuleEdit` cards: `list-entity-client-schemas` with `entity-name` =
+     the child entity. Each `editPages[]` entry is one card: `cardSchema` is the page it opens,
+     `kind` is `classic` or `freedom`, and `typeColumnValue` names the Type a per-type card serves.
+     The read is all you do there — **never write `SysModuleEdit`**, a system table. When any entry
+     has `kind: classic`, the binding leaves navigation mixed: the related list opens the Freedom
+     page while other entry points open Classic. The plan asks this before the build, as the
+     `[mixed-navigation] <Entity>` item of ⚠ Confirm; the user's answer keeping it is a `D<N>` with
+     `- Approves: mixed-navigation:<Entity>`. Build on that answer and cite it in the row's outcome.
+     **No such answer — the item was missed, or the read finds a Classic card the plan did not ask
+     about — means you do not bind:** record the row
+     `not-built — needs-decision` with a `Decision needed (row N):` line naming the card. A note
+     "for the final report" is not an answer.
      `create-related-page-addon` REPLACES the whole configuration, so send back every entry you read
      plus your change: the BUILT child page as the general default entry (`is-default`, no
      `type-column-value`, the `All employees` role or none), a separate `is-add` entry only when a
@@ -130,6 +176,15 @@ clio-safety rules apply to every write.
      standard, a `worklog.md` entry too. A page that migrated fields and rules but dropped its
      details, features or their edit pages is NOT done; recording the drop against its row is what
      carries it to the user, and leaving the cell blank is the same as claiming it.
+
+## A process page
+
+When the plan has a `### Process page` section, build each process button exactly as its table row says: a
+completing button declares no `clicked` request (the template's `SaveButton` stays for the Classic save), an exit
+that keeps the step open uses `crt.ClosePageRequest`, and no process button gets a custom request handler. Keep the
+template's `BackButton` / `CloseButton` visible — a hide rule never removes the page's only way out. Bind fields to
+the page parameters under their Classic names. Re-pointing the process element is not a builder's task: the
+orchestrator does it after consent (`./process-page.md`).
 
 ## Porting a step-5.1 behaviour card
 
@@ -198,6 +253,73 @@ page handler is client-side: it fires on a UI save in the browser, not on an ODa
 of that save is its captured `UpdateQuery` (the columns it wrote); where a behaviour writes data, read
 the record back and check the mapped values; a detail's link shows in its captured `SelectQuery` filter
 — each with one value change per AC, as `build-task-execution.md` → *Evidence, cheapest first* says.
+The AC lines go in the checklist row's Evidence cell. A bare `AC-n` there is read against one card:
+the row's **Deliverable** names the handler or member, and that item's row in the plan's
+`⚠ Custom methods` / `⚠ Other declared logic` table names the card in its **Described in** cell.
+When that cell names more than one card, or in the task's Notes, cite card-qualified
+(`<card id>·AC-n`). The page's code
+carries no card id, AC number, decision id or task id — not in a comment, a name or a string
+(`classic-ui-expert` → `08-card-contract.md`, *Shipped code cites nothing*).
+
+**Lock and permission flags fail closed.** A flag that locks fields, hides an action or grants an
+operation (`CanEditFields`, `IsReadOnly`, `CanApprove`, …) starts at its RESTRICTIVE value and
+becomes permissive only after a check returns a clear positive answer. When the check throws, is
+denied, or returns nothing (no record, no rights to read it, an empty response), the flag stays
+restrictive and the page tells the user why, with a localizable message. No `try/catch` that only
+logs around such a check.
+
+```js
+// Incorrect — permissive default, the error is only logged: a failed read leaves the page editable.
+attributes: { "CanEditFields": { "value": true } }
+// …
+try { await setCanEditFieldsByStatus(request); } catch (e) { console.error(e); }
+
+// Correct — restrictive default, permissive only on a positive answer, the failure is shown.
+attributes: { "CanEditFields": { "value": false } }
+// …
+let canEdit = false;
+try {
+  const status = await readStatus(request);          // null when the record cannot be read
+  canEdit = status != null && editableStatuses.includes(status);
+  if (status == null) await showLockMessage(request, "NoData");
+} catch (e) {
+  await showLockMessage(request, "CheckFailed");
+}
+request.$context.CanEditFields = canEdit;
+```
+
+`readStatus`, `setCanEditFieldsByStatus` and `showLockMessage` are stand-ins, not platform APIs:
+show the message the way the page shows any other dialog or notification, with its text a
+localizable resource string.
+
+The rule covers lock and permission flags only. Any other read — a tooltip, a counter, a
+default value — may still fail without blocking the page. Test the closed path as one of the row's
+ACs: one record in a status the lock does not allow shows that the field stays locked on a negative
+answer. That record does not exercise a check that throws or comes back empty, so confirm that path
+in the code: the flag's default is restrictive and every `catch` and empty branch shows the message.
+Setting up a user without read rights is not required.
+
+**A handler passes the request on; a failed write reaches the user; a total is one query.** These
+hold for the page and its module alike — `./references/page-code-architecture.md` → 2, 5 and 6 has
+the rules and their examples, and `--verify` checks them in the page's Code quality rows, in the
+page's own code and in every client module it imports.
+
+**A filter test needs a positive control.** A filter, a lookup filter or a list's fixed filter is
+verified only when a record that MUST match it comes back, and — for each AC that says a record
+must NOT be shown — when an existing record that must not match does not come back. Pick the
+controls from the filter's own rule (for a date range: one record inside the range, one just
+outside it). Each of these leaves the row **unverified**, reported as `⚠ Partial — unverified` with its reason, never `✅ Done`:
+
+- the query returns 0 rows — an empty result proves nothing about a filter, it is what a wrong
+  operator returns too;
+- the query fails (a SQL or request error);
+- the stand has no record that should match, so no positive control exists;
+- the card has a negative AC ("an expired record must NOT be shown") and the stand has no record
+  that must not match — that AC gets no Evidence line, and the row is `⚠ Partial — unverified`
+  naming it. Do not create a record to fill the gap.
+
+The row's Evidence line names the control records (their ids or display values) and what each
+returned: `✅ Done — AC-2 inside range → returned; just after the end date → not returned`.
 
 **Gate-toggle safety (shared stand).** If a **system setting** gates the behaviour, name the exact
 `SysSettingsValue` row you are testing — its culture/user/role — since a per-role override beats the
@@ -252,10 +374,10 @@ publishes as a key and never changes or drops a value already filed, so the key 
 there when your task starts. Fill the value under that key — never type a key from a row's label,
 which is escaped for display, and never shorten or rename one.
 
-The ids come in five shapes, for telling which id is yours: `<pageKey>#quality-gates` (the
+The ids come in six shapes, for telling which id is yours: `<pageKey>#quality-gates` (the
 page-design pass), `<pageKey>#confirm:<kind>:<item>` (one per ⚠ Confirm item), `<pageKey>#childpage`,
-`list#listpage:<kind>:<item>` and
-`<pageKey>#datasource:<name>`, where `<pageKey>` is `main`, `list`, `child:<Entity>`,
+`list#listpage:<kind>:<item>`, `<pageKey>#datasource:<name>` and
+`<pageKey>#directive:D<N>` (one per user directive on that page), where `<pageKey>` is `main`, `list`, `child:<Entity>`,
 `typed:<Schema>` or `mini:<Schema>` (with an `@…` or `#n` suffix where two pages would otherwise
 share a key). A record is complete only when its fields have the right shape:
 
@@ -269,6 +391,13 @@ share a key). A record is complete only when its fields have the right shape:
   (prose here raises nothing). On a `#quality-gates` record, a raised finding keeps the judged row
   open until `decisions.md` or `findings.md` names the record's exact id as a whole token — a
   verdict alone does not close it.
+
+A `#directive:D<N>` record takes two fields instead of `referencePage`: `howFollowed` (a non-blank
+string: how the page does what the user asked) and `components` (the elements that carry it). Your
+task file lists the user directives for its pages, with the user's words and the expected result: build
+to them in every task, not only the one holding the directive's rows. When the page cannot do what the
+user asked, do not build something else in its place — leave the directive's filed row `not-built —
+needs-decision` and write `Decision needed` under `## Notes`.
 
 A wrong shape — a blank page, a list that is empty or holds a non-string — is an incomplete record,
 and the row reads unverified whatever the judge rules.
@@ -346,9 +475,14 @@ rules.
 - **Browser capability assumed instead of checked.** A run that promises automatic render
   verification without ever calling `list_connected_browsers` finds out at the END that it had no
   surface — and the built-in pane is no substitute, because its per-action approval gate survives a
-  bypass-permissions session. Establish the surface BEFORE the first stand write and say so when
-  there is none. A stored preference that later proves unachievable is RE-ASKED, never silently
-  downgraded while still reporting itself as automatic.
+  bypass-permissions session. The orchestrator settles it with the user before the first build
+  task and your prompt quotes the outcome as the `Browser:` line; with
+  `page-smoke` the check needs no surface at all. A stored preference that later proves
+  unachievable is RE-ASKED, never silently downgraded while still reporting itself as automatic.
+- **One answer widened into a policy.** "I'll check it myself" about one page became "Browser
+  checks: 0" for every task of a four-day build, and nothing was ever opened. Only the `Browser:`
+  line decides whether you check; a remark about one page in your prompt or in `decisions.md` does
+  not switch the check off for yours.
 - **Registry filter bar / section actions dropped.** The Classic section body carries **quick
   filters** (`initFixedFiltersConfig`) and **custom section actions** (`getSectionActions`) — the
   engine now surfaces both in the plan's `### List page` block. They are page-CENTRIC blind spots
