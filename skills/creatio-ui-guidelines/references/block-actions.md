@@ -32,7 +32,13 @@ Use this reference for buttons, menus and actions: placement, how many in the he
 - **The card group: Close (or Save · Cancel in edit mode), then its icon buttons (default)**, with the platform's Print button beside the lock (*Button styles*). When the card group has many icon buttons, they may fold into one icon button `⋯` right of Close, Print excepted **(heuristic)**. The lock may fold in with them or stay visible beside Print; either is right.
 - **At most one `⋯` in the header, and only in the card group (pass/fail);** a header with none is better: the content group's extra actions go into *Actions*, not `⋯`.
 
-On a read-only page the header is [content actions] · Close · [icon buttons] · the lock. **Its second row holds the toggle buttons of the toggle panels** (Feed, Attachments, and panels such as Next steps or Playbook): they open a panel, are not action buttons, do not count toward any limit, and no ordinary action goes there. No split button in the header: *Actions* opens its menu from the whole button. These limits are layout rules: a stand whose pages carry more header buttons does not override them (*Match existing styles* in `layout-mechanics.md`). They are about the page header only: a stepper's footer, with its own primary (Next, Finish), is a separate context the header groups do not govern (`page-step-by-step.md`). Examples: the record header component *Header | Case* in the Creatio Design System 1.0 Figma file and the record-page prototypes in its Sandbox file.
+**The rest of the header (default):**
+
+- On a read-only page the header is [content actions] · Close · [icon buttons] · the lock.
+- Its second row holds the buttons that open panels (Feed, Attachments, Next steps, Playbook). They are not actions: they count toward no limit, and no action goes into that row.
+- *Actions* is a plain button that opens its menu, not a split button.
+- The header limits are layout rules: a stand whose pages carry more header buttons does not override them (*Match existing styles* in `layout-mechanics.md`).
+- They govern the page header only, not a stepper's footer with its own Next and Finish (`page-step-by-step.md`).
 
 ### Actions in a panel header
 
