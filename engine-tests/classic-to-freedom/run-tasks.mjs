@@ -6903,6 +6903,18 @@ console.log("\n===== one decision-log reader: the readers the build gate, --hand
   const deeperDecision = `## D1 — Plan approved\n- Approved by: user\n#### D2 — Detail\n- Plan version: ${V}\n`;
   check("decision log: a deeper heading that IS a `D<N>` still opens its own entry",
     () => planApprovalLine(deeperDecision, V) === null && parseDecisionLog(deeperDecision).records.map((r) => r.id).join() === "D1,D2");
+  for (const level of [5, 6]) {
+    const hashes = "#".repeat(level);
+    const deepest = `## D1 — Plan approved\n- Approved by: user\n${hashes} D2 — Detail\n- Plan version: ${V}\n`;
+    check(`decision log: a level-${level} \`D<N>\` heading opens its own entry — an approval split across it approves nothing, in every reader`,
+      () => planApprovalLine(deepest, V) === null && approvedPlanVersions(deepest).length === 0 && !parseDecisionLog(deepest).approved
+        && parseDecisionLog(deepest).records.map((r) => r.id).join() === "D1,D2",
+      () => parseDecisionLog(deepest));
+    const nested = `## D1 — Plan approved\n- Approved by: user\n${hashes} Details\n- Plan version: ${V}\n`;
+    check(`decision log: a level-${level} heading that is not a \`D<N>\` stays inside the entry, so the approval holds`,
+      () => planApprovalLine(nested, V) === `Plan version: ${V}` && parseDecisionLog(nested).approved,
+      () => parseDecisionLog(nested));
+  }
   fs.rmSync(folder, { recursive: true, force: true });
 
   // The same sub-heading log through the CLI entry points that read it: the build gate, the hand-off and the report.

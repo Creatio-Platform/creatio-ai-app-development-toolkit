@@ -52,19 +52,28 @@ function handlerEntryOf(el, i) {
   return { request: request ?? `#${i + 1}`, declared: request !== null, fn };
 }
 
+// The text of a string literal or of a template literal with no substitutions; null for anything else.
+function staticString(n) {
+  if (n?.type === "Literal" && typeof n.value === "string") return n.value;
+  if (n?.type === "TemplateLiteral" && !n.expressions.length) return n.quasis[0]?.value.cooked ?? null;
+  return null;
+}
+
 // One walk per handler: the helpers it defines and every string it mentions — a request is SENT when its name appears
 // in a handler (`executeRequest({ type: "usr.X" })`, or a template literal with no substitutions, `` `usr.X` ``) or in
 // the view.
 function handlerFacts(entry) {
-  const helpers = new Set(), literals = new Set();
+  const helpers = new Set(), literals = new Set(), sends = new Set();
   const walk = entry.fn ? walkAstBounded(entry.fn.body, (n) => {
-    if (n.type === "Literal" && typeof n.value === "string") literals.add(n.value);
-    if (n.type === "TemplateLiteral" && !n.expressions.length && n.quasis[0]?.value.cooked != null) literals.add(n.quasis[0].value.cooked);
+    const text = staticString(n);
+    if (text != null) literals.add(text);
+    if (n.type === "Property" && staticPropKey(n) === "type" && staticString(n.value) != null) sends.add(staticString(n.value));
     const named = namedFunctionOf(n);
     if (named) helpers.add(named.name);
   }) : { truncated: false };
-  // A handler naming its OWN request (`request.type === "usr.X"`, a log line) does not send it.
-  if (entry.declared) literals.delete(entry.request);
+  // A handler naming its OWN request (`request.type === "usr.X"`, a log line) does not send it; a `type: "usr.X"`
+  // property in its body does (a relay to another page's context).
+  if (entry.declared && !sends.has(entry.request)) literals.delete(entry.request);
   return { request: entry.request, lines: linesOf(entry.fn), helpers: [...helpers].sort((x, y) => x.localeCompare(y)),
     literals, truncated: walk.truncated };
 }

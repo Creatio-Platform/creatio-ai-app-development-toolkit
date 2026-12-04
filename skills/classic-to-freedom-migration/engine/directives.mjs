@@ -95,8 +95,8 @@ const FIELD_OF = new Map([
   ["via", "via"],
 ]);
 // The `## D<N> — <title>` heading grammar.
-const DECISION_HEADING = /^#{1,4}\s+D(\d+)\b(.*)$/;
-const ANY_HEADING = /^(#{1,4})\s/;
+const DECISION_HEADING = /^#{1,6}\s+D(\d+)\b(.*)$/;
+const ANY_HEADING = /^(#{1,6})\s/;
 // A field label: letters, spaces and hyphens (`Re-asks`), starting with a letter.
 const LABEL = /^[A-Za-z][A-Za-z -]*$/;
 // `- Quote: …`, `* Quote: …`, `- **Quote:** …` and `- **Quote**: …` are one field: `{ label, value }`, or null for

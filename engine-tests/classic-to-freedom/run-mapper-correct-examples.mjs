@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { lintPageQuality } from "../../skills/classic-to-freedom-migration/engine/quality.mjs";
 
 const REFERENCES = path.join(path.dirname(fileURLToPath(import.meta.url)), "../../skills/classic-to-freedom-migration/references");
-const FENCE = /^```(\w*)\s*$/;
+const FENCE = /^ {0,3}```(\w*)\s*$/;
 const CORRECT = /^\s*\/\/\s*Correct\b/;
 const INCORRECT = /^\s*\/\/\s*Incorrect\b/;
 
@@ -62,4 +62,11 @@ export function runCorrectExampleChecks({ check }) {
   const cut = correctExamples("```js\n// Incorrect\nbad();\n// Correct\ngood();\n// Incorrect\nbad();\n```\n```text\n// Correct\nnot code\n```\n");
   check("correct examples: a fragment runs from `// Correct` to the next `// Incorrect` or the end of a js block",
     () => cut.length === 1 && cut[0].code === "good();" && cut[0].line === 4, () => cut);
+  // A fence inside a list item is indented; up to three spaces it is still a fence.
+  const listed = correctExamples("1. Step one:\n\n   ```js\n   // Correct\n   good();\n   ```\n");
+  check("correct examples: a js fence indented by up to three spaces (inside a list item) is read too",
+    () => listed.length === 1 && listed[0].code.trim() === "good();" && listed[0].line === 4, () => listed);
+  const codeBlock = correctExamples("    ```js\n    // Correct\n    good();\n    ```\n");
+  check("correct examples: four spaces make an indented code block, not a fence — nothing is cut from it",
+    () => codeBlock.length === 0, () => codeBlock);
 }

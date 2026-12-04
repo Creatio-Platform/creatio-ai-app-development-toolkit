@@ -111,6 +111,15 @@ console.log("— requests sent from another page");
   const sendsComputed = sends("usr.A").replace('type: "usr.A"', "type: `usr.${name}`");
   check("a template literal with a substitution names no request: it is not counted as a send",
     () => !pageSentRequests(sendsComputed, []).has("usr.A") && !pageSentRequests(sendsComputed, []).has("usr."), () => [...pageSentRequests(sendsComputed, [])]);
+  // A relay: page `mini` handles `usr.A` itself and forwards the same request to another page's context.
+  const relay = `[{ request: "usr.A", handler: async (request, next) => { if (request.type === "usr.A") { await request.$context.executeRequest({ type: "usr.A", $context: request.$context.parent }); } return next?.handle(request); } }]`;
+  const withRelay = { pages: { ...payload.pages, mini: { handlers: relay, viewConfig: [] } } };
+  check("a handler that forwards its OWN request name (`executeRequest({ type: \"usr.A\" })` inside the `usr.A` handler) sends it: the receiving page reports nothing unsent",
+    () => pageSentRequests(relay, []).has("usr.A")
+      && unsentOf(analyzePageCode(withRelay.pages.a.handlers, [], requestsSentElsewhereOf(withRelay, "a"))) === "",
+    () => [...pageSentRequests(relay, [])]);
+  check("the same handler's type check alone (`request.type === \"usr.A\"`) is still not a send",
+    () => !pageSentRequests(relay.replace(/await request\.\$context\.executeRequest\([^)]*\); /, ""), []).has("usr.A"));
   check("a request another page's view sends is still credited",
     () => pageSentRequests("", [{ clicked: { request: "usr.B" } }]).has("usr.B") && !pageSentRequests(declares("usr.B"), []).has("usr.B"));
 }
