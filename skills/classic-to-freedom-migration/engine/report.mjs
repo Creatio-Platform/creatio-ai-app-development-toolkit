@@ -30,7 +30,7 @@ import path from "node:path";
 import { esc, planGaps, dataWritingPages, pageTitleOf, adjustmentsSection } from "./designspec.mjs";
 import { designerBindingsSection, processRepointSection } from "./manual-handover.mjs";
 import { readStandChanges, standChangeReasons, standChangesSection, addOnTarget, userRefs, ADD_ON_ENTITY_RULES } from "./stand-changes.mjs";
-import { readDecisionLog, orchestratorDecisions, DECISION_HEADING, headingTitle, questionsAfterApproval, PLAN_QUESTION_BUILD_ONLY, approvedObjectWide, approvedWrites, userAnswerIds } from "./directives.mjs";
+import { readDecisionLog, orchestratorDecisions, DECISION_HEADING, headingTitle, questionsAfterApproval, PLAN_QUESTION_BUILD_ONLY, approvedObjectWide, approvedWrites, userAnswerIds, approvedOmissions, featureKey } from "./directives.mjs";
 import { unreadableLedger, notBuiltOpenItems, CHECK_MARKER, verifierGapLines, verifierGapHolds, assertedBoundaryRows, statusMark, ARTIFACT_REFS, notesMarker, notesMarkers, writesPage, readWorklogBrowserAnswer, browserAnswerOf,
   worklogFieldValues, addModeChecks, keptCounters, STAND_DATA_FIELD, STAND_DATA_MARKER,
   S_DONE, S_NOT_APPLICABLE, S_WONT_DO, S_POSTPONED, S_PARTIAL, S_IN_PROGRESS, S_TODO, S_BLOCKED, REFUSED_UNREADABLE,
@@ -1238,36 +1238,14 @@ function noteEntries(notes) {
   }
   return entries;
 }
-const TERM = /[\p{L}\d]{4,}/gu;
-const terms = (s) => new Set(String(s || "").toLowerCase().match(TERM) || []);
-// The words of a drop note that name no feature: Classic and Freedom, the drop itself, where it happened.
-const FRAME_TERMS = new Set(["classic", "freedom", "dropped", "drop", "drops", "removed", "remove", "omitted", "omit",
-  "ported", "port", "unported", "migrated", "migrate", "here", "there", "task", "page", "pages", "with", "from", "this",
-  "that", "were", "been", "have", "because", "also", "which", "still", "only", "feature", "features", "decision", "user",
-  "built", "build", "list", "item", "items"]);
-// An answer that leaves something out, and one that says to keep it ("do not drop").
-const OMIT_WORDS = new Set(["unported", "drop", "drops", "dropped", "omit", "omits", "omitted", "remove", "removes", "removed",
-  "skip", "skips", "skipped"]);
-const OMIT_PHRASES = [/\bnot\s+(?:be\s+)?(?:ported|migrated|built|kept|needed)\b/i, /\b(?:left|leave(?:\s+\w+)?)\s+out\b/i,
-  /\bno\s+longer\b/i, /\bwon'?t\s+do\b/i];
-const omits = (s) => (s.toLowerCase().match(/[a-z]+/g) || []).some((w) => OMIT_WORDS.has(w)) || OMIT_PHRASES.some((re) => re.test(s));
-const KEEPS = /\b(?:do\s+not|don'?t|never|not)\s+(?:drop|omit|remove|skip|leave)/i;
-// The user's answers that can approve a drop, by id: what each is about (its title and question) and what the user
-// decided (its title and their quote). A proxy's answer approves no drop.
-export function omissionAnswers(records, userIds) {
-  return new Map((records || []).filter((r) => userIds.has(r.id)).map((r) => [r.id, {
-    about: `${r.title || ""} ${r.fields?.asked || ""}`, decided: `${r.title || ""} ${r.fields?.quote || ""}` }]));
+// The cited answer approves the drop the note records: it is the user's own and its `Approves: omit:<feature>` names a
+// feature the note names, word for word.
+function approvesOmission(entry, features) {
+  if (!features) return false;
+  const note = ` ${featureKey(entry)} `;
+  return [...features].some((f) => f && note.includes(` ${f} `));
 }
-// The user's answer approves the drop the note records: it names the dropped feature — every feature word of the
-// note when it has one or two, at least two of them otherwise — and it says to leave it out, not to keep it.
-function approvesOmission(entry, answer) {
-  if (!answer) return false;
-  const wanted = [...terms(entry)].filter((w) => !FRAME_TERMS.has(w));
-  const about = terms(answer.about);
-  const named = wanted.filter((w) => about.has(w)).length;
-  return wanted.length > 0 && named >= Math.min(2, wanted.length) && omits(answer.decided) && !KEEPS.test(answer.decided);
-}
-function unauthorisedDrops(task, decisions, answers) {
+function unauthorisedDrops(task, decisions, omissions) {
   let checked = null;
   const isChecked = (row) => {
     if (!row) return false;
@@ -1280,15 +1258,15 @@ function unauthorisedDrops(task, decisions, answers) {
     const text = afterExistenceClaim(entry) ?? entry;
     const dropped = (DROP_WORDS.test(text) && !NEGATED_DROP.test(text) && namesPlanFeature(text) && !dropsOnlyMetadata(text))
       || (NO_EQUIVALENT.test(text) && !isChecked(ROW_REF.exec(text)));
-    if (dropped && !decisionRefs(entry, decisions).resolved.some((d) => approvesOmission(entry, answers.get(d.ref)))) out.push(entry);
+    if (dropped && !decisionRefs(entry, decisions).resolved.some((d) => approvesOmission(entry, omissions.get(d.ref)))) out.push(entry);
   }
   return out;
 }
-export function builderDropReasons(tasks, decisions, answers = new Map()) {
-  const found = tasks.flatMap((t) => unauthorisedDrops(t, decisions, answers).map((line) => `${esc(t.file)}: “${brief(line, 160)}”`));
+export function builderDropReasons(tasks, decisions, omissions = new Map()) {
+  const found = tasks.flatMap((t) => unauthorisedDrops(t, decisions, omissions).map((line) => `${esc(t.file)}: “${brief(line, 160)}”`));
   if (!found.length) return [];
   return [`${plural(found.length, "note line")} where a builder dropped a Classic feature, or said Freedom has no equivalent,`
-    + ` with no answer of the user's that approves leaving that feature out and no \`Checked (row N)\` line — leave the row \`not-built — needs-decision\` and ask the person: ${found.slice(0, 4).join(" · ")}${found.length > 4 ? " · …" : ""}`];
+    + ` with no answer of the user's approving it (\`Approves: omit:<feature>\`) and no \`Checked (row N)\` line — leave the row \`not-built — needs-decision\` and ask the person: ${found.slice(0, 4).join(" · ")}${found.length > 4 ? " · …" : ""}`];
 }
 function naUnbackedReasons(tasks, decisions) {
   const naUnbacked = tasks.filter((t) => t.status === S_NOT_APPLICABLE
@@ -1408,7 +1386,7 @@ export function renderFinalReport({ result, verifyRes, set, dir, built = null, r
     (result?.planQuestions?.questions || []).map((q) => q.answer).filter(Boolean));
   const userIds = userAnswerIds(decisionRecords);
   reasons.push(...naUnbackedReasons(tasks, decisions),
-    ...builderDropReasons(tasks, decisions, omissionAnswers(decisionRecords, userIds)), ...gateReasons(result, gates));
+    ...builderDropReasons(tasks, decisions, approvedOmissions(decisionRecords)), ...gateReasons(result, gates));
   // Postponed rows are a DEBT with a destination — not a real miss and not a done row — so the verdict can tell
   // "the machine has nothing left to do, the person has a debt" from "someone still has work here".
   const postponedRows = collectPostponedRows(tasks);

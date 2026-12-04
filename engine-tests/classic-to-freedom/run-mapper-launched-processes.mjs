@@ -229,6 +229,18 @@ export function runLaunchedProcessesChecks({ check, runMigration, runMigrate, re
         && run.launchedProcesses.processes.some((p) => p.name === PROCESS && p.from.includes("page MbContractPage")),
       () => run.launchedProcesses);
   }
+  // A spread whose object depends on a condition sets the target in one branch and leaves it in the other: the call
+  // starts either process, each a known start.
+  for (const [label, options] of [
+    ["a conditional spread", `${APPROVE}, ...(this.isNewMode() ? { sysProcessName: "MbRejectContractProcess" } : {})`],
+    ["a short-circuit spread", `${APPROVE}, ...(this.isNewMode() && { sysProcessName: "MbRejectContractProcess" })`]]) {
+    const run = overrideRun(options);
+    check(`started processes: ${label} that may override the target starts either process — following only the first leaves the second blocking`,
+      () => run.launchedProcesses.unnamedFrom.length === 0
+        && run.launchedProcessesBlockers.some((i) => /MbRejectContractProcess/.test(i))
+        && run.launchedProcesses.processes.some((p) => p.name === PROCESS && p.from.includes("page MbContractPage")),
+      () => ({ lp: run.launchedProcesses, blockers: run.launchedProcessesBlockers }));
+  }
   const spreadFirst = overrideRun(`...this.get("MbLaunchOptions"), ${APPROVE}`);
   check("started processes (anti-vacuity): a runtime spread BEFORE the target is overridden by it — a known start, no runtime site",
     () => spreadFirst.launchedProcesses.unnamedFrom.length === 0

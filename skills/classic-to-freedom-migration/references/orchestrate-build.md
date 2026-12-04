@@ -191,7 +191,10 @@ closing `D<N>` is the user's own answer approving that write, one address per me
 `- Approves: write:<kind>:<Name>@<Package>:<operation>:<Member>` (`write:schema:UsrJsConstants@UsrWork:add:OrderStatus.Signed`,
 the operation `add`, `change`, `replace` or `remove`, which the line's change opens with, and the members it names after
 it: `added OrderStatus.Signed`); an answer about something else, the same name in another package, another operation,
-another member, or a refusal, approves nothing — it is a blocking verdict reason. The result also lists every read-only
+another member, or a refusal, approves nothing — it is a blocking verdict reason. A builder's note that drops a
+Classic feature blocks the same way unless the `D<N>` it cites is the user's own answer carrying
+`- Approves: omit:<feature>`, the feature written as the note names it (`omit:print button` for "The Classic print
+button was dropped. See D30."); the entry's title, its question or other words of the answer approve no drop. The result also lists every read-only
 binding a Freedom Designer edit would replace (*Manual checks after a Designer edit*) and gives a recipe for every
 process step the run did not re-point (*Process steps to re-point by hand*).
 
