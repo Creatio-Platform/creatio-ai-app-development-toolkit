@@ -52,7 +52,7 @@ A panel header is the title row of an island, a field group or a related list: i
 
 Icon, text, or text with an icon, as the context needs. An action the list needs rarely may go into the panel's `⋮` instead.
 
-**A group's header in the wide part may hold its action, set apart from the title (default).** With `fullWidthHeader: false` the platform ignores `titleWidth`, and the tools start 5 px after the end of the title text (measured on the shipped `Tasks_FormPage`, 10.3.1281), so a text button there reads as part of the title. For a group action, set `fullWidthHeader: true` with a numeric `titleWidth`: the title takes that share of the header width and the tools start after it. A list panel with only the standard icons keeps its Designer settings (*Related lists* in `block-lists.md`).
+**A group's action in the wide part goes into its header tools, set apart from the title by a padding (default).** The header keeps `fullWidthHeader: false`: the title takes the width of its own text in any language and at any zoom, and the tools start right after it, so a button placed there bare reads as part of the title. Put the button in a `crt.FlexContainer` in `tools` with a left padding from the spacing grid (`padding: { left: "medium" }`). Do not switch the header to `fullWidthHeader: true` for this: a numeric `titleWidth` fixes the title's share of the header, and a longer translation or a zoom cuts the title.
 
 ## Button styles
 
