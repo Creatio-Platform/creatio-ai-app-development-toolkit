@@ -188,11 +188,15 @@ export function runLaunchedProcessesChecks({ check, runMigration, runMigrate, re
       && branchy.launchedProcesses.processes.some((p) => p.name === PROCESS && p.from.includes("page MbContractPage")),
     () => branchy.launchedProcesses);
   // A choice between two named processes starts either, however it is written (grouped, commented, a template
-  // literal): the target is read from its JavaScript AST and each literal branch is a known start, so following only
-  // one of them leaves the other blocking, and no runtime site stands in for them.
+  // literal, a comma inside a comment, a `")"` string in its condition, a short-circuit `&&`): the call and its target
+  // are read from the schema's JavaScript AST and each literal branch is a known start, so following only one of them
+  // leaves the other blocking, and no runtime site stands in for them.
   const CHOICE = 'this.isNewMode() ? "MbApproveContractProcess" : "MbRejectContractProcess"';
   for (const [label, target] of [["a choice", CHOICE], ["a parenthesised choice", `(${CHOICE})`], ["a doubly grouped choice", `((${CHOICE}))`],
-    ["a commented choice with a template literal", "/* chosen */ (this.isNewMode() ? `MbApproveContractProcess` : \"MbRejectContractProcess\")"]]) {
+    ["a commented choice with a template literal", "/* chosen */ (this.isNewMode() ? `MbApproveContractProcess` : \"MbRejectContractProcess\")"],
+    ["a choice behind a comment holding a comma", `/* new mode, or not */ ${CHOICE}`],
+    ["a choice whose condition compares to the string \")\"", 'this.get("MbMode") === ")" ? "MbApproveContractProcess" : "MbRejectContractProcess"'],
+    ["a short-circuit choice", '(this.isNewMode() && "MbRejectContractProcess") || "MbApproveContractProcess"']]) {
     const run = targetRun(target);
     check(`started processes: ${label} between two named processes starts both — following one leaves the other blocking`,
       () => run.launchedProcesses.unnamedFrom.length === 0

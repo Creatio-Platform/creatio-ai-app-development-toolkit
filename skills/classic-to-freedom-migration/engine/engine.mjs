@@ -63,71 +63,23 @@ export function getAcornParse() {
 // a hostile body; a dotted match (`Resources.Strings.*Caption`) is a path, not a process name.
 const PROCESS_NAME_LITERAL = /["']([A-Za-z][\w.]{0,128}(?:Process|SecurityCheck|Recruiting)[\w.]{0,128})["']/g;
 const processNameLiterals = (text) => [...new Set([...text.matchAll(PROCESS_NAME_LITERAL)].map(mt => mt[1]).filter(n => !n.includes(".")))];
-// A call that starts a process (`executeProcess(…)`, `runProcess(…)`, …) or builds a run request
-// (`Ext.create("Terrasoft.RunProcessRequest", {…})`). A function DECLARED under one of these names starts nothing.
-const PROCESS_LAUNCH_CALL = /\b(?:executeProcess|runProcess|showProcessPage|openProcessByRecord)\s*\(|RunProcessRequest\b/g;
-const LAUNCH_ARGS_MAX = 4000;
-// The text from `src[start]` (an opening bracket) to its matching close, or the next LAUNCH_ARGS_MAX characters when
-// it does not close within them.
-function bracketed(src, start) {
-  const open = src[start], close = open === "(" ? ")" : "}";
-  const end = Math.min(src.length, start + LAUNCH_ARGS_MAX);
-  let depth = 0;
-  for (let i = start; i < end; i++) {
-    if (src[i] === open) depth++;
-    else if (src[i] === close && --depth === 0) return src.slice(start, i + 1);
-  }
-  return src.slice(start, end);
-}
-// The arguments of one launch call: the call's parentheses, or the configuration object of a run request.
-function launchArgs(src, m) {
-  if (m[0].endsWith("(")) return bracketed(src, m.index + m[0].length - 1);
-  const brace = src.indexOf("{", m.index);
-  return brace < 0 || brace - m.index > 80 ? "" : bracketed(src, brace);
-}
-// The characters of `text` at bracket depth 0 and outside string literals, by index.
-const QUOTES = new Set(['"', "'", "`"]);
-const OPENING = new Set(["(", "[", "{"]), CLOSING = new Set([")", "]", "}"]);
-function topLevelIndexes(text) {
-  const out = [];
-  let depth = 0, quote = null;
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i];
-    if (quote) {
-      if (ch === "\\") i++;
-      else if (ch === quote) quote = null;
-    } else if (QUOTES.has(ch)) quote = ch;
-    else if (OPENING.has(ch)) depth++;
-    else if (CLOSING.has(ch)) depth--;
-    else if (depth === 0) out.push(i);
-  }
-  return out;
-}
-// `text` split at its top-level `sep` characters.
-function splitTopLevel(text, sep) {
-  const cuts = topLevelIndexes(text).filter((i) => text[i] === sep);
-  return [-1, ...cuts].map((at, k) => text.slice(at + 1, cuts[k] ?? text.length));
-}
-// The top-level properties of an object literal's text, `key → value text`.
-function objectProperties(objText) {
-  const props = new Map();
-  for (const part of splitTopLevel(objText.slice(1, objText.lastIndexOf("}")), ",")) {
-    const colon = topLevelIndexes(part).find((i) => part[i] === ":");
-    if (colon === undefined) continue;
-    const key = part.slice(0, colon).trim().replaceAll(/["']/g, "");
-    if (/^[A-Za-z_$][\w$]*$/.test(key)) props.set(key, part.slice(colon + 1));
-  }
-  return props;
-}
+// The calls that start a process (`executeProcess(…)`, `runProcess(…)`, …) and the run requests a process is started
+// with (`Ext.create("Terrasoft.RunProcessRequest", {…})`, `new Terrasoft.RunProcessRequest({…})`).
+const LAUNCH_METHODS = new Set(["executeProcess", "runProcess", "showProcessPage", "openProcessByRecord"]);
+const RUN_REQUEST = "RunProcessRequest";
+// A text mention of a launch, for a body that does not parse: each one is a launch whose target is unknown.
+const PROCESS_LAUNCH_MENTION = /\b(?:executeProcess|runProcess|showProcessPage|openProcessByRecord)\s*\(|RunProcessRequest\b/g;
+// The properties a launch call names its process by, in the order they are read.
+const LAUNCH_TARGET_PROPS = ["sysProcessName", "processName", "schemaName", "processSchemaName"];
 const NAME_VALUE = /^[A-Za-z_$][\w$.]*$/;
-// The values an expression node can take, each a process name or null (a value known only at runtime): both branches
-// of a ternary (`c ? a : b`) and of `||` / `??`, a string literal or a template without substitutions as a name.
-// Parentheses are no node of their own, so a grouped choice reads as the bare one.
-function nodeValues(node) {
-  if (node.type === "ConditionalExpression") return [...nodeValues(node.consequent), ...nodeValues(node.alternate)];
-  if (node.type === "LogicalExpression" && node.operator !== "&&") return [...nodeValues(node.left), ...nodeValues(node.right)];
-  return [stringValue(node)];
-}
+const keyName = (key) => {
+  if (key?.type === "Identifier") return key.name;
+  return key?.type === "Literal" && typeof key.value === "string" ? key.value : null;
+};
+const calleeName = (callee) => {
+  if (callee?.type === "Identifier") return callee.name;
+  return callee?.type === "MemberExpression" && !callee.computed ? callee.property.name : null;
+};
 // The process name a node spells out: a string literal, or a template without substitutions; null otherwise.
 function stringValue(node) {
   let text = null;
@@ -135,52 +87,82 @@ function stringValue(node) {
   else if (node.type === "TemplateLiteral" && node.expressions.length === 0) text = node.quasis[0].value.cooked;
   return typeof text === "string" && NAME_VALUE.test(text) ? text : null;
 }
-// The values a launch target expression can take, read from its JavaScript AST; one runtime value when it does not
-// parse on its own.
-function expressionValues(expr) {
-  try {
-    const ast = getAcornParse()(`(${expr}\n)`, { ecmaVersion: "latest", sourceType: "script" });
-    return nodeValues(ast.body[0].expression);
-  } catch {
-    return [null];
+// The values an expression node can take, each a process name or null (a value known only at runtime): both branches
+// of a ternary (`c ? a : b`) and of `||` / `??`, the right-hand value of `&&` (its falsy left side starts no process,
+// and inside `||` / `??` it falls through to their right-hand side, which is read too), the last expression of a
+// sequence and the value of an assignment. Parentheses and comments are no nodes, so they change nothing.
+function nodeValues(node) {
+  switch (node.type) {
+    case "ConditionalExpression": return [...nodeValues(node.consequent), ...nodeValues(node.alternate)];
+    case "LogicalExpression":
+      return node.operator === "&&" ? nodeValues(node.right) : [...nodeValues(node.left), ...nodeValues(node.right)];
+    case "SequenceExpression": return nodeValues(node.expressions.at(-1));
+    case "AssignmentExpression": return node.operator === "=" ? nodeValues(node.right) : [null];
+    default: return [stringValue(node)];
   }
 }
-// The properties a launch call names its process by, in the order they are read.
-const LAUNCH_TARGET_PROPS = ["sysProcessName", "processName", "schemaName", "processSchemaName"];
-// The expression a launch call names its process with: the target property of its configuration object, or its first
-// argument. Null when the call names no target (an object without one of those properties).
-function launchTarget(src, m) {
-  const args = launchArgs(src, m).trim();
-  const inner = args.startsWith("(") ? args.slice(1, args.lastIndexOf(")")) : args;
-  const first = splitTopLevel(inner, ",")[0].trim();
-  if (!first.startsWith("{")) return first || null;
-  const props = objectProperties(first);
+// The configuration a launch node passes: a launch call's first argument, a run request's configuration object; null
+// when the node is no launch, undefined when it is one that passes nothing.
+function launchConfig(node) {
+  const name = calleeName(node.callee);
+  if (node.type === "NewExpression") return name === RUN_REQUEST ? node.arguments[0] : null;
+  if (LAUNCH_METHODS.has(name)) return node.arguments[0];
+  const kind = node.arguments[0];
+  const isRunRequest = kind?.type === "Literal" && typeof kind.value === "string" && kind.value.endsWith(RUN_REQUEST);
+  return isRunRequest ? node.arguments[1] : null;
+}
+// The expression a launch names its process with: the target property of its configuration object, or the argument
+// itself. Null when it names none (no argument, or an object without one of those properties).
+function launchTargetNode(config) {
+  if (!config || config.type === "SpreadElement") return null;
+  if (config.type !== "ObjectExpression") return config;
+  const props = new Map(config.properties.filter((p) => p.type === "Property").map((p) => [keyName(p.key), p.value]));
   const key = LAUNCH_TARGET_PROPS.find((k) => props.has(k));
   return key ? props.get(key) : null;
 }
-// One launch call: the processes its target names as literals, and whether any branch of it stays unresolved.
-function launchCall(src, m) {
-  const target = launchTarget(src, m);
+// One launch: the processes its target names as literals, and whether any branch of it stays unresolved.
+function launchOf(config) {
+  const target = launchTargetNode(config);
   if (!target) return { names: [], runtime: true };
-  const values = expressionValues(target);
+  const values = nodeValues(target);
   return { names: [...new Set(values.filter(Boolean))], runtime: values.includes(null) };
 }
-// A method of the schema (`name: function(`): where it starts in the body, and its name.
-const METHOD_START = /\b([A-Za-z_$][\w$]{0,128})\s*:\s*function\b/g;
-// Every launch call of the body: the processes its target names, and its runtime site when a branch of the target
-// stays unresolved (a value, a setting, a parameter — `this.get("…Name")` names a value, not a process). The site is
-// named by the method the call is in (`method mbStart`), or by its place among the launch calls (`call 2`) outside any
-// method. So a page that also starts a named process still reports its runtime calls, and two runtime calls on one
-// page are two sites.
-function processLaunchCalls(src) {
-  const methods = [...src.matchAll(METHOD_START)].map((mt) => ({ at: mt.index, name: mt[1] }));
-  const calls = [];
-  for (const m of src.matchAll(PROCESS_LAUNCH_CALL)) {
-    if (/\bfunction\s+$/.test(src.slice(Math.max(0, m.index - 12), m.index))) continue;
-    const method = methods.findLast((x) => x.at < m.index)?.name;
-    calls.push({ ...launchCall(src, m), site: method ? `method ${method}` : `call ${calls.length + 1}` });
+const isFunctionNode = (n) => n?.type === "FunctionExpression" || n?.type === "ArrowFunctionExpression";
+// Every launch of the parsed body in source order, with the method it is in: the nearest enclosing property or method
+// whose value is a function (`name: function() {…}`, `name() {…}`).
+function astLaunches(ast) {
+  const found = [];
+  const stack = [{ node: ast, method: null }];
+  while (stack.length) {
+    const { node, method } = stack.pop();
+    const isCall = node.type === "CallExpression" || node.type === "NewExpression";
+    const config = isCall ? launchConfig(node) : null;
+    if (config !== null) found.push({ at: node.start, method, ...launchOf(config) });
+    const isMethod = (node.type === "Property" || node.type === "MethodDefinition") && isFunctionNode(node.value);
+    const inner = isMethod ? keyName(node.key) ?? method : method;
+    for (const child of Object.values(node)) {
+      for (const c of [child].flat()) if (c && typeof c.type === "string") stack.push({ node: c, method: inner });
+    }
   }
-  return calls;
+  return found.sort((a, b) => a.at - b.at);
+}
+// Every launch of the body: the processes its target names, and its runtime site when a branch of the target stays
+// unresolved (a value, a setting, a parameter — `this.get("…Name")` names a value, not a process). The calls and their
+// targets are read from the schema's JavaScript AST, so a comment or a string inside the call cannot hide a target.
+// The site is named by the method the call is in (`method mbStart`), or by its place among the launches (`call 2`)
+// outside any method. So a page that also starts a named process still reports its runtime calls, and two runtime
+// calls on one page are two sites. A body that does not parse has each launch it mentions as a runtime site.
+function processLaunchCalls(src) {
+  let launches;
+  try {
+    const ast = getAcornParse()(src, { ecmaVersion: "latest", sourceType: "script", allowReturnOutsideFunction: true });
+    launches = astLaunches(ast);
+  } catch {
+    launches = [...src.matchAll(PROCESS_LAUNCH_MENTION)]
+      .filter((m) => !/\bfunction\s+$/.test(src.slice(Math.max(0, m.index - 12), m.index)))
+      .map(() => ({ method: null, names: [], runtime: true }));
+  }
+  return launches.map(({ method, names, runtime }, i) => ({ names, runtime, site: method ? `method ${method}` : `call ${i + 1}` }));
 }
 
 // Build the parse RESULT from the extracted schema object `s` (+ text-scanned signals from `src`).
