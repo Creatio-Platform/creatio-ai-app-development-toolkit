@@ -101,6 +101,35 @@ class VersionBumpTests(unittest.TestCase):
         self.assertEqual(a["version"], "2.3.4")
         self.assertEqual(nested["plugins"][0]["version"], "2.3.4")
 
+    def test_audit_reports_undeclared_files_and_skips_oversized_ones(self):
+        node = self.require_node()
+        version = "9.8.7"
+        with tempfile.TemporaryDirectory() as temp:
+            temp_root = Path(temp)
+            shutil.copytree(ROOT / "scripts", temp_root / "scripts")
+            (temp_root / ".version-bump.json").write_text(
+                json.dumps({"files": [{"path": "a.json", "field": "version"}]}),
+                encoding="utf-8",
+            )
+            (temp_root / "a.json").write_text(f'{{"version":"{version}"}}\n', encoding="utf-8")
+            (temp_root / "notes.md").write_text(f"intro\nreleased as {version}\n", encoding="utf-8")
+            # Just over the 5 MiB scan limit, with the version string inside.
+            (temp_root / "huge.txt").write_text(
+                f"{version}\n" + "x" * (5 * 1024 * 1024), encoding="utf-8"
+            )
+
+            result = subprocess.run(
+                [node, "scripts/bump-version.js", "--audit"],
+                cwd=temp_root,
+                text=True,
+                capture_output=True,
+            )
+
+        self.assertEqual(result.returncode, 0, result.stderr or result.stdout)
+        self.assertIn(f"notes.md:2: released as {version}", result.stdout)
+        self.assertNotIn("huge.txt", result.stdout)
+        self.assertNotIn("a.json", result.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

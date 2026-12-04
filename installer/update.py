@@ -518,6 +518,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         os.chdir(Path.home())
     except OSError:
+        # Best-effort: the update continues from the current directory.
         pass
 
     effective = [tid for tid in target_ids if not args.target or tid == args.target]
