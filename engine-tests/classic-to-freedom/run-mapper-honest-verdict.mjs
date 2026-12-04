@@ -165,6 +165,7 @@ export function runHonestVerdictChecks({ check, runMigration, CLEAN_SEED, FULL_S
     "- Existence check: `list-pages` `OrderPage*` found no Freedom counterpart for `PrintPage`.",
     "- Existence check: `list-pages` `Order*` found no Freedom counterpart of `PrintPage`.",
     "- Existence check: `list-pages` `Order*` found no Freedom counterpart of `Print*`.",
+    "- Existence check: `list-pages` `Order*` found no Freedom counterpart of `OrderPrintPage`.",
     "- Existence check: `get-page` `OrderPage` found no Freedom counterpart of `UsrPrintPage` page.",
   ];
   check("honest verdict (drops, anti-vacuity): a drop of a Classic feature is still flagged — beside an existence check or a metadata clause, when the dropped item is not itself named as metadata or tooling, when the entry names a row, in a no-equivalent claim not about a page or schema, and behind a numbered-list marker",
@@ -178,7 +179,7 @@ export function runHonestVerdictChecks({ check, runMigration, CLEAN_SEED, FULL_S
     "- Existence check: `list-app-sections` found no Freedom counterpart of the Orders section.",
     "- Existence check: `list-pages` package `Work` found no Freedom counterpart of `OrderPage`. Created `UsrOrderPage` in `Work`.",
     "- Existence check: `find-entity-schema` `UsrOrder` found no Freedom counterpart of the `UsrOrder` schema.",
-    "- Existence check: `list-pages` `*Order*` found no Freedom counterpart of `UsrOrder_FormPage`.",
+    "- Existence check: `list-pages` `*Order*` found no Freedom counterpart of the `UsrOrder_FormPage` page.",
   ];
   check("honest verdict (drops): an existence check is read the same as a bullet or a numbered item, and a drop whose subject is named metadata or tooling is no drop",
     () => benign.every((line) => dropsOf(line).length === 0), () => benign.map((line) => [line, dropsOf(line)]));
@@ -233,9 +234,15 @@ export function runHonestVerdictChecks({ check, runMigration, CLEAN_SEED, FULL_S
   check("honest verdict: a control whose name ends in `Page`, beside the page the lookup names, is a second identifier — the note is a drop and keeps the run ⛔ NOT COMPLETE",
     () => pageNamedControl.verdictColour === "red" && pageNamedControl.reasons.length === 1 && /PrintPage/.test(pageNamedControl.reasons[0]),
     () => pageNamedControl.reasons);
-  // A pattern is the lookup's argument too: a concrete name beside it is its subject only when the pattern matches it.
+  // A pattern is the lookup's argument too: a concrete name beside it is its subject only when the pattern matches it
+  // and the note says what kind of name it is (`… of the \`OrderPage\` page`) — a name ending in `Page` that the
+  // pattern matches may be a control as well as a page.
   const patternControl = report({ notes: `${NOTES}- Existence check: \`list-pages\` \`OrderPage*\` found no Freedom counterpart for \`PrintPage\`.\n` });
-  const patternPage = report({ notes: `${NOTES}- Existence check: \`list-pages\` \`Order*\` found no Freedom counterpart of \`OrderPage\`.\n` });
+  const patternPage = report({ notes: `${NOTES}- Existence check: \`list-pages\` \`Order*\` found no Freedom counterpart of the \`OrderPage\` page.\n` });
+  const patternMatchedControl = report({ notes: `${NOTES}- Existence check: \`list-pages\` \`Order*\` found no Freedom counterpart of \`OrderPrintPage\`.\n` });
+  check("honest verdict: a wildcard lookup (`Order*`) beside a control it matches (`OrderPrintPage`) but does not call a page is a drop and keeps the run ⛔ NOT COMPLETE",
+    () => patternMatchedControl.verdictColour === "red" && patternMatchedControl.reasons.length === 1 && /OrderPrintPage/.test(patternMatchedControl.reasons[0]),
+    () => patternMatchedControl.reasons);
   check("honest verdict: a wildcard lookup (`OrderPage*`) beside a control it does not match (`PrintPage`) is a drop and keeps the run ⛔ NOT COMPLETE; a page the pattern matches is the lookup's subject",
     () => patternControl.verdictColour === "red" && patternControl.reasons.length === 1 && /PrintPage/.test(patternControl.reasons[0])
       && patternPage.verdictColour === "partial" && patternPage.reasons.length === 0,

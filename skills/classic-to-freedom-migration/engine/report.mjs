@@ -1161,8 +1161,10 @@ const ROW_REF = /\brow\s(\d+)\b/i;
 // The subjects are ONE target: at least one, every one that is not a pattern is the same name, at most one pattern,
 // and a pattern matches the concrete name beside it — so a lookup that names no page or schema, or reaches a
 // conclusion about a second identifier (`OrderPage` … for `PrintPage`, `OrderPage*` … for `PrintPage`), is no
-// existence claim. A control or any other
-// part of a page (`PrintButton`) is a feature, backticked or not. The sentences after the claim are read as notes of
+// existence claim. Beside a pattern, a concrete name is a result of the lookup, and a name ending in `Page` that the
+// pattern matches may name a control as well as a page: it is the subject only when it is what the lookup returned
+// (`\`*Order*\` found only the Classic \`OrderPage\``) or the note says what it is (`… of the \`OrderPage\` page`).
+// A control or any other part of a page (`PrintButton`) is a feature, backticked or not. The sentences after the claim are read as notes of
 // their own.
 const EXISTENCE_PREFIX = /^existence check\b[^:]*:\s*/i;
 const LEADING_LOOKUP = /^`?(?:get|list|find)-[a-z]+(?:-[a-z]+)*`?\s/;
@@ -1184,6 +1186,8 @@ const AFTER_PACKAGE = /\bpackages?\s+$/i;
 const AFTER_PARENT = /\bparent\s+$/i;
 const AFTER_TOOL = /`?((?:get|list|find)-[a-z]+(?:-[a-z]+)*)`?\s+$/;
 const MARK_WORDS = new Set(["classic", "freedom"]);
+// The words before a name the lookup returned: `found only the Classic `, `returned `, `listed the `.
+const LOOKUP_RETURNED = /\b(?:found|returned|listed|lists|shows|showed)\s+(?:only\s+)?(?:the\s+)?(?:(?:Classic|Freedom)\s+)?$/i;
 const SUBJECT = "subject", CONTEXT = "context";
 // What one name of the claim is to the lookup — its SUBJECT, the CONTEXT it ran in, or null (a feature): see the rule above.
 function lookupRole(name, before, after) {
@@ -1200,15 +1204,19 @@ function patternMatcher(pattern) {
   return new RegExp(`^${body}$`, "i");
 }
 function namesOnlyTargets(claim) {
-  const named = [...claim.matchAll(CLAIM_NAME)].map((m) => ({ name: m[1] ?? m[2],
-    role: lookupRole(m[1] ?? m[2], claim.slice(0, m.index), claim.slice(m.index + m[0].length)) }));
+  const named = [...claim.matchAll(CLAIM_NAME)].map((m) => {
+    const name = m[1] ?? m[2], after = claim.slice(m.index + m[0].length);
+    const before = claim.slice(0, m.index);
+    return { name, role: lookupRole(name, before, after), typed: NAMES_A_TARGET.test(after) || LOOKUP_RETURNED.test(before) };
+  });
   if (!named.every((n) => n.role)) return false;
-  const subjects = named.filter((n) => n.role === SUBJECT).map((n) => n.name);
-  const patterns = new Set(subjects.filter((name) => name.includes("*")));
-  const targets = new Set(subjects.filter((name) => !name.includes("*")));
-  const [pattern] = patterns, [target] = targets;
-  return subjects.length > 0 && targets.size <= 1 && patterns.size <= 1
-    && !(pattern && target && !patternMatcher(pattern).test(target));
+  const subjects = named.filter((n) => n.role === SUBJECT);
+  const patterns = new Set(subjects.filter((n) => n.name.includes("*")).map((n) => n.name));
+  const concrete = subjects.filter((n) => !n.name.includes("*"));
+  const targets = new Set(concrete.map((n) => n.name));
+  const [pattern] = patterns;
+  const evidenced = !pattern || concrete.every((n) => n.typed && patternMatcher(pattern).test(n.name));
+  return subjects.length > 0 && targets.size <= 1 && patterns.size <= 1 && evidenced;
 }
 // The text of the entry left after its existence claim, or null when the entry is no existence check.
 function afterExistenceClaim(entry) {
