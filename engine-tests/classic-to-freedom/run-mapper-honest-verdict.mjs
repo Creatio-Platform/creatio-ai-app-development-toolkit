@@ -318,7 +318,31 @@ export function runHonestVerdictChecks({ check, runMigration, CLEAN_SEED, FULL_S
   const withLog = (text, notes) => { fs.writeFileSync(path.join(tmp, "decisions.md"), text); return report({ notes: `${NOTES}${notes}` }); };
   const bookRun = withLog(DECISIONS + listenerEntry(ANSWER_BOOK), LISTENER_NOTE);
   const userRun = withLog(DECISIONS + listenerEntry(""), LISTENER_NOTE);
+  // A drop is approved only by the user's own answer that approves leaving that feature out — `Approves: omit:<feature>`,
+  // the feature as the note names it. A title, the question or the words of the answer approve nothing on their own.
+  const printEntry = (title, quote, { by = "user", omits = null } = {}) => `\n## D30 — ${title}\n- Kind: answer\n`
+    + `- Decided by: ${by}\n- Asked: Port the Classic print button to Freedom?\n- Quote: "${quote}"\n`
+    + (omits ? `- Approves: omit:${omits}\n` : "");
+  const PRINT_DROP = "- The Classic print button was dropped. See D30.\n";
+  const dropUnder = (title, quote, opts) => withLog(DECISIONS + printEntry(title, quote, opts), PRINT_DROP);
+  const dropCases = {
+    unrelated: dropUnder("Keep the Classic approval process", "keep it"),
+    opposite: dropUnder("Migrate the Classic print button to Freedom", "migrate it"),
+    titleSaysDrop: dropUnder("Drop the Classic print button", "No, migrate it"),
+    answerSkipsAnother: dropUnder("Print button", "Keep it, but skip exporting reports", { omits: "exporting reports" }),
+    wordsOnly: dropUnder("The Classic print button is not ported", "drop it"),
+    byProxy: dropUnder("The Classic print button is not ported", "drop it", { by: "proxy", omits: "print button" }),
+  };
+  const approvedDrop = dropUnder("Print button", "yes, leave it out", { omits: "print button" });
+  const approvedTicked = dropUnder("Print button", "drop it", { omits: "`Print Button`" });
   fs.writeFileSync(path.join(tmp, "decisions.md"), DECISIONS);
+  check("honest verdict: a drop citing an unrelated decision, the opposite decision, a title that says drop over an answer that refuses, an answer that omits another feature, an answer with no `Approves: omit:` line or a proxy's answer keeps the run ⛔ NOT COMPLETE and names the line",
+    () => Object.values(dropCases).every((r) => r.verdictColour === "red" && r.reasons.some((x) => /print button was dropped/.test(x))),
+    () => Object.fromEntries(Object.entries(dropCases).map(([k, r]) => [k, r.reasons])));
+  check("honest verdict: the user's own answer with `Approves: omit:<feature>` for the feature the note drops approves the drop — the run reads ◐ PARTIAL",
+    () => approvedDrop.verdictColour === "partial" && approvedDrop.reasons.length === 0
+      && approvedTicked.verdictColour === "partial" && approvedTicked.reasons.length === 0,
+    () => ({ approved: approvedDrop.reasons, ticked: approvedTicked.reasons }));
   check("honest verdict (proxy): an object-wide change the builder cites an answer-book answer for stays unapproved and keeps the run ⛔ NOT COMPLETE; the user's own answer approves it and the run reads ◐ PARTIAL",
     () => bookRun.verdictColour === "red" && bookRun.reasons.some((x) => /1 object-wide change without a recorded decision/.test(x))
       && /⚠ no answer of the user's cited/.test(bookRun.markdown) && /## Decided without you \(1\)/.test(bookRun.markdown)

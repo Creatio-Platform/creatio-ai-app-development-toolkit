@@ -30,7 +30,7 @@ import { readTextIfPresent } from "./fsatomic.mjs";
 import { esc, planGaps, dataWritingPages, pageTitleOf, adjustmentsSection } from "./designspec.mjs";
 import { designerBindingsSection, processRepointSection } from "./manual-handover.mjs";
 import { readStandChanges, standChangeReasons, standChangesSection, addOnTarget, userRefs, ADD_ON_ENTITY_RULES } from "./stand-changes.mjs";
-import { readDecisionLog, parseDecisionLog, orchestratorDecisions, questionsAfterApproval, PLAN_QUESTION_BUILD_ONLY, approvedObjectWide, approvedWrites, userAnswerIds } from "./directives.mjs";
+import { readDecisionLog, parseDecisionLog, orchestratorDecisions, questionsAfterApproval, PLAN_QUESTION_BUILD_ONLY, approvedObjectWide, approvedWrites, userAnswerIds, approvedOmissions, featureKey } from "./directives.mjs";
 import { unreadableLedger, notBuiltOpenItems, CHECK_MARKER, verifierGapLines, verifierGapHolds, assertedBoundaryRows, statusMark, ARTIFACT_REFS, notesMarker, notesMarkers, writesPage, readWorklogBrowserAnswer, browserAnswerOf,
   worklogFieldValues, addModeChecks, keptCounters, STAND_DATA_FIELD, STAND_DATA_MARKER,
   S_DONE, S_NOT_APPLICABLE, S_WONT_DO, S_POSTPONED, S_PARTIAL, S_IN_PROGRESS, S_TODO, S_BLOCKED, REFUSED_UNREADABLE,
@@ -1250,10 +1250,14 @@ function noteEntries(notes) {
   }
   return entries;
 }
-const TERM = /[\p{L}\d]{4,}/gu;
-const terms = (s) => new Set(String(s || "").toLowerCase().match(TERM) || []);
-const coversEntry = (entry, decision) => { const t = terms(entry); return [...terms(decision.title)].some((w) => t.has(w)); };
-function unauthorisedDrops(task, decisions) {
+// The cited answer approves the drop the note records: it is the user's own and its `Approves: omit:<feature>` names a
+// feature the note names, word for word.
+function approvesOmission(entry, features) {
+  if (!features) return false;
+  const note = ` ${featureKey(entry)} `;
+  return [...features].some((f) => f && note.includes(` ${f} `));
+}
+function unauthorisedDrops(task, decisions, omissions) {
   let checked = null;
   const isChecked = (row) => {
     if (!row) return false;
@@ -1266,15 +1270,15 @@ function unauthorisedDrops(task, decisions) {
     const text = afterExistenceClaim(entry) ?? entry;
     const dropped = (DROP_WORDS.test(text) && !NEGATED_DROP.test(text) && namesPlanFeature(text) && !dropsOnlyMetadata(text))
       || (NO_EQUIVALENT.test(text) && !isChecked(ROW_REF.exec(text)));
-    if (dropped && !decisionRefs(entry, decisions).resolved.some((d) => coversEntry(entry, d))) out.push(entry);
+    if (dropped && !decisionRefs(entry, decisions).resolved.some((d) => approvesOmission(entry, omissions.get(d.ref)))) out.push(entry);
   }
   return out;
 }
-export function builderDropReasons(tasks, decisions) {
-  const found = tasks.flatMap((t) => unauthorisedDrops(t, decisions).map((line) => `${esc(t.file)}: “${brief(line, 160)}”`));
+export function builderDropReasons(tasks, decisions, omissions = new Map()) {
+  const found = tasks.flatMap((t) => unauthorisedDrops(t, decisions, omissions).map((line) => `${esc(t.file)}: “${brief(line, 160)}”`));
   if (!found.length) return [];
   return [`${plural(found.length, "note line")} where a builder dropped a Classic feature, or said Freedom has no equivalent,`
-    + ` with no recorded decision and no \`Checked (row N)\` line — leave the row \`not-built — needs-decision\` and ask the person: ${found.slice(0, 4).join(" · ")}${found.length > 4 ? " · …" : ""}`];
+    + ` with no answer of the user's approving it (\`Approves: omit:<feature>\`) and no \`Checked (row N)\` line — leave the row \`not-built — needs-decision\` and ask the person: ${found.slice(0, 4).join(" · ")}${found.length > 4 ? " · …" : ""}`];
 }
 function naUnbackedReasons(tasks, decisions) {
   const naUnbacked = tasks.filter((t) => t.status === S_NOT_APPLICABLE
@@ -1399,16 +1403,17 @@ export function renderFinalReport({ result, verifyRes, set, dir, built = null, r
   const reasons = verdictReasons({ openNotBuilt, unbackedBoundaries, rc, gaps, work });
   reasons.push(...unreadableLedgerReasons(tasks), ...driftedSettledReasons(tasks));
   if (ledgerRefused) reasons.unshift(ledgerRefused);
-  reasons.push(...naUnbackedReasons(tasks, decisions), ...builderDropReasons(tasks, decisions), ...gateReasons(result, gates));
+  const { records: decisionRecords, withoutYou, afterApproval, missed: missedPlanQuestions } = decisionLogSections(dir,
+    (result?.planQuestions?.questions || []).map((q) => q.answer).filter(Boolean));
+  const userIds = userAnswerIds(decisionRecords);
+  reasons.push(...naUnbackedReasons(tasks, decisions),
+    ...builderDropReasons(tasks, decisions, approvedOmissions(decisionRecords)), ...gateReasons(result, gates));
   // Postponed rows are a DEBT with a destination — not a real miss and not a done row — so the verdict can tell
   // "the machine has nothing left to do, the person has a debt" from "someone still has work here".
   const postponedRows = collectPostponedRows(tasks);
   reasons.push(...postponedUnbackedReasons(postponedRows, decisions));
-  const { records: decisionRecords, withoutYou, afterApproval, missed: missedPlanQuestions } = decisionLogSections(dir,
-    (result?.planQuestions?.questions || []).map((q) => q.answer).filter(Boolean));
   const answerRead = dir ? readWorklogBrowserAnswer(dir) : { line: null, unread: null };
   const worklogRead = dir ? answerRead : { unread: "no task folder was given" };
-  const userIds = userAnswerIds(decisionRecords);
   const writes = approvedWrites(decisionRecords);
   const standChanges = readStandChanges(tasks, answerRead.text,
     (slot) => decisionRefs(slot, decisions).resolved.map((d) => ({ ...d, user: userIds.has(d.ref), approves: writes.get(d.ref) })));

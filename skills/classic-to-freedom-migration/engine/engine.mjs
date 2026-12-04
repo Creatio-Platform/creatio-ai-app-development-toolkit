@@ -111,21 +111,83 @@ function launchConfig(node) {
   const isRunRequest = kind?.type === "Literal" && typeof kind.value === "string" && kind.value.endsWith(RUN_REQUEST);
   return isRunRequest ? node.arguments[1] : null;
 }
-// The expression a launch names its process with: the target property of its configuration object, or the argument
-// itself. Null when it names none (no argument, or an object without one of those properties).
-function launchTargetNode(config) {
-  if (!config || config.type === "SpreadElement") return null;
-  if (config.type !== "ObjectExpression") return config;
-  const props = new Map(config.properties.filter((p) => p.type === "Property").map((p) => [keyName(p.key), p.value]));
-  const key = LAUNCH_TARGET_PROPS.find((k) => props.has(k));
-  return key ? props.get(key) : null;
+// The key a property sets: its name, or a computed key that is a string literal; null when only the runtime knows it.
+function propertyKey(p) {
+  if (!p.computed) return keyName(p.key);
+  return p.key.type === "Literal" ? String(p.key.value) : stringValue(p.key);
 }
-// One launch: the processes its target names as literals, and whether any branch of it stays unresolved.
+// The properties an options object sets, in JavaScript's order — a later property, a spread object literal and a
+// computed literal key override an earlier one — each with the values it may hold and its position, and the position
+// of the last property the engine cannot read (a spread of a value, a computed key only the runtime knows), which may
+// override anything before. A spread whose object depends on a condition (`...(c ? {…} : {})`, `...(c && {…})`)
+// gives each key it may set every value of its branches, and the earlier value too when a branch leaves the key alone.
+function optionProperties(obj) {
+  const out = { values: new Map(), unreadAt: -1, seq: 0 };
+  readOptions(obj, out);
+  return out;
+}
+function readOptions(obj, out) {
+  for (const p of obj.properties) {
+    out.seq++;
+    if (p.type === "SpreadElement") {
+      spreadInto(p.argument, out);
+      continue;
+    }
+    const key = propertyKey(p);
+    if (key === null) out.unreadAt = out.seq;
+    else out.values.set(key, { nodes: [p.value], at: out.seq, maybeUnset: false });
+  }
+}
+// A spread that adds no property: `null`, `undefined`, `false`, an empty string.
+const isEmptySpread = (n) => n === null || (n.type === "Literal" && !n.value) || (n.type === "Identifier" && n.name === "undefined");
+// The objects a spread argument may be: both branches of a ternary and of `||` / `??`, the right side of `&&` or
+// nothing (its falsy left side spreads no property); null stands for nothing.
+function spreadBranches(n) {
+  if (n.type === "ConditionalExpression") return [...spreadBranches(n.consequent), ...spreadBranches(n.alternate)];
+  if (n.type === "LogicalExpression" && n.operator === "&&") return [...spreadBranches(n.right), null];
+  if (n.type === "LogicalExpression") return [...spreadBranches(n.left), ...spreadBranches(n.right)];
+  return [n];
+}
+// The keys one branch of a spread sets, or null when the engine cannot read it.
+function branchValues(branch, out) {
+  if (isEmptySpread(branch)) return new Map();
+  if (branch.type !== "ObjectExpression") return null;
+  const sub = { values: new Map(), unreadAt: -1, seq: 0 };
+  readOptions(branch, sub);
+  if (sub.unreadAt >= 0) out.unreadAt = out.seq;
+  return sub.values;
+}
+function spreadInto(arg, out) {
+  const reads = spreadBranches(arg).map((b) => branchValues(b, out));
+  if (reads.includes(null)) out.unreadAt = out.seq;
+  const known = reads.filter(Boolean);
+  for (const key of new Set(known.flatMap((m) => [...m.keys()]))) {
+    const before = out.values.get(key);
+    const kept = known.some((m) => !m.has(key));
+    const nodes = known.flatMap((m) => m.get(key)?.nodes || []);
+    out.values.set(key, { nodes: kept && before ? [...before.nodes, ...nodes] : nodes, at: out.seq,
+      maybeUnset: kept && (!before || before.maybeUnset) });
+  }
+}
+// The expressions a launch may name its process with — the target property of its configuration object, or the
+// argument itself — and whether the target may be unset or overridden by a later property the engine cannot read. No
+// nodes when it names none (no argument, or an object without one of those properties).
+function launchTargetNode(config) {
+  if (!config || config.type === "SpreadElement") return { nodes: [] };
+  if (config.type !== "ObjectExpression") return { nodes: [config] };
+  const { values, unreadAt } = optionProperties(config);
+  const key = LAUNCH_TARGET_PROPS.find((k) => values.has(k));
+  if (!key) return { nodes: [] };
+  const { nodes, at, maybeUnset } = values.get(key);
+  return { nodes, unresolved: unreadAt > at || maybeUnset };
+}
+// One launch: the processes its target names as literals, and whether any branch of it stays unresolved — a value
+// only the runtime knows, a target a branch leaves unset, or a later option that may override it.
 function launchOf(config) {
   const target = launchTargetNode(config);
-  if (!target) return { names: [], runtime: true };
-  const values = nodeValues(target);
-  return { names: [...new Set(values.filter(Boolean))], runtime: values.includes(null) };
+  if (!target.nodes.length) return { names: [], runtime: true };
+  const values = target.nodes.flatMap(nodeValues);
+  return { names: [...new Set(values.filter(Boolean))], runtime: values.includes(null) || Boolean(target.unresolved) };
 }
 const isFunctionNode = (n) => n?.type === "FunctionExpression" || n?.type === "ArrowFunctionExpression";
 const isCallNode = (n) => n.type === "CallExpression" || n.type === "NewExpression";
