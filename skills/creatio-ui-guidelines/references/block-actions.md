@@ -42,10 +42,12 @@ Use this reference for buttons, menus and actions: placement, how many in the he
 
 ### Actions in a panel header
 
-**In the side column, a panel's header takes only icon buttons, and only when they fit (default).** An icon button there has a tooltip; a text button never goes there. The title and its icons stay on one line with nothing cut, so a long title leaves the header with no buttons. An action that does not fit as an icon goes next to the field it concerns, or the panel moves to a tab where there is room: a *Change approver* text button squeezed into the header of a side *Approval* island is the case this prevents. Which side islands collapse: *Balance the page* in `page-record.md`.
+A panel header is the title row of an island, a field group or a related list: its title, the collapse toggle and, on the right, the tools area where buttons go. A button there acts on that panel's content, such as a list's own action or an action on the group's fields; actions on the whole record go to the page header (*The record page header*).
 
-**In the wide part of the page, a list's own action (beyond the platform's `+`, refresh, search and `⋮`) may take one of these places (heuristic):**
-- a button at the right end of the panel header, before the record count and Σ, apart from the standard icons: the System Settings *Values for users and roles* panel on 10.3.1281 does this with `fullWidthHeader: true`, `titleWidth: 18` and a two-column `crt.GridContainer` in `tools` (the standard icons in a left `crt.FlexContainer`, the action and `crt.Summaries` in a right one with `justifyContent: "end"` and `gap: "small"`); its button is `color: "outline"`;
+**In the side column: icon buttons only, and only when they fit (default).** Each icon button has a tooltip; a text button never goes there. The title and the icons stay on one line with nothing cut, so a long title leaves the header with no buttons. An action that does not fit as an icon goes next to the field it concerns, or the panel moves to a tab where there is room. Which side islands collapse: *Balance the page* in `page-record.md`.
+
+**In the wide part of the page, a list's own action (one the platform does not supply: not `+`, refresh, search or `⋮`) takes one of two places (heuristic):**
+- a button at the right end of the panel header, before the record count and Σ, set apart from the standard icons. The config: `fullWidthHeader: true`, a numeric `titleWidth`, and a two-column `crt.GridContainer` in `tools`, with the standard icons in the left `crt.FlexContainer` and the action and `crt.Summaries` in the right one (`justifyContent: "end"`, `gap: "small"`); the button is `color: "outline"`;
 - a transparent button among the standard icons, before search.
 
 Icon, text, or text with an icon, as the context needs. An action the list needs rarely may go into the panel's `⋮` instead.
