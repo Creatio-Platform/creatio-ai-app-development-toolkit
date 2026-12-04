@@ -15,6 +15,8 @@ Use this skill to create or review Creatio Freedom UI pages that look native, ar
 
 ## When rules collide
 
+clio's rules come before all of these: what its `core-rules` and guides say to ask the user or confirm before a tool runs holds even where a rule below says to act in the same run or without asking. This skill does not restate them.
+
 Apply the first that decides:
 
 1. **The user's decision in this task**, taken through *The consistency guard* in `./references/design-judgement.md` (state the conflict, offer the options, record the choice).

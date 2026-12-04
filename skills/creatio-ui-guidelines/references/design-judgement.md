@@ -246,7 +246,7 @@ Is the content consulted ONE SET AT A TIME, not compared across?
                                                     reached from a related list
 ```
 
-Do not nest a tab strip inside a tab on a page you build; use expansion panels inside the tab (a nested strip that ships with the product is not a finding). A tab that is empty on most records is a candidate for removal, not for an empty state. Panel stacking: *Containers for grouping inputs* in `layout-mechanics.md`; tab placement: *Tabs* in `page-patterns.md`.
+Do not nest a tab strip inside a tab on a page you build; use expansion panels inside the tab (a nested strip that ships with the product is not a finding). A tab that is empty on most records is a candidate for removal, not for an empty state. **A tab that holds one related list and nothing else is a defect (default)**: the list goes as an expansion panel on the tab whose content it belongs with, so the user does not switch tabs for one list. Panel stacking: *Containers for grouping inputs* in `layout-mechanics.md`; tab placement: *Tabs* in `page-patterns.md`.
 
 ### Filter, search or both
 
