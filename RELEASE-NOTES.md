@@ -10,6 +10,8 @@ To cut a release: open a release preparation PR that adds a new `## X.Y.Z (date)
 
 ## 1.18.0 (2026-12-04)
 
+![A migration plan whose questions are answered before approval and whose Classic features are all built, asked or recorded; a Classic page rebuilt as a Freedom page that passes --verify on conventions, handler chain, code quality and server code; and a migration result with nothing blocking that reports ◐ PARTIAL with two checks left for a person](https://raw.githubusercontent.com/Creatio-Platform/creatio-ai-app-development-toolkit/main/docs/assets/release-1.18.0-banner.png)
+
 **A Classic → Freedom migration now writes code that follows your project's conventions, asks every behaviour question before the build, never drops a Classic feature silently, and ends with an honest verdict.** This release brings the fixes from a customer PO's migration feedback and two blind retests ([#330](https://github.com/Creatio-Platform/creatio-ai-app-development-toolkit/pull/330)). The migration plans more, asks earlier, builds cleaner page code, and checks it harder before it calls a run complete. The repository also gets the security controls required to publish it.
 
 ### 🧱 Code the migration builds
