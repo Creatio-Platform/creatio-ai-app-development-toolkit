@@ -30,7 +30,7 @@ Record the choice for each list in the plan. Lookups are not related lists. Buil
 - **The header toolbar buttons carry only what the recipe gives them.** Adding `displayType: "text"` or a `size` shrinks each icon button to 16 px with no padding, so `+ ⟳ ⋮ 🔍` render glued together. On the rendered page each toolbar button has its own width and spacing.
 - **The table shows its values whole**; a horizontal scroll is the last resort and a cut value fails (*List columns*).
 
-The `+` at the right end of the list's column header adds columns to the list, not records: it is not a second add button. A list's own action beyond the standard icons (*Request quote* on a quotes list) takes a place from *Actions in a panel header* in `block-actions.md`; a panel that carries one uses the header split named there instead of `fullWidthHeader: false`.
+The `+` at the right end of the list's column header adds columns to the list, not records: it is not a second add button. A list's own action beyond the standard icons (*Request quote* on a quotes list) takes a place from *Actions in a panel header* in `block-actions.md`; a panel whose action stands at the right end of its header uses the header split named there instead of `fullWidthHeader: false`; a button among the standard icons keeps `false`.
 
 **A detail shows a summary where the user on this page needs the count or the total (heuristic):** a record count, a sum or another aggregate, at the right of the panel header (`crt.Summaries` with `crt.SummaryItem`, bound to the list's data source, never `PDS`, per `get-component-info`). Pick the aggregate by the user's question and name the reason in the plan; a list whose size or total nobody asks about gets none.
 
@@ -46,4 +46,4 @@ The `+` at the right end of the list's column header adds columns to the list, n
 
 - List columns keep default widths, cutting values while the right part stays empty, or are squeezed until values cut to avoid a horizontal scroll → *List columns*.
 
-- The list's panel keeps `fullWidthHeader: true` from the recipe, has no `toggleType`, or its header toolbar buttons get `displayType: "text"` → *Related lists*.
+- The list's panel keeps `fullWidthHeader: true` from the recipe with no action at the right end of its header, has no `toggleType`, or its header toolbar buttons get `displayType: "text"` → *Related lists*.

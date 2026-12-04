@@ -52,7 +52,7 @@ Many defects show only on the render (an under-filled column, a heading that doe
 - [ ] Every 1:M child object in the plan is a related list on the parent page; lookups are not related lists. **L-07** `[tool]` (*Related lists* in `block-lists.md`)
 - [ ] Each related list has inline adding and editing on, and + Add opens a registered page; exceptions are named in the plan. **L-08** `[tool]` (*Related lists* in `block-lists.md`)
 - [ ] Every related list is the Expanded list composite, matching `get-component-info composite='Expanded list'` and `get-guidance name=related-list`. **L-09** `[tool]` (*Related lists* in `block-lists.md`)
-- [ ] Each list panel takes the stand's panel settings, else `fullWidthHeader: false` and `titleWidth: 20`, with the page's one `toggleType`; its header toolbar buttons keep the recipe's props and render spaced, in one row. **L-10** `[render]` (*Related lists* in `block-lists.md`)
+- [ ] Each list panel takes the stand's panel settings, else `fullWidthHeader: false` and `titleWidth: 20` (`true` only for an action at the right end of the header), with the page's one `toggleType`; its header toolbar buttons keep the recipe's props and render spaced, in one row. **L-10** `[render]` (*Related lists* in `block-lists.md`)
 - [ ] Left and right columns are balanced. **L-11** `[render]` (*Balance the page* in `page-record.md`)
 - [ ] The side column's island order and collapsing follow their rules. **L-38** `[render]` (*Balance the page* in `page-record.md`; *Charts and metric tiles* in `block-widgets.md`)
 - [ ] Every field group, profile block and related list sits in a card island (white, rounded, padded), never on bare background. **L-12** `[render]` (*New island / card container — standard settings* in `layout-mechanics.md`)
