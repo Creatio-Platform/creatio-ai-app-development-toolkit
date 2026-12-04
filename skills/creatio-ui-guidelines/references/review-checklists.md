@@ -63,7 +63,7 @@ Many defects show only on the render (an under-filled column, a heading that doe
 - [ ] Every insert's `index` counts the parent's existing children, the template's included (its node in `get-page`); grid order follows row, then column. **L-18** `[tool]` (*Layout coordinates and container nesting (avoiding gaps)* in `layout-mechanics.md`)
 - [ ] Expansion panels are full width and stacked vertically, never side by side or with a partial `colSpan`. **L-19** `[tool]` (*Containers for grouping inputs* in `layout-mechanics.md`)
 - [ ] Read-only details take all three steps: no add button, no inline editing, `rowToolbarItems` holds only Open (localized caption, `edit-row-action`, `crt.UpdateRecordRequest`), never `[]` or `features.rows.toolbar: false`. **L-20** `[tool]` (*Read-only detail* in `block-lists.md`)
-- [ ] Side-column metrics are small tiles, as their rule sets them. **L-21** `[tool]` (*Charts and metric tiles* in `block-widgets.md`)
+- [ ] Side-column metrics are small tiles (S or XS), two per row; a tile goes across the island only when the short format and XS still cut its value. **L-21** `[render]` (*Charts and metric tiles* in `block-widgets.md`)
 - [ ] The side-column metrics block takes at most a third of the first screen. **L-39** `[render]` (*Charts and metric tiles* in `block-widgets.md`)
 - [ ] A chart standing on a data tab sits above the data it sums up and is at most 6 rows high, so that data starts on the first screen. **L-22** `[render]` (*Charts and metric tiles* in `block-widgets.md`)
 - [ ] Several measures of one record are one series with no legend. **L-35** `[tool]` (*Charts and metric tiles* in `block-widgets.md`)
