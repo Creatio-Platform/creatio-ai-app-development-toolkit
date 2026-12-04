@@ -1246,7 +1246,11 @@ const FRAME_TERMS = new Set(["classic", "freedom", "dropped", "drop", "drops", "
   "that", "were", "been", "have", "because", "also", "which", "still", "only", "feature", "features", "decision", "user",
   "built", "build", "list", "item", "items"]);
 // An answer that leaves something out, and one that says to keep it ("do not drop").
-const OMITS = /\b(?:not\s+(?:be\s+)?(?:ported|migrated|built|kept|needed)|unported|drop(?:s|ped)?|omit(?:s|ted)?|remov(?:e|es|ed)|skip(?:s|ped)?|left\s+out|leave\s+(?:\w+\s+)?out|no\s+longer|won'?t\s+do)\b/i;
+const OMIT_WORDS = new Set(["unported", "drop", "drops", "dropped", "omit", "omits", "omitted", "remove", "removes", "removed",
+  "skip", "skips", "skipped"]);
+const OMIT_PHRASES = [/\bnot\s+(?:be\s+)?(?:ported|migrated|built|kept|needed)\b/i, /\b(?:left|leave(?:\s+\w+)?)\s+out\b/i,
+  /\bno\s+longer\b/i, /\bwon'?t\s+do\b/i];
+const omits = (s) => (s.toLowerCase().match(/[a-z]+/g) || []).some((w) => OMIT_WORDS.has(w)) || OMIT_PHRASES.some((re) => re.test(s));
 const KEEPS = /\b(?:do\s+not|don'?t|never|not)\s+(?:drop|omit|remove|skip|leave)/i;
 // The user's answers that can approve a drop, by id: what each is about (its title and question) and what the user
 // decided (its title and their quote). A proxy's answer approves no drop.
@@ -1261,7 +1265,7 @@ function approvesOmission(entry, answer) {
   const wanted = [...terms(entry)].filter((w) => !FRAME_TERMS.has(w));
   const about = terms(answer.about);
   const named = wanted.filter((w) => about.has(w)).length;
-  return wanted.length > 0 && named >= Math.min(2, wanted.length) && OMITS.test(answer.decided) && !KEEPS.test(answer.decided);
+  return wanted.length > 0 && named >= Math.min(2, wanted.length) && omits(answer.decided) && !KEEPS.test(answer.decided);
 }
 function unauthorisedDrops(task, decisions, answers) {
   let checked = null;

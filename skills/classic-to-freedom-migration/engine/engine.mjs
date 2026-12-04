@@ -119,11 +119,16 @@ function propertyKey(p) {
 // The properties an options object sets, in JavaScript's order — a later property, a spread object literal and a
 // computed literal key override an earlier one — each with its position, and the position of the last property the
 // engine cannot read (a spread of a value, a computed key only the runtime knows), which may override anything before.
-function optionProperties(obj, out = { values: new Map(), unreadAt: -1, seq: 0 }) {
+function optionProperties(obj) {
+  const out = { values: new Map(), unreadAt: -1, seq: 0 };
+  readOptions(obj, out);
+  return out;
+}
+function readOptions(obj, out) {
   for (const p of obj.properties) {
     out.seq++;
     if (p.type === "SpreadElement") {
-      if (p.argument.type === "ObjectExpression") optionProperties(p.argument, out);
+      if (p.argument.type === "ObjectExpression") readOptions(p.argument, out);
       else out.unreadAt = out.seq;
       continue;
     }
@@ -131,7 +136,6 @@ function optionProperties(obj, out = { values: new Map(), unreadAt: -1, seq: 0 }
     if (key === null) out.unreadAt = out.seq;
     else out.values.set(key, { node: p.value, at: out.seq });
   }
-  return out;
 }
 // The expression a launch names its process with — the target property of its configuration object, or the argument
 // itself — and whether a later property the engine cannot read may override it. No node when it names none (no
