@@ -42,6 +42,15 @@ Write it in one sentence before choosing anything: "Which cases are about to bre
 - **How often.** Several times a day: density helps and every extra click is paid hundreds of times. Weekly: the layout is relearnable at a glance. Rarely: guide explicitly — helper lines, placeholders, a stepper a daily user would find patronising.
 - **How much data** a list or related list will really hold, not the demo data. A handful shows as fields or a short related list; tens need sorting; hundreds and more need search, quick filters, folders and a starting view that is not all records (*Table, list or cards* and *Filter, search or both* below).
 
+### Fill the page as a domain expert
+
+**A thin brief is not a thin page (default).** A brief that names an object and a few fields describes what the requester remembered, not what the work needs. Build the page a domain expert would expect for daily work with this record:
+
+- **Fill the gaps from the domain.** Take what a record of this kind carries in a mature product and on comparable shipped Creatio pages: the fields its users fill in and read, its status and stages, the related lists of its children, the actions its states call for, the companions its fields need (*Field-driven companions* in `page-record.md`).
+- **Every addition earns its place.** It passes the subtract check (*Design principles* below): a field nobody fills, a list nobody opens or a widget that repeats a field is not completeness but decoration.
+- **Stay within what you may change.** Where the brief or the user does not allow changes to the object, or clio's rules ask first (*When rules collide* in `SKILL.md`), propose the missing field or list in the plan instead of adding it.
+- **Name what you added.** The plan and the report list what was added beyond the brief and why, so the user can drop what does not fit.
+
 ### Sort fields into critical, secondary and contextual
 
 Rank every field before laying anything out; if everything is critical, nothing is.
