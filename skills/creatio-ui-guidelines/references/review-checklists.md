@@ -120,7 +120,7 @@ Many defects show only on the render (an under-filled column, a heading that doe
 - [ ] Buttons sit in a `crt.FlexContainer`, not on a grid; a button beside an input shares its flex. **B-02** `[tool]` (*Button placement* in `block-actions.md`)
 - [ ] Each context has at most one Primary button; a split button counts as that one. **B-03** `[tool]` (*Button styles* in `block-actions.md`)
 - [ ] Each action has one place: the state's header buttons, the header's *Actions* menu, its block, or its list; on a list page, only the second ways *Actions on the list* allows. **B-04** `[judgement]` (*Where an action goes* in `block-actions.md`; *Actions on the list* in `page-list.md`)
-- [ ] A mini page is captioned with its object, holds the defining fields, suggests no duplicate number, and pairs only short fields. **B-05** `[tool]` (*Mini pages* in `page-dialogs-and-mini.md`)
+- [ ] A mini page keeps the template caption (*New <object>*, no `caption` merged into `PageTitle`), holds the defining fields, suggests no duplicate number, and pairs only short fields. **B-05** `[tool]` (*Mini pages* in `page-dialogs-and-mini.md`)
 - [ ] Buttons, menu items and multiple filters have distinct, consistent icons where icons aid recognition. **B-06** `[render]` (*Icons* in `block-actions.md`)
 - [ ] Buttons share one height and alignment. **B-07** `[render]` (*Button placement* in `block-actions.md`)
 - [ ] Buttons are visible or active only when their action applies. **B-08** `[render]` (*Button placement* in `block-actions.md`)

@@ -10,7 +10,7 @@ Use this reference for mini pages, modals and add or edit forms. Where a rule's 
 
 ### Mini pages
 
-- **A mini page names what it creates and carries the fields that define the record (pass/fail).** Caption it with the object (*New <object>*), not *New record*; put on it the required fields and the few that make the record meaningful at creation.
+- **A mini page names what it creates and carries the fields that define the record (pass/fail).** The caption comes from the page template, which shows *New <object>* for a new record: leave `PageTitle` as the template sets it and do not merge a `caption` into it, because a hand-set caption (*Service visit*) replaces the template's. Put on it the required fields and the few that make the record meaningful at creation.
 - **Values filled in for the user are valid (pass/fail)**: a suggested number, code or date does not duplicate an existing record or contradict its state. Use the platform's sequence or leave the field to the user.
 - **Columns follow the values (default).** One column by default; two when the fields are short and pair by meaning (a number beside its date); long text takes the full width. Labels: *Label position*.
 
@@ -51,6 +51,6 @@ Lots of copy gets typography, spacing and hierarchy, not a wall of text.
 - A dialog whose title and primary button lack the verb ("Close opportunity" / "Close"); a destructive confirmation that does not restate the object and count → `ux-writing.md` §6.
 - Something the user needs that lives only in a panel; a panel away from what it belongs to → *Dialogs and modals*.
 
-- A mini page from "+ Add" keeps the caption *New record* → *Mini pages*.
+- A mini page whose `PageTitle` caption is set by hand, so a new record opens without *New <object>* → *Mini pages*.
 
 - A mini page or modal field left at `labelPosition: "auto"` renders its label beside the input → *Label position*.
