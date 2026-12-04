@@ -61,11 +61,15 @@ const READ_CALL = /^(load|read|fetch|select|query|reload|refresh)/i;
 const readsData = (node) => containsNode(node, (n) => (n.type === "CallExpression" && READ_CALL.test(callName(n) || ""))
   || (n.type === "Literal" && n.value === "crt.LoadDataRequest"));
 
-// The constant a delay argument holds (a number literal or a name the source binds to one), with how it reads.
+// The constant a delay argument holds (a number literal or a name the source binds to one), with how it reads; null
+// for no constant, and for a delay of 0 or less: `setTimeout(fn, 0)` defers to the next turn of the event loop, it
+// does not wait for another operation.
 function constantDelay(arg, numericNames) {
-  if (arg?.type === "Literal" && typeof arg.value === "number") return { ms: arg.value, text: arg.raw };
+  let delay = null;
+  if (arg?.type === "Literal" && typeof arg.value === "number") delay = { ms: arg.value, text: arg.raw };
   const bound = arg?.type === "Identifier" ? numericNames.get(arg.name) : undefined;
-  return typeof bound === "number" ? { ms: bound, text: arg.name } : null;
+  if (typeof bound === "number") delay = { ms: bound, text: arg.name };
+  return delay && delay.ms > 0 ? delay : null;
 }
 
 // The constant delay an awaited expression sleeps for, or null: `await delay(1000)` through a local helper whose body

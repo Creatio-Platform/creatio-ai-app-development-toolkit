@@ -25,12 +25,12 @@
 //
 // Pure rendering: reads the run result, the verify result, the merged task set and (read-only) the migration
 // folder's decisions.md / plan.md; writes nothing.
-import fs from "node:fs";
 import path from "node:path";
+import { readTextIfPresent } from "./fsatomic.mjs";
 import { esc, planGaps, dataWritingPages, pageTitleOf, adjustmentsSection } from "./designspec.mjs";
 import { designerBindingsSection, processRepointSection } from "./manual-handover.mjs";
 import { readStandChanges, standChangeReasons, standChangesSection, addOnTarget, userRefs, ADD_ON_ENTITY_RULES } from "./stand-changes.mjs";
-import { readDecisionLog, orchestratorDecisions, DECISION_HEADING, headingTitle, questionsAfterApproval, PLAN_QUESTION_BUILD_ONLY, approvedObjectWide, approvedWrites, userAnswerIds, approvedOmissions, featureKey } from "./directives.mjs";
+import { readDecisionLog, parseDecisionLog, orchestratorDecisions, questionsAfterApproval, PLAN_QUESTION_BUILD_ONLY, approvedObjectWide, approvedWrites, userAnswerIds, approvedOmissions, featureKey } from "./directives.mjs";
 import { unreadableLedger, notBuiltOpenItems, CHECK_MARKER, verifierGapLines, verifierGapHolds, assertedBoundaryRows, statusMark, ARTIFACT_REFS, notesMarker, notesMarkers, writesPage, readWorklogBrowserAnswer, browserAnswerOf,
   worklogFieldValues, addModeChecks, keptCounters, STAND_DATA_FIELD, STAND_DATA_MARKER,
   S_DONE, S_NOT_APPLICABLE, S_WONT_DO, S_POSTPONED, S_PARTIAL, S_IN_PROGRESS, S_TODO, S_BLOCKED, REFUSED_UNREADABLE,
@@ -290,16 +290,18 @@ function decisionTitle(raw) {
   return t.trim().slice(0, 120).trim();
 }
 // `references/migration-documentation.md` sanctions three shapes. STRUCTURED decisions — a markdown HEADING
-// (`## D1 — …`) or a TABLE ROW (`| D1 | **title** | … |`) — are authoritative and read first; a plain dated line
-// (`D1 — …` / `D1: …`) is read ONLY when the file carries no structured decisions, so a prose line like
-// `D2 — still waiting` inside a heading/table file cannot register a decision. Extracted so readDecisions stays
-// under Sonar's cognitive-complexity ceiling.
-function readDecisionsMd(text, addHeading, add) {
+// (`## D1 — …`, read by the decision-log parser) or a TABLE ROW (`| D1 | **title** | … |`) — are authoritative and
+// read first; a plain dated line (`D1 — …` / `D1: …`) is read ONLY when the file carries no structured decisions, so
+// a prose line like `D2 — still waiting` inside a heading/table file cannot register a decision. A heading keeps its
+// title verbatim (bar the leading separator) and the last heading for an id wins; a table cell / plain line goes
+// through decisionTitle, which lifts the bold lead and caps a long cell, and the first one wins.
+function readDecisionsMd(text, out) {
+  const records = parseDecisionLog(text).records;
+  for (const r of records) if (r.title) out.set(r.id, r.title);
+  const add = (id, raw) => { const k = `D${id}`; const t = decisionTitle(raw); if (t && !out.has(k)) out.set(k, t); };
   const lines = text.split(/\r?\n/);
-  let structured = false;
+  let structured = records.length > 0;
   for (const dl of lines) {
-    const h = DECISION_HEADING.exec(dl);
-    if (h) { addHeading(h[1], h[2]); structured = true; continue; }
     const t = /^\s*\|\s*D(\d+)\s*\|([^|]*)\|/.exec(dl);   // table row — second cell is the title ([^|] can't cross the cell)
     if (t) { add(t[1], t[2]); structured = true; }
   }
@@ -308,58 +310,68 @@ function readDecisionsMd(text, addHeading, add) {
     if (p) add(p[1], p[2]);
   }
 }
-export function readDecisions(migrationDir) {
-  const out = new Map();
-  // A heading keeps its title verbatim (bar the leading separator); a table cell / plain line goes through
-  // decisionTitle, which lifts the bold lead and caps a long cell. Headings are last-wins (a later heading refines
-  // an earlier one); table/plain are first-wins.
-  const addHeading = (id, raw) => { const t = headingTitle(raw); if (t) out.set(`D${id}`, t); };
-  const add = (id, raw) => { const k = `D${id}`; const t = decisionTitle(raw); if (t && !out.has(k)) out.set(k, t); };
-  try {
-    readDecisionsMd(fs.readFileSync(path.join(migrationDir, "decisions.md"), "utf8"), addHeading, add);
-  } catch { /* no decisions file — every reference is then "not found", which the report says */ }
-  try {
-    const plan = fs.readFileSync(path.join(migrationDir, "plan.md"), "utf8");
-    for (const m of adjustmentsSection(plan).matchAll(/^(\d+)\.\s+\*\*(.+?)\*\*/gm)) out.set(`Adjustment ${m[1]}`, m[2].trim());
-  } catch { /* same */ }
+// THE DECISION RECORDS OF A MIGRATION FOLDER, each file read on its own: `titles` (`D<N>` and `Adjustment <n>` →
+// title), `texts` (the same keys → the text under them), `records` (the decision-log entries) and `unread`, one
+// `{ file, message }` per record that exists but cannot be read. A missing file adds nothing; an unreadable one
+// leaves what the other file holds in place.
+export function readDecisionFolder(migrationDir) {
+  const out = { titles: new Map(), texts: new Map(), records: [], unread: [] };
+  const read = (file, use) => {
+    try {
+      const text = readTextIfPresent(path.join(migrationDir, file));
+      if (text != null) use(text);
+    } catch (e) { out.unread.push({ file, message: e.message }); }
+  };
+  read("decisions.md", (text) => {
+    readDecisionsMd(text, out.titles);
+    out.records = parseDecisionLog(text).records;
+    for (const r of out.records) {
+      const body = r.body.join("\n").trim();
+      if (body) out.texts.set(r.id, body);
+    }
+  });
+  read("plan.md", (text) => {
+    adjustmentTitles(text, out.titles);
+    const section = adjustmentsSection(text);
+    if (section) adjustmentTexts(section, out.texts);
+  });
   return out;
 }
-// THE TEXT under each decision, keyed like `readDecisions`: the lines below a `D<N>` heading up to the next heading,
-// and the lines of a numbered `### Adjustments` item up to the next item. A table or plain-line decision has only
-// its title, so it has no entry here. The task card hands this text to a writer that is told not to read the files.
-export function readDecisionTexts(migrationDir) {
-  const out = new Map();
-  const collect = (lines, startOf, isEnd) => {
-    let id = null, body = [];
-    const flush = () => { if (id && body.some((l) => l.trim())) out.set(id, body.join("\n").trim()); };
-    for (const line of lines) {
-      const start = startOf(line);
-      if (start) { flush(); id = start; body = []; continue; }
-      if (isEnd(line)) { flush(); id = null; body = []; continue; }
-      if (id) body.push(line);
-    }
-    flush();
-  };
-  const heading = (l) => /^#{1,4}\s/.test(l);
-  try {
-    const text = fs.readFileSync(path.join(migrationDir, "decisions.md"), "utf8");
-    collect(text.split(/\r?\n/), (l) => { const h = /^#{1,4}\s+D(\d+)\b/.exec(l); return h ? `D${h[1]}` : null; }, heading);
-  } catch { /* no decisions file — the card then carries titles only */ }
-  try {
-    const plan = fs.readFileSync(path.join(migrationDir, "plan.md"), "utf8");
-    const section = adjustmentsSection(plan);
-    if (section) {
-      const lines = section.split(/\r?\n/).slice(1);
-      collect(lines, (l) => { const m = /^(\d+)\. +\*\*[^*\n]+\*\*/.exec(l); return m ? `Adjustment ${m[1]}` : null; }, heading);
-      // An Adjustments item's first line is its title AND its text: keep that line as the start of the body.
-      for (const m of section.matchAll(/^(\d+)\. +\*\*([^*\n]+)\*\*([^\n]*)$/gm)) {
-        const rest = m[3].replace(/^[\s—–:.-]+/, "").trim();
-        const key = `Adjustment ${m[1]}`;
-        if (rest) out.set(key, [rest, out.get(key)].filter(Boolean).join("\n"));
-      }
-    }
-  } catch { /* same */ }
-  return out;
+// The same records where an unreadable one stops the caller: its error is thrown with its path.
+function readDecisionFolderOrThrow(migrationDir) {
+  const folder = readDecisionFolder(migrationDir);
+  if (folder.unread.length) throw new Error(folder.unread[0].message);
+  return folder;
+}
+// The decision titles of the migration folder, `D<N>` → title, and the `### Adjustments` items of its plan. A missing
+// decisions.md or plan.md adds nothing (every reference is then "not found", which the report says); one that exists
+// but cannot be read is thrown with its path.
+export const readDecisions = (migrationDir) => readDecisionFolderOrThrow(migrationDir).titles;
+// The numbered `### Adjustments` items of a plan.md text, keyed `Adjustment <n>`.
+function adjustmentTitles(plan, out) {
+  for (const m of adjustmentsSection(plan).matchAll(/^(\d+)\.\s+\*\*(.+?)\*\*/gm)) out.set(`Adjustment ${m[1]}`, m[2].trim());
+}
+// THE TEXT under each decision, keyed like `readDecisions`: the body of a `D<N>` heading entry as the decision-log
+// parser bounds it, and the lines of a numbered `### Adjustments` item up to the next item. A table or plain-line
+// decision has only its title, so it has no entry here. The task card hands this text to a writer that is told not
+// to read the files. A missing file adds nothing; one that cannot be read is thrown with its path.
+export const readDecisionTexts = (migrationDir) => readDecisionFolderOrThrow(migrationDir).texts;
+// The text of each numbered `### Adjustments` item, up to the next item or heading. An item's first line is its
+// title AND its text: the rest of that line starts the body.
+function adjustmentTexts(section, out) {
+  let id = null, body = [];
+  const flush = () => { if (id && body.some((l) => l.trim())) out.set(id, body.join("\n").trim()); };
+  for (const line of section.split(/\r?\n/).slice(1)) {
+    const m = /^(\d+)\. +\*\*[^*\n]+\*\*/.exec(line);
+    if (m || /^#{1,4}\s/.test(line)) { flush(); id = m ? `Adjustment ${m[1]}` : null; body = []; continue; }
+    if (id) body.push(line);
+  }
+  flush();
+  for (const m of section.matchAll(/^(\d+)\. +\*\*([^*\n]+)\*\*([^\n]*)$/gm)) {
+    const rest = m[3].replace(/^[\s—–:.-]+/, "").trim();
+    const key = `Adjustment ${m[1]}`;
+    if (rest) out.set(key, [rest, out.get(key)].filter(Boolean).join("\n"));
+  }
 }
 // The decision references a reason carries: `D4`, `D18 user decision`, `Adjustment 2`. `resolved` is what the
 // files say those are; `missing` is a reference nothing recorded.
@@ -1354,11 +1366,20 @@ function verdictOf({ reasons, nonBlocking, rc, work, unexercised, postponedRows,
   }
   return { verdictColour: "green", verdict: `🟢 **COMPLETE** — every task closed, every machine-checked plan item present${manualNote}` };
 }
+// The decision titles the report resolves references against, read beside the task folder `dir`. A decisions.md or
+// plan.md that exists but cannot be read does not stop the report: `unread` names it, and the report says so.
+// The decision titles the report resolves references against, and one warning per record that cannot be read. Each
+// file is read on its own, so a readable decisions.md keeps its titles when plan.md cannot be read, and the reverse.
+const LOST_WITH = { "decisions.md": "every D<N> decision it names", "plan.md": "every Adjustment it names" };
+function decisionsForReport(dir) {
+  const { titles, unread } = readDecisionFolder(path.join(dir || ".", ".."));
+  return { decisions: titles, unread: unread.map((u) => `${u.message} — ${LOST_WITH[u.file]} reads as not found in this report.`) };
+}
 export function renderFinalReport({ result, verifyRes, set, dir, built = null, repair = null, dirLabel = null, gates = null, source = null }) {
   const ledgerRefused = ledgerReason(set);
   const tasks = planTasks(set?.tasks);
   const tc = taskCounts(tasks);
-  const decisions = readDecisions(path.join(dir || ".", ".."));
+  const { decisions, unread: decisionsUnread } = decisionsForReport(dir);
   const boundaries = assertedBoundaryRows(tasks).map((b) => ({ ...b, refs: decisionRefs(b.row.outcomeReason, decisions) }));
   const { open: openNotBuilt, decided: decidedNotBuilt } = splitDecided(notBuiltOpenItems(tasks), boundaries);
   const unbackedBoundaries = boundaries.filter((b) => !b.refs.resolved.length);
@@ -1396,7 +1417,9 @@ export function renderFinalReport({ result, verifyRes, set, dir, built = null, r
   const writes = approvedWrites(decisionRecords);
   const standChanges = readStandChanges(tasks, answerRead.text,
     (slot) => decisionRefs(slot, decisions).resolved.map((d) => ({ ...d, user: userIds.has(d.ref), approves: writes.get(d.ref) })));
-  reasons.push(...standChangeReasons(standChanges));
+  // A decision record that cannot be read blocks the verdict: rows the report cannot match to their decisions are
+  // not confirmed.
+  reasons.push(...standChangeReasons(standChanges), ...decisionsUnread);
   const objectWide = objectWideItems(verifyRes, tasks, decisions, decisionRecords, standChanges, (key) => built?.pages?.[key]?.schemaName || null);
   const objectWideOpen = objectWide.filter((it) => it.open).length;
   if (objectWideOpen) reasons.push(`${plural(objectWideOpen, "object-wide change")} without a recorded decision — see Object-wide changes`);
@@ -1427,6 +1450,7 @@ export function renderFinalReport({ result, verifyRes, set, dir, built = null, r
     `# Migration result${entity}`, "",
     `**Verdict:** ${verdict}`, "",
     ...openItems,
+    ...decisionsUnread.flatMap((u) => [`> ⚠ ${esc(u)}`, ""]),
     `> Plan \`${esc(String(set?.planVersion || result?.planVersion || "—"))}\` · task folder \`${esc(String(dirLabel || dir || ""))}\`. Written by`
       + ` \`migrate.mjs --verify ${source || "--from <migration-folder>"} --tasks <dir>\` from the task files AND the built pages — present it`
       + ` verbatim; it supersedes \`build-tasks/index.md\`.`,

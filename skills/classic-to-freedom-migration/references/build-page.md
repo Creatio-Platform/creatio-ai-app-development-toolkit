@@ -39,7 +39,7 @@ clio-safety rules apply to every write.
      list of the object, not only the page you build. Build the ones the plan lists, under the answer
      its ⚠ Confirm item recorded, and no other: a rule that "would fit the same decision" is a new
      object-wide change. Ask the user first; record the answer as its own `D<N>`, and for an entity
-     rule add `- Approves: entity-rule:<Entity>.<Attribute>` to it (the user's own answer, quoted).
+     rule add `` - Approves: `entity-rule:<Entity>.<Attribute>` `` to it (the user's own answer, quoted).
      For a change the engine cannot read — a column's setting, a system setting — write
      `Object-wide (row N): <what changed, on which object> — D<N>` under `## Notes`, citing that
      answer; entity rules, add-on entries and edit cards are listed from the plan and the stand and
@@ -156,7 +156,7 @@ clio-safety rules apply to every write.
      has `kind: classic`, the binding leaves navigation mixed: the related list opens the Freedom
      page while other entry points open Classic. The plan asks this before the build, as the
      `[mixed-navigation] <Entity>` item of ⚠ Confirm; the user's answer keeping it is a `D<N>` with
-     `- Approves: mixed-navigation:<Entity>`. Build on that answer and cite it in the row's outcome.
+     `` - Approves: `mixed-navigation:<Entity>` ``. Build on that answer and cite it in the row's outcome.
      **No such answer — the item was missed, or the read finds a Classic card the plan did not ask
      about — means you do not bind:** record the row
      `not-built — needs-decision` with a `Decision needed (row N):` line naming the card. A note
@@ -270,13 +270,11 @@ logs around such a check.
 
 ```js
 // Incorrect — permissive default, the error is only logged: a failed read leaves the page editable.
-attributes: { "CanEditFields": { "value": true } }
-// …
+// viewModelConfig: attributes: { "CanEditFields": { "value": true } }
 try { await setCanEditFieldsByStatus(request); } catch (e) { console.error(e); }
 
 // Correct — restrictive default, permissive only on a positive answer, the failure is shown.
-attributes: { "CanEditFields": { "value": false } }
-// …
+// viewModelConfig: attributes: { "CanEditFields": { "value": false } }
 let canEdit = false;
 try {
   const status = await readStatus(request);          // null when the record cannot be read

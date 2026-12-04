@@ -57,6 +57,7 @@
 // Prefer inline "body" (get-classic-page-sources writes bodies inline into the manifest) over "file" to avoid path fragility.
 import fs from "node:fs";
 import path from "node:path";
+import { readTextIfPresent } from "./fsatomic.mjs";
 import { createHash } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import { parseSchema, mergeHierarchy, enumDriftIssues, VIEW_ITEM_TYPE } from "./engine.mjs";
@@ -74,7 +75,7 @@ import { renderDesignSpec, renderPlan, renderChecklist, renderVerify, countFormF
 import { planQuestionsOf, dataOnOpenQuestion, dashboardRightsQuestions, sectionRecordQuestion, SECTION_RECORD_PREFIX, planQuestionAnswers, withoutAnswers } from "./plan-questions.mjs";
 import { detectorQuestions, detectorPages, cardDashboardsOf, dashboardAudienceIssues, listedDashboards } from "./plan-detectors.mjs";
 import { readEarlierRuns, earlierRunQuestions, unreadEarlierRunQuestions } from "./earlier-runs.mjs";
-import { blank, readDecisionRecords, directivesOf, provenanceIssues, provenanceById, userDecision, directiveCovers, closedRuleAttributes, decisionRefProblem, approvedObjectWide, premisesOf } from "./directives.mjs";
+import { blank, directivesOf, provenanceIssues, provenanceById, userDecision, directiveCovers, closedRuleAttributes, decisionRefProblem, approvedObjectWide, premisesOf } from "./directives.mjs";
 import { syncTaskDir, syncRepairDir, freezeSplit, startTask, addTasks, DECL_SHAPE, renderProgress,
   REPAIR_ROUND_CAP, TASK_INDEX_FILE, attentionSummary, dispatchAudit, readTaskDir, notBuiltOpenItems,
   readMergedTaskDir, refreshTaskIndex, startableTasks, HOLD_DEPS, HOLD_OVERLAP, HOLD_SEQUENCED, HOLD_LEDGER, HOLD_DECISION, HOLD_BROWSER,
@@ -87,7 +88,7 @@ import { syncTaskDir, syncRepairDir, freezeSplit, startTask, addTasks, DECL_SHAP
 import { parseSplit, SPLIT_FILE, SPLIT_SHAPE } from "./split.mjs";
 import { readPlan, renderReadPlan, writeReadIndex, ensureRecordFiles, recordFilesWarning, READS_DIR as READS_DIR_NAME } from "./reads.mjs";
 import { assembleBuilt, writeBuilt, problemLines, problemBanner, BUILT_FILE, VERIFY_FILE, REPORT_FILE, GUID_RE } from "./assemble.mjs";
-import { renderFinalReport, readDecisions, readDecisionTexts, unexercisedNote, partialNote, ledgerBlocksExit, browserAnswerUnreadNote } from "./report.mjs";
+import { renderFinalReport, readDecisionFolder, unexercisedNote, partialNote, ledgerBlocksExit, browserAnswerUnreadNote } from "./report.mjs";
 import { conventionFacts, recordIdsUsed } from "./conventions.mjs";
 import { processTemplateOf, processTemplateOfManifest, recordProcessTemplate, processPageInfo, processButtonMap, withEditableLists } from "./process-page.mjs";
 import { launchedProcessesInfo } from "./launched-processes.mjs";
@@ -4494,7 +4495,9 @@ const approvalLineFor = (decisionsText, result) =>
   planVersionsOf(result).map((v) => planApprovalLine(decisionsText, v)).find(Boolean) || null;
 function planApprovalRefusal(result, dir, written) {
   const folder = path.dirname(path.resolve(dir));
-  const decisions = readTextOr(path.join(folder, "decisions.md"));
+  let decisions;
+  try { decisions = readTextIfPresent(path.join(folder, "decisions.md")) ?? ""; }
+  catch (e) { return `migrate.mjs: ⛔ NOTHING WRITTEN — ${e.message}. Make the file readable, then re-run.\n`; }
   if (approvalLineFor(decisions, result)) return null;
   const recorded = approvedPlanVersions(decisions);
   const why = recorded.length
@@ -4502,7 +4505,7 @@ function planApprovalRefusal(result, dir, written) {
       + ` manifest renders \`${result.planVersion}\` — the plan changed after it was approved.`
     : `decisions.md in ${folder} records no approval of plan version \`${result.planVersion}\`.`;
   return `migrate.mjs: ⛔ NOTHING WRITTEN — no ${written} for a plan that is not approved: ${why}`
-    + ` An approval is a \`## \` entry holding both \`Plan version: ${result.planVersion}\` and a non-empty`
+    + ` An approval is an entry holding both \`Plan version: ${result.planVersion}\` and a non-empty`
     + " `Approved by:` field. Present the plan, record the user's approval naming that version and who approved it"
     + " (orchestrate-build.md 7.1 step 1), then re-run.\n";
 }
@@ -4850,9 +4853,14 @@ function handoffCauses(result, dir, folder, opts) {
     causes.push(`the plan is not sliced — there is no task folder at ${dir} (no ${TASK_INDEX_FILE}). Slice it first`
       + ` (orchestrate-build.md 7.1): \`${TASKS_FLAG} ${shellArg(dir)} ${SPLIT_FLAG} split.json\`, then hand off.`);
   }
-  const approvalLine = approvalLineFor(readTextOr(path.join(folder, "decisions.md")), result);
-  if (!approvalLine) {
-    causes.push(`decisions.md in ${folder} records no approval of plan version \`${result.planVersion}\` (no \`## \``
+  // A decisions.md that cannot be read is that one cause: whether it records an approval is unknown, so it is never
+  // also reported as recording none.
+  let decisionsText = null;
+  try { decisionsText = readTextIfPresent(path.join(folder, "decisions.md")) ?? ""; }
+  catch (e) { causes.push(`${e.message}. Make the file readable, then hand off.`); }
+  const approvalLine = decisionsText == null ? null : approvalLineFor(decisionsText, result);
+  if (decisionsText != null && !approvalLine) {
+    causes.push(`decisions.md in ${folder} records no approval of plan version \`${result.planVersion}\` (no`
       + ` entry holds both a \`Plan version: ${result.planVersion}\` field and a non-empty \`Approved by:\` field). Record`
       + " the approval naming that version and who approved it (orchestrate-build.md 7.1 step 1), then hand off — a"
       + " fresh session builds only the plan an approval names.");
@@ -4874,6 +4882,20 @@ function handoffCauses(result, dir, folder, opts) {
       + " answer there, so the fresh session never asks it again and no page task is refused.");
   }
   return { causes, approvalLine, route, browser };
+}
+// No repair round is written from evidence the run could not fully read: a stand read it could not use leaves rows
+// that do not describe what was built, and a decision record it could not read leaves rows judged against an
+// incomplete log. Returns the refusal note, or null when the round may run.
+function repairRefusal(readProblems, recordProblems) {
+  if (readProblems.length) {
+    return `migrate.mjs: ⛔ NO REPAIR TASKS WRITTEN — ${readProblems.length} read(s) could not be used, so the`
+      + " open rows do not describe what was built. Re-run those reads and verify again.\n";
+  }
+  if (recordProblems.length) {
+    return `migrate.mjs: ⛔ NO REPAIR TASKS WRITTEN — ${recordProblems.length} decision record(s) could not be read,`
+      + " so the open rows are judged against an incomplete record. Make the file(s) readable and verify again.\n";
+  }
+  return null;
 }
 const handoffRefusalHeader = (tasksDir) =>
   `migrate.mjs: ⛔ NOTHING WRITTEN — no hand-off for ${tasksDir}, and no ${RESUME_FILE}:`;
@@ -5507,11 +5529,24 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   // Only `--plan` and `--tasks` require decisions.md; every other mode reads it when the folder holds one and skips
   // the D<N> check when it does not.
   const decisionsRead = Boolean(decisionsFolder) && (planMode || tasksMode || holdsDecisions(decisionsFolder));
-  const decisions = decisionsRead ? readDecisions(decisionsFolder) : null;
-  const decisionTexts = decisionsRead ? readDecisionTexts(decisionsFolder) : null;
-  let decisionRecords = [];
-  try { decisionRecords = decisionsRead ? readDecisionRecords(decisionsFolder) : []; }
-  catch (e) { fail(`cannot read ${path.join(decisionsFolder, "decisions.md")}: ${e.message}`); }
+  // A record that exists but cannot be read stops planning and every task write. The final report (`--verify
+  // --tasks`) keeps what the readable records hold, names the unreadable one and fails the verification instead, so
+  // the run's result is never lost to one bad file. Its `D<N>` references are then not checked against a log nobody
+  // could read.
+  let decisions = null, decisionTexts = null, decisionRecords = [], recordProblems = [];
+  // The records already found unreadable, by resolved path, so a later read of the same file is not a second problem.
+  const unreadRecords = new Set();
+  if (decisionsRead) {
+    const folder = readDecisionFolder(decisionsFolder);
+    if (folder.unread.length && !(verifyMode && tasksMode)) fail(folder.unread[0].message);
+    recordProblems = folder.unread.map((u) => u.message);
+    for (const u of folder.unread) unreadRecords.add(path.resolve(decisionsFolder, u.file));
+    const logUnread = folder.unread.some((u) => u.file === "decisions.md");
+    decisions = logUnread ? null : folder.titles;
+    decisionTexts = folder.texts;
+    decisionRecords = folder.records;
+  }
+  const decisionsUnread = !decisions && recordProblems.length > 0;
   // Every mode re-derives the rows from the same opts: the manifest and the answers decisions.md carries, so the
   // cut, the read plan and `--verify` close the same rule attributes the plan run did.
   const runOpts = () => checklistOpts(manifest, { decisionRecords });
@@ -5521,8 +5556,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   // mode reads them when the section has dashboards, so an answered `earlier-run:` question resolves in `--verify` as in
   // `--plan`; with no migration folder there is nothing to read them beside (`undefined`).
   let earlierRuns = [];
-  if (manifest.signals?.dashboards?.present) earlierRuns = decisionsFolder ? readEarlierRuns(decisionsFolder) : undefined;
-  try { result = runMigration(manifest, { baseDir: fromFile ? path.dirname(path.resolve(arg)) : process.cwd(), decisions, decisionRecords, earlierRuns, decisionsOptional: !planMode && !tasksMode, decisionTasks }); }
+  if (manifest.signals?.dashboards?.present) {
+    try { earlierRuns = decisionsFolder ? readEarlierRuns(decisionsFolder) : undefined; }
+    catch (e) { fail(`an earlier migration beside this one: ${e.message}`); }
+  }
+  try { result = runMigration(manifest, { baseDir: fromFile ? path.dirname(path.resolve(arg)) : process.cwd(), decisions, decisionRecords, earlierRuns, decisionsOptional: (!planMode && !tasksMode) || decisionsUnread, decisionTasks }); }
   catch (e) { fail(e.message); } // e.g. a schema `file` that does not exist
   // `--plan` ⇒ the whole plan skeleton; `--spec` ⇒ the design spec alone; default ⇒ full JSON.
   let output, verifyIncomplete = false, verifyRes = null, orphanEvidence = [];
@@ -5737,6 +5775,14 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     let createdModules = [];
     let createdSchemas = [];
     let preMergedSet = null;
+    // The plan's Adjustments live in plan.md beside the task folder; each item is a checked row. A plan.md that
+    // cannot be read stops the run naming it, never reads as a plan with no Adjustments.
+    let planText = "";
+    const planFile = path.resolve(tasksDir || ".", "..", "plan.md");
+    if (tasksMode && !unreadRecords.has(planFile)) {
+      try { planText = readTextIfPresent(planFile) ?? ""; }
+      catch (e) { recordProblems.push(e.message); }
+    }
     if (tasksMode) {
       try {
         preMergedSet = readMergedTaskDir(tasksDir, result, runOpts());
@@ -5746,8 +5792,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
           builtGrids = builtGridNames(preMergedSet);
           adjustmentRecs = adjustmentRecords(preMergedSet);
           adjustmentsAsked = adjustmentRecordsAsked(tasksDir);
-          // The plan's Adjustments live in plan.md beside the task folder; each item is a checked row.
-          adjustments = planAdjustments(readTextOr(path.join(tasksDir, "..", "plan.md")));
+          adjustments = planAdjustments(planText);
           createdModules = createdModuleNames(preMergedSet);
           createdSchemas = createdSchemaNames(preMergedSet);
         } else preMergedSet = null;
@@ -5797,9 +5842,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       // a page that was never checked, burns a round against the cap and can park a cause, while the same run says
       // on stderr that the rows are NOT CHECKED and want a re-read. The dispatch gate already refuses on the same
       // principle: rows that cannot be trusted to describe what was built are not rows to schedule work from.
-      const rep = readProblems.length
-        ? { note: `migrate.mjs: ⛔ NO REPAIR TASKS WRITTEN — ${readProblems.length} read(s) could not be used, so the`
-            + " open rows do not describe what was built. Re-run those reads and verify again.\n", set: null, repair: null }
+      const refusal = repairRefusal(readProblems, recordProblems);
+      const rep = refusal
+        ? { note: refusal, set: null, repair: null }
         : runRepairMode(result, tasksDir, verifyRes, { ...runOpts(), decisions, decisionTexts }, preMergedSet);
       repairNote = rep.note;
       // A refused round merged nothing — read the folder read-only, so the report still says what it holds.
@@ -5852,7 +5897,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     || (result.provenanceIssues || []).length > 0 || questionGaps.length > 0;
   const notReady = gateBad || structBad || planIncomplete || coverageBad || listGateBad || statusBad || verifyIncomplete
     || orphanEvidence.length > 0
-    || !!dispatchGateFailure || !!partialGateFailure || readProblems.length > 0 || ledgerIncomplete
+    || !!dispatchGateFailure || !!partialGateFailure || readProblems.length > 0 || recordProblems.length > 0 || ledgerIncomplete
     || !!startableGateFailure || nextRefusalFailure || taskRefusalFailure || routeRefusalFailure
     || startRefusalFailure || handoffRefusalFailure || approvalRefusalFailure;
   let label = "result";
@@ -5954,6 +5999,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   // nobody could read it, and those are different jobs — a repair versus a re-read. The table cannot tell them
   // apart (an omitted key reads ⚠ like any other unconfirmed row), so this is where the difference is said.
   if (readProblems.length) process.stderr.write(problemLines(readProblems, fromDir).join("\n") + "\n");
+  if (recordProblems.length) {
+    process.stderr.write([`migrate.mjs: ⛔ COULD NOT READ ${recordProblems.length} decision record(s) — the report lists`
+      + " what the readable records hold, and the verification is NOT complete. Make the file(s) readable and verify again:",
+    ...recordProblems.map((m) => `migrate.mjs:   - ${m}`)].join("\n") + "\n");
+  }
   // the LEDGER leg of exit 2, stated apart from the verify leg: the built pages may all check out
   // while the task folder still holds open work. The dispatch and not-built lines above already name their own
   // rows; this line fires for what they do not cover (tasks still todo / in-progress / partial) and names the

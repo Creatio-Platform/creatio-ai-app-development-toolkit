@@ -7,13 +7,13 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { analyzePageCode, renderCodeMap, findingCount, findingPhrases, codeMapRoot, runModuleFindings, readModuleDir }
+import { analyzePageCode, renderCodeMap, findingCount, findingPhrases, codeMapRoot, runModuleFindings, readModuleDir, pageSentRequests }
   from "../../skills/classic-to-freedom-migration/engine/codemap.mjs";
 import { QUALITY_RULES, DEFAULT_QUALITY_THRESHOLDS } from "../../skills/classic-to-freedom-migration/engine/quality.mjs";
 
 const LIMIT = DEFAULT_QUALITY_THRESHOLDS.maxFunctionLines;
 const ofRule = (a, rule) => a.findings.filter((f) => f.rule === rule);
-import { renderVerify, esc } from "../../skills/classic-to-freedom-migration/engine/designspec.mjs";
+import { renderVerify, esc, requestsSentElsewhere as requestsSentElsewhereOf } from "../../skills/classic-to-freedom-migration/engine/designspec.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const CLI = path.resolve(here, "../../skills/classic-to-freedom-migration/engine/codemap.mjs");
@@ -89,6 +89,51 @@ check("without a viewConfig nobody knows what the buttons send: the unsent check
     && renderCodeMap(a, "P").includes("Requests sent from the view were not checked"); });
 check("a platform request is never reported as unsent", () => !unsent.some((f) => f.request.startsWith("crt.")));
 check("an empty body has no handlers and no findings", () => { const a = analyzePageCode("", []); return a.handlers.length === 0 && findingCount(a) === 0; });
+
+console.log("— requests sent from another page");
+{
+  const declares = (request) => `[{ request: "${request}", handler: async (request, next) => { await save(); return next?.handle(request); } }]`;
+  const sends = (request) => `[{ request: "usr.Open", handler: async (request, next) => { await request.$context.executeRequest({ type: "${request}" }); return next?.handle(request); } }]`;
+  const payload = { pages: { a: { handlers: declares("usr.A"), viewConfig: [] }, b: { handlers: declares("usr.B"), viewConfig: [] },
+    c: { handlers: `[${declares("usr.Both").slice(1, -1)}]`, viewConfig: [] }, d: { handlers: `[${declares("usr.Both").slice(1, -1)}]`, viewConfig: [] } } };
+  const unsentOn = (key) => unsentOf(analyzePageCode(payload.pages[key].handlers, [], requestsSentElsewhereOf(payload, key)));
+  check("two pages that each DECLARE a request nobody sends both report it: a page's own declaration is not a send",
+    () => unsentOn("c") === "usr.Both" && unsentOn("d") === "usr.Both" && unsentOn("a") === "usr.A", () => [unsentOn("c"), unsentOn("d")]);
+  const withSender = { pages: { ...payload.pages, mini: { handlers: sends("usr.A"), viewConfig: [] } } };
+  check("a request another page's handler sends is still credited",
+    () => unsentOf(analyzePageCode(withSender.pages.a.handlers, [], requestsSentElsewhereOf(withSender, "a"))) === "");
+  const sendsTemplate = sends("usr.A").replace('type: "usr.A"', "type: `usr.A`");
+  const withTemplateSender = { pages: { ...payload.pages, mini: { handlers: sendsTemplate, viewConfig: [] } } };
+  check("a request another page sends as a template literal with no substitutions (`` type: `usr.A` ``) is credited too",
+    () => sendsTemplate.includes("`usr.A`") && pageSentRequests(sendsTemplate, []).has("usr.A")
+      && unsentOf(analyzePageCode(withTemplateSender.pages.a.handlers, [], requestsSentElsewhereOf(withTemplateSender, "a"))) === "",
+    () => [...pageSentRequests(sendsTemplate, [])]);
+  const sendsComputed = sends("usr.A").replace('type: "usr.A"', "type: `usr.${name}`");
+  check("a template literal with a substitution names no request: it is not counted as a send",
+    () => !pageSentRequests(sendsComputed, []).has("usr.A") && !pageSentRequests(sendsComputed, []).has("usr."), () => [...pageSentRequests(sendsComputed, [])]);
+  // A relay: page `mini` handles `usr.A` itself and forwards the same request to another page's context.
+  const relay = `[{ request: "usr.A", handler: async (request, next) => { if (request.type === "usr.A") { await request.$context.executeRequest({ type: "usr.A", $context: request.$context.parent }); } return next?.handle(request); } }]`;
+  const withRelay = { pages: { ...payload.pages, mini: { handlers: relay, viewConfig: [] } } };
+  check("a handler that forwards its OWN request name (`executeRequest({ type: \"usr.A\" })` inside the `usr.A` handler) sends it: the receiving page reports nothing unsent",
+    () => pageSentRequests(relay, []).has("usr.A")
+      && unsentOf(analyzePageCode(withRelay.pages.a.handlers, [], requestsSentElsewhereOf(withRelay, "a"))) === "",
+    () => [...pageSentRequests(relay, [])]);
+  const chainRelay = relay.replace("request.$context.executeRequest(", "sdk.HandlerChainService.instance.process(");
+  check("a same-name relay through `HandlerChainService.instance.process({ type: \"usr.A\" })` is a send too",
+    () => chainRelay !== relay && pageSentRequests(chainRelay, []).has("usr.A"), () => [...pageSentRequests(chainRelay, [])]);
+  // A plain object with the same `type` dispatches nothing: only the argument of a request-dispatch call is a send.
+  const plainObject = declares("usr.A").replace("await save();", "const logMetadata = { type: \"usr.A\" }; console.info(logMetadata); await save();");
+  const withPlainObject = { pages: { ...payload.pages, a: { handlers: plainObject, viewConfig: [] }, e: { handlers: declares("usr.A"), viewConfig: [] } } };
+  check("a plain object `{ type: \"usr.A\" }` inside the `usr.A` handler is not a send: both pages that declare `usr.A` still report it unsent",
+    () => plainObject.includes("logMetadata") && !pageSentRequests(plainObject, []).has("usr.A")
+      && unsentOf(analyzePageCode(plainObject, [], requestsSentElsewhereOf(withPlainObject, "a"))) === "usr.A"
+      && unsentOf(analyzePageCode(withPlainObject.pages.e.handlers, [], requestsSentElsewhereOf(withPlainObject, "e"))) === "usr.A",
+    () => [...pageSentRequests(plainObject, [])]);
+  check("the same handler's type check alone (`request.type === \"usr.A\"`) is still not a send",
+    () => !pageSentRequests(relay.replace(/await request\.\$context\.executeRequest\([^)]*\); /, ""), []).has("usr.A"));
+  check("a request another page's view sends is still credited",
+    () => pageSentRequests("", [{ clicked: { request: "usr.B" } }]).has("usr.B") && !pageSentRequests(declares("usr.B"), []).has("usr.B"));
+}
 
 console.log("— input that cannot be read");
 check("a body that does not parse gives an error, not a throw", () => /does not parse/.test(analyzePageCode("[ { request: ").error || ""));

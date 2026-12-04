@@ -52,17 +52,43 @@ function handlerEntryOf(el, i) {
   return { request: request ?? `#${i + 1}`, declared: request !== null, fn };
 }
 
-// One walk per handler: the helpers it defines and every string literal it mentions — a request is SENT when its
-// name appears in a handler (`executeRequest({ type: "usr.X" })`) or in the view.
+// The text of a string literal or of a template literal with no substitutions; null for anything else.
+function staticString(n) {
+  if (n?.type === "Literal" && typeof n.value === "string") return n.value;
+  if (n?.type === "TemplateLiteral" && !n.expressions.length) return n.quasis[0]?.value.cooked ?? null;
+  return null;
+}
+
+// The calls that dispatch a request: `request.$context.executeRequest({ type })` and
+// `sdk.HandlerChainService.instance.process({ type })`.
+const DISPATCH_CALLS = new Set(["executeRequest", "process"]);
+// The static `type` of the request a dispatch call sends, or null when `n` is no such call.
+function dispatchedType(n) {
+  if (n.type !== "CallExpression") return null;
+  const callee = n.callee?.type === "MemberExpression" ? n.callee.property : n.callee;
+  const name = callee?.type === "Identifier" ? callee.name : null;
+  const arg = n.arguments?.[0];
+  if (!DISPATCH_CALLS.has(name) || arg?.type !== "ObjectExpression") return null;
+  const typeProp = arg.properties.find((p) => p.type === "Property" && staticPropKey(p) === "type");
+  return typeProp ? staticString(typeProp.value) : null;
+}
+
+// One walk per handler: the helpers it defines and every string it mentions — a request is SENT when its name appears
+// in a handler (`executeRequest({ type: "usr.X" })`, or a template literal with no substitutions, `` `usr.X` ``) or in
+// the view.
 function handlerFacts(entry) {
-  const helpers = new Set(), literals = new Set();
+  const helpers = new Set(), literals = new Set(), sends = new Set();
   const walk = entry.fn ? walkAstBounded(entry.fn.body, (n) => {
-    if (n.type === "Literal" && typeof n.value === "string") literals.add(n.value);
+    const text = staticString(n);
+    if (text != null) literals.add(text);
+    const dispatched = dispatchedType(n);
+    if (dispatched != null) sends.add(dispatched);
     const named = namedFunctionOf(n);
     if (named) helpers.add(named.name);
   }) : { truncated: false };
-  // A handler naming its OWN request (`request.type === "usr.X"`, a log line) does not send it.
-  if (entry.declared) literals.delete(entry.request);
+  // A handler naming its OWN request (`request.type === "usr.X"`, a log line, a plain `{ type: "usr.X" }` object) does
+  // not send it; a dispatch call with that type in its body does (a relay to another page's context).
+  if (entry.declared && !sends.has(entry.request)) literals.delete(entry.request);
   return { request: entry.request, lines: linesOf(entry.fn), helpers: [...helpers].sort((x, y) => x.localeCompare(y)),
     literals, truncated: walk.truncated };
 }
@@ -91,6 +117,27 @@ export function viewRequests(viewConfig) {
   return out;
 }
 
+// The `{ request, handler }` entries of a non-empty handlers source as `{ entries }`, or `{ error }` when it does not
+// parse as a handlers array.
+function handlerEntries(text) {
+  let expr;
+  try { expr = getAcornParse()(`(${text}\n)`, { ecmaVersion: "latest", sourceType: "script", locations: true }).body[0]?.expression; }
+  catch (e) { return { error: `the handler source does not parse: ${String(e?.message || e)}` }; }
+  if (expr?.type !== "ArrayExpression") return { error: "the handler source is not an array of `{ request, handler }` entries" };
+  return { entries: expr.elements.map(handlerEntryOf).filter(Boolean) };
+}
+// THE REQUESTS A PAGE SENDS: every string its handlers mention, bar each handler's own `request:` name
+// (`handlerFacts`), and every request its view sends. A page's own declaration is not a send, so two pages that each
+// declare a request nobody sends do not credit each other.
+const sentBy = (handlers, viewConfig) => new Set([...handlers.flatMap((h) => [...h.literals]), ...viewRequests(viewConfig)]);
+// The same set for another page of the payload. A handler source that does not parse sends nothing here; its own
+// `Page code` row reports the parse failure.
+export function pageSentRequests(handlersSrc, viewConfig = null) {
+  const text = String(handlersSrc ?? "").trim();
+  const { entries = [] } = text ? handlerEntries(text) : {};
+  return sentBy(entries.map(handlerFacts).filter((h) => !h.truncated), viewConfig);
+}
+
 // The analysis. `{ error }` when the source cannot be read as a handlers array; otherwise every fact the map and
 // the verify row report. Pure: no file system, no stand. Without a `viewConfig` nobody knows what the buttons send,
 // so the unsent-request check is skipped (`sendsChecked: false`) rather than reporting every button's request.
@@ -106,15 +153,12 @@ export function analyzePageCode(handlersSrc, viewConfig = null, sentElsewhere = 
   const lint = lintPageQuality({ handlers: text || "[]", ...others }, thresholds);
   if (lint?.unreadable.length) return { error: `the page's ${lint.unreadable.map((s) => "`" + s + "`").join(", ")} does not parse` };
   if (!text) return { handlers: [], findings: lengthFindings(lint, []), sendsChecked, maxFunctionLines };
-  let expr;
-  try { expr = getAcornParse()(`(${text}\n)`, { ecmaVersion: "latest", sourceType: "script", locations: true }).body[0]?.expression; }
-  catch (e) { return { error: `the handler source does not parse: ${String(e?.message || e)}` }; }
-  if (expr?.type !== "ArrayExpression") return { error: "the handler source is not an array of `{ request, handler }` entries" };
-  const entries = expr.elements.map(handlerEntryOf).filter(Boolean);
+  const { entries, error } = handlerEntries(text);
+  if (error) return { error };
   const handlers = entries.map(handlerFacts);
   if (handlers.some((h) => h.truncated)) return { error: "a handler is too large or too deeply nested to analyse — split it" };
   const of = (rule) => (lint?.findings || []).filter((f) => f.rule === rule);
-  const sent = new Set([...handlers.flatMap((h) => [...h.literals]), ...viewRequests(viewConfig), ...sentElsewhere]);
+  const sent = new Set([...sentBy(handlers, viewConfig), ...sentElsewhere]);
   const unsent = sendsChecked ? [...new Set(entries.filter((e) => e.declared).map((e) => e.request))]
     .filter((r) => !r.startsWith(PLATFORM_PREFIX) && !sent.has(r)) : [];
   return {

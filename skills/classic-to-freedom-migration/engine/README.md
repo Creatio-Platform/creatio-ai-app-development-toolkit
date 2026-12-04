@@ -136,7 +136,8 @@ survive the next `--plan --out`.
 
 **The approval gate.** `--tasks <dir>` (with or without `--split`), `--tasks <dir> --start <id>` and
 `--tasks <dir> --route` write nothing unless `decisions.md` in the migration folder (the folder above `<dir>`) holds
-a `## ` entry with both `Plan version: <the version this manifest renders>` and a non-empty `Approved by:` —
+an entry (`parseDecisionLog` in `directives.mjs`: a heading up to the next heading of the same or a higher level, or
+the next `D<N>` heading) with both `Plan version: <the version this manifest renders>` and a non-empty `Approved by:` —
 `planApprovalLine` in `tasks.mjs`, the same rule `--handoff` applies. The refusal exits 2 after the plan-gap check
 and before the folder is read, and names the expected version plus every version `decisions.md` does approve
 (`approvedPlanVersions`), so a plan that changed after its approval reads as exactly that.
@@ -311,7 +312,7 @@ context. The properties that decide its behaviour are stated in full in `tasks.m
   stage naming every cause it finds, with its fix, before the next one runs:
   1. the plan has plan-level gaps (the refusal every task-folder mode gives);
   2. the manifest path does not exist, or the manifest came in on stdin (the copy needs a path to copy from);
-  3. together: the folder was never sliced (no `index.md`; the folder is not created), no `## ` entry of
+  3. together: the folder was never sliced (no `index.md`; the folder is not created), no entry of
      `decisions.md` holds both a `Plan version:` field whose value is exactly the current plan version and a
      non-empty `Approved by:` field, or the last `Route:` line of `worklog.md` names none of `agent` · `codex` ·
      `copilot` · `inline` (`Route: TBD` is no route);
@@ -617,7 +618,7 @@ reads the questions without their answers (`withoutAnswers`), so recording an an
 as it was, while adding, removing or rewording a question moves it.
 
 **Questions after approval (`Plan question:`).** Every `Kind: answer` entry of decisions.md that follows the first
-`## ` entry with a non-empty `Approved by:` is a question the build stopped on (`questionsAfterApproval` in
+entry with a non-empty `Approved by:` is a question the build stopped on (`questionsAfterApproval` in
 `directives.mjs`). Its `Plan question:` line is `missed` or `build-only — <what the build learned>`; any other
 value, or `build-only` with no reason, is a provenance problem. The migration result lists them under
 `## Questions after plan approval (N)` with `Missed plan questions: M of N` (an answer without the line counts as
@@ -640,7 +641,10 @@ section: `--plan --out` rewrites the file, so an appended index is lost on every
 `--out <file>` writes the `--plan`/`--spec` output to a file so the agent presents the file verbatim instead
 of hand-pasting stdout (its Overview/Main-scope values come from `manifest.planMeta`).
 
-**Exit codes & gates.** Bad input (missing/invalid manifest, unreadable schema `file`) → exit **1**. Otherwise
+**Exit codes & gates.** Bad input (missing/invalid manifest, unreadable schema `file`) → exit **1**. A
+`decisions.md` or `plan.md` that exists but cannot be read is bad input too, except in the final report
+(`--verify --tasks`): there the report is still printed with a ⚠ line naming the file, keeps what the readable
+record holds, writes no repair round, and the run exits **2**. Otherwise
 the run computes four gates — `gate.blocked` (correctness: parse errors / unresolved parents / merge warnings /
 skeletal seed), `structure.complete` (input completeness: unresolved detail / child-page schemas),
 `coverage.complete` (member coverage: every schema member accounted for) and `listGate.blocked` (the LIST

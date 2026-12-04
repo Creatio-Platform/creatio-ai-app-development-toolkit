@@ -188,7 +188,7 @@ data binding, a schema or add-on written outside the plan's pages — is a
 `Stand change (row N):` marker of their notes. The result lists every one under **Stand and configuration changes**,
 and a `schema`, `section` or `binding` line not marked `(new, …)` right after its name is read as existing: unless its
 closing `D<N>` is the user's own answer approving that write, one address per member it writes —
-`- Approves: write:<kind>:<Name>@<Package>:<operation>:<Member>` (`write:schema:UsrJsConstants@UsrWork:add:OrderStatus.Signed`,
+`` - Approves: `write:<kind>:<Name>@<Package>:<operation>:<Member>` `` (`write:schema:UsrJsConstants@UsrWork:add:OrderStatus.Signed`,
 the operation `add`, `change`, `replace` or `remove`, which the line's change opens with, and the members it names after
 it: `added OrderStatus.Signed`); an answer about something else, the same name in another package, another operation,
 another member, or a refusal, approves nothing — it is a blocking verdict reason. A builder's note that drops a
@@ -230,7 +230,7 @@ onto). Per-mode placement procedure: `./references/existing-freedom-reconcile.md
 
 1. Record the approval in `decisions.md`, naming the **plan version** string `plan.md` prints
    (`**Plan version:**`). Build only against the plan that entry names. The engine enforces it: an
-   approval is a `## ` entry holding both `Plan version: <the version>` and a non-empty
+   approval is a decisions.md entry holding both `Plan version: <the version>` and a non-empty
    `Approved by:` field, and without one for the version the manifest renders now, `--tasks`
    (with or without `--split`), `--tasks --start` and `--tasks --route` write nothing and **exit
    `2`** — the refusal names the version it expected and any earlier version `decisions.md`
@@ -307,7 +307,7 @@ from the folder, so **never write `resume.md` yourself** — and it copies the m
 `resume-manifest.json`, which `resume.md` names, so a resumed session never needs your temporary
 input folder. It refuses (exit **2**, nothing written), in stages, naming every cause of a stage at
 once: a plan with gaps; a manifest path that does not exist, or a manifest on stdin; then together a
-folder not sliced, no `## ` entry in `decisions.md` holding both `Plan version:` with exactly the
+folder not sliced, no entry in `decisions.md` holding both `Plan version:` with exactly the
 current version and a non-empty `Approved by:`, and no `worklog.md` `Route:` naming one of the 7.0
 routes; then a `D<N>` in `decisions.md` nothing cites; then a `--next` answer of `ledger` or
 `stuck`. Fix what it names and run it again.
@@ -474,8 +474,10 @@ may change it at any time by saying so — update the line first.
    `` - Closes: `<pageKey>#business-rule:<Attribute>`[, …] ``, naming only attributes the page's rule
    rows list; `--verify` reads it as the same `built-elsewhere` status, with the same quote.
 
-   **An object-wide change the plan does not list needs the user's answer before it is built.** An
-   entity rule reaches every page and list of its object, so a builder asking for one the plan has
+   **An object-wide change the plan does not list needs the user's answer before it is built.** What
+   counts as object-wide is defined once, in `./build-page.md` (*Object-wide changes are built only as
+   approved*): an entity rule, an object column's setting, a RelatedPage add-on entry, a system
+   setting. An entity rule reaches every page and list of its object, so a builder asking for one the plan has
    not got (the same filter "by analogy" on another lookup) is a new question for the user, never a
    wider reading of an earlier answer. Record the answer as a `Kind: answer` entry with the line
    `` - Approves: `entity-rule:<Entity>.<Attribute>`[, …] ``. `--verify` reads the object's rules and

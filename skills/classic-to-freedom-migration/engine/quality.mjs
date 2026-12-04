@@ -115,8 +115,19 @@ export const MODULE_BODY_RULES = Object.freeze([QUALITY_RULES.duplicateAcrossMod
 // not reported.
 const MIN_DUPLICATE_FUNCTION_NODES = 8;
 const SECTIONS = ["handlers", "validators", "converters"];
-// A card id (`C04`, `shared/C04`), an AC number (`AC-16`), a decision id (`D8`) or a card path (`card PIS/`).
-const PLAN_CODE = /(?:\b[\w-]+\/)?\bC\d{2,}\b|\bAC-\d+\b|\bD\d+\b|\bcard [\w-]+\//g;
+// A plan code: a decision id (`D8`), an AC number (`AC-16`), a scope-qualified or named card id (`shared/C04`,
+// `card C04`), a card path (`card PIS/`), or a bare card id (`C04`,
+// the `bare` group). A decision or card id that starts a dotted name (`D3.js`, `Common/C04.js`, `card C04.js`) is a
+// file or library name, not a code. A bare card id alone reads like ordinary text (`C99`), so it counts only beside
+// another code.
+const PLAN_CODE = new RegExp([
+  /(?<![.\w])D\d+(?!\.?\w)/.source,
+  /\bAC-\d+\b/.source,
+  /\b[\w-]+\/C\d{2,}(?!\.?\w)/.source,
+  /\bcard C\d{2,}(?!\.?\w)/.source,
+  /\bcard [\w-]+\//.source,
+  /(?<bare>(?<![./\w])C\d{2,}(?!\.?\w))/.source,
+].join("|"), "g");
 // The keys that make an object a page element (a list column, a field) rather than data: its `id` is a generated
 // local id, which only has to be unique on the page, not a record id.
 const ELEMENT_KEYS = new Set(["code", "path", "caption", "title", "width"]);
@@ -184,8 +195,9 @@ function lintTree(ast, comments, section, ctx) {
 }
 
 function checkComment(comment, section, page) {
-  const codes = [...comment.value.matchAll(PLAN_CODE)].map((m) => m[0]);
-  if (!codes.length) return;
+  const matches = [...comment.value.matchAll(PLAN_CODE)];
+  if (matches.every((m) => m.groups.bare)) return;
+  const codes = matches.map((m) => m[0]);
   const named = [...new Set(codes)].map((code) => "`" + code + "`").join(", ");
   page.findings.push(finding(QUALITY_RULES.planCodeInComment, section, comment.loc.start.line,
     `${codes.length} plan code(s) in a comment: ${named}`, { value: codes.length }));

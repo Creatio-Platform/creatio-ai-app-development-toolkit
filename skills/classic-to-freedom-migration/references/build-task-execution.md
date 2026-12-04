@@ -52,7 +52,8 @@ its `## Deliverables` table is where you say what happened to each one. Nothing 
    person checks it, and no repair round is opened for it. Never write it for a row you did not build: on a
    ❌ MISSING row it is ignored and named.
    **A `Handler — …` row ported under another name gets a third line:** `Ported as (row N): <symbol>` — the
-   request type the page sends (`usr.SetCanEditRequest`), the page function a handler calls, or
+   request type the page sends (`usr.SetCanEditRequest`; `usr.` stands for the project's request prefix,
+   `./project-conventions.md`), the page function a handler calls, or
    `Module.function` from a module the page lists in its `define()` deps, or from a module one of those modules
    imports (write the module's schema name, even where the code calls it through a factory parameter, as in
    `contractPage.refreshCanEditFields(…)`); several symbols go in as code spans. A port that is page
@@ -254,7 +255,7 @@ wait for the user to ask for a UI review.
      `Stand change (row N): <kind>: <what> — D<N>` (`no decision` when no answer covers it), with the kinds
      your task file lists. A schema, section record or binding this run did not create (a module the customer's
      own pages import) is written only on the user's answer approving that write — its name, package, operation
-     and each member it writes (`- Approves: write:schema:<Name>@<Package>:add:<Member>` in decisions.md, one address
+     and each member it writes (`` - Approves: `write:schema:<Name>@<Package>:add:<Member>` `` in decisions.md, one address
      per member, the operation `add`, `change`, `replace` or `remove`, and the line's change opening with that verb
      and naming each member: `added OrderStatus.Signed`, `replaced formatDate`) — an id missing from a shared constants module goes into the page's own module or becomes a
      question; an `existing` line citing no such answer makes the result read ⛔. Between edits the evidence is the
