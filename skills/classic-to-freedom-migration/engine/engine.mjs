@@ -111,21 +111,47 @@ function launchConfig(node) {
   const isRunRequest = kind?.type === "Literal" && typeof kind.value === "string" && kind.value.endsWith(RUN_REQUEST);
   return isRunRequest ? node.arguments[1] : null;
 }
-// The expression a launch names its process with: the target property of its configuration object, or the argument
-// itself. Null when it names none (no argument, or an object without one of those properties).
-function launchTargetNode(config) {
-  if (!config || config.type === "SpreadElement") return null;
-  if (config.type !== "ObjectExpression") return config;
-  const props = new Map(config.properties.filter((p) => p.type === "Property").map((p) => [keyName(p.key), p.value]));
-  const key = LAUNCH_TARGET_PROPS.find((k) => props.has(k));
-  return key ? props.get(key) : null;
+// The key a property sets: its name, or a computed key that is a string literal; null when only the runtime knows it.
+function propertyKey(p) {
+  if (!p.computed) return keyName(p.key);
+  return p.key.type === "Literal" ? String(p.key.value) : stringValue(p.key);
 }
-// One launch: the processes its target names as literals, and whether any branch of it stays unresolved.
+// The properties an options object sets, in JavaScript's order — a later property, a spread object literal and a
+// computed literal key override an earlier one — each with its position, and the position of the last property the
+// engine cannot read (a spread of a value, a computed key only the runtime knows), which may override anything before.
+function optionProperties(obj, out = { values: new Map(), unreadAt: -1, seq: 0 }) {
+  for (const p of obj.properties) {
+    out.seq++;
+    if (p.type === "SpreadElement") {
+      if (p.argument.type === "ObjectExpression") optionProperties(p.argument, out);
+      else out.unreadAt = out.seq;
+      continue;
+    }
+    const key = propertyKey(p);
+    if (key === null) out.unreadAt = out.seq;
+    else out.values.set(key, { node: p.value, at: out.seq });
+  }
+  return out;
+}
+// The expression a launch names its process with — the target property of its configuration object, or the argument
+// itself — and whether a later property the engine cannot read may override it. No node when it names none (no
+// argument, or an object without one of those properties).
+function launchTargetNode(config) {
+  if (!config || config.type === "SpreadElement") return { node: null };
+  if (config.type !== "ObjectExpression") return { node: config };
+  const { values, unreadAt } = optionProperties(config);
+  const key = LAUNCH_TARGET_PROPS.find((k) => values.has(k));
+  if (!key) return { node: null };
+  const { node, at } = values.get(key);
+  return { node, overridable: unreadAt > at };
+}
+// One launch: the processes its target names as literals, and whether any branch of it stays unresolved — a value
+// only the runtime knows, or a later option that may override the target.
 function launchOf(config) {
   const target = launchTargetNode(config);
-  if (!target) return { names: [], runtime: true };
-  const values = nodeValues(target);
-  return { names: [...new Set(values.filter(Boolean))], runtime: values.includes(null) };
+  if (!target.node) return { names: [], runtime: true };
+  const values = nodeValues(target.node);
+  return { names: [...new Set(values.filter(Boolean))], runtime: values.includes(null) || Boolean(target.overridable) };
 }
 const isFunctionNode = (n) => n?.type === "FunctionExpression" || n?.type === "ArrowFunctionExpression";
 const isCallNode = (n) => n.type === "CallExpression" || n.type === "NewExpression";

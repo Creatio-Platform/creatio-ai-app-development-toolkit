@@ -183,8 +183,9 @@ export function runSilentDropsChecks({ check, runMigration, CLEAN_SEED, FULL_SIG
     () => viaGetter.toolsMenu.added.join("|") === BULK_EDIT_ITEM, () => viaGetter.toolsMenu.added);
 
   // the builder's notes
-  const decisions = new Map([["D5", "Refresh button"], ["D6", "Order status lock on product lines"]]);
-  const reasons = builderDropReasons([{ file: "task-main-page-build.md", notes: read("builder-notes.md") }], decisions);
+  const decisions = new Map([["D5", "Refresh button"], ["D6", "Order status lock on product lines is not ported in the page task"]]);
+  const answers = new Map([...decisions].map(([id, title]) => [id, { about: title, decided: title }]));
+  const reasons = builderDropReasons([{ file: "task-main-page-build.md", notes: read("builder-notes.md") }], decisions, answers);
   check("silent drops (builder): a drop citing an unrelated decision, a drop citing none and a no-equivalent claim with no `Checked (row N)` each keep the run from completing",
     () => reasons.length === 1 && reasons[0].startsWith("3 note lines") && /see D5/.test(reasons[0]) && /Dropped/.test(reasons[0]) && /per-row lock/.test(reasons[0]),
     () => reasons);

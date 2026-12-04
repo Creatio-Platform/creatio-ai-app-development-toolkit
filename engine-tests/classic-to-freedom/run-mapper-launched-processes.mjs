@@ -204,6 +204,36 @@ export function runLaunchedProcessesChecks({ check, runMigration, runMigrate, re
         && !run.launchedProcessesBlockers.some((i) => /names at runtime/.test(i)),
       () => ({ lp: run.launchedProcesses, blockers: run.launchedProcessesBlockers }));
   }
+  // The options object is read in JavaScript's order: a later property, a spread object literal or a computed literal
+  // key overrides an earlier target, and a later spread or key the engine cannot read may override it at runtime.
+  const APPROVE = 'sysProcessName: "MbApproveContractProcess"';
+  const overrideRun = (options) => runMigration({ ...manifest(followed()), schemas: [{ pkg: "MbMigrationBench",
+    body: CONTRACT.replace(APPROVE, options) }] });
+  for (const [label, options] of [
+    ["a spread object literal", `${APPROVE}, ...{ sysProcessName: "MbRejectContractProcess" }`],
+    ["a computed literal key", `${APPROVE}, ["sysProcessName"]: "MbRejectContractProcess"`],
+    ["a later property", `${APPROVE}, sysProcessName: "MbRejectContractProcess"`]]) {
+    const run = overrideRun(options);
+    check(`started processes: a target overridden by ${label} starts the overriding process — following the overridden one leaves it blocking`,
+      () => run.launchedProcesses.unnamedFrom.length === 0
+        && run.launchedProcessesBlockers.some((i) => /MbRejectContractProcess/.test(i))
+        && !run.launchedProcesses.processes.some((p) => p.name === PROCESS && p.from.includes("page MbContractPage")),
+      () => ({ lp: run.launchedProcesses, blockers: run.launchedProcessesBlockers }));
+  }
+  for (const [label, options] of [
+    ["a runtime spread after the target", `${APPROVE}, ...this.get("MbLaunchOptions")`],
+    ["a runtime computed key after the target", `${APPROVE}, [this.get("MbTargetKey")]: "MbRejectContractProcess"`]]) {
+    const run = overrideRun(options);
+    check(`started processes: ${label} may override it — the call keeps its known start and is a runtime site`,
+      () => run.launchedProcesses.unnamedFrom.join() === "page MbContractPage"
+        && run.launchedProcesses.processes.some((p) => p.name === PROCESS && p.from.includes("page MbContractPage")),
+      () => run.launchedProcesses);
+  }
+  const spreadFirst = overrideRun(`...this.get("MbLaunchOptions"), ${APPROVE}`);
+  check("started processes (anti-vacuity): a runtime spread BEFORE the target is overridden by it — a known start, no runtime site",
+    () => spreadFirst.launchedProcesses.unnamedFrom.length === 0
+      && spreadFirst.launchedProcesses.processes.some((p) => p.name === PROCESS && p.from.includes("page MbContractPage")),
+    () => spreadFirst.launchedProcesses);
   // A process the code starts by name may also be what a runtime site starts: its `startedFrom` resolves that site.
   const knownAtRuntime = info({ resolved: true, processes: [{ name: PROCESS, userTasks: [TASK], startedFrom: "page MbContractPage" }] },
     [{ from: "page MbContractPage", launch: true, names: [PROCESS], runtime: ["method mbStartFromList"] }]);
