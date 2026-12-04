@@ -59,6 +59,20 @@ function staticString(n) {
   return null;
 }
 
+// The calls that dispatch a request: `request.$context.executeRequest({ type })` and
+// `sdk.HandlerChainService.instance.process({ type })`.
+const DISPATCH_CALLS = new Set(["executeRequest", "process"]);
+// The static `type` of the request a dispatch call sends, or null when `n` is no such call.
+function dispatchedType(n) {
+  if (n.type !== "CallExpression") return null;
+  const callee = n.callee?.type === "MemberExpression" ? n.callee.property : n.callee;
+  const name = callee?.type === "Identifier" ? callee.name : null;
+  const arg = n.arguments?.[0];
+  if (!DISPATCH_CALLS.has(name) || arg?.type !== "ObjectExpression") return null;
+  const typeProp = arg.properties.find((p) => p.type === "Property" && staticPropKey(p) === "type");
+  return typeProp ? staticString(typeProp.value) : null;
+}
+
 // One walk per handler: the helpers it defines and every string it mentions — a request is SENT when its name appears
 // in a handler (`executeRequest({ type: "usr.X" })`, or a template literal with no substitutions, `` `usr.X` ``) or in
 // the view.
@@ -67,12 +81,13 @@ function handlerFacts(entry) {
   const walk = entry.fn ? walkAstBounded(entry.fn.body, (n) => {
     const text = staticString(n);
     if (text != null) literals.add(text);
-    if (n.type === "Property" && staticPropKey(n) === "type" && staticString(n.value) != null) sends.add(staticString(n.value));
+    const dispatched = dispatchedType(n);
+    if (dispatched != null) sends.add(dispatched);
     const named = namedFunctionOf(n);
     if (named) helpers.add(named.name);
   }) : { truncated: false };
-  // A handler naming its OWN request (`request.type === "usr.X"`, a log line) does not send it; a `type: "usr.X"`
-  // property in its body does (a relay to another page's context).
+  // A handler naming its OWN request (`request.type === "usr.X"`, a log line, a plain `{ type: "usr.X" }` object) does
+  // not send it; a dispatch call with that type in its body does (a relay to another page's context).
   if (entry.declared && !sends.has(entry.request)) literals.delete(entry.request);
   return { request: entry.request, lines: linesOf(entry.fn), helpers: [...helpers].sort((x, y) => x.localeCompare(y)),
     literals, truncated: walk.truncated };

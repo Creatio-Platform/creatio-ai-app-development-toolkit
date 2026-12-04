@@ -118,6 +118,17 @@ console.log("— requests sent from another page");
     () => pageSentRequests(relay, []).has("usr.A")
       && unsentOf(analyzePageCode(withRelay.pages.a.handlers, [], requestsSentElsewhereOf(withRelay, "a"))) === "",
     () => [...pageSentRequests(relay, [])]);
+  const chainRelay = relay.replace("request.$context.executeRequest(", "sdk.HandlerChainService.instance.process(");
+  check("a same-name relay through `HandlerChainService.instance.process({ type: \"usr.A\" })` is a send too",
+    () => chainRelay !== relay && pageSentRequests(chainRelay, []).has("usr.A"), () => [...pageSentRequests(chainRelay, [])]);
+  // A plain object with the same `type` dispatches nothing: only the argument of a request-dispatch call is a send.
+  const plainObject = declares("usr.A").replace("await save();", "const logMetadata = { type: \"usr.A\" }; console.info(logMetadata); await save();");
+  const withPlainObject = { pages: { ...payload.pages, a: { handlers: plainObject, viewConfig: [] }, e: { handlers: declares("usr.A"), viewConfig: [] } } };
+  check("a plain object `{ type: \"usr.A\" }` inside the `usr.A` handler is not a send: both pages that declare `usr.A` still report it unsent",
+    () => plainObject.includes("logMetadata") && !pageSentRequests(plainObject, []).has("usr.A")
+      && unsentOf(analyzePageCode(plainObject, [], requestsSentElsewhereOf(withPlainObject, "a"))) === "usr.A"
+      && unsentOf(analyzePageCode(withPlainObject.pages.e.handlers, [], requestsSentElsewhereOf(withPlainObject, "e"))) === "usr.A",
+    () => [...pageSentRequests(plainObject, [])]);
   check("the same handler's type check alone (`request.type === \"usr.A\"`) is still not a send",
     () => !pageSentRequests(relay.replace(/await request\.\$context\.executeRequest\([^)]*\); /, ""), []).has("usr.A"));
   check("a request another page's view sends is still credited",
