@@ -1,6 +1,6 @@
 # UX writing for Freedom UI pages
 
-Use this reference when you write or review the words on a Freedom UI page: button and menu captions, field labels, placeholders and tooltips, validation and error messages, empty states, confirmation dialogs, status and progress messages, and the wording around values an AI skill or a process filled in. It is the home of the text rules (§11 *Style basics*) and of the wording around long-running actions (§7). The component rules it builds on live elsewhere: *Field guidance* in `block-fields.md`, the buttons in `block-actions.md`, *Dialogs and modals* in `page-dialogs-and-mini.md`; each section below names the one it builds on. The through-line: **say what will happen, in the words the business already uses.** A button captioned *Submit* is a defect in the same way a gap in the layout is — it just does not show in the page schema.
+Use this reference when you write or review the words on a Freedom UI page: button and menu captions, field labels, placeholders and tooltips, validation and error messages, empty states, confirmation dialogs, status and progress messages, and the wording around values an AI skill or a process filled in. It is the home of the text rules (§11 *Style basics*) and of the wording around long-running actions (§7). The component rules it builds on live elsewhere: *Field guidance* in `block-fields.md`, the buttons in `block-actions.md`, *Dialogs and modals* in `page-dialogs-and-mini.md`; each section below names the one it builds on. The through-line: **say what will happen, in the words the business already uses.** A button captioned *OK* or *Process* is a defect in the same way a gap in the layout is — it just does not show in the page schema.
 
 ## Contents
 
@@ -25,21 +25,21 @@ Placement, the one-primary rule, icons and menus are in block-actions.md (*Butto
 
 | Before | After | Why |
 |---|---|---|
-| Submit | Send for approval | names the outcome |
-| Manage | Edit access rights | names the verb and the object |
+| Manage | Edit access | names the verb and the object |
 | Process | Recalculate totals | "process" is not something anyone does |
 | Run | Run reconciliation | names what runs |
-| OK | Delete 12 invoices | says what the user agrees to |
+| OK | Delete invoices | says what the user agrees to |
 | Apply | Apply filters | names the object |
 | Yes / No | Cancel order / Keep order | a dialog's buttons answer its question |
-| Finish (last step of a stepper) | Create rental request | the last step names what completing it creates |
+| Finish (last step of a stepper) | Create request | the last step names what completing it creates |
 
+- **Keep it to one or two words (heuristic):** a verb, and its object only when the act is unclear without it. Do not repeat what the page already shows: *Submit* on a request, not *Submit for approval*; *Add request*, not *New purchase request*. A caption of three words or more is a sign to cut, not a hard limit.
 - **Start with a verb and drop the article:** *Add contact*, not *Add a contact*.
 - **Keep the platform's own captions.** Buttons and actions the template or the platform provides (*Save*, *Cancel*, *Close*, the standard delete, *Print*) keep their standard caption, so the same function has the same name on every page — see accessibility-and-colors.md, *Element size & appearance* (consistent identification). Write outcome captions for the buttons you add.
-- **Two different acts get two captions.** When a page has *Save* and also an action that sends, publishes or posts the record, caption the second by its outcome (*Send to customer*, *Post to ledger*), never a second *Save*.
+- **Two different acts get two captions.** When a page has *Save* and also an action that sends, publishes or posts the record, caption the second by its outcome (*Send*, *Post*), never a second *Save*.
 - **Step navigation stays generic; the step that commits does not.** *Next* and *Back* between stepper steps are navigation and stay the same on every step; the button that finally creates, sends or submits says what it creates or sends.
 - **An icon-only button's `Title` / tooltip is its caption** and follows the same rule: *Add contact*, *Refresh balance* — never *Button 1* or the icon's name.
-- **Menu items follow the same verb-plus-object rule** and do not repeat the menu's own word: under *Actions*, write *Export to Excel*, not *Action: export*.
+- **Menu items follow the same verb-plus-object rule** and do not repeat the menu's own word: under *Actions*, write *Archive*, not *Action: archive*.
 - Author every caption you add as a localizable string (section 10).
 
 ## 2. Terminology and consistency
@@ -234,7 +234,7 @@ Tooltip and placeholder text is a localizable string (block-fields.md, *Field gu
 
 - **Sentence case** for labels and headings: only the first word is capitalized unless grammar or a proper noun requires otherwise. No Title Case or all-caps headings. Multi-word captions the platform generates come out Title Case: fix them.
 - **No period** after the final sentence of short helper text, button or dialog copy, unless the local style guide requires it.
-- **Typical wording.** Short, result-oriented button labels in the words existing Creatio interfaces use (*Send for approval*, not *Click here*).
+- **Typical wording.** Short, result-oriented button labels in the words existing Creatio interfaces use (*Submit*, not *Click here*).
 - **A non-obvious section or tab gets one short helper line under its heading**: one sentence in muted body text, before the controls, saying what the area does, as a localizable string. Non-obvious: the title alone does not tell a new user what the area does.
 - **Error messages for admins and regular users can differ**; for regular users, say what happened and how they can solve it themselves.
 - **Check with a new user in mind**: without help from the project team, they understand what to do.

@@ -88,6 +88,7 @@ Many defects show only on the render (an under-filled column, a heading that doe
 - [ ] Every widget title on a page takes the same colour. **L-45** `[render]` (*Overview, dashboard and home page* in `page-patterns.md`)
 - [ ] Containers you added space on the spacing grid, and islands you added keep their recipe's padding (`__vcSpacing`). **L-46** `[render]` (*Spacing grid* in `layout-mechanics.md`)
 - [ ] Fields a business rule hides or shows sit in a `crt.FlexContainer`, so hiding them leaves no gap. **L-47** `[render]` (*Flex vs Grid* in `layout-mechanics.md`)
+- [ ] A related list shows a count or total only where the user needs it on this page, with the reason in the plan. **L-48** `[judgement]` (*Related lists* in `block-lists.md`)
 
 ### Fields and data entry
 
@@ -136,6 +137,9 @@ Many defects show only on the render (an under-filled column, a heading that doe
 - [ ] Report printing uses the platform's Print button, placed as its rule says; no custom report button. **B-16** `[tool]` (*Button styles* in `block-actions.md`)
 - [ ] Button colours follow *Button styles*: green or red only where that section allows them, with the label carrying the meaning. **B-17** `[tool]` (*Button styles* in `block-actions.md`)
 - [ ] A focused set of operation parameters is gathered in a modal (needed fields, required marked, instructions above), not a page. **B-18** `[judgement]` (*Dialogs and modals* in `page-dialogs-and-mini.md`)
+- [ ] A panel header's own actions fit their place: in the side column icon buttons only, the title and icons on one line uncut; in the wide part set apart from the title. **B-22** `[render]` (*Actions in a panel header* in `block-actions.md`)
+- [ ] No Delete on the record page; a business *Cancel* of the record is its own white button in the content group, not a menu item. **B-23** `[tool]` (*The record page header* in `block-actions.md`)
+- [ ] An action that only changes one field is that field, editable in the states that allow it, not a button beside it. **B-24** `[judgement]` (*Button placement* in `block-actions.md`)
 
 ### Copy and content
 
@@ -221,7 +225,7 @@ Answer these thirteen questions **in writing** before anyone else sees the page,
 7. **Is the primary action unmistakable**, the only one competing for that role in its context?
 8. **Is the hierarchy strong without being noisy?** Could you promote one thing by demoting others instead of adding emphasis?
 9. **Is colour used consistently and semantically**, on data and status rather than on chrome?
-10. **Are the labels and messages specific?** Any *Submit*, *Manage*, *Process*, *OK*, *An error occurred*?
+10. **Are the labels and messages specific?** Any *Manage*, *Process*, *OK*, *An error occurred*? Any button caption of three words or more?
 11. **Does it hold at real data volume**: thousands of rows, long names, empty optional fields?
 12. **Does it look deliberate rather than assembled?** Could you explain why each block has its size and place?
 13. **Is every pre-built composite the brief calls for on the page?** An approval step in the brief means the *Approval list* composite with its module (*Choosing the component* in `layout-mechanics.md`), not a hand-built island of approver fields. When a composite cannot be placed, say so and why in the report.
@@ -242,7 +246,7 @@ Score the rubric in every full audit, in the audit's *Quality rubric* section (`
 | **Colour** | decorative, inconsistent, custom | semantic but overused | on data and status only; one role per hue; theme colours only |
 | **Typography** | many sizes, custom fonts, weak contrast | the Freedom UI scale, inconsistently used | the Freedom UI scale only; values lead and labels recede |
 | **States** | missing empty, error, read-only or loading states | present, not all considered | every applicable state handled: empty, loading, error, read-only, disabled, no rights |
-| **Writing** | *Submit* / *Manage* / "An error occurred" | clear, inconsistent terminology | specific business terms; errors say what to do next |
+| **Writing** | *OK* / *Manage* / "An error occurred" | clear, inconsistent terminology | specific business terms; errors say what to do next |
 | **Patterns** | invented shape or hand-built composite | right page kind, mishandled | right page kind and template, native components and composites |
 | **Accessibility** | fails AA visibly | the components' built-in basics only | AA in full, verified by keyboard and zoom |
 | **Realism** | demo data, demo volume | plausible data | real volume, totals that add up, empty and error states seen |
