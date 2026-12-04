@@ -161,4 +161,4 @@ export function runPlanLayoutChecks({ check, runMigration, runMigrate, CLEAN_SEE
 }
 // The plan version of this manifest. It hashes the manifest, never the rendered layout, so a change to how the plan
 // is laid out leaves it as it is.
-const PINNED_PLAN_VERSION = "plan-4aa7cf8faa3e";
+const PINNED_PLAN_VERSION = "plan-765e9a78d601";
