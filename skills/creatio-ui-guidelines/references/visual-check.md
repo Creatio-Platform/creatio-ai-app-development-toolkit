@@ -12,6 +12,8 @@ Use this reference to check a built or edited Freedom UI page in the browser for
 - Compare computed styles with the reference
 - Inspect zoomed crops
 - Measure overflow and clipping
+- Measure spacing
+- Check button heights
 - Overlay the reference in difference mode
 - What these checks cannot see
 - Report what was checked
@@ -90,7 +92,7 @@ Freedom UI renders as custom elements whose tag is the component's name: `crt-fl
 
 ## Install the visual-check helpers
 
-Paste the content of `../scripts/visual-check.js` into the browser's JavaScript tool (for example `javascript_tool`) once in the open Creatio tab. It defines `__vcCensus`, `__vcOverflow`, `__vcListFill`, `__vcSpacing`, `__vcReport`, `__vcRects`, `__vcOverlay` and `__vcOverlayOff` on `window`, keeps full results in `window.__visualCheck`, and returns the list of installed helpers; it changes nothing on the page except the temporary frame `__vcOverlay` adds. The functions survive an in-app route change (clicking through, or setting `location.hash`), so open the reference and the page under review by route in the same tab; a reload or a typed URL discards them, and then the script is pasted again.
+Paste the content of `../scripts/visual-check.js` into the browser's JavaScript tool (for example `javascript_tool`) once in the open Creatio tab. It defines `__vcCensus`, `__vcOverflow`, `__vcListFill`, `__vcSpacing`, `__vcButtons`, `__vcReport`, `__vcRects`, `__vcOverlay` and `__vcOverlayOff` on `window`, keeps full results in `window.__visualCheck`, and returns the list of installed helpers; it changes nothing on the page except the temporary frame `__vcOverlay` adds. The functions survive an in-app route change (clicking through, or setting `location.hash`), so open the reference and the page under review by route in the same tab; a reload or a typed URL discards them, and then the script is pasted again.
 
 Output is paged at twelve lines because browser tools cut long results; read the rest with the `slice(12)` expression the output prints.
 
@@ -133,6 +135,10 @@ Spacing one step off the grid does not show in a screenshot. Measure it.
 1. On the page under review run `__vcSpacing()`. It reads the computed padding and gaps of every named layout container (a tag ending in `-container`) and of every `crt-expansion-panel`, since a collapsible island is the panel itself; on a panel it reads the first inner element, which carries the panel's padding and colour, and it counts the panel as a card wherever the panel's own white differs from what it sits on (the grey side column, not a white tab). Components' own inner spacing is left to the platform.
 2. `OFF SCALE` lines name a container with a gap or padding that is not 0, 8, 12, 16, 24 or 32 px. `OFF RECIPE` lines name a card (a container or panel with a background, a border or a radius) whose padding is not the island recipe, 16 px top and bottom and 24 px left and right (*New island / card container — standard settings* in `layout-mechanics.md`); pass another recipe as `__vcSpacing([top, right, bottom, left])` when the stand's convention measures otherwise.
 3. Fix a finding through the container's `gap` and `padding` keywords (*Spacing grid* in `layout-mechanics.md`), never by typing the measured pixels. Run it on every tab and again after every fix.
+
+## Check button heights
+
+Run `__vcButtons()` on every tab. It groups the named buttons by the row they sit in and prints `UNEVEN BUTTONS` with each button's rendered height where one row mixes heights: a button you added at a size other than its neighbours' (*Button styles* in `block-actions.md`). Fix it by giving your button the neighbour's `size`, or none where the neighbour has none, never a height in pixels.
 
 ## Overlay the reference in difference mode
 

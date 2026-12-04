@@ -1,6 +1,6 @@
 // Visual-check helpers for a rendered Freedom UI page (see references/visual-check.md).
 // Paste the whole file into the browser's JavaScript tool on an open Creatio tab. It defines
-// __vcCensus, __vcOverflow, __vcListFill, __vcSpacing, __vcReport, __vcRects, __vcOverlay and __vcOverlayOff on window, keeps full results in
+// __vcCensus, __vcOverflow, __vcListFill, __vcSpacing, __vcButtons, __vcReport, __vcRects, __vcOverlay and __vcOverlayOff on window, keeps full results in
 // window.__visualCheck, and returns the list of installed helpers. It changes nothing on the page except
 // the temporary overlay frame that __vcOverlay adds and __vcOverlayOff removes.
 (() => {
@@ -175,6 +175,21 @@
     return page('spacing', `${out.length} spacing findings; the scale is ${SCALE.join(', ')} px`, out);
   };
 
+  // Buttons of one row render at one height; a button given a size of its own stands a step off its neighbours.
+  window.__vcButtons = () => {
+    const rows = new Map();
+    for (const root of roots()) each(root, el => {
+      const name = el.getAttribute('element-name');
+      if (!name || !/^crt-button$/i.test(el.tagName) || !shown(el)) return;
+      const row = el.parentElement;
+      if (!rows.has(row)) rows.set(row, []);
+      rows.get(row).push([name, Math.round(el.getBoundingClientRect().height)]);
+    });
+    const out = [...rows.values()].filter(items => new Set(items.map(([, h]) => h)).size > 1)
+      .map(items => `UNEVEN BUTTONS | ${items.map(([n, h]) => `${n} ${h}px`).join(', ')}`);
+    return page('buttons', `${out.length} button rows of uneven height`, out);
+  };
+
   // The measured part of the report block is printed from what the helpers stored, with a warning for a
   // measurement that is missing, taken at the wrong width or already reported for another tab; only an eye fills <look>.
   window.__vcReport = (TAB = '<tab>') => {
@@ -266,5 +281,5 @@
   };
   window.__vcOverlayOff = () => { document.getElementById('__vc_overlay')?.remove(); return 'overlay removed'; };
 
-  return 'installed: __vcCensus, __vcOverflow, __vcListFill, __vcSpacing, __vcReport, __vcRects, __vcOverlay, __vcOverlayOff';
+  return 'installed: __vcCensus, __vcOverflow, __vcListFill, __vcSpacing, __vcButtons, __vcReport, __vcRects, __vcOverlay, __vcOverlayOff';
 })();

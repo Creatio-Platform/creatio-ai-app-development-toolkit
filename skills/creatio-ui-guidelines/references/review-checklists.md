@@ -140,6 +140,7 @@ Many defects show only on the render (an under-filled column, a heading that doe
 - [ ] A panel header's own actions fit their place: in the side column icon buttons only, the title and icons on one line uncut; in the wide part set apart from the title. **B-22** `[render]` (*Actions in a panel header* in `block-actions.md`)
 - [ ] No Delete on the record page; a business *Cancel* of the record is its own white button in the content group, not a menu item. **B-23** `[tool]` (*The record page header* in `block-actions.md`)
 - [ ] An action that only changes one field is that field, editable in the states that allow it, not a button beside it. **B-24** `[judgement]` (*Button placement* in `block-actions.md`)
+- [ ] A button the page adds beside an existing one has that neighbour's size (the same `size`, or none where the neighbour has none); the buttons of one row render at one height (`__vcButtons`). **B-25** `[tool]` (*Button styles* in `block-actions.md`)
 
 ### Copy and content
 

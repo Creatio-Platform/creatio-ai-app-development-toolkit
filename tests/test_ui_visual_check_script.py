@@ -23,7 +23,7 @@ HARNESS = r"""
 const fs = require('fs');
 const [scriptPath, caseJson] = process.argv.slice(1);
 const steps = JSON.parse(caseJson);
-const rect = w => ({ width: w, height: w ? 30 : 0, left: 0, top: 0, right: w, bottom: 30 });
+const rect = (w, h = 30) => ({ width: w, height: w ? h : 0, left: 0, top: 0, right: w, bottom: h });
 const SIDES = ['top', 'right', 'bottom', 'left'];
 const DEFAULTS = {
   'border-radius': '0px', 'box-shadow': 'none', 'background-color': 'rgba(0, 0, 0, 0)',
@@ -43,7 +43,7 @@ const element = (spec, host) => {
     scrollWidth: spec.sw ?? cw, scrollHeight: spec.sh ?? ch,
     innerText: spec.text || '',
     getAttribute: a => (a === 'element-name' ? (spec.name ?? null) : null),
-    getBoundingClientRect: () => rect(cw),
+    getBoundingClientRect: () => rect(cw, spec.h),
     querySelectorAll: () => [],
     _cs: Object.assign({ visibility: 'visible', display: 'block', textOverflow: 'clip',
       overflowX: 'visible', overflowY: 'visible', getPropertyValue: p => props[p] ?? '' }, spec.cs || {}),
@@ -334,6 +334,31 @@ class SpacingTests(unittest.TestCase):
     def test_components_that_are_not_containers_are_left_to_the_platform(self):
         out = self.spacing(el("crt-input", "Name", props=padding("6px", "10px", "6px", "10px")))
         self.assertIn("0 spacing findings", out["spacing"])
+
+
+@unittest.skipIf(shutil.which("node") is None, "node is not on PATH")
+class ButtonHeightTests(unittest.TestCase):
+    # Measured on 10.3.1338: the record header's Save, Cancel and lock render 32 px each.
+    def buttons(self, *elements):
+        return run({"dom": {"elements": list(elements)}, "call": "__vcButtons()", "as": "buttons"})["buttons"]
+
+    def test_a_row_of_buttons_at_one_height_passes(self):
+        out = self.buttons(el("div", children=[
+            el("crt-button", "SaveButton", h=32), el("crt-button", "CancelButton", h=32),
+            el("crt-button", "SetRecordRightsButton", h=32)]))
+        self.assertIn("0 button rows of uneven height", out)
+
+    def test_an_added_button_lower_than_its_neighbours_is_named(self):
+        out = self.buttons(el("div", children=[
+            el("crt-button", "ApproveButton", h=24), el("crt-button", "CloseButton", h=32),
+            el("crt-button", "SetRecordRightsButton", h=32)]))
+        self.assertIn("UNEVEN BUTTONS | ApproveButton 24px, CloseButton 32px, SetRecordRightsButton 32px", out)
+
+    def test_buttons_in_different_rows_may_differ(self):
+        out = self.buttons(
+            el("div", children=[el("crt-button", "SaveButton", h=32), el("crt-button", "CloseButton", h=32)]),
+            el("div", children=[el("crt-button", "AddButton", h=18), el("crt-button", "RefreshButton", h=18)]))
+        self.assertIn("0 button rows of uneven height", out)
 
 
 @unittest.skipIf(shutil.which("node") is None, "node is not on PATH")
