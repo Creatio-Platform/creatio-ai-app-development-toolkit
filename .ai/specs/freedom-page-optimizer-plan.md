@@ -1,0 +1,341 @@
+# Freedom UI page optimizer — development plan
+
+Jira: ENG-108326 (epic ENG-95286). Design: [freedom-page-optimizer.md](freedom-page-optimizer.md).
+Status: plan rev. 4, 2026-12-01 — revised after three independent reviews (Codex) that verified rev. 1–3
+against the code on this branch and the clio 8.1.0.161 sources. Rev. 4 narrows what PR-D may write to what clio
+8.1.0.161 can guard, and moves the rest behind named clio prerequisites. This plan is authoritative for tiers, approval,
+baselines and the write protocol; the design doc summarises it. Effort figures are rough estimates, not
+measurements.
+
+## 0. Prerequisites, contracts and ground rules
+
+| # | Item | Why |
+|---|---|---|
+| 0.1 | PR #330 (integration branch → `main`) merged, together with #328/#329 and #293 | Every engine file this plan touches (`quality.mjs`, `designspec.mjs`, `migrate.mjs`, `codemap.mjs`, `engine.mjs`) is still moving there. Implementation branches start from `main` after that. |
+| 0.2 | clio ≥ 8.1.0.161 on the developer machine | `validate-page` lints client modules and carries `handler-without-next`, `catch-discards-error`, `rights-read-not-batched`, `designer-readonly-binding` (clio #2012, #2019, #2024). |
+| 0.3 | **clio prerequisite for module writes** (ENG-108458): `update-client-unit-schema` gains an expected-checksum guard and an explicit target (schema UId / package) | At 8.1.0.161 it resolves the top layer by name and has neither a package selector nor a checksum (`ClientUnitSchemaUpdateTool.cs`). Until this ships, the optimizer never writes client modules: module changes stay proposals. Blocks PR-E2. |
+| 0.7 | **clio prerequisite for non-exclusive targets** (ENG-108457): a server-side checksum-conditional page save, and a refusal (not a skip) when the server checksum is blank | At 8.1.0.161 `update-page` compares the checksum and then saves in a separate call, and a blank server checksum turns the check off ("fail open", `PageUpdateOptions.cs`). Until this ships, PR-D writes only to an exclusive test target (4.2). |
+| 0.8 | **clio prerequisite for structural compensation** (ENG-108459): identity- and checksum-guarded schema delete, and a way to remove page resource registrations | `delete-schema` (remote) deletes by name with no identity or checksum precondition (`DeleteSchemaTool.cs`); page resource entries are carried forward by a body-only restore (`ResourceStringHelper.cs`). Until this ships, creating schemas or resources stays proposal-only. Blocks PR-E2. |
+| 0.4 | A Creatio stand with a test app and a designated test record per test page | The apply loop writes pages; it never runs against a shared or customer environment. |
+| 0.5 | Benchmark set agreed (see §8) | Rule tuning and the apply loop need pages with real handler code; OOTB pages mostly have none (97 of 1239 in PackageStore 7.8.0). |
+| 0.6 | Decision on page-local rule ownership (toolkit vs clio `PageBodyAstLinter`) **before** the developer profile is tuned | Tuning a second implementation without parity tests is the drift the reviews warned about. |
+
+### Contracts frozen before PR-B and PR-C start (§2.0)
+
+- **Input modes.** *Live* (clio `get-page` → the exact **editable** body, its target identity and
+  `editable.checksum`) is the only mode that can propose exact edits and apply. `get-page` writes to the clio
+  host's `.clio-pages/<schema>/` and overwrites it on the next read, so the skill copies `body.js`, `bundle.json`
+  and `meta.json` into its run folder right after the read and works only from that copy. *Offline* (saved `bundle.json`,
+  raw `body.js`, folders) is **analysis only**: findings and briefs, no applicable diffs, because a merged bundle does
+  not map back to the editable body.
+- **Finding identity.** `id` = hash(rule, artifact identity, normalized snippet, **occurrence index** of that
+  snippet in the artifact); `sourceHash` of the artifact; `spans` = zero, one or several offset ranges into the
+  ORIGINAL editable body. Findings with zero spans (grouped, synthetic, config-derived without offsets) are never
+  mechanically applicable.
+- **Proposal identity and approval.** A proposal references finding ids, artifact `sourceHash`es and a diff hash.
+  **Every proposal is approved individually** (the developer's decision); there is no approval by tier. If a
+  proposal is recomputed and its diff hash changes, the approval lapses and is asked again.
+- **Persisted handoff for resume.** `proposals.json` holds each proposal's payload (finding ids, target identity,
+  pre-proposal `sourceHash`, the full diff, diff hash); `approvals.json` holds each approval (proposal id, diff hash,
+  time). A resumed run applies a proposal only when its stored diff hash, the approval's diff hash and a freshly
+  recomputed diff hash all match.
+
+### Ground rules for every PR
+
+- Migration **outputs** (plan, verify rows, `migration-result.md`) stay byte-identical unless the PR says otherwise.
+  Test implementations that assert source layout change explicitly and are named in the PR.
+- The migration `SKILL.md` does not grow (95 000-byte budget, ~2 bytes headroom).
+- Zero npm dependencies in shipped code; acorn stays vendored with its integrity pins and licence.
+- `pytest tests/`, `npm test` (engine), eslint and the vendor audit green locally before every push; comment
+  hygiene applies to `skills/`, `references`, `engine-tests/`.
+- Lint findings are evidence for a proposal, never proof that a change preserves behaviour.
+- Each apply PR carries its own safety tests in its exit criteria; no PR writes to a stand on the strength of tests
+  that land later.
+
+## 1. PR-A — shared page-quality engine (behaviour-neutral refactor)
+
+Goal: one lint engine used by the migration skill and, later, the optimizer. ~4–5 days.
+
+### 1.0 Location and dependency map (first commit)
+
+1. **Location.** Recommendation **B**: the shared modules stay in `skills/classic-to-freedom-migration/engine/`,
+   made migration-agnostic; the optimizer imports them by relative path. Option **A**
+   (`skills/_shared/page-quality/`) needs the full vendor move (1.7) and proof that `_`-prefixed folders ship at
+   runtime. Either way an **installed-artifact check** (install through the release / installer path for Claude,
+   Codex, Cursor, Copilot and import from the installed copy) decides; manifest inspection is not enough.
+2. **Dependency/export map.** A script lists, for every shared symbol, its private helpers and module-level state;
+   committed as a table in the design doc. Known items:
+   - `engine.mjs`: `WALK_SKIP_KEYS` (for `pushChildren`), the vendor-integrity state `__vendorCheck` /
+     `__acornParse` and its test seam — exactly one parser state, whichever module owns it;
+   - `conventions.mjs`: `isStringLiteral`, `IDENT_RE`, `paramName`, `pairSlots`, `depSlots`, `isFunctionNode`,
+     `referenceCall`, `destructuredReferences`, `objectReexports`, `topLevelReexports`, `entryRequest`,
+     `handlerRequests`, `registeredNames`, and for the GUID index `guidIndexOf`, `moduleGuids`, `factoryVars`,
+     `factoryAssignments`, `memberChain`, `walkValue`, `childEntries`, `readModule`, `moduleIssue`;
+   - `designspec.mjs` (advisory reachability): `calledMembers`, `closingParen`, the string/comment scanners, the
+     regex constants (`NOT_IN_WORD`, `IDENT`, `PLATFORM_REQUEST_PREFIX`), `esc`;
+   - `nearcopy.mjs` imports `./engine.mjs`, so it moves only together with the AST slice.
+3. **Consumer harness.** PR-A has no optimizer yet, so it adds a small consumer harness under
+   `engine-tests/page-quality/` that imports every shared symbol through the path the optimizer will use; the
+   import-smoke test runs it next to the migration entry points.
+
+### 1.1–1.8 Steps
+
+| Step | Work | Files |
+|---|---|---|
+| 1.1 | AST slice of `engine.mjs` → `ast.mjs`: `getAcornParse` + vendor gate state, `findDefineCall`, `findFactoryReturn`, `parseDefineModule`, `parseJsExpression`, `stringSlots`, `walkAstBounded` (+ `MAX_WALK_NODES`, `MAX_WALK_DEPTH`), `WALK_SKIP_KEYS`, `pushChildren`, `childNodesOf`, `staticPropKey`, `isFnNode`, `isFunction`, `lineOf`, `endLineOf`. `engine.mjs` re-exports them. **Even under B** the mapper golden that inspects `engine.mjs` for the gated parser load (`run-mapper.mjs`, the gated-load assertions) is retargeted to `ast.mjs`. | `engine.mjs`, `ast.mjs`, `run-mapper.mjs` |
+| 1.2 | `nearcopy.mjs` re-pointed to `ast.mjs`. | `nearcopy.mjs` |
+| 1.3 | `conventions.mjs` split: pure bundle readers (`GUID_RE`, `NAME_KINDS`, `DEFAULT_REQUEST_PREFIX`, `MODULE_SCHEMA_NAME`, `normalizePrefix`, `prefixesOf`, `bundleDeps`, `bundleArgs`, `moduleAliases`, `moduleShape`, `handlerEntriesByRequest`, `bundleCustomNames`, `foreignNames`, GUID index over a plain `Map`) with their private helpers → `bundle.mjs`; manifest-bound functions stay; `conventions.mjs` re-exports the moved names for its importers (`mapper.mjs`, `assemble.mjs`, `designspec.mjs`, `tasks.mjs`, `migrate.mjs`, `codemap.mjs`, `quality.mjs`). | `conventions.mjs`, `bundle.mjs` |
+| 1.4 | `quality.mjs` keeps its positional API: `lintPageQuality(entry, thresholds, constantsGuids, { listPage, planCodes })` — `planCodes` joins the **existing** fourth options bag; `lintModuleQuality(name, src, thresholds, constantsGuids, { planCodes })` and `lintRunQuality(pages, thresholds, constantsGuids, modules, external, wholeRun, created, { planCodes })` take a trailing options bag, wired through both run-lint paths (the module-lint loop and the per-page loop). Default `planCodes: true` keeps migration output. Migration decisions stay in verify (`designspec.mjs` `codeQualityRows` / `resolveQualityVk`). A `lintPage(entry, options)` adapter also accepts **config-only** entries (today `lintPageQuality` returns `null` when no code section is present). | `quality.mjs` |
+| 1.5 | `codemap.mjs` is **not shared**: the optimizer needs `quality.mjs`, `nearcopy.mjs`, the AST slice and the bundle readers, not the migration's `Page code` row. Sharing codemap would mean breaking both the direct `designspec.mjs` cycle and the indirect one through `reads.mjs`; out of scope. | — |
+| 1.6 | `importClosure` (`codemap.mjs`) stays **private** with today's migration behaviour. The optimizer gets its own `dependencyGraph(entry, readBody)` in PR-B (2.2). `walkModuleCalls` is extracted only as an advisory reachability helper behind `{ modules, aliases }`; never used to read modules or to argue behaviour is preserved. | `codemap.mjs`, `modulewalk.mjs` |
+| 1.7 | **Vendor and test consumers** — complete list, all updated in one commit when a path moves (location A), and checked for location B: `engine.mjs` (parser loader import and vendor path), `verify-vendor.mjs` and `verify-vendor-upstream.mjs` (default paths), engine `package.json` test scripts, `run-mapper.mjs` goldens, `run-infra.mjs` (`VENDOR`, the named exports it imports, the CLI it executes), `.github/workflows/pr.yml`, `scripts/audit-vendored-acorn.mjs`, `eslint.config.mjs`, root `package.json` (coverage exclusions), `.sonarcloud.properties` (comment + `sonar.exclusions`). Under A: move `acorn.cjs`, `acorn-LICENSE.txt`, `provenance.json`, `verify-vendor*.mjs` together and keep CLI wrappers and named exports at the old paths. | vendor, CI, configs, tests |
+| 1.8 | New runner `engine-tests/page-quality/run.mjs` added to the engine `package.json` `test` script, to every CI invocation list (cross-platform jobs included) **and** to `run-infra.mjs`'s required-runner list. Update the `run-mapper-quality.mjs` source-layout assertion (`quality.mjs imports only engine siblings`) explicitly. | engine-tests, CI |
+
+Exit criteria: migration goldens and verify output byte-identical; `npm test`, `pytest tests/`, eslint, vendor
+audit green; migration `SKILL.md` bytes unchanged; consumer harness and installed-artifact import check green.
+
+## 2. PR-B — analysis CLI
+
+Goal: `page-quality.mjs` analyses a Freedom page and its dependency graph. ~4–5 days.
+
+| Step | Work |
+|---|---|
+| 2.0 | Freeze the contracts from §0 (input modes, finding identity, proposal identity) as a JSON schema + doc, reviewed before PR-B and PR-C proceed in parallel. Recipe ids come from a catalog stub; unknown rule → `report-only`. |
+| 2.1 | Live input: the editable body + target identity + checksum saved by the skill. Offline input: `bundle.json`, raw `body.js` (`SCHEMA_*` markers), folders — analysis only. **Non-executing normalization** of config sections: parse as a JS expression; literal-only trees (objects, arrays, single/double-quoted strings, numbers, booleans, null, template literals without expressions) become values with an offset map; anything else yields a `section partially analysed` diagnostic — never a silent skip, never `eval`. |
+| 2.2 | `dependencyGraph(entry, readBody)`: nodes for every module, edges classified as **static slot**, **dynamic slot** (kept, today `parseDefineModule` drops it from `deps`), **text-fallback** (from `bundleDeps`), **convention-only** candidate (`<Schema>Module`), **platform** (excluded); per node: `read` / `missing` / `unreadable`. The report lists every non-`read` node. |
+| 2.3 | `--scope <dir>` adds sibling pages for cross-page rules. No implicit `wholeRun`: `unused-module-export` = "not referenced in the inspected scope"; promoted only when the developer declares the scope complete for that module (owner + all consumers), and even then report-only. |
+| 2.4 | Developer severity profile (`high` / `medium` / `low` / `info`, no "blocking"), tuned only after decision 0.6: `plan-code-in-comment` off unless `--include-agent-codes`; `guid-literal-data-reference` in `viewConfig` lookup defaults → `info`; `page-without-module` → `medium` above a handler-size threshold; `handler-without-next` keeps the architecture rule (custom requests pass `next` too) at `medium`. |
+| 2.5 | Output: `findings.json` (contract §0) + `findings.md`. Exit codes: 0 no findings ≥ medium, 2 findings, 1 unreadable input. |
+| 2.6 | Tests: 5–8 raw bodies with handler code (`OAuthClientAppEditPage`, `SegmentResumeModalPage`, `SysDataSegment_FormPage`), a single-quoted / non-JSON config body, a config-only page, a body with a repeated snippet (occurrence ids), a dynamic-dependency module; MbContract bundles and module-lint sets; golden `findings.json`; corpus smoke (not in CI) over PackageStore asserting no crash and no silently skipped section; **differential fixtures vs clio `validate-page`** pinned to a clio version. |
+
+## 3. PR-C — recipes and proposal engine
+
+Goal: every finding maps to a proposal with an honest tier. ~4–5 days.
+
+### Tiers
+
+| Tier | Meaning | Applied in |
+|---|---|---|
+| **mechanical** | One page artifact, exact edit at known spans, behaviour-preserving under stated preconditions | PR-D |
+| **guided** | One page artifact, agent-written change against a recipe that may change control flow, return value or error policy; the concrete diff is shown before approval; needs a targeted check | PR-E1 |
+| **structural** | Several artifacts (module created/changed, dependencies, other pages) | PR-E2, after clio prerequisites 0.3 and 0.8 |
+| **report-only** | No recipe, or not applicable in the current input mode | never |
+
+### Recipe catalog (initial)
+
+| Rule | Tier | Precondition / note |
+|---|---|---|
+| `plan-code-in-comment` (only with `--include-agent-codes`) | mechanical | Comment-only edit. |
+| `guid-literal-data-reference` in **executable code** (handlers, converters, validators) | mechanical only if: the page binds the module through a static AMD slot (`dependencyGraph`); the alias resolves lexically at the use site (no parameter or local shadows it); the module **exports** a string constant equal to the literal **with the same casing**; the module snapshot is re-read and unchanged at apply time | Otherwise structural. Non-exported constants never qualify (the existing GUID index includes private values and lowercases them, so it is a lookup aid, not proof). Changing an existing shared export needs consumer coverage (2.3) first. |
+| `guid-literal-data-reference` in **config sections** | report-only | clio reads config sections as JSON-like data; a member expression there can break read-back. |
+| `handler-without-next` — any position, **including the last statement** | guided | Returning `next?.handle(request)` changes the handler's return value (`undefined` → the next handler's result); a non-terminal call needs "capture, continue, return at the end". Fixtures include `try`/`finally`. |
+| `catch-log-only`, `catch-discards-error` | guided | Error-policy change; the recipe states the caller contract and the check. |
+| `sequential-independent-awaits` | guided, proposed only with evidence of independent effects | The detector only checks that a later statement does not read an earlier load result; it accepts any `.load` and ignores mutations. Fixtures: mutation between loads, shared receiver, rejection order. |
+| `paged-read-loop`, `unchecked-write-result`, `rights-read-not-batched` | guided | |
+| `designer-readonly-binding` | report-only (with guidance text) | Fix depends on what the designer should own; no safe default. |
+| `function-too-long`, `handler-too-many-nested-functions`, `page-without-module` | structural | Move logic into `<PageSchema>Module` (create or extend, `SCHEMA_DEPS` / `SCHEMA_ARGS`). |
+| `duplicate-function-*`, `duplicate-handler-across-pages`, `shared-value-in-two-modules`, `wrapped-call-inlined` | structural | Extract the shared implementation; **never merge handlers** — each feature keeps its handler, order, conditions and `next` path. |
+| `numeric-comparison-type`, `widget-filter-pinned-record`, `generated-id-not-unique`, `request-without-sender`, `unused-resource-string`, `unused-module-export`, any uncatalogued rule | report-only | |
+
+### Steps
+
+| Step | Work |
+|---|---|
+| 3.1 | `references/recipes.md` + `recipes.mjs`: tier, preconditions, target shape (page-code-architecture rules 1–6, clio-knowledge `page-schema` guides via `get-guidance`), verification predicate, required targeted check. |
+| 3.2 | Mechanical transforms as edits at finding `spans` on the editable body (formatting kept), idempotent; precondition failure → no edit, tier downgraded with the reason. |
+| 3.3 | Staleness: after any applied proposal the artifact is re-analysed; proposals whose `sourceHash`, spans or diff hash changed become `stale`, are recomputed and need approval again. Spans of proposals in one repair group must not overlap. |
+| 3.4 | `proposals.md`: `P1..Pn` ranked by severity × reach; tier, artifacts, concrete diff (mechanical and guided) or brief + later materialized diff (structural), risk note, required checks, status (`proposed` / `approved` / `applied` / `skipped` / `failed` / `stale`). |
+| 3.5 | Per-recipe positive and negative behavioural fixtures, including `await next?.handle(request); await post(request);`, terminal `next` with `try`/`finally`, mutation / shared receiver / rejection order for loads. |
+
+## 4. PR-D — the skill: analyse, propose, apply mechanical page edits
+
+Goal: `skills/freedom-page-optimizer/` (working name). ~6–7 days.
+
+### 4.1 Layout and run folder
+
+`SKILL.md` (router), `agents/openai.yaml`, `references/{analyse,propose,apply,change-sets,layers-and-packages,runtime-checks,report}.md`.
+Run folder `.freedom-page-optimizer/<Schema>/<timestamp>/`: `original/` (each artifact as read: editable body,
+target identity, checksum, package), `findings.json`, `proposals.md`, `changesets/`, `worklog.md`, `report.md`.
+Never reuse `.clio-pages/` (`get-page` overwrites it).
+
+### 4.2 Ownership and writable target — per artifact
+
+For the page layers (`get-page-hierarchy`) and every module node of `dependencyGraph`: package, editable by the
+developer or not, package dependencies, known consumers in the inspected scope. Modules are never written in PR-D.
+
+PR-D writes a page only when **all** hold; otherwise its proposals stay analysis-only with the reason:
+- the target is the **existing, unlocked editable layer** that `get-page` resolved, and its schema UId and package
+  match the run-folder snapshot (`get-page` cannot read a chosen layer, and returns a generated empty body when the
+  resolved package has none — so redirected writes and new replacing schemas are deferred to a guarded read/create
+  workflow);
+- the developer declared the target **exclusive** for this run (a test app on the test stand) — required while clio
+  saves without a server-side conditional check (0.7);
+- the server checksum is **non-blank** and the write result reports the conflict check as applied
+  (`conflictCheck: not-applied` → stop);
+- the page has no baseline Error findings (4.3);
+- no approved span lies in a section clio re-serializes on save (`viewConfigDiff` when the page has chart widgets —
+  the chart key-order preprocessor rewrites it) unless a dry-run shows the persisted body equals the expected body
+  outside the approved spans.
+
+### 4.3 Analyse
+
+PR-B CLI in live mode; `validate-page` on the UNCHANGED editable body records **baseline** Error findings. A page
+with baseline Error findings is **analysis only in PR-D**: no mechanical recipe repairs clio's structural Errors,
+and a repair group needs its own approval and recovery design (§11). UX lens through `creatio-ui-guidelines` (loaded by skill name) as a separate,
+report-only section.
+
+### 4.4 Runtime-check safety
+
+- **The exercised path is declared first**: open in edit mode on the designated record → wait until ready (platform
+  data-source loads included) → read buttons, fields, console → close / navigate away. Every request that path can
+  fire is classified, not only the open: `crt.HandleViewModelInitRequest`, `crt.HandleViewModelResumeRequest`
+  (attach), `crt.HandleViewModelAttributeChangeRequest` fired by loads, platform data-source loads, and the
+  pause/destroy requests fired on navigation.
+- **Freedom open-effect classifier** (new; the migration's `writesOnOpen` covers only Classic hooks `init`,
+  `onEntityInitialized`, `onRender`): follows each classified request through the handler chain across layers and
+  into modules; a reached save / insert / update / delete / process start is a **known write**; unresolved paths
+  (unread module, dynamic call, platform-driven load with custom handlers) are **unknown**.
+- Known or unknown effects anywhere on the path → the developer's explicit authorization before any open. Same
+  policy for the baseline, candidate and Designer checks.
+- Forms open only on the **test record the developer designated** (0.4); never a record picked automatically.
+- The comparable **baseline is captured before the write** (4.6 step 0); without it the check is `unverified`.
+- List pages (`page-smoke` cannot open them): runtime `unverified` — a recorded decision, not an omission.
+- `page-smoke` is a smoke signal; every guided or structural proposal lists its targeted manual check.
+
+### 4.5 Propose and approve
+
+`proposals.md` from PR-C. Each proposal approved individually and recorded in `worklog.md` with its diff hash.
+
+### 4.6 Apply — page writes only
+
+Per approved proposal, `changesets/P<n>.json`: target identity (schema UId, package UId), the **pre-proposal**
+editable body and checksum, the expected new body, write mode, and the checkpoint fields below. Preconditions: 4.2.
+
+0. Runtime baseline per 4.4 (or `unverified` recorded).
+1. Re-read the editable body; stop if body or checksum differ from the pre-proposal state.
+2. Build the candidate offline; it must pass clio's default validation with **no Error finding**.
+3. `update-page` in **replace** mode with `target-schema-uid` and the pre-proposal checksum; `dry-run` first, then
+   the write. Never `append` for handler changes (append de-duplicates handlers by request).
+4. **Checkpoint immediately after the write**, before any check: target, expected stored body, the returned
+   checksum. Uncertain outcome (timeout, transport error) → re-read: body equals the expected body → `written`;
+   equals the pre-proposal body → `not written`; anything else → `unknown`, stop the run.
+5. Read-back must equal the expected stored body (byte comparison) and carry the checkpoint checksum. A difference
+   outside the approved spans or another checksum → failure (someone else's edit or re-serialization).
+6. Re-lint (target finding gone, nothing new) and the runtime check per 4.4.
+7. Any failure in steps 5–6 → **rollback of this change set** (4.7). Success → mark the change set confirmed,
+   re-analyse, mark stale proposals.
+
+Stops and asks on conflict, `package-choice-required`, a new Error finding, a runtime regression, a checksum
+mismatch or `conflictCheck: not-applied`.
+
+### 4.7 Rollback
+
+Per change set, in reverse order: write the change set's **pre-proposal** body with the **checkpoint checksum** as
+the pin, only if the current body still equals the checkpoint's expected stored body; otherwise stop (edited
+since). Rollback runs the same checkpoint and read-back steps as 4.6 (steps 3–5). Earlier confirmed change sets
+are kept. Because PR-D refuses pages with baseline Error findings, every pre-proposal body it restores already
+passed clio validation.
+
+### 4.8 Report
+
+Found / applied / skipped (reason) / stale / remaining; baseline vs final Error findings; runtime checks
+`verified` / `unverified`; manual checks left to the developer.
+
+### 4.9 Exit criteria of PR-D (before any stand write ships)
+
+- Fake clio adapter tests: single-artifact write, checksum conflict, blank server checksum / `conflictCheck:
+  not-applied`, uncertain outcome in each of the three classes, read-back that differs outside the spans, failed
+  re-lint → rollback of the current change set with earlier ones kept, rollback after an intervening edit, refusal
+  of a baseline-Error page and of a non-exclusive target.
+- Unchanged-section assertions: an applied proposal changes only its spans.
+- On the stand: all mechanical proposals on 3 benchmark pages, one of them with chart widgets; Designer round-trip (open in the designer, save
+  without changes, re-read: body unchanged); runtime checks per 4.4.
+
+## 5. PR-D (cont.) — repository integration
+
+| Step | Work |
+|---|---|
+| 5.1 | Frontmatter: `name` = folder, `description` ≤ 1024 bytes, strict YAML (`tests/test_frontmatter_yaml.py`). Routing: `creatio-ui-guidelines` triggers on any creation, editing or review of a Freedom page; the optimizer owns code analysis/refactoring of an existing page and loads the guidelines as an overlay. Load-bearing substrings in `LOAD_BEARING_DESCRIPTION_SUBSTRINGS` (`tests/test_release_structure.py`); representative routing prompts as a documented check. |
+| 5.2 | Telemetry under the existing `app-maintenance` value: register the skill in `SKILL_WORKFLOWS` (`tests/test_product_telemetry_contract.py`); take stage names only from clio (`get-guidance name=product-telemetry`, `get-tool-contract`) — clio has no `rollback` stage, so a rollback is reported inside the apply stage's outcome; add the optimizer's checkpoint mapping (analyse-only completion, proposal, approval, apply) to `context/product-telemetry.md`. |
+| 5.3 | README skills table, release notes, `agents/openai.yaml`; installed-artifact check for the skill. |
+| 5.4 | pytest structure tests for the skill (references exist, links resolve, no ticket keys in shipped text). |
+
+## 6. PR-E1 — guided page apply
+
+Page-only; no clio prerequisite beyond those of PR-D. ~4–5 days.
+
+| Step | Work |
+|---|---|
+| 6.1 | Guided proposals: agent-written diff on the page, materialized and reviewed before approval (the approval covers that diff hash); same preconditions (4.2) and write protocol (4.6–4.7) as PR-D. |
+| 6.2 | Each guided recipe carries its targeted manual check (save path, error path) in the report; the proposal is `applied, check pending` until the developer confirms it. |
+| 6.3 | Exit criteria: fake-adapter tests for a guided write and its failure path (re-lint failure, regression → rollback); one guided proposal per recipe family on the stand with its manual check. |
+
+## 6b. PR-E2 — structural apply
+
+Gated on clio prerequisites 0.3 and 0.8; until then structural proposals stay proposal-only. ~5–6 days.
+
+| Step | Work |
+|---|---|
+| 6b.1 | Multi-artifact change sets: module create/extend with the guarded module write (0.3), `SCHEMA_DEPS` / `SCHEMA_ARGS` edits, package dependency checks, write order (module before the page that imports it), a checkpoint per artifact as in 4.6. |
+| 6b.2 | Compensation for every partial failure and uncertain outcome using only guarded operations (0.8): created schemas, dependency edges, resource registrations. When compensation cannot be proved safe, the run stops in a recorded state and the report lists what is left for manual cleanup. |
+| 6b.3 | Structural verification: concrete diffs reviewed before approval; handler inventory per request — order, conditions and `next` paths — unchanged; advisory reachability (1.6) shows the same requests reached. |
+| 6b.4 | Exit criteria: fake-adapter multi-artifact tests (partial write, conflict mid-change-set, compensation, rollback after an intervening edit) and 2 structural proposals on the stand with their manual checks. |
+
+## 7. Docs and release
+
+Release notes for PR-A and the skill; `docs/` decision record for the shared engine location (1.0).
+
+## 8. Validation (after PR-D and PR-E1; PR-E2 cases when it ships)
+
+| Check | How | Pass |
+|---|---|---|
+| Precision | CLI on the benchmark set; triage 50 `high`/`medium` findings by hand | ≥ 80% judged worth fixing |
+| Corpus robustness | Corpus smoke over PackageStore | 0 crashes, 0 silently skipped sections |
+| Parity with clio | Differential fixtures on the pinned clio version | Same findings for shared rules, or each difference documented |
+| Recipe correctness | Per-recipe fixtures (3.5) | All green; negative cases make no edit |
+| Apply safety | PR-D, PR-E1 (and PR-E2) exit criteria re-run on the full benchmark | Every write re-lints clean; rollbacks restore byte-identical bodies |
+| Migration unaffected | Migration goldens + one migration dry run | Identical output |
+
+Benchmark set: pages built by the migration on MbMigrationBench (#293), the MbContract recorded bundles, 3–5
+PackageStore pages with handler code, one hand-written page on the test stand that exercises each recipe's
+precondition and negative case.
+
+## 9. Order and effort
+
+1. Decisions 0.6 and 1.0; PR-A shared engine — 4–5 d
+2. Contracts (§0, 2.0); then PR-B (4–5 d) and PR-C (4–5 d) in parallel
+3. PR-D skill + mechanical page apply on exclusive targets + its safety tests + repository integration — 6–7 d
+4. PR-E1 guided page apply — 4–5 d
+5. Validation (§8) for PR-D/E1 and report on ENG-108326 — 3–4 d
+6. clio prerequisites, separate clio PRs, can run in parallel from step 2: 0.7 conditional save (2–3 d), 0.3
+   guarded module write (2–3 d), 0.8 guarded delete and resource removal (3–4 d)
+7. PR-E2 structural apply after 0.3 and 0.8 — 5–6 d; its validation cases — 1–2 d
+
+Rough total: toolkit up to E1 with validation ~31–38 developer days; clio prerequisites 7–10; PR-E2 6–8.
+Non-exclusive targets need 0.7; structural apply needs 0.3 + 0.8.
+
+## 10. Risks
+
+| Risk | Mitigation |
+|---|---|
+| A "mechanical" edit changes behaviour | Mechanical set limited to comment cleanup and proven constant substitution; everything that can change a return value, control flow or error policy is guided with a reviewed diff. |
+| Partial or uncertain writes | Checkpoint right after the write, byte-exact read-back, outcome classification, per-change-set rollback with the checkpoint pin (4.6–4.7); multi-artifact only in PR-E2 with guarded compensation. |
+| Concurrent edits slip past clio's non-atomic checksum check | Exclusive test targets only, non-blank checksum required, until clio 0.7. |
+| Save pipeline re-serializes sections | Byte-exact read-back; chart-bearing `viewConfigDiff` excluded unless a dry-run proves the persisted body. |
+| Module writes or schema deletes without guards | No module writes until 0.3; no schema/resource creation until 0.8. |
+| Opening a page consumes data | Freedom open-effect classifier, unknown = authorization, designated test record (4.4). |
+| Rules drift between toolkit and clio | Decision 0.6 first, differential fixtures pinned to a clio version. |
+| Noise erodes trust | Developer profile, "inspected scope" wording, precision gate. |
+| Moving engine code breaks the migration skill | Location B by default, re-exports, complete consumer list (1.7), byte-identical outputs, consumer harness. |
+
+## 11. Open decisions
+
+- Repair groups for pages already blocked by clio: combined approval hash, one checkpointed write, a tested recovery
+  path (clio `validate=false` skips some content Errors but keeps structural checks) — designed after PR-D, or such
+  pages stay analysis-only.
+- Page-local rule ownership: toolkit vs clio (0.6).
+- Shared code location A vs B (1.0) — recommendation B.
+- Skill name (working: `freedom-page-optimizer`).
+- `handler-without-next` on custom requests handled by one page: keep the architecture rule (default) or relax it
+  for the developer profile.
+- Whether UX findings from `creatio-ui-guidelines` stay report-only in this skill.
