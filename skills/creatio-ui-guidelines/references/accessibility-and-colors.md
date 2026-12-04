@@ -124,18 +124,18 @@ Every value of a coloured lookup gets a colour, the neutral ones included: a val
 
 For tabs, configure colors in the Appearance block of the Tabs layout element. Styles include “Fully colored,” “Partially colored,” and “Plain white.” Validate all selected/unselected title colors and tab panel colors.
 
-Recommended tab/title colors include:
+Recommended tab/title colors, by their palette name; the page config stores the value in brackets:
 
-- Blue `#0058EF`
-- Burnt coral `#BE1B5A`
-- Dark turquoise `#08857E`
-- Steel blue `#1566B9`
-- Vivid purple `#9641A9`
-- Cadmium red `#E00022`
-- Forest green `#0B6A32`
-- Violet `#7848EE`
-- Navy blue `#4F43C2`
-- Dark blue `#0D2E4E`
+- Blue (`#0058EF`)
+- Burnt coral (`#BE1B5A`)
+- Dark turquoise (`#08857E`)
+- Steel blue (`#1566B9`)
+- Vivid purple (`#9641A9`)
+- Cadmium red (`#E00022`)
+- Forest green (`#0B6A32`)
+- Violet (`#7848EE`)
+- Navy blue (`#4F43C2`)
+- Dark blue (`#0D2E4E`)
 
 Do not assume black, gray, red, green, white, or light tones are valid in every tab configuration. Validate the exact foreground/background pair.
 
@@ -147,7 +147,7 @@ Do not assume black, gray, red, green, white, or light tones are valid in every 
 ## Progress bars
 
 - Progress bar colors are predefined. Darker colors improve stage readability.
-- Recommended progress bar colors: gray `#757575`, blue `#0058EF`, green `#0B8500`, red `#B61303`.
+- Recommended progress bar colors, by name, with the value the config stores in brackets: Gray (`#757575`), Blue (`#0058EF`), Green (`#0B8500`), Red (`#B61303`).
 - Avoid light progress bar colors because they reduce stage readability.
 
 ## Images, icons, and non-text content
