@@ -155,7 +155,18 @@
       const off = Object.entries(vals).filter(([, v]) => !SCALE.includes(Math.round(v))).map(([k, v]) => `${k} ${v}px`);
       const tag = el.tagName.toLowerCase();
       if (off.length) out.push(`OFF SCALE | ${name} (${tag}) | ${off.join(', ')}`);
-      const card = !blank(g('background-color')) || !/^(0px ?)+$/.test(g('border-radius') || '0px')
+      // Every panel's host paints the theme's base colour with an 8 px radius (10.3.1338), so a panel is an island
+      // wherever that colour differs from what it sits on: the grey side column, not a white tab.
+      const under = node => {
+        for (let p = node.parentElement; p; p = p.parentElement) {
+          const b = getComputedStyle(p).getPropertyValue('background-color');
+          if (!blank(b)) return b;
+        }
+        return '';
+      };
+      const host = panel ? getComputedStyle(el).getPropertyValue('background-color') : '';
+      const card = (panel && !blank(host) && host !== under(el))
+        || !blank(g('background-color')) || !/^(0px ?)+$/.test(g('border-radius') || '0px')
         || ['top', 'right', 'bottom', 'left'].some(side => g(`border-${side}-style`) !== 'none' && g(`border-${side}-width`) !== '0px');
       const ps = a => a.map(v => `${v}px`).join(' ');
       if (card && pad.some((v, i) => v !== RECIPE[i])) out.push(`OFF RECIPE | ${name} (${tag}) | padding ${ps(pad)}, recipe ${ps(RECIPE)} (top right bottom left)`);

@@ -130,7 +130,7 @@ A clipped overflow looks fine in a screenshot. Measure it.
 
 Spacing one step off the grid does not show in a screenshot. Measure it.
 
-1. On the page under review run `__vcSpacing()`. It reads the computed padding and gaps of every named layout container (a tag ending in `-container`) and of every `crt-expansion-panel`, since a collapsible island is the panel itself; on a panel it reads the first inner element, which carries the panel's padding and colour. Components' own inner spacing is left to the platform.
+1. On the page under review run `__vcSpacing()`. It reads the computed padding and gaps of every named layout container (a tag ending in `-container`) and of every `crt-expansion-panel`, since a collapsible island is the panel itself; on a panel it reads the first inner element, which carries the panel's padding and colour, and it counts the panel as a card wherever the panel's own white differs from what it sits on (the grey side column, not a white tab). Components' own inner spacing is left to the platform.
 2. `OFF SCALE` lines name a container with a gap or padding that is not 0, 8, 12, 16, 24 or 32 px. `OFF RECIPE` lines name a card (a container or panel with a background, a border or a radius) whose padding is not the island recipe, 16 px top and bottom and 24 px left and right (*New island / card container — standard settings* in `layout-mechanics.md`); pass another recipe as `__vcSpacing([top, right, bottom, left])` when the stand's convention measures otherwise.
 3. Fix a finding through the container's `gap` and `padding` keywords (*Spacing grid* in `layout-mechanics.md`), never by typing the measured pixels. Run it on every tab and again after every fix.
 

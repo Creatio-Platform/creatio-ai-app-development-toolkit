@@ -51,6 +51,8 @@ const element = (spec, host) => {
   el.closest = () => (spec.name ? el : host);
   flat.push(el);
   const kids = (spec.children || []).map(c => element(c, spec.name ? el : host));
+  for (const k of kids) k.parentElement = el;
+  el.parentElement = null;
   el.firstElementChild = kids[0] || null;
   return el;
 };
@@ -300,22 +302,33 @@ class SpacingTests(unittest.TestCase):
         out = self.spacing(el("crt-flex-container", "Row", props=padding("0px", "0px", "8px", "0px")))
         self.assertIn("0 spacing findings", out["spacing"])
 
+    # Measured on 10.3.1338: every panel's host paints the base colour with an 8 px radius, and the panel's
+    # padding and colour classes sit on its first inner div, 8 px 16 px when the padding is left at the default.
+    HOST = {"background-color": "rgb(255, 255, 255)", "border-radius": "8px"}
+
     def test_a_collapsible_island_on_the_recipe_passes(self):
-        # A crt.ExpansionPanel puts its padding and colour classes on its first inner div.
-        out = self.spacing(el("crt-expansion-panel", "SalesInfoPanel", props={"border-radius": "8px"}, children=[
+        out = self.spacing(el("crt-expansion-panel", "SalesInfoPanel", props=self.HOST, children=[
             el("div", props=padding("16px", "24px", "16px", "24px",
                                     **{"background-color": "rgb(255, 255, 255)", "border-radius": "8px"}))]))
         self.assertIn("0 spacing findings", out["spacing"])
 
     def test_a_collapsible_island_at_the_panel_default_padding_is_off_its_recipe(self):
-        out = self.spacing(el("crt-expansion-panel", "SalesInfoPanel", children=[
-            el("div", props=padding("8px", "0px", "8px", "0px", **{"background-color": "rgb(255, 255, 255)"}))]))
-        self.assertIn("OFF RECIPE | SalesInfoPanel (crt-expansion-panel) | padding 8px 0px 8px 0px, "
+        out = self.spacing(el("crt-expansion-panel", "SalesInfoPanel", props=self.HOST, children=[
+            el("div", props=padding("8px", "16px", "8px", "16px", **{"background-color": "rgb(255, 255, 255)"}))]))
+        self.assertIn("OFF RECIPE | SalesInfoPanel (crt-expansion-panel) | padding 8px 16px 8px 16px, "
                       "recipe 16px 24px 16px 24px", out["spacing"])
 
-    def test_a_transparent_panel_is_not_an_island_despite_its_own_radius(self):
-        out = self.spacing(el("crt-expansion-panel", "TermsGroup", props={"border-radius": "8px"}, children=[
-            el("div", props=padding("8px", "0px", "8px", "0px"))]))
+    def test_a_panel_without_a_colour_on_the_side_column_is_still_an_island(self):
+        # The host's own white shows on the grey side column even when the panel sets no colour.
+        out = self.spacing(el("div", props={"background-color": "color(srgb 1 1 1 / 0.9)"}, children=[
+            el("crt-expansion-panel", "ApprovalPanel", props=self.HOST, children=[
+                el("div", props=padding("8px", "16px", "8px", "16px"))])]))
+        self.assertIn("OFF RECIPE | ApprovalPanel (crt-expansion-panel) | padding 8px 16px 8px 16px", out["spacing"])
+
+    def test_a_panel_on_a_white_tab_is_not_an_island(self):
+        out = self.spacing(el("div", props={"background-color": "rgb(255, 255, 255)"}, children=[
+            el("crt-expansion-panel", "TermsGroup", props=self.HOST, children=[
+                el("div", props=padding("8px", "16px", "8px", "16px"))])]))
         self.assertIn("0 spacing findings", out["spacing"])
 
     def test_components_that_are_not_containers_are_left_to_the_platform(self):
