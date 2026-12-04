@@ -1158,8 +1158,9 @@ const ROW_REF = /\brow\s(\d+)\b/i;
 // Each name is the subject of the lookup — the tool's argument (a page tool's a page or a pattern), a name ending in
 // `Page`, `Section` or `Schema`, or one followed by the word page, schema, section, entity or object — or what the
 // lookup ran with: the tool, a package (`package <Name>`), the parent schema (`parent <Name>`), `Classic` or `Freedom`.
-// The subjects are ONE target: at least one, and every one that is not a pattern is the same name, so a lookup that
-// names no page or schema, or reaches a conclusion about a second identifier (`OrderPage` … for `PrintPage`), is no
+// The subjects are ONE target: at least one, every one that is not a pattern is the same name, at most one pattern,
+// and a pattern matches the concrete name beside it — so a lookup that names no page or schema, or reaches a
+// conclusion about a second identifier (`OrderPage` … for `PrintPage`, `OrderPage*` … for `PrintPage`), is no
 // existence claim. A control or any other
 // part of a page (`PrintButton`) is a feature, backticked or not. The sentences after the claim are read as notes of
 // their own.
@@ -1191,12 +1192,23 @@ function lookupRole(name, before, after) {
   const tool = AFTER_TOOL.exec(before)?.[1];
   return tool && (!tool.includes("page") || name.includes("*")) ? SUBJECT : null;
 }
+// A lookup pattern (`Order*`, `*Order*`) as a whole-name matcher; Creatio schema names compare case-insensitively.
+const REGEX_SPECIAL = /[.+?^${}()|[\]\\-]/g;
+const ESCAPED_MATCH = String.raw`\$&`;
+function patternMatcher(pattern) {
+  const body = pattern.split("*").map((part) => part.replaceAll(REGEX_SPECIAL, ESCAPED_MATCH)).join(".*");
+  return new RegExp(`^${body}$`, "i");
+}
 function namesOnlyTargets(claim) {
   const named = [...claim.matchAll(CLAIM_NAME)].map((m) => ({ name: m[1] ?? m[2],
     role: lookupRole(m[1] ?? m[2], claim.slice(0, m.index), claim.slice(m.index + m[0].length)) }));
-  const subjects = named.filter((n) => n.role === SUBJECT);
-  const targets = new Set(subjects.map((n) => n.name).filter((name) => !name.includes("*")));
-  return subjects.length > 0 && targets.size <= 1 && named.every((n) => n.role);
+  if (!named.every((n) => n.role)) return false;
+  const subjects = named.filter((n) => n.role === SUBJECT).map((n) => n.name);
+  const patterns = new Set(subjects.filter((name) => name.includes("*")));
+  const targets = new Set(subjects.filter((name) => !name.includes("*")));
+  const [pattern] = patterns, [target] = targets;
+  return subjects.length > 0 && targets.size <= 1 && patterns.size <= 1
+    && !(pattern && target && !patternMatcher(pattern).test(target));
 }
 // The text of the entry left after its existence claim, or null when the entry is no existence check.
 function afterExistenceClaim(entry) {
