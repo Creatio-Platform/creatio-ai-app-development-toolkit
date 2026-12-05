@@ -101,7 +101,7 @@ Many defects show only on the render (an under-filled column, a heading that doe
 - [ ] Date-only business fields have no time picker. **F-06** `[tool]` (*Special field controls* in `block-fields.md`)
 - [ ] Read-only fields have a tooltip saying why and how they are filled. **F-07** `[tool]` (*Field guidance* in `block-fields.md`)
 - [ ] Inputs in one group share one `labelPosition`, explicit where possible, without restyling components to force it. **F-08** `[tool]` (*Label position* in `page-dialogs-and-mini.md`)
-- [ ] Required fields are marked and on the first screen (header, top island, profile column, first tab), visible without scrolling at a window about 1470 px wide, or the plan says why not. **F-09** `[render]` (*Required fields* in `block-fields.md`)
+- [ ] Required fields are marked and on the first screen (header, top island, profile column, first tab), visible without scrolling at the check window (about 1470 × 830 px), or the plan says why not. **F-09** `[render]` (*Required fields* in `block-fields.md`)
 - [ ] Only fields the record cannot be created without are required. **F-10** `[judgement]` (*Required fields* in `block-fields.md`)
 - [ ] Checkboxes and logical fields follow the fields they relate to. **F-11** `[tool]` (*Field layout and order* in `block-fields.md`)
 - [ ] Each field's guidance uses one fitting channel: placeholder for format, tooltip on demand, description line for must-see. **F-12** `[tool]` (*Field guidance* in `block-fields.md`)

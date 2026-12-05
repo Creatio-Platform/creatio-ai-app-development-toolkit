@@ -16,7 +16,7 @@ Use this reference for one field or field-like control: layout and order, requir
 ### Required fields
 
 - **Require the real minimum only (default).** A field is required only when the record cannot be created or is meaningless without it. Extra required fields block quick creation and invite junk; guide recommended fields with defaults, placeholders or business rules instead.
-- **Required fields are on the first screen (default):** the header or top island, the left profile column or the first tab, in logical order, with the platform's required mark. The first screen is what a window about 1470 px wide shows before any scroll: a field below it, such as one in a second island under the profile, is not on the first screen even in the left column or on the first tab. On a later tab the user meets the field only when saving fails; when one must live there, name the reason in the plan. Fields edited on most visits go early too.
+- **Required fields are on the first screen (default):** the header or top island, the left profile column or the first tab, in logical order, with the platform's required mark. The first screen is what the check window, about 1470 × 830 px, shows before any scroll (*The minimum check* in `visual-check.md`): a field below it, such as one in a second island under the profile, is not on the first screen even in the left column or on the first tab. On a later tab the user meets the field only when saving fails; when one must live there, name the reason in the plan. Fields edited on most visits go early too.
 
 ### Lookups and status chips
 

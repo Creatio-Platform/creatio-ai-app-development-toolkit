@@ -212,6 +212,7 @@
     else if (offWidth(ow)) warn.push(`overflow measured at window.innerWidth ${ow}, not about 1470: resize the window (not the zoom) and run it again`);
     if (!fill) warn.push('list fill not measured: run __vcListFill() at a window about 1470 px wide');
     else if (offWidth(fw)) warn.push(`list fill measured at window.innerWidth ${fw}, not about 1470: resize the window (not the zoom) and run it again`);
+    if (innerHeight < 780 || innerHeight > 880) warn.push(`window.innerHeight ${innerHeight}, not about 830: the first-screen rules are measured at this height; resize the window (not the zoom) and run it again`);
     if (!spacing) warn.push('spacing not measured: run __vcSpacing()');
     const where = l => l.split(' | ')[1];
     const cut = (cuts || []).filter(l => l.startsWith('text cut'));

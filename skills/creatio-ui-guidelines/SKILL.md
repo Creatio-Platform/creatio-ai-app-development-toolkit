@@ -76,7 +76,7 @@ Words this skill uses in its own sense; clio and the component docs name everyth
 - **Content group, page group**: the two button groups of the record page header, actions on the record's content and actions on the page itself (*The record page header* in `./references/block-actions.md`).
 - **Data tab**: a tab of records or fields, as opposed to an Analytics tab of charts.
 - **Subtract check**: take a block away in your head; if the user loses nothing, it goes (*Design principles* in `./references/design-judgement.md`).
-- **Check width**: a browser window about 1470 px wide, where every rendered rule is measured (*The minimum check* in `./references/visual-check.md`).
+- **Check window**: a browser window about 1470 × 830 px (`window.innerWidth` 1440–1600, `window.innerHeight` 780–880), where every rendered rule is measured; the *first screen* is what it shows before any scroll (*The minimum check* in `./references/visual-check.md`).
 
 ## Core rules
 
@@ -97,7 +97,7 @@ Each line is the rule and its check; the full rule, its reasons and exceptions a
 - **Analytics is supporting information.** Side-column tiles are small, in an island under the profile, or above it when their figures are the page's answer; on a record page the tiles of one metric row are one size with one-line titles; a chart standing on a data tab is at most 6 rows, so the list it sums up starts on the first screen of the tab. Several measures of one record are one series with no legend; a chart that needs its legend goes into its own expansion panel; an Analytics tab only from four charts. *Charts and metric tiles* in `./references/block-widgets.md`.
 - **Every action has one place, by what it belongs to:** header buttons for the key actions of the record's current state, within the header's two groups and limits, the *Actions* menu for other actions on the record, next to the block it acts on (its header or under its fields), or on its related list; an action that changes one field is that field; trimming the header moves actions, it never removes them. *Where an action goes*, *The record page header* and *Actions in a panel header* in `./references/block-actions.md`.
 - **Accessibility basics on every page.** Text contrast ≥ 4.5:1 (large text ≥ 3:1), every component has a real accessible name, colour is never the only signal. *Creatio accessibility baseline* in `./references/accessibility-and-colors.md`.
-- **Check the rendered page before calling it done.** Run the minimum check in `./references/visual-check.md` in a browser window resized to about 1470 px wide, the check width, on every tab against a native page on the same template and start your answer with its filled report block; then answer *Self-critique before delivering* in `./references/review-checklists.md` in writing; fix what is weak and check again. Seeing that the page opens with data is not this check.
+- **Check the rendered page before calling it done.** Run the minimum check in `./references/visual-check.md` in a browser window resized to about 1470 × 830 px, the check window, on every tab against a native page on the same template and start your answer with its filled report block; then answer *Self-critique before delivering* in `./references/review-checklists.md` in writing; fix what is weak and check again. Seeing that the page opens with data is not this check.
 
 ## Page creation workflow
 

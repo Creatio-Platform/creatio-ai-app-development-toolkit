@@ -70,13 +70,14 @@ const root = { querySelectorAll: sel => (sel === 'crt-data-grid' ? grids
   : sel === '[element-name]' ? flat.filter(e => e.getAttribute('element-name')) : flat) };
 global.window = global;
 global.innerWidth = 1470;
-global.innerHeight = 900;
+global.innerHeight = 830;
 global.document = { querySelectorAll: () => [root] };
 global.getComputedStyle = el => el._cs || { visibility: 'visible', getPropertyValue: () => '' };
 const out = { installed: (0, eval)(fs.readFileSync(scriptPath, 'utf8')) };
 out.helpers = Object.keys(global).filter(k => k.startsWith('__vc'));
 for (const step of steps) {
   if (step.innerWidth) global.innerWidth = step.innerWidth;
+  if (step.innerHeight) global.innerHeight = step.innerHeight;
   if (step.dom) {
     flat.length = 0;
     for (const spec of step.dom.elements || []) element(spec, null);
@@ -227,6 +228,14 @@ class ReportTests(unittest.TestCase):
                 lists = f"WARNING: list fill measured at window.innerWidth {width}, not about 1470"
                 for warning in (overflow, lists):
                     (self.assertIn if off else self.assertNotIn)(warning, report)
+
+    def test_only_a_window_from_780_to_880_high_is_the_check_height(self):
+        for height, off in ((720, True), (779, True), (780, False), (830, False),
+                            (880, False), (881, True), (1080, True)):
+            with self.subTest(height=height):
+                report = run({"innerHeight": height}, REPORT)["report"]
+                warning = f"WARNING: window.innerHeight {height}, not about 830"
+                (self.assertIn if off else self.assertNotIn)(warning, report)
 
     def test_missing_measurements_are_warned(self):
         report = run(REPORT)["report"]
