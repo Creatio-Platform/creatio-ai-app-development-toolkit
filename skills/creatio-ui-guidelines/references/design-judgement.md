@@ -280,7 +280,7 @@ Before changing anything, check the request against what is written. "Written" m
 1. **What it contradicts** — the rule quoted verbatim, with its location: file and section, page schema and element, or the user's earlier ruling in their own words.
 2. **Why the rule exists** — the reasoning in the rule, the native page it was observed on, the earlier ruling. If it gives no reason, say so; an unsourced rule is weaker, and the user should know which kind they are overruling.
 3. **The options**, stated plainly and left open:
-   - **Change the rule.** For a convention of this app, the change applies everywhere it holds — list the pages and elements it touches (`get-page`) before agreeing. For a rule of this skill, note the change in the handoff for the skill's owners and follow the user's ruling on this page.
+   - **Change the rule.** For a convention of this app, the change applies everywhere it holds — list the pages and elements it touches (`get-page`) before agreeing. For a rule of this skill, follow the user's ruling on this page.
    - **One-off exception.** Apply it on this page only and record it with its reason in the worklog and the handoff or audit, so the next check reads it as a known exception, not a new defect.
    - **Withdraw.** Drop it; if it was a considered call, note it so the idea is not argued again from zero.
 

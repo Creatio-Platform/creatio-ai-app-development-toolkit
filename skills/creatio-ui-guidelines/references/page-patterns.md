@@ -164,7 +164,7 @@ Use this reference once the kind of page is known, to build or judge it as that 
 ## AI agents and approvals
 
 - **Answers:** what did the agent do, on what basis, and do I accept it.
-- **Structure in Creatio:** the assistant lives in the shell's AI panel and agent inbox — never a hand-built chat on a page. On a record page approvals are the "Approval list" composite plus its module above the profile island; build every part the `get-component-info composite='Approval list'` recipe names. An AI configuration page is a settings page with live consequences (*Settings and administration*).
+- **Structure in Creatio:** the assistant lives in the shell's AI panel and agent inbox — never a hand-built chat on a page. On a record page approvals are the "Approval list" composite plus the `crt.Approval` widget above the profile island; build every part the `get-component-info composite='Approval list'` recipe names. An AI configuration page is a settings page with live consequences (*Settings and administration*).
 - **Layout of a decision on agent output:** what the agent did in plain language, what it produced, what it based that on, then approve · edit · reject, with edit as a first-class path because most approvals are "yes, but". Wording, confidence and the safe default: *AI output, confidence and approval* in `ux-writing.md`.
 - **Group failures into patterns before showing them** — a list of patterns is a worklist, a list of incidents a log — and keep distinct causes distinct, since each has its own fix.
 

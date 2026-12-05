@@ -64,7 +64,7 @@ Many defects show only on the render (an under-filled column, a heading that doe
 - [ ] Every insert's `index` counts the parent's existing children, the template's included (its node in `get-page`); grid order follows row, then column. **L-18** `[tool]` (*Layout coordinates and container nesting (avoiding gaps)* in `layout-mechanics.md`)
 - [ ] Expansion panels are full width and stacked vertically, never side by side or with a partial `colSpan`. **L-19** `[tool]` (*Containers for grouping inputs* in `layout-mechanics.md`)
 - [ ] Read-only details take all three steps: no add button, no inline editing, `rowToolbarItems` holds only Open (localized caption, `edit-row-action`, `crt.UpdateRecordRequest`), never `[]` or `features.rows.toolbar: false`. **L-20** `[tool]` (*Read-only detail* in `block-lists.md`)
-- [ ] Side-column metrics are small tiles (S or XS), two per row; a tile goes across the island only when the short format and XS still cut its value. **L-21** `[render]` (*Charts and metric tiles* in `block-widgets.md`)
+- [ ] Side-column metrics are tiles with value text size S or XS (`text.fontSizeMode`), two per row; a tile goes across the island only when the short format and XS still cut its value. **L-21** `[render]` (*Charts and metric tiles* in `block-widgets.md`)
 - [ ] The side-column metrics block takes at most a third of the first screen. **L-39** `[render]` (*Charts and metric tiles* in `block-widgets.md`)
 - [ ] A chart standing on a data tab sits above the data it sums up and is at most 6 rows high, so that data starts on the first screen. **L-22** `[render]` (*Charts and metric tiles* in `block-widgets.md`)
 - [ ] Several measures of one record are one series with no legend. **L-35** `[tool]` (*Charts and metric tiles* in `block-widgets.md`)
@@ -76,7 +76,7 @@ Many defects show only on the render (an under-filled column, a heading that doe
 - [ ] At a window about 1470 px wide, every list shows its demo data whole (no cut value, header or title) and its columns fill its width (`__vcListFill`); a horizontal scroll only as the last resort, columns squeezed until values cut fail. **L-26** `[render]` (*List columns* in `block-lists.md`)
 - [ ] Every list shows the record's name and its status without a horizontal scroll; a list that scrolls has its hidden columns named in the report. **L-43** `[render]` (*List columns* in `block-lists.md`)
 - [ ] On a list page, custom filters sit before `SearchFilter` in `LeftFilterContainerInner`, actions in `ActionButtonsContainer`, analytics in the Dashboard component. **L-27** `[tool]` (*Filters and search* in `page-list.md`)
-- [ ] **Style parity:** added components' props (colour, padding, radius, gap, `toggleType`, `labelPosition`, chart style) match the stand's existing pages, else a shipped same-template page. **L-28** `[tool]` (*Match existing styles* in `layout-mechanics.md`)
+- [ ] **Style parity:** added components' props (colour, padding, radius, gap, `toggleType`, `labelPosition`, chart style) match the stand's existing pages, else the style values this skill names. **L-28** `[tool]` (*Match existing styles* in `layout-mechanics.md`)
 - [ ] Spacing fits the content: inputs have column but no row spacing, widgets proportional spacing, never zero. **L-29** `[render]` (*New island / card container — standard settings* in `layout-mechanics.md`)
 - [ ] Reference context (customer summary, connected accounts) opens in a closable contextual side panel, not inline or in a modal. **L-30** `[judgement]` (*Contextual side panel* in `page-record.md`)
 - [ ] A long-form content page uses a full-width reading column with a meta row, not the field grid. **L-31** `[render]` (*Article page* in `page-record.md`)
@@ -229,7 +229,7 @@ Answer these fourteen questions **in writing** before anyone else sees the page,
 10. **Are the labels and messages specific?** Any *Manage*, *Process*, *OK*, *An error occurred*? Any button caption of three words or more?
 11. **Does it hold at real data volume**: thousands of rows, long names, empty optional fields?
 12. **Does it look deliberate rather than assembled?** Could you explain why each block has its size and place?
-13. **Is every pre-built composite the brief calls for on the page?** An approval step in the brief means the *Approval list* composite with its module (*Choosing the component* in `layout-mechanics.md`), not a hand-built island of approver fields. When a composite cannot be placed, say so and why in the report.
+13. **Is every pre-built composite the brief calls for on the page?** An approval step in the brief means the *Approval list* composite with the `crt.Approval` widget above the profile island (*Choosing the component* in `layout-mechanics.md`), not a hand-built island of approver fields. When a composite cannot be placed, say so and why in the report.
 14. **Would a domain expert find this page complete for daily work, or only for the fields the brief named?** What the work needs and the brief left out is on the page, or proposed in the plan when you may not add it (*Fill the page as a domain expert* in `design-judgement.md`).
 
 **If two or more answers are weak, revise before delivering.** A weakness you keep is a decision: name it under *Kept weaknesses* in *Report a delivered design*, with its reason.
@@ -269,7 +269,7 @@ A checklist run that lives only in the chat did not happen. **Every full audit o
 - **Evidence is a path or an output, not a claim.** "Styles match" is not evidence; the census line is. Paste real output, never a paraphrase.
 - **A stub or a partial result is `fail`**, with the remainder named.
 - **The result is `pass` only when no item fails and a person confirmed every `human` item in the same session.**
-- **The header names the toolkit version**; IDs are stable, so verdicts compare by ID across versions.
+- **The header names the toolkit version** (`version` in the toolkit's `.claude-plugin/plugin.json`, or `unknown`); IDs are stable, so verdicts compare by ID across versions.
 - **Open** lists one line per failure, naming what closes it.
 - **Finding and fixing are separate passes.** Write the verdict file before editing anything; name a trivial fix and apply it in the next pass, because a reviewer who is also repairing stops reading.
 

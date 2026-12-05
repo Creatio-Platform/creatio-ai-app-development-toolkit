@@ -18,7 +18,7 @@ Use this reference for mini pages, modals and add or edit forms. Where a rule's 
 
 - **Inputs in one group share one label position, and no component is restyled to get it (default).** Prefer a concrete value (`"above"` or `"left"`). Never change a component's `appearance` (`crt.Input` `legacy` to `outline`) to make a position render: the base look wins. If an explicit position needs that, keep the default appearance; `"auto"` is acceptable on a record page when it renders consistently.
 - **Every field on a mini page or a modal sets `labelPosition` explicitly (pass/fail).** The default `auto` switches between `left` and `above` by container width, so a field without the property can render its label beside the input. One position across the dialog. Shipped mini pages write `above` on each field with the default appearance; do not switch to `outline` to make it render.
-- **On an S or M page the position is `above` (pass/fail).** A `left` label column squeezes the input at that width; a stand whose M pages put labels on the left does not override this (*Match existing styles* in `layout-mechanics.md`).
+- **On an S or M page the position is `above` (pass/fail).** The size is the page's modal size as clio reads it (`get-guidance name=page-modal-size`); a page with no size set opens as S. A `left` label column squeezes the input at that width; a stand whose M pages put labels on the left does not override this (*Match existing styles* in `layout-mechanics.md`).
 - **On an L or XL page the position is your choice (heuristic):** `left`, `above` or another position that reads cleanly at that width, the stand's own included.
 
 ## Dialogs and modals

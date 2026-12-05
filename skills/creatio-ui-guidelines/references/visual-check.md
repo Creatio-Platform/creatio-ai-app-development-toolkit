@@ -194,7 +194,7 @@ The builder cannot judge its own page: it knows what it meant. A fresh-context s
 
 > Adapted from "The Design Loop: Free Guide", itself an adaptation of the Gauntlet Loop by Matt Shumer. The four phases, the three critics, the binary verdicts and the failure modes are the guide's; the binding to Creatio pages is this skill's.
 
-The checklist asks *is this right?* The loop asks *is this better than a named reference?* It runs on **one block that carries the page** — the side profile island, the page header and stage area, the key widget of a dashboard — and only when a named reference exists: a native Creatio page measured in the browser, or the design team's mock of the same product. Without one, the minimum check is what the page needs.
+The checklist asks *is this right?* The loop asks *is this better than a named reference?* It runs on **one block that carries the page** — the side profile island, the page header and stage area, the key widget of a dashboard — and only when a named reference exists: a native Creatio page measured in the browser. Without one, the minimum check is what the page needs.
 
 1. **Name the bar.** A specific page or frame that can be opened, not "modern" or "clean"; with a vague bar the critic invents a comparison and approves round one.
 2. **Preflight.** Confirm the bar opens, the page under review renders, and the components resolve with `get-component-info`. If any is missing, say which critic goes blind and do not run it.
