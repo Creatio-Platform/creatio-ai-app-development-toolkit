@@ -229,7 +229,7 @@
       `       list fill (innerWidth ${fw ?? '<not measured>'}) ${fill ? (gaps.length ? gaps.join('; ') : 'all fill') : '<not measured>'}; panel toolbar buttons ${look};`,
       `       spacing ${spacing ? (spacing.length ? spacing.map(l => l.split(' | ').slice(0, 2).join(' ')).join('; ') : 'on the scale, islands on the recipe') : '<not measured>'};`,
       `       holes ${look}; rule-driven states looked at ${look}; wrapped labels/values ${look};`,
-      `       chips ${look}; panel toggles ${look};`,
+      `       chips ${look}; panel chevrons ${look};`,
       `       metric row ${look};`,
       `       chart heights ${look}; legends ${look}; components among fields aligned ${look};`,
       `       first-screen: ${look}`,

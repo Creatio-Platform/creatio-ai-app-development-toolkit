@@ -42,7 +42,7 @@ Use this reference for buttons, menus and actions: placement, how many in the he
 
 ### Actions in a panel header
 
-A panel header is the title row of an island, a field group or a related list: its title, the collapse toggle and, on the right, the tools area where buttons go. A button there acts on that panel's content, such as a list's own action or an action on the group's fields; actions on the whole record go to the page header (*The record page header*).
+A panel header is the title row of an island, a field group or a related list: its title, the collapse chevron and, on the right, the tools area where buttons go. A button there acts on that panel's content, such as a list's own action or an action on the group's fields; actions on the whole record go to the page header (*The record page header*).
 
 **In the side column: icon buttons only, and only when they fit (default).** Each icon button has a tooltip; a text button never goes there. The title and the icons stay on one line with nothing cut, so a long title leaves the header with no buttons. An action that does not fit as an icon goes next to the field it concerns, or the panel moves to a tab where there is room. Which side islands collapse: *Balance the page* in `page-record.md`.
 

@@ -9,7 +9,7 @@
 ## Stand conventions
 | Style | Value | Source page |
 |---|---|---|
-| Panel toggle | ... | ... |
+| Panel chevron | ... | ... |
 [Or "none: skill defaults". Styles only; sizes and layout limits follow the skill (*Match existing styles* in ../../references/layout-mechanics.md).]
 
 ## Options considered
@@ -52,7 +52,7 @@
 [What the page needs but the target version cannot show natively. Omit if none.]
 
 ## How it will be checked
-[After the build: the browser window resized to about 1470 px wide, confirmed by `window.innerWidth` (not page zoom); the minimum check on every tab, again with the right panel open, against the reference page (*The minimum check* in ../../references/visual-check.md); the filled report block opens the answer for the built page. Name what the check will look at on this page: cut values, lists that scroll sideways, list fill, holes and rule-driven states, panel toggles, the metric row, chart heights, spacing (`__vcSpacing`).]
+[After the build: the browser window resized to about 1470 px wide, confirmed by `window.innerWidth` (not page zoom); the minimum check on every tab, again with the right panel open, against the reference page (*The minimum check* in ../../references/visual-check.md); the filled report block opens the answer for the built page. Name what the check will look at on this page: cut values, lists that scroll sideways, list fill, holes and rule-driven states, panel chevrons, the metric row, chart heights, spacing (`__vcSpacing`).]
 
 ## Acceptance checklist
 - [ ] <checklist ID>: ...

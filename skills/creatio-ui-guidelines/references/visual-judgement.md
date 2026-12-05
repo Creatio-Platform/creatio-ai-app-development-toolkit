@@ -190,7 +190,7 @@ Observations measured on running Creatio pages (computed styles and geometry, no
 
 - A status or tag chip renders as a pale tint with dark text of the same hue, drawn from the saturated colour stored on the value (*Lookup chip colours* in `accessibility-and-colors.md`); a chip with white text on a solid fill is not native.
 - In a tab strip the active label is ink with an accent underline sitting on the strip's rule; inactive labels are in the link colour.
-- An expansion panel header carries a small toggle, the caption, and its tools as bare ink glyphs, not buttons or a search field.
+- An expansion panel header carries a small chevron, the caption, and its tools as bare ink glyphs, not buttons or a search field.
 - The native tooltip is a dark ground with white text.
 
 **Stage bar and page kinds**

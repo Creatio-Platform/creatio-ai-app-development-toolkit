@@ -171,7 +171,7 @@ Use this reference once the kind of page is known, to build or judge it as that 
 ## Settings and administration
 
 - **Answers:** how does this behave, and what changes if I change it.
-- **Structure in Creatio:** system settings, lookups and permissions are product sections — use them. An app's own settings page is a form page of grouped expansion panels; toggles for modes and checkboxes for attributes (*Button vs menu action vs checkbox* in `block-actions.md`, *Choice controls* in `block-fields.md`); a standing description line under a setting (*Field guidance* in `block-fields.md`).
+- **Structure in Creatio:** system settings, lookups and permissions are product sections — use them. An app's own settings page is a form page of grouped expansion panels; switches for modes and checkboxes for attributes (*Button vs menu action vs checkbox* in `block-actions.md`, *Choice controls* in `block-fields.md`); a standing description line under a setting (*Field guidance* in `block-fields.md`).
 - **Rules:** group by what the person wants to achieve, not by owning service; state each setting's effect next to it; show the effective value, including inherited or overridden; for permissions show what a role can actually do, not only the grant; keep dangerous settings apart and confirm them.
 - **Traps:** a page that transcribes database rows with add/edit/delete instead of supporting the admin's tasks; a consequential switch worded like an ordinary preference.
 
