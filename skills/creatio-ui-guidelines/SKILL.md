@@ -64,6 +64,20 @@ The references are split by what you arrive with:
 
 A page built or reviewed without the matching references is unfinished work, even if it happens to look right.
 
+## Terms
+
+Words this skill uses in its own sense; clio and the component docs name everything else.
+
+- **Island**: a white rounded container on the page background holding one block, such as the profile, a group of fields, metrics or a related profile. *Card* alone means the same surface (*New island / card container — standard settings* in `./references/layout-mechanics.md`); *card options* are a choice control, and a *card view* is a way to show a list.
+- **Profile island**: the template's profile container, `SideAreaProfileContainer` (or `TopAreaProfileContainer` on a template with a top profile).
+- **Side column** (also *left column*): the template's narrow column of islands. **Content area** (also *wide part*): the rest of the page, usually with tabs.
+- **Panel header**: the title row of an island, a field group or a related list, with the title, the chevron and the tools area (*Actions in a panel header* in `./references/block-actions.md`).
+- **Chevron, toggle, switch**: a panel's collapse control; the toggle buttons that open side panels; the on/off field control (*Native appearance* in `./references/layout-mechanics.md`).
+- **Content group, page group**: the two button groups of the record page header, actions on the record's content and actions on the page itself (*The record page header* in `./references/block-actions.md`).
+- **Data tab**: a tab of records or fields, as opposed to an Analytics tab of charts.
+- **Subtract check**: take a block away in your head; if the user loses nothing, it goes (*Design principles* in `./references/design-judgement.md`).
+- **Check width**: a browser window about 1470 px wide, where every rendered rule is measured (*The minimum check* in `./references/visual-check.md`).
+
 ## Core rules
 
 Each line is the rule and its check; the full rule, its reasons and exceptions are in the named section.
@@ -107,4 +121,4 @@ Each line is the rule and its check; the full rule, its reasons and exceptions a
 
 ## Product telemetry — this skill has no workflow of its own
 
-This is an **overlay**: the enclosing flow (app creation, migration, mobile conversion, branding) reports its own stages, and a second session from this skill would double-count, so emit none. The one exception is a **standalone** run: invoked directly, with no other CAADT flow active, a run that changes the environment is a targeted edit — emit the `app-maintenance` stages from `../../context/product-telemetry.md` (`workflow_started`, `plan_skipped`, `work_item_completed`, `workflow_completed` / `workflow_failed`). Telemetry is non-blocking and never gates the review or the edit.
+This is an **overlay**: the enclosing flow (app creation, migration, mobile conversion, branding) reports its own stages, and a second session from this skill would double-count, so emit none. The one exception is a **standalone** run: invoked directly, with no other flow of this toolkit (CAADT, the Creatio AI App Development Toolkit) active, a run that changes the environment is a targeted edit — emit the `app-maintenance` stages from `../../context/product-telemetry.md` (`workflow_started`, `plan_skipped`, `work_item_completed`, `workflow_completed` / `workflow_failed`). Telemetry is non-blocking and never gates the review or the edit.

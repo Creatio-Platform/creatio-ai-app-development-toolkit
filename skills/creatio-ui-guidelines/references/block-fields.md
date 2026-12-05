@@ -43,7 +43,7 @@ Use this reference for one field or field-like control: layout and order, requir
 ### Choice controls
 
 - **A switch (`crt.Switch`) sets a mode that takes effect as configuration (default)** (Use contact's timezone); a checkbox records a plain boolean with the record's data. Do not swap one for the other to restyle.
-- **A consequential either/or choice is selectable cards, not a dropdown (heuristic).** When two or three options change what happens next (send now, schedule, smart-send), show cards with an icon, a short title and a one-line consequence, one selection. An ordinary value pick stays a dropdown.
+- **A consequential either/or choice is card options (`crt.AdvancedRadioGroup`), not a dropdown (heuristic).** When two or three options change what happens next (send now, schedule, smart-send), show card options with an icon, a short title and a one-line consequence, one selection. An ordinary value pick stays a dropdown.
 
 ### Record connections
 

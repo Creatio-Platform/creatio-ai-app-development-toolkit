@@ -108,7 +108,7 @@ Many defects show only on the render (an under-filled column, a heading that doe
 - [ ] Every placeholder is a format or a short sample, never a sentence of instructions. **F-21** `[tool]` (*Field guidance* in `block-fields.md`)
 - [ ] An optional field that usually stays empty on a saved record shows an actionable "Add …" placeholder. **F-13** `[render]` (*Field guidance* in `block-fields.md`)
 - [ ] Switches serve settings and modes; checkboxes serve plain record booleans. **F-14** `[tool]` (*Choice controls* in `block-fields.md`)
-- [ ] A consequential two- or three-way choice uses selectable cards; ordinary value picks stay dropdowns. **F-15** `[judgement]` (*Choice controls* in `block-fields.md`)
+- [ ] A consequential two- or three-way choice uses card options; ordinary value picks stay dropdowns. **F-15** `[judgement]` (*Choice controls* in `block-fields.md`)
 - [ ] A bounded numeric set by feel uses a slider; an exact value keeps a numeric input. **F-16** `[judgement]` (*Special field controls* in `block-fields.md`)
 - [ ] Every amount the page asks a question about has analytics named in the plan, not a repeat of its own value. **F-17** `[judgement]` (*Field-driven companions* in `page-record.md`)
 - [ ] Every deadline acted on within the page's working horizon has a timer beside it, as its rule sets it. **F-18** `[tool]` (*A deadline field gets a timer beside it* in `page-record.md`)
