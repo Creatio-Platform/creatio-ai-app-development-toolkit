@@ -220,7 +220,7 @@ export function previewMappingRows(preview) {
   }
   // `MiniPageViewGenerator` hides every grid cell whose columns are all empty, in view mode, for the whole card.
   // Freedom UI has no "is not empty" converter, so none is emitted here.
-  if (rows.length) rows.push(["Empty fields hidden (every card cell whose columns are all empty)", "target not defined by the preview contract — do not emit a converter that does not exist", PREVIEW_OPEN]);
+  if (rows.length) rows.push(["Empty fields hidden (every card cell whose columns are all empty)", "target not defined by the preview contract — write no per-field binding or converter for it", PREVIEW_OPEN]);
   return rows;
 }
 

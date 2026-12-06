@@ -89,5 +89,9 @@ of these rows yet. Build the page with its fields, list every open row in the bu
 not substitute a component of your own. Freedom UI has no "is not empty" converter: do not emit one, and do not
 hand-write a `visible` binding per field to imitate the empty-field rule.
 
+**Fields stay ordinary inputs.** The preview page's view mode is a mode of the page, not a style of its inputs:
+the page decides how a field looks in the card and whether an empty one shows. Map each card field to the ordinary
+Freedom input of its data type, and write no per-field view styling, label class or empty-value binding.
+
 **Modes other than view.** Edit mode inside the card (the Classic pencil) has no Freedom target; the add mode stays
 with the add mini page.
