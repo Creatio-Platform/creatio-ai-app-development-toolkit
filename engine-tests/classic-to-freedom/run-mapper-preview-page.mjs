@@ -121,7 +121,7 @@ export function runPreviewPageChecks({ check, runMigration, checklistOpts, CLEAN
     () => { const m = marks({ previewPageWired: false }); return m["Preview page bound"] === "❌ MISSING" && m["Preview page `Contact_PreviewPage`"] !== "✅ Done"
       && m["Preview template `BasePreviewPageTemplate`"] !== "✅ Done"; },
     () => marks({ previewPageWired: false }));
-  const owners = buildTaskSet(built, builtOpts).tasks.filter((t) => (t.rows || []).some((r) => /^page:preview/.test(r.deliverableId || "")));
+  const owners = buildTaskSet(built, builtOpts).tasks.filter((t) => (t.rows || []).some((r) => (r.deliverableId || "").startsWith("page:preview")));
   check("preview page (tasks): every preview row lands in exactly one task",
     () => owners.length === 1 && ["page:preview-template", "page:preview", "page:preview-binding", "page:preview-open"]
       .every((id) => owners[0].rows.filter((r) => r.deliverableId === id).length === 1),
@@ -155,6 +155,33 @@ export function runPreviewPageChecks({ check, runMigration, checklistOpts, CLEAN
     () => narrowed.previewPage?.modesSource === "registration" && narrowed.previewPage.shows === false
       && !narrowed.planQuestions.questions.some((x) => x.id === QID) && /shows no view-mode item/.test(narrowed.plan),
     () => narrowed.previewPage);
+
+  const cased = runMigration(manifest({ previewPage: { schema: SCHEMA, modes: ["View", "ADD"] } }));
+  check("preview page: registration modes are matched case-insensitively — `View` still shows the card",
+    () => cased.previewPage?.modeIssue === null && cased.previewPage.modes.join() === "view,add" && cased.previewPage.shows === true
+      && cased.planQuestions.questions.some((x) => x.id === QID),
+    () => cased.previewPage);
+  const typo = runMigration(manifest({ previewPage: { schema: SCHEMA, modes: ["Veiw"] } }));
+  check("preview page: an unknown registration mode makes the structure incomplete and names the raw value, instead of reading as no card",
+    () => /unknown mode\(s\) "Veiw"/.test(typo.previewPage?.modeIssue || "") && typo.previewPage.shows === false
+      && typo.structure.complete === false
+      && typo.structure.issues.some((x) => x.includes(`preview mini page '${SCHEMA}': modes NOT read`) && x.includes('"Veiw"'))
+      && /modes of Classic mini page `ContactMiniPage` were NOT read/.test(typo.plan),
+    () => ({ pp: typo.previewPage, issues: typo.structure.issues }));
+  const VIEW_LAYER = 'attributes:{"MiniPageModes":{"value":[Terrasoft.ConfigurationEnums.CardOperation.VIEW]}}';
+  const odd = readViewMode({ bodies: [VIEW_LAYER, 'attributes:{"MiniPageModes":{"value":this.getModes()}}'], eff: null });
+  const oddList = readViewMode({ bodies: [VIEW_LAYER, 'attributes:{"MiniPageModes":{"value":[modes.VIEW]}}'], eff: null });
+  const emptyList = readViewMode({ bodies: [VIEW_LAYER, 'attributes:{"MiniPageModes":{"value":[]}}'], eff: null });
+  check("preview page: a top-layer `MiniPageModes` that cannot be read is a mode issue — an older layer never stands in for it",
+    () => odd.modeIssue?.includes("could not be read") && odd.modesSource === "schema" && odd.shows === false
+      && oddList.modeIssue?.includes('"modes.VIEW"') && declaredModes([VIEW_LAYER, 'attributes:{"MiniPageModes":{"value":[modes.VIEW]}}']) === null
+      && emptyList.modeIssue === null && emptyList.modes.length === 0 && emptyList.modesSource === "schema",
+    () => ({ odd, oddList, emptyList }));
+  const UNREAD = 'define("UnreadMiniPage",[],function(){return{entitySchemaName:"Contact",attributes:{"MiniPageModes":{"value":this.modes}},diff:[]};});';
+  const unread = runMigration(manifest({ addRecordMiniPage: { schema: "UnreadMiniPage" }, miniPageSchemas: { UnreadMiniPage: { entity: "Contact", seed: contact.seed, schemas: [{ pkg: "P", body: UNREAD }] } } }));
+  check("preview page: an add mini page whose modes cannot be read is reported even with no `previewPage` declaration",
+    () => unread.previewPage?.modeIssue && unread.structure.issues.some((x) => x.includes("preview mini page 'UnreadMiniPage': modes NOT read")),
+    () => ({ pp: unread.previewPage, issues: unread.structure.issues }));
 
   // A view-only mini page named in `previewPage`: a web link, Activity status buttons and a field shown through a
   // view-mode converter (show X, or Y when X is empty).
@@ -190,6 +217,6 @@ export function runPreviewPageChecks({ check, runMigration, checklistOpts, CLEAN
     () => readViewMode({ bodies, eff: null }).items.length === 0 && resolvePreviewPage({ decl: undefined, bundleOf: () => null, addMini: { schema: SCHEMA } }) === null,
     () => readViewMode({ bodies, eff: null }));
   check("preview page: the plan block escapes the stand-derived text it prints",
-    () => previewPagePlanLines({ unassembled: true, schema: "A|B" }, (s) => String(s).replace(/\|/g, "\\|")).join("\n").includes("A\\|B"),
+    () => previewPagePlanLines({ unassembled: true, schema: "A|B" }, (s) => String(s).replaceAll("|", String.raw`\|`)).join("\n").includes(String.raw`A\|B`),
     () => previewPagePlanLines({ unassembled: true, schema: "A|B" }));
 }

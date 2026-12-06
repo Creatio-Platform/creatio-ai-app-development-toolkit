@@ -25,7 +25,9 @@
 // A card field maps to the `crt.FieldView` view element (provisional: the component is not in the vendored component
 // index). The target components of the card's header, actions, local time and controls declared inline are not
 // defined by the Freedom UI preview contract yet: their rows say so (`PREVIEW_OPEN`) instead of naming a component.
-// TODO(preview-view-contract): replace each open row with its target once the contract names it.
+// Each open row carries the marker `preview-view-contract` and gets its target once the contract names it.
+
+import { VIEW_ITEM_TYPE as VIT } from "./engine.mjs";
 
 export const PREVIEW_TEMPLATE = Object.freeze({
   name: "BasePreviewPageTemplate",
@@ -47,9 +49,11 @@ export const previewSchemaName = (entity) => `${entity || "Entity"}_PreviewPage`
 const EDIT_ONLY = new Set(["isNotViewMode", "isEditMode", "isAddMode", "getAdditionalColumnVisibility"]);
 const VIEW_ONLY = new Set(["isViewMode", "getVisibility"]);
 // The view item types that are no input of a column (Terrasoft.ViewItemType).
-const NON_FIELD_TYPES = new Set([0, 1, 2, 4, 5, 6, 7, 15, 20]);
-const BUTTON_TYPES = new Set([5]);
+const NON_FIELD_TYPES = new Set([VIT.GRID_LAYOUT, VIT.TAB_PANEL, VIT.DETAIL, VIT.MODULE, VIT.BUTTON, VIT.LABEL,
+  VIT.CONTAINER, VIT.CONTROL_GROUP, VIT.HYPERLINK]);
+const BUTTON_TYPES = new Set([VIT.BUTTON]);
 const MODE_NAMES = Object.freeze({ VIEW: "view", EDIT: "edit", ADD: "add", COPY: "copy" });
+const KNOWN_MODES = new Set(Object.values(MODE_NAMES));
 // The Classic mini page's own default, `BaseMiniPage#MiniPageModes`.
 const DEFAULT_MODES = Object.freeze(["view"]);
 
@@ -60,17 +64,34 @@ export const PREVIEW_PROVISIONAL = "provisional";
 export const PREVIEW_OPEN = "open";
 export const PREVIEW_PAGE_CODE = "page code";
 
-// `MiniPageModes` as the schema declares it: the TOP layer that declares the attribute wins. `null` when no layer does.
-export function declaredModes(bodies) {
-  let modes = null;
+// One `MiniPageModes` declaration: `{ modes, raw, unreadable }`. It is unreadable when its `value` list is not found
+// or holds anything but `CardOperation.<VIEW|EDIT|ADD|COPY>` members; an empty list is read as "no modes".
+function parseModesDeclaration(text) {
+  const value = /["']?value["']?\s*:\s*\[([^\]]*)\]/.exec(text);
+  if (!value) return { modes: null, raw: text.slice(0, 120).trim(), unreadable: true };
+  const raw = value[1].trim();
+  const modes = [];
+  for (const token of raw.split(",").map((t) => t.trim()).filter(Boolean)) {
+    const m = /CardOperation\.(VIEW|EDIT|ADD|COPY)$/.exec(token);
+    if (!m) return { modes: null, raw, unreadable: true };
+    modes.push(MODE_NAMES[m[1]]);
+  }
+  return { modes, raw, unreadable: false };
+}
+// `MiniPageModes` of the TOP layer that declares the attribute, or null when no layer does. A top-layer declaration
+// that cannot be read stays the answer (`unreadable`): an older layer never stands in for it.
+export function readDeclaredModes(bodies) {
+  let out = null;
   for (const body of bodies) {
     const at = typeof body === "string" ? body.search(/["']?MiniPageModes["']?\s*:\s*\{/) : -1;
-    if (at < 0) continue;
-    const value = /["']?value["']?\s*:\s*\[([^\]]*)\]/.exec(body.slice(at, at + 600));
-    if (!value) continue;
-    modes = [...value[1].matchAll(/CardOperation\.(VIEW|EDIT|ADD|COPY)\b/g)].map((m) => MODE_NAMES[m[1]]);
+    if (at >= 0) out = parseModesDeclaration(body.slice(at, at + 600));
   }
-  return modes;
+  return out;
+}
+// The declared modes, or null when no layer declares them or the top declaration cannot be read.
+export function declaredModes(bodies) {
+  const d = readDeclaredModes(bodies);
+  return d && !d.unreadable ? d.modes : null;
 }
 
 // The extended menus the card initialises in its code: Call, Email and LinkedEntities, each with the columns whose
@@ -101,7 +122,7 @@ function visibleBinding(item, byName) {
 // How a binding reads in the plan.
 const bindingText = (b) => (b.converter ? `${b.bound} through ${b.converter}` : b.bound);
 // A converter named for the view mode shows its item in the card only.
-const viewConverter = (b) => /InViewMode$/.test(b.converter || "");
+const viewConverter = (b) => (b.converter || "").endsWith("InViewMode");
 const underHeader = (item, byName) => {
   const seen = new Set();
   for (let at = byName.get(item.parent); at && !seen.has(at.name); at = byName.get(at.parent)) {
@@ -169,20 +190,39 @@ export function showsCard(items, modesDeclared) {
 
 // The view-mode reading of one Classic mini page bundle. `layers` / `eff` are the parsed layers and their merge,
 // `bodies` the raw layer sources (attribute values and method calls the parse does not keep).
+// Registration modes as the manifest records them, matched case-insensitively against the known modes. An unknown
+// token is a `modeIssue`, never a silent "the card is not shown".
+function registrationReading(raw) {
+  const tokens = raw.map((m) => String(m).trim());
+  const bad = tokens.filter((t) => !KNOWN_MODES.has(t.toLowerCase()));
+  return {
+    declared: tokens.map((t) => t.toLowerCase()).filter((t) => KNOWN_MODES.has(t)),
+    modesSource: "registration",
+    modeIssue: bad.length ? `manifest.previewPage.modes holds unknown mode(s) ${bad.map((t) => JSON.stringify(t)).join(", ")} — use view, edit, add or copy` : null,
+  };
+}
+function schemaReading(bodies) {
+  const d = readDeclaredModes(bodies);
+  if (!d) return { declared: null, modesSource: "default", modeIssue: null };
+  return {
+    declared: d.modes,
+    modesSource: "schema",
+    modeIssue: d.unreadable ? `its top-layer \`MiniPageModes\` could not be read (${JSON.stringify(d.raw)}) — record the modes in manifest.previewPage.modes` : null,
+  };
+}
 export function readViewMode({ bodies = [], eff = null, registrationModes = null } = {}) {
   const fromRegistration = Array.isArray(registrationModes) && registrationModes.length > 0;
-  const declared = fromRegistration ? registrationModes.map(String) : declaredModes(bodies);
+  const { declared, modesSource, modeIssue } = fromRegistration ? registrationReading(registrationModes) : schemaReading(bodies);
   const modes = declared || [...DEFAULT_MODES];
-  const items = viewItems(eff, modes);
-  let modesSource = "default";
-  if (fromRegistration) modesSource = "registration";
-  else if (declared) modesSource = "schema";
+  // Modes that could not be read decide nothing: no items, no card, and the run names the gap.
+  const items = modeIssue ? [] : viewItems(eff, modes);
   return {
     modes,
     modesSource,
+    modeIssue,
     items,
-    menus: modes.includes("view") ? extendedMenus(bodies) : [],
-    shows: showsCard(items, !!declared),
+    menus: !modeIssue && modes.includes("view") ? extendedMenus(bodies) : [],
+    shows: !modeIssue && showsCard(items, !!declared),
   };
 }
 
@@ -191,8 +231,9 @@ export function readViewMode({ bodies = [], eff = null, registrationModes = null
 export function previewPageQuestion(preview, entity) {
   const fields = preview.items.filter((i) => i.kind === "field" || i.kind === "header-name").length;
   const extra = preview.items.length - fields + preview.menus.length;
+  const others = extra ? `, ${extra} other element(s)` : "";
   const question = `The Classic mini page ${preview.schema} shows a card when the user hovers over a link to a ${entity || "record"}`
-    + ` (${fields} field(s)${extra ? `, ${extra} other element(s)` : ""}; see "Preview page (hover card)").`
+    + ` (${fields} field(s)${others}; see "Preview page (hover card)").`
     + ` Build a Freedom UI preview page ${previewSchemaName(entity)} on ${PREVIEW_TEMPLATE.name} and bind it to the object,`
     + " or leave the Freedom app without a hover preview?";
   return { id: `${PREVIEW_PAGE_PREFIX}${preview.schema}`, kind: "preview-page", question, pages: ["preview"] };
@@ -201,18 +242,18 @@ export function previewPageQuestion(preview, entity) {
 // The answered choice of the preview question, from the manifest entry that answers it: `build`, `skip`, or null.
 export function previewChoice(planQuestions, schema) {
   const id = `${PREVIEW_PAGE_PREFIX}${schema}`;
-  const e = (Array.isArray(planQuestions) ? planQuestions : []).find((q) => q && q.id === id);
+  const e = (Array.isArray(planQuestions) ? planQuestions : []).find((q) => q?.id === id);
   if (!e || typeof e.answer !== "string" || !e.answer.trim()) return null;
   return Object.hasOwn(PREVIEW_PAGE_CHOICES, e.choice) ? e.choice : null;
 }
 
-const quote = (s) => "`" + String(s).replace(/`/g, "'") + "`";
+const quote = (s) => "`" + String(s).replaceAll("`", "'") + "`";
 // A visibility condition as the plan prints it: `Attr` through `converter`, or the bare method.
 const condition = (text) => String(text).split(" through ").map(quote).join(" through ");
 const menuName = { Call: "Call", Email: "Email", LinkedEntities: "Linked records" };
 const OPEN_TARGET = "target component not defined by the preview contract";
 // A card field is a `crt.FieldView` view element, not an input: it hides itself when its value is empty.
-const fieldView = (column) => "`" + FIELD_VIEW + "` bound to `$" + String(column).replace(/`/g, "'") + "`";
+const fieldView = (column) => "`" + FIELD_VIEW + "` bound to `$" + String(column).replaceAll("`", "'") + "`";
 // One mapping row per card element: [Classic element, Freedom target, status].
 function itemRow(i) {
   switch (i.kind) {
@@ -233,7 +274,10 @@ function itemRow(i) {
     case "timezone":
       return [`Local time ${quote(i.name)}`, OPEN_TARGET, PREVIEW_OPEN];
     case "status-action":
-      return [`Status action ${quote(i.name)}${i.tag ? ` (sets ${quote(i.tag)})` : ""}`, OPEN_TARGET, PREVIEW_OPEN];
+    {
+      const sets = i.tag ? ` (sets ${quote(i.tag)})` : "";
+      return [`Status action ${quote(i.name)}${sets}`, OPEN_TARGET, PREVIEW_OPEN];
+    }
     default:
       return [`${{ button: "Button", "inline-controls": "Controls declared inline in" }[i.kind] || "Control"} ${quote(i.name)}`, OPEN_TARGET, PREVIEW_OPEN];
   }
@@ -269,7 +313,7 @@ export function resolvePreviewPage({ decl, bundleOf, addMini, entity, planQuesti
   if (!bundle) return declared ? { schema, declared: true, unassembled: true } : null;
   const registrationModes = decl && typeof decl === "object" ? decl.modes : null;
   const reading = readViewMode({ ...bundle, registrationModes });
-  if (!declared && !reading.shows) return null;
+  if (!declared && !reading.shows && !reading.modeIssue) return null;
   const folded = addMini?.schema === schema && !addMini.unfolded && !addMini.specError;
   const preview = { schema, declared: !!declared, folded, entity: entity || null, target: previewSchemaName(entity), template: PREVIEW_TEMPLATE.name, ...reading };
   preview.choice = reading.shows ? previewChoice(planQuestions, schema) : null;
@@ -284,7 +328,7 @@ const STATUS_TEXT = Object.freeze({
   [PREVIEW_PAGE_CODE]: "⚠ page code",
 });
 const MODE_SOURCE_TEXT = Object.freeze({ registration: "the object's registration", schema: "the schema's `MiniPageModes`", default: "the Classic default" });
-const cell = (s, esc) => esc(String(s)).replace(/\|/g, "\\|");
+const cell = (s, esc) => esc(String(s)).replaceAll("|", String.raw`\|`);
 
 // The plan's "Preview page (hover card)" block. `esc` is the plan's own escaping of stand-derived text.
 export function previewPagePlanLines(preview, esc = (s) => s) {
@@ -293,6 +337,7 @@ export function previewPagePlanLines(preview, esc = (s) => s) {
   if (preview.none) return [head, "- none — verified on-stand: the object has no Classic hover card (`manifest.previewPage: false`)", ""];
   const src = `\`${esc(preview.schema)}\``;
   if (preview.unassembled) return [head, `- ⚠ Classic mini page ${src} is NOT assembled — put its bundle into \`manifest.miniPageSchemas\` so its view mode is read here`, ""];
+  if (preview.modeIssue) return [head, `- ⚠ The modes of Classic mini page ${src} were NOT read: ${esc(preview.modeIssue)}. Whether it shows a hover card is unknown until they are`, ""];
   if (!preview.shows) return [head, `- Classic mini page ${src} shows no view-mode item (modes: ${preview.modes.join(", ")}) — nothing to build`, ""];
   const decision = {
     build: "build it — the user's answer (`choice: build`)",
