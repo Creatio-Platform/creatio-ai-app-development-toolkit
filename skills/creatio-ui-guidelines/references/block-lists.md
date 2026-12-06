@@ -23,14 +23,9 @@ Applies to the section list and every related list. Check the rendered list with
 
 Record the choice for each list in the plan. Lookups are not related lists. Build the list through clio: `get-guidance related-list`, the "Expanded list" composite (`get-component-info composite='Expanded list'`), and `get-guidance related-page-binding` for the pages.
 
-**The list's panel looks like the one the Designer drops (pass/fail on the rendered page)**; the stand's own convention wins where its pages consistently differ (*Match existing styles* in `layout-mechanics.md`):
+**The list's panel looks like the one the Designer drops (pass/fail on the rendered page):** build it from the *Expanded list* composite as clio gives it, then check the header on the rendered page: the title whole, the page's one chevron style, the toolbar icons in one row, each with its own spacing. The stand's own convention wins where its pages consistently differ (*Match existing styles* in `layout-mechanics.md`).
 
-- **`fullWidthHeader: false` with `titleWidth: 20`**, written explicitly, as the Designer and shipped record pages (`Accounts_FormPage`, `Contacts_FormPage`) write it; the toolbar still renders in one row. The runtime falls back to `true` when the property is absent. Where the `get-component-info` recipe writes `true`, this rule wins: `false` with `titleWidth: 20` is the style this skill names, as the Designer and the shipped pages above write it, with the toolbar in one row, and the stand's styles and this skill's style values come before the component contract (*When rules collide* in `SKILL.md`, rule 2 over rule 3). The one exception is a list action at the right end of the header (below).
-- **The page's one `toggleType`**, written explicitly (*Native appearance* in `layout-mechanics.md`).
-- **The header toolbar buttons carry only what the recipe gives them.** Adding `displayType: "text"` or a `size` shrinks each icon button to 16 px with no padding, so `+ ⟳ ⋮ 🔍` render glued together. On the rendered page each toolbar button has its own width and spacing.
-- **The table shows its values whole**; a horizontal scroll is the last resort and a cut value fails (*List columns*).
-
-The `+` at the right end of the list's column header adds columns to the list, not records: it is not a second add button. A list's own action beyond the standard icons (*Request quote* on a quotes list) takes a place from *Actions in a panel header* in `block-actions.md`; a panel whose action stands at the right end of its header uses the header split named there instead of `fullWidthHeader: false`; a button among the standard icons keeps `false`.
+The `+` at the right end of the list's column header adds columns to the list, not records: it is not a second add button. A list's own action beyond the standard icons (*Request quote* on a quotes list) takes a place from *Actions in a panel header* in `block-actions.md`.
 
 **A detail shows a summary where the user on this page needs the count or the total (heuristic):** a record count, a sum or another aggregate, at the right of the panel header (`crt.Summaries` with `crt.SummaryItem`, bound to the list's data source, never `PDS`, per `get-component-info`). Pick the aggregate by the user's question and name the reason in the plan; a list whose size or total nobody asks about gets none.
 
@@ -46,8 +41,8 @@ The `+` at the right end of the list's column header adds columns to the list, n
 
 - A detail's add button is hidden but rows still edit inline → *Read-only detail*.
 
-- A `crt.DataGrid` without `features.editable` renders read-only rows → *Related lists*.
+- A related list's rows are read-only because inline editing was not turned on → *Related lists*.
 
 - List columns keep default widths, cutting values while the right part stays empty, or are squeezed until values cut to avoid a horizontal scroll → *List columns*.
 
-- The list's panel keeps `fullWidthHeader: true` from the recipe with no action at the right end of its header, has no `toggleType`, or its header toolbar buttons get `displayType: "text"` → *Related lists*.
+- The list's panel header differs from the one the Designer drops: a stretched title, a bare chevron, glued toolbar icons → *Related lists*.
