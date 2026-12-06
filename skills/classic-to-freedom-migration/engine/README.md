@@ -609,6 +609,11 @@ dashboard a page shows inside itself (read into `manifest.cardDashboards`; a pag
 record is a plan gap, and the plan lists them under `### Dashboards shown inside pages`), `numbering:<pageKey>`,
 `no-trigger:<pageKey>`, `multi-currency:<pageKey>`, `copy-values:<pageKey>`, `opener-refresh:<pageKey>`,
 `reused-page:<pageKey>` and `inline-required:<pageKey>`.
+The preview page (`preview-page.mjs`) raises `preview-page:<ClassicMiniPage>` for the Classic mini page whose view mode
+shows a card on hover over a record link (`manifest.previewPage`, or the folded add mini page when that schema shows one).
+Its answer records `choice: "build" | "skip"`; on `build` the checklist carries the `BasePreviewPageTemplate` check,
+the `PreviewPage` schema and its `PreviewPageSchemaUId` binding as on-stand rows. The card's header extras, menus,
+local time and empty-field hiding have no Freedom UI target yet and are listed as open rows.
 In `--plan` and `--tasks` an open question is a plan gap (`N plan question(s) OPEN`, exit 2, stderr
 `⛔ PLAN QUESTIONS`), and so is an entry that cannot stand (`planQuestions INVALID`: a kind outside the four, no
 question, an id twice, an answer that is not a `D<N>`, that decisions.md does not hold, or that is not the user's

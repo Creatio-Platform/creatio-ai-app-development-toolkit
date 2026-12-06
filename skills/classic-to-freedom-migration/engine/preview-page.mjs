@@ -1,0 +1,302 @@
+// PREVIEW PAGE — the VIEW mode of a Classic mini page (the card Classic shows on hover over a record link) and its
+// Freedom UI target, a `PreviewPage` schema bound to the object.
+//
+// A Classic mini page serves up to three modes from ONE schema: `add` (quick-add, folded by the add-mini-page path),
+// `edit`, and `view` (the hover card). `MiniPageViewGenerator` builds the view controls next to the edit controls and
+// switches them by `visible` bindings, so the modes are told apart by those bindings:
+//   - `isNotViewMode` / `isEditMode` / `isAddMode` / `getAdditionalColumnVisibility` → add/edit only, never in the card;
+//   - `isViewMode` / `getVisibility` → the card only;
+//   - no binding → every mode the schema serves; any other method → a condition of the page's own code.
+// The binding may sit on a container: an item inherits the nearest one up its parent chain.
+//
+// The Freedom target is a separate page, not a mode of the add mini page: a schema in group `PreviewPage` whose
+// parent is `BasePreviewPageTemplate`, bound to the object through the RelatedPage addon key `PreviewPageSchemaUId`.
+// The top RelatedPage addon layer replaces the lower ones whole, so the binding is written in the SAME addon write
+// that carries the object's `Pages`, never as a layer of its own.
+//
+//   manifest.previewPage = { "schema": "<ClassicMiniPage>", "modes"?: ["view", …] } | false
+//
+// `schema` is the Classic mini page whose view mode is migrated; its bundle is read from `manifest.miniPageSchemas`
+// (the same Classic schema usually serves the add mini page too). `modes` is the `miniPageModes` the object's
+// registration declares, when discovery read it; it outranks the schema's own `MiniPageModes` attribute. `false`
+// records a verified absence. Left out, the engine still reads the folded add mini page and raises the gate when
+// that schema shows the card.
+//
+// The view-mode look and the target components of the card's header, actions, local time and empty-field hiding
+// are not defined by the Freedom UI preview contract yet: their rows say so (`PREVIEW_OPEN`) instead of naming a
+// component. TODO(preview-view-contract): replace each open row with its target once the contract names it.
+
+export const PREVIEW_TEMPLATE = Object.freeze({
+  name: "BasePreviewPageTemplate",
+  uid: "68600e93-bb6c-4ea9-a0ec-d4f7b30d4c30",
+  group: "PreviewPage",
+  bindingKey: "PreviewPageSchemaUId",
+});
+export const PREVIEW_PAGE_PREFIX = "preview-page:";
+// The options of a `preview-page` question: the D<N> proves who answered, the choice is what the plan builds.
+export const PREVIEW_PAGE_CHOICES = Object.freeze({
+  build: "build a Freedom UI preview page and bind it to the object",
+  skip: "no hover preview in Freedom UI",
+});
+// The Freedom schema name of the preview page, after the object's own form and list pages.
+export const previewSchemaName = (entity) => `${entity || "Entity"}_PreviewPage`;
+
+const EDIT_ONLY = new Set(["isNotViewMode", "isEditMode", "isAddMode", "getAdditionalColumnVisibility"]);
+const VIEW_ONLY = new Set(["isViewMode", "getVisibility"]);
+// The view item types that are no input of a column (Terrasoft.ViewItemType).
+const NON_FIELD_TYPES = new Set([0, 1, 2, 4, 5, 6, 7, 15, 20]);
+const BUTTON_TYPES = new Set([5]);
+const MODE_NAMES = Object.freeze({ VIEW: "view", EDIT: "edit", ADD: "add", COPY: "copy" });
+// The Classic mini page's own default, `BaseMiniPage#MiniPageModes`.
+const DEFAULT_MODES = Object.freeze(["view"]);
+
+// The status of a mapping row: a target the Freedom UI preview page has today, one that is provisional because the
+// view-mode look is open, and one the contract does not define.
+export const PREVIEW_MAPPED = "mapped";
+export const PREVIEW_PROVISIONAL = "provisional";
+export const PREVIEW_OPEN = "open";
+export const PREVIEW_PAGE_CODE = "page code";
+
+// `MiniPageModes` as the schema declares it: the TOP layer that declares the attribute wins. `null` when no layer does.
+export function declaredModes(bodies) {
+  let modes = null;
+  for (const body of bodies) {
+    const at = typeof body === "string" ? body.search(/["']?MiniPageModes["']?\s*:\s*\{/) : -1;
+    if (at < 0) continue;
+    const value = /["']?value["']?\s*:\s*\[([^\]]*)\]/.exec(body.slice(at, at + 600));
+    if (!value) continue;
+    modes = [...value[1].matchAll(/CardOperation\.(VIEW|EDIT|ADD|COPY)\b/g)].map((m) => MODE_NAMES[m[1]]);
+  }
+  return modes;
+}
+
+// The extended menus the card initialises in its code: Call, Email and LinkedEntities, each with the columns whose
+// contacts it offers. The top layer that initialises a menu wins.
+export function extendedMenus(bodies) {
+  const menus = new Map();
+  const re = /\binit(Call|Email|LinkedEntities)(?:Extended)?MenuButtonCollections\s*\(\s*\[([^\]]*)\]/g;
+  for (const body of bodies) {
+    if (typeof body !== "string") continue;
+    for (const m of body.matchAll(re)) {
+      menus.set(m[1], [...m[2].matchAll(/["']([A-Za-z]\w*)["']/g)].map((c) => c[1]));
+    }
+  }
+  return [...menus].map(([kind, columns]) => ({ kind, columns }));
+}
+
+// The nearest `visible` method binding up an item's parent chain, or null.
+function visibleBinding(item, byName) {
+  const seen = new Set();
+  for (let at = item; at && !seen.has(at.name); at = byName.get(at.parent)) {
+    seen.add(at.name);
+    const bound = at.handlers?.visible;
+    if (typeof bound === "string" && bound) return bound;
+  }
+  return null;
+}
+const underHeader = (item, byName) => {
+  const seen = new Set();
+  for (let at = byName.get(item.parent); at && !seen.has(at.name); at = byName.get(at.parent)) {
+    seen.add(at.name);
+    if (at.name === "HeaderContainer") return true;
+  }
+  return false;
+};
+const modelItem = (item) => (item.unmodelledProps || []).includes("isMiniPageModelItem");
+const columnOf = (item) => item.bindTo || (modelItem(item) ? item.name : null);
+const inlineItems = (item) => (item.unmodelledProps || []).includes("items");
+
+// What one view item is on the card. `null` for a plain container, which only groups the items below it: a
+// container counts only when it declares its controls inline (`items` in its own values), where the parse keeps none.
+function kindOf(item, byName, parents) {
+  const gen = item.generator || "";
+  if (/RoundImage|ImageEdit/.test(gen)) return "avatar";
+  if (/Timezone/i.test(gen)) return "timezone";
+  const click = item.handlers?.click || "";
+  if (click === "onChangeStatusButtonClick") return "status-action";
+  if (click === "onExternalLinkClick") return "web-link";
+  const column = columnOf(item);
+  if (column && !NON_FIELD_TYPES.has(item.itemType)) return underHeader(item, byName) ? "header-name" : "field";
+  if (BUTTON_TYPES.has(item.itemType)) return "button";
+  if (gen) return "generated";
+  if (inlineItems(item) && !parents.has(item.name)) return "inline-controls";
+  return null;
+}
+
+// The card's items: every item of the mini page's merged layout that the view mode shows. `eff` is the merged
+// hierarchy (`mergeHierarchy`); the base template's own items are left out, they belong to the template.
+export function viewItems(eff, modes) {
+  if (!modes.includes("view")) return [];
+  const items = Object.values(eff?.items || {});
+  const byName = new Map(items.map((it) => [it.name, it]));
+  const parents = new Set(items.map((it) => it.parent).filter(Boolean));
+  const out = [];
+  for (const item of items) {
+    if (item.templateOwned || item.engineOnlyStub) continue;
+    const binding = visibleBinding(item, byName);
+    if (binding && EDIT_ONLY.has(binding)) continue;
+    const kind = kindOf(item, byName, parents);
+    if (!kind) continue;
+    const visibleBy = binding && !VIEW_ONLY.has(binding) ? "condition" : (binding ? "view" : "all");
+    out.push({ name: item.name, kind, column: columnOf(item), visibleBy, binding, tag: item.tag || null });
+  }
+  return out;
+}
+
+// Whether the schema shows a hover card. A schema whose modes are DECLARED (by the registration or the attribute)
+// shows one when they include `view` and any item is left for it; a schema on the Classic default modes shows one
+// only when an item is bound to the view mode itself, because its registration (not read) usually narrows the modes.
+export function showsCard(items, modesDeclared) {
+  if (!items.length) return false;
+  return modesDeclared ? true : items.some((i) => i.visibleBy === "view");
+}
+
+// The view-mode reading of one Classic mini page bundle. `layers` / `eff` are the parsed layers and their merge,
+// `bodies` the raw layer sources (attribute values and method calls the parse does not keep).
+export function readViewMode({ bodies = [], eff = null, registrationModes = null } = {}) {
+  const fromRegistration = Array.isArray(registrationModes) && registrationModes.length > 0;
+  const declared = fromRegistration ? registrationModes.map(String) : declaredModes(bodies);
+  const modes = declared || [...DEFAULT_MODES];
+  const items = viewItems(eff, modes);
+  let modesSource = "default";
+  if (fromRegistration) modesSource = "registration";
+  else if (declared) modesSource = "schema";
+  return {
+    modes,
+    modesSource,
+    items,
+    menus: modes.includes("view") ? extendedMenus(bodies) : [],
+    shows: showsCard(items, !!declared),
+  };
+}
+
+// The question the engine raises for a Classic mini page that shows a hover card. Answered `build`, the plan carries
+// the preview page and its binding as deliverables; `skip` records that the Freedom app has no hover preview.
+export function previewPageQuestion(preview, entity) {
+  const fields = preview.items.filter((i) => i.kind === "field" || i.kind === "header-name").length;
+  const extra = preview.items.length - fields + preview.menus.length;
+  const question = `The Classic mini page ${preview.schema} shows a card when the user hovers over a link to a ${entity || "record"}`
+    + ` (${fields} field(s)${extra ? `, ${extra} other element(s)` : ""}; see "Preview page (hover card)").`
+    + ` Build a Freedom UI preview page ${previewSchemaName(entity)} on ${PREVIEW_TEMPLATE.name} and bind it to the object,`
+    + " or leave the Freedom app without a hover preview?";
+  return { id: `${PREVIEW_PAGE_PREFIX}${preview.schema}`, kind: "preview-page", question, pages: ["preview"] };
+}
+
+// The answered choice of the preview question, from the manifest entry that answers it: `build`, `skip`, or null.
+export function previewChoice(planQuestions, schema) {
+  const id = `${PREVIEW_PAGE_PREFIX}${schema}`;
+  const e = (Array.isArray(planQuestions) ? planQuestions : []).find((q) => q && q.id === id);
+  if (!e || typeof e.answer !== "string" || !e.answer.trim()) return null;
+  return Object.hasOwn(PREVIEW_PAGE_CHOICES, e.choice) ? e.choice : null;
+}
+
+const quote = (s) => "`" + String(s).replace(/`/g, "'") + "`";
+const menuName = { Call: "Call", Email: "Email", LinkedEntities: "Linked records" };
+// One mapping row per card element: [Classic element, Freedom target, status].
+function itemRow(i) {
+  switch (i.kind) {
+    case "field":
+      return i.visibleBy === "condition"
+        ? [`Field ${quote(i.column)} shown when ${quote(i.binding)}`, `read-only field bound to ${quote(i.column)}; the condition ${quote(i.binding)} is page code — carry it through the behaviour analysis`, PREVIEW_PAGE_CODE]
+        : [`Field ${quote(i.column)}`, `read-only field bound to ${quote(i.column)} in the page's main container`, PREVIEW_PROVISIONAL];
+    case "header-name":
+      return [`Header: record name ${quote(i.column)} (link to the record)`, "page header caption bound to the primary display column", PREVIEW_PROVISIONAL];
+    case "web-link":
+      return [`Web link ${quote(i.column || i.name)}`, "read-only web field (the input shows its value as a link)", PREVIEW_PROVISIONAL];
+    case "avatar":
+      return [`Header: avatar ${quote(i.name)}`, "target component not defined by the preview contract", PREVIEW_OPEN];
+    case "timezone":
+      return [`Local time ${quote(i.name)}`, "target component not defined by the preview contract", PREVIEW_OPEN];
+    case "status-action":
+      return [`Status action ${quote(i.name)}${i.tag ? ` (sets ${quote(i.tag)})` : ""}`, "target component not defined by the preview contract", PREVIEW_OPEN];
+    default:
+      return [`${{ button: "Button", "inline-controls": "Controls declared inline in" }[i.kind] || "Control"} ${quote(i.name)}`, "target component not defined by the preview contract", PREVIEW_OPEN];
+  }
+}
+export function previewMappingRows(preview) {
+  const rows = preview.items.map(itemRow);
+  for (const m of preview.menus) {
+    rows.push([`Action menu ${menuName[m.kind] || m.kind} for ${m.columns.map(quote).join(", ") || "the record"}`, "target component not defined by the preview contract", PREVIEW_OPEN]);
+  }
+  // `MiniPageViewGenerator` hides every grid cell whose columns are all empty, in view mode, for the whole card.
+  // Freedom UI has no "is not empty" converter, so none is emitted here.
+  if (rows.length) rows.push(["Empty fields hidden (every card cell whose columns are all empty)", "target not defined by the preview contract — do not emit a converter that does not exist", PREVIEW_OPEN]);
+  return rows;
+}
+
+// The preview reading the plan renders, from the manifest's declaration and the folded add mini page.
+//   decl        manifest.previewPage
+//   bundleOf    (schema) → { bodies, eff } of that Classic mini page's bundle, or null when it is not assembled
+//   addMini     the folded add mini page record (`{ schema }`) or null
+// Returns null when there is nothing to say: no declaration and no add mini page that shows a card.
+// The Classic mini page `manifest.previewPage` names (`{ schema }` or a bare name), or null.
+function declaredSchema(decl) {
+  const name = decl && typeof decl === "object" ? decl.schema : decl;
+  return typeof name === "string" && name.trim() ? name.trim() : null;
+}
+export function resolvePreviewPage({ decl, bundleOf, addMini, entity, planQuestions }) {
+  if (decl === false) return { none: true };
+  const declared = declaredSchema(decl);
+  const schema = declared || addMini?.schema || null;
+  if (!schema) return null;
+  const bundle = bundleOf(schema);
+  if (!bundle) return declared ? { schema, declared: true, unassembled: true } : null;
+  const registrationModes = decl && typeof decl === "object" ? decl.modes : null;
+  const reading = readViewMode({ ...bundle, registrationModes });
+  if (!declared && !reading.shows) return null;
+  const preview = { schema, declared: !!declared, entity: entity || null, target: previewSchemaName(entity), template: PREVIEW_TEMPLATE.name, ...reading };
+  preview.choice = reading.shows ? previewChoice(planQuestions, schema) : null;
+  preview.rows = reading.shows ? previewMappingRows(preview) : [];
+  return preview;
+}
+
+const STATUS_TEXT = Object.freeze({
+  [PREVIEW_MAPPED]: "✅ mapped",
+  [PREVIEW_PROVISIONAL]: "◐ provisional — the view-mode look is not defined",
+  [PREVIEW_OPEN]: "⚠ open — no target yet",
+  [PREVIEW_PAGE_CODE]: "⚠ page code",
+});
+const MODE_SOURCE_TEXT = Object.freeze({ registration: "the object's registration", schema: "the schema's `MiniPageModes`", default: "the Classic default" });
+const cell = (s, esc) => esc(String(s)).replace(/\|/g, "\\|");
+
+// The plan's "Preview page (hover card)" block. `esc` is the plan's own escaping of stand-derived text.
+export function previewPagePlanLines(preview, esc = (s) => s) {
+  if (!preview) return [];
+  const head = "### Preview page (hover card)";
+  if (preview.none) return [head, "- none — verified on-stand: the object has no Classic hover card (`manifest.previewPage: false`)", ""];
+  const src = `\`${esc(preview.schema)}\``;
+  if (preview.unassembled) return [head, `- ⚠ Classic mini page ${src} is NOT assembled — put its bundle into \`manifest.miniPageSchemas\` so its view mode is read here`, ""];
+  if (!preview.shows) return [head, `- Classic mini page ${src} shows no view-mode item (modes: ${preview.modes.join(", ")}) — nothing to build`, ""];
+  const decision = {
+    build: "build it — the user's answer (`choice: build`)",
+    skip: "not built — the user's answer (`choice: skip`); the Freedom app has no hover preview",
+  }[preview.choice] || `⚠ OPEN — answer \`${PREVIEW_PAGE_PREFIX}${esc(preview.schema)}\` (\`build\` or \`skip\`) under Questions before approval`;
+  return [
+    head,
+    `- **Classic source:** mini page ${src}${preview.declared ? "" : " (the add mini page, which also shows the card)"} — modes ${preview.modes.join(", ")}, from ${MODE_SOURCE_TEXT[preview.modesSource]}`,
+    `- **Freedom target:** \`${esc(preview.target)}\` on \`${PREVIEW_TEMPLATE.name}\` (group \`${PREVIEW_TEMPLATE.group}\`, taken from the parent), bound to the object through the RelatedPage addon key \`${PREVIEW_TEMPLATE.bindingKey}\` in the same addon write that carries the object's \`Pages\``,
+    `- **Decision:** ${decision}`,
+    "",
+    "| Classic (view mode) | Freedom target | Status |",
+    "| --- | --- | --- |",
+    ...preview.rows.map(([c, t, st]) => `| ${cell(c, esc)} | ${cell(t, esc)} | ${STATUS_TEXT[st] || st} |`),
+    "",
+    "> Rows marked open have no Freedom UI target in the preview contract yet: build the page with its fields, keep each open row listed as not built, and do not substitute a component of your own.",
+    "",
+  ];
+}
+
+// The checklist rows of a preview page the user chose to build: the template the page needs, the page, and its
+// binding. Each is an on-stand check; a row whose evidence is absent stays to be confirmed, never Done.
+export function previewPageRows(preview, esc = (s) => s) {
+  if (!preview?.shows || preview.choice !== "build") return [];
+  const target = `\`${esc(preview.target)}\``;
+  return [
+    { deliverableId: "page:preview-template", label: `Preview template \`${PREVIEW_TEMPLATE.name}\` (UId \`${PREVIEW_TEMPLATE.uid}\`) present on the stand — the preview page is built on it`,
+      vk: { type: "onstand", evidence: "previewTemplatePresent", what: `read of the \`${PREVIEW_TEMPLATE.name}\` schema on the stand`, miss: "the template is not installed, so no preview page can be built on it" } },
+    { deliverableId: "page:preview", label: `Preview page ${target} — parent \`${PREVIEW_TEMPLATE.name}\`, fields per "Preview page (hover card)"`,
+      vk: { type: "onstand", evidence: "previewPageBuilt", what: `read of ${target}: it exists in the target package and its parent is \`${PREVIEW_TEMPLATE.name}\``, miss: "the preview page is missing or built on another parent" } },
+    { deliverableId: "page:preview-binding", label: `Preview page bound — the object's RelatedPage addon carries \`${PREVIEW_TEMPLATE.bindingKey}\` = the UId of ${target}, with the object's \`Pages\` unchanged`,
+      vk: { type: "onstand", evidence: "previewPageWired", what: `read of the object's RelatedPage addon: \`${PREVIEW_TEMPLATE.bindingKey}\` and \`Pages\``, miss: "hovering a record link opens no card, or the object's pages were dropped" } },
+  ];
+}

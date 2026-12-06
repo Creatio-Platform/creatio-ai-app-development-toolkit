@@ -1,0 +1,143 @@
+// PREVIEW PAGE. A Classic mini page serves its view mode — the card shown on hover over a record link — from the
+// same schema as its add form. The run reads that view mode from the mini page's bundle, raises a question when the
+// schema shows a card, and, on the user's `build`, plans a Freedom UI `PreviewPage` schema on
+// `BasePreviewPageTemplate` bound to the object through the RelatedPage addon key `PreviewPageSchemaUId`.
+// The card's header, actions, local time and empty-field hiding have no Freedom UI target in the preview contract:
+// they are listed as open rows, never mapped onto a made-up component.
+// The real captured `ContactMiniPage` (fixtures/contactminipage) is the view-mode source: name in the header, avatar,
+// job/account fields bound to `isViewMode`, Call/Email/LinkedEntities menus, the local time and an owner shown by
+// page code.
+// Imported and run by `run-mapper.mjs`, which hands it its `check` and the shared fixtures so the tally stays one number.
+import fs from "node:fs";
+import path from "node:path";
+import { declaredModes, extendedMenus, readViewMode, resolvePreviewPage, previewPagePlanLines, previewPageRows,
+  previewSchemaName, PREVIEW_TEMPLATE, PREVIEW_PAGE_PREFIX, PREVIEW_OPEN, PREVIEW_PROVISIONAL, PREVIEW_PAGE_CODE }
+  from "../../skills/classic-to-freedom-migration/engine/preview-page.mjs";
+import { PLAN_QUESTION_KINDS } from "../../skills/classic-to-freedom-migration/engine/plan-questions.mjs";
+import { parseDecisionRecords } from "../../skills/classic-to-freedom-migration/engine/directives.mjs";
+import { checklistGroups } from "../../skills/classic-to-freedom-migration/engine/designspec.mjs";
+
+const SCHEMA = "ContactMiniPage";
+const QID = `${PREVIEW_PAGE_PREFIX}${SCHEMA}`;
+
+export function runPreviewPageChecks({ check, runMigration, checklistOpts, CLEAN_SEED, FIX }) {
+  const contact = JSON.parse(fs.readFileSync(path.join(FIX, "contactminipage", "manifest.json"), "utf8"));
+  const bundle = { entity: "Contact", seed: contact.seed, schemas: contact.schemas, entityColumns: contact.entityColumns };
+  const ROOT = [{ pkg: "P", body: 'define("ContactPageV2",[],function(){return{entitySchemaName:"Contact",diff:[{operation:"insert",name:"Name",parentName:"ProfileContainer",propertyName:"items",values:{bindTo:"Name"}}]};});' }];
+  const SECTION = [{ pkg: "P", body: 'define("ContactSectionV2",[],function(){return{entitySchemaName:"Contact",methods:{},diff:[]};});' }];
+  const manifest = (extra = {}) => ({ entity: "Contact", seed: CLEAN_SEED, schemas: ROOT, section: SECTION,
+    addRecordMiniPage: { schema: SCHEMA }, miniPageSchemas: { [SCHEMA]: bundle }, ...extra });
+  const bodies = contact.schemas.map((s) => s.body);
+
+  // Reading the view mode from the raw layers.
+  check("preview page: `MiniPageModes` is read from the top layer that declares it, and an undeclared one is null",
+    () => declaredModes(bodies).join() === "view,add" && declaredModes(["define('X',[],function(){return{};});"]) === null
+      && declaredModes(['attributes:{"MiniPageModes":{"value":[Terrasoft.ConfigurationEnums.CardOperation.VIEW]}}', 'attributes:{"MiniPageModes":{"value":[Terrasoft.ConfigurationEnums.CardOperation.ADD]}}']).join() === "add",
+    () => declaredModes(bodies));
+  check("preview page: the Call, Email and LinkedEntities menus are read with the columns whose contacts they offer",
+    () => { const m = Object.fromEntries(extendedMenus(bodies).map((x) => [x.kind, x.columns.join()]));
+      return m.Call === "CurrentContact,Owner" && m.Email === "CurrentContact,Owner" && m.LinkedEntities === "CurrentContact"; },
+    () => extendedMenus(bodies));
+
+  // The run: the add mini page also shows the card, so the question is raised without a declaration.
+  const open = runMigration(manifest());
+  const pp = open.previewPage;
+  const kinds = (pp?.items || []).map((i) => `${i.name}:${i.kind}`);
+  check("preview page: the folded add mini page that shows a card is read as the view-mode source, from the schema's own modes",
+    () => pp?.shows === true && pp.declared === false && pp.schema === SCHEMA && pp.modesSource === "schema" && pp.modes.join() === "view,add"
+      && pp.target === previewSchemaName("Contact") && pp.target === "Contact_PreviewPage",
+    () => pp);
+  check("preview page: the card's items are the view-mode ones — header name, avatar, view fields, local time — and no add/edit input reaches it",
+    () => ["NameInHeader:header-name", "MiniPhoto:avatar", "JobInViewMode:field", "AccountInViewMode:field", "Owner:field", "TimezoneMiniContactPage:timezone"].every((k) => kinds.includes(k))
+      && !["Name", "Type", "JobTitle", "Email", "MobilePhone", "OwnerEdit", "CloseMiniPageButton", "ContactSource"].some((n) => kinds.some((k) => k.startsWith(`${n}:`))),
+    () => kinds);
+  check("preview page: a container that only groups parsed items is not a card element; one that declares its controls inline is",
+    () => !kinds.some((k) => /^(PhotoContainer|JobInfoContainer):/.test(k)) && kinds.includes("ContactButtonsContainer:inline-controls"),
+    () => kinds);
+  const q = (open.planQuestions?.questions || []).find((x) => x.id === QID);
+  check("preview page: the engine raises the hover-card question, and unanswered it keeps the plan from approval",
+    () => q?.kind === "preview-page" && PLAN_QUESTION_KINDS[q.kind] === "Hover preview card"
+      && /Build a Freedom UI preview page Contact_PreviewPage on BasePreviewPageTemplate/.test(q.question)
+      && open.planQuestions.open.includes(QID),
+    () => ({ q, open: open.planQuestions?.open }));
+  check("preview page: the plan names the source, the target template, the binding key and the open decision",
+    () => /### Preview page \(hover card\)/.test(open.plan)
+      && open.plan.includes(`\`Contact_PreviewPage\` on \`${PREVIEW_TEMPLATE.name}\``)
+      && open.plan.includes(`\`${PREVIEW_TEMPLATE.bindingKey}\` in the same addon write that carries the object's \`Pages\``)
+      && /\*\*Decision:\*\* ⚠ OPEN/.test(open.plan),
+    () => open.plan.split("\n").filter((l) => /Preview|Decision|Freedom target/.test(l)).join("\n"));
+  const rows = pp?.rows || [];
+  const status = (re) => rows.find(([c]) => re.test(c))?.[2];
+  check("preview page: fields map to read-only fields provisionally, a field shown by page code is marked so, and header extras, menus, local time and empty-field hiding stay open",
+    () => status(/^Field `Account`/) === PREVIEW_PROVISIONAL && status(/^Header: record name `Name`/) === PREVIEW_PROVISIONAL
+      && status(/^Field `Owner` shown when `isOwnerExist`/) === PREVIEW_PAGE_CODE
+      && [/^Header: avatar/, /^Local time/, /^Action menu Call/, /^Action menu Email/, /^Action menu Linked records/, /^Empty fields hidden/].every((re) => status(re) === PREVIEW_OPEN),
+    () => rows);
+  check("preview page: no row names a converter Freedom UI does not have",
+    () => !/IsNotEmpty/.test(open.plan) && !rows.some((r) => /IsNotEmpty/.test(r.join(" "))), () => rows);
+  check("preview page: an unanswered question plans no preview deliverable",
+    () => previewPageRows(pp).length === 0
+      && !/"page:preview/.test(JSON.stringify(checklistGroups(open, checklistOpts(manifest())))),
+    () => previewPageRows(pp));
+
+  // Answered.
+  const decisions = new Map([["D1", "Hover preview card"]]);
+  const records = parseDecisionRecords("# Contact — decisions\n\n## D1 — Hover preview card\n- Kind: answer\n- Decided by: user\n- Quote: \"Build it.\"\n");
+  const answered = (choice) => runMigration(manifest({ planQuestions: [{ id: QID, answer: "D1", ...(choice ? { choice } : {}) }] }), { decisions, decisionRecords: records });
+  const built = answered("build");
+  check("preview page: answered `build`, the question is closed and the plan says so",
+    () => built.planQuestions.open.length === 0 && built.planQuestions.issues.length === 0 && built.previewPage.choice === "build"
+      && /\*\*Decision:\*\* build it/.test(built.plan),
+    () => built.planQuestions);
+  const ids = previewPageRows(built.previewPage).map((r) => r.deliverableId);
+  check("preview page: `build` plans the template, the page and its binding, each an on-stand check with its own evidence key",
+    () => ids.join() === "page:preview-template,page:preview,page:preview-binding"
+      && previewPageRows(built.previewPage).map((r) => `${r.vk.type}:${r.vk.evidence}`).join() === "onstand:previewTemplatePresent,onstand:previewPageBuilt,onstand:previewPageWired",
+    () => previewPageRows(built.previewPage));
+  const builtIds = JSON.stringify(checklistGroups(built, checklistOpts(manifest({ planQuestions: [{ id: QID, answer: "D1", choice: "build" }] }), { decisions, decisionRecords: records })));
+  check("preview page: the `build` rows reach the checklist",
+    () => ["page:preview-template", "page:preview", "page:preview-binding"].every((id) => builtIds.includes(`"${id}"`)),
+    () => builtIds.slice(0, 400));
+  const skipped = answered("skip");
+  check("preview page: answered `skip`, nothing is planned and the plan records the user's choice",
+    () => skipped.planQuestions.open.length === 0 && previewPageRows(skipped.previewPage).length === 0
+      && /\*\*Decision:\*\* not built — the user's answer \(`choice: skip`\)/.test(skipped.plan),
+    () => skipped.plan.split("\n").filter((l) => /Decision/.test(l)));
+  const noChoice = answered(null);
+  check("preview page: an answer without its choice is refused — the choice is what the plan builds",
+    () => noChoice.planQuestions.issues.some((x) => x.key === QID && /needs the option the user chose: `choice` `build` or `skip`/.test(x.problem)),
+    () => noChoice.planQuestions.issues);
+  const stray = runMigration(manifest({ planQuestions: [{ id: `${PREVIEW_PAGE_PREFIX}OtherMiniPage`, answer: "D1", choice: "build" }] }), { decisions, decisionRecords: records });
+  check("preview page: an answer to a mini page the run did not read is refused — only the engine raises the question",
+    () => stray.planQuestions.issues.some((x) => /no Classic mini page whose view mode shows a hover card/.test(x.problem)),
+    () => stray.planQuestions.issues);
+
+  // Declarations.
+  const none = runMigration(manifest({ previewPage: false }));
+  check("preview page: `previewPage: false` records a verified absence — no question, one plan line",
+    () => none.previewPage?.none === true && !(none.planQuestions?.questions || []).some((x) => x.id.startsWith(PREVIEW_PAGE_PREFIX))
+      && /none — verified on-stand: the object has no Classic hover card/.test(none.plan),
+    () => none.previewPage);
+  const unassembled = runMigration(manifest({ previewPage: { schema: "ContactViewMiniPage" } }));
+  check("preview page: a declared view-mode mini page whose bundle is missing makes the structure incomplete",
+    () => unassembled.structure.complete === false && unassembled.structure.issues.some((s) => /preview mini page 'ContactViewMiniPage': NOT assembled/.test(s)),
+    () => unassembled.structure.issues);
+  const narrowed = runMigration(manifest({ previewPage: { schema: SCHEMA, modes: ["add"] } }));
+  check("preview page: the registration's modes outrank the schema's own — a mini page registered for add only shows no card",
+    () => narrowed.previewPage?.modesSource === "registration" && narrowed.previewPage.shows === false
+      && !narrowed.planQuestions.questions.some((x) => x.id === QID) && /shows no view-mode item/.test(narrowed.plan),
+    () => narrowed.previewPage);
+
+  // Anti-vacuity: an add mini page with no view-mode binding and default modes raises nothing.
+  const QUICK = 'define("QuickMiniPage",[],function(){return{entitySchemaName:"Contact",diff:[{operation:"insert",name:"Name",parentName:"MiniPage",propertyName:"items",values:{isMiniPageModelItem:true}}]};});';
+  const plain = runMigration(manifest({ addRecordMiniPage: { schema: "QuickMiniPage" }, miniPageSchemas: { QuickMiniPage: { entity: "Contact", seed: contact.seed, schemas: [{ pkg: "P", body: QUICK }] } } }));
+  check("preview page (anti-vacuity): an add mini page on the default modes with no view-mode binding raises no question and adds no block",
+    () => plain.previewPage === null && !/### Preview page/.test(plain.plan) && !plain.planQuestions.questions.some((x) => x.id.startsWith(PREVIEW_PAGE_PREFIX)),
+    () => plain.previewPage);
+  check("preview page: a bundle with no merged layout, or no bundle at all, reads no card",
+    () => readViewMode({ bodies, eff: null }).items.length === 0 && resolvePreviewPage({ decl: undefined, bundleOf: () => null, addMini: { schema: SCHEMA } }) === null,
+    () => readViewMode({ bodies, eff: null }));
+  check("preview page: the plan block escapes the stand-derived text it prints",
+    () => previewPagePlanLines({ unassembled: true, schema: "A|B" }, (s) => String(s).replace(/\|/g, "\\|")).join("\n").includes("A\\|B"),
+    () => previewPagePlanLines({ unassembled: true, schema: "A|B" }));
+}

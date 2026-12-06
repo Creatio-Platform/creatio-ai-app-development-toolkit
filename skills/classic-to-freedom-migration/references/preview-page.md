@@ -1,0 +1,93 @@
+# Preview page — the Classic mini page view mode (hover card) → a Freedom UI `PreviewPage`
+
+A Classic mini page serves up to three modes from ONE schema: **add** (the quick-add form — see
+`./references/manifest-conditional-inputs.md` → *addRecordMiniPage*), **edit**, and **view**: the card Classic
+shows when the user hovers over a link to a record. This reference covers the view mode. The engine reads it in
+`engine/preview-page.mjs`; the plan shows it under `### Preview page (hover card)`.
+
+The Freedom UI target is a **separate page**, not a mode of the add mini page:
+
+| Part | Value |
+| --- | --- |
+| Schema | `<Entity>_PreviewPage` |
+| Parent template | `BasePreviewPageTemplate` (UId `68600e93-bb6c-4ea9-a0ec-d4f7b30d4c30`) |
+| Schema group | `PreviewPage` — taken from the parent; do not set it on the page |
+| Binding | the object's RelatedPage addon, root key `PreviewPageSchemaUId` = the preview page's UId |
+| Designer route | `#/PreviewPageDesigner/<uid>` |
+
+**Write the binding in the same RelatedPage addon write that carries the object's `Pages`.** The top RelatedPage
+addon layer replaces the lower layers whole, so a layer that carries only `PreviewPageSchemaUId` drops the object's
+form and mini pages. Copy the object's current `Pages` (and `TypeColumnUId`) into the target package's layer and add
+the key there. An empty value is written as `null`; leave the key out when the object has no preview page.
+
+Before building, check that the stand has `BasePreviewPageTemplate` and that the RelatedPage addon tooling reads
+and writes `PreviewPageSchemaUId`. A stand without the template, or tooling that drops the key, is a blocker to
+report: do not build the page on another template and do not write the addon some other way.
+
+## Discovery
+
+- **`manifest.previewPage`** = `{ "schema": "<ClassicMiniPage>", "modes"?: ["view", "edit", "add"] }` | `false`.
+  `schema` is the Classic mini page whose view mode is migrated; put its bundle
+  (`get-classic-page-sources --schema-name <ClassicMiniPage>`) into `manifest.miniPageSchemas["<ClassicMiniPage>"]`,
+  the same map the add mini page uses. `modes` is the `miniPageModes` the object's registration declares
+  (`list-entity-client-schemas`); it outranks the schema's own `MiniPageModes` attribute. Record `false` once you
+  have verified the object has no hover card.
+- Left out, the engine still reads the folded add mini page: when that schema shows a card, the plan raises the
+  hover-card question for it.
+- A declared `schema` whose bundle is missing makes the structure incomplete (`preview mini page '<Schema>': NOT
+  assembled`).
+
+## The gate
+
+When the Classic mini page shows a card, the engine raises the plan question `preview-page:<ClassicMiniPage>`
+(kind `preview-page`). Ask the user; record the answer in `decisions.md` and answer it in `manifest.planQuestions`
+with `{ "id": "preview-page:<ClassicMiniPage>", "answer": "D<N>", "choice": "build" | "skip" }`. The choice is
+required. Unanswered, the plan is not approvable.
+
+- `build` — the checklist carries three on-stand rows: `page:preview-template` (evidence
+  `previewTemplatePresent`), `page:preview` (`previewPageBuilt`: the page exists in the target package and its
+  parent is `BasePreviewPageTemplate`) and `page:preview-binding` (`previewPageWired`: the addon carries
+  `PreviewPageSchemaUId` = the page's UId, `Pages` unchanged).
+- `skip` — nothing is built; the plan records that the Freedom app has no hover preview.
+
+A schema "shows a card" when its modes include `view` and an item is left for the view mode. When the modes come
+from neither the registration nor the schema (the Classic default `[VIEW]`), only an item bound to the view mode
+itself counts, because the registration usually narrows a quick-add mini page to `add`.
+
+## Which items belong to the card
+
+`MiniPageViewGenerator` builds a view control next to every edit control and switches them by `visible`
+bindings. An item takes the nearest `visible` method binding up its parent chain:
+
+| Binding | Shown |
+| --- | --- |
+| `isViewMode`, `getVisibility` | in the card only |
+| `isNotViewMode`, `isEditMode`, `isAddMode`, `getAdditionalColumnVisibility` | in add / edit only — never in the card |
+| none | in every mode the schema serves |
+| any other method (`isOwnerExist`, …) | when the page's own code says so — page code |
+
+Fields opt in with `isMiniPageModelItem: true`; an item with no `bindTo` binds the column of its own name. The
+base template's own items belong to `BasePreviewPageTemplate` and are not mapped.
+
+## Mapping
+
+| Classic (view mode) | Freedom UI target | Status |
+| --- | --- | --- |
+| Field (`isMiniPageModelItem`, view-visible) — rendered as `Terrasoft.Label` or, for the primary column and lookups with a page, `Terrasoft.Hyperlink` | read-only field bound to the column in the page's main container; lookups keep `showValueAsLink` | provisional — the view-mode look is not defined |
+| Field shown by a page-code method | read-only field; carry the condition through the behaviour analysis | page code |
+| Header: record name (`NameInHeader` / primary display column, a link to the record) | page header caption bound to the primary display column | provisional |
+| Web link (`HYPERLINK` item with `onExternalLinkClick`) | read-only web field — the Freedom web input shows its value as a link | provisional |
+| Header: avatar (`MiniPageViewGenerator.generateRoundImageControl`) | — | open |
+| Extended menus Call / Email / LinkedEntities (`init…MenuButtonCollections`, with the columns whose contacts they offer) | — | open |
+| Activity status actions Complete / Cancel (`onChangeStatusButtonClick`, tag `Done` / `Cancel`) | — | open |
+| Local time (`TimezoneGenerator.generateTimeZone`, `TimezoneMixin`) | — | open |
+| Controls declared inline in a container's own `items` | — | open |
+| Empty fields: the generator hides every card cell whose columns are all empty (`Ext.isEmpty`), in view mode only, live | — | open |
+
+**Open rows.** TODO(preview-view-contract): the Freedom UI preview contract does not define the target component
+of these rows yet. Build the page with its fields, list every open row in the build report as not built, and do
+not substitute a component of your own. Freedom UI has no "is not empty" converter: do not emit one, and do not
+hand-write a `visible` binding per field to imitate the empty-field rule.
+
+**Modes other than view.** Edit mode inside the card (the Classic pencil) has no Freedom target; the add mode stays
+with the add mini page.
