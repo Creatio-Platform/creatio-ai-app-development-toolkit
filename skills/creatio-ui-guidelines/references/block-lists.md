@@ -17,7 +17,7 @@ Applies to the section list and every related list. Check the rendered list with
 
 **Every 1:M child object of this record gets a related list on the record page, with a working add flow (default).** Do not omit a list because the app is simple. A list whose records cannot be created, or whose "+ Add" opens a page not registered for the object, is a defect (pass/fail). The default is two layers together:
 
-- **Inline adding and editing, always on (default).** Set `features.editable` with `enable: true` and `itemsCreation: true` on the list's `crt.DataGrid` (shape from `get-component-info component-type='crt.DataGrid'`), so the user adds and edits rows in place with the master link pre-set. A grid without it renders read-only rows. Turn inline off only when the user names that restriction, and then follow *Read-only detail*.
+- **Inline adding and editing, always on (default).** The user adds and edits rows in place, with the master link pre-set; how to turn it on is clio's (`get-guidance name=related-list`, inline grid add). Turn inline off only when the user names that restriction, and then follow *Read-only detail*.
 - **Plus a page for adding and editing (default).** Any one of three is right: a mini page for both adding and editing, a full page for both, or a mini page with the starter fields for adding and the full page for opening and editing. Register the pages you choose for the child's object (the adding page as add page, the opening page as default and edit page), also when the child has no section of its own.
 - **Only a tiny list skips the pages (heuristic):** a list of few columns, about three short values or fewer (a tag, a date, an amount), and no long text. A list with more columns gets a page as well as inline editing.
 
