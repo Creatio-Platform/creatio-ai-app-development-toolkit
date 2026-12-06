@@ -84,16 +84,21 @@ export function extendedMenus(bodies) {
   return [...menus].map(([kind, columns]) => ({ kind, columns }));
 }
 
-// The nearest `visible` method binding up an item's parent chain, or null.
+// The nearest `visible` binding up an item's parent chain — `{ bound, converter }`, or null. `bound` is a method, or an
+// attribute whose `bindConfig.converter` decides (`isNotEmptyColumnVisibleInViewMode`: show X, or Y when X is empty).
 function visibleBinding(item, byName) {
   const seen = new Set();
   for (let at = item; at && !seen.has(at.name); at = byName.get(at.parent)) {
     seen.add(at.name);
     const bound = at.handlers?.visible;
-    if (typeof bound === "string" && bound) return bound;
+    if (typeof bound === "string" && bound) return { bound, converter: at.handlerConverters?.visible || null };
   }
   return null;
 }
+// How a binding reads in the plan.
+const bindingText = (b) => (b.converter ? `${b.bound} through ${b.converter}` : b.bound);
+// A converter named for the view mode shows its item in the card only.
+const viewConverter = (b) => /InViewMode$/.test(b.converter || "");
 const underHeader = (item, byName) => {
   const seen = new Set();
   for (let at = byName.get(item.parent); at && !seen.has(at.name); at = byName.get(at.parent)) {
@@ -115,6 +120,8 @@ function kindOf(item, byName, parents) {
   const click = item.handlers?.click || "";
   if (click === "onChangeStatusButtonClick") return "status-action";
   if (click === "onExternalLinkClick") return "web-link";
+  if (click === "openCurrentEntityPage") return "open-page";
+  if ((item.unmodelledProps || []).includes("extendedMenu")) return "menu-button";
   const column = columnOf(item);
   if (column && !NON_FIELD_TYPES.has(item.itemType)) return underHeader(item, byName) ? "header-name" : "field";
   if (BUTTON_TYPES.has(item.itemType)) return "button";
@@ -123,6 +130,11 @@ function kindOf(item, byName, parents) {
   return null;
 }
 
+// "all" (no binding), "view" (bound to the view mode itself) or "condition" (anything the page's own code decides).
+function visibleByOf(binding) {
+  if (!binding) return "all";
+  return !binding.converter && VIEW_ONLY.has(binding.bound) ? "view" : "condition";
+}
 // The card's items: every item of the mini page's merged layout that the view mode shows. `eff` is the merged
 // hierarchy (`mergeHierarchy`); the base template's own items are left out, they belong to the template.
 export function viewItems(eff, modes) {
@@ -134,11 +146,12 @@ export function viewItems(eff, modes) {
   for (const item of items) {
     if (item.templateOwned || item.engineOnlyStub) continue;
     const binding = visibleBinding(item, byName);
-    if (binding && EDIT_ONLY.has(binding)) continue;
+    if (binding && !binding.converter && EDIT_ONLY.has(binding.bound)) continue;
     const kind = kindOf(item, byName, parents);
     if (!kind) continue;
-    const visibleBy = binding && !VIEW_ONLY.has(binding) ? "condition" : (binding ? "view" : "all");
-    out.push({ name: item.name, kind, column: columnOf(item), visibleBy, binding, tag: item.tag || null });
+    out.push({ name: item.name, kind, column: columnOf(item), visibleBy: visibleByOf(binding),
+      viewBound: !!binding && (viewConverter(binding) || (!binding.converter && VIEW_ONLY.has(binding.bound))),
+      binding: binding ? bindingText(binding) : null, tag: item.tag || null });
   }
   return out;
 }
@@ -148,7 +161,7 @@ export function viewItems(eff, modes) {
 // only when an item is bound to the view mode itself, because its registration (not read) usually narrows the modes.
 export function showsCard(items, modesDeclared) {
   if (!items.length) return false;
-  return modesDeclared ? true : items.some((i) => i.visibleBy === "view");
+  return modesDeclared ? true : items.some((i) => i.viewBound);
 }
 
 // The view-mode reading of one Classic mini page bundle. `layers` / `eff` are the parsed layers and their merge,
@@ -191,16 +204,22 @@ export function previewChoice(planQuestions, schema) {
 }
 
 const quote = (s) => "`" + String(s).replace(/`/g, "'") + "`";
+// A visibility condition as the plan prints it: `Attr` through `converter`, or the bare method.
+const condition = (text) => String(text).split(" through ").map(quote).join(" through ");
 const menuName = { Call: "Call", Email: "Email", LinkedEntities: "Linked records" };
 // One mapping row per card element: [Classic element, Freedom target, status].
 function itemRow(i) {
   switch (i.kind) {
     case "field":
       return i.visibleBy === "condition"
-        ? [`Field ${quote(i.column)} shown when ${quote(i.binding)}`, `read-only field bound to ${quote(i.column)}; the condition ${quote(i.binding)} is page code — carry it through the behaviour analysis`, PREVIEW_PAGE_CODE]
+        ? [`Field ${quote(i.column)} shown when ${condition(i.binding)}`, `read-only field bound to ${quote(i.column)}; the condition is page code — carry it through the behaviour analysis`, PREVIEW_PAGE_CODE]
         : [`Field ${quote(i.column)}`, `read-only field bound to ${quote(i.column)} in the page's main container`, PREVIEW_PROVISIONAL];
     case "header-name":
       return [`Header: record name ${quote(i.column)} (link to the record)`, "page header caption bound to the primary display column", PREVIEW_PROVISIONAL];
+    case "open-page":
+      return [`Open the full record page (${quote(i.name)})`, `the open-in-other-page button of \`${PREVIEW_TEMPLATE.name}\``, PREVIEW_PROVISIONAL];
+    case "menu-button":
+      return [`Menu button ${quote(i.name)} (Call / Email / Linked records)`, "target component not defined by the preview contract", PREVIEW_OPEN];
     case "web-link":
       return [`Web link ${quote(i.column || i.name)}`, "read-only web field (the input shows its value as a link)", PREVIEW_PROVISIONAL];
     case "avatar":
@@ -244,7 +263,8 @@ export function resolvePreviewPage({ decl, bundleOf, addMini, entity, planQuesti
   const registrationModes = decl && typeof decl === "object" ? decl.modes : null;
   const reading = readViewMode({ ...bundle, registrationModes });
   if (!declared && !reading.shows) return null;
-  const preview = { schema, declared: !!declared, entity: entity || null, target: previewSchemaName(entity), template: PREVIEW_TEMPLATE.name, ...reading };
+  const folded = addMini?.schema === schema && !addMini.unfolded && !addMini.specError;
+  const preview = { schema, declared: !!declared, folded, entity: entity || null, target: previewSchemaName(entity), template: PREVIEW_TEMPLATE.name, ...reading };
   preview.choice = reading.shows ? previewChoice(planQuestions, schema) : null;
   preview.rows = reading.shows ? previewMappingRows(preview) : [];
   return preview;
@@ -286,6 +306,18 @@ export function previewPagePlanLines(preview, esc = (s) => s) {
   ];
 }
 
+// The card elements the build cannot finish from the plan alone: the rows without a Freedom UI target and the fields
+// shown by page code. One row with no evidence key, so it reads "confirm" until the build report accounts for each,
+// and a page with only its fields built does not close the card.
+function openRow(preview, esc) {
+  const open = preview.rows.filter(([, , st]) => st === PREVIEW_OPEN).map(([c]) => c);
+  const code = preview.rows.filter(([, , st]) => st === PREVIEW_PAGE_CODE).map(([c]) => c);
+  if (!open.length && !code.length) return [];
+  const notFolded = preview.folded ? "" : " The mini page is not folded, so its methods are in no coverage ledger: read the conditions from its bundle.";
+  const parts = [open.length ? `${open.length} element(s) without a Freedom UI target (${open.map(esc).join("; ")}) — list each as not built` : "",
+    code.length ? `${code.length} field(s) shown by page code (${code.map(esc).join("; ")}) — port each condition or record why not` : ""].filter(Boolean);
+  return [{ deliverableId: "page:preview-open", label: `Preview card elements accounted for — ${parts.join("; ")}.${notFolded}` }];
+}
 // The checklist rows of a preview page the user chose to build: the template the page needs, the page, and its
 // binding. Each is an on-stand check; a row whose evidence is absent stays to be confirmed, never Done.
 export function previewPageRows(preview, esc = (s) => s) {
@@ -298,5 +330,6 @@ export function previewPageRows(preview, esc = (s) => s) {
       vk: { type: "onstand", evidence: "previewPageBuilt", what: `read of ${target}: it exists in the target package and its parent is \`${PREVIEW_TEMPLATE.name}\``, miss: "the preview page is missing or built on another parent" } },
     { deliverableId: "page:preview-binding", label: `Preview page bound — the object's RelatedPage addon carries \`${PREVIEW_TEMPLATE.bindingKey}\` = the UId of ${target}, with the object's \`Pages\` unchanged`,
       vk: { type: "onstand", evidence: "previewPageWired", what: `read of the object's RelatedPage addon: \`${PREVIEW_TEMPLATE.bindingKey}\` and \`Pages\``, miss: "hovering a record link opens no card, or the object's pages were dropped" } },
+    ...openRow(preview, esc),
   ];
 }

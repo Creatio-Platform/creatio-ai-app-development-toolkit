@@ -15,7 +15,8 @@ import { declaredModes, extendedMenus, readViewMode, resolvePreviewPage, preview
   from "../../skills/classic-to-freedom-migration/engine/preview-page.mjs";
 import { PLAN_QUESTION_KINDS } from "../../skills/classic-to-freedom-migration/engine/plan-questions.mjs";
 import { parseDecisionRecords } from "../../skills/classic-to-freedom-migration/engine/directives.mjs";
-import { checklistGroups } from "../../skills/classic-to-freedom-migration/engine/designspec.mjs";
+import { checklistGroups, renderVerify } from "../../skills/classic-to-freedom-migration/engine/designspec.mjs";
+import { buildTaskSet } from "../../skills/classic-to-freedom-migration/engine/tasks.mjs";
 
 const SCHEMA = "ContactMiniPage";
 const QID = `${PREVIEW_PAGE_PREFIX}${SCHEMA}`;
@@ -90,14 +91,38 @@ export function runPreviewPageChecks({ check, runMigration, checklistOpts, CLEAN
       && /\*\*Decision:\*\* build it/.test(built.plan),
     () => built.planQuestions);
   const ids = previewPageRows(built.previewPage).map((r) => r.deliverableId);
+  const machine = previewPageRows(built.previewPage).filter((r) => r.vk);
   check("preview page: `build` plans the template, the page and its binding, each an on-stand check with its own evidence key",
-    () => ids.join() === "page:preview-template,page:preview,page:preview-binding"
-      && previewPageRows(built.previewPage).map((r) => `${r.vk.type}:${r.vk.evidence}`).join() === "onstand:previewTemplatePresent,onstand:previewPageBuilt,onstand:previewPageWired",
+    () => ids.slice(0, 3).join() === "page:preview-template,page:preview,page:preview-binding"
+      && machine.map((r) => `${r.vk.type}:${r.vk.evidence}`).join() === "onstand:previewTemplatePresent,onstand:previewPageBuilt,onstand:previewPageWired",
     () => previewPageRows(built.previewPage));
+  const openRow = previewPageRows(built.previewPage).find((r) => r.deliverableId === "page:preview-open");
+  check("preview page: `build` adds one row with no evidence key that names every element without a target and every page-code field",
+    () => !!openRow && !openRow.vk && /8 element\(s\) without a Freedom UI target/.test(openRow.label) && /Header: avatar `MiniPhoto`/.test(openRow.label)
+      && /Action menu Call/.test(openRow.label) && /1 field\(s\) shown by page code \(Field `Owner` shown when `isOwnerExist`\)/.test(openRow.label)
+      && !/not folded/.test(openRow.label),
+    () => openRow);
   const builtIds = JSON.stringify(checklistGroups(built, checklistOpts(manifest({ planQuestions: [{ id: QID, answer: "D1", choice: "build" }] }), { decisions, decisionRecords: records })));
   check("preview page: the `build` rows reach the checklist",
     () => ["page:preview-template", "page:preview", "page:preview-binding"].every((id) => builtIds.includes(`"${id}"`)),
     () => builtIds.slice(0, 400));
+  const builtOpts = checklistOpts(manifest({ planQuestions: [{ id: QID, answer: "D1", choice: "build" }] }), { decisions, decisionRecords: records });
+  const marks = (reachability) => Object.fromEntries(renderVerify(built, builtOpts, { pages: {}, reachability }).rows
+    .filter((r) => /^Preview (template|page|card)/.test(r.deliverable || "")).map((r) => [r.deliverable.split(" ").slice(0, 3).join(" "), r.status]));
+  const all = { previewTemplatePresent: true, previewPageBuilt: true, previewPageWired: true };
+  check("preview page (verify): confirmed evidence closes the three machine rows, and the open-elements row still asks for a person's check",
+    () => { const m = marks(all); return m["Preview template `BasePreviewPageTemplate`"] === "✅ Done" && m["Preview page `Contact_PreviewPage`"] === "✅ Done"
+      && m["Preview page bound"] === "✅ Done" && /confirm/.test(m["Preview card elements"] || ""); },
+    () => marks(all));
+  check("preview page (verify): an unwired page is MISSING, and evidence nobody recorded is not Done",
+    () => { const m = marks({ previewPageWired: false }); return m["Preview page bound"] === "❌ MISSING" && m["Preview page `Contact_PreviewPage`"] !== "✅ Done"
+      && m["Preview template `BasePreviewPageTemplate`"] !== "✅ Done"; },
+    () => marks({ previewPageWired: false }));
+  const owners = buildTaskSet(built, builtOpts).tasks.filter((t) => (t.rows || []).some((r) => /^page:preview/.test(r.deliverableId || "")));
+  check("preview page (tasks): every preview row lands in exactly one task",
+    () => owners.length === 1 && ["page:preview-template", "page:preview", "page:preview-binding", "page:preview-open"]
+      .every((id) => owners[0].rows.filter((r) => r.deliverableId === id).length === 1),
+    () => owners.map((t) => [t.id, t.artifact, (t.rows || []).map((r) => r.deliverableId)]));
   const skipped = answered("skip");
   check("preview page: answered `skip`, nothing is planned and the plan records the user's choice",
     () => skipped.planQuestions.open.length === 0 && previewPageRows(skipped.previewPage).length === 0
@@ -127,6 +152,30 @@ export function runPreviewPageChecks({ check, runMigration, checklistOpts, CLEAN
     () => narrowed.previewPage?.modesSource === "registration" && narrowed.previewPage.shows === false
       && !narrowed.planQuestions.questions.some((x) => x.id === QID) && /shows no view-mode item/.test(narrowed.plan),
     () => narrowed.previewPage);
+
+  // A view-only mini page named in `previewPage`: a web link, Activity status buttons and a field shown through a
+  // view-mode converter (show X, or Y when X is empty).
+  const VIEW = 'define("UsrDealViewMiniPage",[],function(){return{entitySchemaName:"Contact",'
+    + 'attributes:{"MiniPageModes":{"value":[Terrasoft.ConfigurationEnums.CardOperation.VIEW]}},diff:['
+    + '{operation:"insert",name:"Web",parentName:"MiniPage",propertyName:"items",values:{itemType:Terrasoft.ViewItemType.HYPERLINK,caption:{bindTo:"Web"},click:{bindTo:"onExternalLinkClick"},visible:{bindTo:"isViewMode"}}},'
+    + '{operation:"insert",name:"CompleteButton",parentName:"MiniPage",propertyName:"items",values:{itemType:Terrasoft.ViewItemType.BUTTON,click:{bindTo:"onChangeStatusButtonClick"},tag:"Done"}},'
+    + '{operation:"insert",name:"Customer",parentName:"MiniPage",propertyName:"items",values:{bindTo:"Account",isMiniPageModelItem:true,visible:{bindTo:"Account",bindConfig:{converter:"isNotEmptyColumnVisibleInViewMode"}}}}'
+    + ']};});';
+  const viewOnly = runMigration(manifest({ previewPage: { schema: "UsrDealViewMiniPage" }, planQuestions: [{ id: `${PREVIEW_PAGE_PREFIX}UsrDealViewMiniPage`, answer: "D1", choice: "build" }],
+    miniPageSchemas: { [SCHEMA]: bundle, UsrDealViewMiniPage: { entity: "Contact", seed: contact.seed, schemas: [{ pkg: "P", body: VIEW }] } } }), { decisions, decisionRecords: records });
+  const vrows = viewOnly.previewPage?.rows || [];
+  const vstatus = (re) => vrows.find(([c]) => re.test(c));
+  check("preview page: a web link maps to a read-only web field, and a status button is an open row naming the status it sets",
+    () => vstatus(/^Web link `Web`/)?.[2] === PREVIEW_PROVISIONAL && vstatus(/^Status action `CompleteButton` \(sets `Done`\)/)?.[2] === PREVIEW_OPEN,
+    () => vrows);
+  check("preview page: a field shown through a view-mode converter names the attribute and the converter, as page code",
+    () => vstatus(/^Field `Account` shown when `Account` through `isNotEmptyColumnVisibleInViewMode`/)?.[2] === PREVIEW_PAGE_CODE
+      && viewOnly.previewPage.items.find((i) => i.name === "Customer")?.viewBound === true,
+    () => viewOnly.previewPage?.items);
+  const viewOpen = previewPageRows(viewOnly.previewPage).find((r) => r.deliverableId === "page:preview-open");
+  check("preview page: a mini page named only in `previewPage` is read, not folded — its open row says the conditions are read from the bundle",
+    () => viewOnly.previewPage.declared === true && viewOnly.previewPage.folded === false && /not folded/.test(viewOpen?.label || ""),
+    () => viewOpen);
 
   // Anti-vacuity: an add mini page with no view-mode binding and default modes raises nothing.
   const QUICK = 'define("QuickMiniPage",[],function(){return{entitySchemaName:"Contact",diff:[{operation:"insert",name:"Name",parentName:"MiniPage",propertyName:"items",values:{isMiniPageModelItem:true}}]};});';

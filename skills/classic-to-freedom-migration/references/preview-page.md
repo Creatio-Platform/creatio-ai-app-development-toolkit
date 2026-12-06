@@ -24,6 +24,12 @@ Before building, check that the stand has `BasePreviewPageTemplate` and that the
 and writes `PreviewPageSchemaUId`. A stand without the template, or tooling that drops the key, is a blocker to
 report: do not build the page on another template and do not write the addon some other way.
 
+clio's RelatedPage tools do not carry the key: `get-related-page-addon` returns the pages and `type-column-uid`
+only, and `create-related-page-addon` takes `pages` and `type-column-uid` only and REPLACES the whole addon, so it
+can neither set `PreviewPageSchemaUId` nor keep one that is there. Until they carry it, report the binding row as
+blocked by the tooling, and treat every other RelatedPage write of the run (the add mini page's `+ New` binding, a
+typed page's route, a reused child list) as one that drops a preview binding the object already has.
+
 ## Discovery
 
 - **`manifest.previewPage`** = `{ "schema": "<ClassicMiniPage>", "modes"?: ["view", "edit", "add"] }` | `false`.
@@ -39,6 +45,10 @@ report: do not build the page on another template and do not write the addon som
 
 ## The gate
 
+A view-mode mini page named only in `previewPage` (not the folded add mini page) is read for its items, not folded:
+its methods reach neither the coverage ledger nor the behaviour-analysis stubs. Read the page-code conditions of
+its card rows from the bundle yourself.
+
 When the Classic mini page shows a card, the engine raises the plan question `preview-page:<ClassicMiniPage>`
 (kind `preview-page`). Ask the user; record the answer in `decisions.md` and answer it in `manifest.planQuestions`
 with `{ "id": "preview-page:<ClassicMiniPage>", "answer": "D<N>", "choice": "build" | "skip" }`. The choice is
@@ -48,6 +58,9 @@ required. Unanswered, the plan is not approvable.
   `previewTemplatePresent`), `page:preview` (`previewPageBuilt`: the page exists in the target package and its
   parent is `BasePreviewPageTemplate`) and `page:preview-binding` (`previewPageWired`: the addon carries
   `PreviewPageSchemaUId` = the page's UId, `Pages` unchanged).
+- `page:preview-open` (no evidence key, `☐ confirm`) lists the card elements without a Freedom UI target and the
+  fields shown by page code, so the build report accounts for each one; a page with only its fields built does not
+  close it.
 - `skip` — nothing is built; the plan records that the Freedom app has no hover preview.
 
 A schema "shows a card" when its modes include `view` and an item is left for the view mode. When the modes come
@@ -74,10 +87,12 @@ base template's own items belong to `BasePreviewPageTemplate` and are not mapped
 | Classic (view mode) | Freedom UI target | Status |
 | --- | --- | --- |
 | Field (`isMiniPageModelItem`, view-visible) — rendered as `Terrasoft.Label` or, for the primary column and lookups with a page, `Terrasoft.Hyperlink` | read-only field bound to the column in the page's main container; lookups keep `showValueAsLink` | provisional — the view-mode look is not defined |
-| Field shown by a page-code method | read-only field; carry the condition through the behaviour analysis | page code |
+| Field shown by a page-code method, or by an attribute through a converter (`isNotEmptyColumnVisibleInViewMode`: show X, or Y when X is empty) | read-only field; carry the condition through the behaviour analysis | page code |
 | Header: record name (`NameInHeader` / primary display column, a link to the record) | page header caption bound to the primary display column | provisional |
 | Web link (`HYPERLINK` item with `onExternalLinkClick`) | read-only web field — the Freedom web input shows its value as a link | provisional |
+| Open the full record page (button with `openCurrentEntityPage`) | the open-in-other-page button of `BasePreviewPageTemplate` | provisional |
 | Header: avatar (`MiniPageViewGenerator.generateRoundImageControl`) | — | open |
+| Menu buttons next to a record or a lookup (`extendedMenu`: Call / Email / Linked records) | — | open |
 | Extended menus Call / Email / LinkedEntities (`init…MenuButtonCollections`, with the columns whose contacts they offer) | — | open |
 | Activity status actions Complete / Cancel (`onChangeStatusButtonClick`, tag `Done` / `Cancel`) | — | open |
 | Local time (`TimezoneGenerator.generateTimeZone`, `TimezoneMixin`) | — | open |
@@ -89,9 +104,10 @@ of these rows yet. Build the page with its fields, list every open row in the bu
 not substitute a component of your own. Freedom UI has no "is not empty" converter: do not emit one, and do not
 hand-write a `visible` binding per field to imitate the empty-field rule.
 
-**Fields stay ordinary inputs.** The preview page's view mode is a mode of the page, not a style of its inputs:
-the page decides how a field looks in the card and whether an empty one shows. Map each card field to the ordinary
-Freedom input of its data type, and write no per-field view styling, label class or empty-value binding.
+**Fields stay ordinary read-only inputs.** The card's look and its empty-field rule belong to the preview page and
+its template, not to each field. Map each card field to the ordinary Freedom input of its data type with
+`readonly: true` (the card has no Save), and add nothing else per field: no view styling, label class or
+empty-value binding.
 
 **Modes other than view.** Edit mode inside the card (the Classic pencil) has no Freedom target; the add mode stays
 with the add mini page.
