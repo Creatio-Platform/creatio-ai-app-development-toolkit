@@ -187,6 +187,7 @@ Worked example — a bulk action that sends email to every contact of the select
 - **Say where long work went**, so the user is free to leave the page.
 - **Do not duplicate the platform's own status.** The standard save already reports itself; add a message only for actions you add.
 - **Status is announced without taking focus.** Use the platform's notification and message mechanisms, which do this (accessibility-and-colors.md, *Localization, links & status*), rather than a hand-built overlay.
+- **A snackbar or a modal** is chosen by how much the message must interrupt: *Dialogs and modals* in `page-dialogs-and-mini.md`.
 
 ## 8. AI output, confidence and approval
 
