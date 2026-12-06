@@ -304,8 +304,14 @@ function declaredSchema(decl) {
   const name = decl && typeof decl === "object" ? decl.schema : decl;
   return typeof name === "string" && name.trim() ? name.trim() : null;
 }
+// The folded add mini page's own card when the run has its bundle: its schema if its view mode shows a card, else null.
+function addMiniCard(addMini, bundleOf) {
+  const bundle = addMini?.schema ? bundleOf(addMini.schema) : null;
+  return bundle && readViewMode(bundle).shows ? addMini.schema : null;
+}
 export function resolvePreviewPage({ decl, bundleOf, addMini, entity, planQuestions }) {
-  if (decl === false) return { none: true };
+  // `false` holds only while the assembled add mini page agrees: a bundle that shows a card contradicts it.
+  if (decl === false) return { none: true, contradictedBy: addMiniCard(addMini, bundleOf) };
   const declared = declaredSchema(decl);
   const schema = declared || addMini?.schema || null;
   if (!schema) return null;
@@ -315,7 +321,9 @@ export function resolvePreviewPage({ decl, bundleOf, addMini, entity, planQuesti
   const reading = readViewMode({ ...bundle, registrationModes });
   if (!declared && !reading.shows && !reading.modeIssue) return null;
   const folded = addMini?.schema === schema && !addMini.unfolded && !addMini.specError;
-  const preview = { schema, declared: !!declared, folded, entity: entity || null, target: previewSchemaName(entity), template: PREVIEW_TEMPLATE.name, ...reading };
+  // A declaration of another schema wins, but the add mini page's own card stays visible in the plan.
+  const otherCard = declared && addMini?.schema && addMini.schema !== schema ? addMiniCard(addMini, bundleOf) : null;
+  const preview = { schema, declared: !!declared, folded, otherCard, entity: entity || null, target: previewSchemaName(entity), template: PREVIEW_TEMPLATE.name, ...reading };
   preview.choice = reading.shows ? previewChoice(planQuestions, schema) : null;
   preview.rows = reading.shows ? previewMappingRows(preview) : [];
   return preview;
@@ -328,17 +336,20 @@ const STATUS_TEXT = Object.freeze({
   [PREVIEW_PAGE_CODE]: "⚠ page code",
 });
 const MODE_SOURCE_TEXT = Object.freeze({ registration: "the object's registration", schema: "the schema's `MiniPageModes`", default: "the Classic default" });
-const cell = (s, esc) => esc(String(s)).replaceAll("|", String.raw`\|`);
+// `esc` already escapes the table pipe; a second escape would turn `\|` into `\\|` and split the cell.
+const cell = (s, esc) => esc(String(s));
 
 // The plan's "Preview page (hover card)" block. `esc` is the plan's own escaping of stand-derived text.
 export function previewPagePlanLines(preview, esc = (s) => s) {
   if (!preview) return [];
   const head = "### Preview page (hover card)";
-  if (preview.none) return [head, "- none — verified on-stand: the object has no Classic hover card (`manifest.previewPage: false`)", ""];
+  if (preview.none && preview.contradictedBy) return [head, `- ⚠ \`manifest.previewPage: false\` is contradicted: the add mini page \`${esc(preview.contradictedBy)}\` in this run shows a hover card — declare it in \`manifest.previewPage\` and answer its question, or correct the bundle`, ""];
+  if (preview.none) return [head, "- none — the manifest records that the object has no Classic hover card (`manifest.previewPage: false`), and no assembled mini page shows one", ""];
   const src = `\`${esc(preview.schema)}\``;
+  const other = preview.otherCard ? [`- ⚠ The add mini page \`${esc(preview.otherCard)}\` shows a hover card too; this plan migrates only the declared ${src}`] : [];
   if (preview.unassembled) return [head, `- ⚠ Classic mini page ${src} is NOT assembled — put its bundle into \`manifest.miniPageSchemas\` so its view mode is read here`, ""];
   if (preview.modeIssue) return [head, `- ⚠ The modes of Classic mini page ${src} were NOT read: ${esc(preview.modeIssue)}. Whether it shows a hover card is unknown until they are`, ""];
-  if (!preview.shows) return [head, `- Classic mini page ${src} shows no view-mode item (modes: ${preview.modes.join(", ")}) — nothing to build`, ""];
+  if (!preview.shows) return [head, `- Classic mini page ${src} shows no view-mode item (modes: ${preview.modes.join(", ")}) — nothing to build`, ...other, ""];
   const decision = {
     build: "build it — the user's answer (`choice: build`)",
     skip: "not built — the user's answer (`choice: skip`); the Freedom app has no hover preview",
@@ -348,6 +359,7 @@ export function previewPagePlanLines(preview, esc = (s) => s) {
     `- **Classic source:** mini page ${src}${preview.declared ? "" : " (the add mini page, which also shows the card)"} — modes ${preview.modes.join(", ")}, from ${MODE_SOURCE_TEXT[preview.modesSource]}`,
     `- **Freedom target:** \`${esc(preview.target)}\` on \`${PREVIEW_TEMPLATE.name}\` (group \`${PREVIEW_TEMPLATE.group}\`, taken from the parent), bound to the object through the RelatedPage addon key \`${PREVIEW_TEMPLATE.bindingKey}\` in the same addon write that carries the object's \`Pages\``,
     `- **Decision:** ${decision}`,
+    ...other,
     "",
     "| Classic (view mode) | Freedom target | Status |",
     "| --- | --- | --- |",

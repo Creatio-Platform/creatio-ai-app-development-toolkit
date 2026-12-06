@@ -15,7 +15,7 @@ import { declaredModes, extendedMenus, readViewMode, resolvePreviewPage, preview
   from "../../skills/classic-to-freedom-migration/engine/preview-page.mjs";
 import { PLAN_QUESTION_KINDS } from "../../skills/classic-to-freedom-migration/engine/plan-questions.mjs";
 import { parseDecisionRecords } from "../../skills/classic-to-freedom-migration/engine/directives.mjs";
-import { checklistGroups, renderVerify } from "../../skills/classic-to-freedom-migration/engine/designspec.mjs";
+import { checklistGroups, renderVerify, esc as planEsc } from "../../skills/classic-to-freedom-migration/engine/designspec.mjs";
 import { buildTaskSet } from "../../skills/classic-to-freedom-migration/engine/tasks.mjs";
 
 const SCHEMA = "ContactMiniPage";
@@ -141,11 +141,26 @@ export function runPreviewPageChecks({ check, runMigration, checklistOpts, CLEAN
     () => stray.planQuestions.issues);
 
   // Declarations.
-  const none = runMigration(manifest({ previewPage: false }));
-  check("preview page: `previewPage: false` records a verified absence — no question, one plan line",
-    () => none.previewPage?.none === true && !(none.planQuestions?.questions || []).some((x) => x.id.startsWith(PREVIEW_PAGE_PREFIX))
-      && /none — verified on-stand: the object has no Classic hover card/.test(none.plan),
+  const ADD_ONLY = 'define("AddOnlyMiniPage",[],function(){return{entitySchemaName:"Contact",attributes:{"MiniPageModes":{"value":[Terrasoft.ConfigurationEnums.CardOperation.ADD]}},diff:[]};});';
+  const addOnly = { addRecordMiniPage: { schema: "AddOnlyMiniPage" }, miniPageSchemas: { AddOnlyMiniPage: { entity: "Contact", seed: contact.seed, schemas: [{ pkg: "P", body: ADD_ONLY }] } } };
+  const none = runMigration(manifest({ ...addOnly, previewPage: false }));
+  check("preview page: `previewPage: false` with an add mini page that shows no card is a clean absence — no question, one plan line",
+    () => none.previewPage?.none === true && none.previewPage.contradictedBy === null
+      && !(none.planQuestions?.questions || []).some((x) => x.id.startsWith(PREVIEW_PAGE_PREFIX))
+      && !none.structure.issues.some((x) => x.includes("preview mini page"))
+      && /none — the manifest records that the object has no Classic hover card/.test(none.plan) && !/verified on-stand/.test(none.plan),
     () => none.previewPage);
+  const contradicted = runMigration(manifest({ previewPage: false }));
+  check("preview page: `previewPage: false` against an assembled add mini page that shows a card makes the structure incomplete",
+    () => contradicted.previewPage?.contradictedBy === SCHEMA && contradicted.structure.complete === false
+      && contradicted.structure.issues.some((x) => x.includes(`preview mini page '${SCHEMA}': manifest.previewPage is false, but its view mode shows a hover card`))
+      && /`manifest.previewPage: false` is contradicted/.test(contradicted.plan) && !/none — the manifest records/.test(contradicted.plan),
+    () => ({ pp: contradicted.previewPage, issues: contradicted.structure.issues }));
+  const other = runMigration(manifest({ previewPage: { schema: "AddOnlyMiniPage" }, miniPageSchemas: { [SCHEMA]: bundle, AddOnlyMiniPage: addOnly.miniPageSchemas.AddOnlyMiniPage } }));
+  check("preview page: a declaration of another schema wins, and the add mini page's own card is named in the plan",
+    () => other.previewPage?.schema === "AddOnlyMiniPage" && other.previewPage.otherCard === SCHEMA
+      && /The add mini page `ContactMiniPage` shows a hover card too; this plan migrates only the declared `AddOnlyMiniPage`/.test(other.plan),
+    () => other.previewPage);
   const unassembled = runMigration(manifest({ previewPage: { schema: "ContactViewMiniPage" } }));
   check("preview page: a declared view-mode mini page whose bundle is missing makes the structure incomplete",
     () => unassembled.structure.complete === false && unassembled.structure.issues.some((s) => /preview mini page 'ContactViewMiniPage': NOT assembled/.test(s)),
@@ -216,6 +231,11 @@ export function runPreviewPageChecks({ check, runMigration, checklistOpts, CLEAN
   check("preview page: a bundle with no merged layout, or no bundle at all, reads no card",
     () => readViewMode({ bodies, eff: null }).items.length === 0 && resolvePreviewPage({ decl: undefined, bundleOf: () => null, addMini: { schema: SCHEMA } }) === null,
     () => readViewMode({ bodies, eff: null }));
+  const piped = previewPagePlanLines({ schema: "S", declared: true, shows: true, modes: ["view"], modesSource: "schema", target: "Contact_PreviewPage",
+    choice: "build", rows: [["Field A|B", "target", PREVIEW_PROVISIONAL]] }, planEsc).find((l) => l.includes("Field A"));
+  check("preview page: a pipe in a mapping-table cell is escaped once by the plan's own `esc`",
+    () => piped.includes(String.raw`Field A\|B`) && !piped.includes(String.raw`A\\|B`) && piped.split(/(?<!\\)\|/).length === 5,
+    () => piped);
   check("preview page: the plan block escapes the stand-derived text it prints",
     () => previewPagePlanLines({ unassembled: true, schema: "A|B" }, (s) => String(s).replaceAll("|", String.raw`\|`)).join("\n").includes(String.raw`A\|B`),
     () => previewPagePlanLines({ unassembled: true, schema: "A|B" }));

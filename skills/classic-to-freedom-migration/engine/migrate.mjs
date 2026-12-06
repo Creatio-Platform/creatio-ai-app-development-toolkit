@@ -461,9 +461,11 @@ function detailSchemaIssues(changeSet, suppliedDetailKeys) {
   return out;
 }
 
-// The preview page's own input gaps: a declared view-mode mini page whose bundle was not assembled, and a mini page
-// whose modes could not be read — either leaves "does it show a hover card" unanswered.
+// The preview page's own input gaps: a declared view-mode mini page whose bundle was not assembled, a mini page
+// whose modes could not be read, and `previewPage: false` against an assembled bundle that shows a card — each
+// leaves "does it show a hover card" unanswered.
 function previewPageIssue(previewPage) {
+  if (previewPage?.contradictedBy) return `preview mini page '${previewPage.contradictedBy}': manifest.previewPage is false, but its view mode shows a hover card — declare it in manifest.previewPage and answer its question, or correct the bundle`;
   if (previewPage?.modeIssue) return `preview mini page '${previewPage.schema}': modes NOT read — ${previewPage.modeIssue}`;
   if (!previewPage?.unassembled) return null;
   return `preview mini page '${previewPage.schema}': NOT assembled — put its bundle (\`get-classic-page-sources --schema-name ${previewPage.schema}\`) into manifest.miniPageSchemas so the engine reads its view mode (or record manifest.previewPage:false if the object has no hover card)`;

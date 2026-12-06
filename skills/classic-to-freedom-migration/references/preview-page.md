@@ -37,9 +37,12 @@ typed page's route, a reused child list) as one that drops a preview binding the
   (`get-classic-page-sources --schema-name <ClassicMiniPage>`) into `manifest.miniPageSchemas["<ClassicMiniPage>"]`,
   the same map the add mini page uses. `modes` is the `miniPageModes` the object's registration declares
   (`list-entity-client-schemas`); it outranks the schema's own `MiniPageModes` attribute. Record `false` once you
-  have verified the object has no hover card.
+  have verified the object has no hover card. The engine still reads the folded add mini page against it: when
+  that bundle shows a card, `false` is contradicted and the structure is incomplete.
 - Left out, the engine still reads the folded add mini page: when that schema shows a card, the plan raises the
   hover-card question for it.
+- A declared `schema` other than the folded add mini page wins; when the add mini page shows a card too, the plan
+  names it in a ⚠ line and migrates only the declared one.
 - A declared `schema` whose bundle is missing makes the structure incomplete (`preview mini page '<Schema>': NOT
   assembled`).
 
