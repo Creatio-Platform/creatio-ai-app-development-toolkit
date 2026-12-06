@@ -144,9 +144,9 @@ Use this reference once the kind of page is known, to build or judge it as that 
 | quick create or edit with starter fields | mini page | yes |
 | a few parameters before an operation | modal dialog | yes |
 | short explanation at a control | tooltip | no |
-| transient result | platform notification | no |
+| a background result, or a message the page itself shows (saved, process started, required fields highlighted) | snackbar: the platform notification | no |
 
-- **Choose by need:** eleven fields make a page, not a modal (*Which container* in `design-judgement.md`). **Build it** per `page-dialogs-and-mini.md`, read whole.
+- **Choose by need:** eleven fields make a page, not a modal (*Which container* in `design-judgement.md`); a snackbar or a modal by how much the message must interrupt (*Dialogs and modals* in `page-dialogs-and-mini.md`). **Build it** per `page-dialogs-and-mini.md`, read whole.
 
 ## Feed and timeline
 
