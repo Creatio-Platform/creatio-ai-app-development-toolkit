@@ -22,6 +22,8 @@ Use this reference for buttons, menus and actions: placement, how many in the he
 3. **Next to the block it acts on** — an action performed in the context of one island or field group, in that block's header or under its fields, as the context decides (*Request inspection* by the inspection data, *Open case* in the island about that case); how a block's header takes it: *Actions in a panel header*. An action on the record a profile island shows may sit in that island instead of the header: *Button placement*.
 4. **On the related list** — an action on a detail: adding a record is the `+` of its list, and an action on the list's rows lives in the list panel's header (*Actions in a panel header*) or its row menu. It is not repeated in the header.
 
+**State data that runs no process is not an action (default):** it is a checkbox field saved with the record, not a button or a menu item (*Choice controls* in `block-fields.md`).
+
 ### The record page header
 
 **The header's first row holds two groups of buttons, left to right (default):** the actions on the record's content (business actions such as *Approve*, *Submit*, *Renew*), then the actions on the record page itself (Close, Print, the lock, and when needed others such as full screen), rightmost. Buttons that look alike stand together, and within a group buttons go by priority, from bigger to smaller.
@@ -76,7 +78,3 @@ Icon, text, or text with an icon, as the context needs. An action the list needs
 
 - An icon matches the action unambiguously; every icon button has a tooltip and accessible text.
 - **A set of related actions or menu items gets distinct, fitting icons (default)** from the Freedom UI library, in one style, so items are told apart at a glance. Quick filters: *Filters and search* in `page-list.md`.
-
-## Button vs menu action vs checkbox
-
-- A visible button for a key action of the record's current state that changes data or starts a process (*Where an action goes*); a menu item for rare ones; a checkbox for state data that runs no process; the field itself for an action that only changes that field (*Button placement*).
