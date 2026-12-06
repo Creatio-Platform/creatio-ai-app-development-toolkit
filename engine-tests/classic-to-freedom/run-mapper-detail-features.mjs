@@ -9,10 +9,27 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { detectAddMode, scanDetailFeatures, classifyDetailFilters, DETAIL_FEATURE_SCAN_FNS, attachDetailFeatureDecisions,
   applySummariesDirective } from "../../skills/classic-to-freedom-migration/engine/migrate.mjs";
-import { checklistGroups, resolveVk, verifyCtx, renderDesignSpec, detailFeatureRows } from "../../skills/classic-to-freedom-migration/engine/designspec.mjs";
+import { checklistGroups, resolveVk, verifyCtx, renderDesignSpec, detailFeatureRows, renderVerify } from "../../skills/classic-to-freedom-migration/engine/designspec.mjs";
 import { GROUP_PHASE } from "../../skills/classic-to-freedom-migration/engine/tasks.mjs";
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
+// The plan reads each related list in its own block under `### Child page mappings`: a `Child page: … — opened by
+// detail "<name>"` or a `Related list: <name> — …` heading, then a table without the list's name. These rows are
+// returned led by the block's list name, the shape `--spec`'s one Detail features table has.
+const BLOCK_HEAD = /^#{4,6} (?:Child page: .* — opened by detail "(.+?)"|Related list: (.+?) — )/;
+export function planDetailRows(plan) {
+  const out = [];
+  let name = null, inTable = false;
+  for (const l of String(plan).split("\n")) {
+    const head = BLOCK_HEAD.exec(l);
+    if (head) { name = head[1] ?? head[2]; inTable = false; continue; }
+    if (!name) continue;
+    if (l === "| Feature | Classic | Freedom |") { inTable = true; continue; }
+    if (inTable && l.startsWith("| ")) { out.push(`| ${name} ${l}`); continue; }
+    if (inTable && !l.startsWith("|")) { inTable = false; name = null; }
+  }
+  return out;
+}
 const SKILL_MD = path.join(DIR, "../../skills/classic-to-freedom-migration/SKILL.md");
 
 // A record page with one tab holding the given details, and an optional extra diff.
@@ -187,7 +204,7 @@ export function runDetailFeaturesChecks({ check, runMigration, CLEAN_SEED, FULL_
     schemas: [{ pkg: "P", body: extra.page || page(oneDetail(schema, entity)) }],
     detailSchemas: { [schema]: { body, editPage: false } }, planMeta: docPlanMeta, signals: FULL_SIGNALS, ...extra.manifest });
   const detailOf = (r, schema) => r.changeSet.details.find((d) => d.detailSchema === schema);
-  const features = (r) => r.plan.split("\n").filter((l) => l.startsWith("| ") && /Tools menu|Quick filter|Multi-select|Row styling|Summaries|Inherited detail/.test(l));
+  const features = (r) => planDetailRows(r.plan).filter((l) => /Tools menu|Quick filter|Multi-select|Row styling|Summaries|Inherited detail/.test(l));
 
   // AC 1 — a toggle the user flips is a quick filter, not a fixed filter.
   const toggle = run("LimitDetail", "Limit", TOGGLE_BODY);
@@ -477,7 +494,8 @@ export function runDetailFeaturesChecks({ check, runMigration, CLEAN_SEED, FULL_
     () => checklistGroups(undirectedFold, {}).map((g) => [g.pageKey, g.baseTitle || g.title]));
   const childDirective = (scope) => [{ id: "D7", title: "summaries", fields: { kind: "directive", decidedBy: "user", quote: "use crt.Summaries on the line page", expectation: "crt.Summaries on the line page", scope } }];
   const directedFold = foldedRun(childDirective(childKey));
-  const childSpec = (r) => (r.childPages || []).map((c) => c.spec || "").join("\n");
+  // the folded child's related lists are read in their blocks under the root plan's `### Child page mappings`
+  const childSpec = (r) => planDetailRows(r.plan).join("\n");
   check("detail features: a directive scoped to the folded child page answers ITS summaries question — the child's plan names the directive, not a Decision needed",
     () => /\| Summaries \|[^\n]*Decision needed/.test(childSpec(undirectedFold))
       && /\| Summaries \|[^\n]*user directive D7/.test(childSpec(directedFold)) && !/\| Summaries \|[^\n]*Decision needed/.test(childSpec(directedFold)),
@@ -534,7 +552,7 @@ export function runDetailFeaturesChecks({ check, runMigration, CLEAN_SEED, FULL_
       && payDetail.features.sort.direction === "desc" && payDetail.features.sort.locked === true
       && !detailOf(toggle, "LimitDetail").addMode?.rowsOpenNothing && detailOf(toggle, "LimitDetail").features.sort === null,
     () => payDetail.features);
-  const payRows = payments.plan.split("\n").filter((l) => /^\| PaymentDetail \| (Row actions|Row links|Sort) \|/.test(l));
+  const payRows = planDetailRows(payments.plan).filter((l) => /^\| PaymentDetail \| (Row actions|Row links|Sort) \|/.test(l));
   check("detail features: the plan carries Row actions, Row links and Sort rows that say what to set on the Freedom list",
     () => payRows.some((l) => /Row actions/.test(l) && /Open, Copy, Delete not offered on a row/.test(l) && /`rowToolbarItems: \[\]` and `features\.rows\.toolbar: false`/.test(l))
       && payRows.some((l) => /Row links/.test(l) && /`features\.cells\.disableLinks: true`/.test(l))
@@ -567,8 +585,20 @@ export function runDetailFeaturesChecks({ check, runMigration, CLEAN_SEED, FULL_
       && resolveVk(byType("listsort").vk, builtWith(kept))[0] === "⚠ verify"
       && byType("listsort").label.endsWith("keep Classic's row order in `sortingConfig.default`: `D` (PayDate desc)"),
     () => payChecks.filter((r) => /rowtoolbar|rowlinks|listsort/.test(r.vk?.type || "")));
+  // The grid a build task recorded for the Classic detail reaches the row-action, row-link and sort rows through
+  // `renderVerify`'s `builtGrids` (page -> Classic detail -> built grid).
+  const renamedPage = { pages: { main: { parentSchemaName: "FormPageTemplate", entitySchemaName: "X",
+    viewConfig: { items: [{ ...kept, name: "PaymentsGrid" }] }, viewModelConfig: { attributes: sortAttrs("desc") } } } };
+  const gridLines = (opts) => renderVerify(payments, opts, renamedPage).markdown.split("\n")
+    .filter((l) => /changed row actions|rows open nothing|keep Classic's row order/.test(l));
+  const recorded = gridLines({ builtGrids: new Map([["main", new Map([["D", "PaymentsGrid"]])]]) });
+  const unrecorded = gridLines({});
+  check("detail features: --verify finds a list built under another name by the grid a build task recorded for the detail — row actions, row links and sort read ✅; without the record they stay ⚠",
+    () => recorded.length === 3 && recorded.every((l) => /✅ Done/.test(l) && /recorded/.test(l))
+      && unrecorded.length === 3 && unrecorded.every((l) => /⚠ verify/.test(l)),
+    () => ({ recorded, unrecorded }));
   const decisionOf = (r) => r.changeSet.needsDecision.find((n) => n.kind === "detail-row-actions");
-  const settingRows = (r, schema) => r.plan.split("\n").filter((l) => new RegExp(String.raw`^\| ${schema} \| (Row actions|Row links|Sort) \|`).test(l));
+  const settingRows = (r, schema) => planDetailRows(r.plan).filter((l) => new RegExp(String.raw`^\| ${schema} \| (Row actions|Row links|Sort) \|`).test(l));
   const openOnly = run("ViewOnlyDetail", "Line", OPEN_ONLY_BODY);
   const openOnlyTb = checklistGroups(openOnly, {}).flatMap((g) => g.rows).find((r) => r.vk?.type === "rowtoolbar");
   check("detail features: a detail whose only change is rows that open nothing raises the row-action decision, a Row actions row without Open, a Row links row, and drops only Open in --verify",

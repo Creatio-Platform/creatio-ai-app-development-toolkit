@@ -5,7 +5,7 @@ helper modules and keeps the ids of existing records (statuses, types) in consta
 ignores this produces pages that work and still do not belong to the project: `usr.` requests beside the team's
 `ab.` ones, a helper re-implemented inline, record ids pasted as raw GUIDs. Record the conventions as facts in
 `manifest.projectConventions`; the engine gates `--plan` on them exactly like `placement`, prints them in the
-plan's `### Project conventions` section, copies them into every build and fix task file and checks them in
+plan's `#### Project conventions` block (in its closing `### Technical details` section), copies them into every build and fix task file and checks them in
 `--verify`.
 
 **They override the generic guidance.** Where a guide says custom requests "MUST" be `usr.`, the project's
@@ -51,7 +51,8 @@ Otherwise the conventions are approved with the plan (`confirmedBy: "plan"`).
 ## 3. Compare with an earlier migration
 
 Detect again on every run — there is no shared project file. When the project's migration folder has an
-earlier migration, read the `### Project conventions` table of the newest earlier `plan.md` and record it as
+earlier migration, read the `Project conventions` table of the newest earlier `plan.md` (a `####` block under its
+closing `### Technical details`; an older plan has it as a `###` section) and record it as
 `previous`, copying all three prefix rows (request, validator, converter) and both module lists. The plan shows both; it asks only when they differ, and stays ⛔ until the user chooses
 (`confirmedBy: "user"`).
 
@@ -79,7 +80,7 @@ earlier migration, read the `### Project conventions` table of the newest earlie
 ## What the engine does with it
 
 - The engine names every request it emits in `requestPrefix` (a button's or menu item's `clicked`).
-- The plan's `### Project conventions` section shows the values, the evidence and the record-id table, and is
+- The plan's `#### Project conventions` block, under its closing `### Technical details`, shows the values, the evidence and the record-id table, and is
   approved with the plan.
 - Every build and fix task file carries a `## Project conventions` block before its deliverables: use the
   prefix, reuse the helpers, reference record ids through the constants modules. Freedom pages CAN import

@@ -79,7 +79,8 @@ the page. clio cannot search processes by page, so:
   "steps": [
     { "process": "UsrDeliveryProcess", "element": "CheckDelivery", "caption": "Check the delivery",
       "buttons": [{ "tag": "SaveData", "performClosePage": true, "performSaveData": true }],
-      "resultBranches": false, "consent": "pending" }
+      "resultBranches": false, "consent": "pending", "activeVersion": "3",
+      "parameters": [{ "page": "UsrOrder", "process": "Order" }] }
   ],
   "handlers": { "UsrApproveButton": "complete-save" },
   "editableLists": { "UsrDeliveryProducts": "row-save" }
@@ -109,6 +110,10 @@ Do NOT re-point a step whose process branches on the element's result (`resultBr
 becomes the Freedom buttons, so the old conditions may stop matching. The migration result gives the user the
 manual steps instead — which Freedom button stands for which Classic tag. A declined step, a clio refusal, or a step
 nobody named gets the same manual steps, and its row stays open until a decision (`--decide D<N>`) records them.
+The result's *Process steps to re-point by hand* section gives each such step a complete recipe: the process and its
+active version, the step, the Freedom page, each `page parameter ← process parameter` mapping and the completing
+buttons. Record the step's `activeVersion` and its `parameters` (read from the element with
+`describe-business-process`) in `manifest.processPage.steps`; without them the recipe says what to read.
 
 ## Verify
 
@@ -145,8 +150,10 @@ incomplete (⛔ *started processes not followed*) until `manifest.launchedProces
 
 1. For each process the banner names, read it with `describe-business-process` and take each Pre-configured page
    step: the element name, the page it opens, and whether that page is Classic or Freedom UI.
-2. A process the code names at runtime (no literal name): ask the user which process it is and record it, or say in
-   `evidence` why none can be named.
+2. A process the code names at runtime (no literal name): ask the user which process it is and record it with
+   `"startedFrom": "<start>"`, the start the banner names (`"page MbContractPage"`, `"section"`), or say why none can
+   be named in `evidence` keyed by that start (`"evidence": { "section": "<why>" }`). Each runtime start is accounted
+   for on its own: a process or a reason that names no start counts only when the run has a single runtime start.
 3. Record it:
 
 ```json

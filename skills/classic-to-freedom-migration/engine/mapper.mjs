@@ -8,6 +8,7 @@ import { ROLE as ITEM_ROLE_VALUES, MATCH, OWNER, SOURCE, MAPPING_ROWS, rowForIte
 import { resolveRowTarget, runCarries } from "./mapping-registry.mjs";
 import { DEFAULT_REQUEST_PREFIX, normalizePrefix } from "./conventions.mjs";
 import { PROCESS_BEHAVIOUR, CLOSE_PAGE_REQUEST } from "./process-page.mjs";
+import { planSignalsOf } from "./plan-detectors.mjs";
 
 // ---- ITEM-KIND DISPATCH (generator-mirrored) ---------------------------------------------------------------
 // Classic identifies every element with ONE switch over `itemType` and treats "no itemType" as the field path
@@ -641,6 +642,8 @@ export function mapToFreedom(eff, opts = {}) {
     modelConfigDiff: [{ operation: "merge", path: ["dataSources", "PDS", "config", "attributes"], values: F.pdsColumns }],
     pageBusinessRules, entityBusinessRules, details: D.details, handlerStubs, standardMethodsFiltered, needsDecision,
     writesOnOpen: dataWritesOnOpen,
+    // the page facts the plan-time detectors read (plan-detectors.mjs)
+    planSignals: planSignalsOf(eff, payloadMethods, bodiesRun, D.details),
     ruleSourceCount: payloadRules.length, // # of declarative page/entity rule DEFINITIONS considered (before mapping) — lets a caller detect "rules existed but none mapped into Logic"
     // resource strings the page bindings reference (`$Resources.Strings.<key>` → default text): the
     // map the agent registers at build time. viewConfigDiff carries only bindings, never inline user text.
@@ -2315,6 +2318,27 @@ export const STANDARD_CLASSIC_METHODS = new Set([
 // moves with its caller, not as a handler of its own).
 // ---------------------------------------------------------------------------
 
+// What a port of a method must be checked against on the built page, read off the Classic source: the columns an
+// `addColumnValidator` call guards with it (`validates`) and the entities its own queries read (`queries`). Keys
+// only when there is something to carry.
+function validatedColumns(methods) {
+  const out = new Map();
+  for (const m of methods) {
+    for (const { column, method } of m.facts?.columnValidators || []) {
+      if (!method) continue;
+      if (!out.has(method)) out.set(method, new Set());
+      out.get(method).add(column);
+    }
+  }
+  return out;
+}
+function portTargetsOf(name, facts, guarded) {
+  const validates = [...(guarded.get(name) || [])].sort((a, b) => a.localeCompare(b));
+  // A method that registers validators guards the columns it registers them on.
+  for (const { column } of facts?.columnValidators || []) if (!validates.includes(column)) validates.push(column);
+  return { ...(validates.length ? { validates } : {}), ...(facts?.queries?.length ? { queries: facts.queries } : {}) };
+}
+
 // `this.foo` / `this.foo.bind` / `this.foo.call` → "foo". Only `this.`-rooted
 // paths: `esq.addColumn` or `Terrasoft.each` are framework calls, not siblings.
 function internalCallTarget(path) {
@@ -2345,8 +2369,8 @@ function buildCallerIndex(methods) {
 // hook reaches a data-writing call — the counter idiom `postSysSettingsValue
 // ("XLastNumber", next)` that assigns the next number, an insert / update
 // query, the number generator, a save — changes the stand every time anything
-// opens it. A browser check opens pages, so on the benchmark Contracts page the
-// consent probe and one builder consumed 2 contract numbers and nobody was told.
+// opens it. A browser check opens pages, so it would use up such numbers
+// without anyone noticing.
 // The walk starts at the hooks the platform runs while the page opens and
 // follows `this.<method>` calls through the page's own methods, so a helper one
 // hop away (`onEntityInitialized → mbAssignNumber`) is found where it writes.
@@ -2525,6 +2549,7 @@ function mapRemainingLogic(eff, payloadMethods, payloadComponents) {
   // without the excluded names the difference reads as a contradiction and gets reconciled by hand. It is a
   // deterministic filter — publishing the names makes the reconciliation a set difference instead of a diff.
   const standardMethodsFiltered = payloadMethods.filter(m => isScaffoldingMethod(m)).map(m => m.name);
+  const guarded = validatedColumns(payloadMethods);
   const handlerStubs = customMethods.map(m => {
     const f = m.facts || null;
     return {
@@ -2543,6 +2568,7 @@ function mapRemainingLogic(eff, payloadMethods, payloadComponents) {
         publishes: f.publishes, subscribes: f.subscribes, readsResources: f.readsResources, truncated: f.truncated } : null,
       triggers: m.triggers || [],
       draft: true,
+      ...portTargetsOf(m.name, f, guarded),
     };
   });
   // Fill the trigger of every row the DECLARATION pass left empty, from the inverse call graph. Declared triggers

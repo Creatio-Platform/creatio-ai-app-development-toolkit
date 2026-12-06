@@ -79,6 +79,34 @@ and the answer names what happens to the earlier build. Never plan the same dash
 without that answer. The key follows what that folder decided, so when it decides or builds more,
 the plan names the old answer stale and asks again: record the new answer under the new id.
 
+## Card dashboards — a page loads a dashboards module inside itself
+
+A Classic card can show dashboards from its code: a method calls
+`this.loadModule("SectionDashboardsModule", "<container>", …)` (or `sandbox.loadModule`), or its
+`modules` block declares a dashboards module. Its body names no dashboard, so the engine cannot see
+which ones it shows or who may see them, and `--plan` stops on the gap `card-dashboards:<pageKey>`.
+
+Read them the way `signals.dashboards` reads a section's: the module's parameters name the section or
+record whose dashboards it shows; read `SysDashboard` for that section with `execute-esq`, as a user
+who sees every record, and read each dashboard's access rights. Record per page key:
+
+```json
+"cardDashboards": {
+  "child:UsrLicence": { "items": [
+    { "id": "<SysDashboard.Id>", "caption": "<title>", "rights": "Finance managers only" },
+    { "id": "<SysDashboard.Id>", "caption": "<title>", "rights": false }
+  ] }
+}
+```
+
+`rights` is required on every item: who the dashboard is shown to, in the user's terms; `true` when
+rights exist and name no audience; `false` when everyone who opens the page sees it. `items: []` is a
+read that found none. The plan lists each dashboard under `### Dashboards shown inside pages` and asks
+`card-dashboards:<pageKey>` (how the page carries them, and what happens to a widget that cannot be
+narrowed to the record) and `dashboard-rights:<id>` for every dashboard, also one shown to everyone:
+Freedom widgets are shown to everyone who can open the page, and only the user decides that. An
+answer is the user's own `Kind: answer` entry; the orchestrator never answers it.
+
 ## typedPages — the entity opens a different page per Type
 
 - **`typedPages` + `typedPageSchemas` (required for a typed entity — each per-type form is a FULL
@@ -212,7 +240,7 @@ stage-history pattern), a disabled or custom add, fixed list filters — is ofte
 customer's top override only tweaks columns. A top-only `body` misses it, and the detail is wrongly shown as
 add/edit/delete; so supply the whole chain as `bodies`.
 
-The same scan finds what users do with each row, and makes each a *Detail features* plan row and a ⚠ Confirm
+The same scan finds what users do with each row, and makes each a row of the list's own block under the plan's *Child page mappings* (the `--spec` *Detail features* table) and a ⚠ Confirm
 question (`detail-feature`) that a build task owns until it is built or a person decides it:
 
 - **row colour** — `prepareResponseCollectionItem` sets `customStyle` (*Row styling*);

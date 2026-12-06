@@ -134,6 +134,140 @@ export function runLaunchedProcessesChecks({ check, runMigration, runMigrate, re
       return /names at runtime/.test(at({ resolved: true, processes: [] }).join())
         && at({ resolved: true, processes: [{ name: "MbOtherProcess", userTasks: [] }] }).length === 0
         && at({ resolved: true, evidence: "the process name comes from a system setting the user named", processes: [] }).length === 0; });
+  // Each runtime start is resolved on its own: a recorded process or reason names the start it accounts for
+  // (`startedFrom`, or an `evidence` keyed by the start), so accounting for one start leaves the others open.
+  const twoRuntime = [{ from: "page MbContractPage", launch: true, names: [] }, { from: "section", launch: true, names: [] }];
+  const runtimeIssuesOf = (rec) => info({ resolved: true, ...rec }, twoRuntime).issues.filter((i) => /names at runtime/.test(i));
+  const cardOnly = runtimeIssuesOf({ processes: [{ name: "MbCardFlow", userTasks: [], startedFrom: "page MbContractPage" }] });
+  const unattributed = runtimeIssuesOf({ processes: [{ name: "MbCardFlow", userTasks: [] }] });
+  const sharedReason = runtimeIssuesOf({ evidence: "named by a system setting", processes: [] });
+  const both = runtimeIssuesOf({ processes: [{ name: "MbCardFlow", userTasks: [], startedFrom: "page MbContractPage" }],
+    evidence: { section: "the section reads the name from the MbSectionFlow system setting" } });
+  check("started processes: with runtime starts on a card and on its section, the card's process accounts for the card only — the section's start stays a blocker",
+    () => cardOnly.length === 1 && /the section starts a business process it names at runtime/.test(cardOnly[0]) && !/MbContractPage/.test(cardOnly[0]),
+    () => cardOnly);
+  check("started processes: with two runtime starts, a process or a reason that names no start accounts for neither",
+    () => [unattributed, sharedReason].every((x) => x.length === 1 && /page MbContractPage and section/.test(x[0])),
+    () => ({ unattributed, sharedReason }));
+  check("started processes: both runtime starts clear once each is accounted for — a process from the card, a reason for the section",
+    () => both.length === 0, () => both);
+  // Two runtime launch calls on one page are two launch sites, each with its own id (the page and the method that makes
+  // the call), and each is accounted for on its own.
+  const twoSites = [{ from: "page MbContractPage", launch: true, names: [], runtime: ["method mbStartApproval", "method mbStartReview"] }];
+  const siteIssuesOf = (rec) => info({ resolved: true, ...rec }, twoSites).issues.filter((i) => /names at runtime/.test(i));
+  const firstSite = siteIssuesOf({ processes: [{ name: "MbFirstFlow", userTasks: [], startedFrom: "page MbContractPage: method mbStartApproval" }] });
+  const pageOnly = siteIssuesOf({ processes: [{ name: "MbFirstFlow", userTasks: [], startedFrom: "page MbContractPage" }] });
+  const bothSites = siteIssuesOf({ processes: [{ name: "MbFirstFlow", userTasks: [], startedFrom: "page MbContractPage: method mbStartApproval" },
+    { name: "MbSecondFlow", userTasks: [], startedFrom: "page MbContractPage: method mbStartReview" }] });
+  check("started processes: two runtime launches on one page are two sites — recording the first one's process leaves the second a blocker",
+    () => info({ resolved: true }, twoSites).unnamedFrom.join() === "page MbContractPage: method mbStartApproval,page MbContractPage: method mbStartReview"
+      && firstSite.length === 1 && /page MbContractPage: method mbStartReview starts/.test(firstSite[0]) && !/mbStartApproval/.test(firstSite[0]),
+    () => firstSite);
+  check("started processes: a process recorded for the page as a whole accounts for neither of its two runtime launches; one per site clears both",
+    () => pageOnly.length === 1 && /mbStartApproval and page MbContractPage: method mbStartReview/.test(pageOnly[0]) && bothSites.length === 0,
+    () => ({ pageOnly, bothSites }));
+  const TWO_RUNTIME = CONTRACT.replace("mbStartApproval: function() {",
+    'mbStartReview: function() {\n\t\t\t\tProcessModuleUtilities.executeProcess({ sysProcessName: this.get("MbReviewFlowName") });\n\t\t\t},\n\n\t\t\tmbStartApproval: function() {\n\t\t\t\tProcessModuleUtilities.executeProcess({ sysProcessName: this.get("MbApprovalFlowName") });');
+  const twoRun = runMigration({ ...manifest(followed()), schemas: [{ pkg: "MbMigrationBench", body: TWO_RUNTIME }] });
+  check("started processes: the parser gives each runtime launch call on the page its own site, named by the method that makes it",
+    () => TWO_RUNTIME !== CONTRACT && twoRun.launchedProcesses.unnamedFrom.join() === "page MbContractPage: method mbStartReview,page MbContractPage: method mbStartApproval",
+    () => twoRun.launchedProcesses?.unnamedFrom);
+  // The process a call starts is read from its target (`sysProcessName`, `processName`, `schemaName`, or the first
+  // argument): a literal is a known start, anything else a runtime site — a string inside it (`this.get("…Name")`)
+  // names a value, not a process — and a branch that stays unresolved keeps the runtime site beside a literal one.
+  const targetRun = (target) => runMigration({ ...manifest(followed()), schemas: [{ pkg: "MbMigrationBench",
+    body: CONTRACT.replace('sysProcessName: "MbApproveContractProcess"', `sysProcessName: ${target}`) }] });
+  const fromValue = targetRun('this.get("ApprovalProcessName")');
+  const branchy = targetRun('this.isNewMode() ? "MbApproveContractProcess" : this.get("MbOtherFlowName")');
+  check("started processes: `sysProcessName: this.get(\"ApprovalProcessName\")` is a runtime site, not a known start of ApprovalProcessName",
+    () => fromValue.launchedProcesses.unnamedFrom.join() === "page MbContractPage"
+      && !fromValue.launchedProcesses.processes.some((p) => p.name === "ApprovalProcessName"),
+    () => fromValue.launchedProcesses);
+  check("started processes: a target with one literal branch and one runtime branch is a known start of the literal AND a runtime site",
+    () => branchy.launchedProcesses.unnamedFrom.join() === "page MbContractPage"
+      && branchy.launchedProcesses.processes.some((p) => p.name === PROCESS && p.from.includes("page MbContractPage")),
+    () => branchy.launchedProcesses);
+  // A choice between two named processes starts either, however it is written (grouped, commented, a template
+  // literal, a comma inside a comment, a `")"` string in its condition, a short-circuit `&&`): the call and its target
+  // are read from the schema's JavaScript AST and each literal branch is a known start, so following only one of them
+  // leaves the other blocking, and no runtime site stands in for them.
+  const CHOICE = 'this.isNewMode() ? "MbApproveContractProcess" : "MbRejectContractProcess"';
+  for (const [label, target] of [["a choice", CHOICE], ["a parenthesised choice", `(${CHOICE})`], ["a doubly grouped choice", `((${CHOICE}))`],
+    ["a commented choice with a template literal", "/* chosen */ (this.isNewMode() ? `MbApproveContractProcess` : \"MbRejectContractProcess\")"],
+    ["a choice behind a comment holding a comma", `/* new mode, or not */ ${CHOICE}`],
+    ["a choice whose condition compares to the string \")\"", 'this.get("MbMode") === ")" ? "MbApproveContractProcess" : "MbRejectContractProcess"'],
+    ["a short-circuit choice", '(this.isNewMode() && "MbRejectContractProcess") || "MbApproveContractProcess"']]) {
+    const run = targetRun(target);
+    check(`started processes: ${label} between two named processes starts both — following one leaves the other blocking`,
+      () => run.launchedProcesses.unnamedFrom.length === 0
+        && run.launchedProcessesBlockers.some((i) => /MbRejectContractProcess/.test(i))
+        && !run.launchedProcessesBlockers.some((i) => /names at runtime/.test(i)),
+      () => ({ lp: run.launchedProcesses, blockers: run.launchedProcessesBlockers }));
+  }
+  // The options object is read in JavaScript's order: a later property, a spread object literal or a computed literal
+  // key overrides an earlier target, and a later spread or key the engine cannot read may override it at runtime.
+  const APPROVE = 'sysProcessName: "MbApproveContractProcess"';
+  const overrideRun = (options) => runMigration({ ...manifest(followed()), schemas: [{ pkg: "MbMigrationBench",
+    body: CONTRACT.replace(APPROVE, options) }] });
+  for (const [label, options] of [
+    ["a spread object literal", `${APPROVE}, ...{ sysProcessName: "MbRejectContractProcess" }`],
+    ["a computed literal key", `${APPROVE}, ["sysProcessName"]: "MbRejectContractProcess"`],
+    ["a later property", `${APPROVE}, sysProcessName: "MbRejectContractProcess"`]]) {
+    const run = overrideRun(options);
+    check(`started processes: a target overridden by ${label} starts the overriding process — following the overridden one leaves it blocking`,
+      () => run.launchedProcesses.unnamedFrom.length === 0
+        && run.launchedProcessesBlockers.some((i) => /MbRejectContractProcess/.test(i))
+        && !run.launchedProcesses.processes.some((p) => p.name === PROCESS && p.from.includes("page MbContractPage")),
+      () => ({ lp: run.launchedProcesses, blockers: run.launchedProcessesBlockers }));
+  }
+  for (const [label, options] of [
+    ["a runtime spread after the target", `${APPROVE}, ...this.get("MbLaunchOptions")`],
+    ["a runtime computed key after the target", `${APPROVE}, [this.get("MbTargetKey")]: "MbRejectContractProcess"`]]) {
+    const run = overrideRun(options);
+    check(`started processes: ${label} may override it — the call keeps its known start and is a runtime site`,
+      () => run.launchedProcesses.unnamedFrom.join() === "page MbContractPage"
+        && run.launchedProcesses.processes.some((p) => p.name === PROCESS && p.from.includes("page MbContractPage")),
+      () => run.launchedProcesses);
+  }
+  // A spread whose object depends on a condition sets the target in one branch and leaves it in the other: the call
+  // starts either process, each a known start.
+  for (const [label, options] of [
+    ["a conditional spread", `${APPROVE}, ...(this.isNewMode() ? { sysProcessName: "MbRejectContractProcess" } : {})`],
+    ["a short-circuit spread", `${APPROVE}, ...(this.isNewMode() && { sysProcessName: "MbRejectContractProcess" })`]]) {
+    const run = overrideRun(options);
+    check(`started processes: ${label} that may override the target starts either process — following only the first leaves the second blocking`,
+      () => run.launchedProcesses.unnamedFrom.length === 0
+        && run.launchedProcessesBlockers.some((i) => /MbRejectContractProcess/.test(i))
+        && run.launchedProcesses.processes.some((p) => p.name === PROCESS && p.from.includes("page MbContractPage")),
+      () => ({ lp: run.launchedProcesses, blockers: run.launchedProcessesBlockers }));
+  }
+  const spreadFirst = overrideRun(`...this.get("MbLaunchOptions"), ${APPROVE}`);
+  check("started processes (anti-vacuity): a runtime spread BEFORE the target is overridden by it — a known start, no runtime site",
+    () => spreadFirst.launchedProcesses.unnamedFrom.length === 0
+      && spreadFirst.launchedProcesses.processes.some((p) => p.name === PROCESS && p.from.includes("page MbContractPage")),
+    () => spreadFirst.launchedProcesses);
+  // A process the code starts by name may also be what a runtime site starts: its `startedFrom` resolves that site.
+  const knownAtRuntime = info({ resolved: true, processes: [{ name: PROCESS, userTasks: [TASK], startedFrom: "page MbContractPage" }] },
+    [{ from: "page MbContractPage", launch: true, names: [PROCESS], runtime: ["method mbStartFromList"] }]);
+  check("started processes: a process both started by name and recorded with `startedFrom` for the page's runtime site resolves that site",
+    () => !knownAtRuntime.issues.some((i) => /names at runtime/.test(i)), () => knownAtRuntime.issues);
+  // Each launch call is read on its own: a call whose arguments name the process is a known start, and a call that
+  // takes the name from a value is a start named at runtime, even on a page whose other call names its process.
+  const BOTH = CONTRACT.replace('ProcessModuleUtilities.executeProcess({',
+    'ProcessModuleUtilities.executeProcess({\n\t\t\t\t\tsysProcessName: this.get("MbSelectedFlowName")\n\t\t\t\t});\n\t\t\t\tProcessModuleUtilities.executeProcess({');
+  const bothRun = runMigration({ ...manifest(followed()), schemas: [{ pkg: "MbMigrationBench", body: BOTH }] });
+  check("started processes: a page with a known start and a start named at runtime keeps the runtime blocker after the known process is followed",
+    () => BOTH !== CONTRACT && bothRun.launchedProcesses.unnamedFrom.join() === "page MbContractPage"
+      && bothRun.launchedProcessesBlockers.some((i) => /page MbContractPage starts a business process it names at runtime/.test(i))
+      && /also starts a process it names at runtime/.test(bothRun.plan),
+    () => [bothRun.launchedProcesses?.unnamedFrom, bothRun.launchedProcessesBlockers]);
+  const bothBounded = runMigration({ ...manifest({ ...followed(), evidence: "the process name comes from the MbApprovalProcess system setting" }),
+    schemas: [{ pkg: "MbMigrationBench", body: BOTH }] });
+  check("started processes: the runtime start on that page clears once the record says why its process cannot be named, and the known process stays followed",
+    () => bothBounded.launchedProcessesBlockers.length === 0 && /\| `MbApproveContractProcess` \| `ApproveContractPageUserTask` \|/.test(bothBounded.plan),
+    () => bothBounded.launchedProcessesBlockers);
+  check("started processes: a page whose every start names its process is no runtime start",
+    () => pending.launchedProcesses.unnamedFrom.length === 0, () => pending.launchedProcesses.unnamedFrom);
   check("started processes: a page that starts no process gets no section and no blocker",
     () => launchedProcessesInfo({ sources: [{ from: "page X", launch: false, names: [] }, { from: "section" }], manifest: {} }) === null);
   // A folded sub-page that starts a process is followed by the root run too: here the add-record mini page.

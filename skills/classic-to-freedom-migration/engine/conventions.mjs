@@ -43,7 +43,7 @@ export const GUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f
 const GUID_IN_TEXT = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
 
 // Local, not imported: migrate.mjs and reads.mjs keep their own, and both sit above this module in the imports.
-const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+export const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
 // `ab`, `ab.`, ` Ab ` and `AB` are one namespace: recorded lower-case, as the reference tells the agent to write it
 // (a `SchemaNamePrefix` of `Usr` is the namespace `usr`), so the mapper emits and `--verify` reads the same spelling.
 export const normalizePrefix = (v) => (typeof v === "string" ? stripTrailingDots(v.trim()).toLowerCase() : "");
@@ -253,13 +253,16 @@ function factoryAssignments(body, vars) {
   return assigned;
 }
 // `Ids.Status["New"]` → `{ root: "Ids", keys: ["Status", "New"] }`; null for anything not statically keyed.
+// The key one member expression reads: `a.b` and `a["b"]` give `b`; a computed key that is not a literal gives null.
+export function memberKey(m) {
+  if (!m.computed) return m.property?.type === "Identifier" ? m.property.name : null;
+  return m.property?.type === "Literal" ? String(m.property.value) : null;
+}
 function memberChain(node) {
   const keys = [];
   let n = node;
   while (n?.type === "MemberExpression") {
-    let key = null;
-    if (!n.computed && n.property.type === "Identifier") key = n.property.name;
-    else if (n.computed && n.property.type === "Literal") key = String(n.property.value);
+    const key = memberKey(n);
     if (key == null) return null;
     keys.unshift(key);
     n = n.object;
@@ -524,12 +527,12 @@ const writer = (esc) => {
   return { code, list: (l) => (l.length ? l.map(code).join(", ") : "none") };
 };
 
-// The plan's `### Project conventions` section. `recordIds` is `recordIdsUsed(…)`.
+// The plan's `#### Project conventions` block, under `### Technical details`. `recordIds` is `recordIdsUsed(…)`.
 export function conventionsPlanLines(c, recordIds, esc) {
-  if (!c) return ["### Project conventions", "- ⚠ not resolved — see the ⛔ banner at the top of this plan", ""];
+  if (!c) return ["#### Project conventions", "- ⚠ not resolved — see the ⛔ banner at the top of this plan", ""];
   const w = writer(esc);
   return [
-    "### Project conventions",
+    "#### Project conventions",
     "Approved with this plan. Every build and fix task carries this block, and it overrides any generic guidance that names `usr.` as the namespace.",
     "",
     "| Convention | Value |",
@@ -567,7 +570,7 @@ function previousLines(c, w, esc) {
 }
 function recordIdLines(recordIds, w) {
   if (!recordIds.length) return ["No record id from a declared constants module appears in this plan's sources.", ""];
-  return ["#### Record ids in this plan", "", "Reference each through its constants module (add the module to the page's SCHEMA_DEPS and use the named value) — never paste the GUID.", "",
+  return ["##### Record ids in this plan", "", "Reference each through its constants module (add the module to the page's SCHEMA_DEPS and use the named value) — never paste the GUID.", "",
     "| Record id | Constants path |", "|---|---|",
     ...recordIds.map(({ guid, paths }) => `| ${w.code(guid)} | ${paths.map(w.code).join(" · ")} |`), ""];
 }
@@ -585,7 +588,7 @@ export function conventionsTaskLines(c, esc) {
     `- **Custom requests:** in the ${w.code(c.requestPrefix + ".")} namespace — never \`usr.\` unless that is the prefix here. Keep the request names the plan gives (a button's or menu item's is ${w.code(c.requestPrefix + ".<Element>Clicked")}); name a new one in the same namespace.`,
     `- **Validators / converters:** ${w.code(c.validatorPrefix + ".")} / ${w.code(c.converterPrefix + ".")}.`,
     `- **Helper modules:** ${w.list(c.helperModules)} — reuse what they already provide instead of writing it again.`,
-    `- **Constants modules:** ${w.list(c.constantsModules)} — reference existing record ids through them: add the module to the page's SCHEMA_DEPS and use the named value; never paste a GUID. The plan's *Project conventions* section maps each id to its path.`,
+    `- **Constants modules:** ${w.list(c.constantsModules)} — reference existing record ids through them: add the module to the page's SCHEMA_DEPS and use the named value; never paste a GUID. The plan's *Project conventions* section maps each id to its path. An id the module does not hold is NOT added to it: the module belongs to the project and its own pages import it. Ask (\`Decision needed\`), or add the id to a module this run created (the page's own module) — a write to a constants module the run did not create needs the user's answer approving it (\`Approves: write:schema:<Module>@<Package>:add:<Member>\`) and a \`Stand change\` line.`,
     "- Freedom pages CAN import these client-unit modules: list the module in SCHEMA_DEPS and take it as a factory argument.",
     "",
   ];

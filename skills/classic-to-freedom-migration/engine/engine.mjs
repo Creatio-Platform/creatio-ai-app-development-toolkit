@@ -59,6 +59,174 @@ export function getAcornParse() {
   return __acornParse;
 }
 
+// A quoted single identifier named like a process schema. The two `[\w.]` runs are bounded so the scan stays linear on
+// a hostile body; a dotted match (`Resources.Strings.*Caption`) is a path, not a process name.
+const PROCESS_NAME_LITERAL = /["']([A-Za-z][\w.]{0,128}(?:Process|SecurityCheck|Recruiting)[\w.]{0,128})["']/g;
+const processNameLiterals = (text) => [...new Set([...text.matchAll(PROCESS_NAME_LITERAL)].map(mt => mt[1]).filter(n => !n.includes(".")))];
+// The calls that start a process (`executeProcess(…)`, `runProcess(…)`, …) and the run requests a process is started
+// with (`Ext.create("Terrasoft.RunProcessRequest", {…})`, `new Terrasoft.RunProcessRequest({…})`).
+const LAUNCH_METHODS = new Set(["executeProcess", "runProcess", "showProcessPage", "openProcessByRecord"]);
+const RUN_REQUEST = "RunProcessRequest";
+// A text mention of a launch, for a body that does not parse: each one is a launch whose target is unknown.
+const PROCESS_LAUNCH_MENTION = /\b(?:executeProcess|runProcess|showProcessPage|openProcessByRecord)\s*\(|RunProcessRequest\b/g;
+// The properties a launch call names its process by, in the order they are read.
+const LAUNCH_TARGET_PROPS = ["sysProcessName", "processName", "schemaName", "processSchemaName"];
+const NAME_VALUE = /^[A-Za-z_$][\w$.]*$/;
+const keyName = (key) => {
+  if (key?.type === "Identifier") return key.name;
+  return key?.type === "Literal" && typeof key.value === "string" ? key.value : null;
+};
+const calleeName = (callee) => {
+  if (callee?.type === "Identifier") return callee.name;
+  return callee?.type === "MemberExpression" && !callee.computed ? callee.property.name : null;
+};
+// The process name a node spells out: a string literal, or a template without substitutions; null otherwise.
+function stringValue(node) {
+  let text = null;
+  if (node.type === "Literal") text = node.value;
+  else if (node.type === "TemplateLiteral" && node.expressions.length === 0) text = node.quasis[0].value.cooked;
+  return typeof text === "string" && NAME_VALUE.test(text) ? text : null;
+}
+// The values an expression node can take, each a process name or null (a value known only at runtime): both branches
+// of a ternary (`c ? a : b`) and of `||` / `??`, the right-hand value of `&&` (its falsy left side starts no process,
+// and inside `||` / `??` it falls through to their right-hand side, which is read too), the last expression of a
+// sequence and the value of an assignment. Parentheses and comments are no nodes, so they change nothing.
+function nodeValues(node) {
+  switch (node.type) {
+    case "ConditionalExpression": return [...nodeValues(node.consequent), ...nodeValues(node.alternate)];
+    case "LogicalExpression":
+      return node.operator === "&&" ? nodeValues(node.right) : [...nodeValues(node.left), ...nodeValues(node.right)];
+    case "SequenceExpression": return nodeValues(node.expressions.at(-1));
+    case "AssignmentExpression": return node.operator === "=" ? nodeValues(node.right) : [null];
+    default: return [stringValue(node)];
+  }
+}
+// The configuration a launch node passes: a launch call's first argument, a run request's configuration object; null
+// when the node is no launch, undefined when it is one that passes nothing.
+function launchConfig(node) {
+  const name = calleeName(node.callee);
+  if (node.type === "NewExpression") return name === RUN_REQUEST ? node.arguments[0] : null;
+  if (LAUNCH_METHODS.has(name)) return node.arguments[0];
+  const kind = node.arguments[0];
+  const isRunRequest = kind?.type === "Literal" && typeof kind.value === "string" && kind.value.endsWith(RUN_REQUEST);
+  return isRunRequest ? node.arguments[1] : null;
+}
+// The key a property sets: its name, or a computed key that is a string literal; null when only the runtime knows it.
+function propertyKey(p) {
+  if (!p.computed) return keyName(p.key);
+  return p.key.type === "Literal" ? String(p.key.value) : stringValue(p.key);
+}
+// The properties an options object sets, in JavaScript's order — a later property, a spread object literal and a
+// computed literal key override an earlier one — each with the values it may hold and its position, and the position
+// of the last property the engine cannot read (a spread of a value, a computed key only the runtime knows), which may
+// override anything before. A spread whose object depends on a condition (`...(c ? {…} : {})`, `...(c && {…})`)
+// gives each key it may set every value of its branches, and the earlier value too when a branch leaves the key alone.
+function optionProperties(obj) {
+  const out = { values: new Map(), unreadAt: -1, seq: 0 };
+  readOptions(obj, out);
+  return out;
+}
+function readOptions(obj, out) {
+  for (const p of obj.properties) {
+    out.seq++;
+    if (p.type === "SpreadElement") {
+      spreadInto(p.argument, out);
+      continue;
+    }
+    const key = propertyKey(p);
+    if (key === null) out.unreadAt = out.seq;
+    else out.values.set(key, { nodes: [p.value], at: out.seq, maybeUnset: false });
+  }
+}
+// A spread that adds no property: `null`, `undefined`, `false`, an empty string.
+const isEmptySpread = (n) => n === null || (n.type === "Literal" && !n.value) || (n.type === "Identifier" && n.name === "undefined");
+// The objects a spread argument may be: both branches of a ternary and of `||` / `??`, the right side of `&&` or
+// nothing (its falsy left side spreads no property); null stands for nothing.
+function spreadBranches(n) {
+  if (n.type === "ConditionalExpression") return [...spreadBranches(n.consequent), ...spreadBranches(n.alternate)];
+  if (n.type === "LogicalExpression" && n.operator === "&&") return [...spreadBranches(n.right), null];
+  if (n.type === "LogicalExpression") return [...spreadBranches(n.left), ...spreadBranches(n.right)];
+  return [n];
+}
+// The keys one branch of a spread sets, or null when the engine cannot read it.
+function branchValues(branch, out) {
+  if (isEmptySpread(branch)) return new Map();
+  if (branch.type !== "ObjectExpression") return null;
+  const sub = { values: new Map(), unreadAt: -1, seq: 0 };
+  readOptions(branch, sub);
+  if (sub.unreadAt >= 0) out.unreadAt = out.seq;
+  return sub.values;
+}
+function spreadInto(arg, out) {
+  const reads = spreadBranches(arg).map((b) => branchValues(b, out));
+  if (reads.includes(null)) out.unreadAt = out.seq;
+  const known = reads.filter(Boolean);
+  for (const key of new Set(known.flatMap((m) => [...m.keys()]))) {
+    const before = out.values.get(key);
+    const kept = known.some((m) => !m.has(key));
+    const nodes = known.flatMap((m) => m.get(key)?.nodes || []);
+    out.values.set(key, { nodes: kept && before ? [...before.nodes, ...nodes] : nodes, at: out.seq,
+      maybeUnset: kept && (!before || before.maybeUnset) });
+  }
+}
+// The expressions a launch may name its process with — the target property of its configuration object, or the
+// argument itself — and whether the target may be unset or overridden by a later property the engine cannot read. No
+// nodes when it names none (no argument, or an object without one of those properties).
+function launchTargetNode(config) {
+  if (!config || config.type === "SpreadElement") return { nodes: [] };
+  if (config.type !== "ObjectExpression") return { nodes: [config] };
+  const { values, unreadAt } = optionProperties(config);
+  const key = LAUNCH_TARGET_PROPS.find((k) => values.has(k));
+  if (!key) return { nodes: [] };
+  const { nodes, at, maybeUnset } = values.get(key);
+  return { nodes, unresolved: unreadAt > at || maybeUnset };
+}
+// One launch: the processes its target names as literals, and whether any branch of it stays unresolved — a value
+// only the runtime knows, a target a branch leaves unset, or a later option that may override it.
+function launchOf(config) {
+  const target = launchTargetNode(config);
+  if (!target.nodes.length) return { names: [], runtime: true };
+  const values = target.nodes.flatMap(nodeValues);
+  return { names: [...new Set(values.filter(Boolean))], runtime: values.includes(null) || Boolean(target.unresolved) };
+}
+const isFunctionNode = (n) => n?.type === "FunctionExpression" || n?.type === "ArrowFunctionExpression";
+const isCallNode = (n) => n.type === "CallExpression" || n.type === "NewExpression";
+const isMethodNode = (n) => (n.type === "Property" || n.type === "MethodDefinition") && isFunctionNode(n.value);
+// The AST nodes directly under `node`.
+const childNodes = (node) => Object.values(node).flat().filter((c) => c && typeof c.type === "string");
+// Every launch of the parsed body in source order, with the method it is in: the nearest enclosing property or method
+// whose value is a function (`name: function() {…}`, `name() {…}`).
+function astLaunches(ast) {
+  const found = [];
+  const stack = [{ node: ast, method: null }];
+  while (stack.length) {
+    const { node, method } = stack.pop();
+    const config = isCallNode(node) ? launchConfig(node) : null;
+    if (config !== null) found.push({ at: node.start, method, ...launchOf(config) });
+    const inner = isMethodNode(node) ? keyName(node.key) ?? method : method;
+    for (const c of childNodes(node)) stack.push({ node: c, method: inner });
+  }
+  return found.sort((a, b) => a.at - b.at);
+}
+// Every launch of the body: the processes its target names, and its runtime site when a branch of the target stays
+// unresolved (a value, a setting, a parameter — `this.get("…Name")` names a value, not a process). The calls and their
+// targets are read from the schema's JavaScript AST, so a comment or a string inside the call cannot hide a target.
+// The site is named by the method the call is in (`method mbStart`), or by its place among the launches (`call 2`)
+// outside any method. So a page that also starts a named process still reports its runtime calls, and two runtime
+// calls on one page are two sites. A body that does not parse has each launch it mentions as a runtime site.
+function processLaunchCalls(src) {
+  let launches;
+  try {
+    const ast = getAcornParse()(src, { ecmaVersion: "latest", sourceType: "script", allowReturnOutsideFunction: true });
+    launches = astLaunches(ast);
+  } catch {
+    launches = [...src.matchAll(PROCESS_LAUNCH_MENTION)]
+      .filter((m) => !/\bfunction\s+$/.test(src.slice(Math.max(0, m.index - 12), m.index)))
+      .map(() => ({ method: null, names: [], runtime: true }));
+  }
+  return launches.map(({ method, names, runtime }, i) => ({ names, runtime, site: method ? `method ${method}` : `call ${i + 1}` }));
+}
+
 // Build the parse RESULT from the extracted schema object `s` (+ text-scanned signals from `src`).
 // Kept separate from the AST extraction so the "what fields the merge consumes" shape lives in one place.
 function buildSchemaResult(pkg, src, parseError, s, amdDeps) {
@@ -113,17 +281,12 @@ function buildSchemaResult(pkg, src, parseError, s, amdDeps) {
     // mapper can name them; a run-process action maps to a Freedom "Run process" card action / handler.
     processLaunch: (() => {
       if (!/ProcessModuleUtilities|executeProcess|RunProcessRequest|\brunProcess\b|showProcessPage|openProcessByRecord|ProcessSchemaManager/.test(src)) return null;
-      // The two `[\w.]*` runs around the literal alternation are BOUNDED ({0,128}) so this stays linear on a
-      // hostile body: the previous unbounded form was polynomial (~O(n²)) ReDoS on `src` — a long unterminated
-      // quoted run with many "Process" substrings drove per-schema parse time to seconds/tens-of-seconds (~32 s
-      // at 700 KB, a size real Classic bodies reach), defeating the "must not hang on hostile input" guarantee
-      // this file's MAX_AST_DEPTH / rowSpan clamps already defend. Real schema names are far under 128 chars.
-      // A dotted match (`Resources.Strings.*Caption`, `Terrasoft.*`) is a path, not a process schema name: every
-      // consumer of `names` (the run-process decision, the section line, the started-process list) gets only the
-      // single identifiers.
-      const names = [...new Set([...src.matchAll(/["']([A-Za-z][\w.]{0,128}(?:Process|SecurityCheck|Recruiting)[\w.]{0,128})["']/g)]
-        .map(mt => mt[1]).filter(n => !n.includes(".")))];
-      return { names };
+      // `names`: the processes the launch calls name (the run-process decision, the section line and the
+      // started-process list read only these); a body that starts a process through another API names what it quotes.
+      // `runtime`: the sites of the calls whose target stays unresolved.
+      const calls = processLaunchCalls(src);
+      const names = calls.length ? [...new Set(calls.flatMap((c) => c.names))] : processNameLiterals(src);
+      return { names, runtime: calls.filter((c) => c.runtime).map((c) => c.site) };
     })(),
     // ---- SECTION-schema signals (meaningful for *Section schemas; empty/null for pages) ----
     // add-record mini page: whether the section adds records via a quick-add MINI PAGE (and which one),
@@ -750,6 +913,10 @@ const ARG_SINKS = [
   [/(?:^|\.)set$/, "writes"],
   [/(?:^|\.)sandbox\.publish$/, "publishes"],
   [/(?:^|\.)sandbox\.subscribe$/, "subscribes"],
+  // `this.loadModule("SectionDashboardsModule", …)` / `this.sandbox.loadModule("…")`: a module the page renders INSIDE
+  // itself from code, outside its `modules` block. A dashboards module loaded this way is a dashboard shown in the card,
+  // which only the source names (plan-detectors.mjs).
+  [/(?:^|\.)loadModule$/, "loadsModules"],
 ];
 
 // A factory names the class it builds in a STRING argument — `Ext.create("Terrasoft.EntitySchemaQuery", …)` is the
@@ -782,9 +949,24 @@ function recordCall(node, sinks, guarded = false) {
   for (const k of built) sinks.kinds.add(k);
   if (own.includes("save") || own.includes("data-write") || built.includes("data-write"))
     recordDataWrite(node, sinks.dataWrites, { p, arg, factory, save: own.includes("save"), guarded });
+  if (own.includes("esq") || built.includes("esq")) recordQuery(node, sinks.queries);
   if (!arg) return;
+  if (COLUMN_VALIDATOR_RX.test(p)) recordColumnValidator(node, arg, sinks.columnValidators);
   const hit = ARG_SINKS.find(([rx]) => rx.test(p));
   if (hit) sinks[hit[1]].add(arg);
+}
+// The entity a query reads: the `rootSchemaName` of its config object, when a literal names it.
+function recordQuery(node, queries) {
+  const entity = dataWriteTarget(node, null);
+  if (entity) queries.add(entity);
+}
+// `this.addColumnValidator("Amount", this.amountValidator)`: the column a validator guards, `{ column, method }` by
+// `column method`. A validator passed as anything but `this.<method>` (an inline function) names no method: `null`.
+const COLUMN_VALIDATOR_RX = /(?:^|\.)addColumnValidator$/;
+function recordColumnValidator(node, column, out) {
+  const fn = node.arguments?.[1];
+  const method = fn?.type === "MemberExpression" && fn.object?.type === "ThisExpression" && !fn.computed ? fn.property?.name ?? null : null;
+  out.set(`${column} ${method ?? ""}`, { column, method });
 }
 
 // push every child NODE of `node` onto the walk stack. Generic (every own value that is a node or array of
@@ -843,15 +1025,15 @@ function addModeCallNodes(body) {
 
 function walkMethodBody(fnNode) {
   const calls = new Set(), kinds = new Set(), reads = new Set(), writes = new Set();
-  const publishes = new Set(), subscribes = new Set(), dataWrites = new Map();
-  const addModeCalls = new Set(), openCalls = new Set();
+  const publishes = new Set(), subscribes = new Set(), dataWrites = new Map(), loadsModules = new Set();
+  const addModeCalls = new Set(), openCalls = new Set(), queries = new Set(), columnValidators = new Map();
   const guarded = addModeCallNodes(fnNode.body);
   // `new Terrasoft.EntitySchemaQuery({…})` is a NewExpression, NOT a CallExpression — handling only the latter
   // missed the single most common classic data-access idiom, so an ESQ-querying method reported no calls at all
   // and fell back to the name heuristic. Both node types carry `callee` + `arguments`, so one branch covers them.
   const { truncated } = walkAstBounded(fnNode.body, (node) => {
     if (node.type === "CallExpression" || node.type === "NewExpression")
-      recordCall(node, { calls, kinds, reads, writes, publishes, subscribes, dataWrites, addModeCalls, openCalls }, guarded.has(node));
+      recordCall(node, { calls, kinds, reads, writes, publishes, subscribes, dataWrites, loadsModules, addModeCalls, openCalls, queries, columnValidators }, guarded.has(node));
   });
   const sorted = (s) => [...s].sort(byLocale);
   // `this.get("Resources.Strings.X")` is a RESOURCE read, not an attribute read — the classic API uses the same
@@ -862,6 +1044,12 @@ function walkMethodBody(fnNode) {
     readsAttrs: sorted(reads).filter((n) => !isRes(n)), readsResources: sorted(reads).filter(isRes),
     writesAttrs: sorted(writes),
     publishes: sorted(publishes), subscribes: sorted(subscribes),
+    // only when the body loads a module by name: most bodies load none, and the key then stays out of the facts
+    ...(loadsModules.size ? { loadsModules: sorted(loadsModules) } : {}),
+    // the entities the body's queries read, and `{ column, method }` per `addColumnValidator` call: only when there
+    // are some, like `loadsModules`
+    ...(queries.size ? { queries: sorted(queries) } : {}),
+    ...(columnValidators.size ? { columnValidators: sorted(columnValidators.keys()).map((k) => columnValidators.get(k)) } : {}),
     // `{ call, target, addModeOnly }` per distinct data-writing call (CALL_KIND_RX `data-write`, and saves), so a
     // plan can name WHAT it writes and whether only a new card runs it
     dataWrites: [...dataWrites.keys()].sort(byLocale).map((k) => dataWrites.get(k)),
@@ -2628,6 +2816,7 @@ export function mergeHierarchy(schemas /* base->top */, opts = {}) {
   // process by record" is template-provided; here we surface the CLIENT page's own process launch).
   const processLaunch = schemas.some(l => l.processLaunch);
   const processNames = [...new Set(schemas.flatMap(l => l.processLaunch?.names || []))].sort(byLocale);
+  const processRuntimeLaunches = schemas.flatMap(l => l.processLaunch?.runtime || []);
   // referenced UI modules the SCHEMA's own schemas pull in via define() (not the base template) — their
   // rendered UI is outside the page-schema migration unit; the mapper flags them (referenced-module).
   const referencedModules = [...new Set(schemas.flatMap(l => l.refModules || []))].sort(byLocale);
@@ -2723,7 +2912,7 @@ export function mergeHierarchy(schemas /* base->top */, opts = {}) {
     noParentTemplate: opts.noParentTemplate === true,
     features, // feature toggles gating runtime visibility (the rendered page shows one feature-state)
     cardActionHints, // custom card actions found in getActions bodies (imperative — surfaced for review)
-    processLaunch, processNames, // #8c — the page launches a business process (a "Run process" action)
+    processLaunch, processNames, processRuntimeLaunches, // #8c — the page launches a business process (a "Run process" action)
     referencedModules, // custom UI-rendering modules pulled via define() deps — outside the migration unit
   };
 }

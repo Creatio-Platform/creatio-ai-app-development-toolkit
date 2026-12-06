@@ -14,7 +14,8 @@
 // A literal `null` is none of the three and is a problem of its own (see `readJson`).
 import fs from "node:fs";
 import path from "node:path";
-import { READS_DIR, READS_INDEX_FILE, MODULES_DIR, moduleNameOf } from "./reads.mjs";
+import { READS_DIR, READS_INDEX_FILE, MODULES_DIR, SCHEMAS_DIR, moduleNameOf, schemaNameOf } from "./reads.mjs";
+import { isPageKey } from "./designspec.mjs";
 import { GUID_RE } from "./conventions.mjs";
 
 export const BUILT_FILE = "built.json";
@@ -114,12 +115,15 @@ function readSideFile(dir, file, problems, what) {
   catch (e) { problems.push({ file, what, why: `not readable as JSON (${e.message})` }); return null; }
 }
 
+// What one read answers: its kind and the page or on-stand key it is for (a dashboards read is one per run).
+const readIdentity = (r) => `${r.kind}:${r.pageKey ?? r.reachabilityKey ?? ""}`;
+
 // THE STALE-INDEX CHECK. The index is a file from an EARLIER command. A key that disappeared still has its file
 // and is read harmlessly; a key that was ADDED is in no read, so nothing is opened, nothing is recorded, and its
 // rows read ⚠ with no sign that nobody tried.
 //
 // TWO CHECKS, for two different causes. The VERSION says the plan moved between the commands — re-cut it rather
-// than re-run a dozen reads. The FILE SET catches what the version cannot: `computePlanVersion` hashes the whole
+// than re-run a dozen reads. The READ SET catches what the version cannot: `computePlanVersion` hashes the whole
 // manifest, so one stamp means one read list by construction, and a set that still differs was hand-edited or
 // written by a different engine build. Under a matching stamp a per-read diff would find nothing more.
 // An index stamped with `expect.legacyPlanVersion` — the same plan under the previous version scheme — is current.
@@ -133,13 +137,15 @@ function staleIndexProblems(index, expect, idxFile) {
       why: `was cut against plan \`${index.planVersion}\` and this run verifies plan \`${expect.planVersion}\``
         + " — re-run `--reads <dir>` and redo the reads it names" }];
   }
-  // Compared on the FILE the read names — the one thing both sides agree is the read's identity, and the thing a
-  // hand edit changes when it drops or renames a line.
-  const have = new Set(index.reads.map((r) => r.file).filter(Boolean));
-  const want = new Set(expect.reads.map((r) => r.file).filter(Boolean));
+  // Compared on what each read answers (`readIdentity`), not on its numbered file name: the number is the read's
+  // position in the plan, so a read the plan stops asking renumbers every read after it, while the index still
+  // names the files its own reads were written to. The message quotes each side's file.
+  const byId = (reads) => new Map(reads.filter((r) => r?.file).map((r) => [readIdentity(r), r.file]));
+  const have = byId(index.reads);
+  const want = byId(expect.reads);
   const quoted = (fs_) => fs_.map((f) => `\`${f}\``).join(", ");
-  const missing = [...want].filter((f) => !have.has(f));
-  const extra = [...have].filter((f) => !want.has(f));
+  const missing = [...want].filter(([id]) => !have.has(id)).map(([, f]) => f);
+  const extra = [...have].filter(([id]) => !want.has(id)).map(([, f]) => f);
   if (!missing.length && !extra.length) return [];
   // Built as statements, not nested inside the template: the clauses are conditional and the nesting was three
   // levels deep.
@@ -206,6 +212,9 @@ const READ_LABEL = {
 // `false` on one page file is PART of a denial; both files have to say it (see `resolveDenials`). The other
 // kinds have no `false` form.
 const PAGE_KINDS = new Set(["pageMeta", "pageBundle"]);
+// A `get-page` read keyed to a key that is no page (`isPageKey`) answers no row: the read-back drops it, so an index
+// that still lists one is neither a read problem nor a mismatch. Every other read the plan does not ask stays one.
+const readsNoPage = (r) => PAGE_KINDS.has(r?.kind) && !isPageKey(r.pageKey);
 
 // One entry per kind, keyed the same as `READ_LABEL`. No default arm: an unmapped kind has no entry and is
 // reported rather than dispatched.
@@ -362,32 +371,44 @@ function mergeSideFiles(dir, built, acc, problems) {
   }
   const proc = readSideFile(dir, PROCESS_FILE, problems, "the process steps and stand check");
   for (const key of ["processSteps", "processStandCheck", "processPagesMigrated"]) if (proc?.[key] != null) built[key] = proc[key];
-  const modules = readModuleSources(dir, problems);
-  if (modules) built.modules = modules;
+  mergeSourceFolders(dir, built, problems);
 }
 
-// `{ moduleName: source }` from `reads/modules/*.js`, or null when the folder is absent. A file whose name is not a
-// module name is not read; a folder named like a module, or a folder or file that cannot be read, is a problem, never
-// a crash.
-function readModuleSources(dir, problems) {
-  const rel = path.posix.join(READS_DIR, MODULES_DIR);
-  const root = path.join(dir, READS_DIR, MODULES_DIR);
+// The module and C# schema sources the read-back filed, each under its own key of the payload.
+function mergeSourceFolders(dir, built, problems) {
+  const modules = readSourceFiles(dir, problems, MODULE_SOURCES);
+  if (modules) built.modules = modules;
+  const schemas = readSourceFiles(dir, problems, SCHEMA_SOURCES);
+  if (schemas) built.serverSchemas = schemas;
+}
+
+// The source folders of `reads/`: the client modules the built pages import (`<Module>.js`, each a module's get-page
+// `body.js`) and the C# schemas the tasks created or compared with (`<Schema>.cs`).
+const MODULE_SOURCES = { sub: MODULES_DIR, nameOf: moduleNameOf, folder: "the client module sources", item: "module",
+  nonFile: ["a client module file", "is not a file — copy each module's `body.js` in as one `<Module>.js` file"] };
+const SCHEMA_SOURCES = { sub: SCHEMAS_DIR, nameOf: schemaNameOf, folder: "the C# schema sources", item: "C# schema",
+  nonFile: ["a C# schema file", "is not a file — copy each schema's source in as one `<Schema>.cs` file"] };
+// `{ name: source }` from one of those folders, or null when it is absent. A file whose name is not a source name is
+// not read; a folder named like one, or a folder or file that cannot be read, is a problem, never a crash.
+function readSourceFiles(dir, problems, { sub, nameOf, folder, item, nonFile }) {
+  const rel = path.posix.join(READS_DIR, sub);
+  const root = path.join(dir, READS_DIR, sub);
   if (!fs.existsSync(root)) return null;
   let entries;
   try { entries = fs.readdirSync(root, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name)); }
-  catch (e) { problems.push({ file: rel, what: "the client module sources", why: `not readable as a folder (${e.message})` }); return null; }
-  const modules = Object.create(null);
+  catch (e) { problems.push({ file: rel, what: folder, why: `not readable as a folder (${e.message})` }); return null; }
+  const out = Object.create(null);
   for (const entry of entries) {
-    const name = moduleNameOf(entry.name);
+    const name = nameOf(entry.name);
     if (!name) continue;
     if (!entry.isFile()) {
-      problems.push({ file: `${rel}/${entry.name}`, what: "a client module file", why: "is not a file — copy each module's `body.js` in as one `<Module>.js` file" });
+      problems.push({ file: `${rel}/${entry.name}`, what: nonFile[0], why: nonFile[1] });
       continue;
     }
-    try { modules[name] = fs.readFileSync(path.join(root, entry.name), "utf8"); }
-    catch (e) { problems.push({ file: `${rel}/${entry.name}`, what: `module \`${name}\``, why: `not readable (${e.message})` }); }
+    try { out[name] = fs.readFileSync(path.join(root, entry.name), "utf8"); }
+    catch (e) { problems.push({ file: `${rel}/${entry.name}`, what: `${item} \`${name}\``, why: `not readable (${e.message})` }); }
   }
-  return modules;
+  return out;
 }
 
 // Reads `<dir>/reads/index.json` and everything it names. Returns the payload AND the problems, never a payload
@@ -437,10 +458,13 @@ export function assembleBuilt(dir, expect = null) {
     if (index) problems.push({ file: idxFile, what: "the read plan", index: true, why: "has no `reads` array — re-run `--reads <dir>`" });
     return { built: null, problems };
   }
-  problems.push(...staleIndexProblems(index, expect, idxFile));
+  // A page read on a key that is no page answers no row, so an index that still lists one neither holds the gate
+  // nor counts as a hand edit.
+  const reads = index.reads.filter((r) => !readsNoPage(r));
+  problems.push(...staleIndexProblems({ ...index, reads }, expect, idxFile));
   const acc = newAccumulator(problems);
   const pages = acc.pages;
-  for (const r of index.reads) composeOneRead(dir, r, acc);
+  for (const r of reads) composeOneRead(dir, r, acc);
   for (const k of misCopiedKeys(acc)) delete pages[k];
   dropUnusableEntries(acc, pages);
   // After the sweep: a denial outlives what drops a half-read entry.

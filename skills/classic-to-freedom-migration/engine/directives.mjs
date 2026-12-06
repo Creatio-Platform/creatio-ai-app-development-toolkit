@@ -3,7 +3,8 @@
 // A `## D<N> — <title>` entry may carry provenance lines under its heading:
 //
 //   - Kind: directive | answer
-//   - Decided by: user | orchestrator
+//   - Decided by: user | orchestrator | proxy   (proxy: a stand-in answered — an answer book row, the orchestrator
+//     picking the default; a `Via:` line naming one makes the entry proxy whatever this line says)
 //   - Quote: "<the user's words, verbatim, in the user's language>"
 //   - Asked: <the question the answer replies to>
 //   - Scope: run | <pageKey>[, <pageKey>…]
@@ -16,6 +17,10 @@
 //     user accepted on the object, which reaches every page of it — see `approvedEntityRules`)
 //   - Classic source: <the Classic read a statement of the question rests on: a `reads/` file, a schema and member,
 //     a `customizations-*` section>   (required when `Asked:` states a fact about the Classic page — see `premisesOf`)
+//   - Re-asks: D<N>   (an answer only: the earlier question this one asks again with its Classic fact corrected, which
+//     closes that question's premise as superseded — see `premisesOf`)
+//   - Via: <who relayed the answer to this run, e.g. another session or an answer book>   (an answer that did not come
+//     from the user in this run; a re-point of an existing section record refuses it — see `reuseAnswerProblem`)
 //
 // A `directive` is an instruction the user gave without being asked ("use the Summaries component"). An `answer`
 // is the user's reply to a question the orchestrator asked, including a reply outside the offered options. Both
@@ -34,7 +39,23 @@ const KIND_ANSWER = "answer";
 const KINDS = new Set([KIND_DIRECTIVE, KIND_ANSWER]);
 const DECIDED_BY_USER = "user";
 const DECIDED_BY_ORCHESTRATOR = "orchestrator";
-const DECIDERS = new Set([DECIDED_BY_USER, DECIDED_BY_ORCHESTRATOR]);
+const DECIDED_BY_PROXY = "proxy";
+const DECIDERS = new Set([DECIDED_BY_USER, DECIDED_BY_ORCHESTRATOR, DECIDED_BY_PROXY]);
+// WHO ANSWERED, FAIL CLOSED. With no `Via:` line the answer was given in the session itself, and its `Quote:` is the
+// user's words. A `Via:` line says the answer came from somewhere else, so it counts as the user's only when it is,
+// in full, one of the two forms that name the user's ANSWER and the session it came from: `user session <id>` or
+// `the user's answer, relayed from session <id>`, where the id carries a digit. Anything else — an answer book, a
+// relayed question an agent answered, "the user's question relayed …", a form with no session id or with more text
+// after it — is a proxy's answer, whatever `Decided by:` says: provenance that does not prove the user answered is
+// not the user's.
+const VIA_USER_FORMS = [
+  /^user session [`"']?([\w-]+)[`"']?\.?$/i,
+  /^the user['’]s (?:own )?answer,? relayed from (?:user )?session [`"']?([\w-]+)[`"']?\.?$/i,
+];
+const viaIsUsers = (f) => VIA_USER_FORMS.some((re) => /\d/.test(re.exec(f.via.trim())?.[1] || ""));
+const viaStandIn = (f) => !blank(f?.via) && !viaIsUsers(f);
+// Who the entry speaks for: `proxy` when a stand-in answered, else its `Decided by:` value.
+const deciderOf = (f) => (viaStandIn(f) ? DECIDED_BY_PROXY : f?.decidedBy || "");
 // A directive scoped to the whole run applies to every page the plan publishes.
 export const RUN_SCOPE = "run";
 // What a builder's record must name for a directive row to count as filed: how the directive was followed, and the
@@ -70,13 +91,15 @@ const FIELD_OF = new Map([
   ["plan question", "planQuestion"],
   ["approves", "approves"],
   ["classic source", "classicSource"],
+  ["re-asks", "reAsks"],
+  ["via", "via"],
 ]);
 // The `## D<N> — <title>` heading grammar, shared with the decision-title reader in report.mjs so both read the same
 // entries and the same titles.
 export const DECISION_HEADING = /^#{1,4}\s+D(\d+)\b(.*)$/;
 const ANY_HEADING = /^#{1,4}\s/;
-// A field label: letters and spaces, starting with a letter.
-const LABEL = /^[A-Za-z][A-Za-z ]*$/;
+// A field label: letters, spaces and hyphens (`Re-asks`), starting with a letter.
+const LABEL = /^[A-Za-z][A-Za-z -]*$/;
 // `- Quote: …`, `* Quote: …`, `- **Quote:** …` and `- **Quote**: …` are one field: `{ label, value }`, or null for
 // any other line. Split at the first colon by hand rather than by one regex over the whole line, so a long line
 // costs one pass.
@@ -133,7 +156,7 @@ function approvalField(line) {
 // for the field lines. The approval is the entry that holds both a non-empty `Approved by:` and a `Plan version:`,
 // the rule the build gate applies; `afterApproval` marks an entry that follows the first one.
 export function parseDecisionLog(text) {
-  const log = { byId: new Map(), cur: null, approved: false, entry: new Set() };   // `entry`: the current entry's approval fields
+  const log = { byId: new Map(), cur: null, approved: false, entry: new Set(), seq: 0 };   // `entry`: the current entry's approval fields
   for (const line of String(text || "").split(/\r?\n/)) {
     if (ANY_HEADING.test(line)) openEntry(log, DECISION_HEADING.exec(line));
     else readEntryLine(log, line);
@@ -153,7 +176,10 @@ function openEntry(log, h) {
   if (!h) { log.cur = null; return; }
   const id = `D${h[1]}`;
   const first = log.byId.get(id);
-  log.cur = { id, title: headingTitle(h[2]), fields: {}, afterApproval: first ? first.afterApproval : log.approved };
+  // `firstAt`: where the id FIRST appears in the file. An amendment (a later heading for the same id) replaces the
+  // entry's fields but not its place in the log's chronology.
+  log.cur = { id, title: headingTitle(h[2]), fields: {}, afterApproval: first ? first.afterApproval : log.approved,
+    firstAt: first ? first.firstAt : log.seq++ };
   log.byId.delete(id);
   log.byId.set(id, log.cur);
 }
@@ -270,13 +296,34 @@ const RULE_ATTRIBUTE_KEY = /^[^#\s]+#business-rule:[^\s#]+$/;
 // list (`--verify` flags every other rule it reads on the object), `mixed-navigation:<Entity>` for keeping the
 // object's Classic edit card while its related list opens the rebuilt page.
 const OBJECT_WIDE_APPROVAL = /^(?:entity-rule:[A-Za-z_]\w*\.[A-Za-z_]\w*|mixed-navigation:[A-Za-z_]\w*)$/;
-const closesFromUser = (f) => f?.kind === KIND_ANSWER && f.decidedBy === DECIDED_BY_USER && !blank(f.quote);
+// A WRITE TO SOMETHING THE RUN DID NOT CREATE (`Approves: write:<kind>:<Name>@<Package>:<operation>:<member>`): a
+// schema, a section-registration row or a data binding the customer's own pages use. It stands only on the user's own
+// answer naming that kind, that name, the package it lives in, the operation (add, change, replace or remove) and the
+// member it writes, so an answer about something else, about the same name in another package, about another
+// operation or another member, or one refusing the write, approves no write.
+const WRITE_APPROVAL = /^write:(?:schema|section|binding):[^@\s][^@]*@[^@:\s]+:(?:add|change|replace|remove):[^\s:@]+$/i;
+// LEAVING A CLASSIC FEATURE OUT (`Approves: omit:<feature>`): a builder's note that drops a feature stands only on
+// the user's own answer naming that feature, as the note names it, so the title, the question or other words of the
+// answer approve no drop.
+const OMIT_APPROVAL = /^omit:\s*`?[\p{L}\d]/iu;
+const APPROVES_ADDRESS = { test: (k) => OBJECT_WIDE_APPROVAL.test(k) || WRITE_APPROVAL.test(k) || OMIT_APPROVAL.test(k) };
+// One spelling of a write address for comparing: ticks dropped, spaces collapsed, lower case — except the member after
+// the last `:`, a JavaScript name, which keeps its case.
+export function writeAddressKey(s) {
+  const text = String(s || "").replaceAll("`", "").replaceAll(/\s+/g, " ").trim();
+  const at = text.lastIndexOf(":");
+  return at < 0 ? text.toLowerCase() : text.slice(0, at).toLowerCase() + text.slice(at);
+}
+const closesFromUser = (f) => f?.kind === KIND_ANSWER && deciderOf(f) === DECIDED_BY_USER && !blank(f.quote);
+const USER_ANSWER_ONLY = `only on the user's own answer — \`Kind: ${KIND_ANSWER}\`, \`Decided by: ${DECIDED_BY_USER}\` and a \`Quote:\``;
 // The address lines a user's answer may carry, each with the shape its addresses must have.
 const ANSWER_LINES = [
   { field: "closes", label: "Closes:", acts: "closes a rule", re: RULE_ATTRIBUTE_KEY,
     shape: "a business-rule attribute (`<pageKey>#business-rule:<Attribute>`)" },
-  { field: "approves", label: "Approves:", acts: "approves an object-wide change", re: OBJECT_WIDE_APPROVAL,
-    shape: "an object-wide change (`entity-rule:<Entity>.<Attribute>` or `mixed-navigation:<Entity>`)" },
+  { field: "approves", label: "Approves:", acts: "approves an object-wide change", re: APPROVES_ADDRESS,
+    shape: "an object-wide change (`entity-rule:<Entity>.<Attribute>` or `mixed-navigation:<Entity>`) or a write the run"
+      + " did not create (`write:<schema|section|binding>:<Name>@<Package>:<add|change|replace|remove>:<Member>`)"
+      + " or a Classic feature left out (`omit:<feature>`)" },
 ];
 // The well-formed addresses of one line across the user's own answers, as `[{ key, decision }]`, in file order.
 function userAnswerKeys(records, field, re) {
@@ -294,6 +341,26 @@ export function approvedObjectWide(records) {
   }
   return out;
 }
+// `Map<D<N>, Set<write address key>>`: the writes each of the user's own answers approves.
+export function approvedWrites(records) {
+  const out = new Map();
+  for (const { key, decision } of userAnswerKeys(records, "approves", WRITE_APPROVAL)) {
+    if (!out.has(decision)) out.set(decision, new Set());
+    out.get(decision).add(writeAddressKey(key));
+  }
+  return out;
+}
+// One spelling of a feature name for comparing: lower case, words only, single spaces.
+export const featureKey = (s) => String(s || "").toLowerCase().replaceAll(/[^\p{L}\d]+/gu, " ").trim();
+// `Map<D<N>, Set<feature key>>`: the Classic features each of the user's own answers approves leaving out.
+export function approvedOmissions(records) {
+  const out = new Map();
+  for (const { key, decision } of userAnswerKeys(records, "approves", OMIT_APPROVAL)) {
+    if (!out.has(decision)) out.set(decision, new Set());
+    out.get(decision).add(featureKey(key.slice(key.indexOf(":") + 1)));
+  }
+  return out;
+}
 // The ids of the entries that are the user's own answers — the only decisions that can approve an object-wide change.
 export function userAnswerIds(records) {
   return new Set((records || []).filter((r) => closesFromUser(r.fields)).map((r) => r.id));
@@ -305,19 +372,21 @@ function answerLineIssues(r) {
     const keys = scopeKeys(r.fields?.[field]);
     if (!keys.length) return [];
     if (!closesFromUser(r.fields)) {
-      return [`\`${label}\` ${acts} only on the user's own answer — \`Kind: ${KIND_ANSWER}\`, \`Decided by: ${DECIDED_BY_USER}\` and a \`Quote:\``];
+      return [`\`${label}\` ${acts} ${USER_ANSWER_ONLY}`];
     }
     return keys.filter((k) => !re.test(k)).map((k) => `\`${label}\` names \`${k}\`, which is not ${shape}`);
   });
 }
-// Who decided each entry, and in what words: `{ D<N>: { decidedBy, quote } }` for the entries that carry either
-// line, as a plain object so it rides on a run result the way the directives do. An entry without provenance is
-// absent, which reads as "not the user's own words".
+// Who decided each entry, how it reached the run, and in what words: `{ D<N>: { decidedBy, quote, asked, via } }`
+// for the entries that carry any of those lines, as a plain object so it rides on a run result the way the
+// directives do. An entry without provenance is absent, which reads as "not the user's own words".
 export function provenanceById(records) {
   const out = {};
   for (const r of records || []) {
     const f = r.fields || {};
-    if (!blank(f.decidedBy) || !blank(f.quote)) out[r.id] = { decidedBy: f.decidedBy || "", quote: f.quote || "" };
+    if ([f.decidedBy, f.quote, f.asked, f.via].some((x) => !blank(x))) {
+      out[r.id] = { decidedBy: deciderOf(f), quote: f.quote || "", asked: f.asked || "", via: f.via || "" };
+    }
   }
   return out;
 }
@@ -327,10 +396,10 @@ export function userDecision(provenance, id) {
   return p?.decidedBy === DECIDED_BY_USER && !blank(p.quote) ? p : null;
 }
 
-// The entries the orchestrator decided on its own. The final report lists them, so the user sees every choice
-// that was made without asking them.
+// The entries the orchestrator decided on its own or a stand-in answered. The final report lists them, so the user
+// sees every choice that was made without asking them.
 export function orchestratorDecisions(records) {
-  return (records || []).filter((r) => r.fields?.decidedBy === DECIDED_BY_ORCHESTRATOR)
+  return (records || []).filter((r) => [DECIDED_BY_ORCHESTRATOR, DECIDED_BY_PROXY].includes(deciderOf(r.fields)))
     .map((r) => ({ id: r.id, title: r.title }));
 }
 
@@ -343,7 +412,7 @@ function fieldIssues(r) {
   const out = [];
   if (!blank(f.kind) && !KINDS.has(f.kind)) out.push(`\`Kind: ${f.kind}\` is not one of \`${KIND_DIRECTIVE}\` / \`${KIND_ANSWER}\``);
   if (usesProvenance(f) && !blank(f.decidedBy) && !DECIDERS.has(f.decidedBy)) {
-    out.push(`\`Decided by: ${f.decidedBy}\` is not one of \`${DECIDED_BY_USER}\` / \`${DECIDED_BY_ORCHESTRATOR}\``);
+    out.push(`\`Decided by: ${f.decidedBy}\` is not one of \`${DECIDED_BY_USER}\` / \`${DECIDED_BY_ORCHESTRATOR}\` / \`${DECIDED_BY_PROXY}\``);
   }
   return out;
 }
@@ -352,10 +421,12 @@ function userWordsIssues(r) {
   const f = r.fields;
   const out = [];
   const userKind = f.kind === KIND_DIRECTIVE || f.kind === KIND_ANSWER;
-  if (userKind && f.decidedBy !== DECIDED_BY_USER) {
+  if (f.decidedBy === DECIDED_BY_USER && viaStandIn(f)) {
+    out.push(`\`Via:\` is not one of the forms that name the user's answer and its session (\`user session <id>\`, \`the user's answer, relayed from session <id>\`), so the entry is \`Decided by: ${DECIDED_BY_PROXY}\` — an answer a stand-in gave is never the user's own`);
+  } else if (userKind && !(f.kind === KIND_ANSWER && f.decidedBy === DECIDED_BY_PROXY) && f.decidedBy !== DECIDED_BY_USER) {
     out.push(`a \`${f.kind}\` is the user's own words, so it needs \`Decided by: ${DECIDED_BY_USER}\`; record a choice you made yourself as its own entry with \`Decided by: ${DECIDED_BY_ORCHESTRATOR}\``);
   }
-  if ((userKind || f.decidedBy === DECIDED_BY_USER) && blank(f.quote)) {
+  if ((f.kind === KIND_DIRECTIVE || deciderOf(f) === DECIDED_BY_USER) && blank(f.quote)) {
     out.push(`\`Decided by: ${DECIDED_BY_USER}\` needs \`Quote:\` — the user's words verbatim, in their language; a decision the user did not state in words is the orchestrator's`);
   }
   if (f.kind === KIND_ANSWER && blank(f.asked)) out.push("an `answer` needs `Asked:` — the question it replies to");
@@ -388,10 +459,48 @@ function directiveIssues(r, pageKeys) {
 const STATES_CLASSIC_FACT = /\bclassic\b|класичн|классическ|klasyczn/i;
 export const premiseId = (id) => `premise:${id}`;
 const statesClassicFact = (f) => STATES_CLASSIC_FACT.test(f?.asked || "");
-// The entries whose question states a Classic fact, each with the question and the source it cites.
+// A RE-ASKED PREMISE. A premise ruled false is answered by asking the question again with the fact corrected; the new
+// answer names the one it re-asks (`Re-asks: D<N>`), and the original premise is then SUPERSEDED: what the user decided
+// now rests on the new question, whose own corrected statement is a premise of its own a judge rules on. A re-ask counts
+// only on the user's own answer, stating a Classic fact with its source (a missing source is `premiseIssues`'), naming
+// other entries whose questions stated one — anything less is a provenance issue and supersedes nothing. One answer may
+// re-ask several questions (`Re-asks: D39, D47`).
+// A re-ask names an EARLIER entry: the question is asked again after its answer, so a target at or after the re-ask in
+// the log (itself, a later entry, a cycle) supersedes nothing — otherwise two entries re-asking each other would close
+// both premises without a judge's ruling on either.
+// The chronology is the order in which ids FIRST appear (`firstAt`, set by the parser); a record built without it falls
+// back to its position in the list.
+const recordsById = (records) => new Map((records || []).map((r, i) => [r.id, { ...r, at: r.firstAt ?? i }]));
+function reAskTargetProblem(r, target, byId) {
+  const unresolved = decisionRefProblem(target, { decisions: byId });
+  if (unresolved) return `\`Re-asks:\` names \`${target}\`, which ${unresolved}`;
+  if (byId.get(target).at >= byId.get(r.id).at) return `\`Re-asks:\` names \`${target}\`, which is not an earlier entry — a re-ask follows the question it asks again`;
+  return statesClassicFact(byId.get(target).fields) ? null
+    : `\`Re-asks:\` names \`${target}\`, whose question states no Classic fact — there is no premise to supersede`;
+}
+function reAskIssues(r, byId) {
+  const targets = scopeKeys(r.fields?.reAsks);
+  if (!targets.length) return [];
+  if (!closesFromUser(r.fields)) return [`\`Re-asks:\` closes an earlier premise ${USER_ANSWER_ONLY}`];
+  if (!statesClassicFact(r.fields)) return ["a re-ask corrects a Classic fact, so its `Asked:` states the corrected fact — a judge checks it in place of the original"];
+  return targets.map((t) => reAskTargetProblem(r, t, byId)).filter(Boolean);
+}
+// `{ D<N>: D<M> }`: each premise a valid re-ask supersedes, by the LAST entry that re-asks it.
+function supersededPremises(records) {
+  const byId = recordsById(records);
+  const out = new Map();
+  for (const r of records || []) {
+    if (blank(r.fields.classicSource) || reAskIssues(r, byId).length) continue;
+    for (const t of scopeKeys(r.fields.reAsks)) out.set(t, r.id);
+  }
+  return out;
+}
+// The entries whose question states a Classic fact, each with the question, the source it cites and the entry that
+// re-asks it (`supersededBy`, or null).
 export function premisesOf(records) {
+  const superseded = supersededPremises(records);
   return (records || []).filter((r) => statesClassicFact(r.fields))
-    .map((r) => ({ id: r.id, title: r.title, asked: r.fields.asked, source: r.fields.classicSource || "" }));
+    .map((r) => ({ id: r.id, title: r.title, asked: r.fields.asked, source: r.fields.classicSource || "", supersededBy: superseded.get(r.id) || null }));
 }
 function premiseIssues(r) {
   if (!statesClassicFact(r.fields) || !blank(r.fields.classicSource)) return [];
@@ -440,7 +549,7 @@ const CHANGES_RIGHTS = [
 function rightsIssues(r) {
   const f = r.fields;
   const text = `${r.title}\n${r.decision || ""}`;
-  if (f.decidedBy !== DECIDED_BY_ORCHESTRATOR || !SPEAKS_OF_RIGHTS.some((re) => re.test(text)) || !CHANGES_RIGHTS.some((re) => re.test(text))) return [];
+  if (![DECIDED_BY_ORCHESTRATOR, DECIDED_BY_PROXY].includes(deciderOf(f)) || !SPEAKS_OF_RIGHTS.some((re) => re.test(text)) || !CHANGES_RIGHTS.some((re) => re.test(text))) return [];
   return ["is the orchestrator's choice about access rights — who may see or change something is the user's to decide:"
     + " ask it (a plan question of kind `access-rights`) and record their answer with `Decided by: user` and the `Quote:` of their words"];
 }
@@ -448,7 +557,8 @@ function rightsIssues(r) {
 // Every provenance problem as `{ key, problem }`, keyed by the entry's D<N>. `pageKeys` is the list of page keys
 // the plan publishes; without it a directive's scope is checked for presence only.
 export function provenanceIssues(records, pageKeys = null) {
+  const byId = recordsById(records);
   return (records || []).flatMap((r) => [...fieldIssues(r), ...userWordsIssues(r), ...directiveIssues(r, pageKeys), ...answerLineIssues(r),
-    ...planQuestionIssues(r), ...premiseIssues(r), ...rightsIssues(r)]
+    ...planQuestionIssues(r), ...premiseIssues(r), ...reAskIssues(r, byId), ...rightsIssues(r)]
     .map((problem) => ({ key: r.id, problem })));
 }

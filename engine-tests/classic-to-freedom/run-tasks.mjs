@@ -28,6 +28,9 @@ import { buildTaskSet, mergeTaskSet, parseTaskFile, renderTaskFile, renderTaskIn
   readFrozenMode, freezeMode, resolveFrozenMode, effectiveFrozenMode, RECONCILE_MODE_CLASSIC, RECONCILE_MODE_OVERLAY,
   RECONCILE_MODE_DEFAULT, TASK_CARD_HEADING } from "../../skills/classic-to-freedom-migration/engine/tasks.mjs";
 import { writeFileAtomic, FileBusyError, LEDGER_RENAME } from "../../skills/classic-to-freedom-migration/engine/fsatomic.mjs";
+import { runPartialVerdictChecks } from "./run-tasks-partial-verdict.mjs";
+import { runVerifierGapRoundChecks } from "./run-tasks-verifier-gap-rounds.mjs";
+import { runStandChangesChecks } from "./run-tasks-stand-changes.mjs";
 import { parseSplit, resolveSplit, rowKey, splitProblems, SPLIT_FILE, isFiledGateRow } from "../../skills/classic-to-freedom-migration/engine/split.mjs";
 import { readPlan, ensureRecordFiles, recordFilesWarning, MERGE_ATTEMPTS, RENAME_ATTEMPTS, isRenameLockError } from "../../skills/classic-to-freedom-migration/engine/reads.mjs";
 // The build-phase tables, read as a namespace so the guard over them reports a missing export as a failed check
@@ -668,6 +671,9 @@ check("owner: the next task on the page still goes to a DIFFERENT sub-agent, whi
   check("task card: a repeat finding is fixed by sharing, never by rewording — the judge rejects a rewritten copy",
     () => /A repeat finding is fixed by sharing, never by rewording/.test(card) && /also not under another name/.test(card)
       && /does not fix it, and the judge\s+rejects it/.test(card), () => card);
+  check("task card: the self-check names both repeat checks — call a shared export instead of writing it again, and one helper for a block repeated in the module",
+    () => /Call a shared export, never write it again/.test(card) && /import the module when yours does not yet/.test(card)
+      && card.includes("`shared-export-reimplemented`") && card.includes("`repeated-block-in-module`"), () => card);
   check("task file: the builder records each client module it created as `Module created: <ModuleSchemaName>`",
     () => carded.includes("`Module created: <ModuleSchemaName>`") && /a build task of this run created it/.test(carded), () => carded);
   check("task card: the decisions in force are inline, verbatim, the plan's Adjustments included",
@@ -10592,6 +10598,12 @@ const locateRow = (dir, label) => {
       () => plan.includes("### Won't do") && end.includes("`main#field:MainG`") && end.includes("`main#related-list:R2D`") && !end.includes("`main#field:MainF`")
         && !end.includes("`main#method:onB`") && !end.includes("`main#card-action:Print`"),
       () => end.slice(0, 900));
+    const listed = end.slice(0, end.indexOf("### Technical details")).split("\n").filter((l) => l.startsWith("- "));
+    check("T4: each `### Won't do` line reads in plain words — what is left out, then why — with its key last, in parentheses",
+      () => /^> What this migration leaves out, and why\./m.test(end) && listed.length > 0
+        && listed.every((l) => /^- (?!`[^`]*#)[^\n]+ — [^\n]+ \(`[^`]+#[^`]+`\)$/.test(l))
+        && listed.some((l) => /^- Field `MainG` — decided in D\d+: /.test(l)) && !/\*\*Won't do\*\*/.test(end),
+      () => listed);
   }
   {
     const issueOf = (status, extra = {}, decisions = DEC) => runMigration(stManifest(status, extra), decisions ? { decisions } : {}).statusIssues || [];
@@ -11096,8 +11108,9 @@ const locateRow = (dir, label) => {
       const withList = runMigration(stManifest(T1_STATUS, { decisionsWithoutDeliverable: ["D7"] }), { decisions: new Map([...DEC, ["D7", "kept as is"]]) });
       const empty = runMigration(stManifest(T1_STATUS, { decisionsWithoutDeliverable: [] }), { decisions: DEC });
       const end = withList.plan.slice(withList.plan.indexOf("### Won't do"));
-      check("T6: the plan lists each decision in `decisionsWithoutDeliverable` with its title under `### Won't do`",
-        () => withList.noDeliverableIssues.length === 0 && /manifest\.decisionsWithoutDeliverable/.test(end) && /- D7 — kept as is/.test(end),
+      check("T6: the plan does not list the decisions in `decisionsWithoutDeliverable` — Adjustments states each decision once, and the plan names no manifest field",
+        () => withList.noDeliverableIssues.length === 0 && !/decisionsWithoutDeliverable/.test(withList.plan) && !/D7 — kept as is/.test(end)
+          && !/close no deliverable/.test(withList.plan),
         () => end.slice(0, 900));
       const noMarkerPlan = (run) => run.plan.replace(/\*\*Plan version:\*\* `plan-[0-9a-f]+`/, "");
       check("T6: an empty or absent `decisionsWithoutDeliverable` prints no line — the plan reads as without the key",
@@ -12902,6 +12915,10 @@ console.log("\n===== object-wide changes: asked before the build, flagged when u
     () => repOrch.markdown.split("\n").filter((l) => /Account made read-only/.test(l)));
   fs.rmSync(base, { recursive: true, force: true });
 }
+
+runPartialVerdictChecks({ check, tmp, RUN });
+runVerifierGapRoundChecks({ check, tmp, RUN, OPTS });
+runStandChangesChecks({ check, tmp, RUN });
 
 console.log(`\n=================\nTASK-SLICING GOLDEN: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

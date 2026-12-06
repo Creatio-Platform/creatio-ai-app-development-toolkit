@@ -12,7 +12,8 @@
 // done. Both sides are kept in step by hand — a rule or threshold changed here is changed there too. These rules are
 // checked here only: `paged-read-loop`, `unchecked-write-result`, `widget-filter-pinned-record` and
 // `generated-id-not-unique`. `handler-without-next` shares its id with clio, and
-// both require the handler to RETURN what `next.handle(…)` gives, not only to call it.
+// both require the handler to RETURN what `next.handle(…)` gives, not only to call it. `classic-api-in-freedom-code`
+// and the table-held form of `numeric-comparison-type` are clio's too, matched the same way.
 //
 // Everything is read from get-page's bundle as the read-back filed it (`handlers`, `validators`, `converters` are
 // SOURCE strings; `viewConfig`, `viewModelConfig`, `modelConfig`, `resources` are JSON). Nothing is evaluated.
@@ -21,8 +22,9 @@
 // that hold outside a page section run over those too: the read-back files each module's source (`built.modules`),
 // and a page carries the findings of every module it imports, directly or through another module.
 import { parseJsExpression, parseDefineModule, staticPropKey, childNodesOf, isFnNode, isFunction, lineOf, walkAstBounded } from "./engine.mjs";
-import { GUID_RE, bundleDeps } from "./conventions.mjs";
-import { nearCopies, literalConstantsOf } from "./nearcopy.mjs";
+import { GUID_RE, bundleDeps, memberKey } from "./conventions.mjs";
+import { nearCopies, literalConstantsOf, reimplementedExports, repeatedBlocks, bindingNames } from "./nearcopy.mjs";
+import { RUNTIME_RULES, fixedWaitFindings, undocumentedApiFindings, fieldChangeFindings } from "./runtime-rules.mjs";
 
 export const QUALITY_RULES = Object.freeze({
   functionTooLong: "function-too-long",
@@ -42,6 +44,8 @@ export const QUALITY_RULES = Object.freeze({
   sharedValueInTwoModules: "shared-value-in-two-modules",
   unusedModuleExport: "unused-module-export",
   wrappedCallInlined: "wrapped-call-inlined",
+  sharedExportReimplemented: "shared-export-reimplemented",
+  repeatedBlockInModule: "repeated-block-in-module",
   handlerWithoutNext: "handler-without-next",
   pagedReadLoop: "paged-read-loop",
   uncheckedWriteResult: "unchecked-write-result",
@@ -50,6 +54,10 @@ export const QUALITY_RULES = Object.freeze({
   designerReadonlyBinding: "designer-readonly-binding",
   widgetFilterPinnedRecord: "widget-filter-pinned-record",
   generatedIdNotUnique: "generated-id-not-unique",
+  classicApiInFreedomCode: "classic-api-in-freedom-code",
+  fixedWaitBeforeRead: RUNTIME_RULES.fixedWaitBeforeRead,
+  fieldChangeSavesRecord: RUNTIME_RULES.fieldChangeSavesRecord,
+  undocumentedPlatformApi: RUNTIME_RULES.undocumentedPlatformApi,
 });
 
 // The manifest's `qualityThresholds` override these, key by key.
@@ -77,7 +85,11 @@ export const QUALITY_ROW_RULES = Object.freeze([
       action: "after any Designer edit of this page, check these fields are still read-only exactly when they should be" } },
   { rule: QUALITY_RULES.uncheckedWriteResult, label: "no write whose failure result the caller ignores" },
   { rule: QUALITY_RULES.pagedReadLoop, label: "no read that pages through every row (a total is one aggregate query)" },
-  { rule: QUALITY_RULES.numericComparisonType, label: "no bare numeric `comparisonType`" },
+  { rule: QUALITY_RULES.numericComparisonType, label: "no bare numeric `comparisonType`, also through a local constant or table" },
+  { rule: QUALITY_RULES.classicApiInFreedomCode, label: "no raw `DataService` URL and no Classic `Terrasoft` global — send a platform request or use the SDK" },
+  { rule: QUALITY_RULES.fixedWaitBeforeRead, label: "no fixed wait before reading data another operation produces — wait for its own result or message" },
+  { rule: QUALITY_RULES.fieldChangeSavesRecord, label: "no field change that saves the record (a change handler sending `crt.SaveRecordRequest`, or a plain write that starts one), unless a decision keeps it" },
+  { rule: QUALITY_RULES.undocumentedPlatformApi, label: "no `crt.*` request or SDK member outside the documented platform surface (`registry/platform-surface.json`)" },
   { rule: QUALITY_RULES.sequentialAwaits, label: "no more than `maxSequentialIndependentAwaits` independent model loads awaited one after another" },
   { rule: QUALITY_RULES.guidLiteral, label: "no hard-coded record id a project constants module holds (the page's configuration is noted, not blocking)" },
   { rule: QUALITY_RULES.widgetFilterPinnedRecord, label: "no widget filtered to one record of the page's own object — a widget on a record page shows the open record" },
@@ -90,11 +102,14 @@ export const QUALITY_ROW_RULES = Object.freeze([
   { rule: QUALITY_RULES.sharedValueInTwoModules, label: "no record id or constant value declared in two modules, also under another name — a value the pages share lives in one module" },
   { rule: QUALITY_RULES.unusedModuleExport, label: "no export of a module the run built (a page's own module, or one a build task recorded as `Module created`) that no page or module uses" },
   { rule: QUALITY_RULES.wrappedCallInlined, label: "no call written out where a module export already wraps it" },
+  { rule: QUALITY_RULES.sharedExportReimplemented, label: "no module function that does what an export of a shared module does, also with other names, values or order — call the export" },
+  { rule: QUALITY_RULES.repeatedBlockInModule, label: "no block written out in two or more functions of one module with other values — one helper takes the values" },
 ]);
 
 // The rules that read the run's module bodies (`built.modules`); without them these rows say nothing was checked.
 export const MODULE_BODY_RULES = Object.freeze([QUALITY_RULES.duplicateAcrossModules, QUALITY_RULES.sharedValueInTwoModules,
-  QUALITY_RULES.unusedModuleExport, QUALITY_RULES.wrappedCallInlined]);
+  QUALITY_RULES.unusedModuleExport, QUALITY_RULES.wrappedCallInlined, QUALITY_RULES.sharedExportReimplemented,
+  QUALITY_RULES.repeatedBlockInModule]);
 
 // A named helper smaller than this many AST nodes (`v => v`) is not worth moving to a module, so copies of it are
 // not reported.
@@ -159,7 +174,9 @@ function lintSection(src, section, ctx) {
 
 // The rules every source gets: the per-node ones, the unchecked writes and the plan codes in comments.
 function lintTree(ast, comments, section, ctx) {
+  ctx.numericNames = numericBindings(ast);
   walkSection(ast, section, false, ctx);
+  ctx.page.findings.push(...fixedWaitFindings(ast, section, ctx.numericNames), ...undocumentedApiFindings(ast, section));
   checkUncheckedWrites(ast, section, ctx.page);
   checkPagedReads(ast, section, ctx.page);
   checkRightsReads(ast, section, ctx.page);
@@ -212,8 +229,10 @@ const isElementObject = (obj) => obj.properties.some((p) => p.type === "Property
 function checkNode(node, section, isElementId, ctx) {
   if (isFunction(node)) return checkFunctionLength(node, section, ctx);
   if (node.type === "CatchClause") return checkCatch(node, section);
-  if (node.type === "Property") return checkComparisonType(node, section);
-  if (node.type === "Literal" && typeof node.value === "string") return checkStringLiteral(node, section, isElementId, ctx);
+  if (node.type === "Property") return checkComparisonType(node, section, ctx.numericNames);
+  if (node.type === "MemberExpression") return checkClassicGlobal(node, section);
+  if (node.type === "TemplateLiteral") return checkDataServiceUrl(node.quasis.map((q) => q.value.cooked ?? q.value.raw).join(""), node, section);
+  if (node.type === "Literal" && typeof node.value === "string") return checkDataServiceUrl(node.value, node, section) || checkStringLiteral(node, section, isElementId, ctx);
   return null;
 }
 
@@ -225,9 +244,92 @@ function checkFunctionLength(node, section, { t, fnNames }) {
     { name, value: lines, limit: t.maxFunctionLines });
 }
 
-function checkComparisonType(node, section) {
-  if (staticPropKey(node) !== "comparisonType" || node.value?.type !== "Literal" || typeof node.value.value !== "number") return null;
-  return finding(QUALITY_RULES.numericComparisonType, section, lineOf(node), `\`comparisonType: ${node.value.raw}\``);
+// A comparison code is bare when it is a number literal, or a name or member that the same source binds to one: a
+// `const EQUAL = 3`, or a local table (`const WIRE = { Equal: 3 }` read as `WIRE.Equal`). `sdk.ComparisonType.Equal`
+// is bound nowhere in the source, so it passes.
+function checkComparisonType(node, section, numericNames = new Map()) {
+  if (staticPropKey(node) !== "comparisonType") return null;
+  const held = numericValueOf(node.value, numericNames);
+  if (held == null) return null;
+  const text = held.from ? `\`comparisonType: ${held.text}\` is the bare number \`${held.value}\` from a local ${held.from} — use \`sdk.ComparisonType.<Name>\``
+    : `\`comparisonType: ${held.text}\``;
+  return finding(QUALITY_RULES.numericComparisonType, section, lineOf(node), text);
+}
+
+// The number a comparison code is: a number literal, or a name or `table.member` the source binds to one. `from`
+// says where a bound number comes from.
+function numericValueOf(node, numericNames) {
+  if (node?.type === "Literal") return typeof node.value === "number" ? { text: node.raw, value: node.value } : null;
+  if (node?.type === "Identifier") {
+    const b = numericNames.get(node.name);
+    return typeof b === "number" ? { text: node.name, value: b, from: "constant" } : null;
+  }
+  if (node?.type !== "MemberExpression" || node.object?.type !== "Identifier") return null;
+  const table = numericNames.get(node.object.name);
+  const key = memberKey(node);
+  if (!(table instanceof Map) || key == null || !table.has(key)) return null;
+  return { text: `${node.object.name}.${key}`, value: table.get(key), from: "table" };
+}
+
+// The names a source binds to a number (`const EQUAL = 3`) or to a table holding numbers (`const T = { Equal: 3 }`,
+// also through `Object.freeze(…)`): name -> number, or name -> Map(key -> number). Scope is not tracked, so only a
+// name with ONE binding in the source counts: a `const` declared once and never assigned. A name bound anywhere else
+// too (a second declaration, a function's or a catch's parameter, a function name, a destructured name), declared with
+// `let`/`var`, or assigned (also a table's member, `WIRE.Equal = …`) is not read as a number.
+function numericBindings(ast) {
+  const out = new Map();
+  const declared = new Map();
+  const reassigned = new Set();
+  const bind = (pattern) => { for (const name of bindingNames(pattern)) declared.set(name, (declared.get(name) || 0) + 1); };
+  walkAstBounded(ast, (n) => {
+    if (n.type === "AssignmentExpression") for (const name of assignedNames(n.left)) reassigned.add(name);
+    if (isFunction(n)) [n.id, ...n.params].filter(Boolean).forEach(bind);
+    if (n.type === "CatchClause") bind(n.param);
+    if (n.type !== "VariableDeclaration") return;
+    for (const d of n.declarations) {
+      bind(d.id);
+      const held = n.kind === "const" && d.id?.type === "Identifier" && d.init ? numericHeld(frozenObject(d.init)) : null;
+      if (held != null) out.set(d.id.name, held);
+    }
+  });
+  for (const name of out.keys()) if (declared.get(name) !== 1 || reassigned.has(name)) out.delete(name);
+  return out;
+}
+// The names an assignment target writes: a name, the names of a destructuring pattern, or the table of `table.key = …`.
+function assignedNames(left) {
+  if (left?.type !== "MemberExpression") return [...bindingNames(left)];
+  return left.object?.type === "Identifier" ? [left.object.name] : [];
+}
+// A number, or a Map of the number-valued keys of an object literal; null when it holds neither.
+function numericHeld(init) {
+  if (init.type === "Literal") return typeof init.value === "number" ? init.value : null;
+  if (init.type !== "ObjectExpression") return null;
+  const table = new Map();
+  for (const p of init.properties) {
+    const key = p.type === "Property" && p.value?.type === "Literal" && typeof p.value.value === "number" ? staticPropKey(p) : null;
+    if (key != null) table.set(key, p.value.value);
+  }
+  return table.size ? table : null;
+}
+const frozenObject = (init) => (init.type === "CallExpression" && init.callee?.type === "MemberExpression"
+  && init.callee.object?.name === "Object" && init.callee.property?.name === "freeze" && init.arguments[0] ? init.arguments[0] : init);
+
+// Classic API in Freedom code: a raw DataService URL is a request the platform's own model and request pipeline would
+// send, signed and handled, and a `Terrasoft` global exists only while the Classic shell is loaded.
+const DATASERVICE_URL = /(?:^|\/)DataService\//i;
+const GLOBAL_OBJECTS = new Set(["globalThis", "window", "self"]);
+function checkDataServiceUrl(text, node, section) {
+  if (!DATASERVICE_URL.test(text)) return null;
+  return finding(QUALITY_RULES.classicApiInFreedomCode, section, lineOf(node),
+    `raw DataService URL \`${text.length > 60 ? text.slice(0, 57) + "…" : text}\` — query through \`sdk.Model\` or send a platform request`);
+}
+function checkClassicGlobal(node, section) {
+  const viaGlobal = node.object?.type === "Identifier" && GLOBAL_OBJECTS.has(node.object.name) && memberKey(node) === "Terrasoft";
+  const bare = node.object?.type === "Identifier" && node.object.name === "Terrasoft";
+  if (!viaGlobal && !bare) return null;
+  const text = viaGlobal ? `${node.object.name}.Terrasoft` : `Terrasoft.${memberKey(node) ?? "…"}`;
+  return finding(QUALITY_RULES.classicApiInFreedomCode, section, lineOf(node),
+    `Classic global \`${text}\` — it exists only in the Classic shell; use \`@creatio-devkit/common\` (\`sdk\`)`);
 }
 
 function checkStringLiteral(node, section, isElementId, ctx) {
@@ -282,7 +384,7 @@ function readsAny(node, names, depth = 0) {
 // Every `readonly` bound to an attribute (`"$CanEdit | crt.InvertBooleanValue"`) in a page's view config. An edit of an
 // element's Read-only setting in the Freedom Designer writes a literal over every binding to the same attribute, so the
 // read-only rule is lost without a warning: each one is a check after a Designer edit, not a defect to fix.
-function readonlyBindings(viewConfig) {
+export function readonlyBindings(viewConfig) {
   const out = [];
   // An element is named on itself (a merged view config) or on the diff operation that holds its `values`.
   // Each array item is an element (or a diff operation) of its own, so it does not inherit a name from above it.
@@ -886,17 +988,6 @@ function describeHelper(name, anchor, fn, nested) {
 // cannot be declared once in a module without changing its signature, so its copies are not reported as copies.
 const usesHandlerVariables = (helper, handlerNames) => helper.free.some((n) => handlerNames.has(n));
 
-// The names a binding pattern binds: `a`, `{ a, b: c }`, `[a, ...b]`, `a = 1`.
-function bindingNames(pattern, out = new Set()) {
-  if (!pattern) return out;
-  if (pattern.type === "Identifier") out.add(pattern.name);
-  else if (pattern.type === "ObjectPattern") pattern.properties.forEach((p) => bindingNames(p.type === "RestElement" ? p.argument : p.value, out));
-  else if (pattern.type === "ArrayPattern") pattern.elements.forEach((e) => bindingNames(e, out));
-  else if (pattern.type === "RestElement") bindingNames(pattern.argument, out);
-  else if (pattern.type === "AssignmentPattern") bindingNames(pattern.left, out);
-  return out;
-}
-
 // The names a function body declares: variables, functions and catch parameters, and - with `intoFunctions` - the
 // declarations and parameters of the functions inside it too.
 function declaredNamesIn(node, { intoFunctions }, out = new Set(), depth = 0) {
@@ -1093,6 +1184,8 @@ export function lintRunQuality(pages, thresholds = DEFAULT_QUALITY_THRESHOLDS, c
   const byPage = new Map();
   for (const [key, entry] of Object.entries(pages || {})) byPage.set(key, lintPageQuality(entry, thresholds, constantsGuids, { listPage: key === LIST_PAGE }));
   addModuleFindings(byPage, pages || {}, modules || {}, external, thresholds, constantsGuids);
+  // A field change that saves runs through the page's handlers into its modules, so it is read with both at hand.
+  for (const [key, page] of byPage) if (page) page.findings.push(...fieldChangeFindings(page.asts, pageBindings(pages[key]), modules || {}));
   const helperOwners = new Map();
   for (const [key, page] of byPage) {
     for (const h of page?.helpers || []) if (!helperOwners.has(h.shape)) helperOwners.set(h.shape, { key, helper: h });
@@ -1180,8 +1273,12 @@ function lintRunModules(byPage, pages, modules, wholeRun, external = new Set(), 
     .sort(([a], [b]) => a.localeCompare(b)).map(([name, src]) => moduleFacts(name, src));
   for (const m of parsed.filter((x) => x.error)) recordOf(m.name).unreadable.push(`module \`${m.name}\``);
   const read = parsed.filter((m) => !m.error);
-  reportModuleCopies(read, byPage, report);
-  reportNearCopies(read, report);
+  // A function on either side of a reported copy is not reported again as doing what an export does: which side the
+  // copy check calls the copy follows the modules' names, not which one is shared.
+  const copied = new Set([...reportModuleCopies(read, byPage, report), ...reportNearCopies(read, report)]);
+  const pageModules = new Set(keys.map((k) => pageSchemaOf(pages[k])).filter(Boolean).map((s) => s + "Module"));
+  reportReimplementedExports(read, pageModules, wholeRun, (fn) => copied.has(fn), report);
+  reportRepeatedBlocks(read, report);
   reportSharedValues(read, report);
   const importers = importerFacts(pages, byPage, bindings, read);
   // Judged only where every user is a run page or a run module: a run page's own `<PageSchema>Module`, and a module a
@@ -1189,8 +1286,7 @@ function lintRunModules(byPage, pages, modules, wholeRun, external = new Set(), 
   // before this one also imports), a project module or another app's can serve pages outside the run, whose imports
   // nothing here sees: its exports are never judged.
   if (wholeRun) {
-    const own = new Set(keys.map((k) => pageSchemaOf(pages[k])).filter(Boolean).map((s) => s + "Module"));
-    reportUnusedExports(read.filter((m) => (own.has(m.name) || created.has(m.name)) && !external.has(m.name)), importers, report);
+    reportUnusedExports(read.filter((m) => (pageModules.has(m.name) || created.has(m.name)) && !external.has(m.name)), importers, report);
   }
   reportInlinedWrappers(read, importers, report, ownModulesOf(pages, keys, read, wholeRun), byPage);
 }
@@ -1280,7 +1376,7 @@ function moduleFacts(name, src) {
   if (facts.truncated) return { name, error: "the body is too large or too deeply nested to read" };
   const functions = [];
   collectNamedFunctions(mod.factory.body, functions);
-  return { name, factory: mod.factory, argOf: argBindings(mod.factory.params, mod.deps), functions, ...facts,
+  return { name, factory: mod.factory, deps: mod.deps, argOf: argBindings(mod.factory.params, mod.deps), functions, ...facts,
     exports: exportedNames(mod.returned, functions) };
 }
 
@@ -1353,14 +1449,18 @@ function exportedFunction(value, byName) {
   return isFunction(value) ? value : null;
 }
 
-// A function in one module whose body is a copy of one declared earlier — in another module, or on a page.
+// A function in one module whose body is a copy of one declared earlier — in another module, or on a page. Returns
+// the function nodes of every pair it reported, both sides: a node, never a name, so two functions of one name in
+// a module stay apart.
 function reportModuleCopies(read, byPage, report) {
   const first = new Map();
+  const reported = [];
   for (const m of read) {
     for (const f of m.functions.filter((x) => !x.nested && x.nodeCount >= MIN_DUPLICATE_FUNCTION_NODES)) {
       const owner = first.get(f.shape);
       if (!owner) first.set(f.shape, { m, f });
       else if (owner.m !== m) {
+        reported.push(f.fn, owner.f.fn);
         report(m.name, QUALITY_RULES.duplicateAcrossModules, f.line,
           `\`${f.name}\` of \`${m.name}\` copies \`${owner.f.name}\` of \`${owner.m.name}\` (line ${owner.f.line}) — keep one and import it`);
       }
@@ -1373,19 +1473,56 @@ function reportModuleCopies(read, byPage, report) {
         `\`${h.name}\` copies \`${owner.f.name}\` of \`${owner.m.name}\` — call the module's function`));
     }
   }
+  return reported;
 }
 
 // Code in one module that is code of another module with other values (nearcopy.mjs): a function, or a run of its
-// statements. An exact copy is left to `reportModuleCopies`.
+// statements. An exact copy is left to `reportModuleCopies`. Returns the nodes of the functions that hold either side
+// of every pair it reported.
 function reportNearCopies(read, report) {
+  const reported = [];
   const shapeOf = new Map(read.flatMap((m) => m.functions.map((f) => [f.fn, f.shape])));
   const exact = (a, b) => shapeOf.has(a) && shapeOf.get(a) === shapeOf.get(b);
   for (const { copy, original } of nearCopies(read, exact)) {
     const what = copy.whole && original.whole
       ? wholeFunctionAt(copy) + " is " + wholeFunctionAt(original)
       : linesOfFunctionAt(copy) + " repeat " + linesOfFunctionAt(original);
+    reported.push(copy.owner, original.owner);
     report(copy.module, QUALITY_RULES.duplicateAcrossModules, copy.from,
       `${what} with other values — keep one function in the shared module that takes those values as parameters, and call it from both`);
+  }
+  return reported;
+}
+
+// A module function that does what an export of a shared module does (nearcopy.mjs). A module is shared unless it is
+// a page's own module: a run page's `<PageSchema>Module`, or - with one page in hand, whose siblings are unknown - a
+// module named like one (`…Page…Module`). A module another module imports is shared whatever its name. How many
+// pages import a module says nothing here: a shared module only one page imports so far is still shared.
+// `skip(fn)` says whether a copy check already reported that function node.
+function reportReimplementedExports(read, pageModules, wholeRun, skip, report) {
+  const importedByModule = new Set(read.flatMap((m) => m.deps));
+  const ownModule = (name) => pageModules.has(name) || (!wholeRun && /Page\w*Module$/.test(name));
+  const isShared = (name) => importedByModule.has(name) || !ownModule(name);
+  // Only a module's own dependencies are bindings of its factory: a module it reaches through another one exposes no
+  // more than that one returns, so the module is told to import the shared module itself.
+  const depsOf = new Map(read.map((m) => [m.name, m.deps]));
+  for (const { copy, original } of reimplementedExports(read, isShared, skip)) {
+    const how = (depsOf.get(copy.module) || []).includes(original.module) ? "call it" : `import ${codeName(original.module)} and call it`;
+    report(copy.module, QUALITY_RULES.sharedExportReimplemented, copy.line,
+      `${codeName(copy.fnName)} of ${codeName(copy.module)} (line ${copy.line}) does what ${codeName(original.module + "." + original.name)}`
+      + ` (line ${original.line}) does — ${how} instead of writing it again`);
+  }
+}
+
+// One block written out in two or more functions of one module with other values (nearcopy.mjs): one finding per
+// group, on its first function.
+function reportRepeatedBlocks(read, report) {
+  for (const m of read) {
+    for (const group of repeatedBlocks(m.functions)) {
+      const list = group.map((g) => `${codeName(g.fnName)} (line ${g.line})`).join(", ");
+      report(m.name, QUALITY_RULES.repeatedBlockInModule, group[0].line,
+        `${list} in ${codeName(m.name)} each write out the same block with other values — extract one helper that takes those values as parameters and call it from each`);
+    }
   }
 }
 
@@ -1549,3 +1686,6 @@ function fileInlinedCall(w, s, n, report, byPage) {
   if (s.name) report(s.name, QUALITY_RULES.wrappedCallInlined, 0, text);
   else byPage.get(s.page)?.findings.push(finding(QUALITY_RULES.wrappedCallInlined, "handlers", 0, text));
 }
+
+// The manual check a Designer-fragile read-only binding needs, as the `Code quality` row states it.
+export const DESIGNER_READONLY_CHECK = QUALITY_ROW_RULES.find((r) => r.rule === QUALITY_RULES.designerReadonlyBinding).manualCheck;

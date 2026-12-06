@@ -7,7 +7,7 @@
 // mapping recorded, so nothing downstream parses a filename.
 import fs from "node:fs";
 import path from "node:path";
-import { checklistGroups, ENTITY_RULES_SLOT, packageNameOf } from "./designspec.mjs";
+import { checklistGroups, ENTITY_RULES_SLOT, packageNameOf, isPageKey, NO_RECORD, BOUND_ROWS_SHAPE } from "./designspec.mjs";
 import { slugify } from "./tasks.mjs";
 import { renameWithRetry, tempPathFor } from "./fsatomic.mjs";
 
@@ -23,6 +23,14 @@ export const MODULES_DIR = "modules";
 // One rule for the read-back and the code map, so both see the same module set. Prototype names are never a module.
 const MODULE_FILE = /^([A-Za-z_$][\w$]*)(?:\.js)?$/;
 const UNSAFE_MODULE_NAMES = new Set(["__proto__", "constructor", "prototype"]);
+// The C# source-code schemas the build tasks created (`Schema created:`) and compared with (`Schema compared:`),
+// one `<Schema>.cs` each.
+export const SCHEMAS_DIR = "schemas";
+const SCHEMA_FILE = /^([A-Za-z_]\w*)\.cs$/;
+export function schemaNameOf(fileName) {
+  const name = SCHEMA_FILE.exec(fileName)?.[1];
+  return name && !UNSAFE_MODULE_NAMES.has(name) ? name : null;
+}
 export function moduleNameOf(fileName, { requireJs = true } = {}) {
   if (requireJs && !fileName.endsWith(".js")) return null;
   const name = MODULE_FILE.exec(fileName)?.[1];
@@ -83,6 +91,8 @@ function reachabilityWhat(key, vk) {
     : `the file holds the VALUE for \`reachability.${key}\``;
   return `${vk.what || "on-stand check"} — ${holds}`
     + (vk.expectCount ? ` (a COUNT, not a flag: \`{ "workplaces": <n>, "names": [...] }\`)` : "")
+    + (vk.boundRows ? ` (the ROWS, not a flag: \`${BOUND_ROWS_SHAPE}\`)` : "")
+    + (vk.noRecord ? ` — or the string \`"${NO_RECORD}"\` when the stand holds no existing record to open; never create one to open` : "")
     // The engine fixes WHICH read happens; without the query it leaves HOW to the reader, and the known-wrong
     // how is exactly what a repair round was spent on. Carried on the vk so the row and the gate agree.
     + (vk.query ? ` — run: ${vk.query}` : "");
@@ -113,7 +123,7 @@ function walkGroups(groups) {
   const dashboards = [];
   const rows = groups.flatMap((g) => g.rows.map((r) => [r, r.pageKey || g.pageKey || "main"]));
   for (const [r, key] of rows) {
-    if (!pageKeys.includes(key)) pageKeys.push(key);
+    if (isPageKey(key) && !pageKeys.includes(key)) pageKeys.push(key);
     const vk = r.vk;
     if (!vk) continue;
     if (vk.type === "rule") addRuleRead(vk, key, ruleKeys, entityRules);
@@ -315,7 +325,10 @@ export function renderReadPlan(plan, dir) {
     + " those modules' own `define` lists; not a platform module, whose name holds `@`, `!` or `/`, and not the"
     + ` project's declared helper or constants modules), \`get-page\` the module and copy its \`.clio-pages/<Module>/body.js\` whole to`
     + ` \`${path.posix.join(READS_DIR, MODULES_DIR)}/<Module>.js\`. The page's code is held to the same rules there, and the`
-    + " `Page code` and `Code quality` rows name every module whose source is missing.");
+    + " `Page code` and `Code quality` rows name every module whose source is missing.",
+  "", "**Then the C# schemas the build tasks named.** For each schema a task's notes name under `Schema created:` or"
+    + ` \`Schema compared:\`, read its source off the stand and copy it whole to \`${path.posix.join(READS_DIR, SCHEMAS_DIR)}/<Schema>.cs\`.`
+    + " The `Server code` rows lint every created schema there and name each one whose source is missing.");
 
   // Named, not dropped: these keys gate rows like any other, and a reader who sees only the read list would take
   // the rows that depend on them for rows nobody owes anything on.
