@@ -47,14 +47,7 @@ Use this reference for one field or field-like control: layout and order, requir
 
 ### Record connections
 
-**Record connections are one `crt.Connections` element, not a ComboBox per link (pass/fail).**
-
-- **Applies to** a request to show or add the record's connections: the Classic **Connected to** block, or links to other records (Contact, Account, Opportunity, Case) shown together where only the filled ones need room.
-- **Place one `crt.Connections` (pass/fail).** First read `get-guidance name=page-modification-field-contract` (*CONNECTIONS ARE NOT INSERTED FIELDS*), then `get-component-info search='connections'` for the page contract. By default it goes in a `crt.ExpansionPanel` titled "Connections" in the side column, with no `caption` of its own. Declare no ComboBox, attribute, datasource or child element per connection: the platform generates a field per connection at page load.
-- **Which connections exist is a property of the object**, its Connections list in the Object designer (`get-guidance name=process-activity-connections`). To add, remove or reorder one, change the object (`get-entity-connections`, then `update-entity-connections`; semantics from `get-tool-contract`). If clio does not list these tools, tell the user to change the list in the Object designer; never fall back to page fields. The page changes only per-connection display settings, in the element's `connections` property, with the entry shape from `get-component-info`.
-- **It renders only with the `UseConnectionsComponent` feature on** (off by default). A `get-entity-connections` warning naming the feature means off: tell the user the block stays invisible until it is on, and do not turn it on without their consent or fall back to ComboBoxes. Without `get-entity-connections` in clio the state is unknown, not on: place the element and say so.
-- **A `crt.ComboBox` stays only for a lookup that is not a connection (pass/fail)** and belongs to the form's own flow (Owner, Stage, Type, or a filtered list). A column shown by `crt.Connections` gets no second ComboBox; both would bind the same attribute.
-- Anti-patterns: a column of empty unrelated lookups where a Connections block would show only the filled ones; inserting a field into `crt.Connections` `items`; adding on the page a connection the object does not list.
+**Record connections are one `crt.Connections` element, not a ComboBox per link (pass/fail)**: the Classic **Connected to** block, or several links of the record to other records shown together. Build it as clio says (`get-guidance name=page-modification-field-contract`, *CONNECTIONS ARE NOT INSERTED FIELDS*, then `get-component-info crt.Connections`); which connections exist is the object's list (`get-guidance name=process-activity-connections`). A column shown by `crt.Connections` gets no second ComboBox.
 
 ## Traps
 
