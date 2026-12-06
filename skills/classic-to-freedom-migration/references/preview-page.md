@@ -86,28 +86,47 @@ base template's own items belong to `BasePreviewPageTemplate` and are not mapped
 
 | Classic (view mode) | Freedom UI target | Status |
 | --- | --- | --- |
-| Field (`isMiniPageModelItem`, view-visible) — rendered as `Terrasoft.Label` or, for the primary column and lookups with a page, `Terrasoft.Hyperlink` | read-only field bound to the column in the page's main container; lookups keep `showValueAsLink` | provisional — the view-mode look is not defined |
-| Field shown by a page-code method, or by an attribute through a converter (`isNotEmptyColumnVisibleInViewMode`: show X, or Y when X is empty) | read-only field; carry the condition through the behaviour analysis | page code |
-| Header: record name (`NameInHeader` / primary display column, a link to the record) | page header caption bound to the primary display column | provisional |
-| Web link (`HYPERLINK` item with `onExternalLinkClick`) | read-only web field — the Freedom web input shows its value as a link | provisional |
-| Open the full record page (button with `openCurrentEntityPage`) | the open-in-other-page button of `BasePreviewPageTemplate` | provisional |
+| Field (`isMiniPageModelItem`, view-visible) — rendered as `Terrasoft.Label` or, for the primary column and lookups with a page, `Terrasoft.Hyperlink` | `crt.FieldView` bound to the column (shape below) in the page's main container | provisional |
+| Field shown by a page-code method, or by an attribute through a converter (`isNotEmptyColumnVisibleInViewMode`: show X, or Y when X is empty) | `crt.FieldView`; carry the condition through the behaviour analysis | page code |
+| Web link (`HYPERLINK` item with `onExternalLinkClick`) | `crt.FieldView` bound to the column; the field view contract does not say whether a web value opens as a link | provisional |
+| Empty fields: the generator hides every card cell whose columns are all empty (`Ext.isEmpty`), in view mode only, live | `crt.FieldView` itself: an empty value hides, and a container whose field views are all empty hides | provisional |
+| Header: record name (`NameInHeader` / primary display column, a link to the record) | — | open |
 | Header: avatar (`MiniPageViewGenerator.generateRoundImageControl`) | — | open |
+| Open the full record page (button with `openCurrentEntityPage`) | — (`BasePreviewPageTemplate` carries its own open-in-other-page button) | open |
 | Menu buttons next to a record or a lookup (`extendedMenu`: Call / Email / Linked records) | — | open |
 | Extended menus Call / Email / LinkedEntities (`init…MenuButtonCollections`, with the columns whose contacts they offer) | — | open |
 | Activity status actions Complete / Cancel (`onChangeStatusButtonClick`, tag `Done` / `Cancel`) | — | open |
 | Local time (`TimezoneGenerator.generateTimeZone`, `TimezoneMixin`) | — | open |
 | Controls declared inline in a container's own `items` | — | open |
-| Empty fields: the generator hides every card cell whose columns are all empty (`Ext.isEmpty`), in view mode only, live | — | open |
+
+**Card fields are field views, not inputs.** Map each card field to one `crt.FieldView` element:
+
+```json
+{
+  "type": "crt.FieldView",
+  "label": "$Resources.Strings.<Attr>",
+  "labelPosition": "above",
+  "control": "$<Attr>",
+  "dataValueType": 1,
+  "referenceSchemaName": "<LookupObject>"
+}
+```
+
+- `labelPosition` is `"above"`, or `"hidden"` where the Classic item sets `labelConfig: { visible: false }`.
+- `dataValueType` is the `DataValueType` number of the bound column.
+- `referenceSchemaName` is written for lookups only; it makes the value open its record.
+- Add nothing else per field: no `visible` binding, no "is not empty" converter, no view styling. The field view
+  hides an empty value itself.
+- The grid that holds the field views uses rows `"max-content"`, so a hidden field leaves no gap;
+  `BasePreviewPageTemplate`'s `MainContainer` sets it.
+
+`crt.FieldView` is provisional: it is not in the vendored component index and exists only on a stand that carries
+the creatio-ui field view change. Before building, confirm the stand has it (`get-component-info`); a stand without
+it is a blocker to report, not a reason to fall back to inputs.
 
 **Open rows.** TODO(preview-view-contract): the Freedom UI preview contract does not define the target component
 of these rows yet. Build the page with its fields, list every open row in the build report as not built, and do
-not substitute a component of your own. Freedom UI has no "is not empty" converter: do not emit one, and do not
-hand-write a `visible` binding per field to imitate the empty-field rule.
-
-**Fields stay ordinary read-only inputs.** The card's look and its empty-field rule belong to the preview page and
-its template, not to each field. Map each card field to the ordinary Freedom input of its data type with
-`readonly: true` (the card has no Save), and add nothing else per field: no view styling, label class or
-empty-value binding.
+not substitute a component of your own.
 
 **Modes other than view.** Edit mode inside the card (the Classic pencil) has no Freedom target; the add mode stays
 with the add mini page.

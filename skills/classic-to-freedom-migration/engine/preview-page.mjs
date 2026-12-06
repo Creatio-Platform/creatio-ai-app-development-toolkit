@@ -22,9 +22,10 @@
 // records a verified absence. Left out, the engine still reads the folded add mini page and raises the gate when
 // that schema shows the card.
 //
-// The view-mode look and the target components of the card's header, actions, local time and empty-field hiding
-// are not defined by the Freedom UI preview contract yet: their rows say so (`PREVIEW_OPEN`) instead of naming a
-// component. TODO(preview-view-contract): replace each open row with its target once the contract names it.
+// A card field maps to the `crt.FieldView` view element (provisional: the component is not in the vendored component
+// index). The target components of the card's header, actions, local time and controls declared inline are not
+// defined by the Freedom UI preview contract yet: their rows say so (`PREVIEW_OPEN`) instead of naming a component.
+// TODO(preview-view-contract): replace each open row with its target once the contract names it.
 
 export const PREVIEW_TEMPLATE = Object.freeze({
   name: "BasePreviewPageTemplate",
@@ -32,6 +33,8 @@ export const PREVIEW_TEMPLATE = Object.freeze({
   group: "PreviewPage",
   bindingKey: "PreviewPageSchemaUId",
 });
+// The view element a card field maps to. Provisional: the component is not in the vendored component index.
+export const FIELD_VIEW = "crt.FieldView";
 export const PREVIEW_PAGE_PREFIX = "preview-page:";
 // The options of a `preview-page` question: the D<N> proves who answered, the choice is what the plan builds.
 export const PREVIEW_PAGE_CHOICES = Object.freeze({
@@ -207,39 +210,43 @@ const quote = (s) => "`" + String(s).replace(/`/g, "'") + "`";
 // A visibility condition as the plan prints it: `Attr` through `converter`, or the bare method.
 const condition = (text) => String(text).split(" through ").map(quote).join(" through ");
 const menuName = { Call: "Call", Email: "Email", LinkedEntities: "Linked records" };
+const OPEN_TARGET = "target component not defined by the preview contract";
+// A card field is a `crt.FieldView` view element, not an input: it hides itself when its value is empty.
+const fieldView = (column) => "`" + FIELD_VIEW + "` bound to `$" + String(column).replace(/`/g, "'") + "`";
 // One mapping row per card element: [Classic element, Freedom target, status].
 function itemRow(i) {
   switch (i.kind) {
     case "field":
       return i.visibleBy === "condition"
-        ? [`Field ${quote(i.column)} shown when ${condition(i.binding)}`, `read-only field bound to ${quote(i.column)}; the condition is page code — carry it through the behaviour analysis`, PREVIEW_PAGE_CODE]
-        : [`Field ${quote(i.column)}`, `read-only field bound to ${quote(i.column)} in the page's main container`, PREVIEW_PROVISIONAL];
+        ? [`Field ${quote(i.column)} shown when ${condition(i.binding)}`, `${fieldView(i.column)}; the condition is page code — carry it through the behaviour analysis`, PREVIEW_PAGE_CODE]
+        : [`Field ${quote(i.column)}`, `${fieldView(i.column)} in the page's main container`, PREVIEW_PROVISIONAL];
     case "header-name":
-      return [`Header: record name ${quote(i.column)} (link to the record)`, "page header caption bound to the primary display column", PREVIEW_PROVISIONAL];
+      return [`Header: record name ${quote(i.column)} (link to the record)`, OPEN_TARGET, PREVIEW_OPEN];
     case "open-page":
-      return [`Open the full record page (${quote(i.name)})`, `the open-in-other-page button of \`${PREVIEW_TEMPLATE.name}\``, PREVIEW_PROVISIONAL];
+      return [`Open the full record page (${quote(i.name)})`, `${OPEN_TARGET} (\`${PREVIEW_TEMPLATE.name}\` carries its own open-in-other-page button)`, PREVIEW_OPEN];
     case "menu-button":
-      return [`Menu button ${quote(i.name)} (Call / Email / Linked records)`, "target component not defined by the preview contract", PREVIEW_OPEN];
+      return [`Menu button ${quote(i.name)} (Call / Email / Linked records)`, OPEN_TARGET, PREVIEW_OPEN];
     case "web-link":
-      return [`Web link ${quote(i.column || i.name)}`, "read-only web field (the input shows its value as a link)", PREVIEW_PROVISIONAL];
+      return [`Web link ${quote(i.column || i.name)}`, `${fieldView(i.column || i.name)}; the field view contract does not say whether a web value opens as a link`, PREVIEW_PROVISIONAL];
     case "avatar":
-      return [`Header: avatar ${quote(i.name)}`, "target component not defined by the preview contract", PREVIEW_OPEN];
+      return [`Header: avatar ${quote(i.name)}`, OPEN_TARGET, PREVIEW_OPEN];
     case "timezone":
-      return [`Local time ${quote(i.name)}`, "target component not defined by the preview contract", PREVIEW_OPEN];
+      return [`Local time ${quote(i.name)}`, OPEN_TARGET, PREVIEW_OPEN];
     case "status-action":
-      return [`Status action ${quote(i.name)}${i.tag ? ` (sets ${quote(i.tag)})` : ""}`, "target component not defined by the preview contract", PREVIEW_OPEN];
+      return [`Status action ${quote(i.name)}${i.tag ? ` (sets ${quote(i.tag)})` : ""}`, OPEN_TARGET, PREVIEW_OPEN];
     default:
-      return [`${{ button: "Button", "inline-controls": "Controls declared inline in" }[i.kind] || "Control"} ${quote(i.name)}`, "target component not defined by the preview contract", PREVIEW_OPEN];
+      return [`${{ button: "Button", "inline-controls": "Controls declared inline in" }[i.kind] || "Control"} ${quote(i.name)}`, OPEN_TARGET, PREVIEW_OPEN];
   }
 }
 export function previewMappingRows(preview) {
   const rows = preview.items.map(itemRow);
   for (const m of preview.menus) {
-    rows.push([`Action menu ${menuName[m.kind] || m.kind} for ${m.columns.map(quote).join(", ") || "the record"}`, "target component not defined by the preview contract", PREVIEW_OPEN]);
+    rows.push([`Action menu ${menuName[m.kind] || m.kind} for ${m.columns.map(quote).join(", ") || "the record"}`, OPEN_TARGET, PREVIEW_OPEN]);
   }
   // `MiniPageViewGenerator` hides every grid cell whose columns are all empty, in view mode, for the whole card.
-  // Freedom UI has no "is not empty" converter, so none is emitted here.
-  if (rows.length) rows.push(["Empty fields hidden (every card cell whose columns are all empty)", "target not defined by the preview contract — write no per-field binding or converter for it", PREVIEW_OPEN]);
+  // `crt.FieldView` hides an empty value itself and a container whose field views are all empty hides too, so no
+  // per-field binding or "is not empty" converter is emitted.
+  if (rows.length) rows.push(["Empty fields hidden (every card cell whose columns are all empty)", "`" + FIELD_VIEW + "` hides an empty value and an all-empty container at run time — write no per-field binding or converter for it", PREVIEW_PROVISIONAL]);
   return rows;
 }
 

@@ -11,7 +11,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { declaredModes, extendedMenus, readViewMode, resolvePreviewPage, previewPagePlanLines, previewPageRows,
-  previewSchemaName, PREVIEW_TEMPLATE, PREVIEW_PAGE_PREFIX, PREVIEW_OPEN, PREVIEW_PROVISIONAL, PREVIEW_PAGE_CODE }
+  previewSchemaName, PREVIEW_TEMPLATE, PREVIEW_PAGE_PREFIX, PREVIEW_OPEN, PREVIEW_PROVISIONAL, PREVIEW_PAGE_CODE, FIELD_VIEW }
   from "../../skills/classic-to-freedom-migration/engine/preview-page.mjs";
 import { PLAN_QUESTION_KINDS } from "../../skills/classic-to-freedom-migration/engine/plan-questions.mjs";
 import { parseDecisionRecords } from "../../skills/classic-to-freedom-migration/engine/directives.mjs";
@@ -69,10 +69,13 @@ export function runPreviewPageChecks({ check, runMigration, checklistOpts, CLEAN
     () => open.plan.split("\n").filter((l) => /Preview|Decision|Freedom target/.test(l)).join("\n"));
   const rows = pp?.rows || [];
   const status = (re) => rows.find(([c]) => re.test(c))?.[2];
-  check("preview page: fields map to read-only fields provisionally, a field shown by page code is marked so, and header extras, menus, local time and empty-field hiding stay open",
-    () => status(/^Field `Account`/) === PREVIEW_PROVISIONAL && status(/^Header: record name `Name`/) === PREVIEW_PROVISIONAL
+  const target = (re) => rows.find(([c]) => re.test(c))?.[1] || "";
+  check("preview page: fields and empty-field hiding map to field views provisionally, a field shown by page code is marked so, and the header, menus and local time stay open",
+    () => status(/^Field `Account`/) === PREVIEW_PROVISIONAL && target(/^Field `Account`/).startsWith(`\`${FIELD_VIEW}\` bound to \`$Account\``)
+      && status(/^Empty fields hidden/) === PREVIEW_PROVISIONAL && target(/^Empty fields hidden/).includes(FIELD_VIEW)
+      && status(/^Header: record name `Name`/) === PREVIEW_OPEN
       && status(/^Field `Owner` shown when `isOwnerExist`/) === PREVIEW_PAGE_CODE
-      && [/^Header: avatar/, /^Local time/, /^Action menu Call/, /^Action menu Email/, /^Action menu Linked records/, /^Empty fields hidden/].every((re) => status(re) === PREVIEW_OPEN),
+      && [/^Header: avatar/, /^Local time/, /^Action menu Call/, /^Action menu Email/, /^Action menu Linked records/].every((re) => status(re) === PREVIEW_OPEN),
     () => rows);
   check("preview page: no row names a converter Freedom UI does not have",
     () => !/IsNotEmpty/.test(open.plan) && !rows.some((r) => /IsNotEmpty/.test(r.join(" "))), () => rows);
@@ -165,8 +168,8 @@ export function runPreviewPageChecks({ check, runMigration, checklistOpts, CLEAN
     miniPageSchemas: { [SCHEMA]: bundle, UsrDealViewMiniPage: { entity: "Contact", seed: contact.seed, schemas: [{ pkg: "P", body: VIEW }] } } }), { decisions, decisionRecords: records });
   const vrows = viewOnly.previewPage?.rows || [];
   const vstatus = (re) => vrows.find(([c]) => re.test(c));
-  check("preview page: a web link maps to a read-only web field, and a status button is an open row naming the status it sets",
-    () => vstatus(/^Web link `Web`/)?.[2] === PREVIEW_PROVISIONAL && vstatus(/^Status action `CompleteButton` \(sets `Done`\)/)?.[2] === PREVIEW_OPEN,
+  check("preview page: a web link maps to a field view, and a status button is an open row naming the status it sets",
+    () => vstatus(/^Web link `Web`/)?.[2] === PREVIEW_PROVISIONAL && vstatus(/^Web link `Web`/)?.[1].includes(FIELD_VIEW) && vstatus(/^Status action `CompleteButton` \(sets `Done`\)/)?.[2] === PREVIEW_OPEN,
     () => vrows);
   check("preview page: a field shown through a view-mode converter names the attribute and the converter, as page code",
     () => vstatus(/^Field `Account` shown when `Account` through `isNotEmptyColumnVisibleInViewMode`/)?.[2] === PREVIEW_PAGE_CODE
