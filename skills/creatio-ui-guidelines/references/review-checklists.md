@@ -96,7 +96,7 @@ Many defects show only on the render (an under-filled column, a heading that doe
 - [ ] Non-obvious fields (abbreviations, units, codes, formats) have a placeholder or tooltip; the form is no wall of bare inputs. **F-01** `[render]` (*Field guidance* in `block-fields.md`)
 - [ ] Lookup fields are filtered to relevant values. **F-02** `[tool]` (*Lookups and status chips* in `block-fields.md`)
 - [ ] The record's connections are one `crt.Connections`, not a ComboBox per link, and no column shows in both. **F-03** `[tool]` (*Record connections* in `block-fields.md`)
-- [ ] Small fixed catalogs (status, type, category) are simple lookups (dropdowns); Contact, Account and parent keep the selection window. **F-04** `[tool]` (*Lookups and status chips* in `block-fields.md`)
+- [ ] Small fixed catalogs (status, type, category) open as dropdowns; Contact, Account and parent keep the selection window. Read the field's `mode` first, then the column's `IsSimpleLookup`. **F-04** `[tool]` (*Lookups and status chips* in `block-fields.md`)
 - [ ] Status-like lookups show chips by meaning on every value, drawn from saturated stored colours, readable as colour, on the page and in lists. **F-05** `[render]` (*Lookups and status chips* in `block-fields.md`; colours: *Lookup chip colours* in `accessibility-and-colors.md`)
 - [ ] Date-only business fields have no time picker. **F-06** `[tool]` (*Special field controls* in `block-fields.md`)
 - [ ] Read-only fields have a tooltip saying why and how they are filled. **F-07** `[tool]` (*Field guidance* in `block-fields.md`)
@@ -201,7 +201,7 @@ Each finding names its rule's source in parentheses at the end of the Issue cell
 - **a WCAG success criterion**, by number: `SC 1.4.3`, `SC 2.5.8`;
 - **a rule of this skill**, by checklist ID or section title: `F-04`, `visual-check: style census`.
 
-Example: `| Medium | UX improvement | Lookups | Status opens a selection window for six values (H7; F-04) | Set simple-lookup on the column |`. A finding that names no source is an opinion: keep it only if you can say which user task it slows, and mark it as such.
+Example: `| Medium | UX improvement | Lookups | Status opens a selection window for six values (H7; F-04) | Set simple-lookup on the column, or `mode: "List"` on an inherited one |`. A finding that names no source is an opinion: keep it only if you can say which user task it slows, and mark it as such.
 
 ## Severity model
 
