@@ -8,6 +8,8 @@ SKILLS = ROOT / "skills"
 GUIDELINES = ROOT / "skills/creatio-ui-guidelines/references"
 FIELDS = GUIDELINES / "block-fields.md"
 CHECKLISTS = GUIDELINES / "review-checklists.md"
+SKILL = ROOT / "skills/creatio-ui-guidelines/SKILL.md"
+VERDICT = ROOT / "skills/creatio-ui-guidelines/assets/templates/verdict.md"
 
 
 def paragraph(path, opening):
@@ -47,6 +49,14 @@ class LookupModeRuleTests(unittest.TestCase):
         item = next(line for line in CHECKLISTS.read_text(encoding="utf-8").splitlines()
                     if "**F-04**" in line and line.startswith("- [ ]"))
         self.assertIn("`mode` first, then the column's `IsSimpleLookup`", item)
+
+    def test_core_rule_names_both_places(self):
+        core = paragraph(SKILL, "- **Fields.**")
+        self.assertIn('`simple-lookup` on a column of your own, `mode: "List"` on an inherited one', core)
+
+    def test_verdict_example_checks_mode_before_the_column_flag(self):
+        row = next(line for line in VERDICT.read_text(encoding="utf-8").splitlines() if line.startswith("| F-04 |"))
+        self.assertIn("the field has no `mode` and the `UsrStatus` column has no `simple-lookup`", row)
 
     def test_no_skill_text_forbids_mode_on_the_page(self):
         forbidding = re.compile(r"not (?:by |on )?the page\b|page-body property", re.IGNORECASE)
