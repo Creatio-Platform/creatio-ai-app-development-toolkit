@@ -11,7 +11,10 @@
     return s.length ? [...s] : [document];
   };
   const each = (root, fn) => {
-    for (const el of root.querySelectorAll('*')) { if (el.shadowRoot) each(el.shadowRoot, fn); fn(el); }
+    for (const el of root.querySelectorAll('*')) {
+      if (el.shadowRoot) each(el.shadowRoot, fn);
+      fn(el);
+    }
   };
   // Tool output is often cut after a few thousand characters: print one page, keep the rest.
   const page = (key, head, lines) => {
@@ -22,14 +25,17 @@
   const blank = v => !v || v === 'none' || v === 'normal' || v === 'transparent'
     || /^(0px ?)+$/.test(v) || /rgba\([^)]*,\s*0\)$/.test(v) || /\/\s*0\)$/.test(v);
   const sides = f => {
-    const v = ['top', 'right', 'bottom', 'left'].map(f);
+    const v = ['top', 'right', 'bottom', 'left'].map(side => f(side));
     return v.every(x => x === v[0]) ? v[0] : v.join(' ');
   };
   const PROPS = ['border', 'radius', 'shadow', 'background', 'padding', 'gap'];
   const styleOf = el => {
     const cs = getComputedStyle(el), g = p => cs.getPropertyValue(p);
-    const border = sides(s => (g(`border-${s}-style`) === 'none' || g(`border-${s}-width`) === '0px')
-      ? '-' : `${g(`border-${s}-width`)} ${g(`border-${s}-style`)} ${g(`border-${s}-color`)}`);
+    const edge = side => {
+      const width = g(`border-${side}-width`), style = g(`border-${side}-style`);
+      return style === 'none' || width === '0px' ? '-' : [width, style, g(`border-${side}-color`)].join(' ');
+    };
+    const border = sides(edge);
     const img = g('background-image');
     const out = {
       border: border === '-' ? '' : border,
@@ -63,7 +69,8 @@
     const sigs = {};
     for (const r of rows) for (const p of PROPS) if (r.style[p]) {
       const k = `${r.tag} | ${p}: ${r.style[p]}`;
-      (sigs[k] = sigs[k] || []).push(r.name);
+      if (!sigs[k]) sigs[k] = [];
+      sigs[k].push(r.name);
     }
     store[`census_${MODE}`] = sigs;
     const ref = store.census_reference;
@@ -72,8 +79,8 @@
       const lack = Object.keys(ref).filter(k => !sigs[k]).map(k => `- ${k}`);
       return page('census_diff', `ours vs reference: ${extra.length} only in ours (+), ${lack.length} only in the reference (-)`, [...extra, ...lack]);
     }
-    const table = rows.filter(r => Object.keys(r.style).length)
-      .map(r => `${r.tag} ${r.name} | ${PROPS.filter(p => r.style[p]).map(p => `${p}: ${r.style[p]}`).join(' | ')}`);
+    const styleText = r => PROPS.filter(p => r.style[p]).map(p => `${p}: ${r.style[p]}`).join(' | ');
+    const table = rows.filter(r => Object.keys(r.style).length).map(r => `${r.tag} ${r.name} | ${styleText(r)}`);
     return page(`census_${MODE}_lines`, `${MODE}: ${rows.length} named components, ${table.length} styled`, table);
   };
 
@@ -107,24 +114,26 @@
   // the empty part between the last data column and the toolbar column. Its width is the unused width.
   // The class is internal to the grid, so without it the empty part is the list's width minus its columns:
   // a renamed class must not turn every list into a silent "fills".
+  const gridFill = (grid, MAX_SHARE) => {
+    const g = grid.getBoundingClientRect();
+    const h = grid.closest('[element-name]');
+    const name = h ? h.getAttribute('element-name') : '-';
+    const head = grid.querySelector('tr.mat-mdc-header-row');
+    if (!head) return `UNKNOWN | ${name} | no header row, fill not measured`;
+    const cells = [...head.children];
+    const filler = cells.find(th => th.classList.contains('mat-column-autoResized'));
+    const data = cells.filter(th => th !== filler && !th.classList.contains('crt-toolbar-cell') && shown(th));
+    const used = cells.filter(th => th !== filler && shown(th)).reduce((s, th) => s + th.getBoundingClientRect().width, 0);
+    const empty = Math.round(filler ? filler.getBoundingClientRect().width : Math.max(0, g.width - used));
+    const share = g.width ? empty / g.width : 0;
+    return `${share > MAX_SHARE ? 'EMPTY WIDTH' : 'fills'} | ${name} | `
+      + `list ${Math.round(g.width)} px, ${data.length} columns, empty ${empty} px (${Math.round(share * 100)}%)`
+      + (filler ? '' : ', no filler column: width minus columns');
+  };
   window.__vcListFill = (MAX_SHARE = 0.1) => {
     const out = [];
     for (const root of roots()) for (const grid of root.querySelectorAll('crt-data-grid')) {
-      const g = grid.getBoundingClientRect();
-      if (!shown(grid)) continue;
-      const h = grid.closest('[element-name]');
-      const name = h ? h.getAttribute('element-name') : '-';
-      const head = grid.querySelector('tr.mat-mdc-header-row');
-      if (!head) { out.push(`UNKNOWN | ${name} | no header row, fill not measured`); continue; }
-      const cells = [...head.children];
-      const filler = cells.find(th => th.classList.contains('mat-column-autoResized'));
-      const data = cells.filter(th => th !== filler && !th.classList.contains('crt-toolbar-cell') && shown(th));
-      const used = cells.filter(th => th !== filler && shown(th)).reduce((s, th) => s + th.getBoundingClientRect().width, 0);
-      const empty = Math.round(filler ? filler.getBoundingClientRect().width : Math.max(0, g.width - used));
-      const share = g.width ? empty / g.width : 0;
-      out.push(`${share > MAX_SHARE ? 'EMPTY WIDTH' : 'fills'} | ${name} | `
-        + `list ${Math.round(g.width)} px, ${data.length} columns, empty ${empty} px (${Math.round(share * 100)}%)`
-        + (filler ? '' : ', no filler column: width minus columns'));
+      if (shown(grid)) out.push(gridFill(grid, MAX_SHARE));
     }
     store.listFill_width = innerWidth;
     store.listFill_seq = store.seq = (store.seq || 0) + 1;
@@ -148,7 +157,7 @@
       const box = panel ? el.firstElementChild : el;
       if (!box || (panel && box.tagName !== 'DIV')) return;
       const cs = getComputedStyle(box), g = p => cs.getPropertyValue(p);
-      const px = v => (v === 'normal' || v === '' ? 0 : parseFloat(v));
+      const px = v => (v === 'normal' || v === '' ? 0 : Number.parseFloat(v));
       const pad = ['top', 'right', 'bottom', 'left'].map(side => px(g(`padding-${side}`)));
       const vals = { 'padding-top': pad[0], 'padding-right': pad[1], 'padding-bottom': pad[2], 'padding-left': pad[3],
         'row-gap': px(g('row-gap')), 'column-gap': px(g('column-gap')) };
@@ -186,55 +195,79 @@
       rows.get(row).push([name, Math.round(el.getBoundingClientRect().height)]);
     });
     const out = [...rows.values()].filter(items => new Set(items.map(([, h]) => h)).size > 1)
-      .map(items => `UNEVEN BUTTONS | ${items.map(([n, h]) => `${n} ${h}px`).join(', ')}`);
+      .map(items => `UNEVEN BUTTONS | ${items.map(([n, h]) => n + ' ' + h + 'px').join(', ')}`);
     return page('buttons', `${out.length} button rows of uneven height`, out);
   };
 
   // The measured part of the report block is printed from what the helpers stored, with a warning for a
   // measurement that is missing, taken at the wrong width or already reported for another tab; only an eye fills <look>.
-  window.__vcReport = (TAB = '<tab>') => {
-    const look = '<look>';
-    const cuts = store.overflow_ours_lines, ow = store.overflow_ours_width;
-    const fill = store.listFill, fw = store.listFill_width, census = store.census_diff, spacing = store.spacing;
-    const warn = [];
-    // The store keeps only the last run of each helper, so a tab whose measurements were skipped would
-    // otherwise print the previous tab's numbers under its own name.
-    const last = store.reported;
+  const NOT_MEASURED = '<not measured>';
+  // The store keeps only the last run of each helper, so a tab whose measurements were skipped would
+  // otherwise print the previous tab's numbers under its own name.
+  const staleWarnings = TAB => {
+    const warn = [], last = store.reported;
     if (last && last.tab !== TAB) {
-      if (cuts && last.overflow === store.overflow_ours_seq) warn.push(`overflow is the measurement already reported for ${last.tab}: run __vcOverflow('ours') on this tab`);
-      if (fill && last.fill === store.listFill_seq) warn.push(`list fill is the measurement already reported for ${last.tab}: run __vcListFill() on this tab`);
-      if (spacing && last.spacing === store.spacing_seq) warn.push(`spacing is the measurement already reported for ${last.tab}: run __vcSpacing() on this tab`);
+      if (store.overflow_ours_lines && last.overflow === store.overflow_ours_seq) warn.push(`overflow is the measurement already reported for ${last.tab}: run __vcOverflow('ours') on this tab`);
+      if (store.listFill && last.fill === store.listFill_seq) warn.push(`list fill is the measurement already reported for ${last.tab}: run __vcListFill() on this tab`);
+      if (store.spacing && last.spacing === store.spacing_seq) warn.push(`spacing is the measurement already reported for ${last.tab}: run __vcSpacing() on this tab`);
     }
     store.reported = { tab: TAB, overflow: store.overflow_ours_seq, fill: store.listFill_seq, spacing: store.spacing_seq };
-    // About 1470 px is the common laptop width; a little wider is fine, a 1920 px desktop is not the check.
-    const offWidth = w => w < 1440 || w > 1600;
-    if (!cuts) warn.push("overflow not measured: run __vcOverflow('ours') at a window about 1470 px wide");
-    else if (offWidth(ow)) warn.push(`overflow measured at window.innerWidth ${ow}, not about 1470: resize the window (not the zoom) and run it again`);
-    if (!fill) warn.push('list fill not measured: run __vcListFill() at a window about 1470 px wide');
-    else if (offWidth(fw)) warn.push(`list fill measured at window.innerWidth ${fw}, not about 1470: resize the window (not the zoom) and run it again`);
-    if (innerHeight < 780 || innerHeight > 880) warn.push(`window.innerHeight ${innerHeight}, not about 830: the first-screen rules are measured at this height; resize the window (not the zoom) and run it again`);
-    if (!spacing) warn.push('spacing not measured: run __vcSpacing()');
-    const where = l => l.split(' | ')[1];
+    return warn;
+  };
+  // About 1470 px is the common laptop width; a little wider is fine, a 1920 px desktop is not the check.
+  const offWidth = w => w < 1440 || w > 1600;
+  const widthWarning = (what, measured, width, run) => {
+    if (!measured) return `${what} not measured: run ${run} at a window about 1470 px wide`;
+    if (offWidth(width)) return `${what} measured at window.innerWidth ${width}, not about 1470: resize the window (not the zoom) and run it again`;
+    return null;
+  };
+  const measureWarnings = () => [
+    widthWarning('overflow', store.overflow_ours_lines, store.overflow_ours_width, "__vcOverflow('ours')"),
+    widthWarning('list fill', store.listFill, store.listFill_width, '__vcListFill()'),
+    innerHeight < 780 || innerHeight > 880
+      ? `window.innerHeight ${innerHeight}, not about 830: the first-screen rules are measured at this height; resize the window (not the zoom) and run it again`
+      : null,
+    store.spacing ? null : 'spacing not measured: run __vcSpacing()',
+  ].filter(Boolean);
+  const where = l => l.split(' | ')[1];
+  const counted = (measured, list) => {
+    if (!measured) return NOT_MEASURED;
+    return list.length ? `${list.length} (${list.map(where).join(', ')})` : '0';
+  };
+  const fillText = fill => {
+    if (!fill) return NOT_MEASURED;
+    const gaps = fill.filter(l => !l.startsWith('fills'));
+    return gaps.length ? gaps.join('; ') : 'all fill';
+  };
+  const spacingText = spacing => {
+    if (!spacing) return NOT_MEASURED;
+    if (!spacing.length) return 'on the scale, islands on the recipe';
+    return spacing.map(l => l.split(' | ').slice(0, 2).join(' ')).join('; ');
+  };
+  window.__vcReport = (TAB = '<tab>') => {
+    const look = '<look>';
+    const cuts = store.overflow_ours_lines, census = store.census_diff;
+    const warn = [...staleWarnings(TAB), ...measureWarnings()];
     const cut = (cuts || []).filter(l => l.startsWith('text cut'));
     const clip = (cuts || []).filter(l => l.startsWith('clipped'));
     // Every element that scrolls sideways is named, also where the reference scrolls the same way:
     // each list that scrolls is named in the report, so the reference filter does not apply here.
     const scroll = (store.overflow_ours || []).map(f => f.line).filter(l => l.startsWith('scrolls horizontally'));
-    const gaps = (fill || []).filter(l => !l.startsWith('fills'));
+    const scrolling = cuts ? (scroll.map(where).join(', ') || 'none') : NOT_MEASURED;
+    const censusText = census ? census.length + ' differences from the reference' : '<not run>';
     return [
       ...warn.map(w => `WARNING: ${w}`),
-      `Minimum check — <page>, reference <schema name>, window.innerWidth ${ow ?? '<not measured>'}, height ${innerHeight}; right panel open: ${look}`,
-      `${TAB}: cut values/headers ${cuts ? cut.length : '<not measured>'}${cut.length ? ` (${cut.map(where).join(', ')})` : ''}; `
-        + `clipped ${cuts ? clip.length : '<not measured>'}${clip.length ? ` (${clip.map(where).join(', ')})` : ''}; `
-        + `lists that scroll sideways ${look} names and hidden columns (elements scrolling: ${cuts ? (scroll.map(where).join(', ') || 'none') : '<not measured>'});`,
-      `       list fill (innerWidth ${fw ?? '<not measured>'}) ${fill ? (gaps.length ? gaps.join('; ') : 'all fill') : '<not measured>'}; panel toolbar buttons ${look};`,
-      `       spacing ${spacing ? (spacing.length ? spacing.map(l => l.split(' | ').slice(0, 2).join(' ')).join('; ') : 'on the scale, islands on the recipe') : '<not measured>'};`,
+      `Minimum check — <page>, reference <schema name>, window.innerWidth ${store.overflow_ours_width ?? NOT_MEASURED}, height ${innerHeight}; right panel open: ${look}`,
+      `${TAB}: cut values/headers ${counted(cuts, cut)}; clipped ${counted(cuts, clip)}; `
+        + `lists that scroll sideways ${look} names and hidden columns (elements scrolling: ${scrolling});`,
+      `       list fill (innerWidth ${store.listFill_width ?? NOT_MEASURED}) ${fillText(store.listFill)}; panel toolbar buttons ${look};`,
+      `       spacing ${spacingText(store.spacing)};`,
       `       holes ${look}; rule-driven states looked at ${look}; wrapped labels/values ${look};`,
       `       chips ${look}; panel chevrons ${look};`,
       `       metric row ${look};`,
       `       chart heights ${look}; legends ${look}; components among fields aligned ${look};`,
       `       first-screen: ${look}`,
-      `Style census: ${census ? `${census.length} differences from the reference` : '<not run>'}`,
+      `Style census: ${censusText}`,
       `Crops compared: ${look}`,
       `Not checked: ${look}`,
     ].join('\n');
