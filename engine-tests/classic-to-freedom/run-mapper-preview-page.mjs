@@ -10,7 +10,7 @@
 // Imported and run by `run-mapper.mjs`, which hands it its `check` and the shared fixtures so the tally stays one number.
 import fs from "node:fs";
 import path from "node:path";
-import { declaredModes, extendedMenus, readViewMode, resolvePreviewPage, previewPagePlanLines, previewPageRows,
+import { buttonDecor, HEADER_BUTTON_ICONS, declaredModes, extendedMenus, readViewMode, resolvePreviewPage, previewPagePlanLines, previewPageRows, previewMappingRows,
   previewSchemaName, PREVIEW_TEMPLATE, PREVIEW_PAGE_PREFIX, PREVIEW_OPEN, PREVIEW_PROVISIONAL, PREVIEW_PAGE_CODE, FIELD_VIEW }
   from "../../skills/classic-to-freedom-migration/engine/preview-page.mjs";
 import { PLAN_QUESTION_KINDS } from "../../skills/classic-to-freedom-migration/engine/plan-questions.mjs";
@@ -93,6 +93,44 @@ export function runPreviewPageChecks({ check, runMigration, checklistOpts, CLEAN
     () => built.planQuestions.open.length === 0 && built.planQuestions.issues.length === 0 && built.previewPage.choice === "build"
       && /\*\*Decision:\*\* build it/.test(built.plan),
     () => built.planQuestions);
+  const rowOf = (name) => built.previewPage.rows.find(([c]) => c.includes("`" + name + "`")) || [];
+  check("preview page: a header button is read with its Classic image and the column its extended menu serves",
+    () => { const d = buttonDecor(bodies); return d.get("CurrentContactCallButton")?.image === "CallButtonImage" && d.get("CurrentContactCallButton").menu === "Call"
+      && d.get("CurrentContactCallButton").menuColumn === "CurrentContact" && d.get("OwnerEmailButton")?.menuColumn === "Owner"
+      && d.get("CurrentContactLinkedEntityButton")?.image === "AddButtonImage"; },
+    () => [...buttonDecor(bodies)]);
+  check("preview page: the record's Call and Email menu buttons map to icon-only `crt.CommunicationMenuButton`s in the header, the icon matched to the Classic image and the caption kept as the tooltip",
+    () => { const [, call, cs] = rowOf("CurrentContactCallButton"); const [, mail] = rowOf("CurrentContactEmailButton");
+      return cs === PREVIEW_PROVISIONAL && call.includes("icon-only `crt.CommunicationMenuButton` in `ActionButtonsContainer`") && call.includes('`iconPosition: "only-icon"`')
+        && call.includes('`icon: "call-button-icon"`') && call.includes("caption kept as the tooltip") && call.includes('`recordId: "$Id"`')
+        && mail.includes('`icon: "email-button-icon"`') && mail.includes('`kind: "email"`'); },
+    () => built.previewPage.rows);
+  check("preview page: the Linked records button is an icon-only menu `crt.Button` with `add-button-icon`, its menu items open",
+    () => { const [, t, st] = rowOf("CurrentContactLinkedEntityButton"); return st === PREVIEW_OPEN && t.includes("icon-only `crt.Button` in `ActionButtonsContainer`")
+      && t.includes('`icon: "add-button-icon"`') && t.includes('`clickMode: "menu"`') && t.includes("its menu items: target component not defined"); },
+    () => rowOf("CurrentContactLinkedEntityButton"));
+  check("preview page: a lookup's menu button stays icon-only but is bound to its column and is not placed in the header",
+    () => { const [c, t, st] = rowOf("OwnerCallButton"); return st === PREVIEW_OPEN && c.includes("of `Owner`") && t.includes('`recordId: "$Owner"`')
+      && t.includes('`icon: "call-button-icon"`') && !t.includes("ActionButtonsContainer"); },
+    () => rowOf("OwnerCallButton"));
+  check("preview page: the open-record button is the template's own icon-only `OpenRecordButton`, never a second button",
+    () => { const [[c, t, st]] = previewMappingRows({ items: [{ name: "OpenCurrentEntityPage", kind: "open-page", image: "OpenCurrentEntityPageImage" }], menus: [] });
+      return c.startsWith("Open the full record page") && t.includes("`OpenRecordButton`") && t.includes("open-button-icon") && t.includes("add no button of your own") && st === PREVIEW_PROVISIONAL; },
+    () => previewMappingRows({ items: [{ name: "OpenCurrentEntityPage", kind: "open-page" }], menus: [] }));
+  const STATUS = 'define("UsrActMiniPage",[],function(){return{entitySchemaName:"Activity",attributes:{"MiniPageModes":{"value":[Terrasoft.ConfigurationEnums.CardOperation.VIEW]}},diff:['
+    + '{"operation":"insert","name":"HeaderContainer","parentName":"MiniPage","propertyName":"items","values":{"itemType":Terrasoft.ViewItemType.CONTAINER,"items":[]}},'
+    + '{"operation":"insert","name":"CompleteButton","parentName":"HeaderContainer","propertyName":"items","values":{"itemType":Terrasoft.ViewItemType.BUTTON,"imageConfig":{"bindTo":"Resources.Images.CompleteResultButtonImage"},"click":{"bindTo":"onChangeStatusButtonClick"},"tag":"Done","visible":{"bindTo":"isViewMode"}}},'
+    + '{"operation":"insert","name":"PlainButton","parentName":"HeaderContainer","propertyName":"items","values":{"itemType":Terrasoft.ViewItemType.BUTTON,"click":{"bindTo":"onPlain"},"visible":{"bindTo":"isViewMode"}}}]};});';
+  const act = readViewMode({ bodies: [STATUS], eff: { items: {
+    CompleteButton: { name: "CompleteButton", parent: "HeaderContainer", itemType: 5, handlers: { click: "onChangeStatusButtonClick", visible: "isViewMode" }, tag: "Done" },
+    PlainButton: { name: "PlainButton", parent: "HeaderContainer", itemType: 5, handlers: { click: "onPlain", visible: "isViewMode" } } } } });
+  const actRows = previewMappingRows({ ...act, menus: [] });
+  check("preview page: a Classic image with no matched Freedom UI icon asks for an existing one, and a button with no image is still icon-only — no icon is guessed",
+    () => { const done = actRows.find(([c]) => c.includes("`CompleteButton`"))?.[1] || ""; const plain = actRows.find(([c]) => c.includes("`PlainButton`"))?.[1] || "";
+      return !("CompleteResultButtonImage" in HEADER_BUTTON_ICONS) && done.includes('`iconPosition: "only-icon"`')
+        && done.includes("pick the existing Freedom UI icon for Classic image `CompleteResultButtonImage`") && !/icon: "/.test(done)
+        && plain.includes('`iconPosition: "only-icon"`') && plain.includes("the Classic button has no image"); },
+    () => actRows);
   const ids = previewPageRows(built.previewPage).map((r) => r.deliverableId);
   const machine = previewPageRows(built.previewPage).filter((r) => r.vk);
   check("preview page: `build` plans the template, the page and its binding, each an on-stand check with its own evidence key",
@@ -101,7 +139,8 @@ export function runPreviewPageChecks({ check, runMigration, checklistOpts, CLEAN
     () => previewPageRows(built.previewPage));
   const openRow = previewPageRows(built.previewPage).find((r) => r.deliverableId === "page:preview-open");
   check("preview page: `build` adds one row with no evidence key that names every element without a target and every page-code field",
-    () => !!openRow && !openRow.vk && /8 element\(s\) without a Freedom UI target/.test(openRow.label) && /Header: avatar `MiniPhoto`/.test(openRow.label)
+    () => !!openRow && !openRow.vk && /9 element\(s\) without a Freedom UI target/.test(openRow.label)
+      && /Menu button `OwnerCallButton`/.test(openRow.label) && !/CurrentContactCallButton/.test(openRow.label) && /Header: avatar `MiniPhoto`/.test(openRow.label)
       && /Action menu Call/.test(openRow.label) && /1 field\(s\) shown by page code \(Field `Owner` shown when `isOwnerExist`\)/.test(openRow.label)
       && !/not folded/.test(openRow.label),
     () => openRow);

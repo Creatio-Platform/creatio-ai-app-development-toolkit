@@ -95,12 +95,15 @@ base template's own items belong to `BasePreviewPageTemplate` and are not mapped
 | Empty fields: the generator hides every card cell whose columns are all empty (`Ext.isEmpty`), in view mode only, live | `crt.FieldView` itself: an empty value hides, and a container whose field views are all empty hides | provisional |
 | Header: record name (`NameInHeader` / primary display column, a link to the record) | — | open |
 | Header: avatar (`MiniPageViewGenerator.generateRoundImageControl`) | — | open |
-| Open the full record page (button with `openCurrentEntityPage`) | — (`BasePreviewPageTemplate` carries its own open-in-other-page button) | open |
-| Menu buttons next to a record or a lookup (`extendedMenu`: Call / Email / Linked records) | — | open |
+| Open the full record page (button with `openCurrentEntityPage`) | `OpenRecordButton` of `BasePreviewPageTemplate`, already icon-only (`open-button-icon`); add no button of your own | provisional |
+| The record's Call / Email menu button (`extendedMenu` with a `Current<Entity>` `PropertyName`) | icon-only `crt.CommunicationMenuButton` in `ActionButtonsContainer`, `recordId: "$Id"` (`kind: "email"` for Email) | provisional |
+| The record's Linked records button (`extendedMenu` `LinkedEntities`) | icon-only `crt.Button` in `ActionButtonsContainer`, `clickMode: "menu"`; its menu items have no target | open |
+| A lookup's Call / Email button (`extendedMenu` with the lookup column as `PropertyName`) | icon-only button with `recordId: "$<Lookup>"`; where it sits next to the field has no target | open |
 | Extended menus Call / Email / LinkedEntities (`init…MenuButtonCollections`, with the columns whose contacts they offer) | — | open |
-| Activity status actions Complete / Cancel (`onChangeStatusButtonClick`, tag `Done` / `Cancel`) | — | open |
+| Activity status actions Complete / Cancel (`onChangeStatusButtonClick`, tag `Done` / `Cancel`) | icon-only `crt.Button` in `ActionButtonsContainer`; its action has no target | open |
+| Any other header button | icon-only `crt.Button` in `ActionButtonsContainer`; its action has no target | open |
 | Local time (`TimezoneGenerator.generateTimeZone`, `TimezoneMixin`) | — | open |
-| Controls declared inline in a container's own `items` | — | open |
+| Controls declared inline in a container's own `items` | each button among them is mapped as a button above; a container with no button | open |
 
 **Card fields are field views, not inputs.** Map each card field to one `crt.FieldView` element:
 
@@ -126,6 +129,36 @@ base template's own items belong to `BasePreviewPageTemplate` and are not mapped
 `crt.FieldView` is provisional: it is not in the vendored component index and exists only on a stand that carries
 the creatio-ui field view change. Before building, confirm the stand has it (`get-component-info`); a stand without
 it is a blocker to report, not a reason to fall back to inputs.
+
+**Header buttons are icon-only.** Classic draws every mini page header button as an image with no caption
+(`imageConfig`). Map each one to a button that shows only its icon and keeps its caption as the tooltip:
+
+```json
+{
+  "type": "crt.Button",
+  "caption": "#ResourceString(<Name>_caption)#",
+  "icon": "email-button-icon",
+  "iconPosition": "only-icon",
+  "size": "medium"
+}
+```
+
+- Set `iconPosition: "only-icon"` and `icon` on **every** button: no container setting makes its buttons icon-only.
+- Keep `caption`: `crt.Button` shows it as the tooltip. `crt.CommunicationMenuButton` passes `iconPosition` to its
+  inner button, with the same tooltip.
+- Take the icon from the Classic image:
+
+  | Classic image | Freedom UI icon |
+  | --- | --- |
+  | `OpenCurrentEntityPageImage` | `open-button-icon` (the template's `OpenRecordButton`) |
+  | `CallButtonImage` | `call-button-icon` |
+  | `EmailButtonImage` | `email-button-icon` |
+  | `AddButtonImage` | `add-button-icon` |
+
+  A button that runs a business process takes `process-button-icon`. For a Classic image not in the table, such as
+  `CompleteResultButtonImage`, pick an existing Freedom UI icon and confirm it on the stand. Never invent an icon
+  name, and never leave the button captioned.
+- `ActionButtonsContainer` wraps the buttons that do not fit onto a second row; no button is hidden.
 
 **Open rows.** TODO(preview-view-contract): the Freedom UI preview contract does not define the target component
 of these rows yet. Build the page with its fields, list every open row in the build report as not built, and do

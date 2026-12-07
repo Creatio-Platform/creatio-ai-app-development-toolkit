@@ -23,7 +23,9 @@
 // that schema shows the card.
 //
 // A card field maps to the `crt.FieldView` view element (provisional: the component is not in the vendored component
-// index). The target components of the card's header, actions, local time and controls declared inline are not
+// index). Every header button maps to an icon-only button in `ActionButtonsContainer` — `iconPosition: "only-icon"`,
+// the Freedom UI icon matched to its Classic image, and its caption kept as the tooltip — as Classic drew it (an
+// `imageConfig` with no caption). The target components of the card's header, actions, local time and controls declared inline are not
 // defined by the Freedom UI preview contract yet: their rows say so (`PREVIEW_OPEN`) instead of naming a component.
 // Each open row carries the marker `preview-view-contract` and gets its target once the contract names it.
 
@@ -38,6 +40,16 @@ export const PREVIEW_TEMPLATE = Object.freeze({
 // The view element a card field maps to. Provisional: the component is not in the vendored component index.
 export const FIELD_VIEW = "crt.FieldView";
 export const PREVIEW_PAGE_PREFIX = "preview-page:";
+// The Freedom UI icon of a Classic mini page button image. Only icons a built preview page shows are listed; an image
+// with no entry gets no guessed icon — its row asks for an existing Freedom UI icon instead.
+export const HEADER_BUTTON_ICONS = Object.freeze({
+  OpenCurrentEntityPageImage: "open-button-icon",
+  CallButtonImage: "call-button-icon",
+  EmailButtonImage: "email-button-icon",
+  AddButtonImage: "add-button-icon",
+});
+// The container header buttons go into, and the button settings that make one icon-only.
+export const HEADER_BUTTONS = Object.freeze({ container: "ActionButtonsContainer", iconPosition: "only-icon", openButton: "OpenRecordButton" });
 // The options of a `preview-page` question: the D<N> proves who answered, the choice is what the plan builds.
 export const PREVIEW_PAGE_CHOICES = Object.freeze({
   build: "build a Freedom UI preview page and bind it to the object",
@@ -106,6 +118,41 @@ export function extendedMenus(bodies) {
     }
   }
   return [...menus].map(([kind, columns]) => ({ kind, columns }));
+}
+
+// The image, extended menu and the column that menu serves of every button the layers declare, by item name:
+// `{ image, menu, menuColumn }`. Read from the raw
+// bodies because the parse keeps neither; the top layer that declares a value wins.
+export function buttonDecor(bodies) {
+  const out = new Map();
+  for (const body of bodies) {
+    if (typeof body !== "string") continue;
+    const names = [...body.matchAll(/["']?name["']?\s*:\s*["'](\w+)["']/g)];
+    names.forEach((m, k) => {
+      const chunk = body.slice(m.index, names[k + 1]?.index ?? body.length);
+      const image = /imageConfig["']?\s*:\s*(?:\{\s*["']?bindTo["']?\s*:\s*["'])?[\w.]*?(?:localizableImages|Resources\.Images)\.(\w+)/.exec(chunk)?.[1];
+      const menu = /extendedMenu["']?\s*:\s*\{\s*["']?Name["']?\s*:\s*["'](\w+)["']/.exec(chunk)?.[1];
+      const menuColumn = /extendedMenu["']?\s*:\s*\{[^}]*?["']?PropertyName["']?\s*:\s*["'](\w+)["']/.exec(chunk)?.[1];
+      if (!image && !menu) return;
+      const prev = out.get(m[1]) || {};
+      out.set(m[1], { image: image || prev.image || null, menu: menu || prev.menu || null, menuColumn: menuColumn || prev.menuColumn || null });
+    });
+  }
+  return out;
+}
+
+// The buttons a container declares inline in its own `items`, by container name: the named entries after the
+// container's own name and before the next diff operation. The top layer that declares a container wins.
+export function inlineButtons(bodies) {
+  const out = new Map();
+  for (const body of bodies) {
+    if (typeof body !== "string") continue;
+    for (const op of body.split(/["']?operation["']?\s*:/).slice(1)) {
+      const names = [...op.matchAll(/["']?name["']?\s*:\s*["'](\w+)["']/g)].map((m) => m[1]);
+      if (names.length > 1) out.set(names[0], names.slice(1));
+    }
+  }
+  return out;
 }
 
 // The nearest `visible` binding up an item's parent chain — `{ bound, converter }`, or null. `bound` is a method, or an
@@ -215,7 +262,18 @@ export function readViewMode({ bodies = [], eff = null, registrationModes = null
   const { declared, modesSource, modeIssue } = fromRegistration ? registrationReading(registrationModes) : schemaReading(bodies);
   const modes = declared || [...DEFAULT_MODES];
   // Modes that could not be read decide nothing: no items, no card, and the run names the gap.
-  const items = modeIssue ? [] : viewItems(eff, modes);
+  const decor = buttonDecor(bodies);
+  const inline = inlineButtons(bodies);
+  const decorOf = (name) => {
+    const d = decor.get(name) || {};
+    return { image: d.image || null, menu: d.menu || null, menuColumn: d.menuColumn || null };
+  };
+  const items = (modeIssue ? [] : viewItems(eff, modes)).map((i) => {
+    const out = { ...i, ...decorOf(i.name) };
+    // The buttons of an inline container are rows of their own: the parse keeps none of them as items.
+    if (i.kind === "inline-controls") out.buttons = (inline.get(i.name) || []).filter((n) => decor.has(n)).map((n) => ({ name: n, ...decorOf(n) }));
+    return out;
+  });
   return {
     modes,
     modesSource,
@@ -254,6 +312,29 @@ const menuName = { Call: "Call", Email: "Email", LinkedEntities: "Linked records
 const OPEN_TARGET = "target component not defined by the preview contract";
 // A card field is a `crt.FieldView` view element, not an input: it hides itself when its value is empty.
 const fieldView = (column) => "`" + FIELD_VIEW + "` bound to `$" + String(column).replaceAll("`", "'") + "`";
+// An icon-only button: `crt.Button` (or `crt.CommunicationMenuButton` for Call / Email), with the icon matched to the
+// Classic image and the caption kept as its tooltip. A header button sits in the action buttons container.
+function iconOnly(i, type = "crt.Button", where = ` in \`${HEADER_BUTTONS.container}\``) {
+  const icon = HEADER_BUTTON_ICONS[i.image];
+  let iconText = "`icon`: pick an existing Freedom UI icon — the Classic button has no image";
+  if (icon) iconText = `\`icon: "${icon}"\``;
+  else if (i.image) iconText = `\`icon\`: pick the existing Freedom UI icon for Classic image ${quote(i.image)} — none is matched yet`;
+  return `icon-only \`${type}\`${where} — \`iconPosition: "${HEADER_BUTTONS.iconPosition}"\`, ${iconText}, caption kept as the tooltip`;
+}
+const COMMUNICATION = { Call: "", Email: ', `kind: "email"`' };
+// A menu button serves the record itself when its `PropertyName` is a `Current<Entity>` attribute; any other column is
+// a lookup on the card, and its button belongs next to that field, where the contract places nothing yet.
+const servesRecord = (i) => !i.menuColumn || /^Current[A-Z]/.test(i.menuColumn);
+function menuButtonRow(i) {
+  const of = servesRecord(i) ? "" : ` of ${quote(i.menuColumn)}`;
+  const label = `Menu button ${quote(i.name)} (${menuName[i.menu] || "Call / Email / Linked records"}${of})`;
+  if (!servesRecord(i)) {
+    const type = i.menu in COMMUNICATION ? "crt.CommunicationMenuButton" : "crt.Button";
+    return [label, `${iconOnly(i, type, "")}, \`recordId: "$${i.menuColumn}"\`; where it sits next to the field: ${OPEN_TARGET}`, PREVIEW_OPEN];
+  }
+  if (i.menu in COMMUNICATION) return [label, `${iconOnly(i, "crt.CommunicationMenuButton")}${COMMUNICATION[i.menu]}, \`recordId: "$Id"\``, PREVIEW_PROVISIONAL];
+  return [label, `${iconOnly(i)}, \`clickMode: "menu"\`; its menu items: ${OPEN_TARGET}`, PREVIEW_OPEN];
+}
 // One mapping row per card element: [Classic element, Freedom target, status].
 function itemRow(i) {
   switch (i.kind) {
@@ -264,9 +345,9 @@ function itemRow(i) {
     case "header-name":
       return [`Header: record name ${quote(i.column)} (link to the record)`, OPEN_TARGET, PREVIEW_OPEN];
     case "open-page":
-      return [`Open the full record page (${quote(i.name)})`, `${OPEN_TARGET} (\`${PREVIEW_TEMPLATE.name}\` carries its own open-in-other-page button)`, PREVIEW_OPEN];
+      return [`Open the full record page (${quote(i.name)})`, `\`${HEADER_BUTTONS.openButton}\` of \`${PREVIEW_TEMPLATE.name}\` — already icon-only (\`open-button-icon\`); add no button of your own`, PREVIEW_PROVISIONAL];
     case "menu-button":
-      return [`Menu button ${quote(i.name)} (Call / Email / Linked records)`, OPEN_TARGET, PREVIEW_OPEN];
+      return menuButtonRow(i);
     case "web-link":
       return [`Web link ${quote(i.column || i.name)}`, `${fieldView(i.column || i.name)}; the field view contract does not say whether a web value opens as a link`, PREVIEW_PROVISIONAL];
     case "avatar":
@@ -276,14 +357,18 @@ function itemRow(i) {
     case "status-action":
     {
       const sets = i.tag ? ` (sets ${quote(i.tag)})` : "";
-      return [`Status action ${quote(i.name)}${sets}`, OPEN_TARGET, PREVIEW_OPEN];
+      return [`Status action ${quote(i.name)}${sets}`, `${iconOnly(i)}; its action: ${OPEN_TARGET}`, PREVIEW_OPEN];
     }
+    case "button":
+      return [`Button ${quote(i.name)}`, `${iconOnly(i)}; its action: ${OPEN_TARGET}`, PREVIEW_OPEN];
     default:
       return [`${{ button: "Button", "inline-controls": "Controls declared inline in" }[i.kind] || "Control"} ${quote(i.name)}`, OPEN_TARGET, PREVIEW_OPEN];
   }
 }
 export function previewMappingRows(preview) {
-  const rows = preview.items.map(itemRow);
+  const rows = preview.items.flatMap((i) => (i.buttons?.length
+    ? i.buttons.map((b) => itemRow({ ...b, kind: b.menu ? "menu-button" : "button" }))
+    : [itemRow(i)]));
   for (const m of preview.menus) {
     rows.push([`Action menu ${menuName[m.kind] || m.kind} for ${m.columns.map(quote).join(", ") || "the record"}`, OPEN_TARGET, PREVIEW_OPEN]);
   }

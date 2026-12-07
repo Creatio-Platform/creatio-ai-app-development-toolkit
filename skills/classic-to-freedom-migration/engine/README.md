@@ -613,7 +613,9 @@ The preview page (`preview-page.mjs`) raises `preview-page:<ClassicMiniPage>` fo
 shows a card on hover over a record link (`manifest.previewPage`, or the folded add mini page when that schema shows one).
 Its answer records `choice: "build" | "skip"`; on `build` the checklist carries the `BasePreviewPageTemplate` check,
 the `PreviewPage` schema and its `PreviewPageSchemaUId` binding as on-stand rows. Card fields map to `crt.FieldView`
-(provisional); the card's header, menus, actions and local time have no Freedom UI target yet and are listed as open rows.
+(provisional), and every header button to an icon-only button (`iconPosition: "only-icon"`, the Freedom UI icon
+matched to its Classic image, the caption as its tooltip). The card's header name, avatar, button actions, menu items
+and local time have no Freedom UI target yet and are listed as open rows.
 In `--plan` and `--tasks` an open question is a plan gap (`N plan question(s) OPEN`, exit 2, stderr
 `⛔ PLAN QUESTIONS`), and so is an entry that cannot stand (`planQuestions INVALID`: a kind outside the four, no
 question, an id twice, an answer that is not a `D<N>`, that decisions.md does not hold, or that is not the user's
