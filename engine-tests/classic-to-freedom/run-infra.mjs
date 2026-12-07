@@ -11,7 +11,7 @@ import { readTarEntry, integrityOk, assertTarballIntegrity, sha256Lf } from "../
 import { checkVendorIntegrity } from "../../skills/classic-to-freedom-migration/engine/verify-vendor.mjs";
 import { parseSchema } from "../../skills/classic-to-freedom-migration/engine/engine.mjs";
 import { LIST_DECISION_KINDS } from "../../skills/classic-to-freedom-migration/engine/mapper.mjs";
-import { TAB_TYPES } from "../../skills/classic-to-freedom-migration/engine/designspec.mjs";
+import { TAB_TYPES, ACTION_CARRIER_TYPES, LAYOUT_WIDGETS } from "../../skills/classic-to-freedom-migration/engine/designspec.mjs";
 import { MAPPING_ROWS } from "../../skills/classic-to-freedom-migration/engine/mapping-table.mjs";
 import { vendoredIndex } from "../../skills/classic-to-freedom-migration/engine/mapping-registry.mjs";
 import { toRegex, baseDir } from "../../scripts/check-sonar-exclusions.mjs";
@@ -808,6 +808,15 @@ check("cba workflow: the verdict is computed AFTER the repair round — hoisting
   check("code lint: every tab type `isTabOp` accepts is a registry component (no spelling the platform does not have)",
     TAB_TYPES.length >= 1 && TAB_TYPES.every((t) => index.components[t]),
     () => TAB_TYPES.filter((t) => !index.components[t]));
+  // The type sets the engine writes out are the roles the index has no category for. Once the index gives every
+  // member of a set one category, that category is the set: read it from the index instead of the literal.
+  const typeSets = { TAB_TYPES: [...TAB_TYPES], ACTION_CARRIER_TYPES: [...ACTION_CARRIER_TYPES], LAYOUT_WIDGETS: [...LAYOUT_WIDGETS] };
+  const categoryOf = (t) => index.components[t]?.taxonomy?.category || null;
+  const sharedCategory = (types) => { const cats = new Set(types.map(categoryOf)); return cats.size === 1 && !cats.has(null) ? [...cats][0] : null; };
+  check("code lint: each component type set the engine writes out is a role the component index has no category for, and every member is a registry component",
+    Object.values(typeSets).every((types) => types.every((t) => index.components[t]) && sharedCategory(types) === null),
+    () => Object.fromEntries(Object.entries(typeSets).map(([k, types]) => [k, { categories: types.map((t) => [t, categoryOf(t)]),
+      missing: types.filter((t) => !index.components[t]) }])));
 
   // The sync note must point at the file that actually HOLDS the data. It pointed at mapper.mjs and its four
   // catalogs after they moved — a stale pointer sends the next reader to the wrong file to make the paired edit,

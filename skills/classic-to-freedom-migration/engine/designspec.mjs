@@ -999,7 +999,9 @@ export const CHILD_TEMPLATE_SCHEMA = { mini: "BaseMiniPageTemplate", grid: "Page
 // The `values.type` spellings that denote ONE TAB. Exported so every tab predicate reads the SAME list — the
 // child-template banner here, `expTabs`, the BUILT_TYPES gate below, and migrate.mjs's fold-time `hasTabs` — and a
 // platform rename stays a one-line change. `crt.TabContainer` is the one tab type the component registry carries
-// (inside a `crt.TabPanel`); every type here must be one the registry has.
+// (inside a `crt.TabPanel`); every type here must be one the registry has. The set is written out because
+// `component-index.json` has no category for it (`taxonomy.category` names only communication, data-collection,
+// media and chart); a golden fails once the index gives these types a category of their own, to read it from there.
 export const TAB_TYPES = ["crt.TabContainer"];
 export const isTabOp = (o) => TAB_TYPES.includes(o?.values?.type);
 // Child-page template recommendation banner. Applies to related-list child pages only.
@@ -4935,8 +4937,9 @@ function builtElementNamesAction(texts, name, siblings = []) {
 }
 // Only an element that can trigger an action is evidence for one: a crt.Button, a crt.MenuItem, or any element with a
 // `clicked` request. A field, tab or label named or captioned after the action (`PostDate` for `post`) is not. An op
-// that carries no type at all (a raw `merge` of an inherited element) is kept, since nothing says what it is.
-const ACTION_CARRIER_TYPES = new Set(["crt.Button", "crt.MenuItem"]);
+// that carries no type at all (a raw `merge` of an inherited element) is kept, since nothing says what it is. Written
+// out for the reason `TAB_TYPES` gives: the component index has no category for an action carrier.
+export const ACTION_CARRIER_TYPES = new Set(["crt.Button", "crt.MenuItem"]);
 function canCarryAction(o) {
   const type = o.type || o.values?.type;
   return !type || ACTION_CARRIER_TYPES.has(type) || opRequest(o) != null;
@@ -6818,7 +6821,9 @@ const VERIFY_FIELD_RE = /^crt\.(Input|ComboBox|DateTimePicker|Checkbox|NumberInp
 // what the `layout` vk measures a region against. `caption` is the raw binding (`#ResourceString(…TabCaption)#`),
 // matched loosely by the caption words the plan published.
 const LAYOUT_FIELD_RE = /^crt\.(Input|ComboBox|DateTimePicker|Checkbox|NumberInput|MoneyInput|ColorEdit|TextArea|MultilineInput|RichTextEdit|ImageInput|PhoneInput|EmailInput|RadioGroup|IconRadioButton)$/;
-const LAYOUT_WIDGETS = new Set(["crt.Feed", "crt.EntityStageProgressBar", "crt.NextSteps", "crt.FileList", "crt.CommunicationOptions", "crt.ApprovalList", "crt.Approval"]);
+// The widgets a region can hold besides fields and related lists. Written out for the reason `TAB_TYPES` gives: the
+// component index has no category for them (two carry one, `media` and `communication`, which other types share).
+export const LAYOUT_WIDGETS = new Set(["crt.Feed", "crt.EntityStageProgressBar", "crt.NextSteps", "crt.FileList", "crt.CommunicationOptions", "crt.ApprovalList", "crt.Approval"]);
 function collectLayout(node, acc) {
   if (Array.isArray(node)) { for (const n of node) { collectLayout(n, acc); } return acc; }
   if (!node || typeof node !== "object") return acc;
