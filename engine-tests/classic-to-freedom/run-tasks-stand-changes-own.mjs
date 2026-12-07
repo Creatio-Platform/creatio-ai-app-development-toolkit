@@ -58,6 +58,14 @@ export function runStandChangesOwnChecks({ check, tmp, RUN }) {
     () => !blocking(sameTask).length && rowOf(sameTask.markdown, "(existing").includes(ownCell("[t-fields](t-fields.md), row 6")),
     () => sectionOf(sameTask.markdown));
 
+  const unmarked = report([task("t-fields", [MODULE_NEW]),
+    task("t-actions", [line(5, `schema: UsrOrders_FormPageModule (${PKG}) — added refreshStages — no decision`)])]);
+  check("own schemas (AC-1): a line that leaves the mark out but names the package matches the `(new)` line — the run's own, still flagged unmarked",
+    () => !blocking(unmarked).length
+      && /UsrOrders_FormPageModule \(UsrOrdersApp\) — added refreshStages — ⚠ not marked new or existing, read as existing \|.*the run's own — created in \[t-fields\]\(t-fields\.md\), row 6; no decision needed \|$/
+        .test(rowOf(unmarked.markdown, `(${PKG})`)),
+    () => sectionOf(unmarked.markdown));
+
   // AC-2 / AC-6: no match keeps the ⛔ rule.
   const customer = report([task("t-fields", [MODULE_NEW]), task("t-actions", [MODULE_WRITE, CUSTOMER_WRITE])]);
   check("own schemas (AC-2, AC-6): a write to a schema that existed before the run is still a customer write — ⛔, and only it is counted",
@@ -67,19 +75,19 @@ export function runStandChangesOwnChecks({ check, tmp, RUN }) {
       && rowOf(customer.markdown, "UsrOrders_FormPageModule (existing").includes(ownCell("[t-fields](t-fields.md), row 6")),
     () => sectionOf(customer.markdown));
   const stillHeld = [
-    ["a `(new)` line in a LATER task does not clear an earlier `existing` write",
-      [task("t-actions", [MODULE_WRITE]), task("t-fields", [MODULE_NEW])]],
-    ["the same name in another package is not the run's own — a replacing schema of the customer's is still ⛔",
-      [task("t-fields", [MODULE_NEW]), task("t-actions", [line(5, "schema: UsrOrders_FormPageModule (existing, UsrBase) — added refreshStages — no decision")])]],
-    ["a `(new)` line of another kind (a binding) does not make a schema of that name the run's own",
-      [task("t-fields", [line(2, `binding: UsrOrdersData (new, ${PKG}) — 3 rows — D24`)]),
-        task("t-actions", [line(4, `schema: UsrOrdersData (existing, ${PKG}) — added rowCount — no decision`)])]],
-    ["a write that records no package cannot be matched to a created schema — still ⛔",
-      [task("t-fields", [MODULE_NEW]), task("t-actions", [line(5, "schema: UsrOrders_FormPageModule (existing) — added refreshStages — no decision")])]],
-    ["the plan page's name in another package is not the plan's page (AC-3) — still ⛔",
-      [task("t-fields", [line(14, "schema: UsrOrders_FormPage (existing, UsrBase) — page body — no decision")])], BUILT],
+    { label: "a `(new)` line in a LATER task does not clear an earlier `existing` write",
+      tasks: [task("t-actions", [MODULE_WRITE]), task("t-fields", [MODULE_NEW])] },
+    { label: "the same name in another package is not the run's own — a replacing schema of the customer's is still ⛔",
+      tasks: [task("t-fields", [MODULE_NEW]), task("t-actions", [line(5, "schema: UsrOrders_FormPageModule (existing, UsrBase) — added refreshStages — no decision")])] },
+    { label: "a `(new)` line of another kind (a binding) does not make a schema of that name the run's own",
+      tasks: [task("t-fields", [line(2, `binding: UsrOrdersData (new, ${PKG}) — 3 rows — D24`)]),
+        task("t-actions", [line(4, `schema: UsrOrdersData (existing, ${PKG}) — added rowCount — no decision`)])] },
+    { label: "a write that records no package cannot be matched to a created schema — still ⛔",
+      tasks: [task("t-fields", [MODULE_NEW]), task("t-actions", [line(5, "schema: UsrOrders_FormPageModule (existing) — added refreshStages — no decision")])] },
+    { label: "the plan page's name in another package is not the plan's page (AC-3) — still ⛔",
+      tasks: [task("t-fields", [line(14, "schema: UsrOrders_FormPage (existing, UsrBase) — page body — no decision")])], built: BUILT },
   ];
-  for (const [label, tasks, built] of stillHeld) {
+  for (const { label, tasks, built } of stillHeld) {
     const held = report(tasks, built);
     check(`own schemas (AC-2): ${label}`, () => held.reasons.includes(blockingReason(1)) && /⛔ no/.test(rowOf(held.markdown, "(existing")),
       () => sectionOf(held.markdown));

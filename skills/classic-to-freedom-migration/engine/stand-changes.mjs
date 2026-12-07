@@ -69,7 +69,9 @@ export function parseStandChange(value) {
 // `(new|existing, <package>)` right after its name (a section row's name is its table and its code or id).
 const OWNED_KINDS = new Set(["schema", "section", "binding"]);
 // The mark and the package are read only from the first parenthesised group of the line, which follows the name, so a
-// `(new …)` in the description of the change cannot mark the thing new. `{ mark: "new" | "existing" | null, pkg }`.
+// `(new …)` in the description of the change cannot mark the thing new. A group that leaves the mark out and holds one
+// package name (`(UsrPkg)`) still names the package. `{ mark: "new" | "existing" | null, pkg }`.
+const PACKAGE_WORD = /^[A-Za-z_][\w.]*$/;
 function targetMark(c) {
   const open = c.what.indexOf("(");
   const before = open < 0 ? "" : c.what.slice(0, open);
@@ -78,6 +80,7 @@ function targetMark(c) {
   const [first, ...rest] = c.what.slice(open + 1, close < 0 ? undefined : close).split(",");
   const word = first.trim().toLowerCase();
   const mark = ["new", "existing"].includes(word) ? word : null;
+  if (!mark && !rest.length) return { mark, pkg: PACKAGE_WORD.test(first.trim()) ? first.trim() : null };
   return { mark, pkg: rest.join(",").trim() || null };
 }
 // A line marked as writing something that already existed: every owned-kind line not marked `(new, …)`, so a line that
