@@ -209,14 +209,13 @@ export function runSilentDropsChecks({ check, runMigration, CLEAN_SEED, FULL_SIG
   const rowFiled = checkTask({ pageKey: "run", rows: [{ label: "Plan item 3" }, { label: "Post-save handler onSaved", pageKey: "main" }] });
   check("silent drops (checked in another task): a `Checked` line on a row filed under the claim's page clears it, whatever page its task carries",
     () => dropsOver(claimTask, rowFiled).length === 0, () => dropsOver(claimTask, rowFiled));
-  for (const [what, tasks] of [
-    ["the claim with no `Checked` line anywhere in the run", [claimTask]],
-    ["a later task with no `Checked` line for the claim's plan item", [claimTask, checkTask({ notes: "- Built the handler rows.\n" })]],
-    ["a `Checked` line on another plan item of the later task", [claimTask, checkTask({ notes: "- Checked (row 1): `get-component-info crt.Button` — a caption only.\n" })]],
-    ["a `Checked` line on a row with the same label on another page", [claimTask, checkTask({ pageKey: "other" })]],
-    ["a `Checked` line whose row is filed under another page in a task of the same page",
-      [claimTask, checkTask({ rows: [{ label: "Plan item 3" }, { label: "Post-save handler onSaved", pageKey: "other" }] })]],
-    ["a `Checked (row N)` naming a row its own task does not have", [claimTask, checkTask({ notes: "- Checked (row 11): `get-guidance` page-handlers — no post-save request.\n" })]],
+  for (const { what, tasks } of [
+    { what: "the claim with no `Checked` line anywhere in the run", tasks: [claimTask] },
+    { what: "a later task with no `Checked` line for the claim's plan item", tasks: [claimTask, checkTask({ notes: "- Built the handler rows.\n" })] },
+    { what: "a `Checked` line on another plan item of the later task", tasks: [claimTask, checkTask({ notes: "- Checked (row 1): `get-component-info crt.Button` — a caption only.\n" })] },
+    { what: "a `Checked` line on a row with the same label on another page", tasks: [claimTask, checkTask({ pageKey: "other" })] },
+    { what: "a `Checked` line whose row is filed under another page in a task of the same page", tasks: [claimTask, checkTask({ rows: [{ label: "Plan item 3" }, { label: "Post-save handler onSaved", pageKey: "other" }] })] },
+    { what: "a `Checked (row N)` naming a row its own task does not have", tasks: [claimTask, checkTask({ notes: "- Checked (row 11): `get-guidance` page-handlers — no post-save request.\n" })] },
   ]) {
     const found = dropsOver(...tasks);
     check(`silent drops (checked in another task, anti-vacuity): ${what} still keeps the run from completing`, () => found.length === 1, () => found);

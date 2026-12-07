@@ -658,6 +658,12 @@ function rowCounts(rows, personKeys = new Set()) {
 }
 
 // --- sections -------------------------------------------------------------------------------------------------
+// A no-equivalent claim another task's `Checked` line cleared: the claim and the check, so a reader finds both.
+function checkedElsewhereRow(checkedElsewhere) {
+  if (!checkedElsewhere.length) return [];
+  const named = checkedElsewhere.map((c) => `${esc(c.task.file)} row ${c.n} → checked in ${esc(c.by.task.file)} row ${c.by.n}`);
+  return [`| No-equivalent claims checked in another task | ${named.join(" · ")} |`];
+}
 function summaryTable({ tc, openNotBuilt, decidedNotBuilt, boundaries, declined = [], rc, repair, handLeft, checkedElsewhere = [] }) {
   // Declined rows are closed by a recorded decision, so they count here exactly as section 2 lists them.
   const without = boundaries.filter((b) => !b.refs.resolved.length).length;
@@ -669,11 +675,7 @@ function summaryTable({ tc, openNotBuilt, decidedNotBuilt, boundaries, declined 
     ...(decidedNotBuilt.length ? [`| Plan items not built BY DECISION | ${decidedNotBuilt.length} |`] : []),
     `| Boundaries the agent closed | ${closed}${boundNote} |`,
     `| Plan items confirmed (on the built page, or by review) | ${rc.machineOk + rc.judgeOk}/${rc.machine + rc.judge} |`,
-    `| Plan items to confirm manually | ${handLeft} |`];
-  if (checkedElsewhere.length) {
-    const named = checkedElsewhere.map((c) => `${esc(c.task.file)} row ${c.n} → checked in ${esc(c.by.task.file)} row ${c.by.n}`);
-    L.push(`| No-equivalent claims checked in another task | ${named.join(" · ")} |`);
-  }
+    `| Plan items to confirm manually | ${handLeft} |`, ...checkedElsewhereRow(checkedElsewhere)];
   if (repair) {
     const parts = [];
     if (repair.written?.length) parts.push(`wrote ${plural(repair.written.length, "repair task")}`);
