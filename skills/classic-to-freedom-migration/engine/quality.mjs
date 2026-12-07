@@ -20,7 +20,7 @@
 // that hold outside a page section run over those too: the read-back files each module's source (`built.modules`),
 // and a page carries the findings of every module it imports, directly or through another module.
 import { parseJsExpression, parseDefineModule, staticPropKey, childNodesOf, isFunction, lineOf, walkAstBounded } from "./engine.mjs";
-import { GUID_RE, bundleDeps } from "./conventions.mjs";
+import { GUID_RE, bundleDeps, importedModulesOf, moduleSection } from "./conventions.mjs";
 import { nearCopies, literalConstantsOf, reimplementedExports, bindingNames } from "./nearcopy.mjs";
 import { SDK_SURFACE_RULE, undocumentedSdkFindings } from "./runtime-rules.mjs";
 import { CLIO_RULES, UNKNOWN_CLIO_RULE, clioRunOf, applyClioPolicy, unparsedFiles } from "./clio-lint.mjs";
@@ -278,9 +278,6 @@ function referencedNames(node, out = new Set(), depth = 0) {
 
 // ---- client modules ----
 
-// A module the platform ships (`@creatio-devkit/common`, `css!...`, a path) is not the project's code.
-const isPlatformModule = (name) => /[@!/]/.test(name);
-export const moduleSection = (name) => `module ${name}`;
 
 // Lint one client module (`define("Name", [deps], function (...) { ... })`) with the rules this file holds: plan codes
 // in comments and SDK members outside the documented surface. `deps` are the modules it imports in turn.
@@ -295,21 +292,6 @@ export function lintModuleQuality(name, src) {
   return page;
 }
 
-// The project modules a page imports, directly or through a module it imports, in import order: `read` when the
-// payload carries the module's source, `unread` when it does not. Platform modules and `external` ones (the project's
-// declared helper and constants modules: existing code the run did not write) are not followed.
-function importedModulesOf(deps, modules, external, depsOf) {
-  const read = [], unread = [], seen = new Set();
-  const queue = [...(deps || [])];
-  while (queue.length) {
-    const name = queue.shift();
-    if (seen.has(name) || isPlatformModule(name) || external.has(name)) continue;
-    seen.add(name);
-    if (typeof modules[name] === "string") { read.push(name); queue.push(...depsOf(name)); }
-    else unread.push(name);
-  }
-  return { read, unread };
-}
 
 // The run's modules linted once each, and each page given the findings of the modules it imports.
 function addModuleFindings(byPage, pages, modules, external) {

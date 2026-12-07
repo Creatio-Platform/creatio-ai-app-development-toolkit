@@ -6251,7 +6251,7 @@ export function resolvePageCodeVk(vk, ctx) {
   const run = runQualityOf(ctx.root, vk.constantsGuids, vk.externalModules, vk.runKey, vk.createdModules);
   const page = run.get(ctx.pageKey);
   a.findings = pageCodeFindings(page, requestsSentElsewhere(ctx.root, ctx.pageKey));
-  const clioGap = clioGapOf(run.clio?.get(ctx.pageKey) || { status: "unread" });
+  const clioGap = clioGapOf(run.clio?.get(ctx.pageKey));
   // A module not measured, or a page clio did not lint, holds the row; the findings so far are listed beside it.
   const moduleGap = moduleGapText(page);
   if (clioGap?.kind === "unread" && !moduleGap && !findingCount(a)) return ["☐ confirm on-stand", clioGap.text, "skip"];
@@ -6570,7 +6570,7 @@ export function resolveQualityVk(vk, ctx) {
 // check, never a pass), clio has no `lint-page` (blocking, with the command that updates it), or clio failed
 // (blocking). A rule clio did not run on the page says why. Null when the row reads clio's findings.
 function clioRowGap(rule, result) {
-  const gap = clioGapOf(result || { status: "unread" });
+  const gap = clioGapOf(result);
   if (gap) return gap.kind === "unread" ? ["☐ confirm on-stand", gap.text, "skip"] : ["⚠ verify", gap.text, "unverified"];
   const reason = skippedReason(result, rule);
   return reason ? ["☐ confirm on-stand", `clio's page lint did not run this rule: ${esc(reason)}`, "skip"] : null;

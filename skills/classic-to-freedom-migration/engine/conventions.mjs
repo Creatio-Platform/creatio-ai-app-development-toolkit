@@ -315,6 +315,27 @@ export function recordIdsUsed(guidIndex, sources) {
 
 // ---- reading a BUILT page (the `--built` entry: get-page's merged bundle) ----
 //
+// A module the platform ships (`@creatio-devkit/common`, `css!...`, a path) is not the project's code.
+const isPlatformModule = (name) => /[@!/]/.test(name);
+// The section a finding in a client module names.
+export const moduleSection = (name) => `module ${name}`;
+
+// The project modules a page imports, directly or through a module it imports, in import order: `read` when the
+// payload carries the module's source, `unread` when it does not. Platform modules and `external` ones are not
+// followed; `depsOf(name)` gives the modules a filed module imports in turn.
+export function importedModulesOf(deps, modules, external, depsOf) {
+  const read = [], unread = [], seen = new Set();
+  const queue = [...(deps || [])];
+  while (queue.length) {
+    const name = queue.shift();
+    if (seen.has(name) || isPlatformModule(name) || external.has(name)) continue;
+    seen.add(name);
+    if (typeof modules[name] === "string") { read.push(name); queue.push(...depsOf(name)); }
+    else unread.push(name);
+  }
+  return { read, unread };
+}
+
 // get-page's `bundle.json` carries `deps`, `handlers`, `validators` and `converters` as SOURCE strings (a hand-built
 // payload may carry them parsed). Each reader accepts both and returns null when the bundle did not say, so a row
 // can tell "not provided" from "provided and empty".

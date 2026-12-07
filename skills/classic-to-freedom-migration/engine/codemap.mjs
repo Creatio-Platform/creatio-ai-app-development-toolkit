@@ -22,7 +22,7 @@ import { pathToFileURL } from "node:url";
 import { getAcornParse, walkAstBounded, staticPropKey, isFnNode, parseDefineModule } from "./engine.mjs";
 import { bundleDeps } from "./conventions.mjs";
 import { lintRunQuality, runModuleLint, runQualityOf, QUALITY_RULES, MODULE_BODY_RULES, PAGE_CODE_RULES } from "./quality.mjs";
-import { clioRunOf, clioGapOf } from "./clio-lint.mjs";
+import { clioGapOf } from "./clio-lint.mjs";
 import path from "node:path";
 import { moduleNameOf } from "./reads.mjs";
 // designspec.mjs imports this module for the verify row; neither module uses the other's exports while it loads,
@@ -279,8 +279,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (!root.pages && typeof root.body !== "string" && fs.existsSync(beside)) root.body = fs.readFileSync(beside, "utf8");
   const lintRoot = modules ? { ...root, modules } : root;
   const key = root.pages ? pageKey : "main";
-  a.findings = pageCodeFindings(runQualityOf(lintRoot, []).get(key), root.pages ? requestsSentElsewhere(root, pageKey) : new Set());
-  const gap = clioGapOf(clioRunOf(lintRoot).get(key) || { status: "unread" });
+  const quality = runQualityOf(lintRoot, []);
+  a.findings = pageCodeFindings(quality.get(key), root.pages ? requestsSentElsewhere(root, pageKey) : new Set());
+  const gap = clioGapOf(quality.clio.get(key));
   a.gap = gap?.kind === "unread" ? NO_BODY_BESIDE : gap?.text || null;
   const run = runModuleFindings(root, pageKey, modules);
   process.stdout.write(renderCodeMap(a, pageKey, esc, run));
