@@ -28,8 +28,8 @@ def paragraph(path, opening):
 class LookupModeRuleTests(unittest.TestCase):
     """Whether a lookup field opens a dropdown or the selection window is decided by `mode` on the
     `crt.ComboBox` first and by the column's `IsSimpleLookup` only when `mode` is omitted
-    (ComboboxPreprocessor in creatio-ui; ENG-108337). The skill once said the choice is made on the
-    column only and forbade a page property, which left agents no fix for an inherited column."""
+    (ComboboxPreprocessor in creatio-ui). A rule that puts the choice on the column only, or forbids
+    a page property, leaves an agent no fix for a column inherited from a base object."""
 
     def rule(self):
         return paragraph(FIELDS, "- **A lookup to a small fixed catalog opens as a dropdown")
