@@ -242,6 +242,8 @@ export function runSilentDropsChecks({ check, runMigration, CLEAN_SEED, FULL_SIG
       notes: "- Rows 3, 5 and 7 stay won't-do or postponed per D11.\n" },
     { what: "an en-dash range of won't-do rows", rows: tableOf(6, { 2: "wont-do", 3: "wont-do", 4: "wont-do" }),
       notes: "- Rows 2–4: won't do (D12).\n" },
+    { what: "a range and a list in one reference", rows: tableOf(9, { 2: "wont-do", 3: "wont-do", 4: "wont-do", 6: "postponed", 8: "wont-do" }),
+      notes: "- Rows 2 - 4, 6 and 8 stay won't-do or postponed (D12).\n" },
   ]) {
     const found = dropsIn(rows, notes);
     check(`silent drops (decided rows): ${what} is no drop`, () => found.length === 0, () => found);
@@ -271,6 +273,14 @@ export function runSilentDropsChecks({ check, runMigration, CLEAN_SEED, FULL_SIG
     check(`silent drops (decided rows, anti-vacuity): ${what} still keeps the run from completing${named}`,
       () => found.length === 1 && (open ? found[0].includes(`(open: ${open})`) : !found[0].includes("(open:")), () => found);
   }
+
+  // A row reference is read in time linear in its length: a long run of digits and separators returns at once.
+  const longRef = `- Row ${"1".repeat(20000)}${", 2".repeat(5000)}x was dropped.\n`;
+  const started = performance.now();
+  const longFound = dropsIn(tableOf(3), longRef);
+  const elapsed = performance.now() - started;
+  check("silent drops (decided rows): a very long row reference is read without backtracking (well under a second) and still blocks",
+    () => longFound.length === 1 && elapsed < 1000, () => ({ elapsed, found: longFound.length }));
 
   // …and the final report reads them
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "silent-drops-"));

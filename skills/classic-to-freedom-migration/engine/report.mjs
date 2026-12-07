@@ -1159,20 +1159,28 @@ const ROW_REF = /\brow\s(\d+)\b/i;
 // Every row number an entry names: `row 8`, `rows 20-21` (or an en dash), `rows 3, 5 and 7`. A range wider than any
 // task's table is read as its two ends.
 const ROW_REFS = /\brows?\s+(\d[\d\s,–-]*(?:and\s+\d+)?)/gi;
-const ROW_NUMBER = /(\d+) ?[-–] ?(\d+)|\d+/g;
+// A reference is read as tokens, numbers and dashes; a dash between two numbers makes a range.
+const ROW_TOKEN = /\d+|[-–]/g;
+const isDash = (t) => t === "-" || t === "–";
 const MAX_ROW_RANGE = 500;
 function rangeNumbers(from, to) {
   if (to < from || to - from > MAX_ROW_RANGE) return [from, to];
   return Array.from({ length: to - from + 1 }, (_, i) => from + i);
 }
+function addRefNumbers(ref, out) {
+  const tokens = ref.match(ROW_TOKEN) || [];
+  let i = 0;
+  while (i < tokens.length) {
+    const to = tokens[i + 2];
+    const range = !isDash(tokens[i]) && isDash(tokens[i + 1]) && to !== undefined && !isDash(to);
+    if (range) rangeNumbers(Number(tokens[i]), Number(to)).forEach((n) => out.add(n));
+    else if (!isDash(tokens[i])) out.add(Number(tokens[i]));
+    i += range ? 3 : 1;
+  }
+}
 function rowNumbers(s) {
   const out = new Set();
-  for (const ref of s.matchAll(ROW_REFS)) {
-    for (const m of ref[1].matchAll(ROW_NUMBER)) {
-      const found = m[2] ? rangeNumbers(Number(m[1]), Number(m[2])) : [Number(m[0])];
-      found.forEach((n) => out.add(n));
-    }
-  }
+  for (const ref of s.matchAll(ROW_REFS)) addRefNumbers(ref[1], out);
   return [...out];
 }
 const namesRow = (s) => rowNumbers(s).length > 0;
