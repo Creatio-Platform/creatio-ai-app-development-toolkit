@@ -181,43 +181,43 @@ Decide *where* Freedom artifacts can be created before choosing templates. Follo
 
 **3.1 — A writable package is NOT enough: settle whether an APP can host the section (`manifest.placement`).**
 An editable package answers "where do pages go", not "can the section be registered in the menu" —
-conflating them builds every page, then finds at the last unit that `create-app-section` cannot run. **`create-app-section` takes no package
-parameter: it writes to the APP's PRIMARY package.** So a menu-registered section needs the app's
-primary package to BE the target package, and to be writable — and an app installed from a package
-may have **no primary package at all**. None of this is derivable from the page bodies, so record it
-as facts, not prose — the engine gates `--plan` on it:
+conflating them builds every page, then finds at the last unit that `create-app-section` cannot run. **Creatio puts
+the section into the APP's CURRENT package:** its editable `Current` package, else its editable primary one
+(a locked `Current` is ignored); `package-name` only makes clio refuse when that is another package.
+Record it as facts, not prose — the engine gates `--plan` on it:
 
 ```json
 "placement": {
   "targetPackageEditable":      { "resolved": true, "value": true,  "evidence": "InstallType 0; every layer isClientEditable:true" },
   "application":                { "resolved": true, "code": "UsrTasksApp" },
+  "currentPackage":             { "resolved": true, "name": "UsrTasks", "editable": true },
   "primaryPackage":             { "resolved": true, "name": "UsrTasks", "editable": true },
   "targetPackageInApplication": { "resolved": true, "value": true },
   "sectionHost":                { "resolved": true, "mode": "existing-app" }
 }
 ```
 
-Collect every value **read-only**, and record a verified `null`/`false` exactly like a verified
-"none" elsewhere — "never checked" is what the gate rejects:
+Collect every value **read-only**; a verified `null`/`false` is an answer, "never checked" is not:
 
 | Fact | How to read it |
 |---|---|
 | `targetPackageEditable` | `list-packages` + `SysPackage.InstallType` (0 = editable) + per-layer `isClientEditable` |
 | `application` | `find-app` / `get-app-info` for the package that owns the entity; `code: null` when no app owns it |
-| `primaryPackage` | `get-app-info`. **`{"success":false,"error":"Primary package not found in response."}` IS the answer** — that app has none: record `{"resolved": true, "name": null, "editable": false}`, do not treat it as a tool failure |
+| `currentPackage` | `get-app-info` `package-role: "current"`, else `SysPackageInInstalledApp` `Current` = true; `editable` = `SysPackage.Maintainer` = `Maintainer` setting and `InstallType` 0. None: `name: null` |
+| `primaryPackage` | `get-app-info` `package-role: "primary"`; role `"current"` or (older clio) **`"Primary package not found in response."` IS the answer** — none: `{"resolved": true, "name": null, "editable": false}` |
 | `targetPackageInApplication` | `odata-read SysPackageInInstalledApp` filtered by `SysPackage/Id` of the target package (`count: 0` ⇒ `false`) |
 
 Then decide `sectionHost.mode` — and put the decision to the user whenever it is not `existing-app`:
 
 | Mode | When | What the build does |
 |---|---|---|
-| `existing-app` | the app's primary package IS the target package and is editable | `create-app-section` into that app |
-| `new-app` | the owning app cannot host it (no primary, locked primary, primary ≠ target) and the user wants a menu entry | ONE `create-app` call carrying the entity (the app, its editable primary package and the section) — never followed by `create-app-section`; see `./references/build-scaffolding.md` |
-| `pages-only-no-menu` | the user accepts pages reachable by URL / page bindings only | no registration; the checklist row is rendered as a deliberate drop, not a gated deliverable |
+| `existing-app` | the target IS the package Creatio uses: the app's editable current package, or, with none, its editable primary | `create-app-section` with `package-name` = target; a refusal is a blocker |
+| `new-app` | target ≠ that package (none, foreign or locked) and the user wants a menu entry | ONE `create-app` call carrying the entity |
+| `pages-only-no-menu` | same cases; the user accepts pages reached by URL / page bindings only | no registration; the row is a deliberate drop |
 | `existing-section` | the user extends the existing Freedom section (step 3.2) | no registration; extensions of `sectionHost.listPage`/`formPage` in the target package |
 | `section-host` | a Freedom record page, no Freedom section | new list page, existing card, own registration task (build-scaffolding) |
 
-**The `new-app` call, and why nobody repairs an app's package composition, are in
+**The `new-app` call, the options put to the user, and why nobody repairs an app's package composition, are in
 `./references/build-scaffolding.md`** (handed to the Scaffolding task, step 7.3); read it here only to explain the mode.
 
 **3.2 — A Freedom section/page for the object already exists:** before the plan, ask the user ONCE: extend it (default) or build a parallel section, per `./references/existing-freedom-reconcile.md` (*Choosing the path*); answer in `decisions.md`.

@@ -2815,12 +2815,13 @@ const FULL_PLANMETA = { scope: "single-section", environment: "test", package: "
 // deduplication checks (present:false = verified none). Fixtures that assert a clean --plan supply this alongside FULL_PLANMETA.
 const FULL_SIGNALS = { dcm: { resolved: true, present: false }, processes: { resolved: true, present: false }, printables: { resolved: true, present: false }, dashboards: { resolved: true, present: false }, deduplication: { resolved: true, present: false } };
 // settled PLACEMENT — the app-hosting facts a `--plan` run must carry: the target package is writable, and the
-// app that will host the section is decided. This shape is the `existing-app` happy path: the app's primary
-// package IS the target package and is editable, so `create-app-section` (which takes no package parameter)
-// would land the section exactly where the plan says.
+// app that will host the section is decided. This shape is the `existing-app` happy path: the app's current and
+// primary package IS the target package and is editable, so Creatio puts the section `create-app-section` creates
+// exactly where the plan says.
 const FULL_PLACEMENT = {
   targetPackageEditable: { resolved: true, value: true, evidence: "InstallType 0" },
   application: { resolved: true, code: "UsrSUApp" },
+  currentPackage: { resolved: true, name: "UsrSU", editable: true },
   primaryPackage: { resolved: true, name: "UsrSU", editable: true },
   targetPackageInApplication: { resolved: true, value: true },
   sectionHost: { resolved: true, mode: "existing-app" },
@@ -2851,25 +2852,77 @@ check("placement gate: a --plan run with NO manifest.placement is INCOMPLETE (ex
   plNone.status === 2 && /PLAN INCOMPLETE — placement not settled/.test(plNone.stderr || "")
   && /targetPackageEditable/.test(plNone.stderr || "") && /sectionHost/.test(plNone.stderr || ""),
   () => plNone.stderr);
-// (b) the app has NO primary package — the live failure: `create-app-section` writes to the app's primary package,
-// so with none it cannot run. A resolved `null` is a real answer (get-app-info erroring with "Primary package not
-// found in response." IS the evidence) — the gate must still refuse `existing-app`.
-const plNoPrimary = planWithPlacement({ ...FULL_PLACEMENT, primaryPackage: { resolved: true, name: null, editable: false }, targetPackageInApplication: { resolved: true, value: false } });
-check("placement gate: mode 'existing-app' + app with NO primary package → INCOMPLETE, and the message offers new-app / pages-only-no-menu",
-  plNoPrimary.status === 2 && /has NO primary package/.test(plNoPrimary.stderr || "")
-  && /new-app/.test(plNoPrimary.stderr || "") && /pages-only-no-menu/.test(plNoPrimary.stderr || ""));
-// (c) the app HAS a primary package, but it is not the target package — the second-order miss the primary failure
-// masked: the section would be created into a package the migration does not own.
-const plWrongPrimary = planWithPlacement({ ...FULL_PLACEMENT, primaryPackage: { resolved: true, name: "SomeVendorPkg", editable: true }, targetPackageInApplication: { resolved: true, value: false } });
-check("placement gate: mode 'existing-app' + primary package ≠ targetPackage → INCOMPLETE (create-app-section takes no package parameter)",
-  plWrongPrimary.status === 2 && /primary package is 'SomeVendorPkg', not the target package 'UsrSU'/.test(plWrongPrimary.stderr || ""));
+// (b) the app has NO current and NO primary package — the live failure: Creatio would put the section into some
+// other package of the app or a new one, so `create-app-section` with `package-name` refuses. A resolved `null` is a
+// real answer (get-app-info erroring with "Primary package not found in response." IS the evidence on an older
+// clio) — the gate must still refuse `existing-app`.
+const NO_CURRENT = { resolved: true, name: null, editable: false };
+const plNoPrimary = planWithPlacement({ ...FULL_PLACEMENT, currentPackage: NO_CURRENT, primaryPackage: { resolved: true, name: null, editable: false }, targetPackageInApplication: { resolved: true, value: false } });
+check("placement gate: mode 'existing-app' + app with NO current and NO primary package → INCOMPLETE, and the message offers new-app / pages-only-no-menu and the Application Hub",
+  plNoPrimary.status === 2 && /has NO editable current package and NO editable primary package/.test(plNoPrimary.stderr || "")
+  && /new-app/.test(plNoPrimary.stderr || "") && /pages-only-no-menu/.test(plNoPrimary.stderr || "")
+  && /current package in the Application Hub/.test(plNoPrimary.stderr || ""),
+  () => plNoPrimary.stderr);
+// (c) the app HAS a primary package, but it is not the target package (and no current package overrides it) — the
+// section would be created into a package the migration does not own.
+const plWrongPrimary = planWithPlacement({ ...FULL_PLACEMENT, currentPackage: NO_CURRENT, primaryPackage: { resolved: true, name: "SomeVendorPkg", editable: true }, targetPackageInApplication: { resolved: true, value: false } });
+check("placement gate: mode 'existing-app' + primary package ≠ targetPackage, no current package → INCOMPLETE, naming the package Creatio would use",
+  plWrongPrimary.status === 2 && /the app's primary package 'SomeVendorPkg', not the target package 'UsrSU'/.test(plWrongPrimary.stderr || ""),
+  () => plWrongPrimary.stderr);
+// (c2) the CURRENT package decides, not the primary one. The target is the app's editable current
+// package but not its primary: Creatio puts the section there, so `existing-app` is approvable — and the plan puts
+// no `new-app` alternative to the user. The alternative is offered only inside the placement banner of the
+// rendered plan (stdout), so the check reads the plan itself — and the plan must actually be rendered, or the
+// absence would prove nothing.
+const NEW_APP_ALTERNATIVE = /switch placement\.sectionHost\.mode to 'new-app'/;
+const plCurrentTarget = planWithPlacement({ ...FULL_PLACEMENT, primaryPackage: { resolved: true, name: "UsrSUAppPrimary", editable: true } });
+check("placement gate: target = the app's editable CURRENT package (primary is another package) → 'existing-app' clears the gate, no new-app alternative",
+  plCurrentTarget.status === 0 && !/PLAN INCOMPLETE/.test(plCurrentTarget.stderr || "")
+  && /## SupportUnit — Classic → Freedom UI/.test(plCurrentTarget.stdout || "")
+  && !/PLAN INCOMPLETE — placement not settled/.test(plCurrentTarget.stdout || "")
+  && !NEW_APP_ALTERNATIVE.test(plCurrentTarget.stdout || ""),
+  () => plCurrentTarget.stderr);
+// (c3) an app with NO primary package (the `Packages` app) whose editable current package is the target.
+const plNoPrimaryCurrentTarget = planWithPlacement({ ...FULL_PLACEMENT, primaryPackage: { resolved: true, name: null, editable: false } });
+check("placement gate: NO primary package but the target is the app's editable current package → 'existing-app' clears the gate",
+  plNoPrimaryCurrentTarget.status === 0 && !/PLAN INCOMPLETE/.test(plNoPrimaryCurrentTarget.stderr || ""),
+  () => plNoPrimaryCurrentTarget.stderr);
+// (c4) a FOREIGN editable current package wins over a primary package that is the target: Creatio puts the section
+// into the current package, so `existing-app` is refused and the message names that package.
+const plForeignCurrent = planWithPlacement({ ...FULL_PLACEMENT, currentPackage: { resolved: true, name: "UsrOtherPkg", editable: true } });
+check("placement gate: a foreign editable current package (primary = target) → 'existing-app' INCOMPLETE, naming the current package and offering new-app in the rendered plan",
+  plForeignCurrent.status === 2 && /the app's current package 'UsrOtherPkg', not the target package 'UsrSU'/.test(plForeignCurrent.stderr || "")
+  && NEW_APP_ALTERNATIVE.test(plForeignCurrent.stdout || ""),
+  () => plForeignCurrent.stderr);
+// (c5) a `Current` link on a LOCKED package is ignored by Creatio: the editable primary package (= target) is used.
+const plLockedCurrent = planWithPlacement({ ...FULL_PLACEMENT, currentPackage: { resolved: true, name: "CrtVendorPkg", editable: false } });
+check("placement gate: a locked current package is ignored — primary = target and editable → 'existing-app' clears the gate",
+  plLockedCurrent.status === 0 && !/PLAN INCOMPLETE/.test(plLockedCurrent.stderr || ""),
+  () => plLockedCurrent.stderr);
+// (c6) the target is the current package but locked, and there is no primary: nothing Creatio will use is named.
+const plLockedCurrentTarget = planWithPlacement({ ...FULL_PLACEMENT, currentPackage: { resolved: true, name: "UsrSU", editable: false }, primaryPackage: { resolved: true, name: null, editable: false } });
+check("placement gate: target = current package but NOT editable, no primary → 'existing-app' INCOMPLETE",
+  plLockedCurrentTarget.status === 2 && /has NO editable current package and NO editable primary package/.test(plLockedCurrentTarget.stderr || ""),
+  () => plLockedCurrentTarget.stderr);
+// (c6b) the mirror of c6: no current package, and the target IS the primary package but locked. A locked primary
+// is not a package Creatio will use, so the name match alone must not clear the gate.
+const plLockedPrimaryTarget = planWithPlacement({ ...FULL_PLACEMENT, currentPackage: NO_CURRENT, primaryPackage: { resolved: true, name: "UsrSU", editable: false } });
+check("placement gate: target = primary package but NOT editable, no current package → 'existing-app' INCOMPLETE",
+  plLockedPrimaryTarget.status === 2 && /has NO editable current package and NO editable primary package/.test(plLockedPrimaryTarget.stderr || ""),
+  () => plLockedPrimaryTarget.stderr);
+// (c7) older manifests: a placement without the current-package fact is unresolved, never read as "no current".
+const { currentPackage: _noCurrent, ...placementNoCurrent } = FULL_PLACEMENT;
+const plNoCurrentFact = planWithPlacement(placementNoCurrent);
+check("placement gate: a placement that never recorded currentPackage is INCOMPLETE — 'never checked' is not 'none'",
+  plNoCurrentFact.status === 2 && /placement\.currentPackage not resolved/.test(plNoCurrentFact.stderr || ""),
+  () => plNoCurrentFact.stderr);
 // (d) a locked target package blocks EVERY mode — nothing can be built, menu entry or not.
 const plLockedTarget = planWithPlacement({ ...FULL_PLACEMENT, targetPackageEditable: { resolved: true, value: false, evidence: "InstallType 1; layers isClientEditable:false" }, sectionHost: { resolved: true, mode: "pages-only-no-menu" } });
 check("placement gate: a NON-editable target package is INCOMPLETE even for pages-only-no-menu (no page can be built there)",
   plLockedTarget.status === 2 && /cannot receive design-time writes/.test(plLockedTarget.stderr || ""));
 // (e) an APPROVED pages-only-no-menu run is clean — and the plan says the section is deliberately not registered,
 // instead of carrying a gated row nothing will ever satisfy.
-const pagesOnlyPlacement = { ...FULL_PLACEMENT, application: { resolved: true, code: null }, primaryPackage: { resolved: true, name: null, editable: false }, targetPackageInApplication: { resolved: true, value: false }, sectionHost: { resolved: true, mode: "pages-only-no-menu" } };
+const pagesOnlyPlacement = { ...FULL_PLACEMENT, application: { resolved: true, code: null }, currentPackage: NO_CURRENT, primaryPackage: { resolved: true, name: null, editable: false }, targetPackageInApplication: { resolved: true, value: false }, sectionHost: { resolved: true, mode: "pages-only-no-menu" } };
 const plPagesOnly = planWithPlacement(pagesOnlyPlacement);
 check("placement gate: an approved 'pages-only-no-menu' plan is NOT blocked — the missing menu entry is a decision, not a defect",
   plPagesOnly.status === 0 && !/PLAN INCOMPLETE/.test(plPagesOnly.stderr || ""),
@@ -2880,7 +2933,7 @@ check("placement: 'pages-only-no-menu' renders the section row as deliberately N
   && !/Navigable section registered in exactly ONE workplace — the Freedom section appears/.test(clPagesOnly.stdout || ""),
   () => (clPagesOnly.stdout || "").split("\n").filter((l) => /Navigable section/.test(l)).join("\n"));
 // (f) 'new-app' needs no primary match — the build creates its own app — but it KEEPS the gated registration row.
-const newAppPlacement = { ...FULL_PLACEMENT, application: { resolved: true, code: null }, primaryPackage: { resolved: true, name: null, editable: false }, targetPackageInApplication: { resolved: true, value: false }, sectionHost: { resolved: true, mode: "new-app" } };
+const newAppPlacement = { ...FULL_PLACEMENT, application: { resolved: true, code: null }, currentPackage: NO_CURRENT, primaryPackage: { resolved: true, name: null, editable: false }, targetPackageInApplication: { resolved: true, value: false }, sectionHost: { resolved: true, mode: "new-app" } };
 check("placement gate: mode 'new-app' clears the gate (the build creates its own app, so no primary match is required)",
   planWithPlacement(newAppPlacement).status === 0);
 check("placement: 'new-app' still carries the GATED navigable-section deliverable (a menu entry is planned, so it must be evidenced)",
@@ -2888,7 +2941,7 @@ check("placement: 'new-app' still carries the GATED navigable-section deliverabl
 // (g) 'existing-section' — a Freedom section for the object is already in the menu and the user chose to extend
 // it. Same owning-app facts as the no-primary leg above, which blocks 'existing-app': this mode registers nothing,
 // so it clears the gate, and the plan targets the two existing pages by name.
-const existingSectionPlacement = { ...FULL_PLACEMENT, primaryPackage: { resolved: true, name: "CrtVendorPkg", editable: false }, targetPackageInApplication: { resolved: true, value: false },
+const existingSectionPlacement = { ...FULL_PLACEMENT, currentPackage: NO_CURRENT, primaryPackage: { resolved: true, name: "CrtVendorPkg", editable: false }, targetPackageInApplication: { resolved: true, value: false },
   sectionHost: { resolved: true, mode: "existing-section", listPage: "SupportUnit_ListPage", formPage: "SupportUnit_FormPage" } };
 const runExistingSection = (placement, mode, planMeta = { ...FULL_PLANMETA, freedomExists: true }) => runMigrate(["-", mode], {
   input: JSON.stringify({ ...placementBase, planMeta, placement }), encoding: "utf8" });
@@ -2977,9 +3030,9 @@ check("placement gate: planMeta.parallelSection WITHOUT planMeta.freedomExists i
 // The placement banner asks for the keys the gate requires — one source (requiredPlacementKeys), so an
 // 'existing-section' plan is never sent after the three owning-app facts it does not need.
 const placementBannerKeys = (out) => ((out || "").split("\n").find((l) => /Record the answers in `manifest\.placement`/.test(l)) || "").match(/manifest\.placement` \(([^)]*)\)/)?.[1] || "";
-check("plan banner: a blocked 'existing-section' plan lists only `targetPackageEditable` · `sectionHost` (control: a blocked 'existing-app' plan lists all five keys)",
+check("plan banner: a blocked 'existing-section' plan lists only `targetPackageEditable` · `sectionHost` (control: a blocked 'existing-app' plan lists all six keys)",
   placementBannerKeys(plExistingNoNames.stdout) === "`targetPackageEditable` · `sectionHost`"
-  && placementBannerKeys(plNoPrimary.stdout) === "`targetPackageEditable` · `application` · `primaryPackage` · `targetPackageInApplication` · `sectionHost`",
+  && placementBannerKeys(plNoPrimary.stdout) === "`targetPackageEditable` · `application` · `currentPackage` · `primaryPackage` · `targetPackageInApplication` · `sectionHost`",
   () => ({ existingSection: placementBannerKeys(plExistingNoNames.stdout), existingApp: placementBannerKeys(plNoPrimary.stdout) }));
 // Smell #2 — planMeta fills the plan's Overview/Main-scope so the engine renders a COMPLETE plan (no hand-editing).
 const pmRun = runMigration({ entity: "Applicant",
@@ -6337,7 +6390,7 @@ const dashMani = (dashboards) => ({
   entity: "X", seed: CLEAN_SEED, planMeta: docPlanMeta, targetPackage: "P",
   schemas: [{ pkg: "P", body: `define("P",[],function(){return{entitySchemaName:"X",diff:[{operation:"insert",name:"F",parentName:"ProfileContainer",propertyName:"items",values:{bindTo:"Name"}}]};});` }],
   signals: dashboards === undefined ? OTHER_SIGNALS : { ...OTHER_SIGNALS, dashboards },
-  placement: { ...FULL_PLACEMENT, primaryPackage: { resolved: true, name: "P", editable: true } },
+  placement: { ...FULL_PLACEMENT, currentPackage: { resolved: true, name: "P", editable: true }, primaryPackage: { resolved: true, name: "P", editable: true } },
   projectConventions: FULL_CONVENTIONS,
 });
 const dashCliRun = (mani, args = ["--plan"]) => runMigrate(["-", ...args], { input: JSON.stringify(mani), encoding: "utf8" });
