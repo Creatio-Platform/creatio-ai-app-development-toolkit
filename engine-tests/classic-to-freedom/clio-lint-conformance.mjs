@@ -5,7 +5,8 @@
 //   - every rule id clio reports is one the policy table knows, and every rule the table lists has a corpus case;
 //   - the toolkit's own runner (`runClioLintPage`) reads a live report, and the code-map CLI exits 0 on a body a
 //     live clio finds clean.
-// A rule clio skips (its request registry is not cached on the machine) is named and not compared.
+// A policy-table rule clio skips (its request registry or request guide is not installed on the machine) fails the
+// run: a rule never compared with a live clio is no evidence that its recorded report holds.
 // Usage: node clio-lint-conformance.mjs <clio executable> <clio's lint-conformance corpus folder>
 import fs from "node:fs";
 import os from "node:os";
@@ -57,7 +58,7 @@ for (const rule of cases) {
   const unknown = live.findings.map((f) => f.rule).filter((id) => id !== "syntax-error" && !known.has(id));
   check(`${rule}: every rule id clio reports is in the policy table`, unknown.length === 0, unknown);
 }
-for (const s of skipped) console.log(`  ⚠ not compared, clio skipped the rule: ${s}`);
+check("clio ran every rule of the policy table on its corpus case (none skipped)", skipped.length === 0, skipped);
 const missing = [...known].filter((id) => !cases.includes(id));
 check("every rule the policy table lists has a case in clio's corpus", missing.length === 0, missing);
 
@@ -83,5 +84,5 @@ try {
   check("the code-map CLI exits 0 on a body this clio finds clean", map.status === 0, { status: map.status, out: map.stdout, err: map.stderr });
 } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 
-console.log(`\n=================\nCLIO-LINT CONFORMANCE: ${pass} passed, ${fail} failed, ${skipped.length} not compared`);
+console.log(`\n=================\nCLIO-LINT CONFORMANCE: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
