@@ -1898,7 +1898,8 @@ function renderFidelityWarnings(result) {
   return P;
 }
 
-function renderPlanBanners(result, opts) {
+// The three hard-stop banners: the gate, a structure with inputs missing, a schema member nothing accounts for.
+function hardStopBanners(result) {
   const P = [];
   const gate = result.gate || { blocked: false, reasons: [] };
   if (gate.blocked) {
@@ -1920,6 +1921,11 @@ function renderPlanBanners(result, opts) {
     for (const it of coverage.issues) P.push(`> - ${esc(it)}`);
     P.push("");
   }
+  return P;
+}
+
+function renderPlanBanners(result, opts) {
+  const P = hardStopBanners(result);
   P.push(...renderBehaviourIndexBanners(result));
   if ((result.statusIssues || []).length) P.push(`> ⛔ **PLAN INCOMPLETE — ${result.statusIssues.length} \`manifest.deliverableStatus\` entr(y/ies) cannot be applied:**`,
     ...result.statusIssues.map((x) => `> - ${esc(statusIssueText(x))}`), "");
@@ -6535,9 +6541,15 @@ function moduleGapCell(gap, note, blocking, noted) {
     noted.length ? `${noted.length} noted, not blocking: ${listQualityFindings(noted)}` : ""];
   return ["⚠ verify", parts.filter(Boolean).join("; "), "unverified"];
 }
-export function resolveQualityVk(vk, ctx) {
+// The cell of a page with no code to check: not in `--built`, or reported as not built. Null when it has code.
+function noPageCodeCell(ctx) {
   if (ctx.entryAbsent) return ["☐ confirm on-stand", `no \`--built.pages["${esc(ctx.pageKey)}"]\` entry — the page's code is checked once the page is read`, "skip"];
   if (ctx.page === false) return ["☐ confirm on-stand", "the page is reported as NOT BUILT, so there is no code to check", "skip"];
+  return null;
+}
+export function resolveQualityVk(vk, ctx) {
+  const absent = noPageCodeCell(ctx);
+  if (absent) return absent;
   const run = runQualityOf(ctx.root, vk.constantsGuids, vk.externalModules, vk.runKey, vk.createdModules);
   const page = run.get(ctx.pageKey);
   if (CLIO_ROW_RULES.has(vk.rule)) {

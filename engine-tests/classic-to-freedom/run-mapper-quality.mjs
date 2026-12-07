@@ -54,7 +54,7 @@ export function runQualityChecks({ check, runMigration, renderVerify, checklistO
   check("clio lint: every rule id in the recorded reports is one the policy table knows and a verify row shows",
     () => corpus.every((rule) => recorded(rule).findings.every((f) => Object.values(CLIO_RULES).includes(f.rule) && rowRules.has(f.rule))),
     () => corpus.flatMap((rule) => recorded(rule).findings.map((f) => f.rule)).filter((r) => !rowRules.has(r)));
-  const policyOf = (rule, ctx) => applyClioPolicy(recorded(rule).findings.map((f) => ({ ...(f.data || {}), rule: f.rule, section: f.section, line: f.line, text: f.message })), ctx);
+  const policyOf = (rule, ctx) => applyClioPolicy(recorded(rule).findings.map((f) => ({ ...f.data, rule: f.rule, section: f.section, line: f.line, text: f.message })), ctx);
   const recId = recorded(CLIO_RULES.guidLiteral).findings[0].data.recordId;
   check("clio lint: a record id in page logic that a constants module holds blocks; one it does not hold, and any id in the page's configuration, is noted",
     () => policyOf(CLIO_RULES.guidLiteral, { constantsGuids: new Set([recId]) }).every((f) => !f.advisory)

@@ -149,24 +149,25 @@ function lintRoot(root) {
     if (typeof entry.body !== "string") { out.set(key, { status: "unread" }); continue; }
     // One clio for the whole run: when it is missing, too old or gives no answer, every page says so without
     // starting it again.
-    if (failure) { out.set(key, failure); continue; }
-    const pageName = entry.schemaName || key;
-    const imported = importedModulesOf(bundleDeps(entry), modules, NOTHING_EXTERNAL, depsOf).read;
-    const res = runner({
-      page: { name: pageName, text: entry.body },
-      modules: imported.map((name) => ({ name, text: modules[name] })),
-      listPage: key === LIST_PAGE,
-      entity: typeof entry.entitySchemaName === "string" ? entry.entitySchemaName : null,
-    });
-    if (res.status !== "ok") {
-      if (res.status !== "failed" || res.noAnswer) failure = res;
-      out.set(key, res);
-      continue;
-    }
-    out.set(key, { status: "ok", findings: res.report.findings.map((f) => toFinding(f, fileNameOf(pageName), imported)),
-      skipped: Array.isArray(res.report.skipped) ? res.report.skipped : [] });
+    const res = failure || lintPage(key, entry, modules, depsOf);
+    if (res.status !== "ok" && (res.status !== "failed" || res.noAnswer)) failure = res;
+    out.set(key, res);
   }
   return out;
+}
+
+function lintPage(key, entry, modules, depsOf) {
+  const pageName = entry.schemaName || key;
+  const imported = importedModulesOf(bundleDeps(entry), modules, NOTHING_EXTERNAL, depsOf).read;
+  const res = runner({
+    page: { name: pageName, text: entry.body },
+    modules: imported.map((name) => ({ name, text: modules[name] })),
+    listPage: key === LIST_PAGE,
+    entity: typeof entry.entitySchemaName === "string" ? entry.entitySchemaName : null,
+  });
+  if (res.status !== "ok") return res;
+  return { status: "ok", findings: res.report.findings.map((f) => toFinding(f, fileNameOf(pageName), imported)),
+    skipped: Array.isArray(res.report.skipped) ? res.report.skipped : [] };
 }
 
 function moduleDepsReader(modules) {

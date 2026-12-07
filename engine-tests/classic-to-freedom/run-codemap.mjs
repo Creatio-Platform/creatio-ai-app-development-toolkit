@@ -63,8 +63,8 @@ const RELAY_REPORT = { skipped: [], findings: [
   clioFinding("request-without-sender", 230, "`usr.RefreshTotals` is declared but nothing sends it.", { request: "usr.RefreshTotals" }),
   clioFinding("catch-log-only", 40, "This catch block only logs the error.")] };
 // The run's lint of one page, the way `runQualityOf` holds it: clio's findings with their section and module.
-const lintOf = (findings) => ({ findings: findings.map((f) => ({ ...(f.data || {}), rule: f.rule, section: f.file === "page.js" ? f.section : `module ${f.file.replace(/\.js$/, "")}`,
-  line: f.line, text: f.message, ...(f.file === "page.js" ? {} : { module: f.file.replace(/\.js$/, "") }) })) });
+const lintOf = (findings) => ({ findings: findings.map((f) => ({ ...f.data, rule: f.rule, section: f.file === "page.js" ? f.section : `module ${f.file.replace(/\.js$/, "")}`,
+  line: f.line, text: f.message, ...(f.file !== "page.js" && { module: f.file.replace(/\.js$/, "") }) })) });
 
 console.log("— the handler map");
 const relay = analyzePageCode(RELAY);
