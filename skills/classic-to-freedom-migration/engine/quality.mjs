@@ -396,8 +396,8 @@ export function runQualityOf(root, constantsGuids, externalModules = [], cacheKe
 }
 
 // clio's result for each page (`run.clio`, by page key) and its findings, the policy applied. A finding in a module the project
-// declared (`external`: existing code the run did not write) is not the run's. A file clio could not parse is named
-// as unreadable.
+// declared (`external`: existing code the run did not write) is not the run's. A page body clio could not parse makes
+// the page unreadable; a module it could not parse holds only the rows a module's code can break (`unparsedModules`).
 function addClioFindings(run, root, keys, constantsGuids, external) {
   const clio = clioRunOf(root);
   run.clio = clio;
@@ -408,7 +408,9 @@ function addClioFindings(run, root, keys, constantsGuids, external) {
     const page = run.get(key);
     const own = result.findings.filter((f) => !f.module || !external.has(f.module));
     page.findings.push(...applyClioPolicy(own, { constantsGuids }));
-    page.unreadable.push(...unparsedFiles(own));
+    const unparsed = unparsedFiles(own);
+    if (unparsed.body) page.unreadable.push("body");
+    if (unparsed.modules.length) page.unparsedModules = [...new Set([...(page.unparsedModules || []), ...unparsed.modules])];
   }
 }
 

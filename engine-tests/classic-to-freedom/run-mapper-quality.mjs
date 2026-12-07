@@ -78,7 +78,8 @@ export function runQualityChecks({ check, runMigration, renderVerify, checklistO
     () => unknown);
   const syntax = [{ rule: "syntax-error", section: null, line: 1, text: "Not valid JavaScript" }, { rule: "syntax-error", module: "UsrM", section: "module UsrM", line: 2, text: "x" }];
   check("clio lint: a file clio could not parse is no finding but an unreadable file, the page's body or the module named",
-    () => applyClioPolicy(syntax).length === 0 && unparsedFiles(syntax).join() === "body,module UsrM");
+    () => applyClioPolicy(syntax).length === 0 && JSON.stringify(unparsedFiles(syntax)) === '{"body":true,"modules":["UsrM"]}',
+    () => unparsedFiles(syntax));
   // The runner's answers: a clio without `lint-page`, a report, a broken output, no answer.
   const oldClio = readRunOutput({ status: 1, stdout: "\nERROR(S):\n  Verb 'lint-page' is not recognized.\n", stderr: "" });
   const goodRun = readRunOutput({ status: 0, stdout: JSON.stringify(recorded(CLIO_RULES.catchLogOnly)), stderr: "" });
@@ -126,6 +127,16 @@ export function runQualityChecks({ check, runMigration, renderVerify, checklistO
   check("clio lint: a clio without `lint-page` is asked once for the run, and every page says to update it",
     () => jobs.length === 1 && [...oldRun.values()].every((r) => r.status === "no-lint-page")
       && /dotnet tool update clio -g/.test(clioGapOf(oldRun.get("b")).text), () => [jobs.length, [...oldRun.values()]]);
+  jobs.length = 0;
+  answer = { status: "failed", noAnswer: true, detail: "clio gave no answer in 120 s" };
+  const hungRun = clioRunOf({ pages: { a: { body: "a" }, b: { body: "b" } } });
+  answer = { status: "failed", detail: "clio exited with 1: bad page" };
+  const failedRun = clioRunOf({ pages: { a: { body: "a" }, b: { body: "b" } } });
+  answer = null;
+  check("clio lint: a clio that gives no answer is started once for the run; a page clio fails on does not stop the next page",
+    () => jobs.length === 3 && [...hungRun.values()].every((r) => r.noAnswer)
+      && [...failedRun.values()].every((r) => clioGapOf(r).kind === "failed" && /bad page/.test(clioGapOf(r).text)),
+    () => [jobs.length, [...hungRun.values()], [...failedRun.values()]]);
 
   // ---- the rules this toolkit keeps ----
   const prose = lintPageQuality(pageOf(handler("usr.Commented", "// Uses ISO-8601 dates, HTTP/2 and the v2 API; step 3 of the wizard.\nconst x = 1;")));
@@ -401,6 +412,12 @@ const x = 1;`))).findings
     () => /⚠ verify/.test(pageCodeLine(brokenModule.markdown)) && pageCodeLine(brokenModule.markdown).includes("reads/modules/UsrBroken.js")
       && /⚠ verify/.test(rowLine(brokenModule.markdown, R.catchLogOnly)) && !/bundle's/.test(rowLine(brokenModule.markdown, R.catchLogOnly)),
     () => [pageCodeLine(brokenModule.markdown), rowLine(brokenModule.markdown, R.catchLogOnly)]);
+  const clioBrokenTag = say("body-clio-broken-module", [{ file: "UsrShaky.js", rule: "syntax-error", severity: "error", section: null, line: 1, column: 1, message: "Unexpected token", data: null }]);
+  const clioBroken = renderVerify(result, opts, withModules('["UsrShaky"]', { UsrShaky: 'define("UsrShaky", [], function() { return {}; });' }, clioBrokenTag));
+  check("verify: a module clio cannot parse holds only the rows a module's code can break — the page's own rows keep their verdict",
+    () => /⚠ verify/.test(rowLine(clioBroken.markdown, R.catchLogOnly)) && rowLine(clioBroken.markdown, R.catchLogOnly).includes("reads/modules/UsrShaky.js")
+      && /✅ Done/.test(rowLine(clioBroken.markdown, R.nestedFunctions)) && !/⚠ verify/.test(rowLine(clioBroken.markdown, R.unusedResourceString)),
+    () => [rowLine(clioBroken.markdown, R.catchLogOnly), rowLine(clioBroken.markdown, R.nestedFunctions)]);
   // A module not filed holds only the rows its code can break, and keeps each row's own findings and note.
   const pageCatch = say("body-page-catch", [clioFinding(CLIO_RULES.catchLogOnly, 12, "This catch block only logs (or ignores) the error.")]);
   const unfiledWithCatch = renderVerify(result, opts, withModules('["UsrMissing"]', {}, pageCatch));

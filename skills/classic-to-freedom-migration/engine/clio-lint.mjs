@@ -213,9 +213,10 @@ export function applyClioPolicy(findings, { constantsGuids = new Set() } = {}) {
   return out;
 }
 
-// The files clio could not parse, as the sections a row names (`module <Name>` or the page's own body).
+// The files clio could not parse: whether the page's own body is one, and the client modules that are.
 export function unparsedFiles(findings) {
-  return findings.filter((f) => f.rule === CLIO_SYNTAX_ERROR).map((f) => (f.module ? moduleSection(f.module) : "body"));
+  const syntax = findings.filter((f) => f.rule === CLIO_SYNTAX_ERROR);
+  return { body: syntax.some((f) => !f.module), modules: [...new Set(syntax.filter((f) => f.module).map((f) => f.module))] };
 }
 
 // What a page's clio rows say when there are no findings to read, or null when there are. A page with no result (not
