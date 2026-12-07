@@ -1266,22 +1266,22 @@ function checkedPlanItems(tasks) {
   }
   return index;
 }
-// The task's own `Checked` line for the claimed row number clears the claim; otherwise another task's line on the same
-// plan item does, and is returned so the result can name it.
-function checkOf(task, rowRef, index) {
-  if (!rowRef) return null;
-  const n = Number(rowRef[1]);
-  if (notesMarkers(task.notes, CHECKED_MARKER).has(n)) return { task, n };
+// The task's own `Checked` line for the claimed row number clears the claim by number, row table or not; otherwise
+// another task's line on the same plan item does, and is returned so the result can name it.
+function checkOf(task, n, ownChecked, index) {
+  if (ownChecked.has(n)) return { task, n };
   const row = (task.rows || [])[n - 1];
   return (row && index.get(taskRowKey(task, row))?.find((c) => c.task !== task)) || null;
 }
 function noteDrops(task, decisions, omissions, index) {
   const drops = [], checkedElsewhere = [];
+  let ownChecked = null;
   for (const entry of noteEntries(task.notes)) {
     if (DECISION_MARKER.test(entry) || CHECKED_MARKER.test(entry)) continue;
     const text = afterExistenceClaim(entry) ?? entry;
-    const rowRef = ROW_REF.exec(text);
-    const check = NO_EQUIVALENT.test(text) ? checkOf(task, rowRef, index) : null;
+    const rowRef = NO_EQUIVALENT.test(text) ? ROW_REF.exec(text) : null;
+    ownChecked ??= rowRef && notesMarkers(task.notes, CHECKED_MARKER);
+    const check = rowRef && checkOf(task, Number(rowRef[1]), ownChecked, index);
     const dropped = (DROP_WORDS.test(text) && !NEGATED_DROP.test(text) && namesPlanFeature(text) && !dropsOnlyMetadata(text))
       || (NO_EQUIVALENT.test(text) && !check);
     if (dropped && !decisionRefs(entry, decisions).resolved.some((d) => approvesOmission(entry, omissions.get(d.ref)))) drops.push(entry);

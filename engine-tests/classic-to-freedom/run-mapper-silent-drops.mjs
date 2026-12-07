@@ -205,17 +205,16 @@ export function runSilentDropsChecks({ check, runMigration, CLEAN_SEED, FULL_SIG
   const dropsOver = (...tasks) => builderDropReasons(tasks, decisions, omissions);
   check("silent drops (checked in another task): a no-equivalent claim whose plan item a later task's `Checked` line covers, under that task's own row number, is no drop",
     () => dropsOver(claimTask, checkTask()).length === 0, () => dropsOver(claimTask, checkTask()));
-  check("silent drops (checked in another task, anti-vacuity): the claim with no `Checked` line for its plan item anywhere in the run still keeps the run from completing",
-    () => dropsOver(claimTask).length === 1 && dropsOver(claimTask, checkTask({ notes: "- Built the handler rows.\n" })).length === 1,
-    () => dropsOver(claimTask));
-  check("silent drops (checked in another task, anti-vacuity): a `Checked` line on another plan item of the later task clears nothing",
-    () => dropsOver(claimTask, checkTask({ notes: "- Checked (row 1): `get-component-info crt.Button` — a caption only.\n" })).length === 1,
-    () => dropsOver(claimTask, checkTask({ notes: "- Checked (row 1): x\n" })));
-  check("silent drops (checked in another task, anti-vacuity): a `Checked` line on a row with the same label on another page clears nothing",
-    () => dropsOver(claimTask, checkTask({ pageKey: "other" })).length === 1, () => dropsOver(claimTask, checkTask({ pageKey: "other" })));
-  check("silent drops (checked in another task, anti-vacuity): a `Checked (row N)` naming a row its own task does not have clears nothing",
-    () => dropsOver(claimTask, checkTask({ notes: "- Checked (row 11): `get-guidance` page-handlers — no post-save request.\n" })).length === 1,
-    () => dropsOver(claimTask, checkTask({ notes: "- Checked (row 11): x\n" })));
+  for (const [what, tasks] of [
+    ["the claim with no `Checked` line anywhere in the run", [claimTask]],
+    ["a later task with no `Checked` line for the claim's plan item", [claimTask, checkTask({ notes: "- Built the handler rows.\n" })]],
+    ["a `Checked` line on another plan item of the later task", [claimTask, checkTask({ notes: "- Checked (row 1): `get-component-info crt.Button` — a caption only.\n" })]],
+    ["a `Checked` line on a row with the same label on another page", [claimTask, checkTask({ pageKey: "other" })]],
+    ["a `Checked (row N)` naming a row its own task does not have", [claimTask, checkTask({ notes: "- Checked (row 11): `get-guidance` page-handlers — no post-save request.\n" })]],
+  ]) {
+    const found = dropsOver(...tasks);
+    check(`silent drops (checked in another task, anti-vacuity): ${what} still keeps the run from completing`, () => found.length === 1, () => found);
+  }
 
   // …and the final report reads them
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "silent-drops-"));
