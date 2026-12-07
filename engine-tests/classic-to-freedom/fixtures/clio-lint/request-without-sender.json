@@ -1,0 +1,17 @@
+{
+  "findings": [
+    {
+      "file": "page.js",
+      "rule": "request-without-sender",
+      "severity": "warning",
+      "section": "handlers",
+      "line": 15,
+      "column": 7,
+      "message": "`usr.OrphanRequest` has a handler, but nothing on this page sends it: no view element binds it and no code of the page names it. Remove the handler, or bind the request where the user starts it. A page that another page sends it from can ignore this.",
+      "data": {
+        "request": "usr.OrphanRequest"
+      }
+    }
+  ],
+  "skipped": []
+}

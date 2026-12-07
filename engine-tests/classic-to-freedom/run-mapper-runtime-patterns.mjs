@@ -1,8 +1,9 @@
-// RUNTIME PATTERNS and the platform surface: the rules that hold page and module code to what survives a real site —
-// no fixed wait before a read, no field change that saves the record, no request or SDK member outside the documented
-// surface — and the C# counter kept unique by an in-process lock. Each fires on the pattern and stays silent on the
-// form it asks for. Imported and run by `run-mapper-server-code.mjs`, which hands it its `check`.
-import { lintModuleQuality, lintRunQuality, QUALITY_RULES, QUALITY_ROW_RULES } from "../../skills/classic-to-freedom-migration/engine/quality.mjs";
+// RUNTIME PATTERNS and the platform surface: the C# counter kept unique by an in-process lock, and the SDK members
+// held to the documented platform surface (noted, never blocking). Each fires on the pattern and stays silent on the
+// form it asks for. A fixed wait before a read, a field change that saves the record and a request outside the
+// documented requests are clio's page lint's. Imported and run by `run-mapper-server-code.mjs`, which hands it its
+// `check`.
+import { lintModuleQuality, QUALITY_RULES, QUALITY_ROW_RULES } from "../../skills/classic-to-freedom-migration/engine/quality.mjs";
 import { CSHARP_RULES, CSHARP_ROW_RULES, lintServerSchema } from "../../skills/classic-to-freedom-migration/engine/csharp.mjs";
 import { platformSurface } from "../../skills/classic-to-freedom-migration/engine/runtime-rules.mjs";
 import * as surfaceModule from "../../scripts/build-platform-surface.mjs";
@@ -90,61 +91,23 @@ export function runRuntimePatternChecks(check) {
   check("csharp-in-process-counter: the rule has its Server code row",
     () => CSHARP_ROW_RULES.some((r) => r.rule === CSHARP_RULES.inProcessCounter));
 
-  // ---- fixed-wait-before-read ----
-  const waitThenLoad = "const ADDED_PRODUCT_DELAY_MS = 1000;\nconst delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));\n"
-    + "async function run($context, id) {\nawait startProcess(id);\nawait delay(ADDED_PRODUCT_DELAY_MS);\nawait helper.loadLookupValue({ $context, recordId: id });\n}";
-  const waits = found(waitThenLoad, R.fixedWaitBeforeRead);
-  check("fixed-wait-before-read: a constant sleep through a local delay helper, then a load, is a finding at the wait naming the delay",
-    () => waits.length === 1 && waits[0].line === 6 && /1000 ms \(`ADDED_PRODUCT_DELAY_MS`\)/.test(waits[0].text), () => waits);
-  check("fixed-wait-before-read: an inline `new Promise(… setTimeout …)` sleep and a `setTimeout` callback that reads are findings too",
-    () => found("async function run(m) {\nawait new Promise((r) => setTimeout(r, 500));\nreturn m.load();\n}", R.fixedWaitBeforeRead).length === 1
-      && found("function run(m) {\nsetTimeout(() => m.load(), 300);\n}", R.fixedWaitBeforeRead).length === 1);
-  check("fixed-wait-before-read: awaiting the operation's own result, a wait with nothing read after it, and a delay that is not a constant stay silent",
-    () => found("async function run($context, id) {\nconst done = await startProcess(id);\nif (done) await helper.loadLookupValue({ $context, recordId: id });\n}", R.fixedWaitBeforeRead).length === 0
-      && found("const delay = (ms) => new Promise((r) => setTimeout(r, ms));\nasync function run() {\nawait delay(200);\nshowHint();\n}", R.fixedWaitBeforeRead).length === 0
-      && found("const delay = (ms) => new Promise((r) => setTimeout(r, ms));\nasync function run(ms, m) {\nawait delay(ms);\nreturn m.load();\n}", R.fixedWaitBeforeRead).length === 0);
-
-  check("fixed-wait-before-read: `setTimeout(fn, 0)` defers to the next turn and is no wait; any positive constant delay still is",
-    () => found("function run(m) {\nsetTimeout(() => m.refresh(), 0);\n}", R.fixedWaitBeforeRead).length === 0
-      && found("const NEXT_TICK = 0;\nfunction run(m) {\nsetTimeout(() => m.refresh(), NEXT_TICK);\n}", R.fixedWaitBeforeRead).length === 0
-      && found("const delay = (ms) => new Promise((r) => setTimeout(r, ms));\nasync function run(m) {\nawait delay(0);\nreturn m.load();\n}", R.fixedWaitBeforeRead).length === 0
-      && found("function run(m) {\nsetTimeout(() => m.refresh(), 1000);\n}", R.fixedWaitBeforeRead).length === 1
-      && found("function run(m) {\nsetTimeout(() => m.refresh(), 1);\n}", R.fixedWaitBeforeRead).length === 1);
-  check("fixed-wait-before-read: a promise that resolves on a message, with a constant timer only as a guard, waits for the operation and stays silent",
-    () => found("async function run(m, channel) {\nawait new Promise((resolve) => { channel.subscribe(resolve); setTimeout(resolve, 10000); });\nreturn m.load();\n}", R.fixedWaitBeforeRead).length === 0
-      && found("async function run(m, channel) {\nawait new Promise((resolve) => { channel.subscribe(() => resolve()); setTimeout(resolve, 10000); });\nreturn m.load();\n}", R.fixedWaitBeforeRead).length === 0);
-  const ownTimer = found("function waitForProcess() { return new Promise((resolve) => setTimeout(resolve, 1000)); }\n"
-    + "async function run(m, id) {\nawait startProcess(id);\nawait waitForProcess();\nreturn m.load();\n}", R.fixedWaitBeforeRead);
-  const byDefault = found("const pause = (ms = 700) => new Promise((resolve) => setTimeout(resolve, ms));\nasync function run(m) {\nawait pause();\nreturn m.load();\n}", R.fixedWaitBeforeRead);
-  check("fixed-wait-before-read: a helper's delay is read from its own timer — a constant written in the helper, or the default of the parameter it passes on",
-    () => ownTimer.length === 1 && ownTimer[0].value === 1000 && ownTimer[0].line === 5 && byDefault.length === 1 && byDefault[0].value === 700,
-    () => ({ ownTimer, byDefault }));
-  check("fixed-wait-before-read: a timer-only promise whose timer calls `resolve` in a callback is still a fixed sleep",
-    () => found("async function run(m) {\nawait new Promise((resolve) => setTimeout(() => resolve(), 800));\nreturn m.load();\n}", R.fixedWaitBeforeRead).length === 1);
-
-  // ---- undocumented-platform-api ----
+  // ---- undocumented-sdk-member ----
   const surface = platformSurface();
-  const api = (src) => found(src, R.undocumentedPlatformApi).map((f) => f.text);
-  check("undocumented-platform-api: a request outside the documented list is a finding, once per request",
-    () => { const t = api("async function run(r) {\nawait sdk.HandlerChainService.instance.process({ type: \"crt.7XRequest\", $context: r.$context });\nreturn \"crt.7XRequest\";\n}");
-      return t.length === 1 && /`crt\.7XRequest` is not a documented platform request/.test(t[0]); });
-  check("undocumented-platform-api: an SDK object's method outside its documented list is a finding, also when a helper builds the object",
-    () => { const t = api("async function build() { const filters = new sdk.FilterGroup(); await filters.addSchemaColumnFilterWithParameter(sdk.ComparisonType.Equal, \"Type\", 1); return filters; }\n"
-      + "async function run(r) { const filter = await build(); r.parameters = [{ type: \"filter\", value: filter.serializeItem(filter) }]; }");
-      return t.length === 1 && /`filter\.serializeItem` is not a documented `sdk\.FilterGroup` member/.test(t[0]); });
-  check("undocumented-platform-api: an `sdk` member outside the list is a finding; documented requests and members stay silent",
-    () => api("function run() { return sdk.InternalCache.get(); }").length === 1
-      && api("async function run(r) { const m = await sdk.Model.create(\"UsrOrder\"); await sdk.HandlerChainService.instance.process({ type: \"crt.SaveRecordRequest\", $context: r.$context }); return m; }").length === 0);
-  const severity = (src) => found(src, R.undocumentedPlatformApi).map((f) => (f.advisory ? "noted" : "blocking")).join();
-  check("undocumented-platform-api: an undocumented request blocks; an SDK member or SDK-object method outside the hand-kept list is noted, not blocking",
-    () => severity("function run() { return \"crt.7XRequest\"; }") === "blocking"
-      && severity("function run() { return sdk.InternalCache.get(); }") === "noted"
-      && severity("function run() { const f = new sdk.FilterGroup(); return f.serializeItem(f); }") === "noted");
-  check("undocumented-platform-api: the package's documented exports and FilterGroup methods are on the list (no finding)",
+  const api = (src) => found(src, R.undocumentedSdkMember);
+  const filterHelper = api("async function build() { const filters = new sdk.FilterGroup(); await filters.addSchemaColumnFilterWithParameter(sdk.ComparisonType.Equal, \"Type\", 1); return filters; }\n"
+    + "async function run(r) { const filter = await build(); r.parameters = [{ type: \"filter\", value: filter.serializeItem(filter) }]; }");
+  check("undocumented-sdk-member: an SDK object's method outside its documented list is noted, also when a helper builds the object",
+    () => filterHelper.length === 1 && /`filter\.serializeItem` is not a documented `sdk\.FilterGroup` member/.test(filterHelper[0].text) && filterHelper[0].advisory === true,
+    () => filterHelper);
+  check("undocumented-sdk-member: an `sdk` member outside the list is noted once; documented members stay silent, and a request is no SDK member",
+    () => api("function run() { sdk.InternalCache.get(); return sdk.InternalCache.size; }").length === 1
+      && api("function run() { return sdk.InternalCache.get(); }").every((f) => f.advisory === true)
+      && api("async function run(r) { const m = await sdk.Model.create(\"UsrOrder\"); await sdk.HandlerChainService.instance.process({ type: \"crt.7XRequest\", $context: r.$context }); return m; }").length === 0);
+  check("undocumented-sdk-member: the package's documented exports and FilterGroup methods are on the list (no finding)",
     () => found("function run() { const f = new sdk.FilterGroup(); f.addSchemaColumnBetweenFilterWithParameters(sdk.ComparisonType.Between, \"Amount\", 1, 9);\n"
       + "return [sdk.AggregationType.Count, sdk.AggregationEvalType.All, sdk.FilterType.Compare, sdk.LogicalOperatorType.And, sdk.SysValuesService, sdk.ProcessEngineService]; }",
-    R.undocumentedPlatformApi).length === 0);
-  check("undocumented-platform-api: the shipped surface is the generated one, holding the registry's requests and the devkit guide's members",
+    R.undocumentedSdkMember).length === 0);
+  check("platform surface: the shipped surface is the generated one, holding the registry's requests and the devkit guide's members",
     () => surface.meta?.generator === "scripts/build-platform-surface.mjs"
       && ["crt.OpenSelectionWindowRequest", "crt.OpenLookupPageRequest", "crt.HandleViewModelInitRequest"].every((r) => surface.requests.has(r))
       && ["MessageChannelType", "ViewModelCollectionActionType"].every((m) => surface.sdkMembers.has(m)));
@@ -161,59 +124,10 @@ export function runRuntimePatternChecks(check) {
       return built.sdkMembers.includes("HiddenService") && built.meta.sources.some((s) => s.source === "refused" && s.name === "HiddenService" && s.reason === "internal")
         && fails({ members: { GuideService: "internal" }, classMethods: { FilterGroup: {} } })
         && fails({ members: { HiddenService: "" }, classMethods: { FilterGroup: {} } }); });
-  check("undocumented-platform-api: the documented surface is one list holding the platform's own requests and SDK members",
+  check("platform surface: the documented surface is one list holding the platform's own requests and SDK members",
     () => surface.requests.has("crt.HandleViewModelAttributeChangeRequest") && surface.requests.has("crt.SaveRecordRequest")
       && !surface.requests.has("crt.7XRequest") && surface.sdkMembers.has("FilterGroup") && !surface.classMethods.get("FilterGroup").has("serializeItem"));
 
-  // ---- field-change-saves-record ----
-  const change = (attr, call) => `{ request: "crt.HandleViewModelAttributeChangeRequest", handler: async (request, next) => {\n`
-    + `const result = await next?.handle(request);\nif (request.attributeName === "${attr}") {\nawait page.${call}(request);\n}\nreturn result;\n} }`;
-  const pageModule = (fillBody) => `define("UsrLinePageModule", ["@creatio-devkit/common"], function(sdk) {
-async function saveQuantity(request) {
-request.$context.Count = 1;
-return sdk.HandlerChainService.instance.process({ type: "crt.SaveRecordRequest", $context: request.$context, scopes: [...request.scopes] });
-}
-async function applyProductChange(request) { return saveQuantity(request); }
-function fillColumns($context, line) { ${fillBody} }
-async function applyOrderLineChange(request) { fillColumns(request.$context, await readLine(request)); }
-async function applyNoteChange(request) { request.$context.NoteLength = 3; }
-return { applyProductChange, applyOrderLineChange, applyNoteChange };
-});`;
-  const runOf = (fillBody, handlers) => lintRunQuality(
-    { main: { handlers: `[${handlers.join(", ")}]`, validators: "{}", converters: "{}", deps: '["UsrLinePageModule"]', args: "(page)" } },
-    undefined, new Set(), { UsrLinePageModule: pageModule(fillBody) }, new Set()).get("main").findings.filter((f) => f.rule === R.fieldChangeSavesRecord);
-  const handlers = [change("Product", "applyProductChange"), change("OrderLine", "applyOrderLineChange"), change("Note", "applyNoteChange")];
-  const plain = runOf("$context.Product = line.product;", handlers);
-  check("field-change-saves-record: a change handler that saves through the module, and a plain write that starts it from another handler, are both findings",
-    () => plain.length === 2 && /handler for `Product` sends `crt\.SaveRecordRequest` through `UsrLinePageModule\.saveQuantity`/.test(plain[0].text)
-      && /plain write `\$context\.Product = …` in `UsrLinePageModule\.fillColumns` starts the change handler of `Product`/.test(plain[1].text), () => plain);
-  const prevented = runOf("$context.setValue({ Product: line.product }, { preventAttributeChangeRequest: true });", handlers);
-  check("field-change-saves-record: a write with `preventAttributeChangeRequest` starts no handler, so only the saving handler stays a finding",
-    () => prevented.length === 1 && /handler for `Product`/.test(prevented[0].text), () => prevented);
-  const unfiltered = `{ request: "crt.HandleViewModelAttributeChangeRequest", handler: async (request, next) => {\n`
-    + `const result = await next?.handle(request);\nawait page.applyProductChange(request);\nreturn result;\n} }`;
-  const any = runOf("$context.Product = line.product;", [unfiltered, change("OrderLine", "applyOrderLineChange")]);
-  check("field-change-saves-record: a saving change handler that tests no attribute reacts to every write, so the plain write that starts it is a finding too",
-    () => any.length >= 2 && /handler sends `crt\.SaveRecordRequest`/.test(any[0].text)
-      && any.some((f) => /plain write `\$context\.Product = …` in `UsrLinePageModule\.fillColumns`/.test(f.text)), () => any);
-  // The same module with its saving function written as the exported value, or assigned to a returned local object.
-  const inlineModule = (exportsBlock) => `define("UsrLinePageModule", ["@creatio-devkit/common"], function(sdk) {
-async function saveQuantity(request) {
-return sdk.HandlerChainService.instance.process({ type: "crt.SaveRecordRequest", $context: request.$context, scopes: [...request.scopes] });
-}
-${exportsBlock}
-});`;
-  const inlineRun = (exportsBlock) => lintRunQuality(
-    { main: { handlers: `[${change("Product", "applyProductChange")}]`, validators: "{}", converters: "{}", deps: '["UsrLinePageModule"]', args: "(page)" } },
-    undefined, new Set(), { UsrLinePageModule: inlineModule(exportsBlock) }, new Set()).get("main").findings.filter((f) => f.rule === R.fieldChangeSavesRecord);
-  const method = inlineRun("return { applyProductChange(request) { return saveQuantity(request); } };");
-  const property = inlineRun("return { applyProductChange: function (request) { return saveQuantity(request); } };");
-  const assigned = inlineRun("const api = {};\napi.applyProductChange = async (request) => saveQuantity(request);\nreturn api;");
-  check("field-change-saves-record: a saving function exported in place — a method, a function-valued property, or a member assigned to the returned object — is followed to the save",
-    () => [method, property, assigned].every((f) => f.length === 1 && /through `UsrLinePageModule\.saveQuantity`/.test(f[0].text)),
-    () => ({ method, property, assigned }));
-  check("field-change-saves-record: change handlers that do not save stay silent",
-    () => runOf("$context.Product = line.product;", [change("Note", "applyNoteChange")]).length === 0);
-  check("runtime rules: each has its Code quality row",
-    () => [R.fixedWaitBeforeRead, R.fieldChangeSavesRecord, R.undocumentedPlatformApi].every((rule) => QUALITY_ROW_RULES.some((r) => r.rule === rule)));
+  check("runtime rules: each has its Code quality row, the SDK-member one too",
+    () => [R.fixedWaitBeforeRead, R.fieldChangeSavesRecord, R.undocumentedPlatformApi, R.undocumentedSdkMember].every((rule) => QUALITY_ROW_RULES.some((r) => r.rule === rule)));
 }

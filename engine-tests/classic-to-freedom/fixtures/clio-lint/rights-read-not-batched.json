@@ -1,0 +1,15 @@
+{
+  "findings": [
+    {
+      "file": "page.js",
+      "rule": "rights-read-not-batched",
+      "severity": "warning",
+      "section": "handlers",
+      "line": 11,
+      "column": 31,
+      "message": "Operation rights are read in 2 separate server calls (lines 11, 12). Read every code the page needs in one batched call (`getCanExecuteOperations`) and reuse the answer.",
+      "data": null
+    }
+  ],
+  "skipped": []
+}

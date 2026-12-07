@@ -1,0 +1,20 @@
+{
+  "findings": [
+    {
+      "file": "page.js",
+      "rule": "field-change-saves-record",
+      "severity": "warning",
+      "section": "handlers",
+      "line": 9,
+      "column": 16,
+      "message": "The `crt.HandleViewModelAttributeChangeRequest` handler for `Status` sends `crt.SaveRecordRequest` through `UsrDemoModule.persist`: a field change saves a record the user did not save. Save on the user's own action instead.",
+      "data": {
+        "attributes": [
+          "Status"
+        ],
+        "via": "UsrDemoModule.persist"
+      }
+    }
+  ],
+  "skipped": []
+}

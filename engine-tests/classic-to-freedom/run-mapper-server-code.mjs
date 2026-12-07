@@ -1,13 +1,12 @@
-// SERVER CODE and the Classic-API page rules. A run can create C# source-code schemas beside its pages; `--verify`
-// lints each one a build task named under `Schema created:` on the `Server code` rows of that task's page. The page
-// lint holds Freedom code to the platform API: no raw DataService URL, no Classic `Terrasoft` global, and no
-// comparison code that is a bare number behind a local constant or table. Each rule fires on the defect and stays
-// silent on the form it asks for, and the rows reach the verify table through the real payload path.
+// SERVER CODE. A run can create C# source-code schemas beside its pages; `--verify` lints each one a build task named
+// under `Schema created:` on the `Server code` rows of that task's page. Each rule fires on the defect and stays
+// silent on the form it asks for, and the rows reach the verify table through the real payload path. The page rules
+// that hold Freedom code to the platform API (no Classic API, no bare comparison code) are clio's page lint's.
 // Imported and run by `run-mapper-quality.mjs`, which hands it its `check` and the verify fixtures it already built.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { lintPageQuality, lintModuleQuality, QUALITY_RULES, QUALITY_ROW_RULES } from "../../skills/classic-to-freedom-migration/engine/quality.mjs";
+import { QUALITY_RULES, QUALITY_ROW_RULES } from "../../skills/classic-to-freedom-migration/engine/quality.mjs";
 import { CSHARP_RULES, CSHARP_ROW_RULES, csharpTokens, declaredTypes, lintServerSchema, lintServerSchemas, hasPrefix }
   from "../../skills/classic-to-freedom-migration/engine/csharp.mjs";
 import { createdSchemaNames } from "../../skills/classic-to-freedom-migration/engine/tasks.mjs";
@@ -17,8 +16,6 @@ import { runRuntimePatternChecks } from "./run-mapper-runtime-patterns.mjs";
 const R = QUALITY_RULES;
 const C = CSHARP_RULES;
 const handler = (body) => `[{ request: "usr.Load", handler: async (request, next) => {\n${body}\nreturn next?.handle(request);\n} }]`;
-const pageRules = (body) => lintPageQuality({ handlers: handler(body) }).findings.map((f) => f.rule);
-const moduleOf = (body) => `define("UsrOrderModule", ["@creatio-devkit/common"], function(sdk) {\n${body}\nreturn { run };\n});`;
 const rulesIn = (findings, rule) => findings.filter((f) => f.rule === rule);
 
 // A listener that compiles on .NET Framework only, an unprefixed generator next to it, and their correct forms.
@@ -69,51 +66,6 @@ const CONSTANTS = `namespace Terrasoft.Configuration
 
 export function runServerCodeChecks({ check, renderVerify, result, opts: pageOpts, built }) {
   const opts = { ...pageOpts, projectConventions: { ...pageOpts.projectConventions, requestPrefix: "ab" } };
-  // ---- page rules ----
-  check("quality: numeric-comparison-type fires on a comparison code read from a local table, also frozen or by a string key",
-    () => pageRules("const WIRE = { Equal: 3, Exists: 15 }; const f = { comparisonType: WIRE.Equal };").includes(R.numericComparisonType)
-      && pageRules("const WIRE = Object.freeze({ Equal: 3 }); const f = { comparisonType: WIRE[\"Equal\"] };").includes(R.numericComparisonType));
-  check("quality: numeric-comparison-type fires on a comparison code held in a local constant",
-    () => pageRules("const EQUAL = 3; const f = { comparisonType: EQUAL };").includes(R.numericComparisonType));
-  check("quality: numeric-comparison-type stays silent on `sdk.ComparisonType` and on a table that holds no number under the key read",
-    () => !pageRules("const f = { comparisonType: sdk.ComparisonType.Equal };").includes(R.numericComparisonType)
-      && !pageRules("const T = { Equal: sdk.ComparisonType.Equal }; const f = { comparisonType: T.Equal };").includes(R.numericComparisonType)
-      && !pageRules("const T = { Other: 3 }; const f = { comparisonType: T.Equal };").includes(R.numericComparisonType));
-  check("quality: numeric-comparison-type stays silent on a name bound twice, bound with `let`, or reassigned — scope is not tracked, so only a single `const` counts",
-    () => !pageRules("function a() { const CODE = 3; return CODE; }\nfunction b() { const CODE = sdk.ComparisonType.Equal; return { comparisonType: CODE }; }\nb();").includes(R.numericComparisonType)
-      && !pageRules("let CODE = 3; CODE = sdk.ComparisonType.Equal; const f = { comparisonType: CODE };").includes(R.numericComparisonType)
-      && !pageRules("const T = { Equal: 3 }; function g() { const T = sdk.ComparisonType; return { comparisonType: T.Equal }; }").includes(R.numericComparisonType));
-  check("quality: numeric-comparison-type stays silent when a parameter, a catch, a function name or a destructured name shadows the constant, or the table's member is written",
-    () => ["const EQUAL = 3; function f(EQUAL) { return { comparisonType: EQUAL }; }",
-      "const EQUAL = 3; try { x(); } catch (EQUAL) { y({ comparisonType: EQUAL }); }",
-      "const EQUAL = 3; function g() { const { EQUAL } = sdk.ComparisonType; return { comparisonType: EQUAL }; }",
-      "const WIRE = { Equal: 3 }; WIRE.Equal = sdk.ComparisonType.Equal; const f = { comparisonType: WIRE.Equal };"]
-      .every((src) => !pageRules(src).includes(R.numericComparisonType))
-      && pageRules("const WIRE = { Equal: 3 }; const f = { comparisonType: WIRE[\"Equal\"] };").includes(R.numericComparisonType));
-  const tableModule = lintModuleQuality("UsrOrderModule", moduleOf("const WIRE = { Equal: 3, LessOrEqual: 6 };\n"
-    + "function run(id) { return { comparisonType: WIRE.Equal, value: id }; }"));
-  check("quality: the table-held comparison code is found in a client module, named by its table and value",
-    () => rulesIn(tableModule.findings, R.numericComparisonType).length === 1
-      && /`comparisonType: WIRE\.Equal` is the bare number `3`/.test(rulesIn(tableModule.findings, R.numericComparisonType)[0].text),
-    () => tableModule.findings);
-
-  const rawPost = lintModuleQuality("UsrOrderModule", moduleOf("const PATH = \"/DataService/json/SyncReply/SelectQuery\";\n"
-    + "async function run(query) {\nconst base = globalThis.Terrasoft?.workspaceBaseUrl;\n"
-    + "return new sdk.HttpClientService().post(base + PATH, query);\n}"));
-  const classic = rulesIn(rawPost.findings, R.classicApiInFreedomCode);
-  check("quality: classic-api-in-freedom-code fires on a raw DataService URL and on the Classic global it is posted through, each at its line",
-    () => classic.length === 2 && classic.map((f) => f.line).join() === "2,4" && /DataService/.test(classic[0].text) && /globalThis\.Terrasoft/.test(classic[1].text),
-    () => rawPost.findings);
-  check("quality: classic-api-in-freedom-code fires on a bare `Terrasoft.*` member and on a DataService path in a template literal",
-    () => pageRules("const user = Terrasoft.SysValue.CURRENT_USER;").includes(R.classicApiInFreedomCode)
-      && pageRules("const url = `${base}/0/DataService/json/SyncReply/InsertQuery`;").includes(R.classicApiInFreedomCode));
-  const sdkForm = lintModuleQuality("UsrOrderModule", moduleOf("async function run(id) {\n"
-    + "const model = await sdk.Model.create(\"UsrOrder\");\n"
-    + "return model.load({ parameters: [{ type: sdk.ModelParameterType.Filter, value: { comparisonType: sdk.ComparisonType.Equal, value: id } }] });\n}"));
-  check("quality: the SDK form of the same query raises neither page rule",
-    () => !sdkForm.findings.some((f) => f.rule === R.classicApiInFreedomCode || f.rule === R.numericComparisonType)
-      && !pageRules("const service = \"/rest/UsrOrderService/Recalculate\"; const name = \"DataServiceHelper\";").includes(R.classicApiInFreedomCode),
-    () => sdkForm.findings);
   check("quality: classic-api-in-freedom-code has its Code quality row",
     () => QUALITY_ROW_RULES.some((r) => r.rule === R.classicApiInFreedomCode));
 

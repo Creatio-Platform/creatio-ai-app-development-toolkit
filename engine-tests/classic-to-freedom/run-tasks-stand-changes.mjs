@@ -13,6 +13,7 @@ import { renderFinalReport } from "../../skills/classic-to-freedom-migration/eng
 import { parseStandChange, readStandChanges, addOnTarget, STAND_CHANGE_MARKER } from "../../skills/classic-to-freedom-migration/engine/stand-changes.mjs";
 import { notesMarkers } from "../../skills/classic-to-freedom-migration/engine/tasks.mjs";
 import { conventionsTaskLines } from "../../skills/classic-to-freedom-migration/engine/conventions.mjs";
+import { setClioLintRunner } from "../../skills/classic-to-freedom-migration/engine/clio-lint.mjs";
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 const SKILL = path.join(DIR, "..", "..", "skills", "classic-to-freedom-migration");
@@ -355,12 +356,16 @@ export function runStandChangesChecks({ check, tmp, RUN }) {
   const verifyRows = [
     { n: 1, pageKey: "main", deliverable: "[process step] `UsrOrderProcess` / `ReportPage` — re-point the Pre-configured page element to the Freedom page", outcome: "unverified", kind: "machine", status: "⚠ verify" },
     { n: 2, pageKey: "main", deliverable: "[process step] `UsrDoneProcess` / `ReportPage` — re-point the Pre-configured page element to the Freedom page", outcome: "ok", kind: "machine", status: "✅ Done" }];
-  const builtPages = { pages: { main: { schemaName: "UsrDeliveryReportFormPage", viewConfig: [
-    { operation: "merge", name: "AccountReport", values: { readonly: "$IsLocked" } },
-    { name: "OrderReport", readonly: "$CanEdit | crt.InvertBooleanValue" },
-    { name: "RequestReport", readonly: true }] } } };
+  // The read-only bindings are clio's page-lint findings on the page's body: two bindings, and none for a fixed
+  // `readonly: true`, which a Designer edit cannot overwrite.
+  const readonlyFinding = (element, binding, line) => ({ file: "page.js", rule: "designer-readonly-binding", severity: "warning",
+    section: "viewConfigDiff", line, column: 1, message: `\`${element}\` is read-only through a binding.`, data: { element, binding } });
+  const builtPages = { pages: { main: { schemaName: "UsrDeliveryReportFormPage", body: "report-page-body" } } };
+  const previousRunner = setClioLintRunner(() => ({ status: "ok", report: { skipped: [], findings: [
+    readonlyFinding("AccountReport", "$IsLocked", 4), readonlyFinding("OrderReport", "$CanEdit | crt.InvertBooleanValue", 7)] } }));
   const golden = renderFinalReport({ result: { ...RUN, processPage: processInfo }, verifyRes: { rows: verifyRows },
     set: { planVersion: RUN.planVersion, tasks: [task("t-section", "section", SECTION_LINES), ...RERUN_TASKS.slice(1, 5)] }, dir, built: builtPages, repair: null });
+  setClioLintRunner(previousRunner);
   const goldenStand = sectionOf(golden.markdown);
   check("stand changes (AC-5, golden): the section record re-point and its two bindings are listed with their package, beside the four constants-module writes",
     () => rowsOfKind(goldenStand, "Section registration").length === 1
@@ -375,7 +380,7 @@ export function runStandChangesChecks({ check, tmp, RUN }) {
     () => /UsrBinding \(new\) — 2 rows — ⚠ package not recorded \|/.test(sectionOf(noPackage.markdown)),
     () => sectionOf(noPackage.markdown));
   const designer = sectionAt(golden.markdown, "Manual checks after a Designer edit");
-  check("stand changes (AC-7, golden): every Designer-fragile read-only binding of a built page is listed in the manual checks, and a fixed `readonly: true` is not",
+  check("stand changes (AC-7, golden): every Designer-fragile read-only binding clio finds on a built page is listed in the manual checks, and a fixed `readonly: true` is not",
     () => /^## Manual checks after a Designer edit \(2\)$/m.test(designer)
       && /`UsrDeliveryReportFormPage`: `AccountReport` read-only while `\$IsLocked`; `OrderReport` read-only while `\$CanEdit \| crt\.InvertBooleanValue`/.test(designer)
       && !/RequestReport/.test(designer),

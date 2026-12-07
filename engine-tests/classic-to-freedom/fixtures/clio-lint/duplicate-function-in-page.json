@@ -1,0 +1,15 @@
+{
+  "findings": [
+    {
+      "file": "page.js",
+      "rule": "duplicate-function-in-page",
+      "severity": "warning",
+      "section": "handlers",
+      "line": 18,
+      "column": 9,
+      "message": "`sumOf` repeats the body of `sumOf` (line 10); the page declares this function 2 times. Declare it once. Move shared helpers to a client module declared in SCHEMA_DEPS (MCP guide: shared-client-logic).",
+      "data": null
+    }
+  ],
+  "skipped": []
+}
