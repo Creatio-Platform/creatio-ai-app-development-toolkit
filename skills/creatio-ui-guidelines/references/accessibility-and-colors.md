@@ -97,7 +97,7 @@ Native components bring their own roles, names, and keyboard behaviour. A confor
 - **Non-text elements need 3:1 against what is next to them (SC 1.4.11):** input and control boundaries, focus indicators, icons that carry meaning, checkbox and switch states, chart marks and lines, and progress-bar segments. Native components on the default theme are built for this; check every custom colour, every Area background placed behind inputs, and every custom icon.
 - **Placeholder text is content.** Where it sits on a non-default background or has been restyled, it must still meet the text minimum above — and it is never the only label of a field.
 - **Disabled and read-only content stays legible.** Disabled controls are exempt from the contrast minimums, but a user needs to read a disabled or read-only value to understand why it cannot change; do not grey custom-styled disabled content further than the platform does.
-- **A coloured status chip must pass as text.** The platform derives both parts of the chip from the one colour you set (clio `get-guidance name=lookup-colors`); validate the rendered text against the rendered background, and keep the status in words (see *Freedom UI color guidance*).
+- **A coloured status chip must pass as text.** The platform derives both parts of the chip from the one colour you set (clio `get-guidance name=lookup-colors`); validate the rendered text against the rendered background, and keep the status in words (see *Freedom UI color guidance*). A chip that fails is an accessibility finding: report it with the colours that fail and leave the change to the user, who decides whether to recolour the lookup.
 
 ## Freedom UI color guidance
 
