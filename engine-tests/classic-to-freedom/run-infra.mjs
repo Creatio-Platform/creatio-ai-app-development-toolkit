@@ -708,33 +708,28 @@ check("cba workflow: the verdict is computed AFTER the repair round — hoisting
       && /including a copy that differs only in its values/.test(contract));
   check("page-code-architecture.md: a shared export is called, never written again, and a block repeated in one module is one helper — the threshold stated",
     () => /A shared export is called, never written again/.test(contract) && contract.includes("`shared-export-reimplemented`")
-      && contract.includes("`repeated-block-in-module`") && /from nine distinct steps/.test(contract));
+      && contract.includes("`repeated-block-in-module`") && /from nine\s+distinct steps/.test(contract));
   check("page-code-architecture.md: a constant is one value under any name, and a repeat finding is fixed by sharing, never by rewording",
     () => /under\s+the same name or another one/.test(contract) && /A repeat finding is fixed by sharing, never by rewording/.test(contract)
-      && /the judge rejects a record that relies on it/.test(contract)
+      && /the\s+judge rejects a record that relies on it/.test(contract)
       && /`Module created: <ModuleSchemaName>`/.test(contract) && /never of one an earlier run created/.test(contract));
   const judgeBrief = read("judge-brief.md");
   check("judge-brief.md: a repeat across modules cleared by rewriting the copy is not fixed — the record is not convincing",
     () => /is fixed\s+only by sharing/.test(judgeBrief) && /check that it now calls the shared function or imports the shared value/.test(judgeBrief.replace(/\s+/g, " "))
       && /it is `convincing: false`/.test(judgeBrief));
   const headings = contract.split("\n").filter((l) => l.startsWith("#"));
-  check("page-code-architecture.md keeps the measured rules: several handlers per request run as a chain so each calls `next` and returns its result, no helper in the page factory body (a Designer save deletes it), the module is part of the page artifact, and a sibling page is never a copy",
-    () => /every handler takes `next`, calls `next\?\.handle\(request\)` and returns its\s+result/.test(contract) && /Never in the page factory body/.test(contract)
-      && /Designer save deletes it/.test(contract) && /part of the page artifact/.test(contract)
+  check("page-code-architecture.md keeps the migration rules: every handler calls `next` and returns its result unless a decision ends the chain, the module is part of the page artifact, and a sibling page is never a copy",
+    () => /every handler takes\s+`next`, calls `next\?\.handle\(request\)` and returns its result/.test(contract)
+      && /ends the chain only when the plan says so/.test(contract) && /part of the page artifact/.test(contract)
       && /sibling-page/.test(contract) && /Copying the earlier page/.test(contract),
     () => headings);
-  check("page-code-architecture.md requires what the runtime defects of built modules broke: a write's outcome is checked and a failure reaches the user, a bulk action counts its failures, a total is one aggregate query",
-    () => /## 6\. A write reports its outcome, and the user sees a failure/.test(contract) && /A bulk action counts its failures/.test(contract)
-      && /A total comes from the server/.test(contract) && /ESQ aggregation/.test(contract),
-    () => headings);
-  // manifest-conditional-inputs.md → siblingOf points here BY HEADING, and references are looked up by `grep -n '^#'`.
-  check("page-code-architecture.md has the heading the siblingOf section points to, and shows an incorrect as well as a correct example",
+  check("page-code-architecture.md has the heading the siblingOf section points to",
     () => headings.includes("## A page that matches an earlier one")
-      && read("manifest-conditional-inputs.md").includes("`./references/page-code-architecture.md` → *A page that matches an earlier one*")
-      && /\/\/ Incorrect/.test(contract) && /\/\/ Correct/.test(contract),
+      && read("manifest-conditional-inputs.md").includes("`./references/page-code-architecture.md` → *A page that matches an earlier one*"),
     () => headings);
-  check("page-code-architecture.md links the clio guides that own the mechanics instead of restating them",
-    () => ["page-schema/handlers", "page-schema/shared-client-logic", "related-data/*"].every((g) => contract.includes(g)));
+  check("page-code-architecture.md points at clio's `page-schema-code-architecture` guide for the generic rules instead of restating them, and keeps no example of its own",
+    () => contract.includes("`page-schema-code-architecture`") && ["page-schema-handlers", "shared-client-logic"].every((g) => contract.includes(g))
+      && !/\/\/ (Incorrect|Correct)/.test(contract) && !/ESQ aggregation/.test(contract) && !/A bulk action counts its failures/.test(contract));
 }
 
   const docPath = "skills/classic-to-freedom-migration/references/classic-to-freedom-mapping.md";
@@ -746,7 +741,7 @@ check("cba workflow: the verdict is computed AFTER the repair round — hoisting
   const allDocTypes = [...new Set((doc.match(/crt\.[A-Za-z][A-Za-z0-9]*/g) || []))];
   // A `crt.*Request` / `crt.*Service` / `crt.*Handler` is NOT a component: requests live in the CDN's separate
   // RequestRegistry (published for `latest` only, and it does not carry all of them — `crt.HandlerChainService` is
-  // an Angular service, `crt.EntityStageProgressBarLoadDataRequest` a component-specific request), and a `*Handler`
+  // an Angular service), and a `*Handler`
   // is platform-registered against a request rather than placed on a page (`crt.ValidateDuplicatesOnSaveHandler`
   // on `crt.SaveDataRequest`). The component index cannot judge any of the three, so they are excluded here and
   // remain UNCHECKED — stated rather than silently folded in. The exclusion is kept honest below: a suffix-excluded

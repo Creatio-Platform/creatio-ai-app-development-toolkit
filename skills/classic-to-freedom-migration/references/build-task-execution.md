@@ -57,8 +57,8 @@ its `## Deliverables` table is where you say what happened to each one. Nothing 
    `Module.function` from a module the page lists in its `define()` deps, or from a module one of those modules
    imports (write the module's schema name, even where the code calls it through a factory parameter, as in
    `contractPage.refreshCanEditFields(…)`); several symbols go in as code spans. A port that is page
-   configuration names it the same way: the validator or converter (`usr.NonNegativeValidator`) — the page must
-   declare it in `validators` / `converters` and bind it on the attribute of the Classic field (the column
+   configuration names it the same way: the validator or converter (`usr.NonNegativeValidator`), declared as
+   `page-schema-validators` / `page-schema-converters` say and bound on the attribute of the Classic field (the column
    `addColumnValidator` guarded, the attribute a dependency recomputed) — or, for a dashboard rebuilt as
    widgets, the widget elements or the panel that holds them, each widget reading an entity the Classic method
    queried. `--verify` closes the row only when the built page reaches the symbol: the request is sent by a handler
@@ -170,8 +170,6 @@ you.
   (`page:<…>`) includes the page's own logic module, `<PageSchema>Module`
   (`./references/page-code-architecture.md`, which the module follows as the page does): the page's
   tasks write both, one at a time.
-- **Re-check for an existing Freedom artifact before every create** — an app, a section, a page, a
-  rule — a second run over the same folder must not duplicate one that is already there.
 
 **Build preflight (Contract rule 7), scoped to YOUR task.** Before you create or edit the artifact
 your task names: (a) the plan's `⚠ Confirm` list is your worklist — every item is RESOLVED by
@@ -226,8 +224,8 @@ each page you build. It catches layout defects the migration engine does not mod
 ExpansionPanels, lone-field islands, spacing/color/border-radius mismatches, accessibility. Do not
 wait for the user to ask for a UI review.
 
-1. Use the safest Clio operation: `create-app`, `create-app-section` and `create-page` only when
-   that artifact does not exist yet; `get-page` before `update-page`; `validate-page` before saving; the business-rule creators for supported rules;
+1. Use the safest Clio operation: `create-app`, `create-app-section`, `create-page` and a rule creator only after
+   re-checking that the artifact does not exist yet (a second run over the same folder must not duplicate it); `get-page` before `update-page`; `validate-page` before saving; the business-rule creators for supported rules;
    `update-client-unit-schema` only for non-page schemas or when raw updates are explicitly needed.
    - **A `success` from `validate-page`/`update-page` is NOT proof the page works** — clio reports
      `success` for bodies that fail at runtime. So make ONE browser check per task, after your last
