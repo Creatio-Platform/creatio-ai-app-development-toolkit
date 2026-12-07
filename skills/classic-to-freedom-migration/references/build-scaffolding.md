@@ -64,6 +64,14 @@ call `create-app-section` without `package-name`, and do not switch the app's cu
 installed clio whose `create-app-section` has no `package-name` argument (check `get-tool-contract`)
 is the same blocker.
 
+Why a hand registration is never a fallback: the section template ships the whole registration, and a
+hand-made one has to rebuild it binding by binding in the target package — `SysModule`, the
+section's own `SysModuleEntity` (reusing the Classic one keeps "New" opening the Classic page),
+`SysModuleInWorkplace`, and `EntityEditPagesUITypes` when the Freedom page must be the object's
+default page. Even then the section icon (`SysModule.Image32`) is not carried: clio's DB-first data
+binding cannot transfer it. A section someone registered by hand that lacks any of these is
+incomplete, not a model to follow.
+
 ## `existing-section` scaffolds no app and no section
 
 The section is already in the menu, so this task makes no `create-app`, `create-app-section` or

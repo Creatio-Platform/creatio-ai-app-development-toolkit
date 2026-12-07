@@ -2871,10 +2871,16 @@ check("placement gate: mode 'existing-app' + primary package ≠ targetPackage, 
   () => plWrongPrimary.stderr);
 // (c2) the CURRENT package decides, not the primary one. The target is the app's editable current
 // package but not its primary: Creatio puts the section there, so `existing-app` is approvable — and the plan puts
-// no `new-app` alternative to the user.
+// no `new-app` alternative to the user. The alternative is offered only inside the placement banner of the
+// rendered plan (stdout), so the check reads the plan itself — and the plan must actually be rendered, or the
+// absence would prove nothing.
+const NEW_APP_ALTERNATIVE = /switch placement\.sectionHost\.mode to 'new-app'/;
 const plCurrentTarget = planWithPlacement({ ...FULL_PLACEMENT, primaryPackage: { resolved: true, name: "UsrSUAppPrimary", editable: true } });
 check("placement gate: target = the app's editable CURRENT package (primary is another package) → 'existing-app' clears the gate, no new-app alternative",
-  plCurrentTarget.status === 0 && !/PLAN INCOMPLETE/.test(plCurrentTarget.stderr || "") && !/new-app/.test(plCurrentTarget.stderr || ""),
+  plCurrentTarget.status === 0 && !/PLAN INCOMPLETE/.test(plCurrentTarget.stderr || "")
+  && /## SupportUnit — Classic → Freedom UI/.test(plCurrentTarget.stdout || "")
+  && !/PLAN INCOMPLETE — placement not settled/.test(plCurrentTarget.stdout || "")
+  && !NEW_APP_ALTERNATIVE.test(plCurrentTarget.stdout || ""),
   () => plCurrentTarget.stderr);
 // (c3) an app with NO primary package (the `Packages` app) whose editable current package is the target.
 const plNoPrimaryCurrentTarget = planWithPlacement({ ...FULL_PLACEMENT, primaryPackage: { resolved: true, name: null, editable: false } });
@@ -2884,8 +2890,9 @@ check("placement gate: NO primary package but the target is the app's editable c
 // (c4) a FOREIGN editable current package wins over a primary package that is the target: Creatio puts the section
 // into the current package, so `existing-app` is refused and the message names that package.
 const plForeignCurrent = planWithPlacement({ ...FULL_PLACEMENT, currentPackage: { resolved: true, name: "UsrOtherPkg", editable: true } });
-check("placement gate: a foreign editable current package (primary = target) → 'existing-app' INCOMPLETE, naming the current package",
-  plForeignCurrent.status === 2 && /the app's current package 'UsrOtherPkg', not the target package 'UsrSU'/.test(plForeignCurrent.stderr || ""),
+check("placement gate: a foreign editable current package (primary = target) → 'existing-app' INCOMPLETE, naming the current package and offering new-app in the rendered plan",
+  plForeignCurrent.status === 2 && /the app's current package 'UsrOtherPkg', not the target package 'UsrSU'/.test(plForeignCurrent.stderr || "")
+  && NEW_APP_ALTERNATIVE.test(plForeignCurrent.stdout || ""),
   () => plForeignCurrent.stderr);
 // (c5) a `Current` link on a LOCKED package is ignored by Creatio: the editable primary package (= target) is used.
 const plLockedCurrent = planWithPlacement({ ...FULL_PLACEMENT, currentPackage: { resolved: true, name: "CrtVendorPkg", editable: false } });
