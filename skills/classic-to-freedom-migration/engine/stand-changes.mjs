@@ -69,9 +69,7 @@ export function parseStandChange(value) {
 // `(new|existing, <package>)` right after its name (a section row's name is its table and its code or id).
 const OWNED_KINDS = new Set(["schema", "section", "binding"]);
 // The mark and the package are read only from the first parenthesised group of the line, which follows the name, so a
-// `(new …)` in the description of the change cannot mark the thing new. A group that leaves the mark out and holds one
-// package name (`(UsrPkg)`) still names the package. `{ mark: "new" | "existing" | null, pkg }`.
-const PACKAGE_WORD = /^[A-Za-z_][\w.]*$/;
+// `(new …)` in the description of the change cannot mark the thing new. `{ mark: "new" | "existing" | null, pkg }`.
 function targetMark(c) {
   const open = c.what.indexOf("(");
   const before = open < 0 ? "" : c.what.slice(0, open);
@@ -80,8 +78,19 @@ function targetMark(c) {
   const [first, ...rest] = c.what.slice(open + 1, close < 0 ? undefined : close).split(",");
   const word = first.trim().toLowerCase();
   const mark = ["new", "existing"].includes(word) ? word : null;
-  if (!mark && !rest.length) return { mark, pkg: PACKAGE_WORD.test(first.trim()) ? first.trim() : null };
   return { mark, pkg: rest.join(",").trim() || null };
+}
+// The package a line names for matching it against what the run created: the marked group's package, or, for a line
+// that leaves the mark out, a group holding one package name (`(UsrPkg)`). Only provenance reads the second form: an
+// unmarked line is approved and reported by `targetMark` alone.
+const PACKAGE_WORD = /^[A-Za-z_][\w.]*$/;
+function provenancePackage(c) {
+  const { mark, pkg } = targetMark(c);
+  if (pkg || mark) return pkg;
+  const open = c.what.indexOf("(");
+  const close = c.what.indexOf(")", open);
+  const group = close < 0 ? "" : c.what.slice(open + 1, close).trim();
+  return PACKAGE_WORD.test(group) && !c.what.slice(0, open).includes(" — ") ? group : null;
 }
 // A line marked as writing something that already existed: every owned-kind line not marked `(new, …)`, so a line that
 // leaves the mark out is held to a decision like an `existing` one rather than passing unclassified.
@@ -165,7 +174,7 @@ export function writeAddressesOf(c) {
 // The identity an owned-kind line writes to — kind, name and package, compared without case — or null when it records no
 // package.
 function targetKey(c) {
-  const { pkg } = targetMark(c);
+  const pkg = provenancePackage(c);
   const name = targetName(c);
   return pkg && name ? `${c.kind}:${name}@${cleanPackage(pkg)}`.toLowerCase() : null;
 }

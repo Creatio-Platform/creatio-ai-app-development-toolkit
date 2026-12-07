@@ -66,6 +66,29 @@ export function runStandChangesOwnChecks({ check, tmp, RUN }) {
         .test(rowOf(unmarked.markdown, `(${PKG})`)),
     () => sectionOf(unmarked.markdown));
 
+  const unmatchedUnmarked = report([task("t-actions", [
+    line(5, "schema: UsrSharedConstants (UsrBase) — added OrderStatus.Signed — D24"),
+    line(6, "schema: UsrSharedConstants (draft) — added OrderStatus.Signed — D24")])]);
+  check("own schemas (AC-2): an unmarked line that matches no `(new)` line is held as before — its package is not recorded, whatever its group says",
+    () => unmatchedUnmarked.reasons.includes(blockingReason(2))
+      && rowOf(unmatchedUnmarked.markdown, "(UsrBase)").endsWith("| **D24** — Build the order pages in the new app<br>⛔ the package is not recorded |")
+      && rowOf(unmatchedUnmarked.markdown, "(draft)").endsWith("| **D24** — Build the order pages in the new app<br>⛔ the package is not recorded |"),
+    () => sectionOf(unmatchedUnmarked.markdown));
+  const otherCasing = report([task("t-fields", [MODULE_NEW]),
+    task("t-actions", [line(5, "schema: usrorders_formpagemodule (existing, USRORDERSAPP) — added refreshStages — no decision")])]);
+  check("own schemas (AC-1): the name and the package match whatever their casing",
+    () => !blocking(otherCasing).length,
+    () => sectionOf(otherCasing.markdown));
+  const sectionAndBinding = report([
+    task("t-scaffold", [line(2, `section: SysModule OrdersSection (new, ${PKG}) — none → UsrOrders_ListPage — D24`),
+      line(3, `binding: UsrOrdersStatuses (new, ${PKG}) — 3 rows — D24`)]),
+    task("t-fields", [line(4, `section: SysModule OrdersSection (existing, ${PKG}) — UsrOrders_ListPage → UsrOrders_FormPage — no decision`),
+      line(5, `binding: UsrOrdersStatuses (existing, ${PKG}) — added 1 row — no decision`)])]);
+  check("own schemas (AC-1): a section row and a data binding the run created are its own when a later line writes them",
+    () => !blocking(sectionAndBinding).length
+      && /2 writes to a schema, section record or binding this run created/.test(sectionOf(sectionAndBinding.markdown)),
+    () => sectionOf(sectionAndBinding.markdown));
+
   // AC-2 / AC-6: no match keeps the ⛔ rule.
   const customer = report([task("t-fields", [MODULE_NEW]), task("t-actions", [MODULE_WRITE, CUSTOMER_WRITE])]);
   check("own schemas (AC-2, AC-6): a write to a schema that existed before the run is still a customer write — ⛔, and only it is counted",
