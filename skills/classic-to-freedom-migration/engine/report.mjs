@@ -1158,21 +1158,20 @@ const NO_EQUIVALENT = { test: (s) => NO_FREEDOM_EQUIVALENT.test(s) || FREEDOM_HA
 const ROW_REF = /\brow\s(\d+)\b/i;
 // Every row number an entry names: `row 8`, `rows 20-21` (or an en dash), `rows 3, 5 and 7`. A range wider than any
 // task's table is read as its two ends.
-const ROW_REFS = /\brows?\s+(\d+(?:\s*[-–]\s*\d+|\s*,\s*\d+|,?\s+and\s+\d+)*)\b/gi;
-const ROW_LIST_SEPARATOR = /\s*,\s*|,?\s+and\s+/;
-const ROW_RANGE = /^(\d+)\s*[-–]\s*(\d+)$/;
+const ROW_REFS = /\brows?\s+(\d[\d\s,–-]*(?:and\s+\d+)?)/gi;
+const ROW_NUMBER = /(\d+) ?[-–] ?(\d+)|\d+/g;
 const MAX_ROW_RANGE = 500;
-function rangeNumbers(part) {
-  const m = ROW_RANGE.exec(part);
-  if (!m) return [Number(part)];
-  const from = Number(m[1]), to = Number(m[2]);
+function rangeNumbers(from, to) {
   if (to < from || to - from > MAX_ROW_RANGE) return [from, to];
   return Array.from({ length: to - from + 1 }, (_, i) => from + i);
 }
 function rowNumbers(s) {
   const out = new Set();
-  for (const m of s.matchAll(ROW_REFS)) {
-    for (const part of m[1].split(ROW_LIST_SEPARATOR)) rangeNumbers(part.trim()).forEach((n) => out.add(n));
+  for (const ref of s.matchAll(ROW_REFS)) {
+    for (const m of ref[1].matchAll(ROW_NUMBER)) {
+      const found = m[2] ? rangeNumbers(Number(m[1]), Number(m[2])) : [Number(m[0])];
+      found.forEach((n) => out.add(n));
+    }
   }
   return [...out];
 }
@@ -1320,7 +1319,19 @@ function decidedRowsOf(task, text) {
   const clausesNameRows = text.split(SENTENCE_END).filter((c) => DROP_WORDS.test(c)).every(namesRow);
   return { cleared: named.length > 0 && !open.length && clausesNameRows, open: open.length < named.length ? open : [] };
 }
-const openRowsNote = (open) => (open.length ? ` (open: ${open.length > 1 ? "rows" : "row"} ${open.join(", ")})` : "");
+function openRowsNote(open) {
+  if (!open.length) return "";
+  const noun = open.length > 1 ? "rows" : "row";
+  return ` (open: ${noun} ${open.join(", ")})`;
+}
+// Whether the entry's drop words block: they drop something about the plan, and not only rows a person closed.
+const NO_DROP = Object.freeze({ blocks: false, open: [] });
+function dropWordsVerdict(task, text) {
+  const aboutPlan = DROP_WORDS.test(text) && !NEGATED_DROP.test(text) && namesPlanFeature(text) && !dropsOnlyMetadata(text);
+  if (!aboutPlan) return NO_DROP;
+  const decided = decidedRowsOf(task, text);
+  return { blocks: !decided.cleared, open: decided.open };
+}
 function noteDrops(task, decisions, omissions, index) {
   const drops = [], checkedElsewhere = [];
   let ownChecked = null;
@@ -1330,10 +1341,9 @@ function noteDrops(task, decisions, omissions, index) {
     const rowRef = NO_EQUIVALENT.test(text) ? ROW_REF.exec(text) : null;
     ownChecked ??= rowRef && notesMarkers(task.notes, CHECKED_MARKER);
     const check = rowRef && checkOf(task, Number(rowRef[1]), ownChecked, index);
-    const dropWords = DROP_WORDS.test(text) && !NEGATED_DROP.test(text) && namesPlanFeature(text) && !dropsOnlyMetadata(text);
-    const decided = dropWords ? decidedRowsOf(task, text) : { cleared: false, open: [] };
-    const dropped = (dropWords && !decided.cleared) || (NO_EQUIVALENT.test(text) && !check);
-    if (dropped && !decisionRefs(entry, decisions).resolved.some((d) => approvesOmission(entry, omissions.get(d.ref)))) drops.push({ entry, open: decided.open });
+    const words = dropWordsVerdict(task, text);
+    const dropped = words.blocks || (NO_EQUIVALENT.test(text) && !check);
+    if (dropped && !decisionRefs(entry, decisions).resolved.some((d) => approvesOmission(entry, omissions.get(d.ref)))) drops.push({ entry, open: words.open });
     else if (!dropped && check && check.task !== task) checkedElsewhere.push({ task, n: Number(rowRef[1]), by: check });
   }
   return { drops, checkedElsewhere };
