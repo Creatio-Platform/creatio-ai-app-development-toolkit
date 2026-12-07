@@ -2904,6 +2904,12 @@ const plLockedCurrentTarget = planWithPlacement({ ...FULL_PLACEMENT, currentPack
 check("placement gate: target = current package but NOT editable, no primary → 'existing-app' INCOMPLETE",
   plLockedCurrentTarget.status === 2 && /has NO editable current package and NO editable primary package/.test(plLockedCurrentTarget.stderr || ""),
   () => plLockedCurrentTarget.stderr);
+// (c6b) the mirror of c6: no current package, and the target IS the primary package but locked. A locked primary
+// is not a package Creatio will use, so the name match alone must not clear the gate.
+const plLockedPrimaryTarget = planWithPlacement({ ...FULL_PLACEMENT, currentPackage: NO_CURRENT, primaryPackage: { resolved: true, name: "UsrSU", editable: false } });
+check("placement gate: target = primary package but NOT editable, no current package → 'existing-app' INCOMPLETE",
+  plLockedPrimaryTarget.status === 2 && /has NO editable current package and NO editable primary package/.test(plLockedPrimaryTarget.stderr || ""),
+  () => plLockedPrimaryTarget.stderr);
 // (c7) older manifests: a placement without the current-package fact is unresolved, never read as "no current".
 const { currentPackage: _noCurrent, ...placementNoCurrent } = FULL_PLACEMENT;
 const plNoCurrentFact = planWithPlacement(placementNoCurrent);
