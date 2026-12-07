@@ -205,11 +205,17 @@ export function runSilentDropsChecks({ check, runMigration, CLEAN_SEED, FULL_SIG
   const dropsOver = (...tasks) => builderDropReasons(tasks, decisions, omissions);
   check("silent drops (checked in another task): a no-equivalent claim whose plan item a later task's `Checked` line covers, under that task's own row number, is no drop",
     () => dropsOver(claimTask, checkTask()).length === 0, () => dropsOver(claimTask, checkTask()));
+  // A row filed under its own page (a whole-run task) is keyed by that page, not the task's.
+  const rowFiled = checkTask({ pageKey: "run", rows: [{ label: "Plan item 3" }, { label: "Post-save handler onSaved", pageKey: "main" }] });
+  check("silent drops (checked in another task): a `Checked` line on a row filed under the claim's page clears it, whatever page its task carries",
+    () => dropsOver(claimTask, rowFiled).length === 0, () => dropsOver(claimTask, rowFiled));
   for (const [what, tasks] of [
     ["the claim with no `Checked` line anywhere in the run", [claimTask]],
     ["a later task with no `Checked` line for the claim's plan item", [claimTask, checkTask({ notes: "- Built the handler rows.\n" })]],
     ["a `Checked` line on another plan item of the later task", [claimTask, checkTask({ notes: "- Checked (row 1): `get-component-info crt.Button` — a caption only.\n" })]],
     ["a `Checked` line on a row with the same label on another page", [claimTask, checkTask({ pageKey: "other" })]],
+    ["a `Checked` line whose row is filed under another page in a task of the same page",
+      [claimTask, checkTask({ rows: [{ label: "Plan item 3" }, { label: "Post-save handler onSaved", pageKey: "other" }] })]],
     ["a `Checked (row N)` naming a row its own task does not have", [claimTask, checkTask({ notes: "- Checked (row 11): `get-guidance` page-handlers — no post-save request.\n" })]],
   ]) {
     const found = dropsOver(...tasks);
