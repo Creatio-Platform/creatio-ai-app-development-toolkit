@@ -215,6 +215,9 @@ export function runSilentDropsChecks({ check, runMigration, CLEAN_SEED, FULL_SIG
     { what: "a `Checked` line on another plan item of the later task", tasks: [claimTask, checkTask({ notes: "- Checked (row 1): `get-component-info crt.Button` — a caption only.\n" })] },
     { what: "a `Checked` line on a row with the same label on another page", tasks: [claimTask, checkTask({ pageKey: "other" })] },
     { what: "a `Checked` line whose row is filed under another page in a task of the same page", tasks: [claimTask, checkTask({ rows: [{ label: "Plan item 3" }, { label: "Post-save handler onSaved", pageKey: "other" }] })] },
+    { what: "the claiming task's own `Checked` line on another row number of the same plan item", tasks: [{ ...claimTask,
+      rows: claimRows.map((row, i) => (i === 2 ? { label: "Post-save handler onSaved" } : row)),
+      notes: claimTask.notes + "- Checked (row 3): `get-guidance` page-handlers — no post-save request.\n" }] },
     { what: "a `Checked (row N)` naming a row its own task does not have", tasks: [claimTask, checkTask({ notes: "- Checked (row 11): `get-guidance` page-handlers — no post-save request.\n" })] },
   ]) {
     const found = dropsOver(...tasks);
