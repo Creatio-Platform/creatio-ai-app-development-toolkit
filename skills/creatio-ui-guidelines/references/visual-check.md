@@ -56,7 +56,7 @@ Minimum check — <page>, reference <schema name>, window.innerWidth <1440–160
        list fill <all fill | names and empty px from __vcListFill>; panel toolbar buttons <width px each>;
        spacing <on the scale, islands on the recipe | containers off the scale or islands off the recipe, from __vcSpacing>;
        holes <none | where>; rule-driven states looked at <all | which not>; wrapped labels/values <none | which>;
-       chips <every value coloured | values with no colour>; panel chevrons <one style | styles found>;
+       chips <every value coloured by meaning | values with no colour or off their meaning>; panel chevrons <one style | styles found>;
        metric row <tiles equal width yes/no; titles on one line yes/no; values level yes/no>;
        chart heights <px each; where: open on the tab | in a panel | Analytics tab>; legends <none | which>; components among fields aligned <yes | which and offset px>;
        first-screen: <what the first screen shows, left and right>

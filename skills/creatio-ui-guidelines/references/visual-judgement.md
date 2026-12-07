@@ -111,7 +111,7 @@ Island appearance comes from the template and *New island / card container — s
 
 **Most of the page is neutral; colour sits on the data (default).** Native working pages carry only a few percent of coloured pixels. Spend colour on:
 
-- **the data components that carry colour natively:** the stage bar; status chips on every value (*Lookups and status chips* in `block-fields.md`); metric tiles, which may differ in colour, with colours from clio's `widget-color-and-icon` and the attention colour on a problem metric (*Analytics and metric widgets* in `block-widgets.md`); chart series; the text of a `crt.Label` that carries a status;
+- **the data components that carry colour natively:** the stage bar; status chips by meaning on every value (*Lookups and status chips* in `block-fields.md`); metric tiles, which may differ in colour, with colours from clio's `widget-color-and-icon` and the attention colour on a problem metric (*Analytics and metric widgets* in `block-widgets.md`); chart series; the text of a `crt.Label` that carries a status;
 - **the primary action, the one coloured second action of the same decision and interactive affordance** (links, selection; *Button styles* in `block-actions.md`).
 
 The attention colours (red, amber) go only on what needs action; what is fine never borrows them. List rows and list headers are not coloured: native lists never colour them. Group captions, island headers, decorative icons and accent bars stay neutral. A background takes a colour only when that colour has a role you can name and the pair passes *Contrast rules* in `accessibility-and-colors.md`; a background coloured for variety or "to break things up" is a defect.
@@ -127,7 +127,7 @@ The attention colours (red, amber) go only on what needs action; what is fine ne
 | shown as | a stage, a chip, a field value | a message, a notification, inline validation |
 | examples | Overdue, Approved, Lost | Saved, Could not connect, 3 records failed |
 
-A business status stays quiet: the chip renders as a pale tint with dark text of the same hue, drawn from the colour stored on the value (*Lookups and status chips* in `block-fields.md`). A "Lost" or "Rejected" that is a normal outcome of the process must not look like a system failure; styling routine states as errors teaches users to panic at them, then to ignore red. System feedback may be louder because it is transient.
+A business status stays quiet: the chip renders as a pale tint with dark text of the same hue, drawn from the colour stored on the value (clio `get-guidance name=lookup-colors`). A "Lost" or "Rejected" that is a normal outcome of the process must not look like a system failure; styling routine states as errors teaches users to panic at them, then to ignore red. System feedback may be louder because it is transient.
 
 **Emphasis is not severity.** Where a message component offers several emphasis levels of one hue (resolve them with `get-component-info`), hue and icon carry the severity and the level says how loudly this message must speak. The loudest level appears at most once per page; if two messages both seem to need it, one is less important than it feels.
 
@@ -188,7 +188,7 @@ Observations measured on running Creatio pages (computed styles and geometry, no
 
 **Chips, tabs, panels, tooltips**
 
-- A status or tag chip renders as a pale tint with dark text of the same hue, drawn from the colour stored on the value (*Lookups and status chips* in `block-fields.md`); a chip with white text on a solid fill is not native.
+- A status or tag chip renders as a pale tint with dark text of the same hue, drawn from the colour stored on the value (clio `get-guidance name=lookup-colors`); a chip with white text on a solid fill is not native.
 - In a tab strip the active label is ink with an accent underline sitting on the strip's rule; inactive labels are in the link colour.
 - An expansion panel header carries a small chevron, the caption, and its tools as bare ink glyphs, not buttons or a search field.
 - The native tooltip is a dark ground with white text.
