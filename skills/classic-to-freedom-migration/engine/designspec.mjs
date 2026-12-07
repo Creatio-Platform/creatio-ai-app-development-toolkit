@@ -5610,10 +5610,11 @@ function detailFeatureCheckRows(cs) {
         vk: { type: "detailfilter", n: 1, names: [q.element] } });
     }
     const name = d.element || d.detailSchema;
+    const known = d.detailSchema && d.detailSchema !== name ? { name, schema: d.detailSchema } : { name };
     const dropped = droppedRowActions(d);
-    if (dropped.names.length || d.addMode?.rowActionsRemoved?.length || d.addMode?.customAction) toolbarLists.push({ name, drop: dropped.requests, noToolbar: dropped.noToolbar });
-    if (d.addMode?.rowsOpenNothing) unlinked.push({ name });
-    if (d.features?.sort) sorted.push({ name, column: d.features.sort.column, direction: d.features.sort.direction });
+    if (dropped.names.length || d.addMode?.rowActionsRemoved?.length || d.addMode?.customAction) toolbarLists.push({ ...known, drop: dropped.requests, noToolbar: dropped.noToolbar });
+    if (d.addMode?.rowsOpenNothing) unlinked.push(known);
+    if (d.features?.sort) sorted.push({ ...known, column: d.features.sort.column, direction: d.features.sort.direction });
   }
   const quoted = (lists) => lists.map((l) => "`" + esc(l.name) + "`").join(", ");
   if (toolbarLists.length) rows.push({ deliverableId: "detail-row-toolbar", label: `Related lists with changed row actions declare \`rowToolbarItems\` without the actions Classic did not offer: ${quoted(toolbarLists)}`, vk: { type: "rowtoolbar", n: toolbarLists.length, names: toolbarLists.map((l) => l.name), lists: toolbarLists } });
@@ -5665,23 +5666,30 @@ function gridNamedAfter(ops, n) {
   return found.length ? { grid: found[0] } : {};
 }
 const ambiguousGrids = (w) => esc(String(w.n)) + " (" + w.ambiguous.map((g) => esc(g)).join(", ") + ")";
-// The grid of a Classic detail: the grid a build task recorded for it (`Grid for <Detail>: <Grid>`, the page's
-// records on `ctx.builtGrids`), else the grid named after the detail. A recorded name no grid on the page carries
-// falls back to the Classic name, and the text says so.
-function gridForDetail(ctx, n) {
-  const recorded = ctx.builtGrids?.get(n);
-  if (recorded) {
-    const grid = ctx.ops.find((o) => o.name === recorded && GRID_TYPE.test(o.type || ""));
-    if (grid) return { grid, recorded };
+// A Classic detail has two names: its element on the Classic page (`l.name`) and its schema (`l.schema`, set only when
+// it differs). A task card can call the detail by either, so both are looked up, the element name first.
+const detailNames = (l) => [...new Set([l.name, l.schema].filter(Boolean).map(String))];
+const detailGridLabel = (l) => esc(String(l.name)) + (l.schema && l.schema !== l.name ? ` (schema ${esc(String(l.schema))})` : "");
+// The grid of a Classic detail: the grid a build task recorded for it under either of its names (`Grid for <Detail>:
+// <Grid>`, the page's records on `ctx.builtGrids`), else the grid named after either name. A recorded name no grid on
+// the page carries falls back to the next record, then to the Classic names, and the text says so.
+function gridForDetail(ctx, l) {
+  const names = detailNames(l);
+  const recorded = names.map((n) => ctx.builtGrids?.get(n)).filter(Boolean);
+  for (const name of recorded) {
+    const grid = ctx.ops.find((o) => o.name === name && GRID_TYPE.test(o.type || ""));
+    if (grid) return { grid, recorded: name };
   }
-  return { ...gridNamedAfter(ctx.ops, n), ...(recorded ? { recordedAbsent: recorded } : {}) };
+  const byName = names.map((n) => gridNamedAfter(ctx.ops, n));
+  const found = byName.find((f) => f.grid) || byName.find((f) => f.ambiguous) || {};
+  return { ...found, ...(recorded.length ? { recordedAbsent: recorded[0] } : {}) };
 }
-function gridNotFoundText(n, found) {
-  const after = `no grid named after ${esc(String(n))} on the built page`;
-  return found.recordedAbsent ? `no grid named \`${esc(found.recordedAbsent)}\` (the grid recorded for ${esc(String(n))}) and ${after}` : after;
+function gridNotFoundText(l, found) {
+  const after = `no grid named after ${detailGridLabel(l)} on the built page`;
+  return found.recordedAbsent ? `no grid named \`${esc(found.recordedAbsent)}\` (the grid recorded for ${esc(String(l.name))}) and ${after}` : after;
 }
 // One check over the related lists a vk names (`lists`, or the older `names`): each list's grid is found by the name
-// a build task recorded for it or by the Classic detail's name (`gridForDetail`), and `gapOf(grid, list, ctx)`
+// a build task recorded for it or by the Classic detail's names (`gridForDetail`), and `gapOf(grid, list, ctx)`
 // returns `{ missing }` for a setting the grid lacks, `{ unverified }` when it cannot tell, or null when the grid
 // matches Classic. A list that is missing or ambiguous on the built page stays unverified, never Done.
 function resolveDetailGridVk(vk, ctx, what, gapOf) {
@@ -5691,11 +5699,11 @@ function resolveDetailGridVk(vk, ctx, what, gapOf) {
   const unverified = [];
   let byRecord = 0;
   for (const l of lists) {
-    const found = gridForDetail(ctx, l.name);
+    const found = gridForDetail(ctx, l);
     const gap = found.grid ? gapOf(found.grid, l, ctx) : null;
     if (found.recorded) byRecord++;
     if (found.ambiguous) unverified.push(`more than one grid is named after ${ambiguousGrids({ n: l.name, ambiguous: found.ambiguous })}`);
-    else if (!found.grid) unverified.push(gridNotFoundText(l.name, found));
+    else if (!found.grid) unverified.push(gridNotFoundText(l, found));
     else if (gap?.missing) missing.push(gap.missing);
     else if (gap?.unverified) unverified.push(gap.unverified);
   }

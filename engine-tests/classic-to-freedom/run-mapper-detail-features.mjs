@@ -597,7 +597,11 @@ export function runDetailFeaturesChecks({ check, runMigration, CLEAN_SEED, FULL_
     () => recorded.length === 3 && recorded.every((l) => /✅ Done/.test(l) && /recorded/.test(l))
       && unrecorded.length === 3 && unrecorded.every((l) => /⚠ verify/.test(l)),
     () => ({ recorded, unrecorded }));
-  const decisionOf = (r) => r.changeSet.needsDecision.find((n) => n.kind === "detail-row-actions");
+  const bySchema = gridLines({ builtGrids: new Map([["main", new Map([["PaymentDetail", "PaymentsGrid"]])]]) });
+  check("detail features: a record under the detail's schema name (`PaymentDetail`) finds the grid as one under its page-level name (`D`) does",
+    () => bySchema.length === 3 && bySchema.every((l) => /✅ Done/.test(l) && /recorded/.test(l)),
+    () => bySchema);
+  const decisionOf =(r) => r.changeSet.needsDecision.find((n) => n.kind === "detail-row-actions");
   const settingRows = (r, schema) => planDetailRows(r.plan).filter((l) => new RegExp(String.raw`^\| ${schema} \| (Row actions|Row links|Sort) \|`).test(l));
   const openOnly = run("ViewOnlyDetail", "Line", OPEN_ONLY_BODY);
   const openOnlyTb = checklistGroups(openOnly, {}).flatMap((g) => g.rows).find((r) => r.vk?.type === "rowtoolbar");
