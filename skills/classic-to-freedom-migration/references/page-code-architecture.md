@@ -146,7 +146,7 @@ async function closeContracts(ids) {
   let failed = 0;
   for (const id of ids) {
     try { await model.update({ Status: CLOSED }, [{ type: "primaryColumnValue", value: id }]); }
-    catch (e) { failed++; }
+    catch (e) { failed++; console.warn("Contract not closed", id, e); }
   }
   return { total: ids.length, failed };
 }

@@ -36,7 +36,8 @@ Not offered: rebuilding and replacing the standard page, and analysis only. Opti
 recommended and never chosen without this question.
 
 When only a form page exists (no section in the menu), option 1 extends that form page and the section
-is still decided by the `sectionHost.mode` table (`existing-app` / `new-app` / `pages-only-no-menu`):
+is still decided by the `sectionHost.mode` table (`existing-app` / `new-app` / `pages-only-no-menu` /
+`section-host`, which makes that form page the card of a new section):
 `existing-section` needs both an existing list page and form page, and the plan is refused without
 the two names. When several form pages exist for different record types, `existing-section` is refused —
 it names one form page. Record that in `decisions.md` and settle with the user how each typed form page
