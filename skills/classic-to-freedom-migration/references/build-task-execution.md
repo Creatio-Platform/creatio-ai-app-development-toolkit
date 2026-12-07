@@ -37,7 +37,7 @@ its `## Deliverables` table is where you say what happened to each one. Nothing 
    `--decide D<N> --wont-do` / `--postponed --to <destination>`, which fills the row's Outcome cell for you, or
    `--decide D<N> --build`, which re-opens the row for a builder.
    Put the detail under `## Notes` against the row number: what you saved, the evidence you filed (spelled out —
-   a SEPARATE context judges it and cannot ask you: the reference page you diffed against and each
+   a SEPARATE context judges it and cannot ask you: the shipped reference page you diffed against and each
    component you checked with `get-component-info`), the on-stand reads you ran, and for every `not-built` row what
    it is waiting on. A session killed mid-task costs that task alone, but only because you wrote as you went.
    **Two lines are quoted verbatim into the migration result report the user reads, so write them exactly, one
@@ -210,10 +210,10 @@ wait for the user to ask for a UI review.
      optional.** Invoke the skill (via the Skill tool) the moment the page is saved, BEFORE you
      report it done or build anything on it. It may NOT be marked `PENDING`/"later" and skipped — an
      unrun gate leaves the page `TODO`/`BLOCKED`, never "done". Its mandatory core is the
-     **style-parity step, done with tools not eyeballed**: open the reference L-28 names (the stand's
-     own pages of this app, else a shipped page on the same template), run `get-component-info` on
-     EACH component you added, and diff the props that checklist item **L-28** *Style parity* names
-     (`creatio-ui-guidelines`, `references/review-checklists.md`) against that reference. A screenshot/metadata glance is
+     **style-parity step, done with tools not eyeballed**: open a SHIPPED reference page on the same
+     template, run `get-component-info` on EACH component you added, and diff the concrete props
+     against the native one (`color`/`padding`/`borderRadius`/`gap`, panel `toggleType`, `caption`
+     not raw `title`, `labelPosition`, widget size, column count). A screenshot/metadata glance is
      not the gate. Record the gate result in `worklog.md` as evidence — **which reference page you
      diffed against + which components you checked via `get-component-info`** — because that
      evidence is the step-8 UI-gate row. A page that is technically correct (bindings, data sources)

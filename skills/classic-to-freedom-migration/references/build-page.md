@@ -234,7 +234,7 @@ rule-1 violation.
 **What the generated `Quality gates` rows must contain (the `creatio-ui-guidelines` done-gate —
 `./references/build-task-execution.md`, run inside the page's last build task).** They are
 TWO of the pre-seeded rows above — not extra rows you add — sharing ONE evidence id: the page's last
-build task files ONE record in `<built-file>.evidence[<id>]` naming the reference page you
+build task files ONE record in `<built-file>.evidence[<id>]` naming the shipped reference page you
 diffed against AND the components you checked via `get-component-info` (e.g.
 `referencePage: "AccountPage"`, `components: ["crt.ExpansionPanel", "crt.GridContainer"]`), and the
 page's review task — a SEPARATE context wherever the host allows a sub-agent — rules on it in
@@ -259,7 +259,7 @@ page-design pass), `<pageKey>#confirm:<kind>:<item>` (one per ⚠ Confirm item),
 `typed:<Schema>` or `mini:<Schema>` (with an `@…` or `#n` suffix where two pages would otherwise
 share a key). A record is complete only when its fields have the right shape:
 
-- `referencePage` — a non-blank string: the reference page you diffed against (the stand's own page, else a shipped one).
+- `referencePage` — a non-blank string: the shipped page you diffed against.
 - `components` — a non-empty list of non-blank strings: the components you checked with
   `get-component-info`. On a `#quality-gates` record only, `components: []` is complete when it sits
   beside a non-blank `noChangesReason` saying why the pass needed no change; the empty list alone
@@ -314,11 +314,11 @@ rules.
 - **UI-guidelines gate deferred or run shallow.** Two failure shapes, both = page NOT done: (1)
   marking the gate `PENDING` and reporting the page done anyway; (2) running `creatio-ui-guidelines`
   only as a surface review (screenshot + schema) and skipping the
-  **style parity with the reference L-28 names** step — so `toggleType`, `title`-instead-of-`caption`, and
+  **style-parity-with-the-reference-page** step — so `toggleType`, `title`-instead-of-`caption`, and
   island card settings get caught only after the user asks about styles on other pages. The gate
   runs when the page is saved, its core is the tool-based style diff (reference page +
   `get-component-info` per added component), and its evidence is a mandatory row in the step-8
-  Plan-vs-Done table. → the guidelines skill's checklist item L-28 "Style parity".
+  Plan-vs-Done table. → the guidelines skill's "Style parity" checklist item.
 - **Means-of-communication downgraded to a grid.** A `ContactCommunication` detail is the native
   **Communication-options** component (`crt.CommunicationOptions`, the compositeOnly component the
   "Communication options" composite assembles — NOT `crt.ContactCommunication`, which is the ENTITY
