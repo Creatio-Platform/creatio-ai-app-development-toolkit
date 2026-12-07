@@ -1154,6 +1154,7 @@ const NEGATED_DROP =/\b(?:nothing|none|no)\b[^.;:]{0,40}\b(?:dropped|not ported|
 const NO_FREEDOM_EQUIVALENT = /\bno\s(?:[\w-]+\s){0,3}?freedom\s(?:[\w-]+\s){0,2}?(?:equivalent|analog(?:ue)?|counterpart)\b/i;
 const FREEDOM_HAS_NO = /\bfreedom\s(?:has|offers|provides)\sno\b/i;
 const NO_EQUIVALENT = { test: (s) => NO_FREEDOM_EQUIVALENT.test(s) || FREEDOM_HAS_NO.test(s) };
+// The one row a no-equivalent claim names, the row its `Checked (row N)` line must answer.
 const ROW_REF = /\brow\s(\d+)\b/i;
 // Every row number an entry names: `row 8`, `rows 20-21` (or an en dash), `rows 3, 5 and 7`. A range wider than any
 // task's table is read as its two ends.
@@ -1303,20 +1304,20 @@ function checkedPlanItems(tasks) {
 }
 // The task's own `Checked` line for the claimed row number clears the claim by number, row table or not; otherwise
 // another task's line on the same plan item does, and is returned so the result can name it.
+const rowAt = (task, n) => (task.rows || [])[n - 1];
 function checkOf(task, n, ownChecked, index) {
   if (ownChecked.has(n)) return { task, n };
-  const row = (task.rows || [])[n - 1];
+  const row = rowAt(task, n);
   return (row && index.get(taskRowKey(task, row))?.find((c) => c.task !== task)) || null;
 }
 // A drop entry that only restates rows a person already closed is no drop: every row it names, read through the
 // writing task's own row table, is `wont-do`, `postponed` or `not-applicable`, and every clause that holds a drop
 // word names a row. `open` lists the named rows that are not closed when the entry also names a closed one, so the
 // result can say which row keeps it blocking.
-const CLAUSE_END = /[.;!?](?:\s+|$)/;
 function decidedRowsOf(task, text) {
   const named = rowNumbers(text);
-  const open = named.filter((n) => !DECIDED_OUTCOMES.has((task.rows || [])[n - 1]?.outcomeKind));
-  const clausesNameRows = text.split(CLAUSE_END).filter((c) => DROP_WORDS.test(c)).every(namesRow);
+  const open = named.filter((n) => !DECIDED_OUTCOMES.has(rowAt(task, n)?.outcomeKind));
+  const clausesNameRows = text.split(SENTENCE_END).filter((c) => DROP_WORDS.test(c)).every(namesRow);
   return { cleared: named.length > 0 && !open.length && clausesNameRows, open: open.length < named.length ? open : [] };
 }
 const openRowsNote = (open) => (open.length ? ` (open: ${open.length > 1 ? "rows" : "row"} ${open.join(", ")})` : "");
