@@ -1457,7 +1457,8 @@ export function renderFinalReport({ result, verifyRes, set, dir, built = null, r
   const worklogRead = dir ? answerRead : { unread: "no task folder was given" };
   const writes = approvedWrites(decisionRecords);
   const standChanges = readStandChanges(tasks, answerRead.text,
-    (slot) => decisionRefs(slot, decisions).resolved.map((d) => ({ ...d, user: userIds.has(d.ref), approves: writes.get(d.ref) })));
+    (slot) => decisionRefs(slot, decisions).resolved.map((d) => ({ ...d, user: userIds.has(d.ref), approves: writes.get(d.ref) })),
+    { pages: Object.values(built?.pages || {}) });
   // A decision record that cannot be read blocks the verdict: rows the report cannot match to their decisions are
   // not confirmed.
   reasons.push(...standChangeReasons(standChanges), ...decisionsUnread);
