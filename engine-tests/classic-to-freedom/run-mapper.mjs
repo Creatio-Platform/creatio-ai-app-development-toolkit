@@ -8019,27 +8019,25 @@ check("checklist: a section migration carries a 'Navigable section registered' d
 // A correctly-built page with a DATE field (crt.DateTimePicker) + multiple tabs must verify
 // COMPLETE. Guards renderVerify's field/tab component-type vocabulary against the mapper's ACTUAL emitted types —
 // the mapper emits crt.DateTimePicker for dates (NOT crt.DateTimeEdit).
-// This fixture is ALSO the one place `BUILT_TYPES.tabs`'s deliberate LEGACY tolerance is exercised: the EXPECTED
-// side is what the mapper plans today (`crt.TabContainer`), while the BUILT side reports the legacy `crt.Tab`
-// spelling. If some older platform version still reports it, the gate must not read a tab miss. (The expected side
-// must not say `crt.Tab` too — that would make `expTabs` 0, emit no Tabs row at all, and leave the tab half of this
-// check vacuously true.)
-const vTypes = renderVerify(
-  { changeSet: { viewConfigDiff: [
+// A tab that is not a `crt.TabContainer` is not a tab: a built page carrying a `crt.Tab` node reads one tab short.
+const vTypesRun = () => ({ changeSet: { viewConfigDiff: [
       { name: "DueDate", parentName: "T1", values: { control: "$DueDate", type: "crt.DateTimePicker" } },
       { name: "Name",    parentName: "T1", values: { control: "$Name",    type: "crt.Input" } },
       { name: "T1", values: { type: "crt.TabContainer", caption: "#ResourceString(T1)#" } },
       { name: "T2", values: { type: "crt.TabContainer", caption: "#ResourceString(T2)#" } },
-    ], standardFeatures: [], details: [], cardActions: [] }, signals: {} },
-  {},
-  { ops: [
+    ], standardFeatures: [], details: [], cardActions: [] }, signals: {} });
+const vTypesBuilt = (tab2) => ({ ops: [
       { name: "DueDate", type: "crt.DateTimePicker" }, { name: "Name", type: "crt.Input" },
-      // BUILT side deliberately reports the LEGACY spelling — `BUILT_TYPES.tabs` accepts it on purpose.
-      { name: "TabsCtr", type: "crt.TabContainer" }, { name: "T1", type: "crt.Tab" }, { name: "T2", type: "crt.Tab" },
+      { name: "T1", type: "crt.TabContainer" }, { name: "T2", type: tab2 },
     ], parentSchemaName: "FormPageTemplate", miniPageBuilt: null, ...QG_EVIDENCE });
-check("verify: correctly-built page with a date field (crt.DateTimePicker) + 2 tabs → complete — incl. a built page still reporting the LEGACY crt.Tab spelling against crt.TabContainer expectations (no false 'fewer than expected' / tab miss)",
+const vTypes = renderVerify(vTypesRun(), {}, vTypesBuilt("crt.TabContainer"));
+check("verify: correctly-built page with a date field (crt.DateTimePicker) + 2 tabs → complete (no false 'fewer than expected' / tab miss)",
   vTypes.complete === true && vTypes.missing === 0 && vTypes.unverified === 0,
   () => vTypes.markdown.split("\n").filter((l) => /Fields|Tabs|Verdict/.test(l)));
+const vLegacyTab = renderVerify(vTypesRun(), {}, vTypesBuilt("crt.Tab"));
+check("verify: a built `crt.Tab` node is no tab — 2 tabs expected, one `crt.TabContainer` and one `crt.Tab` built, reads the Tabs row short",
+  vLegacyTab.complete === false && /Tabs — 2 expected .*1\/2 crt\.TabContainer built/.test(vLegacyTab.markdown),
+  () => vLegacyTab.markdown.split("\n").filter((l) => /Tabs|Verdict/.test(l)));
 
 // Live-stand: a tab is `crt.TabContainer`, and `crt.Tab` DOES NOT EXIST. Measured 2026-08-08 against
 // a real environment: `get-component-info` lists crt.TabContainer ("Single tab within a TabPanel") and
@@ -10614,7 +10612,7 @@ const m12Row = (v, label) => v.markdown.split("\n").find((l) => /^\| \d/.test(l)
 // The six component TYPES this page's rows look for, all present in the right NUMBER — but not one of them
 // carrying a `name`. This is the checker's payload: right count, right types, zero identity. `crt.Approval` is
 // Approvals' second required half (the module above the profile island, gated alongside the list).
-const M12_NAMELESS = [{ type: "crt.Input" }, { type: "crt.Tab" }, { type: "crt.Approval" }, { type: "crt.ApprovalList" }, { type: "crt.EntityStageProgressBar" }, { type: "crt.NextSteps" }];
+const M12_NAMELESS = [{ type: "crt.Input" }, { type: "crt.TabContainer" }, { type: "crt.Approval" }, { type: "crt.ApprovalList" }, { type: "crt.EntityStageProgressBar" }, { type: "crt.NextSteps" }];
 const M12_NAMED = M12_NAMELESS.map((o, i) => ({ name: `E${i}`, ...o }));
 M12_NAMED[0].name = "MainF";   // the one element whose NAME the plan actually expects
 

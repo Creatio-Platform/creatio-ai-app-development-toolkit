@@ -5,7 +5,8 @@
 import { lintModuleQuality, lintRunQuality, QUALITY_RULES, QUALITY_ROW_RULES } from "../../skills/classic-to-freedom-migration/engine/quality.mjs";
 import { CSHARP_RULES, CSHARP_ROW_RULES, lintServerSchema } from "../../skills/classic-to-freedom-migration/engine/csharp.mjs";
 import { platformSurface } from "../../skills/classic-to-freedom-migration/engine/runtime-rules.mjs";
-import { buildPlatformSurface } from "../../scripts/build-platform-surface.mjs";
+import * as surfaceModule from "../../scripts/build-platform-surface.mjs";
+const { buildPlatformSurface, REFUSED_SDK } = surfaceModule;
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -38,8 +39,8 @@ const SEQUENCE_GENERATOR = `namespace Terrasoft.Configuration
 }`;
 
 // The platform-surface generator over small sources in a temp folder: two registry versions, a request guide, a guide
-// that names a request only to forbid it, a devkit guide, and the skill references the toolkit requests cite.
-function buildFixtureSurface({ dropReference = false } = {}) {
+// that names a request only to forbid it, and a devkit guide. `refused` stands in for the refused-names list.
+function buildFixtureSurface({ refused } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "surface-"));
   const write = (rel, text) => { fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true }); fs.writeFileSync(path.join(dir, rel), text); };
   try {
@@ -48,9 +49,7 @@ function buildFixtureSurface({ dropReference = false } = {}) {
     write("knowledge/guidance/mcp/guides/page-schema/handlers-requests.md", "| open | `crt.GuideRequest` |");
     write("knowledge/guidance/mcp/guides/business-rules/business-rules.md", "never a handler/crt.InitRequest");
     write("knowledge/guidance/mcp/guides/page-schema/creatio-devkit-common.md", "`sdk.GuideService` and `filters.addSchemaColumnGuideFilter(x)`");
-    write("skill/references/process-page.md", dropReference ? "nothing" : "send crt.CompleteProcessElementRequest");
-    write("skill/references/classic-to-freedom-mapping.md", "crt.EntityStageProgressBarLoadDataRequest");
-    return buildPlatformSurface({ registry: path.join(dir, "registry"), knowledge: path.join(dir, "knowledge"), skillDir: path.join(dir, "skill") });
+    return buildPlatformSurface({ registry: path.join(dir, "registry"), knowledge: path.join(dir, "knowledge"), ...(refused ? { refused } : {}) });
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
 
@@ -149,14 +148,19 @@ export function runRuntimePatternChecks(check) {
     () => surface.meta?.generator === "scripts/build-platform-surface.mjs"
       && ["crt.OpenSelectionWindowRequest", "crt.OpenLookupPageRequest", "crt.HandleViewModelInitRequest"].every((r) => surface.requests.has(r))
       && ["MessageChannelType", "ViewModelCollectionActionType"].every((m) => surface.sdkMembers.has(m)));
-  check("build-platform-surface: requests from every registry version and the request guide only, SDK names from the devkit guides and the package list",
-    () => { const built = buildFixtureSurface(); return built.requests.includes("crt.OldOnlyRequest") && built.requests.includes("crt.NewOnlyRequest")
-      && built.requests.includes("crt.GuideRequest") && !built.requests.includes("crt.InitRequest") && built.requests.includes("crt.CompleteProcessElementRequest")
-      && built.sdkMembers.includes("GuideService") && built.sdkMembers.includes("SysValuesService")
-      && built.sdkClassMethods.FilterGroup.includes("addSchemaColumnGuideFilter") && built.meta.sources.some((s) => s.source === "RequestRegistry" && s.version === "8.3.0"); },
+  check("build-platform-surface: requests from every registry version and the request guide only, SDK names from the devkit guides only",
+    () => { const built = buildFixtureSurface(); return built.requests.join() === "crt.GuideRequest,crt.NewOnlyRequest,crt.OldOnlyRequest"
+      && built.sdkMembers.join() === "GuideService" && built.sdkClassMethods.FilterGroup.join() === "addSchemaColumnGuideFilter"
+      && built.meta.sources.some((s) => s.source === "RequestRegistry" && s.version === "8.3.0"); },
     () => buildFixtureSurface());
-  check("build-platform-surface: a toolkit request its reference does not name fails the build",
-    () => { try { buildFixtureSurface({ dropReference: true }); return false; } catch (e) { return /does not name crt\.CompleteProcessElementRequest/.test(e.message); } });
+  check("build-platform-surface: the generator keeps no request list of its own, and its refused-SDK list is empty while the guides carry every name",
+    () => !("TOOLKIT_REQUESTS" in surfaceModule) && Object.keys(REFUSED_SDK.members).length === 0 && Object.keys(REFUSED_SDK.classMethods.FilterGroup).length === 0);
+  check("build-platform-surface: a refused SDK name joins the list with its reason; one the guides document, or one without a reason, fails the build",
+    () => { const built = buildFixtureSurface({ refused: { members: { HiddenService: "internal" }, classMethods: { FilterGroup: {} } } });
+      const fails = (refused) => { try { buildFixtureSurface({ refused }); return false; } catch { return true; } };
+      return built.sdkMembers.includes("HiddenService") && built.meta.sources.some((s) => s.source === "refused" && s.name === "HiddenService" && s.reason === "internal")
+        && fails({ members: { GuideService: "internal" }, classMethods: { FilterGroup: {} } })
+        && fails({ members: { HiddenService: "" }, classMethods: { FilterGroup: {} } }); });
   check("undocumented-platform-api: the documented surface is one list holding the platform's own requests and SDK members",
     () => surface.requests.has("crt.HandleViewModelAttributeChangeRequest") && surface.requests.has("crt.SaveRecordRequest")
       && !surface.requests.has("crt.7XRequest") && surface.sdkMembers.has("FilterGroup") && !surface.classMethods.get("FilterGroup").has("serializeItem"));

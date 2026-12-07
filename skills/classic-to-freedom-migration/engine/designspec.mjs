@@ -71,7 +71,7 @@ export const countFormFields = (diff) =>
   (diff || []).filter((o) => o?.values && (o.values.control != null || o.values.type === "crt.ImageInput")).length;
 const DASH = "—";
 
-// Climb the emitted insert tree from a container to the region that holds it: crt.Tab → that tab,
+// Climb the emitted insert tree from a container to the region that holds it: a tab → that tab,
 // SideAreaProfileContainer → the side profile (with the island container appended, #9b), Header → header,
 // else the raw container name (a base-template container not re-emitted here).
 // The nearest CAPTIONED group label for a container, or null — resolved real text OR a human-readable key, but
@@ -997,9 +997,9 @@ export function childTemplateChoice(n, hasTabs, nDetails) {
 export const CHILD_TEMPLATE_SCHEMA = { mini: "BaseMiniPageTemplate", grid: "PageWithAreaFreedomTemplate" };
 // The `values.type` spellings that denote ONE TAB. Exported so every tab predicate reads the SAME list — the
 // child-template banner here, `expTabs`, the BUILT_TYPES gate below, and migrate.mjs's fold-time `hasTabs` — and a
-// platform rename stays a one-line change. `crt.TabContainer` is what the mapper emits and what a real stand
-// builds; `crt.Tab` is kept only as a legacy spelling (see the BUILT_TYPES note).
-export const TAB_TYPES = ["crt.TabContainer", "crt.Tab"];
+// platform rename stays a one-line change. `crt.TabContainer` is the one tab type the component registry carries
+// (inside a `crt.TabPanel`); every type here must be one the registry has.
+export const TAB_TYPES = ["crt.TabContainer"];
 export const isTabOp = (o) => TAB_TYPES.includes(o?.values?.type);
 // Child-page template recommendation banner. Applies to related-list child pages only.
 function childFormRecommendation(cs, fields, opts) {
@@ -4596,14 +4596,8 @@ function resolveImageVk(vk, ctx) {
 // The component types a built page may legitimately use for a checked deliverable, in ONE place so a platform
 // rename is a one-line change here rather than a hunt through the resolvers.
 //
-// TABS: measured on a live stand (2026-08-08) — `crt.Tab` does NOT exist. `get-component-info` for the target
-// environment lists `crt.TabContainer` ("Single tab within a TabPanel") and `crt.TabPanel`, and NO `crt.Tab`;
-// eight real Freedom pages across two stands carry 0 `crt.Tab` nodes and 2-7 `crt.TabContainer` each. The gate
-// counted `crt.Tab`, so the "Tabs — N expected" row could never read ✅ on a correctly built page. Both spellings
-// are accepted rather than swapped: if any older platform version does emit `crt.Tab`, accepting it costs
-// nothing, while rejecting `crt.TabContainer` mis-reports every current page.
-// NOTE: the mapper now emits `crt.TabContainer` (the type the platform actually builds); `crt.Tab` stays
-// accepted here only as a legacy spelling, for a page built before that fix.
+// TABS: a tab is a `crt.TabContainer` ("Single tab within a TabPanel") inside a `crt.TabPanel`, the only tab
+// type the platform builds.
 const BUILT_TYPES = {
   tabs: TAB_TYPES,
   details: ["crt.DataGrid"],

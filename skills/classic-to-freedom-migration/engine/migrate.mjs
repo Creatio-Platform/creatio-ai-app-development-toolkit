@@ -1443,9 +1443,8 @@ function foldOneChildPage(c, pageKey, childSchemas, foldCtx) {
   // field count / tabs / details drive the child's template choice (Main scope + the child recommendation must
   // agree): < 15 flat inputs → Mini page; otherwise (>= 15, or tabs/related-lists) → the Grid page template.
   c.fieldCount = countFormFields(res.changeSet?.viewConfigDiff);
-  // `isTabOp` (the SHARED tab-type list), not a local `crt.Tab` literal: the mapper emits `crt.TabContainer`, so a
-  // `crt.Tab` test here was dead — every tabbed child folded as tab-less and `childTemplateChoice` gated it as the
-  // mini template while its OWN design spec recommended the grid one.
+  // `isTabOp` (the SHARED tab-type list), not a local literal, so the fold and the design spec agree on which child
+  // has tabs and `childTemplateChoice` recommends the grid template for it.
   c.hasTabs = (res.changeSet?.viewConfigDiff || []).some(isTabOp);
   c.nDetails = (res.changeSet?.details || []).length + (res.changeSet?.standardFeatures || []).filter((s) => s.uiShape === "list").length;
   // a cleanly-folded child with NO form fields, tabs or sub-details is NOT a form page: it is an

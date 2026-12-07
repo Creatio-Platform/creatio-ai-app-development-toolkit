@@ -11,6 +11,7 @@ import { readTarEntry, integrityOk, assertTarballIntegrity, sha256Lf } from "../
 import { checkVendorIntegrity } from "../../skills/classic-to-freedom-migration/engine/verify-vendor.mjs";
 import { parseSchema } from "../../skills/classic-to-freedom-migration/engine/engine.mjs";
 import { LIST_DECISION_KINDS } from "../../skills/classic-to-freedom-migration/engine/mapper.mjs";
+import { TAB_TYPES } from "../../skills/classic-to-freedom-migration/engine/designspec.mjs";
 import { MAPPING_ROWS } from "../../skills/classic-to-freedom-migration/engine/mapping-table.mjs";
 import { vendoredIndex } from "../../skills/classic-to-freedom-migration/engine/mapping-registry.mjs";
 import { toRegex, baseDir } from "../../scripts/check-sonar-exclusions.mjs";
@@ -789,33 +790,29 @@ check("cba workflow: the verdict is computed AFTER the repair round — hoisting
   // does not exist — the run-time check would only find it once some real page emitted it.
   //
   // The exclusions, all stated: `crt.*Request` / `crt.*Service` and the pipe converters are not components (see
-  // above), and `crt.Tab` is an ACCEPTANCE spelling — `TAB_TYPES` carries it so `--verify` accepts a built page that still reports it,
-  // measured on a live stand as a type no platform builds. The engine never EMITS it, and the golden suite asserts
-  // that separately (a rich tabbed page emits `crt.TabContainer`).
+  // above). No type is excused for being an accepted spelling: every set the engine matches built pages against
+  // holds registry types only.
   const engineSrc = ["mapper.mjs", "designspec.mjs", "migrate.mjs", "mapping-table.mjs", "mapping-registry.mjs"]
     .map((f) => readFileSync(fileURLToPath(new URL("../../skills/classic-to-freedom-migration/engine/" + f, import.meta.url)), "utf8")).join("\n");
-  const ACCEPTANCE_ONLY = new Set(["crt.Tab"]);
   // The same counter-example rule the doc lint applies: a note saying "NOT `crt.X`" is a WARNING that the type does
   // not exist, and the engine's own notes carry one (`crt.ContactCommunication` — the `ContactCommunication` ENTITY
   // with a `crt.` prefix, which resolves to nothing on a stand). Exempt here, checked the other way round below.
   const codeCounterExamples = new Set([...engineSrc.matchAll(/NOT\s+`(crt\.[A-Za-z][A-Za-z0-9]*)`/g)].map((m) => m[1]));
   const engineTypes = [...new Set(engineSrc.match(/crt\.[A-Za-z][A-Za-z0-9]*/g) || [])]
-    .filter((t) => isComponentName(t) && !ACCEPTANCE_ONLY.has(t) && !codeCounterExamples.has(t) && !REGISTRY_GATED.has(t));
+    .filter((t) => isComponentName(t) && !codeCounterExamples.has(t) && !REGISTRY_GATED.has(t));
   const unknownEngineTypes = engineTypes.filter((t) => !index.components[t]);
-  check("code lint: every crt.* component type the engine's modules name exists in the vendored registry index (excluding requests/services/handlers, pipe converters, the crt.Tab acceptance spelling and the registry-gated rows' types)",
+  check("code lint: every crt.* component type the engine's modules name exists in the vendored registry index (excluding requests/services/handlers, pipe converters and the registry-gated rows' types)",
     engineTypes.length >= 15 && unknownEngineTypes.length === 0,
     () => ({ checked: engineTypes.length, unknown: unknownEngineTypes }));
-  // The acceptance-only exclusion has to stay HONEST: `crt.Tab` may be excluded because it does not exist, not as
-  // a convenient way to hide a type. If the registry ever carries it, the exclusion is wrong.
   check("code lint: a type the engine's notes name as a counter-example is really absent from the registry — the exemption cannot hide a valid component",
     codeCounterExamples.size >= 1 && [...codeCounterExamples].every((t) => !index.components[t]),
     () => [...codeCounterExamples].filter((t) => index.components[t]));
   check("code lint: the pipe-converter exclusion is justified — every listed converter is named by the engine and is absent from the component index",
     [...PIPE_CONVERTERS].every((t) => engineSrc.includes(t) && !index.components[t]),
     () => [...PIPE_CONVERTERS].map((t) => ({ t, named: engineSrc.includes(t), component: !!index.components[t] })));
-  check("code lint: the `crt.Tab` exclusion is justified — it really is absent from the registry, so excluding it is not a way of hiding a real type",
-    !index.components["crt.Tab"],
-    () => Object.keys(index.components).filter((t) => t.startsWith("crt.Tab")));
+  check("code lint: every tab type `isTabOp` accepts is a registry component (no spelling the platform does not have)",
+    TAB_TYPES.length >= 1 && TAB_TYPES.every((t) => index.components[t]),
+    () => TAB_TYPES.filter((t) => !index.components[t]));
 
   // The sync note must point at the file that actually HOLDS the data. It pointed at mapper.mjs and its four
   // catalogs after they moved — a stale pointer sends the next reader to the wrong file to make the paired edit,
