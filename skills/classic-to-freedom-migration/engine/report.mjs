@@ -670,7 +670,13 @@ function rowCounts(rows, personKeys = new Set()) {
 }
 
 // --- sections -------------------------------------------------------------------------------------------------
-function summaryTable({ tc, openNotBuilt, decidedNotBuilt, boundaries, declined = [], rc, repair, handLeft }) {
+// A no-equivalent claim another task's `Checked` line cleared: the claim and the check, so a reader finds both.
+function checkedElsewhereRow(checkedElsewhere) {
+  if (!checkedElsewhere.length) return [];
+  const named = checkedElsewhere.map((c) => `${esc(c.task.file)} row ${c.n} → checked in ${esc(c.by.task.file)} row ${c.by.n}`);
+  return [`| No-equivalent claims checked in another task | ${named.join(" · ")} |`];
+}
+function summaryTable({ tc, openNotBuilt, decidedNotBuilt, boundaries, declined = [], rc, repair, handLeft, checkedElsewhere = [] }) {
   // Declined rows are closed by a recorded decision, so they count here exactly as section 2 lists them.
   const without = boundaries.filter((b) => !b.refs.resolved.length).length;
   const closed = boundaries.length + declined.length;
@@ -681,7 +687,7 @@ function summaryTable({ tc, openNotBuilt, decidedNotBuilt, boundaries, declined 
     ...(decidedNotBuilt.length ? [`| Plan items not built BY DECISION | ${decidedNotBuilt.length} |`] : []),
     `| Boundaries the agent closed | ${closed}${boundNote} |`,
     `| Plan items confirmed (on the built page, or by review) | ${rc.machineOk + rc.judgeOk}/${rc.machine + rc.judge} |`,
-    `| Plan items to confirm manually | ${handLeft} |`];
+    `| Plan items to confirm manually | ${handLeft} |`, ...checkedElsewhereRow(checkedElsewhere)];
   if (repair) {
     const parts = [];
     if (repair.written?.length) parts.push(`wrote ${plural(repair.written.length, "repair task")}`);
@@ -1127,8 +1133,8 @@ function gateReasons(result, gates) {
 // a builder leaves the row `not-built — needs-decision`. So a `## Notes` entry that drops one (`Dropped:`, `won't do`,
 // `not ported`) is an unanswered question the result must not pass over, unless it cites a decision ABOUT that
 // feature: one that resolves and whose title shares a word with the entry — citing an unrelated `D<N>` authorises
-// nothing. A claim that Freedom has no equivalent is the same unless the entry names its row and that row has a
-// `Checked (row N)` line saying what was checked. An entry is a bullet with the lines wrapped under it. The question
+// nothing. A claim that Freedom has no equivalent is the same unless the entry names its row and that row's plan item
+// has a `Checked (row N)` line saying what was checked, in this task or any other task of the run. An entry is a bullet with the lines wrapped under it. The question
 // and check entries themselves are not drops (a question names its options), and neither is a negated one
 // ("nothing was dropped"). A drop word counts only in an entry about the plan: one that names a row, opens with the
 // drop as its label (`Dropped:`, `Not ported here …`) or names Classic — "dropped the stale import" is not one.
@@ -1257,28 +1263,63 @@ function approvesOmission(entry, features) {
   const note = ` ${featureKey(entry)} `;
   return [...features].some((f) => f && note.includes(` ${f} `));
 }
-function unauthorisedDrops(task, decisions, omissions) {
-  let checked = null;
-  const isChecked = (row) => {
-    if (!row) return false;
-    checked ??= notesMarkers(task.notes, CHECKED_MARKER);
-    return checked.has(Number(row[1]));
-  };
-  const out = [];
+// A `Checked (row N)` line is a fact of the run about a plan item: any task may hold the check of a claim another
+// task made, since a closed task cannot be edited to add it. `row N` is the writing task's own row number (a repair
+// task numbers its rows from 1), so each line is read through its task's row table and keyed by page + row label; a
+// number naming no row of its task clears nothing.
+function checkedPlanItems(tasks) {
+  const index = new Map();
+  for (const t of tasks) {
+    for (const n of notesMarkers(t.notes, CHECKED_MARKER).keys()) {
+      const row = (t.rows || [])[n - 1];
+      if (!row) continue;
+      const key = taskRowKey(t, row);
+      if (!index.has(key)) index.set(key, []);
+      index.get(key).push({ task: t, n });
+    }
+  }
+  return index;
+}
+// The task's own `Checked` line for the claimed row number clears the claim by number, row table or not; otherwise
+// another task's line on the same plan item does, and is returned so the result can name it.
+function checkOf(task, n, ownChecked, index) {
+  if (ownChecked.has(n)) return { task, n };
+  const row = (task.rows || [])[n - 1];
+  return (row && index.get(taskRowKey(task, row))?.find((c) => c.task !== task)) || null;
+}
+function noteDrops(task, decisions, omissions, index) {
+  const drops = [], checkedElsewhere = [];
+  let ownChecked = null;
   for (const entry of noteEntries(task.notes)) {
     if (DECISION_MARKER.test(entry) || CHECKED_MARKER.test(entry)) continue;
     const text = afterExistenceClaim(entry) ?? entry;
+    const rowRef = NO_EQUIVALENT.test(text) ? ROW_REF.exec(text) : null;
+    ownChecked ??= rowRef && notesMarkers(task.notes, CHECKED_MARKER);
+    const check = rowRef && checkOf(task, Number(rowRef[1]), ownChecked, index);
     const dropped = (DROP_WORDS.test(text) && !NEGATED_DROP.test(text) && namesPlanFeature(text) && !dropsOnlyMetadata(text))
-      || (NO_EQUIVALENT.test(text) && !isChecked(ROW_REF.exec(text)));
-    if (dropped && !decisionRefs(entry, decisions).resolved.some((d) => approvesOmission(entry, omissions.get(d.ref)))) out.push(entry);
+      || (NO_EQUIVALENT.test(text) && !check);
+    if (dropped && !decisionRefs(entry, decisions).resolved.some((d) => approvesOmission(entry, omissions.get(d.ref)))) drops.push(entry);
+    else if (!dropped && check && check.task !== task) checkedElsewhere.push({ task, n: Number(rowRef[1]), by: check });
   }
-  return out;
+  return { drops, checkedElsewhere };
+}
+// The builders' note lines the result blocks on, and the no-equivalent claims another task's `Checked` line cleared.
+function builderDrops(tasks, decisions, omissions = new Map()) {
+  const index = checkedPlanItems(tasks);
+  const found = [], checkedElsewhere = [];
+  for (const t of tasks) {
+    const own = noteDrops(t, decisions, omissions, index);
+    found.push(...own.drops.map((line) => `${esc(t.file)}: “${brief(line, 160)}”`));
+    checkedElsewhere.push(...own.checkedElsewhere);
+  }
+  const reasons = found.length
+    ? [`${plural(found.length, "note line")} where a builder dropped a Classic feature, or said Freedom has no equivalent,`
+      + ` with no answer of the user's approving it (\`Approves: omit:<feature>\`) and no \`Checked (row N)\` line — leave the row \`not-built — needs-decision\` and ask the person: ${found.slice(0, 4).join(" · ")}${found.length > 4 ? " · …" : ""}`]
+    : [];
+  return { reasons, checkedElsewhere };
 }
 export function builderDropReasons(tasks, decisions, omissions = new Map()) {
-  const found = tasks.flatMap((t) => unauthorisedDrops(t, decisions, omissions).map((line) => `${esc(t.file)}: “${brief(line, 160)}”`));
-  if (!found.length) return [];
-  return [`${plural(found.length, "note line")} where a builder dropped a Classic feature, or said Freedom has no equivalent,`
-    + ` with no answer of the user's approving it (\`Approves: omit:<feature>\`) and no \`Checked (row N)\` line — leave the row \`not-built — needs-decision\` and ask the person: ${found.slice(0, 4).join(" · ")}${found.length > 4 ? " · …" : ""}`];
+  return builderDrops(tasks, decisions, omissions).reasons;
 }
 function naUnbackedReasons(tasks, decisions) {
   const naUnbacked = tasks.filter((t) => t.status === S_NOT_APPLICABLE
@@ -1406,8 +1447,8 @@ export function renderFinalReport({ result, verifyRes, set, dir, built = null, r
   const { records: decisionRecords, withoutYou, afterApproval, missed: missedPlanQuestions } = decisionLogSections(dir,
     (result?.planQuestions?.questions || []).map((q) => q.answer).filter(Boolean));
   const userIds = userAnswerIds(decisionRecords);
-  reasons.push(...naUnbackedReasons(tasks, decisions),
-    ...builderDropReasons(tasks, decisions, approvedOmissions(decisionRecords)), ...gateReasons(result, gates));
+  const drops = builderDrops(tasks, decisions, approvedOmissions(decisionRecords));
+  reasons.push(...naUnbackedReasons(tasks, decisions), ...drops.reasons, ...gateReasons(result, gates));
   // Postponed rows are a DEBT with a destination — not a real miss and not a done row — so the verdict can tell
   // "the machine has nothing left to do, the person has a debt" from "someone still has work here".
   const postponedRows = collectPostponedRows(tasks);
@@ -1455,7 +1496,7 @@ export function renderFinalReport({ result, verifyRes, set, dir, built = null, r
       + ` \`migrate.mjs --verify ${source || "--from <migration-folder>"} --tasks <dir>\` from the task files AND the built pages — present it`
       + ` verbatim; it supersedes \`build-tasks/index.md\`.`,
     "", "## Summary", "",
-    ...summaryTable({ tc, openNotBuilt, decidedNotBuilt, boundaries, declined, rc, repair, handLeft }),
+    ...summaryTable({ tc, openNotBuilt, decidedNotBuilt, boundaries, declined, rc, repair, handLeft, checkedElsewhere: drops.checkedElsewhere }),
     "", ...decisionsSection(openNotBuilt, pageName, repairBuilt),
     "", ...boundariesSection(boundaries, decidedNotBuilt, pageName, declined),
     ...objectWideSection(objectWide, pageName),

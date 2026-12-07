@@ -194,6 +194,36 @@ export function runSilentDropsChecks({ check, runMigration, CLEAN_SEED, FULL_SIG
       && !/or Won.t do/.test(reasons[0] || "") && !/Row 9/.test(reasons[0] || "") && !/stale duplicate import/.test(reasons[0] || ""),
     () => reasons);
 
+  // A `Checked (row N)` line in another task of the run covers the same plan item: `row N` is the writing task's own
+  // row number, so it is read through that task's row table and matched by page + row label.
+  const claimRows = Array.from({ length: 11 }, (_, i) => ({ label: i === 10 ? "Post-save handler onSaved" : `Plan item ${i + 1}` }));
+  const claimTask = { file: "task-main-page-build.md", pageKey: "main", rows: claimRows,
+    notes: "- Row 11: Freedom has no equivalent of the Classic onSaved hook (shared/C01).\n" };
+  const checkTask = (over = {}) => ({ file: "task-repair-round1-main-missing.md", pageKey: "main", kind: "repair", repairRound: 1,
+    rows: [{ label: "Plan item 3" }, { label: "Post-save handler onSaved" }],
+    notes: "- Checked (row 2): `get-guidance` page-handlers — no request runs after a record is saved.\n", ...over });
+  const dropsOver = (...tasks) => builderDropReasons(tasks, decisions, omissions);
+  check("silent drops (checked in another task): a no-equivalent claim whose plan item a later task's `Checked` line covers, under that task's own row number, is no drop",
+    () => dropsOver(claimTask, checkTask()).length === 0, () => dropsOver(claimTask, checkTask()));
+  // A row filed under its own page (a whole-run task) is keyed by that page, not the task's.
+  const rowFiled = checkTask({ pageKey: "run", rows: [{ label: "Plan item 3" }, { label: "Post-save handler onSaved", pageKey: "main" }] });
+  check("silent drops (checked in another task): a `Checked` line on a row filed under the claim's page clears it, whatever page its task carries",
+    () => dropsOver(claimTask, rowFiled).length === 0, () => dropsOver(claimTask, rowFiled));
+  for (const { what, tasks } of [
+    { what: "the claim with no `Checked` line anywhere in the run", tasks: [claimTask] },
+    { what: "a later task with no `Checked` line for the claim's plan item", tasks: [claimTask, checkTask({ notes: "- Built the handler rows.\n" })] },
+    { what: "a `Checked` line on another plan item of the later task", tasks: [claimTask, checkTask({ notes: "- Checked (row 1): `get-component-info crt.Button` — a caption only.\n" })] },
+    { what: "a `Checked` line on a row with the same label on another page", tasks: [claimTask, checkTask({ pageKey: "other" })] },
+    { what: "a `Checked` line whose row is filed under another page in a task of the same page", tasks: [claimTask, checkTask({ rows: [{ label: "Plan item 3" }, { label: "Post-save handler onSaved", pageKey: "other" }] })] },
+    { what: "the claiming task's own `Checked` line on another row number of the same plan item", tasks: [{ ...claimTask,
+      rows: claimRows.map((row, i) => (i === 2 ? { label: "Post-save handler onSaved" } : row)),
+      notes: claimTask.notes + "- Checked (row 3): `get-guidance` page-handlers — no post-save request.\n" }] },
+    { what: "a `Checked (row N)` naming a row its own task does not have", tasks: [claimTask, checkTask({ notes: "- Checked (row 11): `get-guidance` page-handlers — no post-save request.\n" })] },
+  ]) {
+    const found = dropsOver(...tasks);
+    check(`silent drops (checked in another task, anti-vacuity): ${what} still keeps the run from completing`, () => found.length === 1, () => found);
+  }
+
   // …and the final report reads them
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "silent-drops-"));
   const taskDir = path.join(tmp, "build-tasks");
@@ -206,5 +236,16 @@ export function runSilentDropsChecks({ check, runMigration, CLEAN_SEED, FULL_SIG
   check("silent drops (builder): the migration result is NOT COMPLETE over notes that drop features, and names them; the same task without them carries no such reason",
     () => !dropped.complete && dropped.reasons.some((x) => /builder dropped a Classic feature/.test(x)) && !clean.reasons.some((x) => /builder dropped a Classic feature/.test(x)),
     () => ({ dropped: dropped.reasons, clean: clean.reasons }));
+  const runReport = (tasks) => renderFinalReport({ result: r, verifyRes: { rows: [], missing: 0, unverified: 0, complete: true, pages: {} },
+    set: { planVersion: r.planVersion, tasks: tasks.map((t, i) => ({ id: `t${i + 1}`, status: "done", order: i + 1, ...t })) }, dir: taskDir });
+  const crossChecked = runReport([claimTask, checkTask()]);
+  const ownChecked = runReport([{ ...claimTask, notes: claimTask.notes + "- Checked (row 11): `get-guidance` page-handlers — no post-save request.\n" }]);
+  const SUMMARY_LINE = /\| No-equivalent claims checked in another task \|[^\n]*task-main-page-build\.md[^\n]*row 11[^\n]*task-repair-round1-main-missing\.md[^\n]*row 2/;
+  check("silent drops (checked in another task): the migration result carries no drop reason and its Summary names the task that holds the check",
+    () => !crossChecked.reasons.some((x) => /builder dropped a Classic feature/.test(x)) && SUMMARY_LINE.test(crossChecked.markdown),
+    () => ({ reasons: crossChecked.reasons, summary: crossChecked.markdown.split("## Summary")[1]?.slice(0, 1200) }));
+  check("silent drops (checked in another task, anti-vacuity): a claim checked in its own task adds no Summary line",
+    () => !/No-equivalent claims checked in another task/.test(ownChecked.markdown) && !ownChecked.reasons.some((x) => /builder dropped a Classic feature/.test(x)),
+    () => ownChecked.reasons);
   fs.rmSync(tmp, { recursive: true, force: true });
 }
