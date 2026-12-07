@@ -97,7 +97,7 @@ Many defects show only on the render (an under-filled column, a heading that doe
 - [ ] Lookup fields are filtered to relevant values. **F-02** `[tool]` (*Lookups and status chips* in `block-fields.md`)
 - [ ] The record's connections are one `crt.Connections`, not a ComboBox per link, and no column shows in both. **F-03** `[tool]` (*Record connections* in `block-fields.md`)
 - [ ] Small fixed catalogs (status, type, category) open as dropdowns; Contact, Account and parent keep the selection window. Read the field's `mode` first, then the column's `IsSimpleLookup`. **F-04** `[tool]` (*Lookups and status chips* in `block-fields.md`)
-- [ ] Status-like lookups show chips by meaning on every value, drawn from saturated stored colours, readable as colour, on the page and in lists. **F-05** `[render]` (*Lookups and status chips* in `block-fields.md`; colours: *Lookup chip colours* in `accessibility-and-colors.md`)
+- [ ] Status-like lookups show coloured chips on every value, on the page and in lists. **F-05** `[render]` (*Lookups and status chips* in `block-fields.md`)
 - [ ] Date-only business fields have no time picker. **F-06** `[tool]` (*Special field controls* in `block-fields.md`)
 - [ ] Read-only fields have a tooltip saying why and how they are filled. **F-07** `[tool]` (*Field guidance* in `block-fields.md`)
 - [ ] Inputs in one group share one `labelPosition`, explicit where possible, without restyling components to force it. **F-08** `[tool]` (*Label position* in `page-dialogs-and-mini.md`)

@@ -97,7 +97,7 @@ Native components bring their own roles, names, and keyboard behaviour. A confor
 - **Non-text elements need 3:1 against what is next to them (SC 1.4.11):** input and control boundaries, focus indicators, icons that carry meaning, checkbox and switch states, chart marks and lines, and progress-bar segments. Native components on the default theme are built for this; check every custom colour, every Area background placed behind inputs, and every custom icon.
 - **Placeholder text is content.** Where it sits on a non-default background or has been restyled, it must still meet the text minimum above — and it is never the only label of a field.
 - **Disabled and read-only content stays legible.** Disabled controls are exempt from the contrast minimums, but a user needs to read a disabled or read-only value to understand why it cannot change; do not grey custom-styled disabled content further than the platform does.
-- **A coloured status chip must pass as text.** The platform derives both parts of the chip from the one colour you set (*Lookup chip colours*); validate the rendered text against the rendered background, and keep the status in words (see *Freedom UI color guidance*).
+- **A coloured status chip must pass as text.** The platform derives both parts of the chip from the one colour set on the value; validate the rendered text against the rendered background, and keep the status in words (see *Freedom UI color guidance*).
 
 ## Freedom UI color guidance
 
@@ -105,20 +105,6 @@ Native components bring their own roles, names, and keyboard behaviour. A confor
 - Pipeline, Sales pipeline, Full pipeline, Doughnut, and Progress bar widgets use preset accessible color sequences and are not user-configurable.
 - Tabs and Area backgrounds require manual validation because text/background combinations can fail contrast.
 - **Assign status colors from a consistent semantic scale, and always pair the color with text.** When you color a status, use one meaning-to-color scale across the app: green = on-track / ready / positive / done; amber = paused / waiting / needs attention; red = a problem that needs action — stopped / overdue / failed / at-risk; blue = in progress / active, not yet judged; neutral gray = draft / inactive / not started / closed, and a routine outcome of the process such as *Lost* or *Rejected*, which must not look like a failure (`visual-judgement.md`). A status such as *In progress* may be blue (active, not yet judged) or green (on track): both are positive, so either is right; keep the one you pick across the app. The same state uses the same color everywhere, the label states the status in words (color is never the only signal), and every pair meets the contrast minimums above.
-
-### Lookup chip colours
-
-**Set a saturated colour on a status-like lookup value, never a pastel (pass/fail on the rendered page).** Freedom UI draws a lookup chip from the one colour stored on the value: the text is that colour at half brightness (`filter: brightness(0.5)`), the background the same colour at 20% opacity. A saturated colour gives dark coloured text on a light tint; a pastel such as `#CCF4DC` turns into grey text on near-white, and the chip reads as faded. The pastel "Recommended" palette that clio's `lookup-colors` guide picks first is for this reason wrong for status chips. Colours by meaning, on the scale above; when the stand's lookups already use saturated colours of their own, keep those (*Match existing styles* in `layout-mechanics.md`). A value whose meaning the stand has no colour for takes the stand's colour of the nearest meaning (*In progress* takes the colour of the stand's *In transit*); the table below fills in only when the stand has no colour near that meaning. A stand whose lookups use pastels is not a convention to copy: a new lookup gets saturated colours by meaning, and the pastel colours of existing lookups, shared by every page, change only on the user's decision — report them as a finding and offer the change through *The consistency guard* in `design-judgement.md`:
-
-| Meaning | Colour | Renders as |
-|---|---|---|
-| positive, done, on track | `#22AC14` | dark green text on a light green tint |
-| needs attention, waiting, paused | `#FFAC07` | dark amber text on a light amber tint |
-| problem that needs action | `#FF4013` | dark red text on a light red tint |
-| in progress, active, not yet judged | `#0058EF` (or green, per the scale) | dark blue text on a light blue tint |
-| neutral: draft, not started, closed, a routine outcome | `#757575` | dark grey text on a light grey tint |
-
-Every value of a coloured lookup gets a colour, the neutral ones included: a value left without one renders as plain text and drops out of the row of chips. Check the rendered chip: its text reads as the colour, not grey, and meets 4.5:1 against the tint. How to write the colour: clio `get-guidance name=lookup-colors`.
 
 ## Tab and title colors
 

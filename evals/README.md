@@ -7,8 +7,8 @@ with `weight: 1`, judged pass/fail by an LLM; an important rule gets more grader
 The `ui-*` cases measure the design judgement of `skills/creatio-ui-guidelines`: grouping by the
 user's task, record state and required fields on the first screen, column balance, metrics that
 answer a question, template choice for a thin object, label position on mini pages, filter
-placement on list pages, related lists editable inline and through pages, status chips
-colored by meaning with saturated chip colours, each action in one place by what it belongs to
+placement on list pages, related lists editable inline and through pages, status-like lookups
+colored on every value, each action in one place by what it belongs to
 (actions trimmed from the header keep a named place; a list page's main row action first on the selection bar),
 quick filters with dropdowns before checkboxes, group captions that do not repeat their tab, short fields two to a row,
 a one-field error shown at its field,
