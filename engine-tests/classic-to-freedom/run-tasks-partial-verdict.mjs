@@ -241,6 +241,22 @@ export function runPartialVerdictChecks({ check, tmp, RUN }) {
       && verdictLine(staleNoCheck) === verdictLine(closed()),
     () => ({ verdict: verdictLine(staleNoCheck), reasons: staleNoCheck.reasons }));
 
+  // A closed run whose builder sums up its rows, naming the rows a decision closed with their won't-do, reads as the
+  // same run without that line: the summary drops nothing.
+  const wontDoRow = { label: "Print action", outcomeKind: "wont-do", outcome: "wont-do — keep the Classic captions (D22)", outcomeReason: "keep the Classic captions (D22)" };
+  const boundary = { label: "Archive tab", outcomeKind: "not-applicable", outcome: "not-applicable — the plan's boundary", outcomeReason: "the plan's boundary", na: "the plan's boundary" };
+  const summarised = (rows) => report([{ id: "page-main", file: "page-main.md", group: "Page build", pageKey: "main", writesTo: "page:main",
+    status: "done", origin: "engine", dispatched: "yes", agentNonce: "tok-1", rows,
+    notes: "Browser checks: 1 — loads clean\n- 3 rows built; row 4 stays won't-do (D22, pre-filled); row 5 is the plan's boundary.\n" }], greenRows);
+  const decidedSummary = summarised([built("Field 1"), built("Field 2"), built("Field 3"), wontDoRow, boundary]);
+  check("🟢 (decided rows): a closed run whose builder's summary line names only rows a decision closed is not ⛔ and carries no drop reason",
+    () => decidedSummary.verdictColour !== "red" && !decidedSummary.reasons.some((r) => /builder dropped a Classic feature/.test(r)),
+    () => ({ colour: decidedSummary.verdictColour, reasons: decidedSummary.reasons }));
+  const builtSummary = summarised([built("Field 1"), built("Field 2"), built("Field 3"), built("Print action"), boundary]);
+  check("⛔ (decided rows, anti-vacuity): the same summary line over a row the builder built is a drop and keeps the run NOT COMPLETE",
+    () => builtSummary.verdictColour === "red" && builtSummary.reasons.some((r) => /builder dropped a Classic feature/.test(r)),
+    () => ({ colour: builtSummary.verdictColour, reasons: builtSummary.reasons }));
+
   // AC-8: every place that tells the agent what to say about the verdict says PARTIAL, exit 0, never complete.
   const read = (f) => fs.readFileSync(path.join(SKILL, f), "utf8");
   const docs = { skill: read("SKILL.md"), orchestrate: read("references/orchestrate-build.md"), execution: read("references/build-task-execution.md") };

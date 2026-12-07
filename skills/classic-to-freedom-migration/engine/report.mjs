@@ -1155,6 +1155,27 @@ const NO_FREEDOM_EQUIVALENT = /\bno\s(?:[\w-]+\s){0,3}?freedom\s(?:[\w-]+\s){0,2
 const FREEDOM_HAS_NO = /\bfreedom\s(?:has|offers|provides)\sno\b/i;
 const NO_EQUIVALENT = { test: (s) => NO_FREEDOM_EQUIVALENT.test(s) || FREEDOM_HAS_NO.test(s) };
 const ROW_REF = /\brow\s(\d+)\b/i;
+// Every row number an entry names: `row 8`, `rows 20-21` (or an en dash), `rows 3, 5 and 7`. A range wider than any
+// task's table is read as its two ends.
+const ROW_REFS = /\brows?\s+(\d+(?:\s*[-–]\s*\d+|\s*,\s*\d+|,?\s+and\s+\d+)*)\b/gi;
+const ROW_LIST_SEPARATOR = /\s*,\s*|,?\s+and\s+/;
+const ROW_RANGE = /^(\d+)\s*[-–]\s*(\d+)$/;
+const MAX_ROW_RANGE = 500;
+function rangeNumbers(part) {
+  const m = ROW_RANGE.exec(part);
+  if (!m) return [Number(part)];
+  const from = Number(m[1]), to = Number(m[2]);
+  if (to < from || to - from > MAX_ROW_RANGE) return [from, to];
+  return Array.from({ length: to - from + 1 }, (_, i) => from + i);
+}
+function rowNumbers(s) {
+  const out = new Set();
+  for (const m of s.matchAll(ROW_REFS)) {
+    for (const part of m[1].split(ROW_LIST_SEPARATOR)) rangeNumbers(part.trim()).forEach((n) => out.add(n));
+  }
+  return [...out];
+}
+const namesRow = (s) => rowNumbers(s).length > 0;
 // An existence check reports a lookup of a page or a schema, and only that claim is exempt. The claim is the first
 // sentence after the label (`Existence check …:`): it opens with the lookup tool (any `get-` / `list-` / `find-`
 // tool), says what the lookup found, and names the page or schema it looked up and nothing else — "`list-pages`
@@ -1227,7 +1248,7 @@ function namesOnlyTargets(claim) {
 // The text of the entry left after its existence claim, or null when the entry is no existence check.
 function afterExistenceClaim(entry) {
   const body = entryBody(entry);
-  if (!EXISTENCE_PREFIX.test(body) || ROW_REF.test(entry)) return null;
+  if (!EXISTENCE_PREFIX.test(body) || namesRow(entry)) return null;
   const rest = body.replace(EXISTENCE_PREFIX, "");
   const end = SENTENCE_END.exec(rest);
   const claim = end ? rest.slice(0, end.index) : rest;
@@ -1239,10 +1260,10 @@ function afterExistenceClaim(entry) {
 const METADATA_DROP = /\b(?:designer\s+)?(?:metadata|classname)\s*(?:\([^)]*\)\s*)?(?:was|were|been)\s+dropped\b/gi;
 const TOOLING_DROP = /\b(?:debug|tooling)\s+(?:code|log\w*|statements?|output)\s+(?:was|were|been)\s+dropped\b/gi;
 // The text names a plan row or Classic, or opens with a drop label: it is about a Classic feature.
-const namesPlanFeature = (s) => ROW_REF.test(s) || DROP_LABEL.test(entryBody(s)) || /\bclassic\b/i.test(s);
+const namesPlanFeature = (s) => namesRow(s) || DROP_LABEL.test(entryBody(s)) || /\bclassic\b/i.test(s);
 // Every drop in the entry is a named metadata or tooling drop, and the entry names no row.
 function dropsOnlyMetadata(entry) {
-  if (ROW_REF.test(entry)) return false;
+  if (namesRow(entry)) return false;
   const rest = entry.replace(METADATA_DROP, "").replace(TOOLING_DROP, "");
   return rest !== entry && !DROP_WORDS.test(rest);
 }
@@ -1287,6 +1308,18 @@ function checkOf(task, n, ownChecked, index) {
   const row = (task.rows || [])[n - 1];
   return (row && index.get(taskRowKey(task, row))?.find((c) => c.task !== task)) || null;
 }
+// A drop entry that only restates rows a person already closed is no drop: every row it names, read through the
+// writing task's own row table, is `wont-do`, `postponed` or `not-applicable`, and every clause that holds a drop
+// word names a row. `open` lists the named rows that are not closed when the entry also names a closed one, so the
+// result can say which row keeps it blocking.
+const CLAUSE_END = /[.;!?](?:\s+|$)/;
+function decidedRowsOf(task, text) {
+  const named = rowNumbers(text);
+  const open = named.filter((n) => !DECIDED_OUTCOMES.has((task.rows || [])[n - 1]?.outcomeKind));
+  const clausesNameRows = text.split(CLAUSE_END).filter((c) => DROP_WORDS.test(c)).every(namesRow);
+  return { cleared: named.length > 0 && !open.length && clausesNameRows, open: open.length < named.length ? open : [] };
+}
+const openRowsNote = (open) => (open.length ? ` (open: ${open.length > 1 ? "rows" : "row"} ${open.join(", ")})` : "");
 function noteDrops(task, decisions, omissions, index) {
   const drops = [], checkedElsewhere = [];
   let ownChecked = null;
@@ -1296,9 +1329,10 @@ function noteDrops(task, decisions, omissions, index) {
     const rowRef = NO_EQUIVALENT.test(text) ? ROW_REF.exec(text) : null;
     ownChecked ??= rowRef && notesMarkers(task.notes, CHECKED_MARKER);
     const check = rowRef && checkOf(task, Number(rowRef[1]), ownChecked, index);
-    const dropped = (DROP_WORDS.test(text) && !NEGATED_DROP.test(text) && namesPlanFeature(text) && !dropsOnlyMetadata(text))
-      || (NO_EQUIVALENT.test(text) && !check);
-    if (dropped && !decisionRefs(entry, decisions).resolved.some((d) => approvesOmission(entry, omissions.get(d.ref)))) drops.push(entry);
+    const dropWords = DROP_WORDS.test(text) && !NEGATED_DROP.test(text) && namesPlanFeature(text) && !dropsOnlyMetadata(text);
+    const decided = dropWords ? decidedRowsOf(task, text) : { cleared: false, open: [] };
+    const dropped = (dropWords && !decided.cleared) || (NO_EQUIVALENT.test(text) && !check);
+    if (dropped && !decisionRefs(entry, decisions).resolved.some((d) => approvesOmission(entry, omissions.get(d.ref)))) drops.push({ entry, open: decided.open });
     else if (!dropped && check && check.task !== task) checkedElsewhere.push({ task, n: Number(rowRef[1]), by: check });
   }
   return { drops, checkedElsewhere };
@@ -1309,7 +1343,7 @@ function builderDrops(tasks, decisions, omissions = new Map()) {
   const found = [], checkedElsewhere = [];
   for (const t of tasks) {
     const own = noteDrops(t, decisions, omissions, index);
-    found.push(...own.drops.map((line) => `${esc(t.file)}: “${brief(line, 160)}”`));
+    found.push(...own.drops.map(({ entry, open }) => `${esc(t.file)}: “${brief(entry, 160)}”${openRowsNote(open)}`));
     checkedElsewhere.push(...own.checkedElsewhere);
   }
   const reasons = found.length
