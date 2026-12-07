@@ -80,9 +80,12 @@ function targetMark(c) {
   const mark = ["new", "existing"].includes(word) ? word : null;
   return { mark, pkg: rest.join(",").trim() || null };
 }
-// A line about something the run did not create: every owned-kind line not marked `(new, …)`, so a line that leaves
-// the mark out is held to a decision like an `existing` one rather than passing unclassified.
+// A line marked as writing something that already existed: every owned-kind line not marked `(new, …)`, so a line that
+// leaves the mark out is held to a decision like an `existing` one rather than passing unclassified.
 const isExistingTarget = (c) => OWNED_KINDS.has(c.kind) && targetMark(c).mark !== "new";
+// A write to something the run did not create: marked existing, and not the run's own (`own`, set by `readStandChanges`).
+// Every rule that holds a write to a decision reads this, never `isExistingTarget` alone.
+const isForeignWrite = (c) => isExistingTarget(c) && !c.own;
 // The mode an `import` line names in parentheses, or null.
 function importMode(c) {
   const open = c.what.indexOf("(");
@@ -164,17 +167,12 @@ function targetKey(c) {
   return pkg && name ? `${c.kind}:${name}@${cleanPackage(pkg)}`.toLowerCase() : null;
 }
 // Where the run created what an `existing` line writes, or null when it did not: the first `(new)` line of the same kind,
-// name and package in `worklog.md`, the same task or an earlier one (`at` is the task's position, -1 for `worklog.md`),
-// else one of the plan's own pages (`pages`: the built pages' `{ schemaName, packageName }`).
-function createdWhere(c, changes, pages) {
-  const key = targetKey(c);
-  if (!key) return null;
-  const created = changes.find((x) => x.kind === c.kind && targetMark(x).mark === "new" && targetKey(x) === key
-    && (x.at < 0 || c.at < 0 || x.at <= c.at));
-  if (created) return created.where;
-  const planPage = c.kind === "schema" && pages.some((p) => p?.schemaName && p.packageName
-    && `schema:${p.schemaName}@${p.packageName}`.toLowerCase() === key);
-  return planPage ? "a page the plan builds" : null;
+// name and package (`created`, keyed by `targetKey`) when it stands in `worklog.md`, the same task or an earlier one
+// (`at` is the task's position, -1 for `worklog.md`), else one of the plan's own pages (`planPages`, keyed the same way).
+function createdWhere(c, key, created, planPages) {
+  const first = created.get(key);
+  if (first && (c.at < 0 || first.at <= c.at)) return first.where;
+  return planPages.has(key) ? "a page the plan builds" : null;
 }
 // Every recorded change: the worklog's lines first, then each task's notes in task order. `recordedRefs(slot)`
 // returns the decisions a line's decision slot cites that `decisions.md` records, each `{ ref, title, user, approves }` —
@@ -187,8 +185,15 @@ export function readStandChanges(tasks, worklog = "", recordedRefs = () => [], {
     ...(tasks || []).flatMap((t, at) => [...notesMarkers(t.notes, STAND_CHANGE_MARKER)].flatMap(([n, values]) => values.map((v) => ({
       ...parseStandChange(v), task: t, n, at, where: `[${cell(t.group || t.id)}](${enc(t.file)}), row ${n}` })))),
   ];
-  return changes.map((c) => ({ ...c, refs: c.decision ? recordedRefs(c.decision) : [],
-    own: isExistingTarget(c) ? createdWhere(c, changes, pages) : null }));
+  const keys = changes.map((c) => (OWNED_KINDS.has(c.kind) ? targetKey(c) : null));
+  const created = new Map();
+  changes.forEach((c, i) => {
+    if (keys[i] && targetMark(c).mark === "new" && !created.has(keys[i])) created.set(keys[i], c);
+  });
+  const planPages = new Set(pages.filter((p) => p?.schemaName && p.packageName)
+    .map((p) => `schema:${p.schemaName}@${p.packageName}`.toLowerCase()));
+  return changes.map((c, i) => ({ ...c, refs: c.decision ? recordedRefs(c.decision) : [],
+    own: keys[i] && isExistingTarget(c) ? createdWhere(c, keys[i], created, planPages) : null }));
 }
 // The user's own answers a change cites.
 export const userRefs = (c) => c.refs.filter((d) => d.user);
@@ -208,7 +213,7 @@ function unapprovedCell(c) {
   return unapprovedAddresses(c).map((a) => `⛔ no answer of the user's approves \`${cell(a)}\``).join("<br>");
 }
 // The writes to something the run did not create that cite no answer of the user's approving them.
-const undecidedExisting = (changes) => changes.filter((c) => isExistingTarget(c) && !c.own && !isApproved(c));
+const undecidedExisting = (changes) => changes.filter((c) => isForeignWrite(c) && !isApproved(c));
 
 // The blocking verdict reason: a write to something the run did not create stands only on the user's own answer whose
 // `Approves:` line names that write.
@@ -221,7 +226,7 @@ export function standChangeReasons(changes) {
 const decisionCell = (c) => {
   const cited = c.refs.map((d) => `**${cell(d.ref)}** — ${cell(d.title)}${d.user ? "" : " (not the user's answer)"}`);
   if (c.own) cited.push(`the run's own — created in ${c.own}; no decision needed`);
-  else if (isExistingTarget(c) && !isApproved(c)) cited.push(unapprovedCell(c));
+  else if (isForeignWrite(c) && !isApproved(c)) cited.push(unapprovedCell(c));
   return cited.length ? cited.join("<br>") : "no decision";
 };
 const changeCell = (c) => {

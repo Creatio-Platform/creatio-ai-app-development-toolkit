@@ -11,18 +11,17 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { renderFinalReport } from "../../skills/classic-to-freedom-migration/engine/report.mjs";
+import { userAnswer, task as taskOf, sectionOf, rowsOfKind, blockingReason } from "./run-tasks-stand-changes.mjs";
 
 const SKILL = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "skills", "classic-to-freedom-migration");
 
 const PKG = "UsrOrdersApp";
-const userAnswer = (id, title) => `## ${id} — ${title}\n- Kind: answer\n- Decided by: user\n- Asked: q\n- Quote: "yes"\n`;
 const DECISIONS = [
   userAnswer("D24", "Build the order pages in the new app"),
   "## D70 — Add the missing ids to the shared constants module\n- Kind: answer\n- Decided by: orchestrator\n- Asked: q\n"
     + "- Approves: `write:schema:UsrSharedConstants@UsrBase:add:OrderStatus.Signed`\n",
 ].join("\n");
-const task = (id, notes) => ({ id, file: `${id}.md`, group: id, pageKey: "main", status: "done", origin: "engine",
-  dispatched: "yes", agentNonce: `tok-${id}`, notes: notes.join("\n"), rows: [] });
+const task = (id, notes) => taskOf(id, "main", notes.join("\n"));
 const line = (row, text) => `- Stand change (row ${row}): ${text}`;
 const MODULE_NEW = line(6, `schema: UsrOrders_FormPageModule (new, ${PKG}) — the page's own logic module — D24`);
 const MODULE_WRITE = line(5, `schema: UsrOrders_FormPageModule (existing, ${PKG}) — added refreshStages, exportOrders — D24`);
@@ -30,13 +29,7 @@ const PAGE_WRITE = line(14, `schema: UsrOrders_FormPage (existing, ${PKG}) — p
 const CUSTOMER_WRITE = line(3, "schema: UsrSharedConstants (existing, UsrBase) — added OrderStatus.Signed — no decision");
 const BUILT = { pages: { main: { schemaName: "UsrOrders_FormPage", packageName: PKG }, list: false } };
 
-const sectionOf = (md) => {
-  const at = md.indexOf("## Stand and configuration changes");
-  if (at < 0) return "";
-  const end = md.indexOf("\n## ", at + 3);
-  return md.slice(at, end < 0 ? undefined : end);
-};
-const rowOf = (md, text) => sectionOf(md).split("\n").find((l) => /^\| \d+ \|/.test(l) && l.includes(text)) || "";
+const rowOf = (md, text) => rowsOfKind(sectionOf(md), "[^|]+").find((l) => l.includes(text)) || "";
 const ownCell = (where) => `the run's own — created in ${where}; no decision needed`;
 
 export function runStandChangesOwnChecks({ check, tmp, RUN }) {
@@ -48,8 +41,6 @@ export function runStandChangesOwnChecks({ check, tmp, RUN }) {
   const report = (tasks, built = {}) => renderFinalReport({ result: RUN, verifyRes: { rows: [] },
     set: { planVersion: RUN.planVersion, tasks }, dir, built, repair: null });
   const blocking = (r) => r.reasons.filter((x) => /existing schema, section record or binding/.test(x));
-  const blockingReason = (n) => `${n} write${n === 1 ? "" : "s"} to an existing schema, section record or binding the run did not create, without the user's recorded decision`
-    + " — see Stand and configuration changes";
   writeWorklog([]);
 
   // AC-1 / AC-6: created in task A, written in task B.
@@ -75,35 +66,30 @@ export function runStandChangesOwnChecks({ check, tmp, RUN }) {
       && /\*\*1 write to an existing schema, section record or binding the run did not create, without the user's recorded decision\*\*/.test(sectionOf(customer.markdown))
       && rowOf(customer.markdown, "UsrOrders_FormPageModule (existing").includes(ownCell("[t-fields](t-fields.md), row 6")),
     () => sectionOf(customer.markdown));
-  const later = report([task("t-actions", [MODULE_WRITE]), task("t-fields", [MODULE_NEW])]);
-  check("own schemas (AC-2): a `(new)` line in a LATER task does not clear an earlier `existing` write",
-    () => later.reasons.includes(blockingReason(1)) && /⛔ no/.test(rowOf(later.markdown, "(existing")),
-    () => sectionOf(later.markdown));
-  const otherPackage = report([task("t-fields", [MODULE_NEW]),
-    task("t-actions", [line(5, "schema: UsrOrders_FormPageModule (existing, UsrBase) — added refreshStages — no decision")])]);
-  check("own schemas (AC-2): the same name in another package is not the run's own — a replacing schema of the customer's is still ⛔",
-    () => otherPackage.reasons.includes(blockingReason(1)),
-    () => sectionOf(otherPackage.markdown));
-  const otherKind = report([task("t-fields", [line(2, `binding: UsrOrdersData (new, ${PKG}) — 3 rows — D24`)]),
-    task("t-actions", [line(4, `schema: UsrOrdersData (existing, ${PKG}) — added rowCount — no decision`)])]);
-  check("own schemas (AC-2): a `(new)` line of another kind (a binding) does not make a schema of that name the run's own",
-    () => otherKind.reasons.includes(blockingReason(1)),
-    () => sectionOf(otherKind.markdown));
-  const noPackage = report([task("t-fields", [MODULE_NEW]),
-    task("t-actions", [line(5, "schema: UsrOrders_FormPageModule (existing) — added refreshStages — no decision")])]);
-  check("own schemas (AC-2): a write that records no package cannot be matched to a created schema — still ⛔",
-    () => noPackage.reasons.includes(blockingReason(1)),
-    () => sectionOf(noPackage.markdown));
+  const stillHeld = [
+    ["a `(new)` line in a LATER task does not clear an earlier `existing` write",
+      [task("t-actions", [MODULE_WRITE]), task("t-fields", [MODULE_NEW])]],
+    ["the same name in another package is not the run's own — a replacing schema of the customer's is still ⛔",
+      [task("t-fields", [MODULE_NEW]), task("t-actions", [line(5, "schema: UsrOrders_FormPageModule (existing, UsrBase) — added refreshStages — no decision")])]],
+    ["a `(new)` line of another kind (a binding) does not make a schema of that name the run's own",
+      [task("t-fields", [line(2, `binding: UsrOrdersData (new, ${PKG}) — 3 rows — D24`)]),
+        task("t-actions", [line(4, `schema: UsrOrdersData (existing, ${PKG}) — added rowCount — no decision`)])]],
+    ["a write that records no package cannot be matched to a created schema — still ⛔",
+      [task("t-fields", [MODULE_NEW]), task("t-actions", [line(5, "schema: UsrOrders_FormPageModule (existing) — added refreshStages — no decision")])]],
+    ["the plan page's name in another package is not the plan's page (AC-3) — still ⛔",
+      [task("t-fields", [line(14, "schema: UsrOrders_FormPage (existing, UsrBase) — page body — no decision")])], BUILT],
+  ];
+  for (const [label, tasks, built] of stillHeld) {
+    const held = report(tasks, built);
+    check(`own schemas (AC-2): ${label}`, () => held.reasons.includes(blockingReason(1)) && /⛔ no/.test(rowOf(held.markdown, "(existing")),
+      () => sectionOf(held.markdown));
+  }
 
   // AC-3: the plan's own pages, also a page deleted and re-created on a template.
   const page = report([task("t-scaffold", []), task("t-fields", [PAGE_WRITE])], BUILT);
   check("own schemas (AC-3): a write to one of the plan's own pages, in the package the built page lives in, is the run's own",
     () => !blocking(page).length && rowOf(page.markdown, "UsrOrders_FormPage (existing").includes(ownCell("a page the plan builds")),
     () => sectionOf(page.markdown));
-  const pageElsewhere = report([task("t-fields", [line(14, "schema: UsrOrders_FormPage (existing, UsrBase) — page body — no decision")])], BUILT);
-  check("own schemas (AC-3): the plan page's name in another package is not the plan's page — still ⛔",
-    () => pageElsewhere.reasons.includes(blockingReason(1)),
-    () => sectionOf(pageElsewhere.markdown));
   const recreated = report([
     task("t-scaffold", [line(2, `schema: UsrOrders_FormPage (new, ${PKG}) — deleted the generated page and re-created it on the template — D24`)]),
     task("t-fields", [PAGE_WRITE])]);

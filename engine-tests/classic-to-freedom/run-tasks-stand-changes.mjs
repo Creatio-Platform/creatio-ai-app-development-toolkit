@@ -17,7 +17,7 @@ import { conventionsTaskLines } from "../../skills/classic-to-freedom-migration/
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 const SKILL = path.join(DIR, "..", "..", "skills", "classic-to-freedom-migration");
 
-const userAnswer = (id, title) => `## ${id} — ${title}\n- Kind: answer\n- Decided by: user\n- Asked: q\n- Quote: "yes"\n`;
+export const userAnswer = (id, title) => `## ${id} — ${title}\n- Kind: answer\n- Decided by: user\n- Asked: q\n- Quote: "yes"\n`;
 const DECISIONS = [
   userAnswer("D19", "The limits list opens the new limit card"),
   userAnswer("D46", "Update cliogate and import the page parameters"),
@@ -36,7 +36,7 @@ const WORKLOG = [
   "Browser: page-smoke (remembered on this machine)",
   "Stand change: restart: stand, after the numbering listener compiled — D31",
 ].join("\n");
-const task = (id, pageKey, notes) => ({ id, file: `${id}.md`, group: id, pageKey, status: "done", origin: "engine",
+export const task = (id, pageKey, notes) => ({ id, file: `${id}.md`, group: id, pageKey, status: "done", origin: "engine",
   dispatched: "yes", agentNonce: `tok-${id}`, notes, rows: [] });
 const RERUN_TASKS = [
   task("t-limit-card", "child:UsrLimit", [
@@ -70,15 +70,18 @@ const RERUN_TASKS = [
   ].join("\n")),
 ];
 // The body of one `## <heading>` section of the result, empty when the result has none.
-const sectionAt = (md, heading) => {
+export const sectionAt = (md, heading) => {
   const at = md.indexOf(`## ${heading}`);
   if (at < 0) return "";
   const end = md.indexOf("\n## ", at + 3);
   return md.slice(at, end < 0 ? undefined : end);
 };
-const sectionOf = (md) => sectionAt(md, "Stand and configuration changes");
+export const sectionOf = (md) => sectionAt(md, "Stand and configuration changes");
 const objectWideOf = (md) => sectionAt(md, "Object-wide changes");
-const rowsOfKind = (section, kind) => section.split("\n").filter((l) => new RegExp(String.raw`^\| \d+ \| ${kind} \|`).test(l));
+export const rowsOfKind = (section, kind) => section.split("\n").filter((l) => new RegExp(String.raw`^\| \d+ \| ${kind} \|`).test(l));
+// The blocking verdict reason for `n` writes to something the run did not create.
+export const blockingReason = (n) => `${n} write${n === 1 ? "" : "s"} to an existing schema, section record or binding the run did not create, without the user's recorded decision`
+  + " — see Stand and configuration changes";
 
 export function runStandChangesChecks({ check, tmp, RUN }) {
   const base = tmp("stand-changes");
@@ -88,8 +91,6 @@ export function runStandChangesChecks({ check, tmp, RUN }) {
   fs.writeFileSync(path.join(base, "worklog.md"), WORKLOG);
   const report = (tasks, verifyRes = null, built = null) => renderFinalReport({ result: RUN, verifyRes: verifyRes ?? { rows: [] },
     set: { planVersion: RUN.planVersion, tasks }, dir, built: built ?? {}, repair: null });
-  const blockingReason = (n) => `${n} write${n === 1 ? "" : "s"} to an existing schema, section record or binding the run did not create, without the user's recorded decision`
-    + " — see Stand and configuration changes";
 
   const rerun = report(RERUN_TASKS);
   const section = sectionOf(rerun.markdown);
