@@ -259,6 +259,10 @@ export function runSilentDropsChecks({ check, runMigration, CLEAN_SEED, FULL_SIG
     { what: "a list naming two built rows beside a decided one", rows: builtWithRange,
       notes: "- Rows 10, 11 and 12 were dropped.\n", open: "rows 11, 12" },
     { what: "a drop that names built rows only as a list", rows: tableOf(6), notes: "- Rows 3 and 5 were dropped.\n" },
+    { what: "a metadata drop that names built rows as a list", rows: tableOf(6),
+      notes: "- Designer metadata (className, key) was dropped for rows 3 and 5.\n" },
+    { what: "an existence check that names built rows as a range", rows: tableOf(6),
+      notes: "- Existence check: `list-pages` package `Work` found no Freedom counterpart of `OrderPage` for rows 3-5.\n" },
     { what: "a decided row beside a clause that drops a Classic feature naming no row", rows: builtWithBoundary,
       notes: "- Row 8 stays won't-do (D11); dropped the Classic print button.\n" },
   ]) {
