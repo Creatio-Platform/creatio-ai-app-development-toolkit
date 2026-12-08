@@ -107,9 +107,11 @@ export async function discoverVersions(known, fetchFn = fetch, base = CDN_BASE) 
     if (sorted.length) out.push(nextVersions(sorted.at(-1))[2]);
     return [...new Set(out)].filter((v) => !probed.has(v));
   };
-  // One round per pass: the candidates of a round are independent, so they are fetched together, and the round's
-  // finds drive the next round's candidates.
-  for (let candidates = probe(); candidates.length; candidates = probe()) {
+  // The candidates of a round are independent, so they are fetched together; the round's finds drive the next
+  // round's candidates, so rounds run one after another until a round has no candidate left.
+  const round = async () => {
+    const candidates = probe();
+    if (!candidates.length) return;
     candidates.forEach((v) => probed.add(v));
     const results = await Promise.all(candidates.map((v) => fetchRegistry(v, fetchFn, base)));
     results.forEach((r, i) => {
@@ -117,7 +119,9 @@ export async function discoverVersions(known, fetchFn = fetch, base = CDN_BASE) 
       if (r.status === "found") { found.push({ version, raw: r.raw }); present.push(version); }
       else if (r.status === "error") errors.push({ version, reason: r.reason });
     });
-  }
+    await round();
+  };
+  await round();
   return { found, errors };
 }
 
