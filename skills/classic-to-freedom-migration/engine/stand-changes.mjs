@@ -6,7 +6,8 @@
 //   - the orchestrator, in `worklog.md`: `Stand change: <kind>: <what> — <D<N> | no decision>`.
 // `<kind>` is one of STAND_CHANGE_KINDS. A `schema` line says `(existing, <package>)` for a schema the run did not
 // create and `(new, <package>)` for one it did; an `import` line names its mode in parentheses; an `add-on` line names
-// the add-on and its object (`RelatedPage <Entity> → <Page>`, `entity rules <Entity>`).
+// the add-on and its object (`RelatedPage <Entity> → <Page>`, `entity rules <Entity>`, `page rules <Page>` — page rules
+// apply on their page alone and are no object-wide change).
 // A line marked `existing` names something the run itself created when a `(new, <package>)` line of the same kind, name
 // and package stands in the same task or an earlier one (or in `worklog.md`, which has no task position), or when it is
 // one of the plan's own pages as the built pages record it (schema name and package): the write is the run's own work
@@ -107,10 +108,21 @@ function importMode(c) {
 // The object-wide kinds an add-on line maps to, as `--verify` names them.
 export const ADD_ON_RELATED_PAGE = "related-page";
 export const ADD_ON_ENTITY_RULES = "entity-rules";
+// Page business rules live in the page's own body and apply on that page alone: an add-on line naming them is listed
+// among the stand changes but reaches no other page, list or lookup of the object.
+export const ADD_ON_PAGE_RULES = "page-rules";
+// `[business] rule(s) [on|of]` from word `start` of an add-on line: the index of the word after it, or -1.
+function afterRules(lower, start) {
+  let i = lower[start] === "business" ? start + 1 : start;
+  if (lower[i] !== "rule" && lower[i] !== "rules") return -1;
+  i += 1;
+  return lower[i] === "on" || lower[i] === "of" ? i + 1 : i;
+}
 // A word of an add-on line as a schema name: quotes and trailing punctuation dropped.
 const nameOf = (word) => (word || "").replaceAll(/[^\w.]/g, "") || null;
-// The object an `add-on` line names, and which kind of object-wide change it is: `RelatedPage <Entity> → <page>`,
-// `entity [business] rule(s) [on] <Entity>`. Read word by word, so a line of any length costs one pass.
+// The object an `add-on` line names, and which kind of change it is: `RelatedPage <Entity> → <page>`,
+// `entity [business] rule(s) [on|of] <Entity>`, `page [business] rule(s) [on|of] <page>`. Read word by word, so a line
+// of any length costs one pass.
 export function addOnTarget(c) {
   if (c.kind !== "add-on") return null;
   const words = c.what.split(" ").filter(Boolean);
@@ -120,11 +132,13 @@ export function addOnTarget(c) {
     const entity = nameOf(words[1]);
     return entity ? { kind: ADD_ON_RELATED_PAGE, entity, page: arrow > 0 ? nameOf(words[arrow + 1]) : null } : null;
   }
+  if (lower[0] === "page") {
+    const i = afterRules(lower, 1);
+    return i < 0 ? null : { kind: ADD_ON_PAGE_RULES, page: nameOf(words[i]) };
+  }
   if (lower[0] !== "entity") return null;
-  let i = lower[1] === "business" ? 2 : 1;
-  if (lower[i] !== "rule" && lower[i] !== "rules") return null;
-  i += lower[i + 1] === "on" ? 2 : 1;
-  const entity = nameOf(words[i]);
+  const i = afterRules(lower, 1);
+  const entity = i < 0 ? null : nameOf(words[i]);
   return entity ? { kind: ADD_ON_ENTITY_RULES, entity } : null;
 }
 
@@ -243,6 +257,7 @@ const decisionCell = (c) => {
 };
 const changeCell = (c) => {
   if (c.kind === "import" && !importMode(c)) return `${cell(c.what)} — ⚠ mode not recorded`;
+  if (addOnTarget(c)?.kind === ADD_ON_PAGE_RULES) return `${cell(c.what)} — on this page only, not object-wide`;
   if (!OWNED_KINDS.has(c.kind)) return cell(c.what);
   const { mark, pkg } = targetMark(c);
   if (!mark) return `${cell(c.what)} — ⚠ not marked new or existing, read as existing`;

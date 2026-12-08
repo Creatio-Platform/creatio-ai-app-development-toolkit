@@ -260,7 +260,8 @@ wait for the user to ask for a UI review.
      and naming each member: `added OrderStatus.Signed`, `replaced formatDate`) — an id missing from a shared constants module goes into the page's own module or becomes a
      question; an `existing` line citing no such answer makes the result read ⛔. A schema this run created — its
      `(new, <package>)` line in this or an earlier task, or one of the plan's pages — stays the run's own when a later
-     line says `existing`, and that write needs no answer. Between edits the evidence is the
+     line says `existing`, and that write needs no answer. Page business rules belong to the page body: an
+     `add-on: page rules <page>` line is listed as page-only, never as an object-wide change. Between edits the evidence is the
      saved schema read back with `get-page`, which also answers while a tab is frozen; any other
      question between saves is answered by that `get-page` read-back, never by opening the page.
      At most TWO browser checks per task: the second is allowed only to confirm the fix of a defect
