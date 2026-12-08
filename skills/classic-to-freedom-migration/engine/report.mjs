@@ -855,7 +855,7 @@ function objectWideItems(verifyRes, tasks, decisions, records, standChanges = []
 // kind and object covers a RelatedPage line only when the line binds the page the plan built for that row (or names
 // none); a line binding another page re-points the object and is listed on its own. Entity rules are covered by the
 // object: `--verify` reads every rule off an object the plan touches and lists each one it does not plan. Page business
-// rules apply on their own page alone and are no object-wide change. Two lines
+// rules on a page the run built or created apply on that page alone and are no object-wide change. Two lines
 // binding the same object to the same page are one change. An add-on line whose object cannot be read is listed on
 // its own, so a line in a shape the engine does not know still reaches the reader as an object-wide change.
 function recordedAddOnItems(ow, standChanges, decisions, schemaOf) {
@@ -869,7 +869,7 @@ function recordedAddOnItems(ow, standChanges, decisions, schemaOf) {
     if (c.kind !== "add-on" || isPageOnlyAddOn(c)) continue;
     const target = addOnTarget(c);
     if (target && coveredByPlan(target)) continue;
-    const key = target ? `${target.kind} ${target.entity} ${target.page || ""}` : `unread ${c.what}`;
+    const key = target ? `${target.kind} ${target.entity || ""} ${target.page || ""}` : `unread ${c.what}`;
     groups.set(key, [...(groups.get(key) || []), c]);
   }
   // One item per change; any of its lines citing the user's answer approves it, whatever the order of the lines.

@@ -108,8 +108,9 @@ function importMode(c) {
 // The object-wide kinds an add-on line maps to, as `--verify` names them.
 export const ADD_ON_RELATED_PAGE = "related-page";
 export const ADD_ON_ENTITY_RULES = "entity-rules";
-// Page business rules live in the page's own body and apply on that page alone: an add-on line naming them is listed
-// among the stand changes but reaches no other page, list or lookup of the object.
+// Page business rules live in the page's own body and apply on that page alone. On a page the run built or created they
+// are listed among the stand changes and reach no other page, list or lookup of the object; on any other page they are
+// a write to something the run did not create and stay with the add-ons that need the user's decision.
 export const ADD_ON_PAGE_RULES = "page-rules";
 // `[business] rule(s) [on|of]` from word `start` of an add-on line: the index of the word after it, or -1.
 function afterRules(lower, start) {
@@ -136,11 +137,12 @@ export function addOnTarget(c) {
   if (scope !== "entity" && scope !== "page") return null;
   const i = afterRules(lower, 1);
   const name = i < 0 ? null : nameOf(words[i]);
-  if (scope === "page") return i < 0 ? null : { kind: ADD_ON_PAGE_RULES, page: name };
-  return name ? { kind: ADD_ON_ENTITY_RULES, entity: name } : null;
+  if (!name) return null;
+  return scope === "page" ? { kind: ADD_ON_PAGE_RULES, page: name } : { kind: ADD_ON_ENTITY_RULES, entity: name };
 }
-// An add-on line that changes only its own page, so it is no object-wide change.
-export const isPageOnlyAddOn = (c) => addOnTarget(c)?.kind === ADD_ON_PAGE_RULES;
+// An add-on line of page rules on a page the run built or created (`pageOnly`, set by `readStandChanges`): it changes
+// that page alone, so it is no object-wide change and needs no decision.
+export const isPageOnlyAddOn = (c) => Boolean(c.pageOnly);
 
 // The operation a change's description opens with, by its verb; null when the first word is none of them.
 const OPERATION_VERBS = new Map(Object.entries({
@@ -218,8 +220,18 @@ export function readStandChanges(tasks, worklog = "", recordedRefs = () => [], {
   });
   const planPages = new Set(pages.filter((p) => p?.schemaName && p.packageName)
     .map((p) => `schema:${p.schemaName}@${p.packageName}`.toLowerCase()));
+  // The pages the run owns by name alone, as an add-on line names its page without a package: a built page, or a
+  // schema a `(new)` line of the run created.
+  const ownPageNames = new Set([...pages.map((p) => p?.schemaName),
+    ...changes.filter((c) => c.kind === "schema" && targetMark(c).mark === "new").map(targetName)]
+    .filter(Boolean).map((name) => name.toLowerCase()));
+  const isOwnPageRules = (c) => {
+    const target = addOnTarget(c);
+    return target?.kind === ADD_ON_PAGE_RULES && ownPageNames.has(target.page.toLowerCase());
+  };
   return changes.map((c, i) => ({ ...c, refs: c.decision ? recordedRefs(c.decision) : [],
-    own: keys[i] && isExistingTarget(c) ? createdWhere(c, keys[i], created, planPages) : null }));
+    own: keys[i] && isExistingTarget(c) ? createdWhere(c, keys[i], created, planPages) : null,
+    pageOnly: isOwnPageRules(c) }));
 }
 // The user's own answers a change cites.
 export const userRefs = (c) => c.refs.filter((d) => d.user);
@@ -258,6 +270,7 @@ const decisionCell = (c) => {
 const changeCell = (c) => {
   if (c.kind === "import" && !importMode(c)) return `${cell(c.what)} — ⚠ mode not recorded`;
   if (isPageOnlyAddOn(c)) return `${cell(c.what)} — on this page only, not object-wide`;
+  if (addOnTarget(c)?.kind === ADD_ON_PAGE_RULES) return `${cell(c.what)} — on a page this run did not build or create`;
   if (!OWNED_KINDS.has(c.kind)) return cell(c.what);
   const { mark, pkg } = targetMark(c);
   if (!mark) return `${cell(c.what)} — ⚠ not marked new or existing, read as existing`;

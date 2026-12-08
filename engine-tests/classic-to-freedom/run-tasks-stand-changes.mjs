@@ -297,18 +297,39 @@ export function runStandChangesChecks({ check, tmp, RUN }) {
     () => [ownPages.reasons, sectionOf(ownPages.markdown)]);
 
   // Page business rules recorded as add-ons, as a builder writes them: on the page only, never object-wide.
-  const pageRules = report([task("t-rules", "main", [
+  const PAGE_RULE_LINES = [
     "- Stand change (row 4): add-on: page business rules UsrVendorV3_FormPage — require Email when Status is Active — no decision",
-    "- Stand change (row 5): add-on: page rule on UsrVendorV3_FormPage — hide Notes for new records — no decision",
+    "- Stand change (row 5): add-on: page rule on usrvendorv3_formpage — hide Notes for new records — no decision",
     "- Stand change (row 6): add-on: RelatedPage UsrVendor → UsrVendorV3_FormPage — no decision",
-  ].join("\n"))]);
-  const pageRulesWide = objectWideOf(pageRules.markdown);
-  check("stand changes (AC-3): page business rules recorded as add-ons are listed among the stand changes as page-only, not among the object-wide changes",
-    () => /^## Object-wide changes \(1\)$/m.test(pageRulesWide) && /RelatedPage UsrVendor → UsrVendorV3_FormPage/.test(pageRulesWide)
-      && !/business rules|page rule/.test(pageRulesWide)
-      && rowsOfKind(sectionOf(pageRules.markdown), "Add-on").filter((l) => l.includes("on this page only, not object-wide")).length === 2
-      && pageRules.reasons.some((r) => r.startsWith("1 object-wide change without a recorded decision")),
-    () => [pageRulesWide, pageRules.reasons]);
+  ];
+  const pageOnlyRows = (r) => rowsOfKind(sectionOf(r.markdown), "Add-on").filter((l) => l.includes("on this page only, not object-wide"));
+  const createdPage = report([task("t-scaffold", "main", "- Stand change (row 1): schema: UsrVendorV3_FormPage (new, UsrVendorV3) — page scaffolded — no decision"),
+    task("t-rules", "main", PAGE_RULE_LINES.join("\n"))]);
+  const createdWide = objectWideOf(createdPage.markdown);
+  check("stand changes (AC-3): page business rules on a page a `(new …)` line of the run created are listed as page-only, not among the object-wide changes",
+    () => /^## Object-wide changes \(1\)$/m.test(createdWide) && /RelatedPage UsrVendor → UsrVendorV3_FormPage/.test(createdWide)
+      && !/business rules|page rule/.test(createdWide) && pageOnlyRows(createdPage).length === 2
+      && createdPage.reasons.some((r) => r.startsWith("1 object-wide change without a recorded decision")),
+    () => [createdWide, createdPage.reasons]);
+  const builtPage = report([task("t-rules", "main", PAGE_RULE_LINES.slice(0, 2).join("\n"))], null,
+    { pages: { main: { schemaName: "UsrVendorV3_FormPage", packageName: "UsrVendorV3" } } });
+  check("stand changes (AC-3): page business rules on a page the plan built are page-only and add no reason",
+    () => !objectWideOf(builtPage.markdown) && pageOnlyRows(builtPage).length === 2
+      && !builtPage.reasons.some((r) => /object-wide/.test(r)),
+    () => [sectionOf(builtPage.markdown), builtPage.reasons]);
+  const foreignPage = report([task("t-rules", "main", [
+    "- Stand change (row 4): add-on: page business rules UsrCustomerOwn_FormPage — require Email — no decision",
+    "- Stand change (row 5): add-on: page rules on all pages of UsrItem — no decision",
+    "- Stand change (row 6): add-on: page rules — no decision",
+  ].join("\n"))], null, { pages: { main: { schemaName: "UsrVendorV3_FormPage", packageName: "UsrVendorV3" } } });
+  const foreignWide = objectWideOf(foreignPage.markdown);
+  check("stand changes (AC-2, AC-3): page business rules on a page the run did not build or create, or naming no page, are open object-wide changes that need the user's decision",
+    () => /^## Object-wide changes \(3\)$/m.test(foreignWide)
+      && ["UsrCustomerOwn_FormPage", "all pages of UsrItem", "page rules \\("].every((s) => new RegExp(`${s}.*\\| ⚠ no answer of the user's cited \\|`).test(foreignWide))
+      && pageOnlyRows(foreignPage).length === 0
+      && /UsrCustomerOwn_FormPage — require Email — on a page this run did not build or create/.test(sectionOf(foreignPage.markdown))
+      && foreignPage.reasons.some((r) => r.startsWith("3 object-wide changes without a recorded decision")),
+    () => [foreignWide, foreignPage.reasons]);
   const unapprovedAddOn = report([task("t-rules", "child:UsrItem", "- Stand change (row 4): add-on: entity rules UsrItem — two lookup filters — no decision")]);
   check("stand changes (AC-3): an add-on written with no answer of the user's is an open object-wide change, and a verdict reason",
     () => /entity rules UsrItem.*\| ⚠ no answer of the user's cited \|/.test(objectWideOf(unapprovedAddOn.markdown))
@@ -368,7 +389,8 @@ export function runStandChangesChecks({ check, tmp, RUN }) {
       && JSON.stringify(addOnTarget(parseStandChange("add-on: page business rules of `UsrVendorV3_FormPage` — 6 rules")))
         === JSON.stringify({ kind: "page-rules", page: "UsrVendorV3_FormPage" })
       && addOnTarget(parseStandChange("add-on: entity rules of UsrItem")).entity === "UsrItem"
-      && addOnTarget(parseStandChange("add-on: page settings UsrVendorV3_FormPage")) === null);
+      && addOnTarget(parseStandChange("add-on: page settings UsrVendorV3_FormPage")) === null
+      && addOnTarget(parseStandChange("add-on: page business rules — no decision")) === null);
 
   // The second half of the rerun: the section record re-pointed with two bindings, the four constants-module writes, the
   // read-only bindings of the built page and a process step the user declined to re-point.
