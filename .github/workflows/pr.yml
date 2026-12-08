@@ -100,13 +100,18 @@ jobs:
       - name: Cache the latest request registry
         run: '"$RUNNER_TEMP/clio/clio" component-registry-refresh'
       # The curated source (the signed clio-knowledge release bundle) is registered by `clio mcp-server` on its first
-      # start; a CLI-only runner registers it here.
+      # start; a CLI-only runner registers it here. clio reads the release through GitHub's REST API without a token,
+      # which a shared runner address can find rate-limited, so the install is tried three times, 60 s apart.
       - name: Install clio's knowledge bundle
         run: |
           "$RUNNER_TEMP/clio/clio" add-knowledge-source --alias ci-curated --library-id com.creatio.clio --type github-release \
             --location https://api.github.com/ --repository-owner Advance-Technologies-Foundation --repository-name clio-knowledge \
             --asset-name clio-knowledge-bundle.zip --priority 100 --participation authoritative
-          "$RUNNER_TEMP/clio/clio" install-knowledge
+          for attempt in 1 2 3; do
+            "$RUNNER_TEMP/clio/clio" install-knowledge && exit 0
+            [ "$attempt" -lt 3 ] && sleep 60
+          done
+          exit 1
       - name: Compare the recorded reports with this clio
         working-directory: engine-tests/classic-to-freedom
         run: node clio-lint-conformance.mjs "$RUNNER_TEMP/clio/clio" "$GITHUB_WORKSPACE/clio-src/clio.tests/Command/McpServer/Fixtures/lint-conformance"
