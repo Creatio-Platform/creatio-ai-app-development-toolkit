@@ -21,7 +21,9 @@
 //   --cdn [--base <url>]  the published registries, `<base><version>/ComponentRegistry.json` (default base
 //                         `https://academy.creatio.com/api/mcp/`, the one clio's component tools read). The versions
 //                         are the ones the current index records plus every newer one the CDN answers for (see
-//                         `discoverVersions`), since the CDN publishes no version list.
+//                         `discoverVersions`), since the CDN publishes no version list. `--retire <v>[,<v>…]` leaves
+//                         recorded versions out on purpose; without it, a recorded version the CDN does not serve
+//                         aborts the run rather than produce an index missing it.
 //   --src <dir>           an offline directory of `<version>/ComponentRegistry.json` files (a static-files checkout).
 // Neither is needed to run the engine or the suites: only to REGENERATE the index when the registries move.
 //
@@ -30,8 +32,9 @@
 //
 // CHECK. `--check [--base <url>]` regenerates nothing: it fetches every recorded version and compares its SHA-256
 // with `meta.sources`, and probes for versions the index does not carry. Exit 1 when a recorded registry changed or answers 404, or
-// an unindexed version exists (regenerate with `--cdn`); an unreachable CDN is a NOT CHECKED warning and exit 0, so
-// a network outage never reads as a stale index nor as a confirmed-fresh one.
+// an unindexed version exists; the report names the way out (`--cdn`, or for a 404 a restored registry or `--retire`).
+// An unreachable CDN, an error status or a 2xx body that is not a component registry is a NOT CHECKED warning and
+// exit 0, so a network outage or a maintenance page never reads as a stale index nor as a confirmed-fresh one.
 //
 // VERSION ENCODING. A component or input records its versions as a BITMASK over `meta.versions` (every bit set =
 // every indexed version), not as an array of strings: with ~1600 inputs the string arrays cost 462 KB against
@@ -74,14 +77,29 @@ export function nextVersions(version) {
   return [`${major}.${minor}.${patch + 1}`, `${major}.${minor + 1}.0`, `${major + 1}.0.0`];
 }
 
+// Why `raw` is not a component registry, or null when it is: a JSON object whose `components` is an array of entries
+// that each name a `componentType`. A 2xx answer can still be a maintenance or fallback page, and its bytes must
+// never be hashed as a registry nor counted as a published version.
+export function registryShapeIssue(raw) {
+  let reg;
+  try { reg = JSON.parse(raw.toString("utf8")); } catch { return "body is not JSON"; }
+  if (!Array.isArray(reg?.components)) return "no `components` array";
+  if (!reg.components.every((c) => typeof c?.componentType === "string")) return "a component has no `componentType`";
+  return null;
+}
+
 // One registry from the CDN: `found` with its bytes, `absent` on a 404 (the CDN does not publish that version), or
-// `error` with the reason (any other status, a network failure) — an error is never read as absent.
+// `error` with the reason (any other status, a 2xx body that is not a registry, a network failure) — an error is
+// never read as absent nor as found.
 export async function fetchRegistry(version, fetchFn = fetch, base = CDN_BASE) {
   try {
     const res = await fetchFn(`${base}${version}/ComponentRegistry.json`);
     if (res.status === 404) return { status: "absent", reason: "HTTP 404" };
     if (!res.ok) return { status: "error", reason: `HTTP ${res.status}` };
-    return { status: "found", raw: Buffer.from(await res.arrayBuffer()) };
+    const raw = Buffer.from(await res.arrayBuffer());
+    const issue = registryShapeIssue(raw);
+    if (issue) return { status: "error", reason: `HTTP ${res.status} but not a component registry: ${issue}` };
+    return { status: "found", raw };
   } catch (e) {
     return { status: "error", reason: e.cause?.code || e.message };
   }
@@ -255,6 +273,25 @@ export async function registriesFromCdn(recorded, fetchFn = fetch, base = CDN_BA
   return sortVersions([...raws.keys()]).map((version) => ({ version, raw: raws.get(version) }));
 }
 
+// The recorded versions a `--cdn` regeneration reads: all of them except the ones `--retire` names. Retiring is the
+// deliberate way to drop a snapshot the CDN does not serve, so a name the index does not record is an error, not a
+// silent no-op.
+export function retireVersions(recorded, retire) {
+  const unknown = retire.filter((v) => !recorded.includes(v));
+  if (unknown.length) throw new Error(`--retire names version(s) the index does not record: ${unknown.join(", ")}`);
+  return recorded.filter((v) => !retire.includes(v));
+}
+
+// The way out of a stale index. A recorded version answering 404 blocks a plain `--cdn`, which never writes a partial
+// index, so it gets its own two paths: the registry restored on the CDN, or its snapshot retired on purpose.
+function staleAdvice(missing) {
+  const cmd = "node scripts/build-registry-index.mjs --cdn";
+  if (!missing.length) return `regenerate with \`${cmd}\`.`;
+  return `${missing.join(", ")} answer(s) 404, and \`--cdn\` refuses to regenerate without them. Either get the`
+    + ` registry restored at ${CDN_BASE}<version>/ComponentRegistry.json and re-run, or drop the snapshot on purpose`
+    + ` with \`${cmd} --retire ${missing.join(",")}\` (it regenerates everything else).`;
+}
+
 // Exit 1 when the index is stale (a changed or unpublished recorded registry, or an unindexed version), else 0 —
 // unreachable versions included.
 export function reportCheck({ changed, missing = [], added, unchecked }, log = console) {
@@ -263,7 +300,7 @@ export function reportCheck({ changed, missing = [], added, unchecked }, log = c
   for (const v of added) log.error(`  ✗ ${v}: published on the CDN but not in the index`);
   for (const u of unchecked) log.warn(`  ⚠ ${u.version}: NOT CHECKED (${u.reason})`);
   if (changed.length || missing.length || added.length) {
-    log.error(`\ncomponent index is stale: ${changed.length} changed, ${missing.length} not published, ${added.length} new version(s) — regenerate with \`node scripts/build-registry-index.mjs --cdn\`.`);
+    log.error(`\ncomponent index is stale: ${changed.length} changed, ${missing.length} not published, ${added.length} new version(s) — ${staleAdvice(missing)}`);
     return 1;
   }
   if (unchecked.length) {
@@ -280,12 +317,14 @@ async function main() {
   if (process.argv.includes("--check")) return reportCheck(await checkIndex(readIndex().meta, fetch, base));
   const src = argValue("--src");
   if (!src && !process.argv.includes("--cdn")) {
-    console.error("usage: build-registry-index.mjs --cdn [--base <url>] | --src <dir> | --check [--base <url>]");
+    console.error("usage: build-registry-index.mjs --cdn [--base <url>] [--retire <v>[,<v>…]] | --src <dir> | --check [--base <url>]");
     return 1;
   }
   let index;
   try {
-    const registries = src ? registriesFromSrc(src) : await registriesFromCdn(readIndex().meta.versions, fetch, base);
+    const retire = (argValue("--retire") || "").split(",").filter(Boolean);
+    const registries = src ? registriesFromSrc(src)
+      : await registriesFromCdn(retireVersions(readIndex().meta.versions, retire), fetch, base);
     if (!registries.length) { console.error(`no <version>/ComponentRegistry.json found under ${src}`); return 1; }
     index = buildIndex(registries);
   } catch (e) { console.error(`build-registry-index: ${e.message}`); return 1; }

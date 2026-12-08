@@ -1602,6 +1602,50 @@ const withStepSummary = (fn) => {
   check("component index: a recorded version the CDN answers 404 for is a confirmed divergence that names the version and exits 1",
     () => recordedGone.missing.join() === "8.3.4" && recordedGone.unchecked.length === 0 && bri.reportCheck(recordedGone, quiet) === 1, () => recordedGone);
 
+  // A CDN that answers HTTP 200 with an HTML page (maintenance, or an SPA fallback) for every version `published`
+  // does not hold — the 2xx-but-not-a-registry case.
+  const html = Buffer.from("<!doctype html><title>Down for maintenance</title>");
+  const fallbackCdn = (held) => fakeCdn(new Proxy(held, { get: (t, v) => t[v] ?? html }));
+  check("component index: registryShapeIssue accepts a registry and names why an HTML page, a JSON body without components or a component without a type is not one",
+    () => bri.registryShapeIssue(registry(["crt.A"])) === null && bri.registryShapeIssue(html) === "body is not JSON"
+      && bri.registryShapeIssue(Buffer.from("{}")) === "no `components` array"
+      && bri.registryShapeIssue(Buffer.from('{"components":[{}]}')) === "a component has no `componentType`");
+  const maintenance = await bri.checkIndex(meta(["8.3.4", "latest"]), fallbackCdn({ "8.3.4": published["8.3.4"] }).fetchFn, "https://cdn.test/");
+  const { result: maintenanceExit, summary: maintenanceSummary } = withStepSummary(() => bri.reportCheck(maintenance, quiet));
+  check("component index: a 2xx page that is not a registry, for a recorded version, is NOT CHECKED with exit 0 — never a changed registry",
+    () => maintenance.changed.length === 0 && maintenance.missing.length === 0 && maintenance.added.length === 0
+      && maintenance.unchecked.some((u) => u.version === "latest" && /HTTP 200 but not a component registry: body is not JSON/.test(u.reason))
+      && maintenanceExit === 0 && /NOT CHECKED/.test(maintenanceSummary), () => ({ maintenance, maintenanceSummary }));
+  const fallback = fallbackCdn({ "10.0.0": published["10.0.0"] });
+  const fallbackFound = await bri.discoverVersions(["10.0.0"], fallback.fetchFn, "https://cdn.test/");
+  check("component index: discovery never advances from a 2xx fallback page — the probe is an error, not a found version, and nothing past it is probed",
+    () => fallbackFound.found.length === 0 && fallbackFound.errors.map((e) => e.version).join() === "10.0.1,10.1.0,11.0.0"
+      && fallback.calls.join() === "10.0.1,10.1.0,11.0.0", () => ({ fallbackFound, calls: fallback.calls }));
+  const regenOnPage = await bri.registriesFromCdn(["10.0.0", "latest"], fallbackCdn({ "10.0.0": published["10.0.0"] }).fetchFn, "https://cdn.test/")
+    .then(() => "resolved", (e) => e.message);
+  check("component index: --cdn regeneration aborts when a recorded version answers a page that is not a registry",
+    () => /not a component registry/.test(regenOnPage), () => regenOnPage);
+
+  // The stale report names the way out that works: a recorded 404 cannot be regenerated around, so it is offered the
+  // restore-or-retire paths instead of a `--cdn` that would abort on it.
+  const capture = () => { const lines = []; const put = (...a) => lines.push(a.join(" ")); return { log: { log: put, warn: put, error: put }, text: () => lines.join("\n") }; };
+  const goneLog = capture();
+  bri.reportCheck({ changed: [], missing: ["8.3.4"], added: ["10.1.0"], unchecked: [] }, goneLog.log);
+  const movedLog = capture();
+  bri.reportCheck({ changed: [{ version: "latest", recorded: "a".repeat(64), current: "b".repeat(64) }], missing: [], added: [], unchecked: [] }, movedLog.log);
+  check("component index: a recorded 404 is reported with its restore-or-retire recovery (`--cdn --retire <v>`), and a plain change with `--cdn`",
+    () => /--cdn --retire 8\.3\.4/.test(goneLog.text()) && /restored at https:\/\/academy\.creatio\.com\/api\/mcp\//.test(goneLog.text())
+      && !/regenerate with `/.test(goneLog.text()) && /regenerate with `node scripts\/build-registry-index\.mjs --cdn`\./.test(movedLog.text()),
+    () => ({ gone: goneLog.text(), moved: movedLog.text() }));
+  check("component index: --retire drops only the named recorded versions and refuses a version the index does not record",
+    () => bri.retireVersions(["8.3.4", "10.0.0", "latest"], ["8.3.4"]).join() === "10.0.0,latest"
+      && bri.retireVersions(["8.3.4"], []).join() === "8.3.4"
+      && (() => { try { bri.retireVersions(["8.3.4"], ["9.9.9"]); return false; } catch (e) { return /does not record: 9\.9\.9/.test(e.message); } })());
+  const retired = await bri.registriesFromCdn(bri.retireVersions(["8.3.4", "10.0.0", "latest"], ["10.0.0"]),
+    fakeCdn({ ...published, "10.0.0": undefined }).fetchFn, "https://cdn.test/").then((r) => r.map((x) => x.version).join(), (e) => e.message);
+  check("component index: with the 404 version retired, --cdn regenerates the rest instead of aborting",
+    () => retired === "8.3.4,8.3.5,latest", () => retired);
+
   const olderMajor = { ...published, "8.4.0": registry(["crt.A"]) };
   const minorOfOlder = await bri.discoverVersions(["8.3.4", "10.0.0", "latest"], fakeCdn(olderMajor).fetchFn, "https://cdn.test/");
   check("component index: discovery probes the next minor of an older major too (8.4.0 while 10.x is the newest)",
