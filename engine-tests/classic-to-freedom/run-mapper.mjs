@@ -11224,7 +11224,7 @@ try {
     && idx.meta.componentCount === Object.keys(idx.components).length,
     () => ({ versions: idx.meta.versions, sources: idx.meta.sources.length, count: idx.meta.componentCount, actual: Object.keys(idx.components).length }));
   // THE CI CHECK the ticket asks for, and it is run against the OLDEST version the index carries, not the union:
-  // `latest` is a superset (205 components against 152 at 8.3.0), so a union check green-lights a target that
+  // `latest` carries many more components than 8.3.0, so a union check green-lights a target that
   // cannot render on an 8.3 stand — which is precisely the failure this validation exists to catch.
   const oldest = idx.meta.versions[0];
   const vOldest = validateTable({ version: oldest });
@@ -11295,7 +11295,7 @@ try {
     () => validateRow(fakeRow({ componentType: "crt.Label", slot: "items", propMap: {} }), { version: "7.1.0" }));
   // ---- the RUN-TIME registry (the half that keeps this reachable without the clio change) ----------
   // Three sources, deliberately distinguished, because "checked against the stand", "checked against a pinned
-  // version" and "checked against a union of seven versions" are three different strengths of evidence.
+  // version" and "checked against a union of every indexed version" are three different strengths of evidence.
   const exportJson = { resolvedTargetVersion: "8.3.5", components: [{ componentType: "crt.Button", inputs: { caption: { type: "string" } }, outputs: { clicked: {} } }],
     references: { baseInputs: { name: { type: "string" } } } };
   const strip = ({ index, ...rest }) => rest;
