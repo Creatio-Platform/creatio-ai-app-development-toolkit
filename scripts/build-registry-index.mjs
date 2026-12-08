@@ -29,7 +29,7 @@
 //   node scripts/build-registry-index.mjs --src ~/Projects/static-files-mcp
 //
 // CHECK. `--check [--base <url>]` regenerates nothing: it fetches every recorded version and compares its SHA-256
-// with `meta.sources`, and probes for versions the index does not carry. Exit 1 when a recorded registry changed or
+// with `meta.sources`, and probes for versions the index does not carry. Exit 1 when a recorded registry changed or answers 404, or
 // an unindexed version exists (regenerate with `--cdn`); an unreachable CDN is a NOT CHECKED warning and exit 0, so
 // a network outage never reads as a stale index nor as a confirmed-fresh one.
 //
@@ -88,8 +88,9 @@ export async function fetchRegistry(version, fetchFn = fetch, base = CDN_BASE) {
 }
 
 // Every semver version the CDN answers for beyond `known`. With no version list to read, it probes the next
-// patch of each major.minor line's newest version and the next minor and major of the newest overall, and probes
-// again from each version it finds. Returns the found versions (with their bytes) and the probes that failed.
+// patch of each major.minor line's newest version, the next minor of each major's newest version and the next
+// major of the newest overall, and probes again from each version it finds. Returns the found versions (with their
+// bytes) and the probes that failed.
 export async function discoverVersions(known, fetchFn = fetch, base = CDN_BASE) {
   // `present` holds the versions that exist (known or found) and alone drives the next probes; `probed` only keeps a
   // version from being fetched twice, so an absent probe such as the next major never counts as the newest version.
@@ -98,10 +99,12 @@ export async function discoverVersions(known, fetchFn = fetch, base = CDN_BASE) 
   const found = [], errors = [];
   const probe = () => {
     const sorted = [...present].sort(bySemver);
-    const lines = new Map(sorted.map((v) => [parts(v).slice(0, 2).join("."), v]));
-    const newest = sorted.at(-1);
-    const out = [...lines.values()].map((v) => nextVersions(v)[0]);
-    if (newest) out.push(...nextVersions(newest).slice(1));
+    const newestOf = (key) => [...new Map(sorted.map((v) => [key(parts(v)), v])).values()];
+    const out = [
+      ...newestOf(([major, minor]) => `${major}.${minor}`).map((v) => nextVersions(v)[0]),
+      ...newestOf(([major]) => major).map((v) => nextVersions(v)[1]),
+    ];
+    if (sorted.length) out.push(nextVersions(sorted.at(-1))[2]);
     return [...new Set(out)].filter((v) => !probed.has(v));
   };
   for (let candidates = probe(); candidates.length; candidates = probe()) {
@@ -115,22 +118,25 @@ export async function discoverVersions(known, fetchFn = fetch, base = CDN_BASE) 
   return { found, errors };
 }
 
-// Compare a recorded index (`meta`) with the CDN: the recorded versions whose registry changed, the versions the
-// CDN has that the index lacks, and the versions that could not be checked.
+// Compare a recorded index (`meta`) with the CDN: the recorded versions whose registry changed, those the CDN does
+// not publish (it answered, with a 404), the versions the CDN has that the index lacks, and the versions that could
+// not be checked (no answer, or an error status).
 export async function checkIndex(meta, fetchFn = fetch, base = CDN_BASE) {
-  const changed = [], unchecked = [];
+  const changed = [], missing = [], unchecked = [];
   for (const { version, sha256: recorded } of meta.sources || []) {
     const r = await fetchRegistry(version, fetchFn, base);
     if (r.status === "found") {
       const current = sha256(r.raw);
       if (current !== recorded) changed.push({ version, recorded, current });
+    } else if (r.status === "absent") {
+      missing.push(version);
     } else {
       unchecked.push({ version, reason: r.reason });
     }
   }
   const discovered = await discoverVersions(meta.versions || [], fetchFn, base);
   unchecked.push(...discovered.errors);
-  return { changed, added: discovered.found.map((f) => f.version), unchecked };
+  return { changed, missing, added: discovered.found.map((f) => f.version), unchecked };
 }
 
 function pick(o, keys) {
@@ -140,8 +146,14 @@ function pick(o, keys) {
   return out;
 }
 
+// The widest bitmask a JavaScript bitwise operator keeps exact: bit 31 is the sign bit, and `1 << 32` wraps to bit 0.
+const MAX_VERSIONS = 31;
+
 // The index from `[{ version, raw }]` registries, given in bit order (see `sortVersions`).
 export function buildIndex(registries) {
+  if (registries.length > MAX_VERSIONS) {
+    throw new Error(`${registries.length} registry versions exceed the ${MAX_VERSIONS} a version bitmask can hold; drop the oldest versions or widen the encoding`);
+  }
   const components = new Map();   // componentType -> { mask, compositeOnly, inputs:{}, outputs:{}, taxonomy }
   const baseInputs = new Map();   // name -> metadata (union over versions)
   const sources = [];
@@ -215,28 +227,29 @@ function registriesFromSrc(src) {
   return sortVersions(names).map((version) => ({ version, raw: readFileSync(path.join(src, version, "ComponentRegistry.json")) }));
 }
 
-// Every registry the CDN has for the recorded versions and the newer ones it answers for. Any failure throws: a
-// regenerated index must be complete, never a silent subset of what the CDN publishes.
-async function registriesFromCdn(base) {
-  const recorded = readIndex().meta.versions;
-  const discovered = await discoverVersions(recorded, fetch, base);
+// Every registry the CDN has for the `recorded` versions and the newer ones it answers for, in bit order. Any failure
+// throws: a regenerated index must be complete, never a silent subset of what the CDN publishes.
+export async function registriesFromCdn(recorded, fetchFn = fetch, base = CDN_BASE) {
+  const discovered = await discoverVersions(recorded, fetchFn, base);
   if (discovered.errors.length) throw new Error(`could not probe ${discovered.errors.map((e) => `${e.version} (${e.reason})`).join(", ")}`);
   const raws = new Map(discovered.found.map((f) => [f.version, f.raw]));
   for (const version of recorded) {
-    const r = await fetchRegistry(version, fetch, base);
+    const r = await fetchRegistry(version, fetchFn, base);
     if (r.status !== "found") throw new Error(`could not read ${version}: ${r.reason}`);
     raws.set(version, r.raw);
   }
   return sortVersions([...raws.keys()]).map((version) => ({ version, raw: raws.get(version) }));
 }
 
-// Exit 1 when the index is stale (a changed registry or an unindexed version), else 0 — unreachable versions included.
-export function reportCheck({ changed, added, unchecked }, log = console) {
+// Exit 1 when the index is stale (a changed or unpublished recorded registry, or an unindexed version), else 0 —
+// unreachable versions included.
+export function reportCheck({ changed, missing = [], added, unchecked }, log = console) {
   for (const c of changed) log.error(`  ✗ ${c.version}: registry changed (recorded ${c.recorded.slice(0, 16)}…, now ${c.current.slice(0, 16)}…)`);
+  for (const v of missing) log.error(`  ✗ ${v}: in the index but the CDN answers 404 for it`);
   for (const v of added) log.error(`  ✗ ${v}: published on the CDN but not in the index`);
   for (const u of unchecked) log.warn(`  ⚠ ${u.version}: NOT CHECKED (${u.reason})`);
-  if (changed.length || added.length) {
-    log.error(`\ncomponent index is stale: ${changed.length} changed, ${added.length} new version(s) — regenerate with \`node scripts/build-registry-index.mjs --cdn\`.`);
+  if (changed.length || missing.length || added.length) {
+    log.error(`\ncomponent index is stale: ${changed.length} changed, ${missing.length} not published, ${added.length} new version(s) — regenerate with \`node scripts/build-registry-index.mjs --cdn\`.`);
     return 1;
   }
   if (unchecked.length) {
@@ -256,11 +269,12 @@ async function main() {
     console.error("usage: build-registry-index.mjs --cdn [--base <url>] | --src <dir> | --check [--base <url>]");
     return 1;
   }
-  let registries;
-  try { registries = src ? registriesFromSrc(src) : await registriesFromCdn(base); }
-  catch (e) { console.error(`build-registry-index: ${e.message}`); return 1; }
-  if (!registries.length) { console.error(`no <version>/ComponentRegistry.json found under ${src}`); return 1; }
-  const index = buildIndex(registries);
+  let index;
+  try {
+    const registries = src ? registriesFromSrc(src) : await registriesFromCdn(readIndex().meta.versions, fetch, base);
+    if (!registries.length) { console.error(`no <version>/ComponentRegistry.json found under ${src}`); return 1; }
+    index = buildIndex(registries);
+  } catch (e) { console.error(`build-registry-index: ${e.message}`); return 1; }
   writeFileSync(OUT, JSON.stringify(index, null, 1) + "\n");
   console.log(`wrote ${OUT}`);
   console.log(`  versions: ${index.meta.versions.join(", ")}`);

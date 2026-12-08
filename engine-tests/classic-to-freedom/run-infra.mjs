@@ -1429,6 +1429,22 @@ console.log("\n===== run diagnostics (offline, injected runner) =====");
 /* ---- freshness of the pinned external inputs: Node baseline, vendored parser, component index ---- */
 // A logger that drops everything, for the report functions whose output is not under test.
 const quiet = { log() {}, warn() {}, error() {} };
+// Runs `fn` with GITHUB_STEP_SUMMARY pointed at a fresh temp file and returns what `fn` appended to it, so a check that
+// reports through the step summary never writes into the summary of the CI job running these goldens.
+const withStepSummary = (fn) => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "step-summary-"));
+  const file = path.join(dir, "summary.md");
+  writeFileSync(file, "");
+  const saved = process.env.GITHUB_STEP_SUMMARY;
+  process.env.GITHUB_STEP_SUMMARY = file;
+  try {
+    const result = fn();
+    return { result, summary: readFileSync(file, "utf8") };
+  } finally {
+    if (saved === undefined) delete process.env.GITHUB_STEP_SUMMARY; else process.env.GITHUB_STEP_SUMMARY = saved;
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
 {
   console.log("\n--- Node baseline: one version, in .nvmrc, for every workflow and the engine's declared floor ---");
   const repoRoot = fileURLToPath(new URL("../../", import.meta.url));
@@ -1490,10 +1506,27 @@ const quiet = { log() {}, warn() {}, error() {} };
   check("vendor freshness: every pin current exits 0", () => current[0].status === "current" && fresh.reportFreshness(current, quiet) === 0, () => current);
   const down = await fresh.vendorFreshness(pins, async () => { throw new TypeError("fetch failed", { cause: { code: "ENOTFOUND" } }); });
   const warned = [];
-  const downExit = fresh.reportFreshness(down, { ...quiet, warn: (m) => warned.push(m) });
-  check("vendor freshness: an unreachable registry is NOT CHECKED with its reason, raises a ::warning:: annotation and exits 0, never stale",
+  const { result: downExit, summary: downSummary } = withStepSummary(() => fresh.reportFreshness(down, { ...quiet, warn: (m) => warned.push(m) }));
+  check("vendor freshness: an unreachable registry is NOT CHECKED with its reason, raises a ::warning:: annotation and a step-summary line, and exits 0, never stale",
     () => down.every((r) => r.status === "unchecked" && r.reason === "ENOTFOUND") && downExit === 0
-      && warned.some((m) => m.startsWith("::warning title=Vendored code freshness NOT checked::")), () => ({ down, warned }));
+      && warned.some((m) => m.startsWith("::warning title=Vendored code freshness NOT checked::"))
+      && /^⚠️ 2 of 2 vendored pin\(s\) NOT CHECKED/.test(downSummary), () => ({ down, warned, downSummary }));
+  const { summary: staleSummary } = withStepSummary(() => fresh.reportFreshness(stale, quiet));
+  check("vendor freshness: a confirmed stale pin writes no NOT CHECKED line to the step summary", () => staleSummary === "", () => staleSummary);
+  // The CLI end to end, offline: a proxy that refuses every connection makes the registry unreachable, so the run must
+  // reach main(), report NOT CHECKED and exit 0.
+  const cliSummaryDir = mkdtempSync(path.join(os.tmpdir(), "freshness-cli-"));
+  const cliSummary = path.join(cliSummaryDir, "summary.md");
+  writeFileSync(cliSummary, "");
+  const cli = spawnSync(process.execPath, [fileURLToPath(new URL("../../scripts/check-vendor-freshness.mjs", import.meta.url))], {
+    encoding: "utf8", timeout: 60000,
+    env: { ...process.env, NODE_OPTIONS: "", NODE_USE_ENV_PROXY: "1", HTTPS_PROXY: "http://127.0.0.1:9", https_proxy: "http://127.0.0.1:9", NO_PROXY: "", no_proxy: "", GITHUB_STEP_SUMMARY: cliSummary },
+  });
+  const cliSummaryText = readFileSync(cliSummary, "utf8");
+  rmSync(cliSummaryDir, { recursive: true, force: true });
+  check("vendor freshness: run as a script it reads the real provenance pins, reports an unreachable registry as NOT CHECKED in the step summary and exits 0",
+    () => cli.status === 0 && /acorn@\d+\.\d+\.\d+: NOT CHECKED/.test(cli.stdout + cli.stderr) && /NOT CHECKED/.test(cliSummaryText),
+    () => ({ status: cli.status, out: (cli.stdout + cli.stderr).slice(0, 400), cliSummaryText }));
   const res = (status, body) => ({ ok: status >= 200 && status < 300, status, json: async () => body });
   check("vendor freshness: npmLatest reads the `latest` record's version and asks for exactly that record",
     await (async () => {
@@ -1558,13 +1591,37 @@ const quiet = { log() {}, warn() {}, error() {} };
     () => stale.changed.map((c) => c.version).join() === "latest" && stale.added.sort().join() === "10.1.0,10.2.0,8.3.5"
       && bri.reportCheck(stale, quiet) === 1, () => stale);
   const outage = await bri.checkIndex(meta(["8.3.4", "latest"]), fakeCdn(published, new Set(["latest", "8.3.5"])).fetchFn, "https://cdn.test/");
-  const outageExit = bri.reportCheck(outage, quiet);
-  check("component index: an unreachable CDN is NOT CHECKED with its reason and exits 0, never read as changed or absent",
-    () => outage.changed.length === 0 && outage.unchecked.some((u) => u.version === "latest" && u.reason === "ECONNRESET")
-      && outage.unchecked.some((u) => u.version === "8.3.5") && outageExit === 0, () => outage);
-  const recordedGone = await bri.checkIndex(meta(["8.3.4"]), fakeCdn({}).fetchFn, "https://cdn.test/");
-  check("component index: a recorded version the CDN answers with 404 for is NOT CHECKED, not silently passed",
-    () => recordedGone.unchecked.some((u) => u.version === "8.3.4" && u.reason === "HTTP 404"), () => recordedGone);
+  const { result: outageExit, summary: outageSummary } = withStepSummary(() => bri.reportCheck(outage, quiet));
+  check("component index: an unreachable CDN is NOT CHECKED with its reason, writes a step-summary line and exits 0, never read as changed or absent",
+    () => outage.changed.length === 0 && outage.missing.length === 0
+      && outage.unchecked.some((u) => u.version === "latest" && u.reason === "ECONNRESET")
+      && outage.unchecked.some((u) => u.version === "8.3.5") && outageExit === 0
+      && /^⚠️ \d+ version\(s\) NOT CHECKED \(.*latest.*\)/.test(outageSummary), () => ({ outage, outageSummary }));
+  const recordedGone = await bri.checkIndex(meta(["8.3.4", "latest"]), fakeCdn({ latest: published.latest }).fetchFn, "https://cdn.test/");
+  check("component index: a recorded version the CDN answers 404 for is a confirmed divergence that names the version and exits 1",
+    () => recordedGone.missing.join() === "8.3.4" && recordedGone.unchecked.length === 0 && bri.reportCheck(recordedGone, quiet) === 1, () => recordedGone);
+
+  const olderMajor = { ...published, "8.4.0": registry(["crt.A"]) };
+  const minorOfOlder = await bri.discoverVersions(["8.3.4", "10.0.0", "latest"], fakeCdn(olderMajor).fetchFn, "https://cdn.test/");
+  check("component index: discovery probes the next minor of an older major too (8.4.0 while 10.x is the newest)",
+    () => minorOfOlder.found.some((f) => f.version === "8.4.0"), () => minorOfOlder.found.map((f) => f.version));
+
+  check("component index: buildIndex refuses more versions than its bitmask holds instead of wrapping a version onto bit 0",
+    () => { try { bri.buildIndex(Array.from({ length: 32 }, (_, i) => ({ version: `1.0.${i}`, raw: registry(["crt.A"]) }))); return false; } catch (e) { return /exceed the 31/.test(e.message); } });
+
+  const regenerated = await bri.registriesFromCdn(["8.3.4", "10.0.0", "latest"], fakeCdn(published).fetchFn, "https://cdn.test/");
+  check("component index: --cdn regeneration reads the recorded versions plus every discovered one, in bit order with `latest` last",
+    () => regenerated.map((r) => r.version).join() === "8.3.4,8.3.5,10.0.0,10.1.0,10.2.0,latest"
+      && regenerated.every((r) => Buffer.compare(r.raw, published[r.version]) === 0), () => regenerated.map((r) => r.version));
+  const regenFails = async (cdn) => bri.registriesFromCdn(["8.3.4", "10.0.0", "latest"], cdn.fetchFn, "https://cdn.test/").then(() => "resolved", (e) => e.message);
+  const probeDown = await regenFails(fakeCdn(published, new Set(["10.1.0"])));
+  const recordedMissing = await regenFails(fakeCdn({ ...published, "10.0.0": undefined }));
+  check("component index: --cdn regeneration aborts on a failed probe and on a recorded version the CDN does not serve, never writing a partial index",
+    () => /could not probe 10\.1\.0 \(ECONNRESET\)/.test(probeDown) && /could not read 10\.0\.0: HTTP 404/.test(recordedMissing), () => ({ probeDown, recordedMissing }));
+
+  const usage = spawnSync(process.execPath, [fileURLToPath(new URL("../../scripts/build-registry-index.mjs", import.meta.url))], { encoding: "utf8", timeout: 30000 });
+  check("component index: run as a script with no mode it prints the usage and exits 1, so the CLI entry point is live",
+    () => usage.status === 1 && /usage: build-registry-index\.mjs --cdn/.test(usage.stderr), () => ({ status: usage.status, stderr: usage.stderr }));
 }
 
 console.log(`\n=================\nINFRA GOLDEN: ${pass} passed, ${fail} failed`);
