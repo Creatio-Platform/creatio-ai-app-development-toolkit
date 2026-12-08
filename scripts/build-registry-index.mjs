@@ -40,10 +40,11 @@
 // The `meta` block records which source files were read and their SHA-256, so a regenerated index states what it
 // came from. That is provenance, not tamper-proofing: this file is DATA the engine reads, never code it executes,
 // so it does not carry the executable-vendor threat model that `verify-vendor.mjs` addresses for the parser.
-import { readFileSync, writeFileSync, readdirSync, statSync, appendFileSync } from "node:fs";
+import { readFileSync, writeFileSync, readdirSync, statSync } from "node:fs";
 import { createHash } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { bySemver, isSemver, warnNotChecked } from "./lib/scheduled-check.mjs";
 
 const OUT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "skills", "classic-to-freedom-migration",
   "engine", "registry", "component-index.json");
@@ -57,18 +58,13 @@ const INPUT_META = ["type", "values", "default", "deprecated", "deprecationReaso
 // only deprecation, mirroring the input side.
 const OUTPUT_META = ["deprecated", "deprecationReason"];
 
-const SEMVER = /^(\d+)\.(\d+)\.(\d+)$/;
-const parts = (v) => SEMVER.exec(v).slice(1).map(Number);
-const bySemver = (a, b) => {
-  const [A, B] = [parts(a), parts(b)];
-  return A[0] - B[0] || A[1] - B[1] || A[2] - B[2];
-};
+const parts = (v) => v.split(".").map(Number);
 const sha256 = (raw) => createHash("sha256").update(raw).digest("hex");
 
 // Version names oldest first with `latest` last, anything else dropped. The order IS the bitmask's bit order, so it
 // must be stable: re-ordering it would silently re-interpret every mask already written.
 export function sortVersions(names) {
-  const semver = [...new Set(names)].filter((d) => SEMVER.test(d)).sort(bySemver);
+  const semver = [...new Set(names)].filter(isSemver).sort(bySemver);
   return names.includes("latest") ? [...semver, "latest"] : semver;
 }
 
@@ -83,7 +79,7 @@ export function nextVersions(version) {
 export async function fetchRegistry(version, fetchFn = fetch, base = CDN_BASE) {
   try {
     const res = await fetchFn(`${base}${version}/ComponentRegistry.json`);
-    if (res.status === 404) return { status: "absent" };
+    if (res.status === 404) return { status: "absent", reason: "HTTP 404" };
     if (!res.ok) return { status: "error", reason: `HTTP ${res.status}` };
     return { status: "found", raw: Buffer.from(await res.arrayBuffer()) };
   } catch (e) {
@@ -97,13 +93,13 @@ export async function fetchRegistry(version, fetchFn = fetch, base = CDN_BASE) {
 export async function discoverVersions(known, fetchFn = fetch, base = CDN_BASE) {
   // `present` holds the versions that exist (known or found) and alone drives the next probes; `probed` only keeps a
   // version from being fetched twice, so an absent probe such as the next major never counts as the newest version.
-  const present = known.filter((v) => SEMVER.test(v));
+  const present = known.filter(isSemver);
   const probed = new Set(present);
   const found = [], errors = [];
   const probe = () => {
-    const lines = new Map();
-    for (const v of [...present].sort(bySemver)) lines.set(parts(v).slice(0, 2).join("."), v);
-    const newest = [...present].sort(bySemver).at(-1);
+    const sorted = [...present].sort(bySemver);
+    const lines = new Map(sorted.map((v) => [parts(v).slice(0, 2).join("."), v]));
+    const newest = sorted.at(-1);
     const out = [...lines.values()].map((v) => nextVersions(v)[0]);
     if (newest) out.push(...nextVersions(newest).slice(1));
     return [...new Set(out)].filter((v) => !probed.has(v));
@@ -129,7 +125,7 @@ export async function checkIndex(meta, fetchFn = fetch, base = CDN_BASE) {
       const current = sha256(r.raw);
       if (current !== recorded) changed.push({ version, recorded, current });
     } else {
-      unchecked.push({ version, reason: r.status === "absent" ? "HTTP 404" : r.reason });
+      unchecked.push({ version, reason: r.reason });
     }
   }
   const discovered = await discoverVersions(meta.versions || [], fetchFn, base);
@@ -228,17 +224,10 @@ async function registriesFromCdn(base) {
   const raws = new Map(discovered.found.map((f) => [f.version, f.raw]));
   for (const version of recorded) {
     const r = await fetchRegistry(version, fetch, base);
-    if (r.status !== "found") throw new Error(`could not read ${version}: ${r.status === "absent" ? "HTTP 404" : r.reason}`);
+    if (r.status !== "found") throw new Error(`could not read ${version}: ${r.reason}`);
     raws.set(version, r.raw);
   }
   return sortVersions([...raws.keys()]).map((version) => ({ version, raw: raws.get(version) }));
-}
-
-function warnUnchecked(message) {
-  console.warn(`::warning title=Component index NOT checked::${message}`);
-  if (process.env.GITHUB_STEP_SUMMARY) {
-    try { appendFileSync(process.env.GITHUB_STEP_SUMMARY, `⚠️ ${message}\n`); } catch { /* summary is best-effort */ }
-  }
 }
 
 // Exit 1 when the index is stale (a changed registry or an unindexed version), else 0 — unreachable versions included.
@@ -251,7 +240,8 @@ export function reportCheck({ changed, added, unchecked }, log = console) {
     return 1;
   }
   if (unchecked.length) {
-    warnUnchecked(`${unchecked.length} version(s) NOT CHECKED (${unchecked.map((u) => u.version).join(", ")}) — this run did not confirm the component index is current; re-run.`);
+    warnNotChecked("Component index NOT checked",
+      `${unchecked.length} version(s) NOT CHECKED (${unchecked.map((u) => u.version).join(", ")}) — this run did not confirm the component index is current; re-run.`, log);
     return 0;
   }
   log.log("component index: every recorded registry matches the CDN and no newer version is published.");

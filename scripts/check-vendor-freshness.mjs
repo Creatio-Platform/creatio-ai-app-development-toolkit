@@ -8,25 +8,8 @@
 // Exit 1 when a pin is older than npm's `latest` (re-vendor it: download the release, update provenance.json).
 // An unreachable registry is a NOT CHECKED warning and exit 0: a network outage must not turn the weekly run red,
 // and must not read as a confirmed-current pin either.
-import { readFileSync, existsSync, appendFileSync } from "node:fs";
-import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
-
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const PROVENANCE = path.join(root, "skills/classic-to-freedom-migration/engine/vendor/provenance.json");
-
-const SEMVER = /^(\d+)\.(\d+)\.(\d+)/;
-
-// True when `candidate` is a strictly higher release than `pinned` (major.minor.patch; pre-release tags ignored).
-export function isNewer(candidate, pinned) {
-  const [c, p] = [SEMVER.exec(String(candidate)), SEMVER.exec(String(pinned))];
-  if (!c || !p) return false;
-  for (let i = 1; i <= 3; i++) {
-    const diff = Number(c[i]) - Number(p[i]);
-    if (diff) return diff > 0;
-  }
-  return false;
-}
+import { pathToFileURL } from "node:url";
+import { readVendorPins, isNewer, warnNotChecked } from "./lib/scheduled-check.mjs";
 
 // npm's `latest` dist-tag of a package, or a thrown error naming why it could not be read.
 export async function npmLatest(pkg, fetchFn = fetch) {
@@ -37,11 +20,8 @@ export async function npmLatest(pkg, fetchFn = fetch) {
   return version;
 }
 
-// One result per pinned package@version: `current`, `stale` (with npm's latest) or `unchecked` (with the reason).
-export async function vendorFreshness(files, latestOf = npmLatest) {
-  const pins = [...new Map(
-    Object.values(files || {}).filter((p) => p?.package && p?.version).map((p) => [`${p.package}@${p.version}`, p]),
-  ).values()];
+// One result per pin: `current`, `stale` (with npm's latest) or `unchecked` (with the reason).
+export async function vendorFreshness(pins, latestOf = npmLatest) {
   const results = [];
   for (const { package: pkg, version } of pins) {
     try {
@@ -52,13 +32,6 @@ export async function vendorFreshness(files, latestOf = npmLatest) {
     }
   }
   return results;
-}
-
-function warnUnchecked(message) {
-  console.warn(`::warning title=Vendored code freshness NOT checked::${message}`);
-  if (process.env.GITHUB_STEP_SUMMARY) {
-    try { appendFileSync(process.env.GITHUB_STEP_SUMMARY, `⚠️ ${message}\n`); } catch { /* summary is best-effort */ }
-  }
 }
 
 // Exit 1 when any pin is stale, else 0 — unchecked pins included, which get a warning instead.
@@ -75,7 +48,8 @@ export function reportFreshness(results, log = console) {
   }
   const unchecked = results.filter((r) => r.status === "unchecked");
   if (unchecked.length) {
-    warnUnchecked(`${unchecked.length} of ${results.length} vendored pin(s) NOT CHECKED (registry unreachable) — this run did not confirm they are current; re-run.`);
+    warnNotChecked("Vendored code freshness NOT checked",
+      `${unchecked.length} of ${results.length} vendored pin(s) NOT CHECKED (registry unreachable) — this run did not confirm they are current; re-run.`, log);
     return 0;
   }
   log.log(`check-vendor-freshness: OK — all ${results.length} vendored pin(s) are npm latest.`);
@@ -83,16 +57,12 @@ export function reportFreshness(results, log = console) {
 }
 
 async function main() {
-  if (!existsSync(PROVENANCE)) {
-    console.log("check-vendor-freshness: no vendor/provenance.json — nothing pinned; skip.");
+  const { pins, skip } = readVendorPins();
+  if (skip) {
+    console.log(`check-vendor-freshness: ${skip}; skip.`);
     return 0;
   }
-  const results = await vendorFreshness(JSON.parse(readFileSync(PROVENANCE, "utf8")).files);
-  if (!results.length) {
-    console.log("check-vendor-freshness: provenance.json pins no package@version; skip.");
-    return 0;
-  }
-  return reportFreshness(results);
+  return reportFreshness(await vendorFreshness(pins));
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] || "").href) process.exit(await main());

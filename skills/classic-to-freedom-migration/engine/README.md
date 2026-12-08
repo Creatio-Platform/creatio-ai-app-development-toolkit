@@ -720,10 +720,11 @@ span, passthrough-vs-real, assigned-from-another-module) — the parser still ne
 
 ## Runtime
 
-- **Node.js 24 or newer** — the `engines.node` floor in `package.json`, and the version every CI workflow runs. A
-  run-infra golden fails when any workflow pins a Node below that floor, so CI and the declared floor move together.
-  Nothing checks the Node version at runtime; an older Node is simply untested.
-- **Review by 2028-04-30**, the end of life of Node 24: move the floor and every workflow pin to the LTS line current then.
+- **Node.js 24 or newer** — the `engines.node` floor in `package.json`. The repository's `.nvmrc` holds the same major
+  and every CI workflow's `setup-node` reads it (`node-version-file`); a run-infra golden fails when a workflow names
+  its own Node or the floor and `.nvmrc` disagree, so CI and the declared floor move together. Nothing checks the
+  Node version at runtime; an older Node is simply untested.
+- **Review by 2028-04-30**, the end of life of Node 24: move `.nvmrc` and the floor to the LTS line current then.
 - **Pinned inputs are checked weekly** (`.github/workflows/vendor-audit.yml`): the vendored parser against npm's latest
   release (`scripts/check-vendor-freshness.mjs`) and against known CVEs (`scripts/audit-vendored-acorn.mjs`), and the
   component index against the CDN registries (`scripts/build-registry-index.mjs --check`). Each fails only on a

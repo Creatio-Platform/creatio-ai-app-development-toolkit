@@ -1427,58 +1427,73 @@ console.log("\n===== run diagnostics (offline, injected runner) =====");
 }
 
 /* ---- freshness of the pinned external inputs: Node baseline, vendored parser, component index ---- */
+// A logger that drops everything, for the report functions whose output is not under test.
+const quiet = { log() {}, warn() {}, error() {} };
 {
-  console.log("\n--- Node baseline: no workflow runs a Node below the engine's declared floor ---");
+  console.log("\n--- Node baseline: one version, in .nvmrc, for every workflow and the engine's declared floor ---");
   const repoRoot = fileURLToPath(new URL("../../", import.meta.url));
+  const nvmrc = readFileSync(path.join(repoRoot, ".nvmrc"), "utf8").trim();
   const enginePkg = JSON.parse(readFileSync(path.join(repoRoot, "skills/classic-to-freedom-migration/engine/package.json"), "utf8"));
-  const floor = Number(/^>=\s*(\d+)/.exec(enginePkg.engines?.node || "")?.[1]);
-  // Every `node-version:` a workflow sets, as [file, major]; a non-numeric value (an expression, `lts/*`) is a
-  // major of NaN, which the floor check reports, so no pin escapes the rule by its spelling.
-  const nodePins = (files) => files.flatMap(([file, text]) => [...text.matchAll(/node-version:\s*['"]?([^'"\s#]+)/g)]
-    .map((m) => [file, Number(/^\d+/.exec(m[1])?.[0])]));
-  const belowFloor = (pins, min) => pins.filter(([, major]) => !(major >= min));
+  // Every setup-node step must read `.nvmrc`; a step that names its own Node (`node-version:`) or none is reported,
+  // as `file: N setup-node step(s), M reading .nvmrc, K literal node-version`.
+  const offBaseline = (files) => files.flatMap(([file, text]) => {
+    const steps = (text.match(/uses:\s*actions\/setup-node@/g) || []).length;
+    const fromFile = (text.match(/node-version-file:\s*['"]?\.nvmrc['"]?\s*$/gm) || []).length;
+    const literal = (text.match(/^\s*node-version:/gm) || []).length;
+    return steps === fromFile && literal === 0 ? [] : [`${file}: ${steps} setup-node step(s), ${fromFile} reading .nvmrc, ${literal} literal node-version`];
+  });
   const workflowDir = path.join(repoRoot, ".github/workflows");
   const workflows = readdirSync(workflowDir).filter((f) => /\.ya?ml$/.test(f)).map((f) => [f, readFileSync(path.join(workflowDir, f), "utf8")]);
-  const pins = nodePins(workflows);
-  check("node baseline: the engine package.json declares an `engines.node` floor of the form `>=N`",
-    () => Number.isInteger(floor) && floor > 0, () => enginePkg.engines);
-  check("node baseline: the workflows pin Node at all (the floor check below is not vacuous)",
-    () => pins.length > 0, () => workflows.map(([f]) => f));
-  check("node baseline: every workflow `node-version` is at or above the engine's `engines.node` floor",
-    () => belowFloor(pins, floor).length === 0, () => belowFloor(pins, floor));
-  check("node baseline: a workflow pinning a Node below the floor, or a non-numeric one, is reported",
-    () => belowFloor(nodePins([["a.yml", "node-version: '20'"], ["b.yml", "node-version: lts/*"], ["c.yml", "node-version: \"24\""]]), 24)
-      .map(([f]) => f).join() === "a.yml,b.yml");
+  check("node baseline: .nvmrc holds a bare major version and the engine package.json declares `engines.node` as `>=` that major",
+    () => /^\d+$/.test(nvmrc) && enginePkg.engines?.node === `>=${nvmrc}`, () => ({ nvmrc, engines: enginePkg.engines }));
+  check("node baseline: the workflows set Node up at all (the .nvmrc check below is not vacuous)",
+    () => workflows.some(([, text]) => /actions\/setup-node@/.test(text)), () => workflows.map(([f]) => f));
+  check("node baseline: every workflow setup-node step reads .nvmrc and none names its own Node version",
+    () => offBaseline(workflows).length === 0, () => offBaseline(workflows));
+  check("node baseline: a step with its own `node-version`, or with none, is reported; one reading .nvmrc is not",
+    () => offBaseline([
+      ["a.yml", "- uses: actions/setup-node@x\n  with:\n    node-version: '20'"],
+      ["b.yml", "- uses: actions/setup-node@x"],
+      ["c.yml", "- uses: actions/setup-node@x\n  with:\n    node-version-file: .nvmrc"],
+    ]).map((l) => l.split(":")[0]).join() === "a.yml,b.yml");
 }
 
 {
   console.log("\n--- vendored parser freshness (check-vendor-freshness.mjs) ---");
   const fresh = await import("../../scripts/check-vendor-freshness.mjs");
-  const quiet = { log() {}, warn() {}, error() {} };
-  check("vendor freshness: versions compare numerically per part, not as strings",
-    () => fresh.isNewer("8.19.0", "8.17.0") && !fresh.isNewer("8.9.0", "8.17.0") && fresh.isNewer("9.0.0", "8.99.99")
-      && !fresh.isNewer("8.17.0", "8.17.0") && !fresh.isNewer("not-a-version", "8.17.0"));
-  const files = {
+  const shared = await import("../../scripts/lib/scheduled-check.mjs");
+  check("scheduled checks: versions compare numerically per part, not as strings, and a non-release string is never newer",
+    () => shared.isNewer("8.19.0", "8.17.0") && !shared.isNewer("8.9.0", "8.17.0") && shared.isNewer("9.0.0", "8.99.99")
+      && !shared.isNewer("8.17.0", "8.17.0") && !shared.isNewer("not-a-version", "8.17.0") && !shared.isNewer("8.20.0-rc.1", "8.19.0"));
+  const provDir = mkdtempSync(path.join(os.tmpdir(), "vendor-pins-"));
+  const provFile = path.join(provDir, "provenance.json");
+  writeFileSync(provFile, JSON.stringify({ files: {
     "a.cjs": { package: "acorn", version: "8.17.0" },
     "b.cjs": { package: "acorn", version: "8.17.0" },
     "c.cjs": { package: "other", version: "1.2.3" },
-  };
+    "d.txt": { license: "MIT" },
+  } }));
+  const { pins } = shared.readVendorPins(provFile);
+  check("scheduled checks: readVendorPins returns each package@version once and leaves out entries that pin no package",
+    () => pins.map((p) => `${p.package}@${p.version}`).join() === "acorn@8.17.0,other@1.2.3", () => pins);
+  check("scheduled checks: readVendorPins skips with a reason when the manifest is absent",
+    () => /nothing pinned/.test(shared.readVendorPins(path.join(provDir, "missing.json")).skip || ""));
+  rmSync(provDir, { recursive: true, force: true });
   const latest = { acorn: "8.19.0", other: "1.2.3" };
-  const stale = await fresh.vendorFreshness(files, async (pkg) => latest[pkg]);
-  check("vendor freshness: a pin older than npm latest is stale and names both versions; an equal pin is current; a package pinned twice is checked once",
+  const stale = await fresh.vendorFreshness(pins, async (pkg) => latest[pkg]);
+  check("vendor freshness: a pin older than npm latest is stale and names both versions; an equal pin is current",
     () => stale.length === 2
       && stale[0].status === "stale" && stale[0].pinned === "8.17.0" && stale[0].latest === "8.19.0"
       && stale[1].status === "current", () => stale);
   check("vendor freshness: a stale pin exits 1", () => fresh.reportFreshness(stale, quiet) === 1);
-  const current = await fresh.vendorFreshness({ "a.cjs": { package: "acorn", version: "8.19.0" } }, async () => "8.19.0");
+  const current = await fresh.vendorFreshness([{ package: "acorn", version: "8.19.0" }], async () => "8.19.0");
   check("vendor freshness: every pin current exits 0", () => current[0].status === "current" && fresh.reportFreshness(current, quiet) === 0, () => current);
-  const down = await fresh.vendorFreshness(files, async () => { throw new TypeError("fetch failed", { cause: { code: "ENOTFOUND" } }); });
-  const savedWarn = console.warn;
-  console.warn = () => {};
-  let downExit;
-  try { downExit = fresh.reportFreshness(down, quiet); } finally { console.warn = savedWarn; }
-  check("vendor freshness: an unreachable registry is NOT CHECKED with its reason and exits 0, never stale",
-    () => down.every((r) => r.status === "unchecked" && r.reason === "ENOTFOUND") && downExit === 0, () => down);
+  const down = await fresh.vendorFreshness(pins, async () => { throw new TypeError("fetch failed", { cause: { code: "ENOTFOUND" } }); });
+  const warned = [];
+  const downExit = fresh.reportFreshness(down, { ...quiet, warn: (m) => warned.push(m) });
+  check("vendor freshness: an unreachable registry is NOT CHECKED with its reason, raises a ::warning:: annotation and exits 0, never stale",
+    () => down.every((r) => r.status === "unchecked" && r.reason === "ENOTFOUND") && downExit === 0
+      && warned.some((m) => m.startsWith("::warning title=Vendored code freshness NOT checked::")), () => ({ down, warned }));
   const res = (status, body) => ({ ok: status >= 200 && status < 300, status, json: async () => body });
   check("vendor freshness: npmLatest reads the `latest` record's version and asks for exactly that record",
     await (async () => {
@@ -1493,7 +1508,6 @@ console.log("\n===== run diagnostics (offline, injected runner) =====");
 {
   console.log("\n--- component index freshness (build-registry-index.mjs) ---");
   const bri = await import("../../scripts/build-registry-index.mjs");
-  const quiet = { log() {}, warn() {}, error() {} };
   const registry = (types) => Buffer.from(JSON.stringify({ components: types.map((t) => ({ componentType: t, inputs: { caption: { type: "string" } } })) }));
   const shaOf = (raw) => createHash("sha256").update(raw).digest("hex");
   // An in-memory CDN: `published` maps a version to its bytes, `down` lists the versions whose request fails.
@@ -1544,10 +1558,7 @@ console.log("\n===== run diagnostics (offline, injected runner) =====");
     () => stale.changed.map((c) => c.version).join() === "latest" && stale.added.sort().join() === "10.1.0,10.2.0,8.3.5"
       && bri.reportCheck(stale, quiet) === 1, () => stale);
   const outage = await bri.checkIndex(meta(["8.3.4", "latest"]), fakeCdn(published, new Set(["latest", "8.3.5"])).fetchFn, "https://cdn.test/");
-  const savedWarn = console.warn;
-  console.warn = () => {};
-  let outageExit;
-  try { outageExit = bri.reportCheck(outage, quiet); } finally { console.warn = savedWarn; }
+  const outageExit = bri.reportCheck(outage, quiet);
   check("component index: an unreachable CDN is NOT CHECKED with its reason and exits 0, never read as changed or absent",
     () => outage.changed.length === 0 && outage.unchecked.some((u) => u.version === "latest" && u.reason === "ECONNRESET")
       && outage.unchecked.some((u) => u.version === "8.3.5") && outageExit === 0, () => outage);
