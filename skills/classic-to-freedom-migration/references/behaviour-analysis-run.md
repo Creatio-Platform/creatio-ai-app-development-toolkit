@@ -146,14 +146,15 @@ proof is a whole-surface census that no single scope can produce:
   `mixin:` member or the method wiring one in, an externally-assigned method (`externalRef`), a
   `message:` counterpart in another schema, `module-dep` / `referenced-module`, an override
   implemented in the base chain. A wiring card alone reads as described while the criteria that gate
-  the behaviour sit in a card the plan never names. Two kinds are checked mechanically, and they are
-  checked to DIFFERENT strengths: a `mixin:` row missing its `bodyCard` is counted against the
-  workflow's coverage and sent back through the repair round, so it blocks step 5.1; an
-  `externalRef` method is reported only — the engine lists both kinds in `behaviourIndex.wiringOnly`
-  and prints a ⚠ plan banner, but that banner is advisory, so a wiring-only `externalRef` row still
-  leaves `coverage.complete` and the `M of M` header green. For every other kind the rule is carried
-  by the prompts alone. Read the banner before approving: outside the mixin leg it is the only thing
-  that says a body card is missing.
+  the behaviour sit in a card the plan never names. Two kinds are checked mechanically: a `mixin:` row
+  missing its `bodyCard` is counted against the workflow's coverage and sent back through the repair
+  round, so it is caught during step 5.1; the engine then checks `mixin:` rows and `externalRef`
+  methods again at plan time. A wiring-only row of either kind is a plan gap
+  (`behaviourIndex.wiringOnly`, a ⛔ banner, `--plan` exits incomplete) until its `bodyCard` is added.
+  The one exception is an `externalRef` the engine could not resolve (the method is assigned from a
+  call or another expression, so no module is named): there is no body card anyone could add, so it
+  is listed in `behaviourIndex.wiringOnlyUnresolved` under a ⚠ banner and does not block. For every
+  other kind the rule is carried by the prompts alone.
 
 **Coverage is computed, never asserted.** The workflow computes it against the digest's own keys and
 runs ONE repair round on the scopes that own any uncovered row; then, after merging the index into

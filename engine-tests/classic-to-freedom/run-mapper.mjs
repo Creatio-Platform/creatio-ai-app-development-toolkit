@@ -9305,6 +9305,29 @@ check("wiringOnly: a blank `card` is not a wiring card either — the row is UND
     return r.behaviourIndex.wiringOnly.length === 0 && /⚠ not described/.test(renderPlan(r, {}));
   })());
 
+// The wiring-only rows the engine can PROVE are a plan gap, not an advisory: the engine has detected the missing
+// body card, so a human noticing a banner is not the guard. The one exception is an `externalRef` the engine could
+// not resolve: there is no module to read a body from, so demanding its card would block on a fact nobody can supply.
+check("wiringOnly gate: a wiring-only `mixin:` row and a wiring-only resolvable `externalRef` row are a PLAN GAP naming each key",
+  () => planGaps(hoWire).some((g) => /wiring-only/.test(g) && /mixin:LeadMixin/.test(g) && /\bwired\b/.test(g)),
+  () => planGaps(hoWire));
+check("wiringOnly gate: the plan says ⛔ NOT approvable for those rows and names the fix (add the bodyCard)",
+  () => /⛔[^\n]*only a wiring card/.test(renderPlan(hoWire, {})) && /`bodyCard`/.test(renderPlan(hoWire, {})),
+  () => renderPlan(hoWire, {}).split("\n").filter((l) => /wiring card/.test(l)));
+check("wiringOnly gate: the same rows carrying a body card raise no gap",
+  () => !planGaps(hoWireOk).some((g) => /wiring-only/.test(g)), () => planGaps(hoWireOk));
+const WIRE_UNRESOLVED_BODY = WIRE_BODY.replace("wired: LeadHelper.CreateLead", "wired: LeadHelper.CreateLead, picked: pickHandler(\"x\")");
+const hoWireUnresolved = runMigration({ entity: "Deal", schemas: [{ pkg: "P", body: WIRE_UNRESOLVED_BODY }], behaviourIndex: {
+  picked: { card: "main/C30", ac: ["AC-300"] },                  // externalRef the engine cannot resolve → advisory
+} });
+check("wiringOnly gate: a wiring-only `externalRef` the engine could NOT resolve stays advisory — no plan gap, a ⚠ banner",
+  () => hoWireUnresolved.behaviourIndex.wiringOnly.length === 0
+    && hoWireUnresolved.behaviourIndex.wiringOnlyUnresolved.join("|") === "picked"
+    && !planGaps(hoWireUnresolved).some((g) => /wiring-only/.test(g))
+    && /⚠[^\n]*not statically resolvable[^\n]*`picked`/.test(renderPlan(hoWireUnresolved, {})),
+  () => ({ bi: hoWireUnresolved.behaviourIndex, gaps: planGaps(hoWireUnresolved),
+    banner: renderPlan(hoWireUnresolved, {}).split("\n").filter((l) => /picked/.test(l)) }));
+
 // A folded scope (mini page / child page) sees the SAME index: one report covers the whole surface.
 const hoMini = runMigration({ ...handoffManifest, addRecordMiniPage: { schema: "DealMiniPage" },
   miniPageSchemas: { DealMiniPage: { entity: "Deal", schemas: [{ pkg: "DealPkg", body: HANDOFF_BODY.replaceAll("HandoffPage", "DealMiniPage") }] } },
@@ -13027,6 +13050,38 @@ try {
     !advRun.gate.reasons.some((r) => /enum drift/.test(r))
     && advRun.changeSet.needsDecision.some((d) => d.kind === "enum-drift-advisory" && /ViewItemType\.BRAND_NEW \(77\)/.test(d.reason) && /does not block/.test(d.reason)),
     () => ({ blocked: advRun.gate.blocked, reasons: advRun.gate.reasons, nd: advRun.changeSet.needsDecision.filter((d) => d.kind === "enum-drift-advisory") }));
+  // The SHAPE of the echo is checked: a misspelled table name is never looked up, so without the check a broken
+  // echo is indistinguishable from no echo and the guard is silently inert.
+  const shapeOf = (v) => enumDriftIssues(v).shapeErrors;
+  check("drift shape — an unrecognised top-level key is a shape error naming the key and the expected ones",
+    () => shapeOf({ ViewItemTyp: { DETAIL: 2 } }).length === 1
+      && /enumVocabulary\.ViewItemTyp/.test(shapeOf({ ViewItemTyp: { DETAIL: 2 } })[0])
+      && /ViewItemType, ContentType, DataValueType/.test(shapeOf({ ViewItemTyp: { DETAIL: 2 } })[0]),
+    () => shapeOf({ ViewItemTyp: { DETAIL: 2 } }));
+  check("drift shape — an own `toString` top-level key is unrecognised too (never read through the prototype)",
+    () => shapeOf(JSON.parse('{"toString":{"DETAIL":2}}')).some((e) => /enumVocabulary\.toString/.test(e)),
+    () => shapeOf(JSON.parse('{"toString":{"DETAIL":2}}')));
+  const typoRun = gmRun(null, "", { enumVocabulary: { ViewItemTyp: { DETAIL: 2 } } });
+  check("drift shape — a shape error BLOCKS the correctness gate with a reason naming the key",
+    () => typoRun.gate.blocked && typoRun.gate.reasons.some((r) => /enumVocabulary/.test(r) && /ViewItemTyp\b/.test(r)),
+    () => typoRun.gate.reasons);
+  check("drift shape — a non-object vocabulary, a non-object table and a non-numeric member each name their path",
+    () => /enumVocabulary is not an object/.test(shapeOf([1]).join(""))
+      && /enumVocabulary is not an object/.test(shapeOf("x").join(""))
+      && /enumVocabulary\.ContentType is not an object/.test(shapeOf({ ContentType: [1, 2] }).join(""))
+      && /enumVocabulary\.DataValueType\.TEXT is not a number/.test(shapeOf({ DataValueType: { TEXT: "1" } }).join("")),
+    () => [shapeOf([1]), shapeOf("x"), shapeOf({ ContentType: [1, 2] }), shapeOf({ DataValueType: { TEXT: "1" } })]);
+  check("drift shape — a non-numeric member is a shape error — it is neither a mismatch nor a new member, ",
+    () => { const r = enumDriftIssues({ ViewItemType: { DETAIL: "2", BRAND_NEW: null } });
+      return r.mismatches.length === 0 && r.newMembers.length === 0 && r.shapeErrors.length === 2; },
+    () => enumDriftIssues({ ViewItemType: { DETAIL: "2", BRAND_NEW: null } }));
+  check("drift shape — an absent vocabulary and a PARTIAL echo (clio omits a block it could not read) raise nothing",
+    () => [undefined, null, {}, { ViewItemType: { DETAIL: 2 } }, { ContentType: {}, DataValueType: { TEXT: 1 } }]
+      .every((v) => shapeOf(v).length === 0),
+    () => [undefined, null, {}, { ViewItemType: { DETAIL: 2 } }, { ContentType: {}, DataValueType: { TEXT: 1 } }].map(shapeOf));
+  const noVocabRun = gmRun(null, "", {});
+  check("drift shape — an absent vocabulary contributes no gate reason",
+    () => !noVocabRun.gate.reasons.some((r) => /enumVocabulary|enum drift/.test(r)), () => noVocabRun.gate.reasons);
   const noDriftRun = gmRun(null, "", { enumVocabulary: { ViewItemType: { DETAIL: 2 } } });
   check("a member only the ENGINE carries raises no advisory either — the arm is silent, not merely non-blocking",
     !noDriftRun.changeSet.needsDecision.some((d) => d.kind === "enum-drift-advisory"),

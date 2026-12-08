@@ -412,15 +412,37 @@ export const resourceKey = (raw) => String(raw ?? "").replace(/^\$?Resources\.St
 //  • A member only the STAND carries ⇒ advisory. What the engine does know is still correct, and blocking would
 //    stop every migration on the day a release adds a member.
 //  • A member only the ENGINE carries ⇒ not a finding: an older stand legitimately predates it.
+//  • A malformed echo (`shapeErrors`) ⇒ blocking. clio's `get-classic-page-sources` writes exactly these three
+//    keys, each an object of numbers, and leaves out a table it could not read. A key outside them, or a value of
+//    the wrong type, means the echo is broken, and a broken echo must not read like no echo: that would leave the
+//    guard inert with nothing to show for it. Absent entirely, or partial (a table missing or empty), stays a legitimate no-op.
 const DRIFT_TABLES = { ViewItemType: AST_VIEW_ITEM_TYPE, ContentType: CONTENT_TYPE, DataValueType: DATA_VALUE_TYPE };
+const isPlainObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+function typeName(v) {
+  if (v === null) return "null";
+  return Array.isArray(v) ? "array" : typeof v;
+}
+function enumShapeErrors(vocabulary) {
+  if (vocabulary === undefined || vocabulary === null) return [];
+  if (!isPlainObject(vocabulary)) return [`enumVocabulary is not an object (got ${typeName(vocabulary)})`];
+  const expected = Object.keys(DRIFT_TABLES).join(", ");
+  return Object.entries(vocabulary).flatMap(([enumName, table]) => {
+    // `Object.hasOwn`, never `in`: an own `toString` key must read as unrecognised, not as an inherited table.
+    if (!Object.hasOwn(DRIFT_TABLES, enumName)) return [`enumVocabulary.${enumName} is not a recognised enum (expected ${expected})`];
+    if (!isPlainObject(table)) return [`enumVocabulary.${enumName} is not an object (got ${typeName(table)})`];
+    return Object.entries(table).filter(([, v]) => !Number.isFinite(v))
+      .map(([member, v]) => `enumVocabulary.${enumName}.${member} is not a number (got ${typeName(v)})`);
+  });
+}
 export function enumDriftIssues(vocabulary) {
   const live = plainObj(vocabulary);
   const mismatches = [], newMembers = [];
+  const shapeErrors = enumShapeErrors(vocabulary).sort(byLocale);
   for (const [enumName, pinned] of Object.entries(DRIFT_TABLES)) {
     const standTable = plainObj(live[enumName]);
     if (!Object.keys(standTable).length) continue;   // not echoed for this enum — nothing to compare, not a finding
     for (const [member, standValue] of Object.entries(standTable)) {
-      if (!isNum(standValue)) continue;              // a non-numeric echo is not evidence either way
+      if (!Number.isFinite(standValue)) continue;    // a non-numeric value is a shape error above, never drift
       // `Object.hasOwn`, never `in`: the echo is UNTRUSTED input, and `in` walks the prototype chain — an echoed
       // `toString`/`constructor`/`valueOf` key would count as pinned and be compared against a native function,
       // producing a BLOCKING mismatch whose text names `function toString() { [native code] }`.
@@ -430,7 +452,7 @@ export function enumDriftIssues(vocabulary) {
   }
   mismatches.sort(byLocale);
   newMembers.sort(byLocale);
-  return { mismatches, newMembers };
+  return { mismatches, newMembers, shapeErrors };
 }
 
 // Depth cap for the static evaluator: the body is UNTRUSTED, so a pathologically deep-nested literal must
@@ -1108,11 +1130,14 @@ export const endLineOf = (n) => n?.loc?.end?.line ?? lineOf(n);
 // this schema at all. That is not "no evidence": it says exactly where the behaviour lives, and the module is a
 // define() dependency the ledger already tracks. Recording the reference is the difference between a blank cell
 // the reader skips and "port this from VisaHelper".
+// The `externalRef` of a method assigned from an expression the static reader cannot name (a call, a conditional):
+// no module to read a body from. Exported so the wiring-only gate can tell it from a resolved reference.
+export const UNRESOLVED_EXTERNAL_REF = "(not statically resolvable)";
 function externalMethodFact(name, fn) {
   const ref = calleePath(fn) || (fn?.type === "Identifier" ? fn.name : null);
   return { name, lines: null, sloc: null, params: [], calls: [], kinds: [], readsAttrs: [], readsResources: [],
     writesAttrs: [], publishes: [], subscribes: [], dataWrites: [], addModeOnlyCalls: [], truncated: false,
-    externalRef: ref || "(not statically resolvable)", callParentOnly: false, isEmpty: false };
+    externalRef: ref || UNRESOLVED_EXTERNAL_REF, callParentOnly: false, isEmpty: false };
 }
 
 // A body that is ONE `return { Key: <string> }` statement — the shape of a Classic hook that hands a lookup table to

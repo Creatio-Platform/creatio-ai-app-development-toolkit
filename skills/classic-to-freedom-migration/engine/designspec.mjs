@@ -1835,7 +1835,7 @@ function renderMemberLedger(coverage) {
 // sections (which is what happened when it hand-authored the plan). Corrections go in an Adjustments note.
 // The top-of-plan ⛔ banners (correctness gate, structure completeness, planMeta / on-stand-signals gaps). Own fn
 // so renderPlan stays under Sonar CC 15. Returns the lines to push.
-// The two ADVISORY `behaviourIndex` banners (unmatched · wiringOnly). Own fn for the same reason
+// The `behaviourIndex` banners (unmatched ⚠ · wiringOnly ⛔ · wiringOnlyUnresolved ⚠). Own fn for the same reason
 // `renderPlanBanners` itself is one — Sonar CC 15. Returns the lines to push — empty when the index reports nothing.
 function renderBehaviourIndexBanners(result) {
   const P = [];
@@ -1847,13 +1847,19 @@ function renderBehaviourIndexBanners(result) {
     `> ⚠ **${rt.unmatched.length} \`manifest.behaviourIndex\` key(s) matched no imperative row:** ` +
     rt.unmatched.map((k) => "`" + esc(k) + "`").join(", ") +
     ". The behaviour report and this manifest disagree about the surface — check for a renamed method, a stale report, or a report run against a different scope.", "");
-  // A row whose body PROVABLY lives in another schema (a `mixin:` member, an `externalRef` method) described by a
-  // wiring card alone. Advisory like `unmatched`, never silent: the criteria that gate the behaviour live in the
+  // A row whose body PROVABLY lives in another schema (a `mixin:` member, a resolved `externalRef` method) described
+  // by a wiring card alone. A PLAN GAP (`planGaps`): the criteria that gate the behaviour live in the
   // body's own card, and a plan that never names that card reads as fully described while the guards are missing.
   if ((rt.wiringOnly || []).length) P.push(
-    `> ⚠ **${rt.wiringOnly.length} \`manifest.behaviourIndex\` key(s) name only a wiring card for a row whose body lives in another schema:** ` +
+    `> ⛔ **${rt.wiringOnly.length} \`manifest.behaviourIndex\` key(s) name only a wiring card for a row whose body lives in another schema — this plan is NOT approvable:** ` +
     rt.wiringOnly.map((k) => "`" + esc(k) + "`").join(", ") +
     ". Add the body's own card as `bodyCard`/`bodyAc` — the behaviour report's attribution table names it (`body <scope>/Cnn`, usually a shared-core card).", "");
+  // The same shape on an `externalRef` the engine could NOT resolve: no module to read a body from, so it is not
+  // a gap anyone can close by adding a card — advisory, and it says why.
+  if ((rt.wiringOnlyUnresolved || []).length) P.push(
+    `> ⚠ **${rt.wiringOnlyUnresolved.length} method(s) assigned from an expression that is not statically resolvable name only a wiring card:** ` +
+    rt.wiringOnlyUnresolved.map((k) => "`" + esc(k) + "`").join(", ") +
+    ". The engine cannot tell which module holds the body, so this does not block. Read the assignment in the Classic schema and, when it names a module, add that body's card as `bodyCard`/`bodyAc`.", "");
   return P;
 }
 // FIDELITY warnings — the half of `eff.warnings` that says "the mapping is RIGHT, an effect of the op
@@ -6956,6 +6962,9 @@ export function planGaps(result) {
   if (result?.gate?.blocked) g.push(`gate BLOCKED (${(result.gate.reasons || []).length} correctness signal(s))`);
   if (result?.structure?.complete === false) g.push(`structure INCOMPLETE (${(result.structure.issues || []).length} missing input(s))`);
   if (result?.coverage?.complete === false) g.push(`coverage INCOMPLETE (${(result.coverage.issues || []).length} unaccounted member(s))`);
+  // A row whose body provably lives in another schema, described by its wiring card alone.
+  const wiringOnly = result?.behaviourIndex?.wiringOnly || [];
+  if (wiringOnly.length) g.push(`behaviourIndex wiring-only (${wiringOnly.length} row(s) missing the body card: ${wiringOnly.join(", ")})`);
   // the LIST deliverable's own gate. Without this leg `listGate.blocked` was prose in the plan's
   // `### List page` block and nothing else: `planGaps` stayed `[]`, so the CLI exited 0 and every consumer that
   // gates on `planGaps.length` (the engine README's own contract, the freedom-build-executor) treated a list

@@ -633,8 +633,10 @@ implemented in the base chain. The owning scope's card says how this surface use
 card, typically in the shared core, says what it does (`bodyCard`/`bodyAc`). Both render, as
 `<card> <ACs> · body <card> <ACs>` — the criteria that gate a behaviour usually live in the body card, so a plan
 that names only the wiring card reads as described while the guards are missing. Where that omission is
-mechanically provable — a `mixin:` row or an `externalRef` method carrying a wiring card alone — the plan gets a
-⚠ banner (`behaviourIndex.wiringOnly`). A key that matches no row anywhere becomes a plan banner rather than a
+mechanically provable — a `mixin:` row or a resolved `externalRef` method carrying a wiring card alone — it is a
+plan gap: `behaviourIndex.wiringOnly`, a ⛔ banner, an entry in `planGaps` and a non-zero exit. An `externalRef`
+the engine could not resolve names no module to take a body card from, so it is listed in
+`behaviourIndex.wiringOnlyUnresolved` under a ⚠ banner instead, and does not block. A key that matches no row anywhere becomes a plan banner rather than a
 silent drop. A key addressing the SECTION scope raises no banner: the section's methods and imperative members are
 the list page's own rows, so the answer folds onto them and renders like any page-scope one.
 This is why the reference belongs in the manifest and not in the plan's hand-written `Adjustments`

@@ -60,7 +60,7 @@ import path from "node:path";
 import { readTextIfPresent } from "./fsatomic.mjs";
 import { createHash } from "node:crypto";
 import { pathToFileURL } from "node:url";
-import { parseSchema, mergeHierarchy, enumDriftIssues, VIEW_ITEM_TYPE } from "./engine.mjs";
+import { parseSchema, mergeHierarchy, enumDriftIssues, VIEW_ITEM_TYPE, UNRESOLVED_EXTERNAL_REF } from "./engine.mjs";
 import { mapToFreedom, isScaffoldingMethod, buildListChangeSet, isDecorationItem, mapSectionView, defaultCultureText,
   SECTION_VIEW_METHODS, INHERITED_ACTION_KIND, isPlatformPackage } from "./mapper.mjs";
 import { resolveRunIndex, validateRun, carriesComponent } from "./mapping-registry.mjs";
@@ -301,12 +301,20 @@ function computeGate({ parseErrors, eff, manifest, parseDiagnostics, childPages,
     reasons.push(`typed page(s) failed their own gate: ${blockedTypedList} — fix each typed form before the parent plan is approvable`);
   }
   if (miniPage?.blocked) reasons.push(`add mini page '${miniPage.schema}' failed its own gate: ${(miniPage.reasons || []).join("; ").slice(0, 90)} — fix it before the parent plan is approvable`);
-  // ENUM DRIFT (see engine.mjs `enumDriftIssues`): only a VALUE MISMATCH blocks — it mis-identifies every element
-  // of that kind, with no partially-correct reading to fall back to. A member only the stand carries is advisory.
-  const drift = enumDriftIssues(manifest.enumVocabulary);
-  if (drift.mismatches.length)
-    reasons.push(`enum drift — the stand's own enum values DISAGREE with the engine's pinned table: ${drift.mismatches.join("; ")}. Every element of an affected kind is mis-identified; update the pinned table in engine.mjs from this platform version's \`sysenums.js\` before planning.`);
+  reasons.push(...enumDriftReasons(enumDriftIssues(manifest.enumVocabulary)));
   return { blocked: reasons.length > 0, reasons };
+}
+// ENUM DRIFT (see engine.mjs `enumDriftIssues`), the two BLOCKING arms. A VALUE MISMATCH mis-identifies every
+// element of that kind, with no partially-correct reading to fall back to. A MALFORMED echo would otherwise read
+// exactly like no echo, leaving the guard inert with nothing to show for it. A member only the stand carries is
+// advisory and is reported elsewhere (`enum-drift-advisory`). Own fn so computeGate's complexity stays flat.
+function enumDriftReasons(drift) {
+  const out = [];
+  if (drift.mismatches.length)
+    out.push(`enum drift — the stand's own enum values DISAGREE with the engine's pinned table: ${drift.mismatches.join("; ")}. Every element of an affected kind is mis-identified; update the pinned table in engine.mjs from this platform version's \`sysenums.js\` before planning.`);
+  if (drift.shapeErrors.length)
+    out.push(`enumVocabulary is malformed, so the enum drift guard cannot read it: ${drift.shapeErrors.join("; ")}. Re-collect it with clio \`get-classic-page-sources\` rather than editing it by hand — a broken echo is not read as an absent one.`);
+  return out;
 }
 
 // THE LIST GATE. `computeGate` above answers for the RECORD page and deliberately excludes everything
@@ -839,22 +847,6 @@ function unmatchedIndexKeys(index, stubIndex, rootAlias) {
   const seen = scopeDigestKeys(stubIndex, rootAlias);
   return keys.filter((k) => !seen.has(k));
 }
-// Rows whose body PROVABLY lives in another schema, described by a wiring card alone (`card`, no `bodyCard`).
-// Only the mechanically provable kinds are flagged: a `mixin:` member (one row, one external body, and the
-// analysis contract cards every mixin body) and an `externalRef` method (assigned from exactly one other module).
-// `message:` is left out — the counterpart may sit on this same surface, covered by the same card — and so are the
-// aggregated `module-dep`/`referenced-module` rows, where many bodies hide behind one key so a single missing
-// `bodyCard` proves nothing. For those kinds the two-card rule stays in the analysis prompts; this list is the
-// computed floor under it, surfaced as a ⚠ plan banner (renderPlanBanners).
-//
-// TWO LEGS, DIFFERENT STRENGTHS — edit one, look at the other. This function is the ADVISORY leg: it reads the
-// merged index against the parsed surface, covers `mixin:` + `externalRef`, and only prints a banner, so a
-// wiring-only row still leaves `coverage.complete` and the `M of M` header green. The BLOCKING leg is
-// `wiringOnlyMixinKeys` in `classic-behaviour-analysis.workflow.js`: it reads the analysis run's own entries
-// against the digest keys, covers `mixin:` alone, and counts against `coverage.complete` so the row goes back
-// through the repair round. They are separate functions on purpose — the workflow script is evaluated as a
-// function body and may not `import`, which is pinned by the `workflow sandbox: … imports nothing` test — so a
-// change to the membership or the strength of either leg has to be applied to both by hand.
 // Every `manifest.deliverableStatus` entry that cannot stand, as `{ key, kind, problem, valid }` (`kind` from STATUS_ISSUE): an address that names
 // no deliverable (with the page's valid ids), a status other than wont-do / build, a wont-do without a D<N> that
 // decisions.md holds, an entry on a deliverable the engine already closed, and a wont-do whose subject (behaviour
@@ -944,9 +936,27 @@ function relatedStatusIssues(rows, map) {
     return open.length ? [{ key: statusKey(r.pageKey, r.deliverableId), kind: STATUS_ISSUE.related, problem: `shares its subject \`${subjects[i]}\` with deliverables that have no status — give each its own (\`${STATUS_WONT_DO}\` with a D<N>, or \`${STATUS_BUILD}\`)`, valid: open.map((o) => statusKey(o.pageKey, o.deliverableId)) }] : [];
   });
 }
+// Rows whose body PROVABLY lives in another schema, described by a wiring card alone (`card`, no `bodyCard`).
+// Only the mechanically provable kinds are flagged: a `mixin:` member (one row, one external body, and the
+// analysis contract cards every mixin body) and an `externalRef` method (assigned from exactly one other module).
+// `message:` is left out — the counterpart may sit on this same surface, covered by the same card — and so are the
+// aggregated `module-dep`/`referenced-module` rows, where many bodies hide behind one key so a single missing
+// `bodyCard` proves nothing. For those kinds the two-card rule stays in the analysis prompts; this list is the
+// computed floor under it.
+//
+// The result is two lists, and they differ in strength:
+//  • `blocking` — every flagged `mixin:` row and every `externalRef` row whose module the engine resolved. This is a
+//    PLAN GAP (`planGaps`, ⛔ banner, non-zero exit). The engine has already proved where the body lives, so the
+//    missing card is a detected condition, and a detected condition is gated in code, not left to a reader.
+//  • `advisory` — an `externalRef` row whose ref is UNRESOLVED_EXTERNAL_REF: the method is assigned from an
+//    expression the static reader cannot name, so there is no module to read a body from. Demanding its card would
+//    block on a fact nobody can supply; it stays a ⚠ banner that says so.
+// This is the LAST and WIDEST leg. The analysis workflow's `wiringOnlyMixinKeys` (`_workflow-core/behaviour-analysis/
+// helpers.mjs`) blocks `mixin:` rows earlier, during the repair round; it cannot see `externalRef`, which the
+// analysis inventory does not mark. A manifest that skips or edits that run still meets this gate.
 function wiringOnlyKeys(index, stubIndex, rootAlias) {
   const map = plainObject(index);
-  if (!Object.keys(map).length) return [];
+  if (!Object.keys(map).length) return { blocking: [], advisory: [] };
   const isWiringOnly = (key) => {
     const e = map[key];
     return !!e && typeof e === "object" && !!cardRef(e.card) && !cardRef(e.bodyCard);
@@ -961,11 +971,16 @@ function wiringOnlyKeys(index, stubIndex, rootAlias) {
   // member), so reading it alone stopped matching an index written with the bare `<kind>:<name>` form — and this leg
   // is what prints the wiring-only banner, so it went quiet on exactly the rows it exists for.
   const memberKey = (s, m) => (map[m.key] ? m.key : scopedKey(s, `${m.kind}:${m.item}`));
-  const candidates = stubIndex.flatMap((s) => [
-    ...s.stubs.filter((st) => st.externalRef).map((st) => stubKey(s, st)),
+  const unresolved = (st) => st.externalRef === UNRESOLVED_EXTERNAL_REF;
+  const blocking = stubIndex.flatMap((s) => [
+    ...s.stubs.filter((st) => st.externalRef && !unresolved(st)).map((st) => stubKey(s, st)),
     ...s.members.filter((m) => m.kind === "mixin").map((m) => memberKey(s, m)),
   ]);
-  return [...new Set(candidates.filter(isWiringOnly))];
+  const advisory = stubIndex.flatMap((s) => s.stubs.filter(unresolved).map((st) => stubKey(s, st)));
+  const flagged = (keys) => [...new Set(keys.filter(isWiringOnly))];
+  const block = flagged(blocking);
+  // one key, two rows (a resolved and an unresolved method under the same bare name): the stronger verdict wins
+  return { blocking: block, advisory: flagged(advisory).filter((k) => !block.includes(k)) };
 }
 
 // planMeta completeness — the `--plan` artifact is INCOMPLETE while any required Overview/Main-scope value is
@@ -3543,7 +3558,9 @@ function readSchemaBody(e, baseDir) {
 function assignRootIndexKeys(behaviourIndex, scopeSchema, behaviourIndexInput, stubIndex, rootAlias) {
   const root = !scopeSchema;
   behaviourIndex.unmatched = root ? unmatchedIndexKeys(behaviourIndexInput, stubIndex, rootAlias) : [];
-  behaviourIndex.wiringOnly = root ? wiringOnlyKeys(behaviourIndexInput, stubIndex, rootAlias) : [];
+  const wiring = root ? wiringOnlyKeys(behaviourIndexInput, stubIndex, rootAlias) : { blocking: [], advisory: [] };
+  behaviourIndex.wiringOnly = wiring.blocking;            // ⛔ a plan gap (planGaps)
+  behaviourIndex.wiringOnlyUnresolved = wiring.advisory;  // ⚠ no module to read a body from
 }
 // THE run's entity: the manifest's own value when it named a real one, else the entity the merged schema chain
 // reports. The list page's data-source and the result's `entity` must name the SAME object. Module-level (S3776).
@@ -5883,6 +5900,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   // ⛔ COVERAGE — a schema member with no artifact and no decision. Gated exactly like the other completeness
   // checks: an unaccounted member means the plan claims a coverage it does not have.
   const coverageBad = result.coverage && !result.coverage.complete;
+  // ⛔ WIRING-ONLY — a row whose body provably lives in another schema, described by its wiring card alone
+  // The plan prints it ⛔ and `planGaps` lists it, so the exit code says the same.
+  const wiringOnlyBad = (result.behaviourIndex?.wiringOnly || []).length > 0;
   // ⛔ LIST GATE — the LIST deliverable's own verdict. It gates exactly like the three above: the plan
   // already prints "⛔ The list page is NOT approvable", and without this leg the CLI still exited 0 next to that
   // banner, so an operator (and the build executor, which reads the exit code / `planGaps`, not the Markdown)
@@ -5895,7 +5915,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const questionGaps = planQuestionGaps(result);
   const statusBad = (result.statusIssues || []).length > 0 || (result.noDeliverableIssues || []).length > 0
     || (result.provenanceIssues || []).length > 0 || questionGaps.length > 0;
-  const notReady = gateBad || structBad || planIncomplete || coverageBad || listGateBad || statusBad || verifyIncomplete
+  const notReady = gateBad || structBad || planIncomplete || coverageBad || wiringOnlyBad || listGateBad || statusBad || verifyIncomplete
     || orphanEvidence.length > 0
     || !!dispatchGateFailure || !!partialGateFailure || readProblems.length > 0 || recordProblems.length > 0 || ledgerIncomplete
     || !!startableGateFailure || nextRefusalFailure || taskRefusalFailure || routeRefusalFailure
@@ -5969,6 +5989,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (structBad) process.stderr.write("migrate.mjs: ⛔ STRUCTURE INCOMPLETE — plan not ready. " + result.structure.issues.join(" | ") + "\n");
   if (listGateBad) process.stderr.write("migrate.mjs: ⛔ LIST GATE BLOCKED — the list page is NOT approvable (the form page may still be). " + result.listGate.reasons.join(" | ") + "\n");
   if (coverageBad) process.stderr.write(`migrate.mjs: ⛔ COVERAGE INCOMPLETE — ${result.coverage.issues.length} schema member(s) unaccounted (no Freedom artifact, no decision). ` + result.coverage.issues.slice(0, 5).join(" | ") + (result.coverage.issues.length > 5 ? ` | …and ${result.coverage.issues.length - 5} more (see result.coverage.issues)` : "") + "\n");
+  if (wiringOnlyBad) process.stderr.write(`migrate.mjs: ⛔ WIRING-ONLY ROWS — ${result.behaviourIndex.wiringOnly.length} behaviourIndex key(s) name only a wiring card for a body that lives in another schema: ${result.behaviourIndex.wiringOnly.join(", ")}. Add each body card as \`bodyCard\`/\`bodyAc\`.\n`);
   if (questionGaps.length) {
     process.stderr.write(`migrate.mjs: ⛔ PLAN QUESTIONS — ${questionGaps.join(" · ")}.`
       + " Ask the open ones before approval, the independent ones together, then re-run.\n");
