@@ -5600,6 +5600,12 @@ function resolveListColumnsVk(vk, ctx) {
 // The machine rows of the Detail features block: each detail quick filter must be a `crt.QuickFilter` under the name
 // the plan published, each field Classic made read-only must be built read-only, and a related list whose Classic
 // row actions changed must declare its row toolbar. Every other row of the block is a decision or a build note.
+// A detail's names as a related-list check reads them: its element name on the Classic page, and its schema name
+// when that differs (`gridForDetail` looks a grid up under either).
+function detailListNames(d) {
+  const name = d.element || d.detailSchema;
+  return d.detailSchema && d.detailSchema !== name ? { name, schema: d.detailSchema } : { name };
+}
 const sortedListItem = (l) => "`" + esc(l.name) + "` (" + esc(l.column || "column not read") + " " + l.direction + ")";
 function detailFeatureCheckRows(cs) {
   const rows = [];
@@ -5609,8 +5615,7 @@ function detailFeatureCheckRows(cs) {
       rows.push({ deliverableId: `detail-filter:${q.element}`, label: `Detail quick filter \`${esc(q.element)}\` (${esc(q.kind)}, \`${esc(q.attribute)}\`) on ${detailName(d)}`,
         vk: { type: "detailfilter", n: 1, names: [q.element] } });
     }
-    const name = d.element || d.detailSchema;
-    const known = d.detailSchema && d.detailSchema !== name ? { name, schema: d.detailSchema } : { name };
+    const known = detailListNames(d);
     const dropped = droppedRowActions(d);
     if (dropped.names.length || d.addMode?.rowActionsRemoved?.length || d.addMode?.customAction) toolbarLists.push({ ...known, drop: dropped.requests, noToolbar: dropped.noToolbar });
     if (d.addMode?.rowsOpenNothing) unlinked.push(known);
