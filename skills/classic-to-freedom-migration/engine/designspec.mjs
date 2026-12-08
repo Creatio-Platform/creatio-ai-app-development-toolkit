@@ -17,7 +17,7 @@
 // enters the Markdown — this alone kills all line-based injection (headings/quotes/fences/new table rows),
 // since an injected char cannot start a new line. Safe for engine-authored text too (single-line).
 import { RECONCILE_MODE_CLASSIC } from "./reconcile-modes.mjs";
-import { analyzePageCode, findingCount, findingPhrases, pageSentRequests, pageCodeFindings, pageCodeGapOf } from "./codemap.mjs"; // the `Page code` row measures what the writer's code map shows
+import { analyzePageCode, findingCount, findingPhrases, pageSentRequests, pageCodeFindings, pageCodeGapOf, moduleGapText as moduleGapTextOf } from "./codemap.mjs"; // the `Page code` row measures what the writer's code map shows
 import { resourceKey, HEADER_TOP_REGION } from "./engine.mjs"; // canonical resource-key normalization + the shared "Header / top" region sentinel
 import { featureVerifyType, featureVerifyExtraTypes, analogsOf, knownCardActions, cardActionSignals,
   // the guidance item that OWNS the canonical settings for Feed / Attachments, the companion artifact an
@@ -3563,15 +3563,12 @@ const MODULE_READ_HINT = "`get-page` each one and copy its `.clio-pages/<Module>
   + " — a module that is existing project code, not written by this run, goes in `projectConventions.helperModules` instead";
 const codeList = (names) => names.map((n) => "`" + esc(String(n)) + "`").join(", ");
 // What a page's imported modules leave unmeasured: one not filed, or one filed that does not parse. Null when neither.
-function moduleGapText(run) {
-  const parts = [];
-  if (run?.unreadModules?.length) parts.push(`imports ${codeList(run.unreadModules)}, whose source the read-back did not file — ${MODULE_READ_HINT}`);
-  if (run?.unparsedModules?.length) {
-    parts.push(`${run.unparsedModules.map((n) => "`reads/modules/" + esc(n) + ".js`").join(", ")} does not parse, so that module and the`
-      + " modules it imports were not measured — re-copy the module's `.clio-pages/<Module>/body.js` whole, then re-run");
-  }
-  return parts.length ? parts.join("; ") : null;
-}
+const READ_BACK_MODULES = {
+  missing: `the read-back did not file — ${MODULE_READ_HINT}`,
+  fileOf: (n) => "`reads/modules/" + esc(n) + ".js`",
+  reparse: "re-copy the module's `.clio-pages/<Module>/body.js` whole, then re-run",
+};
+const moduleGapText = (run) => moduleGapTextOf(run, READ_BACK_MODULES, esc);
 // PACKAGE PLACEMENT (D5). Emitted ONLY when the expected package is known: with no `targetPackage` there is nothing
 // to compare against, and a row that can never resolve would turn every `renderVerify(res, {}, …)` call into a
 // permanently-unverified run. Own fn so `buildPageRows` gains no branch of its own (Sonar CC 15).

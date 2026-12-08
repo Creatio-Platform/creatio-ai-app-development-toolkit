@@ -165,6 +165,20 @@ export function pageCodeGapOf(page, result) {
   return { kind: "unparsed", text: `clio's page lint could not parse the page's \`body.js\`${where}, so it did not check the page's code — fix the body, save it, and read the page again with get-page` };
 }
 
+// What a page's imported modules leave unmeasured, or null: a module whose source was not supplied, or one that does
+// not parse. The `Page code` row and the code map both hold on it, each naming where its modules come from: `how` is
+// `{ missing, fileOf(name), reparse }`. `page` is the run's lint of the page (`runQualityOf`).
+export function moduleGapText(page, how, escape = String) {
+  const parts = [];
+  if (page?.unreadModules?.length) {
+    parts.push(`imports ${page.unreadModules.map((n) => "`" + escape(String(n)) + "`").join(", ")}, whose source ${how.missing}`);
+  }
+  if (page?.unparsedModules?.length) {
+    parts.push(`${page.unparsedModules.map(how.fileOf).join(", ")} does not parse, so that module and the modules it imports were not measured — ${how.reparse}`);
+  }
+  return parts.length ? parts.join("; ") : null;
+}
+
 // The findings as short phrases — the verify row's text and the map's summary say the same thing. `escape` is the
 // caller's Markdown escaping for names taken from the page body (designspec.mjs `esc`).
 export function findingPhrases(a, escape = String) {
@@ -272,6 +286,12 @@ export function readModuleDir(dir) {
 
 const NO_BODY_BESIDE = "clio's page lint did not run: there is no `body.js` beside the input — read the page with get-page, "
   + "which writes `.clio-pages/<Schema>/body.js`, and pass the response saved there";
+// Where the code map takes a page's modules from: the `--modules` folder (or a built.json's `modules`).
+const CLI_MODULES = {
+  missing: "was not passed — read each one with get-page and pass the folder holding its `.clio-pages/<Module>/body.js` with `--modules`",
+  fileOf: (n) => "`" + esc(n) + "`",
+  reparse: "fix the module, save it, and read it again with get-page",
+};
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const stop = (msg) => { process.stderr.write(`codemap.mjs: ${msg}\n`); process.exit(1); };
@@ -304,7 +324,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const quality = runQualityOf(lintRoot, []);
   a.findings = pageCodeFindings(quality.get(key), root.pages ? requestsSentElsewhere(root, pageKey) : new Set());
   const gap = pageCodeGapOf(quality.get(key), quality.clio.get(key));
-  a.gap = gap?.kind === "unread" ? NO_BODY_BESIDE : gap?.text || null;
+  const gaps = [gap?.kind === "unread" ? NO_BODY_BESIDE : gap?.text, moduleGapText(quality.get(key), CLI_MODULES, esc)].filter(Boolean);
+  a.gap = gaps.length ? gaps.join("; ") : null;
   const run = runModuleFindings(root, pageKey, modules);
   process.stdout.write(renderCodeMap(a, pageKey, esc, run));
   process.exit(findingCount(a) || a.gap || run?.findings.length ? 2 : 0);

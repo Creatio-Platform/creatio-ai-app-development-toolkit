@@ -13,16 +13,17 @@
 // pass, not a parse (the engine takes no dependency: docs/engine-zero-dependency-decision.md): comments are dropped
 // and string literals are kept apart from the code.
 import { GUID_RE } from "./conventions.mjs";
-import { CLIO_SCHEMA_RULES, clioSchemaGapOf, lintSchemasWithClio } from "./clio-lint.mjs";
+import { CLIO_SCHEMA_RULES, UNKNOWN_CLIO_RULE, clioSchemaGapOf, lintSchemasWithClio } from "./clio-lint.mjs";
 
 export const CSHARP_RULES = Object.freeze({
   ...CLIO_SCHEMA_RULES,
   guidLiteral: "csharp-guid-literal",
   duplicateListener: "csharp-duplicate-listener",
+  unknownClioRule: UNKNOWN_CLIO_RULE,
 });
 const CLIO_IDS = new Set(Object.values(CLIO_SCHEMA_RULES));
-// Whether clio, not this file, reports the rule.
-export const isClioSchemaRule = (rule) => CLIO_IDS.has(rule);
+// Whether clio, not this file, reports the rule (a rule id clio reports that this file does not know included).
+export const isClioSchemaRule = (rule) => CLIO_IDS.has(rule) || rule === UNKNOWN_CLIO_RULE;
 
 // What each `Server code` row says it checks, in the order the rows are shown.
 export const CSHARP_ROW_RULES = Object.freeze([
@@ -31,7 +32,15 @@ export const CSHARP_ROW_RULES = Object.freeze([
   { rule: CSHARP_RULES.guidLiteral, label: "no hard-coded record id a constants class or module holds (other ids are noted, not blocking)" },
   { rule: CSHARP_RULES.duplicateListener, label: "no entity event listener on an object another schema already listens on, unless a decision keeps both" },
   { rule: CSHARP_RULES.inProcessCounter, label: "no number or counter kept unique by an in-process `lock`, `Monitor` or static field (one per server on a web farm)" },
+  { rule: CSHARP_RULES.unknownClioRule, label: "a rule clio's C# lint reports that this table does not know (noted, never blocking)" },
 ]);
+
+// What a clio finding does to the run: it blocks unless clio marks it `advisory`. A rule id this file does not know is
+// noted under its own row, naming the rule, never dropped.
+function clioPolicy(f) {
+  if (!CLIO_IDS.has(f.rule)) return { ...f, clioRule: f.rule, rule: UNKNOWN_CLIO_RULE, text: "`" + f.rule + "`: " + f.text, advisory: true };
+  return { ...f, advisory: f.advisory === true };
+}
 
 // ---- tokens ----
 
@@ -204,7 +213,7 @@ export function lintServerSchemas(schemas, created, opts = {}) {
   for (const name of created || []) {
     const own = lint.get(name);
     if (!own) { unread.push(name); continue; }
-    const fromClio = (clio.bySchema?.get(name) || []).map((f) => (f.advisory === true ? f : { ...f, advisory: false }));
+    const fromClio = (clio.bySchema?.get(name) || []).map(clioPolicy);
     byName.set(name, [...own.findings, ...own.listens.map((x) => listenerFinding(name, x, listenersOf)), ...fromClio]);
   }
   return { byName, unread, clioGap: clio.status === "ok" ? null : clioSchemaGapOf(clio) };

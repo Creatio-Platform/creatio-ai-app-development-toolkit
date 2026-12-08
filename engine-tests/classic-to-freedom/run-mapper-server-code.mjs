@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 import { QUALITY_RULES, QUALITY_ROW_RULES } from "../../skills/classic-to-freedom-migration/engine/quality.mjs";
 import { CSHARP_RULES, CSHARP_ROW_RULES, csharpTokens, isClioSchemaRule, lintServerSchema, lintServerSchemas }
   from "../../skills/classic-to-freedom-migration/engine/csharp.mjs";
-import { CLIO_SCHEMA_RULES, readRunOutput, setClioSchemaLintRunner } from "../../skills/classic-to-freedom-migration/engine/clio-lint.mjs";
+import { CLIO_SCHEMA_RULES, UNKNOWN_CLIO_RULE, readRunOutput, setClioSchemaLintRunner } from "../../skills/classic-to-freedom-migration/engine/clio-lint.mjs";
 import { createdSchemaNames } from "../../skills/classic-to-freedom-migration/engine/tasks.mjs";
 import { assembleBuilt } from "../../skills/classic-to-freedom-migration/engine/assemble.mjs";
 import { runRuntimePatternChecks } from "./run-mapper-runtime-patterns.mjs";
@@ -140,6 +140,14 @@ export function runServerCodeChecks({ check, renderVerify, result, opts: pageOpt
   const crashed = withAnswer({ status: "failed", detail: "clio exited with 3: boom" }, () => lintServerSchemas({ AbOne: PREFIXED }, ["AbOne"], {}));
   check("clio C# lint: a clio that fails says so, never an update",
     () => crashed.clioGap?.kind === "failed" && /boom/.test(crashed.clioGap.text));
+  const newRule = withAnswer({ status: "ok", report: { skipped: [], findings: [
+    { file: "AbOne.cs", rule: "csharp-a-rule-clio-added", severity: "warning", section: "schema", line: 3, column: 1, message: "Something new.", data: null }] } },
+  () => lintServerSchemas({ AbOne: PREFIXED }, ["AbOne"], { prefix: "ab" }));
+  const unknown = rulesIn(newRule.byName.get("AbOne"), C.unknownClioRule);
+  check("clio C# lint: a rule id the toolkit does not know is a noted finding on its own row, naming the rule — never dropped",
+    () => unknown.length === 1 && unknown[0].advisory === true && unknown[0].clioRule === "csharp-a-rule-clio-added"
+      && unknown[0].text.startsWith("`csharp-a-rule-clio-added`: ") && isClioSchemaRule(UNKNOWN_CLIO_RULE)
+      && CSHARP_ROW_RULES.some((r) => r.rule === UNKNOWN_CLIO_RULE), () => newRule.byName.get("AbOne"));
   check("clio C# lint: no schema filed starts no clio",
     () => withAnswer({ status: "failed", detail: "started" }, () => lintServerSchemas({}, ["AbMissing"], {})).clioGap === null);
 
@@ -235,13 +243,20 @@ export function runServerCodeChecks({ check, renderVerify, result, opts: pageOpt
     () => offPlan.rows.some((r) => r.vkType === "servercode" && r.pageKey === "main") && !offPlan.rows.some((r) => r.pageKey === "no-such-page"),
     () => offPlan.rows.filter((r) => r.vkType === "servercode").map((r) => r.pageKey));
 
-  const before = setClioSchemaLintRunner(() => readRunOutput({ status: 1, stdout: "", stderr: "ERROR(S):\n  Option 'schema' is unknown." }));
+  const before = setClioSchemaLintRunner(() => ({ status: "ok", report: { skipped: [], findings: [
+    { file: "AbOrderNumberGenerator.cs", rule: "csharp-a-rule-clio-added", severity: "warning", section: "schema", line: 4, column: 1, message: "Something new.", data: null }] } }));
+  const newRuleRows = renderVerify(result, { ...opts, createdSchemas: [{ name: "AbOrderNumberGenerator", pageKey: "main" }] }, withSchemas({ AbOrderNumberGenerator: PREFIXED }));
+  setClioSchemaLintRunner(() => readRunOutput({ status: 1, stdout: "", stderr: "ERROR(S):\n  Option 'schema' is unknown." }));
   const olderClio = renderVerify(result, { ...opts, createdSchemas: [{ name: "AbOrderNumberGenerator", pageKey: "main" }] }, withSchemas({ AbOrderNumberGenerator: PREFIXED }));
   setClioSchemaLintRunner(before);
-  check("verify: with a clio whose `lint-page` has no `--schema`, clio's three rows hold ⚠ with the update command, and the toolkit's two rows still close",
-    () => Object.values(CLIO_SCHEMA_RULES).every((r) => /⚠ verify/.test(rowLine(olderClio.markdown, r)) && rowLine(olderClio.markdown, r).includes("dotnet tool update clio -g"))
+  check("verify: a rule clio's C# lint reports that the toolkit does not know shows on its own Server code row, noted, naming the rule; clio's known rows stay ✅",
+    () => /ℹ noted/.test(rowLine(newRuleRows.markdown, UNKNOWN_CLIO_RULE)) && rowLine(newRuleRows.markdown, UNKNOWN_CLIO_RULE).includes("csharp-a-rule-clio-added")
+      && Object.values(CLIO_SCHEMA_RULES).every((r) => /✅ Done/.test(rowLine(newRuleRows.markdown, r))) && newRuleRows.unverified === none.unverified,
+    () => CSHARP_ROW_RULES.map((r) => rowLine(newRuleRows.markdown, r.rule)));
+  check("verify: with a clio whose `lint-page` has no `--schema`, clio's rows hold ⚠ with the update command, and the toolkit's two rows still close",
+    () => [...Object.values(CLIO_SCHEMA_RULES), UNKNOWN_CLIO_RULE].every((r) => /⚠ verify/.test(rowLine(olderClio.markdown, r)) && rowLine(olderClio.markdown, r).includes("dotnet tool update clio -g"))
       && [C.guidLiteral, C.duplicateListener].every((r) => /✅ Done/.test(rowLine(olderClio.markdown, r)))
-      && olderClio.unverified === none.unverified + 3,
+      && olderClio.unverified === none.unverified + 4,
     () => CSHARP_ROW_RULES.map((r) => rowLine(olderClio.markdown, r.rule)));
 
   runRuntimePatternChecks(check);

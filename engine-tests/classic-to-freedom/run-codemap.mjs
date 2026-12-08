@@ -217,26 +217,60 @@ write(path.join("UsrClean_FormPage", "body.js"), "define(\"UsrClean_FormPage\", 
 const r2 = run(write(path.join("UsrClean_FormPage", "response.json"), JSON.stringify({ page: { schemaName: "UsrClean_FormPage" }, bundle: { handlers: CLEAN, viewConfig: VIEW_SENDS_OPEN_HISTORY } })));
 check("with the body.js beside it and no clio on PATH the map says to update clio and exits 2 — never a clean exit",
   () => r2.status === 2 && /dotnet tool update clio -g/.test(r2.stdout), () => ({ status: r2.status, out: r2.stdout, err: r2.stderr }));
-// A clio that cannot parse the body exits 0 and reports `syntax-error`. The stand-in is a copy of node under clio's
-// name: it runs the `lint-page` script in its working folder, which answers that report for the page file it is
-// given. A copy, not a link: Windows cannot delete a link to the node binary that is running this test.
-{
+// The CLI with a stand-in clio: a copy of node under clio's name, which runs the `lint-page` script in its working
+// folder; `findings` is the JS source of the findings that script answers for the page file it is given. A copy, not a
+// link: Windows cannot delete a link to the node binary that is running this test.
+function runWithFakeClio(findings, ...args) {
   const fakeDir = fs.mkdtempSync(path.join(os.tmpdir(), "codemap-fake-clio-"));
   const fake = path.join(fakeDir, process.platform === "win32" ? "clio.exe" : "clio");
   fs.copyFileSync(process.execPath, fake);
   fs.chmodSync(fake, 0o700);
   const work = fs.mkdtempSync(path.join(os.tmpdir(), "codemap-fake-work-"));
-  fs.writeFileSync(path.join(work, "lint-page"), "const a = process.argv; const page = a[a.indexOf('--page') + 1];\n"
-    + "process.stdout.write(JSON.stringify({ findings: [{ file: page, rule: 'syntax-error', severity: 'error', section: null, line: 2, column: 5, message: 'Unexpected token (2:5)', data: null }], skipped: [] }));\n");
+  try {
+    fs.writeFileSync(path.join(work, "lint-page"), "const a = process.argv; const page = a[a.indexOf('--page') + 1];\n"
+      + `process.stdout.write(JSON.stringify({ findings: ${findings}, skipped: [] }));\n`);
+    const withFake = `${fakeDir}${path.delimiter}${noClio}`;
+    return spawnSync(process.execPath, [CLI, ...args], { cwd: work, encoding: "utf8", env: { ...process.env, PATH: withFake, Path: withFake } });
+  } finally {
+    fs.rmSync(work, { recursive: true, force: true });
+    fs.rmSync(fakeDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
+}
+const headOf = (out) => out.split("## Handlers")[0];
+
+// A clio that cannot parse the body exits 0 and reports `syntax-error`.
+{
   write(path.join("UsrBadBody_FormPage", "body.js"), "define(\"UsrBadBody_FormPage\", [], function() {\n  retur { ;\n});");
   const response = write(path.join("UsrBadBody_FormPage", "response.json"), JSON.stringify({ page: { schemaName: "UsrBadBody_FormPage" }, bundle: { handlers: CLEAN, viewConfig: VIEW_SENDS_OPEN_HISTORY } }));
-  const withFake = `${fakeDir}${path.delimiter}${noClio}`;
-  const r = spawnSync(process.execPath, [CLI, response], { cwd: work, encoding: "utf8", env: { ...process.env, PATH: withFake, Path: withFake } });
+  const r = runWithFakeClio("[{ file: page, rule: 'syntax-error', severity: 'error', section: null, line: 2, column: 5, message: 'Unexpected token (2:5)', data: null }]", response);
   check("a body clio cannot parse beside a bundle that parses: the headline says the code was not checked, names the line, and the exit is 2",
-    () => r.status === 2 && /^\*\*Not checked: clio's page lint could not parse the page's `body\.js` \(line 2: Unexpected token/m.test(r.stdout) && !/No findings/.test(r.stdout.split("## Handlers")[0]),
+    () => r.status === 2 && /^\*\*Not checked: clio's page lint could not parse the page's `body\.js` \(line 2: Unexpected token/m.test(r.stdout) && !/No findings/.test(headOf(r.stdout)),
     () => ({ status: r.status, out: r.stdout, err: r.stderr }));
-  fs.rmSync(work, { recursive: true, force: true });
-  fs.rmSync(fakeDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+}
+
+// A clean clio report on a page whose imported module was not linted is no pass: the map holds as the `Page code` row
+// of `--verify` does, whether the module's source is missing or does not parse.
+{
+  const body = "define(\"UsrImports_FormPage\", [\"UsrImported\"], function(imported) {\n  return {};\n});";
+  write(path.join("UsrImports_FormPage", "body.js"), body);
+  const response = write(path.join("UsrImports_FormPage", "response.json"), JSON.stringify({ page: { schemaName: "UsrImports_FormPage" },
+    bundle: { handlers: CLEAN, viewConfig: VIEW_SENDS_OPEN_HISTORY, deps: "[\"UsrImported\"]" } }));
+  const missing = runWithFakeClio("[]", response);
+  check("an imported module whose source was not passed: the headline says the code was not checked, names the module and `--modules`, and the exit is 2",
+    () => missing.status === 2 && /^\*\*Not checked: imports `UsrImported`, whose source was not passed/m.test(missing.stdout)
+      && /--modules/.test(headOf(missing.stdout)) && !/No findings/.test(headOf(missing.stdout)),
+    () => ({ status: missing.status, out: missing.stdout, err: missing.stderr }));
+  const mods = path.join(dir, "imports-modules");
+  fs.mkdirSync(mods, { recursive: true });
+  fs.writeFileSync(path.join(mods, "UsrImported.js"), "define(\"UsrImported\", [], function() { return { ; });");
+  const unparsed = runWithFakeClio("[]", response, "--modules", mods);
+  check("an imported module that does not parse: the headline says the code was not checked, names the module, and the exit is 2",
+    () => unparsed.status === 2 && /^\*\*Not checked: `UsrImported` does not parse/m.test(unparsed.stdout) && !/No findings/.test(headOf(unparsed.stdout)),
+    () => ({ status: unparsed.status, out: unparsed.stdout, err: unparsed.stderr }));
+  fs.writeFileSync(path.join(mods, "UsrImported.js"), "define(\"UsrImported\", [], function() { return {}; });");
+  const whole = runWithFakeClio("[]", response, "--modules", mods);
+  check("the same page with its module passed and parsing: no gap, and the page's own headline says No findings",
+    () => !/Not checked/.test(whole.stdout) && /^\*\*No findings\*\*/m.test(whole.stdout), () => ({ status: whole.status, out: whole.stdout, err: whole.stderr }));
 }
 const r3 = run(write("broken.js", "[ { request: "));
 check("an unparsable body exits 1 with the reason", () => r3.status === 1 && /does not parse/.test(r3.stderr), () => ({ status: r3.status, err: r3.stderr }));
