@@ -29,6 +29,8 @@ and the write protocol; this document summarises them.
 | Apply scope | Mechanical AND structural improvements, each approved by the developer separately. Structural apply comes after the clio prerequisites 0.3 and 0.8 (PR-E2) and is proposal-only until then; writes into a replacing schema come after 0.9 (PR-F). |
 | Base | `main` (PR #330 merged); no work on top of the integration branch. |
 | Analysis scope | Code (page + client modules) by this skill; UX/layout delegated to `creatio-ui-guidelines` by skill name. |
+| AC2 scope (2026-12-08) | Offline results and report-only results carry no before/after code: offline mode yields findings and briefs only, report-only rules have no fix recipe. Recorded in the AC2 of ENG-108326. |
+| AC3 runtime-check gate (2026-12-08) | A page is written only when a runtime check is available: a form page with a runtime baseline. List pages are analysis-only until clio's `page-smoke` list-page mode ([ENG-109327](https://creatio.atlassian.net/browse/ENG-109327)); pages without a baseline stay analysis-only regardless. |
 
 ## What exists to reuse
 
@@ -94,7 +96,8 @@ rules stay in step with clio `PageBodyAstLinter.Quality.cs`.
    UX lens via `creatio-ui-guidelines` (report-only). Runtime baselines follow the safety rules in step 5.
 4. **Propose** — findings grouped into proposals, ranked by impact; each proposal names the rule, the code
    location, the recipe and its tier, and carries a before/after diff for mechanical and guided proposals in live
-   mode, or a brief for structural proposals and for every proposal in offline mode. A brief is not approved or applied: a
+   mode, or a brief for structural proposals and for every proposal in offline mode (offline and report-only
+   results carry no before/after code — the AC2 scope decision above). A brief is not approved or applied: a
    structural brief becomes an approvable before/after proposal once its diff is materialized against the live
    targets (full catalog: plan §3):
    - *mechanical* (one page artifact, behaviour-preserving under stated preconditions): agent/plan codes removed
@@ -110,13 +113,14 @@ rules stay in step with clio `PageBodyAstLinter.Quality.cs`.
      `designer-readonly-binding`) and any uncatalogued rule.
 5. **Apply** — writes only where clio 8.1.0.161 can guard them: the existing unlocked editable layer that
    `get-page` resolved, on a target the developer declared exclusive, with a non-blank server checksum, on a page
-   without baseline Error findings (those pages stay analysis-only). Per approved proposal: runtime baseline →
+   without baseline Error findings (those pages stay analysis-only), and only when a runtime check is available — a
+   form page with a runtime baseline (list pages and pages without a baseline stay analysis-only). Per approved proposal: runtime baseline →
    re-read and compare with the pre-proposal body and checksum → candidate with no Error finding → `update-page`
    in replace mode with explicit target and checksum, dry-run then write → checkpoint right after the write →
    byte-exact read-back → re-lint and runtime check → on failure, rollback of this change set with the checkpoint
    checksum as pin. Runtime checks open the page without any click or other UI action and classify every request on the exercised
    path (open, platform loads, attribute changes, navigation away); known or unknown writes need the developer's authorization; forms open on a test
-   record the developer designated; no baseline or a list page → `unverified`. Mechanical page edits ship first
+   record the developer designated; no baseline or a list page → no write (analysis-only). Mechanical page edits ship first
    (PR-D), guided page edits next (PR-E1); non-exclusive targets wait for a clio conditional save, structural
    apply (modules, schemas, resources) waits for clio's guarded module write and guarded delete (PR-E2); writes
    into a replacing schema wait for clio's guarded replacing-schema create and layer read (PR-F).

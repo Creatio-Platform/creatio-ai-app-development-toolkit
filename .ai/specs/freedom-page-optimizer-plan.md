@@ -6,7 +6,9 @@ against the code and the clio 8.1.0.161 sources; rev. 4 narrowed what PR-D may w
 guard and moved the rest behind named clio prerequisites. Rev. 5 and rev. 6 follow the PR reviews: rev. 5 added
 `runtime-rules.mjs` to the shared engine map, clio prerequisite 0.9 and PR-F for replacing schemas (AC4); rev. 6
 binds PR-F approvals to the new layer, keeps the exclusivity precondition for PR-F, feeds parent-layer bodies into
-live analysis (AC1) and says when a structural brief becomes an approvable proposal. This plan is authoritative for tiers, approval,
+live analysis (AC1), says when a structural brief becomes an approvable proposal, makes list pages and pages
+without a runtime baseline analysis-only (AC3, clio prerequisite 0.10) and records the AC2 scope note for offline
+and report-only results. This plan is authoritative for tiers, approval,
 baselines and the write protocol; the design doc summarises it. Effort figures are rough estimates, not
 measurements.
 
@@ -20,6 +22,7 @@ measurements.
 | 0.7 | **clio prerequisite for non-exclusive targets** (ENG-108457): a server-side checksum-conditional page save, and a refusal (not a skip) when the server checksum is blank | At 8.1.0.161 `update-page` compares the checksum and then saves in a separate call, and a blank server checksum turns the check off ("fail open", `PageUpdateOptions.cs`). Until this ships, PR-D writes only to an exclusive test target (4.2). |
 | 0.8 | **clio prerequisite for structural compensation** (ENG-108459): identity- and checksum-guarded schema delete, and a way to remove page resource registrations | `delete-schema` (remote) deletes by name with no identity or checksum precondition (`DeleteSchemaTool.cs`); page resource entries are carried forward by a body-only restore (`ResourceStringHelper.cs`). Until this ships, creating schemas or resources stays proposal-only. Blocks PR-E2. |
 | 0.9 | **clio prerequisite for replacing schemas** (no ticket yet): create a replacing page schema in a package the developer names, guarded by the parent layer's identity and checksum, and read that exact layer back (`get-page` by schema UId / package) | `get-page` cannot read a chosen layer and returns a generated empty body when the resolved package has none (4.2). Until this ships, changes to read-only layers stay proposals. Blocks PR-F. |
+| 0.10 | **clio prerequisite for list pages** ([ENG-109327](https://creatio.atlassian.net/browse/ENG-109327)): a `page-smoke` list-page mode that opens the `#Section/<page>` route | At 8.1.0.161 `PageSmokeRunner` builds only `#Card/` routes (`BuildCardUrl`), so a list page has no runtime check after a write (AC3). Until this ships, list pages are analysis-only (4.2); once it ships, they become eligible for apply under the same gate. Pages without a runtime baseline stay analysis-only regardless. |
 | 0.4 | A Creatio stand with a test app and a designated test record per test page | The apply loop writes pages; it never runs against a shared or customer environment. |
 | 0.5 | Benchmark set agreed (see §8) | Rule tuning and the apply loop need pages with real handler code; OOTB pages mostly have none (97 of 1239 in PackageStore 7.8.0). |
 | 0.6 | Decision on page-local rule ownership (toolkit vs clio `PageBodyAstLinter`) **before** the developer profile is tuned | Tuning a second implementation without parity tests is the drift the reviews warned about. |
@@ -43,6 +46,16 @@ measurements.
   pre-proposal `sourceHash`, the full diff, diff hash); `approvals.json` holds each approval (proposal id, diff hash,
   time). A resumed run applies a proposal only when its stored diff hash, the approval's diff hash and a freshly
   recomputed diff hash all match.
+
+### Scope decisions (Alex, 2026-12-08)
+
+- **AC2 scope note.** Offline results and report-only results carry **no before/after code**: offline mode yields
+  findings and briefs only (a merged bundle does not map back to the editable body), and report-only rules have no
+  fix recipe. Every live mechanical and guided proposal carries its before/after diff; a structural brief gets one
+  when it is materialized (3.4). The same note is recorded in the AC2 of ENG-108326.
+- **AC3 runtime-check gate.** A proposal is written only when a runtime check is available for its page: a form
+  page with a runtime baseline captured before the write (4.2, 4.4). List pages are analysis-only until clio
+  prerequisite 0.10 (ENG-109327) ships; pages without a baseline stay analysis-only regardless.
 
 ### Ground rules for every PR
 
@@ -154,7 +167,7 @@ Goal: every finding maps to a proposal with an honest tier. ~4–5 days.
 | 3.1 | `references/recipes.md` + `recipes.mjs`: tier, preconditions, target shape (page-code-architecture rules 1–6, clio-knowledge `page-schema` guides via `get-guidance`), verification predicate, required targeted check. |
 | 3.2 | Mechanical transforms as edits at finding `spans` on the editable body (formatting kept), idempotent; precondition failure → no edit, tier downgraded with the reason. |
 | 3.3 | Staleness: after any applied proposal the artifact is re-analysed; proposals whose `sourceHash`, spans or diff hash changed become `stale`, are recomputed and need approval again. Spans of proposals in one repair group must not overlap. |
-| 3.4 | `proposals.md`: `P1..Pn` ranked by severity × reach; tier, artifacts, concrete diff (mechanical and guided) or brief (structural, and every proposal in offline mode). A brief is never approved or applied: a structural brief becomes an approvable before/after proposal only when its concrete diff is materialized against the exact live targets (6b.3), and the approval covers that diff hash; offline briefs stay briefs, risk note, required checks, status (`proposed` / `approved` / `applied` / `skipped` / `failed` / `stale`). |
+| 3.4 | `proposals.md`: `P1..Pn` ranked by severity × reach; tier, artifacts, concrete diff (mechanical and guided) or brief (structural, and every proposal in offline mode). A brief is never approved or applied: a structural brief becomes an approvable before/after proposal only when its concrete diff is materialized against the exact live targets (6b.3), and the approval covers that diff hash; offline briefs stay briefs (AC2 scope note, §0), risk note, required checks, status (`proposed` / `approved` / `applied` / `skipped` / `failed` / `stale`). |
 | 3.5 | Per-recipe positive and negative behavioural fixtures, including `await next?.handle(request); await post(request);`, terminal `next` with `try`/`finally`, mutation / shared receiver / rejection order for loads. |
 
 ## 4. PR-D — the skill: analyse, propose, apply mechanical page edits
@@ -183,6 +196,10 @@ PR-D writes a page only when **all** hold; otherwise its proposals stay analysis
 - the server checksum is **non-blank** and the write result reports the conflict check as applied
   (`conflictCheck: not-applied` → stop);
 - the page has no baseline Error findings (4.3);
+- a **runtime check is available** (form page with a baseline, AC3): the page is a form page that `page-smoke` can
+  open (`#Card` route) and its runtime baseline was captured before the write (4.4, 4.6 step 0). List pages stay
+  analysis-only until clio prerequisite 0.10 (ENG-109327) ships; a page whose baseline cannot be captured stays
+  analysis-only regardless;
 - no approved span lies in a section clio re-serializes on save (`viewConfigDiff` when the page has chart widgets —
   the chart key-order preprocessor rewrites it) unless a dry-run shows the persisted body equals the expected body
   outside the approved spans.
@@ -209,8 +226,10 @@ report-only section.
 - Known or unknown effects anywhere on the path → the developer's explicit authorization before any open. Same
   policy for the baseline, candidate and Designer checks.
 - Forms open only on the **test record the developer designated** (0.4); never a record picked automatically.
-- The comparable **baseline is captured before the write** (4.6 step 0); without it the check is `unverified`.
-- List pages (`page-smoke` cannot open them): runtime `unverified` — a recorded decision, not an omission.
+- The comparable **baseline is captured before the write** (4.6 step 0); without it the proposal is not written
+  and stays analysis-only (4.2) — there is no `unverified` write.
+- List pages (`page-smoke` opens only `#Card` routes at 8.1.0.161): analysis-only — a recorded decision (§0 scope
+  decisions), not an omission — until clio prerequisite 0.10 (ENG-109327) adds a `#Section` list-page mode.
 - `page-smoke` is a smoke signal; every guided or structural proposal lists its targeted manual check.
 
 ### 4.5 Propose and approve
@@ -222,7 +241,8 @@ report-only section.
 Per approved proposal, `changesets/P<n>.json`: target identity (schema UId, package UId), the **pre-proposal**
 editable body and checksum, the expected new body, write mode, and the checkpoint fields below. Preconditions: 4.2.
 
-0. Runtime baseline per 4.4 (or `unverified` recorded).
+0. Runtime baseline per 4.4. If it cannot be captured, stop before any write: the proposal stays analysis-only
+   (4.2) with the reason recorded.
 1. Re-read the editable body; stop if body or checksum differ from the pre-proposal state.
 2. Build the candidate offline; it must pass clio's default validation with **no Error finding**.
 3. `update-page` in **replace** mode with `target-schema-uid` and the pre-proposal checksum; `dry-run` first, then
@@ -249,15 +269,17 @@ passed clio validation.
 
 ### 4.8 Report
 
-Found / applied / skipped (reason) / stale / remaining; baseline vs final Error findings; runtime checks
-`verified` / `unverified`; manual checks left to the developer.
+Found / applied / skipped (reason) / stale / remaining; baseline vs final Error findings; runtime check result per
+write; proposals left analysis-only for lack of a runtime check (list page, no baseline); manual checks left to the
+developer.
 
 ### 4.9 Exit criteria of PR-D (before any stand write ships)
 
 - Fake clio adapter tests: single-artifact write, checksum conflict, blank server checksum / `conflictCheck:
   not-applied`, uncertain outcome in each of the three classes, read-back that differs outside the spans, failed
   re-lint → rollback of the current change set with earlier ones kept, rollback after an intervening edit, refusal
-  of a baseline-Error page and of a non-exclusive target.
+  of a baseline-Error page and of a non-exclusive target, refusal of a list page and of a page whose runtime
+  baseline could not be captured (no write call reaches the adapter).
 - Unchanged-section assertions: an applied proposal changes only its spans.
 - On the stand: all mechanical proposals on 3 benchmark pages, one of them with chart widgets; Designer round-trip (open in the designer, save
   without changes, re-read: body unchanged); runtime checks per 4.4.
@@ -331,13 +353,15 @@ precondition and negative case.
 4. PR-E1 guided page apply — 4–5 d
 5. Validation (§8) for PR-D/E1 and report on ENG-108326 — 3–4 d
 6. clio prerequisites, separate clio PRs, can run in parallel from step 2: 0.7 conditional save (2–3 d), 0.3
-   guarded module write (2–3 d), 0.8 guarded delete and resource removal (3–4 d)
+   guarded module write (2–3 d), 0.8 guarded delete and resource removal (3–4 d), 0.10 `page-smoke` list-page
+   mode (ENG-109327)
 7. PR-E2 structural apply after 0.3 and 0.8 — 5–6 d; its validation cases — 1–2 d
 8. clio prerequisite 0.9 replacing-schema create and layer read (2–3 d), then PR-F writes into a replacing schema
    — 4–6 d; its validation cases — 1 d
 
 Rough total: toolkit up to E1 with validation ~25–31 developer days (items 1–5); clio prerequisites 7–10 (+2–3 for 0.9);
-PR-E2 6–8; PR-F 5–7. Non-exclusive targets need 0.7; structural apply needs 0.3 + 0.8; replacing schemas need 0.9.
+PR-E2 6–8; PR-F 5–7. Non-exclusive targets need 0.7; structural apply needs 0.3 + 0.8; replacing schemas need 0.9;
+list pages need 0.10.
 
 ## 10. Risks
 
