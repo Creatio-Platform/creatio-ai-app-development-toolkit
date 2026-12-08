@@ -415,11 +415,13 @@ export const resourceKey = (raw) => String(raw ?? "").replace(/^\$?Resources\.St
 //  • A malformed echo (`shapeErrors`) ⇒ blocking. clio's `get-classic-page-sources` writes exactly these three
 //    keys, each an object of numbers, and leaves out a table it could not read. A key outside them, or a value of
 //    the wrong type, means the echo is broken, and a broken echo must not read like no echo: that would leave the
-//    guard inert with nothing to show for it. Absent entirely, or partial (a table missing or empty), stays a legitimate no-op.
+//    guard inert with nothing to show for it. Absent entirely, or partial (a table missing, null or empty), stays a legitimate no-op:
+//    null reads as absent at both levels, the vocabulary and a table.
 const DRIFT_TABLES = { ViewItemType: AST_VIEW_ITEM_TYPE, ContentType: CONTENT_TYPE, DataValueType: DATA_VALUE_TYPE };
 const isPlainObject = (v) => plainObj(v) === v;
 function typeName(v) {
   if (v === null) return "null";
+  if (typeof v === "number" && !Number.isFinite(v)) return String(v); // "Infinity", "NaN": "number" would contradict the message
   return Array.isArray(v) ? "array" : typeof v;
 }
 function enumShapeErrors(vocabulary) {
@@ -429,6 +431,7 @@ function enumShapeErrors(vocabulary) {
   return Object.entries(vocabulary).flatMap(([enumName, table]) => {
     // `Object.hasOwn`, never `in`: an own `toString` key must read as unrecognised, not as an inherited table.
     if (!Object.hasOwn(DRIFT_TABLES, enumName)) return [`enumVocabulary.${enumName} is not a recognised enum (expected ${expected})`];
+    if (table === null) return [];
     if (!isPlainObject(table)) return [`enumVocabulary.${enumName} is not an object (got ${typeName(table)})`];
     return Object.entries(table).filter(([, v]) => !Number.isFinite(v))
       .map(([member, v]) => `enumVocabulary.${enumName}.${member} is not a number (got ${typeName(v)})`);
@@ -700,6 +703,8 @@ function bindDeclaration(d, scope) {
   else if (d.init.type === "MemberExpression") scope.set(d.id.name, { kind: "memberAlias", node: d.init });
 }
 
+// The platform modules a page receives as define() dependencies. They hold no page behaviour to port.
+const PLATFORM_DEP_KIND = Object.freeze({ BusinessRuleModule: "brm", terrasoft: "terrasoft" });
 function buildAstScope(factory, amdDeps) {
   const scope = new Map();
   (factory.params || []).forEach((p, i) => {
@@ -708,8 +713,8 @@ function buildAstScope(factory, amdDeps) {
     // fixtures ALWAYS receive Terrasoft as a define() param, so treating it as an opaque proxy dropped every
     // enum access (`Terrasoft.ViewItemType.CONTROL_GROUP` → null → group degraded to a plain container).
     if (p.type === "Identifier") {
-      const kind = { BusinessRuleModule: "brm", terrasoft: "terrasoft" }[amdDeps[i]] || "proxy";
-      scope.set(p.name, { kind });
+      const kind = PLATFORM_DEP_KIND[amdDeps[i]] || "proxy";
+      scope.set(p.name, { kind, dep: amdDeps[i] ?? null });
     }
   });
   // Top-level consts/vars in the factory body so BOTH `var x = "Foo"; return { name: x }` and
@@ -819,7 +824,7 @@ function parseSchemaModule(src, pkg, mod) {
     // nodes, so a failure here degrades the same way the value pass does (below), never half-populated.
     return { ...buildSchemaResult(pkg, src, null, captured, amdDeps),
       ...sectionActionsFromAst(retArg, scope, pkg),
-      methodFacts: methodFactsFromAst(retArg, scope), astDiagnostics };
+      methodFacts: methodFactsFromAst(retArg, scope, amdDeps), astDiagnostics };
   } catch (e) {
     const why = e instanceof RangeError ? "schema too deeply nested (evaluation aborted)" : String(e?.message || e);
     return { ...buildSchemaResult(pkg, src, "static evaluation failed: " + why, {}, amdDeps), astDiagnostics };
@@ -1134,11 +1139,24 @@ export const endLineOf = (n) => n?.loc?.end?.line ?? lineOf(n);
 // The `externalRef` of a method assigned from an expression the static reader cannot name (a call, a conditional):
 // no module to read a body from. Exported so the wiring-only gate can tell it from a resolved reference.
 export const UNRESOLVED_EXTERNAL_REF = "(not statically resolvable)";
-function externalMethodFact(name, fn) {
+// `externalModule` is the define() dependency the body is read from, or null when the reference has none: its root
+// is `this` (a member of this same page), a platform module (`Terrasoft.emptyFn`), a local or a global. Only a
+// reference with a module says where a body lives, so only it can be asked for that body's card.
+function externalMethodFact(name, fn, scope, amdDeps) {
   const ref = calleePath(fn) || (fn?.type === "Identifier" ? fn.name : null);
   return { name, lines: null, sloc: null, params: [], calls: [], kinds: [], readsAttrs: [], readsResources: [],
     writesAttrs: [], publishes: [], subscribes: [], dataWrites: [], addModeOnlyCalls: [], truncated: false,
-    externalRef: ref || UNRESOLVED_EXTERNAL_REF, callParentOnly: false, isEmpty: false };
+    externalRef: ref || UNRESOLVED_EXTERNAL_REF, externalModule: dependencyOf(ref, scope, amdDeps),
+    callParentOnly: false, isEmpty: false };
+}
+// The custom define() dependency the root of a dotted reference names: a factory parameter paired with one, or the
+// dependency's own name used as a global. A root the factory binds to anything else (a local) is never a dependency.
+function dependencyOf(ref, scope, amdDeps) {
+  const root = ref?.split(".")[0];
+  if (!root || root === "this") return null;
+  const bound = scope.get(root);
+  if (bound) return bound.kind === "proxy" ? bound.dep : null;
+  return amdDeps.includes(root) && !Object.hasOwn(PLATFORM_DEP_KIND, root) ? root : null;
 }
 
 // A body that is ONE `return { Key: <string> }` statement — the shape of a Classic hook that hands a lookup table to
@@ -1182,7 +1200,7 @@ function ownMethodFact(name, fn) {
   };
 }
 
-function methodFactsFromAst(retArg, scope) {
+function methodFactsFromAst(retArg, scope, amdDeps) {
   const obj = objectNodeOf(retArg, scope);
   if (!obj) return [];
   const mo = objectNodeOf(obj.properties.find((p) => staticPropKey(p) === "methods")?.value, scope);
@@ -1191,7 +1209,7 @@ function methodFactsFromAst(retArg, scope) {
   for (const p of mo.properties) {
     const name = staticPropKey(p);
     if (!name) continue;
-    out.push(isFnNode(p.value) ? ownMethodFact(name, p.value) : externalMethodFact(name, p.value));
+    out.push(isFnNode(p.value) ? ownMethodFact(name, p.value) : externalMethodFact(name, p.value, scope, amdDeps));
   }
   return out;
 }

@@ -151,9 +151,10 @@ proof is a whole-surface census that no single scope can produce:
   round, so it is caught during step 5.1; the engine then checks `mixin:` rows and `externalRef`
   methods again at plan time. A wiring-only row of either kind is a plan gap
   (`behaviourIndex.wiringOnly`, a ⛔ banner, `--plan` exits incomplete) until its `bodyCard` is added.
-  The one exception is an `externalRef` the engine could not resolve (the method is assigned from a
-  call or another expression, so no module is named): there is no body card anyone could add, so it
-  is listed in `behaviourIndex.wiringOnlyUnresolved` under a ⚠ banner and does not block. For every
+  Only an `externalRef` read from a custom `define()` dependency blocks. One that names no dependency
+  (a call or another expression, `this.x`, a platform member such as `Terrasoft.emptyFn`, a local or
+  a global) has no body card anyone could add, so it is listed in
+  `behaviourIndex.wiringOnlyUnresolved` under a ⚠ banner and does not block. For every
   other kind the rule is carried by the prompts alone.
 
 **Coverage is computed, never asserted.** The workflow computes it against the digest's own keys and

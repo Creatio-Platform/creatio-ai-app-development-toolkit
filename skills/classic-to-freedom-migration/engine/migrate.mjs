@@ -60,7 +60,7 @@ import path from "node:path";
 import { readTextIfPresent } from "./fsatomic.mjs";
 import { createHash } from "node:crypto";
 import { pathToFileURL } from "node:url";
-import { parseSchema, mergeHierarchy, enumDriftIssues, VIEW_ITEM_TYPE, UNRESOLVED_EXTERNAL_REF } from "./engine.mjs";
+import { parseSchema, mergeHierarchy, enumDriftIssues, VIEW_ITEM_TYPE } from "./engine.mjs";
 import { mapToFreedom, isScaffoldingMethod, buildListChangeSet, isDecorationItem, mapSectionView, defaultCultureText,
   SECTION_VIEW_METHODS, INHERITED_ACTION_KIND, isPlatformPackage } from "./mapper.mjs";
 import { resolveRunIndex, validateRun, carriesComponent } from "./mapping-registry.mjs";
@@ -532,6 +532,7 @@ function stubDigestOf(changeSet) {
     method: h.sourceMethod,
     triggers: h.triggers || [],        // [] ⇒ the row reads `⚠ unresolved`: exactly the rows step 5.1 must describe
     externalRef: h.externalRef || null,// non-null ⇒ assigned from another module (a counted ZERO on most surfaces)
+    externalModule: h.externalModule || null, // the define() dependency it is read from; null ⇒ the ref names none
     lines: h.lines || null,
     trivial: !!h.trivial,              // passthrough/empty: a member, but not work to port
     category: h.category || null,
@@ -938,19 +939,21 @@ function relatedStatusIssues(rows, map) {
 }
 // Rows whose body PROVABLY lives in another schema, described by a wiring card alone (`card`, no `bodyCard`).
 // Only the mechanically provable kinds are flagged: a `mixin:` member (one row, one external body, and the
-// analysis contract cards every mixin body) and an `externalRef` method (assigned from exactly one other module).
+// analysis contract cards every mixin body) and an `externalRef` method read from a define() dependency.
 // `message:` is left out — the counterpart may sit on this same surface, covered by the same card — and so are the
 // aggregated `module-dep`/`referenced-module` rows, where many bodies hide behind one key so a single missing
 // `bodyCard` proves nothing. For those kinds the two-card rule stays in the analysis prompts; this list is the
 // computed floor under it.
 //
 // The result is two lists, and they differ in strength:
-//  • `wiringOnly` — every flagged `mixin:` row and every `externalRef` row whose module the engine resolved. This is a
+//  • `wiringOnly` — every flagged `mixin:` row and every `externalRef` row whose root is a custom define() dependency
+//    (`externalModule`: a factory parameter paired with one, or the dependency's name). This is a
 //    PLAN GAP (`planGaps`, ⛔ banner, non-zero exit). The engine has already proved where the body lives, so the
 //    missing card is a detected condition, and a detected condition is gated in code, not left to a reader.
-//  • `wiringOnlyUnresolved` — an `externalRef` row whose ref is UNRESOLVED_EXTERNAL_REF: the method is assigned from an
-//    expression the static reader cannot name, so there is no module to read a body from. Demanding its card would
-//    block on a fact nobody can supply; it stays a ⚠ banner that says so.
+//  • `wiringOnlyUnresolved` — every other `externalRef` row: an expression the static reader cannot name
+//    (UNRESOLVED_EXTERNAL_REF), a member of this same page (`this.x`), a platform member (`Terrasoft.emptyFn`), a
+//    local or a global. None names a module to read a body from, so demanding its card would block on a fact
+//    nobody can supply; it stays a ⚠ banner that says so.
 // This is the LAST and WIDEST leg. The analysis workflow's `wiringOnlyMixinKeys` (`_workflow-core/behaviour-analysis/
 // helpers.mjs`) blocks `mixin:` rows earlier, during the repair round; it cannot see `externalRef`, which the
 // analysis inventory does not mark. A manifest that skips or edits that run still meets this gate.
@@ -976,7 +979,7 @@ function wiringOnlyKeys(index, stubIndex, rootAlias) {
   for (const s of stubIndex) {
     for (const st of s.stubs) {
       if (!st.externalRef) continue;
-      (st.externalRef === UNRESOLVED_EXTERNAL_REF ? advisory : blocking).add(stubKey(s, st));
+      (st.externalModule ? blocking : advisory).add(stubKey(s, st));
     }
     for (const m of s.members) if (m.kind === "mixin") blocking.add(memberKey(s, m));
   }

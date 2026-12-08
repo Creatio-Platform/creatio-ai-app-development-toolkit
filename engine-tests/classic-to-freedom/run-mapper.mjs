@@ -9324,9 +9324,36 @@ check("wiringOnly gate: a wiring-only `externalRef` the engine could NOT resolve
   () => hoWireUnresolved.behaviourIndex.wiringOnly.length === 0
     && hoWireUnresolved.behaviourIndex.wiringOnlyUnresolved.join("|") === "picked"
     && !planGaps(hoWireUnresolved).some((g) => /wiring-only/.test(g))
-    && /⚠[^\n]*not statically resolvable[^\n]*`picked`/.test(renderPlan(hoWireUnresolved, {})),
+    && /⚠[^\n]*other than a define\(\) dependency[^\n]*`picked`/.test(renderPlan(hoWireUnresolved, {})),
   () => ({ bi: hoWireUnresolved.behaviourIndex, gaps: planGaps(hoWireUnresolved),
     banner: renderPlan(hoWireUnresolved, {}).split("\n").filter((l) => /picked/.test(l)) }));
+// Only a reference rooted in a custom define() dependency names a module to read a body from. `this.x`, a platform
+// member, a local and a global name none, so a wiring card alone on them is advisory, never a plan gap.
+const WIRE_SCOPE_BODY = `define("ScopePage", ["LeadHelper", "terrasoft"], function(Helper, Terrasoft) {
+  var localFn = null;
+  return {
+  entitySchemaName: "Deal",
+  methods: {
+    own: function() { return this.get("Amount"); },
+    viaParam: Helper.CreateLead,
+    noop: Terrasoft.emptyFn,
+    sameSchema: this.own,
+    viaLocal: localFn,
+    viaGlobal: OtherGlobal.Run
+  },
+  diff: []
+}; });`;
+const scopeKeys = ["viaParam", "noop", "sameSchema", "viaLocal", "viaGlobal"];
+const hoWireScope = runMigration({ entity: "Deal", schemas: [{ pkg: "P", body: WIRE_SCOPE_BODY }],
+  behaviourIndex: Object.fromEntries(scopeKeys.map((k, i) => [k, { card: `main/C4${i}`, ac: [`AC-40${i}`] }])) });
+check("wiringOnly gate: only a method read from a custom define() dependency blocks; this.x, Terrasoft.emptyFn, a local and a global stay advisory",
+  () => hoWireScope.behaviourIndex.wiringOnly.join("|") === "viaParam"
+    && [...hoWireScope.behaviourIndex.wiringOnlyUnresolved].sort().join("|") === "noop|sameSchema|viaGlobal|viaLocal",
+  () => ({ bi: hoWireScope.behaviourIndex,
+    stubs: hoWireScope.stubIndex.flatMap((s) => s.stubs.map((st) => `${st.method}=${st.externalRef}→${st.externalModule}`)) }));
+check("wiringOnly gate: a factory parameter resolves to the dependency it is paired with",
+  () => hoWireScope.stubIndex.flatMap((s) => s.stubs).find((st) => st.method === "viaParam")?.externalModule === "LeadHelper",
+  () => hoWireScope.stubIndex.flatMap((s) => s.stubs));
 // One bare key, two rows: `wired` is a resolved reference on the record page and an unresolved expression on the
 // mini page. The stronger verdict wins — the key blocks and is not also listed as advisory.
 const hoWireMixed = runMigration({ ...wireManifest,
@@ -9347,6 +9374,16 @@ check("wiringOnly gate (CLI): a wiring-only row exits non-zero with the ⛔ WIRI
 const wireOkCli = runMigrate(["-"], { input: JSON.stringify({ ...wireManifest, behaviourIndex: { "mixin:LeadMixin": { card: "main/C28", bodyCard: "shared/C09" } } }) });
 check("wiringOnly gate (CLI): with the body card the WIRING-ONLY line is gone",
   () => !/WIRING-ONLY ROWS/.test(wireOkCli.stderr || ""), () => (wireOkCli.stderr || "").slice(0, 600));
+// An advisory row leaves the exit code as it is: the same manifest with and without the unresolved row exits the same.
+const unresolvedIndex = { "mixin:LeadMixin": { card: "main/C28", bodyCard: "shared/C09" }, wired: { card: "main/C28", bodyCard: "shared/C09" } };
+const unresolvedInput = (index) => JSON.stringify({ entity: "Deal", schemas: [{ pkg: "P", body: WIRE_UNRESOLVED_BODY }], behaviourIndex: index });
+const unresolvedCli = runMigrate(["-"], { input: unresolvedInput({ ...unresolvedIndex, picked: { card: "main/C30" } }) });
+const unresolvedBaseCli = runMigrate(["-"], { input: unresolvedInput(unresolvedIndex) });
+check("wiringOnly gate (CLI): an unresolved wiring-only externalRef keeps the exit code and prints no WIRING-ONLY line",
+  () => unresolvedCli.status === unresolvedBaseCli.status && !/WIRING-ONLY ROWS/.test(unresolvedCli.stderr || "")
+    && /"wiringOnlyUnresolved":\s*\[\s*"picked"\s*\]/.test(unresolvedCli.stdout || ""),
+  () => ({ status: unresolvedCli.status, base: unresolvedBaseCli.status, stderr: (unresolvedCli.stderr || "").slice(0, 600),
+    stdout: (unresolvedCli.stdout || "").match(/"wiringOnly[^\]]*\]/g) }));
 const vocabCli = runMigrate(["-"], { input: JSON.stringify({ ...wireManifest, enumVocabulary: { ViewItemTyp: { DETAIL: 2 } } }) });
 check("drift shape (CLI): a misspelled enumVocabulary key exits non-zero with GATE BLOCKED naming the key",
   () => vocabCli.status !== 0 && /⛔ GATE BLOCKED[^\n]*enumVocabulary\.ViewItemTyp\b/.test(vocabCli.stderr || ""),
@@ -13099,10 +13136,15 @@ try {
     () => { const r = enumDriftIssues({ ViewItemType: { DETAIL: "2", BRAND_NEW: null } });
       return r.mismatches.length === 0 && r.newMembers.length === 0 && r.shapeErrors.length === 2; },
     () => enumDriftIssues({ ViewItemType: { DETAIL: "2", BRAND_NEW: null } }));
-  check("drift shape — an absent vocabulary and a PARTIAL echo (clio omits a block it could not read) raise nothing",
-    () => [undefined, null, {}, { ViewItemType: { DETAIL: 2 } }, { ContentType: {}, DataValueType: { TEXT: 1 } }]
-      .every((v) => shapeOf(v).length === 0),
-    () => [undefined, null, {}, { ViewItemType: { DETAIL: 2 } }, { ContentType: {}, DataValueType: { TEXT: 1 } }].map(shapeOf));
+  check("drift shape — a non-finite member (JSON `1e999` parses to Infinity) is one shape error, never a mismatch or a new member",
+    () => { const r = enumDriftIssues({ DataValueType: { TEXT: Infinity } });
+      return r.shapeErrors.length === 1 && /enumVocabulary\.DataValueType\.TEXT is not a number \(got Infinity\)/.test(r.shapeErrors[0])
+        && r.mismatches.length === 0 && r.newMembers.length === 0; },
+    () => enumDriftIssues({ DataValueType: { TEXT: Infinity } }));
+  const partialEchoes = [undefined, null, {}, { ViewItemType: { DETAIL: 2 } }, { ContentType: {}, DataValueType: { TEXT: 1 } },
+    { ViewItemType: null, DataValueType: { TEXT: 1 } }];
+  check("drift shape — an absent vocabulary and a PARTIAL echo (a table left out, empty or null) raise nothing",
+    () => partialEchoes.every((v) => shapeOf(v).length === 0), () => partialEchoes.map(shapeOf));
   const noVocabRun = gmRun(null, "", {});
   check("drift shape — an absent vocabulary contributes no gate reason",
     () => !noVocabRun.gate.reasons.some((r) => /enumVocabulary|enum drift/.test(r)), () => noVocabRun.gate.reasons);

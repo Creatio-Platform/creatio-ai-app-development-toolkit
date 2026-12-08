@@ -1854,10 +1854,10 @@ function renderBehaviourIndexBanners(result) {
   // body's own card, and a plan that never names that card reads as fully described while the guards are missing.
   keyBanner(rt.wiringOnly, "⛔ **# `manifest.behaviourIndex` key(s) name only a wiring card for a row whose body lives in another schema — this plan is NOT approvable:**",
     ". Add the body's own card as `bodyCard`/`bodyAc` — the behaviour report's attribution table names it (`body <scope>/Cnn`, usually a shared-core card).");
-  // The same shape on an `externalRef` the engine could NOT resolve: no module to read a body from, so it is not
+  // The same shape on an `externalRef` that names no define() dependency: no module to read a body from, so it is not
   // a gap anyone can close by adding a card — advisory, and it says why.
-  keyBanner(rt.wiringOnlyUnresolved, "⚠ **# method(s) assigned from an expression that is not statically resolvable name only a wiring card:**",
-    ". The engine cannot tell which module holds the body, so this does not block. Read the assignment in the Classic schema and, when it names a module, add that body's card as `bodyCard`/`bodyAc`.");
+  keyBanner(rt.wiringOnlyUnresolved, "⚠ **# method(s) assigned from something other than a define() dependency name only a wiring card:**",
+    ". The reference names no module the engine can read a body from (an expression it cannot name, `this.…`, a platform member such as `Terrasoft.emptyFn`, a local or a global), so this does not block. Read the assignment in the Classic schema and, when it names a module, add that body's card as `bodyCard`/`bodyAc`.");
   return P;
 }
 // FIDELITY warnings — the half of `eff.warnings` that says "the mapping is RIGHT, an effect of the op
