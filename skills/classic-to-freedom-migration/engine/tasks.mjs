@@ -1368,7 +1368,9 @@ function markersBlock() {
       + " parentheses follow the name and name the package; a line without `(new` is read as existing. The migration"
       + " result lists every line. A write to a schema, section record or binding this run did not create — a module"
       + " the customer's own pages import — needs the user's decision before you make it: without one, do not write it;"
-      + " the result reads ⛔ for an `existing` line that cites no decision.",
+      + " the result reads ⛔ for an `existing` line that cites no decision. A schema this run created — its `(new, <package>)`"
+      + " line in this or an earlier task, or one of the plan's pages — stays the run's own when a later line says"
+      + " `existing`: that write needs no decision.",
     "  - for every record or setting a browser check of yours created or changed (a `click` that saved,"
       + " `click.created`, an agreed add-mode check that took a number): `Stand data changed (row N): <what> <before> →"
       + " <after> (<page>)`, N the row whose check did it, one line per value. The migration result lists every one.",

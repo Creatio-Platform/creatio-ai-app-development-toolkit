@@ -349,7 +349,9 @@ context. The properties that decide its behaviour are stated in full in `tasks.m
   plan's pages — are `Stand change:` lines and
   `Stand change (row N):` markers read by `stand-changes.mjs`; the result lists them under *Stand and configuration
   changes*, an add-on line joins *Object-wide changes*, and an `existing` schema line without a decision is a
-  blocking verdict reason. `manual-handover.mjs` adds what is left to a person by hand: every Designer-fragile
+  blocking verdict reason — unless the run itself created that schema: a `(new, <package>)` line of the same kind,
+  name and package in the same or an earlier task (or `worklog.md`), or one of the plan's built pages (schema name and
+  package), makes the write the run's own, listed with where it was created and needing no decision. `manual-handover.mjs` adds what is left to a person by hand: every Designer-fragile
   read-only binding of a built page, and a re-point recipe for every process step the run did not re-point.
 
 - **The task FILE is the record; `index.md` is DERIVED.** The index is regenerated from the files on every run and
