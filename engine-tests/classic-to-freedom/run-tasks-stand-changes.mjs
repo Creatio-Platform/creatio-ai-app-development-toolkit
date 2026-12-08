@@ -331,7 +331,7 @@ export function runStandChangesChecks({ check, tmp, RUN }) {
   const foreignWide = objectWideOf(foreignPage.markdown);
   check("stand changes (AC-2, AC-3): page business rules on a page the run did not build or create, or naming no page, are open object-wide changes that need the user's decision",
     () => /^## Object-wide changes \(3\)$/m.test(foreignWide)
-      && ["UsrCustomerOwn_FormPage", "all pages of UsrItem", "page rules \\("].every((s) => new RegExp(`${s}.*\\| ⚠ no answer of the user's cited \\|`).test(foreignWide))
+      && ["UsrCustomerOwn_FormPage", "all pages of UsrItem", String.raw`page rules \(`].every((s) => new RegExp(String.raw`${s}.*\| ⚠ no answer of the user's cited \|`).test(foreignWide))
       && pageOnlyRows(foreignPage).length === 0
       && /UsrCustomerOwn_FormPage — require Email — on a page this run did not build or create/.test(sectionOf(foreignPage.markdown))
       && foreignPage.reasons.some((r) => r.startsWith("3 object-wide changes without a recorded decision")),
