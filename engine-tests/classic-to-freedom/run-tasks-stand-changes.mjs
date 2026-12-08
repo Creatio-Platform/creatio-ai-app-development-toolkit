@@ -317,6 +317,12 @@ export function runStandChangesChecks({ check, tmp, RUN }) {
     () => !objectWideOf(builtPage.markdown) && pageOnlyRows(builtPage).length === 2
       && !builtPage.reasons.some((r) => /object-wide/.test(r)),
     () => [sectionOf(builtPage.markdown), builtPage.reasons]);
+  const createdLater = report([task("t-rules", "main", PAGE_RULE_LINES[0]),
+    task("t-scaffold", "main", "- Stand change (row 1): schema: UsrVendorV3_FormPage (new, UsrVendorV3) — page scaffolded — no decision")]);
+  check("stand changes (AC-2, AC-3): page business rules written before a later task's `(new …)` line for that page are not the run's own — an open object-wide change",
+    () => /^## Object-wide changes \(1\)$/m.test(objectWideOf(createdLater.markdown)) && pageOnlyRows(createdLater).length === 0
+      && createdLater.reasons.some((r) => r.startsWith("1 object-wide change without a recorded decision")),
+    () => [objectWideOf(createdLater.markdown), createdLater.reasons]);
   const foreignPage = report([task("t-rules", "main", [
     "- Stand change (row 4): add-on: page business rules UsrCustomerOwn_FormPage — require Email — no decision",
     "- Stand change (row 5): add-on: page rules on all pages of UsrItem — no decision",

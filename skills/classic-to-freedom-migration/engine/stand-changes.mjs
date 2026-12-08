@@ -220,14 +220,20 @@ export function readStandChanges(tasks, worklog = "", recordedRefs = () => [], {
   });
   const planPages = new Set(pages.filter((p) => p?.schemaName && p.packageName)
     .map((p) => `schema:${p.schemaName}@${p.packageName}`.toLowerCase()));
-  // The pages the run owns by name alone, as an add-on line names its page without a package: a built page, or a
-  // schema a `(new)` line of the run created.
-  const ownPageNames = new Set([...pages.map((p) => p?.schemaName),
-    ...changes.filter((c) => c.kind === "schema" && targetMark(c).mark === "new").map(targetName)]
-    .filter(Boolean).map((name) => name.toLowerCase()));
+  // The pages the run owns, by name alone since an add-on line names its page without a package, each with the position
+  // it was created at: a built page from the start, a schema a `(new)` line created from that line's task on, so page
+  // rules count as the run's own only on a page that existed as the run's own when they were written (`createdWhere`).
+  const ownPageAt = new Map();
+  const ownPage = (name, at) => {
+    const key = name?.toLowerCase();
+    if (key && !(ownPageAt.get(key) <= at)) ownPageAt.set(key, at);
+  };
+  pages.forEach((p) => ownPage(p?.schemaName, -Infinity));
+  changes.forEach((c) => { if (c.kind === "schema" && targetMark(c).mark === "new") ownPage(targetName(c), c.at); });
   const isOwnPageRules = (c) => {
     const target = addOnTarget(c);
-    return target?.kind === ADD_ON_PAGE_RULES && ownPageNames.has(target.page.toLowerCase());
+    const at = target?.kind === ADD_ON_PAGE_RULES ? ownPageAt.get(target.page.toLowerCase()) : undefined;
+    return at !== undefined && (c.at < 0 || at <= c.at);
   };
   return changes.map((c, i) => ({ ...c, refs: c.decision ? recordedRefs(c.decision) : [],
     own: keys[i] && isExistingTarget(c) ? createdWhere(c, keys[i], created, planPages) : null,
