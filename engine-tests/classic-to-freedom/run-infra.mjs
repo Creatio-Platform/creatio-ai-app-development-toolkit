@@ -1453,9 +1453,10 @@ const withStepSummary = (fn) => {
   // Every setup-node step must read `.nvmrc`; a step that names its own Node (`node-version:`) or none is reported,
   // as `file: N setup-node step(s), M reading .nvmrc, K literal node-version`.
   const offBaseline = (files) => files.flatMap(([file, text]) => {
-    const steps = (text.match(/uses:\s*actions\/setup-node@/g) || []).length;
-    const fromFile = (text.match(/node-version-file:\s*['"]?\.nvmrc['"]?\s*$/gm) || []).length;
-    const literal = (text.match(/^\s*node-version:/gm) || []).length;
+    const lines = text.split("\n").map((l) => l.trim());
+    const steps = lines.filter((l) => l.includes("actions/setup-node@")).length;
+    const fromFile = lines.filter((l) => ["node-version-file: .nvmrc", "node-version-file: '.nvmrc'", 'node-version-file: ".nvmrc"'].includes(l)).length;
+    const literal = lines.filter((l) => l.startsWith("node-version:")).length;
     return steps === fromFile && literal === 0 ? [] : [`${file}: ${steps} setup-node step(s), ${fromFile} reading .nvmrc, ${literal} literal node-version`];
   });
   const workflowDir = path.join(repoRoot, ".github/workflows");
@@ -1510,7 +1511,7 @@ const withStepSummary = (fn) => {
   check("vendor freshness: an unreachable registry is NOT CHECKED with its reason, raises a ::warning:: annotation and a step-summary line, and exits 0, never stale",
     () => down.every((r) => r.status === "unchecked" && r.reason === "ENOTFOUND") && downExit === 0
       && warned.some((m) => m.startsWith("::warning title=Vendored code freshness NOT checked::"))
-      && /^⚠️ 2 of 2 vendored pin\(s\) NOT CHECKED/.test(downSummary), () => ({ down, warned, downSummary }));
+      && downSummary.startsWith("⚠️ 2 of 2 vendored pin(s) NOT CHECKED"), () => ({ down, warned, downSummary }));
   const { summary: staleSummary } = withStepSummary(() => fresh.reportFreshness(stale, quiet));
   check("vendor freshness: a confirmed stale pin writes no NOT CHECKED line to the step summary", () => staleSummary === "", () => staleSummary);
   // The CLI end to end, offline: a proxy that refuses every connection makes the registry unreachable, so the run must
@@ -1575,7 +1576,7 @@ const withStepSummary = (fn) => {
   };
   const found = await bri.discoverVersions(["8.3.4", "10.0.0", "latest"], fakeCdn(published).fetchFn, "https://cdn.test/");
   check("component index: discovery follows each version it finds (10.1.0, then 10.2.0) and the next patch of an older line (8.3.5)",
-    () => found.found.map((f) => f.version).sort().join() === "10.1.0,10.2.0,8.3.5" && found.errors.length === 0, () => found);
+    () => found.found.map((f) => f.version).toSorted((a, b) => a.localeCompare(b)).join() === "10.1.0,10.2.0,8.3.5" && found.errors.length === 0, () => found);
   const noNew = fakeCdn({ "10.0.0": registry(["crt.A"]) });
   const none = await bri.discoverVersions(["10.0.0"], noNew.fetchFn, "https://cdn.test/");
   check("component index: an absent probe (404) is never taken for a version, and discovery stops when nothing new answers",
@@ -1588,7 +1589,7 @@ const withStepSummary = (fn) => {
   const moved = { ...published, latest: registry(["crt.A", "crt.B", "crt.C"]) };
   const stale = await bri.checkIndex(meta(["8.3.4", "10.0.0", "latest"]), fakeCdn(moved).fetchFn, "https://cdn.test/");
   check("component index: a changed recorded registry and an unindexed version are both reported, naming the versions, and exit 1",
-    () => stale.changed.map((c) => c.version).join() === "latest" && stale.added.sort().join() === "10.1.0,10.2.0,8.3.5"
+    () => stale.changed.map((c) => c.version).join() === "latest" && stale.added.toSorted((a, b) => a.localeCompare(b)).join() === "10.1.0,10.2.0,8.3.5"
       && bri.reportCheck(stale, quiet) === 1, () => stale);
   const outage = await bri.checkIndex(meta(["8.3.4", "latest"]), fakeCdn(published, new Set(["latest", "8.3.5"])).fetchFn, "https://cdn.test/");
   const { result: outageExit, summary: outageSummary } = withStepSummary(() => bri.reportCheck(outage, quiet));

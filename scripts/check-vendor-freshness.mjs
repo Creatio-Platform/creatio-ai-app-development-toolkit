@@ -21,17 +21,15 @@ export async function npmLatest(pkg, fetchFn = fetch) {
 }
 
 // One result per pin: `current`, `stale` (with npm's latest) or `unchecked` (with the reason).
-export async function vendorFreshness(pins, latestOf = npmLatest) {
-  const results = [];
-  for (const { package: pkg, version } of pins) {
+export function vendorFreshness(pins, latestOf = npmLatest) {
+  return Promise.all(pins.map(async ({ package: pkg, version }) => {
     try {
       const latest = await latestOf(pkg);
-      results.push({ package: pkg, pinned: version, latest, status: isNewer(latest, version) ? "stale" : "current" });
+      return { package: pkg, pinned: version, latest, status: isNewer(latest, version) ? "stale" : "current" };
     } catch (e) {
-      results.push({ package: pkg, pinned: version, status: "unchecked", reason: e.cause?.code || e.message });
+      return { package: pkg, pinned: version, status: "unchecked", reason: e.cause?.code || e.message };
     }
-  }
-  return results;
+  }));
 }
 
 // Exit 1 when any pin is stale, else 0 — unchecked pins included, which get a warning instead.

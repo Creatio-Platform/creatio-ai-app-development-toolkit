@@ -107,13 +107,16 @@ export async function discoverVersions(known, fetchFn = fetch, base = CDN_BASE) 
     if (sorted.length) out.push(nextVersions(sorted.at(-1))[2]);
     return [...new Set(out)].filter((v) => !probed.has(v));
   };
+  // One round per pass: the candidates of a round are independent, so they are fetched together, and the round's
+  // finds drive the next round's candidates.
   for (let candidates = probe(); candidates.length; candidates = probe()) {
-    for (const v of candidates) {
-      probed.add(v);
-      const r = await fetchRegistry(v, fetchFn, base);
-      if (r.status === "found") { found.push({ version: v, raw: r.raw }); present.push(v); }
-      else if (r.status === "error") errors.push({ version: v, reason: r.reason });
-    }
+    candidates.forEach((v) => probed.add(v));
+    const results = await Promise.all(candidates.map((v) => fetchRegistry(v, fetchFn, base)));
+    results.forEach((r, i) => {
+      const version = candidates[i];
+      if (r.status === "found") { found.push({ version, raw: r.raw }); present.push(version); }
+      else if (r.status === "error") errors.push({ version, reason: r.reason });
+    });
   }
   return { found, errors };
 }
@@ -123,8 +126,13 @@ export async function discoverVersions(known, fetchFn = fetch, base = CDN_BASE) 
 // not be checked (no answer, or an error status).
 export async function checkIndex(meta, fetchFn = fetch, base = CDN_BASE) {
   const changed = [], missing = [], unchecked = [];
-  for (const { version, sha256: recorded } of meta.sources || []) {
-    const r = await fetchRegistry(version, fetchFn, base);
+  const sources = meta.sources || [];
+  const [results, discovered] = await Promise.all([
+    Promise.all(sources.map(({ version }) => fetchRegistry(version, fetchFn, base))),
+    discoverVersions(meta.versions || [], fetchFn, base),
+  ]);
+  results.forEach((r, i) => {
+    const { version, sha256: recorded } = sources[i];
     if (r.status === "found") {
       const current = sha256(r.raw);
       if (current !== recorded) changed.push({ version, recorded, current });
@@ -133,8 +141,7 @@ export async function checkIndex(meta, fetchFn = fetch, base = CDN_BASE) {
     } else {
       unchecked.push({ version, reason: r.reason });
     }
-  }
-  const discovered = await discoverVersions(meta.versions || [], fetchFn, base);
+  });
   unchecked.push(...discovered.errors);
   return { changed, missing, added: discovered.found.map((f) => f.version), unchecked };
 }
@@ -149,49 +156,47 @@ function pick(o, keys) {
 // The widest bitmask a JavaScript bitwise operator keeps exact: bit 31 is the sign bit, and `1 << 32` wraps to bit 0.
 const MAX_VERSIONS = 31;
 
+// Fold one version's `{ name: meta }` declarations into `into` (a plain object of `{ v, ...meta }`): the version's bit
+// joins each name's mask, and the LAST version that declares a name wins on metadata — the newest contract is the one
+// a migration targets, and the mask still says where the name was absent.
+function mergeDeclarations(into, declared, metaKeys, bit) {
+  for (const [name, meta] of Object.entries(declared || {})) {
+    const cur = into[name] || { v: 0 };
+    Object.assign(cur, pick(meta, metaKeys), { v: cur.v | bit });
+    into[name] = cur;
+  }
+}
+
+function mergeComponent(components, c, bit) {
+  const entry = components.get(c.componentType)
+    || { mask: 0, compositeOnly: false, inputs: {}, outputs: {}, taxonomy: {} };
+  entry.mask |= bit;
+  if (c.compositeOnly) entry.compositeOnly = true;
+  mergeDeclarations(entry.inputs, c.inputs, INPUT_META, bit);
+  // Outputs follow the inputs' last-version-wins rule: the newest contract's deprecation state is the one that
+  // matters to a migration targeting the newest platform.
+  mergeDeclarations(entry.outputs, c.outputs, OUTPUT_META, bit);
+  for (const t of TAXONOMY) if (c[t] !== undefined) entry.taxonomy[t] = c[t];
+  components.set(c.componentType, entry);
+}
+
 // The index from `[{ version, raw }]` registries, given in bit order (see `sortVersions`).
 export function buildIndex(registries) {
   if (registries.length > MAX_VERSIONS) {
     throw new Error(`${registries.length} registry versions exceed the ${MAX_VERSIONS} a version bitmask can hold; drop the oldest versions or widen the encoding`);
   }
   const components = new Map();   // componentType -> { mask, compositeOnly, inputs:{}, outputs:{}, taxonomy }
-  const baseInputs = new Map();   // name -> metadata (union over versions)
+  // Base inputs carry the SAME per-version bitmask component inputs do, so `validateRow` can test a base input against
+  // the target version: a base input introduced in a newer platform must not validate clean at the oldest indexed
+  // version, which is the "`latest` is a superset" trap this whole index exists to close.
+  const baseInputs = {};
   const sources = [];
   for (const [vi, { version, raw }] of registries.entries()) {
     const bit = 1 << vi;
     sources.push({ version, sha256: sha256(raw), bytes: raw.length });
     const reg = JSON.parse(raw.toString("utf8"));
-    // Base inputs carry the SAME per-version bitmask component inputs do. Without one they were a union across every
-    // registry read, and `validateRow` had nothing to test a target version against — so a base input introduced in a
-    // newer platform would validate clean at the oldest indexed version, which is the "`latest` is a superset" trap
-    // this whole index exists to close. Metadata follows the same last-version-wins rule as a component's own inputs.
-    for (const [name, meta] of Object.entries(reg.references?.baseInputs || {})) {
-      const cur = baseInputs.get(name) || { v: 0 };
-      Object.assign(cur, pick(meta, INPUT_META), { v: cur.v | bit });
-      baseInputs.set(name, cur);
-    }
-    for (const c of reg.components || []) {
-      const entry = components.get(c.componentType)
-        || { mask: 0, compositeOnly: false, inputs: {}, outputs: {}, taxonomy: {} };
-      entry.mask |= bit;
-      if (c.compositeOnly) entry.compositeOnly = true;
-      for (const [k, meta] of Object.entries(c.inputs || {})) {
-        const cur = entry.inputs[k] || { v: 0 };
-        // The LAST version that declares the input wins on metadata: the newest contract is the one a migration
-        // targets, and the mask still says where the input was absent.
-        Object.assign(cur, pick(meta, INPUT_META), { v: cur.v | bit });
-        entry.inputs[k] = cur;
-      }
-      for (const [k, meta] of Object.entries(c.outputs || {})) {
-        const cur = entry.outputs[k] || { v: 0 };
-        // Same last-version-wins rule as inputs (see above): the newest contract's deprecation state is the one
-        // that matters to a migration targeting the newest platform.
-        Object.assign(cur, pick(meta, OUTPUT_META), { v: cur.v | bit });
-        entry.outputs[k] = cur;
-      }
-      for (const t of TAXONOMY) if (c[t] !== undefined) entry.taxonomy[t] = c[t];
-      components.set(c.componentType, entry);
-    }
+    mergeDeclarations(baseInputs, reg.references?.baseInputs, INPUT_META, bit);
+    for (const c of reg.components || []) mergeComponent(components, c, bit);
   }
   // Sorted keys throughout: the file is committed, so two runs over the same sources must produce byte-identical
   // output or every regeneration lands as an unreviewable diff.
@@ -205,7 +210,7 @@ export function buildIndex(registries) {
       generator: "scripts/build-registry-index.mjs",
       note: "Generated from the CDN component registries. Do not hand-edit: regenerate with --cdn (or --src <static-files checkout>).",
     },
-    baseInputs: sortedObject(Object.fromEntries(baseInputs)),
+    baseInputs: sortedObject(baseInputs),
     components: sortedObject(Object.fromEntries([...components.entries()].map(([k, v]) => [k, {
       v: v.mask, compositeOnly: v.compositeOnly, taxonomy: v.taxonomy,
       inputs: sortedObject(v.inputs), outputs: sortedObject(v.outputs),
@@ -230,14 +235,19 @@ function registriesFromSrc(src) {
 // Every registry the CDN has for the `recorded` versions and the newer ones it answers for, in bit order. Any failure
 // throws: a regenerated index must be complete, never a silent subset of what the CDN publishes.
 export async function registriesFromCdn(recorded, fetchFn = fetch, base = CDN_BASE) {
-  const discovered = await discoverVersions(recorded, fetchFn, base);
-  if (discovered.errors.length) throw new Error(`could not probe ${discovered.errors.map((e) => `${e.version} (${e.reason})`).join(", ")}`);
-  const raws = new Map(discovered.found.map((f) => [f.version, f.raw]));
-  for (const version of recorded) {
-    const r = await fetchRegistry(version, fetchFn, base);
-    if (r.status !== "found") throw new Error(`could not read ${version}: ${r.reason}`);
-    raws.set(version, r.raw);
+  const [discovered, results] = await Promise.all([
+    discoverVersions(recorded, fetchFn, base),
+    Promise.all(recorded.map((version) => fetchRegistry(version, fetchFn, base))),
+  ]);
+  if (discovered.errors.length) {
+    const failed = discovered.errors.map((e) => e.version + " (" + e.reason + ")").join(", ");
+    throw new Error(`could not probe ${failed}`);
   }
+  const raws = new Map(discovered.found.map((f) => [f.version, f.raw]));
+  results.forEach((r, i) => {
+    if (r.status !== "found") throw new Error(`could not read ${recorded[i]}: ${r.reason}`);
+    raws.set(recorded[i], r.raw);
+  });
   return sortVersions([...raws.keys()]).map((version) => ({ version, raw: raws.get(version) }));
 }
 
