@@ -148,8 +148,16 @@ def skill_folders(root):
     return sorted(p.name for p in base.iterdir() if p.is_dir() and not p.name.startswith("."))
 
 
+def in_skipped_directory(rel):
+    """True when a directory on the path is one the walk prunes."""
+    return any(part in SKIPPED_PARTS for part in rel.split("/")[:-1])
+
+
 def repo_files(root):
-    """Relative posix paths: the tracked files when git answers, else a pruned walk."""
+    """Relative posix paths: the tracked files when git answers, else a pruned walk.
+
+    Both branches apply the same directory filter, so the scan covers the same files either way.
+    """
     try:
         result = subprocess.run(
             ["git", "-C", str(root), "ls-files", "-z"],
@@ -157,7 +165,10 @@ def repo_files(root):
             stderr=subprocess.DEVNULL,
             check=True,
         )
-        names = [name for name in result.stdout.decode("utf-8").split("\0") if name]
+        names = [
+            name for name in result.stdout.decode("utf-8").split("\0")
+            if name and not in_skipped_directory(name)
+        ]
         if names:
             return sorted(names)
     except (OSError, subprocess.SubprocessError):
@@ -549,6 +560,18 @@ class FixtureTests(unittest.TestCase):
         self.assertIn("skills/creatio-schema-naming/SKILL.md", files)
         self.assertFalse(any(name.startswith(".claude/") for name in files))
 
+    def test_tracked_vendor_files_are_skipped_like_the_walk_skips_them(self):
+        root = make_repo(self, {
+            "skills/creatio-schema-naming/SKILL.md": skill("creatio-schema-naming"),
+            "skills/classic-to-freedom-migration/engine/vendor/acorn.cjs": "const s = 'HARD GATE';\n",
+        })
+        subprocess.run(["git", "-C", str(root), "init", "-q"], check=True)
+        subprocess.run(["git", "-C", str(root), "add", "-A"], check=True)
+        files = repo_files(root)
+        self.assertIn("skills/creatio-schema-naming/SKILL.md", files)
+        self.assertEqual([], [name for name in files if "/vendor/" in name])
+        self.assertEqual([], [f for f in scan(root) if "/vendor/" in f.path])
+
 
 class JsLiteralTests(unittest.TestCase):
     def test_comments_are_skipped(self):
@@ -567,6 +590,12 @@ class JsLiteralTests(unittest.TestCase):
         found = js_literal_text("const s = 'it\\'s';\n")
         self.assertEqual([(1, "it\\'s")], found)
 
+    def test_double_slash_inside_a_template_is_text_not_a_comment(self):
+        self.assertEqual(
+            [(1, "one"), (2, "// STOP two")],
+            js_literal_text("const t = `one\n// STOP two`;\n"),
+        )
+
 
 class RealTreeTests(unittest.TestCase):
     def test_path_map_names_live_folders(self):
@@ -578,7 +607,7 @@ class RealTreeTests(unittest.TestCase):
                 self.assertTrue((ROOT / directory).is_dir(), directory)
 
     def test_blocking_rules_are_described(self):
-        self.assertTrue(BLOCKING_RULES <= set(RULE_TEXT), BLOCKING_RULES - set(RULE_TEXT))
+        self.assertLessEqual(BLOCKING_RULES, set(RULE_TEXT), BLOCKING_RULES - set(RULE_TEXT))
 
     def test_scope_reaches_the_skill_tree(self):
         files = repo_files(ROOT)
