@@ -1156,21 +1156,21 @@ function externalMethodFact(name, fn, ownership) {
 function factoryBindings(factory, depSlots) {
   const bindings = new Map();
   (factory?.params || []).forEach((p, i) => {
-    if (p.type !== "Identifier") return;
-    const dep = depSlots[i];
-    bindings.set(p.name, typeof dep === "string" && !Object.hasOwn(PLATFORM_DEP_KIND, dep) ? { dep } : { local: true });
+    if (p.type === "Identifier") bindings.set(p.name, paramBinding(depSlots[i]));
   });
   const body = factory?.body?.type === "BlockStatement" ? factory.body.body : [];
-  for (const st of body) {
-    if (st.type === "FunctionDeclaration" && st.id) bindings.set(st.id.name, { local: true });
-    if (st.type !== "VariableDeclaration") continue;
-    for (const d of st.declarations) {
-      if (d.id.type !== "Identifier") continue;
-      const followable = d.init && calleePath(d.init) != null;
-      bindings.set(d.id.name, followable ? { alias: d.init } : { local: true });
-    }
-  }
+  for (const st of body) for (const [name, binding] of statementBindings(st)) bindings.set(name, binding);
   return { bindings, deps: depSlots.filter((d) => typeof d === "string") };
+}
+function paramBinding(dep) {
+  return typeof dep === "string" && !Object.hasOwn(PLATFORM_DEP_KIND, dep) ? { dep } : { local: true };
+}
+// The `[name, binding]` pairs one top-level statement of the factory introduces, in source order.
+function statementBindings(st) {
+  if (st.type === "FunctionDeclaration") return st.id ? [[st.id.name, { local: true }]] : [];
+  if (st.type !== "VariableDeclaration") return [];
+  return st.declarations.filter((d) => d.id.type === "Identifier")
+    .map((d) => [d.id.name, d.init && calleePath(d.init) != null ? { alias: d.init } : { local: true }]);
 }
 // The custom define() dependency a reference is read from, resolved through the factory's own bindings first: a
 // parameter paired with a dependency names it, an alias is followed to what it was initialised from, and any other
