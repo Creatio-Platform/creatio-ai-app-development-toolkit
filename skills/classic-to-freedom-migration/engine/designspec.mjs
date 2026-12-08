@@ -5675,18 +5675,20 @@ const detailGridLabel = (l) => esc(String(l.name)) + (l.schema && l.schema !== l
 // the page carries falls back to the next record, then to the Classic names, and the text says so.
 function gridForDetail(ctx, l) {
   const names = detailNames(l);
-  const recorded = names.map((n) => ctx.builtGrids?.get(n)).filter(Boolean);
-  for (const name of recorded) {
-    const grid = ctx.ops.find((o) => o.name === name && GRID_TYPE.test(o.type || ""));
-    if (grid) return { grid, recorded: name };
+  const recorded = names.filter((n) => ctx.builtGrids?.get(n)).map((n) => ({ under: n, grid: ctx.builtGrids.get(n) }));
+  for (const r of recorded) {
+    const grid = ctx.ops.find((o) => o.name === r.grid && GRID_TYPE.test(o.type || ""));
+    if (grid) return { grid, recorded: r.grid };
   }
-  const byName = names.map((n) => gridNamedAfter(ctx.ops, n));
+  // A grid found under one name wins over an ambiguous match under the other; the ambiguity names the name it came from.
+  const byName = names.map((n) => ({ ...gridNamedAfter(ctx.ops, n), n }));
   const found = byName.find((f) => f.grid) || byName.find((f) => f.ambiguous) || {};
   return { ...found, ...(recorded.length ? { recordedAbsent: recorded[0] } : {}) };
 }
 function gridNotFoundText(l, found) {
   const after = `no grid named after ${detailGridLabel(l)} on the built page`;
-  return found.recordedAbsent ? `no grid named \`${esc(found.recordedAbsent)}\` (the grid recorded for ${esc(String(l.name))}) and ${after}` : after;
+  const rec = found.recordedAbsent;
+  return rec ? `no grid named \`${esc(rec.grid)}\` (the grid recorded for ${esc(rec.under)}) and ${after}` : after;
 }
 // One check over the related lists a vk names (`lists`, or the older `names`): each list's grid is found by the name
 // a build task recorded for it or by the Classic detail's names (`gridForDetail`), and `gapOf(grid, list, ctx)`
@@ -5702,7 +5704,7 @@ function resolveDetailGridVk(vk, ctx, what, gapOf) {
     const found = gridForDetail(ctx, l);
     const gap = found.grid ? gapOf(found.grid, l, ctx) : null;
     if (found.recorded) byRecord++;
-    if (found.ambiguous) unverified.push(`more than one grid is named after ${ambiguousGrids({ n: l.name, ambiguous: found.ambiguous })}`);
+    if (found.ambiguous) unverified.push(`more than one grid is named after ${ambiguousGrids(found)}`);
     else if (!found.grid) unverified.push(gridNotFoundText(l, found));
     else if (gap?.missing) missing.push(gap.missing);
     else if (gap?.unverified) unverified.push(gap.unverified);

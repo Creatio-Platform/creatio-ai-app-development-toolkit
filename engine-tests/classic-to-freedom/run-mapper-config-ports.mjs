@@ -238,6 +238,15 @@ export function runConfigPortChecks({ check, verifyCtx, resolveVk }) {
     () => st(staleOne) === "✅ Done" && st(schemaNamed) === "✅ Done" && st(renamedBare) === "✅ Done"
       && st(missingNamed) === "⚠ verify" && /StagesDetail \(schema StagesDetailV2\)/.test(ev(missingNamed)),
     () => [staleOne, schemaNamed, renamedBare, missingNamed]);
+  const tb = (name) => ({ type: "crt.DataGrid", name, rowToolbarItems: [] });
+  const oneOverTwo = resolveVk(twoNames, gridPageAs([tb("StagesDetailGrid"), tb("StagesDetailList"), tb("StagesDetailV2Grid")], []));
+  const schemaAmbiguous = resolveVk(twoNames, gridPageAs([tb("StagesDetailV2Grid"), tb("StagesDetailV2List")], []));
+  const staleUnderSchema = resolveVk(twoNames, gridPageAs(stagesItems.map((g) => ({ ...g, name: "Unrelated" })), [["StagesDetailV2", "GoneGrid"]]));
+  check("grid record: one grid named after one name wins over two named after the other; an ambiguity or a stale record is reported under the name it came from",
+    () => st(oneOverTwo) === "✅ Done"
+      && st(schemaAmbiguous) === "⚠ verify" && /more than one grid is named after StagesDetailV2 \(StagesDetailV2Grid, StagesDetailV2List\)/.test(ev(schemaAmbiguous))
+      && st(staleUnderSchema) === "⚠ verify" && /`GoneGrid` \(the grid recorded for StagesDetailV2\)/.test(ev(staleUnderSchema)),
+    () => [oneOverTwo, schemaAmbiguous, staleUnderSchema]);
   const recs = builtGridNames({ tasks: [
     { pageKey: "main", notes: "## Notes\n- Grid for `AccountOrdersDetailV2`: `OldGrid`\nGrid for AccountOrdersDetailV2: OrdersGrid\nprose: the grid for the detail is fine" },
     { pageKey: "child:C1", notes: "**Grid for** ContactsDetail: **ContactsGrid**" },
