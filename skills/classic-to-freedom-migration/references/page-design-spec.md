@@ -129,6 +129,11 @@ because it asks about an EMPTY set and about a FALLBACK one, and the two are ans
   happens to every section-declared element a run does not carry here …
 - **[list-process]** section process: `<names>` — the Classic section launches it; wire it as a list-page
   run-process action …
+- **[list-inherited-action]** `<Package> · <BaseSchema>` — a package replaces a section base schema
+  (`BaseSectionV2`, `BaseDataView`) and so adds a menu item or button, or changes a menu or visibility member, on
+  every Classic list, this one included. Read off the replacing layers in `section.seed`; ONE item per replacing
+  layer, naming each action it adds or changes. The section does not declare these, so whether the Freedom list
+  carries them is the user's call: build the same, rely on the Freedom list's standard behaviour, or Won't do …
 
 ### <entity> form page
 #### Layout
@@ -237,5 +242,5 @@ Reading order follows the plan's **Main scope** table: list page first, then the
 - **[profile-island]** ContactContainer, InternalRequestContainer — two side-profile islands rebuilt as separate containers; confirm the left-area representation.
 - **[detail-editability]** ContactCommunication — view-only vs add/edit/delete not on the master; resolve from the detail schema.
 - **[detail-editpage]** ContactCommunication — the related list opens the ContactCommunication form on add/edit; confirm a Freedom form (and mini page, if used) exists for it, or migrate it as a follow-on page.
-- **risk/gap:** created Freedom pages can't yet be re-opened in the visual designer — edits go via the agent.
+- **risk/gap:** created Freedom pages open in the visual designer, but a Designer save re-serializes the page: a bound `readonly`/`visible`/`required` expression with a converter can come back as a literal — re-check those after any Designer edit.
 ```

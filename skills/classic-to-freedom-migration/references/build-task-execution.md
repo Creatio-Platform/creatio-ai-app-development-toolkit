@@ -46,6 +46,34 @@ its `## Deliverables` table is where you say what happened to each one. Nothing 
    `Closed by` cell says evidence + judge, or it is a confirm-on-stand row), `Check on stand (row N): <what to
    open → what is expected>`. Without the first the report can only tell the user "the agent did not state the
    question"; without the second the user is sent to your notes to find the check.
+   **A row you built that `--verify` still reads ⚠** (a localized caption it cannot match, a related list it
+   cannot find by name) gets `Verifier gap (row N): <what the engine cannot read, and why>` beside its
+   `Check on stand (row N)` line. The run then reads ◐ PARTIAL over that row instead of ⛔ NOT COMPLETE, a
+   person checks it, and no repair round is opened for it. Never write it for a row you did not build: on a
+   ❌ MISSING row it is ignored and named.
+   **A `Handler — …` row ported under another name gets a third line:** `Ported as (row N): <symbol>` — the
+   request type the page sends (`usr.SetCanEditRequest`), the page function a handler calls, or
+   `Module.function` from a module the page lists in its `define()` deps, or from a module one of those modules
+   imports (write the module's schema name, even where the code calls it through a factory parameter, as in
+   `contractPage.refreshCanEditFields(…)`); several symbols go in as code spans. A port that is page
+   configuration names it the same way: the validator or converter (`usr.NonNegativeValidator`) — the page must
+   declare it in `validators` / `converters` and bind it on the attribute of the Classic field (the column
+   `addColumnValidator` guarded, the attribute a dependency recomputed) — or, for a dashboard rebuilt as
+   widgets, the widget elements or the panel that holds them, each widget reading an entity the Classic method
+   queried. `--verify` closes the row only when the built page reaches the symbol: the request is sent by a handler
+   or an element, the function is called, the validator or converter is bound on the Classic field, every widget
+   reads one of the Classic method's entities. Bound on another field, or widgets that read none of those entities,
+   read ❌ MISSING; when the Classic source names no field or no entity, the row stays ⚠ for the stand. **Never add a
+   function named after the Classic method to close the row** — a definition no handler calls ports nothing, and
+   `--verify` leaves the row open and says so.
+   **Every item of the plan's `Adjustments` list your task built or ruled out gets one line:**
+   `Adjustment (A11): built — <where>`, or `not-built — <why>`, `not-applicable — <reason>`, `wont-do — D<N>`,
+   `postponed — D<N>` (a numbered item is `Adjustment (3)`). `--verify --tasks` checks every adjustment as a row
+   of the run: one recorded not built, or recorded by no task, reads ❌ MISSING. An adjustment you leave to another
+   task is recorded by that task, not by yours.
+   **A Classic detail you built as a grid under another name gets one line per detail:** `Grid for
+   <ClassicDetail>: <GridName>` (`Grid for AccountOrdersDetailV2: OrdersGrid`). The row-action, row-link and
+   sort checks find the list by that name, else by the Classic detail's name.
    **Append it with an in-place edit — never a shell heredoc, never a whole-file write.** A note put through the
    shell breaks on quoting and on command-length limits, and the table above your notes is the engine's: rewriting
    the file drops the `Outcome` cells your status is computed from.
@@ -104,7 +132,11 @@ you.
 **Recover state, then stay inside your task.**
 
 - Recover state from your own task file first — it names your deliverables and the plan rows they
-  came from. Then read only your part of the approved `plan.md`: `grep -n '^#' plan.md` finds your
+  came from. A task that writes a page also carries a `## Task card`: the card, your rows and your
+  page's spec section are your brief, so you do not read `plan.md`, `decisions.md`, `worklog.md` or
+  the `customizations-*` part files (the behaviour cards your rows cite are in the card), and you run
+  the code map the card names before your first write and after your last. A task
+  without a card reads only its part of the approved `plan.md`: `grep -n '^#' plan.md` finds your
   page's heading, and you read that section alone — never the whole plan. A `customizations-*`
   behaviour card your rows cite is read by its id the same way (`grep -n '<scope>/C03'` in the part
   file, then that card's lines), not the whole part file. For a page, read your page's `--spec`
@@ -133,7 +165,10 @@ you.
   validated before the next one starts. Your task belongs to exactly one section — never reach into
   another.
 - Your `writesTo:` names the one artifact you may write. Write that artifact and no other: reaching
-  into another task's artifact is how two sub-agents write the same schema.
+  into another task's artifact is how two sub-agents write the same schema. A page artifact
+  (`page:<…>`) includes the page's own logic module, `<PageSchema>Module`
+  (`./references/page-code-architecture.md`, which the module follows as the page does): the page's
+  tasks write both, one at a time.
 - **Re-check for an existing Freedom artifact before every create** — an app, a section, a page, a
   rule — a second run over the same folder must not duplicate one that is already there.
 
@@ -197,7 +232,32 @@ wait for the user to ask for a UI review.
      `success` for bodies that fail at runtime. So make ONE browser check per task, after your last
      save — not after each edit — and before you close the task: open the page (or run a runtime
      render check), confirm it loads without console/render errors, and read the evidence your rows
-     need in the order *Evidence, cheapest first* below gives. Between edits the evidence is the
+     need in the order *Evidence, cheapest first* below gives. Which tool runs it is the `Browser:`
+     line your prompt quotes: `page-smoke` → clio `page-smoke` on each form page you saved
+     (read-only: no `click` unless a row needs one, and then only on a record it may change), with a
+     browser surface for a list page or a data-request check when one is available; `surface` → a
+     browser surface; `none` → no check, the user declined it for this run. With `page-smoke`, a
+     `browser-consent-required` reply is not yours to answer: write it under `## Notes` and stop the
+     check there. A page your task file marks as **writing data when it opens** is opened only in
+     EDIT mode on an existing record: `page-smoke` with `record-id`, the `Id` of one existing record of
+     the page's entity read first (clio `odata-read`, top 1, `Id` only; never a record your own check
+     created) — without it `page-smoke` opens add mode. A page the file marks as writing *every time it
+     opens* is not opened at all. Your task file says whether the user agreed to an add-mode check of
+     the page; only then is the rule lifted for that check: read the values the file names before it
+     and write `Stand data changed (row N): <what> <before> → <after> (<page>)` under `## Notes` after
+     it. A page whose file carries a **Build rule** for a number taken on open gets that number on save,
+     on the server, never from a browser write of a system setting, unless the file says the user kept
+     the Classic counter. Any data a check of yours changes on any page (a `click` that saved, `click.created`) gets the
+     same line. Every change to the stand or its configuration beyond this plan's page bodies — a package
+     install or update, a compile, a restart, a schema import, a section-registration row, a data binding, any
+     other schema or add-on you write — gets
+     `Stand change (row N): <kind>: <what> — D<N>` (`no decision` when no answer covers it), with the kinds
+     your task file lists. A schema, section record or binding this run did not create (a module the customer's
+     own pages import) is written only on the user's answer approving that write — its name, package, operation
+     and each member it writes (`- Approves: write:schema:<Name>@<Package>:add:<Member>` in decisions.md, one address
+     per member, the operation `add`, `change`, `replace` or `remove`, and the line's change opening with that verb
+     and naming each member: `added OrderStatus.Signed`, `replaced formatDate`) — an id missing from a shared constants module goes into the page's own module or becomes a
+     question; an `existing` line citing no such answer makes the result read ⛔. Between edits the evidence is the
      saved schema read back with `get-page`, which also answers while a tab is frozen; any other
      question between saves is answered by that `get-page` read-back, never by opening the page.
      At most TWO browser checks per task: the second is allowed only to confirm the fix of a defect
@@ -276,10 +336,22 @@ whole file.
 
 **Report the count.** Every task that saved a page writes one line under `## Notes`, verbatim in
 this shape: `Browser checks: N — <what each check answered>`, e.g. `Browser checks: 2 — 1: loads
-clean, Owner populated, Visa detail filtered by Id, AC-2 UpdateQuery wrote Status; 2: confirms the
-Status caption fix`. Write it even when you opened nothing (`Browser checks: 0 — <the runtime render
-check used instead, or why no browser surface was available>`): N=0 is valid only when the required
-post-save check ran as a runtime render check or no browser surface was available, never because the
-`get-page` read-backs looked right — they read back the saved schema, not the running page. The
-engine cannot see your tool calls, so this line is how a reviewer and the judge see that the cap
-held; N above 2 is a defect in the task, reported as such.
+clean, Owner populated, Visa detail filtered by Id, <card id>·AC-2 UpdateQuery wrote Status; 2: confirms the
+Status caption fix`. A `page-smoke` call or a runtime render check counts as a check. Write the line even when you opened
+nothing (`Browser checks: 0 — <why>`): N=0 is valid only under `Browser: none`, or when the check
+could not run (a `page-smoke` refusal, a page that would not open), and the reason says which —
+never because the `get-page` read-backs looked right, which read back the saved schema, not the
+running page. The engine cannot see your tool calls, so this line is how a reviewer and the judge
+see that the cap held, and the result report reads N from it and quotes your words after the dash
+beside each exercised page, so write what each check answered, not just that it ran. A page counts
+as exercised only when a check was made after its LAST SAVE: a check an earlier task or chunk ran on
+the page does not cover your save. You cannot tell whether your task is the page's last one, so
+every task that saves a page owes its own check after its own last save. A task that saved nothing
+to the page's body — it only recorded outcomes, read the stand, or changed a client module — writes
+`Page saved: no` under `## Notes`, one line, beside its `Browser checks: 0 — <why>`. The page then
+stands as its last save left it, and the check made after that save still counts. Never write it
+after a save: the line is what lets the earlier check stand, so a wrong one hides a page nobody
+opened. A page with no check after its last save ends the run as **BUILT, NOT EXERCISED**, with your
+`Check on stand (row N): …` lines as the list a person works through by hand. N above 2 is a defect in the task, and the report lists it.
+Write the line on its own, at the start of a line, never inside a quote or a code fence: a quoted or fenced
+line is read as an example and does not count. To correct the count, write the line again; the last one counts.

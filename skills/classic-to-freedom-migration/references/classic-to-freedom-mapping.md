@@ -37,25 +37,32 @@ A writable package answers *where pages go*. It does not answer *whether the sec
 registered in the menu* — those are two different questions, and conflating them is how a run builds
 every page and only then finds that `create-app-section` cannot run.
 
-**`create-app-section` takes no package parameter.** It writes to the application's **primary**
-package. Everything below follows from that one fact.
+**Creatio puts a section created through `create-app-section` into the application's current
+package** — its editable `Current` package, else its editable primary package, else another editable
+package of the app, else a new package — never into a package the caller names. clio's `package-name`
+argument only refuses, before any change, when that package is not the one named. Everything below
+follows from that one fact. Editable means `SysPackage.Maintainer` equals the `Maintainer` system
+setting and `InstallType` is 0; a `Current` link on a package that is not editable is ignored.
 
 | Application situation | Section host | Notes |
 | --- | --- | --- |
-| App's primary package IS the target package, and it is editable | `existing-app` | The only situation where the section lands where the plan says it will. |
-| App has a primary package, but it is NOT the target package | `new-app`, or fix composition on-stand first | Registering anyway writes the section into a package the migration does not own. |
-| App's primary package is locked (vendor/installed) | `new-app` | Design-time writes into it are refused; unlocking a vendor package is not a migration decision. |
-| App has **no** primary package at all | `new-app` | Typical of an app created by *installing* a package: the wrapper carries a primary package only when the package shipped an app descriptor. `get-app-info` fails with *"Primary package not found in response."* — that error IS the evidence, not a tool defect. |
+| App's editable current package IS the target package | `existing-app` | The section lands where the plan says, whether or not the target is also the primary package. `new-app` is not offered. |
+| App has no usable current package, and its editable primary package IS the target package | `existing-app` | Same: Creatio falls back to the primary package. `new-app` is not offered. |
+| App's editable current package is NOT the target package | `new-app`, or the user makes the target the current package in the Application Hub and re-runs | Registering anyway writes the section into a package the migration does not own; `create-app-section` with `package-name` refuses. |
+| No usable current package, and the primary package is NOT the target or is locked | `new-app`, or the Application Hub option above | Design-time writes into a locked package are refused; unlocking a vendor package is not a migration decision. |
+| App has **no** current and **no** primary package | `new-app`, or the Application Hub option above | Typical of an app created by *installing* a package. An older clio's `get-app-info` fails with *"Primary package not found in response."* — that error IS the evidence, not a tool defect; a newer one returns the current package with `package-role`. |
 | No app owns the entity's package | `new-app` | `create-app` gives the new app its own editable primary package. |
-| User accepts URL/page-binding reachability only | `pages-only-no-menu` | Legitimate, but it must be an approved decision recorded in `decisions.md` — never a silent fallback after a failed registration. |
+| User accepts URL/page-binding reachability only (offered only where `existing-app` is not) | `pages-only-no-menu` | Legitimate, but it must be an approved decision recorded in `decisions.md` — never a silent fallback after a failed registration. |
 | A Freedom section for the object is already in the menu, and the user chose to extend it | `existing-section` | Nothing is registered and no app is created, so the app's primary package does not matter. The Classic customizations go as extensions of the existing list and form pages into a new package; `sectionHost` names both pages. Only by the user's choice, asked once before the plan. |
+| A Freedom record page for the object exists but no Freedom section does, and the user wants a section over it | `section-host` | A new list page; the existing record page is the section card and is not planned again unless `sectionHost.rebuildCard: true`. The section record is its own deliverable on the `section` page key. `sectionHost` names `formPage`, optionally `listPage` and `code`, and `sectionRecords` — the object's existing section records, each `{ id, code, package, listPage, formPage }` (`[]` when none; `package: null` with `createdOn` for a record no binding carries, whose owner is unknown) — and `entityRow`, the object's `SysModuleEntity` row `{ id, package }` (`null` when none). Each listed record is a plan question, answered in `manifest.planQuestions` with the user's D<N> and the option chosen, `"choice": "new" | "reuse"`; the default is a new section record, and a record is re-pointed only on `reuse`. |
 | A Freedom section for the object is already in the menu, and the user chose a parallel one | `new-app` + `planMeta.parallelSection: true` | A second section over the same object, built from the full Classic page; the existing section is not changed. Only by the user's choice, asked once before the plan. |
 
-Record the answers in `manifest.placement` — `targetPackageEditable`, `application`,
+Record the answers in `manifest.placement` — `targetPackageEditable`, `application`, `currentPackage`,
 `primaryPackage`, `targetPackageInApplication` and `sectionHost.mode`, each as
 `{ "resolved": true, … }`; `migrate.mjs --plan` refuses to present a plan until they are resolved.
 `existing-section` registers nothing, so it needs only `targetPackageEditable` and `sectionHost`
-(with `listPage` / `formPage`).
+(with `listPage` / `formPage`). `section-host` registers a section record as a data binding of the target
+package rather than through an app, so it needs the same two keys (with `formPage` and `sectionRecords`).
 
 **`new-app` is ONE `create-app` call, never `create-app` followed by `create-app-section`.** Pass
 `optional-template-data-json` with BOTH `useExistingEntitySchema: true` and `entitySchemaName: "<Entity>"`
@@ -65,11 +72,13 @@ nothing — and a following `create-app-section` then adds a second section besi
 tools are not the same mechanism: `create-app` calls `AppInstallerService.svc/CreateApp`, the platform's
 app generator; `create-app-section` writes the section through `DataService/json/SyncReply/InsertQuery`,
 which is why it takes ~90 s, contends with itself, and has no template argument. Use it for a SECOND
-section in an app that already exists — the `existing-app` row above.
+section in an app that already exists — the `existing-app` rows above, always with `package-name` = the target
+package; a refusal is a blocker, never a cue to register the section by hand.
 
-**Never repair an app's package composition unasked.** Linking a package to an application or
-flipping its primary flag changes which package owns the app's identity and where the Section Wizard
-writes every future schema. Surface it as a decision; the user picks the host mode.
+**Never repair an app's package composition unasked.** Linking a package to an application,
+flipping its primary flag or switching its current package changes which package owns the app's identity and where the Section Wizard
+writes every future schema. Surface it as a decision; the user picks the host mode — or makes the target
+package the app's current package in the Application Hub themselves, and the facts are re-recorded.
 
 ## Layout Mapping
 
@@ -688,7 +697,7 @@ page's own layer declares becomes a decision.
 | Classic UI Pattern | Preferred Freedom Target |
 | --- | --- |
 | `businessRules` visibility/editability/required | Page or entity business rule. |
-| Simple dependent lookup | Entity business rule with `apply-filter` when supported. |
+| Simple dependent lookup | Entity business rule with `apply-filter` when supported. A Classic FILTRATION filters the lookup on ONE page, but Freedom page rules have no lookup filter, so the entity rule applies on ALL pages and lists of the object. Ask the user first (the plan's `object-wide-scope` ⚠ Confirm row). If they decline, do not build it: record the answer as its own `D<N>` (not migrated — add manually: Freedom page rules have no lookup filter) and close the `Entity business rules × N` row `wont-do` under it — `manifest.deliverableStatus` key `<pageKey>#entity-rules` at plan approval, `--decide D<N> --wont-do --row <task>:<n>` on that row during the build. The page's own `Business rules × N` row (`<pageKey>#business-rules`) is a separate deliverable and is still built. |
 | `onEntityInitialized`, `init`, `onSaved`, `save` overrides | Freedom request handlers for equivalent lifecycle requests. |
 | Button click methods | Freedom button bound to a request handler. |
 | Sandbox messages | Handler-mediated communication, shared service, or explicit event replacement design. |

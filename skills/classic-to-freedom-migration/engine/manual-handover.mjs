@@ -1,0 +1,76 @@
+// WHAT THE RESULT HANDS A PERSON TO DO BY HAND. Two things the run leaves to a person whatever its verdict:
+//   - every read-only binding on a built page that an edit of its Read-only setting in the Freedom Designer would
+//     replace with a fixed value — a check after each Designer edit of that page;
+//   - every process step that opens the page and that the run did not re-point (the user declined or never answered,
+//     the process branches on the step's result, or the re-point did not verify) — a recipe complete enough to do it
+//     without the run: the process and its active version, the step, the new page, the page ← process parameter
+//     mapping and the completing buttons.
+import { esc } from "./designspec.mjs";
+import { readonlyBindings, DESIGNER_READONLY_CHECK } from "./quality.mjs";
+import { PROCESS_BEHAVIOUR } from "./process-page.mjs";
+
+const cell = (s) => esc(String(s ?? ""));
+// A value as a code span, verbatim: `esc` drops characters a binding needs (`$`), and a list item is no table cell.
+const codeSpan = (s) => "`" + String(s ?? "").replaceAll("`", "'").replaceAll(/\s+/g, " ") + "`";
+const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+// Every Designer-fragile binding of every built page, page by page; nothing when no built page has one.
+export function designerBindingsSection(built, pageName) {
+  const pages = Object.entries(built?.pages && typeof built.pages === "object" ? built.pages : {})
+    .map(([key, entry]) => ({ key, bindings: readonlyBindings(entry?.viewConfig) }))
+    .filter((p) => p.bindings.length);
+  const total = pages.reduce((n, p) => n + p.bindings.length, 0);
+  if (!total) return [];
+  const L = ["", `## Manual checks after a Designer edit (${total})`, "",
+    `${plural(total, "read-only binding")}: ${DESIGNER_READONLY_CHECK.what}. ${DESIGNER_READONLY_CHECK.action[0].toUpperCase()}${DESIGNER_READONLY_CHECK.action.slice(1)}.`, ""];
+  for (const p of pages) {
+    const listed = p.bindings.map((b) => codeSpan(b.element) + " read-only while " + codeSpan(b.binding)).join("; ");
+    L.push(`- ${pageName(p.key)}: ${listed}`);
+  }
+  return L;
+}
+
+const COMPLETING = new Set([PROCESS_BEHAVIOUR.COMPLETE_SAVE, PROCESS_BEHAVIOUR.COMPLETE_NO_SAVE]);
+// Why a step needs the recipe, or null for a step the run re-pointed and verified.
+function repointGap(step, verifyRows) {
+  if (step.resultBranches) return "the process branches on this step's result, so the run does not re-point it";
+  if (step.consent === "declined") return "the user declined the re-point";
+  if (step.consent !== "approved") return "the re-point was never approved";
+  const row = verifyRows.find((r) => String(r.deliverable || "").startsWith("[process step]")
+    && String(r.deliverable).includes(step.process) && String(r.deliverable).includes(step.element));
+  return row && row.outcome !== "ok" ? "the re-point did not verify on the stand" : null;
+}
+function mappingLines(step, info) {
+  if (step.parameters.length) return step.parameters.map((m) => `     - page parameter \`${cell(m.page)}\` ← process parameter \`${cell(m.process)}\``);
+  const names = info.parameters || [];
+  const head = "     - ⚠ the mapping was not recorded: read it from the step with `describe-business-process` and map each page parameter from the process parameter the Classic page received";
+  return [head, ...names.map((n) => `     - page parameter \`${cell(n)}\` ← ?`)];
+}
+function buttonLines(step, info) {
+  const buttons = info.buttons || [];
+  if (step.resultBranches) {
+    return buttons.filter((b) => b.tag).map((b) => `     - Classic tag \`${cell(b.tag)}\` → Freedom button \`${cell(b.freedom)}\` — change every condition on \`${cell(b.tag)}\` to it`);
+  }
+  return buttons.filter((b) => COMPLETING.has(b.behaviour))
+    .map((b) => `     - \`${cell(b.freedom)}\` completes the step, validate ${b.behaviour === PROCESS_BEHAVIOUR.COMPLETE_SAVE}`);
+}
+// One recipe per process step the run did not re-point; nothing when every step was re-pointed and verified.
+export function processRepointSection(info, verifyRows, pageName) {
+  const steps = (info?.steps || []).map((s) => ({ s, why: repointGap(s, verifyRows || []) })).filter((x) => x.why);
+  if (!steps.length) return [];
+  const page = pageName("main");
+  const L = ["", `## Process steps to re-point by hand (${steps.length})`, "",
+    "The run did not re-point these steps to the Freedom page, so the process still opens the Classic page there."
+      + " Each recipe below is complete: do it in the Process Designer, or with clio's process tools.", ""];
+  for (const { s, why } of steps) {
+    const version = s.activeVersion ? `its active version (${cell(s.activeVersion)})` : "its ACTIVE version (read it with `describe-business-process`)";
+    const caption = s.caption ? " (" + cell(s.caption) + ")" : "";
+    L.push(`### \`${cell(s.process)}\` / \`${cell(s.element)}\`${caption} — ${why}`, "",
+      `1. Open the process \`${cell(s.process)}\` from ${version} and save it as a new version (\`modify-business-process-as-new-version\`).`,
+      `2. In the step \`${cell(s.element)}\`, replace the Classic page with ${page}.`,
+      "3. Map the parameters:", ...mappingLines(s, info),
+      s.resultBranches ? "4. Map the step's results:" : "4. Select the completing buttons:", ...buttonLines(s, info),
+      "5. Activate the new version (`set-active-business-process-version`). To undo, activate the previous version; running instances stay on the version they started in.", "");
+  }
+  return L;
+}

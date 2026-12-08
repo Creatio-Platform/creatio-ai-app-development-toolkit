@@ -61,6 +61,52 @@ is unrelated to where its section's schema lives, so that shortcut returns a *wr
 than an empty one — a packaged dashboard reads as stand-only. Worked example:
 `./references/classic-to-freedom-mapping.md` → *Section dashboards*.
 
+**Who sees each dashboard (its access rights).** `SysDashboard` is administered by records, so each
+dashboard carries its own read rights. Read them from the object that holds `SysDashboard`'s record
+rights (find it with `find-entity-schema`), as a user who sees all, and record who may read the
+dashboard in the item's `rights`, in the user's terms (`"rights": "Finance managers only"`); `true`
+when the rights limit it but you cannot name the audience. Leave `rights` out when every user who
+can open the section reads the dashboard. For every moved dashboard with `rights`, the engine asks
+the plan question `dashboard-rights:<id>` (kind `access-rights`): a Freedom dashboard is shown to
+everyone who opens its page, so keeping or dropping the Classic audience is the user's answer —
+never an orchestrator decision (`--plan` refuses one that decides rights on its own).
+
+**What an earlier migration already decided.** The plan reads the migration folders beside its own
+(keep the runs of one application side by side). When one of them built a tab or widget captioned
+like one of these dashboards, or its `decisions.md` decided about one, the engine asks
+`earlier-run:<folder>@<key>` (kind `earlier-run`): the user keeps what that run built or replaces it,
+and the answer names what happens to the earlier build. Never plan the same dashboards a second way
+without that answer. The key follows what that folder decided, so when it decides or builds more,
+the plan names the old answer stale and asks again: record the new answer under the new id.
+
+## Card dashboards — a page loads a dashboards module inside itself
+
+A Classic card can show dashboards from its code: a method calls
+`this.loadModule("SectionDashboardsModule", "<container>", …)` (or `sandbox.loadModule`), or its
+`modules` block declares a dashboards module. Its body names no dashboard, so the engine cannot see
+which ones it shows or who may see them, and `--plan` stops on the gap `card-dashboards:<pageKey>`.
+
+Read them the way `signals.dashboards` reads a section's: the module's parameters name the section or
+record whose dashboards it shows; read `SysDashboard` for that section with `execute-esq`, as a user
+who sees every record, and read each dashboard's access rights. Record per page key:
+
+```json
+"cardDashboards": {
+  "child:UsrLicence": { "items": [
+    { "id": "<SysDashboard.Id>", "caption": "<title>", "rights": "Finance managers only" },
+    { "id": "<SysDashboard.Id>", "caption": "<title>", "rights": false }
+  ] }
+}
+```
+
+`rights` is required on every item: who the dashboard is shown to, in the user's terms; `true` when
+rights exist and name no audience; `false` when everyone who opens the page sees it. `items: []` is a
+read that found none. The plan lists each dashboard under `### Dashboards shown inside pages` and asks
+`card-dashboards:<pageKey>` (how the page carries them, and what happens to a widget that cannot be
+narrowed to the record) and `dashboard-rights:<id>` for every dashboard, also one shown to everyone:
+Freedom widgets are shown to everyone who can open the page, and only the user decides that. An
+answer is the user's own `Kind: answer` entry; the orchestrator never answers it.
+
 ## typedPages — the entity opens a different page per Type
 
 - **`typedPages` + `typedPageSchemas` (required for a typed entity — each per-type form is a FULL
@@ -129,6 +175,37 @@ stands — "big / shared / view-only / follow-on" are still not skip reasons), a
 already ships a Freedom form, `reuseFreedomPage` is the better answer and wins. Widening the scope
 later is just dropping the key and supplying the schema — a re-plan, not a defect.
 
+## siblingOf — this page matches one an earlier migration built
+
+Record it at discovery when either holds:
+
+- the user says this page matches a page migrated before ("the same rules as page X", "the two pages
+  are identical except for the buttons");
+- an earlier migration folder in the project rebuilt a page with the same **custom** Classic parent
+  schema as this one. Platform templates (`BasePageV2`, `BasePageProcessTemplate`, …) do not count.
+
+```json
+"siblingOf": { "folder": "<earlier migration folder>", "page": "<the Freedom page it built>",
+               "reason": "<the user's words, or the shared parent schema>" }
+```
+
+The engine turns it into a `sibling-page` ⚠ Confirm that names the earlier page and offers three answers:
+
+- **reuse** the built page from this page's process steps, building nothing here;
+- move the shared logic into one **shared module** that both pages import;
+- build a **separate page**.
+
+Ask it like any decision and record the answer in `decisions.md`. Reuse never edits the earlier page or
+the process silently: the rebinding and the differences go to the user. A shared module changes the
+earlier page, so say that in the option. `page` is required: a `siblingOf` without one is reported as a
+malformed ⚠ item, never ignored. It is this bundle's own fact, and a fold does not inherit it. The code
+that follows each answer is `./references/page-code-architecture.md` → *A page that matches an earlier one*.
+
+The row closes like every ⚠ Confirm row: the build files an evidence record under
+`<pageKey>#confirm:sibling-page:<page>` (`referencePage` = the earlier page, `components` = the modules the
+answer built or imports, or the earlier page itself for reuse, `findings` = the answer and its `decisions.md`
+entry), and the page's judge rules on it.
+
 ## warningDispositions — a remove or merge of a name nothing in the supplied chain defines
 
 A `remove` or a `merge` of a name nothing in the supplied chain defines (no layer and no seed
@@ -155,6 +232,29 @@ schema order (F1), a lower or same-layer one means the base element is missing f
 A `remove` that carries `properties` is not this case: it patches an element, so on a name nothing in
 the supplied chain defines it stays `correctness` and blocks.
 
+## Related-list behaviour — what `detailSchemas` bodies must carry
+
+Classic replacing schemas are read PER-LAYER (not merged like Freedom's full hierarchy), and behaviour that
+governs the related list — **read-only** (`getAddRecordButtonVisible: return false`, the system-maintained
+stage-history pattern), a disabled or custom add, fixed list filters — is often declared in a BASE layer while the
+customer's top override only tweaks columns. A top-only `body` misses it, and the detail is wrongly shown as
+add/edit/delete; so supply the whole chain as `bodies`.
+
+The same scan finds what users do with each row, and makes each a row of the list's own block under the plan's *Child page mappings* (the `--spec` *Detail features* table) and a ⚠ Confirm
+question (`detail-feature`) that a build task owns until it is built or a person decides it:
+
+- **row colour** — `prepareResponseCollectionItem` sets `customStyle` (*Row styling*);
+- **per-row lock** — a row-action getter (`getCopyRecordMenuItem`, `getEditRecordMenuItem`,
+  `getDeleteRecordMenuItem`) that binds `Enabled` to the row's data rather than to the selection, or an
+  `onActiveRowChange` that sets state (*Row lock*);
+- **bulk edit** — the `RecordsGroupEditing` mixin, or code built around `editSelectedRecords`
+  (*Tools menu: + Edit selected records*).
+
+When that behaviour lives in a mixin the detail mixes in (an order-status mixin that re-adds "Edit selected
+records"), add the mixin's body to `bodies` too. A related list you analyse by hand instead (a main-page detail
+with no bundled schema) owes the same rows in the plan's *Adjustments*, each asked with `AskUserQuestion`, never
+left to a builder to drop.
+
 ## Texts — the page and its details carry localizable strings
 
 - **`resourceStrings` (page) and `detailSchemas.<Detail>.resourceStrings`** — the same strings as
@@ -173,3 +273,7 @@ the supplied chain defines it stays `correctness` and blocks.
 - **A field with no entity column behind it** is labelled, in every culture, by the page string its
   own caption names (`caption`, then `labelConfig.caption`), else the page string of the field's
   name, else `<Field>Caption`; a column-bound field auto-labels from the column title.
+
+## enumVocabulary — the drift guard's only input
+
+the TARGET STAND's own enum values, as `{ "ViewItemType": {…}, "ContentType": {…}, "DataValueType": {…} }` (member name → number). The engine pins these three enums from core `sysenums.js` and reads them to identify every Classic element, so a stand on a different platform line can disagree. Supply this and the engine diffs it against its pinned tables: a **value mismatch BLOCKS** (every element of that kind would be mis-identified), a member only the **stand** carries surfaces as the non-blocking `enum-drift-advisory` (so a release that merely adds a member cannot halt every migration), and a member only the engine carries is not a finding. **Omit it and the guard reports nothing at all** — that is the documented behaviour, not a silent pass, and it is the current state: the clio-side `get-classic-page-sources` echo that would produce this key has not shipped yet. Nothing validates the shape, so a misspelled key is indistinguishable from omitting it.

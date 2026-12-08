@@ -39,7 +39,10 @@ import { createHash, randomBytes } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { writeFileAtomic, pauseSync, tempPathFor, FileBusyError } from "./fsatomic.mjs";
-import { checklistGroups, subPageNodes, LIST_PAGE_KEY, verifyRowKey, STATUS_WONT_DO } from "./designspec.mjs";
+import { checklistGroups, subPageNodes, LIST_PAGE_KEY, SECTION_KEY, verifyRowKey, STATUS_WONT_DO, esc, dataWritingPages, dataWriteBullets,
+  MIXED_NAVIGATION, pageTitleOf, counterPages, COUNTER_KEPT_FIELD, COUNTER_RULE } from "./designspec.mjs";
+import { conventionsTaskLines } from "./conventions.mjs";
+import { directiveCovers, parseDirectiveRowId } from "./directives.mjs";
 import { SPLIT_FILE, resolveSplit, reconcile, splitProblems, parseSplit,
   slotIndex, takeSlot, coverageProblem, isRetiredAggregate, isFiledGateRow } from "./split.mjs";
 import { RECONCILE_MODES } from "./reconcile-modes.mjs";
@@ -68,6 +71,11 @@ export const TASK_ORIGIN_ORCHESTRATOR = "orchestrator";
 // The two origins a task file may declare: the engine authored it from the plan, or the orchestrator added it.
 export const TASK_ORIGINS = [TASK_ORIGIN_ENGINE, TASK_ORIGIN_ORCHESTRATOR];
 export const TASK_INDEX_FILE = "index.md";
+// A task's place in the queue as every surface prints it: its position in the merged set, else its cut order. A
+// repair task's `order` (`REPAIR_ORDER`) is a sort key placing it last, never a number to print: before the merge
+// gives it a position it prints as `—`.
+export const REPAIR_ORDER = Number.MAX_SAFE_INTEGER - 1;
+export const stepOf = (t) => t.step ?? (Number(t.order) >= REPAIR_ORDER ? "—" : t.order);
 
 // WHY a task set was refused, because the remedies differ and an operator acts on the remedy, not on the banner.
 // The split could not be READ (fix its syntax); it reads but does not RESOLVE, naming work the plan lacks or
@@ -150,6 +158,8 @@ export const GROUP_PHASE = new Map([
   // Applied ONTO the template's existing fields, so the fields must be laid out first and counted after.
   ["Form — Base-field overrides", 35],
   ["Form — Coverage (verified)", 40],
+  // The related lists and fields exist once the layout is built; their filters, toolbars and read-only state follow.
+  ["Form — Detail features", 45],
   ["Card actions", 50],
   ["Form — Business rules", 60],
   ["Form — Custom methods", 65],
@@ -162,6 +172,8 @@ export const GROUP_PHASE = new Map([
   ["List — Custom methods", 87],
   ["List — Other declared logic worklist", 88],
   ["Child pages", 80],
+  // The section-host registration is a page key of its own; within it there is nothing else to order against.
+  ["Section registration", 90],
   ["Quality gates", 99],
 ]);
 const DEFAULT_PHASE = 85;
@@ -181,13 +193,15 @@ const rowPhaseOf = (row, baseTitle) =>
 // LEAF-FIRST, which is a build requirement and not a preference: a related list's Add/Edit opens the child's own
 // form, so the child page must exist before the parent's list can be wired to it. `subPageNodes` walks the tree
 // parent-then-children, so reversing it puts every node after its own descendants. `main` follows every sub-page;
-// `list` follows `main`, because a list page's deliverables are gated off the built form page.
+// `list` follows `main`, because a list page's deliverables are gated off the built form page. The section
+// registration (`section`) comes last: it points the section record at the list page and the card, so both exist.
 function pageOrder(result) {
   const subs = subPageNodes(result).map((n) => n.pageKey).filter(Boolean);
   const order = new Map();
   [...subs].reverse().forEach((key, i) => order.set(key, i + 1));
   order.set("main", subs.length + 1);
   order.set(LIST_PAGE_KEY, subs.length + 2);
+  order.set(SECTION_KEY, subs.length + 3);
   return order;
 }
 // A page key the walk did not publish (a group emitted for a key with no node of its own) sorts after everything
@@ -266,23 +280,25 @@ const writesToOf = (artifact) =>
 // ---8<--- THE BUDGET: how much work one sub-agent is handed ---8<---
 
 // DECLARED, not hard-coded at the call site, because these are calibration and calibration changes with evidence.
-// The unit is nominal build effort, sized so a chunk is one sitting for one sub-agent: the measured runs put a
-// builder at roughly half an hour for about this much, and a task that outgrows a sitting is the task an agent
-// silently splits or silently merges. Override per run with `opts.taskBudget`.
+// The unit is nominal build effort; a chunk is about two sittings (one sitting is roughly 40, half an hour). Every
+// extra task on one page is a fresh context that reads the briefs and the page before it writes a line, and on a
+// measured run that relay cost more than a long sitting does: a big page had 11–15 writers, each starting at ~100k
+// tokens, and a page built by one builder cost 16M tokens against 118M for a relay-built neighbour. What a longer
+// sitting costs when a session is lost is not measured; a live run decides whether 80 holds. Override per run with
+// `opts.taskBudget`.
 export const TASK_BUDGET = {
-  chunk: 40,        // max weight in one task
+  chunk: 80,        // max weight in one task
   // A WHOLE RUN worth no more than this is ONE build task plus ONE review, not one task per artifact. The
   // artifact rule exists so two sub-agents never write one page body; on a run this small there is only ever one
   // builder, so the rule protects nothing and each extra task is a fresh context that re-reads everything the
   // last one just read. Measured: a 31-row section (write weight 60) came out as six tasks — reference cache,
   // scaffolding, two page builds, two reviews — whose five sub-agents cost 4.5M weighted tokens, of which the
   // cache alone was 0.78M for work no second builder read.
-  // TWO CHUNKS, NOT ONE, AND DELIBERATELY: `chunk` is sized to one sitting, so this hands a single sub-agent more
-  // than a sitting's work. It is the lesser cost. A chunk boundary buys protection only when another task writes
-  // the same artifact afterwards; a collapsed run has no such task, so an agent that runs long is re-dispatched
-  // against a folder of two files rather than against a chain of six. At 60 the smoke section sat exactly on the
-  // line, which is not a calibration; 80 is the round number above it that still leaves every measured multi-page
-  // plan (the smallest was 160) on the per-artifact cut.
+  // Equal to one chunk. A chunk boundary buys protection only when another task writes the same artifact afterwards;
+  // a collapsed run has no such task, so an agent that runs long is re-dispatched against a folder of two files
+  // rather than against a chain of six. At 60 the smoke section sat exactly on the line, which is not a
+  // calibration; 80 is the round number above it that still leaves every measured multi-page plan (the smallest
+  // was 160) on the per-artifact cut.
   run: 80,
   field: 1,         // one field inside a layout row
   relatedList: 4,   // a related list carries its own binding and its own child page
@@ -310,9 +326,14 @@ function rowWeight(row, baseTitle, B) {
   // so a page's item rows pack as the one aggregate row did and never cut a page into many small tasks.
   if (row.vk?.item) return 0;
   if (row.vk?.type === "rule") return (Number(row.vk.n) || 1) * B.rule;
+  // The `Page code` row checks the code the page's other rows produce; it adds no work of its own, so it never
+  // moves a cut (a run on the collapse line stays one task when the row appears).
+  if (row.vk?.type === "pagecode") return 0;
   // The binding is already in the related list's weight (`relatedList` carries its binding and its child page), so
   // the row that checks it adds none — like the per-item rows above.
   if (row.vk?.type === "relatedpage") return 0;
+  // The mixed-navigation question is answered at plan approval and gates that same binding, so it adds no build work.
+  if (row.confirm?.kind === MIXED_NAVIGATION) return 0;
   const label = String(row.label || "");
   const fields = /—\s*(\d+)\s+fields?\b/.exec(label);
   if (fields) return Number(fields[1]) * B.field;
@@ -502,8 +523,13 @@ const taskId = (identityKey, artifact, anchor) => shortHash(identityKey + " " + 
 // A layout row's field `names` are left out, so moving fields between tabs while every tab keeps its field count
 // does not mark the task changed; adding, removing or renaming a field still does, through the Fields row.
 // A row's Classic `texts` are left out too: they are checked against the built page, not built by a different task.
+// A rule row's `decided` attributes are closed by a person's answer, not built by the task, so an answer recorded
+// after the task closed must not read as drift and re-dispatch it. Where a rule row's rules are READ (`slot`,
+// `entity`) says how it is verified, not what is built, so it is no drift either.
+const RULE_READ_ONLY_KEYS = { decided: undefined, slot: undefined, entity: undefined };
 const digestVk = (vk) => {
-  const v = vk?.texts ? { ...vk, texts: undefined } : vk;
+  let v = vk?.texts ? { ...vk, texts: undefined } : vk;
+  if (v?.type === "rule") v = { ...v, ...RULE_READ_ONLY_KEYS };
   return v?.type === "layout" && v.names ? { ...v, names: undefined } : v;
 };
 // A PLAN BOUNDARY is digested as a marker, not by its reason text: a row flipping between "build it" and "the plan
@@ -513,7 +539,12 @@ const rowDigestInput = (r) => {
   const boundary = r.na ? "|na" : "";
   return `${r.label}|${JSON.stringify(digestVk(r.vk) ?? null)}${boundary}`;
 };
-export const rowsDigest = (rows) => shortHash(rows.map(rowDigestInput).join(" "));
+// The `Page code` row is left out: it checks the code the other rows produce, so a task that gains it has no new
+// deliverable, and a `done` task must not read as drifted (and be re-dispatched) because the engine added it.
+export const rowsDigest = (rows) => shortHash(rows.filter((r) => r.vk?.type !== "pagecode").map(rowDigestInput).join(" "));
+// A task row keeps only its row KIND, so the source row's digest input rides along on it: that is what lets a
+// re-slice tell which of a settled task's rows changed (`onlyRowsAdded`) instead of only that the set did.
+const digestFields = (r) => (r.vk?.type === "pagecode" ? {} : { digestInput: rowDigestInput(r) });
 
 // A filename is for a human opening the folder; the `id` is the identity. Non-Latin captions all strip to the same
 // characters, so a slug ALONE would be many-to-one — the id is appended for exactly that reason.
@@ -545,7 +576,10 @@ function taskOf(chunk, order) {
     vk: r.vk ? String(r.vk.type) : null,   // a machine-checked row: `--verify` resolves it, no prose closes it
     na: r.na || null,                      // not a deliverable of this plan (an approved boundary) — not work
     ...(r.subject ? { subject: r.subject } : {}),
+    ...(r.behaviour ? { behaviour: r.behaviour } : {}),
+    ...(r.confirm ? { confirm: true } : {}),
     ...statusFields(r),
+    ...digestFields(r),
   }));
   const task = {
     id: taskId(identityKey, artifact, anchor),
@@ -608,6 +642,14 @@ function artifactRows(groups, B) {
 // task folder can always be matched against the plan that was approved rather than the plan that exists now.
 // `groups` is a parameter so a caller that already derived them — `taskSetFor`, which then checks the cut
 // against them — does not walk the plan twice for one answer.
+// The run-level fields every task set and every task file carries: the plan version an approval names, and the
+// project conventions approved with that plan (the block each build and fix task file shows). ONE place, so the
+// next run-level field cannot be added to some writers and missed at others.
+const runHeader = (result) => ({ planVersion: result.planVersion || null, projectConventions: result.projectConventions || null,
+  directives: result.directives, dataWritingPages: dataWritingPages(result) });
+// The task set's headline names what the run builds: a process page by its own name, never the entity its Classic
+// chain inherits.
+const taskSetTitleOf = (result) => ((result.entity || result.processPage) ? pageTitleOf(result) : null);
 export function buildTaskSet(result, opts = {}, groups = checklistGroups(result, opts)) {
   const order = pageOrder(result);
   const identity = pageIdentities(result);
@@ -658,13 +700,49 @@ export function buildTaskSet(result, opts = {}, groups = checklistGroups(result,
   const chunks = small
     ? small.flatMap((b) => chunksOf(b, { ...B, chunk: Infinity }))
     : [refs, ...ordered].flatMap((b) => chunksOf(b, B));
-  const tasks = chunks.map((c, i) => ({ ...taskOf(c, i + 1), wiresArtifacts: wiredArtifacts(c.srcRows, identity) }));
+  const tasks = withJudgedRecords(chunks.map((c, i) => ({ ...taskOf(c, i + 1), wiresArtifacts: wiredArtifacts(c.srcRows, identity) })), groups);
   return {
-    entity: result.entity || null,
-    planVersion: result.planVersion || null,
+    entity: taskSetTitleOf(result),
+    ...runHeader(result),
+    // The decisions in force, carried on the set so every render of it — sync, start, decide, revoke — writes the
+    // same task card. `mergeTaskSet` keeps it with the rest of the fresh set.
+    cardDecisions: opts.decisions ?? null,
+    cardDecisionTexts: opts.decisionTexts ?? null,
     budget: B,
     tasks: withDependencies(tasks),
   };
+}
+
+// THE RECORDS EACH REVIEW RULES ON. An evidence row is closed by a builder's record AND a judge's verdict, and the
+// row itself sits in the page's build task, so the review task's own rows name only the design pass. A judge handed
+// that file alone rules on the design pass and leaves every other record of the page `null`, which the final
+// verify reports as NOT judged. Every review task therefore carries the evidence ids of the pages it judges — all
+// pages for the collapsed run's single review — and its file lists them.
+function evidenceIdsByPage(groups) {
+  const byPage = new Map();
+  for (const g of groups) {
+    for (const r of g.rows || []) {
+      if (r.vk?.type !== "evidence" || !r.vk.id) continue;
+      const key = r.pageKey || g.pageKey || "main";
+      if (!byPage.has(key)) byPage.set(key, new Set());
+      byPage.get(key).add(r.vk.id);
+    }
+  }
+  return byPage;
+}
+// The records of `pages`, in page order, as the `judgedRecords` field — absent when the pages publish none.
+const judgedRecordsOf = (byPage, pages) => {
+  const ids = [...new Set(pages)].flatMap((k) => [...(byPage.get(k) || [])]);
+  return ids.length ? { judgedRecords: ids } : {};
+};
+function withJudgedRecords(tasks, groups) {
+  const byPage = evidenceIdsByPage(groups);
+  return tasks.map((t) => {
+    if (!String(t.artifact || "").startsWith("review:")) return t;
+    // The collapsed run's single review judges every page; a per-page review, the pages its rows come from.
+    const pages = t.reviewsArtifacts?.length ? [...byPage.keys()] : [t.pageKey, ...t.rows.map((r) => r.pageKey)];
+    return { ...t, ...judgedRecordsOf(byPage, pages) };
+  });
 }
 
 // A RUN TOO SMALL TO SPLIT. Returns the two buckets it collapses to — everything that writes, then everything
@@ -672,9 +750,13 @@ export function buildTaskSet(result, opts = {}, groups = checklistGroups(result,
 // dropped rather than folded in: it exists to stop N fresh contexts re-fetching the same contracts, and with one
 // builder there is no second reader to amortise it over. Nothing verifiable is lost — its rows are engine-authored
 // task rows, not plan deliverables, so `--checklist` and `--verify` never saw them.
+// The section registration is never folded into the whole-run task: it is a deliverable of its own, built after the
+// pages it points at, so it keeps its own task behind the collapsed one.
 function collapseSmallRun(ordered, B) {
   const isReview = (b) => b.artifact.startsWith("review:");
-  const writes = ordered.filter((b) => !isReview(b));
+  const isRegistration = (b) => b.artifact === `page:${SECTION_KEY}`;
+  const kept = ordered.filter(isRegistration);
+  const writes = ordered.filter((b) => !isReview(b) && !isRegistration(b));
   const reviews = ordered.filter(isReview);
   if (writes.length < 2) return null;            // one writer already — there is nothing to collapse
   const weight = writes.flatMap((b) => artifactRows(b.groups, B)).reduce((a, r) => a + r.weight, 0);
@@ -684,10 +766,10 @@ function collapseSmallRun(ordered, B) {
     artifact: ARTIFACT_WHOLE, pageKey: "run", identityKey: "run",
     ...at(writes), groups: writes.flatMap((b) => b.groups),
   };
-  if (!reviews.length) return [whole];
+  if (!reviews.length) return [whole, ...kept];
   // The review keeps its own read-only task: a verdict filed by the agent that just built the page is not a
   // verdict, and that holds however small the run is.
-  return [whole, {
+  return [whole, ...kept, {
     artifact: WHOLE_REVIEW, pageKey: "run", identityKey: "run",
     ...at(reviews), reviewsArtifacts: [ARTIFACT_WHOLE], groups: reviews.flatMap((b) => b.groups),
   }];
@@ -748,6 +830,15 @@ function reviewDeps(t, writersSoFar) {
   if (!want.length) return [];
   return writersSoFar.filter((o) => want.includes(o.writesTo)).map((o) => o.id);
 }
+// The section registration points the section record at the built list page and card, so it waits for every writer
+// queued before it (the page tasks, or the whole-run task of a small run). Tasks on different artifacts may run side
+// by side, so queue order alone does not hold it.
+// Read at call time: `designspec.mjs` and this module import each other, so a module-level copy is not yet set.
+function registrationDeps(t, writersSoFar) {
+  const registration = `page:${SECTION_KEY}`;
+  if (t.artifact !== registration) return [];
+  return writersSoFar.filter((o) => o.artifact !== registration).map((o) => o.id);
+}
 
 // A wiring row binds a related list to the child page it opens, so its task waits for the LAST task that writes
 // that child page and the LAST task that writes the page holding the list. Queue order alone does not hold it
@@ -784,7 +875,7 @@ function withDependencies(tasks) {
     const prev = lastOn.get(chainKey);
     if (prev) deps.push(prev);
     lastOn.set(chainKey, t.id);
-    deps.push(...reviewDeps(t, writersSoFar), ...wiringDeps(t, lastOn));
+    deps.push(...reviewDeps(t, writersSoFar), ...wiringDeps(t, lastOn), ...registrationDeps(t, writersSoFar));
     if (t.writesTo) writersSoFar.push(t);
     return { ...t, dependsOn: [...new Set(deps)].filter((d) => d !== t.id) };
   });
@@ -802,7 +893,7 @@ function pageIdentities(result) {
   for (const node of subPageNodes(result)) {
     if (node.pageKey) map.set(node.pageKey, node.pageDedupeId || node.pageKey);
   }
-  for (const key of ["main", LIST_PAGE_KEY]) if (!map.has(key)) map.set(key, key);
+  for (const key of ["main", LIST_PAGE_KEY, SECTION_KEY]) if (!map.has(key)) map.set(key, key);
   return map;
 }
 
@@ -947,6 +1038,14 @@ function renderFrontMatter(task, set) {
     v.reconcileMode = set.reconcileMode;
     keys.push("reconcileMode");
   }
+  // The rows the plan closes as its own boundary, by number. `readTaskDir` reads the file and not the plan, so
+  // without this every pre-filled `not-applicable` there reads as one an agent typed. Written only when the task
+  // has such a row, so the other files are unchanged.
+  const boundary = planBoundaryRowNumbers(task.rows);
+  if (boundary) {
+    v[BOUNDARY_KEY] = boundary;
+    keys.push(BOUNDARY_KEY);
+  }
   if (task.kind === REPAIR_KIND) {
     Object.assign(v, { kind: task.kind, cause: task.cause, repairRound: String(task.repairRound),
       covers: (task.covers || []).join(" ") });
@@ -1043,6 +1142,108 @@ function endWithOneBlankLine(text) {
   return text.length - end >= 3 ? `${text.slice(0, end)}\n\n` : text;
 }
 
+// THE TASK CARD. A page is written by one task after another, each a fresh context. Without a card each of those
+// contexts rebuilds its picture of the run from the plan, the decisions and the worklog — a measured run read its
+// 139 KB plan 35 times — and still builds beside code it never saw. The card puts what
+// the writer needs into the file it is handed: where its brief ends, how to see the page's code before it writes,
+// and the decisions in force, verbatim from decisions.md (titles, plus the plan's Adjustments). Only on a task
+// that writes a page: a review or the reference cache has no page code to own. `set.cardDecisions` is the
+// decisions map the caller read (`readDecisions`); without it the card says none were read rather than none exist.
+export const TASK_CARD_HEADING = "## Task card";
+// A task that writes a page body: a page chunk or repair round (`page:<id>`) and the whole-run build. It owns the
+// page's code, so it gets the task card, and it owes the page a post-save browser check, so the browser answer gates it.
+export const writesPage = (writesTo) => String(writesTo || "").startsWith("page:") || writesTo === ARTIFACT_WHOLE;
+function taskCardBlock(task, set = {}) {
+  if (!writesPage(task.writesTo)) return [];
+  const pageArg = task.pageKey ? ` --page ${task.pageKey}` : "";
+  const L = ["", TASK_CARD_HEADING, "",
+    "- **Your brief is this file** and your page's section of the design spec (`refs/spec.md` when the reference"
+      + " cache exists, else `--spec`). Do not read `plan.md`, `decisions.md`, `worklog.md` or the `customizations-*`"
+      + " part files: what they hold for this task is in this file.",
+    ...worklistLines(task.rows || []),
+    "- **See the page's code before you write it.** Save the page's `get-page` response before your first write"
+      + ` and after your last, and run \`node engine/codemap.mjs <file>${pageArg} --modules .clio-pages\` (beside \`migrate.mjs\`) on`
+      + " it. It lists the handlers, the helpers already defined and where, what the run's modules already hold, and"
+      + " what the `Page code` and `Code quality` rows will hold you to: reuse a helper or a module function it lists,"
+      + " never paste a second copy, and give the page its own `<PageSchema>Module`. Clear its findings on code you touched;"
+      + " finding none is part of done.",
+    "- **A helper or constant two modules use lives in the shared module.** Code that does what another module's code"
+      + " does with another value is the same code: give it that value as a parameter, keep it once in the shared"
+      + " module and import it; declare a constant there once, never again in a page module, also not under another name.",
+    "- **Call a shared export, never write it again.** Before you write a helper, read the shared module's exports: a"
+      + " function that does what one of them does — also with other names, values or order, or with the read it takes"
+      + " as a parameter written in place — calls that export (import the module when yours does not yet). A block your"
+      + " module writes out in two or more functions with other values (load a record by id and take the first row)"
+      + " becomes one helper that takes those values. `--verify` checks both (`shared-export-reimplemented`,"
+      + " `repeated-block-in-module`).",
+    "- **A repeat finding is fixed by sharing, never by rewording.** Move the code or the value the code map flags into"
+      + " the shared module and call or import it from both places. Writing the copy another way until the check stops"
+      + " matching (inlining it, reading the data another way, renaming the constant) does not fix it, and the judge"
+      + " rejects it. When the other copy is another page's artifact, leave the finding open and say in `## Notes`"
+      + " which shared function both should call.",
+    "- **One place per behaviour.** Handler deduplication is only what clio's `update-page` does in APPEND mode"
+      + " (it merges entries by request); it is not a platform rule, and a replace-mode save sends exactly the body"
+      + " you write. Either way, extend the handler the map lists for the SAME feature instead of adding a second one;"
+      + " a different feature gets its own handler on the same request (each one calls `next`). Move a part two handlers"
+      + " share into one module function.",
+  ];
+  L.push(...behaviourLines(task.rows || []), ...decisionLines(set));
+  return L;
+}
+
+// Replacement that puts a backslash before a line's leading `#` or `|`.
+const MARKER_ESCAPE = String.raw`$1\$2`;
+// The decisions in force with their text, or why the card has none.
+function decisionLines(set) {
+  const decisions = set.cardDecisions instanceof Map ? [...set.cardDecisions] : null;
+  if (!decisions) return ["- **Decisions in force:** not available to this render — ask the orchestrator to re-run `--tasks` before you build."];
+  if (!decisions.length) return ["- **Decisions in force:** none recorded."];
+  const texts = set.cardDecisionTexts instanceof Map ? set.cardDecisionTexts : new Map();
+  const L = ["- **Decisions in force** (verbatim from `decisions.md` and the plan's Adjustments; a row's own decision is"
+    + " also in its `Outcome` cell):"];
+  for (const [id, title] of decisions) {
+    L.push(`  - \`${id}\` — ${String(title).replaceAll(/\s+/g, " ").trim()}`);
+    // The text under the decision, indented into its item. The indent is not enough on its own: this file's readers
+    // match `## Notes`, `## Deliverables` and `| N |` rows after trimming, so a line opening with `#` or `|` is
+    // escaped, otherwise a decision quoting either would move the notes boundary or add a deliverables row.
+    for (const line of String(texts.get(id) || "").split("\n")) {
+      if (line.trim()) L.push("    " + line.trimEnd().replace(/^(\s*)([#|])/, MARKER_ESCAPE));
+    }
+  }
+  return L;
+}
+// Where the plan's worklist for THIS task sits: its ⚠ Confirm items and its boundaries are rows of the table below.
+function worklistLines(rows) {
+  const one = (s) => String(s).replaceAll(/\s+/g, " ").trim();
+  const confirms = rows.filter((r) => r.confirm && !r.na);
+  const boundaries = rows.filter((r) => r.na);
+  const L = [];
+  if (confirms.length) {
+    L.push("- **⚠ Confirm — answer each on the stand before you build** (its row is in the table below):",
+      ...confirms.map((r) => `  - ${one(r.label)}`));
+  }
+  if (boundaries.length) {
+    L.push("- **Plan boundaries — never built** (their rows are pre-filled `not-applicable` below):",
+      ...boundaries.map((r) => `  - ${one(r.label)} — ${one(r.na)}`));
+  }
+  return L;
+}
+// The behaviour cards the task's rows cite, with their content: what the item does, its use case and its acceptance
+// criteria. A handler is ported against its card's criteria, so the card travels with the row that needs it.
+function behaviourLines(rows) {
+  const seen = new Map();
+  for (const r of rows) if (r.behaviour?.card && !seen.has(r.behaviour.card)) seen.set(r.behaviour.card, r.behaviour);
+  if (!seen.size) return [];
+  const one = (s) => String(s).replaceAll(/\s+/g, " ").trim();
+  const L = ["- **Behaviour cards your rows cite** (from the step-5.1 analysis; port each against its criteria):"];
+  for (const [id, b] of seen) {
+    const parts = [b.whatItDoes && `does: ${one(b.whatItDoes)}`, b.useCase && `use case: ${one(b.useCase)}`,
+      b.ac?.length && `acceptance: ${b.ac.map(one).join("; ")}`].filter(Boolean);
+    L.push(`  - \`${id}\` — ${parts.join(" · ") || "no description recorded; the card id is all the analysis left"}`);
+  }
+  return L;
+}
+
 // THE ONE-SUB-AGENT CONTRACT, stated in the file the sub-agent is handed rather than only in the orchestrator's
 // instructions — the file is the prompt, so the rule that binds the reader has to be in it. The write ordering and
 // the nonce are both here because both are checkable afterwards: `writesTo` says what may not run beside this, and
@@ -1053,9 +1254,10 @@ function oneAgentBlock(task) {
     L.push(`- **Writes:** \`${task.writesTo}\` — no other task may be running against this artifact. A task with a`
       + " DIFFERENT `writesTo` (or an empty one) may run beside this one; one with the same must not."
       // "No other task may be RUNNING against this artifact" is satisfied by one agent taking a page's chunks one
-      // after another, so the sequential case is stated rather than left to be inferred.
-      + " The NEXT task on this artifact goes to a DIFFERENT sub-agent — sequential is not permission to keep"
-      + " this one; finishing yours and picking up the next chunk of the same page is the violation.");
+      // after another, so the sequential case is stated rather than left to be inferred. The next agent is a fresh
+      // context, but it is not a guest: it takes the page over as its owner, from the code map (see the task card).
+      + " The NEXT task on this artifact goes to a DIFFERENT sub-agent, which takes the page over as its owner;"
+      + " do not pick up the next chunk of the same page yourself.");
   } else {
     L.push("- **Writes:** nothing — read-only. It may run beside any task it does not depend on.");
   }
@@ -1076,19 +1278,163 @@ function oneAgentBlock(task) {
 // N deliverables cannot record a partial build, and a word the agent never writes cannot be overwritten.
 // A REPAIR task closes the same way — its rows are one verify round's rather than the plan's, but they are rows
 // with an outcome each, and the sub-agent reading both kinds of file is held to ONE closing contract.
-// THE TWO LINES THE FINAL REPORT READS OFF `## Notes`. Free prose under the row number is still
-// yours; these two are the sentences the migration result report quotes VERBATIM to the person who owns the
-// migration, so they are fixed in shape. Without them the report can only say "the agent did not state the
-// question", which is true and unhelpful.
+// One `## Notes` marker line, `<Label> (row N): <value>`: a list bullet, a quote mark and bold around it are
+// allowed, so every marker accepts the same formatting a build agent gives it.
+export const notesMarker = (label) => new RegExp(String.raw`^[\s*>-]*${label} \(row (\d+)\)[\s:*]*([^\s:*].*)$`, "i");
+// `Check on stand (row N)`: how a person confirms a row. `Verifier gap (row N)`: a row the build agent built that
+// `--verify` cannot read off the page; honoured beside a `Check on stand` line for the same row.
+export const CHECK_MARKER = notesMarker("Check on stand");
+export const VERIFIER_GAP_MARKER = notesMarker("Verifier gap");
+// Each `Verifier gap (row N)` line of a task: the row it names (null when the task has no row N), the gap text, and
+// the first `Check on stand (row N)` line for the same row (undefined when there is none). The repair rounds and the
+// result report read marked rows through this one reader.
+export function verifierGapLines(t) {
+  const gaps = notesMarkers(t.notes, VERIFIER_GAP_MARKER);
+  if (!gaps.size) return [];
+  const checks = notesMarkers(t.notes, CHECK_MARKER);
+  return [...gaps].map(([n, values]) => ({ n, row: (t.rows || [])[n - 1] || null, gap: values[0], check: checks.get(n)?.[0] }));
+}
+// Every value of one marker in `notes`, by row number, in file order.
+export function notesMarkers(notes, re) {
+  const out = new Map();
+  for (const line of String(notes || "").split(/\r?\n/)) {
+    const m = re.exec(line);
+    if (m) out.set(Number(m[1]), [...(out.get(Number(m[1])) || []), m[2].trim()]);
+  }
+  return out;
+}
+// THE LINES THE ENGINE READS OFF `## Notes`. Free prose under the row number is still yours; these are fixed in
+// shape. The final report quotes the first two VERBATIM to the person who owns the migration — without them it can
+// only say "the agent did not state the question", which is true and unhelpful. `--verify` reads the third: it is
+// how a method ported under another name is checked against the built page.
 function markersBlock() {
   return [
-    "- **Two lines the final report quotes verbatim — write them under `## Notes`, one line each:**",
+    "- **Lines the engine reads off `## Notes` — write them exactly, one line each:**",
     "  - for every `not-built — needs-decision` row: `Decision needed (row N): <the question, and the options a"
       + " person can choose between — 1-3 sentences>`. Not why you stopped (that goes in the prose) — WHAT is being"
       + " decided.",
+    "  - whenever you say Freedom has no equivalent of a Classic feature: `Checked (row N): <the component(s) or"
+      + " `get-guidance` item(s) you checked, and what they offer>`. A claim of no equivalent that names nothing checked"
+      + " is not a reason, and the migration result names it.",
     "  - for every row `--verify` cannot read off the page (its `Closed by` cell says evidence + judge, or the plan"
       + " marks it confirm-on-stand): `Check on stand (row N): <what to open → what is expected>`, one line a person"
       + " can follow without reading the rest of your notes.",
+    "  - for a row you built that `--verify` reads ⚠ although it is on the page (a localized caption it cannot match,"
+      + " a list it cannot find by name): `Verifier gap (row N): <what the engine cannot read, and why>`, next to that"
+      + " row's `Check on stand (row N)` line. The run then reads ◐ PARTIAL over that row instead of ⛔, and a person"
+      + " checks it. Never write it for a row that is not built: a ❌ MISSING row stays a miss, and the result names the line.",
+    "  - for every change you made that reaches beyond this page and that the engine cannot read — an object"
+      + " column's setting, a system setting: `Object-wide (row N): <what changed, on which object> — D<N>`, citing"
+      + " the user's answer that approved it (entity rules and edit cards are listed from the plan and the stand, and"
+      + " an add-on entry you write gets the `Stand change` line below, so none of them gets this line). Make no object-wide change the plan or a user's answer does not name:"
+      + " never by analogy with one that was approved. The result report lists every line, and one citing no answer"
+      + " of the user's leaves the run incomplete.",
+    "  - for every `Handler — …` row you ported under another name: `Ported as (row N): <symbol>` — the request"
+      + " type the page sends (`usr.SetCanEditRequest`), the page function a handler calls, or `Module.function`"
+      + " (the module's schema name, also when the page calls it through its `define()` parameter, and also for a"
+      + " module that one of the page's modules imports or re-exports from), the validator or converter the page"
+      + " declares and binds (`usr.NonNegativeValidator`), or the widget element (or the panel holding the widgets)"
+      + " a dashboard became"
+      + " (several as code spans). `--verify` closes the row only when the built page reaches that symbol. Never add"
+      + " a function named after the Classic method to satisfy the check: a definition alone does not close the row,"
+      + " only a call or a `Ported as` line does.",
+    `  - ${ADJUSTMENT_RECORD_RULE}: \`Adjustment (A11): built — <where>\`,`
+      + " or `not-built — <why>`, `not-applicable — <reason>`, `wont-do — D<N>`, `postponed — D<N>` (a numbered item"
+      + " is `Adjustment (3)`). `--verify` checks every adjustment: one recorded not built, or recorded by no task, reads ❌ MISSING.",
+    "  - for every Classic detail you built as a grid under another name: `Grid for <ClassicDetail>: <GridName>`"
+      + " (`Grid for AccountOrdersDetailV2: OrdersGrid`), one line per detail. The row-action, row-link and sort"
+      + " checks find the list by that name, else by the Classic detail's name.",
+    "  - for every client module this task created (its schema did not exist before the task): `Module created:"
+      + " <ModuleSchemaName>`, one line per module. `--verify` holds a module to \"no export nobody uses\" only when it"
+      + " is a page's own module or a build task of this run created it.",
+    "  - for every C# source-code schema this task created: `Schema created: <SchemaName>`, one line per schema. Its"
+      + " schema name and every type it declares carry the project prefix, and it uses no `System.Web` or other"
+      + " .NET Framework-only API (`Terrasoft.Web.Http.Abstractions` is the HTTP context on every runtime). Before"
+      + " you add an entity event listener, look for the listeners already on that object and name each one you"
+      + " found: `Schema compared: <SchemaName>`. `--verify` lints each created schema and compares its listeners"
+      + " with theirs.",
+    "  - when this task saved nothing to the page's body (it only recorded outcomes, read the stand, or changed a"
+      + " client module): `Page saved: no`. The page then stands as its last save left it, and the browser check made"
+      + " after that save still counts; leave the line out whenever you saved the page.",
+    "  - for every change to the stand or its configuration beyond the page bodies this plan builds:"
+      + " `Stand change (row N): <kind>: <what> — D<N>`, N the row it served, `no decision` in place of `D<N>` when no"
+      + " answer covers it. `<kind>` is one of: `package` (an install or update, `<name> <old> → <new>`), `compile`"
+      + " (`<package> — <result>`), `restart`, `import` (`<schema> (<mode>)`, the import mode in parentheses), `schema`"
+      + " (any other schema you created or changed — a client module, a C# or SQL schema, a constants module —"
+      + " `<schema> (existing|new, <package>) — <what changed>`), `section` (a section-registration row — `SysModule`,"
+      + " `SysModuleEntity`, `SysModuleInWorkplace` — `<table> <code or id> (existing|new, <package>) — <old> → <new>`),"
+      + " `binding` (a data binding you created or extended, `<binding> (existing|new, <package>) — <rows>`), `add-on`"
+      + " (`RelatedPage <Entity> → <page>`, `entity rules <Entity>`). For `schema`, `section` and `binding` the"
+      + " parentheses follow the name and name the package; a line without `(new` is read as existing. The migration"
+      + " result lists every line. A write to a schema, section record or binding this run did not create — a module"
+      + " the customer's own pages import — needs the user's decision before you make it: without one, do not write it;"
+      + " the result reads ⛔ for an `existing` line that cites no decision.",
+    "  - for every record or setting a browser check of yours created or changed (a `click` that saved,"
+      + " `click.created`, an agreed add-mode check that took a number): `Stand data changed (row N): <what> <before> →"
+      + " <after> (<page>)`, N the row whose check did it, one line per value. The migration result lists every one.",
+  ];
+}
+// THE USER'S DIRECTIVES, in every task that builds or reviews a page they apply to. The file is the sub-agent's
+// prompt, so a directive reaches the builder only by being written here: an instruction left in decisions.md, or in
+// the orchestrator's memory, is one the builder never reads. Each directive's own rows (filed and judged) sit in
+// the page's last build task and its review; this block is what keeps every EARLIER builder of the page from
+// building something the user ruled out.
+function directivesBlock(task, directives) {
+  const pages = new Set([task.pageKey, ...(task.rows || []).map((r) => r.pageKey)].filter(Boolean));
+  const own = (directives || []).filter((d) => [...pages].some((k) => directiveCovers(d, k)));
+  if (!own.length) return [];
+  return [
+    "- **User directives — the user's own words. Build to them on every page they name:**",
+    ...own.map((d) => `  - \`${d.id}\` (${d.scope.map((k) => "`" + esc(k) + "`").join(", ")}): “${esc(d.quote)}” → expected: ${esc(d.expectation)}`),
+    "  - Cannot follow one here? Do not build something else in its place. Say so under `## Notes`, naming the"
+      + " directive: its own row stays `not-built — needs-decision` until a person decides.",
+  ];
+}
+// THE PAGES OF THIS TASK THAT WRITE DATA WHEN THEY OPEN. The task file is the builder's prompt, so the
+// rule that keeps its browser check from consuming data sits beside the rows it builds: edit mode on an existing
+// record, and an add-mode check only on the consent the user gave. A whole-run task covers every page.
+// `agreed` is the page key → `Add-mode check:` value map `addModeChecks` read off `worklog.md`: every sync re-renders
+// the file with it, so the consent reaches the builder in its own file rather than through the orchestrator's prompt.
+// `kept` is the same map of the `Client counter kept:` lines: a page whose counter the user chose to keep in the browser.
+export function dataWritingBlock(task, pages, agreed = new Map(), kept = new Map()) {
+  const keys = new Set([task.pageKey, ...(task.rows || []).map((r) => r.pageKey)].filter(Boolean));
+  const own = (pages || []).filter((p) => task.pageKey === "run" || keys.has(p.pageKey));
+  if (!own.length) return [];
+  const consent = own.filter((p) => agreed?.has(p.pageKey));
+  const counterRule = counterPages(own).map((p) => (kept?.has(p.pageKey)
+    ? `  - The user kept the Classic counter of \`${esc(p.pageKey)}\` (\`worklog.md\`: “${esc(kept.get(p.pageKey))}”): port it as`
+      + " Classic had it, and say under `## Notes` that a user without the right to change system settings gets no number."
+    : `  - **Build rule for \`${esc(p.pageKey)}\`:** ${COUNTER_RULE} No \`${COUNTER_KEPT_FIELD}\` line of \`worklog.md\` names`
+      + " this page, so the user has not chosen to keep the Classic behaviour."));
+  return [
+    "- **⚠ This task's page writes data when it opens — keep every browser check from consuming it:**",
+    ...dataWriteBullets(own, "  "),
+    "  - Open it only in EDIT mode on an existing record: `page-smoke` with `record-id`, the `Id` of one existing record"
+      + " of the page's entity that you read first (clio `odata-read` of the entity, top 1, `Id` only — never a record"
+      + " your own check created); a browser surface opens that record's own URL. Never omit `record-id`: `page-smoke`"
+      + " without it opens add mode. A page listed above as writing *every time it opens* is not opened at all.",
+    ...(consent.length
+      ? consent.map((p) => `  - The user agreed to an add-mode check of \`${esc(p.pageKey)}\` (\`worklog.md\`: “${esc(agreed.get(p.pageKey))}”):`
+        + " for that check the rule above is lifted. Read each value listed above before it, and after it write a"
+        + " `Stand data changed (row N):` line for each one under `## Notes`.")
+      : ["  - No add-mode check is agreed: no `Add-mode check:` line of `worklog.md` names this page, so the rule above holds"
+        + " for every check."]),
+    ...counterRule,
+  ];
+}
+// An id as a code span the judge can copy as written: Markdown escapes nothing inside one, so the id is not escaped
+// either; one holding a backtick gets the longer fence. A line break would end the list item, so it is a space.
+const idSpan = (id) => {
+  const s = String(id).replace(/\s+/g, " ");
+  return s.includes("`") ? `\`\` ${s} \`\`` : `\`${s}\``;
+};
+// The review's worklist: every record of its pages, by the id the judge files its verdict under.
+function judgedRecordsBlock(task) {
+  if (!task.judgedRecords?.length) return [];
+  return [
+    `- **Records you rule on — ${task.judgedRecords.length}, every one of them.** A verdict for each id below goes`
+      + " into `judge.json`; an id left `null` is a row the final report calls NOT judged, so the run cannot close.",
+    ...task.judgedRecords.map((id) => `  - ${idSpan(id)}`),
   ];
 }
 function outcomeBlock(repair = false) {
@@ -1111,6 +1457,12 @@ function outcomeBlock(repair = false) {
       + " your `## Notes` (`Decision needed (row N): …` — see below) and leave the row `not-built —"
       + " needs-decision`. The developer then runs `--decide D<N> --wont-do` / `--postponed --to"
       + " <destination>`, which fills the row's Outcome cell for you, or `--decide D<N> --build`, which re-opens the row for a builder.",
+    "- **A Classic feature is never yours to drop either.** No row, Outcome or note of yours says a Classic feature is"
+      + " `dropped`, `won't do` or `not ported` on your own say-so. A feature you do not build is its row's"
+      + " `not-built — needs-decision` with a `Decision needed` line; a feature you find with no row of its own is a"
+      + " `Decision needed (row N)` question against the row of the area it belongs to (its related list, its field),"
+      + " never a line that drops it. A note that drops one without naming the person's `D<N>` keeps the run from"
+      + " completing.",
   ];
   if (repair) {
     return [
@@ -1149,35 +1501,57 @@ function outcomeBlock(repair = false) {
   ];
 }
 
+// The opening paragraph of a task file: a judge round, a repair round, or a plan task.
+function taskBanner(task) {
+  if (task.kind === REPAIR_KIND && task.cause === UNJUDGED_CAUSE) return [
+    `> JUDGE — round ${task.repairRound} of at most ${REPAIR_ROUND_CAP}. Each row below has an evidence record a`,
+    "> builder filed and no verdict: `--verify` reads it as NOT judged. You are the independent judge, read-only:",
+    "> rule on every record listed under **Records you rule on** by the judge brief's rules, then record each row",
+    "> `built` once its verdict is filed, whichever way you ruled. Build nothing and write nothing on the stand.",
+  ];
+  if (task.kind === REPAIR_KIND) return [
+    // WHERE THE ROWS CAME FROM decides the first move: a row `--verify` could not find may be built and unrecorded,
+    // a row the previous agent wrote down as not built is one somebody already tried and stopped at.
+    `> REPAIR — round ${task.repairRound} of at most ${REPAIR_ROUND_CAP}. ${String(task.cause).startsWith("not-built:")
+      ? "These rows were recorded as NOT BUILT by the agent that built the page — read what it wrote in the"
+        + "\n> table below before you start."
+      : "These rows were left OPEN by a `--verify`\n> run against the page as it is NOW."}`
+      + " They are not new plan work, and the plan has not changed. Fix exactly",
+    "> these rows on the page this task names. If a row is open because the plan is WRONG rather than the build,",
+    "> that is a proposal to the user under `## Notes` — never a plan edit and never a row you close by asserting",
+    "> it. There is no spec slice here on purpose: the deliverable is the failing row, not the page's whole design.",
+  ];
+  return [
+    "> One task of an APPROVED migration plan, and while it runs you OWN this page's code. Build the rows listed",
+    "> here. Any code already on the page is yours to refactor — reuse or merge a helper defined twice, split a",
+    "> handler that grew too long, move shared code to one place — so the page's `Page code` row passes. A plan",
+    "> deliverable outside your rows (layout, fields, components) is not yours to change, and one that looks wrong",
+    "> is a proposal to the user, never a silent change (record it under `## Notes` and build the plan as written).",
+  ];
+}
 export function renderTaskFile(task, set = {}) {
   const naNote = task.naRows ? `, ${task.naRows} plan-boundary` : "";
+  const conventions = conventionsTaskLines(set.projectConventions, cell);
   const body = [
     ...renderFrontMatter(task, set),
     "",
-    `# ${task.step ?? task.order}. ${task.pageKey} · ${task.group}`,
+    `# ${stepOf(task)}. ${task.pageKey} · ${task.group}`,
     "",
-    ...(task.kind === REPAIR_KIND ? [
-      // WHERE THE ROWS CAME FROM decides the first move: a row `--verify` could not find may be built and unrecorded,
-      // a row the previous agent wrote down as not built is one somebody already tried and stopped at.
-      `> REPAIR — round ${task.repairRound} of at most ${REPAIR_ROUND_CAP}. ${String(task.cause).startsWith("not-built:")
-        ? "These rows were recorded as NOT BUILT by the agent that built the page — read what it wrote in the"
-          + "\n> table below before you start."
-        : "These rows were left OPEN by a `--verify`\n> run against the page as it is NOW."}`
-        + " They are not new plan work, and the plan has not changed. Fix exactly",
-      "> these rows on the page this task names. If a row is open because the plan is WRONG rather than the build,",
-      "> that is a proposal to the user under `## Notes` — never a plan edit and never a row you close by asserting",
-      "> it. There is no spec slice here on purpose: the deliverable is the failing row, not the page's whole design.",
-    ] : [
-      "> One task of an APPROVED migration plan. Build ONLY what is listed here — a deliverable that looks wrong is a",
-      "> proposal to the user, never a silent change (record it under `## Notes` and build the plan as written).",
-    ]),
+    ...taskBanner(task),
     "",
     `- **Page key:** \`${task.pageKey}\``,
-    `- **Build order:** ${task.step ?? task.order} — leaf-first; a child page's form exists before the parent list that opens it`,
+    `- **Build order:** ${stepOf(task)} — leaf-first; a child page's form exists before the parent list that opens it`,
     `- **Rows:** ${task.rows.length} (${task.gatedRows} machine-checked by \`--verify\`${naNote})`,
     ...outcomeBlock(task.kind === REPAIR_KIND),
     ...markersBlock(),
     ...oneAgentBlock(task),
+    ...directivesBlock(task, set.directives),
+    ...dataWritingBlock(task, set.dataWritingPages, set.addModeChecks, set.keptCounters),
+    // Before the deliverables, so a builder reads the namespace and the modules before the first row it builds.
+    ...(conventions.length ? ["", ...conventions.slice(0, -1)] : []),
+    ...judgedRecordsBlock(task),
+    // The card stays last before the deliverables: `refreshTaskCard` re-renders from its heading to them.
+    ...taskCardBlock(task, set),
     "",
     ENGINE_BODY_HEADING,
     "",
@@ -1275,6 +1649,15 @@ function headerColumns(lines, headed = true) {
     : { label: -1, outcome: -1, at: -1, recorded: -1, evidence: -1 };
 }
 
+// The cells from the Outcome column on, with the EMPTY cells a writer typed before its mark dropped. A row
+// written as `| … | evidence || not-built — blocked |` has one cell more than its header, so the Outcome column
+// itself is blank and the mark sits in the cell after it: read at the header's position it was no outcome at
+// all, and the task stayed in progress with nothing said. A mark is never blank, so a blank cell in front of
+// one is the stray column and not part of it.
+function outcomeCells(cells) {
+  const first = cells.findIndex((c) => c.trim() !== "");
+  return first < 0 ? cells : cells.slice(first);
+}
 // The rendered table read back in ORDER, so the read-only path (`--verify`) sees the same rows and numbers the
 // sub-agent saw and can name the unbuilt deliverable.
 function tableRows(bodyLines) {
@@ -1306,7 +1689,7 @@ function tableRows(bodyLines) {
     // there while the row still parses as a validly-reasoned mark. Everything from that column up to the trailing
     // empty cell IS the outcome, so rejoining puts a typed pipe back; `uncell` undoes the escaping the engine
     // writes on its own re-render.
-    const outcome = cells.slice(col.outcome, -1).join("|");
+    const outcome = outcomeCells(cells.slice(col.outcome, -1)).join("|");
     const row = { label: uncell(cells[col.label].trim()), mark: parseOutcome(uncell(outcome.trim())) };
     // Both input cells sit before the Outcome column, so a typed pipe in the outcome cannot shift them.
     if (col.recorded > 0 && col.evidence > 0) {
@@ -1429,7 +1812,7 @@ function indexRows(tasks) {
     const writes = t.writesTo ? `\`${t.writesTo}\`` : "— read-only";
     const gate = t.stopGate ? " ⏸ stop-gate" : "";
     const disp = DISPATCH_MARK.get(t.dispatched) || "—";
-    L.push(`| ${t.step ?? t.order} | ${cell(t.group)}${gate} | \`${t.pageKey}\` | ${writes} | ${mark} | ${disp} | ${rows} | [${t.file}](${t.file}) |`);
+    L.push(`| ${stepOf(t)} | ${cell(t.group)}${gate} | \`${t.pageKey}\` | ${writes} | ${mark} | ${disp} | ${rows} | [${t.file}](${t.file}) |`);
   }
   return L;
 }
@@ -1688,8 +2071,8 @@ export function countStatuses(tasks) {
 // Rows recorded as `not-applicable` where the plan carries no `na` of its own — the engine pre-fills plan
 // boundaries and never writes `not-applicable` anywhere else, so a row in this shape is a hand edit or a
 // leftover from before the rename. Named even though the task computes `done`.
-// MERGE PATH ONLY — the discriminator is the plan's `r.na`, which only a plan-derived row carries. `readTaskDir`
-// builds its rows from the task FILE, so every row there reads `na`-less and every `not-applicable` would look asserted.
+// MERGE PATH ONLY — the discriminator is the plan's `r.na`. `readTaskDir` restores it from a plan task's `boundary:`
+// line, but a file an older engine wrote has none, and there every `not-applicable` would look asserted.
 // Call this on a merged set (`syncTaskDir` / `mergeTaskSet`), never on `readTaskDir` output.
 export function assertedBoundaryRows(tasks) {
   const out = [];
@@ -1723,7 +2106,9 @@ function owedRows(t) {
   const out = [];
   rows.forEach((r, i) => {
     if (r.outcomeKind === O_NOT_BUILT) out.push({ row: r, n: i + 1, cause: r.outcomeCause });
-    else if (!r.outcome) out.push({ row: r, n: i + 1, cause: null });
+    // A plan boundary owes nothing: the engine writes its cell when it renders the file, so a task closed in memory
+    // before that (the cut closing every other row under a planning decision) holds it still blank.
+    else if (!r.outcome && !r.na) out.push({ row: r, n: i + 1, cause: null });
   });
   return out;
 }
@@ -1770,7 +2155,7 @@ export const notBuiltOpenItems = (tasks) =>
 // a `--decide` entry. No repair round is written for them.
 // A `blocked` task is read too: the question that raised the halt is still the thing it waits on.
 // A task whose open questions a person is asked about: closed or halted, never one a builder may still be writing.
-export const awaitsAnswer = (t) => !t.unread && (SETTLED.has(t.status) || t.status === S_BLOCKED);
+export const awaitsAnswer = (t) => !t.unread && (SETTLED.has(t.status) || t.status === S_BLOCKED || reopenedByAnswer(t));
 
 // The ONE predicate of an open question: a row recorded `not-built — needs-decision`, not built by a repair round,
 // with no closing `--decide` entry. Callers add their own task-status gate.
@@ -1984,7 +2369,7 @@ function settledCovers(t, credits) {
   return out;
 }
 
-function roundCoverage(t) {
+function roundCoverage(t, spentOn) {
   if (t.kind !== REPAIR_KIND || t.status === S_BLOCKED) return null;
   const credits = t.dispatched === "yes";
   if (CLOSED.has(t.status) && !credits) return null;
@@ -1995,12 +2380,16 @@ function roundCoverage(t) {
   // Said as its OWN state rather than by staying silent: silence leaves an earlier round's `open` standing, and
   // `open` reads as scheduled work and clears the gate over a deliverable nobody built. Same end state as a
   // `blocked` round, which is excluded for the same reason; parking is otherwise only a line on stdout.
-  const unsettledState = round >= REPAIR_ROUND_CAP && ROUND_ATTEMPTED.has(t.status) ? "parked" : "open";
+  // Counted per row, as `nextRound` spends the cap: the round NUMBER also counts rounds over other rows of the kind.
+  const attempted = ROUND_ATTEMPTED.has(t.status);
   // `covers` is the authoritative list: a row deleted from the body is not a row that was built.
   const states = new Map();
   for (const c of t.covers || []) {
     const k = `${t.pageKey} ${c}`;
-    states.set(k, closed.has(k) ? "closed" : unsettledState);
+    let state = "open";
+    if (closed.has(k)) state = "closed";
+    else if (attempted && spentOn(t, c) >= REPAIR_ROUND_CAP) state = "parked";
+    states.set(k, state);
   }
   return { round, states };
 }
@@ -2015,8 +2404,18 @@ function repairCoverage(tasks) {
     const prev = latest.get(key);
     if (!prev || round > prev.round || (round === prev.round && state === "open")) latest.set(key, { round, state });
   };
+  // What each round spent, by `capAttempt` — the rule `nextRound` spends the cap by, so a row reads `parked`
+  // exactly when no further round would be written for it.
+  const attempts = new Map();
   for (const t of tasks || []) {
-    const round = roundCoverage(t);
+    if (t.kind !== REPAIR_KIND) continue;
+    const spent = capAttempt(t.status, decidedRound(t), t.covers);
+    const k = capKey(t.pageKey, t.cause);
+    if (spent !== undefined) attempts.set(k, [...(attempts.get(k) || []), spent]);
+  }
+  const spentOn = (t, c) => attemptsOn(attempts.get(capKey(t.pageKey, t.cause)), c);
+  for (const t of tasks || []) {
+    const round = roundCoverage(t, spentOn);
     if (!round) continue;
     for (const [key, state] of round.states) say(key, round.round, state);
   }
@@ -2216,7 +2615,7 @@ function chainMerged(ordered) {
       if (prev) deps.push(prev);
       lastWriter.set(t.writesTo, t.id);
     }
-    deps.push(...reviewDeps(t, writersSoFar));
+    deps.push(...reviewDeps(t, writersSoFar), ...registrationDeps(t, writersSoFar));
     if (t.writesTo) writersSoFar.push(t);
     if (t.artifact === ARTIFACT_REFS) refs.push(t.id);
     if (t.artifact === ARTIFACT_SCAFFOLD) scaffolds.push(t.id);
@@ -2325,7 +2724,8 @@ const withMark = (r, m) => ({ ...r, outcome: m.text, outcomeKind: m.outcome, out
 // is a cleared Outcome that stays blank), and the mark comes from a previous owner, an engine file whose table
 // lists that exact label with a mark. The label names its page's evidence id, so it is unique to its page.
 // Several previous owners are ranked by `previousOwnerRank`.
-const sameLabel = (a, b) => String(a || "").trim().replace(/\s+/g, " ") === String(b || "").trim().replace(/\s+/g, " ");
+const labelKey = (label) => String(label || "").trim().replace(/\s+/g, " ");
+const sameLabel = (a, b) => labelKey(a) === labelKey(b);
 const listsRow = (e, label) => (e?.table || []).some((r) => sameLabel(r.label, label));
 const markFor = (e, label) => (e.table || []).find((r) => sameLabel(r.label, label) && r.mark)?.mark || null;
 // A file whose task is still in the plan before a retired one: a live file is rewritten on every sync and a
@@ -2357,6 +2757,47 @@ function carryWithMovedFiledMarks(task, prev, sources, live) {
   return { ...task, rows: rows.map((r, i) => (moved.has(keys[i]) ? withMark(r, moved.get(keys[i])) : r)) };
 }
 
+// A SETTLED TASK'S RECORD STANDS WHILE THE ROWS IT WAS RECORDED ON STAND. Its file lists those rows, and the
+// current rows say what each label now asks for: the recorded table rebuilt from them hashes to the recorded digest
+// exactly when none of those deliverables changed. Rows added since arrive blank and keep the task `partial` until
+// they are built or decided; a row a file lists twice and the plan once is the same deliverable. Neither is a
+// change to the record, so neither drifts the task. A label that is gone or now asks for something else fails the
+// comparison, and the warning stands.
+function recordedRowsStand(rows, prev) {
+  const now = inputsByLabel(rows);
+  const recorded = now && recordedInputs(prev.table, now);
+  return !!recorded?.length && shortHash(recorded.join(" ")) === prev.meta.rowsDigest;
+}
+// The current rows' digest inputs under each label, in order, or null for a task this engine did not cut. The
+// `Page code` row is not digested, so its label maps to nothing and is skipped where the file lists it.
+function inputsByLabel(rows) {
+  const now = new Map();
+  for (const r of rows || []) {
+    if (r.vk !== "pagecode" && r.digestInput === undefined) return null;
+    const k = labelKey(r.label);
+    if (!now.has(k)) now.set(k, []);
+    if (r.vk !== "pagecode") now.get(k).push(r.digestInput);
+  }
+  return now;
+}
+// The recorded table read back as digest inputs: the n-th listing of a label is its n-th row now, and one listing
+// more than the plan has rows of that label is a duplicate only while all of them are one row. Null when a
+// recorded row is absent from the current plan or cannot be told apart.
+function recordedInputs(table, now) {
+  const seen = new Map();
+  const recorded = [];
+  for (const r of table || []) {
+    const k = labelKey(r.label);
+    const inputs = now.get(k);
+    if (!inputs) return null;
+    if (!inputs.length) continue;
+    const n = seen.get(k) || 0;
+    seen.set(k, n + 1);
+    if (n >= inputs.length && inputs.some((x) => x !== inputs[0])) return null;
+    recorded.push(inputs[Math.min(n, inputs.length - 1)]);
+  }
+  return recorded;
+}
 function carryOver(task, prev) {
   if (!prev) return task;
   const outcomes = prev.outcomes instanceof Map ? prev.outcomes : new Map();
@@ -2374,7 +2815,7 @@ function carryOver(task, prev) {
   // for are not the deliverables now in the file. The digest the status was recorded against is therefore KEPT in
   // the file for as long as that status stands, and only a status back at `todo` (the task re-opened) adopts the
   // current rows. Refreshing it eagerly would clear the warning on the very re-slice that should raise it.
-  const held = status !== S_TODO && prev.meta.rowsDigest ? prev.meta.rowsDigest : task.rowsDigest;
+  const held = status !== S_TODO && prev.meta.rowsDigest && !recordedRowsStand(task.rows, prev) ? prev.meta.rowsDigest : task.rowsDigest;
   return {
     ...task,
     status,
@@ -2403,6 +2844,18 @@ const rowsFromTable = (table) => (table || []).map((r) => ({
   outcome: r.mark?.text || "", outcomeKind: r.mark?.outcome || null, outcomeCause: r.mark?.cause || null,
   outcomeReason: r.mark?.reason || "", naNoReason: !!r.mark?.naNoReason,
 }));
+
+// `boundary:` — the plan-boundary rows of an engine task, `3 24`. The front matter is the engine's, like `decisions:`.
+const BOUNDARY_KEY = "boundary";
+const planBoundaryRowNumbers = (rows) => (rows || []).flatMap((r, i) => (r.na ? [i + 1] : [])).join(" ");
+// The rows of a task file with the plan's boundary marks put back from its `boundary:` line, so a row the plan
+// closed reads as the plan's on the raw path too. A file an older engine wrote has no such line and reads as before.
+function withPlanBoundaries(rows, meta) {
+  for (const n of String(meta?.[BOUNDARY_KEY] || "").split(/\s+/).map(Number)) {
+    if (Number.isInteger(n) && rows[n - 1]) rows[n - 1].na = rows[n - 1].outcomeReason || "plan boundary";
+  }
+  return rows;
+}
 
 // An orchestrator task is read, not authored: the engine keeps its file and its status and only places it in the
 // order. `order` may be absent or unparseable, so it sorts after every engine task rather than at the front.
@@ -2483,6 +2936,7 @@ export function buildTaskSetFromSplit(result, split, opts = {}) {
   }
 
   const subjectOf = splitSubjects(resolved.items);
+  const recordsByPage = evidenceIdsByPage(groups);
   const tasks = resolved.items.map((it, i) => {
     const srcRows = it.rows.map((r) => ({
       label: r.label, groupTitle: r.group, vk: r.vk, na: r.na, ...statusFields(r),
@@ -2509,12 +2963,16 @@ export function buildTaskSetFromSplit(result, split, opts = {}) {
       reviewsArtifacts: [...new Set(srcRows.filter((r) => r.groupTitle === REVIEW_GROUP && !isFiledGateRow(r))
         .map((r) => `page:${identity.get(r.rowPageKey) || r.rowPageKey}`))],
       wiresArtifacts: wiredArtifacts(srcRows, identity),
+      // A split item judges the pages whose review rows it carries, so it rules on every record of those pages.
+      ...judgedRecordsOf(recordsByPage, srcRows.filter((r) => r.groupTitle === REVIEW_GROUP && !isFiledGateRow(r))
+        .map((r) => r.rowPageKey)),
       order: i + 2,                       // the reference cache keeps position 1
       phase: DEFAULT_PHASE,
       origin: TASK_ORIGIN_ENGINE,
       status: S_TODO,
       rows: srcRows.map((r) => ({ label: r.label, group: r.groupTitle, vk: r.vk ? String(r.vk.type) : null, na: r.na || null,
-        ...(r.subject ? { subject: r.subject } : {}), ...statusFields(r) })),
+        ...(r.subject ? { subject: r.subject } : {}), ...(r.behaviour ? { behaviour: r.behaviour } : {}), ...(r.confirm ? { confirm: true } : {}), ...statusFields(r),
+        ...digestFields(r) })),
       weight: srcRows.reduce((a, r) => a + r.weight, 0),
       gatedRows: srcRows.filter((r) => r.vk).length,
       naRows: srcRows.filter((r) => r.na).length,
@@ -2532,8 +2990,10 @@ export function buildTaskSetFromSplit(result, split, opts = {}) {
     groups: [{ pageKey: "run", baseTitle: REFS_GROUP, title: REFS_GROUP, rows: refsRows(result) }],
   }, B).map((c, i) => taskOf(c, i + 1));
   return {
-    entity: result.entity || null,
-    planVersion: result.planVersion || null,
+    entity: taskSetTitleOf(result),
+    ...runHeader(result),
+    cardDecisions: opts.decisions ?? null,
+    cardDecisionTexts: opts.decisionTexts ?? null,
     budget: B,
     split: { source: "file", items: resolved.items.length },
     problems,
@@ -2585,7 +3045,12 @@ const CAUSE_KINDS = [
   [/template\s*→/i, "template"],
   [/^Card action/i, "card-actions"],
 ];
+// AN EVIDENCE RECORD NOBODY JUDGED is not build work: the record is filed and only the verdict is missing, and a
+// builder may not rule on its own record. `--verify` names such a record on its open row (`unjudgedRecord`), the
+// row gets a cause of its own, and its round is a read-only review handed to a judge.
+export const UNJUDGED_CAUSE = "unverified:unjudged";
 function causeOf(row) {
+  if (row.unjudgedRecord) return UNJUDGED_CAUSE;
   const label = String(row.deliverable || "");
   const kind = CAUSE_KINDS.find(([re]) => re.test(label))?.[1] || "other";
   const outcome = row.outcome === "unverified" || row.outcome === O_NOT_BUILT ? row.outcome : "missing";
@@ -2606,6 +3071,7 @@ const CAUSE_TEXT = {
   "unverified:template": "the template row could not be confirmed from what was filed",
   "unverified:card-actions": "the card-action rows could not be confirmed from what was filed",
   "unverified:other": "machine rows could not be confirmed from what was filed",
+  [UNJUDGED_CAUSE]: "evidence records nobody judged",
   "not-built:fields": "fields the build agent recorded as not built",
   "not-built:handlers": "handlers the build agent recorded as not built",
   "not-built:rules": "business rules the build agent recorded as not built",
@@ -2645,6 +3111,10 @@ function closedByDecision(meta, rows, outcomes) {
   }
   return true;
 }
+// `closedByDecision` over a merged task rather than its file: every row accounted for by a person's answer.
+const decidedRound = (t) => closedByDecision({ decisions: t.decisions instanceof Map ? renderDecisionsMap(t.decisions) : t.decisions },
+  t.rows || [], new Map(rowKeys((t.rows || []).map((r) => r.label)).map((k, i) => [k, t.rows[i].outcomeKind
+    ? { outcome: t.rows[i].outcomeKind } : null]).filter(([, m]) => m)));
 function repairRounds(existing) {
   const rounds = new Map(), openRounds = new Map();
   for (const e of existing) {
@@ -2668,9 +3138,10 @@ function repairRounds(existing) {
     const decisionClosed = closedByDecision(e.meta, rows, e.outcomes);
     const capk = capKey(e.meta.pageKey, e.meta.cause);
     const prevCap = rounds.get(capk);
+    const spent = capAttempt(status, decisionClosed, String(e.meta.covers || "").split(/\s+/));
     rounds.set(capk, {
       round: Math.max(prevCap?.round || 0, n),
-      attempts: (prevCap?.attempts || 0) + (decisionClosed ? 0 : 1),
+      attempts: [...(prevCap?.attempts || []), ...(spent === undefined ? [] : [spent])],
       status: !prevCap || n >= prevCap.round ? status : prevCap.status,
     });
     const ownKey = `${e.meta.pageKey} ${e.meta.cause || ""}`;
@@ -2697,14 +3168,40 @@ const ROUND_ATTEMPTED = new Set([S_DONE, S_NOT_APPLICABLE, S_WONT_DO, S_PARTIAL]
 // still somebody's work, and a cause that has had its rounds is a decision for a person.
 // `cap` is what this page has spent on this KIND of row; `own` is this CAUSE's own last round. Only `own` can
 // hold a cause pending — its rows are the work of a round that is still somebody's.
-function nextRound(cap, own) {
+// THE CAP IS SPENT PER ROW. A round counts against the rows in its `covers`, not against every row of its kind on
+// the page, so rows no round has attempted are never parked by rounds over other rows. `parked` holds the rows
+// `REPAIR_ROUND_CAP` attempted rounds already covered, and the rest get the round. A round file with no `covers`
+// counts against every row of its kind (`capAttempt`).
+function nextRound(cap, own, rows) {
   if (own && !ROUND_ATTEMPTED.has(own.status)) return { hold: "pending", round: own.round, status: own.status };
   // The NUMBER always continues from the highest one used, so a new file can never collide with one on disk.
   // The CAP counts attempts only, so a round a person closed by decision does not spend one of the three.
   const round = (cap?.round || 0) + 1;
-  return (cap?.attempts || 0) >= REPAIR_ROUND_CAP ? { hold: "parked", round } : { hold: null, round };
+  const spent = (row) => attemptsOn(cap?.attempts, coverKey(row.deliverable));
+  const parked = rows.filter((r) => spent(r) >= REPAIR_ROUND_CAP);
+  return { round, parked, live: rows.filter((r) => !parked.includes(r)) };
 }
+// WHAT ONE REPAIR ROUND SPENT OF THE CAP, the one rule both the scheduler (`repairRounds`) and the coverage
+// (`repairCoverage`) read: nothing (`undefined`) for a round not run yet or one a person closed by decision; else
+// the rows its `covers` names, or every row of its kind (`null`) for a round file that records no `covers`.
+function capAttempt(status, decided, covers) {
+  if (!ROUND_ATTEMPTED.has(status) || decided) return undefined;
+  const rows = (covers || []).filter(Boolean);
+  return rows.length ? new Set(rows) : null;
+}
+const attemptsOn = (attempts, cover) => (attempts || []).filter((covers) => !covers || covers.has(cover)).length;
 
+// A row the VERIFIER owns is not a build defect: nobody filed the record. It still needs a task, and the cause
+// already says which of the two it is, so both go through the same grouping.
+function openRowsByCause(openRows) {
+  const byCause = new Map();
+  for (const row of openRows || []) {
+    const cause = causeOf(row);
+    if (!byCause.has(cause)) byCause.set(cause, []);
+    byCause.get(cause).push(row);
+  }
+  return byCause;
+}
 export function buildRepairTasks(result, verifyPages = {}, opts = {}, existing = []) {
   const B = budgetOf(opts);
   const identity = pageIdentities(result);
@@ -2713,58 +3210,53 @@ export function buildRepairTasks(result, verifyPages = {}, opts = {}, existing =
   const parked = [];
   const pending = [];
   for (const [pageKey, page] of Object.entries(verifyPages)) {
-    // A row the VERIFIER owns is not a build defect: nobody filed the record. It still needs a task, and the
-    // cause already says which of the two it is, so both go through the same grouping.
-    const byCause = new Map();
-    for (const row of page.openRows || []) {
-      const cause = causeOf(row);
-      if (!byCause.has(cause)) byCause.set(cause, []);
-      byCause.get(cause).push(row);
-    }
-    for (const [cause, rows] of byCause) {
-      const next = nextRound(rounds.get(capKey(pageKey, cause)), openRounds.get(`${pageKey} ${cause}`));
+    for (const [cause, rows] of openRowsByCause(page.openRows)) {
+      const next = nextRound(rounds.get(capKey(pageKey, cause)), openRounds.get(`${pageKey} ${cause}`), rows);
       if (next.hold === "pending") {
         pending.push({ pageKey, cause, rows: rows.length, round: next.round, status: next.status });
         continue;
       }
-      if (next.hold === "parked") {
-        parked.push({ pageKey, cause, rows: rows.length, rounds: REPAIR_ROUND_CAP });
-        continue;
-      }
-      const round = next.round;
-      const identityKey = identity.get(pageKey) || pageKey;
-      const artifact = `page:${identityKey}`;
-      const srcRows = rows.map((r) => ({
-        label: r.deliverable, groupTitle: `Repair — ${causeText(cause)}`,
-        vk: r.outcome === "missing" ? { type: "repair" } : null, na: null,
-        weight: B.row, status: r.status, evidence: r.evidence,
-      }));
-      chunkRows(srcRows, B).forEach((chunkSrc, i) => {
-        const id = shortHash(`${identityKey} repair ${cause} round${round} ${i}`);
-      const suffix = i ? `#${i + 1}` : "";
-        const t = {
-          id, pageKey, artifact, writesTo: writesToOf(artifact),
-          anchor: `repair-${cause}-round${round}${suffix}`,
-          kind: REPAIR_KIND, cause, repairRound: round,
-          group: `Repair round ${round} — ${causeText(cause)}`,
-          title: `Repair round ${round} — ${causeText(cause)}`,
-          groups: [...new Set(chunkSrc.map((r) => r.groupTitle))],
-          order: Number.MAX_SAFE_INTEGER - 1, phase: DEFAULT_PHASE,
-          origin: TASK_ORIGIN_ENGINE, status: S_TODO,
-          rows: chunkSrc.map((r) => ({ label: r.label, group: r.groupTitle, vk: r.vk ? "repair" : null, na: null,
-            status: r.status, evidence: r.evidence })),
-          weight: chunkSrc.reduce((a, r) => a + r.weight, 0),
-          gatedRows: chunkSrc.filter((r) => r.vk).length, naRows: 0,
-          rowsDigest: rowsDigest(chunkSrc), dependsOn: [], notes: "",
-          covers: chunkSrc.map((r) => coverKey(r.label)),
-        };
-        const nameSlug = slugify(`${pageKey}-${cause}`);
-        t.file = `task-repair-round${round}-${nameSlug}-${id}.md`;
-        tasks.push(t);
-      });
+      if (next.parked.length) parked.push({ pageKey, cause, rows: next.parked.length, rounds: REPAIR_ROUND_CAP });
+      if (!next.live.length) continue;
+      tasks.push(...repairRoundTasks({ pageKey, identityKey: identity.get(pageKey) || pageKey, cause, rows: next.live, round: next.round, B }));
     }
   }
   return { tasks, parked, pending };
+}
+// One repair round over the open rows of one (page, cause), cut into chunks by the budget. A round over records
+// nobody judged is a read-only review handed to a judge; every other round writes the page.
+function repairRoundTasks({ pageKey, identityKey, cause, rows, round, B }) {
+  const judging = cause === UNJUDGED_CAUSE;
+  const artifact = judging ? `review:${identityKey}` : `page:${identityKey}`;
+  const srcRows = rows.map((r) => ({
+    label: r.deliverable, groupTitle: `Repair — ${causeText(cause)}`,
+    vk: r.outcome === "missing" ? { type: "repair" } : null, na: null,
+    weight: B.row, status: r.status, evidence: r.evidence, unjudgedRecord: r.unjudgedRecord,
+  }));
+  return chunkRows(srcRows, B).map((chunkSrc, i) => {
+    const id = shortHash(`${identityKey} repair ${cause} round${round} ${i}`);
+    const suffix = i ? `#${i + 1}` : "";
+    const t = {
+      id, pageKey, artifact, writesTo: writesToOf(artifact),
+      anchor: `repair-${cause}-round${round}${suffix}`,
+      kind: REPAIR_KIND, cause, repairRound: round,
+      group: `Repair round ${round} — ${causeText(cause)}`,
+      title: `Repair round ${round} — ${causeText(cause)}`,
+      groups: [...new Set(chunkSrc.map((r) => r.groupTitle))],
+      order: REPAIR_ORDER, phase: DEFAULT_PHASE,
+      origin: TASK_ORIGIN_ENGINE, status: S_TODO,
+      rows: chunkSrc.map((r) => ({ label: r.label, group: r.groupTitle, vk: r.vk ? "repair" : null, na: null,
+        status: r.status, evidence: r.evidence })),
+      weight: chunkSrc.reduce((a, r) => a + r.weight, 0),
+      gatedRows: chunkSrc.filter((r) => r.vk).length, naRows: 0,
+      rowsDigest: rowsDigest(chunkSrc), dependsOn: [], notes: "",
+      covers: chunkSrc.map((r) => coverKey(r.label)),
+      ...(judging ? { judgedRecords: chunkSrc.map((r) => r.unjudgedRecord) } : {}),
+    };
+    const nameSlug = slugify(`${pageKey}-${cause}`);
+    t.file = `task-repair-round${round}-${nameSlug}-${id}.md`;
+    return t;
+  });
 }
 
 // ---8<--- I/O ---8<---
@@ -2791,29 +3283,62 @@ function pageMovedSinceFor(tasks, samples) {
       && ROUND_ATTEMPTED.has(t.status) && (closedAt.get(t.id) ?? -1) > since);
   };
 }
-// The open rows of each page with the decision-settled rows (`boundaries`) and the rows unchanged since the round
-// that closed them (`disputed` / `stalled`) taken out; what is left is `gated`, the rows a round may be opened for.
+// A ROW ONLY A PERSON CAN CONFIRM IS NOT REPAIR WORK. The build agent built it and marked it `Verifier gap (row N)`
+// beside a `Check on stand (row N)` line: `--verify` cannot read it off the page, so a sub-agent sent to it can only
+// file the same record again. Keyed by (page, plan item), the backtick the task table renders (ˋ) read as the plain one.
+const gapKey = (pageKey, label) => `${pageKey} ${coverKey(String(label || "").replaceAll("ˋ", "`"))}`;
+function markedVerifierGaps(tasks) {
+  const out = new Map();
+  for (const t of tasks || []) {
+    if (t.unread) continue;
+    for (const { row, check } of verifierGapLines(t)) {
+      const key = row && check !== undefined ? gapKey(rowPageOf(t, row), row.label) : null;
+      if (key && !out.has(key)) out.set(key, { task: t, check });
+    }
+  }
+  return out;
+}
+// A `Verifier gap` line holds only on a ⚠ row the engine checks: an unconfirmed machine row (a verify row's `kind`, when
+// it carries one), never a ❌ MISSING one and never a record only a judge closes. The repair rounds and the result
+// report both ask this.
+export const verifierGapHolds = (v) => v?.outcome === "unverified" && (v.kind ?? "machine") === "machine"
+  && v.owner !== "verifier" && !v.unjudgedRecord;
+// Why one open row is held back, `{ list, entry }`, or null when a round may be opened for it. `seen` is the row
+// `--verify` reported, if any.
+function heldRow(h, pageKey, row, seen) {
+  const key = `${pageKey} ${coverKey(row.deliverable)}`;
+  const hit = h.settled.get(key);
+  if (hit) return { list: "boundaries", entry: { pageKey, row, task: hit.task, reason: hit.row.outcomeReason } };
+  const gap = verifierGapHolds(seen) ? h.marked.get(gapKey(pageKey, row.deliverable)) : null;
+  if (gap) return { list: "personChecks", entry: { pageKey, row, task: gap.task, check: gap.check } };
+  const same = unchangedSinceLastRound(h.last, key, row, seen, h.files, h.pageMovedSince);
+  if (!same) return null;
+  return { list: same.hold === "disputed" ? "disputed" : "stalled", entry: { pageKey, row, task: same.task } };
+}
+// The open rows of each page with the decision-settled rows (`boundaries`), the rows unchanged since the round that
+// closed them (`disputed` / `stalled`) and the ⚠ rows a person checks (`personChecks`) taken out; what is left is
+// `gated`, the rows a round may be opened for.
 function holdBackRows(tasks, existing, residual, verifyPages, samples) {
   const settled = settledBoundaries(tasks);
+  const marked = markedVerifierGaps(tasks);
   const last = lastRoundRows(tasks, existing);
   const files = new Set(existing.map((e) => e.file));
   const pageMovedSince = pageMovedSinceFor(tasks, samples);
-  const boundaries = [], disputed = [], stalled = [];
+  const boundaries = [], disputed = [], stalled = [], personChecks = [];
+  const lists = { boundaries, disputed, stalled, personChecks };
+  const holds = { settled, marked, last, files, pageMovedSince };
   const gated = {};
   for (const [pageKey, page] of Object.entries(mergePages({ residual, verified: verifyPages }))) {
     const keep = [];
     const verifiedRows = new Map((verifyPages[pageKey]?.openRows || []).map((r) => [coverKey(r.deliverable), r]));
     for (const row of page.openRows || []) {
-      const key = `${pageKey} ${coverKey(row.deliverable)}`;
-      const hit = settled.get(key);
-      if (hit) { boundaries.push({ pageKey, row, task: hit.task, reason: hit.row.outcomeReason }); continue; }
-      const same = unchangedSinceLastRound(last, key, row, verifiedRows.get(coverKey(row.deliverable)), files, pageMovedSince);
-      if (same) { (same.hold === "disputed" ? disputed : stalled).push({ pageKey, row, task: same.task }); continue; }
-      keep.push(row);
+      const held = heldRow(holds, pageKey, row, verifiedRows.get(coverKey(row.deliverable)));
+      if (held) lists[held.list].push(held.entry);
+      else keep.push(row);
     }
     gated[pageKey] = { ...page, openRows: keep };
   }
-  return { gated, boundaries, disputed, stalled };
+  return { gated, boundaries, disputed, stalled, personChecks };
 }
 // Writes the folder and returns what it wrote. Engine tasks are rewritten (the rows are the plan's), orchestrator
 // tasks are left exactly as they are, a file the engine could not read in full is never touched, and nothing is
@@ -2827,18 +3352,19 @@ export function syncRepairDir(dir, result, verifyPages, opts = {}) {
   // stale, and the index would be rewritten with all of them back at `todo` — an index describing a folder that
   // does not exist. `taskSetFor` falls back to `buildTaskSet` on its own when there is no split.
   const fresh = taskSetFor(dir, result, opts);
+  const mergedForResidual = readMergedTaskDir(dir, result, opts, null, fresh);
   // A refused split writes NOTHING, for the reason `syncTaskDir` refuses: half a folder schedules half a plan.
-  if (fresh.refused) return { ...fresh, written: [], parked: [], pending: [], disputed: [], stalled: [], set: { ...fresh, tasks: [] } };
+  if (mergedForResidual.refused) return { ...mergedForResidual, written: [], parked: [], pending: [], disputed: [], stalled: [], personChecks: [], set: mergedForResidual };
   const existing = readExisting(dir);
   // The rows a BUILD agent recorded as not built are routed here too, and only here: one trigger, one grouping,
   // one round cap for both kinds of open row. Read off the merged set because the Outcome cells live in the
   // files, and a task is only `partial` once those cells have been parsed back.
-  const mergedForResidual = resolvePartials(attachDispatch(mergeTaskSet(fresh, existing), dir));
   const residual = notBuiltOpenRows(mergedForResidual.tasks);
   // Filtered against what the ledger has already settled by decision, and against the round that last closed
   // each row. Nothing is dropped silently: a decision-settled row is returned as `boundaries` and named on the
-  // index; an unchanged row as `disputed` or `stalled`, which the round report names.
-  const { gated, boundaries, disputed, stalled } = holdBackRows(mergedForResidual.tasks, existing, residual, verifyPages, readTimingsFile(dir).samples);
+  // index; an unchanged row as `disputed` or `stalled`, and a marked verifier gap as `personChecks`, which the round
+  // report names.
+  const { gated, boundaries, disputed, stalled, personChecks } = holdBackRows(mergedForResidual.tasks, existing, residual, verifyPages, readTimingsFile(dir).samples);
   const { tasks, parked, pending } = buildRepairTasks(result, gated, opts, existing);
   const onDisk = new Set(existing.map((e) => e.file));
   fs.mkdirSync(dir, { recursive: true });
@@ -2847,27 +3373,27 @@ export function syncRepairDir(dir, result, verifyPages, opts = {}) {
   const reconcileMode = effectiveFrozenMode(dir);
   const written = [];
   for (const t of tasks) {
+    // The file's task card is the exception to "never rewritten": it is derived from the decisions in force, so
+    // every sync re-renders that block alone (`refreshTaskCard`) and a later round's writer reads current decisions.
     // An id already on disk is the SAME round of the same cause re-derived from an identical verify run — nothing
     // changed, so re-writing it would only erase whatever a sub-agent has already recorded in it.
     if (onDisk.has(t.file) || existing.some((e) => e.meta?.id === t.id)) continue;
-    writeFileAtomic(path.join(dir, t.file), renderTaskFile(t, { planVersion: result.planVersion || null, reconcileMode }));
+    writeFileAtomic(path.join(dir, t.file), renderTaskFile(t, { ...runHeader(result), reconcileMode,
+      cardDecisions: opts.decisions, cardDecisionTexts: opts.decisionTexts }));
     written.push(t);
   }
-  // Re-derived from the FILES, so the new repair files are in it with everything else.
-  const merged = mergeTaskSet(fresh, readExisting(dir));
-  merged.reconcileMode = reconcileMode;
-  // The Dispatched column is folder-derived like the rest of the index: without this every row would render as
-  // "not known" and a repair round would quietly erase what the build rounds recorded. It also feeds
-  // `resolvePartials`, which only lets a DISPATCHED closure resolve a residual.
-  attachDispatch(merged, dir);
-  resolvePartials(merged);
+  // Re-derived from the FILES, so the new repair files are in it with everything else. The Dispatched column is
+  // folder-derived like the rest of the index: without it every row would render as "not known" and a repair round
+  // would quietly erase what the build rounds recorded. It also feeds `resolvePartials`, which only lets a
+  // DISPATCHED closure resolve a residual.
+  const merged = readMergedTaskDir(dir, result, opts, null, fresh);
   unrouteStalled(merged, stalled);
   // Opening a round changes the residual coverage of every task whose rows it covers, so their files are
   // re-written here too and not only the index.
   // ATTACHED BEFORE THE WRITE, or the index on disk carries none of the held-back rows.
   merged.boundariesHeldBack = boundaries;
   persistTaskSet(dir, merged);
-  return { written, parked, pending, boundaries, disputed, stalled, set: merged };
+  return { written, parked, pending, boundaries, disputed, stalled, personChecks, set: merged };
 }
 
 // A STALLED ROW IS NOT SCHEDULED WORK. No round is opened for it, so its owed rows read unrouted (as a parked
@@ -2887,13 +3413,23 @@ function unrouteStalled(set, stalled) {
 // tellable from an approved one; dispatch and residuals resolved), minus every write. It exists for the paths
 // where the repair leg wrote nothing (a dispatch-gate refusal, a plan-level gap) and the report still has to say
 // what the folder holds: a run refused at the gate is exactly the run whose ledger the user most needs to see.
-export function readMergedTaskDir(dir, result, opts = {}) {
-  const fresh = taskSetFor(dir, result, opts);
-  if (fresh.refused) return { ...fresh, tasks: [] };
-  const merged = mergeTaskSet(fresh, readExisting(dir));
-  merged.reconcileMode = effectiveFrozenMode(dir); // the index refresh reads `merged`; keep the frozen stamp on it
+export function readMergedTaskDir(dir, result, opts = {}, split = null, fresh = null) {
+  const merged = folderTaskSet(dir, result, opts, split, fresh);
+  if (merged.refused) return merged;
   attachDispatch(merged, dir);
   resolvePartials(merged);
+  return merged;
+}
+// THE FOLDER'S TASK SET, and the only derivation of it: the plan's tasks (the frozen split's when the folder has
+// one) merged with every file on disk, an orphan file named in `stale` and out of the queue. `--tasks`, `--verify`,
+// `--route`, `--decide` and `--revoke` all read it here: a mode that audited the raw files would fail its dispatch
+// gate on an orphan `--tasks` does not schedule, and the two would disagree on which tasks and rows the folder holds.
+// `fresh` is the plan's own task set when the caller already derived it: the merge re-reads the files only.
+export function folderTaskSet(dir, result, opts = {}, split = null, derived = null) {
+  const fresh = derived || taskSetFor(dir, result, opts, split);
+  if (fresh.refused) return { ...fresh, tasks: [], stale: [], blocked: [] };
+  const merged = mergeTaskSet(fresh, readExisting(dir));
+  merged.reconcileMode = effectiveFrozenMode(dir); // persistTaskSet and the index refresh write it back from `merged`
   return merged;
 }
 
@@ -3375,7 +3911,7 @@ export function renderProgress(set, dir, now = new Date().toISOString()) {
     const startedAt = clocks[t.id]?.startedAt;
     const elapsed = startedAt ? `, running ${Math.round((new Date(now) - new Date(startedAt)) / 60000)} min` : "";
     const eta = f ? `, expected ${f.low}-${f.high} min` : "";
-    L.push(`[${Number(t.order)}/${tasks.length}] RUNNING  ${t.group} · ${t.pageKey}${elapsed}${eta}`);
+    L.push(`[${stepOf(t)}/${tasks.length}] RUNNING  ${t.group} · ${t.pageKey}${elapsed}${eta}`);
   }
   const leftWeight = [...running, ...open].reduce((a, t) => a + (t.weight || 0), 0);
   const left = forecastMinutes(leftWeight, samples);
@@ -3414,11 +3950,31 @@ export const HOLD_SEQUENCED = "sequenced";  // set-level only: an earlier member
 export const HOLD_STATUS = "status";        // open, but neither `todo` nor in flight — a decision, not a schedule
 export const HOLD_LEDGER = "ledger";        // the dispatch books are broken, so the gate refuses THIS id too
 export const HOLD_DECISION = "decision";    // every open row waits on an open decision on a subject another task shares
-export const HOLD_CAUSES = [HOLD_UNREAD, HOLD_DEPS, HOLD_OVERLAP, HOLD_SEQUENCED, HOLD_STATUS, HOLD_LEDGER, HOLD_DECISION];
+export const HOLD_BROWSER = "browser";      // it writes a page and worklog.md records no answer to the browser question
+export const HOLD_CAUSES = [HOLD_UNREAD, HOLD_DEPS, HOLD_OVERLAP, HOLD_SEQUENCED, HOLD_STATUS, HOLD_LEDGER, HOLD_DECISION,
+  HOLD_BROWSER];
 
 // `null` means startable. Otherwise `{ cause, tasks[], file }` — `tasks` names what to wait for, so the caller
 // never has to re-derive who is holding it in order to say so.
-export function startBlocker(task, tasks, running = {}, decisions = decisionIndex(tasks)) {
+// PAGE WORK ALREADY BEGUN: a page-writing task has its clock running or has saved its page. The browser question belongs
+// before the first page task starts, so once page work has begun the gate has nothing left to hold — and a folder
+// whose page work began before the folder had a `Browser:` line keeps building rather than refusing mid-run. The
+// scope is the folder on purpose: being in flight is a property of the folder, so from the first page task on, the
+// orchestrator's 7.0b instruction to ask before the next page task is the whole enforcement. Scoping the lift to one
+// page would refuse the next untouched page of every folder that was mid-build when the gate arrived.
+const PAGE_WORK_BEGUN = new Set([S_IN_PROGRESS, S_DONE, S_PARTIAL]);
+// `running` is the clock map of `timings.json`: a started task is `todo` on its file until its cells move.
+export const pageWorkBegun = (tasks, running = {}) => (tasks || []).some((t) => writesPage(t.writesTo)
+  && (PAGE_WORK_BEGUN.has(t.status) || Object.hasOwn(running || {}, t.id)));
+const pageTaskOpen = (tasks) => (tasks || []).some((t) => writesPage(t.writesTo) && OPEN_LIFECYCLE.has(t.status));
+// The folder still owes the browser answer: a page-writing task is yet to run, and no page work has begun.
+export const browserAnswerOwed = (tasks, running = {}) => !pageWorkBegun(tasks, running) && pageTaskOpen(tasks);
+// The answer is still owed and no gate holds for it: page work has begun and a page-writing task is still open. Nothing
+// refuses those tasks, so `--next` and `resume.md` say the answer is owed, and a fresh context reads it where it
+// reads its next command rather than only in the 7.0b prose.
+export const browserAnswerUngated = (tasks, running = {}) => pageWorkBegun(tasks, running) && pageTaskOpen(tasks);
+
+export function startBlocker(task, tasks, running = {}, { decisions = decisionIndex(tasks), browserGate = null } = {}) {
   // A file the engine REFUSED to read is not started and is not advertised: its `## Notes` are the only record of
   // work already done on the stand, and the front matter is a human's to repair.
   if (task.unread) return { cause: HOLD_UNREAD, file: task.file, tasks: [] };
@@ -3429,6 +3985,12 @@ export function startBlocker(task, tasks, running = {}, decisions = decisionInde
   // stamped a clock on it.
   if (task.status !== S_TODO && task.status !== S_IN_PROGRESS && !SETTLED.has(task.status)) {
     return { cause: HOLD_STATUS, tasks: [] };
+  }
+  // NO PAGE BUILD WITHOUT THE BROWSER ANSWER. A builder cannot ask the user, so the question its post-save check
+  // depends on is asked before its dispatch. `browserGate` is set by the CLI, which reads `worklog.md`; a caller
+  // that passes none is not gated.
+  if (browserGate && !browserGate.answer && writesPage(task.writesTo) && !pageWorkBegun(tasks, running)) {
+    return { cause: HOLD_BROWSER, tasks: [] };
   }
   const byId = new Map(tasks.map((x) => [x.id, x]));
   // THE QUEUE ORDER IS ENFORCED, not advised — a task built before its dependency reads answers that do not exist
@@ -3555,7 +4117,7 @@ function openClock(dir, t, merged, opts, now) {
   // answer to "which task may I start?" cannot disagree with what this call then does with that id. The four
   // refusal SHAPES are unchanged: every caller reads `unread` / `blockedByDispatch` / `blockedByDeps` /
   // `blockedByOverlap` off the returned object exactly as before, in the same precedence.
-  const blocker = startBlocker(t, merged.tasks, state.running);
+  const blocker = startBlocker(t, merged.tasks, state.running, { browserGate: opts.browserGate });
   // A file the engine REFUSED to read is not started. Re-rendering it in `--start` is exactly what
   // the merge refusal exists to prevent: the `## Notes` on that file are the only record of work already done
   // on the stand, and the front matter the engine could not parse is the thing a human has to repair.
@@ -3586,6 +4148,7 @@ function openClock(dir, t, merged, opts, now) {
   if (merged.dispatch?.failing.length) {
     return { refusal: { blockedByDispatch: merged.dispatch } };
   }
+  if (blocker?.cause === HOLD_BROWSER) return { refusal: { blockedByBrowser: t.writesTo } };
   if (blocker?.cause === HOLD_DEPS) return { refusal: { blockedByDeps: blocker.tasks } };
   if (blocker?.cause === HOLD_DECISION) return { refusal: { blockedByDecision: blocker } };
   if (blocker?.cause === HOLD_OVERLAP) return { refusal: { blockedByOverlap: blocker.tasks } };
@@ -3760,7 +4323,8 @@ export function readTaskDir(dir) {
     .filter((e) => !e.malformed && e.meta?.id)
     .map((e) => {
       const origin = TASK_ORIGINS.includes(e.meta.origin) ? e.meta.origin : TASK_ORIGIN_ENGINE;
-      const rows = rowsFromTable(e.table);
+      // Only a plan task has plan boundaries; an orchestrator file is never read as carrying one.
+      const rows = origin === TASK_ORIGIN_ENGINE ? withPlanBoundaries(rowsFromTable(e.table), e.meta) : rowsFromTable(e.table);
       const recorded = e.meta.status || S_TODO;
       // Re-computed off the file's own cells. The write phase puts the computed value into the front matter; a
       // status edited by hand afterwards must not turn a `partial` back into a `done`.
@@ -3912,7 +4476,7 @@ function writeIfChanged(full, next) {
 // update: the front matter carries the `decisions:` map naming exactly the cells the body now holds, and the
 // two have to land together. `null` is passed when the run touched no cells here, so `decisions:` is never
 // added to a file that never carried it.
-function persistAdoptedTask(dir, t, unplaced) {
+function persistAdoptedTask(dir, t, unplaced, set = null) {
   const dirty = t.dirtyRows instanceof Set ? t.dirtyRows : new Set();
   const wanted = new Map();
   for (const idx of dirty) {
@@ -3934,6 +4498,24 @@ function persistAdoptedTask(dir, t, unplaced) {
   // string CLEARS it, so a retired `declared: blocked` has to reach the file as "" or the next read re-halts
   // the task for ever.
   setFrontMatterStatus(dir, t.file, t.status, t.declared ?? "", decisionsArg);
+  refreshTaskCard(dir, t, set);
+}
+// A repair or declared task file is the record of its round and is never re-rendered, but its task card is not a
+// record: it is derived from the decisions in force, and its writer is told not to read decisions.md. So the card
+// block alone is re-rendered on every sync — replaced where the file has one, inserted before the deliverables where
+// it has none — and every cell, front-matter line and note around it stays as it is on disk.
+function refreshTaskCard(dir, t, set) {
+  if (!set?.cardDecisions || !writesPage(t.writesTo)) return;
+  const full = path.join(dir, t.file);
+  let text;
+  try { text = fs.readFileSync(full, "utf8"); } catch { return; }
+  const body = `\n\n${ENGINE_BODY_HEADING}`;
+  const end = text.indexOf(body);
+  if (end < 0) return;
+  const card = taskCardBlock(t, set).slice(1).join("\n");
+  const start = text.lastIndexOf(`\n${TASK_CARD_HEADING}\n`, end);
+  const next = start >= 0 ? text.slice(0, start) + "\n" + card + text.slice(end) : text.slice(0, end) + "\n\n" + card + text.slice(end);
+  writeIfChanged(full, next);
 }
 function persistTaskSet(dir, merged) {
   const untouchable = new Set((merged.blocked || []).map((b) => b.file));
@@ -3942,7 +4524,7 @@ function persistTaskSet(dir, merged) {
     // `t.unread` covers the refused file the caller renamed: its name does not match, so `untouchable` alone
     // would let a fresh `todo` be written beside the record that is still on disk.
     if (untouchable.has(t.file) || t.unread) continue;
-    if (t.kind === REPAIR_KIND || t.origin === TASK_ORIGIN_ORCHESTRATOR) persistAdoptedTask(dir, t, unplaced);
+    if (t.kind === REPAIR_KIND || t.origin === TASK_ORIGIN_ORCHESTRATOR) persistAdoptedTask(dir, t, unplaced, merged);
     else writeIfChanged(path.join(dir, t.file), renderTaskFile(t, merged));
   }
   writeIfChanged(path.join(dir, TASK_INDEX_FILE), renderTaskIndex(merged));
@@ -4061,7 +4643,7 @@ export function addTasks(dir, result, declarations, opts = {}) {
   const written = [];
   fs.mkdirSync(dir, { recursive: true });
   try {
-    mintDeclared(dir, result, decls, written);
+    mintDeclared(dir, result, decls, written, { cardDecisions: opts.decisions, cardDecisionTexts: opts.decisionTexts });
   } catch (e) {
     const refusal = ledgerRefusal(e);
     if (!refusal) {
@@ -4094,7 +4676,7 @@ function unmint(dir, written) {
 
 // Writes one task file per declaration, pushing each onto `written` once it is on disk, so a write that throws
 // part-way leaves `written` naming exactly the files that exist.
-function mintDeclared(dir, result, decls, written) {
+function mintDeclared(dir, result, decls, written, card = {}) {
   const reconcileMode = effectiveFrozenMode(dir); // invariant for the whole loop — read the frozen mode once
   for (const d of decls) {
     const n = Number(d.order);
@@ -4108,7 +4690,7 @@ function mintDeclared(dir, result, decls, written) {
       writesTo: String(d.writesTo ?? "").trim(), stopGate: !!d.stopGate, kind: null,
     };
     task.file = taskFileName(task);
-    writeFileAtomic(path.join(dir, task.file), renderTaskFile(task, { planVersion: result.planVersion || null, reconcileMode }));
+    writeFileAtomic(path.join(dir, task.file), renderTaskFile(task, { ...runHeader(result), reconcileMode, ...card }));
     written.push(task);
   }
 }
@@ -4130,7 +4712,7 @@ export const NEXT_VERDICTS = [NEXT_STARTABLE, NEXT_WAITING, NEXT_FINISHED, NEXT_
 // predicate, so an unfiltered set would advertise a fan-out `--start` refuses one call later. The set is
 // therefore mutually exclusive with ITSELF: the first writer of an artifact in queue order keeps it, and every
 // later writer is withheld as `sequenced`.
-export function startableTasks(set, dir) {
+export function startableTasks(set, dir, browserGate = null) {
   const tasks = set.tasks || [];
   const dispatch = set.dispatch || dispatchAudit(tasks, dir);
   const { running } = readTimingsFile(dir);
@@ -4150,7 +4732,7 @@ export function startableTasks(set, dir) {
   const claimed = new Map();   // artifact → the member of THIS answer that already writes it
   const decisions = decisionIndex(tasks);
   for (const t of candidates) {
-    const blocker = startBlocker(t, tasks, running, decisions);
+    const blocker = startBlocker(t, tasks, running, { decisions, browserGate });
     if (blocker) { withheld.push({ task: t, cause: blocker.cause, tasks: blocker.tasks || [], file: blocker.file, rows: blocker.rows }); continue; }
     const owner = t.writesTo ? claimed.get(t.writesTo) : null;
     if (owner) { withheld.push({ task: t, cause: HOLD_SEQUENCED, tasks: [owner] }); continue; }
@@ -4226,6 +4808,166 @@ export function decidedRowKeys(set) {
   return keys;
 }
 
+// `Ported as (row N): <symbol>` — a build agent's record, under `## Notes`, of the symbol a row was ported as when
+// it is not the Classic method's own name: a request type the page sends (`usr.SetCanEditRequest`), a page
+// function a handler calls, or `Module.function`. `--verify` checks the symbol against the built page. Several
+// symbols are written as code spans (`` `a`, `b` ``); without code spans the first word is the symbol, so prose
+// after it is never read as a claim.
+export const PORTED_MARKER = notesMarker("Ported as");
+// `Grid for <ClassicDetail>: <GridName>` — a build agent's record, under `## Notes`, of the grid it built for a
+// Classic detail under another name. Not tied to a row: a detail appears in several rows (row actions, row links,
+// sort). Code spans around either name are allowed.
+const GRID_FOR_MARKER = /^[\s*>-]*Grid for[\s*]+`?([a-z_$][\w$]*)`?[\s*]*:[\s*]*`?([a-z_$][\w$]*)`?/i;
+// Every `Grid for` record of the folder: page key -> Classic detail -> built grid. The LATEST record for a detail is
+// the one read: the last line in a task, and a later repair round's over an earlier task's.
+// A record is filed under every page the task's rows belong to: a whole-run task carries rows of several pages under
+// a task page key that is no page.
+const gridRecordsIn = (notes) => String(notes || "").split(/\r?\n/).map((line) => GRID_FOR_MARKER.exec(line)).filter(Boolean);
+const taskPages = (t) => new Set([t.pageKey, ...(t.rows || []).map((r) => rowPageOf(t, r))].filter(Boolean));
+// One page's records, detail -> `{ grid, round }`: a record from an earlier round never replaces a later one.
+function fileGridRecords(page, records, round) {
+  for (const m of records) {
+    const prev = page.get(m[1]);
+    if (!prev || prev.round <= round) page.set(m[1], { grid: m[2], round });
+  }
+}
+export function builtGridNames(set) {
+  const found = new Map();
+  for (const t of set?.tasks || []) {
+    const records = t.unread ? [] : gridRecordsIn(t.notes);
+    if (!records.length) continue;
+    const round = Number(t.repairRound) || 0;
+    for (const pageKey of taskPages(t)) {
+      if (!found.has(pageKey)) found.set(pageKey, new Map());
+      fileGridRecords(found.get(pageKey), records, round);
+    }
+  }
+  return new Map([...found].filter(([, page]) => page.size)
+    .map(([pageKey, page]) => [pageKey, new Map([...page].map(([detail, rec]) => [detail, rec.grid]))]));
+}
+// THE ADJUSTMENT RECORD RULE, as the task files state it. A run whose task files carry it told every build agent to
+// record each adjustment, so an adjustment no task recorded was skipped and reads ❌ MISSING; a run whose files do not
+// carry it was written by an engine that asked for no record, and its unrecorded adjustments read ⚠ verify.
+export const ADJUSTMENT_RECORD_RULE = "for every item of the plan's `Adjustments` list this task built or ruled out";
+export const asksAdjustmentRecords = (taskText) => String(taskText || "").includes(ADJUSTMENT_RECORD_RULE);
+// Whether the task folder's files carry the rule: any task file does.
+export function adjustmentRecordsAsked(dir) {
+  if (!dir || !fs.existsSync(dir)) return false;
+  return fs.readdirSync(dir).filter((f) => f.endsWith(".md") && f !== TASK_INDEX_FILE)
+    .some((f) => asksAdjustmentRecords(fs.readFileSync(path.join(dir, f), "utf8")));
+}
+// `Adjustment (A11): built — <where>` — a build agent's record of one item of the plan's Adjustments list: `built`,
+// `not-built`, `not-applicable` (with its reason), `wont-do` / `postponed` (citing the `D<N>` that settled it). The
+// id is the item's own: `A11` for an `A11 — …` bullet, `3` for a numbered item (`Adjustment 3`).
+// Read in three linear steps: the id in parentheses, the outcome word, then the text after its separator.
+const ADJUSTMENT_MARKER_ID = /^[\s*>-]*Adjustment[\s*]*\(\s*(A\d+|\d+)\s*\)/i;
+const ADJUSTMENT_OUTCOME = /^[\s*:]*(built|not-built|not-applicable|wont-do|postponed)\b/i;
+const ADJUSTMENT_TEXT_SEPARATOR = /^[\s*—–:,-]+/;
+const adjustmentId = (raw) => (/^\d+$/.test(raw) ? `Adjustment ${raw}` : raw.toUpperCase());
+function adjustmentRecordOf(line) {
+  const head = ADJUSTMENT_MARKER_ID.exec(line);
+  const rest = head ? line.slice(head[0].length) : "";
+  const outcome = head && ADJUSTMENT_OUTCOME.exec(rest);
+  if (!outcome) return null;
+  const after = rest.slice(outcome[0].length);
+  const sep = ADJUSTMENT_TEXT_SEPARATOR.exec(after);
+  return { id: adjustmentId(head[1]), outcome: outcome[1].toLowerCase(), text: (sep ? after.slice(sep[0].length) : after).trim() };
+}
+// Every `Adjustment (…)` record of the folder, by adjustment id: `{ outcome, text, file }`. The LATEST record is the
+// one read: the last line in a task, and a later repair round's over an earlier task's.
+export function adjustmentRecords(set) {
+  const out = new Map();
+  for (const t of set?.tasks || []) {
+    if (t.unread) continue;
+    const round = Number(t.repairRound) || 0;
+    for (const line of String(t.notes || "").split(/\r?\n/)) {
+      const rec = adjustmentRecordOf(line);
+      const prev = rec && out.get(rec.id);
+      if (rec && (!prev || prev.round <= round)) out.set(rec.id, { outcome: rec.outcome, text: rec.text, file: t.file, round });
+    }
+  }
+  return out;
+}
+// `Module created: <Module>` — a client module the task created (its schema did not exist before the task). Not tied
+// to a row: one line per module, the schema name as a code span or a bare word.
+const MODULE_CREATED_MARKER = /^[\s*>-]*Module created[\s:*]*([^\s:*].*)$/i;
+const MODULE_NAME = /^[A-Za-z_$][\w$]*$/;
+// The client modules the run's build tasks created, sorted: the modules `--verify` holds to "no export nobody uses"
+// beside each page's own module. A module an earlier run created is not on it, so its exports are not judged.
+export function createdModuleNames(set) {
+  return [...new Set(markedNames(set, MODULE_CREATED_MARKER).map((x) => x.name))].sort((a, b) => a.localeCompare(b));
+}
+// `Schema created: <Schema>` — a C# source-code schema the task created. Same spelling rules as `Module created:`.
+// (`Schema compared: <Schema>`, an existing schema a task compared a listener with, is for the read-back only.)
+const SCHEMA_CREATED_MARKER = /^[\s*>-]*Schema created[\s:*]*([^\s:*].*)$/i;
+// The C# schemas the run's build tasks created, `[{ name, pageKey }]` sorted by name: `--verify` lints each on the
+// `Server code` rows of the page whose task created it (the first such task when two name it).
+export function createdSchemaNames(set) {
+  const byName = new Map();
+  for (const x of markedNames(set, SCHEMA_CREATED_MARKER)) if (!byName.has(x.name)) byName.set(x.name, x.pageKey);
+  return [...byName].map(([name, pageKey]) => ({ name, pageKey })).sort((a, b) => a.name.localeCompare(b.name));
+}
+// Every name the marker lines of the folder's readable tasks give, with the page of the task that wrote it. A
+// placeholder (`Schema created: none`, `no`, `nothing`) names nothing: a builder that created nothing may say so.
+const PLACEHOLDER_NAMES = new Set(["none", "no", "nothing", "na", "nil", "null", "empty"]);
+function markedNames(set, marker) {
+  const out = [];
+  for (const t of set?.tasks || []) {
+    if (t.unread) continue;
+    for (const line of String(t.notes || "").split(/\r?\n/)) {
+      const m = marker.exec(line);
+      const names = m ? moduleNamesIn(m[1]).filter((name) => !PLACEHOLDER_NAMES.has(name.toLowerCase())) : [];
+      for (const name of names) out.push({ name, pageKey: t.pageKey || "main" });
+    }
+  }
+  return out;
+}
+// The names a `Module created:` line gives: its code spans, else its words when every word is a module name. Prose
+// (`not a module name`) names nothing rather than its first word.
+function moduleNamesIn(value) {
+  const spans = [...String(value).matchAll(/`([^`]+)`/g)].map((x) => x[1].trim());
+  if (spans.length) return spans.filter((w) => MODULE_NAME.test(w));
+  const words = String(value).trim().split(/[\s,;]+/).filter(Boolean);
+  return words.every((w) => MODULE_NAME.test(w)) ? words : [];
+}
+// A word that is not a symbol is kept as written, so `--verify` names it instead of reading the row as unrecorded.
+export function portedSymbols(value) {
+  const spans = [...String(value || "").matchAll(/`([^`]+)`/g)].map((m) => m[1].trim());
+  const words = spans.length ? spans : [String(value || "").trim().split(/[\s,;]+/)[0]];
+  return words.map(withoutCallSuffix).filter(Boolean);
+}
+// `fn();` -> `fn`: trailing `;.,:` off, then one empty `()`. A loop, not an anchored regex, so it stays linear.
+const TRAILING_PUNCT = new Set([";", ".", ",", ":"]);
+function withoutCallSuffix(word) {
+  let end = word.length;
+  while (end > 0 && TRAILING_PUNCT.has(word[end - 1])) end -= 1;
+  const w = word.slice(0, end);
+  const open = w.endsWith(")") ? w.lastIndexOf("(") : -1;
+  return open >= 0 && w.slice(open + 1, -1).trim() === "" ? w.slice(0, open) : w;
+}
+// Every `Ported as` record of the folder, keyed like `decidedRowKeys` (`verifyRowKey(page, label)`) so `--verify`
+// finds it on the plan row the task row was cut from. A row number outside the task's rows names nothing. The LATEST
+// record for a row is the one read: the last line in a task, and a later repair round's over the plan task's — so
+// the correction `--verify` asks for replaces the claim it rejected instead of joining it.
+export function portedRowSymbols(set) {
+  const out = new Map();
+  const round = new Map();
+  for (const t of set?.tasks || []) {
+    if (t.unread) continue;
+    const r = Number(t.repairRound) || 0;
+    for (const [n, values] of notesMarkers(t.notes, PORTED_MARKER)) {
+      const row = t.rows?.[n - 1];
+      const page = row && (row.pageKey || t.pageKey);
+      if (!page) continue;
+      const key = verifyRowKey(page, row.label);
+      if (round.has(key) && round.get(key) > r) continue;
+      round.set(key, r);
+      out.set(key, [...new Set(portedSymbols(values.at(-1)))]);
+    }
+  }
+  return out;
+}
+
 // ---8<--- DECIDE / REVOKE: a person's answer to a question the plan raised ---8<---
 //
 // A whole-task scope decision — `wont-do` or `postponed` — is a PERSON's answer, and it reaches the ledger
@@ -4268,9 +5010,27 @@ function decidePagesTargets(tasks, pages) {
   if (!targets.length) return { problems: [`no tasks with pageKey in {${pages.join(", ")}} in the folder`], targets: [] };
   return { targets };
 }
+// Several `--row` addressings answered by one decision: every row, one target per task, the rows in the order
+// given. One that does not resolve refuses them all, so a call never lands half its answer.
+function decideRowsTargets(tasks, rowRefs) {
+  const byTask = new Map();
+  const problems = [];
+  for (const ref of rowRefs) {
+    const one = decideRowTarget(tasks, ref);
+    problems.push(...(one.problems || []));
+    for (const { task, rowIndices } of one.targets) {
+      if (!byTask.has(task)) byTask.set(task, []);
+      const at = byTask.get(task);
+      for (const i of rowIndices) if (!at.includes(i)) at.push(i);
+    }
+  }
+  if (problems.length) return { problems, targets: [] };
+  return { targets: [...byTask].map(([task, rowIndices]) => ({ task, rowIndices })) };
+}
 function pickDecideTargets(tasks, opts) {
   const { pages, taskId, rowRef } = opts;
-  if (rowRef) return decideRowTarget(tasks, rowRef);
+  const rowRefs = opts.rowRefs?.length ? opts.rowRefs : [rowRef].filter(Boolean);
+  if (rowRefs.length) return decideRowsTargets(tasks, rowRefs);
   if (taskId) return decideTaskTarget(tasks, taskId);
   if (pages?.length) return decidePagesTargets(tasks, pages);
   return { problems: ["--decide needs one of --pages, --task or --row to address rows"], targets: [] };
@@ -4380,6 +5140,7 @@ function decidedCellOf({ mode, decision, title, destination }) {
 }
 // THE ONE WRITER of a decided row, for `--decide` and for a planning status at the cut. Returns why the row was
 // left alone, or null once it is written.
+const HELD_BY_BUILDER = `its task is ${S_IN_PROGRESS}: a builder holds it and may be writing these rows; answer once the task closes`;
 function writeDecidedRow(task, idx, cell, entry = cell.decision) {
   const row = task.rows[idx];
   // A plan-boundary row's Outcome is engine-owned (pre-filled from `r.na`). A person's decision does not
@@ -4405,10 +5166,8 @@ export function applyDecision(dir, result, opts = {}) {
   const { decision, mode, destination, decisions } = opts;
   const guard = decideGuardProblems(opts);
   if (guard) return { refused: true, problems: guard };
-  const fresh = taskSetFor(dir, result, opts, opts.split || null);
-  if (fresh.refused) return { refused: true, problems: fresh.problems || ["the task folder could not be sliced"] };
-  const merged = mergeTaskSet(fresh, readExisting(dir));
-  merged.reconcileMode = effectiveFrozenMode(dir); // keep the frozen stamp — persistTaskSet rewrites files/index from `merged`
+  const merged = folderTaskSet(dir, result, opts, opts.split || null);
+  if (merged.refused) return { refused: true, problems: merged.problems || ["the task folder could not be sliced"] };
   const picked = pickDecideTargets(merged.tasks, opts);
   if (picked.problems?.length) return { refused: true, problems: picked.problems };
   if (mode === BUILD_MODE) return applyBuildDecision(dir, merged, picked, decision);
@@ -4420,7 +5179,10 @@ export function applyDecision(dir, result, opts = {}) {
   const writeCell = (task, idx, cascade = false) => {
     // A cascade-written cell carries the `+` marker so `--revoke` leaves it standing: the next `--verify`
     // round measures the page as it then stands and re-opens what still needs work.
-    const why = writeDecidedRow(task, idx, cell, cascade ? markCascade(decision) : decision);
+    // A task a builder holds open is the builder's to record: an answer written into it lands under rows that
+    // builder may be writing, so it waits until the task closes, as `--build` does.
+    const why = (!cascade && task.status === S_IN_PROGRESS && HELD_BY_BUILDER)
+      || writeDecidedRow(task, idx, cell, cascade ? markCascade(decision) : decision);
     if (why) skipped.push({ task, n: idx + 1, why });
     return !why;
   };
@@ -4447,6 +5209,14 @@ export function applyDecision(dir, result, opts = {}) {
     touched: placed(touched), cascaded: placed(cascaded), skipped, unplaced, set: merged };
 }
 
+// A task that is `todo` only because a build-it answer re-opened some of its rows, and that no builder holds.
+// Its other questions are still the person's to answer. Dispatching it moves it to `in-progress`, which ends this
+// state; `--revoke` of the build-it answer ends it too, and the task's questions are answered as on any closed task.
+function reopenedByAnswer(task) {
+  if (task.status !== S_TODO) return false;
+  const map = task.decisions instanceof Map ? task.decisions : parseDecisionsMap(task.decisions);
+  return [...(map?.values() || [])].some(isBuildDecision);
+}
 // `--decide D<N> --build`: the answer to a needs-decision row is "build it". The row is re-opened for a builder:
 // its Outcome is cleared, the task's `decisions:` names who decided, and the task's status is recomputed off the
 // cells as a freshly re-opened task. Only a row waiting on a decision, in a task that is closed or blocked, is
@@ -4623,10 +5393,8 @@ function revokeInTask(t, decision, cleared, skipped) {
 export function revokeDecision(dir, result, opts = {}) {
   const { decision } = opts;
   if (!decision || !/^D\d+$/.test(decision)) return { refused: true, problems: [`--revoke needs a D<N> (got '${decision || "(none)"}')`] };
-  const fresh = taskSetFor(dir, result, opts, opts.split || null);
-  if (fresh.refused) return { refused: true, problems: fresh.problems || ["the task folder could not be sliced"] };
-  const merged = mergeTaskSet(fresh, readExisting(dir));
-  merged.reconcileMode = effectiveFrozenMode(dir); // keep the frozen stamp — persistTaskSet rewrites files/index from `merged`
+  const merged = folderTaskSet(dir, result, opts, opts.split || null);
+  if (merged.refused) return { refused: true, problems: merged.problems || ["the task folder could not be sliced"] };
 
   const cleared = [];
   const skipped = [];
@@ -4682,16 +5450,22 @@ function clearStaleStatusCells(tasks) {
   }
   return cleared;
 }
+// The `D<N>` each directive row of `rows` carries to a builder.
+function citedDirectives(rows) {
+  return (rows || []).map((r) => parseDirectiveRowId(r.deliverableId)?.id).filter(Boolean);
+}
 // The `D<N>` entries of `decisions` (the Map from readDecisions) that nothing cites: no task `decisions:` entry,
-// no `deliverableStatus` entry and no `withoutDeliverable` item. `{ id, title }` in file order; `Adjustment N`
-// keys are never returned.
-export function unaccountedDecisions(decisions, { tasks = [], deliverableStatus = {}, withoutDeliverable = [] } = {}) {
-  const cited = new Set(Array.isArray(withoutDeliverable) ? withoutDeliverable : []);
+// no `deliverableStatus` entry, no `withoutDeliverable` item, no plan question's answer and no directive row.
+// `{ id, title }` in file order; `Adjustment N` keys are never returned. A directive is cited by the rows that carry it to a builder, so a
+// directive whose scope reached no task stays unaccounted and the first dispatch is refused.
+export function unaccountedDecisions(decisions, { tasks = [], deliverableStatus = {}, withoutDeliverable = [], planQuestionAnswers = [] } = {}) {
+  const cited = new Set([...(Array.isArray(withoutDeliverable) ? withoutDeliverable : []), ...planQuestionAnswers]);
   for (const e of Object.values(deliverableStatus || {})) if (typeof e?.decision === "string") cited.add(e.decision);
   for (const t of tasks) {
     if (t.unread) continue;
     const map = t.decisions instanceof Map ? t.decisions : parseDecisionsMap(t.decisions);
     for (const d of map.values()) cited.add(decisionOf(d));
+    for (const id of citedDirectives(t.rows)) cited.add(id);
   }
   return [...(decisions || new Map()).entries()]
     .filter(([id]) => /^D\d+$/.test(id) && !cited.has(id))
@@ -4723,11 +5497,15 @@ function openDeliverableKeys(tasks) {
   }
   return [...byPage.entries()].map(([page, keys]) => ({ page, keys: [...keys] }));
 }
+// THE ONE DECISION COVERAGE CHECK, over the run's options: the cut refuses on it, and `--plan` runs it before the
+// approval with the plan's rows as the tasks, so the two name the same decisions.
+export const uncitedDecisions = (opts, tasks) => unaccountedDecisions(opts.decisions, { tasks,
+  deliverableStatus: opts.deliverableStatus, withoutDeliverable: opts.decisionsWithoutDeliverable,
+  planQuestionAnswers: opts.planQuestionAnswers || [] });
 // Applies only when `opts.refuseUnaccounted` is set and nothing has been dispatched from the folder.
 function decisionRefusal(merged, dir, opts) {
   if (!opts.refuseUnaccounted || !firstDispatchPending(dir, merged.tasks)) return null;
-  const open = unaccountedDecisions(opts.decisions, { tasks: merged.tasks, deliverableStatus: opts.deliverableStatus,
-    withoutDeliverable: opts.decisionsWithoutDeliverable });
+  const open = uncitedDecisions(opts, merged.tasks);
   if (!open.length) return null;
   return { problems: open.map((d) => `${d.id} — ${d.title}`), openDeliverables: openDeliverableKeys(merged.tasks) };
 }
@@ -4756,16 +5534,18 @@ function applyPlanStatuses(merged, decisions) {
 export function syncTaskDir(dir, result, opts = {}, split = null) {
   // Read before any task file is, so every clock in it was open when the statuses below were read.
   const seenClocks = readTimingsFile(dir).running;
-  const fresh = taskSetFor(dir, result, opts, split);
+  const merged = folderTaskSet(dir, result, opts, split);
   // A refused split writes NOTHING. Half a folder schedules half a plan and silently drops the rest, which is the
   // failure the coverage check exists to prevent.
-  if (fresh.refused) return { ...fresh, tasks: [], stale: [], blocked: [] };
-  const merged = mergeTaskSet(fresh, readExisting(dir));
+  if (merged.refused) return merged;
   const problems = applyPlanStatuses(merged, opts.decisions);
-  if (problems.length) return { ...fresh, refused: true, refusal: REFUSED_STATUS, problems, tasks: [], stale: [], blocked: [] };
+  if (problems.length) return { ...merged, refused: true, refusal: REFUSED_STATUS, problems, tasks: [], stale: [], blocked: [] };
   const unaccounted = decisionRefusal(merged, dir, opts);
-  if (unaccounted) return { ...fresh, refused: true, refusal: REFUSED_DECISIONS, ...unaccounted, tasks: [], stale: [], blocked: [] };
+  if (unaccounted) return { ...merged, refused: true, refusal: REFUSED_DECISIONS, ...unaccounted, tasks: [], stale: [], blocked: [] };
   fs.mkdirSync(dir, { recursive: true });
+  const worklogNow = readWorklogText(dir).text;
+  merged.addModeChecks = addModeChecks(worklogNow, merged.dataWritingPages).agreed;
+  merged.keptCounters = keptCounters(worklogNow, merged.dataWritingPages).agreed;
   // Close the clocks of everything that finished since the last pass, before the files are written. A lock another
   // process keeps is a refusal like the others above: nothing is written, and the caller re-runs.
   // A ledger file kept busy past the rename budget is a refusal too, with the difference `REFUSED_LEDGER_BUSY`
@@ -4785,7 +5565,7 @@ export function syncTaskDir(dir, result, opts = {}, split = null) {
     if (!refusal) {
       throw e;
     }
-    return { ...fresh, ...refusal, tasks: [], stale: [], blocked: [] };
+    return { ...merged, ...refusal, tasks: [], stale: [], blocked: [] };
   }
   return merged;
 }
@@ -4861,22 +5641,108 @@ export function approvedPlanVersions(decisionsText) {
 // the route covers the whole run, so a later line can only be a correction of an earlier one — and a correction
 // to a value that is not one of DISPATCH_ROUTES leaves the run with no route, not with the earlier one.
 export function worklogRoute(worklogText) {
-  let route = null;
+  return worklogField(worklogText, "Route:", DISPATCH_ROUTES);
+}
+
+// The answers step 7.0b may record for the browser question, asked once before the first task that writes a page:
+// `page-smoke` (clio runs the post-save check headless), `surface` (an agent browser surface does it), `none`
+// (the user declined; every built page ends unexercised). Anything else is no answer.
+export const BROWSER_ANSWERS = Object.freeze(["page-smoke", "surface", "none"]);
+
+// The `Browser:` line step 7.0b writes into `worklog.md`, read by the rule `Route:` is: the LAST line wins, and a
+// correction to a value outside BROWSER_ANSWERS leaves the run with no answer, not with the earlier one.
+export function worklogBrowser(worklogText) {
+  return worklogField(worklogText, "Browser:", BROWSER_ANSWERS);
+}
+
+// The `Browser:` answer recorded for the task folder `tasksDir`: its `worklog.md` lives in the migration folder above
+// it. The one place the engine reads it, so the start gate and the result report cannot disagree on where it is.
+// `line` is the valid `Browser:` line or null; `unread` says why worklog.md could not be read, or is null when it was.
+// The two differ for the result report: "no answer recorded" and "the answer could not be read" are different findings.
+// The text of the `worklog.md` that belongs to the task folder `tasksDir` — the one place its location is decided —
+// with `unread` saying why it could not be read (`text` is then "").
+export function readWorklogText(tasksDir) {
+  const file = path.join(path.dirname(path.resolve(tasksDir)), "worklog.md");
+  try { return { text: fs.readFileSync(file, "utf8"), unread: null }; }
+  catch (e) {
+    const why = e?.code === "ENOENT" ? `no \`worklog.md\` beside the task folder (${file})` : `\`${file}\` could not be read (${e?.code || e?.message})`;
+    return { text: "", unread: why };
+  }
+}
+// `text` rides along so a reader of another worklog line (the result report's stand-data section) reads the file once.
+export function readWorklogBrowserAnswer(tasksDir) {
+  const { text, unread } = readWorklogText(tasksDir);
+  return { line: unread ? null : worklogBrowser(text), unread, text };
+}
+// The recorded `Browser:` line alone, null for no file or no valid line: the start gate holds a page task on either.
+export const readWorklogBrowser = (tasksDir) => readWorklogBrowserAnswer(tasksDir).line;
+
+// THE STAND-DATA LINES. A builder records what its checks changed as the `Stand data changed (row N):` marker of its
+// `## Notes` (`markersBlock`); the orchestrator records what its own checks changed as `Stand data changed:` in
+// `worklog.md`, and each add-mode check the user agreed to as `Add-mode check: <page key> (user: "<their words>")`.
+export const STAND_DATA_MARKER = notesMarker("Stand data changed");
+export const STAND_DATA_FIELD = "Stand data changed:";
+export const ADD_MODE_FIELD = "Add-mode check:";
+const FENCE_OPEN = /^\s*(`{3,}|~{3,})/;
+// Every value of `field` in `worklogText`, in file order, read as the other worklog fields are (`plainLine`: a list
+// bullet and bold allowed). A quoted line, or one inside a code fence, is prose about the line and is skipped.
+export function worklogFieldValues(worklogText, field) {
+  const out = [];
+  let fence = null;
+  for (const line of String(worklogText || "").split(/\r?\n/)) {
+    const f = FENCE_OPEN.exec(line);
+    if (f && !fence) fence = f[1];
+    else if (f?.[1].startsWith(fence)) fence = null;
+    else if (!fence) {
+      // bold first: `plainLine` alone takes the first `*` of a leading `**` for a list bullet
+      const plain = plainLine(line.replaceAll("**", ""));
+      const value = plain.startsWith(field) ? plain.slice(field.length).trim() : "";
+      if (value) out.push(value);
+    }
+  }
+  return out;
+}
+// The add-mode checks the user agreed to. The first word of each value is the page key the plan's **Pages that write
+// data when opened** section prints; a line that names no page of that section is returned in `unknown`, never as
+// consent, so a typo or a page label cannot lift the edit-mode rule of a page the user did not name.
+export const addModeChecks = (worklogText, pages) => pageKeyLines(worklogText, pages, ADD_MODE_FIELD);
+// The browser-side counters the user chose to keep (`Client counter kept:`), by the same rule: only a page the plan
+// lists as taking a number on open can be named, so the build rule of any other page stands.
+export const keptCounters = (worklogText, pages) => pageKeyLines(worklogText, counterPages(pages), COUNTER_KEPT_FIELD);
+function pageKeyLines(worklogText, pages, field) {
+  const keys = new Set((pages || []).map((p) => p.pageKey));
+  const agreed = new Map();
+  const unknown = [];
+  for (const value of worklogFieldValues(worklogText, field)) {
+    const key = value.split(/\s/)[0];
+    if (keys.has(key)) agreed.set(key, value);
+    else unknown.push(value);
+  }
+  return { agreed, unknown };
+}
+
+// The answer a `Browser:` line records — `page-smoke`, `surface` or `none` — or null for no line. Every reader of the
+// line asks this, so the start gate and the result report interpret it by one rule.
+export const browserAnswerOf = (browserLine) => (browserLine ? fieldValue(browserLine, "Browser:") : null);
+
+const fieldValue = (line, field) => line.slice(field.length).trim().split(/\s/)[0];
+function worklogField(worklogText, field, allowed) {
+  let found = null;
   for (const line of String(worklogText || "").split(/\r?\n/)) {
     const plain = plainLine(line);
-    if (plain.startsWith("Route:") && plain.slice("Route:".length).trim() !== "") route = plain;
+    if (plain.startsWith(field) && plain.slice(field.length).trim() !== "") found = plain;
   }
-  if (!route) return null;
-  const value = route.slice("Route:".length).trim().split(/\s/)[0];
-  return DISPATCH_ROUTES.includes(value) ? route : null;
+  if (!found) return null;
+  return allowed.includes(fieldValue(found, field)) ? found : null;
 }
+
 
 // THE RESUME FILE, rendered from values the caller computed. Pure: no file is read here, so the goldens can hold
 // it to its fields. `next` is the first task `--next` would name, or null with the verdict that answered instead.
 // Returns the file text and the prompt it carries, so the caller prints that prompt without re-parsing the text.
 export function renderResume(f) {
   const nextLine = f.next
-    ? `\`${f.next.id}\` (step ${Number(f.next.order)} · ${f.next.pageKey} · ${f.next.group})`
+    ? `\`${f.next.id}\` (step ${stepOf(f.next)} · ${f.next.pageKey} · ${f.next.group})`
     : `none right now — \`--next\` answers \`${f.verdict}\`; ask it and act on that answer`;
   const prompt = [
     `Resume the Classic to Freedom UI migration build in ${f.migrationDir} with the classic-to-freedom-migration skill.`,
@@ -4896,6 +5762,11 @@ export function renderResume(f) {
     `- **Environment:** \`${f.environment || "not recorded in manifest.planMeta.environment"}\``,
     `- **Approved plan version:** \`${f.planVersion}\` — the \`decisions.md\` entry: ${f.approvalLine}`,
     `- **Route:** \`${f.route}\` (from \`worklog.md\` — dispatch every task this way; never switch mid-run)`,
+    ...(f.browser ? [`- **Browser:** \`${f.browser}\` (from \`worklog.md\` — the browser question is answered; hand this line`
+      + " to every builder and never ask it again)"] : []),
+    ...(!f.browser && f.browserUngated ? ["- **Browser:** not answered — `worklog.md` has no `Browser:` line and page work"
+      + " has begun, so no page task is refused for it: ask the browser question (orchestrate-build.md 7.0b) before you"
+      + " dispatch the next page task, and record the answer there"] : []),
     `- **Next startable task:** ${nextLine}`,
     "",
     "## Progress",

@@ -107,6 +107,106 @@ not carry it.
 > holds for the non-building contexts of 7.4 (the read-back and the judge): they run here too, and
 > the step-8 report says so.
 
+**7.0b The browser question — ask it ONCE, before the first task that writes a page.** Every page a builder saves
+owes a post-save check in a running browser (`./references/build-task-execution.md`), and a builder
+cannot reach the user. clio `page-smoke` runs that check headless once the user has answered its
+browser question on this machine, and it remembers the answer, so every later call, a builder's
+included, runs without asking. So the question is yours, asked before the first `--start` of a task that
+writes a page (the scaffolding, the reference cache and the child-page wiring start without it, since they owe no
+post-save check):
+
+1. Call `page-smoke` once on a Freedom form page that already exists on the target environment
+   (`environment-name`, `page`, and `record-id` of one existing record of its object; read-only, no
+   `click`). Never leave out `record-id`: without it `page-smoke` opens the page in ADD mode, and a page
+   that assigns a number or a counter when it opens consumes one on the stand. Prefer a page the plan's
+   **Pages that write data when opened** section does not list.
+2. A reply with `code: browser-consent-required` (or `browser-not-found`) carries the question: put `browserConsent.question`
+   to the user verbatim, with its `browserConsent.choices`, and add one sentence of your own: a
+   "no" (`browser=none`) is remembered for the whole machine and turns `page-smoke` off for every
+   later run until the user changes it: a later call that passes `browser=existing` or
+   `browser=download` replaces it, and deleting `page-smoke-browser` from clio's settings brings the
+   question back. Never answer it for them.
+3. Call `page-smoke` again with the choice they picked (`browser`, and `browser-path` for
+   `existing`). A reply with `success` means every builder's check will run.
+4. Write the outcome into `worklog.md` as ONE line, the user's words quoted and the evidence
+   beside them — the engine reads only this line, so the line says what backs it:
+   - `Browser: page-smoke (user: "<their words>"; page-smoke: success)` — the call of step 3
+     answered `success`;
+   - `Browser: surface (user: "<their words>"; surface: <what answered>)` — the user wants the check
+     driven in an agent browser surface instead (the Chrome extension; the in-app pane asks for
+     approval on every action, which a builder cannot give). Establish the surface first: its tools
+     must answer (the extension lists a connected browser). When none does, tell the user and ask
+     again; never record `surface` on the wish alone;
+   - `Browser: none (user: "<their words>")` — the user declined. The run still builds, and every
+     page ends unexercised: the result report says so (step 8).
+
+   A reply that already succeeds on the first call (the answer is remembered from an earlier run)
+   is recorded as `Browser: page-smoke (remembered on this machine)`.
+
+   A first reply with `code: browser-declined` means a "no" from an earlier run is stored on this
+   machine. Tell the user that, and ask whether it stands for this run; never carry it into this run
+   unannounced. If it stands, record `Browser: none (user: "<their words>"; stored on this machine)`.
+   If they want the check, call `page-smoke` with `browser=existing` and no `browser-path`: an answer
+   passed on the call skips the stored one, and the reply is `code: browser-not-found` with the
+   `browserConsent` question, which nothing has been remembered for yet. Go on at step 2 with it.
+
+   When the question cannot be put this way — the reply carries no `browserConsent` (a clio without
+   it), it fails for another reason, or the environment has no Freedom form page to probe yet — tell
+   the user what could not be established and ask them to choose `surface` or `none` themselves.
+   Record their words as the line; never write `none` for them.
+
+**7.0c Pages that write data when opened — ask with the browser question, before the first page task.** When the
+plan has a **Pages that write data when opened** section, every browser check of the run opens those pages only
+in EDIT mode on an existing record, and each task file of such a page says so. Opening one in add mode (or, for a
+page listed as writing *every time it opens*, at all) consumes stand data — the benchmark Contracts page takes the
+next `MbContractLastNumber` each time. The plan asked this already: each such page is a `data-on-open:<page key>`
+row under **Questions before approval**, answered before the approval. Carry each page the user agreed to into
+`worklog.md` from that answer; ask here, in the same message as the browser question, only about a page the plan
+did not list. Record each page the user agrees to as ONE line in `worklog.md`, starting with the page KEY the
+plan's list prints in backticks:
+
+- `Add-mode check: <page key> (user: "<their words>")`.
+
+The engine reads these lines on every sync and writes the consent into the task file of that page, so the builder
+reads it in its own file; a line whose first word is not a page key of the list is not consent, and the result
+report says so. When the section carries a **Build rule — a number taken on open**, ask in the same message whether
+the user keeps that Classic counter in the browser; the rule (the number taken on save, on the server) holds unless
+they say yes, recorded the same way as `Client counter kept: <page key> (user: "<their words>")`. No line means no consent: the builders keep to edit mode. An add-mode check you run yourself follows the builder's
+rule: read each value the plan names for that page before it, and after it write
+`Stand data changed: <what> <before> → <after> (<page>)` into `worklog.md`. Any other data a check of yours
+changed — a `page-smoke` `click` that saved, its `click.created` records — is a `Stand data changed:` line too. The
+builders write theirs as the `Stand data changed (row N):` marker of their notes. The
+migration result report lists every such line, from `worklog.md` and from the task notes, under
+**Stand data this run changed**.
+
+A change to the stand or its configuration that you make yourself — a package install or update, a compile, a
+restart, a schema import, a section-registration row (`SysModule`, `SysModuleEntity`, `SysModuleInWorkplace`), a
+data binding, a schema or add-on written outside the plan's pages — is a
+`Stand change: <kind>: <what> — D<N>` line in `worklog.md` (`no decision` when no answer covers it; the kinds are
+`package`, `compile`, `restart`, `import`, `schema`, `section`, `binding`, `add-on`, and a `schema`, `section` or
+`binding` line names `(new|existing, <package>)` right after its name); the builders write theirs as the
+`Stand change (row N):` marker of their notes. The result lists every one under **Stand and configuration changes**,
+and a `schema`, `section` or `binding` line not marked `(new, …)` right after its name is read as existing: unless its
+closing `D<N>` is the user's own answer approving that write, one address per member it writes —
+`- Approves: write:<kind>:<Name>@<Package>:<operation>:<Member>` (`write:schema:UsrJsConstants@UsrWork:add:OrderStatus.Signed`,
+the operation `add`, `change`, `replace` or `remove`, which the line's change opens with, and the members it names after
+it: `added OrderStatus.Signed`); an answer about something else, the same name in another package, another operation,
+another member, or a refusal, approves nothing — it is a blocking verdict reason. A builder's note that drops a
+Classic feature blocks the same way unless the `D<N>` it cites is the user's own answer carrying
+`- Approves: omit:<feature>`, the feature written as the note names it (`omit:print button` for "The Classic print
+button was dropped. See D30."); the entry's title, its question or other words of the answer approve no drop. The result also lists every read-only
+binding a Freedom Designer edit would replace (*Manual checks after a Designer edit*) and gives a recipe for every
+process step the run did not re-point (*Process steps to re-point by hand*).
+
+The engine reads the LAST `Browser:` line: until it names one of `page-smoke` · `surface` · `none`,
+`--next` withholds and `--start` refuses every task that writes a page, and `--handoff` refuses the
+folder. A folder whose page work has already begun (a page task in progress or built) is not held:
+the question belonged before its first page task, so ask it before the next one anyway; while that folder has no
+`Browser:` line, `--next` and `resume.md` say the answer is still owed. **One answer about one check
+is not this answer.** A user who says "I'll check this one myself" about one page has answered for
+that page; never write it as `Browser: none`, and never tell builders "do not run browser checks",
+unless the user confirms it holds for the whole run. A later change of mind is a new line.
+
 **7.1 Record the approval, then slice the plan.**
 
 **Before you cut — on a RECONCILE, choose the reconcile mode.** When the plan is an existing-Freedom
@@ -141,9 +241,10 @@ onto). Per-mode placement procedure: `./references/existing-freedom-reconcile.md
    done together in one item (a related list and the handler that filters it; a folded handler chain
    and its helpers; the containers before what goes in them; a page's `[attribute-virtual] X` row in
    the same item as, or an item before, every handler that sets X — a handler writing an attribute
-   that does not exist yet is inert; each page's FILED `Quality gates` row — the first of its two,
-   so `@Quality gates[1]` claims it — in the LAST item that writes that page, and the judged row in
-   the read-only review), mark an item `"stopGate": true` when
+   that does not exist yet is inert; each page's FILED `Quality gates` rows — they come first, one
+   for the design pass plus one per user directive on the page, so `@Quality gates[1+N]` claims them
+   for N directives — in the LAST item that writes that page, and the judged rows in the read-only
+   review), mark an item `"stopGate": true` when
    it could legitimately halt the run rather than finish (it is carried into the task's front matter
    and shown as `⏸ stop-gate` in `index.md`, so the orchestrator sees it before dispatching), and
    give an item `"writesTo": ""` when it only reads. Each item's `id` is a slug the engine turns
@@ -276,6 +377,22 @@ may change it at any time by saying so — update the line first.
    file. `--decide D<N> --build` re-opens only a `not-built — needs-decision` row and names every
    other row it skipped. Do not dispatch the held task first.
 
+   **A question the build stops on is counted.** The plan asked the questions discovery could list
+   (`### Questions before approval`); every question you put to the user after the approval is one it
+   did not. Record its answer with a `Plan question:` line (`missed` or `build-only — <what the build
+   learned>`, `./migration-documentation.md` → *Directives and answers*); the migration result counts them
+   under **Questions after plan approval**.
+
+   **Build questions go out together, and only their rows wait.** A builder never stops its task on a
+   question: it leaves that row `not-built — needs-decision` with its `Decision needed (row N)` line and
+   builds the rest. Collect every open `Decision needed` line of the tasks that have returned and send
+   them in ONE message — `AskUserQuestion` with up to 4 questions, or one numbered plain-text list —
+   each naming its task and row; never one question per turn. While the answers are out, keep
+   dispatching every task the queue offers: the engine holds back only a task whose every open row waits
+   on a decision, so the rest of the build goes on. End the turn to wait only when nothing else can
+   run, and say which rows wait on which question. Each answer goes back with `--decide D<N> … --row
+   <task>:<n>`.
+
    **The queue order it answers in is leaf-first, and that is a build requirement, not a
    preference:** a related list's Add/Edit opens the child's own form, so the child page exists
    before the parent list that opens it, and the list page comes after the form page it is gated
@@ -283,7 +400,10 @@ may change it at any time by saying so — update the line first.
    sub-agent fetches the clio guidance articles and the design spec, and every other task depends on
    it — it does NOT cache tool contracts or component docs; each build task reads its own from the
    stand), then `Scaffolding` — the app, package, section and page shells that every other task
-   needs to exist. Within each page its `⚠ Confirm worklist` rows come first inside that page's own
+   needs to exist. When `Scaffolding` ran `create-app`, record the package it made in the manifest as
+   `"createdApp": { "primaryPackage": "<the package name create-app returned>" }`: `--verify`
+   compares every built page and RelatedPage add-on against that name, and the key stays out of the
+   plan version, so recording it needs no re-approval. Within each page its `⚠ Confirm worklist` rows come first inside that page's own
    task, so a page is never built against an unanswered question. (A question that could change
    WHICH pages exist blocks the plan at the structure gate instead, so it never reaches a task.)
 
@@ -334,13 +454,49 @@ may change it at any time by saying so — update the line first.
    + `D<N>` closes it on its Layout row, `build` + `D<N>` builds it as if the registry carried it —
    never in `decisionsWithoutDeliverable`.
 
+   **A Classic method nothing starts is not ported.** A custom method with no declared trigger, no
+   caller and no other occurrence of its name in the page's Classic schemas (its base chain and its own
+   layers) is shown **Won't do — dormant**
+   on its plan line and arrives closed. When the user knows the page does run it, record
+   `"<pageKey>#method:<name>": { "status": "build" }` and re-run `--plan`: the row is a normal
+   deliverable again.
+
+   **A business rule the user accepted as built another way** (in a handler, as an entity rule) is
+   recorded per target attribute: `"<pageKey>#business-rule:<Attribute>": { "status":
+   "built-elsewhere", "decision": "D<N>" }`. It stands only on the user's own decision — the
+   `D<N>` entry carries `Decided by: user` and the `Quote:` of their words; an entry the
+   orchestrator decided is a plan gap. `--verify` then stops counting that attribute as missing and
+   quotes the decision on the rule row, so no repair task asks it again.
+
+   **After the approval, the same answer goes into `decisions.md`, not the manifest.** A
+   `deliverableStatus` entry changes the plan version, so recording a mid-build answer there would
+   send the whole plan back for re-approval. Give the user's `Kind: answer` entry a line
+   `` - Closes: `<pageKey>#business-rule:<Attribute>`[, …] ``, naming only attributes the page's rule
+   rows list; `--verify` reads it as the same `built-elsewhere` status, with the same quote.
+
+   **An object-wide change the plan does not list needs the user's answer before it is built.** An
+   entity rule reaches every page and list of its object, so a builder asking for one the plan has
+   not got (the same filter "by analogy" on another lookup) is a new question for the user, never a
+   wider reading of an earlier answer. Record the answer as a `Kind: answer` entry with the line
+   `` - Approves: `entity-rule:<Entity>.<Attribute>`[, …] ``. `--verify` reads the object's rules and
+   fails the run on a rule the plan does not list and no such line approves; the result report's
+   **Object-wide changes** section lists every change, the plan's and the approved ones, with the
+   decision behind each. Each `[mixed-navigation] <Entity>` ⚠ Confirm item is answered at plan
+   approval like any other; the user's answer keeping the Classic card carries
+   `` - Approves: `mixed-navigation:<Entity>` ``, and only that line closes it in the report — a
+   decision merely cited in a row's text never does. An unanswered item leaves its binding row
+   `not-built — needs-decision`.
+
    **Every planning decision is accounted for before the first dispatch.** A `D<N>` that drops no
-   deliverable is listed in `manifest.decisionsWithoutDeliverable: ["D<N>", …]`; the plan prints
-   the list under `### Won't do` so the approver sees it. Until a task is dispatched, `--tasks` (the
+   deliverable is listed in `manifest.decisionsWithoutDeliverable: ["D<N>", …]`; the plan does not
+   repeat the list, since its Adjustments state each decision once. `--plan` checks this before the approval
+   and prints `⛔ UNACCOUNTED DECISIONS` with each `D<N>`: settle them there, and the plan is
+   approved once. A list item keeps the plan version; a `deliverableStatus` entry changes it, so
+   record the statuses before the approval. Until a task is dispatched, `--tasks` (the
    cut, a re-sync, `--start`, `--next`) refuses with NOTHING WRITTEN and exit 2 while a `D<N>` in
    `decisions.md` is cited by no `deliverableStatus` entry, no task `decisions:` line and not that
    list; the refusal names each `D<N>`, its title and the open deliverable ids. Add the status or the
-   list item, re-run `--plan`, and have the plan approved again. `--decide` and `--revoke` are never
+   list item and re-run `--plan`; ask for a new approval only if the plan version moved. `--decide` and `--revoke` are never
    refused by this check, and it does not apply once a task has been dispatched. A list item that
    decisions.md does not hold, or that a `wont-do` status also cites, is a plan gap.
 
@@ -370,9 +526,13 @@ may change it at any time by saying so — update the line first.
 2. **One sub-agent per task, in a fresh context, and the sub-agent marks its own work.** Never run
    two build sub-agents at once — two tasks may overlap ONLY when their `writesTo` differ and
    neither lists the other in `dependsOn`, which in practice means a read-only task beside a build.
-   **Sequential is not an exception**: the next task on the same page is a different sub-agent, so
-   finishing one chunk of a page and picking up the next in the same context is the violation this
-   rule names, not a way of keeping the page coherent. Each sub-agent echoes the dispatch token you
+   The next task on the same page is a different sub-agent too, but it is not a guest: it takes the
+   page over as its **owner**. Its task card tells it to read the page's code map before it writes,
+   and it may refactor any code on the page so the `Page code` row passes. Only plan deliverables
+   outside its own rows stay proposals. The page stays coherent through that ownership and the map,
+   not through one context. **Changes after the build go to one task per page per round:** the
+   decisions the user answered for one page in one round re-open that page's rows (`--decide D<N>
+   --build`) and go out as ONE dispatch, never one sub-agent per decision. Each sub-agent echoes the dispatch token you
    handed it into `agentNonce:` before it finishes. You hand the token over and the engine checks
    it; you are the wrong party to prove this rule held, which is why the check is neither yours nor
    the sub-agent's to make. Which mechanism dispatches the sub-agent is 7.0's route; `Route: inline`
@@ -417,25 +577,29 @@ may change it at any time by saying so — update the line first.
 looking for a file, so pass all of it explicitly: the **path to its own task file** (it carries the
 contract, the deliverables, the artifact it writes and the tasks it waits on); the migration folder;
 the environment name; the manifest path and the resolved path to `engine/migrate.mjs`; the approved
-`plan.md`; the `refs/` folder when the run has a `Reference cache` task (it holds the guidance
+`plan.md` only to a task WITHOUT a `## Task card` (a page-writing task's card replaces it, so do not
+hand it there); the `refs/` folder when the run has a `Reference cache` task (it holds the guidance
 articles and the design spec; a collapsed run has none) — **paths, never pasted bodies**, because
 inlining a cached file into every build prompt costs more than fetching it does. Tool contracts and
 component docs are not cached: each builder reads them from the tools itself; the briefs its
 task kind names in the table below; and for a task carrying imperative rows, the step-5.1 behaviour
 cards with their acceptance criteria — a handler is ported against its card's AC, never from its
 method name. A task with `dependsOn` also reads the `## Notes` of the tasks it names: what they
-answered on the stand is recorded there and is not repeated in its own file.
+answered on the stand is recorded there and is not repeated in its own file. A task that writes a
+page also gets the `Browser:` line of `worklog.md` (7.0b), quoted verbatim: it says which post-save
+check the builder runs, and no other words about the browser go into its prompt.
 
 | Task kind | How to recognise it in the task file | Hand it these briefs — read whole (paths) | And these references — look up by heading, never read whole (paths) |
 | --- | --- | --- | --- |
 | Reference cache — the run's first task | `group: Reference cache` (read-only, `writesTo:` empty) | `./references/reference-cache-brief.md` | — |
 | Scaffolding — app, package, section, page shells | `group: Scaffolding`, `writesTo: scaffold` | `./references/build-task-execution.md`, `./references/build-scaffolding.md` | — |
-| Page build — one page, or one chunk of it | `group: Page build…`, `writesTo: page:<…>` | `./references/build-task-execution.md`, `./references/build-page.md` — and `./references/build-dashboards.md` when its deliverables carry the section-dashboard rows | `./references/classic-to-freedom-mapping.md`, `./references/freedom-ui-browser-check.md` |
+| Page build — one page, or one chunk of it | `group: Page build…`, `writesTo: page:<…>` | `./references/build-task-execution.md`, `./references/build-page.md`, `./references/page-code-architecture.md` — and `./references/build-dashboards.md` when its deliverables carry the section-dashboard rows | `./references/classic-to-freedom-mapping.md`, `./references/freedom-ui-browser-check.md` |
 | Child page wiring — the RelatedPage bindings for one page's related lists | `group: Child page wiring`, `writesTo: wiring:<…>` | `./references/build-task-execution.md`, `./references/build-page.md` | `./references/classic-to-freedom-mapping.md` |
-| Repair round (7.5) | `kind: repair` in the front matter | `./references/build-task-execution.md`, `./references/build-page.md` — and `./references/build-dashboards.md` when its deliverables carry the section-dashboard rows | `./references/classic-to-freedom-mapping.md`, `./references/freedom-ui-browser-check.md` |
-| Whole migration — a run under `TASK_BUDGET.run` | `group: Whole migration`, `writesTo: whole` | `./references/build-task-execution.md`, `./references/build-scaffolding.md`, `./references/build-page.md` — and `./references/build-dashboards.md` when the plan lists dashboards | `./references/classic-to-freedom-mapping.md`, `./references/freedom-ui-browser-check.md` |
-| Section dashboards (7.7) — inside the list page's build task, never a task of their own | its deliverables carry the plan's section-dashboard rows (`Dashboards migrated — …`, `Dashboards element on the Freedom list page …`) | `./references/build-task-execution.md`, `./references/build-page.md`, `./references/build-dashboards.md` | `./references/classic-to-freedom-mapping.md`, `./references/freedom-ui-browser-check.md` |
+| Repair round (7.5) | `kind: repair` in the front matter, any other `cause:` | `./references/build-task-execution.md`, `./references/build-page.md`, `./references/page-code-architecture.md` — and `./references/build-dashboards.md` when its deliverables carry the section-dashboard rows | `./references/classic-to-freedom-mapping.md`, `./references/freedom-ui-browser-check.md` |
+| Whole migration — a run under `TASK_BUDGET.run` | `group: Whole migration`, `writesTo: whole` | `./references/build-task-execution.md`, `./references/build-scaffolding.md`, `./references/build-page.md`, `./references/page-code-architecture.md` — and `./references/build-dashboards.md` when the plan lists dashboards | `./references/classic-to-freedom-mapping.md`, `./references/freedom-ui-browser-check.md` |
+| Section dashboards (7.7) — inside the list page's build task, never a task of their own | its deliverables carry the plan's section-dashboard rows (`Dashboards migrated — …`, `Dashboards element on the Freedom list page …`) | `./references/build-task-execution.md`, `./references/build-page.md`, `./references/page-code-architecture.md`, `./references/build-dashboards.md` | `./references/classic-to-freedom-mapping.md`, `./references/freedom-ui-browser-check.md` |
 | Quality gates — the review that judges a page | `group: Quality gates` (read-only, `writesTo:` empty) | `./references/judge-brief.md` | — |
+| Judge round — evidence records nobody judged | `kind: repair` with `cause: unverified:unjudged` (read-only, `writesTo:` empty) — a judge, never a builder of that page | `./references/judge-brief.md` | — |
 | Read-back (7.4) — not a task file | the driver's own read-back pass over `--reads` | `./references/read-back-brief.md` | — |
 
 **A brief is read whole; a reference is looked up by heading.** Say which is which in the hand-off:
@@ -460,7 +624,9 @@ its own verdict, so:
 - **The read plan first.** Run `node engine/migrate.mjs <manifest> --reads <migration-folder>`. It
   writes `reads/index.json` and prints one row per read the gate needs: two files per published page
   key (`meta.json` and `bundle.json` from `.clio-pages/<schema>/`), the rule reads for the pages
-  whose rules are gated, and every on-stand check — each with the exact file it goes into. Derive
+  whose rules are gated, and every on-stand check — each with the exact file it goes into — and asks
+  for the source of every client module the built pages import, under `reads/modules/`, and of every C# schema a
+  task named under `Schema created:` or `Schema compared:`, under `reads/schemas/`. Derive
   that list yourself and a page the checklist gates is a page nobody reads, which the gate then
   reports as "not checked" rather than as a gap.
 - **The read-back** is one sub-agent with stand access but NO write access, handed
@@ -482,7 +648,11 @@ its own verdict, so:
   record does not claim itself. `findings` carries no such demand: a pass that fixed what it found
   owes nobody a decision. A pass that found nothing leaves both lists empty.
 - **The judge** is a THIRD context, handed `./references/judge-brief.md`: it rules on each
-  `evidence[<id>]` record and must be able to say no.
+  `evidence[<id>]` record and must be able to say no. It also rules on every `premise:D<N>` row the
+  verify table lists under **Decision premises** — a question that told the user a Classic fact —
+  against the `Classic source:` the entry cites. No task carries those ids: hand them to the judge
+  yourself, and ask a question again when its premise is ruled false, recording the answer with
+  `Re-asks: D<N>` so the false premise reads superseded rather than missing.
 
 Neither is a build task and neither writes to the stand. Run them once every task is closed or
 parked, then step 8.
@@ -548,6 +718,27 @@ both are yours:
 
 ## Step 8 — the driver's side
 
+**A process page** (the plan has a `### Process page` section): after its build task closes, re-point each step the
+user approved and run the stand check yourself — both act on the user's process, so no builder does them. Write
+what `describe-business-process` returns for each re-pointed step and the outcome of every button you pressed into
+`<migration-folder>/process.json`, as `./process-page.md` → *Verify* shows. Without it the process rows stay open.
+
+**A page that starts a business process** (the plan has a `### Processes this page starts` section): each Classic
+user-task page the user chose to migrate is its own migration run with the process-page profile. When it is done,
+add it to `processPagesMigrated` in `process.json` (`./process-page.md` → *Processes a migrated page starts*).
+
+**A page that imports a custom client module** (its `define()` deps name a module the build created, such as
+`UsrX_FormPageModule`): the read-back files its source as `reads/modules/<module>.js` (see *The read plan first*), and
+`--verify --from` reads that folder as `built.modules`. Besides the code rows, a module's source is followed for a
+request a page handler hands to the module (a Run-process card action whose button's handler calls
+`contractPage.startApproval(…)`, which sends `crt.RunBusinessProcessRequest`) and for a `Ported as` record that names
+a function of a module the page does not import itself (`contractAmount.recalculateContractAmount(…)` called from
+the page's own module). Only the module functions a handler calls count, then the functions they call in turn, in
+their own module or in a module that module imports, page → module → module; an import cycle is walked once, and
+a re-export (`applyNewNoteDate: shared.applyNewNoteDate`) is followed like a call.
+Without a file on that path, the row stays open and names the file to add. A `Ported as` record that names a
+function the page's handlers call directly needs no module file: the page's `deps` and `args` are enough.
+
 **A folder of `done` task files is not a completion report — and neither is the machine table
 alone.** The task statuses are how the step-7 orchestrator schedules work and how a killed session
 resumes; they are recorded by the sub-agents that did the work, so a run closed on them alone would
@@ -566,12 +757,37 @@ page named by its Freedom schema) — verdict first (`✅ COMPLETE` /
 plan items recorded not built that still need a decision — each with the `Decision needed (row N)`
 line the build agent wrote, **2.** boundaries closed `not-applicable` — those citing a recorded
 decision (`D<N>` in `decisions.md`, `Adjustment N` in the plan) as information, those citing none as
-a question, **3.** machine rows the engine could not confirm (only when there are any), **4.** the
+a question, then **Object-wide changes** (only when there are any) — every entity rule, RelatedPage
+add-on entry and Classic edit card the run left on an object, each entity rule found on an object
+that the plan does not list, and every `Object-wide (row N)` line a builder wrote, each with the
+decision that approved it; one with none (an unanswered `[mixed-navigation]` item, an unapproved rule,
+a line citing no `D<N>`) is a verdict reason, **3.** machine rows the engine could not confirm (only when there are any), **4.** the
 task ledger with HOW each task was verified (machine / evidence + judge / by hand), **5.** per-task
 details of what is still open, with each build agent's `Check on stand (row N)` line. The
 plan-vs-built table is not written as a file — the report carries everything it says. The verdict is
 the CONJUNCTION: COMPLETE only when every task is closed, nothing stands recorded not built without
 a decision, no boundary was asserted without one, and every machine-checked plan item is present.
+Each reason short of that is BLOCKING or NON-BLOCKING. Non-blocking means a person's check is all that
+is left: a design-pass row (`quality:ran` / `quality:judged`) waiting for a browser check, a ⚠ row the
+build agent marked `Verifier gap (row N)` next to its `Check on stand (row N)` line, and a task open only
+for those rows. A `Verifier gap` line on a row a decision later closed (`wont-do`, `postponed`,
+`not-applicable`) is superseded: it blocks nothing and is listed under *Nothing to do*. Everything else blocks: a ❌ MISSING item, a plan item recorded NOT BUILT (needs a
+decision or blocked), a gate, a task with any other open row. One blocking reason reads
+`⛔ NOT COMPLETE` and exits 2. With none, any non-blocking reason reads `◐ PARTIAL — <confirmed>/<total>
+confirmed · <what is left, counted>` and **exits 0**: nothing is left for the machine, and an **Open
+items** block under the verdict lists what a person checks (*Check manually*) and what is carried over
+(*Nothing to do*). Present it as it is and never call it complete. Repair rounds still run for the other
+open rows; a marked row gets none (the round report lists it under `CHECK ON STAND`), and stays
+non-blocking through a round opened before it was marked and once its cause is parked.
+A run that meets all of that but has a page with no `Browser checks: ≥1` after its LAST SAVE — the
+last built task, in queue order, that saved the page body (a check an earlier chunk ran does not cover
+a later save; a task that writes `Page saved: no` saved nothing, so the check before it still stands)
+reads `🟠 BUILT, NOT EXERCISED` instead, and its *Not exercised in a browser* section lists those
+pages with their `Check on stand` lines and the recorded `Browser:` answer: present it as it is — a
+page nobody opened after a save is work for the user now, not a footnote. Its *Exercised in a browser*
+section lists every page that does report a check, with the count and the build agent's own words for
+what each check answered, quoted from the task that made the check after the page's last save. Tasks reporting more than
+two checks are listed under *Browser checks over the cap*; that is a warning, not a red verdict.
 The engine copies `name` from each page's `bundle.json` into the payload as `schemaName` — that is
 how the report names the pages. Where the ledger and the built page disagree — a task `done` while
 the table names a MISSING row, or the reverse — the stand is right: re-open the task whose rows that
@@ -679,8 +895,17 @@ migration is **not complete while the verdict says ⛔** — fix the gaps on-sta
 (`--checklist` is the same table's pre-build skeleton; the VERIFY run is what closes the task.)
 **Pass `bundle.handlers` and `bundle.viewModelConfig` too** (verbatim, beside `viewConfig`): with
 them the handler rows, the virtual-attribute rows, the per-tab layout rows and the native
-card-actions row are machine-checked (a handler is matched by the method name, the caller it was
-folded under, or a branch on its Classic trigger attribute; a tab by the plan's caption words
+card-actions row are machine-checked (a handler is matched by the build agent's `Ported as (row N)`
+symbol when it wrote one — a request the page sends, a function a handler calls, a validator or converter
+the page declares in `bundle.validators` / `bundle.converters` and binds on the Classic field, a widget (or a
+panel of widgets) that reads an entity the Classic method queried — else by a CALL of
+the method name or of the caller it was folded under, or a branch on its Classic trigger attribute;
+a function that only carries the Classic name and is never called matches nothing. A related list's
+row-action, row-link and sort rows find its grid by the build agent's `Grid for <ClassicDetail>: <GridName>`
+line, else by the Classic detail's name. A `Module.function`
+symbol is checked against the page entry's optional `"deps"` and `"args"` (get-page's `bundle.deps` and
+`bundle.args`: the page's `define()` dependencies and the names its factory gives them), and is reached by a call
+of `Module.function` or of `<the module's name in args>.function`; a tab by the plan's caption words
 against the built tab's caption/name — resolved through `bundle.resources` when the entry carries
 them — or, when no caption matches, by holding exactly the fields the plan puts on that tab and no
 other field — among containers whose type or name contains `Tab`, a `crt.TabContainer` or a direct

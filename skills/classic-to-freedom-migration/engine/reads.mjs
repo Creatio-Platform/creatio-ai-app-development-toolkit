@@ -7,7 +7,7 @@
 // mapping recorded, so nothing downstream parses a filename.
 import fs from "node:fs";
 import path from "node:path";
-import { checklistGroups } from "./designspec.mjs";
+import { checklistGroups, ENTITY_RULES_SLOT, packageNameOf, isPageKey, NO_RECORD, BOUND_ROWS_SHAPE } from "./designspec.mjs";
 import { slugify } from "./tasks.mjs";
 import { renameWithRetry, tempPathFor } from "./fsatomic.mjs";
 
@@ -17,6 +17,25 @@ export { RENAME_ATTEMPTS, isRenameLockError } from "./fsatomic.mjs";
 export const READS_DIR = "reads";
 export const READS_INDEX_FILE = "index.json";
 export const READS_INDEX_VERSION = 1;
+// The client modules the built pages import, one `<Module>.js` each (see assemble.mjs).
+export const MODULES_DIR = "modules";
+// The module a file in `reads/modules/` holds: `<Module>.js` (or a bare `<Module>` folder name) with an identifier name.
+// One rule for the read-back and the code map, so both see the same module set. Prototype names are never a module.
+const MODULE_FILE = /^([A-Za-z_$][\w$]*)(?:\.js)?$/;
+const UNSAFE_MODULE_NAMES = new Set(["__proto__", "constructor", "prototype"]);
+// The C# source-code schemas the build tasks created (`Schema created:`) and compared with (`Schema compared:`),
+// one `<Schema>.cs` each.
+export const SCHEMAS_DIR = "schemas";
+const SCHEMA_FILE = /^([A-Za-z_]\w*)\.cs$/;
+export function schemaNameOf(fileName) {
+  const name = SCHEMA_FILE.exec(fileName)?.[1];
+  return name && !UNSAFE_MODULE_NAMES.has(name) ? name : null;
+}
+export function moduleNameOf(fileName, { requireJs = true } = {}) {
+  if (requireJs && !fileName.endsWith(".js")) return null;
+  const name = MODULE_FILE.exec(fileName)?.[1];
+  return name && !UNSAFE_MODULE_NAMES.has(name) ? name : null;
+}
 
 // A page key describes itself to a reader who has to find the page on the stand. The engine cannot name the
 // Freedom SCHEMA — no plan publishes it — so this says which page of the plan the key is and the agent resolves
@@ -51,8 +70,10 @@ export const slugKey = (key) => slugify(key);
 //                    `bundle.json` (the MERGED `viewConfig`, plus `modelConfig` / `handlers` / `viewModelConfig`).
 //                    Two files because that is how they arrive: the MCP `get-page` tool returns paths, not a
 //                    bundle, so "copy the response" would have copied a list of filenames. Each is copied whole.
-//   `businessRules`— only for the keys carrying a `rule` row: the page's persisted `BusinessRule_*` schemas,
+//   `businessRules`— only for the keys carrying a page `rule` row: the page's persisted `BusinessRule_*` schemas,
 //                    invisible to a page-body read.
+//   `entityBusinessRules` — only for the keys carrying an entity-rules row: the rules persisted on the OBJECT
+//                    (`read-entity-business-rules`), which neither the page body nor the page's rules read holds.
 //   `reachability` — one per `onstand` key that is a READ: config records that live in no page body.
 //   `dashboards`   — ONE per run, when the plan moves any: `DashboardMigrationLog` is a stand table the
 //                    migration PROCESS writes, so no page read can see it and the gate has no other source.
@@ -70,38 +91,55 @@ function reachabilityWhat(key, vk) {
     : `the file holds the VALUE for \`reachability.${key}\``;
   return `${vk.what || "on-stand check"} — ${holds}`
     + (vk.expectCount ? ` (a COUNT, not a flag: \`{ "workplaces": <n>, "names": [...] }\`)` : "")
+    + (vk.boundRows ? ` (the ROWS, not a flag: \`${BOUND_ROWS_SHAPE}\`)` : "")
+    + (vk.noRecord ? ` — or the string \`"${NO_RECORD}"\` when the stand holds no existing record to open; never create one to open` : "")
     // The engine fixes WHICH read happens; without the query it leaves HOW to the reader, and the known-wrong
     // how is exactly what a repair round was spent on. Carried on the vk so the row and the gate agree.
     + (vk.query ? ` — run: ${vk.query}` : "");
+}
+// The entity-rules read, named down to its arguments: the rules a migration adds to the object live in the target
+// package, and `read-entity-business-rules` returns the whole package hierarchy, so inherited rules are included.
+function entityRulesWhat(entity, pkg) {
+  const object = entity ? "`" + entity + "`" : "the page's object";
+  const inPkg = typeof pkg === "string" && pkg ? "`" + pkg + "`" : "the run's target package";
+  return `\`read-entity-business-rules\` for ${object} (\`entity-schema-name\`) in ${inPkg} (\`package-name\`) — the rules`
+    + " persisted on the object (`{ count, rules }`), never the page's rules read";
 }
 // WHAT THE CHECKLIST WALK YIELDS, in one pass: the published page keys in order, the keys whose rules are gated,
 // the distinct on-stand keys, the evidence ids, and the dashboards the plan moves. Extracted so `readPlan` stays
 // under Sonar's cognitive-complexity budget. Two rows can share one evidence id (the quality-gate pair) and the
 // three `dashboards` rows share ONE expectation set, so both dedupe.
+// A rule row asks for the read its rules live in: the page's own, or the object's (keyed to the entity it names).
+function addRuleRead(vk, key, ruleKeys, entityRules) {
+  if (vk.slot === ENTITY_RULES_SLOT) entityRules.set(key, vk.entity || null);
+  else ruleKeys.add(key);
+}
 function walkGroups(groups) {
   const pageKeys = [];
   const ruleKeys = new Set();
+  const entityRules = new Map();
   const reach = new Map();
   const evidenceIds = [];
   const dashboards = [];
   const rows = groups.flatMap((g) => g.rows.map((r) => [r, r.pageKey || g.pageKey || "main"]));
   for (const [r, key] of rows) {
-    if (!pageKeys.includes(key)) pageKeys.push(key);
+    if (isPageKey(key) && !pageKeys.includes(key)) pageKeys.push(key);
     const vk = r.vk;
     if (!vk) continue;
-    if (vk.type === "rule") ruleKeys.add(key);
+    if (vk.type === "rule") addRuleRead(vk, key, ruleKeys, entityRules);
     else if (READ_VK_TYPES.has(vk.type) && vk.evidence && !reach.has(vk.evidence)) reach.set(vk.evidence, vk);
     else if (vk.type === "evidence" && vk.id && !evidenceIds.includes(vk.id)) evidenceIds.push(vk.id);
     else if (vk.type === "dashboards") addDashboards(dashboards, vk);
   }
-  return { pageKeys, ruleKeys, reach, evidenceIds, dashboards };
+  return { pageKeys, ruleKeys, entityRules, reach, evidenceIds, dashboards };
 }
 const addDashboards = (into, vk) => {
   for (const e of vk.expect || []) if (e?.id && !into.some((d) => d.id === e.id)) into.push(e);
 };
 
 export function readPlan(result, opts = {}) {
-  const { pageKeys, ruleKeys, reach, evidenceIds, dashboards } = walkGroups(checklistGroups(result, opts));
+  const { pageKeys, ruleKeys, entityRules, reach, evidenceIds, dashboards } = walkGroups(checklistGroups(result, opts));
+  const pkg = packageNameOf(opts.targetPackage, opts.createdPackage);
   const reads = [];
   const builderRecorded = [];
   const add = (kind, slug, extra) => {
@@ -127,6 +165,8 @@ export function readPlan(result, opts = {}) {
     if (vk.recordedBy === "builder") { builderRecorded.push({ reachabilityKey: key, what: vk.what || "on-stand check" }); continue; }
     add("reachability", slugKey(key), { reachabilityKey: key, what: reachabilityWhat(key, vk) });
   }
+  // Last, so the files every earlier read kind numbered keep their names in a folder cut before this read existed.
+  for (const [key, entity] of entityRules) add("entityBusinessRules", slugKey(key), { pageKey: key, what: entityRulesWhat(entity, pkg) });
   // THE PLAN VERSION, stamped the way `--split` freezes its cut and `tasks.mjs` stamps every task file. It is
   // what lets the composing half tell a read plan cut against THIS plan from one cut against an earlier draft:
   // without it, a page key added after the index was written is in no read, so nothing is opened, no problem is
@@ -146,9 +186,12 @@ export function readPlan(result, opts = {}) {
 // `dir` is the MIGRATION FOLDER, the one holding `build-tasks/`. Returns the files written (created or
 // extended), the files left unread, and the files another writer kept changing under the merge.
 export function ensureRecordFiles(dir, plan) {
-  // Each file with the empty value written beside a key it lacks.
+  // Each file with the empty value written beside a key it lacks. A user directive's record has its own fields
+  // (`howFollowed` + `components`), so its skeleton is the shape that completes it, not the design pass's.
   const slots = (plan.evidenceIds?.length ? [
-    [EVIDENCE_SKELETON_FILE, { referencePage: "", components: [], findings: [], findingsRaised: [] }],
+    [EVIDENCE_SKELETON_FILE, (id) => (id.includes("#directive:")
+      ? { howFollowed: "", components: [] }
+      : { referencePage: "", components: [], findings: [], findingsRaised: [] })],
     [JUDGE_SKELETON_FILE, { convincing: null }],
   ] : []).map(([file, empty]) => [file, plan.evidenceIds, empty]);
   // `null`, not `false`: nothing has been recorded yet, and `false` is an answer — the row stays unconfirmed until
@@ -197,7 +240,7 @@ function mergeOnce(full, keys, empty) {
   if (!doc) return sameBytes(readBytes(full), seen) ? MERGE_UNREADABLE : MERGE_RACED;
   const missing = keys.filter((k) => !Object.hasOwn(doc, k));
   if (!missing.length && seen !== null) return MERGE_UNCHANGED;
-  for (const k of missing) doc[k] = structuredClone(empty);
+  for (const k of missing) doc[k] = typeof empty === "function" ? empty(k) : structuredClone(empty);
   return replaceIfUnchanged(full, seen, JSON.stringify(doc, null, 2) + "\n");
 }
 // Writes `text` to a temp file in the same folder and renames it over `full`, so a reader sees the old file or
@@ -250,10 +293,10 @@ export function writeReadIndex(dir, plan) {
 
 // The filename stem per kind — short, and distinct from the kind token so a folder listing reads as files
 // rather than as a schema.
-const FILE_STEM = { pageMeta: "meta", pageBundle: "bundle", businessRules: "rules", reachability: "reachability",
-  dashboards: "dashboards" };
+const FILE_STEM = { pageMeta: "meta", pageBundle: "bundle", businessRules: "rules", entityBusinessRules: "entity-rules",
+  reachability: "reachability", dashboards: "dashboards" };
 const KIND_TITLE = { pageMeta: "Pages — metadata", pageBundle: "Pages — merged bundle",
-  businessRules: "Business rules", reachability: "Reachability", dashboards: "Dashboards" };
+  businessRules: "Business rules", entityBusinessRules: "Entity business rules", reachability: "Reachability", dashboards: "Dashboards" };
 // The agent-facing artifact. It names one file per read and says the response goes in VERBATIM, because the
 // whole point is that nothing between the stand and `built.json` is retyped: the agent copies bytes, the engine
 // composes the JSON.
@@ -263,7 +306,7 @@ export function renderReadPlan(plan, dir) {
     + " Copy the WHOLE response — do not slice it, do not re-key it, do not compose any JSON yourself."
     + ` The engine composes \`built.json\` from these files and reads \`${path.posix.join(READS_DIR, READS_INDEX_FILE)}\` to find them,`
     + " so a file written under a name of your own is a file it cannot see.", ""];
-  for (const kind of ["pageMeta", "pageBundle", "businessRules", "reachability", "dashboards"]) {
+  for (const kind of Object.keys(KIND_TITLE)) {
     const rows = plan.reads.filter((r) => r.kind === kind);
     if (!rows.length) continue;
     L.push(`**${KIND_TITLE[kind]}**`, "", "| # | Key | Read | Write the response to |", "| --- | --- | --- | --- |");
@@ -277,7 +320,15 @@ export function renderReadPlan(plan, dir) {
     + " no such schema, write the literal `false` into **both** of that page's files — the metadata slot AND the"
     + " bundle slot. That reports the page ❌ MISSING and opens a repair. Leaving them unwritten instead says \"I"
     + " could not ask\", which is a re-read and never closes; writing `false` into only one of the two is read as a"
-    + " copy error, because one `get-page` call cannot answer both ways.");
+    + " copy error, because one `get-page` call cannot answer both ways.",
+  "", `**Then the client modules the built pages import.** For each project module in a page bundle's \`deps\` (and in`
+    + " those modules' own `define` lists; not a platform module, whose name holds `@`, `!` or `/`, and not the"
+    + ` project's declared helper or constants modules), \`get-page\` the module and copy its \`.clio-pages/<Module>/body.js\` whole to`
+    + ` \`${path.posix.join(READS_DIR, MODULES_DIR)}/<Module>.js\`. The page's code is held to the same rules there, and the`
+    + " `Page code` and `Code quality` rows name every module whose source is missing.",
+  "", "**Then the C# schemas the build tasks named.** For each schema a task's notes name under `Schema created:` or"
+    + ` \`Schema compared:\`, read its source off the stand and copy it whole to \`${path.posix.join(READS_DIR, SCHEMAS_DIR)}/<Schema>.cs\`.`
+    + " The `Server code` rows lint every created schema there and name each one whose source is missing.");
 
   // Named, not dropped: these keys gate rows like any other, and a reader who sees only the read list would take
   // the rows that depend on them for rows nobody owes anything on.

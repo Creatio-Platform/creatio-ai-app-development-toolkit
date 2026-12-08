@@ -6,6 +6,9 @@ import { ROLE as ITEM_ROLE_VALUES, MATCH, OWNER, SOURCE, MAPPING_ROWS, rowForIte
   widgetsByMatch, profileCardsByEntity, knownCardActions, FEATURE_CONNECTIONS,
   LIST_REGION, LIST_ROW_ACTIONS_PROPERTY, listRegionForContainer, listRowForItemType } from "./mapping-table.mjs";
 import { resolveRowTarget, runCarries } from "./mapping-registry.mjs";
+import { DEFAULT_REQUEST_PREFIX, normalizePrefix } from "./conventions.mjs";
+import { PROCESS_BEHAVIOUR, CLOSE_PAGE_REQUEST } from "./process-page.mjs";
+import { planSignalsOf } from "./plan-detectors.mjs";
 
 // ---- ITEM-KIND DISPATCH (generator-mirrored) ---------------------------------------------------------------
 // Classic identifies every element with ONE switch over `itemType` and treats "no itemType" as the field path
@@ -549,7 +552,11 @@ export function mapToFreedom(eff, opts = {}) {
     registryUnindexedVersion: opts.registryUnindexedVersion || null, featureStatus: opts.featureStatus || (() => null),
     // the run's component registry `{ index, version, source }` (migrate.mjs `runRegistryFor`), or null: decides
     // whether a row's version-gated `upgrade` target is emitted (crt.RadioGroup) or its fallback `target`.
-    registry: opts.registry || null };
+    registry: opts.registry || null,
+    // the namespace every custom request this page emits is named in (see `freedomRequest`)
+    requestPrefix: normalizePrefix(opts.requestPrefix) || DEFAULT_REQUEST_PREFIX,
+    // a process page's buttons (process-page.mjs): Classic button name → what it does to the process step
+    processButtons: opts.processButtons instanceof Map ? opts.processButtons : new Map() };
   // ---- fields (3-part binding) routed into a shared container builder (tabs/groups/islands, emitted once) ----
   const containers = createContainers(ctx);
   const F = mapFields(ctx, containers);
@@ -558,7 +565,7 @@ export function mapToFreedom(eff, opts = {}) {
 
   // ---- rules ---- (pass ALL known element names so a rule targeting a tab/group/container — not just a field —
   // is recognised as a valid target, not mis-flagged as "no field for it")
-  const _r = mapRules(payloadRules, payloadFields, new Set((eff.items || []).map(i => i.name)));
+  const _r = mapRules(payloadRules, payloadFields, new Set((eff.items || []).map(i => i.name)), eff.entity);
   const { pageBusinessRules, entityBusinessRules } = _r;
   _r.needsDecision.forEach(d => needsDecision.push(d));
 
@@ -566,6 +573,12 @@ export function mapToFreedom(eff, opts = {}) {
   const D = mapDetails(ctx, containers, F.profileRegion);
   D.needsDecision.forEach(d => needsDecision.push(d));
   D.accountedFor.forEach(a => accountedFor.add(a));
+  // details a customer or vendor template layer declares: not this page's own, yet part of what its users saw
+  const inheritedDetails = inheritedLayerDetails(eff.details);
+  const inheritanceUnchecked = uncheckedTemplateDetails(eff.details);
+  inheritanceUnchecked.forEach((name) => needsDecision.push({ kind: "detail-inheritance-unchecked", item: name,
+    reason: `detail '${name}' comes from a template layer whose \`pkg\` names no package, so whether a customer or vendor layer declares it was NOT checked — supply the layer's package, then decide it like an inherited detail` }));
+  inheritedDetails.forEach((d) => needsDecision.push(inheritedDetailDecision(d, chainIsComplete(eff))));
 
   // ---- embedded profile cards (linked-record blocks) → the Freedom side profile ----
   const _pc = mapProfileCards(ctx);
@@ -581,6 +594,9 @@ export function mapToFreedom(eff, opts = {}) {
 
   // ---- Moment 4b: the on-save duplicate check — invisible in the page body, so driven by the on-stand signal ----
   mapDedupOnSave({ signals: opts.signals, ownSignals: opts.ownSignals, isChildPage }).forEach(d => needsDecision.push(d));
+
+  // ---- a page an EARLIER migration already built a twin of (`manifest.siblingOf`) — reuse, share or separate ----
+  mapSiblingPage(opts.siblingOf).forEach(d => needsDecision.push(d));
 
   // ---- image / photo components → a REAL crt.ImageInput element (view+viewModel+model diffs) ----
   const _img = mapImages(eff, ctx, F);
@@ -603,6 +619,8 @@ export function mapToFreedom(eff, opts = {}) {
   const handlerStubs = _rl.handlerStubs;
   const standardMethodsFiltered = _rl.standardMethodsFiltered;
   _rl.needsDecision.forEach(d => needsDecision.push(d));
+  // the page writes data while it opens: the plan names it and every browser check keeps to edit mode
+  const dataWritesOnOpen = [...writesOnOpen(payloadMethods), ...declaredOpenWrites(opts.openWrites)];
 
   // ---- imperative MEMBERS read in full, rather than for their names at most (attributes) or not at all
   // (messages / mixins / the full define() dep list) ----
@@ -623,6 +641,9 @@ export function mapToFreedom(eff, opts = {}) {
     viewModelConfigDiff: [{ operation: "merge", path: ["attributes"], values: F.attributes }],
     modelConfigDiff: [{ operation: "merge", path: ["dataSources", "PDS", "config", "attributes"], values: F.pdsColumns }],
     pageBusinessRules, entityBusinessRules, details: D.details, handlerStubs, standardMethodsFiltered, needsDecision,
+    writesOnOpen: dataWritesOnOpen,
+    // the page facts the plan-time detectors read (plan-detectors.mjs)
+    planSignals: planSignalsOf(eff, payloadMethods, bodiesRun, D.details),
     ruleSourceCount: payloadRules.length, // # of declarative page/entity rule DEFINITIONS considered (before mapping) — lets a caller detect "rules existed but none mapped into Logic"
     // resource strings the page bindings reference (`$Resources.Strings.<key>` → default text): the
     // map the agent registers at build time. viewConfigDiff carries only bindings, never inline user text.
@@ -635,6 +656,10 @@ export function mapToFreedom(eff, opts = {}) {
     standardFeatures: D.standardFeatures,
     // standard features the run has no evidence to build (see `withheldFeature`): a Layout row each, nothing built.
     withheldFeatures: D.withheldFeatures,
+    // details declared by a customer or vendor template layer (not the platform base): an "inherited — decide" row each
+    inheritedDetails,
+    // template details whose layers name no package, so inheritance could not be checked for them
+    inheritanceUnchecked,
     // embedded profile cards (a compact card of a LINKED record) → the Freedom side profile: the native
     // compact-profile component wired by `referenceColumn`, or the read-only-fields island fallback.
     profileCards,
@@ -782,10 +807,11 @@ function createContainers(ctx) {
 // container by climbing the classic ancestry, converting the classic 24-col grid into the target grid.
 // Returns viewConfigDiff/attributes/pdsColumns + its needsDecision[]/accountedFor[] + the profileRegion
 // resolver the details phase reuses.
-// The Freedom request name for a classic control's click. `usr.` prefixed and derived from the ELEMENT name, so
-// two controls bound to the same classic method still get their own request (the classic method is a shared
-// handler; the request is the element's own entry point).
-const freedomRequest = (elementName) => `usr.${elementName}Clicked`;
+// The Freedom request name for a classic control's click, in the PROJECT's namespace (`manifest.projectConventions
+// .requestPrefix`, threaded in as `opts.requestPrefix`; the engine default only when a caller gives none) and
+// derived from the ELEMENT name, so two controls bound to the same classic method still get their own request (the
+// classic method is a shared handler; the request is the element's own entry point).
+const freedomRequest = (elementName, prefix) => `${prefix}.${elementName}Clicked`;
 
 // Resolve a field's Freedom visibility (static false → hidden; a statically-hidden ancestor container → hidden
 // too) and surface the dynamic-visibility / ancestor-visibility decisions.
@@ -803,6 +829,8 @@ const freedomRequest = (elementName) => `usr.${elementName}Clicked`;
 // against its enclosing function, and this one closes over nothing in `mapFields`.
 const islandOf = (own) => (own.groups?.length ? own.groups[0].name : null);
 
+// Classic's STATIC read-only signals on a field: the diff disables it (`enabled: false`) or marks it `readonly: true`.
+const staticReadOnly = (f) => f.enabled === false || f.readonly === true;
 function fieldVisibility(f, own, col, { isMiniPage, needsDecision }) {
   const hiddenAncestor = (own.groups || []).find((g) => g.visible === false || g.visible === "dynamic");
   let vis = f.visible !== false;
@@ -1015,6 +1043,10 @@ function mapFields(ctx, containers) {
     }
     values.typeLabel = fieldTypeLabel(col, meta, c);
     applyFieldTypeMeta(values, col, c, meta);
+    // A field the page's own Classic diff disables (`enabled: false`) or marks `readonly` is read-only there for every
+    // record; built editable it lets users change what Classic never let them. `readOnlyStatic` is plan-only metadata
+    // that names the source, so the plan and `--verify` can hold the built field to it.
+    if (staticReadOnly(f)) { values.readOnly = true; values.readOnlyStatic = true; }
     applyHintTip(values, f, col);
     return values;
   };
@@ -1079,7 +1111,6 @@ function mapFields(ctx, containers) {
   // looks the same. Such a field stays editable and is named, with its writing methods, in one folded
   // `field-attribute-computed` decision, unless an attribute `dependencies` entry lists X in its columns (the classic
   // "the user edits X and the page reacts" wiring, which settles it as an input). The writer map is built once.
-  const staticReadOnly = (f) => f.enabled === false || f.readonly === true;
   const computedAttrFields = [];
   let attrWriters = null;
   const attributeWriters = (col) => {
@@ -1317,7 +1348,7 @@ function mapFields(ctx, containers) {
       // the `request` — the classic method behind it is engine knowledge and goes on the worklist, exactly like a
       // button's; emitting it inside `menuItems` would put a key no component contract declares on the built page.
       if (child.handlers?.click) {
-        const request = freedomRequest(child.name);
+        const request = freedomRequest(child.name, ctx.requestPrefix);
         entry.clicked = { request };
         sink.handlers.push({ request, element: child.name, componentType: "crt.MenuItem",
           classicHandler: child.handlers.click, tier: rowForItem(child)?.tier ?? null });
@@ -1423,8 +1454,13 @@ function mapFields(ctx, containers) {
     // Tier B: the view is automatic, the behaviour is not. The element gets its `clicked` request and the request
     // goes on the worklist — the classic method it came from is already a stub row of its own (the engine resolves
     // a control's click binding as that method's trigger), so this adds the WIRING, not a second copy of the method.
-    if (row.target.events?.clicked && it.handlers?.click) {
-      const request = freedomRequest(it.name);
+    // A process button ends or keeps the process step, and the process element decides which: a completing button
+    // declares no request (the runtime appends the completion), an exit that keeps the step open closes the page.
+    const processBehaviour = ctx.processButtons.get(it.name);
+    if (processBehaviour) {
+      if (processBehaviour === PROCESS_BEHAVIOUR.CLOSE_OPEN) values.clicked = { request: CLOSE_PAGE_REQUEST };
+    } else if (row.target.events?.clicked && it.handlers?.click) {
+      const request = freedomRequest(it.name, ctx.requestPrefix);
       values.clicked = { request };
       sink.handlers.push({ request, element: it.name, componentType: row.target.componentType, classicHandler: it.handlers.click, tier: row.tier });
     }
@@ -1442,7 +1478,8 @@ function mapFields(ctx, containers) {
     if (values.control == null) {
       tableElements.push({ classic: it.name, element: elName, componentType: row.target.componentType, classicKind: itemKindName(it),
         parent, tier: row.tier, caption: values.caption ?? values.label ?? null,
-        request: values.clicked?.request || null, folded: sink.claimed.length ? [...sink.claimed] : null });
+        request: values.clicked?.request || null, folded: sink.claimed.length ? [...sink.claimed] : null,
+        process: processBehaviour || null });
     }
     accountedFor.add(it.name);
     sink.claimed.forEach((c) => accountedFor.add(c));
@@ -1744,7 +1781,8 @@ function mapDetails(ctx, containers, profileRegion) {
     }
     standardFeatures.push({ feature: feat.feature, freedom: feat.freedom, classicDetail: d.schemaName, entity: dentity, tab, templateProvided: !!feat.templateProvided, inferredFromEntity: featByEntity, uiShape: feat.uiShape || "list", note: feat.note || null,
       caption: listTitle?.text ?? null, captionKey: listTitle?.key ?? null, captionSource: listTitle?.source ?? null,
-      ...(settings ? { element: d.key, connections: settings.connections } : {}) });
+      ...(settings ? { element: d.key, connections: settings.connections } : {}),
+      ...(awaitsPlacement(d) ? { unplaced: true } : {}) });
     const featWhat = featByEntity ? `detail over the entity '${dentity}' (classic schema '${d.schemaName}') is the` : `classic '${d.schemaName}' is the`;
     const featProvided = feat.templateProvided
       ? " — ALREADY provided by most Freedom form templates; account for it / merge onto the existing component, do NOT create a new one"
@@ -1762,8 +1800,8 @@ function mapDetails(ctx, containers, profileRegion) {
       needsDecision.push({ kind: "detail-unresolved", item: d.schemaName,
         reason: `detail schema '${d.schemaName}' is an auto-generated classic name${childEntityNote} — fetch its schema and pass it as manifest.detailSchemas (get-classic-page-sources gathers these automatically) to resolve the real columns and caption before building; do NOT ship a related list under a placeholder name` });
     }
-    if (!tab) needsDecision.push({ kind: "detail-placement", item: d.schemaName || d.key,
-      reason: `could not resolve which tab detail '${d.key}' belongs to (parent '${d.parent || "?"}' unresolved) — confirm target tab` });
+    if (d.parent && !tab) needsDecision.push({ kind: "detail-placement", item: d.schemaName || d.key,
+      reason: `could not resolve which tab detail '${d.key}' belongs to (parent '${d.parent}' unresolved) — confirm target tab` });
     // editability lives in the detail's OWN config. When bundled (dinfo), the INLINE-EDITABLE-GRID case is read
     // from the grid config (buildCustomDetail → `editable`); any other bundled detail is a standard related list
     // whose add/edit/delete happens through the child EDIT PAGE (surfaced next as `detail-editpage`), so there is
@@ -1788,6 +1826,11 @@ function mapDetails(ctx, containers, profileRegion) {
       texts: detailTexts,
       columns: dinfo?.columns?.length ? dinfo.columns : null,
       editable,
+      // the Classic element name of the detail: the plan names the list's quick filters and grid after it
+      element: d.key || null,
+      // what users can do with the list besides its columns; null when the detail's schema was not bundled
+      features: detailFeaturesOf(d, dinfo),
+      ...(awaitsPlacement(d) ? { unplaced: true } : {}),
       dependency: d.detailColumn ? { attributePath: d.detailColumn, relationPath: "PDS." + (d.masterColumn || "Id") } : null,
       actions: "unresolved",
       note: d.detailColumn ? null : "child FK (detailColumn) not in details block — resolve from detail schema",
@@ -1804,12 +1847,21 @@ function mapDetails(ctx, containers, profileRegion) {
     return title;
   };
   // Emit ONE deduped placement: a standard feature (A3 analog) or a rebuilt custom detail. Own fn for Sonar CC 15.
-  const emitDetail = ({ d, tab, own }) => {
+  const emitDetail = ({ d: declared, tab, own }) => {
+    // A `build` answer to the unplaced question puts the detail back: it is built like a placed one, and its tab is
+    // then the open question.
+    const answered = declared.parent ? null : featureStatus([unplacedConfirmId(declared)]);
+    const d = answered?.status === "build" ? { ...declared, placementApproved: true } : declared;
     // Ensure the OWNING tab is emitted as a container so a tab holding ONLY details is still built (+ caption).
     if (own?.kind === "tab") ensureTab(own.tab, own.tabTemplateOwned, needsDecision, accountedFor);
     const dinfo = detailSchemas[d.schemaName];       // #11(ii)/B2 — real child entity + list columns, when supplied
     const dentity = d.entitySchemaName || dinfo?.entity || null;
     const { feat, featByEntity } = matchDetailFeature(d, dentity, dinfo);
+    // A detail Classic declares but never places is not shown there: building it, a standard feature included, adds a
+    // surface the user never had, so it waits for their approval.
+    if (!d.parent) needsDecision.push(unplacedDetailDecision(d, feat?.feature, chainIsComplete(ctx.eff), answered));
+    if (d.placementApproved) needsDecision.push({ kind: "detail-placement", item: d.schemaName || d.key,
+      reason: `the user approved building detail '${d.key}', which Classic placed in no tab — confirm target tab` });
     if (feat?.requiresRegistry && !componentAvailable(feat.componentType)) {
       const decided = featureStatus(withheldIds(feat.feature, d.schemaName || d.key));
       needsDecision.push(unavailableFeatureDecision(d, feat, registrySource, registryUnindexedVersion, decided));
@@ -1824,6 +1876,79 @@ function mapDetails(ctx, containers, profileRegion) {
   };
   for (const entry of bySig.values()) emitDetail(entry);
   return { details, standardFeatures, withheldFeatures, needsDecision, accountedFor, carriedMethods };
+}
+
+// THE DETAIL FEATURE INVENTORY on the mapped detail: the body scan (`scanDetailFeatures`) plus the page element each
+// quick filter becomes. The element name is published so `--verify` can find the built control by name and type.
+// null when the detail's schema was not bundled: the inventory is then unknown, not empty.
+function detailFeaturesOf(d, dinfo) {
+  const f = dinfo?.features;
+  if (!f) return null;
+  const owner = d.key || d.schemaName || "Detail";
+  return { ...f, quickFilters: (f.quickFilters || []).map((q) => ({ ...q, element: `${owner}QuickFilterBy${q.attribute}` })) };
+}
+
+// A detail Classic declares but never places on the page (no diff item puts it in a tab) is not shown to its users.
+// Nothing is built or dropped on the engine's say-so, a blanket hide rule included: the user approves either way.
+// The text says no more than the input supports: the engine sees only the FETCHED layers, so a detail no fetched layer
+// places was hidden from users only when the parent chain is known to be complete. With a missing, skeletal or partial
+// seed a layer that was not fetched may place it, and the question says so instead of asserting what users saw.
+// The answer is recorded on the question's own confirm row (`confirm:detail-unplaced:<item>`): `build` builds the
+// detail and asks for its tab (`detail-placement`); any other answer, or none, builds nothing for it.
+const unplacedConfirmId = (d) => `confirm:detail-unplaced:${d.schemaName || d.key}`;
+const awaitsPlacement = (d) => !d.parent && !d.placementApproved;
+const UNPLACED_SEEN = {
+  complete: "no layer of the page's complete chain places it in a tab, so its users never saw it",
+  partial: "no FETCHED layer places it in a tab, but the parent chain is not known to be complete (no seed, or a skeletal or partial one): a layer missing from the manifest may place it. Complete the chain before answering",
+};
+function unplacedDetailDecision(d, feature, chainComplete, answered = null) {
+  const item = d.schemaName || d.key;
+  const what = feature ? `the ${feature} detail '${item}'` : `detail '${item}'`;
+  const seen = chainComplete ? UNPLACED_SEEN.complete : UNPLACED_SEEN.partial;
+  const base = { kind: "detail-unplaced", item, chainComplete, ...(feature ? { feature } : {}), ...(answered ? { decidedBy: answered.key } : {}) };
+  if (answered?.status === "build") {
+    return { ...base, reason: `${what} is declared on the Classic page; ${seen}. Answered build (${answered.decision || answered.key}): it is built, and its tab is the \`detail-placement\` question` };
+  }
+  return { ...base, reason: `${what} is declared on the Classic page; ${seen}. Answer build or Won't do on this row; a build answer builds it and then asks for its tab. Nothing is built for it until the user answers` };
+}
+// Whether the merged chain is complete enough to say what Classic users saw: a real seed that is neither skeletal nor
+// partial, or a page verified to have no parent template.
+const chainIsComplete = (eff) => {
+  const q = eff?.seedQuality;
+  return eff?.noParentTemplate === true || (!!q && q.seeded && !q.looksSkeletal && !q.possiblyPartial);
+};
+
+// The packages of the Creatio platform itself: Creatio's own `Crt…` and `Terrasoft…` packages and the base ones. A
+// template layer from any other package (a customer's or a vendor's) carries details its users saw on this page, so
+// each becomes a plan row instead of silent context. A layer whose `pkg` is blank names no package, so its details
+// are reported as not checked.
+const PLATFORM_PACKAGE = /^(?:Crt\w*|Base|NUI|UIv2|Platform\w*|Core|Terrasoft\w*)$/i;
+// A layer's `pkg` is the package name itself (what `get-classic-page-sources` writes, e.g. `Samarasoft.Logging`), or
+// `Schema/Package` (the form the module contract documents); either way the package is the part after any `/`.
+const layerPackage = (pkg) => { const s = String(pkg || "").trim(); return s.slice(s.indexOf("/") + 1).trim() || null; };
+const nonPlatformLayer = (pkg) => { const p = layerPackage(pkg); return !!p && !PLATFORM_PACKAGE.test(p); };
+export const isPlatformPackage = (pkg) => { const p = layerPackage(pkg); return !!p && PLATFORM_PACKAGE.test(p); };
+function inheritedLayerDetails(details) {
+  return (details || []).filter((d) => d.fromTemplate && (d.provenance || []).some(nonPlatformLayer))
+    .map((d) => ({ key: d.key, schemaName: d.schemaName || null, entity: d.entitySchemaName || null,
+      layer: (d.provenance || []).findLast(nonPlatformLayer), parent: d.parent || null }));
+}
+// Template details whose layers name no package at all: whether they are inherited from a customer or vendor layer
+// was NOT checked, which the plan has to say rather than show an empty list that reads as "nothing inherited".
+function uncheckedTemplateDetails(details) {
+  return (details || []).filter((d) => d.fromTemplate && !(d.provenance || []).some(layerPackage)).map((d) => d.schemaName || d.key);
+}
+// No recommendation either way: whether a vendor's or a customer's inherited detail still belongs on the page is the
+// user's call, and a recommendation is the answer they would give without reading the question.
+// Like the unplaced question, it claims what Classic users saw only as far as the input supports: placed in a tab, or
+// placed by no layer of a complete chain; with an incomplete chain an unfetched layer may place it.
+function inheritedDetailDecision(d, chainComplete) {
+  const name = d.schemaName || d.key;
+  const over = d.entity ? " (over '" + d.entity + "')" : "";
+  let seen = `placed in '${d.parent}', so Classic users saw it on this page`;
+  if (!d.parent) seen = chainComplete ? UNPLACED_SEEN.complete : UNPLACED_SEEN.partial;
+  return { kind: "detail-inherited", item: name, layer: d.layer, placed: !!d.parent, chainComplete,
+    reason: `detail '${name}'${over} comes from the template layer '${d.layer}', not from the page's own schema; ${seen}. Inherited — decide: build it as a related list (name the tab) or Won't do` };
 }
 
 // A standard feature the run does not build, kept with everything a later build reads: the Classic tab, title and
@@ -1961,8 +2086,11 @@ function mapCardActions(eff) {
   if (eff.processLaunch) {
     if (!cardActions.includes("RunProcess")) cardActions.push("RunProcess");
     const processNote = eff.processNames?.length ? ` (${eff.processNames.join(", ")})` : "";
+    // A process the code names is started by the button itself: the drop rule does not apply to it, and with no
+    // ProcessInModules binding its surface is the one the Classic button is on.
+    const namedProcessNote = eff.processNames?.length ? `. The drop rule does NOT apply to a process the code names (${eff.processNames.join(", ")}): the Classic button starts it directly, so when ProcessInModules binds it nowhere, place it as a MENU ITEM in the Actions button of the surface the Classic button is on — FORM for a record-page button, LIST for a section button — by the same placement rules. Its user-task pages are listed under **Processes this page starts**` : "";
     needsDecision.push({ kind: "process-launch", item: eff.processNames?.length ? eff.processNames.join(", ") : "RunProcess",
-      reason: `the classic page launches a business process imperatively${processNote} — READ ITS BINDING first: ProcessInModules by the section's SysModule/Id tells which module(s) it is bound to — the LIST/registry module, the record CARD/form module, or BOTH. Place it as a MENU ITEM in the template's existing Actions button on EACH surface it is bound to (do NOT assume list-only or form-only; never a standalone button): LIST → the list Actions button (ActionButton in ListPageV3), processRunType ForTheSelectedRecords + dataSourceName PDS; FORM → the form page's OWN Actions button in the header action area (the template's ActionButtonsContainer), placed at the END of that container next to the CloseButton (last position), run for the CURRENT record ($Id). Label the item with the process DISPLAY Caption (VwSysProcess), never its technical code. Launch via crt.RunBusinessProcessRequest, passing the record Id into the record param from the process signature. None connected on a surface ⇒ nothing there; none anywhere ⇒ drop the button` });
+      reason: `the classic page launches a business process imperatively${processNote} — READ ITS BINDING first: ProcessInModules by the section's SysModule/Id tells which module(s) it is bound to — the LIST/registry module, the record CARD/form module, or BOTH. Place it as a MENU ITEM in the template's existing Actions button on EACH surface it is bound to (do NOT assume list-only or form-only; never a standalone button): LIST → the list Actions button (ActionButton in ListPageV3), processRunType ForTheSelectedRecords + dataSourceName PDS; FORM → the form page's OWN Actions button in the header action area (the template's ActionButtonsContainer), placed at the END of that container next to the CloseButton (last position), run for the CURRENT record ($Id). Label the item with the process DISPLAY Caption (VwSysProcess), never its technical code. Launch via crt.RunBusinessProcessRequest, passing the record Id into the record param from the process signature. None connected on a surface ⇒ nothing there; none anywhere ⇒ drop the button${namedProcessNote}` });
   }
   const hasGetActions = (eff.methods || []).some(m => m.name === "getActions" && !m.fromTemplate);
   if (cardActions.length || hasGetActions) needsDecision.push({ kind: "card-action", item: "ACTIONS",
@@ -2139,7 +2267,7 @@ function mapImperativeMembers(eff, cols, pageAttributes = new Set()) {
   // what nothing else does, and listing it here as well states the same member twice.
   const ownRow = new Set([...client(eff.mixins).flatMap(mixinCovers), ...(eff.referencedModules || [])]);
   const deps = moduleDeps.filter((n) => !INERT_MODULE_RX.test(n) && !ownRow.has(n));
-  if (deps.length) needsDecision.push({ kind: "module-dep", item: deps.join(", "),
+  if (deps.length) needsDecision.push({ kind: "module-dep", item: deps.join(", "), modules: deps,
     reason: `the page declares ${deps.length} further define() dependenc(ies) with no row of their own — constants/enum modules hold the lookup GUIDs its rules compare against, and utility modules hold logic it calls. Confirm what each contributes to the page and where it goes in Freedom; a dependency whose contribution you cannot name is an unresolved thread` });
 
   return { needsDecision };
@@ -2190,6 +2318,27 @@ export const STANDARD_CLASSIC_METHODS = new Set([
 // moves with its caller, not as a handler of its own).
 // ---------------------------------------------------------------------------
 
+// What a port of a method must be checked against on the built page, read off the Classic source: the columns an
+// `addColumnValidator` call guards with it (`validates`) and the entities its own queries read (`queries`). Keys
+// only when there is something to carry.
+function validatedColumns(methods) {
+  const out = new Map();
+  for (const m of methods) {
+    for (const { column, method } of m.facts?.columnValidators || []) {
+      if (!method) continue;
+      if (!out.has(method)) out.set(method, new Set());
+      out.get(method).add(column);
+    }
+  }
+  return out;
+}
+function portTargetsOf(name, facts, guarded) {
+  const validates = [...(guarded.get(name) || [])].sort((a, b) => a.localeCompare(b));
+  // A method that registers validators guards the columns it registers them on.
+  for (const { column } of facts?.columnValidators || []) if (!validates.includes(column)) validates.push(column);
+  return { ...(validates.length ? { validates } : {}), ...(facts?.queries?.length ? { queries: facts.queries } : {}) };
+}
+
 // `this.foo` / `this.foo.bind` / `this.foo.call` → "foo". Only `this.`-rooted
 // paths: `esq.addColumn` or `Terrasoft.each` are framework calls, not siblings.
 function internalCallTarget(path) {
@@ -2213,6 +2362,101 @@ function buildCallerIndex(methods) {
     }
   }
   return idx;
+}
+
+// ---------------------------------------------------------------------------
+// PAGES THAT WRITE DATA WHEN THEY OPEN. A Classic page whose open
+// hook reaches a data-writing call — the counter idiom `postSysSettingsValue
+// ("XLastNumber", next)` that assigns the next number, an insert / update
+// query, the number generator, a save — changes the stand every time anything
+// opens it. A browser check opens pages, so it would use up such numbers
+// without anyone noticing.
+// The walk starts at the hooks the platform runs while the page opens and
+// follows `this.<method>` calls through the page's own methods, so a helper one
+// hop away (`onEntityInitialized → mbAssignNumber`) is found where it writes.
+// A body that calls `this.callParent` runs the client layer below it too, so the
+// walk reads that layer's body as well: a top layer whose `onEntityInitialized`
+// only subscribes to a message and calls `callParent` would otherwise hide the
+// counter its base layer writes.
+// ---------------------------------------------------------------------------
+const OPEN_HOOKS = ["init", "onEntityInitialized", "onRender"];
+
+// One entry per method that writes and is reached from an open hook: `{ hook, path, method, writes, addModeOnly }`,
+// `path` the call chain from the hook to the method. A write is add-mode only when the code proves it: the write, or a
+// call on its path, sits inside an add-mode branch (`addModeOnlyCalls` / `addModeOnly` of the facts). A method is
+// listed once, and a path that reaches it OUTSIDE add mode wins over one inside it: "every open" is the label that
+// keeps a check from opening the page, so it is never lost to the path the walk happened to take first.
+export function writesOnOpen(methods) {
+  const byName = new Map((methods || []).filter((m) => m?.facts).map((m) => [m.name, m]));
+  const found = new Map();
+  const visited = new Set();
+  for (const hook of OPEN_HOOKS) if (byName.has(hook)) walkFromHook(hook, byName, found, visited);
+  return [...found.values()];
+}
+// Breadth-first from one hook, each method once per mode (`visited` is shared across hooks): a method already reached
+// outside add mode has nothing left to tell. The array iterator sees the entries pushed while it runs.
+function walkFromHook(hook, byName, found, visited) {
+  const queue = [{ pathTo: [hook], addMode: false }];
+  for (const { pathTo, addMode } of queue) {
+    const name = pathTo.at(-1);
+    if (visited.has(`${name}|false`) || visited.has(`${name}|${addMode}`)) continue;
+    visited.add(`${name}|${addMode}`);
+    // The add-mode branch of an upper body holds its `callParent` too: the layer below then runs for a new card only.
+    let layerMode = addMode;
+    for (const [i, layer] of bodiesRun(byName.get(name)).entries()) {
+      layerMode = walkBody({ hook, name, pathTo, layer: i === 0 ? null : layer.pkg, facts: layer.facts, addMode: layerMode },
+        byName, found, queue);
+    }
+  }
+}
+// One body of the method: keep its writes, queue the page methods it calls, and return the mode the layer below runs in.
+function walkBody({ hook, name, pathTo, layer, facts: f, addMode }, byName, found, queue) {
+  const path = layer ? [...pathTo, `callParent (${layer})`] : pathTo;
+  keepWrites(found, { hook, path, method: name, layer, addMode, writes: f.dataWrites || [] });
+  const guarded = new Set(f.addModeOnlyCalls || []);
+  for (const c of f.calls) {
+    const next = internalCallTarget(c);
+    if (next && byName.has(next)) queue.push({ pathTo: [...path, next], addMode: addMode || guarded.has(c) });
+  }
+  return addMode || f.calls.some((c) => CALL_PARENT_RX.test(c) && guarded.has(c));
+}
+// The bodies one call of a method runs, top layer first: the effective body and, while a body calls `this.callParent`,
+// the client layer below it. A base-template layer ends the chain: its bodies are layout context, not this page's code.
+// A method built without its stack (`layers`) is its one effective body.
+const CALL_PARENT_RX = /(?:^|\.)callParent$/;
+function bodiesRun(m) {
+  const out = [];
+  for (const l of m.layers || [{ pkg: null, seed: false, facts: m.facts }]) {
+    if (l.seed || !l.facts) break;
+    out.push(l);
+    if (!l.facts.calls.some((c) => CALL_PARENT_RX.test(c))) break;
+  }
+  return out;
+}
+// THE OPEN WRITES THE ANALYSIS DECLARED (`manifest.openWrites`): a write the page runs while it opens from code the
+// bundle does not carry — a mixin body, a module the page calls — which the walk above cannot read. Each entry is
+// `{ via, hook?, writes?: [{ call, target? }], addModeOnly?, evidence? }`; `via` names the code that writes. A write is
+// add-mode only when the entry says so, and an entry that names no write still marks the page, through `via`: a
+// declared write the engine cannot type is a page that writes, the safe reading.
+function declaredOpenWrites(entries) {
+  if (!Array.isArray(entries)) return [];
+  return entries.filter((e) => e && typeof e === "object" && typeof e.via === "string" && e.via.trim()).map((e) => {
+    const hook = typeof e.hook === "string" && e.hook.trim() ? e.hook.trim() : "onEntityInitialized";
+    const addModeOnly = e.addModeOnly === true;
+    const listed = (Array.isArray(e.writes) ? e.writes : []).filter((w) => w && typeof w.call === "string" && w.call.trim());
+    const writes = (listed.length ? listed : [{ call: e.via.trim() }])
+      .map((w) => ({ call: w.call.trim(), target: typeof w.target === "string" && w.target.trim() ? w.target.trim() : null, addModeOnly }));
+    return { hook, path: [hook, `${e.via.trim()} (declared)`], method: e.via.trim(), declared: true, writes, addModeOnly };
+  });
+}
+// Keep one entry per method body: the first one found, replaced only by a path that makes it write on every open.
+function keepWrites(found, { hook, path, method, layer, addMode, writes }) {
+  if (!writes.length) return;
+  const ws = writes.map((w) => ({ call: w.call, target: w.target, addModeOnly: addMode || w.addModeOnly === true }));
+  const entry = { hook, path, method, ...(layer ? { layer } : {}), writes: ws, addModeOnly: ws.every((w) => w.addModeOnly) };
+  const key = layer ? `${method}|${layer}` : method;
+  const prev = found.get(key);
+  if (!prev || (prev.addModeOnly && !entry.addModeOnly)) found.set(key, entry);
 }
 
 // Walk callers upward until something ANSWERS what starts the chain: a caller
@@ -2258,6 +2502,19 @@ function resolveInternalTrigger(name, callerIdx, byName, seen = new Set()) {
   return partial;
 }
 
+// A DORMANT method: nothing in Classic starts it. No declared trigger, no caller the call index found, and its name
+// occurs nowhere in the Classic sources beyond its own definition — so no `callback: this.onX`, no
+// `Ext.bind(this.onX)`, no `sandbox.subscribe(…, this.onX)`, no string naming it either; the call index alone sees
+// only `this.onX(…)` calls. Any doubt keeps a normal row: a body that could not be read, a method assigned from
+// another module, an override of a lower layer's method (the base may call it), a source the count could not see —
+// and a page whose base chain is absent or may be partial (an override would look like a page's own method) or that
+// mixes in another schema (the mixin may call it).
+function isDormant(stub, m, eff) {
+  const q = eff.seedQuality || {};
+  if (!q.seeded || q.looksSkeletal || q.possiblyPartial || (eff.mixins || []).length) return false;
+  return !!m && m.referenced === false && (m.stack || []).length === 1 && !!m.facts && !stub.externalRef;
+}
+
 // Returns handlerStubs[] + its own needsDecision[].
 function mapRemainingLogic(eff, payloadMethods, payloadComponents) {
   const needsDecision = [];
@@ -2292,6 +2549,7 @@ function mapRemainingLogic(eff, payloadMethods, payloadComponents) {
   // without the excluded names the difference reads as a contradiction and gets reconciled by hand. It is a
   // deterministic filter — publishing the names makes the reconciliation a set difference instead of a diff.
   const standardMethodsFiltered = payloadMethods.filter(m => isScaffoldingMethod(m)).map(m => m.name);
+  const guarded = validatedColumns(payloadMethods);
   const handlerStubs = customMethods.map(m => {
     const f = m.facts || null;
     return {
@@ -2310,6 +2568,7 @@ function mapRemainingLogic(eff, payloadMethods, payloadComponents) {
         publishes: f.publishes, subscribes: f.subscribes, readsResources: f.readsResources, truncated: f.truncated } : null,
       triggers: m.triggers || [],
       draft: true,
+      ...portTargetsOf(m.name, f, guarded),
     };
   });
   // Fill the trigger of every row the DECLARATION pass left empty, from the inverse call graph. Declared triggers
@@ -2320,6 +2579,7 @@ function mapRemainingLogic(eff, payloadMethods, payloadComponents) {
     if (stub.triggers.length) continue;
     const t = resolveInternalTrigger(stub.sourceMethod, callerIdx, byName);
     if (t) stub.triggers = [t];
+    else if (isDormant(stub, byName.get(stub.sourceMethod), eff)) stub.dormant = true;
   }
   for (const stub of handlerStubs) needsDecision.push({ kind: "method", item: stub.sourceMethod, reason: methodReason(stub) });
 
@@ -2495,7 +2755,12 @@ function mapUnmappedDrop(eff, accountedFor, configGaps = new Map()) {
 const LOOKUP_GUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 // The `lookup-value` row's `item`: fixed, so the evidence id derived from it survives a rule being added.
 const LOOKUP_VALUE_ITEM = "business-rule conditions";
-function mapOneRule(r, pageBusinessRules, entityBusinessRules, needsDecision) {
+// The `object-wide-scope` row's `item`: fixed for the same reason.
+const OBJECT_WIDE_SCOPE_ITEM = "entity business rules";
+// The checklist deliverable that holds a page's entity rules, apart from its page rules, so declining the object-wide
+// scope closes exactly the entity rules.
+export const ENTITY_RULES_DELIVERABLE = "entity-rules";
+function mapOneRule(r, pageBusinessRules, entityBusinessRules, needsDecision, entityName) {
   if (r.ruleType === "FILTRATION") {
     const filter = r.filterColumn
       ? { columnPath: r.filterColumn, comparisonType: r.comparison ?? null, value: r.value ?? null, dataValueType: r.dataValueType ?? null }
@@ -2503,8 +2768,10 @@ function mapOneRule(r, pageBusinessRules, entityBusinessRules, needsDecision) {
     // Gap 4: a "static" filter needs a comparison AND a constant value. Many FILTRATIONs are dynamic
     // (filter by another column / macro) → no constant here; don't present a half-filter as complete.
     const complete = !!(filter && typeof r.comparison === "number" && r.value !== null && r.value !== undefined);
-    entityBusinessRules.push({ action: "apply-static-filter", targetAttribute: r.attr, filter, complete,
-      conditions: r.conditions, note: "entity-level; filter rooted on target lookup's reference schema; resolve lookup constants via odata-read",
+    // A Classic FILTRATION belongs to one page; Freedom has a lookup filter only in entity rules, so the rule this
+    // becomes applies on every page and list of the object. `entity` names that object for the plan's rule row.
+    entityBusinessRules.push({ action: "apply-static-filter", targetAttribute: r.attr, filter, complete, entity: entityName || null,
+      conditions: r.conditions, note: "entity-level — applies on ALL pages and lists of the object; filter rooted on target lookup's reference schema; resolve lookup constants via odata-read",
       provenance: r.provenance });
     // incomplete FILTRATIONs are FOLDED into one concrete worklist line in mapRules (naming each lookup + its
     // filter column) — a per-rule vague "resolve the value" punt read as N separate assumptions.
@@ -2523,9 +2790,11 @@ function mapOneRule(r, pageBusinessRules, entityBusinessRules, needsDecision) {
 }
 
 // rules → page/entity business rules (declarative). Returns its own needsDecision[].
-function mapRules(payloadRules, payloadFields, knownElements = new Set()) {
+function mapRules(payloadRules, payloadFields, knownElements = new Set(), entity = null) {
+  // The merge marks an unread entitySchemaName as "?": that is no name to list pages by or to print as one.
+  const entityName = entity && entity !== "?" ? entity : null;
   const pageBusinessRules = [], entityBusinessRules = [], needsDecision = [];
-  for (const r of payloadRules) mapOneRule(r, pageBusinessRules, entityBusinessRules, needsDecision);
+  for (const r of payloadRules) mapOneRule(r, pageBusinessRules, entityBusinessRules, needsDecision, entityName);
   // C4: flag a rule ONLY when its target resolves to NOTHING on the page — neither a mapped field NOR any known
   // element (tab / group / container). Business rules legitimately target more than fields: hiding a TAB or GROUP
   // hides all its fields, so a rule targeting `…TabLabel` / `…Group…` is valid, not a dangling reference. Those
@@ -2543,7 +2812,27 @@ function mapRules(payloadRules, payloadFields, knownElements = new Set()) {
   // A column-reference filter is a normal Freedom lookup filter — present it as such, grouped per lookup.
   foldIncompleteFilters();
   foldLookupValueRules();
+  foldObjectWideScope();
   return { pageBusinessRules, entityBusinessRules, needsDecision };
+
+  // ONE row per page asks the user to accept the object-wide reach of every entity rule this page produces. `item`
+  // is fixed (it is the evidence id); the targets ride in `reason`.
+  function foldObjectWideScope() {
+    const targets = [...new Set(entityBusinessRules.map((r) => r.targetAttribute).filter(Boolean))];
+    if (!targets.length) return;
+    const entity = entityName || "the object";
+    const listPages = entityName ? `run \`list-pages\` by entity ${entityName}`
+      : "read this page's entity on-stand (its `entitySchemaName`), run `list-pages` by it";
+    needsDecision.push({ kind: "object-wide-scope", item: OBJECT_WIDE_SCOPE_ITEM,
+      reason: `the Classic page filters ${targets.join(", ")} for THIS page only, but Freedom page rules have no lookup `
+        + `filter, so each becomes an entity business rule that applies on ALL pages and lists of ${entity}. Before `
+        + `building, ${listPages} and name its other Freedom pages when you ask the user. `
+        + "Accepted: build the entity rules. Declined: build none of them; record the answer as its own D<N> in "
+        + "`decisions.md` (not migrated — add manually: Freedom page rules have no lookup filter) and close the "
+        + `\`Entity business rules × N\` row \`wont-do\` under it: \`manifest.deliverableStatus\` key `
+        + `\`<pageKey>#${ENTITY_RULES_DELIVERABLE}\` at plan approval, \`--decide D<N> --wont-do --row <task>:<n>\` on `
+        + "that row during the build. The page's own `Business rules × N` row is not part of the answer and is still built" });
+  }
 
   // A condition comparing against a lookup-record GUID reads as an opaque id, so the display name is resolved
   // on-stand before the rule is rebuilt. ONE row per page, and the targets ride in `reason`: `item` is the
@@ -2889,6 +3178,29 @@ function mapWidgets(eff, opts = {}) {
   return { widgets, chromeWidgets, needsDecision, accountedFor, dcmActive: dcmPresent, cardWidgets };
 }
 
+// `manifest.siblingOf` — this page matches one an EARLIER migration already built: the user said so, or that
+// migration rebuilt a page with the same custom Classic parent. Nothing in the page body shows it, so it is a fact
+// the orchestrator records at discovery (references/manifest-conditional-inputs.md). Without the question the
+// second page was built as a copy of the first one's handlers, twice. The plan never picks: it asks.
+// Wording rule as for mapDedupOnSave: the reason is plain prose with no backticks (renderConfirmWorklist escapes it).
+function mapSiblingPage(siblingOf) {
+  if (siblingOf == null) return [];
+  if (typeof siblingOf !== "object" || Array.isArray(siblingOf)) {
+    return [{ kind: "sibling-page", item: "siblingOf",
+      reason: "manifest.siblingOf must be an object with page, folder and reason (for example page set to the earlier Freedom page), not a bare value: rewrite it in that shape, or remove siblingOf." }];
+  }
+  const text = (v) => (typeof v === "string" ? v.trim() : "");
+  const page = text(siblingOf.page), folder = text(siblingOf.folder), why = text(siblingOf.reason);
+  if (!page) {
+    return [{ kind: "sibling-page", item: "siblingOf",
+      reason: "manifest.siblingOf is recorded with no page: name the earlier migrated page this one matches (and its migration folder), or remove siblingOf." }];
+  }
+  const from = folder ? ` (built by the migration in ${folder})` : "";
+  const because = why ? ` Recorded because: ${why}.` : "";
+  return [{ kind: "sibling-page", item: page,
+    reason: `This page matches ${page}${from}.${because} Ask the user which one applies: REUSE — open ${page} from this page's process steps and build nothing here, listing the rebinding and what differs (for example the buttons) for the user, never editing ${page} or the process without them; SHARED MODULE — move the shared logic into one client module that ${page} and this page both import, which edits ${page} to import it, an edit the user confirms with this answer; SEPARATE PAGE — build this page on its own. Whichever is chosen, never copy ${page}'s handlers into this page.` }];
+}
+
 // Moment 4b: the ON-SAVE DUPLICATE CHECK — a second on-stand signal, for the same reason `dcm` is one.
 // Nothing in the classic page body reveals this behaviour. The hook is an `asyncValidate` override on
 // `CrtDeduplication.BaseEntityPage`, which reaches every entity page through the base SEED chain: it is therefore
@@ -3150,6 +3462,10 @@ export const LIST_DECISION_KIND = {
   // to no list region. This is the arm that makes "nothing is silently dropped" true rather than aspirational.
   gridConfig: "list-grid-config",
   sectionElement: "list-section-element",
+  // `inheritedAction`: an action a replacing layer of a section base schema adds to every Classic list (a menu item,
+  // a button, a changed menu or visibility member). It is not the section's own, so whether the Freedom list carries
+  // it is the user's call.
+  inheritedAction: "list-inherited-action",
 };
 export const LIST_DECISION_KINDS = Object.values(LIST_DECISION_KIND);
 // THE COLUMN-SET question, own fn so `listNeedsDecision` stays under Sonar CC 15. `null` when the set needs no
@@ -3294,6 +3610,31 @@ function listProcessDecision(section) {
 // The ⚠ items a list page raises on its own — each one a question the operator answers, not a gap to paper over.
 // Each entry is `{ kind, item, reason }` — the shape the shared ⚠ Confirm renderer takes, so a list-page decision is
 // presented and gated exactly like a form-page one. `item` names the thing; `reason` says what to resolve and why.
+// One question per replacing layer that changes what the user sees: one package, one decision, whatever the number
+// of its actions. `item` names the package and the schema it replaces.
+export const inheritedActionItem = (layer) => `${layer.package || "?"} · ${layer.schema}`;
+export const INHERITED_ACTION_KIND = Object.freeze({ menuItem: "menu item", button: "button", changed: "changed element", member: "menu or visibility member" });
+const INHERITED_ACTION_VERB = {
+  [INHERITED_ACTION_KIND.menuItem]: "adds the menu item",
+  [INHERITED_ACTION_KIND.button]: "inserts the button",
+  [INHERITED_ACTION_KIND.changed]: "changes the element",
+  [INHERITED_ACTION_KIND.member]: "overrides",
+};
+const inheritedActionText = (a) => `${INHERITED_ACTION_VERB[a.kind] || "changes"} \`${a.caption || a.name}\``
+  + (a.condition ? ` (enabled by \`${a.condition}\`)` : "");
+const INHERITED_ACTION_DECIDE = " Decide: build the same on the Freedom list, rely on the Freedom list's standard behaviour, or Won't do";
+function inheritedActionReason(layer) {
+  if (layer.unread) {
+    return `the package ${layer.package || "?"} replaces ${layer.schema} for every Classic list, this one included, and its layer could not be read (${layer.unread}), so what it adds or changes is unknown.`
+      + " Read that layer on the stand and say what it does on the list." + INHERITED_ACTION_DECIDE;
+  }
+  return `the package ${layer.package || "?"} replaces ${layer.schema} for every Classic list, this one included: it ${layer.actions.map(inheritedActionText).join("; ")}.`
+    + INHERITED_ACTION_DECIDE;
+}
+function listInheritedActionDecisions(section) {
+  return (section?.inheritedActions || []).filter((layer) => layer.actions.length || layer.unread).map((layer) => ({
+    kind: LIST_DECISION_KIND.inheritedAction, item: inheritedActionItem(layer), reason: inheritedActionReason(layer) }));
+}
 function listNeedsDecision(section, columns, filters, actions, rowActions = []) {
   const columnSet = listColumnsDecision(section, columns);
   const filterAttrs = listFilterAttributesDecision(filters);
@@ -3310,6 +3651,7 @@ function listNeedsDecision(section, columns, filters, actions, rowActions = []) 
     ...listGridConfigDecisions(section),
     ...listSectionElementDecisions(section),
     ...(process ? [process] : []),
+    ...listInheritedActionDecisions(section),
   ];
 }
 // The section methods the list analyzer READS — their effect is already in the positioned list ops, so a row for
@@ -3615,6 +3957,7 @@ export function buildListChangeSet({ entity, section, entityColumns, sectionCode
   return {
     entity: boundEntity,
     columns, quickFilters: filters, commandBarActions: actions, rowActions,
+    inheritedActions: section.inheritedActions || [],
     listViewConfigDiff: listViewOps(columns, filters),
     listViewModelConfigDiff: listViewModelOps(columns, filters),
     listModelConfigDiff: boundEntity ? [{ operation: "merge", path: ["dataSources", "PDS", "config"], values: { entitySchemaName: boundEntity } }] : [],

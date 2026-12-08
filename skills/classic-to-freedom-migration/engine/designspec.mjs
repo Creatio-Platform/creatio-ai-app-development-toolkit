@@ -17,14 +17,24 @@
 // enters the Markdown — this alone kills all line-based injection (headings/quotes/fences/new table rows),
 // since an injected char cannot start a new line. Safe for engine-authored text too (single-line).
 import { RECONCILE_MODE_CLASSIC } from "./reconcile-modes.mjs";
+import { analyzePageCode, findingCount, findingPhrases, viewRequests } from "./codemap.mjs"; // the `Page code` row measures what the writer's code map shows
 import { resourceKey, HEADER_TOP_REGION } from "./engine.mjs"; // canonical resource-key normalization + the shared "Header / top" region sentinel
 import { featureVerifyType, featureVerifyExtraTypes, analogsOf, knownCardActions, cardActionSignals,
   // the guidance item that OWNS the canonical settings for Feed / Attachments, the companion artifact an
   // attachments component is inert without, and the two resolvers that say which plan row is covered by that item.
   // Both constants are NAMES this file renders; neither is a property value.
   STANDARD_COMPONENTS_GUIDANCE_ID, ATTACHMENTS_DATA_SOURCE, FEATURE_ATTACHMENTS, featureGuidanceId, widgetGuidanceId } from "./mapping-table.mjs"; // the feature -> crt.* gate types, from the ONE shared table, and a feature's OTHER required halves
-import { LIST_GRID, LIST_FILTER_TYPE, SECRET_TYPE_LABELS, FEATURE_UNAVAILABLE, withheldFeatureId, withheldIds } from "./mapper.mjs"; // the grid + filter control the ChangeSet targets — the gate must require the same
+import { LIST_GRID, LIST_FILTER_TYPE, SECRET_TYPE_LABELS, FEATURE_UNAVAILABLE, withheldFeatureId, withheldIds, ENTITY_RULES_DELIVERABLE,
+  LIST_DECISION_KIND, inheritedActionItem } from "./mapper.mjs"; // the grid + filter control the ChangeSet targets — the gate must require the same
+import { conventionsPlanLines, isObj, bundleCustomNames, foreignNames, prefixesOf, NAME_KINDS, moduleAliases, handlerEntriesByRequest, moduleShape, MODULE_SCHEMA_NAME, normalizePrefix } from "./conventions.mjs";
+import { QUALITY_ROW_RULES, QUALITY_RULES, DEFAULT_QUALITY_THRESHOLDS, MODULE_BODY_RULES, runQualityOf, qualityRunKey, runModuleLint } from "./quality.mjs";
+import { CSHARP_ROW_RULES, CSHARP_RULES, lintServerSchemas } from "./csharp.mjs";
 import { render as renderDiagnosticsBlock, normalize as normalizeDiagnostics } from "./diagnostics.mjs"; // the `### Run diagnostics` block, one format for chat, worklog and plan
+import { PLAN_QUESTION_KINDS, CARD_DASHBOARDS_PREFIX, DASHBOARD_RIGHTS_PREFIX, audienceOf, sectionRecordOwner, dataOnOpenQuestion, DATA_ON_OPEN_CHOICES, choiceLabel } from "./plan-questions.mjs";
+import { DIRECTIVE_REQUIRES, DIRECTIVE_FILED, DIRECTIVE_JUDGED, directiveRowId, directiveCovers, RUN_SCOPE, userDecision, premiseId } from "./directives.mjs";
+import { isFiledGateRow } from "./split.mjs";
+import { processPagePlanLines, processPageRows, PROCESS_VK_RESOLVERS } from "./process-page.mjs";
+import { launchedProcessesPlanLines, launchedProcessesRows, launchedProcessNames, LAUNCHED_VK_RESOLVERS } from "./launched-processes.mjs";
 const strip = (s) => (s == null ? "" : String(s)
   .replace(/^\$/, "")                        // drop the binding `$` sigil (display, not a value)
   .replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069\u061C\uFEFF]/g, "") // bidi/zero-width controls (Trojan-Source CVE-2021-42574) -> REMOVE (they reorder/hide rendered text)
@@ -157,23 +167,29 @@ const addModeText = (am) => {
   return add + (rows ? ` — ${rows}` : "");
 };
 // The removed Classic row actions the Freedom rows must drop. Edit is left out: a Freedom related-list row has no
-// separate Edit action — it opens on click, and keeps doing so — so a removed Classic Edit asks nothing of the rows.
-// The one place this rule lives; the plan decision and the Layout note both read it.
-export const freedomRowActionsToDrop = (removed = []) => removed.filter((a) => a !== "Edit");
+// separate Edit action — it opens on click — so a removed Classic Edit asks nothing of the rows. Open is dropped when
+// a Classic row opens nothing. The one place this rule lives; the plan decision, the Layout note and the Detail
+// features rows read it.
+export const freedomRowActionsToDrop = (removed = [], opensNothing = false) => [...(opensNothing ? ["Open"] : []), ...removed.filter((a) => a !== "Edit")];
 
 // A detail's row-action overrides (from migrate.mjs detection) → a short ⚠ note naming what the Freedom rows must not
 // offer, or that an override could not be read and must be checked by hand.
 function rowActionsNote(am) {
-  const drop = freedomRowActionsToDrop(am?.rowActionsRemoved);
+  const drop = freedomRowActionsToDrop(am?.rowActionsRemoved, am?.rowsOpenNothing);
   const notes = [];
-  if (drop.length) notes.push(`⚠ no row ${drop.map(esc).join("/")} (keep open-on-click)`);
+  if (drop.length) notes.push(`⚠ no row ${drop.map(esc).join("/")}${am?.rowsOpenNothing ? " (rows open nothing — links off)" : " (keep open-on-click)"}`);
   if (am?.rowActionsUnreadable?.length) notes.push("⚠ row-action override unread — check by hand");
   return notes.join(" · ");
 }
 
 // ---- Layout-table row builders (one per element category) — each returns an array of { region, sort, cells }.
 // Extracted from renderDesignSpec so it stays under Sonar CC 15 (S3776). ----
-function rowsForFields(fields, regionOf) {
+// The name a plan heading uses for the page: its entity, or for a process page (no entity) its schema name.
+// A process page is named by its schema, never by the entity its Classic chain inherits.
+export const pageTitleOf = (result) => (result.processPage ? `${result.processPage.pageName || "?"} (process page)` : result.entity || "?");
+// The form page's own label: a process page's title already says what it is.
+const pageHeadingLabel = (entity, opts) => (opts.processPage ? entity : `${entity} form page`);
+function rowsForFields(fields, regionOf, sourcePrefix = "PDS.") {
   return fields.map((f) => {
     const col = strip(f.values.control);
     const v = f.values || {};
@@ -181,7 +197,8 @@ function rowsForFields(fields, regionOf) {
     // Intrinsic field state only; business rules (required/visibility conditions) live in the Logic table. The Rule
     // cell carries `hidden` (a client `visible:false`) beside `read-only` so the `classic-layout` mode reproduces the Classic
     // status, not just the position. `required` is deliberately absent — it is a rule, never a field-intrinsic value.
-    const rule = [v.readOnly ? "read-only" : null, v.visible === false ? "hidden" : null].filter(Boolean).join(" · ") || DASH;
+    const ro = v.readOnlyStatic ? "read-only (static in Classic)" : "read-only";
+    const rule = [v.readOnly ? ro : null, v.visible === false ? "hidden" : null].filter(Boolean).join(" · ") || DASH;
     // COMPACT per-field marker — the full cross-datasource recipe is printed ONCE under the Layout table (see
     // `linkedFieldsNote`), not repeated verbatim on every linked field (it was ~5× the same paragraph on a page).
     const nearestNote = Array.isArray(v.linkedNearest) && v.linkedNearest.length ? ` · if renamed, nearest: ${v.linkedNearest.map(esc).join(", ")}` : "";
@@ -189,7 +206,7 @@ function rowsForFields(fields, regionOf) {
     const tip = v.tip?.content ? `tip: ${esc(v.tip.content)}` : null;
     const label = v.labelKey ? `label \`${esc(v.labelKey)}\` ← ${esc(v.labelSource || "?")}` : null;
     const additional = [linked, label, tip].filter(Boolean).join(" · ") || DASH;
-    return { region: regionOf(f.parentName), sort: 0, cells: [esc(dispLabel(f)), type, "PDS." + esc(col), rule, additional], position: posCell(v) };
+    return { region: regionOf(f.parentName), sort: 0, cells: [esc(dispLabel(f)), type, sourcePrefix + esc(col), rule, additional], position: posCell(v) };
   });
 }
 // The field's CONVERTED Freedom-grid position (`values.layoutConfig`, computed by the mapper from the
@@ -215,10 +232,12 @@ function rowsForDetails(details, tabRegion) {
       // mechanics, not plan content.
       editNote = `⚠ INLINE-EDITABLE${editCols}`;
     }
-    const add = [cols, editNote, rowActionsNote(d.addMode), detailTextsNote(d)].filter(Boolean).join(" · ") || DASH;
+    const add = [unplacedNote(d), cols, editNote, rowActionsNote(d.addMode), detailTextsNote(d)].filter(Boolean).join(" · ") || DASH;
     return { region: d.tab ? tabRegion(d.tab) : "⚠ unplaced", sort: 1, cells: [esc(d.caption || d.detailSchema || d.entity), d.editable ? "Editable list" : "Related list", src, DASH, add] };
   });
 }
+// A detail Classic declares but never places: the Layout row stays, and says it waits for the user's approval.
+const unplacedNote = (d) => (d.unplaced ? "⚠ not shown in Classic — build only on approval (⚠ Confirm `[detail-unplaced]`)" : null);
 // Where a related list's title comes from and the texts its detail shows, as page keys with their en-US text.
 function detailTextsNote(d) {
   const title = d.captionKey ? `title \`${esc(d.captionKey)}\` ← ${esc(d.captionSource || "?")}` : "⚠ no Classic title — see ⚠ Confirm";
@@ -283,7 +302,7 @@ function rowsForFeatures(standardFeatures, tabRegion, formTemplate = null) {
     const src = isList ? `${esc(s.entity || "Activity")} · native` : nativeSrc;
     const inferredNote = s.inferredFromEntity ? "⚠ inferred from entity — confirm" : null;
     const noteCell = s.note ? `⚠ ${esc(s.note)}` : inferredNote;
-    const add = [noteCell, isList ? detailTextsNote(s) : null, connectionsNote(s)].filter(Boolean).join(" · ") || DASH;
+    const add = [unplacedNote(s), noteCell, isList ? detailTextsNote(s) : null, connectionsNote(s)].filter(Boolean).join(" · ") || DASH;
     return { region: s.tab ? tabRegion(s.tab) : "⚠ unplaced", sort: isList ? 1 : 2, cells: [esc(s.caption || s.feature), type, src, DASH, add] };
   });
 }
@@ -520,6 +539,8 @@ function rowsForTableElements(elements, regionOf) {
     // its own expression, so the note below reads as prose instead of as three levels of interpolation.
     const foldedNames = (el.folded || []).map((f) => "`" + esc(f) + "`").join(", ");
     const foldNote = foldedNames ? ` (folds ${foldedNames})` : "";
+    if (el.process) return { region: el.parent ? regionOf(el.parent) : "⚠ unplaced", sort: 0,
+      cells: [esc(el.classic), esc(el.componentType), src, "process button", `→ \`${esc(el.componentType)}\` — ends or keeps the process step as the **Process page** table says`] };
     const note = el.request
       ? `→ \`${esc(el.componentType)}\`${foldNote} — view built; its classic click is NOT ported: wire the \`${esc(el.request)}\` request handler`
       : `→ \`${esc(el.componentType)}\`${foldNote} — built from the classic element's own config`;
@@ -576,7 +597,11 @@ function pageRuleRows(cs) {
   });
 }
 // entity/lookup filters — DEDUP by target attribute (a column can carry >1 FILTRATION rule); one row per attr.
+// The target cell names the object an entity rule reaches, so the approver sees it is not limited to this page.
 function entityFilterRows(cs) {
+  const entity = (cs.entityBusinessRules || []).find((r) => r.entity)?.entity;
+  const reach = entity ? "`" + esc(entity) + "`" : "the object";
+  const target = `entity business rule — applies on ALL pages of ${reach}`;
   const filtBy = {};
   for (const r of cs.entityBusinessRules || []) { filtBy[r.targetAttribute] ||= []; filtBy[r.targetAttribute].push(r); }
   return Object.entries(filtBy).map(([attr, rs]) => {
@@ -584,7 +609,7 @@ function entityFilterRows(cs) {
     const singleEffc = rs[0].complete ? "static filter" : "⚠ dynamic — resolve value";
     const unresolvedNote = unresolved ? ` (${unresolved} ⚠ dynamic — resolve value)` : "";
     const effc = rs.length === 1 ? singleEffc : `${rs.length} filters${unresolvedNote}`;
-    return [`${esc(attr)} lookup`, `Filter · ${esc(attr)}`, effc, "entity business rule / lookup filter"];
+    return [`${esc(attr)} lookup`, `Filter · ${esc(attr)}`, effc, target];
   });
 }
 // Build the Logic-table rows (declarative page rules → entity/lookup filters → process launch).
@@ -838,7 +863,7 @@ function renderListPageBlock(result, section, opts = {}) {
     // table below lists them WHEN there are any; when there are NONE the table does not render, so this line is the
     // only place the "none found" fact is stated (a `list-command-bar` ⚠ Confirm does not carry it, so
     // dropped from the human plan as noise). Always shown, so the approver sees found-or-not at a glance.
-    L.push(commandBarCountLine(result.listChangeSet?.commandBarActions || [], !!result.listGate?.blocked));
+    L.push(commandBarCountLine(result.listChangeSet?.commandBarActions || [], !!result.listGate?.blocked, section.inheritedActions || []));
   }
   // The tables replace the former `Quick filters:` / `Section actions:` bullets — same facts, but positioned and
   // traceable to the ops a builder applies. The bullets stated them as prose no build step could consume.
@@ -847,7 +872,7 @@ function renderListPageBlock(result, section, opts = {}) {
   // is an open question with an owner, not a note in prose.
   L.push(...dashboardsListNote(result.signals?.dashboards));
   // The SECTION schema's methods and imperative members go through the SAME two renderers the form page uses.
-  if (lcs) L.push(...renderListLayoutTables(lcs), ...renderListBuildNotes(lcs), ...renderConfirmWorklist(lcs),
+  if (lcs) L.push(...renderListLayoutTables(lcs), ...inheritedActionsTable(lcs.inheritedActions || []), ...renderListBuildNotes(lcs), ...renderConfirmWorklist(lcs),
     ...renderImperativeLogic(lcs, { ...opts, pageKey: LIST_PAGE_KEY }), ...renderImperativeMembers(lcs, { ...opts, pageKey: LIST_PAGE_KEY }));
   L.push("");
   return L;
@@ -858,12 +883,38 @@ function renderListPageBlock(result, section, opts = {}) {
 // actions come from the `diff`, and a sentence saying otherwise contradicted the table right under it.
 // `readIncomplete` is the blocked list gate: an empty set read off a section the gate calls incomplete is not
 // evidence that the section declares no button, so the line must not say it does.
-function commandBarCountLine(actions, readIncomplete) {
-  if (!actions.length && readIncomplete) return "- **Command-bar actions:** ⚠ **none found in what could be read** — the list gate above reports the section reading as incomplete, so a button in the unread part is not counted here";
+function commandBarCountLine(actions, readIncomplete, inherited = []) {
+  // An unread layer counts as one: what it adds is unknown, so the section cannot be said to have none.
+  const inheritedN = inherited.reduce((n, l) => n + (l.unread ? 1 : l.actions.length), 0);
+  const inheritedNote = inheritedN ? `; ${inheritedN} more from replacing layers of the section base schemas — see **Section actions from replacing layers**` : "";
+  if (!actions.length && readIncomplete) return "- **Command-bar actions:** ⚠ **none found in what could be read** — the list gate above reports the section reading as incomplete, so a button in the unread part is not counted here" + inheritedNote;
+  if (!actions.length && inheritedN) return `- **Command-bar actions:** none declared by the section itself${inheritedNote}`;
   if (!actions.length) return "- **Command-bar actions:** ⚠ **none found** — neither `getSectionActions()` nor the section's view `diff` declares one; confirm on-stand that the Classic list shows none";
   const fromDiff = actions.filter((a) => a.source === "sectionDiff").length;
   const fromMenu = actions.length - fromDiff;
-  return `- **Command-bar actions:** ${actions.length} found — ${fromMenu} via \`getSectionActions()\`, ${fromDiff} declared in the section's view \`diff\`; see the table below`;
+  return `- **Command-bar actions:** ${actions.length} found — ${fromMenu} via \`getSectionActions()\`, ${fromDiff} declared in the section's view \`diff\`; see the table below${inheritedNote}`;
+}
+// The actions every Classic list gets from packages that replace a section base schema (`inheritedSectionActions`).
+// Each action is a row naming its layer's ⚠ Confirm item; a layer that changes nothing the user sees is named on one line, so
+// every layer read is accounted for.
+function inheritedActionsTable(layers) {
+  if (!layers.length) return [];
+  const rows = layers.flatMap((l) => l.actions.map((a) => {
+    const what = [a.caption ? `caption \`${esc(a.caption)}\`` : null, a.condition ? `enabled by \`${esc(a.condition)}\`` : null,
+      a.parent ? `under \`${esc(a.parent)}\`` : null].filter(Boolean).join(" · ");
+    const detail = what ? " (" + what + ")" : "";
+    return `| ${esc(l.package || "?")} | ${esc(l.schema)} | ${esc(a.kind)} \`${esc(a.name)}\`${detail} | ⚠ decide in ⚠ Confirm \`[${LIST_DECISION_KIND.inheritedAction}] ${esc(inheritedActionItem(l))}\` |`;
+  }));
+  for (const l of layers.filter((x) => x.unread)) {
+    rows.push(`| ${esc(l.package || "?")} | ${esc(l.schema)} | ⚠ layer NOT read: ${esc(l.unread)} | ⚠ decide in ⚠ Confirm \`[${LIST_DECISION_KIND.inheritedAction}] ${esc(inheritedActionItem(l))}\` |`);
+  }
+  const noBase = [...new Set(layers.filter((l) => l.missingBase).map((l) => l.schema))];
+  const quiet = layers.filter((l) => !l.actions.length && !l.unread).map((l) => `${esc(l.package || "?")} (${esc(l.schema)})`);
+  return ["", "#### Section actions from replacing layers",
+    "> Packages that replace a section base schema change the Actions and View menus of every Classic list, this one included. The section does not declare these; each is decided on its own.", "",
+    ...(rows.length ? ["| Package | Replaces | Action | Freedom |", "| --- | --- | --- | --- |", ...rows] : []),
+    ...(quiet.length ? ["", `- **Replacing layers that change no action:** ${quiet.join(", ")}`] : []),
+    ...(noBase.length ? ["", `- ⚠ **No platform base layer in \`section.seed\` for:** ${noBase.map((n) => "`" + esc(n) + "`").join(", ")} — its first layer comes from another package and is read as a replacing layer; fetch the full chain to see the standard menu`] : [])];
 }
 
 // Standalone (non-embedded) spec header: title + Entity/Size preamble, plus the ⛔ HARD-GATE / STRUCTURE banners
@@ -908,9 +959,9 @@ export function isNestedFold(opts) {
 // A SECTION migration when the section chain folded, OR a mini page / section schema is named even though the
 // chain wasn't gathered (bundle returned sectionLayerCount:0). A nested fold (`isNestedFold`) is never a section:
 // a child sub-bundle carrying `planMeta.sectionSchema` renders no List-page block and no "⚠ Section schema not
-// gathered … re-run". Extracted for CC.
+// gathered … re-run". A process page has no section, whatever its manifest names. Extracted for CC.
 function isSectionScope(result, section, opts) {
-  return !!((section || result.miniPage || opts.planMeta?.sectionSchema) && !isNestedFold(opts));
+  return !!((section || result.miniPage || opts.planMeta?.sectionSchema) && !isNestedFold(opts) && !opts.processPage);
 }
 
 // Group the Layout rows by region (first-seen order) then rank regions: side profile / header FIRST, then tabs,
@@ -996,7 +1047,7 @@ const MEMBER_KIND_NOTE = {
   "attribute-virtual": "**attribute-virtual** — page UI state with NO entity column behind it, so no field insert carries it. Create it as a Freedom view-model attribute (with its default) and re-wire whatever read it.",
   "attribute-imperative": "**attribute-imperative** — a sub-key defined as a FUNCTION: a computed value the engine reads as present but cannot evaluate. Implement as a converter, virtual attribute or handler.",
   "attribute-lookup-filter": "**attribute-lookup-filter** — the lookup is filtered IMPERATIVELY via `lookupListConfig.filters`, which does NOT come across as a declarative FILTRATION rule. Rebuild as a Freedom lookup-filter handler (or an entity business rule when the filter is static).",
-  "module-dep": "**module-dep** — `define()` dependencies with no row of their own: constants/enum modules hold the lookup GUIDs the rules compare against, utility modules hold logic the page calls.",
+  "module-dep": "**module-dep** — `define()` dependencies with no row of their own: constants/enum modules hold the lookup GUIDs the rules compare against, utility modules hold logic the page calls. A module the plan's Project conventions declare (helper or constants) gets its own checked row: the built page imports it, or a decision says why it does not.",
   "referenced-module": "**referenced-module** — renders UI OUTSIDE this page's diff, so its controls are not in the ChangeSet. Port it manually, or confirm the target template provides it.",
 };
 // Exported so the golden can pin the set relation against HANDOFF_MEMBER_KINDS: a kind that renders in the table
@@ -1143,7 +1194,7 @@ function renderConfirmWorklist(cs) {
 // count against that function's cognitive complexity (Sonar S3776); skipped entirely in `logicOnly` mode.
 function renderFormLayoutBlock(entity, opts, order, byRegion, cs) {
   const out = [
-    opts.isMiniPage ? `### Mini page (quick-add) — \`${entity}\`` : `### ${entity} form page`,
+    opts.isMiniPage ? `### Mini page (quick-add) — \`${entity}\`` : `### ${pageHeadingLabel(entity, opts)}`,
     "#### Layout",
     // `Position` = the converted Freedom-grid cell the `classic-layout` mode places the field at
     // (`overlay` ignores it). Last column so the plan reads unchanged up to it and prefix-matching stays valid.
@@ -1161,10 +1212,167 @@ function renderFormLayoutBlock(entity, opts, order, byRegion, cs) {
   return out;
 }
 
+// ---- DETAIL FEATURES — what users can do with each related list besides reading its columns ----
+// One block per page: for every related list, one line for its tools menu (the standard menu kept, or each
+// deviation), then a row per quick filter, multi-select change, row styling and summaries; then the details a
+// customer or vendor template layer declares. Each row names the Freedom target, so nothing a Classic user could do
+// with a list disappears without a row saying so.
+// The kind of a summaries question; a directive that answers it removes it and records itself on the surface.
+export const SUMMARIES_KIND = "detail-summaries";
+const MENU_ITEM_FREEDOM = "hide it on the Freedom list's menu";
+// THE DETAIL FEATURES ONLY A PERSON CAN SETTLE. A row colour, a per-row lock, an extra tools-menu item (bulk edit
+// among them) and a conditional multi-select have no one Freedom setting the engine can name, so each is a ⚠ Confirm
+// item of its own (`detail-feature`): its checklist row lands in a build task, and it closes only by being built or
+// by a person's recorded decision. A builder never drops one on the claim that Freedom has no equivalent.
+// ONE table feeds both: each entry is the plan row (`feature`, `classic`, `options`) and the question (`reason`). The
+// item is `<detail> · <feature>`, the detail named like every other related-list question (`detailLabel`).
+export const DETAIL_FEATURE_KIND = "detail-feature";
+// A related list's name in a question. The caption alone is NOT an identity — the stock related-list caption is
+// shared by every detail built on that base schema, so several rows on one page would be indistinguishable. Qualify
+// with the child entity, the same pair the Layout table identifies it by.
+export const detailLabel = (d) => {
+  const base = d.caption || d.detailSchema || d.entity || "detail";
+  return d.caption && d.entity ? `${base} · ${d.entity}` : base;
+};
+export const detailFeatureItem = (d, feature) => `${detailLabel(d)} · ${feature}`;
+// The question (`reason`) is read by the person who owns the application, verbatim: it says what the related list
+// does for its users and what each option does on the built page, in product words. The Classic members stay in the
+// plan row's Classic cell, and checking the Freedom list's settings is the builder's duty (`Checked (row N)`).
+const plainList = (xs) => (xs.length > 1 ? `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}` : xs[0] || "");
+export function detailFeatureQuestions(d) {
+  const f = d.features;
+  if (!f) return [];
+  const label = detailLabel(d);
+  const out = (f.toolsMenu?.added || []).map((item) => ({ feature: `Tools menu: + ${item}`, classic: "added by the detail",
+    options: "build as a custom list action, or Won't do",
+    reason: `The '${label}' list offers '${item}' in its menu in Classic. Decide: add the same action to the Freedom list, or Won't do` }));
+  if (f.toolsMenu?.unreadable) out.push({ feature: "Tools menu", classic: "`addToolsButtonMenuItems` overridden in a form the engine cannot read",
+    options: "read that Classic member and build the same menu, or Won't do",
+    reason: `The '${label}' list changes its menu in Classic in a way that has to be read by hand. Decide: give the Freedom list the same menu, or keep the standard one (Won't do)` });
+  if (f.multiSelect === "conditional") out.push({ feature: "Multi-select", classic: "conditional (`isMultiSelectVisible` overridden)",
+    options: "carry the condition as Freedom state, or Won't do",
+    reason: `The '${label}' list lets users select several rows only in some cases in Classic. Decide: keep that condition on the Freedom list, or Won't do` });
+  if (f.rowStyling) out.push({ feature: "Row styling", classic: "`prepareResponseCollectionItem` sets `customStyle`",
+    options: "a conditional row style, or Won't do",
+    reason: `The '${label}' list shows some rows in another colour in Classic, depending on their data. Decide: colour the same rows on the Freedom list, or Won't do` });
+  const lockedBy = (f.rowLock || []).map((l) => l.action + " (`" + l.member + "`)").join(", ");
+  if (f.rowLock?.length) out.push({ feature: "Row lock", classic: `enabled row by row: ${lockedBy}`,
+    options: "the same per-row lock on the Freedom list, or Won't do",
+    reason: `The '${label}' list allows ${plainList(f.rowLock.map((l) => l.action))} only on some rows in Classic, depending on each row's data. Decide: lock the same rows on the Freedom list, or Won't do` });
+  return out;
+}
+// The plan row of a question. Its Freedom cell names the ⚠ Confirm item it waits on; an unplaced detail's questions
+// wait for the approval to build it, so its rows name no item yet.
+function detailQuestionRow(name, d, q) {
+  const freedom = d.unplaced ? `⚠ ${q.options} — decided once the detail is approved`
+    : `⚠ ${q.options} — decide in ⚠ Confirm \`[${DETAIL_FEATURE_KIND}] ${esc(detailFeatureItem(d, q.feature))}\``;
+  return [name, esc(q.feature), q.classic, freedom];
+}
+function detailMenuRows(name, menu) {
+  const rows = [];
+  for (const item of menu.removed) rows.push([name, `Tools menu: ${esc(item)}`, "removed (its getter returns nothing)", MENU_ITEM_FREEDOM]);
+  for (const item of menu.hidden) rows.push([name, `Tools menu: ${esc(item)}`, "hidden (its visibility member returns `false`)", MENU_ITEM_FREEDOM]);
+  // an added item and an unreadable override are questions (`detailFeatureQuestions`), so they too keep the menu from reading standard
+  if (!rows.length && !menu.added.length && !menu.unreadable) rows.push([name, "Tools menu", "standard (`BaseGridDetailV2`)", "kept — the Freedom list's standard menu"]);
+  return rows;
+}
+function detailFilterRow(name, q) {
+  const cols = q.columns.length ? ` on ${q.columns.map((c) => "`" + esc(c) + "`").join(", ")}` : "";
+  const kept = q.persisted ? "; kept in the user's profile, as `crt.QuickFilter` keeps it by default (⚠ Confirm `[detail-filter-persistence]`)" : "";
+  return [name, `Quick filter (${q.kind}) \`${esc(q.attribute)}\``, `\`getFilters\` reads \`${esc(q.attribute)}\`${cols}${kept}`,
+    `\`${LIST_FILTER_TYPE}\` \`${esc(q.element)}\` bound to the list's \`filterAttributes\`; any literal filter of the same \`getFilters\` stays a data-source filter`];
+}
+const summariesTarget = (directive) => (directive
+  ? `\`crt.Summaries\` / \`crt.SummaryItem\` (user directive ${esc(directive)})`
+  : "⚠ Decision needed — `crt.Summaries`, or plain labels as Classic had");
+// A related list's display name in the plan's tables.
+export const detailName = (d) => esc(detailRawName(d) || "detail");
+// The same name unescaped: the `via` a child page entry carries (`enumerateChildPages`).
+const detailRawName = (d) => d.caption || d.detailSchema || d.entity;
+// The feature rows of ONE related list, each led by the detail's display name.
+function oneDetailFeatureRows(d) {
+  const name = detailName(d);
+  const f = d.features;
+  // the mapper asks this detail's `detail-editability` question, whose ⚠ Confirm row holds it until the schema is bundled or the answer recorded
+  if (!f) return [[name, "—", "detail schema not bundled — what users can do with it is unknown", `⚠ bundle the detail schema (\`manifest.detailSchemas\`) — ⚠ Confirm \`[detail-editability] ${esc(d.detailSchema || d.element || "")}\``]];
+  const rows = [...detailMenuRows(name, f.toolsMenu), ...f.quickFilters.map((q) => detailFilterRow(name, q))];
+  if (f.multiSelect === "off") rows.push([name, "Multi-select", "switched off (`isMultiSelectVisible`)", "build the list without multi-select"]);
+  rows.push(...detailFeatureQuestions(d).map((q) => detailQuestionRow(name, d, q)));
+  if (f.summaries) rows.push([name, "Summaries", "summary module", summariesTarget(f.summariesDirective)]);
+  rows.push(...detailRowSettingRows(name, d));
+  return rows;
+}
+const inheritedDetailRow = (d) => [esc(d.schemaName || d.key), "Inherited detail", `declared by the template layer \`${esc(d.layer)}\``, "⚠ inherited — decide (⚠ Confirm `[detail-inherited]`)"];
+const uncheckedDetailRow = (name) => [esc(name), "Inherited detail", "declared by a template layer whose `pkg` names no package", "⚠ inheritance NOT checked — supply the layer's package to tell a customer or vendor layer from the platform"];
+const summaryBarRow = (bar) => [esc(bar.container), "Summaries", "labels in a summary container of the page", summariesTarget(bar.directive)];
+export function detailFeatureRows(cs) {
+  const rows = (cs.details || []).flatMap(oneDetailFeatureRows);
+  if (cs.summaryBar) rows.push(summaryBarRow(cs.summaryBar));
+  rows.push(...(cs.inheritedDetails || []).map(inheritedDetailRow), ...(cs.inheritanceUnchecked || []).map(uncheckedDetailRow));
+  return rows;
+}
+// The same rows grouped by related list, for the plan's `### Child page mappings`, where each list is read in one
+// block. `via` is the name a child page entry carries (`enumerateChildPages`), so a block finds its child; an
+// inherited detail has no child page and gets a block of its own (`via: null`).
+export function detailFeatureBlocks(cs) {
+  return [
+    ...(cs.details || []).map((d) => ({ via: detailRawName(d), name: detailName(d), kind: "detail", rows: oneDetailFeatureRows(d) })),
+    ...(cs.inheritedDetails || []).map((d) => ({ via: null, name: esc(d.schemaName || d.key), kind: "inherited", rows: [inheritedDetailRow(d)] })),
+    ...(cs.inheritanceUnchecked || []).map((n) => ({ via: null, name: esc(n), kind: "unchecked", rows: [uncheckedDetailRow(n)] })),
+  ];
+}
+// The row settings of a related list: which row actions remain, whether a row opens, and the order rows load in.
+// Each is a plan row and a `--verify` row, because a builder that starts from the standard grid loses all three.
+const ROW_ACTION_REQUEST = { Open: "crt.UpdateRecordRequest", Copy: "crt.CopyRecordRequest", Delete: "crt.DeleteRecordRequest" };
+// The Freedom row actions a detail leaves out (`freedomRowActionsToDrop`), the requests their toolbar items send, and
+// whether no action is left, so the list shows no row toolbar at all.
+function droppedRowActions(d) {
+  const names = freedomRowActionsToDrop(d.addMode?.rowActionsRemoved, d.addMode?.rowsOpenNothing).filter((a) => ROW_ACTION_REQUEST[a]);
+  return { names, requests: names.map((a) => ROW_ACTION_REQUEST[a]), noToolbar: names.length === Object.keys(ROW_ACTION_REQUEST).length };
+}
+function detailRowSettingRows(name, d) {
+  const rows = [];
+  const dropped = droppedRowActions(d);
+  if (dropped.names.length) {
+    rows.push([name, "Row actions", `${dropped.names.join(", ")} not offered on a row`,
+      dropped.noToolbar ? "`rowToolbarItems: []` and `features.rows.toolbar: false` — no row toolbar" : `\`rowToolbarItems\` without ${dropped.names.join(", ")}`]);
+  }
+  if (d.addMode?.rowsOpenNothing) rows.push([name, "Row links", "a click on a row opens nothing (`editRecord` switched off)", "`features.cells.disableLinks: true`"]);
+  const s = d.features?.sort;
+  if (s) {
+    const order = s.direction === "desc" ? "descending" : "ascending";
+    const locked = s.locked ? "; the user cannot re-sort (`IsSortable` off)" : "";
+    const target = s.column
+      ? `the list's \`sortingConfig.default\`: \`[{ columnName: "${esc(s.column)}", direction: "${s.direction}" }]\``
+      : "⚠ read the sort column in the Classic body, then set the list's `sortingConfig.default`";
+    // the re-sort lock has no Freedom setting the engine knows, so the row says it is neither carried nor checked
+    const lockNote = s.locked ? " · the re-sort lock is not carried or checked — keep the default column sorting" : "";
+    rows.push([name, "Sort", `${s.column ? "`" + esc(s.column) + "` " : "column not read, "}${order}${locked}`, target + lockNote]);
+  }
+  return rows;
+}
+function renderDetailFeaturesBlock(cs) {
+  const rows = detailFeatureRows(cs);
+  if (!rows.length) return [];
+  return ["#### Detail features", "",
+    "> What users can do with each related list besides reading its columns. A row marked ⚠ is decided in ⚠ Confirm or built as it says; the standard tools menu is one line.", "",
+    ...featureTableLines("Detail", rows)];
+}
+// A feature table whose first column names what each row belongs to.
+function featureTableLines(first, rows) {
+  return [`| ${first} | Feature | Classic | Freedom |`, "| --- | --- | --- | --- |", ...rows.map((r) => `| ${r.join(" | ")} |`), ""];
+}
+// The plan's form page when its related lists are read in `### Child page mappings`: only the page's own summary
+// container is left here, since it belongs to no list.
+function renderPageSummariesBlock(cs) {
+  if (!cs.summaryBar) return [];
+  return ["#### Summaries", "", ...featureTableLines("Container", [summaryBarRow(cs.summaryBar)])];
+}
+
 export function renderDesignSpec(result, opts = {}) {
   const cs = result.changeSet || {};
   const section = result.section || null;
-  const entity = esc(result.entity || "?"); // stand-derived → esc (superset of strip): one line AND neutralize `<`/`>`/backtick/`](` so a hostile entitySchemaName can't inject into the title headings it feeds
+  const entity = esc(pageTitleOf(result)); // stand-derived → esc (superset of strip): one line AND neutralize `<`/`>`/backtick/`](` so a hostile entitySchemaName can't inject into the title headings it feeds
   const vcd = cs.viewConfigDiff || [];
   const regionOf = regionResolver(vcd, cs.resources || {}); // pass the resource map so a resolved tab caption shows its text, not the $Resources key
   const tabRegion = (tab) => regionOf(tab);
@@ -1193,7 +1401,7 @@ export function renderDesignSpec(result, opts = {}) {
     .filter((o) => o.values?.type === "crt.ImageInput" && o.name && !imgNames.has(o.name))
     .map((o) => { const v = o.values.value || ""; const filled = v.endsWith("_value"); return { classic: o.name, generator: null, parent: o.parentName, column: filled ? null : strip(v), crossDs: !!o.values.readOnly, filled }; });
   const rows = [
-    ...rowsForFields(fields, regionOf),
+    ...rowsForFields(fields, regionOf, result.processPage ? "page parameter " : "PDS."),
     ...rowsForDetails(cs.details, tabRegion),
     ...rowsForFeatures(cs.standardFeatures, tabRegion, formTpl),
     ...rowsForWithheldFeatures(cs.withheldFeatures, tabRegion, opts, statusCtx(result, opts)),
@@ -1237,7 +1445,10 @@ export function renderDesignSpec(result, opts = {}) {
   // `logicOnly` — render JUST the behaviour (Business rules / ⚠ Custom methods / ⚠ Other declared logic
   // / ⚠ Confirm), NOT the form-page Layout. Used for a formless INLINE-GRID child: it has no form page, so a Layout
   // table (empty, or listing grid-only bits) would misdescribe it — its logic IS the deliverable to port.
-  if (!opts.logicOnly) L.push(...renderFormLayoutBlock(entity, opts, order, byRegion, cs));
+  // In the plan a related list's features are read in its own block under `### Child page mappings`
+  // (`detailFeaturesInMappings`); the standalone `--spec` keeps them in one table under the Layout.
+  const featureBlock = opts.detailFeaturesInMappings ? renderPageSummariesBlock(cs) : renderDetailFeaturesBlock(cs);
+  if (!opts.logicOnly) L.push(...renderFormLayoutBlock(entity, opts, order, byRegion, cs), ...featureBlock);
 
   L.push(...renderLogicSection(cs));
 
@@ -1526,7 +1737,7 @@ function renderImperativeLogic(cs, opts = {}) {
     // The marker carries the nesting; the name stays intact so a search for the method still finds its row.
     const name = parent ? `${"↳".repeat(Math.min(depth, 3))} ${esc(h.sourceMethod)}` : esc(h.sourceMethod);
     const unmarked = parent ? `port with \`${esc(parent)}\`` : targetText(h);
-    const target = lineStatus(pageKeyOf(opts), { deliverableId: methodId(h.sourceMethod) }, opts) || (h.listMapped ? LIST_MAPPED_TARGET : unmarked);
+    const target = lineStatus(pageKeyOf(opts), { deliverableId: methodId(h.sourceMethod), dormant: !!h.dormant }, opts) || (h.listMapped ? LIST_MAPPED_TARGET : unmarked);
     const cells = [name, sourceText(h), whatItDoesText(h), useCaseText(h), target, describedInText(h)];
     L.push(`| ${cells.join(" | ")} |`);
   }
@@ -1713,12 +1924,16 @@ function renderPlanBanners(result, opts) {
     ...result.statusIssues.map((x) => `> - ${esc(statusIssueText(x))}`), "");
   if ((result.noDeliverableIssues || []).length) P.push(`> ⛔ **PLAN INCOMPLETE — ${result.noDeliverableIssues.length} \`manifest.decisionsWithoutDeliverable\` item(s) cannot be applied:**`,
     ...result.noDeliverableIssues.map((x) => `> - ${esc(noDeliverableIssueText(x))}`), "");
+  P.push(...unaccountedDecisionsBanner(result), ...provenanceBanner(result), ...planQuestionBanners(result));
   const planMetaMissing = opts.planMetaMissing || [];
   if (planMetaMissing.length) P.push(`> ⛔ **PLAN INCOMPLETE — required plan values are unfilled:** ${planMetaMissing.map((k) => "`" + k + "`").join(", ")}. Add them to \`manifest.planMeta\` and re-run \`migrate.mjs --plan\` (each shows as a \`<FILL: …>\` below until supplied).`, "");
   const placementBlockers = opts.placementBlockers || [];
   // The keys come from the engine's gate (requiredPlacementKeys in migrate.mjs), never a second list kept here.
   const placementKeys = opts.placementKeys || [];
-  if (placementBlockers.length) P.push(`> ⛔ **PLAN INCOMPLETE — placement not settled:** the target app cannot be shown to host this section yet. ${placementBlockers.map((b) => "\n> - " + b).join("")}\n>\n> Record the answers in \`manifest.placement\` (${placementKeys.map((k) => "`" + k + "`").join(" · ")}), then re-run \`migrate.mjs --plan\`. Collect them read-only: package editability from \`list-packages\` + \`SysPackage.InstallType\` + per-layer \`isClientEditable\`; the app from \`get-app-info\` / \`find-app\`; the primary package from \`get-app-info\` (an app that errors with *"Primary package not found in response."* HAS none — that is a resolved \`null\`, not a failed check); composition from \`odata-read SysPackageInInstalledApp\` filtered by \`SysPackage/Id\`. **\`create-app-section\` takes no package parameter** — it writes to the app's primary package, so \`existing-app\` is legal only when that primary IS the target package and is editable. \`existing-section\` registers nothing: it needs the existing section's \`listPage\` / \`formPage\` names on \`sectionHost\` and \`planMeta.freedomExists: true\`.`, "");
+  if (placementBlockers.length) P.push(`> ⛔ **PLAN INCOMPLETE — placement not settled:** the target app cannot be shown to host this section yet. ${placementBlockers.map((b) => "\n> - " + b).join("")}\n>\n> Record the answers in \`manifest.placement\` (${placementKeys.map((k) => "`" + k + "`").join(" · ")}), then re-run \`migrate.mjs --plan\`. Collect them read-only: package editability from \`list-packages\` + \`SysPackage.InstallType\` + per-layer \`isClientEditable\`; the app from \`get-app-info\` / \`find-app\`; the current package from \`odata-read SysPackageInInstalledApp\` (\`Current\` = true) or \`get-app-info\` \`package-role\` = \`current\`; the primary package from \`get-app-info\` (an app that errors with *"Primary package not found in response."* HAS none — that is a resolved \`null\`, not a failed check); composition from \`odata-read SysPackageInInstalledApp\` filtered by \`SysPackage/Id\`. **Creatio puts a new section into the app's current package** — its editable \`Current\` package, else its editable primary package — so \`existing-app\` is legal only when that package IS the target package; \`create-app-section\` with \`package-name\` refuses otherwise. \`existing-section\` registers nothing: it needs the existing section's \`listPage\` / \`formPage\` names on \`sectionHost\` and \`planMeta.freedomExists: true\`.`, "");
+  P.push(...conventionsBanner(opts.conventionsBlockers || []), ...processStepsBanner(result.processPageBlockers || []),
+    ...processListsBanner(result.processListBlockers || []),
+    ...launchedProcessesBanner(result.launchedProcessesBlockers || []));
   const signalsMissing = opts.signalsMissing || [];
   if (signalsMissing.length) P.push(`> ⛔ **PLAN INCOMPLETE — on-stand signals not resolved:** ${signalsMissing.map((k) => "`" + k + "`").join(", ")}. Run the checks and add answers to \`manifest.signals\` (each \`{ "resolved": true, "present": <bool>, … }\`), then re-run \`migrate.mjs --plan\`. **FIRST resolve the section's \`SysModule.Id\`** (the prerequisite for processes+printables — without it those checks CANNOT run, and a failed check is NOT a "none" answer): \`odata-read SysModule\` \`filters {any:[{field:"Code",op:"contains",value:"<Name>"},{field:"Caption",op:"contains",value:"<Name>"}]}\`, select \`["Id","Caption","Code"]\` — match your section (do NOT filter \`SectionSchemaUId eq <guid>\`: a UId column, it FAILS with Edm.Guid-vs-String; the module \`Code\` is usually the base entity name, e.g. section \`Applicant1Section\` → module Code \`Applicant\`). Then: **dcm** = \`SysSchema ManagerName='DcmSchemaManager'\` for the entity/family; **processes** = \`odata-read ProcessInModules\` with **\`filters\`** (NOT \`filter\`) \`{all:[{field:"SysModule/Id",op:"eq",value:<sysModuleId>}]}\` (a lookup → filter via the \`SysModule/Id\` nav, never a \`SysModuleId\` field), select \`["SysSchemaUId","Position"]\` — then resolve each \`SysSchemaUId\` to the process name via \`odata-read VwSysProcess\` \`filters {all:[{field:"Id",op:"eq",value:<SysSchemaUId>}]}\`, select \`["Caption","Name"]\` (a process's \`Id\` == its \`UId\`, so filter by **\`Id\`** — \`UId eq <guid>\` FAILS with an Edm.Guid-vs-String error, and \`Id\` is the field the helper auto-unquotes; NO \`IsMaxVersion\` filter — \`Id\` is unique and returns the one row; ProcessInModules itself has NO name/Caption column); **printables** = \`SysModuleReport\` by \`SysModule\` (\`ShowInSection\`/\`ShowInCard\`); **dashboards** = \`execute-esq\` (NOT \`odata-read\` — it drops the plain-Guid \`SysModule.SectionSchemaUId\`) on \`SysDashboard\` filtered \`Section\` = the section's \`SysModule.Id\`, select \`["Id","Caption"]\`, then read which package SHIPS each dashboard from the \`SysDashboard\` data bindings and record it as \`items:[{ id, caption, sourcePackage? }]\` (omitted = stand data only). That is the read; \`saveInPackage\` (defaulting from it) and \`skip\` (absent unless recorded) are the user's decisions — the full two-step chain is in the skill's \`signals\` step. **deduplication** = the on-save duplicate check, which needs TWO answers because they fail differently. (a) \`present\` — does THIS entity have an active use-on-save rule: \`odata-read DuplicatesRule\` (a \`BaseLookup\` in \`CrtDeduplication\`), select \`["Name","IsActive","UseAtSave","ProcedureName"]\`, keep the rows whose \`Object\` is this entity with \`IsActive\` AND \`UseAtSave\` both true, and list their names in \`names\`. (b) \`serviceConfigured\` — can the TARGET stand actually run the Freedom flow: \`get-sys-setting DeduplicationWebApiUrl\` must be non-empty AND features \`ESDeduplication\` + \`BulkESDeduplication\` must be on (read \`AdminUnitFeatureState\` with \`execute-esq\`, columns \`Feature.Code\` / \`FeatureState\` — **no state row means OFF**). Why both are required: no rule ⇒ nothing to lose; a rule with NO service ⇒ the check silently stops at migration. Measured on a stand newer than 8.3.4 — Classic posted \`DeduplicationService/FindDuplicatesOnSave\` and showed its duplicates screen, while the Freedom form page issued only \`InsertQuery\` and saved the duplicate without a word. "Checked, none found" is \`present:false\` — a valid resolved answer, NOT a skip.`, "");
   // ADVISORY (not a hard block): a seed with 5..149 methods is likely a TRUNCATED base-template fetch (a
@@ -1746,6 +1961,10 @@ export const BOUNDARY_NA_REASON = "cross-section boundary (approved)";
 function boundaryRowItem(c) {
   const pg = boundaryClassicPage(c);
   return "`" + esc(c.entity) + '` (detail "' + esc(c.via) + '"' + (pg ? ", opens `" + esc(pg) + "`" : "") + ")";
+}
+// One boundary child as a sentence of the plan's `### Won't do` list.
+function boundaryWontDoItem(c) {
+  return "`" + esc(c.entity) + "` card stays Classic — it belongs to " + boundarySectionPhrase(c) + ', and the related list "' + esc(c.via) + '" keeps opening it';
 }
 function boundaryRowLabel(boundaries) {
   return `Cross-section boundaries (${boundaries.length}) — ${boundaries.map(boundaryRowItem).join(" · ")}. Each of these children belongs to another section: its Classic card stays Classic and the related list keeps opening it. **Nothing to build and nothing to verify here** — recorded so the boundary is visible, not so it is worked.`;
@@ -1850,21 +2069,53 @@ function childBodyLines(c, lvl) {
   return arm([`> **\`<FILL: verify child page>\`** — NOT yet verified. Run \`list-pages\` **by entity \`${esc(c.entity)}\`** and record the answer: ${CHILD_PAGE_ANSWERS} Then re-run.`]);
 }
 
-function renderChildMappings(childs, pkg) {
-  if (!childs.length) return [];
-  const P = ["### Child page mappings", ""];
+// What users can do with one related list, inside that list's block. A table row's first cell names the list,
+// which the block heading already names, so it is left out.
+function detailFeatureLines(block) {
+  if (!block?.rows.length) return [];
+  return ["", "**What users can do with this list:**", "", "| Feature | Classic | Freedom |", "| --- | --- | --- |",
+    ...block.rows.map((r) => `| ${r.slice(1).join(" | ")} |`), ""];
+}
+const DETAIL_ONLY_HEADING = {
+  detail: "no child page of its own",
+  inherited: "inherited from the template",
+  unchecked: "inheritance not checked",
+};
+// The block of a related list no child page entry stands for: an inherited detail, or one with no child entity.
+function detailOnlyLines(block, lvl) {
+  const h = "#".repeat(Math.min(6, lvl));
+  return [`${h} Related list: ${block.name} — ${DETAIL_ONLY_HEADING[block.kind]}`, ...detailFeatureLines(block), ""];
+}
+// Takes the feature block of the related list a child page entry is opened from, so each block is rendered once.
+function takeDetailBlock(pool, via) {
+  const at = pool ? pool.findIndex((b) => b.via !== null && b.via === via) : -1;
+  return at < 0 ? null : pool.splice(at, 1)[0];
+}
+const CHILD_MAPPINGS_INTRO = "> Each related list on the form, in one block: the page it opens, and what users can do with the list.";
+// `blocks` are the root page's `detailFeatureBlocks`, which its form leaves out; a folded child carries its own as
+// `detailBlocks` for its grandchildren.
+function renderChildMappings(childs, pkg, blocks = null) {
+  if (!childs.length && !blocks?.length) return [];
+  const P = ["### Child page mappings", "", CHILD_MAPPINGS_INTRO, ""];
   const shared = sharedWiringEntities(childs);
-  const renderChild = (c, lvl) => {
+  const renderChild = (c, lvl, siblings) => {
     const { lines, recurse } = childBodyLines(c, lvl);
     const [head, ...body] = lines;
     const wiring = childWiringPlanLines(c, pkg, shared.get(c.entity));
+    const features = detailFeatureLines(takeDetailBlock(siblings, c.via));
     // A `>` line right after the wiring lines would join them into one quoted paragraph.
-    const gap = wiring.length && String(body[0] ?? "").startsWith(">") ? [">"] : [];
-    P.push(head, ...wiring, ...gap, ...body);
-    if (recurse) for (const g of (c.childPages || [])) renderChild(g, lvl + 1); // EMBED grandchildren recursively
+    const gap = !features.length && wiring.length && String(body[0] ?? "").startsWith(">") ? [">"] : [];
+    P.push(head, ...wiring, ...gap, ...features, ...body);
+    if (recurse) renderLevel(c.childPages || [], lvl + 1, c.detailBlocks); // EMBED grandchildren recursively
     P.push("");
   };
-  for (const c of childs) renderChild(c, 4);
+  // each level takes blocks from its own copy, so a fold shared by two parents keeps its blocks
+  const renderLevel = (list, lvl, blocksOfLevel) => {
+    const siblings = blocksOfLevel ? [...blocksOfLevel] : null;
+    for (const c of list) renderChild(c, lvl, siblings);
+    for (const b of siblings || []) P.push(...detailOnlyLines(b, lvl));
+  };
+  renderLevel(childs, 4, blocks);
   return P;
 }
 
@@ -1903,7 +2154,7 @@ function renderTemplateBanner(result, entity, typed, someBindOnly, formTpl) {
 // — the shared details/features list built once on the base. Returns the lines. Extracted for Sonar CC 15.
 function renderTypedSharedBlock(result, opts, entity, cs, someBindOnly) {
   if (someBindOnly) return ["### Shared form (base) — bind-only type(s) bind to this by Type", "",
-    renderDesignSpec(result, { ...opts, embedded: true, formOnly: true, statusPageKey: "main" }), ""];
+    renderDesignSpec(result, { ...opts, embedded: true, formOnly: true, statusPageKey: "main", detailFeaturesInMappings: true }), ""];
   const shFeatures = cs.standardFeatures || [], shDetails = cs.details || [];
   if (!(shFeatures.length || shDetails.length)) return [];
   const P = ["### Shared across all typed forms (inherited from the base form)", "",
@@ -1959,14 +2210,15 @@ function buildSizeLine(typed, cs, fields) {
 // Main-scope table rows: list page + (form page | shared base) + one row per typed form. Extracted for Sonar CC 15.
 // mainCall / someBindOnly / formTpl are recomputed here (rather than passed) to stay under Sonar's parameter limit.
 function buildScopeRows(pm, opts, entity, typed, fill) {
+  if (isSectionHost(opts)) return sectionHostScopeRows(pm, opts, entity, fill);
   const mainCall = reconcilesExisting(pm) ? "Update (reconcile)" : "Rebuild";
   const someBindOnly = typed.some((t) => t.bindOnly);
   const formTpl = pm.formTemplate || opts.template || null;
   const ex = isExistingSection(opts) ? opts.existingSection || {} : null;
   const listTarget = ex ? existingPageTarget(ex.listPage) : fill(pm.listTemplate, "<FILL: Freedom list template>");
   const formTarget = ex ? existingPageTarget(ex.formPage) : fill(pm.formTemplate || opts.template, "<FILL: Freedom form template>");
-  const rows = [`| ${fill(pm.sectionSchema, "<FILL: section schema>")} (list page) | ${listTarget} | ${mainCall} |`];
-  if (!typed.length) rows.push(`| ${esc(entity)} form page | ${formTarget} | ${mainCall} |`);
+  const rows = opts.processPage ? [] : [`| ${fill(pm.sectionSchema, "<FILL: section schema>")} (list page) | ${listTarget} | ${mainCall} |`];
+  if (!typed.length) rows.push(`| ${pageHeadingLabel(esc(entity), opts)} | ${formTarget} | ${mainCall} |`);
   else if (someBindOnly) rows.push(`| ${esc(entity)} shared form (base) | ${fill(pm.formTemplate || opts.template, "<FILL: Freedom form template>")} | ${mainCall} |`);
   for (const t of typed) {
     const typeSuffix = typedTypeSuffix(t); // the RESOLVED Type name (typeName / typeColumnDisplayValue); a raw GUID only as a ⚠ fallback
@@ -1980,6 +2232,54 @@ function buildScopeRows(pm, opts, entity, typed, fill) {
   return rows;
 }
 
+// The section-host Main scope: the list page is new, the record page is the existing card, the registration is a
+// row of its own.
+function sectionHostScopeRows(pm, opts, entity, fill) {
+  const host = hostOf(opts);
+  const card = `\`${esc(host.formPage || "?")}\` (existing — the section card)`;
+  const listName = host.listPage ? `\`${esc(host.listPage)}\` on ` : "";
+  return [
+    `| ${fill(pm.sectionSchema, "<FILL: section schema>")} (list page) | ${listName}${fill(pm.listTemplate, "<FILL: Freedom list template>")} | Create |`,
+    `| ${pageHeadingLabel(esc(entity), opts)} | ${card} | ${reusesCard(opts) ? "Reuse (section card)" : "Update (reconcile)"} |`,
+    `| Section registration | ${sectionRecordTarget(host, opts)} | Register (own task) |`,
+  ];
+}
+const recordOwner = (r) => `\`${esc(r.id || "?")}\` (${esc(sectionRecordOwner(r))})`;
+// The section-host facts (`sectionHostCardOf` in migrate.mjs); empty outside that mode.
+const hostOf = (opts) => opts.sectionHostCard || {};
+// The listed section records split into the one the plan re-points (or null) and the ones it leaves as they are.
+function sectionRecordSplit(host) {
+  const records = host.sectionRecords || [];
+  const reused = records.find((r) => r.id === host.reuseSectionRecord) || null;
+  return { reused, others: records.filter((r) => r !== reused) };
+}
+// What the registration writes: a new section record by default; an existing one only when the manifest names it as
+// `sectionHost.reuseSectionRecord`, which the user's answer to its `section-record:<id>` question allows.
+function sectionRecordTarget(host, opts) {
+  const { reused } = sectionRecordSplit(host);
+  if (reused) return `the existing section record ${recordOwner(reused)} re-pointed — the user's answer to \`section-record:${esc(reused.id)}\``;
+  return `a NEW section record in \`${esc(opts.targetPackage || "?")}\``;
+}
+// The record page block of a plan that reuses the existing card: what is reused and what the Classic page had, as
+// counts, so the approver sees what is left as the card has it without a table of items nobody builds.
+function reusedCardLines(result, opts, entity) {
+  const host = hostOf(opts);
+  const cs = result.changeSet || {};
+  const fields = countFormFields(cs.viewConfigDiff);
+  const children = (result.childPages || []).length;
+  return [`### ${esc(entity)} form page — reused`,
+    `- **Record page:** \`${esc(host.formPage || "?")}\` (existing Freedom page) is the section card for add and edit. Nothing on it is built or changed by this plan.`,
+    `- **Classic page read for comparison:** ${fields} field(s), ${(cs.details || []).length} related list(s), ${children} child page(s). Whether the existing card covers them is not checked here; set \`sectionHost.rebuildCard: true\` and re-plan to rebuild the card from the Classic page.`];
+}
+function sectionHostBanner(opts) {
+  const host = hostOf(opts);
+  const { others } = sectionRecordSplit(host);
+  const card = reusesCard(opts)
+    ? `The record page \`${esc(host.formPage || "?")}\` already exists and is the section's card for add and edit: its items are NOT planned again here (set \`sectionHost.rebuildCard: true\` to rebuild it).`
+    : `The record page \`${esc(host.formPage || "?")}\` already exists and is rebuilt on the user's request (\`sectionHost.rebuildCard: true\`): the design below is applied onto it.`;
+  const keep = others.length ? ` The existing section record(s) ${others.map(recordOwner).join(", ")} are not re-pointed or re-bound.` : "";
+  return [`> **Section host** (\`placement.sectionHost.mode = ${SECTION_HOST_MODE}\`): a new list page is built and registered as a Freedom section for this object. ${card} The section registration — the section record and its data binding in \`${esc(opts.targetPackage || "?")}\` — is its own deliverable and task (see **Section registration**).${keep}`];
+}
 // The plan reconciles an existing Freedom page unless the user chose a PARALLEL section, whose pages are built
 // from the full Classic page.
 // The user's choice is recorded explicitly (`planMeta.parallelSection`): `new-app` alone is also the section host
@@ -1987,6 +2287,18 @@ function buildScopeRows(pm, opts, entity, typed, fill) {
 export const isParallelSection = (pm) => !!pm?.freedomExists && pm.parallelSection === true;
 export const reconcilesExisting = (pm) => !!pm?.freedomExists && !isParallelSection(pm);
 export const EXISTING_SECTION_MODE = "existing-section";
+// SECTION HOST: a Freedom section is registered for this object over a Freedom record page that already exists. A
+// new list page is built, the existing record page is the section's card, and the section record (SysModule and its
+// data binding) is a deliverable of its own, on its own page key, so closing the card's work never closes it.
+// `opts.sectionHostCard` carries `{ formPage, listPage, code, rebuildCard, sectionRecords, entityRow, reuseSectionRecord }`.
+export const SECTION_HOST_MODE = "section-host";
+export const SECTION_KEY = "section";
+// A key that names a page the stand can return. The section registration key carries a section record and its data
+// binding, which have no page schema: no directive is followed on it and no page read is asked for it.
+export const isPageKey = (key) => key !== SECTION_KEY;
+export const isSectionHost = (opts) => opts?.sectionHostMode === SECTION_HOST_MODE;
+// The card is reused as it stands unless the user asked to rebuild it (`sectionHost.rebuildCard: true`).
+export const reusesCard = (opts) => isSectionHost(opts) && opts.sectionHostCard?.rebuildCard !== true;
 // The one discriminator for the existing-section mode; `opts.existingSection` carries only the page names.
 const isExistingSection = (opts) => opts.sectionHostMode === EXISTING_SECTION_MODE;
 const existingPageTarget = (name) => `\`${esc(name || "?")}\` (existing — extended)`;
@@ -1994,6 +2306,7 @@ const existingPageTarget = (name) => `\`${esc(name || "?")}\` (existing — exte
 // build a parallel one, or reconcile an existing page.
 function freedomExistsBanner(pm, opts) {
   if (!pm.freedomExists) return [];
+  if (isSectionHost(opts)) return sectionHostBanner(opts);
   if (isExistingSection(opts)) {
     const ex = opts.existingSection || {};
     return [`> **Extend the existing section** (\`placement.sectionHost.mode = existing-section\`): the Freedom section for this object stays as it is in the menu — no app or section is created, and both pages keep their own templates. The Classic customizations go as extensions of \`${esc(ex.listPage || "?")}\` and \`${esc(ex.formPage || "?")}\` into the target package \`${esc(opts.targetPackage || "?")}\`. Read each page with \`get-page\`, apply the design below as a customization delta (added/modified/removed-hidden), and save it with \`update-page\` passing \`target-package-uid\` of \`${esc(opts.targetPackage || "?")}\` — without it the replacing schema lands in the base page's package. Do not save these pages with \`sync-pages\`: it has no package target. Procedure: \`${RECONCILE_REFERENCE}\`.`];
@@ -2048,7 +2361,7 @@ function childScopeMeta(c) {
   // Only a recorded "no *Page exists" is `Without edit page` — `editable:false` does NOT reach this arm. The scope
   // table must never claim a row is settled while the gate blocks on it, nor the reverse (same rule as `cyclic`).
   if (c.editPage === false)
-    return { target: "— no separate page (read/attach-only)", call: "Without edit page", label: esc(c.entity), closed: true };
+    return { target: "— no separate page (read/attach-only)", call: "Without edit page", label: esc(c.entity), closed: true, reason: "no separate page (read/attach-only)" };
   return { target: "⚠ verify — does a Classic `*Page` exist for this child?", call: "⚠ resolve", label: esc(c.entity) };
 }
 function buildChildScopeRows(childs, opts = {}) {
@@ -2145,12 +2458,39 @@ function renderRunDiagnostics(raw) {
   return [renderDiagnosticsBlock(normalizeDiagnostics(raw, esc)).trimEnd(), ""];
 }
 
+// A PLAN INCOMPLETE banner: empty when nothing blocks it; otherwise its title, why the plan stops, each blocker and
+// what to do.
+function incompleteBanner(title, lead, blockers, remedy) {
+  if (!blockers.length) return [];
+  return [`> ⛔ **PLAN INCOMPLETE — ${title}:** ${lead} ${blockers.map((b) => "\n> - " + esc(b)).join("")}\n>\n> ${remedy}`, ""];
+}
+const launchedProcessesBanner = (blockers) => incompleteBanner("started processes not followed",
+  "the page code starts a business process whose user-task pages are not in this page's chain.", blockers,
+  "Read each process with `describe-business-process`; record its Pre-configured page steps (the page each opens and whether that page is Classic or Freedom) in `manifest.launchedProcesses`, then re-run `migrate.mjs --plan`.");
+const processStepsBanner = (blockers) => incompleteBanner("process steps not recorded",
+  "this is a process page, and the plan must name the steps that open it.", blockers,
+  "Ask the user which business processes and steps open the page; for each, read the Pre-configured page element with `describe-business-process` (its `Buttons` and whether a conditional flow branches on its result) and record it in `manifest.processPage.steps`, then re-run `migrate.mjs --plan`.");
+const processListsBanner = (blockers) => incompleteBanner("list edits not saved",
+  "a list on this process page is edited in place, and no button of the page saves it.", blockers,
+  "Ask the user, for each list, whether it gets its own row Save panel (each row saved on its own, as the Classic grid did) or becomes read-only; record the answer in `manifest.processPage.editableLists`, then re-run `migrate.mjs --plan`.");
+const conventionsBanner = (blockers) => incompleteBanner("project conventions not settled",
+  "the plan cannot say which namespace this team names its requests in, or which of its modules the builders reuse.", blockers,
+  "Detect them read-only (the skill's step 4.2): custom request names in the existing Freedom pages of the target package and its direct customer-package dependencies (`get-page` → `ownBodySummary.handlerRequests`, majority namespace), else the team's schema name prefix, else the `SchemaNamePrefix` system setting, else `usr`. Record them in `manifest.projectConventions` with the module bodies in `manifest.constantsModules`, then re-run `migrate.mjs --plan`.");
+// The `Connected processes` line reads two facts: the section's process menu (`ProcessInModules`) and the processes
+// the page code starts. A menu with no process is not "none" while the code starts one.
+function processesSigLine(sigLine, sig, started) {
+  if (!started) return sigLine("processes", "Connected processes");
+  const see = `the code starts ${started} — see **Processes this page starts**`;
+  if (sig?.resolved === true && sig.present) return `${sigLine("processes", "Connected processes")}; ${see}`;
+  const menu = sig?.resolved === true ? "none in the section process menu" : "⚠ section process menu not resolved — run the on-stand check";
+  return `- **Connected processes:** ${menu}; ${see}`;
+}
 export function renderPlan(result, opts = {}) {
   return renderPlanWith(result, { ...opts, printedStatus: new Set() });
 }
 function renderPlanWith(result, opts) {
   const cs = result.changeSet || {};
-  const entity = esc(result.entity || "?"); // stand-derived → esc (superset of strip): one line AND neutralize inline HTML/link/backtick before it feeds the plan title headings
+  const entity = esc(pageTitleOf(result)); // stand-derived → esc (superset of strip): one line AND neutralize inline HTML/link/backtick before it feeds the plan title headings
   const fields = (cs.viewConfigDiff || []).filter(isField);
   const childs = result.childPages || [];
   // planMeta (manifest.planMeta) supplies the few AGENT decisions so the engine can render a COMPLETE plan and
@@ -2234,7 +2574,11 @@ function renderPlanWith(result, opts) {
     }
     return `- **${label}:** present${presentNote} → build it${multiDcm}`;
   };
-  P.push("### On-stand signals", sigLine("dcm", "DCM case"), sigLine("processes", "Connected processes"), sigLine("printables", "Printables"), ...dashboardsSigLines(signals.dashboards, opts.targetPackage), sigLine("deduplication", "On-save duplicate check"), "");
+  const signalLines = opts.processPage ? ["- not applicable — a process page has no section, list page or object; its process steps are listed under **Process page**"]
+    : [sigLine("dcm", "DCM case"), processesSigLine(sigLine, signals.processes, launchedProcessNames(result.launchedProcesses, esc)), sigLine("printables", "Printables"), ...dashboardsSigLines(signals.dashboards, opts.targetPackage), sigLine("deduplication", "On-save duplicate check")];
+  P.push(...planQuestionLines(result.planQuestions?.questions || []),
+    "### On-stand signals", ...signalLines, "",
+    ...dataWritingPlanLines(dataWritingPages(result)), ...cardDashboardPlanLines(result.cardDashboards));
   // Main scope = the index of the pages this migration covers; each row is expanded below IN THIS ORDER
   // (list page → form page → child pages) under its own `### … page` / `### Child page mappings` section.
   // Call = Rebuild (no Freedom counterpart — the fully-custom case) OR Update (reconcile) when a Freedom page
@@ -2260,13 +2604,16 @@ function renderPlanWith(result, opts) {
   P.push(
     "### Main scope", "| Classic | Freedom target | Call |", "| --- | --- | --- |", ...scopeRows,
     ...freedomExistsBanner(pm, opts),
-    ...buildChildScopeRows(childs, opts), "", ...renderChildScopeLegend(childs),
+    ...(reusesCard(opts) ? [] : [...buildChildScopeRows(childs, opts), "", ...renderChildScopeLegend(childs)]),
+    ...processPagePlanLines(result.processPage, esc),
+    ...launchedProcessesPlanLines(result.launchedProcesses, esc),
     ...(isExistingSection(opts) ? existingSectionTemplateBanner(result) : renderTemplateBanner(result, entity, typed, someBindOnly, formTpl)),
     "", renderDesignSpec(result, { ...opts, embedded: true, listPageOnly: true }), "",
     ...renderMiniPageMapping(result),
   );
   // the root form is the `main` page, though `formOnly` renders it as a fold does
-  if (!typed.length) P.push("", renderDesignSpec(result, { ...opts, embedded: true, formOnly: true, statusPageKey: "main" }), ""); // NON-TYPED single form
+  if (reusesCard(opts)) P.push("", ...reusedCardLines(result, opts, entity), "");
+  else if (!typed.length) P.push("", renderDesignSpec(result, { ...opts, embedded: true, formOnly: true, statusPageKey: "main", detailFeaturesInMappings: true }), ""); // NON-TYPED single form
   else P.push(...renderTypedMappings(result, opts, entity, cs, typed, someBindOnly));
   // Child page mappings — one real design spec per related-list child page (the mapping the listing lacked).
   // Generated inline when the agent supplied the child's schema (childPageSchemas); otherwise a FILL slot
@@ -2274,10 +2621,15 @@ function renderPlanWith(result, opts) {
   // NB: the Plan-vs-Done checklist is NOT emitted here — the plan is what the user approves BEFORE building, and
   // a control table there is premature. It is produced separately by `renderChecklist` (CLI `--checklist`) and
   // presented AFTER implementation. See renderChecklist below.
-  const childMappings = renderChildMappings(childs, opts.targetPackage);
+  // The root page's related lists, typed or not: a per-type form keeps the table of the lists it adds itself, since
+  // those have no block here.
+  const childMappings = reusesCard(opts) ? [] : renderChildMappings(childs, opts.targetPackage, detailFeatureBlocks(cs));
   // Rendered after every other section: the list names only the closed deliverables no line above printed.
   const wontDo = renderWontDoList(opts);
-  P.push(...childMappings, ...wontDo, "> **Supply the plan values via `manifest.planMeta` and re-run (that fills the `<FILL: …>` above), then present this VERBATIM** — ideally the file written by `--out`, not a hand-paste. Any remaining `<FILL: …>` means that planMeta value is still missing. Corrections/enrichments go in an *Adjustments* list at the very end — do NOT edit, reorder, or drop the generated tables/sections (Main scope · List page · form-page Layout/Business rules/⚠ Custom methods/⚠ Other declared logic/⚠ Confirm · Child page mappings).");
+  // The agent's Adjustments go right before Technical details (`withCarriedAdjustments`), so the plan ends with the
+  // reference data builders use and the approver does not decide on.
+  P.push(...childMappings, ...renderDirectivesSection(result), ...wontDo,
+    ...technicalDetailsLines(opts.projectConventions, opts.recordIds || []));
   return P.join("\n");
 }
 
@@ -2384,9 +2736,12 @@ function companionRows(feature, pageKey = "main") {
     `Companion data source \`${ATTACHMENTS_DATA_SOURCE}\` — the \`${featureVerifyType(FEATURE_ATTACHMENTS)}\` on this page reads its records from it and lists NOTHING without it; ${GUIDANCE_POINTER}`, { deliverableId: `datasource:${ATTACHMENTS_DATA_SOURCE}` })];
 }
 // One gated row per standard feature, plus a second one for the two-part features. Own fn for the same reason.
+// A detail Classic never placed waits for the user's approval (`detail-unplaced`): until it is answered nothing is
+// built for it, so it owes no gated row.
+const placed = (x) => !x.unplaced;
 function standardFeatureRows(cs, pageKey = "main") {
   const rows = [];
-  for (const s of cs.standardFeatures || []) {
+  for (const s of (cs.standardFeatures || []).filter(placed)) {
     const f = s.feature || s.caption || ""; const t = featureVerifyType(f);
     if (!t || s.uiShape === "list") continue; // list-shaped features are covered by "Related lists"
     // the gated row names the component; without the route beside it the builder knows WHAT to produce
@@ -2420,8 +2775,8 @@ function fieldItemRow(o) {
 // ONE deliverable per related list (a rebuilt detail or a list-shaped standard feature). A built grid carries no
 // name tying it to one related list, so each row reads the page's grid count against every list the page expects.
 function relatedListItemRows(cs, expDetails) {
-  const keys = [...(cs.details || []).map((d) => ({ key: d.detailSchema || d.entity || "detail", entity: d.entity, caption: d.caption })),
-    ...(cs.standardFeatures || []).filter((s) => s.uiShape === "list").map((s) => ({ key: s.feature || s.caption || "list", entity: null, caption: s.caption }))];
+  const keys = [...(cs.details || []).filter(placed).map((d) => ({ key: d.detailSchema || d.entity || "detail", entity: d.entity, caption: d.caption })),
+    ...(cs.standardFeatures || []).filter((s) => placed(s) && s.uiShape === "list").map((s) => ({ key: s.feature || s.caption || "list", entity: null, caption: s.caption }))];
   const seen = new Map();
   const used = new Set();
   return keys.map(({ key, entity, caption }) => {
@@ -2452,10 +2807,10 @@ function templateNameNote(name) {
 
 function buildCoverageRows(cs, pm, result, regionOf, pageKey) {
   const cover = [];
-  if (pm.formTemplate) cover.push({ deliverableId: "template:form", label: `Form template → \`${esc(pm.formTemplate)}\`${templateNameNote(pm.formTemplate)}`, vk: { type: "template", exp: pm.formTemplate, ...(pm.freedomExists ? { reconcile: true } : {}) } });
+  if (pm.formTemplate) cover.push({ deliverableId: "template:form", label: `Form template → \`${esc(pm.formTemplate)}\`${templateNameNote(pm.formTemplate)}`, vk: { type: "template", exp: pm.formTemplate, ...(pm.freedomExists ? { reconcile: true } : {}), ...(result.processPage ? { parametersOnly: true } : {}) } });
   const fieldOps = (cs.viewConfigDiff || []).filter(isField);
   const expTabs = new Set((cs.viewConfigDiff || []).filter(isTabOp).map((o) => o.name)).size;
-  const expDetails = (cs.details || []).length + (cs.standardFeatures || []).filter((s) => s.uiShape === "list").length;
+  const expDetails = (cs.details || []).filter(placed).length + (cs.standardFeatures || []).filter((s) => placed(s) && s.uiShape === "list").length;
   // carry the expected field NAMES (element names, not the stripped control) so the built count can match by
   // identity — a control-bound field whose built component type is outside FIELD_RE (rich-text / a lookup or
   // color variant / a future type) must still count, not spuriously undercount. NB the element name is the
@@ -2528,7 +2883,7 @@ function buildCoverageRows(cs, pm, result, regionOf, pageKey) {
 // the whole `List page` group, not this one), so without the split every sub-page inherited a `<FILL: list
 // template>` row it can never satisfy. Its own fn so `buildPageRows` gains no branch (Sonar CC 15).
 function listPageRows(pm, opts, fill, isMain) {
-  if (!isMain) return [];
+  if (!isMain || opts.processPage) return [];
   const target = isExistingSection(opts) ? existingPageTarget(opts.existingSection?.listPage) : fill(pm.listTemplate, "<FILL: list template>");
   return [{ deliverableId: "page:list", label: `List page → ${target}` }];
 }
@@ -2595,14 +2950,14 @@ function buildPageRows(result, opts, pm, typed, fill, isMain) {
   // `--checklist` and `--verify` instead of a `☐` that invites someone to go and close it. There is nothing to close.
   // A child that already ships a Freedom form is reused, not a boundary, exactly as its plan row says.
   const boundaries = (result.childPages || []).filter((c) => boundaryChild(c) && !isReusedChild(c));
-  if (boundaries.length) pages.push({ deliverableId: "page:boundary", na: BOUNDARY_NA_REASON, label: boundaryRowLabel(boundaries) });
+  if (boundaries.length) pages.push({ deliverableId: "page:boundary", na: BOUNDARY_NA_REASON, label: boundaryRowLabel(boundaries), wontDoItems: boundaries.map(boundaryWontDoItem) });
   // The navigable-section deliverable, gated on the DECIDED host mode. An approved `pages-only-no-menu` run
   // ships pages without a menu entry ON PURPOSE, so emitting the row there would demand evidence for something
   // the plan decided not to do — a permanent false red. It is replaced by an explicit dropped row rather than
   // dropped silently: the reader must still see that the section is unreachable from the menu, and that this
   // was chosen. An `existing-section` run registers nothing either: its section is already in the menu. Any other
   // mode (including a plan that recorded no placement at all) keeps the gated row.
-  if (pm.sectionSchema || result.section) pages.push(sectionRow(opts));
+  if ((pm.sectionSchema || result.section) && !isSectionHost(opts)) pages.push(sectionRow(opts));
   return pages;
 }
 // The navigable-section row for the decided host mode. Only a mode that registers a section carries the gate.
@@ -2615,6 +2970,84 @@ function sectionRow(opts) {
         // BORROWED entity, which it then reports as absent.
         query: WORKPLACE_HOWTO,
         miss: "the section is not in the menu — its pages are unreachable" } };
+}
+// The section-host registration rows, on the `section` page key. Each is read off the stand after the build: the
+// section record (which pages it opens), the data binding that carries it, and the card it opens for add and edit.
+// A card that writes data when it opens is the exception: opening it as a new record changes the stand, which the
+// checks do not do on their own, so its row is a person's check that names the question and the answer behind it.
+function sectionRegistrationRows(opts, result) {
+  const host = hostOf(opts);
+  const { reused, others } = sectionRecordSplit(host);
+  const keep = others.length ? `; ${others.map(recordOwner).join(", ")} keep their pages and their package` : "";
+  const code = host.code ? `, Code \`${esc(host.code)}\`` : "";
+  const list = host.listPage ? ` \`${esc(host.listPage)}\`` : "";
+  const record = reused
+    ? `The existing section record ${recordOwner(reused)} opens the new list page${list} and \`${esc(host.formPage || "?")}\` — the user's answer to \`section-record:${esc(reused.id)}\`${keep}`
+    : `A NEW section record (SysModule${code}) opens the new list page${list} and the record page \`${esc(host.formPage || "?")}\`${keep}`;
+  return [
+    { deliverableId: "section:record", label: record,
+      vk: onstandVk("sectionRecord", "read of the section record (SysModule: SectionSchemaUId, CardSchemaUId, Code)", "the section record does not open the planned pages") },
+    { deliverableId: "section:binding", label: sectionBindingLabel(host, reused, opts.targetPackage),
+      vk: { ...onstandVk("sectionBinding", "read of the target package's data bindings that carry the section record and its entity row, and of every other package's binding of the same rows", "the section record is not packaged, or a row another package binds is bound again"), boundRows: true } },
+    sectionCardRow(host, result),
+  ];
+}
+// `noRecord` names what blocked the row when the stand holds no record to open: the read then records "no-record"
+// and the row becomes a person's check instead of a miss.
+// The add form is opened and closed without saving: a saved record is data the checks do not create.
+const SECTION_CARD_ADD_AND_EDIT = "open the section, open its add form without saving it, and open an existing record";
+const onstandVk = (evidence, what, miss, noRecord) => ({ type: "onstand", evidence, what, miss, ...(noRecord ? { noRecord } : {}) });
+// The section card is the root page, `main`. A card that writes nothing is opened for add and edit. A card that
+// writes data when it opens follows its `data-on-open:main` answer: `add` lets the checks open it as a new record
+// too, `edit` opens existing records only, and `none`, an answer that records no choice, or no answer at all leaves
+// the row to a person (a row with no `vk`), naming the question and its answer.
+function sectionCardRow(host, result) {
+  const card = `\`${esc(host.formPage || "?")}\``;
+  const root = dataWritingPages(result).find((p) => p.pageKey === "main");
+  if (!root) {
+    return { deliverableId: "section:card", label: `${card} opens for add and edit from the section`,
+      vk: onstandVk("sectionCard", SECTION_CARD_ADD_AND_EDIT, "the section opens another record page",
+        "the card writes no data as it opens, and the checks do not create a record to open") };
+  }
+  const { id } = dataOnOpenQuestion(root);
+  const q = (result?.planQuestions?.questions || []).find((x) => x.id === id);
+  const basis = `\`${id}\`${q?.answer ? ", answered by " + esc(q.answer) : ", not answered yet"}`;
+  const always = root.writes.some((w) => !w.addModeOnly);
+  const choice = q?.answer ? q.choice : null;
+  if (choice === "add") {
+    return { deliverableId: "section:card", label: `${card} opens for add and edit from the section (${basis}: ${DATA_ON_OPEN_CHOICES.add})`,
+      vk: onstandVk("sectionCard", SECTION_CARD_ADD_AND_EDIT, "the section opens another record page",
+        `the checks create no record to open without asking (${basis})`) };
+  }
+  if (choice === "edit") {
+    const writes = always ? "writes data every time it opens" : "writes data when it opens as a new record";
+    return { deliverableId: "section:card",
+      label: `${card} opens for edit from the section — add is not checked: the card ${writes} and ${basis} keeps the checks to existing records`,
+      vk: onstandVk("sectionCard", "open the section and open an existing record; do not open its add form", "the section opens another record page",
+        `${basis} refuses add, so the checks create no record to open`) };
+  }
+  const [opens, when, notOpened] = always
+    ? ["add and edit", "every time it opens", "on the stand"]
+    : ["edit, and for add where the answer allows it,", "when it opens as a new record", "as a new record, and an existing record to open may not be on the stand"];
+  const why = choice === "none" ? "the answer keeps the checks off it" : `the checks do not open it ${notOpened}`;
+  return { deliverableId: "section:card",
+    label: `${card} opens for ${opens} from the section — a person's check: the card writes data ${when} (${basis}), so ${why}; the person opens it as that answer allows` };
+}
+// What the registration's data binding carries. A row another package's binding already carries (the re-pointed
+// record, the object's entity row) stays in that package: binding it again makes two packages carry one row, and the
+// one installed last decides it, so the target package depends on the owner instead.
+const otherOwner = (row, target) => (row && typeof row.package === "string" && row.package.trim() && row.package !== target ? row.package : null);
+function sectionBindingLabel(host, reused, targetPackage) {
+  const target = `\`${esc(targetPackage || "?")}\``;
+  // One row as the label says it: kept in the package that binds it, or carried by the target package.
+  const part = (row, ownedText, boundText) => {
+    const owner = otherOwner(row, targetPackage);
+    return owner ? `${ownedText} \`${esc(row.id || "?")}\` stays in the binding of \`${esc(owner)}\` (not bound again — ${target} depends on \`${esc(owner)}\`)` : boundText;
+  };
+  const record = part(reused, "The re-pointed section record", `The section record travels in a data binding of ${target}`);
+  const row = host.entityRow;
+  const entity = part(row, "its entity row", row ? `with its entity row \`${esc(row.id || "?")}\`` : "with its entity row");
+  return `${record}; ${entity}; no row another package's binding carries is bound into ${target}`;
 }
 // List-page contents checklist rows (columns / quick filters / section actions). Returns the rows. Extracted for CC.
 // `result.miniPage` is gated on the SAME `isMain` flag the Form/List split already threads: D3 clears a sub-page's
@@ -2630,7 +3063,7 @@ export const LIST_PAGE_KEY = "list";
 //
 // WHICH mechanism a row gets is decided by whether the built page can answer it, never by convenience:
 //   · columns and quick filters are IN the page body, so they are MEASURED off it (`listcolumns` / `listfilter`),
-//     exactly like a form-page field row — see `resolveListColumnsVk` / `resolveListFilterVk`;
+//     exactly like a form-page field row — see `resolveListColumnsVk` / `resolveQuickFilterVk`;
 //   · a command-bar action and a ROW action are NOT: a command-bar action's Freedom container stays unresolved while
 //     the section view `diff` goes unfolded, and a row action's Freedom element name is not predictable here at all,
 //     so neither has an identity to match and BOTH keep an EVIDENCE row (D7) — a filed record plus a judge verdict,
@@ -2708,6 +3141,12 @@ export function scopeGroups(groups, pageKey) {
   if (pageKey == null || pageKey === "") return groups;
   return (groups || []).filter((g) => g.pageKey === pageKey);
 }
+// The Classic columns a handler's validators guard (`validates`) or the entities its queries read (`queries`), its
+// caller's too for a folded helper: what a configuration port of the row must match on the built page.
+function portTargetsField(key, h, caller) {
+  const all = [...new Set([...(h[key] || []), ...(caller?.[key] || [])])];
+  return all.length ? { [key]: all } : {};
+}
 // ONE row per handler. A helper the plan folded under a caller says so, or the row reads as a demand for its own
 // Freedom artifact. Shared by every page kind: two renderings of one stub list would disagree about what is built.
 function handlerStubRows(cs) {
@@ -2724,9 +3163,12 @@ function handlerStubRows(cs) {
     const unfolded = h.listMapped ? ` (${LIST_MAPPED_TARGET})` : "";
     const note = (parent ? ` (ported with \`${esc(parent)}\`)` : "") + unfolded;
     const own = (h.triggers || []).map(rootTrigger).filter(Boolean);
-    const viaParent = parent ? (stubByName.get(parent)?.triggers || []).map(rootTrigger).filter(Boolean) : [];
+    const caller = parent ? stubByName.get(parent) : null;
+    const viaParent = (caller?.triggers || []).map(rootTrigger).filter(Boolean);
     return { deliverableId: methodId(h.sourceMethod), label: `Handler — \`${esc(h.sourceMethod)}\`` + note, ...cardField(h), ...writesField(h),
-      vk: { type: "handler", method: h.sourceMethod, parent: parent || null, triggers: [...own, ...viaParent], category: h.category || null } };
+      ...(h.dormant ? { dormant: true } : {}),
+      vk: { type: "handler", method: h.sourceMethod, parent: parent || null, triggers: [...own, ...viaParent], category: h.category || null,
+        ...portTargetsField("validates", h, caller), ...portTargetsField("queries", h, caller) } };
   });
 }
 // The attributes a handler's own body sets (`this.set("X", …)`), as a raw list on the row: a split is refused
@@ -2739,26 +3181,80 @@ function writesField(h) {
 }
 // The primary behaviour card a row's `Described in` cites, as a raw id on the row: the task cut keeps rows citing
 // one card in one task. Absent when the row cites no primary card; a body card alone joins no rows.
+// The row's behaviour card: its id (what a split keys a row by) and its content — what the item does, the use case
+// and the acceptance criteria — so the task card can hand the writer the card itself instead of a pointer into the
+// agent-written part file it came from.
 function cardField(x) {
-  const card = x.describedIn?.card;
-  return card ? { card } : {};
+  const d = x.describedIn;
+  if (!d?.card) return {};
+  const behaviour = { card: d.card, ac: d.ac || [], whatItDoes: d.whatItDoes || null, useCase: d.useCase || null };
+  return { card: d.card, behaviour };
 }
 // A section method the list analyzer already read: its effect is in the positioned list ops, so the row records
 // it and must NOT ask for a second build. Same shape as the folded-helper note beside it.
 const LIST_MAPPED_TARGET = "already mapped into the list page's own ops";
 // One row per imperative member, same sharing rule.
-function memberWorklistRows(cs) {
-  return (cs.needsDecision || []).filter((n) => MEMBER_WORKLIST_KINDS.has(n.kind))
-    // a virtual attribute is on the built page's `viewModelConfig.attributes` (`vmattr` vk); a
-    // `module-dep` row names Classic define() dependencies whose contribution lives in the handlers and rules that
-    // use them — nothing on the stand answers to it on its own, so it is informational, never a row to confirm.
-    .map((d) => {
+// `opts.declaredModuleRows` (the form page): the project's declared modules get their rows even when the Classic page
+// has no `module-dep` member at all — an empty or inert define() list is the page most likely to need them.
+function memberWorklistRows(cs, opts = {}) {
+  const members = (cs.needsDecision || []).filter((n) => MEMBER_WORKLIST_KINDS.has(n.kind));
+  const rows = members
+    // a virtual attribute is on the built page's `viewModelConfig.attributes` (`vmattr` vk); the `module-dep`
+    // aggregate splits into one checked row per declared project module (see moduleDepRows).
+    .flatMap((d) => {
       const label = `[${esc(d.kind)}] ${esc(d.item)}`;
       const deliverableId = memberId(d);
-      if (d.kind === "attribute-virtual") return { deliverableId, label, ...cardField(d), vk: { type: "vmattr", name: d.item } };
-      if (d.kind === "module-dep") return { deliverableId, label, ...cardField(d), info: "Classic define() dependencies — their contribution is carried by the handlers and rules that used them; nothing on the stand answers to this row on its own" };
-      return { deliverableId, label, ...cardField(d) };
+      if (d.kind === "attribute-virtual") return [{ deliverableId, label, ...cardField(d), vk: { type: "vmattr", name: d.item } }];
+      if (d.kind === "module-dep") return moduleDepRows(d, opts.projectConventions, opts.requiredModules);
+      return [{ deliverableId, label, ...cardField(d) }];
     });
+  if (opts.declaredModuleRows && !members.some((d) => d.kind === "module-dep")) rows.push(...moduleDepRows(null, opts.projectConventions, opts.requiredModules));
+  return rows;
+}
+// The declared constants modules a page's record ids map to (`AbConstants.Status.New` → `AbConstants`): the plan
+// tells the builder to write those ids as `Module.Path`, so the page imports the module.
+function requiredModulesOf(recordIds, conventions) {
+  const declared = conventions?.constantsModules || [];
+  const paths = (recordIds || []).flatMap((r) => r.paths || []);
+  return new Set(declared.filter((m) => paths.some((p) => p === m || p.startsWith(m + "."))));
+}
+// The Classic page's define() dependencies (`d`, the `module-dep` member; null when the page has none), split by the
+// project's conventions. A helper or constants module the conventions declare is a real dependency of the Freedom
+// page too — Freedom pages import client-unit modules through SCHEMA_DEPS — so one the Classic page imported, or
+// one the plan maps this page's record ids to (`required`), gets its own CHECKED row: `--verify` closes it when the
+// built page imports the module, or a decision records why this page does not need it. Any other declared module
+// gets an informational row. The
+// per-module rows carry their own id (`module-dep:project:<Module>`), never one the aggregate could also hold, so a
+// status recorded against the aggregate cannot close a checked row.
+function moduleDepRows(d, conventions, required = new Set()) {
+  let deps = [];
+  if (d) deps = Array.isArray(d.modules) ? d.modules : String(d.item).split(",").map((x) => x.trim()).filter(Boolean);
+  const role = new Map([
+    ...(conventions?.helperModules || []).map((m) => [m, "helper module"]),
+    ...(conventions?.constantsModules || []).map((m) => [m, "constants module"]),
+  ]);
+  const card = d ? cardField(d) : {};
+  const rows = [];
+  for (const [m, kind] of role) {
+    const deliverableId = `module-dep:project:${m}`;
+    if (deps.includes(m)) rows.push({ deliverableId, label: `[module-dep] ${esc(m)} — project ${kind}: import it in the page's SCHEMA_DEPS`, ...card, vk: { type: "moduledep", module: m } });
+    else if (required.has(m)) rows.push({ deliverableId, label: `[module-dep] ${esc(m)} — project ${kind}: the plan maps this page's record ids to it, import it in the page's SCHEMA_DEPS`, ...card, vk: { type: "moduledep", module: m } });
+    // Nothing on the Classic page says this page needs it, so it cannot block; the builder learns of it from the
+    // task's conventions block.
+    else rows.push({ deliverableId, label: `[module-dep] ${esc(m)} — project ${kind}, not in the Classic page's define() dependencies`, ...card,
+      info: "declared in projectConventions; import it in SCHEMA_DEPS only if the Freedom page uses its ids or helpers" });
+  }
+  if (!d) return rows;
+  // The aggregate keeps its OWN id (`memberId(d)`, every dependency), always: the plan's member line and a
+  // `deliverableStatus` entry recorded before the split both address the row by it, also when every dependency
+  // is a declared module.
+  const rest = deps.filter((m) => !role.has(m));
+  rows.push(rest.length
+    ? { deliverableId: memberId(d), label: `[module-dep] ${esc(rest.join(", "))}`, ...card,
+      info: "Classic define() dependencies outside the project's declared helper and constants modules — their contribution is carried by the handlers and rules that used them" }
+    : { deliverableId: memberId(d), label: `[module-dep] ${esc(d.item)}`, ...card,
+      info: "every Classic define() dependency here is a declared project module — each has its own row" });
+  return rows;
 }
 // The section's imperative work, built by the SAME two row builders as the form page's. Both titles name the
 // scope: on a withheld `list` key these ride the form page's key, where one title would be one identity for two
@@ -2768,7 +3264,7 @@ function sectionLogicGroups(listCs, key, ctx = {}) {
   const out = [];
   const methods = handlerStubRows(cs);
   if (methods.length) out.push(pageGroup(key, "List — Custom methods", methods, ctx));
-  const members = memberWorklistRows(cs);
+  const members = memberWorklistRows(cs, ctx);
   if (members.length) out.push(pageGroup(key, "List — Other declared logic worklist", members, ctx));
   return out;
 }
@@ -2784,13 +3280,20 @@ export const childPageId = (c) => `child-page:${c.via || c.entity}`;
 export const NATIVE_CARD_ACTIONS_ID = "card-actions:native";
 export const STATUS_WONT_DO = "wont-do";
 export const STATUS_BUILD = "build";
+// One business-rule target attribute the user accepted as built another way (in code, as an entity rule), on their
+// own decision: `<pageKey>#business-rule:<Attribute>` → `{ status: "built-elsewhere", decision: "D<N>" }`. The
+// page's rule row stops counting that attribute as missing; whether the other build meets the decision is judged
+// against the decision itself, not here.
+export const STATUS_BUILT_ELSEWHERE = "built-elsewhere";
+export const RULE_ATTR_PREFIX = "business-rule:";
+export const ruleAttrId = (attr) => `${RULE_ATTR_PREFIX}${attr}`;
 // The kinds of `manifest.deliverableStatus` issue; `related` lists the deliverables that need a status of their own.
 export const STATUS_ISSUE = Object.freeze({ unknownId: "unknown-id", status: "status", engineClosed: "engine-closed", decision: "decision", related: "related", twice: "twice", otherPage: "other-page" });
-const isReusedChild = (c) => typeof c?.reuseFreedomPage === "string" && !!c.reuseFreedomPage;
+export const isReusedChild = (c) => typeof c?.reuseFreedomPage === "string" && !!c.reuseFreedomPage;
 // The context a status is resolved in: the run's opts (the manifest entries, `isChildPage`, the host mode, the
 // decisions.md titles) plus the on-stand signals.
 function statusCtx(result, opts) {
-  return { ...opts, signals: result?.signals ?? opts?.signals };
+  return { ...opts, signals: result?.signals ?? opts?.signals, decisionProvenance: opts?.decisionProvenance ?? result?.decisionProvenance };
 }
 const CHILD_ACTION_REASON = "standard card action on a child edit page — the page has no section-level menu and the template ships its own controls";
 const PAGES_ONLY_REASON = "`placement.sectionHost.mode = pages-only-no-menu` — no section is registered, so no section entry or list page is built";
@@ -2804,7 +3307,7 @@ function cardActionReason(row, ctx) {
 function childPageReason(row) {
   if (!row.child || row.child.pageRows) return null;
   const meta = childScopeMeta(row.child);
-  return meta.closed ? meta.target : null;
+  return meta.closed ? (meta.reason || meta.target) : null;
 }
 const EXISTING_SECTION_REASON = "`placement.sectionHost.mode = existing-section` — the section and its pages already exist; nothing is registered and each page keeps its own template";
 const EXISTING_SECTION_IDS = new Set(["page:section", "page:list-template"]);
@@ -2826,8 +3329,16 @@ function fieldReason(row) {
 export function engineStatusReason(row, ctx = {}) {
   return cardActionReason(row, ctx) || childPageReason(row) || pagesOnlyReason(row, ctx) || existingSectionReason(row, ctx) || fieldReason(row);
 }
-// THE status of one deliverable: the engine's conclusion (`not-applicable`, with its reason), else the person's
-// manifest entry (`wont-do` with its D<N>, or an explicit `build`), else null — build as planned.
+export const DORMANT_REASON = "dormant: no trigger, no caller and no reference in this page's Classic schemas";
+// The engine's SOFT conclusions: closed by default, but a person's `build` (or `wont-do`) entry decides instead.
+// A dormant method is one — the analysis can be wrong about what starts a method, and the person who knows the
+// page can say so; a hashed column cannot be rendered whoever asks, so that stays a hard conclusion above.
+function softStatusReason(row) {
+  return row.dormant ? DORMANT_REASON : null;
+}
+// THE status of one deliverable: the engine's hard conclusion (`not-applicable`, with its reason), else the
+// person's manifest entry (`wont-do` with its D<N>, or an explicit `build`), else the engine's soft conclusion,
+// else null — build as planned.
 export function deliverableStatusOf(pageKey, row, ctx = {}) {
   if (row.na) return { kind: "not-applicable", reason: row.na };
   const reason = engineStatusReason(row, ctx);
@@ -2835,13 +3346,19 @@ export function deliverableStatusOf(pageKey, row, ctx = {}) {
   // an alias is read first: a withheld feature's `feature:<Feature>` before its confirm id (the `withheldIds` order)
   const entry = [...(row.aliasIds || []), row.deliverableId].filter(Boolean)
     .map((id) => ctx.deliverableStatus?.[statusKey(pageKey, id)]).find(isStatusEntry);
-  return entry ? { kind: entry.status, decision: entry.decision || null } : null;
+  if (entry) return { kind: entry.status, decision: entry.decision || null };
+  const soft = softStatusReason(row);
+  return soft ? { kind: "not-applicable", reason: soft } : null;
 }
 const isStatusEntry = (e) => e?.status === STATUS_WONT_DO || e?.status === STATUS_BUILD;
 // A closed status as plan text: `**Won't do** — D6: <title>` or `**Won't do** — <engine reason>`.
 function statusText(st, ctx) {
-  if (st.kind === "not-applicable") return `**Won't do** — ${st.reason}`;
-  return `**Won't do** — ${esc(st.decision || "?")}: ${esc(ctx?.decisions?.get?.(st.decision) || "?")}`;
+  return `**Won't do** — ${statusReason(st, ctx)}`;
+}
+// Why a deliverable is closed: the engine's reason, or `D6: <title>`.
+function statusReason(st, ctx) {
+  if (st.kind === "not-applicable") return st.reason;
+  return `${esc(st.decision || "?")}: ${esc(ctx?.decisions?.get?.(st.decision) || "?")}`;
 }
 // The status text for a deliverable's own plan line, or null when it is built. The line is recorded as printed,
 // so the end-of-plan list names only the closed deliverables that have no line.
@@ -2861,22 +3378,55 @@ function withStatus(r, pageKey, ctx) {
 }
 // "Won't do" at the end of the plan: every closed deliverable whose own line did not already say so. Rendered from
 // the root run's `opts.planGroups`; a run without them renders no list.
+// The decisions that drop nothing are not listed: the plan's Adjustments states each decision once.
+const WONT_DO_INTRO = "> What this migration leaves out, and why. The code after each item is its reference in the migration files.";
 function renderWontDoList(opts) {
   if (!opts.planGroups) return [];
   const printed = opts.printedStatus || new Set();
   const rows = opts.planGroups.flatMap((g) => g.rows
     .filter((r) => (r.na || r.status?.kind === STATUS_WONT_DO) && !printed.has(statusKey(g.pageKey, r.deliverableId)))
-    .map((r) => `- \`${esc(statusKey(g.pageKey, r.deliverableId))}\` ${r.label.split(" — ")[0]} — ${statusText(r.na ? { kind: "not-applicable", reason: r.na } : r.status, opts)}`));
-  const none = noDeliverableLines(opts);
-  if (!rows.length && !none.length) return [];
-  return ["", "### Won't do", "", ...rows, ...(rows.length && none.length ? [""] : []), ...none, ""];
+    .flatMap((r) => wontDoLines(g.pageKey, r, opts)));
+  if (!rows.length) return [];
+  return ["", "### Won't do", "", WONT_DO_INTRO, "", ...rows, ""];
 }
-// The decisions that close no deliverable, listed for the approver; nothing when the list is empty.
-function noDeliverableLines(opts) {
-  const list = opts.decisionsWithoutDeliverable || [];
-  if (!list.length) return [];
-  return ["Decisions that close no deliverable (`manifest.decisionsWithoutDeliverable`):", "",
-    ...list.map((d) => `- ${esc(String(d))} — ${esc(opts.decisions?.get?.(d) || "?")}`)];
+// One closed deliverable in plain words: what is left out, then why, then its key. A row that stands for several
+// items (the section boundaries) carries one sentence per item as `wontDoItems`.
+function wontDoLines(pageKey, r, ctx) {
+  const key = ` (\`${esc(statusKey(pageKey, r.deliverableId))}\`)`;
+  if (r.wontDoItems?.length) return r.wontDoItems.map((item) => `- ${item}${key}`);
+  return [`- ${r.label.split(" — ")[0]} — ${wontDoReason(r.na ? { kind: "not-applicable", reason: r.na } : r.status, ctx)}${key}`];
+}
+function wontDoReason(st, ctx) {
+  if (st.kind === "not-applicable") return st.reason;
+  return `decided in ${statusReason(st, ctx)}`;
+}
+// The plan's closing section: what builders take from the plan besides its scope. Builders' task files carry the
+// conventions block of their own (`conventionsTaskLines`).
+export const TECHNICAL_DETAILS_HEADING = "### Technical details";
+export const TECHNICAL_DETAILS_LINE = /^### Technical details[ \t]*$/m;
+// The agent's section of the plan: the engine never renders this heading.
+export const ADJUSTMENTS_HEADING = /^#{2,3}[ \t]+Adjustments\b/m;
+// Agent text appended after Technical details: an Adjustments heading or a numbered item, neither of which the
+// engine renders there.
+const LATE_ADJUSTMENT = /^(?:#{2,3}[ \t]+Adjustments\b|\d+\.[ \t]+\*\*)/m;
+// The plan's Adjustments: the section from its heading to the Technical details heading, plus whatever the agent
+// appended after Technical details. Led by an Adjustments heading, so it is found again once carried.
+export function adjustmentsSection(text) {
+  const s = String(text || "");
+  const at = s.search(ADJUSTMENTS_HEADING);
+  const tech = s.search(TECHNICAL_DETAILS_LINE);
+  const end = tech < 0 ? s.length : tech;
+  const head = at >= 0 && at < end ? s.slice(at, end).trimEnd() : "";
+  const tail = s.slice(end);
+  const late = tail.search(LATE_ADJUSTMENT);
+  const parts = [head, late < 0 ? "" : tail.slice(late).trimEnd()].filter(Boolean);
+  if (!parts.length) return "";
+  return ADJUSTMENTS_HEADING.test(parts[0]) && parts[0].search(ADJUSTMENTS_HEADING) === 0
+    ? parts.join("\n\n") : ["### Adjustments", ...parts].join("\n\n");
+}
+const TECHNICAL_DETAILS_INTRO = "> Reference data for the people and agents who build the pages: the naming the project already uses, and where each record id the pages need is kept. Nothing here is a scope decision.";
+function technicalDetailsLines(conventions, recordIds) {
+  return ["", TECHNICAL_DETAILS_HEADING, "", TECHNICAL_DETAILS_INTRO, "", ...conventionsPlanLines(conventions, recordIds, esc)];
 }
 function pageGroup(pageKey, title, rows, ctx = {}) {
   return {
@@ -2893,8 +3443,10 @@ function pageGroup(pageKey, title, rows, ctx = {}) {
 // ⚠ Confirm item — is closed by an evidence RECORD plus an independent judge verdict, not by prose in the Evidence
 // cell. The record is looked up by an id the ENGINE derives and publishes; the agent never invents one. Keep this
 // list complete — an id missing here reads to a builder as an id that does not exist, so it never gets filed.
-// FIVE shapes:
+// SIX shapes:
 //   `<pageKey>#quality-gates`            — the singleton per-page row (one per published page key)
+//   `<pageKey>#directive:D<N>`           — one per user directive whose scope names the page
+//                                          (see `directiveRows`)
 //   `<pageKey>#confirm:<kind>:<item>`    — one per ⚠ Confirm worklist item
 //   `<pageKey>#childpage`                — an unfolded child page (see `unresolvedChildGroups` below)
 //   `list#listpage:<kind>:<item>`        — one per list-page deliverable: `columns:set`, `filter:<name>`,
@@ -2969,6 +3521,47 @@ function qualityGateRows(pageKey) {
     evidenceRow(id, `${base} **This row: the design pass was INDEPENDENTLY JUDGED** — a separate reviewer found the filed record convincing. A record nobody reviewed does not close this row, even when the row above is ✅.`, { deliverableId: "quality:judged" }, { part: "judged", allowNoDiff: true }),
   ];
 }
+// PAGE CODE. A page is built by one task after another, each a fresh context, and the measured failure of that
+// shape is code nobody owns: the same helper pasted into every handler by each writer, one handler grown past a
+// few hundred lines, requests declared and never sent. The writer owns the page's code and reads the code map
+// (codemap.mjs) before it writes; this row is where the build is held to it. It closes on the built page's handler
+// source, so it needs no stand call beyond the read-back, and a deliberate exception is a `D<N>` decision like any
+// other row (`--decide D<N> --wont-do`).
+// The label names the threshold KEY, never its value, so a decision recorded on the row survives a changed limit.
+function pageCodeRows(opts) {
+  return [{ deliverableId: "page-code", label: "Page code — no function longer than `maxFunctionLines`, no helper declared twice on the page, no request declared but never sent",
+    vk: { type: "pagecode", ...qualityRunOf(opts) } }];
+}
+// What the Page code and Code quality rows measure the run against, and the one cache key of that measurement, so
+// both kinds of row read the same lint of the run.
+function qualityRunOf(opts) {
+  const thresholds = opts.qualityThresholds || DEFAULT_QUALITY_THRESHOLDS;
+  const constantsGuids = opts.constantsGuids || [];
+  const externalModules = externalModulesOf(opts);
+  const createdModules = [...new Set(opts.createdModules || [])];
+  return { thresholds, constantsGuids, externalModules, createdModules,
+    runKey: qualityRunKey(thresholds, constantsGuids, externalModules, createdModules) };
+}
+// The modules the code rows do not follow into: the project's declared helper and constants modules, existing code
+// the run did not write. Every other module a built page imports is read back and held to the same rules.
+function externalModulesOf(opts) {
+  const c = opts.projectConventions;
+  return [...new Set([...(c?.helperModules || []), ...(c?.constantsModules || [])].filter((m) => typeof m === "string"))];
+}
+// What a page's imported modules owe the code rows: a module the read-back did not file cannot be measured.
+const MODULE_READ_HINT = "`get-page` each one and copy its `.clio-pages/<Module>/body.js` to `reads/modules/<Module>.js`, then re-run"
+  + " — a module that is existing project code, not written by this run, goes in `projectConventions.helperModules` instead";
+const codeList = (names) => names.map((n) => "`" + esc(String(n)) + "`").join(", ");
+// What a page's imported modules leave unmeasured: one not filed, or one filed that does not parse. Null when neither.
+function moduleGapText(run) {
+  const parts = [];
+  if (run?.unreadModules?.length) parts.push(`imports ${codeList(run.unreadModules)}, whose source the read-back did not file — ${MODULE_READ_HINT}`);
+  if (run?.unparsedModules?.length) {
+    parts.push(`${run.unparsedModules.map((n) => "`reads/modules/" + esc(n) + ".js`").join(", ")} does not parse, so that module and the`
+      + " modules it imports were not measured — re-copy the module's `.clio-pages/<Module>/body.js` whole, then re-run");
+  }
+  return parts.length ? parts.join("; ") : null;
+}
 // PACKAGE PLACEMENT (D5). Emitted ONLY when the expected package is known: with no `targetPackage` there is nothing
 // to compare against, and a row that can never resolve would turn every `renderVerify(res, {}, …)` call into a
 // permanently-unverified run. Own fn so `buildPageRows` gains no branch of its own (Sonar CC 15).
@@ -2987,7 +3580,12 @@ function qualityGateRows(pageKey) {
 // `result.entity` is THIS page's own Classic entity: each sub-page is its own `runMigration` result, so a child's
 // row gets the child's entity rather than the parent's. `"?"` means the merged chain never named one — nothing to
 // compare against, so no row (the same rule `placementRows` follows for a missing target package).
+//
+// A PROCESS PAGE has no object: a business process opens it with page parameters and reads them back. Whatever
+// entity the merged chain names is inherited, not the page's, so the row asks for the opposite — no primary data
+// source, the fields bound to the process parameters.
 function entityRows(result) {
+  if (result?.processPage) return [processParametersRow(result.processPage)];
   const ent = typeof result?.entity === "string" ? result.entity.trim() : "";
   if (!ent || ent === "?") return [];
   return [{
@@ -2995,6 +3593,15 @@ function entityRows(result) {
     label: `Bound to the EXISTING object \`${esc(ent)}\` — a migration re-presents data that already exists; a page on a new object migrates nothing and the customer's records stay behind`,
     vk: { type: "entity", exp: ent },
   }];
+}
+function processParametersRow(info) {
+  const params = info.parameters || [];
+  const named = params.length ? ` (${params.map((p) => "`" + esc(p) + "`").join(", ")})` : "";
+  return {
+    deliverableId: "page:process-parameters",
+    label: `Bound to the process parameters${named}, not to an object — a process page has no primary data source; its fields keep the parameter names the process maps`,
+    vk: { type: "processparams", parameters: params },
+  };
 }
 function placementRows(opts) {
   const pkg = opts.targetPackage;
@@ -3080,7 +3687,7 @@ const relatedPageQuery = (entity, pkg) =>
   `\`get-related-page-addon\` (through \`clio-run\`) with \`entity-schema-name\` = \`${esc(entity)}\` and \`package-name\` = ${pkg ? "`" + esc(pkg) + "`" : "the plan's target package"}`;
 function childWiringLabel(c, pkg) {
   const where = pkg ? `in \`${esc(pkg)}\`` : "in the target package";
-  return `Related list "${esc(c.via)}" opens ${childWiringPageText(c)} on Add and on open-record — the RelatedPage add-on for \`${esc(c.entity)}\` ${where} names that page as its default (and as its add page, when it has a separate one); until then the list opens nothing built here.`;
+  return `Related list "${esc(c.via)}" opens ${childWiringPageText(c)} on Add and on open-record — the RelatedPage add-on for \`${esc(c.entity)}\` ${where} names that page as its default (and as its add page, when it has a separate one); until then the list opens nothing built here. The add-on is object-wide: move an existing default or add entry naming another page only on the user's answer.`;
 }
 function childWiringRow(c, pkg) {
   const kind = childWiringKind(c);
@@ -3092,6 +3699,26 @@ function childWiringRow(c, pkg) {
     vk: { type: "relatedpage", evidence: relatedPageEvidenceKey(c.entity), entity: c.entity, package: pkg || null, childKey: c.pageKey,
       what: `RelatedPage add-on read for \`${esc(c.entity)}\``, query: relatedPageQuery(c.entity, pkg) },
   };
+}
+// The ⚠ Confirm item a wired child owes when its Classic edit page stays the object's edit card. This run never
+// writes `SysModuleEdit`, so once the add-on names the rebuilt page the related list opens Freedom while every other
+// entry point to the object (its section, a lookup, a link) still opens the Classic card: an object-wide state the
+// user has to accept before the build, not a note a builder files after it. One item per object.
+export const MIXED_NAVIGATION = "mixed-navigation";
+export function mixedNavigationDecisions(childs) {
+  const out = new Map();
+  for (const c of childs || []) {
+    const classic = c?.resolvedFrom || (typeof c?.editPage === "string" ? c.editPage : null);
+    if (!c?.entity || !classic || out.has(c.entity) || childWiringKind(c) !== "wire") continue;
+    out.set(c.entity, { kind: MIXED_NAVIGATION, item: c.entity,
+      reason: `${c.entity}'s edit card in SysModuleEdit stays the Classic ${classic}, and this run never writes SysModuleEdit. `
+        + "Once the RelatedPage add-on names the rebuilt page, the related list opens the Freedom page while the section, "
+        + `lookups and every other entry point to ${c.entity} still open the Classic card. Ask the user whether to keep `
+        + "that mixed navigation (they switch the card themselves if not) and record their answer as its own D<N>, "
+        + `with the line Approves: mixed-navigation:${c.entity} when they keep it, before `
+        + "the binding row is built; without that answer the binding row is recorded not built, needs-decision" });
+  }
+  return [...out.values()];
 }
 // The rows for THIS page's related lists. Each page renders its own children, so a grandchild's row sits on the
 // child page that holds its list.
@@ -3139,6 +3766,84 @@ export function subPageNodes(result, seen = new Set(), out = []) {
   for (const t of result.typedPages || []) takeSubPage(t, seen, out);
   takeSubPage(result.miniPage, seen, out);
   return out;
+}
+
+// THE PAGE TREE as the plan names it: the root form page (`main`, its node the result itself) and every sub-page node,
+// `[{ pageKey, label, node }]`. Every per-page section of the plan walks this one list, so they name a page the same way.
+export function pageTree(result) {
+  const root = { pageKey: "main", label: `${result?.entity || "?"} form page`, node: result };
+  return [root, ...subPageNodes(result || {}).map((n) => ({ pageKey: n.pageKey, label: n.schema || n.entity || n.pageKey, node: n }))];
+}
+// THE PAGES THAT WRITE DATA WHEN THEY OPEN, over the whole page tree: the root form page (`main`) and
+// every sub-page node, each with the writes `writesOnOpen` in mapper.mjs found from its open hooks. One walk, so the
+// plan, the task files and the result report name the same pages. `{ pageKey, label, writes }`, empty for none.
+const dataWritingMemo = new WeakMap();   // one walk per result: every task file of a run asks for the same list
+export function dataWritingPages(result) {
+  if (result && dataWritingMemo.has(result)) return dataWritingMemo.get(result);
+  const pages = pageTree(result).map(({ pageKey, label, node }) => ({ pageKey, label,
+    writes: (node === result ? result?.changeSet?.writesOnOpen : node.writesOnOpen) || [] })).filter((p) => p.writes.length);
+  if (result && typeof result === "object") dataWritingMemo.set(result, pages);
+  return pages;
+}
+// One write as a plan reads it: when it runs, the call chain from the open hook, and what it writes.
+export function dataWriteText(w) {
+  const what = w.writes.map((x) => (x.target ? `\`${esc(x.target)}\` (\`${esc(x.call)}\`)` : `\`${esc(x.call)}\``)).join(", ");
+  const when = w.addModeOnly ? "in add mode (a new record)" : "every time it opens, in edit mode too";
+  return `${when}: \`${esc(w.path.join(" → "))}\` writes ${what}`;
+}
+// One bullet per write of each page: the plan and the task files list them the same way.
+export const dataWriteBullets = (pages, indent = "") =>
+  pages.flatMap((p) => p.writes.map((w) => `${indent}- **${esc(p.label)}** (\`${esc(p.pageKey)}\`) — ${dataWriteText(w)}`));
+// A COUNTER TAKEN IN THE BROWSER: a page that, while it opens, writes a system setting (the `XLastNumber` idiom) or
+// asks the number generator for the next value. Ported as it is, every add-form open consumes a number and a user
+// without the right to change system settings gets none, so the build rule moves it to the save, on the server.
+const COUNTER_CALL_RX = /(?:^|\.)post(?:Personal)?SysSettingsValue$|(?:^|\.)getIncrement(?:Code|Number|Value)\w*$/;
+export const counterPages = (pages) => (pages || []).filter((p) => p.writes.some((w) => w.writes.some((x) => COUNTER_CALL_RX.test(x.call))));
+// What one such page takes as its number: the system settings and generator calls of its counter writes, and no other
+// data it writes on open.
+export const counterTargets = (page) => [...new Set((page?.writes || []).flatMap((w) => w.writes
+  .filter((x) => COUNTER_CALL_RX.test(x.call)).map((x) => x.target || x.call)))];
+export const COUNTER_KEPT_FIELD = "Client counter kept:";
+export const COUNTER_RULE = "the number is taken when the record is SAVED, on the server — the column's platform"
+  + " autonumbering where the stand offers it, an entity event or business process on insert, or a configuration"
+  + " service that runs with the rights it needs — and the card shows it after the save. Never port it as a browser"
+  + " write of a system setting or a counter: every add-form open would consume a number, and a user without the right"
+  + " to change system settings would get none.";
+// The plan section. Nothing for a run without such a page, so an ordinary plan reads exactly as before.
+function dataWritingPlanLines(pages) {
+  if (!pages.length) return [];
+  const counters = counterPages(pages);
+  return ["### Pages that write data when opened", "",
+    "⚠ Opening these pages changes data on the stand. Every browser check — the browser-question probe, `page-smoke`,"
+      + " a builder's check — opens them only in EDIT mode on an existing record (`page-smoke` with `record-id`)."
+      + " An add-mode check needs the user's consent for that page, the values below recorded before it, and what"
+      + " changed written as a `Stand data changed:` line in `worklog.md`; the migration result lists it."
+      + " A page that writes every time it opens is not opened at all without that consent.", "",
+    ...dataWriteBullets(pages), "",
+    ...(counters.length ? [
+      `**Build rule — a number taken on open (${counters.map((p) => "`" + esc(p.pageKey) + "`").join(", ")}):** ${COUNTER_RULE}`
+        + " How the number is taken is the user's call, asked before approval as `numbering:<page key>`; record an answer that keeps the Classic counter also as"
+        + ` \`${COUNTER_KEPT_FIELD} <page key> (user: "<their words>")\` in \`worklog.md\`.`, ""] : [])];
+}
+// THE DASHBOARDS SHOWN INSIDE A PAGE (plan-detectors.mjs `cardDashboardRows`): a Classic page that loads a dashboards
+// module from its code shows dashboards its body never names. One row per dashboard, with who Classic shows it to and the
+// question that decides it; a page discovery has not read yet is a row of its own. Nothing for a run without such a page.
+const audienceText = (r) => {
+  if (r.unread) return "⛔ not read yet — record them in `manifest.cardDashboards`";
+  return esc(audienceOf(r.rights)) || "⛔ rights not recorded";
+};
+function cardDashboardPlanLines(rows) {
+  if (!Array.isArray(rows) || !rows.length) return [];
+  return ["### Dashboards shown inside pages", "",
+    "> A Freedom record page has no dashboards module: each dashboard below is carried as the user answers its questions, and its widgets are shown to whoever the rights answer names.", "",
+    "| Page | Dashboard | Loaded by | Shown in Classic to | Questions |", "| --- | --- | --- | --- | --- |",
+    ...rows.map(cardDashboardRow), ""];
+}
+const codeSpan = (x) => "`" + esc(x) + "`";
+function cardDashboardRow(r) {
+  const dashboard = r.unread ? "—" : `${esc(r.caption)} (${codeSpan(r.id)})`;
+  const questions = r.unread ? "—" : [CARD_DASHBOARDS_PREFIX + r.pageKey, DASHBOARD_RIGHTS_PREFIX + r.id].map(codeSpan).join(", ");
+  return `| ${codeSpan(r.pageKey)} | ${dashboard} | ${r.modules.map(codeSpan).join(", ")} | ${audienceText(r)} | ${questions} |`;
 }
 // Dedupe on the FINAL `pageKey` (D1), not on `pageDedupeId`. The two agree only because `assignPageKeys` has
 // already guaranteed one key per physical page; keying the splice on the KEY is what makes that guarantee load-
@@ -3295,7 +4000,7 @@ function emitListPageGroups(groups, G, pageKey, isMain, pm, result, opts) {
   // `☐ confirm on-stand` is a hole by construction: it adds a build unit nothing can ever close. With nothing
   // resolved (no columns, no filters, no actions), the single unresolved-columns row stays on the form page's key and
   // the ⚠ line in the spec carries the question.
-  const listRows = isMain ? buildListItems(pm, section, result, isMain).filter(Boolean) : [];
+  const listRows = isMain && !opts.processPage ? buildListItems(pm, section, result, isMain).filter(Boolean) : [];
   // An approved `pages-only-no-menu` run registers NO section, so `create-app-section` never runs and no list page is
   // minted: queueing one would gate rows on a page the plan deliberately does not build. Its deliverables degrade to
   // ungated prose on the form page's key — the same treatment the `Navigable section registered` row gets — and the
@@ -3326,6 +4031,9 @@ function emitListPageGroups(groups, G, pageKey, isMain, pm, result, opts) {
     const listConfirm = confirmWorklistRows(LIST_PAGE_KEY, result.listChangeSet || {});
     if (listConfirm.length) groups.push(pageGroup(LIST_PAGE_KEY, "⚠ Confirm worklist", listConfirm, opts));
     sectionLogicKey = LIST_PAGE_KEY;
+    // AC-7 covers every built page: the list page declares its own handlers, validators and converters.
+    const listConventions = [...conventionRows(opts), ...listModuleRows(result, opts)];
+    if (listConventions.length) groups.push(pageGroup(LIST_PAGE_KEY, "Project conventions", listConventions, opts));
     groups.push(pageGroup(LIST_PAGE_KEY, "Quality gates", qualityGateRows(LIST_PAGE_KEY), opts));
     listConfirmOnMain = [];   // gated on `list`; never in two places
   } else G("List page", listRows);
@@ -3339,6 +4047,29 @@ function emitListPageGroups(groups, G, pageKey, isMain, pm, result, opts) {
   return { listConfirmOnMain, sectionLogicKey };
 }
 
+// The page's business-rules row. A target attribute the user accepted as built another way rides in `vk.decided`
+// (attribute → `{ decision, quote }`), so `--verify` stops counting it as missing and quotes the decision instead.
+// `source` names where the rules live when they are not the page's own: an entity rule persists on the OBJECT
+// (`read-entity-business-rules`), and is matched against that read, never against the page's rules.
+function businessRulesRow(deliverableId, label, ruleN, ruleIds, pageKey, ctx, source = {}) {
+  const decided = rulesBuiltElsewhere(pageKey, ruleIds, ctx);
+  return { deliverableId, label: `${label} × ${ruleN}`, vk: { type: "rule", n: ruleN, names: ruleIds, ...source, ...(decided ? { decided } : {}) } };
+}
+// The slot of `--built.pages[<key>]` that holds an object's entity rules, and the vk fields naming it.
+export const ENTITY_RULES_SLOT = "entityBusinessRules";
+const entityRulesSource = (entity) => ({ slot: ENTITY_RULES_SLOT, ...(entity ? { entity } : {}) });
+// The `built-elsewhere` entries that close one of `attrs` on this page, each on the user's own decision; null when
+// none does. An entry that cannot stand (another status, an orchestrator's decision) closes nothing and is reported
+// by the plan's `deliverableStatus` check instead.
+function rulesBuiltElsewhere(pageKey, attrs, ctx) {
+  const out = {};
+  for (const attr of attrs) {
+    const e = ctx.deliverableStatus?.[statusKey(pageKey, ruleAttrId(attr))];
+    const user = e?.status === STATUS_BUILT_ELSEWHERE ? userDecision(ctx.decisionProvenance, e.decision) : null;
+    if (user) out[attr] = { decision: e.decision, quote: user.quote };
+  }
+  return Object.keys(out).length ? out : null;
+}
 export function checklistGroups(result, opts = {}) {
   const cs = result.changeSet || {};
   const pm = opts.planMeta || {};
@@ -3352,6 +4083,10 @@ export function checklistGroups(result, opts = {}) {
   const ctx = statusCtx(result, opts);
   const G = (title, rows) => { const r = rows.filter(Boolean); if (r.length) groups.push(pageGroup(pageKey, title, r, ctx)); };
   G("Pages", buildPageRows(result, opts, pm, typed, fill, isMain));
+  // A process page's buttons, its way out, the steps that open it and the stand check (process-page.mjs).
+  if (isMain) G("Process page", processPageRows(result.processPage, esc));
+  // The Classic user-task pages of the processes the page starts (launched-processes.mjs).
+  if (isMain) G("Processes this page starts", launchedProcessesRows(result.launchedProcesses, esc));
   const { listConfirmOnMain, sectionLogicKey } = emitListPageGroups(groups, G, pageKey, isMain, pm, result, ctx);
   // Form — Layout (top-level tab/region placement) + Coverage (machine-verifiable counts/components) — see helpers.
   const regionOf = regionResolver(cs.viewConfigDiff || [], cs.resources || {});
@@ -3361,10 +4096,10 @@ export function checklistGroups(result, opts = {}) {
   G("Form — Base-field overrides", (cs.baseFieldOverrides || [])
     .map((o) => ({ deliverableId: `field-override:${o.field}`, label: `Base field \`${esc(o.field)}\` — ${esc(o.change)}` })));
   G("Form — Coverage (verified)", buildCoverageRows(cs, pm, result, regionOf, pageKey));
+  G("Form — Detail features", detailFeatureCheckRows(cs));
   // Form — Business rules: business rules folded to a count. Form — Custom methods: ONE row per handler (the
   // dropped-in-prose case). Split into two groups to MIRROR the plan's two behaviour sections. Agent-confirmed.
   const ruleItems = [];
-  const ruleN = (cs.pageBusinessRules || []).length + new Set((cs.entityBusinessRules || []).map((r) => r.targetAttribute)).size;
   // The rule IDENTITIES — each rule's target element/attribute, the column its logic governs (a page rule's
   // `element`, an entity rule's `targetAttribute`). Published in the vk so `--verify` and `--checklist` have the same
   // expected set to match a built page's rules against, exactly as `fields` publishes its expected element names.
@@ -3372,11 +4107,15 @@ export function checklistGroups(result, opts = {}) {
   // closed by asserting it in prose — the false MISSING/skip this ticket removes. It now carries a `rule` vk and is
   // gated against `--built.pages[<key>].businessRules` (the read-page-business-rules result), because a page's
   // rules persist as separate BusinessRule_* schemas INVISIBLE to a page-body grep.
-  const ruleIds = [...new Set([
-    ...(cs.pageBusinessRules || []).map((r) => r.element),
-    ...(cs.entityBusinessRules || []).map((r) => r.targetAttribute),
-  ].filter(Boolean))];
-  if (ruleN) ruleItems.push({ deliverableId: "business-rules", label: `Business rules × ${ruleN}`, vk: { type: "rule", n: ruleN, names: ruleIds } });
+  // Page rules and entity rules are two deliverables: an entity rule reaches every page of the object, so the user
+  // may decline it on its own (`entity-rules`, closed `wont-do`) while the page rules are still built. Each row
+  // carries the `built-elsewhere` decisions that close its own attributes.
+  const pageRuleN = (cs.pageBusinessRules || []).length;
+  const pageRuleIds = [...new Set((cs.pageBusinessRules || []).map((r) => r.element).filter(Boolean))];
+  const entityRuleIds = [...new Set((cs.entityBusinessRules || []).map((r) => r.targetAttribute).filter(Boolean))];
+  if (pageRuleN) ruleItems.push(businessRulesRow("business-rules", "Business rules", pageRuleN, pageRuleIds, pageKey, ctx));
+  if (entityRuleIds.length) ruleItems.push(businessRulesRow(ENTITY_RULES_DELIVERABLE, "Entity business rules", entityRuleIds.length, entityRuleIds, pageKey, ctx,
+    entityRulesSource((cs.entityBusinessRules || []).find((r) => r.entity)?.entity || result.entity)));
   G("Form — Business rules", ruleItems);
   // Every handler keeps its OWN checklist row (nothing folded away — this table exists so nothing is lost), but a
   // helper the plan folded under a caller says so, or the checklist would read as a demand for its own Freedom
@@ -3397,7 +4136,11 @@ export function checklistGroups(result, opts = {}) {
   // by a filed record. Without this group these members have no row anywhere in the control table.
   // One kind BROADER than the plan table: `attribute-dependency` is kept out of the plan (the method it triggers
   // carries it there) but kept here, because the attribute is its own member and the method's row reports the method.
-  G("⚠ Other declared logic worklist", memberWorklistRows(cs));
+  G("⚠ Other declared logic worklist", memberWorklistRows(cs, { ...opts, declaredModuleRows: true,
+    requiredModules: requiredModulesOf(result.pageRecordIds?.form, opts.projectConventions) }));
+  // The project's namespace, checked on every page that is built: a custom request, validator or converter outside
+  // it is a blocking row until it is renamed or a decision accepts it.
+  G("Project conventions", conventionRows(opts));
   // ⚠ Confirm worklist — same items as the Confirm section (kinds not shown elsewhere). Removals are not decisions.
   // Each one is an EVIDENCE row (D7): a confirm item is closed by a filed record + a judge verdict, not by prose.
   G("⚠ Confirm worklist", [...confirmWorklistRows(pageKey, cs), ...listConfirmOnMain]);
@@ -3416,11 +4159,140 @@ export function checklistGroups(result, opts = {}) {
   // components are necessary, not sufficient; a 950-field wall is still native) and demoting real layout problems
   // to "refine if desired". So acceptance is now a single, checkable fact — did you run the skill on all pages —
   // and the escape phrases are explicitly rejected. See `qualityGateRows`: it is now an EVIDENCE-gated row.
+  // Page code — ALWAYS present: the page's handler code measured, the same analysis the writer's code map prints.
+  G("Page code", pageCodeRows(opts));
   G("Quality gates", qualityGateRows(pageKey));
   // ROOT SPLICE — only the page that owns the key `main` folds the tree, so a sub-page's own groups stay its own
   // (its grandchildren are reached by the recursive walk, not by nesting rows inside rows).
   groups.push(...rootSubPageGroups(result, isMain));
+  if (isMain && isSectionHost(opts)) {
+    if (reusesCard(opts)) keepOnlySectionHostGroups(groups, listConfirmOnMain, ctx);
+    groups.push(pageGroup(SECTION_KEY, "Section registration", sectionRegistrationRows(opts, result), ctx));
+  }
+  // After the splice, so every page key of the tree is present for a directive's scope to name.
+  if (isMain) spliceDirectiveRows(groups, result.directives, ctx);
   return groups;
+}
+
+// A reused card publishes no deliverable: the record page and the pages it opens stay as they are, so every group of
+// theirs is removed and only the list page's own groups remain. List-page questions that rode on `main` because the
+// list key was withheld keep a `main` group of their own.
+function keepOnlySectionHostGroups(groups, listConfirmOnMain, ctx) {
+  const kept = groups.filter((g) => g.pageKey === LIST_PAGE_KEY);
+  groups.length = 0;
+  groups.push(...kept);
+  if (listConfirmOnMain.length) groups.push(pageGroup("main", "⚠ Confirm worklist", listConfirmOnMain, ctx));
+}
+// USER DIRECTIVES (decisions.md entries with `Kind: directive`). A directive is checked like the page-design pass:
+// two rows under ONE evidence id per page. The FILED row is the builder's — a record saying how the directive was
+// followed and which components carry it — and the routing puts it in the page's last build task, like the
+// design pass's filed row. The JUDGED row is the review's: a context that did not build the page rules on that
+// record against the built page. So a directive closes only when a builder says how it was followed AND someone
+// else agrees, and a builder who builds something else in its place leaves both rows open.
+// The directive's id sits in a code span so the split's row key, which masks digits in prose, keeps `D7` and `D8`
+// apart.
+function directiveRows(pageKey, d) {
+  const id = `${pageKey}#directive:${d.id}`;
+  const base = `User directive \`${d.id}\` — the user asked: “${esc(d.quote)}”. **Expected on this page:** ${esc(d.expectation)}.`;
+  const filedLabel = `${base} **This row: the builder FOLLOWED it** — a record under \`${esc(id)}\` says how`
+    + ` (\`howFollowed\`) and names the components that carry it (\`components\`). If the page cannot do what the user`
+    + " asked, leave this row `not-built — needs-decision` and write `Decision needed` under `## Notes`: never build"
+    + " something else in its place.";
+  const judgedLabel = `${base} **This row: INDEPENDENTLY JUDGED** — a judge who did not build the page checked it`
+    + " against the expectation above and found the record convincing.";
+  const pair = (part, label) => evidenceRow(id, label,
+    { deliverableId: directiveRowId(d.id, part), directive: { id: d.id } }, { part, requires: DIRECTIVE_REQUIRES });
+  return [pair(DIRECTIVE_FILED, filedLabel), pair(DIRECTIVE_JUDGED, judgedLabel)];
+}
+// The directive rows join each page's `Quality gates` group, which the cut already splits into the builder's filed
+// half and the review's judged half. `directives` holds only complete ones (`directivesOf`).
+// EVERY FILED ROW COMES BEFORE EVERY JUDGED ROW. A split claims a group's rows in order (`@Quality gates[n]` takes
+// the next n unclaimed), so the page's last writer claims the first `1 + N` rows (the design pass's filed row and
+// one per directive) and the review claims the rest. Interleaved pairs could not be cut by a group claim at all.
+// "Filed" is `isFiledGateRow`, the same test the split counts the claim with.
+// The splice REPLACES a page's gate group with a copy and never writes into it: a sub-page's groups are the
+// objects its tree node keeps (`pageRows`) and hands to every render, so rows written into them would pile up
+// one directive pair per render.
+function spliceDirectiveRows(groups, directives, ctx) {
+  if (!directives?.length) return;
+  const gates = new Map();
+  groups.forEach((g, i) => { if ((g.baseTitle || g.title) === "Quality gates") gates.set(g.pageKey, i); });
+  for (const key of publishedPageKeys(groups)) {
+    const add = pageGroup(key, "Quality gates",
+      directives.filter((d) => directiveCovers(d, key)).flatMap((d) => directiveRows(key, d)), ctx);
+    if (!add.rows.length) continue;
+    const at = gates.get(key);
+    const gate = at === undefined ? undefined : groups[at];
+    const rows = [...(gate?.rows || []), ...add.rows];
+    const ordered = [...rows.filter(isFiledGateRow), ...rows.filter((r) => !isFiledGateRow(r))];
+    groups[at ?? groups.length] = { ...(gate || add), rows: ordered };
+  }
+}
+// The page keys a set of groups publishes, in emission order — what a directive's `Scope:` may name. The section
+// registration key is left out: it is a section record and a data binding, not a page a directive can be followed on.
+export function publishedPageKeys(groups) {
+  return [...new Set((groups || []).map((g) => g.pageKey).filter((k) => k && isPageKey(k)))];
+}
+// `### User directives` — every directive the user gave, quoted, with the expectation the build is held to and
+// the pages it applies to. In the plan the user approves, so a misread directive is caught before the build.
+function renderDirectivesSection(result) {
+  const list = result.directives || [];
+  if (!list.length) return [];
+  const where = (d) => (d.scope.includes(RUN_SCOPE) ? "every page" : d.scope.map((k) => "`" + esc(k) + "`").join(", "));
+  return ["", "### User directives", "",
+    "> The user's own instructions, quoted verbatim from `decisions.md`. Each one is checked on every page it names: the builder files how it was followed, and an independent judge rules on that record against the built page.", "",
+    "| Decision | The user's words | Expected on the built page | Pages |", "| --- | --- | --- | --- |",
+    ...list.map((d) => `| ${esc(d.id)} | “${esc(d.quote || "?")}” | ${esc(d.expectation)} | ${where(d)} |`), ""];
+}
+const provenanceIssueText = (x) => `\`${x.key}\` ${x.problem}`;
+// QUESTIONS BEFORE APPROVAL (plan-questions.mjs, `result.planQuestions`): the plan gaps, the ⛔ banners for an open
+// question and for an entry that cannot stand, and the plan section that lists every question with its answer.
+// Nothing for a run without questions.
+const issueText = (x) => `\`${x.key}\` ${x.problem}`;
+export function planQuestionGaps(result) {
+  const { open = [], issues = [] } = result?.planQuestions || {};
+  return [
+    ...(issues.length ? [`planQuestions INVALID (${issues.map(issueText).join("; ")})`] : []),
+    ...(open.length ? [`${open.length} plan question(s) OPEN (${open.join(", ")}) — ask them before approval`] : []),
+  ];
+}
+function planQuestionBanners(result) {
+  const { questions = [], open = [], issues = [] } = result.planQuestions || {};
+  const openIds = new Set(open);
+  return [
+    ...incompleteBanner(`${open.length} question(s) to ask before approval`, "only the user can answer them, and the build needs the answers.",
+      questions.filter((q) => openIds.has(q.id)).map((q) => `${q.id} — ${q.question}`),
+      "Ask them together where they do not depend on each other, record each answer in `decisions.md`, name its D<N> as the question's `answer` in `manifest.planQuestions`, then re-run `migrate.mjs --plan`."),
+    ...incompleteBanner(`${issues.length} \`manifest.planQuestions\` problem(s)`, "these entries cannot stand.", issues.map(issueText),
+      "Correct each entry, then re-run `migrate.mjs --plan`."),
+  ];
+}
+// The answer and the option it chose, where its question records one.
+const answerCell = (q) => {
+  if (!q.answer) return "⚠ open";
+  return q.choice ? `${esc(q.answer)} — ${esc(choiceLabel(q))}` : esc(q.answer);
+};
+function planQuestionLines(questions) {
+  if (!questions.length) return [];
+  const pages = (q) => (q.pages || []).map((k) => "`" + esc(k) + "`").join(", ") || "—";
+  return ["### Questions before approval", "",
+    "> Only you can answer these, and the build needs the answers: a behaviour choice on a page, a change outside the target package or to the whole object, a page that writes data when it opens, a dashboard shown inside a page, who may see a dashboard, a dashboard an earlier migration already decided, an existing section record this plan could re-point, an existing Freedom page this plan reuses. They are asked before you approve the plan, the independent ones together; an open one keeps the plan from being approved.", "",
+    "| # | Question | Kind | Pages | Answer |", "| --- | --- | --- | --- | --- |",
+    ...questions.map((q, i) => `| ${i + 1} | ${esc(q.question)} | ${esc(PLAN_QUESTION_KINDS[q.kind] || q.kind)} | ${pages(q)} | ${answerCell(q)} |`), ""];
+}
+// The plan's ⛔ banner for the decisions.md entries whose provenance does not stand; nothing when all do.
+// The decisions.md entries no deliverable accounts for (`--plan`'s coverage check), as the ⛔ block; [] when none.
+function unaccountedDecisionsBanner(result) {
+  const open = result.unaccountedDecisions || [];
+  if (!open.length) return [];
+  return [`> ⛔ **UNACCOUNTED DECISIONS — ${open.length} decisions.md entr(y/ies) no deliverable accounts for.** Give each a \`manifest.deliverableStatus\` entry (the deliverable it closes) or a \`manifest.decisionsWithoutDeliverable\` item, and re-run \`--plan\` before the approval:`,
+    ...open.map((d) => `> - ${d.id} — ${esc(d.title)}`), ""];
+}
+function provenanceBanner(result) {
+  const issues = result.provenanceIssues || [];
+  if (!issues.length) return [];
+  return [`> ⛔ **PLAN INCOMPLETE — ${issues.length} \`decisions.md\` provenance problem(s):** correct the entry, then re-run \`migrate.mjs --plan\`.`,
+    ...issues.map((x) => `> - ${esc(provenanceIssueText(x))}`), ""];
 }
 
 // `--checklist` — the grouped Plan-vs-Done skeleton (all rows `☐ pending`), presented AFTER implementing. Not part
@@ -3501,7 +4373,8 @@ function primaryDataSourceGap(ctx) {
 function resolveTemplateVk(vk, ctx) {
   const tpl = entryObject(ctx.page)?.parentSchemaName;
   if (!tpl) return ["⚠ verify", "get-page `parentSchemaName` not provided for this page — confirm the built page's template", "unverified"];
-  const gap = primaryDataSourceGap(ctx);
+  // A process page binds its fields to page parameters and has no object, so it has no data source to declare.
+  const gap = vk.parametersOnly ? null : primaryDataSourceGap(ctx);
   if (gap) return ["❌ MISSING", gap, "missing"];
   if (tpl === vk.exp) return ["✅ Done", `built on \`${esc(vk.exp)}\``, "ok"];
   // A reconcile saves a REPLACING schema whose parent is the page ITSELF; the real template sits at the chain root
@@ -3889,7 +4762,109 @@ function resolveRequestCardActionVk(vk, ctx) {
   if (!vk.request) return ["⚠ verify", "the row names neither the action nor its request — confirm the action is built", "unverified"];
   const carrier = ctx.ops.find((o) => !isRemove(o) && opRequest(o) === vk.request);
   if (carrier) return ["✅ Done", `\`${esc(carrier.name)}\` fires \`${esc(vk.request)}\``, "ok"];
-  return ["⚠ verify", `no built element fires \`${esc(vk.request)}\` — wire the action to that request, or confirm it is built`, "unverified"];
+  const relay = relayedRequest(vk.request, ctx);
+  if (relay.ok) return ["✅ Done", relay.text, "ok"];
+  const why = relay.text ? ` (${relay.text})` : "";
+  return ["⚠ verify", `no built element fires \`${esc(vk.request)}\`${why} — wire the action to that request, or confirm it is built`, "unverified"];
+}
+// A request fired one step removed: a built element fires a custom page request, and that request's handler sends the
+// platform request — itself, or through a module the page imports in its `define()` deps, followed through the
+// modules THAT module imports, whose sources the payload carries (`--built.modules`). Only the module functions the
+// handler calls count, and the functions they call in turn (see `walkModuleCalls`): a module that sends the request
+// from some other function does not close the row. `text` on a miss names a module on the way whose source is not in
+// the payload, so the reader knows what to add.
+function relayedRequest(request, ctx) {
+  // One parse of the page's handlers, shared by every card-action row of the page.
+  if (ctx._handlerEntries === undefined) ctx._handlerEntries = handlerEntriesByRequest(ctx.handlersSrc);
+  const hits = ctx.ops.filter((o) => !isRemove(o)).flatMap((o) => {
+    const fired = opRequest(o);
+    // A platform request (`crt.SaveRecordRequest` on the template's Save button) is the platform's own action; a page
+    // handler of it is a hook around that action, not the dispatcher of this one, so it is never relayed.
+    if (!fired || fired === request || fired.startsWith(PLATFORM_REQUEST_PREFIX)) return [];
+    return (ctx._handlerEntries?.get(fired) || []).map((body) => ({ ...relayFromHandler(body, request, ctx), via: `\`${esc(o.name)}\` fires \`${esc(fired)}\`, whose handler ` }));
+  });
+  const hit = hits.find((h) => h.ok);
+  return hit ? { ok: true, text: hit.via + hit.text } : { ok: false, text: hits.find((h) => h.text)?.text || "" };
+}
+// What one handler entry does with `request`: sends it, or calls a module function that sends it. Only a
+// dependency a `reads/modules/<schema>.js` file can exist for is followed (never `@creatio-devkit/common`), so a miss can
+// only name a file that can be added.
+function relayFromHandler(body, request, ctx) {
+  if (typeSent(withoutComments(body), request)) return { ok: true, text: `sends \`${esc(request)}\`` };
+  const walk = walkModuleCalls(ctx, moduleCallsIn(codeOnly(body), ctx.aliases), (_m, _fn, bodies) => bodies?.some((b) => typeSent(b, request)));
+  if (walk.hit) return { ok: true, text: `calls ${callPathText(walk.path)}, which sends \`${esc(request)}\`` };
+  return { ok: false, text: walk.missing.length ? unfiledModuleText(walk.missing[0]) : "" };
+}
+const unfiledModuleText = (module) => `a handler reaches module \`${esc(module)}\`, whose source the read-back did not file — add it as \`reads/modules/${esc(module)}.js\``;
+// The members of `name` that `code` calls (`name.fn(…)`), `name` not itself a member of something else.
+const calledMembers = (code, name) => [...code.matchAll(new RegExp(String.raw`${NOT_IN_WORD}${NOT_A_MEMBER}${reEsc(name)}\s*\.\s*(${IDENT})\s*\(`, "g"))].map((m) => m[1]);
+// The module functions `code` calls through `imports` (dependency -> local name: a page's `ctx.aliases`, or a
+// module's own `imports`), as `{ module, fn, via }`, `via` the spelling used (the local name or the schema name). Only
+// a dependency a `reads/modules/<schema>.js` file can exist for is followed (never `@creatio-devkit/common`).
+function moduleCallsIn(code, imports) {
+  return [...(imports || [])].filter(([module]) => MODULE_SCHEMA_NAME.test(module)).flatMap(([module, alias]) =>
+    [alias, module].filter(Boolean).flatMap((via) => calledMembers(code, via).map((fn) => ({ module, fn, via }))));
+}
+// What each filed module defines and imports, parsed once per payload; null for a module that does not parse.
+const MODULE_SHAPES = new WeakMap();
+function moduleShapeOf(ctx, module) {
+  if (!MODULE_SHAPES.has(ctx.modules)) MODULE_SHAPES.set(ctx.modules, new Map());
+  const cache = MODULE_SHAPES.get(ctx.modules);
+  if (!cache.has(module)) cache.set(module, moduleShape(ctx.modules.get(module)));
+  return cache.get(module);
+}
+// THE MODULE FUNCTIONS A PAGE'S CALLS REACH, page -> module -> module. From the `starts` (calls a handler makes), each
+// function's bodies lead on to the module's own functions it calls and to the functions of the modules the module
+// imports that it calls through their local names. Each `Module.fn` is walked once, so an import cycle (A imports B,
+// B imports A) ends. `visit(module, fn, bodies)` is asked of every function reached (`bodies` undefined when the
+// module's source is not filed, empty when the module does not define `fn`); the first truthy answer ends the walk.
+// Returns `{ hit, path, missing }`: `path` the calls from a start to the hit, `missing` the modules reached whose
+// source the payload does not carry.
+function walkModuleCalls(ctx, starts, visit) {
+  const from = new Map();
+  const missing = new Set();
+  const queue = [];
+  const enqueue = (call, prev) => {
+    const key = `${call.module}.${call.fn}`;
+    if (from.has(key)) return;
+    from.set(key, { call, prev });
+    queue.push(key);
+  };
+  for (const call of starts) enqueue(call, null);
+  for (const key of queue) {
+    const { call } = from.get(key);
+    if (!ctx.modules.has(call.module)) missing.add(call.module);
+    const { shape, bodies } = functionBodiesOf(ctx, call);
+    if (visit(call.module, call.fn, bodies)) return { hit: true, path: callPath(from, key), missing: [...missing] };
+    for (const next of calleesOf(shape, call.module, bodies)) enqueue(next, key);
+  }
+  return { hit: false, path: [], missing: [...missing] };
+}
+// The module's shape and the bodies of `call.fn` in it: `bodies` undefined when the module's source is not filed,
+// empty when the module does not parse or does not define the function.
+function functionBodiesOf(ctx, call) {
+  if (!ctx.modules.has(call.module)) return { shape: null, bodies: undefined };
+  const shape = moduleShapeOf(ctx, call.module);
+  return { shape, bodies: shape?.functions.get(call.fn) || [] };
+}
+// The calls `bodies` make: to the functions of their own `module` (bare, or as `this.fn(…)` from a method of the
+// module's returned object; `other.fn(…)` is another object's method), and through the module's imports to others.
+const calledOwn = (code, fn) => calledIn(code, fn, true) || calledIn(code, `this.${fn}`, true);
+function calleesOf(shape, module, bodies) {
+  if (!shape) return [];
+  return (bodies || []).map(codeOnly).flatMap((code) => [
+    ...[...shape.functions.keys()].filter((fn) => calledOwn(code, fn)).map((fn) => ({ module, fn, via: null })),
+    ...moduleCallsIn(code, shape.imports),
+  ]);
+}
+function callPath(from, key) {
+  const path = [];
+  for (let k = key; k; k = from.get(k).prev) path.unshift(from.get(k).call);
+  return path;
+}
+// `contractPage.recalculateAmountOnItemsChange` in module `M` → `recalculateAmount` → `contractAmount.recalc…` in module `N`
+function callPathText(path) {
+  return path.map((c) => (c.via ? `\`${esc(c.via)}.${esc(c.fn)}\` in module \`${esc(c.module)}\`` : `\`${esc(c.fn)}\``)).join(" → ");
 }
 // A custom `getActions` item is Done only when a built element identifies the action: its name, its caption (the
 // raw binding or the resolved text) or its `clicked.request` contains the action name, compared as lowercase letters
@@ -4018,10 +4993,13 @@ export function elementColumnsOf(ops) {
   for (const [name, cols] of seen) if (cols.size === 1) out.set(name, [...cols][0]);
   return out;
 }
+// A rules read as an array: the bare array, or `{ count, rules }`; null when the slot holds neither.
+function rulesIn(built) {
+  if (Array.isArray(built)) return built;
+  return Array.isArray(built?.rules) ? built.rules : null;
+}
 function builtRuleTokens(built, elementColumn) {
-  let rules = null;
-  if (Array.isArray(built)) rules = built;
-  else if (Array.isArray(built?.rules)) rules = built.rules;
+  const rules = rulesIn(built);
   if (rules == null) return null;
   return rules.map((r) => {
     // A rule with none of the governed keys (an unknown shape) falls back to the whole record, minus its labels —
@@ -4036,7 +5014,24 @@ function builtRuleTokens(built, elementColumn) {
     return new Set(forms);
   });
 }
+// The attributes the user accepted as built another way, quoted: `Amount (D4: “keep it in code”)`.
+function decidedRuleText(decided) {
+  return Object.entries(decided).map(([a, d]) => `${esc(a)} (${esc(d.decision)}: “${esc(d.quote)}”)`).join(", ");
+}
+// A rule row whose every attribute the user accepted as built another way closes on those decisions alone; one
+// with attributes left is matched on them, and its text names the ones the decisions closed.
 export function resolveRuleVk(vk, ctx) {
+  const decided = vk.decided || {};
+  // A page nobody read, or one reported NOT BUILT, answers for every rule the same way it does without decisions.
+  if (ctx.entryAbsent || ctx.page === false) return resolveOpenRules(vk, ctx);
+  if (!Object.keys(decided).length) return resolveOpenRules(vk, ctx);
+  const text = decidedRuleText(decided);
+  const open = [...new Set(vk.names || [])].filter((n) => !Object.hasOwn(decided, n));
+  if (!open.length) return ["✅ Done", `every expected business-rule target attribute was built another way on the user's decision: ${text}`, "ok"];
+  const [mark, ev, ...rest] = resolveOpenRules({ ...vk, names: open }, ctx);
+  return [mark, `${ev}; built another way on the user's decision: ${text}`, ...rest];
+}
+function resolveOpenRules(vk, ctx) {
   const want = [...new Set(vk.names || [])];
   if (!want.length) return ["⚠ verify", "no expected business-rule identity was published — nothing to match against", "unverified"];
   // D6 tri-state + R5's not-checkable, in this order: no page entry = nobody fetched the page (⚠ unverified);
@@ -4045,9 +5040,10 @@ export function resolveRuleVk(vk, ctx) {
   // said so, distinct from MISSING), the case this ticket adds so a rule the payload cannot see is never a false ❌.
   if (ctx.entryAbsent) return absentEntry(ctx, `the ${want.length} expected business rule(s)`);
   if (ctx.page === false) return ["❌ MISSING", `the page is reported as NOT BUILT, so none of the ${want.length} expected business rule(s) exist`, "missing"];
-  const tokenSets = builtRuleTokens(entryObject(ctx.page)?.businessRules, elementColumnsOf(ctx.ops));
+  const src = ruleSource(vk);
+  const tokenSets = builtRuleTokens(entryObject(ctx.page)?.[src.slot], elementColumnsOf(ctx.ops));
   if (tokenSets == null) return ["⚠ verify",
-    `business rules NOT checkable — this page entry carries no \`businessRules\` slot; run \`read-page-business-rules\` for the page (or record \`businessRules: []\` once you have confirmed it genuinely has none), so the ${want.length} expected rule(s) can be matched`, "unverified"];
+    `${src.subject} NOT checkable — this page entry carries no \`${src.slot}\` slot; run \`${src.read}\` for ${src.target} (or record \`${src.slot}: []\` once you have confirmed it genuinely has none), so the ${want.length} expected rule(s) can be matched`, "unverified"];
   const missing = want.filter((name) => !tokenSets.some((toks) => toks.has(name)));
   const b = want.length - missing.length;
   // A shortfall is ⚠ unverified, not ❌ MISSING — the same conservative choice `resolveFieldsByIdentity` makes for a
@@ -4056,10 +5052,89 @@ export function resolveRuleVk(vk, ctx) {
   // The count the plan's label carries (`× N` rules) and the count matched here (distinct target attributes) are
   // two different numbers, and a reader shown `2/5` under `× 7` cannot tell which one is short. Name both.
   const built = tokenSets.length;
-  if (!missing.length) return ["✅ Done", `${b} of ${want.length} business rule(s) present — each expected target attribute is governed by a built page rule (${b} of ${want.length} target attribute(s), ${built} rule(s) on the built page)`, "ok"];
+  if (!missing.length) return ["✅ Done", `${b} of ${want.length} business rule(s) present — each expected target attribute is governed by a built ${src.kind} rule (${b} of ${want.length} target attribute(s), ${built} rule(s) ${src.where})`, "ok"];
   const overflow = missing.length > 8 ? "…" : "";
   const miss = ` — missing: ${missing.slice(0, 8).map((n) => esc(String(n))).join(", ")}${overflow}`;
-  return ["⚠ verify", `${b}/${want.length} business rule(s) matched by target attribute (${want.length} distinct target attribute(s) expected across the plan's ${vk.n} rule(s); ${built} rule(s) on the built page)${miss}`, "unverified"];
+  return ["⚠ verify", `${b}/${want.length} business rule(s) matched by target attribute (${want.length} distinct target attribute(s) expected across the plan's ${vk.n} rule(s); ${built} rule(s) ${src.where})${miss}`, "unverified"];
+}
+// Where a rule row's rules are read, and how its verdict names that source: the page's own rules, or the object's.
+function ruleSource(vk) {
+  if (vk.slot !== ENTITY_RULES_SLOT) {
+    return { slot: "businessRules", subject: "business rules", read: "read-page-business-rules", target: "the page", kind: "page", where: "on the built page" };
+  }
+  const object = vk.entity ? " `" + esc(vk.entity) + "`" : "";
+  return { slot: ENTITY_RULES_SLOT, subject: "entity business rules", read: "read-entity-business-rules",
+    target: `the object${object} in the target package`, kind: "entity", where: "on the object" };
+}
+// OBJECT-WIDE CHANGES. An entity rule, a RelatedPage add-on entry and the object's edit card reach every page of the
+// object, not only the page the plan rebuilds. `--verify` lists each one the plan carries, and reads the object's own
+// rules for any rule the plan did not list: such a rule stands only on the user's `Approves:` answer naming the object
+// and the attribute it governs (`approvedEntityRules` in directives.mjs). One the user never approved leaves the run
+// incomplete, whatever the rows say.
+const objectWideKind = (r) => {
+  if (r.vk?.type === "rule" && r.vk.slot === ENTITY_RULES_SLOT) return "entity-rules";
+  if (r.vk?.type === "relatedpage") return "related-page";
+  return r.confirm?.kind === MIXED_NAVIGATION ? MIXED_NAVIGATION : null;
+};
+function objectWideEntry(r, row) {
+  const kind = objectWideKind(r);
+  if (!kind) return null;
+  const entity = r.vk?.entity || r.confirm?.item || null;
+  return { kind, pageKey: row.pageKey, entity, deliverable: row.deliverable, status: row.status,
+    ...(kind === "entity-rules" ? { attributes: [...new Set(r.vk.names || [])] } : {}) };
+}
+// A rule's identity on its object: its schema name; a rule without one is told apart by its place in the read.
+const ruleNameOf = (rule, i) => String(rule?.name || `${rule?.caption || "unnamed rule"} #${i + 1}`);
+// Planned entity-rule attributes per object, and the pages whose entry holds that object's rules. A row the user
+// declined (`wont-do`), and an attribute the user accepted as built another way, plan no rule on the object — but
+// the object is still read, so a rule built against the answer is found.
+function addPlannedEntityRules(planned, r, pageKey) {
+  if (objectWideKind(r) !== "entity-rules" || !r.vk.entity) return;
+  const p = planned.get(r.vk.entity) || { attrs: new Set(), pages: [] };
+  const declined = r.status?.kind === STATUS_WONT_DO;
+  for (const n of r.vk.names || []) if (!declined && !Object.hasOwn(r.vk.decided || {}, n)) p.attrs.add(n);
+  p.pages.push(pageKey);
+  planned.set(r.vk.entity, p);
+}
+// What a rule acts on: the column forms its `actions` name, and whether any action filters a lookup — the only kind
+// of entity rule a plan lists. Null for a rule whose actions cannot be read, which is then matched on its whole
+// governed text, as the rule rows are.
+function ruleTargets(rule) {
+  const actions = Array.isArray(rule?.actions) ? rule.actions : null;
+  if (!actions?.length) return null;
+  const raw = String(JSON.stringify(actions)).match(/[A-Za-z_]\w*/g) || [];
+  return { attrs: new Set(raw.flatMap(columnFormsOf)), filters: actions.some((a) => /filter/i.test(String(a?.type || a?.action || ""))) };
+}
+// The rules read off each object that the plan does not list — a lookup filter on a planned attribute is the plan's,
+// any other rule is not — each with the user's answer approving it (`Approves: entity-rule:<Entity>.<Attribute>`
+// naming an attribute it acts on), or null. The same object read on two pages is one set of rules.
+export function unplannedEntityRules(planned, root, approvals) {
+  const out = [];
+  for (const [entity, p] of planned) {
+    const seen = new Set();
+    for (const key of p.pages) {
+      const slot = entryObject(root?.pages?.[key])?.[ENTITY_RULES_SLOT];
+      const rules = rulesIn(slot) || [];
+      (builtRuleTokens(slot) || []).forEach((tokens, i) => {
+        const name = ruleNameOf(rules[i], i);
+        if (seen.has(name)) return;
+        seen.add(name);
+        const t = ruleTargets(rules[i]);
+        const acted = t ? t.attrs : tokens;
+        if ((!t || t.filters) && [...p.attrs].some((a) => acted.has(a))) return;
+        const approvedBy = [...acted].map((a) => approvals?.[`entity-rule:${entity}.${a}`]).find(Boolean) || null;
+        out.push({ entity, pageKey: key, name, approvedBy });
+      });
+    }
+  }
+  return out;
+}
+function unplannedBanner(unapproved) {
+  if (!unapproved.length) return [];
+  const named = unapproved.map((u) => "`" + esc(u.name) + "` on `" + esc(u.entity) + "`").join(", ");
+  return ["", `> ⛔ **${unapproved.length} entity rule(s) on the object that the plan does not list and no decision approves**: ${named}.`
+    + " An entity rule applies on every page and list of its object. Ask the user; record the answer with"
+    + " `Approves: entity-rule:<Entity>.<Attribute>` (their own answer, quoted), or remove the rule."];
 }
 const VK_STRUCTURAL = new Set(["formpage", "template", "mini"]);
 const VK_COUNT = new Set(["fields", "tabs", "details", "image", "element", "classic-extras"]);
@@ -4125,12 +5200,33 @@ function resolveOnstandExactMatch(want, v) {
   }
   return ["✅ Done", `bound to exactly ${want} workplace${want === 1 ? "" : "s"}${onstandNames(v)}`, "ok"];
 }
+// The value an on-stand read records when the stand holds no record to open.
+export const NO_RECORD = "no-record";
+// The bound-rows form of an `onstand` row: the read lists each row the target package's bindings carry for this
+// deliverable, with every OTHER package whose binding carries the same row (`BOUND_ROWS_SHAPE`).
+export const BOUND_ROWS_SHAPE = '{ "rows": [{ "schema": "SysModule" | "SysModuleEntity", "id": "<row Id>", "alsoBoundBy": ["<other package>", …] }] }';
+// A bare `true` cannot tell one package from two, so it is not acceptance; a row another package also binds is ❌.
+function resolveOnstandBoundRowsVk(vk, v) {
+  const rows = Array.isArray(v?.rows) ? v.rows.filter((x) => x && typeof x === "object") : null;
+  const shape = `\`built.reachability.${vk.evidence} = ${BOUND_ROWS_SHAPE}\`, every row the target package binds with the other packages that bind it too`;
+  if (!rows?.length) return ["⚠ verify", `not confirmed — supply ${shape}`, "unverified", "verifier"];
+  const shared = rows.filter((x) => Array.isArray(x.alsoBoundBy) && x.alsoBoundBy.some((p) => typeof p === "string" && p.trim()));
+  if (shared.length) {
+    const quoted = (t) => "`" + esc(t) + "`";
+    const list = shared.map((x) => `${esc(x.schema || "?")} ${quoted(x.id || "?")} (also ${x.alsoBoundBy.map(quoted).join(", ")})`).join("; ");
+    return ["❌ MISSING", `two packages carry one row: ${list} — remove it from the target package's binding and depend on the package that owns it`, "missing"];
+  }
+  if (rows.some((x) => !Array.isArray(x.alsoBoundBy))) return ["⚠ verify", `a row has no \`alsoBoundBy\` — supply ${shape}`, "unverified", "verifier"];
+  return ["✅ Done", `${rows.length} row(s) bound, none also bound by another package`, "ok"];
+}
 function resolveOnstandVk(vk, ctx) {
   const v = reachabilityValue(ctx.root, vk.evidence);
   const what = vk.what ? ` — run the on-stand ${vk.what}` : "";
   if (vk.expectCount) return resolveOnstandCountVk(vk, v);
-  if (v === true) return ["✅ Done", `${vk.evidence} confirmed on-stand`, "ok"];
+  if (v === NO_RECORD && vk.noRecord) return ["☐ confirm on-stand", `no record on the stand to open — ${vk.noRecord}; a person opens one`, "skip"];
   if (v === false) return ["❌ MISSING", `NOT wired (built.${vk.evidence} = false)${vk.miss ? " — " + vk.miss : ""}`, "missing"];
+  if (vk.boundRows) return resolveOnstandBoundRowsVk(vk, v);
+  if (v === true) return ["✅ Done", `${vk.evidence} confirmed on-stand`, "ok"];
   return ["⚠ verify", `not confirmed — supply built.${vk.evidence} (true/false)${what}`, "unverified", "verifier"];
 }
 // --- child page wiring --------------------------------------------------------------------------------------
@@ -4155,7 +5251,7 @@ const sameUId = (a, b) => typeof a === "string" && typeof b === "string" && a.to
 // Whether an add-on entry opens the built child page: by UId when both sides carry one, by name otherwise.
 const opensChild = (p, child) => (child.uid && p.pageSchemaUId ? sameUId(p.pageSchemaUId, child.uid) : p.pageSchemaName === child.name);
 // The add-on as read, or a ⚠/❌ verdict when the read cannot answer. Own fn for Sonar CC 15.
-function relatedPageRead(vk, v) {
+function relatedPageRead(vk, v, ctx) {
   const how = vk.query ? ` — run ${vk.query} and copy the response verbatim` : "";
   if (v === undefined || v === null) return { verdict: ["⚠ verify", `the RelatedPage add-on for \`${esc(vk.entity)}\` was not read${how}`, "unverified", "verifier"] };
   if (v === false) return { verdict: ["❌ MISSING", `no RelatedPage add-on for \`${esc(vk.entity)}\` (built.reachability.${vk.evidence} = false) — the related list opens nothing built here`, "missing"] };
@@ -4166,11 +5262,12 @@ function relatedPageRead(vk, v) {
   const readPkg = typeof v.packageName === "string" ? v.packageName : "";
   // `get-related-page-addon` always echoes the package it read, so a read with no `packageName` cannot prove the
   // add-on sits in the target package: it stays unverified instead of closing on the page match alone.
+  const want = packageNameOf(vk.package, ctx?.createdPackage);
   if (vk.package && !readPkg) {
-    return { verdict: ["⚠ verify", `the add-on read carries no \`packageName\`, so it cannot confirm the add-on is in \`${esc(vk.package)}\`${how}`, "unverified", "verifier"] };
+    return { verdict: ["⚠ verify", `the add-on read carries no \`packageName\`, so it cannot confirm the add-on is in \`${esc(want)}\`${how}`, "unverified", "verifier"] };
   }
-  if (vk.package && readPkg !== vk.package) {
-    return { verdict: ["⚠ verify", `the add-on was read from \`${esc(readPkg)}\`, the plan targets \`${esc(vk.package)}\`${how}`, "unverified", "verifier"] };
+  if (vk.package && readPkg !== want) {
+    return { verdict: ["⚠ verify", `the add-on was read from \`${esc(readPkg)}\`, the plan targets \`${esc(want)}\`${how}`, "unverified", "verifier"] };
   }
   return { pages: generalRelatedPages(v.pages) };
 }
@@ -4184,7 +5281,7 @@ function wiredChildSchema(vk, root) {
   return { verdict: ["⚠ verify", `the built child page \`${esc(vk.childKey || "?")}\` reports no \`schemaName\` — read it with \`get-page\` so the binding can be matched against it`, "unverified", "verifier"] };
 }
 function resolveRelatedPageVk(vk, ctx) {
-  const read = relatedPageRead(vk, reachabilityValue(ctx.root, vk.evidence));
+  const read = relatedPageRead(vk, reachabilityValue(ctx.root, vk.evidence), ctx);
   if (read.verdict) return read.verdict;
   const opens = read.pages.find((p) => p.isDefault === true);
   if (!opens) {
@@ -4228,7 +5325,7 @@ function resolveDashboardsVk(vk, ctx) {
   }
   if (vk.check === "migrated") return resolveDashboardsMigrated(expect, byId);
   if (vk.check === "partials") return resolveDashboardsPartials(expect, byId);
-  return resolveDashboardsDelivery(expect, byId);
+  return resolveDashboardsDelivery(expect, byId, ctx);
 }
 function resolveDashboardsMigrated(expect, byId) {
   const bad = expect.filter((e) => !DASH_EXISTS.has(dashStatus(byId.get(e.id))));
@@ -4249,25 +5346,47 @@ function resolveDashboardsPartials(expect, byId) {
   }
   return ["✅ Done", `${partial.length} partial outcome(s), each put to the user and accepted`, "ok"];
 }
-function resolveDashboardsDelivery(expect, byId) {
-  const wrong = expect.filter((e) => String(byId.get(e.id).package || "") !== e.pkg);
+// A packaged dashboard is compared against the package NAME (`packageNameOf`), like a built page; a stand-only one
+// (`pkg: ""`) has no package to resolve and stays as planned.
+function resolveDashboardsDelivery(expect, byId, ctx) {
+  const plannedPkg = (e) => (e.pkg ? packageNameOf(e.pkg, ctx?.createdPackage) : "");
+  const wrong = expect.filter((e) => String(byId.get(e.id).package || "") !== plannedPkg(e));
   if (wrong.length) {
-    return ["❌ MISSING", wrong.map((e) => `${esc(e.caption || e.id)}: in ${esc(String(byId.get(e.id).package || "no package (user-level)"))}, planned ${esc(e.pkg || "no package (user-level)")}`).join("; "), "missing"];
+    return ["❌ MISSING", wrong.map((e) => `${esc(e.caption || e.id)}: in ${esc(String(byId.get(e.id).package || "no package (user-level)"))}, planned ${esc(plannedPkg(e) || "no package (user-level)")}`).join("; "), "missing"];
   }
   const packaged = expect.filter((e) => e.pkg).length;
   return ["✅ Done", `${packaged} packaged and ${expect.length - packaged} user-level, each where the plan said`, "ok"];
 }
 const VK_DASHBOARDS = new Set(["dashboards"]);
 const VK_ONSTAND = new Set(["onstand"]);
+// THE TARGET PACKAGE AS A PACKAGE NAME. A built page and a RelatedPage add-on report a package NAME, but a new-app run
+// plans before its package exists, so the plan may carry a note beside the name:
+// `UsrOrdersApp (primary package of the new app; created by create-app)`. Compared literally, every page built in
+// `UsrOrdersApp` would read MISSING and every add-on read from it unconfirmed. Two sources, in order:
+//   1. `created` — the package create-app actually made (`manifest.createdApp.primaryPackage`), recorded after
+//      scaffolding and kept out of the plan version, so recording it sends no approved plan back for re-approval;
+//   2. the planned value read as a name followed by an optional note — `Name (note)` or `Name — note`.
+// A planned value that does not open with a name in that shape is returned as written: a plan that names no
+// package still fails the comparison instead of having one guessed for it. The plan's rows keep the value as
+// approved, so a task cut before create-app ran does not read as changed once it has.
+const PACKAGE_NAME = /^[A-Za-z_]\w*$/;
+const NAMED_WITH_NOTE = /^`?([A-Za-z_]\w*)`?\s*(?:\(.*\)|[—–-]\s.*)?$/s;
+export function packageNameOf(planned, created = null) {
+  if (typeof created === "string" && PACKAGE_NAME.test(created.trim())) return created.trim();
+  if (typeof planned !== "string") return planned;
+  const named = NAMED_WITH_NOTE.exec(planned.trim());
+  return named ? named[1] : planned;
+}
 // PACKAGE PLACEMENT — the built page's own package, read off THIS page's entry. A page saved into the wrong
 // package is built and invisible to the customer's app; nothing in its body shows that, so `get-page`'s page
 // metadata (`packageName`) is the source. The row only exists when the plan named a target package.
 function resolvePlacementVk(vk, ctx) {
   if (vk.type !== "placement") return unknownVk();
   const pkg = entryObject(ctx.page)?.packageName;
-  if (pkg == null || pkg === "") return ["⚠ verify", `built-page package not reported — confirm the page lives in \`${esc(vk.exp)}\``, "unverified"];
-  if (pkg === vk.exp) return ["✅ Done", `built in \`${esc(vk.exp)}\``, "ok"];
-  return ["❌ MISSING", `built in \`${esc(String(pkg))}\` but the plan targets \`${esc(vk.exp)}\``, "missing"];
+  const want = packageNameOf(vk.exp, ctx.createdPackage);
+  if (pkg == null || pkg === "") return ["⚠ verify", `built-page package not reported — confirm the page lives in \`${esc(want)}\``, "unverified"];
+  if (pkg === want) return ["✅ Done", `built in \`${esc(want)}\``, "ok"];
+  return ["❌ MISSING", `built in \`${esc(String(pkg))}\` but the plan targets \`${esc(want)}\``, "missing"];
 }
 // THE ENTITY BINDING — read off THIS page's entry, exactly like the package. The two failures it separates are
 // different facts and must read differently: a page bound to the WRONG object is a built page that migrates
@@ -4279,6 +5398,23 @@ function resolveEntityVk(vk, ctx) {
   if (ent == null || ent === "") return ["⚠ verify", `built-page entity not reported — record \`entitySchemaName\` (the entity the page's PRIMARY data source is bound to) and confirm it is \`${esc(vk.exp)}\``, "unverified"];
   if (ent === vk.exp) return ["✅ Done", `bound to \`${esc(vk.exp)}\``, "ok"];
   return ["❌ MISSING", `bound to \`${esc(String(ent))}\` but the Classic page's object is \`${esc(vk.exp)}\` — the customer's records live on \`${esc(vk.exp)}\`, so this page migrates nothing`, "missing"];
+}
+// A process page closes only on its read `modelConfig` naming no primary data source: a bundle read without its
+// `modelConfig` says nothing about the data sources, and a primary data source is an object on the page.
+function resolveProcessParametersVk(vk, ctx) {
+  if (vk.type !== "processparams") return unknownVk();
+  if (ctx.page === false) return ["❌ MISSING", "the process page is reported as NOT BUILT", "missing"];
+  const page = entryObject(ctx.page);
+  if (page?.viewConfig == null) return ["⚠ verify", "the built process page was not read — `get-page` it so its data sources can be checked", "unverified"];
+  const mc = entryObject(page.modelConfig);
+  if (!mc) return ["⚠ verify", "the read process page carries no `modelConfig` — file it whole so its data sources can be checked", "unverified"];
+  const pds = mc.primaryDataSourceName;
+  if (pds) {
+    const ent = mc.dataSources?.[pds]?.config?.entitySchemaName || page.entitySchemaName;
+    const on = ent ? `the object \`${esc(ent)}\`` : `the primary data source \`${esc(pds)}\``;
+    return ["❌ MISSING", `bound to ${on} — a process page has no object; bind its fields to the process parameters and remove the primary data source`, "missing"];
+  }
+  return ["✅ Done", "no primary data source — the fields bind to the process parameters", "ok"];
 }
 // A CHILD PAGE whose Classic source was never folded: nothing about it is derivable from the plan, so the only
 // machine question left is "does a page exist for this key, and does it have any content". Resolved from the
@@ -4338,7 +5474,7 @@ function resolveEvidenceCombinedVk(vk, ctx) {
   if (judged === false) return ["❌ MISSING", `the judge REJECTED the evidence for ${need}${ctx.root.judge[vk.id].why ? " — " + esc(String(ctx.root.judge[vk.id].why)) : ""}`, "missing"];
   if (evidenceComplete(rec, vk.requires, vk.allowNoDiff) && judged === true) return ["✅ Done", `evidence filed under \`${esc(vk.id)}\` and judged convincing`, "ok"];
   if (!evidenceComplete(rec, vk.requires, vk.allowNoDiff)) return ["⚠ verify", `no complete evidence record under ${need}`, "unverified", "verifier"];
-  return ["⚠ verify", `evidence filed under \`${esc(vk.id)}\` but NOT judged — a record nobody reviewed is not a closed row`, "unverified", "verifier"];
+  return ["⚠ verify", `evidence filed under \`${esc(vk.id)}\` but NOT judged — a record nobody reviewed is not a closed row`, "unverified", "verifier", { unjudged: vk.id }];
 }
 // the FILED half in isolation: did the verifier file a complete record? Deliberately silent about the
 // judge (that is the other row's question) — reusing `resolveEvidenceCombinedVk`'s wording would have this row's
@@ -4348,7 +5484,17 @@ function resolveEvidenceFiledPart(vk, ctx) {
   const need = `\`${esc(vk.id)}\` (needs ${(vk.requires || EVIDENCE_REQUIRES).join(" + ")}${vk.allowNoDiff ? " (or components: [] + noChangesReason)" : ""})`;
   if (rec === false) return ["❌ MISSING", `evidence record ${need} was FILED AS \`false\` by the verifier — reported genuinely absent`, "missing"];
   if (evidenceComplete(rec, vk.requires, vk.allowNoDiff)) return ["✅ Done", `evidence filed under \`${esc(vk.id)}\``, "ok"];
-  return ["⚠ verify", `no complete evidence record under ${need}`, "unverified", "verifier"];
+  return ["⚠ verify", `no complete evidence record under ${need}`, "unverified", "verifier", { awaiting: true }];
+}
+// The judged half with no complete record under it: a verdict filed over nothing is wrong, and no verdict yet is a
+// row still waiting for its record (`awaiting`).
+function judgedWithoutRecord(judged, need) {
+  if (judged === true) {
+    return ["⚠ verify", `a verdict was filed under ${need} but no complete evidence record was — there is nothing for it to be about`,
+      "unverified", "verifier"];
+  }
+  return ["⚠ verify", `not judged yet — no complete evidence record has been filed under ${need} for a judge to review`,
+    "unverified", "verifier", { awaiting: true }];
 }
 // the JUDGED half in isolation: did an independent judge find the filed record convincing? A run
 // that filed a complete record but was never reviewed reads ⚠ HERE (not ✅, the way a combined row could
@@ -4371,12 +5517,7 @@ function resolveEvidenceJudgedPart(vk, ctx) {
   // A VERDICT IS ABOUT A RECORD, so there must be one. Checked BEFORE the verdict closes the row, the way the
   // filed half and the combined row already check it: a `convincing: true` filed under an id carrying no complete
   // record closes a row over nothing.
-  if (!evidenceComplete(rec, vk.requires, vk.allowNoDiff)) {
-    return ["⚠ verify", judged === true
-      ? `a verdict was filed under ${need} but no complete evidence record was — there is nothing for it to be about`
-      : `not judged yet — no complete evidence record has been filed under ${need} for a judge to review`,
-    "unverified", "verifier"];
-  }
+  if (!evidenceComplete(rec, vk.requires, vk.allowNoDiff)) return judgedWithoutRecord(judged, need);
   // A RAISED FINDING IS OWNED BY A DECISION, NOT BY THE RECORD THAT RAISED IT. The row's label allows a finding to
   // be raised rather than fixed, so the question is not whether findings exist but whether anyone took them: the
   // decision log claims a row by naming its published id, and a record that raises findings under a row no
@@ -4389,7 +5530,7 @@ function resolveEvidenceJudgedPart(vk, ctx) {
       + " not by a verdict", "unverified", "verifier"];
   }
   if (judged === true) return ["✅ Done", `judged convincing for ${need}`, "ok"];
-  return ["⚠ verify", `evidence filed under ${need} but NOT judged — a record nobody reviewed is not a closed row`, "unverified", "verifier"];
+  return ["⚠ verify", `evidence filed under ${need} but NOT judged — a record nobody reviewed is not a closed row`, "unverified", "verifier", { unjudged: vk.id }];
 }
 // Does the record RAISE a finding — one it did not fix, which someone therefore has to own? Only `findingsRaised`
 // answers that: `findings` is the pass's own record of what it looked at and settled, and a pass that fixed what it
@@ -4456,30 +5597,171 @@ function resolveListColumnsVk(vk, ctx) {
   const named = missing.slice(0, 8).map((c) => `${esc(String(c.name))} (\`${esc(String(c.code))}\`)`).join(", ");
   return ["❌ MISSING", `${want.length - missing.length}/${want.length} expected columns present — missing: ${named}${overflow}`, "missing"];
 }
+// The machine rows of the Detail features block: each detail quick filter must be a `crt.QuickFilter` under the name
+// the plan published, each field Classic made read-only must be built read-only, and a related list whose Classic
+// row actions changed must declare its row toolbar. Every other row of the block is a decision or a build note.
+const sortedListItem = (l) => "`" + esc(l.name) + "` (" + esc(l.column || "column not read") + " " + l.direction + ")";
+function detailFeatureCheckRows(cs) {
+  const rows = [];
+  const toolbarLists = [], unlinked = [], sorted = [];
+  for (const d of (cs.details || []).filter(placed)) {
+    for (const q of d.features?.quickFilters || []) {
+      rows.push({ deliverableId: `detail-filter:${q.element}`, label: `Detail quick filter \`${esc(q.element)}\` (${esc(q.kind)}, \`${esc(q.attribute)}\`) on ${detailName(d)}`,
+        vk: { type: "detailfilter", n: 1, names: [q.element] } });
+    }
+    const name = d.element || d.detailSchema;
+    const dropped = droppedRowActions(d);
+    if (dropped.names.length || d.addMode?.rowActionsRemoved?.length || d.addMode?.customAction) toolbarLists.push({ name, drop: dropped.requests, noToolbar: dropped.noToolbar });
+    if (d.addMode?.rowsOpenNothing) unlinked.push({ name });
+    if (d.features?.sort) sorted.push({ name, column: d.features.sort.column, direction: d.features.sort.direction });
+  }
+  const quoted = (lists) => lists.map((l) => "`" + esc(l.name) + "`").join(", ");
+  if (toolbarLists.length) rows.push({ deliverableId: "detail-row-toolbar", label: `Related lists with changed row actions declare \`rowToolbarItems\` without the actions Classic did not offer: ${quoted(toolbarLists)}`, vk: { type: "rowtoolbar", n: toolbarLists.length, names: toolbarLists.map((l) => l.name), lists: toolbarLists } });
+  if (unlinked.length) rows.push({ deliverableId: "detail-row-links", label: `Related lists whose rows open nothing set \`features.cells.disableLinks: true\`: ${quoted(unlinked)}`, vk: { type: "rowlinks", n: unlinked.length, lists: unlinked } });
+  if (sorted.length) rows.push({ deliverableId: "detail-sort", label: `Related lists keep Classic's row order in \`sortingConfig.default\`: ${sorted.map(sortedListItem).join(", ")}`, vk: { type: "listsort", n: sorted.length, lists: sorted } });
+  const readOnly = (cs.viewConfigDiff || []).filter((o) => isField(o) && o.values?.readOnlyStatic).map((o) => o.name);
+  if (readOnly.length) rows.push({ deliverableId: "fields-readonly-static", label: `Fields read-only in Classic built read-only × ${readOnly.length}`, vk: { type: "readonly", n: readOnly.length, names: readOnly } });
+  return [...rows, ...unroutedDetailFeatureRows(cs)];
+}
+// A plan row that asks for a decision must reach a builder or a person: its ⚠ Confirm item is what becomes a task
+// row, and what a recorded decision closes. A ⚠ decide row whose item is missing from the page's questions would
+// leave the feature with no task row and no decision, so it is a row of its own that `--verify` never passes.
+function unroutedDetailFeatureRows(cs) {
+  const asked = new Set((cs.needsDecision || []).filter((n) => n.kind === DETAIL_FEATURE_KIND).map((n) => n.item));
+  return (cs.details || []).filter((d) => !d.unplaced).flatMap((d) => detailFeatureQuestions(d)
+    .map((q) => detailFeatureItem(d, q.feature)).filter((item) => !asked.has(item))
+    .map((item) => ({ deliverableId: `unrouted:${DETAIL_FEATURE_KIND}:${item}`, label: `Plan row \`${esc(item)}\` asks for a decision but has no ⚠ Confirm item`,
+      vk: { type: "unrouted", item } })));
+}
+// An unrouted plan row is never built and never decided, so nothing on a built page closes it.
+function resolveUnroutedVk(vk) {
+  return ["❌ MISSING", `the plan row \`${esc(vk.item)}\` was left without a task row or a recorded decision — re-run the plan so it reaches ⚠ Confirm, then build it or record the person's decision`, "missing"];
+}
+// A field Classic made read-only must be read-only on the built page. A field that is absent is the Fields row's
+// failure, not this one's, so it reads unverified here.
+function resolveReadonlyVk(vk, ctx) {
+  const want = [...new Set(vk.names || [])];
+  if (ctx.entryAbsent) return absentEntry(ctx, `the read-only fields ${want.join(", ")}`);
+  const byName = new Map(ctx.ops.filter((o) => o.name).map((o) => [o.name, o]));
+  const editable = want.filter((n) => byName.has(n) && byName.get(n).readonly !== true);
+  if (editable.length) return ["❌ MISSING", `${editable.map((n) => esc(String(n))).join(", ")} built EDITABLE — Classic made ${editable.length > 1 ? "them" : "it"} read-only for every record`, "missing"];
+  const absent = want.filter((n) => !byName.has(n));
+  if (absent.length) return ["⚠ verify", `${absent.map((n) => esc(String(n))).join(", ")} not found on the built page — the Fields row reports it; read-only not checked`, "unverified"];
+  return ["✅ Done", `${want.length} field(s) built read-only, as in Classic`, "ok"];
+}
+// A related list whose Classic row actions changed must declare its row toolbar (`rowToolbarItems`), or the built list
+// shows the standard actions Classic took away.
+// The list is found by the Classic detail's element name: the grid named exactly after it, else the one grid named
+// `<Detail>` plus a grid suffix (`DataGrid`, `Grid`, `List`, `ListGrid`, `DataTable`). Another grid whose name merely
+// starts with it (`Activity` vs `ActivityTypeGrid`) is never matched; two candidates are ambiguous. A list the engine
+// cannot find, or cannot tell apart, stays unverified, never Done.
+const GRID_TYPE = /DataGrid|DataTable|ListGrid/;
+const GRID_NAME_SUFFIX = /^(?:DataGrid|Grid|List|ListGrid|DataTable)$/;
+function gridNamedAfter(ops, n) {
+  const grids = ops.filter((o) => o.name && GRID_TYPE.test(o.type || ""));
+  const exact = grids.filter((o) => o.name === n);
+  const found = exact.length ? exact : grids.filter((o) => o.name.startsWith(n) && GRID_NAME_SUFFIX.test(o.name.slice(n.length)));
+  if (found.length > 1) return { ambiguous: found.map((o) => o.name) };
+  return found.length ? { grid: found[0] } : {};
+}
+const ambiguousGrids = (w) => esc(String(w.n)) + " (" + w.ambiguous.map((g) => esc(g)).join(", ") + ")";
+// The grid of a Classic detail: the grid a build task recorded for it (`Grid for <Detail>: <Grid>`, the page's
+// records on `ctx.builtGrids`), else the grid named after the detail. A recorded name no grid on the page carries
+// falls back to the Classic name, and the text says so.
+function gridForDetail(ctx, n) {
+  const recorded = ctx.builtGrids?.get(n);
+  if (recorded) {
+    const grid = ctx.ops.find((o) => o.name === recorded && GRID_TYPE.test(o.type || ""));
+    if (grid) return { grid, recorded };
+  }
+  return { ...gridNamedAfter(ctx.ops, n), ...(recorded ? { recordedAbsent: recorded } : {}) };
+}
+function gridNotFoundText(n, found) {
+  const after = `no grid named after ${esc(String(n))} on the built page`;
+  return found.recordedAbsent ? `no grid named \`${esc(found.recordedAbsent)}\` (the grid recorded for ${esc(String(n))}) and ${after}` : after;
+}
+// One check over the related lists a vk names (`lists`, or the older `names`): each list's grid is found by the name
+// a build task recorded for it or by the Classic detail's name (`gridForDetail`), and `gapOf(grid, list, ctx)`
+// returns `{ missing }` for a setting the grid lacks, `{ unverified }` when it cannot tell, or null when the grid
+// matches Classic. A list that is missing or ambiguous on the built page stays unverified, never Done.
+function resolveDetailGridVk(vk, ctx, what, gapOf) {
+  if (ctx.entryAbsent) return absentEntry(ctx, `the related lists' ${what}`);
+  const lists = vk.lists || (vk.names || []).map((name) => ({ name }));
+  const missing = [];
+  const unverified = [];
+  let byRecord = 0;
+  for (const l of lists) {
+    const found = gridForDetail(ctx, l.name);
+    const gap = found.grid ? gapOf(found.grid, l, ctx) : null;
+    if (found.recorded) byRecord++;
+    if (found.ambiguous) unverified.push(`more than one grid is named after ${ambiguousGrids({ n: l.name, ambiguous: found.ambiguous })}`);
+    else if (!found.grid) unverified.push(gridNotFoundText(l.name, found));
+    else if (gap?.missing) missing.push(gap.missing);
+    else if (gap?.unverified) unverified.push(gap.unverified);
+  }
+  if (missing.length) return ["❌ MISSING", missing.join("; "), "missing"];
+  if (unverified.length) return ["⚠ verify", `${unverified.join("; ")} — confirm the ${what} on the stand, or record the built grid as \`Grid for <Detail>: <Grid>\``, "unverified"];
+  const how = byRecord ? `matched by the grid name a build task recorded (${byRecord} of ${lists.length}) and by name` : "matched by name";
+  return ["✅ Done", `${lists.length} list(s): ${what} as Classic had, ${how}`, "ok"];
+}
+// A related list whose Classic row actions changed declares its row toolbar, without any action Classic did not offer
+// (a request among `drop`), and with no toolbar shown when no action remains (`features.rows.toolbar: false`).
+function rowToolbarGap(grid, l) {
+  const n = esc(String(l.name));
+  if (!grid.rowToolbar) return { missing: `${n} built without \`rowToolbarItems\` — a list with changed row actions shows the standard ones` };
+  const offered = (l.drop || []).filter((r) => (grid.rowToolbarRequests || []).includes(r));
+  if (offered.length) return { missing: `${n} still offers ${offered.map((r) => "`" + esc(r) + "`").join(", ")} — Classic did not offer it on a row` };
+  return l.noToolbar && grid.rowToolbarOff !== true ? { missing: `${n} shows a row toolbar with no action left (\`features.rows.toolbar\` is not \`false\`)` } : null;
+}
+const resolveRowToolbarVk = (vk, ctx) => resolveDetailGridVk(vk, ctx, "row toolbars", rowToolbarGap);
+// A related list whose rows open nothing does not link its primary column (`features.cells.disableLinks: true`).
+const resolveRowLinksVk = (vk, ctx) => resolveDetailGridVk(vk, ctx, "row links", (grid, l) => (grid.linksDisabled === true ? null
+  : { missing: `${esc(String(l.name))} built with row links — Classic rows open nothing; set \`features.cells.disableLinks: true\`` }));
+// A related list keeps Classic's row order: the attribute its grid binds (`items: "$X"`) carries
+// `modelConfig.sortingConfig.default` with the same column first, in the same direction.
+function listSortGap(grid, l, ctx) {
+  const n = esc(String(l.name));
+  if (!l.column) return { unverified: `${n}: the Classic sort column was not read` };
+  const attr = typeof grid.items === "string" ? grid.items.replace(/^\$/, "") : null;
+  if (!ctx.vmAttributes || !attr) return { unverified: `${n}: the built page's view-model attributes were not reported` };
+  const first = ctx.vmAttributes[attr]?.modelConfig?.sortingConfig?.default?.[0];
+  if (first && first.columnName === l.column && String(first.direction || "").toLowerCase() === l.direction) return null;
+  const actual = first ? `by \`${esc(String(first.columnName))}\` ${esc(String(first.direction))}` : "in the default order";
+  return { missing: `${n} loads ${actual}, not \`${esc(l.column)}\` ${l.direction} — set the list's \`sortingConfig.default\`` };
+}
+const resolveListSortVk = (vk, ctx) => resolveDetailGridVk(vk, ctx, "sort order", listSortGap);
 // A filter row needs BOTH halves: the element name AND `crt.QuickFilter`. Name alone closed on any component that
 // happened to carry the name — and the control IS the deliverable here, which is why the unit publishes the type.
-function resolveListFilterVk(vk, ctx) {
+// The same check serves the list page's filter bar and a related list's quick filter on the form page; only the words
+// that name the surface differ.
+const FILTER_SURFACE = {
+  list: { page: "list page", short: "the registry filter bar is short this filter", lost: "the filter bar needs the quick-filter control, not a field with the same name" },
+  detail: { page: "page", short: "the related list is short this quick filter", lost: "the user's filter control is gone; a plain field or a fixed filter does not replace it" },
+};
+function resolveQuickFilterVk(vk, ctx, surface) {
+  const w = FILTER_SURFACE[surface];
   const want = [...new Set(vk.names || [])];
   if (!want.length) return ["⚠ verify", "no expected filter element was published — nothing to match against", "unverified"];
   if (ctx.entryAbsent) return absentEntry(ctx, `the quick filter ${want.join(", ")}`);
-  if (ctx.page === false) return ["❌ MISSING", `the list page is reported as NOT BUILT, so ${want.join(", ")} does not exist`, "missing"];
+  if (ctx.page === false) return ["❌ MISSING", `the ${w.page} is reported as NOT BUILT, so ${want.join(", ")} does not exist`, "missing"];
   const byName = new Map(ctx.ops.filter((o) => o.name).map((o) => [o.name, o.type || ""]));
   const missing = want.filter((n) => !byName.has(n));
   // Present under the right name but the WRONG type is its own failure, and it must not read as absent: the element
   // is there, so the repair is to change its type rather than to add a filter.
   const wrongType = want.filter((n) => byName.has(n) && byName.get(n) !== LIST_FILTER_TYPE);
-  if (!missing.length && !wrongType.length) return ["✅ Done", `${want.join(", ")} present on the built list page as \`${LIST_FILTER_TYPE}\` (matched BY NAME + TYPE)`, "ok"];
+  if (!missing.length && !wrongType.length) return ["✅ Done", `${want.join(", ")} present on the built ${w.page} as \`${LIST_FILTER_TYPE}\` (matched BY NAME + TYPE)`, "ok"];
   // An op list with no names at all cannot answer identity — that is a payload problem, not a build defect.
-  if (ctx.ops.length && !byName.size) return ["⚠ verify", `identity NOT checked — the built list page returned ${ctx.ops.length} component(s) but NOT ONE carries an element name; re-run get-page and pass \`bundle.viewConfig\` VERBATIM`, "unverified"];
+  if (ctx.ops.length && !byName.size) return ["⚠ verify", `identity NOT checked — the built ${w.page} returned ${ctx.ops.length} component(s) but NOT ONE carries an element name; re-run get-page and pass \`bundle.viewConfig\` VERBATIM`, "unverified"];
   if (wrongType.length) {
     const built = wrongType.map((n) => esc(String(n)) + " is built as `" + esc(byName.get(n) || "an untyped component") + "`").join(", ");
-    return ["❌ MISSING", `${built}, not \`${LIST_FILTER_TYPE}\` — the filter bar needs the quick-filter control, not a field with the same name`, "missing"];
+    return ["❌ MISSING", `${built}, not \`${LIST_FILTER_TYPE}\` — ${w.lost}`, "missing"];
   }
-  return ["❌ MISSING", `NO ${missing.map((n) => esc(String(n))).join(", ")} on the built list page — the registry filter bar is short this filter`, "missing"];
+  return ["❌ MISSING", `NO ${missing.map((n) => esc(String(n))).join(", ")} on the built ${w.page} — ${w.short}`, "missing"];
 }
 const VK_LIST = new Set(["listcolumns", "listfilter"]);
 const VK_PLACEMENT = new Set(["placement"]);
 const VK_ENTITY = new Set(["entity"]);
+const VK_PROCESS_PARAMS = new Set(["processparams"]);
 const VK_CHILDPAGE = new Set(["childpage"]);
 const VK_EVIDENCE = new Set(["evidence"]);
 const unknownVk = () => ["⚠ verify", "confirm on-stand", "unverified"];
@@ -4491,7 +5773,7 @@ const naRow = (r) => [`N/A — ${esc(r.na)}`, "not a deliverable of this plan �
 const infoRow = (r) => ["ℹ noted", esc(r.info), "skip"];
 
 // ===== the resolvers that turn "☐ confirm on-stand" rows into machine rows ===========================
-const reEsc = (x) => String(x).replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
+export const reEsc = (x) => String(x).replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
 // Comments and string/template literals blanked, so a method name that appears only in prose cannot close a row.
 // Approximate (template ${} expressions are blanked too) — a false negative there is the safe direction (⚠, not ✅).
 const codeOnly = (s) => String(s)
@@ -4525,6 +5807,382 @@ function handlerTriggerMatch(vk, src, code) {
   }
   return null;
 }
+// The index just past the `)` that closes the `(` at `open`, or -1 when the source ends first. Run over `codeOnly`
+// output, so a parenthesis inside a string or a comment is already blanked.
+function closingParen(code, open) {
+  let depth = 0;
+  for (let i = open; i < code.length; i++) {
+    if (code[i] === "(") depth++;
+    else if (code[i] === ")" && --depth === 0) return i + 1;
+  }
+  return -1;
+}
+// Is `name` CALLED in `code` (a `codeOnly` output)? `name(…)`, `this.name(…)` and `obj.name(…)` are calls;
+// `function name(…)` and the method shorthand `name(…) { … }` are definitions, and a function that is only defined
+// does nothing on the page. A dotted `name` (`Helpers.format`) matches its dotted call.
+const ESCAPED_DOT = String.raw`\.`;
+const SPACED_DOT = String.raw`\s*\.\s*`;
+// `bare` asks for a call of the name itself, never `obj.name(…)` / `obj . name(…)` — another object's method of the
+// same name. Only a member access before the name rules it out: `await name(…)` and `return name(…)` are bare calls.
+const NOT_IN_WORD = String.raw`(?<![\w$])`;
+const NOT_A_MEMBER = String.raw`(?<!\.\s*)`;
+function calledIn(code, name, bare = false) {
+  const callee = reEsc(name).replaceAll(ESCAPED_DOT, SPACED_DOT);
+  const before = bare ? NOT_IN_WORD + NOT_A_MEMBER : NOT_IN_WORD;
+  const re = new RegExp(String.raw`(function\s+)?${before}${callee}\s*\(`, "g");
+  for (const m of code.matchAll(re)) {
+    if (m[1]) continue;
+    const end = closingParen(code, m.index + m[0].length - 1);
+    if (end >= 0 && /^\s*\{/.test(code.slice(end, end + 8))) continue;
+    return true;
+  }
+  return false;
+}
+// The handler source with its comments blanked and its strings kept: a request type is a string, and a request
+// named only in a comment is not sent.
+// Where the string opened at `i` ends: one past its unescaped closing quote, or -1 when it has none. A `'` or `"`
+// string cannot cross a line end; a template literal can. A quote with no twin (`/'/g` in a regex literal) is not
+// a string, so the caller keeps scanning after it and the comments that follow are still blanked.
+function stringEnd(src, i) {
+  const quote = src[i];
+  let j = i + 1;
+  while (j < src.length && src[j] !== quote) {
+    if (src[j] === "\n" && quote !== "`") return -1;
+    j += src[j] === "\\" ? 2 : 1;
+  }
+  return j < src.length ? j + 1 : -1;
+}
+// Where the comment opened at `i` ends: a line comment at its newline (kept), a block comment past its `*/`.
+function commentEnd(src, i) {
+  if (src[i + 1] === "/") {
+    const eol = src.indexOf("\n", i);
+    return eol < 0 ? src.length : eol;
+  }
+  const close = src.indexOf("*/", i + 2);
+  return close < 0 ? src.length : close + 2;
+}
+const QUOTES = new Set(['"', "'", "`"]);
+// One linear pass: a quote opens a string that runs to its unescaped twin, `//` and `/*` open a comment.
+function withoutComments(s) {
+  const src = String(s);
+  const out = [];
+  let i = 0;
+  while (i < src.length) {
+    let end = i + 1;
+    const close = QUOTES.has(src[i]) ? stringEnd(src, i) : -1;
+    if (close > 0) {
+      end = close;
+      out.push(src.slice(i, end));
+    } else if (src[i] === "/" && (src[i + 1] === "/" || src[i + 1] === "*")) {
+      end = commentEnd(src, i);
+      out.push(" ");
+    } else {
+      out.push(src[i]);
+    }
+    i = end;
+  }
+  return out.join("");
+}
+// Is `name` a function the page itself defines (`function name(`, `const name = `, a `name:` / `name(` member)?
+const definedIn = (code, name) => new RegExp(String.raw`function\s+${reEsc(name)}\s*\(|\b(?:const|let|var)\s+${reEsc(name)}\s*=|[{,]\s*${reEsc(name)}\s*[:(]`).test(code);
+// A request a page sends: a handler's `type: "<request>"` or an element's `request: "<request>"` in the view config.
+// A handler DECLARING it (`request: "<request>", handler: …`) only answers it, so the declaration alone is not a
+// sender.
+const requestLiteral = (request) => String.raw`["'\`]${reEsc(request)}["'\`]`;
+// A request sent from code: `type: "<request>"` (an `executeRequest` / `next?.handle` payload).
+const typeSent = (src, request) => new RegExp(String.raw`\btype\s*:\s*${requestLiteral(request)}`).test(src);
+function requestSent(src, viewConfigJson, request) {
+  return typeSent(src, request) || new RegExp(String.raw`"request"\s*:\s*${requestLiteral(request)}`).test(viewConfigJson);
+}
+const requestDeclared = (src, request) => new RegExp(String.raw`\brequest\s*:\s*["'\`]${reEsc(request)}["'\`]`).test(src);
+// What a `Ported as` line may name: a page function (`applyRights`) or a dotted symbol — a request type
+// (`usr.SetCanEditRequest`) or `Module.function`. Anything else is named back as not a symbol.
+const IDENT = String.raw`[A-Za-z_$][\w$]*`;
+const PAGE_FUNCTION = new RegExp(`^${IDENT}$`);
+const PLATFORM_REQUEST_PREFIX = "crt.";
+const DOTTED_SYMBOL = new RegExp(String.raw`^(${IDENT})\.(${IDENT})$`);
+// A page function: one the page defines, called bare. A platform name (`handle`, `save`) is Freedom scaffolding —
+// every handler ends in `next?.handle(request)` — so it names no port.
+function pageFunctionVerdict(code, sym) {
+  if (HANDLER_NAME_DENY.has(sym)) return { ok: false, text: `\`${esc(sym)}\` is a platform name every handler uses, not a port` };
+  if (!definedIn(code, sym)) return { ok: false, text: `the page defines no function \`${esc(sym)}\`` };
+  return calledIn(code, sym, true) ? { ok: true, text: `a handler calls \`${esc(sym)}\`` } : { ok: false, text: `no handler calls \`${esc(sym)}\`` };
+}
+// A dotted symbol that is not a request: a module function, reached when the page declares the module in its
+// `define()` deps (`--built.pages[<key>].deps`, get-page's `bundle.deps`, source or array) and a handler calls it —
+// as `Module.fn(…)`, or through the name the page's factory gives the module (`bundle.args`: `contractPage.fn(…)`
+// for `define(…, ["Module"], function(contractPage) …)`). Past a handler's own calls it is reached through the filed
+// module sources (`--built.modules`): a module function a called one calls, in its own module or in a module that
+// module imports, page -> module -> module (`walkModuleCalls`).
+function moduleFunctionVerdict(sym, [, module, fn], ctx, code) {
+  if (!ctx.aliases) return { ok: false, text: `\`${esc(sym)}\` is not a request the page sends, and the page entry carries no \`deps\` (its \`define()\` dependencies) to check it as a module function` };
+  const alias = ctx.aliases.get(module);
+  // One rule for both spellings: a call of the module's own member, never `x.Module.fn(…)` / `x.contractPage.fn(…)`.
+  const via = ctx.aliases.has(module) ? [module, alias].filter(Boolean).find((name) => calledIn(code, `${name}.${fn}`, true)) : null;
+  if (via === module) return { ok: true, text: `a handler calls \`${esc(sym)}\` from module \`${esc(module)}\`` };
+  if (via) return { ok: true, text: `a handler calls \`${esc(alias)}.${esc(fn)}\` (\`${esc(alias)}\` is module \`${esc(module)}\` in the page's \`define()\`)` };
+  // A call reached on the way holds only where the module defines the function, or where its source is not filed and
+  // the call is all there is to read: a filed module without `fn` shows the symbol is not there.
+  const walk = walkModuleCalls(ctx, moduleCallsIn(code, ctx.aliases), (m, f, bodies) => m === module && f === fn && (bodies === undefined || bodies.length > 0));
+  if (walk.hit) return { ok: true, text: `a handler calls ${callPathText(walk.path)}` };
+  const unfiled = walk.missing.length ? `; ${unfiledModuleText(walk.missing[0])}` : "";
+  if (!ctx.aliases.has(module)) {
+    return { ok: false, text: `module \`${esc(module)}\` is not among the page's \`define()\` deps, and no function a handler reaches in the modules they import calls \`${esc(sym)}\`${unfiled}` };
+  }
+  if (!alias) {
+    return { ok: false, text: `no handler calls \`${esc(sym)}\`, and the page entry carries no \`args\` (its \`define()\` parameters) naming the module's local name — pass get-page's bundle whole${unfiled}` };
+  }
+  return { ok: false, text: `no handler calls \`${esc(sym)}\` or \`${esc(alias)}.${esc(fn)}\`${unfiled}` };
+}
+// ===== ports that are page configuration, not handler code: a validator, a converter, a dashboard widget ======
+// The view-model attributes of a built page by name: get-page's merged `viewModelConfig.attributes`, and the ones a
+// `viewModelConfigDiff` merges in (`path: ["attributes"]`, or `values.attributes` at the root).
+function pageAttributes(entry) {
+  const out = new Map();
+  const add = (attrs) => {
+    if (!isObj(attrs)) return;
+    for (const [k, v] of Object.entries(attrs)) if (isObj(v)) out.set(k, { ...out.get(k), ...v });
+  };
+  add(entry?.viewModelConfig?.attributes);
+  for (const op of Array.isArray(entry?.viewModelConfigDiff) ? entry.viewModelConfigDiff : []) {
+    const at = Array.isArray(op?.path) ? op.path.join(".") : "";
+    add(at === "attributes" ? op.values : op?.values?.attributes);
+  }
+  return out;
+}
+// What the configuration ports read off one built page, built once and kept on the page's verify ctx: the entry, its
+// attributes, its view config as JSON (for converter bindings), and its components with each one's children.
+function configView(ctx) {
+  if (ctx._configView) return ctx._configView;
+  const entry = entryObject(ctx.page);
+  const components = viewComponents(entry?.viewConfig ?? null);
+  const children = new Map();
+  for (const c of components) {
+    if (!children.has(c.parent)) children.set(c.parent, []);
+    children.get(c.parent).push(c);
+  }
+  ctx._configView = { entry, attributes: pageAttributes(entry), viewJson: JSON.stringify(entry?.viewConfig ?? null), components, children };
+  return ctx._configView;
+}
+// The attributes that carry validator `sym`: an entry of their `validators` whose `type` is the name.
+const validatedAttributes = (view, sym) => [...view.attributes]
+  .filter(([, a]) => isObj(a.validators) && Object.values(a.validators).some((v) => v?.type === sym)).map(([k]) => k);
+// The attributes converter `sym` is applied to: a view-config binding `"$Attribute | sym"`, after other converters
+// of the same chain too, with or without a `: parameter`.
+function convertedAttributes(view, sym) {
+  const re = new RegExp(String.raw`"\$([\w.]+)[^"]*?\|\s*${reEsc(sym)}(?![\w.$])`, "g");
+  return [...new Set([...view.viewJson.matchAll(re)].map((m) => m[1]))];
+}
+const CONFIG_PORTS = [
+  { kind: "validator", section: "validators", boundTo: validatedAttributes, unbound: "no view-model attribute lists it under `validators`" },
+  { kind: "converter", section: "converters", boundTo: convertedAttributes, unbound: "no view-config binding applies it (`$Attribute | <converter>`)" },
+];
+// The Classic fields a handler row's port must sit on: the columns its validators guard and the attribute and columns
+// of an attribute-dependency trigger. Empty when the Classic source names none.
+function intendedFields(vk) {
+  const out = new Set(vk.validates || []);
+  for (const t of vk.triggers || []) {
+    if (t?.attribute) out.add(t.attribute);
+    for (const c of t?.columns || []) out.add(c);
+  }
+  return out;
+}
+// The names an attribute answers to: its own, and the column its `modelConfig.path` reads (`PDS.Amount` → `Amount`).
+function attributeFieldNames(view, attr) {
+  const p = view.attributes.get(attr)?.modelConfig?.path;
+  return typeof p === "string" && p.includes(".") ? [attr, p.slice(p.indexOf(".") + 1)] : [attr];
+}
+// A declared port bound to `attrs`, held to the Classic field: ✅ when one of the attributes is that field, ❌ MISSING
+// when none is, ⚠ when the Classic source names no field, since a binding to any attribute proves nothing then.
+function boundFieldVerdict(view, attrs, fields, lead) {
+  if (!fields.size) return { ok: false, onStand: true, text: `${lead} ${codeList(attrs)}, but the Classic method names no field to hold it to — confirm on the stand that it sits on the field the plan names` };
+  const onField = attrs.filter((a) => attributeFieldNames(view, a).some((n) => fields.has(n)));
+  const wanted = codeList([...fields]);
+  if (onField.length) return { ok: true, text: `${lead} ${codeList(onField)}, the Classic field ${wanted}` };
+  return { ok: false, missing: true, text: `${lead} ${codeList(attrs)}, not to the Classic field ${wanted}` };
+}
+// A validator or converter the page declares in its `validators` / `converters` section and binds to an attribute,
+// held to the Classic field (`boundFieldVerdict`); `{ ok: false, missing: true, text }` when only one half is on the
+// page, null when neither is. A
+// platform one (a `crt.` name) is declared by the platform, so being bound is enough; a page entry
+// that carries no section at all cannot show the declaration, so a bound name there is unverified, not missing.
+function configPortVerdict(sym, ctx, vk = {}) {
+  const view = configView(ctx);
+  const platform = sym.startsWith(PLATFORM_REQUEST_PREFIX);
+  for (const p of CONFIG_PORTS) {
+    const attrs = p.boundTo(view, sym);
+    const name = `${p.kind} \`${esc(sym)}\``;
+    const declared = platform || ctx.customNames?.[p.kind]?.has(sym) === true;
+    const how = platform ? `binds platform ${name} on` : `declares ${name} and binds it to`;
+    if (declared && attrs.length) return boundFieldVerdict(view, attrs, intendedFields(vk), `the page ${how}`);
+    if (declared && !platform) return { ok: false, missing: true, text: `the page declares ${name}, but ${p.unbound}` };
+    if (!attrs.length || platform) continue;
+    if (view.entry?.[p.section] == null) return { ok: false, text: `${codeList(attrs)} bind ${name}, but the page entry carries no \`${p.section}\` section to show its declaration — pass get-page's bundle whole` };
+    return { ok: false, missing: true, text: `${codeList(attrs)} bind ${name}, but the page's \`${p.section}\` section does not declare it` };
+  }
+  return null;
+}
+// A dashboard built as widgets has no function: the port is the widget elements in `viewConfig`. A widget is a
+// `crt.*Widget` element; a named container (a panel, a grid) stands for the widgets inside it.
+const WIDGET_TYPE = /^crt\.\w*Widget$/;
+const nodeType = (n) => String(n?.type ?? n?.values?.type ?? "");
+// Every component of a view config with the component it sits in: a tree node's parent, or a diff op's `parentName`.
+// Array children only, as `walkViewConfig` reads them: a name inside a widget's config is not a component.
+function viewComponents(node, parent = null, out = []) {
+  if (Array.isArray(node)) {
+    for (const n of node) viewComponents(n, parent, out);
+    return out;
+  }
+  if (!isObj(node)) return out;
+  const named = node.name == null ? null : String(node.name);
+  if (named) out.push({ node, name: named, parent: node.parentName ?? parent });
+  for (const v of Object.values(node)) if (Array.isArray(v)) viewComponents(v, named ?? parent, out);
+  return out;
+}
+// The widgets a component is or holds, walked down its children; a name seen twice is walked once.
+// The components a component holds, walked down its children in page order; a name seen twice is walked once.
+function componentsUnder(view, root) {
+  const out = [];
+  const seen = new Set([root.name]);
+  // Children pushed last-first, so the walk takes them in page order.
+  const childrenOf = (name) => [...(view.children.get(name) || [])].reverse();
+  const stack = childrenOf(root.name);
+  while (stack.length) {
+    const c = stack.pop();
+    if (seen.has(c.name)) continue;
+    seen.add(c.name);
+    out.push(c);
+    stack.push(...childrenOf(c.name));
+  }
+  return out;
+}
+// The entities a widget reads: a `schemaName` / `entitySchemaName` in its config (an indicator, a chart series, a
+// pivot), the object of an aggregation variable of a calculated indicator, or, for a list widget bound to
+// `items: "$X"`, the entity of the data source attribute `X` loads from.
+const SOURCE_KEYS = new Set(["schemaName", "entitySchemaName"]);
+function configSources(v, out) {
+  if (Array.isArray(v)) {
+    for (const x of v) configSources(x, out);
+    return out;
+  }
+  if (!isObj(v)) return out;
+  for (const [k, x] of Object.entries(v)) {
+    if (SOURCE_KEYS.has(k) && typeof x === "string" && x) out.add(x);
+    else if (k === "value" && typeof x === "string" && String(v.typeName).endsWith("AggregationVariableConfig")) out.add(x);
+    else configSources(x, out);
+  }
+  return out;
+}
+function widgetSources(widget, view) {
+  const merged = { ...widget.values, ...widget };
+  const out = configSources(merged, new Set());
+  const attr = typeof merged.items === "string" ? merged.items.replace(/^\$/, "") : null;
+  const ds = attr && view.attributes.get(attr)?.modelConfig?.path;
+  const entity = ds && view.entry?.modelConfig?.dataSources?.[ds]?.config?.entitySchemaName;
+  if (entity) out.add(entity);
+  return [...out];
+}
+// A `Ported as` symbol that names a view-config element: when it is a widget, or a container holding widgets, and
+// every one of them reads a data source, the sources held to the Classic method's queries (`widgetSourceVerdict`);
+// `{ ok: false, missing: true }` when a container that is empty or holds only containers has no widget; `{ ok: false }`
+// (⚠, not measurable) when a widget is there but the engine reads no data source off its config, since a widget can
+// bind data in shapes the engine does not read; null when no element carries the name or it is some other element (a
+// button, a field, a container of fields), which is no dashboard port and keeps the code check's reading.
+const WIDGET_HOLDER_TYPE = /Container|Panel/;
+// A named element that holds no widget is a dashboard short of its widgets only when it is a container that is empty
+// or holds nothing but containers. A container of fields or buttons is a layout element some other port may name (a
+// visibility rule bound on it), so it is no dashboard port: null, and the row keeps the code check's reading.
+function emptyHolderVerdict(root, inside, el) {
+  const type = nodeType(root.node);
+  const onlyContainers = inside.every((c) => WIDGET_HOLDER_TYPE.test(nodeType(c.node)));
+  if (!WIDGET_HOLDER_TYPE.test(type) || !onlyContainers) return null;
+  return { ok: false, missing: true, text: `${el} is a \`${esc(type)}\` that holds no widget` };
+}
+// Widgets that each read a data source, held to the entities the Classic method queries (`vk.queries`): ✅ when every
+// widget reads one of them; ❌ MISSING when none does, the dashboard showing other data; ⚠ when only some do, or when
+// the Classic method queries no entity the engine reads, since a source alone proves nothing then.
+function widgetSourceVerdict(read, expected, intro) {
+  const shown = (ws) => ws.map((w) => `\`${esc(w.name)}\` (${esc(w.type)} on ${codeList(w.sources)})`).join(", ");
+  if (!expected.size) return { ok: false, onStand: true, text: `${intro}${shown(read)}, but the Classic method queries no entity to hold them to — confirm on the stand that they show the data the plan names` };
+  const off = read.filter((w) => !w.sources.some((s) => expected.has(s)));
+  const wanted = codeList([...expected]);
+  if (!off.length) return { ok: true, text: `${intro}${shown(read)}, reading the Classic method's ${wanted}` };
+  if (off.length === read.length) return { ok: false, missing: true, text: `${intro}${shown(read)}, and none reads the Classic method's ${wanted}` };
+  return { ok: false, onStand: true, text: `${intro}${shown(read)}; ${codeList(off.map((w) => w.name))} read${off.length > 1 ? "" : "s"} none of the Classic method's ${wanted} — confirm on the stand that it shows the data the plan names` };
+}
+function widgetPortVerdict(sym, ctx, vk = {}) {
+  const view = configView(ctx);
+  const root = view.components.find((c) => c.name === sym);
+  if (!root) return null;
+  const isWidget = (c) => WIDGET_TYPE.test(nodeType(c.node));
+  const inside = isWidget(root) ? [] : componentsUnder(view, root);
+  const widgets = isWidget(root) ? [root] : inside.filter(isWidget);
+  const el = `\`${esc(sym)}\``;
+  if (!widgets.length) return emptyHolderVerdict(root, inside, el);
+  const read = widgets.map((w) => ({ name: w.name, type: nodeType(w.node), sources: widgetSources(w.node, view) }));
+  const blind = read.filter((w) => !w.sources.length);
+  if (blind.length) {
+    const verb = blind.length > 1 ? "read" : "reads";
+    return { ok: false, onStand: true, text: `${codeList(blind.map((w) => w.name))} in ${el} ${verb} no data source the engine can see — confirm on the stand that it shows the data the plan names` };
+  }
+  const what = widgets.length > 1 ? widgets.length + " widgets" : "the widget";
+  const where = root.node === widgets[0].node ? "" : "in " + el + ": ";
+  return widgetSourceVerdict(read, new Set(vk.queries || []), `the page shows ${what} ${where}`);
+}
+
+// One `Ported as (row N): <symbol>` claim against the built page: `{ ok, text }`, with `missing: true` when the
+// symbol is a port of a known kind that is short on the page. A symbol counts only when it is on the page AND
+// something reaches it — a request some handler or element sends, a page function a handler calls, a module
+// function (`Module.fn`) a handler calls from a module the page declares in its `define()` deps, a validator or
+// converter the page declares and binds, a dashboard widget that reads data.
+function portedSymbolVerdict(sym, ctx, code, vk = {}) {
+  const config = configPortVerdict(sym, ctx, vk);
+  if (config) return config;
+  const verdict = codePortVerdict(sym, ctx, code);
+  if (verdict.ok) return verdict;
+  const widget = widgetPortVerdict(sym, ctx, vk);
+  if (widget) return widget;
+  // A Classic validator ported as a Freedom validator the page neither declares nor binds is not on the page. A name
+  // whose first segment could be a module the page reaches (no `deps` to tell, or one of them) is a possible
+  // `Module.function` port the code check could not measure, so it keeps that reading.
+  const first = sym.split(".")[0];
+  if (vk.category === "validator" && DOTTED_SYMBOL.test(sym) && ctx.aliases && !ctx.aliases.has(first) && !requestDeclared(ctx._noComments, sym)) {
+    return { ok: false, missing: true, text: `the page declares no validator \`${esc(sym)}\` and no attribute binds it, and ${verdict.text}` };
+  }
+  return verdict;
+}
+function codePortVerdict(sym, ctx, code) {
+  const src = ctx._noComments ?? (ctx._noComments = withoutComments(ctx.handlersSrc));
+  if (PAGE_FUNCTION.test(sym)) return pageFunctionVerdict(code, sym);
+  const dotted = DOTTED_SYMBOL.exec(sym);
+  if (!dotted) return { ok: false, text: `\`${esc(sym)}\` is not a request type, a page function or \`Module.function\`` };
+  // Memoized on the page ctx like `_codeOnly`: every dotted symbol of the page reads the same view config.
+  const viewConfigJson = ctx._viewConfigJson ?? (ctx._viewConfigJson = JSON.stringify(entryObject(ctx.page)?.viewConfig ?? null));
+  if (requestSent(src, viewConfigJson, sym)) return { ok: true, text: `the page sends request \`${esc(sym)}\`` };
+  // A platform request (`crt.HandleViewModelInitRequest`, `crt.SaveRecordRequest`) is sent by the platform itself, so
+  // a handler that answers it is reached; a custom request is reached only when something on the page sends it.
+  if (requestDeclared(src, sym)) {
+    return sym.startsWith(PLATFORM_REQUEST_PREFIX) ? { ok: true, text: `a handler answers platform request \`${esc(sym)}\`` }
+      : { ok: false, text: `a handler answers \`${esc(sym)}\`, but nothing on the page sends it` };
+  }
+  return moduleFunctionVerdict(sym, dotted, ctx, code);
+}
+// The build agent's `Ported as (row N): <symbol>` lines for this row, checked against the built page: `{ verdict }`
+// when every named symbol holds (a claim naming one real port and one invented symbol is not a port), `{ failed }`
+// with the reason when one does not — ❌ MISSING when a validator, converter or widget it names is short on the
+// page, ⚠ verify otherwise — null when the row carries no claim.
+function portedAsMatch(vk, ctx, code) {
+  const syms = vk.portedAs || [];
+  if (!syms.length) return null;
+  const verdicts = syms.map((s) => portedSymbolVerdict(s, ctx, code, vk));
+  const label = codeList(syms);
+  if (verdicts.every((v) => v.ok)) return { verdict: ["✅ Done", `ported as ${label}: ${verdicts.map((v) => v.text).join("; ")}`, "ok"] };
+  const why = verdicts.filter((v) => !v.ok).map((v) => v.text).join("; ");
+  if (verdicts.some((v) => v.missing)) return { failed: ["❌ MISSING", `\`Ported as\` names ${label}, which is short on the built page: ${why} — build what is short`, "missing"] };
+  // A port that is on the page, held to nothing the engine can compare it with, is a stand check, not a wrong symbol.
+  if (verdicts.every((v) => v.ok || v.onStand)) return { failed: ["⚠ verify", `\`Ported as\` names ${label}, which the engine cannot hold to the Classic method: ${why}`, "unverified"] };
+  return { failed: ["⚠ verify", `\`Ported as\` names ${label}, which does not hold on the built page: ${why} — name the symbol the page actually reaches`, "unverified"] };
+}
 export function resolveHandlerVk(vk, ctx) {
   if (ctx.entryAbsent) return absentEntry(ctx, `the handler for \`${esc(vk.method)}\``);
   if (ctx.page === false) return ["❌ MISSING", "the page is reported as NOT BUILT, so the handler cannot exist", "missing"];
@@ -4533,14 +6191,68 @@ export function resolveHandlerVk(vk, ctx) {
   // comments + string literals blanked — for name/def matching. Memoized on the page ctx (verifyCtxFactory caches
   // one ctx per page key), so a page's handler rows strip the source once, not once per row.
   const code = ctx._codeOnly ?? (ctx._codeOnly = codeOnly(src));
-  if (!HANDLER_NAME_DENY.has(vk.method) && defOrCall(code, vk.method)) return ["✅ Done", `a handler defines or calls \`${esc(vk.method)}\``, "ok"];
-  if (vk.parent && defOrCall(code, vk.parent)) return ["✅ Done", `ported with \`${esc(vk.parent)}\`, which a handler defines or calls`, "ok"];
+  // The build agent's own record of the port is read first: it names the symbol, and the check is whether the
+  // page reaches it. Without one, a Classic name counts only when a handler CALLS it — a function that carries the
+  // Classic method's name and is never called ports nothing. A record that does not hold still lets the other
+  // checks close the row; it is reported only when none of them does.
+  const ported = portedAsMatch(vk, ctx, code);
+  if (ported?.verdict) return ported.verdict;
+  if (!HANDLER_NAME_DENY.has(vk.method) && calledIn(code, vk.method)) return ["✅ Done", `a handler calls \`${esc(vk.method)}\``, "ok"];
+  if (vk.parent && calledIn(code, vk.parent)) return ["✅ Done", `ported with \`${esc(vk.parent)}\`, which a handler calls`, "ok"];
   const trigHit = handlerTriggerMatch(vk, src, code);
   if (trigHit) return trigHit;
+  return ported?.failed || ["☐ confirm on-stand", handlerOpenText(vk, code), "skip"];
+}
+// What an unrecognised handler row asks for: the `Ported as` line naming the real port, or, for a port that is not
+// code at all (a declarative rule), a `Check on stand` line.
+function handlerOpenText(vk, code) {
   const trig = (vk.triggers || []).map((t) => t.attribute || t.element).filter(Boolean).map((x) => `\`${esc(x)}\``).join(", ");
   const parentNote = vk.parent ? ` / \`${esc(vk.parent)}\`` : "";
   const trigNote = trig ? ` (nor a branch on its trigger (${trig}))` : "";
-  return ["☐ confirm on-stand", `no handler recognised for \`${esc(vk.method)}\`${parentNote}${trigNote} — a port often renames the method or replaces it with a declarative rule, so confirm on the stand and record how it was ported (a \`Check on stand\` line)`, "skip"];
+  const definedOnly = !HANDLER_NAME_DENY.has(vk.method) && defOrCall(code, vk.method)
+    ? ` A handler defines \`${esc(vk.method)}\` but nothing calls it: a definition is not a port.` : "";
+  return `no handler recognised for \`${esc(vk.method)}\`${parentNote}${trigNote}.${definedOnly} Record the port as \`Ported as (row N): <symbol>\` — the request the page sends, or the page function or \`Module.function\` a handler calls; a port that is not code (a declarative rule) is confirmed on the stand with a \`Check on stand\` line`;
+}
+// What the OTHER built pages of the payload send: a quoted name in their handler source, or a request in their view.
+function requestsSentElsewhere(root, pageKey) {
+  const out = new Set();
+  for (const [key, e] of Object.entries(root?.pages || {})) {
+    if (key === pageKey || !e || typeof e !== "object") continue;
+    for (const m of String(typeof e.handlers === "string" ? e.handlers : "").matchAll(/["'`]([\w.$-]+)["'`]/g)) out.add(m[1]);
+    for (const r of viewRequests(e.viewConfig)) out.add(r);
+  }
+  return out;
+}
+// The `Page code` row. Not provided ⇒ not checkable, the same non-gating answer a handler row gives; findings ⇒
+// ⚠ verify, which gates the run until the code is fixed or a decision records why it stays.
+export function resolvePageCodeVk(vk, ctx) {
+  if (ctx.entryAbsent) return absentEntry(ctx, "the page's handler code");
+  if (ctx.page === false) return ["☐ confirm on-stand", "the page is reported as NOT BUILT, so it has no code to check", "skip"];
+  const entry = entryObject(ctx.page);
+  const sections = { validators: entry?.validators, converters: entry?.converters };
+  if (ctx.handlersSrc == null && typeof sections.validators !== "string" && typeof sections.converters !== "string") {
+    return ["☐ confirm on-stand", "handlers not provided — pass the page's get-page `bundle` (handlers and viewConfig) to auto-check this", "skip"];
+  }
+  // One row per page, so one analysis per page; the cell is escaped where the table is rendered.
+  const thresholds = vk.thresholds || DEFAULT_QUALITY_THRESHOLDS;
+  const a = analyzePageCode(ctx.handlersSrc, entry?.viewConfig, requestsSentElsewhere(ctx.root, ctx.pageKey), thresholds, sections);
+  if (a.error) return ["⚠ verify", `${a.error} — re-read the page with get-page and check the saved body`, "unverified"];
+  // The functions of the modules the page imports are the page's code too, held to the same length limit.
+  const run = runQualityOf(ctx.root, thresholds, vk.constantsGuids, vk.externalModules, vk.runKey, vk.createdModules).get(ctx.pageKey);
+  a.findings.push(...moduleLengthFindings(run));
+  // A module not measured holds the row; the page's own findings are still listed beside it.
+  const gap = moduleGapText(run);
+  if (gap) return ["⚠ verify", [gap, ...findingPhrases(a)].join("; "), "unverified"];
+  if (!findingCount(a)) {
+    const sends = a.sendsChecked ? "every declared request is sent" : "requests sent from the view not checked (no viewConfig in the payload)";
+    return ["✅ Done", `${a.handlers.length} handler(s): none over ${a.maxFunctionLines} lines, no helper declared twice, ${sends}`, "ok"];
+  }
+  return ["⚠ verify", `${findingPhrases(a).join("; ")} — fix the code (run \`engine/codemap.mjs\` on the saved get-page response to see the map), or record a \`D<N>\` decision for a deliberate exception (a request sent only from a module outside the built pages is one)`, "unverified"];
+}
+// The over-limit functions of a page's imported modules, as `Page code` findings named `Module › function`.
+function moduleLengthFindings(run) {
+  return (run?.findings || []).filter((f) => f.rule === QUALITY_RULES.functionTooLong && f.module)
+    .map((f) => ({ rule: f.rule, where: `${f.module} › ${f.name || "line " + f.line}`, lines: f.value, limit: f.limit }));
 }
 export function resolveVmAttrVk(vk, ctx) {
   if (ctx.entryAbsent) return absentEntry(ctx, `the view-model attribute \`${esc(vk.name)}\``);
@@ -4699,16 +6411,202 @@ export function resolveCardNativeVk(vk, ctx) {
   if (!missing.length) return ["✅ Done", `${all.length} native card control(s) present by element name`, "ok"];
   return ["⚠ verify", `${all.length - missing.length}/${all.length} native card controls found by element name — missing: ${missing.map(esc).join(", ")}`, "unverified"];
 }
+// THE CODE QUALITY GROUPS are verify-only: one per page the table already shows, appended when the built pages are
+// checked. They measure how the plan's rows were written and add no row of their own to build, so they stay out of
+// `checklistGroups` — the plan, the task cut, a split's coverage and every task's digest never see them. An open one
+// still becomes a repair task, because those are cut from the verify rows.
+function codeQualityGroups(planGroups, opts, root) {
+  const pageKeys = [...new Set(planGroups.map((g) => g.pageKey).filter((k) => k && k !== "run"))];
+  return pageKeys.map((k) => pageGroup(k, "Code quality", codeQualityRows(opts, k, root), opts));
+}
+// SERVER CODE GROUPS, verify-only like the code-quality ones: one per page whose build task created a C# schema
+// (`Schema created:`), one row per rule, holding that page's schemas. The sources come from the read-back
+// (`built.serverSchemas`, filed as `reads/schemas/<Schema>.cs`), with the existing schemas a task compared with.
+// A schema whose task named a page the plan does not have goes to the plan's main page (else its first page).
+// Owners are resolved against the WHOLE plan and only then narrowed to `scopePageKey`, so a page's rows are the same
+// in the single-page view and in the full sweep.
+function serverCodeGroups(planGroups, opts, scopePageKey = null) {
+  const created = Array.isArray(opts.createdSchemas) ? opts.createdSchemas : [];
+  const planKeys = [...new Set(planGroups.map((g) => g.pageKey).filter((k) => k && k !== "run"))];
+  const fallback = planKeys.includes("main") ? "main" : planKeys[0] || "main";
+  const pageOf = (c) => (planKeys.includes(c.pageKey) ? c.pageKey : fallback);
+  const pageKeys = [...new Set(created.map(pageOf))];
+  const groups = pageKeys.map((k) => pageGroup(k, "Server code", serverCodeRows(opts, created.filter((c) => pageOf(c) === k).map((c) => c.name)), opts));
+  return scopeGroups(groups, scopePageKey);
+}
+function serverCodeRows(opts, schemas) {
+  const prefix = normalizePrefix(opts.projectConventions?.requestPrefix) || null;
+  const constantsGuids = opts.constantsGuids || [];
+  // Without a recorded prefix the prefix row is a check to make by hand (`manualCheck`), never a note that passes.
+  const byHand = { when: "on-stand" };
+  return CSHARP_ROW_RULES.map(({ rule, label }) => ({ deliverableId: `server-code:${rule}`, label: `[server-code] ${rule} — ${label}`,
+    vk: { type: "servercode", rule, schemas, prefix, constantsGuids, ...(rule === CSHARP_RULES.schemaPrefix && !prefix ? { manualCheck: byHand } : {}) } }));
+}
+const schemaList = (names) => names.map((n) => "`" + esc(n) + "`").join(", ");
+// One lint of a page's schemas per payload, shared by its four rows (the rows of a page carry the same inputs).
+const SERVER_LINT = new WeakMap();
+function serverLintOf(root, vk) {
+  const owner = root && typeof root === "object" ? root : SERVER_LINT;
+  if (!SERVER_LINT.has(owner)) SERVER_LINT.set(owner, new Map());
+  const cache = SERVER_LINT.get(owner);
+  const key = JSON.stringify([vk.schemas, vk.prefix, [...vk.constantsGuids].sort((a, b) => String(a).localeCompare(String(b)))]);
+  if (!cache.has(key)) cache.set(key, lintServerSchemas(root?.serverSchemas, vk.schemas, { prefix: vk.prefix, constantsGuids: vk.constantsGuids }));
+  return cache.get(key);
+}
+export function resolveServerCodeVk(vk, ctx) {
+  if (vk.rule === CSHARP_RULES.schemaPrefix && !vk.prefix) {
+    return ["☐ confirm on-stand", "the run recorded no `projectConventions` prefix, so the schema names were not checked — confirm each carries the project prefix", "skip"];
+  }
+  const run = serverLintOf(ctx.root, vk);
+  if (run.unread.length) {
+    return ["⚠ verify", `${schemaList(run.unread)} not read back — read each source off the stand and copy it whole to \`reads/schemas/<Schema>.cs\`, then re-run`, "unverified"];
+  }
+  const found = vk.schemas.flatMap((n) => run.byName.get(n) || []).filter((f) => f.rule === vk.rule);
+  const blocking = found.filter((f) => !f.advisory);
+  const noted = found.filter((f) => f.advisory);
+  if (blocking.length) return ["⚠ verify", `${blocking.length} finding(s): ${listQualityFindings(blocking)} — fix the schema, or record a decision (\`--decide D<N>\`) that accepts it`, "unverified"];
+  if (noted.length) return ["ℹ noted", `${noted.length} noted, not blocking: ${listQualityFindings(noted)}`, "skip"];
+  return ["✅ Done", `${vk.schemas.length} schema(s) the tasks recorded as \`Schema created:\` checked: ${schemaList(vk.schemas)}`, "ok"];
+}
+// The code-quality rows of one page, one per rule. The thresholds and the constants modules' record ids travel in
+// the row itself, so the resolver needs nothing but the built root.
+function codeQualityRows(opts, pageKey, root) {
+  const run = qualityRunOf(opts);
+  // A rule whose check needs something the run did not record says so on its own row.
+  const notes = { [QUALITY_RULES.guidLiteral]: opts.projectConventions ? "" : "the constants-module check was skipped: the run recorded no `projectConventions`." };
+  return QUALITY_ROW_RULES.flatMap(({ rule, label, manualCheck }) => {
+    const row = { deliverableId: `quality:${rule}`, label: `[code-quality] ${rule} — ${label}`,
+      vk: { type: "quality", rule, ...run, note: notes[rule] || "", ...(manualCheck ? { manualCheck } : {}) } };
+    if (rule !== QUALITY_RULES.handlerWithoutNext) return [row];
+    return [row, ...chainEndingRequests(root, pageKey, run).map((request) => ({
+      deliverableId: `quality:${rule}:${request}`,
+      label: `[code-quality] ${rule} — \`${request}\` ${label.replace(/^every handler /, "")}`,
+      vk: { ...row.vk, request },
+    }))];
+  });
+}
+// A handler that ends the chain gets a row of its own, keyed by its request: the decision that accepts it (a save
+// that must not reach the platform save) then closes that handler's row only, and a handler added later that drops
+// `next` opens a new row instead of passing under the old decision. The shared row keeps a handler with no literal
+// request.
+function chainEndingRequests(root, pageKey, run) {
+  if (!root || !pageKey) return [];
+  const page = runQualityOf(root, run.thresholds, run.constantsGuids, run.externalModules, run.runKey, run.createdModules).get(pageKey);
+  const requests = (page?.findings || []).filter((f) => f.rule === QUALITY_RULES.handlerWithoutNext && f.request).map((f) => f.request);
+  return [...new Set(requests)].sort((a, b) => a.localeCompare(b));
+}
+const QUALITY_LISTED = 5;
+// The Code quality rules a client module's code can break. A module not measured holds these rows only: the rules about
+// a page's handlers and resources (nested functions, helpers copied between pages, unused strings) read no module.
+const MODULE_QUALITY_RULES = new Set([QUALITY_RULES.catchLogOnly, QUALITY_RULES.numericComparisonType,
+  QUALITY_RULES.sequentialAwaits, QUALITY_RULES.guidLiteral, QUALITY_RULES.planCodeInComment,
+  QUALITY_RULES.uncheckedWriteResult, QUALITY_RULES.pagedReadLoop, QUALITY_RULES.catchDiscardsError,
+  QUALITY_RULES.rightsReadNotBatched, QUALITY_RULES.classicApiInFreedomCode, QUALITY_RULES.fixedWaitBeforeRead,
+  QUALITY_RULES.fieldChangeSavesRecord, QUALITY_RULES.undocumentedPlatformApi]);
+// A blocking finding is the BUILDER's to fix — or the user's to accept, by a decision or a raised threshold in
+// `manifest.qualityThresholds` — never a pass. An advisory one is noted. A page that was not read, or is reported
+// not built, has no code to measure: the page's own rows already block on that, so these rows only say so.
+// What one Code quality row reads. A page-side rule reads the page's own lint only (null when the bundle has no code).
+// A module rule also reads the run's module record for the page — kept apart, so a module finding or an unreadable
+// module never changes a page-side row, and a page without code of its own can still own a module's findings.
+function qualityRecord(run, pageKey, rule) {
+  const page = run.get(pageKey);
+  if (!MODULE_BODY_RULES.includes(rule)) return page ? { findings: page.findings, unreadable: page.unreadable, notChecked: page.notChecked || [] } : null;
+  const mod = runModuleLint(run, pageKey);
+  return { findings: [...(page?.findings || []), ...mod.findings], unreadable: [...(page?.unreadable || []), ...mod.unreadable], notChecked: [] };
+}
+// A row's findings as one cell: the first few with their place, and how many more.
+function listQualityFindings(fs) {
+  return fs.slice(0, QUALITY_LISTED).map((f) => `${f.section}${f.line ? " line " + f.line : ""}: ${esc(f.text)}`).join("; ")
+    + (fs.length > QUALITY_LISTED ? `; and ${fs.length - QUALITY_LISTED} more` : "");
+}
+// A module not measured holds the row, and what the measured code already shows is listed beside it, with the row's note.
+function moduleGapCell(gap, note, blocking, noted) {
+  const parts = [gap, note || "",
+    blocking.length ? `${blocking.length} finding(s) in the code measured so far: ${listQualityFindings(blocking)}` : "",
+    noted.length ? `${noted.length} noted, not blocking: ${listQualityFindings(noted)}` : ""];
+  return ["⚠ verify", parts.filter(Boolean).join("; "), "unverified"];
+}
+export function resolveQualityVk(vk, ctx) {
+  if (ctx.entryAbsent) return ["☐ confirm on-stand", `no \`--built.pages["${esc(ctx.pageKey)}"]\` entry — the page's code is checked once the page is read`, "skip"];
+  if (ctx.page === false) return ["☐ confirm on-stand", "the page is reported as NOT BUILT, so there is no code to check", "skip"];
+  const run = runQualityOf(ctx.root, vk.thresholds, vk.constantsGuids, vk.externalModules, vk.runKey, vk.createdModules);
+  const page = run.get(ctx.pageKey);
+  const rec = qualityRecord(run, ctx.pageKey, vk.rule);
+  if (!rec) return ["☐ confirm on-stand", "the bundle carries no `handlers` / `validators` / `converters` — pass get-page's `bundle.json` whole to auto-check the page's code", "skip"];
+  if (rec.notChecked.includes(vk.rule)) {
+    return ["☐ confirm on-stand", "the page has handlers but its bundle carries no `deps` or no schema name, so its own module could not be checked — pass get-page's `bundle.json` and `meta.json` whole", "skip"];
+  }
+  if (rec.unreadable.length) return ["⚠ verify", `${rec.unreadable.map((s) => (s.startsWith("module ") ? s : "the bundle's `" + s + "`")).join(", ")} could not be parsed, so the code was not checked`, "unverified"];
+  const found = rec.findings.filter((f) => f.rule === vk.rule
+    && (vk.rule !== QUALITY_RULES.handlerWithoutNext || (f.request || null) === (vk.request || null)));
+  const blocking = found.filter((f) => !f.advisory);
+  const noted = found.filter((f) => f.advisory);
+  const note = vk.note ? vk.note + " " : "";
+  const gap = MODULE_QUALITY_RULES.has(vk.rule) || MODULE_BODY_RULES.includes(vk.rule) ? moduleGapText(page) : null;
+  if (gap) return moduleGapCell(gap, vk.note, blocking, noted);
+  const listed = listQualityFindings;
+  if (blocking.length) {
+    return ["⚠ verify", `${blocking.length} finding(s): ${listed(blocking)} — fix the code, or record a decision (\`--decide D<N>\`) that accepts it${blocking.some((f) => f.limit != null) ? ", or raise the limit in `manifest.qualityThresholds`" : ""}`, "unverified"];
+  }
+  if (vk.manualCheck && noted.length) return manualCheckCell(vk.manualCheck, noted);
+  if (noted.length) return ["ℹ noted", `${note}${noted.length} noted, not blocking: ${listed(noted)}`, "skip"];
+  if (note) return ["ℹ noted", note.trim(), "skip"];
+  return ["✅ Done", "none on the built page", "ok"];
+}
+// A rule whose findings are right as built but need a look by hand at some later point (`manualCheck` on its row rule):
+// the row lists them and joins the manual checks, never blocking.
+function manualCheckCell(check, found) {
+  return [`☐ confirm ${check.when}`, `${found.length} ${check.what}: ${listQualityFindings(found)} — ${check.action}`, "skip"];
+}
+// The list page's checked module rows: only the constants modules its own record ids map to (the section's define()
+// list is the list analyzer's, carried by the section's member worklist).
+function listModuleRows(result, opts) {
+  const required = requiredModulesOf(result.pageRecordIds?.list, opts.projectConventions);
+  return moduleDepRows(null, opts.projectConventions, required).filter((r) => r.vk);
+}
+// The namespace row of one page. Absent when the run recorded no conventions (the plan is gated on them anyway).
+function conventionRows(opts) {
+  const c = opts.projectConventions;
+  if (!c) return [];
+  const prefixes = prefixesOf(c);
+  const shown = [...new Set(Object.values(prefixes))].map((p) => `\`${esc(p)}.\``).join(" / ");
+  return [{ deliverableId: "conventions:namespace", label: `Custom requests, validators and converters use the project namespace ${shown}`,
+    vk: { type: "namespace", prefixes } }];
+}
+// A custom name outside the confirmed namespace is the BUILDER's to fix (rename it) or the user's to accept (a
+// decision closes the row through the task folder), never a pass.
+export function resolveNamespaceVk(vk, ctx) {
+  if (ctx.entryAbsent) return absentEntry(ctx, "the page's custom names");
+  if (ctx.page === false) return ["❌ MISSING", "the page is reported as NOT BUILT, so its names cannot be checked", "missing"];
+  if (!ctx.customNames) return ["☐ confirm on-stand", "the bundle carries no `handlers` / `validators` / `converters` — pass get-page's `bundle.json` whole to auto-check the namespace", "skip"];
+  const foreign = foreignNames(ctx.customNames, vk.prefixes || {});
+  const named = foreign.map((f) => f.kind + " `" + esc(f.name) + "`").join(", ");
+  if (foreign.length) return ["⚠ verify", `outside the project namespace: ${named} — rename it, or record a decision (\`--decide D<N>\`) that accepts it`, "unverified"];
+  const total = NAME_KINDS.reduce((n, k) => n + ctx.customNames[k].size, 0);
+  return ["✅ Done", `${total} request/validator/converter name(s) on the built page, none outside the project namespace`, "ok"];
+}
+// A declared project module the Classic page used: the built page imports it, or a decision says why it does not.
+export function resolveModuleDepVk(vk, ctx) {
+  if (ctx.entryAbsent) return absentEntry(ctx, `the import of \`${esc(vk.module)}\``);
+  if (ctx.page === false) return ["❌ MISSING", "the page is reported as NOT BUILT, so it imports nothing", "missing"];
+  if (!ctx.deps) return ["☐ confirm on-stand", "the bundle carries no `deps` — pass get-page's `bundle.json` whole to auto-check the page's SCHEMA_DEPS", "skip"];
+  if (ctx.deps.includes(vk.module)) return ["✅ Done", `\`${esc(vk.module)}\` is in the built page's SCHEMA_DEPS`, "ok"];
+  return ["⚠ verify", `\`${esc(vk.module)}\` is not in the built page's SCHEMA_DEPS (${ctx.deps.length ? ctx.deps.map(esc).join(", ") : "none"}) — import it where the page uses its values, or record a decision (\`--decide D<N>\`) why this page does not need it`, "unverified"];
+}
 // S3776 — the dispatch is a table, not a ladder of ifs: a category set → its resolver, then the four single-type
 // resolvers by name. Same order and behaviour, one lookup each. (The sets are disjoint, so order among them is moot.)
 const VK_CATEGORY = [[VK_STRUCTURAL, resolveStructuralVk], [VK_COUNT, resolveCountVk], [VK_COMPONENT, resolveComponentVk],
   [VK_RULE, resolveRuleVk], [VK_DASHBOARDS, resolveDashboardsVk], [VK_ONSTAND, resolveOnstandVk],
-  [VK_PLACEMENT, resolvePlacementVk], [VK_ENTITY, resolveEntityVk], [VK_CHILDPAGE, resolveChildPageVk], [VK_EVIDENCE, resolveEvidenceVk]];
-const VK_BY_TYPE = new Map([["handler", resolveHandlerVk], ["vmattr", resolveVmAttrVk], ["layout", resolveLayoutVk], ["cardnative", resolveCardNativeVk],
-  ["relatedpage", resolveRelatedPageVk]]);
+  [VK_PLACEMENT, resolvePlacementVk], [VK_ENTITY, resolveEntityVk], [VK_PROCESS_PARAMS, resolveProcessParametersVk], [VK_CHILDPAGE, resolveChildPageVk], [VK_EVIDENCE, resolveEvidenceVk]];
+const VK_BY_TYPE = new Map([["detailfilter", (vk, ctx) => resolveQuickFilterVk(vk, ctx, "detail")], ["readonly", resolveReadonlyVk], ["rowtoolbar", resolveRowToolbarVk], ["rowlinks", resolveRowLinksVk], ["listsort", resolveListSortVk],
+  ["handler", resolveHandlerVk], ["pagecode", resolvePageCodeVk], ["vmattr", resolveVmAttrVk], ["layout", resolveLayoutVk], ["cardnative", resolveCardNativeVk],
+  ["relatedpage", resolveRelatedPageVk], ["namespace", resolveNamespaceVk], ["moduledep", resolveModuleDepVk], ["quality", resolveQualityVk], ["servercode", resolveServerCodeVk],
+  ["unrouted", resolveUnroutedVk], ["premise", resolvePremiseVk], ["adjustment", resolveAdjustmentVk],
+  ...[...PROCESS_VK_RESOLVERS, ...LAUNCHED_VK_RESOLVERS].map(([t, fn]) => [t, (vk, ctx) => fn(vk, ctx, { absentEntry, esc })])]);
 export function resolveVk(vk, ctx) {
   if (!vk) return ["☐ confirm on-stand", "not derivable from get-page — confirm (render / on-stand query)", "skip"];
-  if (VK_LIST.has(vk.type)) return vk.type === "listcolumns" ? resolveListColumnsVk(vk, ctx) : resolveListFilterVk(vk, ctx);
+  if (VK_LIST.has(vk.type)) return vk.type === "listcolumns" ? resolveListColumnsVk(vk, ctx) : resolveQuickFilterVk(vk, ctx, "list");
   for (const [set, fn] of VK_CATEGORY) if (set.has(vk.type)) return fn(vk, ctx);
   const direct = VK_BY_TYPE.get(vk.type);
   return direct ? direct(vk, ctx) : unknownVk();
@@ -4756,6 +6654,18 @@ function opRequest(o) { return firstString(o.request, o.clicked?.request, o.valu
 // component keeps `columns` (grid data a name/type walk goes past) and the `items` BINDING (a string like `"$Items"`,
 // never the children array); a FIELD keeps `bound` (the column identity the fields row reads). Extracted so
 // walkViewConfig stays under Sonar's cognitive-complexity ceiling.
+// A grid's row settings: a declared `rowToolbarItems` and the requests its items send, the row toolbar switched off,
+// the primary-column links switched off, and rows edited in place with or without their own Save panel.
+function gridRowSettings(props) {
+  const items = Array.isArray(props.rowToolbarItems) ? props.rowToolbarItems : null;
+  const f = props.features || {};
+  return { ...(items ? { rowToolbar: true, rowToolbarRequests: items.map((i) => i?.clicked?.request).filter(Boolean) } : {}),
+    ...(f.rows?.toolbar === false ? { rowToolbarOff: true } : {}), ...(f.cells?.disableLinks === true ? { linksDisabled: true } : {}),
+    ...gridEditing(f.editable) };
+}
+// Only an explicit `floatingEditPanel: true` counts as the row Save panel: the default is not stated where the build
+// can read it.
+const gridEditing = (e) => (e?.enable === true ? { editable: true, ...(e.floatingEditPanel === true ? { rowSave: true } : {}) } : {});
 function pushWalkNode(node, out) {
   const cols = columnsOf(node);
   const bound = [node.items, node.values?.items].find((v) => typeof v === "string");
@@ -4763,8 +6673,11 @@ function pushWalkNode(node, out) {
   // `caption` and `clicked.request` identify a menu item whose element name does not spell its action.
   const caption = opCaption(node);
   const request = opRequest(node);
+  // `readonly` (either spelling) and a declared `rowToolbarItems` are what the Detail features rows measure.
+  const props = { ...node.values, ...node };
+  const readonly = props.readonly === true || props.readOnly === true;
   out.push({ name: node.name, type: node.type, ...(cols ? { columns: cols } : {}), ...(bound ? { items: bound } : {}), ...(attr ? { bound: attr } : {}),
-    ...(caption ? { caption } : {}), ...(request ? { request } : {}) });
+    ...(caption ? { caption } : {}), ...(request ? { request } : {}), ...(node.visible === false ? { visible: false } : {}), ...(readonly ? { readonly } : {}), ...gridRowSettings(props) });
 }
 function walkViewConfig(node, out = []) {
   if (Array.isArray(node)) { for (const n of node) { walkViewConfig(n, out); } return out; }
@@ -4942,9 +6855,22 @@ export function verifyCtx(root, pageKey, reconcileMode = null) {
   // too); `vmAttrs` are `bundle.viewModelConfig.attributes` keys. Both OPTIONAL: absent ⇒ that row is not checkable.
   let handlersSrc = null;
   if (entry?.handlers != null) handlersSrc = typeof entry.handlers === "string" ? entry.handlers : JSON.stringify(entry.handlers);
-  const vmAttrs = entry?.viewModelConfig?.attributes && typeof entry.viewModelConfig.attributes === "object" ? new Set(Object.keys(entry.viewModelConfig.attributes)) : null;
+  const vmAttributes = entry?.viewModelConfig?.attributes && typeof entry.viewModelConfig.attributes === "object" ? entry.viewModelConfig.attributes : null;
+  const vmAttrs = vmAttributes ? new Set(Object.keys(vmAttributes)) : null;
+  const aliases = moduleAliases(entry);
   return {
     pageKey, page, root, ops, typeCount, handlersSrc, vmAttrs,
+    // the view-model attributes themselves, for a related list's sort order
+    vmAttributes,
+    // The page's SCHEMA_DEPS and custom names (get-page's `bundle.deps` / `handlers` / `validators` / `converters`),
+    // read for the project-conventions rows; null when the bundle did not carry them.
+    deps: aliases && [...aliases.keys()],
+    // Each `define()` dependency and the local name the page's factory gives it (`bundle.args`); null without deps.
+    aliases,
+    // `--built.modules`: the source of each custom module the pages import, keyed by schema name (get-page of the
+    // module, its `body.js`), comments already blanked. Read only to follow a request a page handler hands to it.
+    modules: moduleSourcesOf(root),
+    customNames: bundleCustomNames(entry, handlersSrc),
     containers: pageContainersOf(page),
     // the frozen reconcile mode (from the task folder, or null). Only `classic-layout` turns on the EXTRA-field
     // check in resolveFieldsByIdentity: a field CONTROL on the built page that is not in the plan is a base field
@@ -4962,10 +6888,22 @@ export function verifyCtx(root, pageKey, reconcileMode = null) {
     parentTpl: entryObject(page)?.parentSchemaName || "",
   };
 }
-function verifyCtxFactory(root, reconcileMode = null) {
+// Built once per payload (every page's ctx shares it): the root-level module sources, comments blanked.
+const MODULE_SOURCES = new WeakMap();
+function moduleSourcesOf(root) {
+  const m = root?.modules;
+  if (!m || typeof m !== "object" || Array.isArray(m)) return new Map();
+  if (!MODULE_SOURCES.has(root)) {
+    MODULE_SOURCES.set(root, new Map(Object.entries(m).filter(([, v]) => typeof v === "string").map(([k, v]) => [k, withoutComments(v)])));
+  }
+  return MODULE_SOURCES.get(root);
+}
+// `createdPackage` is the run's, not a page's: every page and add-on is compared against the package create-app made.
+// `builtGrids` is the run's `Grid for <Detail>: <Grid>` records by page; each page's ctx carries its own.
+function verifyCtxFactory(root, reconcileMode = null, createdPackage = null, builtGrids = null) {
   const cache = new Map();
   return (pageKey) => {
-    if (!cache.has(pageKey)) cache.set(pageKey, verifyCtx(root, pageKey, reconcileMode));
+    if (!cache.has(pageKey)) cache.set(pageKey, { ...verifyCtx(root, pageKey, reconcileMode), createdPackage, builtGrids: builtGrids?.get(pageKey) || null });
     return cache.get(pageKey);
   };
 }
@@ -5017,6 +6955,8 @@ export function planGaps(result) {
   if (result?.listGate?.blocked) g.push(`list gate BLOCKED (${(result.listGate.reasons || []).length} section-evidence gap(s))`);
   if ((result?.statusIssues || []).length) g.push(`deliverableStatus INVALID (${result.statusIssues.map(statusIssueText).join("; ")})`);
   if ((result?.noDeliverableIssues || []).length) g.push(`decisionsWithoutDeliverable INVALID (${result.noDeliverableIssues.map(noDeliverableIssueText).join("; ")})`);
+  if ((result?.provenanceIssues || []).length) g.push(`decisions.md provenance INVALID (${result.provenanceIssues.map(provenanceIssueText).join("; ")})`);
+  g.push(...planQuestionGaps(result));
   return g;
 }
 // One `deliverableStatus` issue: the key, what is wrong, and the ids that correct it.
@@ -5029,10 +6969,11 @@ const noDeliverableIssueText = (x) => `\`${x.key}\` ${x.problem}`;
 // THE VERDICT SPEAKS FOR THE WHOLE RUN, because it is the one sanctioned status line and is read as the answer.
 // A mis-filed record blocks the run without touching a row, so a verdict computed from rows alone would read
 // positive beside the banner that blocks it.
-function verifyVerdict(missing, unverified, orphans = 0) {
+function verifyVerdict(missing, unverified, orphans = 0, unapproved = 0) {
   if (missing > 0) return `⛔ **INCOMPLETE — ${missing} machine-checked deliverable(s) MISSING from YOUR BUILD** (build them / file the evidence, then re-verify)`;
   if (unverified > 0) return `⚠ **${unverified} machine row(s) not confirmed** — resolve before calling it done`;
   if (orphans > 0) return `⛔ **EVIDENCE MIS-FILED — ${orphans} record(s) filed under id(s) this run does not publish** (re-file them under the id each row names, or drop a key the plan no longer has)`;
+  if (unapproved > 0) return `⛔ **${unapproved} entity rule(s) on the object that the plan does not list and no decision approves** (ask the user, or remove the rule)`;
   return `✅ **All machine-checkable deliverables present on the built page** (still confirm the ☐ agent rows)`;
 }
 // The PLAN-gap banner (D12), stated separately from the build verdict so the two are never read as one condition.
@@ -5051,7 +6992,7 @@ function resolveRowKinds(r, ctxFor, key) {
 }
 // The built page's strings as `{ key: { culture: text } }`: get-page's `resources.strings`, and a flat
 // `{ key: text }` read as en-US. Null when the payload carries no `resources`.
-function builtStringsOf(page) {
+export function builtStringsOf(page) {
   const res = entryObject(page)?.resources;
   if (!res || typeof res !== "object") return null;
   const out = {};
@@ -5063,20 +7004,35 @@ function builtStringsOf(page) {
   }
   return out;
 }
-// A row's Classic texts against the built page, culture by culture. A key the built page does not carry is absent
-// in every culture; a payload with no `resources` is `unread`.
-function textMismatches(texts, ctx) {
+// THE KEY THE PAGE BUILT THE CAPTION UNDER. The plan names a resource key derived from the Classic one, but the page
+// may keep the text under the key its element is built with (`<Element>ExpansionPanel_title` for a related list's
+// `<Detail>_Caption`). One built key stands in for one plan key, and only when it carries the plan's text in EVERY
+// culture the plan lists: a key the plan expects for another text, a key already standing in for another caption,
+// and a key matching in some cultures only are other strings that happen to share words, not this caption.
+function substituteKey(built, t, taken) {
+  const cultures = Object.entries(t.cultures || {});
+  if (!cultures.length) return null;
+  return Object.keys(built).find((k) => !taken.has(k)
+    && cultures.every(([culture, want]) => built[k]?.[culture] === want)) || null;
+}
+// A row's Classic texts against the built page, culture by culture. A key the built page does not carry is matched
+// through `substituteKey`, and absent in every culture when no key stands in for it; a payload with no `resources`
+// is `unread`. A key the page does carry is compared by text: the same key with other words is a changed caption.
+export function textMismatches(texts, ctx) {
   const built = builtStringsOf(ctx.page);
-  const differ = [], absent = [];
-  if (!built) return { differ, absent, unread: true };
+  const differ = [], absent = [], substituted = [];
+  if (!built) return { differ, absent, substituted, unread: true };
+  const taken = new Set((texts || []).map((t) => t.key));
   for (const t of texts || []) {
-    const got = built[t.key] || {};
+    const own = built[t.key];
+    const sub = own ? null : substituteKey(built, t, taken);
+    if (sub) { taken.add(sub); substituted.push(`\`${t.key}\` as \`${sub}\``); continue; }
     for (const [culture, want] of Object.entries(t.cultures || {})) {
-      if (typeof got[culture] !== "string") absent.push(`\`${t.key}\` ${culture}`);
-      else if (got[culture] !== want) differ.push(`\`${t.key}\` ${culture} "${got[culture]}" ≠ Classic "${want}"`);
+      if (typeof own?.[culture] !== "string") absent.push(`\`${t.key}\` ${culture}`);
+      else if (own[culture] !== want) differ.push(`\`${t.key}\` ${culture} "${own[culture]}" ≠ Classic "${want}"`);
     }
   }
-  return { differ, absent };
+  return { differ, absent, substituted };
 }
 // A text that differs from Classic in any culture fails the row; a Classic culture the built page does not carry
 // leaves a passing row unverified, and so does a built page read without its strings. Rows already MISSING or not
@@ -5084,15 +7040,23 @@ function textMismatches(texts, ctx) {
 function withTextCheck(verdict, vk, ctx) {
   const [, ev, outcome] = verdict;
   if (!vk?.texts?.length || (outcome !== "ok" && outcome !== "unverified")) return verdict;
-  const { differ, absent, unread } = textMismatches(vk.texts, ctx);
+  const { differ, absent, substituted, unread } = textMismatches(vk.texts, ctx);
   if (unread && outcome === "ok") return ["⚠ verify", `${ev}; built page carries no \`resources\` to compare ${vk.texts.length} Classic text(s) against`, "unverified", ...verdict.slice(3)];
   if (differ.length) return ["❌ MISSING", `${ev}; built text differs from Classic: ${differ.join("; ")}`, "missing", ...verdict.slice(3)];
   if (absent.length && outcome === "ok") return ["⚠ verify", `${ev}; built page has no text in ${absent.join(", ")}`, "unverified", ...verdict.slice(3)];
+  if (substituted.length) return [verdict[0], `${ev}; caption text kept under the page's own key: ${substituted.join(", ")}`, ...verdict.slice(2)];
   return verdict;
 }
-function rowKindOf(r, outcome) {
+// The row types that lint the run's code: a finding that does not block is a note, not a check to make by hand.
+const CODE_LINT_TYPES = new Set(["quality", "servercode"]);
+function rowKindOf(r, outcome, mark) {
   if (r.na) return "na";
   if (r.info) return "info";
+  // A Code quality row that does not block is a note about the page's code, never a plan item to confirm by hand —
+  // except a rule with a manual check whose findings it lists (`manualCheckCell`).
+  if (outcome === "skip" && CODE_LINT_TYPES.has(r.vk?.type)) {
+    return r.vk.manualCheck && mark === `☐ confirm ${r.vk.manualCheck.when}` ? "confirm" : "info";
+  }
   if (outcome === "skip") return "confirm";
   return r.vk ? "machine" : "confirm";
 }
@@ -5101,13 +7065,16 @@ const verifyRowOwner = (o) => (o === "verifier" ? "verifier" : "builder");
 // double loop stays under Sonar's cognitive-complexity ceiling.
 function buildVerifyRow(r, g, ctxFor, tally, rowNo) {
   const key = r.pageKey || g.pageKey || "main";
-  const [mark, ev, outcome, owner] = resolveRowKinds(r, ctxFor, key);
-  const idPart = r.id ? { id: r.id } : {};
+  const [mark, ev, outcome, owner, reason] = resolveRowKinds(r, ctxFor, key);
+  // A filed record still waiting for its verdict names that record, so its repair goes to a judge by id.
+  const idPart = { ...(r.id ? { id: r.id } : {}), ...(reason?.unjudged ? { unjudgedRecord: reason.unjudged } : {}) };
   // The open-row record carries the SAME cells the reader sees, plus the row number and the evidence id — so a
   // caller repairing from the JSON and a human reading the table look at one text, not a paraphrase.
   tally.add(key, outcome, { n: rowNo, deliverable: r.label, status: mark, evidence: ev, outcome, owner: verifyRowOwner(owner), ...idPart }, owner);
   const row = { n: rowNo, pageKey: key, group: g.title, deliverable: r.label, status: mark, evidence: ev, outcome,
-    kind: rowKindOf(r, outcome), vkType: r.vk?.type || null, owner: verifyRowOwner(owner), ...idPart };
+    kind: rowKindOf(r, outcome, mark), vkType: r.vk?.type || null, owner: verifyRowOwner(owner), ...idPart,
+    // An evidence row still waiting for its record or its verdict, as opposed to one whose record or verdict is wrong.
+    ...(reason?.awaiting ? { awaiting: true } : {}) };
   return { row, tableLine: `| ${rowNo} | ${r.label} | ${mark} | ${esc(ev)} |` };
 }
 // AC 12: the LIST of rows to verify comes from the TASK REGISTRY, not the plan walk. The check
@@ -5160,15 +7127,126 @@ function withPagePeers(r, peers) {
   if (r.vk.type === "fields") return { ...r, vk: { ...r.vk, peers: p.fields } };
   return r.vk.type === "details" ? { ...r, vk: { ...r.vk, n: p.lists } } : r;
 }
+// The build agent's `Ported as (row N): <symbol>` record reaches a handler row's `vk`, keyed like `decidedKeys`
+// (`verifyRowKey`), so the resolver checks the named symbol against the built page.
+function withPortedAs(r, page, portedAs) {
+  const syms = r.vk?.type === "handler" ? portedAs?.get(verifyRowKey(page, r.label)) : null;
+  return syms?.length ? { ...r, vk: { ...r.vk, portedAs: syms } } : r;
+}
+// DECISION PREMISES (see `premisesOf`). Each question that told the user a fact about the Classic page is held to a
+// judge's ruling on that fact, read against the Classic source the entry cites. The rows are the run's, not a page's:
+// no build task owns them, so they are checked here and never cut into the task folder.
+function premiseGroups(result, opts) {
+  if (opts.scopePageKey) return [];
+  const rows = (result.premises || []).map((p) => ({ deliverableId: premiseId(p.id),
+    label: `Decision \`${esc(p.id)}\` — the question stated a Classic fact: “${esc(p.asked)}”. Classic source: ${p.source ? esc(p.source) : "none cited"}`,
+    vk: { type: "premise", id: premiseId(p.id), decision: p.id, source: p.source, supersededBy: p.supersededBy } }));
+  return rows.length ? [pageGroup("main", "Decision premises", rows, opts)] : [];
+}
+// A premise closes only on a judge's ruling that the Classic source bears the statement out. A false premise is a
+// MISSING row: the answer rests on a fact that does not hold, so the question is asked again with the fact corrected.
+// That re-ask (`Re-asks: D<N>` on the user's new answer) SUPERSEDES the original premise, whatever its ruling: the
+// decision now rests on the new question, whose corrected statement is its own premise row for the judge.
+function resolvePremiseVk(vk, ctx) {
+  if (vk.supersededBy) {
+    return ["✅ Superseded", `\`${esc(vk.decision)}\` was asked again with the Classic fact corrected in \`${esc(vk.supersededBy)}\` (\`Re-asks: ${esc(vk.decision)}\`) — the corrected statement is checked as \`${esc(premiseId(vk.supersededBy))}\``, "ok"];
+  }
+  if (!vk.source) return ["❌ MISSING", `\`${esc(vk.decision)}\` states a Classic fact but cites no \`Classic source:\` — add the Classic read it comes from`, "missing"];
+  const verdict = ctx.root?.judge?.[vk.id];
+  const why = verdict?.why ? ` — ${esc(String(verdict.why))}` : "";
+  if (verdict?.convincing === true) return ["✅ Done", `the judge checked the statement against ${esc(vk.source)} and found it true${why}`, "ok"];
+  if (verdict?.convincing === false) {
+    return ["❌ MISSING", `the judge found the statement FALSE against ${esc(vk.source)}${why} — ask \`${esc(vk.decision)}\` again with the Classic fact corrected, and record the new answer with \`Re-asks: ${esc(vk.decision)}\``, "missing"];
+  }
+  return ["⚠ verify", `no judge ruling under \`${esc(vk.id)}\` — a judge reads ${esc(vk.source)} and rules whether the statement holds`, "unverified", "verifier"];
+}
+// PLAN ADJUSTMENTS. Each item of the plan's `Adjustments` list is a deliverable the generated tables do not carry,
+// so `--verify --tasks` checks it like any other plan item: an `A<N> — …` bullet is `A<N>`, a numbered `N. **Title**`
+// item is `Adjustment N`. The page cannot show an adjustment's text, so the row closes on the build agent's record,
+// `Adjustment (A11): built — …`. Recorded not built, it reads ❌ MISSING. With no record it reads ❌ MISSING too when the
+// run's task files ask every build agent for the record (`opts.adjustmentRecordsAsked`), and ⚠ verify in a run whose
+// task files do not, since there a builder that wrote no record cannot be told from one that skipped the item.
+// The id part of an item, then the text after its separator (`—`, `–`, `:`, `-`), read in two linear steps.
+const ADJUSTMENT_BULLET_ID = /^[-*][ \t]+\**(A\d+)\**/;
+const ADJUSTMENT_SEPARATOR = /^[\s—–:-]+/;
+const ADJUSTMENT_NUMBERED = /^(\d+)\.[ \t]+\*\*([^*\n]+)\*\*(.*)$/;
+function adjustmentItem(line) {
+  const bullet = ADJUSTMENT_BULLET_ID.exec(line);
+  if (bullet) {
+    const rest = line.slice(bullet[0].length);
+    const sep = ADJUSTMENT_SEPARATOR.exec(rest);
+    const text = sep ? rest.slice(sep[0].length).trim() : "";
+    return text ? { id: bullet[1], text } : null;
+  }
+  const numbered = ADJUSTMENT_NUMBERED.exec(line);
+  return numbered ? { id: "Adjustment " + numbered[1], text: (numbered[2] + numbered[3]).trim() } : null;
+}
+export function planAdjustments(planText) {
+  return adjustmentsSection(planText || "").split(/\r?\n/).map((line) => adjustmentItem(line.trim())).filter(Boolean);
+}
+const briefText = (s, n = 140) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
+function adjustmentGroups(opts) {
+  if (opts.scopePageKey || !opts.adjustments?.length) return [];
+  const rows = opts.adjustments.map((a) => ({ deliverableId: `adjustment:${a.id}`,
+    label: `Plan adjustment \`${esc(a.id)}\` — ${esc(briefText(a.text))}`,
+    vk: { type: "adjustment", id: a.id, record: opts.adjustmentRecords?.get(a.id) || null, asked: opts.adjustmentRecordsAsked === true } }));
+  return [pageGroup("main", "Plan adjustments", rows, opts)];
+}
+// `wont-do` and `postponed` hold only with the decision that settled them; `not-applicable` only with its reason.
+const DECISION_CITED = /\bD\d+\b/;
+function resolveAdjustmentVk(vk) {
+  const rec = vk.record;
+  const id = `\`${esc(vk.id)}\``;
+  if (!rec) return unrecordedAdjustment(vk, id);
+  const where = esc(rec.file || "a task");
+  const why = esc(rec.text || "");
+  const tail = why ? ": " + why : "";
+  if (rec.outcome === "built") return ["✅ Done", `recorded built on ${where}${tail}`, "ok"];
+  if (rec.outcome === "not-applicable" && why) return [`N/A — ${why}`, `recorded not applicable on ${where}`, "skip"];
+  if ((rec.outcome === "wont-do" || rec.outcome === "postponed") && DECISION_CITED.test(rec.text || "")) {
+    return [`${rec.outcome} — ${why}`, `settled by the decision cited on ${where}`, "skip"];
+  }
+  return ["❌ MISSING", `${id} ${adjustmentShortfall(rec.outcome)} on ${where}${tail}`, "missing"];
+}
+// The record line for an adjustment, in the id form the record parser reads: `A11`, or `3` for `Adjustment 3`.
+const adjustmentRecordId = (id) => String(id).replace(/^Adjustment\s+/, "");
+function unrecordedAdjustment(vk, id) {
+  const line = `\`Adjustment (${esc(adjustmentRecordId(vk.id))}): built — <where>\``;
+  if (vk.asked) return ["❌ MISSING", `no build task recorded ${id}, though every task of this run asks for the record — build it and write ${line}, or record why it is not built`, "missing"];
+  return ["⚠ verify", `no build task recorded ${id}, and this run's task files predate the adjustment record — the task that built it writes ${line}, or records why it is not built`, "unverified"];
+}
+// Why a recorded adjustment does not close: recorded not built, or settled without the reason / decision it needs.
+function adjustmentShortfall(outcome) {
+  if (outcome === "not-built") return "recorded NOT BUILT";
+  const needs = outcome === "not-applicable" ? "reason" : "decision cited";
+  return "recorded `" + esc(outcome) + "` with no " + needs;
+}
+// Rows of the run rather than of a page: a premise closes only on the judge's ruling and an adjustment only on the
+// build agent's record, so neither is closed by a task decision or handed to a page's repair round.
+const RUN_ROW_TYPES = new Set(["premise", "adjustment"]);
+const isRunRow = (r) => RUN_ROW_TYPES.has(r.vk?.type);
+const isPremiseRow = (r) => r.vk?.type === "premise";
+// The record id a row publishes — an evidence row's or a premise's — or null.
+const publishedRecordId = (r) => ((r.vk?.type === "evidence" || isPremiseRow(r)) && r.vk.id) || null;
+// A task's recorded decision closes plan rows; a run row does not.
+const tallyOf = (r, planTally, runTally) => (isRunRow(r) ? runTally : planTally);
+const closedByTaskDecision = (r, page, decidedKeys) => !isRunRow(r) && !!decidedKeys?.has(verifyRowKey(page, r.label));
 export function renderVerify(result, opts = {}, built = {}, decidedKeys = null) {
   const root = entryObject(built) || {};
-  const ctxFor = verifyCtxFactory(root, opts.reconcileMode || null);
+  const ctxFor = verifyCtxFactory(root, opts.reconcileMode || null, opts.createdPackage || null, opts.builtGrids || null);
   const tally = verifyTally();
   // `opts.scopePageKey` narrows the table AND the verdict to ONE page — the in-context single-unit gate's view
   // of the run, the same scoping `renderChecklist` already applies. The UNSCOPED sweep is the post-hoc gate and is
   // the same row set the full table renders, so the two never disagree about a page; scoping only drops OTHER pages'
   // rows, leaving the kept page's rows (and thus its tally) identical.
-  const groups = opts.scopePageKey ? scopeGroups(checklistGroups(result, opts), opts.scopePageKey) : checklistGroups(result, opts);
+  const allPlanGroups = checklistGroups(result, opts);
+  const planGroups = opts.scopePageKey ? scopeGroups(allPlanGroups, opts.scopePageKey) : allPlanGroups;
+  // The premise rows are the run's, not a page's: only the unscoped sweep carries them, and they count toward its
+  // verdict through a tally of their own — never a page's open rows, which become a builder's repair round, while a
+  // false premise is answered by asking the person again.
+  const premiseTally = verifyTally();
+  const premises = premiseGroups(result, opts);
+  const groups = [...planGroups, ...codeQualityGroups(planGroups, opts, root), ...serverCodeGroups(allPlanGroups, opts, opts.scopePageKey), ...premises, ...adjustmentGroups(opts)];
   const L = []; let n = 0;
   // EVERY row, not only the open ones: the final report the orchestrated run closes on needs the
   // ☐ confirm-on-stand rows (they are the manual follow-up list) and the ✅ count (what was confirmed), which the
@@ -5178,26 +7256,34 @@ export function renderVerify(result, opts = {}, built = {}, decidedKeys = null) 
   // the report's Carry-over section (postponed) or as decided boundaries (wont-do / not-applicable) —
   // nothing is dropped in silence; the LIST just changes source.
   const decided = [];
+  const objectWide = [];
+  const plannedRules = new Map();
   const derivedEvidenceIds = new Set();
   const peers = pageItemPeers(groups, decidedKeys);
+  // One plan row: decided rows are set aside, every other row is resolved into the table and the collections.
+  const verifyOne = (g, r0) => {
+    // The row's OWN page (a whole-run task's rows carry it), else the group's page — same rule
+    // `buildVerifyRow` applies inside.
+    const rowPage = r0.pageKey || g.pageKey || "main";
+    const r = withPortedAs(withPagePeers(r0, peers), rowPage, opts.portedAs);
+    // Registered whether or not the row is decided below: a decided row is still a PLAN row, so its
+    // evidence id is one the run publishes, and an evidence record under it is not an orphan.
+    const evidenceId = publishedRecordId(r);
+    if (evidenceId) derivedEvidenceIds.add(evidenceId);
+    if (closedByTaskDecision(r, rowPage, decidedKeys)) {
+      decided.push({ n: ++n, pageKey: rowPage, group: g.title, deliverable: r.label });
+      return;
+    }
+    const { row, tableLine } = buildVerifyRow(r, g, ctxFor, tallyOf(r, tally, premiseTally), ++n);
+    rows.push(row);
+    L.push(tableLine);
+    const ow = objectWideEntry(r, row);
+    if (ow) objectWide.push(ow);
+    addPlannedEntityRules(plannedRules, r, rowPage);
+  };
   for (const g of groups) {
     L.push("", `**${g.title}**`, "", "| # | Deliverable | Status | Evidence (built page) |", "| --- | --- | --- | --- |");
-    for (const r0 of g.rows) {
-      const r = withPagePeers(r0, peers);
-      // Registered whether or not the row is decided below: a decided row is still a PLAN row, so its
-      // evidence id is one the run publishes, and an evidence record under it is not an orphan.
-      if (r.vk?.type === "evidence" && r.vk.id) derivedEvidenceIds.add(r.vk.id);
-      // The row's OWN page (a whole-run task's rows carry it), else the group's page — same rule
-      // `buildVerifyRow` applies inside.
-      const rowPage = r.pageKey || g.pageKey || "main";
-      if (decidedKeys?.has(verifyRowKey(rowPage, r.label))) {
-        decided.push({ n: ++n, pageKey: rowPage, group: g.title, deliverable: r.label });
-        continue;
-      }
-      const { row, tableLine } = buildVerifyRow(r, g, ctxFor, tally, ++n);
-      rows.push(row);
-      L.push(tableLine);
-    }
+    for (const r0 of g.rows) verifyOne(g, r0);
   }
   // A RECORD FILED WHERE THE ENGINE NEVER LOOKS IS NOT A RECORD. The ids are engine-derived and written into the
   // skeletons, so a key matching none of them resolves to nothing and the design pass it records counts for
@@ -5205,8 +7291,13 @@ export function renderVerify(result, opts = {}, built = {}, decidedKeys = null) 
   // keys never entered must not carry them. Only on an UNSCOPED sweep — a scoped view renders one page's rows, so
   // every other page's id would read as an orphan of the scope rather than of the run.
   const orphans = opts.scopePageKey ? [] : orphanEvidenceKeys(root, derivedEvidenceIds);
-  const { missing, unverified, builderOpen, pages } = tally;
-  const verdict = verifyVerdict(missing, unverified, orphans.length);
+  const unplanned = unplannedEntityRules(plannedRules, root, opts.objectWideApprovals);
+  const unapproved = unplanned.filter((u) => !u.approvedBy);
+  const { builderOpen, pages } = tally;
+  const missing = tally.missing + premiseTally.missing;
+  const unverified = tally.unverified + premiseTally.unverified;
+  const verdict = verifyVerdict(missing, unverified, orphans.length, unapproved.length);
+  const unapprovedBanner = unplannedBanner(unapproved);
   const decidedBanner = decided.length
     ? [`> ℹ ${decided.length} plan row(s) closed by a recorded decision are OUT of this table — the task registry`
         + " is the single source of what is owed. See the migration result report's Carry-over"
@@ -5217,7 +7308,9 @@ export function renderVerify(result, opts = {}, built = {}, decidedKeys = null) 
     ...decidedBanner,
     ...planGapBanner(result),
     ...orphanBanner(orphans),
-    ...L, "", `**Verdict:** ${verdict}`, ...planGapBanner(result), ...orphanBanner(orphans)].join("\n");
+    ...unapprovedBanner,
+    ...L, "", `**Verdict:** ${verdict}`, ...planGapBanner(result), ...orphanBanner(orphans), ...unapprovedBanner].join("\n");
   return { markdown: md, missing, unverified, builderOpen,
-    complete: missing === 0 && unverified === 0 && orphans.length === 0, orphans, pages, rows, decided };
+    complete: missing === 0 && unverified === 0 && orphans.length === 0 && unapproved.length === 0, orphans, pages, rows, decided,
+    objectWide: { rows: objectWide, unplanned } };
 }
