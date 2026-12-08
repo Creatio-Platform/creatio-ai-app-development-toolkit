@@ -11,11 +11,12 @@ measurements.
 
 | # | Item | Why |
 |---|---|---|
-| 0.1 | PR #330 (integration branch → `main`) merged, together with #328/#329 and #293 | Every engine file this plan touches (`quality.mjs`, `designspec.mjs`, `migrate.mjs`, `codemap.mjs`, `engine.mjs`) is still moving there. Implementation branches start from `main` after that. |
+| 0.1 | **Satisfied.** PR #330 (integration branch → `main`) merged, together with #328/#329 and #293 | Implementation branches start from `main`; the engine claims in this plan are checked against `main`. |
 | 0.2 | clio ≥ 8.1.0.161 on the developer machine | `validate-page` lints client modules and carries `handler-without-next`, `catch-discards-error`, `rights-read-not-batched`, `designer-readonly-binding` (clio #2012, #2019, #2024). |
 | 0.3 | **clio prerequisite for module writes** (ENG-108458): `update-client-unit-schema` gains an expected-checksum guard and an explicit target (schema UId / package) | At 8.1.0.161 it resolves the top layer by name and has neither a package selector nor a checksum (`ClientUnitSchemaUpdateTool.cs`). Until this ships, the optimizer never writes client modules: module changes stay proposals. Blocks PR-E2. |
 | 0.7 | **clio prerequisite for non-exclusive targets** (ENG-108457): a server-side checksum-conditional page save, and a refusal (not a skip) when the server checksum is blank | At 8.1.0.161 `update-page` compares the checksum and then saves in a separate call, and a blank server checksum turns the check off ("fail open", `PageUpdateOptions.cs`). Until this ships, PR-D writes only to an exclusive test target (4.2). |
 | 0.8 | **clio prerequisite for structural compensation** (ENG-108459): identity- and checksum-guarded schema delete, and a way to remove page resource registrations | `delete-schema` (remote) deletes by name with no identity or checksum precondition (`DeleteSchemaTool.cs`); page resource entries are carried forward by a body-only restore (`ResourceStringHelper.cs`). Until this ships, creating schemas or resources stays proposal-only. Blocks PR-E2. |
+| 0.9 | **clio prerequisite for replacing schemas** (no ticket yet): create a replacing page schema in a package the developer names, guarded by the parent layer's identity and checksum, and read that exact layer back (`get-page` by schema UId / package) | `get-page` cannot read a chosen layer and returns a generated empty body when the resolved package has none (4.2). Until this ships, changes to read-only layers stay proposals. Blocks PR-F. |
 | 0.4 | A Creatio stand with a test app and a designated test record per test page | The apply loop writes pages; it never runs against a shared or customer environment. |
 | 0.5 | Benchmark set agreed (see §8) | Rule tuning and the apply loop need pages with real handler code; OOTB pages mostly have none (97 of 1239 in PackageStore 7.8.0). |
 | 0.6 | Decision on page-local rule ownership (toolkit vs clio `PageBodyAstLinter`) **before** the developer profile is tuned | Tuning a second implementation without parity tests is the drift the reviews warned about. |
@@ -63,8 +64,9 @@ Goal: one lint engine used by the migration skill and, later, the optimizer. ~4�
    (`skills/_shared/page-quality/`) needs the full vendor move (1.7) and proof that `_`-prefixed folders ship at
    runtime. Either way an **installed-artifact check** (install through the release / installer path for Claude,
    Codex, Cursor, Copilot and import from the installed copy) decides; manifest inspection is not enough.
-2. **Dependency/export map.** A script lists, for every shared symbol, its private helpers and module-level state;
-   committed as a table in the design doc. Known items:
+2. **Dependency/export map.** This section is the one place for the map: PR-A's first commit adds a script that
+   lists, for every shared symbol, its private helpers and module-level state, and replaces the list below with the
+   script's table. Known items:
    - `engine.mjs`: `WALK_SKIP_KEYS` (for `pushChildren`), the vendor-integrity state `__vendorCheck` /
      `__acornParse` and its test seam — exactly one parser state, whichever module owns it;
    - `conventions.mjs`: `isStringLiteral`, `IDENT_RE`, `paramName`, `pairSlots`, `depSlots`, `isFunctionNode`,
@@ -73,7 +75,12 @@ Goal: one lint engine used by the migration skill and, later, the optimizer. ~4�
      `factoryAssignments`, `memberChain`, `walkValue`, `childEntries`, `readModule`, `moduleIssue`;
    - `designspec.mjs` (advisory reachability): `calledMembers`, `closingParen`, the string/comment scanners, the
      regex constants (`NOT_IN_WORD`, `IDENT`, `PLATFORM_REQUEST_PREFIX`), `esc`;
-   - `nearcopy.mjs` imports `./engine.mjs`, so it moves only together with the AST slice.
+   - `nearcopy.mjs` imports `./engine.mjs`, so it moves only together with the AST slice;
+   - `runtime-rules.mjs` (imported by `quality.mjs`, shared with it): imports `./engine.mjs` (`parseDefineModule`,
+     `isFunction`, `lineOf`, `walkAstBounded`, `staticPropKey`), `./conventions.mjs` (`memberKey`) and `node:fs`,
+     `node:path`, `node:url`; reads `registry/platform-surface.json` relative to its own path, so that file ships
+     next to it in either location;
+   - `memberKey` (`conventions.mjs`, a pure AST helper) is shared: it moves to `bundle.mjs` with the bundle readers.
 3. **Consumer harness.** PR-A has no optimizer yet, so it adds a small consumer harness under
    `engine-tests/page-quality/` that imports every shared symbol through the path the optimizer will use; the
    import-smoke test runs it next to the migration entry points.
@@ -83,13 +90,13 @@ Goal: one lint engine used by the migration skill and, later, the optimizer. ~4�
 | Step | Work | Files |
 |---|---|---|
 | 1.1 | AST slice of `engine.mjs` → `ast.mjs`: `getAcornParse` + vendor gate state, `findDefineCall`, `findFactoryReturn`, `parseDefineModule`, `parseJsExpression`, `stringSlots`, `walkAstBounded` (+ `MAX_WALK_NODES`, `MAX_WALK_DEPTH`), `WALK_SKIP_KEYS`, `pushChildren`, `childNodesOf`, `staticPropKey`, `isFnNode`, `isFunction`, `lineOf`, `endLineOf`. `engine.mjs` re-exports them. **Even under B** the mapper golden that inspects `engine.mjs` for the gated parser load (`run-mapper.mjs`, the gated-load assertions) is retargeted to `ast.mjs`. | `engine.mjs`, `ast.mjs`, `run-mapper.mjs` |
-| 1.2 | `nearcopy.mjs` re-pointed to `ast.mjs`. | `nearcopy.mjs` |
-| 1.3 | `conventions.mjs` split: pure bundle readers (`GUID_RE`, `NAME_KINDS`, `DEFAULT_REQUEST_PREFIX`, `MODULE_SCHEMA_NAME`, `normalizePrefix`, `prefixesOf`, `bundleDeps`, `bundleArgs`, `moduleAliases`, `moduleShape`, `handlerEntriesByRequest`, `bundleCustomNames`, `foreignNames`, GUID index over a plain `Map`) with their private helpers → `bundle.mjs`; manifest-bound functions stay; `conventions.mjs` re-exports the moved names for its importers (`mapper.mjs`, `assemble.mjs`, `designspec.mjs`, `tasks.mjs`, `migrate.mjs`, `codemap.mjs`, `quality.mjs`). | `conventions.mjs`, `bundle.mjs` |
+| 1.2 | `nearcopy.mjs` and `runtime-rules.mjs` re-pointed to `ast.mjs`; `runtime-rules.mjs` takes `memberKey` from `bundle.mjs` (1.3) and keeps `registry/platform-surface.json` beside it. | `nearcopy.mjs`, `runtime-rules.mjs`, `registry/platform-surface.json` |
+| 1.3 | `conventions.mjs` split: pure bundle readers (`GUID_RE`, `NAME_KINDS`, `DEFAULT_REQUEST_PREFIX`, `MODULE_SCHEMA_NAME`, `normalizePrefix`, `prefixesOf`, `bundleDeps`, `bundleArgs`, `moduleAliases`, `moduleShape`, `handlerEntriesByRequest`, `bundleCustomNames`, `foreignNames`, `memberKey`, GUID index over a plain `Map`) with their private helpers → `bundle.mjs`; manifest-bound functions stay; `conventions.mjs` re-exports the moved names for its importers (`mapper.mjs`, `assemble.mjs`, `designspec.mjs`, `tasks.mjs`, `migrate.mjs`, `codemap.mjs`, `quality.mjs`, `runtime-rules.mjs`). | `conventions.mjs`, `bundle.mjs` |
 | 1.4 | `quality.mjs` keeps its positional API: `lintPageQuality(entry, thresholds, constantsGuids, { listPage, planCodes })` — `planCodes` joins the **existing** fourth options bag; `lintModuleQuality(name, src, thresholds, constantsGuids, { planCodes })` and `lintRunQuality(pages, thresholds, constantsGuids, modules, external, wholeRun, created, { planCodes })` take a trailing options bag, wired through both run-lint paths (the module-lint loop and the per-page loop). Default `planCodes: true` keeps migration output. Migration decisions stay in verify (`designspec.mjs` `codeQualityRows` / `resolveQualityVk`). A `lintPage(entry, options)` adapter also accepts **config-only** entries (today `lintPageQuality` returns `null` when no code section is present). | `quality.mjs` |
 | 1.5 | `codemap.mjs` is **not shared**: the optimizer needs `quality.mjs`, `nearcopy.mjs`, the AST slice and the bundle readers, not the migration's `Page code` row. Sharing codemap would mean breaking both the direct `designspec.mjs` cycle and the indirect one through `reads.mjs`; out of scope. | — |
 | 1.6 | `importClosure` (`codemap.mjs`) stays **private** with today's migration behaviour. The optimizer gets its own `dependencyGraph(entry, readBody)` in PR-B (2.2). `walkModuleCalls` is extracted only as an advisory reachability helper behind `{ modules, aliases }`; never used to read modules or to argue behaviour is preserved. | `codemap.mjs`, `modulewalk.mjs` |
 | 1.7 | **Vendor and test consumers** — complete list, all updated in one commit when a path moves (location A), and checked for location B: `engine.mjs` (parser loader import and vendor path), `verify-vendor.mjs` and `verify-vendor-upstream.mjs` (default paths), engine `package.json` test scripts, `run-mapper.mjs` goldens, `run-infra.mjs` (`VENDOR`, the named exports it imports, the CLI it executes), `.github/workflows/pr.yml`, `scripts/audit-vendored-acorn.mjs`, `eslint.config.mjs`, root `package.json` (coverage exclusions), `.sonarcloud.properties` (comment + `sonar.exclusions`). Under A: move `acorn.cjs`, `acorn-LICENSE.txt`, `provenance.json`, `verify-vendor*.mjs` together and keep CLI wrappers and named exports at the old paths. | vendor, CI, configs, tests |
-| 1.8 | New runner `engine-tests/page-quality/run.mjs` added to the engine `package.json` `test` script, to every CI invocation list (cross-platform jobs included) **and** to `run-infra.mjs`'s required-runner list. Update the `run-mapper-quality.mjs` source-layout assertion (`quality.mjs imports only engine siblings`) explicitly. | engine-tests, CI |
+| 1.8 | New runner `engine-tests/page-quality/run.mjs` added to the engine `package.json` `test` script, to every CI invocation list (cross-platform jobs included) **and** to `run-infra.mjs`'s required-runner list. Update the `run-mapper-quality.mjs` source-layout assertion (`quality.mjs imports only engine siblings`) explicitly, and add the same assertion for `runtime-rules.mjs`, allowing its `node:` built-ins and no other package. | engine-tests, CI |
 
 Exit criteria: migration goldens and verify output byte-identical; `npm test`, `pytest tests/`, eslint, vendor
 audit green; migration `SKILL.md` bytes unchanged; consumer harness and installed-artifact import check green.
@@ -166,8 +173,8 @@ developer or not, package dependencies, known consumers in the inspected scope. 
 PR-D writes a page only when **all** hold; otherwise its proposals stay analysis-only with the reason:
 - the target is the **existing, unlocked editable layer** that `get-page` resolved, and its schema UId and package
   match the run-folder snapshot (`get-page` cannot read a chosen layer, and returns a generated empty body when the
-  resolved package has none — so redirected writes and new replacing schemas are deferred to a guarded read/create
-  workflow);
+  resolved package has none — so redirected writes and new replacing schemas are deferred to the guarded read/create
+  of PR-F, §6c, after clio prerequisite 0.9);
 - the developer declared the target **exclusive** for this run (a test app on the test stand) — required while clio
   saves without a server-side conditional check (0.7);
 - the server checksum is **non-blank** and the write result reports the conflict check as applied
@@ -281,6 +288,18 @@ Gated on clio prerequisites 0.3 and 0.8; until then structural proposals stay pr
 | 6b.3 | Structural verification: concrete diffs reviewed before approval; handler inventory per request — order, conditions and `next` paths — unchanged; advisory reachability (1.6) shows the same requests reached. |
 | 6b.4 | Exit criteria: fake-adapter multi-artifact tests (partial write, conflict mid-change-set, compensation, rollback after an intervening edit) and 2 structural proposals on the stand with their manual checks. |
 
+## 6c. PR-F — writes into a replacing schema
+
+Gated on clio prerequisite 0.9 (and 0.8 for compensation); until then changes to read-only layers (OOTB or a
+foreign package) stay proposals. ~4–6 days.
+
+| Step | Work |
+|---|---|
+| 6c.1 | Target choice: the developer names the package; the skill checks it is editable, depends on the parent layer's package, and is not the parent's own package. |
+| 6c.2 | Create the replacing schema through the guarded create (0.9), pinned to the parent layer's identity and checksum from the run-folder snapshot; read the new layer back by schema UId and record it in `original/` as the write target. |
+| 6c.3 | Apply approved proposals to the new layer with the PR-D / PR-E1 write protocol (4.6–4.7); the new layer counts as exclusive for this run. A failed create or first write is compensated with the guarded delete (0.8). |
+| 6c.4 | Exit criteria: fake-adapter tests (create conflict, parent changed between read and create, failed first write → guarded delete) and one replacing-schema proposal on the stand with its manual check. |
+
 ## 7. Docs and release
 
 Release notes for PR-A and the skill; `docs/` decision record for the shared engine location (1.0).
@@ -310,9 +329,11 @@ precondition and negative case.
 6. clio prerequisites, separate clio PRs, can run in parallel from step 2: 0.7 conditional save (2–3 d), 0.3
    guarded module write (2–3 d), 0.8 guarded delete and resource removal (3–4 d)
 7. PR-E2 structural apply after 0.3 and 0.8 — 5–6 d; its validation cases — 1–2 d
+8. clio prerequisite 0.9 replacing-schema create and layer read (2–3 d), then PR-F writes into a replacing schema
+   — 4–6 d; its validation cases — 1 d
 
-Rough total: toolkit up to E1 with validation ~31–38 developer days; clio prerequisites 7–10; PR-E2 6–8.
-Non-exclusive targets need 0.7; structural apply needs 0.3 + 0.8.
+Rough total: toolkit up to E1 with validation ~31–38 developer days; clio prerequisites 7–10 (+2–3 for 0.9);
+PR-E2 6–8; PR-F 5–7. Non-exclusive targets need 0.7; structural apply needs 0.3 + 0.8; replacing schemas need 0.9.
 
 ## 10. Risks
 

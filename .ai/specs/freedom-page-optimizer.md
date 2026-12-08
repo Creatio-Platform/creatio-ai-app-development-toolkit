@@ -1,7 +1,7 @@
 # Freedom UI page optimizer — design draft
 
-Status: draft, 2026-12-01. Implementation starts from `main` after the Classic→Freedom integration branch
-(`feature/ENG-106456-migration-feedback-fixes`, PR #330) is merged.
+Status: draft, 2026-12-01. Implementation starts from `main`; the Classic→Freedom integration branch
+(`feature/ENG-106456-migration-feedback-fixes`, PR #330) is merged into it.
 
 ## Goal
 
@@ -26,15 +26,17 @@ and the write protocol; this document summarises them.
 | Topic | Decision |
 |---|---|
 | Lint source | A shared engine extracted from the migration engine (`quality.mjs`, `nearcopy.mjs`, AST helpers, bundle readers), used by both the migration skill and the new skill. clio `validate-page` stays the save-time gate. |
-| Apply scope | Mechanical AND structural improvements, each approved by the developer separately. |
-| Base | `main` after PR #330 merges; no work on top of the integration branch. |
+| Apply scope | Mechanical AND structural improvements, each approved by the developer separately. Structural apply comes after the clio prerequisites 0.3 and 0.8 (PR-E2) and is proposal-only until then; writes into a replacing schema come after 0.9 (PR-F). |
+| Base | `main` (PR #330 merged); no work on top of the integration branch. |
 | Analysis scope | Code (page + client modules) by this skill; UX/layout delegated to `creatio-ui-guidelines` by skill name. |
 
 ## What exists to reuse
 
-- **Migration engine lint** (`skills/classic-to-freedom-migration/engine/quality.mjs` on the integration branch):
-  25 rule ids, detect-only. Imports only `engine.mjs` (acorn helpers), `conventions.mjs` (`GUID_RE`,
-  `bundleDeps`) and `nearcopy.mjs` — never `designspec.mjs`. Verified standalone: run with no manifest on
+- **Migration engine lint** (`skills/classic-to-freedom-migration/engine/quality.mjs` on `main`):
+  25 rule ids, detect-only. Imports `engine.mjs` (acorn helpers), `conventions.mjs` (`GUID_RE`, `bundleDeps`,
+  `memberKey`), `nearcopy.mjs` and `runtime-rules.mjs` — never `designspec.mjs`. `runtime-rules.mjs` imports
+  `engine.mjs`, `conventions.mjs` (`memberKey`) and `node:fs` / `node:path` / `node:url` to read
+  `registry/platform-surface.json`, so it is shared together with that data file. Verified standalone: run with no manifest on
   1239 raw Freedom page bodies from PackageStore 7.8.0 — 0 crashes, 0 unreadable.
 - **Run-wide rules only the toolkit has**: `duplicate-function-across-pages`, `duplicate-handler-across-pages`,
   `duplicate-function-across-modules`, `shared-value-in-two-modules`, `unused-module-export`,
@@ -57,13 +59,14 @@ and the write protocol; this document summarises them.
 Location (decided in the plan, step 1.0): **B** — the shared modules stay in the migration engine folder, made
 migration-agnostic, and the new skill imports them; or **A** — `skills/_shared/page-quality/`, which needs the whole
 vendor distribution moved and an installed-artifact check that `_`-prefixed folders ship at runtime. The
-complete dependency/export map, the extraction steps and the CI paths are in
-[freedom-page-optimizer-plan.md](freedom-page-optimizer-plan.md) §1.
+dependency/export map lives in one place, [freedom-page-optimizer-plan.md](freedom-page-optimizer-plan.md) §1.0;
+the extraction steps and the CI paths are in §1.1–1.8 there.
 
 | Piece | Action |
 |---|---|
 | AST helpers in `engine.mjs` (`getAcornParse`, `parseDefineModule`, `parseJsExpression`, `walkAstBounded`, `staticPropKey`, `isFnNode`, `childNodesOf`, …) | Split into `ast.mjs`; Classic schema parser stays in the migration engine. |
 | `nearcopy.mjs` | Re-pointed to the shared AST slice (it imports `./engine.mjs`). |
+| `runtime-rules.mjs` | Shared with `quality.mjs`: re-pointed to the shared AST slice and to `memberKey` in the bundle readers; `registry/platform-surface.json` moves with it, since it reads that file relative to its own path. |
 | `quality.mjs` | Positional signatures kept for the migration; a trailing options bag adds `planCodes` (the `D\d+` regex misfires on ordinary code); migration decisions stay in verify, outside lint; a `lintPage(entry, options)` adapter serves the optimizer. |
 | `conventions.mjs` bundle readers (`bundleDeps`, `bundleArgs`, `moduleAliases`, `moduleShape`, `handlerEntriesByRequest`, `bundleCustomNames`, `foreignNames`, GUID index) | Split out; manifest-bound functions stay in the migration engine. |
 | `codemap.mjs` | Not shared: the optimizer does not need the migration's `Page code` row, and sharing it would mean breaking both the direct `designspec.mjs` cycle and the indirect one through `reads.mjs`. |
@@ -78,7 +81,8 @@ rules stay in step with clio `PageBodyAstLinter.Quality.cs`.
 
 1. **Scope** — environment, page schema name; resolve the layer chain (`get-page-hierarchy`) and which layer
    belongs to the developer's package. OOTB / foreign-package layers are read-only; a change to them means a
-   replacing schema in a package the developer names.
+   replacing schema in a package the developer names (written in PR-F, after clio prerequisite 0.9; until then
+   such changes stay proposals).
 2. **Read** — `get-page` writes to the clio host's `.clio-pages/<schema>/` and overwrites it on the next read, so
    the skill copies `body.js`, `bundle.json` and `meta.json` into its run folder right after the read and works only
    from that copy; every client module of the dependency graph is read the same way. Proposals and approvals are
@@ -87,7 +91,8 @@ rules stay in step with clio `PageBodyAstLinter.Quality.cs`.
    asks for cross-page checks); `validate-page` on the UNMODIFIED editable body records baseline Error findings;
    UX lens via `creatio-ui-guidelines` (report-only). Runtime baselines follow the safety rules in step 5.
 4. **Propose** — findings grouped into proposals, ranked by impact; each proposal names the rule, the code
-   location, the recipe, before/after code and its tier (full catalog: plan §3):
+   location, the recipe and its tier, and carries a before/after diff for mechanical and guided proposals in live
+   mode, or a brief for structural proposals and for every proposal in offline mode (full catalog: plan §3):
    - *mechanical* (one page artifact, behaviour-preserving under stated preconditions): agent/plan codes removed
      from comments (opt-in), a GUID replaced by an exported constant of a module the page already binds through a
      static AMD slot;
@@ -109,7 +114,8 @@ rules stay in step with clio `PageBodyAstLinter.Quality.cs`.
    changes, navigation away); known or unknown writes need the developer's authorization; forms open on a test
    record the developer designated; no baseline or a list page → `unverified`. Mechanical page edits ship first
    (PR-D), guided page edits next (PR-E1); non-exclusive targets wait for a clio conditional save, structural
-   apply (modules, schemas, resources) waits for clio's guarded module write and guarded delete (PR-E2).
+   apply (modules, schemas, resources) waits for clio's guarded module write and guarded delete (PR-E2); writes
+   into a replacing schema wait for clio's guarded replacing-schema create and layer read (PR-F).
 6. **Report** — what was found, applied, skipped and why; remaining findings.
 
 ## Open questions
