@@ -1622,6 +1622,12 @@ const withStepSummary = (fn) => {
   const usage = spawnSync(process.execPath, [fileURLToPath(new URL("../../scripts/build-registry-index.mjs", import.meta.url))], { encoding: "utf8", timeout: 30000 });
   check("component index: run as a script with no mode it prints the usage and exits 1, so the CLI entry point is live",
     () => usage.status === 1 && /usage: build-registry-index\.mjs --cdn/.test(usage.stderr), () => ({ status: usage.status, stderr: usage.stderr }));
+  // `--check --base` end to end, offline: a base no server listens on makes every recorded version unreachable.
+  const checkCli = spawnSync(process.execPath, [fileURLToPath(new URL("../../scripts/build-registry-index.mjs", import.meta.url)), "--check", "--base", "http://127.0.0.1:9/"],
+    { encoding: "utf8", timeout: 60000, env: { ...process.env, GITHUB_STEP_SUMMARY: "" } });
+  check("component index: `--check --base <url>` reads the committed index, asks that base for every recorded version and, unreachable, exits 0 with NOT CHECKED",
+    () => checkCli.status === 0 && /latest: NOT CHECKED/.test(checkCli.stderr + checkCli.stdout) && /::warning title=Component index NOT checked::/.test(checkCli.stderr + checkCli.stdout),
+    () => ({ status: checkCli.status, out: (checkCli.stdout + checkCli.stderr).slice(0, 400) }));
 }
 
 console.log(`\n=================\nINFRA GOLDEN: ${pass} passed, ${fail} failed`);
