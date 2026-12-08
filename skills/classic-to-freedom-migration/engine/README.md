@@ -718,6 +718,17 @@ zeros, so "the plan says nothing about messages" cannot mean "nobody looked". Me
 evidence read from the AST (framework calls made, attributes read/written, messages published/subscribed, line
 span, passthrough-vs-real, assigned-from-another-module) — the parser still never EXECUTES a body.
 
+## Runtime
+
+- **Node.js 24 or newer** — the `engines.node` floor in `package.json`, and the version every CI workflow runs. A
+  run-infra golden fails when any workflow pins a Node below that floor, so CI and the declared floor move together.
+  Nothing checks the Node version at runtime; an older Node is simply untested.
+- **Review by 2028-04-30**, the end of life of Node 24: move the floor and every workflow pin to the LTS line current then.
+- **Pinned inputs are checked weekly** (`.github/workflows/vendor-audit.yml`): the vendored parser against npm's latest
+  release (`scripts/check-vendor-freshness.mjs`) and against known CVEs (`scripts/audit-vendored-acorn.mjs`), and the
+  component index against the CDN registries (`scripts/build-registry-index.mjs --check`). Each fails only on a
+  confirmed stale or vulnerable input; an unreachable registry is a NOT CHECKED warning.
+
 ## Files
 
 - `engine.mjs` — `parseSchema()` (AST parse of a classic `define(...)` body — reads the returned object, never executes it) + `mergeHierarchy()` (replay the layer chain into one effective page + provenance).

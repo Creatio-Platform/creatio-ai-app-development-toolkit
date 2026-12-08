@@ -1426,5 +1426,135 @@ console.log("\n===== run diagnostics (offline, injected runner) =====");
   rmSync(tmp, { recursive: true, force: true });
 }
 
+/* ---- freshness of the pinned external inputs: Node baseline, vendored parser, component index ---- */
+{
+  console.log("\n--- Node baseline: no workflow runs a Node below the engine's declared floor ---");
+  const repoRoot = fileURLToPath(new URL("../../", import.meta.url));
+  const enginePkg = JSON.parse(readFileSync(path.join(repoRoot, "skills/classic-to-freedom-migration/engine/package.json"), "utf8"));
+  const floor = Number(/^>=\s*(\d+)/.exec(enginePkg.engines?.node || "")?.[1]);
+  // Every `node-version:` a workflow sets, as [file, major]; a non-numeric value (an expression, `lts/*`) is a
+  // major of NaN, which the floor check reports, so no pin escapes the rule by its spelling.
+  const nodePins = (files) => files.flatMap(([file, text]) => [...text.matchAll(/node-version:\s*['"]?([^'"\s#]+)/g)]
+    .map((m) => [file, Number(/^\d+/.exec(m[1])?.[0])]));
+  const belowFloor = (pins, min) => pins.filter(([, major]) => !(major >= min));
+  const workflowDir = path.join(repoRoot, ".github/workflows");
+  const workflows = readdirSync(workflowDir).filter((f) => /\.ya?ml$/.test(f)).map((f) => [f, readFileSync(path.join(workflowDir, f), "utf8")]);
+  const pins = nodePins(workflows);
+  check("node baseline: the engine package.json declares an `engines.node` floor of the form `>=N`",
+    () => Number.isInteger(floor) && floor > 0, () => enginePkg.engines);
+  check("node baseline: the workflows pin Node at all (the floor check below is not vacuous)",
+    () => pins.length > 0, () => workflows.map(([f]) => f));
+  check("node baseline: every workflow `node-version` is at or above the engine's `engines.node` floor",
+    () => belowFloor(pins, floor).length === 0, () => belowFloor(pins, floor));
+  check("node baseline: a workflow pinning a Node below the floor, or a non-numeric one, is reported",
+    () => belowFloor(nodePins([["a.yml", "node-version: '20'"], ["b.yml", "node-version: lts/*"], ["c.yml", "node-version: \"24\""]]), 24)
+      .map(([f]) => f).join() === "a.yml,b.yml");
+}
+
+{
+  console.log("\n--- vendored parser freshness (check-vendor-freshness.mjs) ---");
+  const fresh = await import("../../scripts/check-vendor-freshness.mjs");
+  const quiet = { log() {}, warn() {}, error() {} };
+  check("vendor freshness: versions compare numerically per part, not as strings",
+    () => fresh.isNewer("8.19.0", "8.17.0") && !fresh.isNewer("8.9.0", "8.17.0") && fresh.isNewer("9.0.0", "8.99.99")
+      && !fresh.isNewer("8.17.0", "8.17.0") && !fresh.isNewer("not-a-version", "8.17.0"));
+  const files = {
+    "a.cjs": { package: "acorn", version: "8.17.0" },
+    "b.cjs": { package: "acorn", version: "8.17.0" },
+    "c.cjs": { package: "other", version: "1.2.3" },
+  };
+  const latest = { acorn: "8.19.0", other: "1.2.3" };
+  const stale = await fresh.vendorFreshness(files, async (pkg) => latest[pkg]);
+  check("vendor freshness: a pin older than npm latest is stale and names both versions; an equal pin is current; a package pinned twice is checked once",
+    () => stale.length === 2
+      && stale[0].status === "stale" && stale[0].pinned === "8.17.0" && stale[0].latest === "8.19.0"
+      && stale[1].status === "current", () => stale);
+  check("vendor freshness: a stale pin exits 1", () => fresh.reportFreshness(stale, quiet) === 1);
+  const current = await fresh.vendorFreshness({ "a.cjs": { package: "acorn", version: "8.19.0" } }, async () => "8.19.0");
+  check("vendor freshness: every pin current exits 0", () => current[0].status === "current" && fresh.reportFreshness(current, quiet) === 0, () => current);
+  const down = await fresh.vendorFreshness(files, async () => { throw new TypeError("fetch failed", { cause: { code: "ENOTFOUND" } }); });
+  const savedWarn = console.warn;
+  console.warn = () => {};
+  let downExit;
+  try { downExit = fresh.reportFreshness(down, quiet); } finally { console.warn = savedWarn; }
+  check("vendor freshness: an unreachable registry is NOT CHECKED with its reason and exits 0, never stale",
+    () => down.every((r) => r.status === "unchecked" && r.reason === "ENOTFOUND") && downExit === 0, () => down);
+  const res = (status, body) => ({ ok: status >= 200 && status < 300, status, json: async () => body });
+  check("vendor freshness: npmLatest reads the `latest` record's version and asks for exactly that record",
+    await (async () => {
+      let url;
+      const v = await fresh.npmLatest("acorn", async (u) => { url = u; return res(200, { version: "8.19.0" }); });
+      return v === "8.19.0" && url === "https://registry.npmjs.org/acorn/latest";
+    })());
+  check("vendor freshness: npmLatest throws on a registry error status rather than returning a version",
+    await fresh.npmLatest("acorn", async () => res(503, {})).then(() => false, (e) => /HTTP 503/.test(e.message)));
+}
+
+{
+  console.log("\n--- component index freshness (build-registry-index.mjs) ---");
+  const bri = await import("../../scripts/build-registry-index.mjs");
+  const quiet = { log() {}, warn() {}, error() {} };
+  const registry = (types) => Buffer.from(JSON.stringify({ components: types.map((t) => ({ componentType: t, inputs: { caption: { type: "string" } } })) }));
+  const shaOf = (raw) => createHash("sha256").update(raw).digest("hex");
+  // An in-memory CDN: `published` maps a version to its bytes, `down` lists the versions whose request fails.
+  const fakeCdn = (published, down = new Set()) => {
+    const calls = [];
+    const fetchFn = async (url) => {
+      const version = /\/([^/]+)\/ComponentRegistry\.json$/.exec(url)[1];
+      calls.push(version);
+      if (down.has(version)) throw new TypeError("fetch failed", { cause: { code: "ECONNRESET" } });
+      const raw = published[version];
+      return raw
+        ? { ok: true, status: 200, arrayBuffer: async () => raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.length) }
+        : { ok: false, status: 404, arrayBuffer: async () => new ArrayBuffer(0) };
+    };
+    return { fetchFn, calls };
+  };
+
+  check("component index: versions sort numerically with `latest` last and anything else dropped",
+    () => bri.sortVersions(["latest", "10.0.0", "8.3.10", "8.3.4", "junk"]).join() === "8.3.4,8.3.10,10.0.0,latest");
+  check("component index: the versions after X.Y.Z are its next patch, next minor and next major",
+    () => bri.nextVersions("10.1.0").join() === "10.1.1,10.2.0,11.0.0");
+
+  const built = bri.buildIndex([{ version: "8.3.4", raw: registry(["crt.A"]) }, { version: "latest", raw: registry(["crt.A", "crt.B"]) }]);
+  check("component index: buildIndex records each component's versions as a bitmask over meta.versions and each source's SHA-256",
+    () => built.meta.versions.join() === "8.3.4,latest" && built.components["crt.A"].v === 3 && built.components["crt.B"].v === 2
+      && built.meta.sources[1].sha256 === shaOf(registry(["crt.A", "crt.B"])), () => built.meta);
+
+  const published = {
+    "8.3.4": registry(["crt.A"]), "8.3.5": registry(["crt.A"]),
+    "10.0.0": registry(["crt.A"]), "10.1.0": registry(["crt.A"]), "10.2.0": registry(["crt.A", "crt.B"]),
+    latest: registry(["crt.A", "crt.B"]),
+  };
+  const found = await bri.discoverVersions(["8.3.4", "10.0.0", "latest"], fakeCdn(published).fetchFn, "https://cdn.test/");
+  check("component index: discovery follows each version it finds (10.1.0, then 10.2.0) and the next patch of an older line (8.3.5)",
+    () => found.found.map((f) => f.version).sort().join() === "10.1.0,10.2.0,8.3.5" && found.errors.length === 0, () => found);
+  const noNew = fakeCdn({ "10.0.0": registry(["crt.A"]) });
+  const none = await bri.discoverVersions(["10.0.0"], noNew.fetchFn, "https://cdn.test/");
+  check("component index: an absent probe (404) is never taken for a version, and discovery stops when nothing new answers",
+    () => none.found.length === 0 && none.errors.length === 0 && noNew.calls.join() === "10.0.1,10.1.0,11.0.0", () => noNew.calls);
+
+  const meta = (versions) => ({ versions, sources: versions.map((v) => ({ version: v, sha256: shaOf(published[v]) })) });
+  const allMatch = await bri.checkIndex(meta(["8.3.4", "8.3.5", "10.0.0", "10.1.0", "10.2.0", "latest"]), fakeCdn(published).fetchFn, "https://cdn.test/");
+  check("component index: every recorded registry unchanged and nothing newer published exits 0",
+    () => allMatch.changed.length + allMatch.added.length + allMatch.unchecked.length === 0 && bri.reportCheck(allMatch, quiet) === 0, () => allMatch);
+  const moved = { ...published, latest: registry(["crt.A", "crt.B", "crt.C"]) };
+  const stale = await bri.checkIndex(meta(["8.3.4", "10.0.0", "latest"]), fakeCdn(moved).fetchFn, "https://cdn.test/");
+  check("component index: a changed recorded registry and an unindexed version are both reported, naming the versions, and exit 1",
+    () => stale.changed.map((c) => c.version).join() === "latest" && stale.added.sort().join() === "10.1.0,10.2.0,8.3.5"
+      && bri.reportCheck(stale, quiet) === 1, () => stale);
+  const outage = await bri.checkIndex(meta(["8.3.4", "latest"]), fakeCdn(published, new Set(["latest", "8.3.5"])).fetchFn, "https://cdn.test/");
+  const savedWarn = console.warn;
+  console.warn = () => {};
+  let outageExit;
+  try { outageExit = bri.reportCheck(outage, quiet); } finally { console.warn = savedWarn; }
+  check("component index: an unreachable CDN is NOT CHECKED with its reason and exits 0, never read as changed or absent",
+    () => outage.changed.length === 0 && outage.unchecked.some((u) => u.version === "latest" && u.reason === "ECONNRESET")
+      && outage.unchecked.some((u) => u.version === "8.3.5") && outageExit === 0, () => outage);
+  const recordedGone = await bri.checkIndex(meta(["8.3.4"]), fakeCdn({}).fetchFn, "https://cdn.test/");
+  check("component index: a recorded version the CDN answers with 404 for is NOT CHECKED, not silently passed",
+    () => recordedGone.unchecked.some((u) => u.version === "8.3.4" && u.reason === "HTTP 404"), () => recordedGone);
+}
+
 console.log(`\n=================\nINFRA GOLDEN: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
