@@ -68,10 +68,8 @@ export function resolveKey(entryKey, keys) {
 // problem, reported elsewhere.
 //
 // This is the EARLY leg — it counts against `coverage.complete` and feeds the repair round, so a mixin row is fixed
-// while the analysis still runs. The engine's `wiringOnlyKeys` (engine/migrate.mjs) is the LAST and wider leg: it
-// blocks the plan on wiring-only `mixin:` and resolved `externalRef` rows alike, so a manifest that
-// skipped or edited this run still meets the same rule. Separate functions because the engine is a different
-// program; this one may stay narrower, never wider, than the engine's.
+// while the analysis still runs. The plan-time leg, and its full membership, is `wiringOnlyKeys` in
+// engine/migrate.mjs; this one may stay narrower than it, never wider.
 export function wiringOnlyMixinKeys(entries, allKeys) {
   // A card NAMES something or it is absent. `""` is schema-valid (`INDEX_ENTRY` sets no `minLength`) and is what
   // a merge agent emits for "nowhere to put one"; read the same way by the engine's `cardRef`, so one entry

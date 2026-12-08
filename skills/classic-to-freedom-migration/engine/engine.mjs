@@ -417,7 +417,7 @@ export const resourceKey = (raw) => String(raw ?? "").replace(/^\$?Resources\.St
 //    the wrong type, means the echo is broken, and a broken echo must not read like no echo: that would leave the
 //    guard inert with nothing to show for it. Absent entirely, or partial (a table missing or empty), stays a legitimate no-op.
 const DRIFT_TABLES = { ViewItemType: AST_VIEW_ITEM_TYPE, ContentType: CONTENT_TYPE, DataValueType: DATA_VALUE_TYPE };
-const isPlainObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+const isPlainObject = (v) => plainObj(v) === v;
 function typeName(v) {
   if (v === null) return "null";
   return Array.isArray(v) ? "array" : typeof v;
@@ -442,7 +442,8 @@ export function enumDriftIssues(vocabulary) {
     const standTable = plainObj(live[enumName]);
     if (!Object.keys(standTable).length) continue;   // not echoed for this enum — nothing to compare, not a finding
     for (const [member, standValue] of Object.entries(standTable)) {
-      if (!Number.isFinite(standValue)) continue;    // a non-numeric value is a shape error above, never drift
+      // `Number.isFinite`, not `isNum`: NaN/Infinity are shape errors above, never a drift finding
+      if (!Number.isFinite(standValue)) continue;
       // `Object.hasOwn`, never `in`: the echo is UNTRUSTED input, and `in` walks the prototype chain — an echoed
       // `toString`/`constructor`/`valueOf` key would count as pinned and be compared against a native function,
       // producing a BLOCKING mismatch whose text names `function toString() { [native code] }`.

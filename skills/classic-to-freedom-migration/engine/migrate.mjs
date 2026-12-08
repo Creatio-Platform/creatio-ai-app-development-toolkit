@@ -276,7 +276,7 @@ function warningsReason(warnings) {
 
 // ⛔ HARD GATE (RV1) — the correctness signals, computed ONCE so the CLI, renderer and callers share one verdict.
 // Pure (no throw): returns { blocked, reasons }. Extracted from runMigration to keep it under Sonar CC 15 (S3776).
-function computeGate({ parseErrors, eff, manifest, parseDiagnostics, childPages, typedPages, miniPage }) {
+function computeGate({ parseErrors, eff, manifest, parseDiagnostics, childPages, typedPages, miniPage, drift }) {
   const reasons = [];
   if (parseErrors.length) reasons.push(`parseErrors (${parseErrors.length}): ${parseErrors.map((e) => e.pkg).join(", ")} — a schema body failed to parse`);
   if ((eff.unresolvedParents || []).length) reasons.push(`unresolvedParents: ${eff.unresolvedParents.join(", ")} — base-template seed incomplete (F2) or schemas out of order (F1)`);
@@ -301,7 +301,7 @@ function computeGate({ parseErrors, eff, manifest, parseDiagnostics, childPages,
     reasons.push(`typed page(s) failed their own gate: ${blockedTypedList} — fix each typed form before the parent plan is approvable`);
   }
   if (miniPage?.blocked) reasons.push(`add mini page '${miniPage.schema}' failed its own gate: ${(miniPage.reasons || []).join("; ").slice(0, 90)} — fix it before the parent plan is approvable`);
-  reasons.push(...enumDriftReasons(enumDriftIssues(manifest.enumVocabulary)));
+  reasons.push(...enumDriftReasons(drift));
   return { blocked: reasons.length > 0, reasons };
 }
 // ENUM DRIFT (see engine.mjs `enumDriftIssues`), the two BLOCKING arms. A VALUE MISMATCH mis-identifies every
@@ -945,18 +945,19 @@ function relatedStatusIssues(rows, map) {
 // computed floor under it.
 //
 // The result is two lists, and they differ in strength:
-//  • `blocking` — every flagged `mixin:` row and every `externalRef` row whose module the engine resolved. This is a
+//  • `wiringOnly` — every flagged `mixin:` row and every `externalRef` row whose module the engine resolved. This is a
 //    PLAN GAP (`planGaps`, ⛔ banner, non-zero exit). The engine has already proved where the body lives, so the
 //    missing card is a detected condition, and a detected condition is gated in code, not left to a reader.
-//  • `advisory` — an `externalRef` row whose ref is UNRESOLVED_EXTERNAL_REF: the method is assigned from an
+//  • `wiringOnlyUnresolved` — an `externalRef` row whose ref is UNRESOLVED_EXTERNAL_REF: the method is assigned from an
 //    expression the static reader cannot name, so there is no module to read a body from. Demanding its card would
 //    block on a fact nobody can supply; it stays a ⚠ banner that says so.
 // This is the LAST and WIDEST leg. The analysis workflow's `wiringOnlyMixinKeys` (`_workflow-core/behaviour-analysis/
 // helpers.mjs`) blocks `mixin:` rows earlier, during the repair round; it cannot see `externalRef`, which the
 // analysis inventory does not mark. A manifest that skips or edits that run still meets this gate.
+const NO_WIRING_ONLY = Object.freeze({ wiringOnly: [], wiringOnlyUnresolved: [] });
 function wiringOnlyKeys(index, stubIndex, rootAlias) {
   const map = plainObject(index);
-  if (!Object.keys(map).length) return { blocking: [], advisory: [] };
+  if (!Object.keys(map).length) return NO_WIRING_ONLY;
   const isWiringOnly = (key) => {
     const e = map[key];
     return !!e && typeof e === "object" && !!cardRef(e.card) && !cardRef(e.bodyCard);
@@ -971,16 +972,17 @@ function wiringOnlyKeys(index, stubIndex, rootAlias) {
   // member), so reading it alone stopped matching an index written with the bare `<kind>:<name>` form — and this leg
   // is what prints the wiring-only banner, so it went quiet on exactly the rows it exists for.
   const memberKey = (s, m) => (map[m.key] ? m.key : scopedKey(s, `${m.kind}:${m.item}`));
-  const unresolved = (st) => st.externalRef === UNRESOLVED_EXTERNAL_REF;
-  const blocking = stubIndex.flatMap((s) => [
-    ...s.stubs.filter((st) => st.externalRef && !unresolved(st)).map((st) => stubKey(s, st)),
-    ...s.members.filter((m) => m.kind === "mixin").map((m) => memberKey(s, m)),
-  ]);
-  const advisory = stubIndex.flatMap((s) => s.stubs.filter(unresolved).map((st) => stubKey(s, st)));
-  const flagged = (keys) => [...new Set(keys.filter(isWiringOnly))];
-  const block = flagged(blocking);
+  const blocking = new Set(), advisory = new Set();
+  for (const s of stubIndex) {
+    for (const st of s.stubs) {
+      if (!st.externalRef) continue;
+      (st.externalRef === UNRESOLVED_EXTERNAL_REF ? advisory : blocking).add(stubKey(s, st));
+    }
+    for (const m of s.members) if (m.kind === "mixin") blocking.add(memberKey(s, m));
+  }
+  const wiringOnly = [...blocking].filter(isWiringOnly);
   // one key, two rows (a resolved and an unresolved method under the same bare name): the stronger verdict wins
-  return { blocking: block, advisory: flagged(advisory).filter((k) => !block.includes(k)) };
+  return { wiringOnly, wiringOnlyUnresolved: [...advisory].filter((k) => isWiringOnly(k) && !blocking.has(k)) };
 }
 
 // planMeta completeness — the `--plan` artifact is INCOMPLETE while any required Overview/Main-scope value is
@@ -3558,9 +3560,8 @@ function readSchemaBody(e, baseDir) {
 function assignRootIndexKeys(behaviourIndex, scopeSchema, behaviourIndexInput, stubIndex, rootAlias) {
   const root = !scopeSchema;
   behaviourIndex.unmatched = root ? unmatchedIndexKeys(behaviourIndexInput, stubIndex, rootAlias) : [];
-  const wiring = root ? wiringOnlyKeys(behaviourIndexInput, stubIndex, rootAlias) : { blocking: [], advisory: [] };
-  behaviourIndex.wiringOnly = wiring.blocking;            // ⛔ a plan gap (planGaps)
-  behaviourIndex.wiringOnlyUnresolved = wiring.advisory;  // ⚠ no module to read a body from
+  // wiringOnly ⛔ a plan gap (planGaps) · wiringOnlyUnresolved ⚠ no module to read a body from
+  Object.assign(behaviourIndex, root ? wiringOnlyKeys(behaviourIndexInput, stubIndex, rootAlias) : NO_WIRING_ONLY);
 }
 // THE run's entity: the manifest's own value when it named a real one, else the entity the merged schema chain
 // reports. The list page's data-source and the result's `entity` must name the SAME object. Module-level (S3776).
@@ -3794,10 +3795,10 @@ export function runMigration(manifest, opts = {}) {
   // happens to name the member; this fires on the vocabulary itself, so an operator on a newer platform is told the
   // engine's table is short before a page depends on it. Computed here rather than in `computeGate` precisely so it
   // cannot be mistaken for a gate reason.
-  const driftAdvisory = enumDriftIssues(manifest.enumVocabulary);
-  if (driftAdvisory.newMembers.length)
+  const drift = enumDriftIssues(manifest.enumVocabulary);   // read once: this advisory arm and computeGate
+  if (drift.newMembers.length)
     changeSet.needsDecision.push({ kind: "enum-drift-advisory", item: "enumVocabulary",
-      reason: `the stand carries enum member(s) this engine does not pin: ${driftAdvisory.newMembers.join("; ")}. What the engine DOES know is still correct — this does not block. An element of one of these kinds is identified by name but has no numeric value, so add the member(s) to the pinned table in engine.mjs from this platform version's \`sysenums.js\`.` });
+      reason: `the stand carries enum member(s) this engine does not pin: ${drift.newMembers.join("; ")}. What the engine DOES know is still correct — this does not block. An element of one of these kinds is identified by name but has no numeric value, so add the member(s) to the pinned table in engine.mjs from this platform version's \`sysenums.js\`.` });
   reportRegistryFindings(changeSet, manifest, baseDir, runRegistry);
 
   // section analysis — union the signals across the section schema chain (last-wins for the mini page).
@@ -3904,7 +3905,7 @@ export function runMigration(manifest, opts = {}) {
   // The operator's recorded answers on FIDELITY warnings, folded in BEFORE the gate and the renderer read them, so
   // one annotated array is what every surface reports.
   eff.warnings = applyWarningDispositions(eff.warnings, manifest);
-  const gate = computeGate({ parseErrors, eff, manifest, parseDiagnostics, childPages, typedPages, miniPage });
+  const gate = computeGate({ parseErrors, eff, manifest, parseDiagnostics, childPages, typedPages, miniPage, drift });
   // …and the LIST page's own verdict, on the section's evidence alone. Separate from `gate` on purpose:
   // see `computeListGate` for why a section-side gap must stop the list deliverable without stopping the form one.
   const listGate = computeListGate({ sectionParseErrors, parseDiagnostics, sectionEff, sectionLayerCount: sectionSchemas.length });
