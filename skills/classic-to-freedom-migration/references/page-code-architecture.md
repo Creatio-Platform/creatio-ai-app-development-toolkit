@@ -34,15 +34,13 @@ handler's row only, so another handler that drops `next` still opens a row of it
   `Module`, e.g. `UsrOrder_FormPageModule`), in the page's package. A page that also uses a shared module still
   gets its own; its handlers call its own module, never the same calls another page makes. The module is
   part of the page artifact (`build-task-execution.md` → `writesTo:`).
-- **What the run's pages share lives in one module.** A record id, a status, a helper or a wrapper that two
-  pages need goes into one shared module (or the project's constants and helper modules, the task file's
-  `## Project conventions`) and is imported, never declared again. Look there before writing a function; a call a
-  module function already wraps is made through it.
-- **A helper or a constant two modules use lives in the shared module.** Code that does what another module's code
-  does with another value (another entity, path, column or page name) is the same code: make that value a
-  parameter, keep one function in the shared module, and call it from both. A constant two modules declare, under
-  the same name or another one (`HISTORY_DATA_SOURCE` and `NOTE_HISTORY_DATA_SOURCE` both `"DocumentLogDS"`), is
-  declared once there and imported.
+- **What the run's pages share lives in one module.**
+  A helper or a constant two modules use lives in the shared module (or the project's constants and helper
+  modules, the task file's `## Project conventions`): a record id, a status, a helper or a wrapper is imported,
+  never declared again, and a call a module function wraps goes through it. Code that does what another module's
+  code does with another value (an entity or column) is the same code: make that value a
+  parameter and keep one function. A constant two modules declare under the same name or another one
+  (`HISTORY_DATA_SOURCE` and `NOTE_HISTORY_DATA_SOURCE` both `"DocumentLogDS"`) is declared once.
 - **A shared export is called, never written again.** A module function that does what an export of the shared
   module does — the same steps with other names or values — calls the export, importing the shared module itself
   when it is not one of its own dependencies (`shared-export-reimplemented`). A block one module writes out in two

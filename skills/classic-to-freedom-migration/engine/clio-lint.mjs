@@ -50,7 +50,7 @@ export const CLIO_SYNTAX_ERROR = "syntax-error";
 
 // The first clio release with `lint-page`, and the command that brings clio to it or later. An older clio is told
 // apart at run time by its answer to the verb, not by its version number.
-const CLIO_LINT_PAGE_RELEASE = "8.1.0.167";
+const CLIO_LINT_PAGE_RELEASE = [8, 1, 0, 167].join(".");
 const CLIO_UPDATE_COMMAND = "dotnet tool update clio -g";
 
 // What a finding of each rule does to the run. A rule not listed blocks. `advisory(f, ctx)` says when a finding is

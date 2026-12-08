@@ -216,13 +216,20 @@ function importClosure(entry, modules) {
   return reach;
 }
 
+// The map's first line: a gap (the code was not read whole) comes before any count, so a map with a gap never says
+// "No findings".
+function codeMapHeadline(gap, n) {
+  if (gap) {
+    const tail = n ? `; ${n} finding(s) in the code read so far:` : ".";
+    return `**Not checked: ${gap}** — the \`Page code\` row of \`--verify\` holds until it is${tail}`;
+  }
+  if (n) return `**${n} finding(s) to clear before this task closes** — the \`Page code\` row of \`--verify\` checks the same:`;
+  return "**No findings** — the `Page code` row of `--verify` will pass on this body.";
+}
+
 export function renderCodeMap(a, pageKey = "page", escape = String, run = null) {
   const code = (s) => `\`${escape(s)}\``;
-  const n = findingCount(a);
-  const headline = a.gap ? `**Not checked: ${a.gap}** — the \`Page code\` row of \`--verify\` holds until it is${n ? `; ${n} finding(s) in the code read so far:` : "."}`
-    : n ? `**${n} finding(s) to clear before this task closes** — the \`Page code\` row of \`--verify\` checks the same:`
-      : "**No findings** — the `Page code` row of `--verify` will pass on this body.";
-  const L = [`# ${escape(pageKey)} — code map (derived from the page body; do not edit)`, "", headline,
+  const L = [`# ${escape(pageKey)} — code map (derived from the page body; do not edit)`, "", codeMapHeadline(a.gap, findingCount(a)),
     ...findingPhrases(a, escape).map((p) => `- ${p}`),
     "", "## Handlers", "", "| # | Request | Lines | Helpers it defines |", "|---|---|---|---|"];
   a.handlers.forEach((h, i) => L.push(`| ${i + 1} | ${code(h.request)} | ${h.lines} | ${h.helpers.map(code).join(", ") || "—"} |`));
