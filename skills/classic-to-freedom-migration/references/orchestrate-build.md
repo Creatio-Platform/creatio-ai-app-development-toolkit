@@ -191,10 +191,16 @@ closing `D<N>` is the user's own answer approving that write, one address per me
 `` - Approves: `write:<kind>:<Name>@<Package>:<operation>:<Member>` `` (`write:schema:UsrJsConstants@UsrWork:add:OrderStatus.Signed`,
 the operation `add`, `change`, `replace` or `remove`, which the line's change opens with, and the members it names after
 it: `added OrderStatus.Signed`); an answer about something else, the same name in another package, another operation,
-another member, or a refusal, approves nothing — it is a blocking verdict reason. A builder's note that drops a
+another member, or a refusal, approves nothing — it is a blocking verdict reason. A line about something the run
+itself created — a `(new, <package>)` line of the same kind, name and package in the same or an earlier task or in
+`worklog.md`, or one of the plan's built pages — is the run's own work: the result names where it was created and holds
+no decision against it. A builder's note that drops a
 Classic feature blocks the same way unless the `D<N>` it cites is the user's own answer carrying
 `- Approves: omit:<feature>`, the feature written as the note names it (`omit:print button` for "The Classic print
-button was dropped. See D30."); the entry's title, its question or other words of the answer approve no drop. The result also lists every read-only
+button was dropped. See D30."); the entry's title, its question or other words of the answer approve no drop. A note
+that only restates rows already closed `wont-do`, `postponed` or `not-applicable` in its task's own row table ("52 rows
+built; row 8 stays won't-do (D44)") drops nothing; one that also names an open or built row blocks, and the result names
+that row. The result also lists every read-only
 binding a Freedom Designer edit would replace (*Manual checks after a Designer edit*) and gives a recipe for every
 process step the run did not re-point (*Process steps to re-point by hand*).
 

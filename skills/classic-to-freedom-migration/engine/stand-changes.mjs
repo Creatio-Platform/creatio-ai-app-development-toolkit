@@ -7,6 +7,10 @@
 // `<kind>` is one of STAND_CHANGE_KINDS. A `schema` line says `(existing, <package>)` for a schema the run did not
 // create and `(new, <package>)` for one it did; an `import` line names its mode in parentheses; an `add-on` line names
 // the add-on and its object (`RelatedPage <Entity> → <Page>`, `entity rules <Entity>`).
+// A line marked `existing` names something the run itself created when a `(new, <package>)` line of the same kind, name
+// and package stands in the same task or an earlier one (or in `worklog.md`, which has no task position), or when it is
+// one of the plan's own pages as the built pages record it (schema name and package): the write is the run's own work
+// and needs no decision. A `(new)` line in a later task, another package or another kind makes nothing the run's own.
 // A `schema`, `section` or `binding` line about something the run did not create stands only when the decision it cites
 // is the user's own answer approving that write — its kind, name, package, operation and every member it writes:
 // `- Approves: write:<kind>:<name>@<package>:<operation>:<member>` in decisions.md, one address per member. The change is
@@ -76,9 +80,24 @@ function targetMark(c) {
   const mark = ["new", "existing"].includes(word) ? word : null;
   return { mark, pkg: rest.join(",").trim() || null };
 }
-// A line about something the run did not create: every owned-kind line not marked `(new, …)`, so a line that leaves
-// the mark out is held to a decision like an `existing` one rather than passing unclassified.
+// The package a line names for matching it against what the run created: the marked group's package, or, for a line
+// that leaves the mark out, a group holding one package name (`(UsrPkg)`). Only provenance reads the second form: an
+// unmarked line is approved and reported by `targetMark` alone.
+const PACKAGE_WORD = /^[A-Za-z_][\w.]*$/;
+function provenancePackage(c) {
+  const { mark, pkg } = targetMark(c);
+  if (pkg || mark) return pkg;
+  const open = c.what.indexOf("(");
+  const close = c.what.indexOf(")", open);
+  const group = close < 0 ? "" : c.what.slice(open + 1, close).trim();
+  return PACKAGE_WORD.test(group) && !c.what.slice(0, open).includes(" — ") ? group : null;
+}
+// A line marked as writing something that already existed: every owned-kind line not marked `(new, …)`, so a line that
+// leaves the mark out is held to a decision like an `existing` one rather than passing unclassified.
 const isExistingTarget = (c) => OWNED_KINDS.has(c.kind) && targetMark(c).mark !== "new";
+// A write to something the run did not create: marked existing, and not the run's own (`own`, set by `readStandChanges`).
+// Every rule that holds a write to a decision reads this, never `isExistingTarget` alone.
+const isForeignWrite = (c) => isExistingTarget(c) && !c.own;
 // The mode an `import` line names in parentheses, or null.
 function importMode(c) {
   const open = c.what.indexOf("(");
@@ -135,29 +154,58 @@ function membersOf(c) {
   const items = (list.endsWith(".") ? list.slice(0, -1) : list).split(",").flatMap((x) => x.split(" and ")).map((x) => x.trim());
   return items.every(isIdentifier) ? [...new Set(items)] : null;
 }
-// The `Approves:` addresses of an owned-kind line, one per member it writes: `write:<kind>:<name>@<package>:<operation>:
-// <member>`, the name being the words before the line's first parenthesised group (or before its description when it
-// has none). Null when the line records no package or opens its change with no operation, and empty when its member
-// list is malformed: such a write cannot be approved.
-export function writeAddressesOf(c) {
+// The name an owned-kind line writes: the words before its first parenthesised group, or before its description.
+function targetName(c) {
   const open = c.what.indexOf("(");
-  const name = (open < 0 ? c.what.split(" — ")[0] : c.what.slice(0, open)).replaceAll("`", "").replaceAll(/\s+/g, " ").trim();
+  return (open < 0 ? c.what.split(" — ")[0] : c.what.slice(0, open)).replaceAll("`", "").replaceAll(/\s+/g, " ").trim();
+}
+const cleanPackage = (pkg) => pkg.replaceAll("`", "").trim();
+// The `Approves:` addresses of an owned-kind line, one per member it writes: `write:<kind>:<name>@<package>:<operation>:
+// <member>`, the name being `targetName`. Null when the line records no package or opens its change with no operation,
+// and empty when its member list is malformed: such a write cannot be approved.
+export function writeAddressesOf(c) {
+  const name = targetName(c);
   const { pkg } = targetMark(c);
   const op = operationOf(c);
   if (!pkg || !op) return null;
-  return (membersOf(c) || []).map((member) => `write:${c.kind}:${name}@${pkg.replaceAll("`", "").trim()}:${op}:${member}`);
+  return (membersOf(c) || []).map((member) => `write:${c.kind}:${name}@${cleanPackage(pkg)}:${op}:${member}`);
 }
 
+// The identity an owned-kind line writes to — kind, name and package, compared without case — or null when it records no
+// package.
+function targetKey(c) {
+  const pkg = provenancePackage(c);
+  const name = targetName(c);
+  return pkg && name ? `${c.kind}:${name}@${cleanPackage(pkg)}`.toLowerCase() : null;
+}
+// Where the run created what an `existing` line writes, or null when it did not: the first `(new)` line of the same kind,
+// name and package (`created`, keyed by `targetKey`) when it stands in `worklog.md`, the same task or an earlier one
+// (`at` is the task's position, -1 for `worklog.md`), else one of the plan's own pages (`planPages`, keyed the same way).
+function createdWhere(c, key, created, planPages) {
+  const first = created.get(key);
+  if (first && (c.at < 0 || first.at <= c.at)) return first.where;
+  return planPages.has(key) ? "a page the plan builds" : null;
+}
 // Every recorded change: the worklog's lines first, then each task's notes in task order. `recordedRefs(slot)`
 // returns the decisions a line's decision slot cites that `decisions.md` records, each `{ ref, title, user, approves }` —
 // `user` true for the user's own answer, `approves` the write address keys its `Approves:` line names; each change
-// carries them as `refs`.
-export function readStandChanges(tasks, worklog = "", recordedRefs = () => []) {
-  return [
-    ...worklogFieldValues(worklog, STAND_CHANGE_FIELD).map((v) => ({ ...parseStandChange(v), where: "`worklog.md`" })),
-    ...(tasks || []).flatMap((t) => [...notesMarkers(t.notes, STAND_CHANGE_MARKER)].flatMap(([n, values]) => values.map((v) => ({
-      ...parseStandChange(v), task: t, n, where: `[${cell(t.group || t.id)}](${enc(t.file)}), row ${n}` })))),
-  ].map((c) => ({ ...c, refs: c.decision ? recordedRefs(c.decision) : [] }));
+// carries them as `refs`. `pages` are the plan's built pages (`{ schemaName, packageName }`). An `existing` line about
+// something the run created carries `own`: where it was created.
+export function readStandChanges(tasks, worklog = "", recordedRefs = () => [], { pages = [] } = {}) {
+  const changes = [
+    ...worklogFieldValues(worklog, STAND_CHANGE_FIELD).map((v) => ({ ...parseStandChange(v), at: -1, where: "`worklog.md`" })),
+    ...(tasks || []).flatMap((t, at) => [...notesMarkers(t.notes, STAND_CHANGE_MARKER)].flatMap(([n, values]) => values.map((v) => ({
+      ...parseStandChange(v), task: t, n, at, where: `[${cell(t.group || t.id)}](${enc(t.file)}), row ${n}` })))),
+  ];
+  const keys = changes.map((c) => (OWNED_KINDS.has(c.kind) ? targetKey(c) : null));
+  const created = new Map();
+  changes.forEach((c, i) => {
+    if (keys[i] && targetMark(c).mark === "new" && !created.has(keys[i])) created.set(keys[i], c);
+  });
+  const planPages = new Set(pages.filter((p) => p?.schemaName && p.packageName)
+    .map((p) => `schema:${p.schemaName}@${p.packageName}`.toLowerCase()));
+  return changes.map((c, i) => ({ ...c, refs: c.decision ? recordedRefs(c.decision) : [],
+    own: keys[i] && isExistingTarget(c) ? createdWhere(c, keys[i], created, planPages) : null }));
 }
 // The user's own answers a change cites.
 export const userRefs = (c) => c.refs.filter((d) => d.user);
@@ -177,7 +225,7 @@ function unapprovedCell(c) {
   return unapprovedAddresses(c).map((a) => `⛔ no answer of the user's approves \`${cell(a)}\``).join("<br>");
 }
 // The writes to something the run did not create that cite no answer of the user's approving them.
-const undecidedExisting = (changes) => changes.filter((c) => isExistingTarget(c) && !isApproved(c));
+const undecidedExisting = (changes) => changes.filter((c) => isForeignWrite(c) && !isApproved(c));
 
 // The blocking verdict reason: a write to something the run did not create stands only on the user's own answer whose
 // `Approves:` line names that write.
@@ -189,9 +237,8 @@ export function standChangeReasons(changes) {
 
 const decisionCell = (c) => {
   const cited = c.refs.map((d) => `**${cell(d.ref)}** — ${cell(d.title)}${d.user ? "" : " (not the user's answer)"}`);
-  if (isExistingTarget(c) && !isApproved(c)) {
-    cited.push(unapprovedCell(c));
-  }
+  if (c.own) cited.push(`the run's own — created in ${c.own}; no decision needed`);
+  else if (isForeignWrite(c) && !isApproved(c)) cited.push(unapprovedCell(c));
   return cited.length ? cited.join("<br>") : "no decision";
 };
 const changeCell = (c) => {
@@ -220,6 +267,8 @@ export function standChangesSection(changes, { unread = null } = {}) {
   const counts = [...tally].map(([k, n]) => plural(n, KINDS.get(k).one, KINDS.get(k).many));
   const blocked = undecidedExisting(changes).length;
   L.push("", counts.join(" · ") + ".");
+  const own = changes.filter((c) => c.own).length;
+  if (own) L.push("", `${plural(own, "write")} to a schema, section record or binding this run created — the run's own work, no decision needed.`);
   if (blocked) L.push("", `**${plural(blocked, "write")} to an existing schema, section record or binding the run did not create, without the user's recorded decision** — a page`
     + " or process of the customer's that uses it changes too. Ask the user and record their answer with an `Approves:` line"
     + " naming the write, its package, its operation and each member it writes (`write:schema:<Name>@<Package>:add:<Member>`),"

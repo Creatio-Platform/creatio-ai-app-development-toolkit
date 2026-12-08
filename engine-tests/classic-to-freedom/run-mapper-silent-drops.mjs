@@ -224,6 +224,64 @@ export function runSilentDropsChecks({ check, runMigration, CLEAN_SEED, FULL_SIG
     check(`silent drops (checked in another task, anti-vacuity): ${what} still keeps the run from completing`, () => found.length === 1, () => found);
   }
 
+  // A builder's summary line may name rows a decision already closed: their won't-do is the person's decision, not a
+  // drop. Each row number is read through the writing task's own row table; every row the entry names must be closed
+  // `wont-do` / `postponed` / `not-applicable`, and every clause that holds a drop word must name one of them.
+  const decidedRun = new Map([...decisions, ["D11", "Legacy print action"], ["D12", "Archive tab"]]);
+  const tableOf = (n, closed = {}) => Array.from({ length: n }, (_, i) => ({ label: `Plan item ${i + 1}`, outcomeKind: closed[i + 1] || "built" }));
+  const summaryTask = (rows, notes) => ({ file: "task-main-page-build.md", pageKey: "main", rows, notes });
+  const dropsIn = (rows, notes) => builderDropReasons([summaryTask(rows, notes)], decidedRun, omissions);
+  const builtWithBoundary = tableOf(54, { 8: "wont-do", 54: "not-applicable" });
+  const builtWithRange = tableOf(21, { 10: "wont-do", 20: "not-applicable", 21: "not-applicable" });
+  for (const { what, rows, notes } of [
+    { what: "a summary naming one won't-do row and one boundary row", rows: builtWithBoundary,
+      notes: "- 52 rows built; row 8 stays won't-do (D11, pre-filled); row 54 is the plan's boundary.\n" },
+    { what: "a summary naming a won't-do row and a range of boundary rows inside parentheses", rows: builtWithRange,
+      notes: "- 18 rows built (row 10 is D12 won't-do; rows 20-21 are the plan's boundary). The rest is checked on the stand.\n" },
+    { what: "a list of postponed and won't-do rows", rows: tableOf(9, { 3: "wont-do", 5: "postponed", 7: "wont-do" }),
+      notes: "- Rows 3, 5 and 7 stay won't-do or postponed per D11.\n" },
+    { what: "an en-dash range of won't-do rows", rows: tableOf(6, { 2: "wont-do", 3: "wont-do", 4: "wont-do" }),
+      notes: "- Rows 2–4: won't do (D12).\n" },
+    { what: "a range and a list in one reference", rows: tableOf(9, { 2: "wont-do", 3: "wont-do", 4: "wont-do", 6: "postponed", 8: "wont-do" }),
+      notes: "- Rows 2 - 4, 6 and 8 stay won't-do or postponed (D12).\n" },
+  ]) {
+    const found = dropsIn(rows, notes);
+    check(`silent drops (decided rows): ${what} is no drop`, () => found.length === 0, () => found);
+  }
+  for (const { what, rows, notes, open = "" } of [
+    { what: "a won't-do line on a row the task built", rows: builtWithBoundary, notes: "- Row 9 stays won't-do (D11).\n" },
+    { what: "a won't-do line on a row the task has not recorded", rows: tableOf(3).map((r, i) => (i === 1 ? { label: r.label } : r)),
+      notes: "- Row 2 won't do (D11).\n" },
+    { what: "a won't-do line on a row number the task has no row for", rows: tableOf(3, { 3: "wont-do" }),
+      notes: "- Rows 3 and 7 stay won't-do (D11).\n", open: "row 7" },
+    { what: "a decided row and a built row in one line", rows: builtWithBoundary,
+      notes: "- Row 8 stays won't-do (D11); row 12 was dropped.\n", open: "row 12" },
+    { what: "a range that runs past the decided rows", rows: builtWithRange,
+      notes: "- Rows 19-21 are won't-do (D12).\n", open: "row 19" },
+    { what: "a list naming two built rows beside a decided one", rows: builtWithRange,
+      notes: "- Rows 10, 11 and 12 were dropped.\n", open: "rows 11, 12" },
+    { what: "a drop that names built rows only as a list", rows: tableOf(6), notes: "- Rows 3 and 5 were dropped.\n" },
+    { what: "a metadata drop that names built rows as a list", rows: tableOf(6),
+      notes: "- Designer metadata (className, key) was dropped for rows 3 and 5.\n" },
+    { what: "an existence check that names built rows as a range", rows: tableOf(6),
+      notes: "- Existence check: `list-pages` package `Work` found no Freedom counterpart of `OrderPage` for rows 3-5.\n" },
+    { what: "a decided row beside a clause that drops a Classic feature naming no row", rows: builtWithBoundary,
+      notes: "- Row 8 stays won't-do (D11); dropped the Classic print button.\n" },
+  ]) {
+    const found = dropsIn(rows, notes);
+    const named = open ? `, and the reason names ${open}` : "";
+    check(`silent drops (decided rows, anti-vacuity): ${what} still keeps the run from completing${named}`,
+      () => found.length === 1 && (open ? found[0].includes(`(open: ${open})`) : !found[0].includes("(open:")), () => found);
+  }
+
+  // A row reference is read in time linear in its length: a long run of digits and separators returns at once.
+  const longRef = `- Row ${"1".repeat(20000)}${", 2".repeat(5000)}x was dropped.\n`;
+  const started = performance.now();
+  const longFound = dropsIn(tableOf(3), longRef);
+  const elapsed = performance.now() - started;
+  check("silent drops (decided rows): a very long row reference is read without backtracking (well under a second) and still blocks",
+    () => longFound.length === 1 && elapsed < 1000, () => ({ elapsed, found: longFound.length }));
+
   // …and the final report reads them
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "silent-drops-"));
   const taskDir = path.join(tmp, "build-tasks");
