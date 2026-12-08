@@ -193,11 +193,9 @@ function guidFindings(name, tokens, constantsGuids) {
 export function lintServerSchemas(schemas, created, opts = {}) {
   const src = schemas && typeof schemas === "object" ? schemas : {};
   const tokensOf = new Map(Object.entries(src).filter(([, body]) => typeof body === "string").map(([name, body]) => [name, csharpTokens(body)]));
-  const guids = new Set([...(opts.constantsGuids || [])].map((g) => String(g).toLowerCase()));
-  for (const [name, tokens] of tokensOf) if (isConstantsSchema(name)) for (const g of guidsIn(tokens)) guids.add(g.toLowerCase());
+  const guids = heldGuids(tokensOf, opts.constantsGuids);
   const lint = new Map([...tokensOf].map(([name, tokens]) => [name, lintServerSchema(name, src[name], { constantsGuids: guids }, tokens)]));
-  const listenersOf = new Map();
-  for (const [name, l] of lint) for (const { object } of l.listens) listenersOf.set(object, [...(listenersOf.get(object) || []), name]);
+  const listenersOf = listenersByObject(lint);
   const filed = [...new Set(created || [])].filter((name) => lint.has(name));
   const clio = filed.length ? lintSchemasWithClio(Object.fromEntries(filed.map((name) => [name, src[name]])), opts.prefix)
     : { status: "ok", bySchema: new Map() };
@@ -210,6 +208,22 @@ export function lintServerSchemas(schemas, created, opts = {}) {
     byName.set(name, [...own.findings, ...own.listens.map((x) => listenerFinding(name, x, listenersOf)), ...fromClio]);
   }
   return { byName, unread, clioGap: clio.status === "ok" ? null : clioSchemaGapOf(clio) };
+}
+
+// The record ids a constants module (`constantsGuids`) or a filed C# constants class holds, in lower case.
+function heldGuids(tokensOf, constantsGuids) {
+  const guids = new Set([...(constantsGuids || [])].map((g) => String(g).toLowerCase()));
+  for (const [name, tokens] of tokensOf) {
+    if (isConstantsSchema(name)) for (const g of guidsIn(tokens)) guids.add(g.toLowerCase());
+  }
+  return guids;
+}
+
+// The filed schemas that listen on each object.
+function listenersByObject(lint) {
+  const listenersOf = new Map();
+  for (const [name, l] of lint) for (const { object } of l.listens) listenersOf.set(object, [...(listenersOf.get(object) || []), name]);
+  return listenersOf;
 }
 
 // A created listener's finding: blocking when another filed schema listens on the same object, noted when none does.
