@@ -947,7 +947,8 @@ function relatedStatusIssues(rows, map) {
 //
 // The result is two lists, and they differ in strength:
 //  • `wiringOnly` — every flagged `mixin:` row and every `externalRef` row whose root is a custom define() dependency
-//    (`externalModule`: a factory parameter paired with one, or the dependency's name). This is a
+//    (`externalModule`, resolved through the factory's bindings: a parameter paired with one, an alias
+//    followed to it, or the dependency's name where the factory binds no such name). This is a
 //    PLAN GAP (`planGaps`, ⛔ banner, non-zero exit). The engine has already proved where the body lives, so the
 //    missing card is a detected condition, and a detected condition is gated in code, not left to a reader.
 //  • `wiringOnlyUnresolved` — every other `externalRef` row: an expression the static reader cannot name

@@ -9354,6 +9354,31 @@ check("wiringOnly gate: only a method read from a custom define() dependency blo
 check("wiringOnly gate: a factory parameter resolves to the dependency it is paired with",
   () => hoWireScope.stubIndex.flatMap((s) => s.stubs).find((st) => st.method === "viaParam")?.externalModule === "LeadHelper",
   () => hoWireScope.stubIndex.flatMap((s) => s.stubs));
+// Ownership comes from the factory's bindings, not from a name match. A local function that shares a dependency's
+// name is the page's own, so it does not block; an alias initialised from a dependency member is that dependency's,
+// so it does.
+const bindingRun = (body) => runMigration({ entity: "Deal", schemas: [{ pkg: "P", body }],
+  behaviourIndex: { wired: { card: "main/C50", ac: ["AC-500"] } } });
+const hoLocalShadow = bindingRun(`define("ShadowPage", ["LeadHelper"], function() {
+  function LeadHelper() { return 1; }
+  return { entitySchemaName: "Deal", methods: { wired: LeadHelper }, diff: [] }; });`);
+check("wiringOnly gate: a factory-local function named like a declared dependency is the page's own — advisory, no gap",
+  () => hoLocalShadow.behaviourIndex.wiringOnly.length === 0 && hoLocalShadow.behaviourIndex.wiringOnlyUnresolved.join("|") === "wired"
+    && !planGaps(hoLocalShadow).some((g) => /wiring-only/.test(g)),
+  () => ({ bi: hoLocalShadow.behaviourIndex, stubs: hoLocalShadow.stubIndex.flatMap((s) => s.stubs) }));
+const hoAlias = bindingRun(`define("AliasPage", ["LeadHelper"], function(Helper) {
+  const createLead = Helper.CreateLead;
+  var viaChain = createLead;
+  return { entitySchemaName: "Deal", methods: { wired: viaChain }, diff: [] }; });`);
+check("wiringOnly gate: an alias initialised from a dependency member is followed to that dependency — it blocks",
+  () => hoAlias.behaviourIndex.wiringOnly.join("|") === "wired"
+    && hoAlias.stubIndex.flatMap((s) => s.stubs).find((st) => st.method === "wired")?.externalModule === "LeadHelper",
+  () => ({ bi: hoAlias.behaviourIndex, stubs: hoAlias.stubIndex.flatMap((s) => s.stubs) }));
+const hoAliasCycle = bindingRun(`define("CyclePage", ["LeadHelper"], function() {
+  var a = b, b = a;
+  return { entitySchemaName: "Deal", methods: { wired: a }, diff: [] }; });`);
+check("wiringOnly gate: an alias cycle resolves to no dependency instead of looping",
+  () => hoAliasCycle.behaviourIndex.wiringOnly.length === 0, () => hoAliasCycle.behaviourIndex);
 // One bare key, two rows: `wired` is a resolved reference on the record page and an unresolved expression on the
 // mini page. The stronger verdict wins — the key blocks and is not also listed as advisory.
 const hoWireMixed = runMigration({ ...wireManifest,
@@ -13141,10 +13166,12 @@ try {
       return r.shapeErrors.length === 1 && /enumVocabulary\.DataValueType\.TEXT is not a number \(got Infinity\)/.test(r.shapeErrors[0])
         && r.mismatches.length === 0 && r.newMembers.length === 0; },
     () => enumDriftIssues({ DataValueType: { TEXT: Infinity } }));
-  const partialEchoes = [undefined, null, {}, { ViewItemType: { DETAIL: 2 } }, { ContentType: {}, DataValueType: { TEXT: 1 } },
-    { ViewItemType: null, DataValueType: { TEXT: 1 } }];
-  check("drift shape — an absent vocabulary and a PARTIAL echo (a table left out, empty or null) raise nothing",
+  const partialEchoes = [undefined, null, {}, { ViewItemType: { DETAIL: 2 } }, { ContentType: {}, DataValueType: { TEXT: 1 } }];
+  check("drift shape — an absent vocabulary and a PARTIAL echo (a table left out or empty) raise nothing",
     () => partialEchoes.every((v) => shapeOf(v).length === 0), () => partialEchoes.map(shapeOf));
+  check("drift shape — a table that is present but null is a shape error naming its path (left out is the omitted form)",
+    () => shapeOf({ ContentType: null }).length === 1 && /enumVocabulary\.ContentType is not an object \(got null\)/.test(shapeOf({ ContentType: null })[0]),
+    () => shapeOf({ ContentType: null }));
   const noVocabRun = gmRun(null, "", {});
   check("drift shape — an absent vocabulary contributes no gate reason",
     () => !noVocabRun.gate.reasons.some((r) => /enumVocabulary|enum drift/.test(r)), () => noVocabRun.gate.reasons);
