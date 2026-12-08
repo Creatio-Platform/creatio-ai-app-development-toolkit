@@ -29,7 +29,7 @@ import path from "node:path";
 import { readTextIfPresent } from "./fsatomic.mjs";
 import { esc, planGaps, dataWritingPages, pageTitleOf, adjustmentsSection } from "./designspec.mjs";
 import { designerBindingsSection, processRepointSection } from "./manual-handover.mjs";
-import { readStandChanges, standChangeReasons, standChangesSection, addOnTarget, userRefs, ADD_ON_ENTITY_RULES, ADD_ON_PAGE_RULES } from "./stand-changes.mjs";
+import { readStandChanges, standChangeReasons, standChangesSection, addOnTarget, userRefs, ADD_ON_ENTITY_RULES, isPageOnlyAddOn } from "./stand-changes.mjs";
 import { readDecisionLog, parseDecisionLog, orchestratorDecisions, questionsAfterApproval, PLAN_QUESTION_BUILD_ONLY, approvedObjectWide, approvedWrites, userAnswerIds, approvedOmissions, featureKey } from "./directives.mjs";
 import { unreadableLedger, notBuiltOpenItems, CHECK_MARKER, verifierGapLines, verifierGapHolds, assertedBoundaryRows, statusMark, ARTIFACT_REFS, notesMarker, notesMarkers, writesPage, readWorklogBrowserAnswer, browserAnswerOf,
   worklogFieldValues, addModeChecks, keptCounters, STAND_DATA_FIELD, STAND_DATA_MARKER,
@@ -866,9 +866,8 @@ function recordedAddOnItems(ow, standChanges, decisions, schemaOf) {
       && (!target.page || schemaOf(it.pageKey) === target.page)));
   const groups = new Map();
   for (const c of standChanges) {
-    if (c.kind !== "add-on") continue;
+    if (c.kind !== "add-on" || isPageOnlyAddOn(c)) continue;
     const target = addOnTarget(c);
-    if (target?.kind === ADD_ON_PAGE_RULES) continue;
     if (target && coveredByPlan(target)) continue;
     const key = target ? `${target.kind} ${target.entity} ${target.page || ""}` : `unread ${c.what}`;
     groups.set(key, [...(groups.get(key) || []), c]);

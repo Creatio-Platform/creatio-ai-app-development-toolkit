@@ -132,15 +132,15 @@ export function addOnTarget(c) {
     const entity = nameOf(words[1]);
     return entity ? { kind: ADD_ON_RELATED_PAGE, entity, page: arrow > 0 ? nameOf(words[arrow + 1]) : null } : null;
   }
-  if (lower[0] === "page") {
-    const i = afterRules(lower, 1);
-    return i < 0 ? null : { kind: ADD_ON_PAGE_RULES, page: nameOf(words[i]) };
-  }
-  if (lower[0] !== "entity") return null;
+  const scope = lower[0];
+  if (scope !== "entity" && scope !== "page") return null;
   const i = afterRules(lower, 1);
-  const entity = i < 0 ? null : nameOf(words[i]);
-  return entity ? { kind: ADD_ON_ENTITY_RULES, entity } : null;
+  const name = i < 0 ? null : nameOf(words[i]);
+  if (scope === "page") return i < 0 ? null : { kind: ADD_ON_PAGE_RULES, page: name };
+  return name ? { kind: ADD_ON_ENTITY_RULES, entity: name } : null;
 }
+// An add-on line that changes only its own page, so it is no object-wide change.
+export const isPageOnlyAddOn = (c) => addOnTarget(c)?.kind === ADD_ON_PAGE_RULES;
 
 // The operation a change's description opens with, by its verb; null when the first word is none of them.
 const OPERATION_VERBS = new Map(Object.entries({
@@ -257,7 +257,7 @@ const decisionCell = (c) => {
 };
 const changeCell = (c) => {
   if (c.kind === "import" && !importMode(c)) return `${cell(c.what)} — ⚠ mode not recorded`;
-  if (addOnTarget(c)?.kind === ADD_ON_PAGE_RULES) return `${cell(c.what)} — on this page only, not object-wide`;
+  if (isPageOnlyAddOn(c)) return `${cell(c.what)} — on this page only, not object-wide`;
   if (!OWNED_KINDS.has(c.kind)) return cell(c.what);
   const { mark, pkg } = targetMark(c);
   if (!mark) return `${cell(c.what)} — ⚠ not marked new or existing, read as existing`;
