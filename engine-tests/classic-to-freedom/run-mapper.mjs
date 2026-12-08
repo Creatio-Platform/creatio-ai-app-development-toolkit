@@ -9327,6 +9327,30 @@ check("wiringOnly gate: a wiring-only `externalRef` the engine could NOT resolve
     && /⚠[^\n]*not statically resolvable[^\n]*`picked`/.test(renderPlan(hoWireUnresolved, {})),
   () => ({ bi: hoWireUnresolved.behaviourIndex, gaps: planGaps(hoWireUnresolved),
     banner: renderPlan(hoWireUnresolved, {}).split("\n").filter((l) => /picked/.test(l)) }));
+// One bare key, two rows: `wired` is a resolved reference on the record page and an unresolved expression on the
+// mini page. The stronger verdict wins — the key blocks and is not also listed as advisory.
+const hoWireMixed = runMigration({ ...wireManifest,
+  addRecordMiniPage: { schema: "DealMini" },
+  miniPageSchemas: { DealMini: { entity: "Deal", schemas: [{ pkg: "P",
+    body: WIRE_BODY.replaceAll("WirePage", "DealMini").replace("wired: LeadHelper.CreateLead", "wired: pickHandler(\"x\")") }] } },
+  behaviourIndex: { wired: { card: "main/C28", ac: ["AC-201"] } } });
+check("wiringOnly gate: a key that is a resolved reference on one scope and unresolved on another BLOCKS and is not also advisory",
+  () => hoWireMixed.behaviourIndex.wiringOnly.includes("wired") && !hoWireMixed.behaviourIndex.wiringOnlyUnresolved.includes("wired"),
+  () => ({ wiringOnly: hoWireMixed.behaviourIndex.wiringOnly, unresolved: hoWireMixed.behaviourIndex.wiringOnlyUnresolved,
+    stubs: hoWireMixed.stubIndex.map((s) => (s.stubs || []).map((st) => `${s.schema || s.role}:${st.method}=${st.externalRef}`)) }));
+// The exit code says what the plan says: the CLI exits non-zero, naming the rows, for wiring-only rows and for a
+// malformed vocabulary. The in-process checks above cannot see a leg missing from the CLI's own exit decision.
+const wireCli = runMigrate(["-"], { input: JSON.stringify({ ...wireManifest, behaviourIndex: { "mixin:LeadMixin": { card: "main/C28" } } }) });
+check("wiringOnly gate (CLI): a wiring-only row exits non-zero with the ⛔ WIRING-ONLY ROWS line naming the key",
+  () => wireCli.status !== 0 && /⛔ WIRING-ONLY ROWS[^\n]*mixin:LeadMixin/.test(wireCli.stderr || ""),
+  () => ({ status: wireCli.status, stderr: (wireCli.stderr || "").slice(0, 600) }));
+const wireOkCli = runMigrate(["-"], { input: JSON.stringify({ ...wireManifest, behaviourIndex: { "mixin:LeadMixin": { card: "main/C28", bodyCard: "shared/C09" } } }) });
+check("wiringOnly gate (CLI): with the body card the WIRING-ONLY line is gone",
+  () => !/WIRING-ONLY ROWS/.test(wireOkCli.stderr || ""), () => (wireOkCli.stderr || "").slice(0, 600));
+const vocabCli = runMigrate(["-"], { input: JSON.stringify({ ...wireManifest, enumVocabulary: { ViewItemTyp: { DETAIL: 2 } } }) });
+check("drift shape (CLI): a misspelled enumVocabulary key exits non-zero with GATE BLOCKED naming the key",
+  () => vocabCli.status !== 0 && /⛔ GATE BLOCKED[^\n]*enumVocabulary\.ViewItemTyp\b/.test(vocabCli.stderr || ""),
+  () => ({ status: vocabCli.status, stderr: (vocabCli.stderr || "").slice(0, 600) }));
 
 // A folded scope (mini page / child page) sees the SAME index: one report covers the whole surface.
 const hoMini = runMigration({ ...handoffManifest, addRecordMiniPage: { schema: "DealMiniPage" },
