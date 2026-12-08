@@ -82,17 +82,21 @@ rules stay in step with clio `PageBodyAstLinter.Quality.cs`.
 1. **Scope** — environment, page schema name; resolve the layer chain (`get-page-hierarchy`) and which layer
    belongs to the developer's package. OOTB / foreign-package layers are read-only; a change to them means a
    replacing schema in a package the developer names (written in PR-F, after clio prerequisite 0.9; until then
-   such changes stay proposals).
+   such changes stay proposals). The developer approves the create separately; page-edit approvals are asked again
+   against the new layer, which needs the same exclusivity declaration as any target until clio's conditional save.
 2. **Read** — `get-page` writes to the clio host's `.clio-pages/<schema>/` and overwrites it on the next read, so
    the skill copies `body.js`, `bundle.json` and `meta.json` into its run folder right after the read and works only
    from that copy; every client module of the dependency graph is read the same way. Proposals and approvals are
    persisted (`proposals.json`, `approvals.json`) so a run can resume.
-3. **Analyse** — shared engine lint over page + its module dependency graph (+ sibling pages when the developer
-   asks for cross-page checks); `validate-page` on the UNMODIFIED editable body records baseline Error findings;
+3. **Analyse** — shared engine lint over the editable body, the parent-layer bodies from `get-page-hierarchy`
+   (each finding names its layer; a layer omitted for size is re-read alone or the result is marked partial) and
+   the module dependency graph of all layers (+ sibling pages when the developer asks for cross-page checks); `validate-page` on the UNMODIFIED editable body records baseline Error findings;
    UX lens via `creatio-ui-guidelines` (report-only). Runtime baselines follow the safety rules in step 5.
 4. **Propose** — findings grouped into proposals, ranked by impact; each proposal names the rule, the code
    location, the recipe and its tier, and carries a before/after diff for mechanical and guided proposals in live
-   mode, or a brief for structural proposals and for every proposal in offline mode (full catalog: plan §3):
+   mode, or a brief for structural proposals and for every proposal in offline mode. A brief is not approved or applied: a
+   structural brief becomes an approvable before/after proposal once its diff is materialized against the live
+   targets (full catalog: plan §3):
    - *mechanical* (one page artifact, behaviour-preserving under stated preconditions): agent/plan codes removed
      from comments (opt-in), a GUID replaced by an exported constant of a module the page already binds through a
      static AMD slot;
@@ -110,8 +114,8 @@ rules stay in step with clio `PageBodyAstLinter.Quality.cs`.
    re-read and compare with the pre-proposal body and checksum → candidate with no Error finding → `update-page`
    in replace mode with explicit target and checksum, dry-run then write → checkpoint right after the write →
    byte-exact read-back → re-lint and runtime check → on failure, rollback of this change set with the checkpoint
-   checksum as pin. Runtime checks classify every request on the exercised path (open, platform loads, attribute
-   changes, navigation away); known or unknown writes need the developer's authorization; forms open on a test
+   checksum as pin. Runtime checks open the page without any click or other UI action and classify every request on the exercised
+   path (open, platform loads, attribute changes, navigation away); known or unknown writes need the developer's authorization; forms open on a test
    record the developer designated; no baseline or a list page → `unverified`. Mechanical page edits ship first
    (PR-D), guided page edits next (PR-E1); non-exclusive targets wait for a clio conditional save, structural
    apply (modules, schemas, resources) waits for clio's guarded module write and guarded delete (PR-E2); writes

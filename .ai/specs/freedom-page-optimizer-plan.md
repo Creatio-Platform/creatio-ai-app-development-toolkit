@@ -1,9 +1,12 @@
 # Freedom UI page optimizer — development plan
 
 Jira: ENG-108326 (epic ENG-95286). Design: [freedom-page-optimizer.md](freedom-page-optimizer.md).
-Status: plan rev. 4, 2026-12-01 — revised after three independent reviews (Codex) that verified rev. 1–3
-against the code on this branch and the clio 8.1.0.161 sources. Rev. 4 narrows what PR-D may write to what clio
-8.1.0.161 can guard, and moves the rest behind named clio prerequisites. This plan is authoritative for tiers, approval,
+Status: plan rev. 6, 2026-12-08. Rev. 1–4 followed three independent reviews (Codex) that verified the plan
+against the code and the clio 8.1.0.161 sources; rev. 4 narrowed what PR-D may write to what clio 8.1.0.161 can
+guard and moved the rest behind named clio prerequisites. Rev. 5 and rev. 6 follow the PR reviews: rev. 5 added
+`runtime-rules.mjs` to the shared engine map, clio prerequisite 0.9 and PR-F for replacing schemas (AC4); rev. 6
+binds PR-F approvals to the new layer, keeps the exclusivity precondition for PR-F, feeds parent-layer bodies into
+live analysis (AC1) and says when a structural brief becomes an approvable proposal. This plan is authoritative for tiers, approval,
 baselines and the write protocol; the design doc summarises it. Effort figures are rough estimates, not
 measurements.
 
@@ -91,7 +94,7 @@ Goal: one lint engine used by the migration skill and, later, the optimizer. ~4�
 |---|---|---|
 | 1.1 | AST slice of `engine.mjs` → `ast.mjs`: `getAcornParse` + vendor gate state, `findDefineCall`, `findFactoryReturn`, `parseDefineModule`, `parseJsExpression`, `stringSlots`, `walkAstBounded` (+ `MAX_WALK_NODES`, `MAX_WALK_DEPTH`), `WALK_SKIP_KEYS`, `pushChildren`, `childNodesOf`, `staticPropKey`, `isFnNode`, `isFunction`, `lineOf`, `endLineOf`. `engine.mjs` re-exports them. **Even under B** the mapper golden that inspects `engine.mjs` for the gated parser load (`run-mapper.mjs`, the gated-load assertions) is retargeted to `ast.mjs`. | `engine.mjs`, `ast.mjs`, `run-mapper.mjs` |
 | 1.2 | `nearcopy.mjs` and `runtime-rules.mjs` re-pointed to `ast.mjs`; `runtime-rules.mjs` takes `memberKey` from `bundle.mjs` (1.3) and keeps `registry/platform-surface.json` beside it. | `nearcopy.mjs`, `runtime-rules.mjs`, `registry/platform-surface.json` |
-| 1.3 | `conventions.mjs` split: pure bundle readers (`GUID_RE`, `NAME_KINDS`, `DEFAULT_REQUEST_PREFIX`, `MODULE_SCHEMA_NAME`, `normalizePrefix`, `prefixesOf`, `bundleDeps`, `bundleArgs`, `moduleAliases`, `moduleShape`, `handlerEntriesByRequest`, `bundleCustomNames`, `foreignNames`, `memberKey`, GUID index over a plain `Map`) with their private helpers → `bundle.mjs`; manifest-bound functions stay; `conventions.mjs` re-exports the moved names for its importers (`mapper.mjs`, `assemble.mjs`, `designspec.mjs`, `tasks.mjs`, `migrate.mjs`, `codemap.mjs`, `quality.mjs`, `runtime-rules.mjs`). | `conventions.mjs`, `bundle.mjs` |
+| 1.3 | `conventions.mjs` split: pure bundle readers (`GUID_RE`, `NAME_KINDS`, `DEFAULT_REQUEST_PREFIX`, `MODULE_SCHEMA_NAME`, `normalizePrefix`, `prefixesOf`, `bundleDeps`, `bundleArgs`, `moduleAliases`, `moduleShape`, `handlerEntriesByRequest`, `bundleCustomNames`, `foreignNames`, `memberKey`, GUID index over a plain `Map`) with their private helpers → `bundle.mjs`; manifest-bound functions stay; `conventions.mjs` re-exports the moved names for its importers (`mapper.mjs`, `assemble.mjs`, `csharp.mjs`, `designspec.mjs`, `tasks.mjs`, `migrate.mjs`, `codemap.mjs`, `quality.mjs`, `runtime-rules.mjs`) and for the engine tests that import it (`run-mapper.mjs`, `run-mapper-conventions.mjs`, `run-mapper-module-deps.mjs`, `run-mapper-plan-layout.mjs`, `run-tasks-stand-changes.mjs`). | `conventions.mjs`, `bundle.mjs` |
 | 1.4 | `quality.mjs` keeps its positional API: `lintPageQuality(entry, thresholds, constantsGuids, { listPage, planCodes })` — `planCodes` joins the **existing** fourth options bag; `lintModuleQuality(name, src, thresholds, constantsGuids, { planCodes })` and `lintRunQuality(pages, thresholds, constantsGuids, modules, external, wholeRun, created, { planCodes })` take a trailing options bag, wired through both run-lint paths (the module-lint loop and the per-page loop). Default `planCodes: true` keeps migration output. Migration decisions stay in verify (`designspec.mjs` `codeQualityRows` / `resolveQualityVk`). A `lintPage(entry, options)` adapter also accepts **config-only** entries (today `lintPageQuality` returns `null` when no code section is present). | `quality.mjs` |
 | 1.5 | `codemap.mjs` is **not shared**: the optimizer needs `quality.mjs`, `nearcopy.mjs`, the AST slice and the bundle readers, not the migration's `Page code` row. Sharing codemap would mean breaking both the direct `designspec.mjs` cycle and the indirect one through `reads.mjs`; out of scope. | — |
 | 1.6 | `importClosure` (`codemap.mjs`) stays **private** with today's migration behaviour. The optimizer gets its own `dependencyGraph(entry, readBody)` in PR-B (2.2). `walkModuleCalls` is extracted only as an advisory reachability helper behind `{ modules, aliases }`; never used to read modules or to argue behaviour is preserved. | `codemap.mjs`, `modulewalk.mjs` |
@@ -108,12 +111,12 @@ Goal: `page-quality.mjs` analyses a Freedom page and its dependency graph. ~4–
 | Step | Work |
 |---|---|
 | 2.0 | Freeze the contracts from §0 (input modes, finding identity, proposal identity) as a JSON schema + doc, reviewed before PR-B and PR-C proceed in parallel. Recipe ids come from a catalog stub; unknown rule → `report-only`. |
-| 2.1 | Live input: the editable body + target identity + checksum saved by the skill. Offline input: `bundle.json`, raw `body.js` (`SCHEMA_*` markers), folders — analysis only. **Non-executing normalization** of config sections: parse as a JS expression; literal-only trees (objects, arrays, single/double-quoted strings, numbers, booleans, null, template literals without expressions) become values with an offset map; anything else yields a `section partially analysed` diagnostic — never a silent skip, never `eval`. |
-| 2.2 | `dependencyGraph(entry, readBody)`: nodes for every module, edges classified as **static slot**, **dynamic slot** (kept, today `parseDefineModule` drops it from `deps`), **text-fallback** (from `bundleDeps`), **convention-only** candidate (`<Schema>Module`), **platform** (excluded); per node: `read` / `missing` / `unreadable`. The report lists every non-`read` node. |
+| 2.1 | Live input: the editable body + target identity + checksum saved by the skill, **plus the raw body of every parent layer** from `get-page-hierarchy`, each with its provenance (schema UId, package, hierarchy level). Parent bodies feed lint and `dependencyGraph` (2.2); every finding records the layer it comes from. A finding in a parent layer is never applied to that layer: it becomes a proposal for a replacing schema (PR-F) or stays report-only. When the response sets `bodiesOmittedForSize`, the skill re-reads the chain one layer at a time (`--offset` / `--limit 1`); a layer whose body still exceeds the budget is listed as `unread` and the analysis is reported as **partial** — never a silent skip. Offline input: `bundle.json`, raw `body.js` (`SCHEMA_*` markers), folders — analysis only. **Non-executing normalization** of config sections: parse as a JS expression; literal-only trees (objects, arrays, single/double-quoted strings, numbers, booleans, null, template literals without expressions) become values with an offset map; anything else yields a `section partially analysed` diagnostic — never a silent skip, never `eval`. |
+| 2.2 | `dependencyGraph(entry, readBody)`: nodes for every module imported by the editable body or a parent layer (each edge records the layer that declares it), edges classified as **static slot**, **dynamic slot** (kept, today `parseDefineModule` drops it from `deps`), **text-fallback** (from `bundleDeps`), **convention-only** candidate (`<Schema>Module`), **platform** (excluded); per node: `read` / `missing` / `unreadable`. The report lists every non-`read` node. |
 | 2.3 | `--scope <dir>` adds sibling pages for cross-page rules. No implicit `wholeRun`: `unused-module-export` = "not referenced in the inspected scope"; promoted only when the developer declares the scope complete for that module (owner + all consumers), and even then report-only. |
 | 2.4 | Developer severity profile (`high` / `medium` / `low` / `info`, no "blocking"), tuned only after decision 0.6: `plan-code-in-comment` off unless `--include-agent-codes`; `guid-literal-data-reference` in `viewConfig` lookup defaults → `info`; `page-without-module` → `medium` above a handler-size threshold; `handler-without-next` keeps the architecture rule (custom requests pass `next` too) at `medium`. |
 | 2.5 | Output: `findings.json` (contract §0) + `findings.md`. Exit codes: 0 no findings ≥ medium, 2 findings, 1 unreadable input. |
-| 2.6 | Tests: 5–8 raw bodies with handler code (`OAuthClientAppEditPage`, `SegmentResumeModalPage`, `SysDataSegment_FormPage`), a single-quoted / non-JSON config body, a config-only page, a body with a repeated snippet (occurrence ids), a dynamic-dependency module; MbContract bundles and module-lint sets; golden `findings.json`; corpus smoke (not in CI) over PackageStore asserting no crash and no silently skipped section; **differential fixtures vs clio `validate-page`** pinned to a clio version. |
+| 2.6 | Tests: 5–8 raw bodies with handler code (`OAuthClientAppEditPage`, `SegmentResumeModalPage`, `SysDataSegment_FormPage`), a single-quoted / non-JSON config body, a config-only page, a body with a repeated snippet (occurrence ids), a dynamic-dependency module, a layer chain whose finding and module import exist only in a parent layer, a chain response with `bodiesOmittedForSize` (paged re-read, and a partial result for a layer that stays over the budget); MbContract bundles and module-lint sets; golden `findings.json`; corpus smoke (not in CI) over PackageStore asserting no crash and no silently skipped section; **differential fixtures vs clio `validate-page`** pinned to a clio version. |
 
 ## 3. PR-C — recipes and proposal engine
 
@@ -151,7 +154,7 @@ Goal: every finding maps to a proposal with an honest tier. ~4–5 days.
 | 3.1 | `references/recipes.md` + `recipes.mjs`: tier, preconditions, target shape (page-code-architecture rules 1–6, clio-knowledge `page-schema` guides via `get-guidance`), verification predicate, required targeted check. |
 | 3.2 | Mechanical transforms as edits at finding `spans` on the editable body (formatting kept), idempotent; precondition failure → no edit, tier downgraded with the reason. |
 | 3.3 | Staleness: after any applied proposal the artifact is re-analysed; proposals whose `sourceHash`, spans or diff hash changed become `stale`, are recomputed and need approval again. Spans of proposals in one repair group must not overlap. |
-| 3.4 | `proposals.md`: `P1..Pn` ranked by severity × reach; tier, artifacts, concrete diff (mechanical and guided) or brief + later materialized diff (structural), risk note, required checks, status (`proposed` / `approved` / `applied` / `skipped` / `failed` / `stale`). |
+| 3.4 | `proposals.md`: `P1..Pn` ranked by severity × reach; tier, artifacts, concrete diff (mechanical and guided) or brief (structural, and every proposal in offline mode). A brief is never approved or applied: a structural brief becomes an approvable before/after proposal only when its concrete diff is materialized against the exact live targets (6b.3), and the approval covers that diff hash; offline briefs stay briefs, risk note, required checks, status (`proposed` / `approved` / `applied` / `skipped` / `failed` / `stale`). |
 | 3.5 | Per-recipe positive and negative behavioural fixtures, including `await next?.handle(request); await post(request);`, terminal `next` with `try`/`finally`, mutation / shared receiver / rejection order for loads. |
 
 ## 4. PR-D — the skill: analyse, propose, apply mechanical page edits
@@ -186,7 +189,7 @@ PR-D writes a page only when **all** hold; otherwise its proposals stay analysis
 
 ### 4.3 Analyse
 
-PR-B CLI in live mode; `validate-page` on the UNCHANGED editable body records **baseline** Error findings. A page
+PR-B CLI in live mode over the editable body and the parent-layer bodies (2.1); `validate-page` on the UNCHANGED editable body records **baseline** Error findings. A page
 with baseline Error findings is **analysis only in PR-D**: no mechanical recipe repairs clio's structural Errors,
 and a repair group needs its own approval and recovery design (§11). UX lens through `creatio-ui-guidelines` (loaded by skill name) as a separate,
 report-only section.
@@ -194,7 +197,8 @@ report-only section.
 ### 4.4 Runtime-check safety
 
 - **The exercised path is declared first**: open in edit mode on the designated record → wait until ready (platform
-  data-source loads included) → read buttons, fields, console → close / navigate away. Every request that path can
+  data-source loads included) → read buttons, fields, console → close / navigate away. No click or other UI action
+  is performed on the page (`page-smoke` without click, AC3). Every request that path can
   fire is classified, not only the open: `crt.HandleViewModelInitRequest`, `crt.HandleViewModelResumeRequest`
   (attach), `crt.HandleViewModelAttributeChangeRequest` fired by loads, platform data-source loads, and the
   pause/destroy requests fired on navigation.
@@ -296,9 +300,9 @@ foreign package) stay proposals. ~4–6 days.
 | Step | Work |
 |---|---|
 | 6c.1 | Target choice: the developer names the package; the skill checks it is editable, depends on the parent layer's package, and is not the parent's own package. |
-| 6c.2 | Create the replacing schema through the guarded create (0.9), pinned to the parent layer's identity and checksum from the run-folder snapshot; read the new layer back by schema UId and record it in `original/` as the write target. |
-| 6c.3 | Apply approved proposals to the new layer with the PR-D / PR-E1 write protocol (4.6–4.7); the new layer counts as exclusive for this run. A failed create or first write is compensated with the guarded delete (0.8). |
-| 6c.4 | Exit criteria: fake-adapter tests (create conflict, parent changed between read and create, failed first write → guarded delete) and one replacing-schema proposal on the stand with its manual check. |
+| 6c.2 | **The creation is a proposal of its own**: the developer approves the guarded create for the named package and the parent layer's identity and checksum, separately from any page edit. Create the replacing schema through the guarded create (0.9), pinned to that identity and checksum from the run-folder snapshot; read the new layer back by schema UId and record it in `original/` as the write target. |
+| 6c.3 | **Approval is rebound to the new layer.** An approval given before the create covers the old target and lapses with it: each proposal is materialized again against the body read back in 6c.2, gets a new target identity, `sourceHash` and diff hash, and is approved again (§0); a resumed run applies it only when those hashes match the new layer. Then apply it with the PR-D / PR-E1 write protocol (4.6–4.7) under the same preconditions (4.2): until clio 0.7 ships, the developer declares the new layer exclusive for this run, as for any other target — creating it does not make it exclusive. A failed create or first write is compensated with the guarded delete (0.8). |
+| 6c.4 | Exit criteria: fake-adapter tests (create conflict, parent changed between read and create, failed first write → guarded delete, an approval given before the create lapsing and being asked again on the new layer, a resume across the create, a concurrent edit of the new layer before the first save refused by the checksum check, a target not declared exclusive refused before 0.7) and one replacing-schema proposal on the stand with its manual check. |
 
 ## 7. Docs and release
 
@@ -332,7 +336,7 @@ precondition and negative case.
 8. clio prerequisite 0.9 replacing-schema create and layer read (2–3 d), then PR-F writes into a replacing schema
    — 4–6 d; its validation cases — 1 d
 
-Rough total: toolkit up to E1 with validation ~31–38 developer days; clio prerequisites 7–10 (+2–3 for 0.9);
+Rough total: toolkit up to E1 with validation ~25–31 developer days (items 1–5); clio prerequisites 7–10 (+2–3 for 0.9);
 PR-E2 6–8; PR-F 5–7. Non-exclusive targets need 0.7; structural apply needs 0.3 + 0.8; replacing schemas need 0.9.
 
 ## 10. Risks
