@@ -111,6 +111,31 @@ jobs:
         working-directory: engine-tests/classic-to-freedom
         run: node clio-lint-conformance.mjs "$RUNNER_TEMP/clio/clio" "$GITHUB_WORKSPACE/clio-src/clio.tests/Command/McpServer/Fixtures/lint-conformance"
 
+  # `lint-page --schema` (clio's C# schema lint) is merged into clio's master but in no NuGet release yet, so this job
+  # builds clio from that commit and says so in its name. When a release ships it, the job above installs that release
+  # with `--rules csharp` added and this job goes.
+  clio-schema-lint-conformance:
+    name: clio C# schema lint conformance (clio master 929b914b1, unreleased)
+    runs-on: ubuntu-latest
+    env:
+      CLIO_REF: 929b914b180b693b114e6d7576b8245657758a17
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Advance-Technologies-Foundation/clio
+          ref: ${{ env.CLIO_REF }}
+          path: clio-src
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '20'
+      - name: Build clio
+        run: dotnet publish clio-src/clio/clio.csproj -c Release -f net8.0 -o "$RUNNER_TEMP/clio" --nologo
+      - name: Compare the recorded C# reports with this clio
+        working-directory: engine-tests/classic-to-freedom
+        run: node clio-lint-conformance.mjs "$RUNNER_TEMP/clio/clio" "$GITHUB_WORKSPACE/clio-src/clio.tests/Command/McpServer/Fixtures/lint-conformance" --rules csharp
+
   engine-goldens:
     name: Classic→Freedom engine goldens (${{ matrix.os }})
     strategy:

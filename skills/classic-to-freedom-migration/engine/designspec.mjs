@@ -29,7 +29,7 @@ import { LIST_GRID, LIST_FILTER_TYPE, SECRET_TYPE_LABELS, FEATURE_UNAVAILABLE, w
 import { conventionsPlanLines, isObj, bundleCustomNames, foreignNames, prefixesOf, NAME_KINDS, moduleAliases, handlerEntriesByRequest, moduleShape, MODULE_SCHEMA_NAME, normalizePrefix } from "./conventions.mjs";
 import { QUALITY_ROW_RULES, QUALITY_RULES, MODULE_BODY_RULES, CLIO_ROW_RULES, runQualityOf, qualityRunKey, runModuleLint } from "./quality.mjs";
 import { clioGapOf, skippedReason } from "./clio-lint.mjs";
-import { CSHARP_ROW_RULES, CSHARP_RULES, lintServerSchemas } from "./csharp.mjs";
+import { CSHARP_ROW_RULES, CSHARP_RULES, isClioSchemaRule, lintServerSchemas } from "./csharp.mjs";
 import { render as renderDiagnosticsBlock, normalize as normalizeDiagnostics } from "./diagnostics.mjs"; // the `### Run diagnostics` block, one format for chat, worklog and plan
 import { PLAN_QUESTION_KINDS, CARD_DASHBOARDS_PREFIX, DASHBOARD_RIGHTS_PREFIX, audienceOf, sectionRecordOwner, dataOnOpenQuestion, DATA_ON_OPEN_CHOICES, choiceLabel } from "./plan-questions.mjs";
 import { DIRECTIVE_REQUIRES, DIRECTIVE_FILED, DIRECTIVE_JUDGED, directiveRowId, directiveCovers, RUN_SCOPE, userDecision, premiseId } from "./directives.mjs";
@@ -6460,7 +6460,7 @@ function serverCodeRows(opts, schemas) {
     vk: { type: "servercode", rule, schemas, prefix, constantsGuids, ...(rule === CSHARP_RULES.schemaPrefix && !prefix ? { manualCheck: byHand } : {}) } }));
 }
 const schemaList = (names) => names.map((n) => "`" + esc(n) + "`").join(", ");
-// One lint of a page's schemas per payload, shared by its four rows (the rows of a page carry the same inputs).
+// One lint of a page's schemas per payload, shared by its five rows (the rows of a page carry the same inputs).
 const SERVER_LINT = new WeakMap();
 function serverLintOf(root, vk) {
   const owner = root && typeof root === "object" ? root : SERVER_LINT;
@@ -6478,6 +6478,7 @@ export function resolveServerCodeVk(vk, ctx) {
   if (run.unread.length) {
     return ["⚠ verify", `${schemaList(run.unread)} not read back — read each source off the stand and copy it whole to \`reads/schemas/<Schema>.cs\`, then re-run`, "unverified"];
   }
+  if (isClioSchemaRule(vk.rule) && run.clioGap) return ["⚠ verify", run.clioGap.text, "unverified"];
   const found = vk.schemas.flatMap((n) => run.byName.get(n) || []).filter((f) => f.rule === vk.rule);
   const blocking = found.filter((f) => !f.advisory);
   const noted = found.filter((f) => f.advisory);

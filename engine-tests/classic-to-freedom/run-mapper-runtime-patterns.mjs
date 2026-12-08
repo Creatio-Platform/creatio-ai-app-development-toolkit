@@ -1,10 +1,10 @@
-// RUNTIME PATTERNS and the platform surface: the C# counter kept unique by an in-process lock, and the SDK members
-// held to the documented platform surface (noted, never blocking). Each fires on the pattern and stays silent on the
-// form it asks for. A fixed wait before a read, a field change that saves the record and a request outside the
+// RUNTIME PATTERNS and the platform surface: the C# counter kept unique by an in-process lock (clio's C# schema lint,
+// from its recorded reports, with the toolkit's policy over them), and the SDK members held to the documented platform
+// surface (noted, never blocking). Each fires on the pattern and stays silent on the form it asks for. A fixed wait before a read, a field change that saves the record and a request outside the
 // documented requests are clio's page lint's. Imported and run by `run-mapper-server-code.mjs`, which hands it its
-// `check`.
+// `check` with the recorded clio runner installed.
 import { lintModuleQuality, QUALITY_RULES, QUALITY_ROW_RULES } from "../../skills/classic-to-freedom-migration/engine/quality.mjs";
-import { CSHARP_RULES, CSHARP_ROW_RULES, lintServerSchema } from "../../skills/classic-to-freedom-migration/engine/csharp.mjs";
+import { CSHARP_RULES, CSHARP_ROW_RULES, lintServerSchemas } from "../../skills/classic-to-freedom-migration/engine/csharp.mjs";
 import { platformSurface } from "../../skills/classic-to-freedom-migration/engine/runtime-rules.mjs";
 import * as surfaceModule from "../../scripts/build-platform-surface.mjs";
 const { buildPlatformSurface, REFUSED_SDK } = surfaceModule;
@@ -56,38 +56,28 @@ function buildFixtureSurface({ refused } = {}) {
 
 export function runRuntimePatternChecks(check) {
   // ---- csharp-in-process-counter ----
-  const counter = (src) => lintServerSchema("AbNumberGenerator", src, { prefix: "ab" }).findings.filter((f) => f.rule === CSHARP_RULES.inProcessCounter);
-  check("csharp-in-process-counter: a lock around a counter in a system setting is a finding naming the web-farm risk and the safe form, at the lock",
-    () => counter(LOCKED_GENERATOR).length === 1 && counter(LOCKED_GENERATOR)[0].line === 7
-      && /web farm/.test(counter(LOCKED_GENERATOR)[0].text) && /SequenceMap/.test(counter(LOCKED_GENERATOR)[0].text),
+  const counter = (src) => (lintServerSchemas({ AbNumberGenerator: src }, ["AbNumberGenerator"], { prefix: "ab" }).byName.get("AbNumberGenerator") || [])
+    .filter((f) => f.rule === CSHARP_RULES.inProcessCounter);
+  check("csharp-in-process-counter: a lock around a counter in a system setting blocks at the lock, naming the web-farm risk",
+    () => counter(LOCKED_GENERATOR).length === 1 && counter(LOCKED_GENERATOR)[0].line === 7 && !counter(LOCKED_GENERATOR)[0].advisory
+      && /web farm/.test(counter(LOCKED_GENERATOR)[0].text),
     () => counter(LOCKED_GENERATOR));
-  check("csharp-in-process-counter: a static numeric field incremented is a finding without a lock too",
-    () => counter("public class AbCounter { private static int _next; public int Take() { return ++_next; } }").length === 1);
+  check("csharp-in-process-counter: a static numeric field incremented blocks without a lock too",
+    () => counter("public class AbCounter { private static int _next; public int Take() { return ++_next; } }").every((f) => !f.advisory)
+      && counter("public class AbCounter { private static int _next; public int Take() { return ++_next; } }").length === 1);
   check("csharp-in-process-counter: a database sequence, and a lock around a cache with no counter, stay silent",
     () => counter(SEQUENCE_GENERATOR).length === 0
       && counter("public class AbCache { private static readonly object Gate = new object(); public void Put(string k) { lock (Gate) { _map[k] = 1; } } }").length === 0);
   const unrelated = counter("public class AbCache {\n\tprivate static readonly object Gate = new object();\n"
     + "\tpublic void Put(string k) { lock (Gate) { _map[k] = 1; } }\n"
     + "\tpublic void Remember(UserConnection uc, string v) { SysSettings.SetValue(uc, \"AbLastUser\", v); }\n}");
-  check("csharp-in-process-counter: a lock and a setting write in another method only note a look, never block",
-    () => unrelated.length === 1 && unrelated[0].advisory === true && /outside the guarded code/.test(unrelated[0].text), () => unrelated);
-  const monitor = counter("public class AbGen { static readonly object G = new object();\n"
-    + "public int Next(UserConnection uc) { Monitor.Enter(G); try { int n = Read(uc) + 1; SysSettings.SetDefValue(uc, \"AbNo\", n); return n; } finally { Monitor.Exit(G); } } }");
-  const synced = counter("public class AbGen {\n[MethodImpl(MethodImplOptions.Synchronized)]\npublic void Next(UserConnection uc) { SysSettings.SetValue(uc, \"AbNo\", Read(uc) + 1); }\n}");
-  const viaHelper = counter("public class AbGen {\n\tprivate static readonly object G = new object();\n"
-    + "\tpublic string Next(UserConnection uc) {\n\t\tlock (G) {\n\t\t\treturn TakeNumber(uc).ToString();\n\t\t}\n\t}\n"
-    + "\tprivate int TakeNumber(UserConnection uc) { int n = Read(uc) + 1; Store(uc, n); return n; }\n"
-    + "\tprivate void Store(UserConnection uc, int n) { CoreSysSettings.SetDefValue(uc, \"AbNo\", n); }\n}");
-  check("csharp-in-process-counter: a lock around the schema's own method that writes the setting (two calls deep) blocks at the lock",
-    () => viaHelper.length === 1 && !viaHelper[0].advisory && viaHelper[0].line === 4, () => viaHelper);
-  check("csharp-in-process-counter: a setting write between `Monitor.Enter` and `Monitor.Exit`, or in a synchronized method, blocks",
-    () => monitor.length === 1 && !monitor[0].advisory && /`Monitor\.Enter`/.test(monitor[0].text)
-      && synced.length === 1 && !synced[0].advisory && /MethodImplOptions\.Synchronized/.test(synced[0].text), () => ({ monitor, synced }));
+  check("csharp-in-process-counter: a finding clio marks advisory (a lock and a setting write in another method) is noted, never blocking",
+    () => unrelated.length === 1 && unrelated[0].advisory === true, () => unrelated);
   const preference = counter("public class AbTips {\n\tprivate static readonly object G = new object();\n"
     + "\tpublic void Show(UserConnection uc, bool value) {\n\t\tlock (G) {\n\t\t\tfor (int i = 0; i < 3; i++) { Log(i); }\n"
     + "\t\t\tSysSettings.SetValue(uc, \"UsrShowTips\", value);\n\t\t}\n\t}\n}");
-  check("csharp-in-process-counter: a guarded write of a value no step builds (a Boolean preference; a `for` loop's `i++` is no counter) is noted, never blocking",
-    () => preference.length === 1 && preference[0].advisory === true && /no number is stepped/.test(preference[0].text), () => preference);
+  check("csharp-in-process-counter: a guarded write of a value no step builds (a Boolean preference) is noted, never blocking",
+    () => preference.length === 1 && preference[0].advisory === true, () => preference);
   check("csharp-in-process-counter: the rule has its Server code row",
     () => CSHARP_ROW_RULES.some((r) => r.rule === CSHARP_RULES.inProcessCounter));
 

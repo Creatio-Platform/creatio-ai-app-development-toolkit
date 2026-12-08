@@ -1,22 +1,29 @@
 // SERVER CODE. A run can create C# source-code schemas beside its pages; `--verify` lints each one a build task named
-// under `Schema created:` on the `Server code` rows of that task's page. Each rule fires on the defect and stays
-// silent on the form it asks for, and the rows reach the verify table through the real payload path. The page rules
-// that hold Freedom code to the platform API (no Classic API, no bare comparison code) are clio's page lint's.
+// under `Schema created:` on the `Server code` rows of that task's page. clio's C# schema lint reports the prefix, the
+// .NET Framework API and the in-process counter (its reports recorded in `fixtures/clio-lint/csharp/`); the record id
+// and the duplicated listener compare a schema with the run's other schemas and are the toolkit's. Each rule fires on
+// the defect and stays silent on the form it asks for, and the rows reach the verify table through the real payload
+// path. The page rules that hold Freedom code to the platform API (no Classic API, no bare comparison code) are clio's
+// page lint's.
 // Imported and run by `run-mapper-quality.mjs`, which hands it its `check` and the verify fixtures it already built.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { QUALITY_RULES, QUALITY_ROW_RULES } from "../../skills/classic-to-freedom-migration/engine/quality.mjs";
-import { CSHARP_RULES, CSHARP_ROW_RULES, csharpTokens, declaredTypes, lintServerSchema, lintServerSchemas, hasPrefix }
+import { CSHARP_RULES, CSHARP_ROW_RULES, csharpTokens, isClioSchemaRule, lintServerSchema, lintServerSchemas }
   from "../../skills/classic-to-freedom-migration/engine/csharp.mjs";
+import { CLIO_SCHEMA_RULES, readRunOutput, setClioSchemaLintRunner } from "../../skills/classic-to-freedom-migration/engine/clio-lint.mjs";
 import { createdSchemaNames } from "../../skills/classic-to-freedom-migration/engine/tasks.mjs";
 import { assembleBuilt } from "../../skills/classic-to-freedom-migration/engine/assemble.mjs";
 import { runRuntimePatternChecks } from "./run-mapper-runtime-patterns.mjs";
+import { useRecordedSchemaLint } from "./clio-schema-recordings.mjs";
 
 const R = QUALITY_RULES;
 const C = CSHARP_RULES;
 const handler = (body) => `[{ request: "usr.Load", handler: async (request, next) => {\n${body}\nreturn next?.handle(request);\n} }]`;
 const rulesIn = (findings, rule) => findings.filter((f) => f.rule === rule);
+const CORPUS = path.join(path.dirname(fileURLToPath(import.meta.url)), "fixtures", "clio-lint", "csharp", "corpus");
 
 // A listener that compiles on .NET Framework only, an unprefixed generator next to it, and their correct forms.
 const UNPREFIXED = `namespace Terrasoft.Configuration
@@ -65,60 +72,78 @@ const CONSTANTS = `namespace Terrasoft.Configuration
 }`;
 
 export function runServerCodeChecks({ check, renderVerify, result, opts: pageOpts, built }) {
+  const restoreRunner = useRecordedSchemaLint();
   const opts = { ...pageOpts, projectConventions: { ...pageOpts.projectConventions, requestPrefix: "ab" } };
   check("quality: classic-api-in-freedom-code has its Code quality row",
     () => QUALITY_ROW_RULES.some((r) => r.rule === R.classicApiInFreedomCode));
 
-  // ---- C# tokens ----
+  // ---- C# tokens (the record id and the listener read them) ----
   const tok = csharpTokens("var a = @\"x\"\"y\"; // \"z\"\n/* \"w\" */ var b = $\"{a}\"; char q = '\"'; var c = \"\"\"raw\"\"\";");
   check("csharp tokens: verbatim, interpolated and raw strings are read, comments and char literals are not strings",
     () => JSON.stringify(tok.strings.map((s) => s.value)) === JSON.stringify(["x\"y", "{a}", "raw"]) && tok.strings[1].line === 2,
     () => tok.strings);
-  check("csharp tokens: a nested or private type is not a namespace-level declaration; a file-scoped namespace adds no level",
-    () => JSON.stringify(declaredTypes(csharpTokens(UNPREFIXED)).map((t) => t.name)) === JSON.stringify(["OrderNumberGenerator"])
-      && declaredTypes(csharpTokens("namespace Terrasoft.Configuration;\npublic enum Stage { A }\npublic class Holder { public class Inner { } }"))
-        .map((t) => t.name).join() === "Stage,Holder");
-  check("csharp prefix: the prefix matches case-insensitively and needs a word boundary after it",
-    () => hasPrefix("AbOrder", "ab") && hasPrefix("ABOrder", "Ab") && !hasPrefix("Abort", "ab") && !hasPrefix("Ab", "ab") && !hasPrefix("Order", ""));
-
-  // ---- C# rules ----
-  const unprefixed = lintServerSchema("OrderNumberGenerator", UNPREFIXED, { prefix: "ab" });
-  check("csharp-schema-prefix: an unprefixed schema and its class are each a finding; the nested private class is not",
-    () => rulesIn(unprefixed.findings, C.schemaPrefix).map((f) => f.text).join(" | ")
-      === "schema `OrderNumberGenerator` has no `ab` prefix | class `OrderNumberGenerator` has no `ab` prefix",
-    () => unprefixed.findings);
-  check("csharp-schema-prefix: the prefixed schema is clean",
-    () => lintServerSchema("AbOrderNumberGenerator", PREFIXED, { prefix: "ab" }).findings.length === 0);
-  const framework = lintServerSchema("AbOrderLineLockListener", FRAMEWORK_LISTENER, { prefix: "ab" });
-  check("csharp-netframework-api: `using System.Web` and `HttpContext.Current` are found at their lines; a comment or a string naming them is not",
-    () => rulesIn(framework.findings, C.netFrameworkApi).map((f) => f.line).join() === "3,13", () => framework.findings);
   const valuesOf = (src) => csharpTokens(src).strings.map((s) => s.value);
   check("csharp tokens: a `$@` or `@$` prefix makes the string verbatim (`\"\"` is a quote, a backslash is text); `$` alone keeps escapes",
     () => JSON.stringify(valuesOf(PREFIXED_STRINGS)) === JSON.stringify(['x"{b}', String.raw`p\q`, String.raw`e\"f`, "multi\nline"]),
     () => valuesOf(PREFIXED_STRINGS));
   check("csharp tokens: a prefix with no quote after it is code, and an unterminated regular string ends at its line",
-    () => valuesOf("var x = $y; var @class = 1;\nvar s = \"open\nusing System.Web;").join() === "open"
-      && rulesIn(lintServerSchema("AbOpen", "var s = \"open\nusing System.Web;", {}).findings, C.netFrameworkApi).length === 1);
-  const typesOf = (src) => declaredTypes(csharpTokens(src)).map((t) => `${t.kind} ${t.name}`).join();
-  check("csharp tokens: `record struct` and `record class` declare the name after them",
-    () => typesOf("public record struct AbPoint(int X);\npublic record class AbLine;\npublic record AbShape;")
-      === "record struct AbPoint,record class AbLine,record AbShape");
-  const prefixRules = (src) => rulesIn(lintServerSchema("AbTypes", src, { prefix: "ab" }).findings, C.schemaPrefix).map((f) => f.text);
-  check("csharp-schema-prefix: an interface carries the prefix after its `I` or first; one without it is a finding",
-    () => prefixRules("public interface IAbOrderService { }\npublic interface AbIStore { }\npublic record struct AbPoint(int X);").length === 0
-      && prefixRules("public interface IOrderService { }\npublic record struct Point(int X);").join(" | ")
-        === "interface `IOrderService` has no `ab` prefix | record struct `Point` has no `ab` prefix");
-  check("csharp-schema-prefix: `class` / `struct` in a generic constraint, on the declaration line or the next, is no type declaration",
-    () => prefixRules("namespace Terrasoft.Configuration\n{\n\tpublic class AbRepo<T, U> where T : class where U : struct\n\t{\n\t}\n"
-      + "\tpublic class AbStore<T>\n\t\twhere T : class, new()\n\t{\n\t}\n}").length === 0);
-  check("csharp-schema-prefix: a type inside nested block namespaces is a namespace-level type; a class nested in a type there is not",
-    () => prefixRules("namespace Terrasoft\n{\n\tnamespace Configuration\n\t{\n\t\tpublic class OrderHelper\n\t\t{\n\t\t\tpublic class Inner { }\n\t\t}\n\t}\n}").join(" | ")
-      === "class `OrderHelper` has no `ab` prefix");
-  check("csharp-schema-prefix: a second block namespace after the first closes counts one level, not two",
-    () => prefixRules("namespace A { public class AbOne { } }\nnamespace B { public class AbTwo { public class Nested { } } }").length === 0);
-  const mvc = lintServerSchema("AbMvc", "using System.Web.Mvc;\nnamespace Terrasoft.Configuration { }", { prefix: "ab" });
-  check("csharp-netframework-api: one line matching two System.Web forms is one finding",
-    () => rulesIn(mvc.findings, C.netFrameworkApi).length === 1, () => mvc.findings);
+    () => valuesOf("var x = $y; var @class = 1;\nvar s = \"open\nvar t = \"next\";").join() === "open,next");
+  const afterQuote = lintServerSchema("AbQuote", "public class AbQuote { string q = @\"\"\"\"; }\n[EntityEventListener(SchemaName = \"AbOrder\")]\npublic class AbQuoteListener { }");
+  check("csharp tokens: a verbatim string holding one quote (`@\"\"\"\"`) is no raw-string opener, so the code after it is still read",
+    () => afterQuote.listens.map((l) => `${l.object}@${l.line}`).join() === "AbOrder@2", () => afterQuote.listens);
+
+  // ---- clio's C# rules ----
+  check("clio C# lint: every rule clio owns has a recorded report of its conformance fixture, each finding its own rule, and a Server code row",
+    () => Object.values(CLIO_SCHEMA_RULES).every((rule) => fs.existsSync(path.join(CORPUS, `${rule}.json`))
+      && JSON.parse(fs.readFileSync(path.join(CORPUS, `${rule}.json`), "utf8")).findings.some((f) => f.rule === rule)
+      && CSHARP_ROW_RULES.some((r) => r.rule === rule) && isClioSchemaRule(rule)),
+    () => Object.values(CLIO_SCHEMA_RULES).filter((rule) => !fs.existsSync(path.join(CORPUS, `${rule}.json`))));
+  check("clio C# lint: the record id and the listener rules are the toolkit's, not clio's",
+    () => !isClioSchemaRule(C.guidLiteral) && !isClioSchemaRule(C.duplicateListener));
+  const viaClio = (name, src, prefix = "ab") => lintServerSchemas({ [name]: src }, [name], { prefix }).byName.get(name);
+  const unprefixed = viaClio("OrderNumberGenerator", UNPREFIXED);
+  check("csharp-schema-prefix: clio's finding on an unprefixed schema and its class blocks, each one; the nested private class is none",
+    () => JSON.stringify(rulesIn(unprefixed, C.schemaPrefix).map((f) => [f.kind, f.name, f.line, f.advisory, f.section]))
+      === JSON.stringify([["schema", "OrderNumberGenerator", 0, false, "schema OrderNumberGenerator"], ["class", "OrderNumberGenerator", 4, false, "schema OrderNumberGenerator"]]),
+    () => unprefixed);
+  check("csharp-schema-prefix: the prefixed schema is clean",
+    () => viaClio("AbOrderNumberGenerator", PREFIXED).length === 0);
+  const framework = viaClio("AbOrderLineLockListener", FRAMEWORK_LISTENER);
+  check("csharp-netframework-api: clio's findings at `using System.Web` and `HttpContext.Current` block; a comment or a string naming them is none",
+    () => rulesIn(framework, C.netFrameworkApi).map((f) => f.line).join() === "3,13" && rulesIn(framework, C.netFrameworkApi).every((f) => !f.advisory),
+    () => framework);
+  check("csharp-netframework-api: `Terrasoft.Web.Http.Abstractions` is the portable form and is clean",
+    () => rulesIn(viaClio("AbOrderLineLockListener", PORTABLE_LISTENER), C.netFrameworkApi).length === 0);
+  const twoSchemas = lintServerSchemas({ OrderNumberGenerator: UNPREFIXED, AbOrderLineLockListener: FRAMEWORK_LISTENER },
+    ["OrderNumberGenerator", "AbOrderLineLockListener"], { prefix: "ab" });
+  check("clio C# lint: one clio run over several schemas files each finding under its own schema",
+    () => rulesIn(twoSchemas.byName.get("OrderNumberGenerator"), C.netFrameworkApi).length === 0
+      && rulesIn(twoSchemas.byName.get("AbOrderLineLockListener"), C.netFrameworkApi).length === 2
+      && rulesIn(twoSchemas.byName.get("AbOrderLineLockListener"), C.schemaPrefix).length === 0, () => [...twoSchemas.byName]);
+
+  // ---- a clio that cannot lint C# ----
+  const answer = (stderr, status = 1) => readRunOutput({ status, stdout: "", stderr });
+  check("clio C# lint: a clio whose `lint-page` has no `--schema` is told apart by its answer, and one with no `lint-page` too",
+    () => answer("ERROR(S):\n  Option 'schema' is unknown.\n  Option 'prefix' is unknown.").status === "no-schema-lint"
+      && answer("ERROR(S):\n  Verb 'lint-page' is not recognized.").status === "no-lint-page");
+  const withAnswer = (res, fn) => {
+    const previous = setClioSchemaLintRunner(() => res);
+    try { return fn(); } finally { setClioSchemaLintRunner(previous); }
+  };
+  const old = withAnswer(answer("ERROR(S):\n  Option 'schema' is unknown."), () => lintServerSchemas({ AbOrderLineLockListener: FRAMEWORK_LISTENER, AbOrderLineListener: OTHER_LISTENER },
+    ["AbOrderLineLockListener"], { prefix: "ab" }));
+  check("clio C# lint: an older clio leaves a gap naming the update command, and the toolkit's own rules still run",
+    () => old.clioGap?.kind === "update" && /lint-page --schema/.test(old.clioGap.text) && /dotnet tool update clio -g/.test(old.clioGap.text)
+      && /newer than 8\.1\.0\.167/.test(old.clioGap.text)
+      && rulesIn(old.byName.get("AbOrderLineLockListener"), C.duplicateListener).length === 1
+      && rulesIn(old.byName.get("AbOrderLineLockListener"), C.netFrameworkApi).length === 0, () => old);
+  const crashed = withAnswer({ status: "failed", detail: "clio exited with 3: boom" }, () => lintServerSchemas({ AbOne: PREFIXED }, ["AbOne"], {}));
+  check("clio C# lint: a clio that fails says so, never an update",
+    () => crashed.clioGap?.kind === "failed" && /boom/.test(crashed.clioGap.text));
+  check("clio C# lint: no schema filed starts no clio",
+    () => withAnswer({ status: "failed", detail: "started" }, () => lintServerSchemas({}, ["AbMissing"], {})).clioGap === null);
+
+  // ---- the toolkit's C# rules ----
   const spread = lintServerSchemas({
     AbSpread: "[EntityEventListener(\n\tSchemaName = \"AbOrderLine\")]\npublic class AbSpread { }",
     AbNamed: "[EntityEventListener(IsAsync = false, SchemaName = \"AbOrderLine\")]\npublic class AbNamed { }",
@@ -126,18 +151,13 @@ export function runServerCodeChecks({ check, renderVerify, result, opts: pageOpt
   const spreadDup = rulesIn(spread.byName.get("AbSpread"), C.duplicateListener);
   check("csharp-duplicate-listener: an attribute spanning lines or naming other arguments still names its object",
     () => spreadDup.length === 1 && !spreadDup[0].advisory && spreadDup[0].others.join() === "AbNamed", () => spreadDup);
-  const afterQuote = lintServerSchema("AbQuote", "namespace Terrasoft.Configuration\n{\n\tusing System;\n\tpublic class AbQuote { string q = @\"\"\"\"; }\n\tusing System.Web;\n}", { prefix: "ab" });
-  check("csharp tokens: a verbatim string holding one quote (`@\"\"\"\"`) is no raw-string opener, so the code after it is still linted",
-    () => rulesIn(afterQuote.findings, C.netFrameworkApi).map((f) => f.line).join() === "5", () => afterQuote.findings);
-  check("csharp-netframework-api: `Terrasoft.Web.Http.Abstractions` is the portable form and is clean",
-    () => rulesIn(lintServerSchema("AbOrderLineLockListener", PORTABLE_LISTENER, { prefix: "ab" }).findings, C.netFrameworkApi).length === 0);
   const guids = lintServerSchemas({ AbOrderLineLockListener: PORTABLE_LISTENER, AbOrderConsts: CONSTANTS }, ["AbOrderLineLockListener"], { prefix: "ab" });
   const guidFinding = rulesIn(guids.byName.get("AbOrderLineLockListener"), C.guidLiteral);
   check("csharp-guid-literal: a record id a C# constants class holds blocks, whatever its case",
     () => guidFinding.length === 1 && !guidFinding[0].advisory, () => guidFinding);
-  const freeGuid = rulesIn(lintServerSchema("AbOrderLineLockListener", PORTABLE_LISTENER, { prefix: "ab" }).findings, C.guidLiteral);
+  const freeGuid = rulesIn(lintServerSchema("AbOrderLineLockListener", PORTABLE_LISTENER).findings, C.guidLiteral);
   const moduleGuid = rulesIn(lintServerSchema("AbOrderLineLockListener", PORTABLE_LISTENER,
-    { prefix: "ab", constantsGuids: new Set(["6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b"]) }).findings, C.guidLiteral);
+    { constantsGuids: new Set(["6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b"]) }).findings, C.guidLiteral);
   check("csharp-guid-literal: an id no constants class holds is noted, one a client constants module holds blocks",
     () => freeGuid.length === 1 && freeGuid[0].advisory && moduleGuid.length === 1 && !moduleGuid[0].advisory);
   const pair = lintServerSchemas({ AbOrderLineLockListener: PORTABLE_LISTENER, AbOrderLineListener: OTHER_LISTENER }, ["AbOrderLineLockListener"], { prefix: "ab" });
@@ -215,10 +235,20 @@ export function runServerCodeChecks({ check, renderVerify, result, opts: pageOpt
     () => offPlan.rows.some((r) => r.vkType === "servercode" && r.pageKey === "main") && !offPlan.rows.some((r) => r.pageKey === "no-such-page"),
     () => offPlan.rows.filter((r) => r.vkType === "servercode").map((r) => r.pageKey));
 
+  const before = setClioSchemaLintRunner(() => readRunOutput({ status: 1, stdout: "", stderr: "ERROR(S):\n  Option 'schema' is unknown." }));
+  const olderClio = renderVerify(result, { ...opts, createdSchemas: [{ name: "AbOrderNumberGenerator", pageKey: "main" }] }, withSchemas({ AbOrderNumberGenerator: PREFIXED }));
+  setClioSchemaLintRunner(before);
+  check("verify: with a clio whose `lint-page` has no `--schema`, clio's three rows hold ⚠ with the update command, and the toolkit's two rows still close",
+    () => Object.values(CLIO_SCHEMA_RULES).every((r) => /⚠ verify/.test(rowLine(olderClio.markdown, r)) && rowLine(olderClio.markdown, r).includes("dotnet tool update clio -g"))
+      && [C.guidLiteral, C.duplicateListener].every((r) => /✅ Done/.test(rowLine(olderClio.markdown, r)))
+      && olderClio.unverified === none.unverified + 3,
+    () => CSHARP_ROW_RULES.map((r) => rowLine(olderClio.markdown, r.rule)));
+
   runRuntimePatternChecks(check);
 
   const src = fs.readFileSync(new URL("../../skills/classic-to-freedom-migration/engine/csharp.mjs", import.meta.url), "utf8");
   check("csharp: csharp.mjs imports only engine siblings (no package)",
     () => { const from = [...src.matchAll(/\bfrom\s+["']([^"']+)["']/g)].map((m) => m[1]);
       return from.length >= 1 && from.every((m) => m.startsWith("./")) && !/\bimport\s*\(/.test(src) && !/\brequire\s*\(/.test(src); });
+  restoreRunner();
 }

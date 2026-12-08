@@ -10,6 +10,10 @@
 //
 // A clio that is not on PATH, or one older than `lint-page`, gives no findings at all: the page's clio rows then block
 // with the command that updates clio. A page whose body was not filed is not linted: its rows say so, never pass.
+//
+// The C# source-code schemas the run created go through the same verb (`clio lint-page --schema`): clio reports the
+// rules every saved schema is held to (`CLIO_SCHEMA_RULES`), and `csharp.mjs` decides what each finding does to the
+// run. A clio whose `lint-page` has no `--schema` holds those rows with the same update command.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -48,8 +52,16 @@ export const UNKNOWN_CLIO_RULE = "clio-rule-not-in-policy";
 // A file clio could not parse: the rest of its rules did not run on it.
 export const CLIO_SYNTAX_ERROR = "syntax-error";
 
+// The C# source-schema rules clio reports, by the id it gives them.
+export const CLIO_SCHEMA_RULES = Object.freeze({
+  schemaPrefix: "csharp-schema-prefix",
+  netFrameworkApi: "csharp-netframework-api",
+  inProcessCounter: "csharp-in-process-counter",
+});
+
 // The first clio release with `lint-page`, and the command that brings clio to it or later. An older clio is told
-// apart at run time by its answer to the verb, not by its version number.
+// apart at run time by its answer to the verb, not by its version number. `lint-page --schema` ships in the first
+// release after it, and a clio without it is told apart by its answer to the option.
 const CLIO_LINT_PAGE_RELEASE = [8, 1, 0, 167].join(".");
 const CLIO_UPDATE_COMMAND = "dotnet tool update clio -g";
 
@@ -71,41 +83,52 @@ const POLICY = Object.freeze({
 
 // ---- running clio ----
 
-// The default runner: one `clio lint-page` over files written to a temporary folder. `job` is
-// `{ page: { name, text }, modules: [{ name, text }], listPage, entity }`. Returns `{ status: "ok", report }`, or
-// `{ status: "missing" | "no-lint-page" | "failed", detail }`.
-export function runClioLintPage(job) {
+// One `clio lint-page` over files written to a temporary folder: each of `files` (`{ flag, name, text }`) is written
+// as `name` and passed after its flag, then `extra`. Returns `{ status: "ok", report }`, or
+// `{ status: "missing" | "no-lint-page" | "no-schema-lint" | "failed", detail }`.
+function runClioOn(files, extra) {
   const exe = findOnPath("clio");
   if (!exe) return { status: "missing", detail: "clio is not on PATH" };
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "clio-lint-"));
   try {
     const args = ["lint-page"];
-    const pageFile = path.join(dir, fileNameOf(job.page.name));
-    fs.writeFileSync(pageFile, job.page.text, "utf8");
-    args.push("--page", pageFile);
-    for (const m of job.modules) {
-      const file = path.join(dir, fileNameOf(m.name));
-      fs.writeFileSync(file, m.text, "utf8");
-      args.push("--module", file);
+    for (const f of files) {
+      const file = path.join(dir, f.name);
+      fs.writeFileSync(file, f.text, "utf8");
+      args.push(f.flag, file);
     }
-    if (job.listPage) args.push("--list-page");
-    if (job.entity) args.push("--entity", job.entity);
-    const r = spawnSync(exe, args, { encoding: "utf8", timeout: 120000, windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
+    const r = spawnSync(exe, [...args, ...extra], { encoding: "utf8", timeout: 120000, windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
     return readRunOutput(r);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 }
 
+// The default page runner. `job` is `{ page: { name, text }, modules: [{ name, text }], listPage, entity }`.
+export function runClioLintPage(job) {
+  const files = [{ flag: "--page", name: fileNameOf(job.page.name), text: job.page.text },
+    ...job.modules.map((m) => ({ flag: "--module", name: fileNameOf(m.name), text: m.text }))];
+  return runClioOn(files, [...(job.listPage ? ["--list-page"] : []), ...(job.entity ? ["--entity", job.entity] : [])]);
+}
+
+// The default schema runner. `job` is `{ schemas: [{ name, text }], prefix }`; clio names a schema after its file, so
+// each is written as `<name>.cs`. No prefix: clio skips its prefix rule.
+export function runClioLintSchemas(job) {
+  const files = job.schemas.map((s) => ({ flag: "--schema", name: schemaFileNameOf(s.name), text: s.text }));
+  return runClioOn(files, job.prefix ? ["--prefix", job.prefix] : []);
+}
+
 const fileNameOf = (name) => `${String(name).replaceAll(/[^\w.-]/g, "_")}.js`;
+const schemaFileNameOf = (name) => `${String(name).replaceAll(/[^\w]/g, "_")}.cs`;
 
 // What one clio process answered: its report, or why there is none. A clio older than `lint-page` names the verb as
-// unknown.
+// unknown, and one older than `lint-page --schema` the option.
 export function readRunOutput(r) {
   if (r.error) return { status: "failed", noAnswer: true, detail: r.error.code === "ETIMEDOUT" ? "clio gave no answer in 120 s" : r.error.message };
   const out = `${r.stdout || ""}`;
   const all = `${out}${r.stderr || ""}`;
   if (/Verb 'lint-page' is not recognized/i.test(all)) return { status: "no-lint-page", detail: "this clio has no `lint-page`" };
+  if (/Option 'schema' is unknown/i.test(all)) return { status: "no-schema-lint", detail: "this clio's `lint-page` has no `--schema`" };
   if (r.status !== 0) return { status: "failed", detail: `clio exited with ${r.status}: ${firstErrorLine(all)}` };
   const start = out.indexOf("{");
   try {
@@ -123,6 +146,43 @@ export function setClioLintRunner(fn) {
   const previous = runner;
   runner = fn || runClioLintPage;
   return previous;
+}
+
+let schemaRunner = runClioLintSchemas;
+// Swaps the schema runner, as `setClioLintRunner` does the page runner. Returns the previous one.
+export function setClioSchemaLintRunner(fn) {
+  const previous = schemaRunner;
+  schemaRunner = fn || runClioLintSchemas;
+  return previous;
+}
+
+// ---- C# schemas ----
+
+// The C# schemas `schemas` (`{ name: source }`) linted by one clio, as `{ status: "ok", bySchema: Map<name, findings> }`
+// or the runner's failure. A finding is `{ rule, schema, section, line, text, clio: true }` with the facts of its
+// `data` beside them (`advisory` for a counter clio is not sure of).
+export function lintSchemasWithClio(schemas, prefix) {
+  const names = Object.keys(schemas);
+  const res = schemaRunner({ schemas: names.map((name) => ({ name, text: schemas[name] })), prefix: prefix || null });
+  if (res.status !== "ok") return res;
+  const byFile = new Map(names.map((name) => [schemaFileNameOf(name), name]));
+  const bySchema = new Map(names.map((name) => [name, []]));
+  for (const f of res.report.findings) {
+    const name = byFile.get(path.basename(String(f.file || "").replaceAll("\\", "/")));
+    if (!name) continue;
+    const data = f.data && typeof f.data === "object" ? f.data : {};
+    bySchema.get(name).push({ ...data, rule: String(f.rule || UNKNOWN_CLIO_RULE), schema: name, section: `schema ${name}`,
+      line: Number.isInteger(f.line) ? f.line : 0, text: String(f.message || ""), clio: true });
+  }
+  return { status: "ok", bySchema };
+}
+
+// What the C# rules' rows say when clio gave no findings to read.
+export function clioSchemaGapOf(result) {
+  if (["missing", "no-lint-page", "no-schema-lint"].includes(result.status)) {
+    return { kind: "update", text: `${result.detail}: clio's C# schema lint (\`clio lint-page --schema\`) did not run — update clio to a release newer than ${CLIO_LINT_PAGE_RELEASE} (\`${CLIO_UPDATE_COMMAND}\`) and re-run` };
+  }
+  return { kind: "failed", text: `clio's C# schema lint did not run: ${result.detail}` };
 }
 
 // ---- one run ----
