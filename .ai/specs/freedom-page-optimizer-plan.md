@@ -1,14 +1,16 @@
 # Freedom UI page optimizer — development plan
 
 Jira: ENG-108326 (epic ENG-95286). Design: [freedom-page-optimizer.md](freedom-page-optimizer.md).
-Status: plan rev. 6, 2026-12-08. Rev. 1–4 followed three independent reviews (Codex) that verified the plan
+Status: plan rev. 7, 2026-12-09. Rev. 1–4 followed three independent reviews (Codex) that verified the plan
 against the code and the clio 8.1.0.161 sources; rev. 4 narrowed what PR-D may write to what clio 8.1.0.161 can
 guard and moved the rest behind named clio prerequisites. Rev. 5 and rev. 6 follow the PR reviews: rev. 5 added
 `runtime-rules.mjs` to the shared engine map, clio prerequisite 0.9 and PR-F for replacing schemas (AC4); rev. 6
 binds PR-F approvals to the new layer, keeps the exclusivity precondition for PR-F, feeds parent-layer bodies into
 live analysis (AC1), says when a structural brief becomes an approvable proposal, makes list pages and pages
 without a runtime baseline analysis-only (AC3, clio prerequisite 0.10) and records the AC2 scope note for offline
-and report-only results. This plan is authoritative for tiers, approval,
+and report-only results. Rev. 7 runs the runtime-check gate before the first write of PR-E2 and PR-F (module write,
+replacing-schema create), pins the parent layer through a replacing-layer edit (AC4), and keeps chart-bearing
+`viewConfigDiff` spans analysis-only until clio can preview the persisted body of a replace. This plan is authoritative for tiers, approval,
 baselines and the write protocol; the design doc summarises it. Effort figures are rough estimates, not
 measurements.
 
@@ -46,6 +48,9 @@ measurements.
   pre-proposal `sourceHash`, the full diff, diff hash); `approvals.json` holds each approval (proposal id, diff hash,
   time). A resumed run applies a proposal only when its stored diff hash, the approval's diff hash and a freshly
   recomputed diff hash all match.
+- **Parent pin for replacing layers (PR-F).** A proposal whose target is a replacing layer also records the parent
+  layer it is based on (schema UId, package UId, checksum); the approval covers that pin, and a changed parent lapses
+  the approval like a changed diff hash (6c.3).
 
 ### Scope decisions (Alex, 2026-12-08)
 
@@ -68,6 +73,9 @@ measurements.
 - Lint findings are evidence for a proposal, never proof that a change preserves behaviour.
 - Each apply PR carries its own safety tests in its exit criteria; no PR writes to a stand on the strength of tests
   that land later.
+- The AC3 runtime-check gate (4.2, 4.6 step 0) runs before the **first mutation of any artifact** made on a page's
+  behalf — a page write, a module write (PR-E2) or a replacing-schema create (PR-F). A page that fails the gate
+  stays analysis-only and nothing is written.
 
 ## 1. PR-A — shared page-quality engine (behaviour-neutral refactor)
 
@@ -201,8 +209,10 @@ PR-D writes a page only when **all** hold; otherwise its proposals stay analysis
   analysis-only until clio prerequisite 0.10 (ENG-109327) ships; a page whose baseline cannot be captured stays
   analysis-only regardless;
 - no approved span lies in a section clio re-serializes on save (`viewConfigDiff` when the page has chart widgets —
-  the chart key-order preprocessor rewrites it) unless a dry-run shows the persisted body equals the expected body
-  outside the approved spans.
+  the chart key-order preprocessor rewrites it). Such spans stay analysis-only: a replace dry run of `update-page`
+  returns no projection of the persisted body (only append dry runs return `appendProjection`), so nothing proves
+  before the write that bytes outside the approved spans survive. They become eligible only when clio offers an exact
+  persisted-body preview for a replace. Spans elsewhere on a chart page are unaffected.
 
 ### 4.3 Analyse
 
@@ -279,9 +289,11 @@ developer.
   not-applied`, uncertain outcome in each of the three classes, read-back that differs outside the spans, failed
   re-lint → rollback of the current change set with earlier ones kept, rollback after an intervening edit, refusal
   of a baseline-Error page and of a non-exclusive target, refusal of a list page and of a page whose runtime
-  baseline could not be captured (no write call reaches the adapter).
+  baseline could not be captured, refusal of a proposal with a span in a chart-bearing `viewConfigDiff` (no write
+  call reaches the adapter).
 - Unchanged-section assertions: an applied proposal changes only its spans.
-- On the stand: all mechanical proposals on 3 benchmark pages, one of them with chart widgets; Designer round-trip (open in the designer, save
+- On the stand: all mechanical proposals on 3 benchmark pages, one of them with chart widgets (spans outside its
+  `viewConfigDiff`); Designer round-trip (open in the designer, save
   without changes, re-read: body unchanged); runtime checks per 4.4.
 
 ## 5. PR-D (cont.) — repository integration
@@ -309,10 +321,11 @@ Gated on clio prerequisites 0.3 and 0.8; until then structural proposals stay pr
 
 | Step | Work |
 |---|---|
+| 6b.0 | **Runtime gate before the first write.** Before any artifact of a change set is written (the module comes first), the affected page passes the 4.2 runtime eligibility check (form page that `page-smoke` opens) and its runtime baseline is captured (4.4, 4.6 step 0). A list page or a failed baseline stops the change set before the module write; the proposal stays analysis-only. |
 | 6b.1 | Multi-artifact change sets: module create/extend with the guarded module write (0.3), `SCHEMA_DEPS` / `SCHEMA_ARGS` edits, package dependency checks, write order (module before the page that imports it), a checkpoint per artifact as in 4.6. |
-| 6b.2 | Compensation for every partial failure and uncertain outcome using only guarded operations (0.8): created schemas, dependency edges, resource registrations. When compensation cannot be proved safe, the run stops in a recorded state and the report lists what is left for manual cleanup. |
+| 6b.2 | After the change set's last write: re-lint (target finding gone, nothing new) and the no-click runtime check against the 6b.0 baseline (4.4). A failure there, any partial failure and any uncertain outcome are compensated using only guarded operations (0.8): created schemas, dependency edges, resource registrations. When compensation cannot be proved safe, the run stops in a recorded state and the report lists what is left for manual cleanup. |
 | 6b.3 | Structural verification: concrete diffs reviewed before approval; handler inventory per request — order, conditions and `next` paths — unchanged; advisory reachability (1.6) shows the same requests reached. |
-| 6b.4 | Exit criteria: fake-adapter multi-artifact tests (partial write, conflict mid-change-set, compensation, rollback after an intervening edit) and 2 structural proposals on the stand with their manual checks. |
+| 6b.4 | Exit criteria: fake-adapter multi-artifact tests (partial write, conflict mid-change-set, compensation, rollback after an intervening edit, failed re-lint or runtime check after the module write → compensation, refusal of a list page and of a page whose baseline could not be captured with zero write calls reaching the adapter) and 2 structural proposals on the stand with their manual checks. |
 
 ## 6c. PR-F — writes into a replacing schema
 
@@ -322,9 +335,9 @@ foreign package) stay proposals. ~4–6 days.
 | Step | Work |
 |---|---|
 | 6c.1 | Target choice: the developer names the package; the skill checks it is editable, depends on the parent layer's package, and is not the parent's own package. |
-| 6c.2 | **The creation is a proposal of its own**: the developer approves the guarded create for the named package and the parent layer's identity and checksum, separately from any page edit. Create the replacing schema through the guarded create (0.9), pinned to that identity and checksum from the run-folder snapshot; read the new layer back by schema UId and record it in `original/` as the write target. |
-| 6c.3 | **Approval is rebound to the new layer.** An approval given before the create covers the old target and lapses with it: each proposal is materialized again against the body read back in 6c.2, gets a new target identity, `sourceHash` and diff hash, and is approved again (§0); a resumed run applies it only when those hashes match the new layer. Then apply it with the PR-D / PR-E1 write protocol (4.6–4.7) under the same preconditions (4.2): until clio 0.7 ships, the developer declares the new layer exclusive for this run, as for any other target — creating it does not make it exclusive. A failed create or first write is compensated with the guarded delete (0.8). |
-| 6c.4 | Exit criteria: fake-adapter tests (create conflict, parent changed between read and create, failed first write → guarded delete, an approval given before the create lapsing and being asked again on the new layer, a resume across the create, a concurrent edit of the new layer before the first save refused by the checksum check, a target not declared exclusive refused before 0.7) and one replacing-schema proposal on the stand with its manual check. |
+| 6c.2 | **The creation is a proposal of its own**: the developer approves the guarded create for the named package and the parent layer's identity and checksum, separately from any page edit. **Runtime gate first:** before the create, the page as resolved now passes the 4.2 runtime eligibility check and its runtime baseline is captured (4.4, 4.6 step 0); a list page or a failed baseline stops before the create and the page stays analysis-only. Create the replacing schema through the guarded create (0.9), pinned to that identity and checksum from the run-folder snapshot; read the new layer back by schema UId and record it in `original/` as the write target. Then re-lint the page and run the no-click runtime check against the baseline; a failure is compensated with the guarded delete (0.8). |
+| 6c.3 | **Approval is rebound to the new layer.** An approval given before the create covers the old target and lapses with it: each proposal is materialized again against the body read back in 6c.2, gets a new target identity, `sourceHash` and diff hash, and is approved again (§0); a resumed run applies it only when those hashes match the new layer. **The parent stays pinned:** each re-materialized proposal and its approval carry the parent layer's identity and checksum from the run-folder snapshot (§0 parent pin), and the parent is re-read and compared before the dry-run and again right before the save; a changed parent stops the write and lapses the approval, because the finding and the proposed customization were computed against the old parent. That check is client-side, so until a server-side guard covers the parent, the developer declares the parent layer unchanged for the run as part of the exclusivity declaration below. Then apply it with the PR-D / PR-E1 write protocol (4.6–4.7) under the same preconditions (4.2): until clio 0.7 ships, the developer declares the new layer exclusive for this run, as for any other target — creating it does not make it exclusive. A failed create or first write is compensated with the guarded delete (0.8). |
+| 6c.4 | Exit criteria: fake-adapter tests (create conflict, parent changed between read and create, failed first write → guarded delete, an approval given before the create lapsing and being asked again on the new layer, a resume across the create, a concurrent edit of the new layer before the first save refused by the checksum check, a target not declared exclusive refused before 0.7, a parent edit after the create stopping the write before dry-run and before save, refusal of a list page and of a page whose baseline could not be captured before the create with zero write calls reaching the adapter, a failed re-lint or runtime check after the create → guarded delete) and one replacing-schema proposal on the stand with its manual check. |
 
 ## 7. Docs and release
 
@@ -370,7 +383,7 @@ list pages need 0.10.
 | A "mechanical" edit changes behaviour | Mechanical set limited to comment cleanup and proven constant substitution; everything that can change a return value, control flow or error policy is guided with a reviewed diff. |
 | Partial or uncertain writes | Checkpoint right after the write, byte-exact read-back, outcome classification, per-change-set rollback with the checkpoint pin (4.6–4.7); multi-artifact only in PR-E2 with guarded compensation. |
 | Concurrent edits slip past clio's non-atomic checksum check | Exclusive test targets only, non-blank checksum required, until clio 0.7. |
-| Save pipeline re-serializes sections | Byte-exact read-back; chart-bearing `viewConfigDiff` excluded unless a dry-run proves the persisted body. |
+| Save pipeline re-serializes sections | Byte-exact read-back; chart-bearing `viewConfigDiff` spans analysis-only until clio previews the persisted body of a replace. |
 | Module writes or schema deletes without guards | No module writes until 0.3; no schema/resource creation until 0.8. |
 | Opening a page consumes data | Freedom open-effect classifier, unknown = authorization, designated test record (4.4). |
 | Rules drift between toolkit and clio | Decision 0.6 first, differential fixtures pinned to a clio version. |

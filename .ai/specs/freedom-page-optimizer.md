@@ -86,6 +86,8 @@ rules stay in step with clio `PageBodyAstLinter.Quality.cs`.
    replacing schema in a package the developer names (written in PR-F, after clio prerequisite 0.9; until then
    such changes stay proposals). The developer approves the create separately; page-edit approvals are asked again
    against the new layer, which needs the same exclusivity declaration as any target until clio's conditional save.
+   Each of those approvals stays pinned to the parent layer's identity and checksum, which are rechecked before the
+   dry-run and before the save; a changed parent stops the write.
 2. **Read** — `get-page` writes to the clio host's `.clio-pages/<schema>/` and overwrites it on the next read, so
    the skill copies `body.js`, `bundle.json` and `meta.json` into its run folder right after the read and works only
    from that copy; every client module of the dependency graph is read the same way. Proposals and approvals are
@@ -114,7 +116,10 @@ rules stay in step with clio `PageBodyAstLinter.Quality.cs`.
 5. **Apply** — writes only where clio 8.1.0.161 can guard them: the existing unlocked editable layer that
    `get-page` resolved, on a target the developer declared exclusive, with a non-blank server checksum, on a page
    without baseline Error findings (those pages stay analysis-only), and only when a runtime check is available — a
-   form page with a runtime baseline (list pages and pages without a baseline stay analysis-only). Per approved proposal: runtime baseline →
+   form page with a runtime baseline (list pages and pages without a baseline stay analysis-only). The same gate runs
+   before the first write of a structural change set (the module write, PR-E2) and before a replacing-schema create
+   (PR-F). Spans in a chart-bearing `viewConfigDiff` stay analysis-only until clio can preview the persisted body of a
+   replace. Per approved proposal: runtime baseline →
    re-read and compare with the pre-proposal body and checksum → candidate with no Error finding → `update-page`
    in replace mode with explicit target and checksum, dry-run then write → checkpoint right after the write →
    byte-exact read-back → re-lint and runtime check → on failure, rollback of this change set with the checkpoint
