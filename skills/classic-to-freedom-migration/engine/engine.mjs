@@ -415,8 +415,8 @@ export const resourceKey = (raw) => String(raw ?? "").replace(/^\$?Resources\.St
 //  • A malformed echo (`shapeErrors`) ⇒ blocking. clio's `get-classic-page-sources` writes exactly these three
 //    keys, each an object of numbers, and leaves out a table it could not read. A key outside them, or a value of
 //    the wrong type, means the echo is broken, and a broken echo must not read like no echo: that would leave the
-//    guard inert with nothing to show for it. Absent entirely (no key, or a null vocabulary), or partial (a table left
-//    out or empty), stays a legitimate no-op. A table that is present must be an object: `{ ContentType: null }` blocks.
+//    guard inert with nothing to show for it. Absent (the key left out), or partial (a table left out or empty), stays
+//    a legitimate no-op. Whatever is present must be an object: `enumVocabulary: null` and `{ ContentType: null }` block.
 const DRIFT_TABLES = { ViewItemType: AST_VIEW_ITEM_TYPE, ContentType: CONTENT_TYPE, DataValueType: DATA_VALUE_TYPE };
 const isPlainObject = (v) => plainObj(v) === v;
 function typeName(v) {
@@ -425,7 +425,7 @@ function typeName(v) {
   return Array.isArray(v) ? "array" : typeof v;
 }
 function enumShapeErrors(vocabulary) {
-  if (vocabulary === undefined || vocabulary === null) return [];
+  if (vocabulary === undefined) return [];
   if (!isPlainObject(vocabulary)) return [`enumVocabulary is not an object (got ${typeName(vocabulary)})`];
   const expected = Object.keys(DRIFT_TABLES).join(", ");
   return Object.entries(vocabulary).flatMap(([enumName, table]) => {
@@ -1152,15 +1152,43 @@ function externalMethodFact(name, fn, ownership) {
 // dependency, `{ alias }` for a top-level `var`/`let`/`const` initialised from a name or a dotted path (the node to
 // follow), `{ local: true }` for anything else the factory owns (a platform parameter, a function declaration, any
 // other initialiser). Parameters pair with the deps array BY POSITION (`depSlots`), so a non-literal slot pairs with
-// nothing instead of shifting every later parameter.
+// nothing instead of shifting every later parameter. `reassigned` holds every name the factory may rebind after its
+// declaration: what such a name holds when the schema reads it is not known statically, so it resolves to no dependency.
 function factoryBindings(factory, depSlots) {
   const bindings = new Map();
   (factory?.params || []).forEach((p, i) => {
     if (p.type === "Identifier") bindings.set(p.name, paramBinding(depSlots[i]));
   });
-  const body = factory?.body?.type === "BlockStatement" ? factory.body.body : [];
-  for (const st of body) for (const [name, binding] of statementBindings(st)) bindings.set(name, binding);
-  return { bindings, deps: depSlots.filter((d) => typeof d === "string") };
+  const block = factory?.body?.type === "BlockStatement" ? factory.body : null;
+  for (const st of block?.body || []) for (const [name, binding] of statementBindings(st)) bindings.set(name, binding);
+  return { bindings, deps: depSlots.filter((d) => typeof d === "string"), reassigned: reassignedNames(block) };
+}
+// Every name written anywhere in the factory after it is bound: an assignment (`=`, `+=`, a destructuring target), an
+// update (`++`), a `for…in`/`for…of` target, or a second `var`/`let`/`const` of the same name (a redeclaration, or an
+// inner scope's own — over-counting only makes a reference advisory). A walk the node budget cut short cannot prove a
+// name is never written, so then every name counts as written.
+const EVERY_NAME = Object.freeze({ has: () => true });
+function reassignedNames(block) {
+  const written = new Set(), declared = new Set();
+  const { truncated } = walkAstBounded(block, (n) => {
+    if (n.type === "AssignmentExpression") patternNames(n.left, written);
+    else if (n.type === "UpdateExpression") patternNames(n.argument, written);
+    else if ((n.type === "ForInStatement" || n.type === "ForOfStatement") && n.left.type !== "VariableDeclaration") patternNames(n.left, written);
+    else if (n.type === "VariableDeclarator" && n.id.type === "Identifier") {
+      if (declared.has(n.id.name)) written.add(n.id.name);
+      declared.add(n.id.name);
+    }
+  });
+  return truncated ? EVERY_NAME : written;
+}
+// The plain names a write target binds: `a`, `[a, b]`, `{ k: a, ...rest }`, `a = 1` in a pattern. A member target
+// (`obj.x = …`) rebinds no name.
+function patternNames(p, out) {
+  if (p?.type === "Identifier") out.add(p.name);
+  else if (p?.type === "ArrayPattern") p.elements.forEach((el) => patternNames(el, out));
+  else if (p?.type === "ObjectPattern") p.properties.forEach((pr) => patternNames(pr.type === "RestElement" ? pr.argument : pr.value, out));
+  else if (p?.type === "AssignmentPattern") patternNames(p.left, out);
+  else if (p?.type === "RestElement") patternNames(p.argument, out);
 }
 function paramBinding(dep) {
   return typeof dep === "string" && !Object.hasOwn(PLATFORM_DEP_KIND, dep) ? { dep } : { local: true };
@@ -1176,10 +1204,11 @@ function statementBindings(st) {
 // parameter paired with a dependency names it, an alias is followed to what it was initialised from, and any other
 // name the factory binds (a local function, a platform parameter) is never a dependency, even when a dependency of
 // the same name is declared. Only a name the factory does not bind falls back to the dependency's own name used as a
-// global. `seen` stops an alias cycle (`var a = b, b = a`).
+// global. A name the factory may rebind (`ownership.reassigned`) resolves to none, wherever it sits in an alias chain.
+// `seen` stops an alias cycle (`var a = b, b = a`).
 function dependencyOf(ref, ownership, seen = new Set()) {
   const root = ref?.split(".")[0];
-  if (!root || root === "this" || seen.has(root)) return null;
+  if (!root || root === "this" || seen.has(root) || ownership.reassigned.has(root)) return null;
   const bound = ownership.bindings.get(root);
   if (bound?.dep) return bound.dep;
   if (bound?.alias) return dependencyOf(calleePath(bound.alias), ownership, seen.add(root));

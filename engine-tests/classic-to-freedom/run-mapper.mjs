@@ -9379,6 +9379,28 @@ const hoAliasCycle = bindingRun(`define("CyclePage", ["LeadHelper"], function() 
   return { entitySchemaName: "Deal", methods: { wired: a }, diff: [] }; });`);
 check("wiringOnly gate: an alias cycle resolves to no dependency instead of looping",
   () => hoAliasCycle.behaviourIndex.wiringOnly.length === 0, () => hoAliasCycle.behaviourIndex);
+// A binding is trusted only while nothing rebinds it: what a rebound name holds when the schema reads it is not known
+// statically, so it is advisory however it was initialised.
+const rebound = (decl, write) => bindingRun(`define("ReboundPage", ["LeadHelper"], function(Helper) {
+  ${decl}
+  ${write}
+  return { entitySchemaName: "Deal", methods: { wired: handler }, diff: [] }; });`);
+const reboundCases = {
+  assigned: rebound("let handler = Helper.CreateLead;", "handler = function () { return 1; };"),
+  inMethod: rebound("var handler = Helper.CreateLead;", "function reset() { handler = null; }"),
+  destructured: rebound("var handler = Helper.CreateLead;", "[handler] = [function () {}];"),
+  redeclared: rebound("var handler = Helper.CreateLead;", "if (Helper.Off) { var handler = function () {}; }"),
+  aliasTarget: rebound("var inner = Helper.CreateLead; var handler = inner;", "inner = function () {};"),
+};
+check("wiringOnly gate: a binding rebound after its declaration (assignment, nested write, destructuring, redeclaration, an alias's target) is advisory — no gap",
+  () => Object.values(reboundCases).every((r) => r.behaviourIndex.wiringOnly.length === 0
+    && r.behaviourIndex.wiringOnlyUnresolved.join("|") === "wired" && !planGaps(r).some((g) => /wiring-only/.test(g))),
+  () => Object.fromEntries(Object.entries(reboundCases).map(([k, r]) => [k, r.behaviourIndex])));
+const notRebound = rebound("var handler = Helper.CreateLead;", "var other = 1; other = 2;");
+check("wiringOnly gate: a write to a DIFFERENT name leaves the alias resolved — it still blocks",
+  () => notRebound.behaviourIndex.wiringOnly.join("|") === "wired"
+    && notRebound.stubIndex.flatMap((s) => s.stubs).find((st) => st.method === "wired")?.externalModule === "LeadHelper",
+  () => notRebound.behaviourIndex);
 // One bare key, two rows: `wired` is a resolved reference on the record page and an unresolved expression on the
 // mini page. The stronger verdict wins — the key blocks and is not also listed as advisory.
 const hoWireMixed = runMigration({ ...wireManifest,
@@ -13166,12 +13188,19 @@ try {
       return r.shapeErrors.length === 1 && /enumVocabulary\.DataValueType\.TEXT is not a number \(got Infinity\)/.test(r.shapeErrors[0])
         && r.mismatches.length === 0 && r.newMembers.length === 0; },
     () => enumDriftIssues({ DataValueType: { TEXT: Infinity } }));
-  const partialEchoes = [undefined, null, {}, { ViewItemType: { DETAIL: 2 } }, { ContentType: {}, DataValueType: { TEXT: 1 } }];
+  const partialEchoes = [undefined, {}, { ViewItemType: { DETAIL: 2 } }, { ContentType: {}, DataValueType: { TEXT: 1 } }];
   check("drift shape — an absent vocabulary and a PARTIAL echo (a table left out or empty) raise nothing",
     () => partialEchoes.every((v) => shapeOf(v).length === 0), () => partialEchoes.map(shapeOf));
   check("drift shape — a table that is present but null is a shape error naming its path (left out is the omitted form)",
     () => shapeOf({ ContentType: null }).length === 1 && /enumVocabulary\.ContentType is not an object \(got null\)/.test(shapeOf({ ContentType: null })[0]),
     () => shapeOf({ ContentType: null }));
+  check("drift shape — a vocabulary that is present but null is a shape error (only leaving the key out is the omitted form)",
+    () => shapeOf(null).length === 1 && /enumVocabulary is not an object \(got null\)/.test(shapeOf(null)[0]),
+    () => shapeOf(null));
+  const nullVocabRun = gmRun(null, "", { enumVocabulary: null });
+  check("drift shape — `enumVocabulary: null` BLOCKS the correctness gate with a reason naming its path",
+    () => nullVocabRun.gate.blocked && nullVocabRun.gate.reasons.some((r) => /enumVocabulary is not an object \(got null\)/.test(r)),
+    () => nullVocabRun.gate.reasons);
   const noVocabRun = gmRun(null, "", {});
   check("drift shape — an absent vocabulary contributes no gate reason",
     () => !noVocabRun.gate.reasons.some((r) => /enumVocabulary|enum drift/.test(r)), () => noVocabRun.gate.reasons);
