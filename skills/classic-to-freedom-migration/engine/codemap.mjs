@@ -22,7 +22,8 @@ import { pathToFileURL } from "node:url";
 import { getAcornParse, walkAstBounded, staticPropKey, isFnNode, parseDefineModule } from "./engine.mjs";
 import { bundleDeps } from "./conventions.mjs";
 import { lintRunQuality, runModuleLint, runQualityOf, QUALITY_RULES, MODULE_BODY_RULES, PAGE_CODE_RULES } from "./quality.mjs";
-import { clioGapOf } from "./clio-lint.mjs";
+import { CLIO_SYNTAX_ERROR, clioGapOf } from "./clio-lint.mjs";
+import { firstErrorLine } from "./diagnostics.mjs";
 import path from "node:path";
 import { moduleNameOf } from "./reads.mjs";
 // designspec.mjs imports this module for the verify row; neither module uses the other's exports while it loads,
@@ -150,6 +151,20 @@ export function pageCodeFindings(page, sentElsewhere = new Set()) {
 
 export const findingCount = (a) => a.findings.length;
 
+// Why clio's page lint does not vouch for the page's code, or null when it read the body whole: no result to read
+// (`clioGapOf`), or a body clio could not parse. clio exits 0 on a body it cannot parse and reports `syntax-error`; the
+// rest of its rules did not run on that body, so its silence is no pass. `page` is the run's lint of the page
+// (`runQualityOf`), `result` clio's result for it (`run.clio`).
+export function pageCodeGapOf(page, result) {
+  const gap = clioGapOf(result);
+  if (gap || !page?.unreadable?.includes("body")) return gap;
+  const error = (result.findings || []).find((f) => f.rule === CLIO_SYNTAX_ERROR && !f.module);
+  // clio's message names the error, then repeats the advice this text gives: its first sentence is kept.
+  const reason = error ? firstErrorLine(error.text).replace(/\.(?:\s.*)?$/, "") : "";
+  const where = error ? ` (line ${error.line}: ${reason})` : "";
+  return { kind: "unparsed", text: `clio's page lint could not parse the page's \`body.js\`${where}, so it did not check the page's code — fix the body, save it, and read the page again with get-page` };
+}
+
 // The findings as short phrases — the verify row's text and the map's summary say the same thing. `escape` is the
 // caller's Markdown escaping for names taken from the page body (designspec.mjs `esc`).
 export function findingPhrases(a, escape = String) {
@@ -204,11 +219,11 @@ function importClosure(entry, modules) {
 export function renderCodeMap(a, pageKey = "page", escape = String, run = null) {
   const code = (s) => `\`${escape(s)}\``;
   const n = findingCount(a);
-  const L = [`# ${escape(pageKey)} — code map (derived from the page body; do not edit)`, "",
-    n ? `**${n} finding(s) to clear before this task closes** — the \`Page code\` row of \`--verify\` checks the same:`
-      : "**No findings** — the `Page code` row of `--verify` will pass on this body.",
+  const headline = a.gap ? `**Not checked: ${a.gap}** — the \`Page code\` row of \`--verify\` holds until it is${n ? `; ${n} finding(s) in the code read so far:` : "."}`
+    : n ? `**${n} finding(s) to clear before this task closes** — the \`Page code\` row of \`--verify\` checks the same:`
+      : "**No findings** — the `Page code` row of `--verify` will pass on this body.";
+  const L = [`# ${escape(pageKey)} — code map (derived from the page body; do not edit)`, "", headline,
     ...findingPhrases(a, escape).map((p) => `- ${p}`),
-    ...(a.gap ? [`- ${a.gap}`] : []),
     "", "## Handlers", "", "| # | Request | Lines | Helpers it defines |", "|---|---|---|---|"];
   a.handlers.forEach((h, i) => L.push(`| ${i + 1} | ${code(h.request)} | ${h.lines} | ${h.helpers.map(code).join(", ") || "—"} |`));
   L.push("", "## The run's modules", "");
@@ -281,7 +296,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const key = root.pages ? pageKey : "main";
   const quality = runQualityOf(lintRoot, []);
   a.findings = pageCodeFindings(quality.get(key), root.pages ? requestsSentElsewhere(root, pageKey) : new Set());
-  const gap = clioGapOf(quality.clio.get(key));
+  const gap = pageCodeGapOf(quality.get(key), quality.clio.get(key));
   a.gap = gap?.kind === "unread" ? NO_BODY_BESIDE : gap?.text || null;
   const run = runModuleFindings(root, pageKey, modules);
   process.stdout.write(renderCodeMap(a, pageKey, esc, run));

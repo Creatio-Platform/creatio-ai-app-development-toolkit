@@ -31,8 +31,8 @@ Provenance (important):
 - `clio-lint/` — **recorded output of clio's page lint**: one `<rule>.json` per rule clio owns, the report
   `clio lint-page` gave on that rule's fixture in clio's own conformance corpus (`file` cut to its base name, `page.js`
   or `module.js`). `run-mapper-quality.mjs` reads them through the toolkit's policy table (every rule known, every one
-  shown on a verify row, each one's severity); the real-clio CI job compares them with a live clio built from the
-  pinned commit. Re-record them from that job when clio's rules change.
+  shown on a verify row, each one's severity); the real-clio CI job compares them with the clio release it installs
+  from NuGet. Re-record them from that job when clio's rules change.
 - `module-lint-v3/` — the client modules of a benchmark run, renamed (`Demo` names, placeholder record ids) and
   otherwise unchanged: every page has its own module and one shared module, yet functions and runs of statements
   repeat across modules with other values, and named constants are declared in several modules.

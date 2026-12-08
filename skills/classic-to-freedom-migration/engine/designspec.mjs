@@ -17,7 +17,7 @@
 // enters the Markdown — this alone kills all line-based injection (headings/quotes/fences/new table rows),
 // since an injected char cannot start a new line. Safe for engine-authored text too (single-line).
 import { RECONCILE_MODE_CLASSIC } from "./reconcile-modes.mjs";
-import { analyzePageCode, findingCount, findingPhrases, pageSentRequests, pageCodeFindings } from "./codemap.mjs"; // the `Page code` row measures what the writer's code map shows
+import { analyzePageCode, findingCount, findingPhrases, pageSentRequests, pageCodeFindings, pageCodeGapOf } from "./codemap.mjs"; // the `Page code` row measures what the writer's code map shows
 import { resourceKey, HEADER_TOP_REGION } from "./engine.mjs"; // canonical resource-key normalization + the shared "Header / top" region sentinel
 import { featureVerifyType, featureVerifyExtraTypes, analogsOf, knownCardActions, cardActionSignals,
   // the guidance item that OWNS the canonical settings for Feed / Attachments, the companion artifact an
@@ -6244,8 +6244,8 @@ export function requestsSentElsewhere(root, pageKey) {
 }
 // The `Page code` row. Not provided ⇒ not checkable, the same non-gating answer a handler row gives; findings ⇒
 // ⚠ verify, which gates the run until the code is fixed or a decision records why it stays. The findings are clio's
-// page lint's, on the page's body and the modules it imports; without them (no body filed, no clio with `lint-page`)
-// the row says so and never passes.
+// page lint's, on the page's body and the modules it imports; without them (no body filed, no clio with `lint-page`,
+// a body clio cannot parse) the row says so and never passes.
 export function resolvePageCodeVk(vk, ctx) {
   if (ctx.entryAbsent) return absentEntry(ctx, "the page's handler code");
   if (ctx.page === false) return ["☐ confirm on-stand", "the page is reported as NOT BUILT, so it has no code to check", "skip"];
@@ -6260,8 +6260,8 @@ export function resolvePageCodeVk(vk, ctx) {
   const run = runQualityOf(ctx.root, vk.constantsGuids, vk.externalModules, vk.runKey, vk.createdModules);
   const page = run.get(ctx.pageKey);
   a.findings = pageCodeFindings(page, requestsSentElsewhere(ctx.root, ctx.pageKey));
-  const clioGap = clioGapOf(run.clio?.get(ctx.pageKey));
-  // A module not measured, or a page clio did not lint, holds the row; the findings so far are listed beside it.
+  const clioGap = pageCodeGapOf(page, run.clio?.get(ctx.pageKey));
+  // A module not measured, or a page clio did not lint or could not parse, holds the row; the findings so far are listed beside it.
   const moduleGap = moduleGapText(page);
   if (clioGap?.kind === "unread" && !moduleGap && !findingCount(a)) return ["☐ confirm on-stand", clioGap.text, "skip"];
   const gap = [clioGap?.text, moduleGap].filter(Boolean).join("; ");

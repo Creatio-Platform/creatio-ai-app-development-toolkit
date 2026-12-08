@@ -1,5 +1,5 @@
 // clio's page lint against a live clio. The goldens feed the reports recorded under `fixtures/clio-lint/` through
-// the toolkit's policy table; this runner checks those recordings still hold for the clio the CI job builds:
+// the toolkit's policy table; this runner checks those recordings still hold for the clio release the CI job installs:
 //   - each rule of clio's conformance corpus gives, in a live run, the report recorded for it (rule, file, section,
 //     line, column, severity, message, data);
 //   - every rule id clio reports is one the policy table knows, and every rule the table lists has a corpus case;

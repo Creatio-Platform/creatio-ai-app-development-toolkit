@@ -143,7 +143,10 @@ check("the map lists each finding by its place and rule", () => (map.match(/- `h
 check("the map lists every handler with its lines", () => /\| 1 \| `crt\.HandleViewModelInitRequest` \| \d+ \| `idOf` \|/.test(map), () => map);
 const clean = analyzePageCode(CLEAN);
 check("a clean map says the verify row will pass", () => renderCodeMap(clean, "P").includes("No findings"));
-check("a map whose page clio did not lint says so beside the findings", () => renderCodeMap({ ...clean, gap: "clio's page lint did not run" }, "P").includes("- clio's page lint did not run"));
+check("a map whose page clio did not lint says so in its headline, never 'No findings'", () => {
+  const m = renderCodeMap({ ...clean, gap: "clio's page lint did not run" }, "P");
+  return m.includes("**Not checked: clio's page lint did not run**") && !m.includes("No findings");
+});
 check("names from the page body are escaped in the map — a backtick or a pipe cannot break the table", () => {
   const odd = renderCodeMap({ handlers: [{ request: "usr.A|B`C", lines: 3, helpers: [] }], findings: [] }, "P", esc);
   return odd.includes(String.raw`usr.A\|BˋC`) && !odd.includes("A|B");
@@ -214,6 +217,25 @@ write(path.join("UsrClean_FormPage", "body.js"), "define(\"UsrClean_FormPage\", 
 const r2 = run(write(path.join("UsrClean_FormPage", "response.json"), JSON.stringify({ page: { schemaName: "UsrClean_FormPage" }, bundle: { handlers: CLEAN, viewConfig: VIEW_SENDS_OPEN_HISTORY } })));
 check("with the body.js beside it and no clio on PATH the map says to update clio and exits 2 — never a clean exit",
   () => r2.status === 2 && /dotnet tool update clio -g/.test(r2.stdout), () => ({ status: r2.status, out: r2.stdout, err: r2.stderr }));
+// A clio that cannot parse the body exits 0 and reports `syntax-error`. The stand-in is node under clio's name: it
+// runs the `lint-page` script in its working folder, which answers that report for the page file it is given.
+{
+  const fakeDir = fs.mkdtempSync(path.join(os.tmpdir(), "codemap-fake-clio-"));
+  const fake = path.join(fakeDir, process.platform === "win32" ? "clio.exe" : "clio");
+  try { fs.linkSync(process.execPath, fake); } catch { fs.copyFileSync(process.execPath, fake); fs.chmodSync(fake, 0o755); }
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), "codemap-fake-work-"));
+  fs.writeFileSync(path.join(work, "lint-page"), "const a = process.argv; const page = a[a.indexOf('--page') + 1];\n"
+    + "process.stdout.write(JSON.stringify({ findings: [{ file: page, rule: 'syntax-error', severity: 'error', section: null, line: 2, column: 5, message: 'Unexpected token (2:5)', data: null }], skipped: [] }));\n");
+  write(path.join("UsrBadBody_FormPage", "body.js"), "define(\"UsrBadBody_FormPage\", [], function() {\n  retur { ;\n});");
+  const response = write(path.join("UsrBadBody_FormPage", "response.json"), JSON.stringify({ page: { schemaName: "UsrBadBody_FormPage" }, bundle: { handlers: CLEAN, viewConfig: VIEW_SENDS_OPEN_HISTORY } }));
+  const withFake = `${fakeDir}${path.delimiter}${noClio}`;
+  const r = spawnSync(process.execPath, [CLI, response], { cwd: work, encoding: "utf8", env: { ...process.env, PATH: withFake, Path: withFake } });
+  check("a body clio cannot parse beside a bundle that parses: the headline says the code was not checked, names the line, and the exit is 2",
+    () => r.status === 2 && /^\*\*Not checked: clio's page lint could not parse the page's `body\.js` \(line 2: Unexpected token/m.test(r.stdout) && !/No findings/.test(r.stdout.split("## Handlers")[0]),
+    () => ({ status: r.status, out: r.stdout, err: r.stderr }));
+  fs.rmSync(work, { recursive: true, force: true });
+  fs.rmSync(fakeDir, { recursive: true, force: true });
+}
 const r3 = run(write("broken.js", "[ { request: "));
 check("an unparsable body exits 1 with the reason", () => r3.status === 1 && /does not parse/.test(r3.stderr), () => ({ status: r3.status, err: r3.stderr }));
 const r4 = run();

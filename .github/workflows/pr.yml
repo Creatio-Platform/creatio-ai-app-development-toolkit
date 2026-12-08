@@ -71,28 +71,29 @@ jobs:
         run: npm run lint
 
   # clio's page lint against a live clio: the goldens read the reports recorded in
-  # engine-tests/classic-to-freedom/fixtures/clio-lint/; this job builds clio at the pinned commit and checks that
-  # each case of clio's conformance corpus still gives the recorded report, that every rule id clio reports is one the
-  # toolkit's policy table knows, and that the toolkit's runner and the code-map CLI read a live report. Move the pin
-  # to a clio release tag once a NuGet release carries `lint-page`; re-record the fixtures when the reports change.
+  # engine-tests/classic-to-freedom/fixtures/clio-lint/; this job installs the clio release the migration skill needs
+  # (the first with `lint-page`) from NuGet and checks that each case of that release's conformance corpus still gives
+  # the recorded report, that every rule id clio reports is one the toolkit's policy table knows, and that the
+  # toolkit's runner and the code-map CLI read a live report. Re-record the fixtures when a newer release changes them.
   clio-lint-conformance:
-    name: clio page lint conformance (pinned clio)
+    name: clio page lint conformance (clio 8.1.0.167)
     runs-on: ubuntu-latest
     env:
-      CLIO_REF: 324ce595a5c28a390b57735dca600d2b7a8b4235
+      CLIO_VERSION: '8.1.0.167'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The corpus is read from the release's own tag, so the cases match the clio that runs them.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: Advance-Technologies-Foundation/clio
-          ref: ${{ env.CLIO_REF }}
+          ref: ${{ env.CLIO_VERSION }}
           path: clio-src
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '20'
-      - name: Build clio
-        run: dotnet publish clio-src/clio/clio.csproj -c Release -f net8.0 -o "$RUNNER_TEMP/clio" --nologo
+      - name: Install clio from NuGet
+        run: dotnet tool install clio --version "$CLIO_VERSION" --tool-path "$RUNNER_TEMP/clio"
       # `undocumented-platform-api` reads the request registry from clio's local cache and the request guide from
       # clio's installed knowledge bundle. Without either clio skips the rule, and the conformance runner fails on a
       # policy-table rule it could not compare.

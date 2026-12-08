@@ -46,9 +46,11 @@ const KNOWN = new Set(Object.values(CLIO_RULES));
 // The row a clio rule id the policy table does not know is shown on.
 export const UNKNOWN_CLIO_RULE = "clio-rule-not-in-policy";
 // A file clio could not parse: the rest of its rules did not run on it.
-const CLIO_SYNTAX_ERROR = "syntax-error";
+export const CLIO_SYNTAX_ERROR = "syntax-error";
 
-// The command that brings clio to a version with `lint-page`.
+// The first clio release with `lint-page`, and the command that brings clio to it or later. An older clio is told
+// apart at run time by its answer to the verb, not by its version number.
+const CLIO_LINT_PAGE_RELEASE = "8.1.0.167";
 const CLIO_UPDATE_COMMAND = "dotnet tool update clio -g";
 
 // What a finding of each rule does to the run. A rule not listed blocks. `advisory(f, ctx)` says when a finding is
@@ -228,7 +230,7 @@ export function clioGapOf(result) {
     return { kind: "unread", text: "the page's own body was not filed — copy `.clio-pages/<Schema>/body.js` whole to `reads/pages/<Schema>.js` and re-run, so clio's page lint can check it" };
   }
   if (status === "missing" || status === "no-lint-page") {
-    return { kind: "update", text: `${result.detail}: clio's page lint (\`clio lint-page\`) did not run — update clio (\`${CLIO_UPDATE_COMMAND}\`) and re-run` };
+    return { kind: "update", text: `${result.detail}: clio's page lint (\`clio lint-page\`) did not run — update clio to ${CLIO_LINT_PAGE_RELEASE} or later (\`${CLIO_UPDATE_COMMAND}\`) and re-run` };
   }
   return { kind: "failed", text: `clio's page lint did not run: ${result.detail}` };
 }

@@ -234,6 +234,14 @@ const x = 1;`))).findings
     () => CLIO_ROWS.every((rule) => /☐ confirm on-stand/.test(rowLine(noBody.markdown, rule)) && /reads\/pages\//.test(rowLine(noBody.markdown, rule).replaceAll("ˋ", "`")))
       && /☐ confirm on-stand/.test(pageCodeLine(noBody.markdown)) && /✅ Done/.test(rowLine(noBody.markdown, R.planCodeInComment)),
     () => [pageCodeLine(noBody.markdown), rowLine(noBody.markdown, R.catchLogOnly)]);
+  // A body clio cannot parse beside a bundle that parses: clio exits 0 with `syntax-error` and runs nothing else on
+  // the body, so neither the Page code row nor a Code quality row reads its silence as a pass.
+  const unparsedTag = say("body-unparsed", [{ file: "page.js", rule: "syntax-error", severity: "error", section: null, line: 3, column: 7, message: "Unexpected token (3:7)", data: null }]);
+  const unparsed = renderVerify(result, opts, Object.assign(built(quiet, unparsedTag), { modules: ownModule }));
+  check("verify: a page body clio cannot parse holds the Page code row ⚠ naming the line, and the clio rows, though the saved bundle parses",
+    () => /⚠ verify/.test(pageCodeLine(unparsed.markdown)) && /could not parse the page's `body\.js` \(line 3: Unexpected token/.test(pageCodeLine(unparsed.markdown))
+      && /⚠ verify/.test(rowLine(unparsed.markdown, R.catchLogOnly)) && !unparsed.complete,
+    () => [pageCodeLine(unparsed.markdown), rowLine(unparsed.markdown, R.catchLogOnly)]);
   // A clio without `lint-page`, or none at all: every clio row and the Page code row block with the update command.
   for (const status of ["no-lint-page", "missing"]) {
     answer = { status, detail: status === "missing" ? "clio is not on PATH" : "this clio has no `lint-page`" };
