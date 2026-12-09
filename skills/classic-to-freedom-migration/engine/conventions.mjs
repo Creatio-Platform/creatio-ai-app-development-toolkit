@@ -13,6 +13,8 @@
 //     "requestPrefix": "ab",                  // the namespace custom requests use (`ab.SomethingRequest`)
 //     "validatorPrefix": "ab",                // optional; defaults to requestPrefix
 //     "converterPrefix": "ab",                // optional; defaults to requestPrefix
+//     "schemaNamePrefix": "Usr",              // optional; the stand's `SchemaNamePrefix` system setting, as read: the
+//                                             //   prefix of every schema the run creates, checked on C# schemas
 //     "helperModules": ["AbClientHelperModule"],   // modules the team's Freedom pages import for shared logic
 //     "constantsModules": ["AbConstants"],       // modules that hold the ids of existing records
 //     "source": "freedom-pages" | "schema-prefix" | "sys-setting" | "fallback",   // which detection step decided
@@ -52,6 +54,8 @@ function stripTrailingDots(s) {
   while (end > 0 && s[end - 1] === ".") end--;
   return s.slice(0, end);
 }
+// The stand's schema name prefix, kept as the stand spells it (`Usr`): it names schemas, not a request namespace.
+const schemaNamePrefixOf = (v) => (typeof v === "string" ? stripTrailingDots(v.trim()) : "");
 const nameList = (v) => (Array.isArray(v) ? [...new Set(v.filter((x) => typeof x === "string" && x.trim()).map((x) => x.trim()))] : []);
 
 // The recorded block, normalized; null when there is none to read. Missing validator/converter prefixes take the
@@ -65,6 +69,7 @@ export function conventionsOf(manifest) {
     requestPrefix,
     validatorPrefix: normalizePrefix(raw.validatorPrefix) || requestPrefix,
     converterPrefix: normalizePrefix(raw.converterPrefix) || requestPrefix,
+    schemaNamePrefix: schemaNamePrefixOf(raw.schemaNamePrefix),
     helperModules: nameList(raw.helperModules),
     constantsModules: nameList(raw.constantsModules),
     source: typeof raw.source === "string" ? raw.source : null,

@@ -241,8 +241,9 @@ export function runServerCodeChecks({ check, renderVerify, result, opts: pageOpt
   const usrSchemas = withSchemas({ UsrMbContractNumberGenerator: USR_GENERATOR });
   const standPrefix = renderVerify(result, { ...opts, projectConventions: standConventions({ schemaNamePrefix: "Usr" }), createdSchemas: standCreated }, usrSchemas);
   check("verify: the prefix row checks a created schema against the stand's recorded `SchemaNamePrefix`, not the request prefix — a `Usr` schema with request prefix `mb` passes",
-    () => /✅ Done/.test(rowLine(standPrefix.markdown, C.schemaPrefix)) && standPrefix.unverified === none.unverified,
-    () => ({ line: rowLine(standPrefix.markdown, C.schemaPrefix), unverified: standPrefix.unverified, none: none.unverified }));
+    () => /✅ Done/.test(rowLine(standPrefix.markdown, C.schemaPrefix))
+      && !standPrefix.rows.some((r) => r.vkType === "servercode" && r.outcome === "unverified"),
+    () => ({ line: rowLine(standPrefix.markdown, C.schemaPrefix), open: standPrefix.rows.filter((r) => r.vkType === "servercode" && r.outcome === "unverified") }));
   const requestOnly = renderVerify(result, { ...opts, projectConventions: standConventions({}), createdSchemas: standCreated }, usrSchemas);
   check("verify: with a request prefix but no recorded stand `SchemaNamePrefix`, the prefix row is a check by hand, never a finding against the request prefix",
     () => /☐ confirm/.test(rowLine(requestOnly.markdown, C.schemaPrefix)) && kindOf(requestOnly, C.schemaPrefix) === "confirm"

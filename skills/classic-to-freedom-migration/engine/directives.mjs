@@ -210,8 +210,14 @@ function readEntryLine(log, line) {
   const f = fieldLine(line);
   if (f?.label.toLowerCase() === DECISION_LABEL && log.cur.decision === undefined) log.cur.decision = f.value;
   const field = f && FIELD_OF.get(f.label.toLowerCase());
-  if (field && !(field in log.cur.fields)) log.cur.fields[field] = cleanValue(field, f.value);
+  if (!field) return;
+  const value = cleanValue(field, f.value);
+  if (!(field in log.cur.fields)) log.cur.fields[field] = value;
+  else if (ADDRESS_LIST_FIELDS.has(field) && value) log.cur.fields[field] = [log.cur.fields[field], value].filter(Boolean).join(", ");
 }
+// The address lines an answer may repeat, one address per line: every line counts. Any other field keeps its first
+// line.
+const ADDRESS_LIST_FIELDS = new Set(["approves", "closes"]);
 export const parseDecisionRecords = (text) => parseDecisionLog(text).records;
 
 // THE QUESTIONS ASKED AFTER THE PLAN WAS APPROVED. Every `Kind: answer` entry that follows the approval is a question
