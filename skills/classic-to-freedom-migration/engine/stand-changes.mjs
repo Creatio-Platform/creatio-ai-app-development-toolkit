@@ -226,7 +226,8 @@ export function readStandChanges(tasks, worklog = "", recordedRefs = () => [], {
   const ownPageAt = new Map();
   const ownPage = (name, at) => {
     const key = name?.toLowerCase();
-    if (key && !(ownPageAt.get(key) <= at)) ownPageAt.set(key, at);
+    const earliest = ownPageAt.get(key);
+    if (key && (earliest === undefined || earliest > at)) ownPageAt.set(key, at);
   };
   pages.forEach((p) => ownPage(p?.schemaName, -Infinity));
   changes.forEach((c) => { if (c.kind === "schema" && targetMark(c).mark === "new") ownPage(targetName(c), c.at); });
