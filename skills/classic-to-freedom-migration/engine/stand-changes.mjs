@@ -6,7 +6,8 @@
 //   - the orchestrator, in `worklog.md`: `Stand change: <kind>: <what> — <D<N> | no decision>`.
 // `<kind>` is one of STAND_CHANGE_KINDS. A `schema` line says `(existing, <package>)` for a schema the run did not
 // create and `(new, <package>)` for one it did; an `import` line names its mode in parentheses; an `add-on` line names
-// the add-on and its object (`RelatedPage <Entity> → <Page>`, `entity rules <Entity>`).
+// the add-on and its object (`RelatedPage <Entity> → <Page>`, `entity rules <Entity>`, `page rules <Page>` — page rules
+// apply on their page alone and are no object-wide change).
 // A line marked `existing` names something the run itself created when a `(new, <package>)` line of the same kind, name
 // and package stands in the same task or an earlier one (or in `worklog.md`, which has no task position), or when it is
 // one of the plan's own pages as the built pages record it (schema name and package): the write is the run's own work
@@ -107,10 +108,22 @@ function importMode(c) {
 // The object-wide kinds an add-on line maps to, as `--verify` names them.
 export const ADD_ON_RELATED_PAGE = "related-page";
 export const ADD_ON_ENTITY_RULES = "entity-rules";
+// Page business rules live in the page's own body and apply on that page alone. On a page the run built or created they
+// are listed among the stand changes and reach no other page, list or lookup of the object; on any other page they are
+// a write to something the run did not create and stay with the add-ons that need the user's decision.
+export const ADD_ON_PAGE_RULES = "page-rules";
+// `[business] rule(s) [on|of]` from word `start` of an add-on line: the index of the word after it, or -1.
+function afterRules(lower, start) {
+  let i = lower[start] === "business" ? start + 1 : start;
+  if (lower[i] !== "rule" && lower[i] !== "rules") return -1;
+  i += 1;
+  return lower[i] === "on" || lower[i] === "of" ? i + 1 : i;
+}
 // A word of an add-on line as a schema name: quotes and trailing punctuation dropped.
 const nameOf = (word) => (word || "").replaceAll(/[^\w.]/g, "") || null;
-// The object an `add-on` line names, and which kind of object-wide change it is: `RelatedPage <Entity> → <page>`,
-// `entity [business] rule(s) [on] <Entity>`. Read word by word, so a line of any length costs one pass.
+// The object an `add-on` line names, and which kind of change it is: `RelatedPage <Entity> → <page>`,
+// `entity [business] rule(s) [on|of] <Entity>`, `page [business] rule(s) [on|of] <page>`. Read word by word, so a line
+// of any length costs one pass.
 export function addOnTarget(c) {
   if (c.kind !== "add-on") return null;
   const words = c.what.split(" ").filter(Boolean);
@@ -120,13 +133,16 @@ export function addOnTarget(c) {
     const entity = nameOf(words[1]);
     return entity ? { kind: ADD_ON_RELATED_PAGE, entity, page: arrow > 0 ? nameOf(words[arrow + 1]) : null } : null;
   }
-  if (lower[0] !== "entity") return null;
-  let i = lower[1] === "business" ? 2 : 1;
-  if (lower[i] !== "rule" && lower[i] !== "rules") return null;
-  i += lower[i + 1] === "on" ? 2 : 1;
-  const entity = nameOf(words[i]);
-  return entity ? { kind: ADD_ON_ENTITY_RULES, entity } : null;
+  const scope = lower[0];
+  if (scope !== "entity" && scope !== "page") return null;
+  const i = afterRules(lower, 1);
+  const name = i < 0 ? null : nameOf(words[i]);
+  if (!name) return null;
+  return scope === "page" ? { kind: ADD_ON_PAGE_RULES, page: name } : { kind: ADD_ON_ENTITY_RULES, entity: name };
 }
+// An add-on line of page rules on a page the run built or created (`pageOnly`, set by `readStandChanges`): it changes
+// that page alone, so it is no object-wide change and needs no decision.
+export const isPageOnlyAddOn = (c) => Boolean(c.pageOnly);
 
 // The operation a change's description opens with, by its verb; null when the first word is none of them.
 const OPERATION_VERBS = new Map(Object.entries({
@@ -204,8 +220,25 @@ export function readStandChanges(tasks, worklog = "", recordedRefs = () => [], {
   });
   const planPages = new Set(pages.filter((p) => p?.schemaName && p.packageName)
     .map((p) => `schema:${p.schemaName}@${p.packageName}`.toLowerCase()));
+  // The pages the run owns, by name alone since an add-on line names its page without a package, each with the position
+  // it was created at: a built page from the start, a schema a `(new)` line created from that line's task on, so page
+  // rules count as the run's own only on a page that existed as the run's own when they were written (`createdWhere`).
+  const ownPageAt = new Map();
+  const ownPage = (name, at) => {
+    const key = name?.toLowerCase();
+    const earliest = ownPageAt.get(key);
+    if (key && (earliest === undefined || earliest > at)) ownPageAt.set(key, at);
+  };
+  pages.forEach((p) => ownPage(p?.schemaName, -Infinity));
+  changes.forEach((c) => { if (c.kind === "schema" && targetMark(c).mark === "new") ownPage(targetName(c), c.at); });
+  const isOwnPageRules = (c) => {
+    const target = addOnTarget(c);
+    const at = target?.kind === ADD_ON_PAGE_RULES ? ownPageAt.get(target.page.toLowerCase()) : undefined;
+    return at !== undefined && (c.at < 0 || at <= c.at);
+  };
   return changes.map((c, i) => ({ ...c, refs: c.decision ? recordedRefs(c.decision) : [],
-    own: keys[i] && isExistingTarget(c) ? createdWhere(c, keys[i], created, planPages) : null }));
+    own: keys[i] && isExistingTarget(c) ? createdWhere(c, keys[i], created, planPages) : null,
+    pageOnly: isOwnPageRules(c) }));
 }
 // The user's own answers a change cites.
 export const userRefs = (c) => c.refs.filter((d) => d.user);
@@ -243,6 +276,8 @@ const decisionCell = (c) => {
 };
 const changeCell = (c) => {
   if (c.kind === "import" && !importMode(c)) return `${cell(c.what)} — ⚠ mode not recorded`;
+  if (isPageOnlyAddOn(c)) return `${cell(c.what)} — on this page only, not object-wide`;
+  if (addOnTarget(c)?.kind === ADD_ON_PAGE_RULES) return `${cell(c.what)} — on a page this run did not build or create`;
   if (!OWNED_KINDS.has(c.kind)) return cell(c.what);
   const { mark, pkg } = targetMark(c);
   if (!mark) return `${cell(c.what)} — ⚠ not marked new or existing, read as existing`;
