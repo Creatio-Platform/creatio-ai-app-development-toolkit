@@ -1,7 +1,7 @@
 // clio's C# schema lint as the goldens see it: every report a golden asks for is read from
 // `fixtures/clio-lint/csharp/goldens.json`, one entry per schema source and prefix, recorded from a live
-// `clio lint-page --schema`. The goldens never start clio; the real-clio CI job compares every recording with a live
-// clio (`clio-lint-conformance.mjs`).
+// `clio lint-page --schema`. The goldens never start clio; `clio-lint-conformance.mjs --rules csharp`, run by hand,
+// compares every recording with a live clio.
 //
 // A source with no recording answers as a clio that failed, naming the schema, so a golden that adds a schema fails
 // until it is recorded. To record: `CLIO_LINT_RECORD=<clio executable> node <runner>`. Each missing report is then

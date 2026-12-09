@@ -27,8 +27,8 @@ const count = (page, rule) => page.findings.filter((f) => f.rule === rule).lengt
 const pageOf = (handlers) => ({ handlers: `[${handlers}]`, viewConfig: { items: [{ type: "crt.Button", name: "B", clicked: { request: "usr.Sent" } }] } });
 
 // clio's page lint, as the goldens see it: the report `clio lint-page` gave for each fixture of clio's conformance
-// corpus (`fixtures/clio-lint/<rule>.json`, compared with a live clio by the real-clio CI job), and findings written
-// the same way for the verify rows.
+// corpus (`fixtures/clio-lint/<rule>.json`, compared with a live clio by `clio-lint-conformance.mjs`, run by hand),
+// and findings written the same way for the verify rows.
 const CLIO_REC = path.join(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1")), "fixtures", "clio-lint");
 const recorded = (rule) => JSON.parse(fs.readFileSync(path.join(CLIO_REC, `${rule}.json`), "utf8"));
 const clioFinding = (rule, line, message, data = null, section = "handlers") => ({ file: "page.js", rule, severity: "warning", section, line, column: 1, message, data });

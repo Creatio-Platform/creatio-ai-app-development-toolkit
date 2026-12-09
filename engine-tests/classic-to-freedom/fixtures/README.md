@@ -31,11 +31,11 @@ Provenance (important):
 - `clio-lint/` — **recorded output of clio's page lint**: one `<rule>.json` per rule clio owns, the report
   `clio lint-page` gave on that rule's fixture in clio's own conformance corpus (`file` cut to its base name, `page.js`
   or `module.js`). `run-mapper-quality.mjs` reads them through the toolkit's policy table (every rule known, every one
-  shown on a verify row, each one's severity); the real-clio CI job compares them with the clio release it installs
-  from NuGet. Re-record them from that job when clio's rules change.
+  shown on a verify row, each one's severity). No CI job starts clio: when the clio release the skill needs changes, run
+  `node clio-lint-conformance.mjs <clio> <corpus>` by hand against it and re-record what moved.
   `clio-lint/csharp/` holds the same for clio's C# schema lint: `corpus/<rule>.json`, the report `clio lint-page --schema`
   gave on each `csharp-*` case of that corpus, and `goldens.json`, every schema report the goldens replay
-  (`clio-schema-recordings.mjs`), with the source it was taken from. The C# CI job compares both with a live clio;
+  (`clio-schema-recordings.mjs`), with the source it was taken from. `clio-lint-conformance.mjs --rules csharp`, run by hand, compares both with a live clio;
   record new ones with `CLIO_LINT_RECORD=<clio> node run-mapper.mjs` and
   `node clio-lint-conformance.mjs <clio> <corpus> --rules csharp --record`.
 - `module-lint-v3/` — the client modules of a benchmark run, renamed (`Demo` names, placeholder record ids) and
