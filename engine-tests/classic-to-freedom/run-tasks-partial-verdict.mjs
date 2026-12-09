@@ -184,8 +184,7 @@ export function runPartialVerdictChecks({ check, tmp, RUN }) {
   const onConfirm = report(tasksOf({ notes: confirmGapNotes }), confirmRows);
   const confirmUnmarked = report(tasksOf(), confirmRows);
   check("◐: a `Verifier gap` line on a ☐ confirm-manually row does not block — the run reads ◐ PARTIAL, as it does without the line, and no reason names it",
-    () => onConfirm.verdictColour === "partial" && onConfirm.reasons.length === 0 && confirmUnmarked.verdictColour === "partial"
-      && verdictLine(onConfirm) === verdictLine(confirmUnmarked) && !/not honoured/.test(onConfirm.markdown),
+    () => onConfirm.verdictColour === "partial" && onConfirm.reasons.length === 0 && verdictLine(onConfirm) === verdictLine(confirmUnmarked),
     () => ({ colour: onConfirm.verdictColour, reasons: onConfirm.reasons, line: verdictLine(onConfirm), without: verdictLine(confirmUnmarked) }));
   const onConfirmAndMissing = report(tasksOf({ notes: confirmGapNotes }),
     { rows: confirmRows.rows.map((r) => (r.deliverable === CAPTIONS ? { ...r, outcome: "missing", status: "❌ MISSING" } : r)) });

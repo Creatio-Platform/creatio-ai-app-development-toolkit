@@ -48,14 +48,15 @@ const GUID_IN_TEXT = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]
 export const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
 // `ab`, `ab.`, ` Ab ` and `AB` are one namespace: recorded lower-case, as the reference tells the agent to write it
 // (a `SchemaNamePrefix` of `Usr` is the namespace `usr`), so the mapper emits and `--verify` reads the same spelling.
-export const normalizePrefix = (v) => (typeof v === "string" ? stripTrailingDots(v.trim()).toLowerCase() : "");
+export const normalizePrefix = (v) => trimPrefix(v).toLowerCase();
+// A prefix without its spaces and trailing dots, in its own case: the stand's schema name prefix stays as the stand
+// spells it (`Usr`), because it names schemas, not a request namespace.
+const trimPrefix = (v) => (typeof v === "string" ? stripTrailingDots(v.trim()) : "");
 function stripTrailingDots(s) {
   let end = s.length;
   while (end > 0 && s[end - 1] === ".") end--;
   return s.slice(0, end);
 }
-// The stand's schema name prefix, kept as the stand spells it (`Usr`): it names schemas, not a request namespace.
-const schemaNamePrefixOf = (v) => (typeof v === "string" ? stripTrailingDots(v.trim()) : "");
 const nameList = (v) => (Array.isArray(v) ? [...new Set(v.filter((x) => typeof x === "string" && x.trim()).map((x) => x.trim()))] : []);
 
 // The recorded block, normalized; null when there is none to read. Missing validator/converter prefixes take the
@@ -69,7 +70,7 @@ export function conventionsOf(manifest) {
     requestPrefix,
     validatorPrefix: normalizePrefix(raw.validatorPrefix) || requestPrefix,
     converterPrefix: normalizePrefix(raw.converterPrefix) || requestPrefix,
-    schemaNamePrefix: schemaNamePrefixOf(raw.schemaNamePrefix),
+    schemaNamePrefix: trimPrefix(raw.schemaNamePrefix),
     helperModules: nameList(raw.helperModules),
     constantsModules: nameList(raw.constantsModules),
     source: typeof raw.source === "string" ? raw.source : null,
