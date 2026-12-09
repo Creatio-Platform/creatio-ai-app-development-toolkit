@@ -1427,5 +1427,254 @@ console.log("\n===== run diagnostics (offline, injected runner) =====");
   rmSync(tmp, { recursive: true, force: true });
 }
 
+/* ---- freshness of the pinned external inputs: Node baseline, vendored parser, component index ---- */
+// A logger that drops everything, for the report functions whose output is not under test.
+const quiet = { log() {}, warn() {}, error() {} };
+// Runs `fn` with GITHUB_STEP_SUMMARY pointed at a fresh temp file and returns what `fn` appended to it, so a check that
+// reports through the step summary never writes into the summary of the CI job running these goldens.
+const withStepSummary = (fn) => {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "step-summary-"));
+  const file = path.join(dir, "summary.md");
+  writeFileSync(file, "");
+  const saved = process.env.GITHUB_STEP_SUMMARY;
+  process.env.GITHUB_STEP_SUMMARY = file;
+  try {
+    const result = fn();
+    return { result, summary: readFileSync(file, "utf8") };
+  } finally {
+    if (saved === undefined) delete process.env.GITHUB_STEP_SUMMARY; else process.env.GITHUB_STEP_SUMMARY = saved;
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+{
+  console.log("\n--- Node baseline: one version, in .nvmrc, for every workflow and the engine's declared floor ---");
+  const repoRoot = fileURLToPath(new URL("../../", import.meta.url));
+  const nvmrc = readFileSync(path.join(repoRoot, ".nvmrc"), "utf8").trim();
+  const enginePkg = JSON.parse(readFileSync(path.join(repoRoot, "skills/classic-to-freedom-migration/engine/package.json"), "utf8"));
+  // Every setup-node step must read `.nvmrc`; a step that names its own Node (`node-version:`) or none is reported,
+  // as `file: N setup-node step(s), M reading .nvmrc, K literal node-version`.
+  const offBaseline = (files) => files.flatMap(([file, text]) => {
+    const lines = text.split("\n").map((l) => l.trim());
+    const steps = lines.filter((l) => l.includes("actions/setup-node@")).length;
+    const fromFile = lines.filter((l) => ["node-version-file: .nvmrc", "node-version-file: '.nvmrc'", 'node-version-file: ".nvmrc"'].includes(l)).length;
+    const literal = lines.filter((l) => l.startsWith("node-version:")).length;
+    return steps === fromFile && literal === 0 ? [] : [`${file}: ${steps} setup-node step(s), ${fromFile} reading .nvmrc, ${literal} literal node-version`];
+  });
+  const workflowDir = path.join(repoRoot, ".github/workflows");
+  const workflows = readdirSync(workflowDir).filter((f) => /\.ya?ml$/.test(f)).map((f) => [f, readFileSync(path.join(workflowDir, f), "utf8")]);
+  check("node baseline: .nvmrc holds a bare major version and the engine package.json declares `engines.node` as `>=` that major",
+    () => /^\d+$/.test(nvmrc) && enginePkg.engines?.node === `>=${nvmrc}`, () => ({ nvmrc, engines: enginePkg.engines }));
+  check("node baseline: the workflows set Node up at all (the .nvmrc check below is not vacuous)",
+    () => workflows.some(([, text]) => /actions\/setup-node@/.test(text)), () => workflows.map(([f]) => f));
+  check("node baseline: every workflow setup-node step reads .nvmrc and none names its own Node version",
+    () => offBaseline(workflows).length === 0, () => offBaseline(workflows));
+  check("node baseline: a step with its own `node-version`, or with none, is reported; one reading .nvmrc is not",
+    () => offBaseline([
+      ["a.yml", "- uses: actions/setup-node@x\n  with:\n    node-version: '20'"],
+      ["b.yml", "- uses: actions/setup-node@x"],
+      ["c.yml", "- uses: actions/setup-node@x\n  with:\n    node-version-file: .nvmrc"],
+    ]).map((l) => l.split(":")[0]).join() === "a.yml,b.yml");
+}
+
+{
+  console.log("\n--- vendored parser freshness (check-vendor-freshness.mjs) ---");
+  const fresh = await import("../../scripts/check-vendor-freshness.mjs");
+  const shared = await import("../../scripts/lib/scheduled-check.mjs");
+  check("scheduled checks: versions compare numerically per part, not as strings, and a non-release string is never newer",
+    () => shared.isNewer("8.19.0", "8.17.0") && !shared.isNewer("8.9.0", "8.17.0") && shared.isNewer("9.0.0", "8.99.99")
+      && !shared.isNewer("8.17.0", "8.17.0") && !shared.isNewer("not-a-version", "8.17.0") && !shared.isNewer("8.20.0-rc.1", "8.19.0"));
+  const provDir = mkdtempSync(path.join(os.tmpdir(), "vendor-pins-"));
+  const provFile = path.join(provDir, "provenance.json");
+  writeFileSync(provFile, JSON.stringify({ files: {
+    "a.cjs": { package: "acorn", version: "8.17.0" },
+    "b.cjs": { package: "acorn", version: "8.17.0" },
+    "c.cjs": { package: "other", version: "1.2.3" },
+    "d.txt": { license: "MIT" },
+  } }));
+  const { pins } = shared.readVendorPins(provFile);
+  check("scheduled checks: readVendorPins returns each package@version once and leaves out entries that pin no package",
+    () => pins.map((p) => `${p.package}@${p.version}`).join() === "acorn@8.17.0,other@1.2.3", () => pins);
+  check("scheduled checks: readVendorPins skips with a reason when the manifest is absent",
+    () => /nothing pinned/.test(shared.readVendorPins(path.join(provDir, "missing.json")).skip || ""));
+  rmSync(provDir, { recursive: true, force: true });
+  const latest = { acorn: "8.19.0", other: "1.2.3" };
+  const stale = await fresh.vendorFreshness(pins, async (pkg) => latest[pkg]);
+  check("vendor freshness: a pin older than npm latest is stale and names both versions; an equal pin is current",
+    () => stale.length === 2
+      && stale[0].status === "stale" && stale[0].pinned === "8.17.0" && stale[0].latest === "8.19.0"
+      && stale[1].status === "current", () => stale);
+  check("vendor freshness: a stale pin exits 1", () => fresh.reportFreshness(stale, quiet) === 1);
+  const current = await fresh.vendorFreshness([{ package: "acorn", version: "8.19.0" }], async () => "8.19.0");
+  check("vendor freshness: every pin current exits 0", () => current[0].status === "current" && fresh.reportFreshness(current, quiet) === 0, () => current);
+  const down = await fresh.vendorFreshness(pins, async () => { throw new TypeError("fetch failed", { cause: { code: "ENOTFOUND" } }); });
+  const warned = [];
+  const { result: downExit, summary: downSummary } = withStepSummary(() => fresh.reportFreshness(down, { ...quiet, warn: (m) => warned.push(m) }));
+  check("vendor freshness: an unreachable registry is NOT CHECKED with its reason, raises a ::warning:: annotation and a step-summary line, and exits 0, never stale",
+    () => down.every((r) => r.status === "unchecked" && r.reason === "ENOTFOUND") && downExit === 0
+      && warned.some((m) => m.startsWith("::warning title=Vendored code freshness NOT checked::"))
+      && downSummary.startsWith("⚠️ 2 of 2 vendored pin(s) NOT CHECKED"), () => ({ down, warned, downSummary }));
+  const { summary: staleSummary } = withStepSummary(() => fresh.reportFreshness(stale, quiet));
+  check("vendor freshness: a confirmed stale pin writes no NOT CHECKED line to the step summary", () => staleSummary === "", () => staleSummary);
+  // The CLI end to end, offline: a proxy that refuses every connection makes the registry unreachable, so the run must
+  // reach main(), report NOT CHECKED and exit 0.
+  const cliSummaryDir = mkdtempSync(path.join(os.tmpdir(), "freshness-cli-"));
+  const cliSummary = path.join(cliSummaryDir, "summary.md");
+  writeFileSync(cliSummary, "");
+  const cli = spawnSync(process.execPath, [fileURLToPath(new URL("../../scripts/check-vendor-freshness.mjs", import.meta.url))], {
+    encoding: "utf8", timeout: 60000,
+    env: { ...process.env, NODE_OPTIONS: "", NODE_USE_ENV_PROXY: "1", HTTPS_PROXY: "http://127.0.0.1:9", https_proxy: "http://127.0.0.1:9", NO_PROXY: "", no_proxy: "", GITHUB_STEP_SUMMARY: cliSummary },
+  });
+  const cliSummaryText = readFileSync(cliSummary, "utf8");
+  rmSync(cliSummaryDir, { recursive: true, force: true });
+  check("vendor freshness: run as a script it reads the real provenance pins, reports an unreachable registry as NOT CHECKED in the step summary and exits 0",
+    () => cli.status === 0 && /acorn@\d+\.\d+\.\d+: NOT CHECKED/.test(cli.stdout + cli.stderr) && /NOT CHECKED/.test(cliSummaryText),
+    () => ({ status: cli.status, out: (cli.stdout + cli.stderr).slice(0, 400), cliSummaryText }));
+  const res = (status, body) => ({ ok: status >= 200 && status < 300, status, json: async () => body });
+  check("vendor freshness: npmLatest reads the `latest` record's version and asks for exactly that record",
+    await (async () => {
+      let url;
+      const v = await fresh.npmLatest("acorn", async (u) => { url = u; return res(200, { version: "8.19.0" }); });
+      return v === "8.19.0" && url === "https://registry.npmjs.org/acorn/latest";
+    })());
+  check("vendor freshness: npmLatest throws on a registry error status rather than returning a version",
+    await fresh.npmLatest("acorn", async () => res(503, {})).then(() => false, (e) => /HTTP 503/.test(e.message)));
+}
+
+{
+  console.log("\n--- component index freshness (build-registry-index.mjs) ---");
+  const bri = await import("../../scripts/build-registry-index.mjs");
+  const registry = (types) => Buffer.from(JSON.stringify({ components: types.map((t) => ({ componentType: t, inputs: { caption: { type: "string" } } })) }));
+  const shaOf = (raw) => createHash("sha256").update(raw).digest("hex");
+  // An in-memory CDN: `published` maps a version to its bytes, `down` lists the versions whose request fails.
+  const fakeCdn = (published, down = new Set()) => {
+    const calls = [];
+    const fetchFn = async (url) => {
+      const version = /\/([^/]+)\/ComponentRegistry\.json$/.exec(url)[1];
+      calls.push(version);
+      if (down.has(version)) throw new TypeError("fetch failed", { cause: { code: "ECONNRESET" } });
+      const raw = published[version];
+      return raw
+        ? { ok: true, status: 200, arrayBuffer: async () => raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.length) }
+        : { ok: false, status: 404, arrayBuffer: async () => new ArrayBuffer(0) };
+    };
+    return { fetchFn, calls };
+  };
+
+  check("component index: versions sort numerically with `latest` last and anything else dropped",
+    () => bri.sortVersions(["latest", "10.0.0", "8.3.10", "8.3.4", "junk"]).join() === "8.3.4,8.3.10,10.0.0,latest");
+  check("component index: the versions after X.Y.Z are its next patch, next minor and next major",
+    () => bri.nextVersions("10.1.0").join() === "10.1.1,10.2.0,11.0.0");
+
+  const built = bri.buildIndex([{ version: "8.3.4", raw: registry(["crt.A"]) }, { version: "latest", raw: registry(["crt.A", "crt.B"]) }]);
+  check("component index: buildIndex records each component's versions as a bitmask over meta.versions and each source's SHA-256",
+    () => built.meta.versions.join() === "8.3.4,latest" && built.components["crt.A"].v === 3 && built.components["crt.B"].v === 2
+      && built.meta.sources[1].sha256 === shaOf(registry(["crt.A", "crt.B"])), () => built.meta);
+
+  const published = {
+    "8.3.4": registry(["crt.A"]), "8.3.5": registry(["crt.A"]),
+    "10.0.0": registry(["crt.A"]), "10.1.0": registry(["crt.A"]), "10.2.0": registry(["crt.A", "crt.B"]),
+    latest: registry(["crt.A", "crt.B"]),
+  };
+  const found = await bri.discoverVersions(["8.3.4", "10.0.0", "latest"], fakeCdn(published).fetchFn, "https://cdn.test/");
+  check("component index: discovery follows each version it finds (10.1.0, then 10.2.0) and the next patch of an older line (8.3.5)",
+    () => found.found.map((f) => f.version).toSorted((a, b) => a.localeCompare(b)).join() === "10.1.0,10.2.0,8.3.5" && found.errors.length === 0, () => found);
+  const noNew = fakeCdn({ "10.0.0": registry(["crt.A"]) });
+  const none = await bri.discoverVersions(["10.0.0"], noNew.fetchFn, "https://cdn.test/");
+  check("component index: an absent probe (404) is never taken for a version, and discovery stops when nothing new answers",
+    () => none.found.length === 0 && none.errors.length === 0 && noNew.calls.join() === "10.0.1,10.1.0,11.0.0", () => noNew.calls);
+
+  const meta = (versions) => ({ versions, sources: versions.map((v) => ({ version: v, sha256: shaOf(published[v]) })) });
+  const allMatch = await bri.checkIndex(meta(["8.3.4", "8.3.5", "10.0.0", "10.1.0", "10.2.0", "latest"]), fakeCdn(published).fetchFn, "https://cdn.test/");
+  check("component index: every recorded registry unchanged and nothing newer published exits 0",
+    () => allMatch.changed.length + allMatch.added.length + allMatch.unchecked.length === 0 && bri.reportCheck(allMatch, quiet) === 0, () => allMatch);
+  const moved = { ...published, latest: registry(["crt.A", "crt.B", "crt.C"]) };
+  const stale = await bri.checkIndex(meta(["8.3.4", "10.0.0", "latest"]), fakeCdn(moved).fetchFn, "https://cdn.test/");
+  check("component index: a changed recorded registry and an unindexed version are both reported, naming the versions, and exit 1",
+    () => stale.changed.map((c) => c.version).join() === "latest" && stale.added.toSorted((a, b) => a.localeCompare(b)).join() === "10.1.0,10.2.0,8.3.5"
+      && bri.reportCheck(stale, quiet) === 1, () => stale);
+  const outage = await bri.checkIndex(meta(["8.3.4", "latest"]), fakeCdn(published, new Set(["latest", "8.3.5"])).fetchFn, "https://cdn.test/");
+  const { result: outageExit, summary: outageSummary } = withStepSummary(() => bri.reportCheck(outage, quiet));
+  check("component index: an unreachable CDN is NOT CHECKED with its reason, writes a step-summary line and exits 0, never read as changed or absent",
+    () => outage.changed.length === 0 && outage.missing.length === 0
+      && outage.unchecked.some((u) => u.version === "latest" && u.reason === "ECONNRESET")
+      && outage.unchecked.some((u) => u.version === "8.3.5") && outageExit === 0
+      && /^⚠️ \d+ version\(s\) NOT CHECKED \(.*latest.*\)/.test(outageSummary), () => ({ outage, outageSummary }));
+  const recordedGone = await bri.checkIndex(meta(["8.3.4", "latest"]), fakeCdn({ latest: published.latest }).fetchFn, "https://cdn.test/");
+  check("component index: a recorded version the CDN answers 404 for is a confirmed divergence that names the version and exits 1",
+    () => recordedGone.missing.join() === "8.3.4" && recordedGone.unchecked.length === 0 && bri.reportCheck(recordedGone, quiet) === 1, () => recordedGone);
+
+  // A CDN that answers HTTP 200 with an HTML page (maintenance, or an SPA fallback) for every version `published`
+  // does not hold — the 2xx-but-not-a-registry case.
+  const html = Buffer.from("<!doctype html><title>Down for maintenance</title>");
+  const fallbackCdn = (held) => fakeCdn(new Proxy(held, { get: (t, v) => t[v] ?? html }));
+  check("component index: registryShapeIssue accepts a registry and names why an HTML page, a JSON body without components or a component without a type is not one",
+    () => bri.registryShapeIssue(registry(["crt.A"])) === null && bri.registryShapeIssue(html) === "body is not JSON"
+      && bri.registryShapeIssue(Buffer.from("{}")) === "no `components` array"
+      && bri.registryShapeIssue(Buffer.from('{"components":[{}]}')) === "a component has no `componentType`");
+  const maintenance = await bri.checkIndex(meta(["8.3.4", "latest"]), fallbackCdn({ "8.3.4": published["8.3.4"] }).fetchFn, "https://cdn.test/");
+  const { result: maintenanceExit, summary: maintenanceSummary } = withStepSummary(() => bri.reportCheck(maintenance, quiet));
+  check("component index: a 2xx page that is not a registry, for a recorded version, is NOT CHECKED with exit 0 — never a changed registry",
+    () => maintenance.changed.length === 0 && maintenance.missing.length === 0 && maintenance.added.length === 0
+      && maintenance.unchecked.some((u) => u.version === "latest" && /HTTP 200 but not a component registry: body is not JSON/.test(u.reason))
+      && maintenanceExit === 0 && /NOT CHECKED/.test(maintenanceSummary), () => ({ maintenance, maintenanceSummary }));
+  const fallback = fallbackCdn({ "10.0.0": published["10.0.0"] });
+  const fallbackFound = await bri.discoverVersions(["10.0.0"], fallback.fetchFn, "https://cdn.test/");
+  check("component index: discovery never advances from a 2xx fallback page — the probe is an error, not a found version, and nothing past it is probed",
+    () => fallbackFound.found.length === 0 && fallbackFound.errors.map((e) => e.version).join() === "10.0.1,10.1.0,11.0.0"
+      && fallback.calls.join() === "10.0.1,10.1.0,11.0.0", () => ({ fallbackFound, calls: fallback.calls }));
+  const regenOnPage = await bri.registriesFromCdn(["10.0.0", "latest"], fallbackCdn({ "10.0.0": published["10.0.0"] }).fetchFn, "https://cdn.test/")
+    .then(() => "resolved", (e) => e.message);
+  check("component index: --cdn regeneration aborts when a recorded version answers a page that is not a registry",
+    () => /not a component registry/.test(regenOnPage), () => regenOnPage);
+
+  // The stale report names the way out that works: a recorded 404 cannot be regenerated around, so it is offered the
+  // restore-or-retire paths instead of a `--cdn` that would abort on it.
+  const capture = () => { const lines = []; const put = (...a) => lines.push(a.join(" ")); return { log: { log: put, warn: put, error: put }, text: () => lines.join("\n") }; };
+  const goneLog = capture();
+  bri.reportCheck({ changed: [], missing: ["8.3.4"], added: ["10.1.0"], unchecked: [] }, goneLog.log);
+  const movedLog = capture();
+  bri.reportCheck({ changed: [{ version: "latest", recorded: "a".repeat(64), current: "b".repeat(64) }], missing: [], added: [], unchecked: [] }, movedLog.log);
+  check("component index: a recorded 404 is reported with its restore-or-retire recovery (`--cdn --retire <v>`), and a plain change with `--cdn`",
+    () => /--cdn --retire 8\.3\.4/.test(goneLog.text()) && /restored at https:\/\/academy\.creatio\.com\/api\/mcp\//.test(goneLog.text())
+      && !/regenerate with `/.test(goneLog.text()) && /regenerate with `node scripts\/build-registry-index\.mjs --cdn`\./.test(movedLog.text()),
+    () => ({ gone: goneLog.text(), moved: movedLog.text() }));
+  check("component index: --retire drops only the named recorded versions and refuses a version the index does not record",
+    () => bri.retireVersions(["8.3.4", "10.0.0", "latest"], ["8.3.4"]).join() === "10.0.0,latest"
+      && bri.retireVersions(["8.3.4"], []).join() === "8.3.4"
+      && (() => { try { bri.retireVersions(["8.3.4"], ["9.9.9"]); return false; } catch (e) { return /does not record: 9\.9\.9/.test(e.message); } })());
+  const retired = await bri.registriesFromCdn(bri.retireVersions(["8.3.4", "10.0.0", "latest"], ["10.0.0"]),
+    fakeCdn({ ...published, "10.0.0": undefined }).fetchFn, "https://cdn.test/").then((r) => r.map((x) => x.version).join(), (e) => e.message);
+  check("component index: with the 404 version retired, --cdn regenerates the rest instead of aborting",
+    () => retired === "8.3.4,8.3.5,latest", () => retired);
+
+  const olderMajor = { ...published, "8.4.0": registry(["crt.A"]) };
+  const minorOfOlder = await bri.discoverVersions(["8.3.4", "10.0.0", "latest"], fakeCdn(olderMajor).fetchFn, "https://cdn.test/");
+  check("component index: discovery probes the next minor of an older major too (8.4.0 while 10.x is the newest)",
+    () => minorOfOlder.found.some((f) => f.version === "8.4.0"), () => minorOfOlder.found.map((f) => f.version));
+
+  check("component index: buildIndex refuses more versions than its bitmask holds instead of wrapping a version onto bit 0",
+    () => { try { bri.buildIndex(Array.from({ length: 32 }, (_, i) => ({ version: `1.0.${i}`, raw: registry(["crt.A"]) }))); return false; } catch (e) { return /exceed the 31/.test(e.message); } });
+
+  const regenerated = await bri.registriesFromCdn(["8.3.4", "10.0.0", "latest"], fakeCdn(published).fetchFn, "https://cdn.test/");
+  check("component index: --cdn regeneration reads the recorded versions plus every discovered one, in bit order with `latest` last",
+    () => regenerated.map((r) => r.version).join() === "8.3.4,8.3.5,10.0.0,10.1.0,10.2.0,latest"
+      && regenerated.every((r) => Buffer.compare(r.raw, published[r.version]) === 0), () => regenerated.map((r) => r.version));
+  const regenFails = async (cdn) => bri.registriesFromCdn(["8.3.4", "10.0.0", "latest"], cdn.fetchFn, "https://cdn.test/").then(() => "resolved", (e) => e.message);
+  const probeDown = await regenFails(fakeCdn(published, new Set(["10.1.0"])));
+  const recordedMissing = await regenFails(fakeCdn({ ...published, "10.0.0": undefined }));
+  check("component index: --cdn regeneration aborts on a failed probe and on a recorded version the CDN does not serve, never writing a partial index",
+    () => /could not probe 10\.1\.0 \(ECONNRESET\)/.test(probeDown) && /could not read 10\.0\.0: HTTP 404/.test(recordedMissing), () => ({ probeDown, recordedMissing }));
+
+  const usage = spawnSync(process.execPath, [fileURLToPath(new URL("../../scripts/build-registry-index.mjs", import.meta.url))], { encoding: "utf8", timeout: 30000 });
+  check("component index: run as a script with no mode it prints the usage and exits 1, so the CLI entry point is live",
+    () => usage.status === 1 && /usage: build-registry-index\.mjs --cdn/.test(usage.stderr), () => ({ status: usage.status, stderr: usage.stderr }));
+  // `--check --base` end to end, offline: a base no server listens on makes every recorded version unreachable.
+  const checkCli = spawnSync(process.execPath, [fileURLToPath(new URL("../../scripts/build-registry-index.mjs", import.meta.url)), "--check", "--base", "http://127.0.0.1:9/"],
+    { encoding: "utf8", timeout: 60000, env: { ...process.env, GITHUB_STEP_SUMMARY: "" } });
+  check("component index: `--check --base <url>` reads the committed index, asks that base for every recorded version and, unreachable, exits 0 with NOT CHECKED",
+    () => checkCli.status === 0 && /latest: NOT CHECKED/.test(checkCli.stderr + checkCli.stdout) && /::warning title=Component index NOT checked::/.test(checkCli.stderr + checkCli.stdout),
+    () => ({ status: checkCli.status, out: (checkCli.stdout + checkCli.stderr).slice(0, 400) }));
+}
+
 console.log(`\n=================\nINFRA GOLDEN: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

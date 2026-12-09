@@ -1838,7 +1838,7 @@ function renderMemberLedger(coverage) {
 // sections (which is what happened when it hand-authored the plan). Corrections go in an Adjustments note.
 // The top-of-plan ⛔ banners (correctness gate, structure completeness, planMeta / on-stand-signals gaps). Own fn
 // so renderPlan stays under Sonar CC 15. Returns the lines to push.
-// The two ADVISORY `behaviourIndex` banners (unmatched · wiringOnly). Own fn for the same reason
+// The `behaviourIndex` banners (unmatched ⚠ · wiringOnly ⛔ · wiringOnlyUnresolved ⚠). Own fn for the same reason
 // `renderPlanBanners` itself is one — Sonar CC 15. Returns the lines to push — empty when the index reports nothing.
 function renderBehaviourIndexBanners(result) {
   const P = [];
@@ -1846,17 +1846,21 @@ function renderBehaviourIndexBanners(result) {
   // report and this manifest describe different surfaces (a renamed method, a stale report, a wrong scope), and a
   // dropped key would let the plan look fully described while a row it named was never covered.
   const rt = result.behaviourIndex || { unmatched: [] };
-  if ((rt.unmatched || []).length) P.push(
-    `> ⚠ **${rt.unmatched.length} \`manifest.behaviourIndex\` key(s) matched no imperative row:** ` +
-    rt.unmatched.map((k) => "`" + esc(k) + "`").join(", ") +
-    ". The behaviour report and this manifest disagree about the surface — check for a renamed method, a stale report, or a report run against a different scope.", "");
-  // A row whose body PROVABLY lives in another schema (a `mixin:` member, an `externalRef` method) described by a
-  // wiring card alone. Advisory like `unmatched`, never silent: the criteria that gate the behaviour live in the
+  // One banner per non-empty key list: `#` in the lead is the count, then the keys, then the fix.
+  const keyBanner = (keys, lead, tail) => {
+    if (keys?.length) P.push(`> ${lead.replace("#", keys.length)} ${keys.map((k) => "`" + esc(k) + "`").join(", ")}${tail}`, "");
+  };
+  keyBanner(rt.unmatched, "⚠ **# `manifest.behaviourIndex` key(s) matched no imperative row:**",
+    ". The behaviour report and this manifest disagree about the surface — check for a renamed method, a stale report, or a report run against a different scope.");
+  // A row whose body PROVABLY lives in another schema (a `mixin:` member, a resolved `externalRef` method) described
+  // by a wiring card alone. A PLAN GAP (`planGaps`): the criteria that gate the behaviour live in the
   // body's own card, and a plan that never names that card reads as fully described while the guards are missing.
-  if ((rt.wiringOnly || []).length) P.push(
-    `> ⚠ **${rt.wiringOnly.length} \`manifest.behaviourIndex\` key(s) name only a wiring card for a row whose body lives in another schema:** ` +
-    rt.wiringOnly.map((k) => "`" + esc(k) + "`").join(", ") +
-    ". Add the body's own card as `bodyCard`/`bodyAc` — the behaviour report's attribution table names it (`body <scope>/Cnn`, usually a shared-core card).", "");
+  keyBanner(rt.wiringOnly, "⛔ **# `manifest.behaviourIndex` key(s) name only a wiring card for a row whose body lives in another schema — this plan is NOT approvable:**",
+    ". Add the body's own card as `bodyCard`/`bodyAc` — the behaviour report's attribution table names it (`body <scope>/Cnn`, usually a shared-core card).");
+  // The same shape on an `externalRef` that names no define() dependency: no module to read a body from, so it is not
+  // a gap anyone can close by adding a card — advisory, and it says why.
+  keyBanner(rt.wiringOnlyUnresolved, "⚠ **# method(s) assigned from something other than a define() dependency name only a wiring card:**",
+    ". The reference names no module the engine can read a body from (an expression it cannot name, `this.…`, a platform member such as `Terrasoft.emptyFn`, a local or a global), so this does not block. Read the assignment in the Classic schema and, when it names a module, add that body's card as `bodyCard`/`bodyAc`.");
   return P;
 }
 // FIDELITY warnings — the half of `eff.warnings` that says "the mapping is RIGHT, an effect of the op
@@ -5602,6 +5606,12 @@ function resolveListColumnsVk(vk, ctx) {
 // The machine rows of the Detail features block: each detail quick filter must be a `crt.QuickFilter` under the name
 // the plan published, each field Classic made read-only must be built read-only, and a related list whose Classic
 // row actions changed must declare its row toolbar. Every other row of the block is a decision or a build note.
+// A detail's names as a related-list check reads them: its element name on the Classic page, and its schema name
+// when that differs (`gridForDetail` looks a grid up under either).
+function detailListNames(d) {
+  const name = d.element || d.detailSchema;
+  return d.detailSchema && d.detailSchema !== name ? { name, schema: d.detailSchema } : { name };
+}
 const sortedListItem = (l) => "`" + esc(l.name) + "` (" + esc(l.column || "column not read") + " " + l.direction + ")";
 function detailFeatureCheckRows(cs) {
   const rows = [];
@@ -5611,11 +5621,11 @@ function detailFeatureCheckRows(cs) {
       rows.push({ deliverableId: `detail-filter:${q.element}`, label: `Detail quick filter \`${esc(q.element)}\` (${esc(q.kind)}, \`${esc(q.attribute)}\`) on ${detailName(d)}`,
         vk: { type: "detailfilter", n: 1, names: [q.element] } });
     }
-    const name = d.element || d.detailSchema;
+    const known = detailListNames(d);
     const dropped = droppedRowActions(d);
-    if (dropped.names.length || d.addMode?.rowActionsRemoved?.length || d.addMode?.customAction) toolbarLists.push({ name, drop: dropped.requests, noToolbar: dropped.noToolbar });
-    if (d.addMode?.rowsOpenNothing) unlinked.push({ name });
-    if (d.features?.sort) sorted.push({ name, column: d.features.sort.column, direction: d.features.sort.direction });
+    if (dropped.names.length || d.addMode?.rowActionsRemoved?.length || d.addMode?.customAction) toolbarLists.push({ ...known, drop: dropped.requests, noToolbar: dropped.noToolbar });
+    if (d.addMode?.rowsOpenNothing) unlinked.push(known);
+    if (d.features?.sort) sorted.push({ ...known, column: d.features.sort.column, direction: d.features.sort.direction });
   }
   const quoted = (lists) => lists.map((l) => "`" + esc(l.name) + "`").join(", ");
   if (toolbarLists.length) rows.push({ deliverableId: "detail-row-toolbar", label: `Related lists with changed row actions declare \`rowToolbarItems\` without the actions Classic did not offer: ${quoted(toolbarLists)}`, vk: { type: "rowtoolbar", n: toolbarLists.length, names: toolbarLists.map((l) => l.name), lists: toolbarLists } });
@@ -5667,23 +5677,32 @@ function gridNamedAfter(ops, n) {
   return found.length ? { grid: found[0] } : {};
 }
 const ambiguousGrids = (w) => esc(String(w.n)) + " (" + w.ambiguous.map((g) => esc(g)).join(", ") + ")";
-// The grid of a Classic detail: the grid a build task recorded for it (`Grid for <Detail>: <Grid>`, the page's
-// records on `ctx.builtGrids`), else the grid named after the detail. A recorded name no grid on the page carries
-// falls back to the Classic name, and the text says so.
-function gridForDetail(ctx, n) {
-  const recorded = ctx.builtGrids?.get(n);
-  if (recorded) {
-    const grid = ctx.ops.find((o) => o.name === recorded && GRID_TYPE.test(o.type || ""));
-    if (grid) return { grid, recorded };
+// A Classic detail has two names: its element on the Classic page (`l.name`) and its schema (`l.schema`, set only when
+// it differs). A task card can call the detail by either, so both are looked up, the element name first.
+const detailNames = (l) => [...new Set([l.name, l.schema].filter(Boolean).map(String))];
+const detailGridLabel = (l) => esc(String(l.name)) + (l.schema && l.schema !== l.name ? ` (schema ${esc(String(l.schema))})` : "");
+// The grid of a Classic detail: the grid a build task recorded for it under either of its names (`Grid for <Detail>:
+// <Grid>`, the page's records on `ctx.builtGrids`), else the grid named after either name. A recorded name no grid on
+// the page carries falls back to the next record, then to the Classic names, and the text says so.
+function gridForDetail(ctx, l) {
+  const names = detailNames(l);
+  const recorded = names.filter((n) => ctx.builtGrids?.get(n)).map((n) => ({ under: n, grid: ctx.builtGrids.get(n) }));
+  for (const r of recorded) {
+    const grid = ctx.ops.find((o) => o.name === r.grid && GRID_TYPE.test(o.type || ""));
+    if (grid) return { grid, recorded: r.grid };
   }
-  return { ...gridNamedAfter(ctx.ops, n), ...(recorded ? { recordedAbsent: recorded } : {}) };
+  // A grid found under one name wins over an ambiguous match under the other; the ambiguity names the name it came from.
+  const byName = names.map((n) => ({ ...gridNamedAfter(ctx.ops, n), n }));
+  const found = byName.find((f) => f.grid) || byName.find((f) => f.ambiguous) || {};
+  return { ...found, ...(recorded.length ? { recordedAbsent: recorded[0] } : {}) };
 }
-function gridNotFoundText(n, found) {
-  const after = `no grid named after ${esc(String(n))} on the built page`;
-  return found.recordedAbsent ? `no grid named \`${esc(found.recordedAbsent)}\` (the grid recorded for ${esc(String(n))}) and ${after}` : after;
+function gridNotFoundText(l, found) {
+  const after = `no grid named after ${detailGridLabel(l)} on the built page`;
+  const rec = found.recordedAbsent;
+  return rec ? `no grid named \`${esc(rec.grid)}\` (the grid recorded for ${esc(rec.under)}) and ${after}` : after;
 }
 // One check over the related lists a vk names (`lists`, or the older `names`): each list's grid is found by the name
-// a build task recorded for it or by the Classic detail's name (`gridForDetail`), and `gapOf(grid, list, ctx)`
+// a build task recorded for it or by the Classic detail's names (`gridForDetail`), and `gapOf(grid, list, ctx)`
 // returns `{ missing }` for a setting the grid lacks, `{ unverified }` when it cannot tell, or null when the grid
 // matches Classic. A list that is missing or ambiguous on the built page stays unverified, never Done.
 function resolveDetailGridVk(vk, ctx, what, gapOf) {
@@ -5693,11 +5712,11 @@ function resolveDetailGridVk(vk, ctx, what, gapOf) {
   const unverified = [];
   let byRecord = 0;
   for (const l of lists) {
-    const found = gridForDetail(ctx, l.name);
+    const found = gridForDetail(ctx, l);
     const gap = found.grid ? gapOf(found.grid, l, ctx) : null;
     if (found.recorded) byRecord++;
-    if (found.ambiguous) unverified.push(`more than one grid is named after ${ambiguousGrids({ n: l.name, ambiguous: found.ambiguous })}`);
-    else if (!found.grid) unverified.push(gridNotFoundText(l.name, found));
+    if (found.ambiguous) unverified.push(`more than one grid is named after ${ambiguousGrids(found)}`);
+    else if (!found.grid) unverified.push(gridNotFoundText(l, found));
     else if (gap?.missing) missing.push(gap.missing);
     else if (gap?.unverified) unverified.push(gap.unverified);
   }
@@ -6984,6 +7003,9 @@ export function planGaps(result) {
   if (result?.gate?.blocked) g.push(`gate BLOCKED (${(result.gate.reasons || []).length} correctness signal(s))`);
   if (result?.structure?.complete === false) g.push(`structure INCOMPLETE (${(result.structure.issues || []).length} missing input(s))`);
   if (result?.coverage?.complete === false) g.push(`coverage INCOMPLETE (${(result.coverage.issues || []).length} unaccounted member(s))`);
+  // A row whose body provably lives in another schema, described by its wiring card alone.
+  const wiringOnly = result?.behaviourIndex?.wiringOnly || [];
+  if (wiringOnly.length) g.push(`behaviourIndex wiring-only (${wiringOnly.length} row(s) missing the body card: ${wiringOnly.join(", ")})`);
   // the LIST deliverable's own gate. Without this leg `listGate.blocked` was prose in the plan's
   // `### List page` block and nothing else: `planGaps` stayed `[]`, so the CLI exited 0 and every consumer that
   // gates on `planGaps.length` (the engine README's own contract, the freedom-build-executor) treated a list

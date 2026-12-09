@@ -73,8 +73,9 @@ its `## Deliverables` table is where you say what happened to each one. Nothing 
    of the run: one recorded not built, or recorded by no task, reads ❌ MISSING. An adjustment you leave to another
    task is recorded by that task, not by yours.
    **A Classic detail you built as a grid under another name gets one line per detail:** `Grid for
-   <ClassicDetail>: <GridName>` (`Grid for AccountOrdersDetailV2: OrdersGrid`). The row-action, row-link and
-   sort checks find the list by that name, else by the Classic detail's name.
+   <ClassicDetail>: <GridName>` (`Grid for AccountOrdersDetailV2: OrdersGrid`). Either name of the detail works:
+   its schema name or its name on the Classic page, whichever your task card shows. The row-action, row-link and
+   sort checks find the list by that name, else by the Classic detail's names.
    **Append it with an in-place edit — never a shell heredoc, never a whole-file write.** A note put through the
    shell breaks on quoting and on command-length limits, and the table above your notes is the engine's: rewriting
    the file drops the `Outcome` cells your status is computed from.

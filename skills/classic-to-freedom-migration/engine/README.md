@@ -633,8 +633,10 @@ implemented in the base chain. The owning scope's card says how this surface use
 card, typically in the shared core, says what it does (`bodyCard`/`bodyAc`). Both render, as
 `<card> <ACs> · body <card> <ACs>` — the criteria that gate a behaviour usually live in the body card, so a plan
 that names only the wiring card reads as described while the guards are missing. Where that omission is
-mechanically provable — a `mixin:` row or an `externalRef` method carrying a wiring card alone — the plan gets a
-⚠ banner (`behaviourIndex.wiringOnly`). A key that matches no row anywhere becomes a plan banner rather than a
+mechanically provable — a `mixin:` row or an `externalRef` method read from a custom `define()` dependency, carrying a wiring card alone — it is a
+plan gap: `behaviourIndex.wiringOnly`, a ⛔ banner, an entry in `planGaps` and a non-zero exit. An `externalRef`
+that names no dependency (an expression the engine cannot name, `this.x`, `Terrasoft.emptyFn`, a local) names no module to take a body card from, so it is listed in
+`behaviourIndex.wiringOnlyUnresolved` under a ⚠ banner instead, and does not block. A key that matches no row anywhere becomes a plan banner rather than a
 silent drop. A key addressing the SECTION scope raises no banner: the section's methods and imperative members are
 the list page's own rows, so the answer folds onto them and renders like any page-scope one.
 This is why the reference belongs in the manifest and not in the plan's hand-written `Adjustments`
@@ -718,14 +720,26 @@ zeros, so "the plan says nothing about messages" cannot mean "nobody looked". Me
 evidence read from the AST (framework calls made, attributes read/written, messages published/subscribed, line
 span, passthrough-vs-real, assigned-from-another-module) — the parser still never EXECUTES a body.
 
+## Runtime
+
+- **Node.js 24 or newer** — the `engines.node` floor in `package.json`. The repository's `.nvmrc` holds the same major
+  and every CI workflow's `setup-node` reads it (`node-version-file`); a run-infra golden fails when a workflow names
+  its own Node or the floor and `.nvmrc` disagree, so CI and the declared floor move together. Nothing checks the
+  Node version at runtime; an older Node is simply untested.
+- **Review by 2028-04-30**, the end of life of Node 24: move `.nvmrc` and the floor to the LTS line current then.
+- **Pinned inputs are checked weekly** (`.github/workflows/vendor-audit.yml`): the vendored parser against npm's latest
+  release (`scripts/check-vendor-freshness.mjs`) and against known CVEs (`scripts/audit-vendored-acorn.mjs`), and the
+  component index against the CDN registries (`scripts/build-registry-index.mjs --check`). Each fails only on a
+  confirmed stale or vulnerable input; an unreachable registry is a NOT CHECKED warning.
+
 ## Files
 
 - `engine.mjs` — `parseSchema()` (AST parse of a classic `define(...)` body — reads the returned object, never executes it) + `mergeHierarchy()` (replay the layer chain into one effective page + provenance).
-- `vendor/acorn.cjs` — vendored **acorn 8.17.0** (MIT, the CommonJS build `dist/acorn.js`), the JS parser `parseSchema` uses; keeps the engine self-contained (no `npm install`). It is the CJS build so a plain synchronous `require()` loads it after the integrity check on ANY supported Node (no `require(esm)` >= 22.12 floor). **Not in `package.json` by design** (zero runtime deps), so it is outside `npm audit` / Dependabot — see the pin below.
+- `vendor/acorn.cjs` — vendored **acorn 8.19.0** (MIT, the CommonJS build `dist/acorn.js`), the JS parser `parseSchema` uses; keeps the engine self-contained (no `npm install`). It is the CJS build so a plain synchronous `require()` loads it after the integrity check on ANY supported Node (no `require(esm)` >= 22.12 floor). **Not in `package.json` by design** (zero runtime deps), so it is outside `npm audit` / Dependabot — see the pin below.
   - **Integrity pin** — because this bundle is the one executable component that processes *untrusted* stand schema-body, its provenance is pinned in `vendor/provenance.json` (upstream package + version + SHA-256 of the LF-normalized bytes, which equals the published npm artifact's hash). `verify-vendor.mjs` recomputes the hash and exits non-zero on any mismatch; CI (`.github/workflows/pr.yml` → *Vendor integrity*) runs it, and `verify-vendor-upstream.mjs` additionally compares against the npm registry's own `dist.integrity`.
 - `mapping-table.mjs` — the **shared mapping table**: one row per recognised Classic thing, carrying its role, its tier (A automatic / B view built + behaviour stubbed / C typed decision), its Freedom `target`/`verify` types and its notes. It absorbs the four hand catalogs that would otherwise live in `mapper.mjs` (`FEATURE_CATALOG`, `WIDGET_BY_MODULE`/`WIDGET_BY_CONTAINER`, `PROFILE_CARD_BY_MODULE`, `CARD_ACTION_BY_ITEM`) — `mapper.mjs` reads them back through views over the table, so there is ONE place a component target lives.
 - `mapping-registry.mjs` — registry validation of that table: every `componentType` exists, every `propMap` key is a real `input`, every `events` key a real `output`, **per platform version**. Also `resolveRunIndex` (which registry a RUN validates against: the stand's export via `manifest.componentRegistry`, a version pinned by `manifest.platformVersion`, or the vendored union).
-- `registry/component-index.json` — the **generated** component index (205 components × 7 platform versions; version membership as a bitmask). Regenerate with `node scripts/build-registry-index.mjs --src <static-files checkout>`; it is data, never hand-edited, and excluded from Sonar for that reason.
+- `registry/component-index.json` — the **generated** component index (227 components × 9 platform versions; version membership as a bitmask). Regenerate with `node scripts/build-registry-index.mjs --cdn` (or `--src <static-files checkout>` offline); `--check` reports when the CDN registries moved past it; a recorded version the CDN answers 404 for is either restored on the CDN or dropped on purpose with `--cdn --retire <version>`. It is data, never hand-edited, and excluded from Sonar for that reason.
 - `mapper.mjs` — `mapToFreedom()` (effective page → Freedom ChangeSet + `needsDecision[]`).
 - `designspec.mjs` — render the plan / design spec / checklist / verify table as Markdown.
 - `conventions.mjs` — the project conventions (`manifest.projectConventions`): the `--plan` gate, the constants-module GUID index (`Module.Path` per record id, read from the bodies in `manifest.constantsModules` without executing them), the plan section and the block every task file carries, and the readers `--verify` uses on a built page's `deps` / `handlers` / `validators` / `converters`.

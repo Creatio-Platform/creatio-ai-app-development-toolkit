@@ -35,7 +35,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: '20'
+          node-version-file: .nvmrc
       - name: Check manifest sync
         run: node scripts/bump-version.js --check
 
@@ -46,7 +46,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: '20'
+          node-version-file: .nvmrc
       # supply-chain AUTHENTICITY anchor (the other half of verify-vendor.mjs): independently fetch the pinned
       # acorn from the npm registry, verify the tarball against the registry's own dist.integrity, and confirm
       # the vendored file's SHA-256 equals what npm publishes — so a pin bumped WITHOUT re-vendoring is caught
@@ -61,7 +61,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: '20'
+          node-version-file: .nvmrc
       # Dev-only tooling from the root package.json, installed exactly as locked. --ignore-scripts: no package
       # lifecycle script runs on the runner. None of it ships: the root package.json is outside the release manifest.
       - name: Install lint tooling
@@ -81,7 +81,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: '20'
+          node-version-file: .nvmrc
       # COVERAGE, ubuntu leg only. Node itself writes raw V8 coverage for every process started while
       # NODE_V8_COVERAGE is set — each golden runner and every child process it spawns — so no runner's command
       # line below changes and coverage cannot alter what the goldens gate. The windows leg never sets it and is the

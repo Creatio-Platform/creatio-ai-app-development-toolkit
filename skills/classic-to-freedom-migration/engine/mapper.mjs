@@ -2559,6 +2559,9 @@ function mapRemainingLogic(eff, payloadMethods, payloadComponents) {
       // the method is assigned from another module (`x: VisaHelper.Method`) — its behaviour is defined outside
       // this page body, so the port target is that module, not a body the reader can look up in this schema
       externalRef: f?.externalRef || null,
+      // the define() dependency that body is read from, or null when the reference names none (`this.x`, a platform
+      // member, a local): only a reference with a module can be asked for that body's card
+      externalModule: f?.externalModule || null,
       // `calls` is capped for payload size; `callsTotal` is what the body actually made, so a renderer can say how
       // much the cap hid instead of presenting the retained slice as the whole list.
       evidence: f ? { kinds: f.kinds, calls: f.calls.slice(0, 12), callsTotal: f.calls.length, readsAttrs: f.readsAttrs, writesAttrs: f.writesAttrs,
