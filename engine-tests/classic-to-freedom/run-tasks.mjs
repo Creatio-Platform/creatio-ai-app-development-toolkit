@@ -39,7 +39,7 @@ import { readPlan, ensureRecordFiles, recordFilesWarning, MERGE_ATTEMPTS, RENAME
 import * as TASKS_MODULE from "../../skills/classic-to-freedom-migration/engine/tasks.mjs";
 import { approvePlan, recordBrowserAnswer, setOutcome } from "./_testkit.mjs";
 import { parseDecisionRecords, provenanceIssues, directivesOf, orchestratorDecisions, scopeKeys, approvedObjectWide,
-  parseDecisionLog, readDecisionLog, questionsAfterApproval } from "../../skills/classic-to-freedom-migration/engine/directives.mjs";
+  approvedWrites, closedRuleAttributes, parseDecisionLog, readDecisionLog, questionsAfterApproval } from "../../skills/classic-to-freedom-migration/engine/directives.mjs";
 import { readEarlierRuns } from "../../skills/classic-to-freedom-migration/engine/earlier-runs.mjs";
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -12999,6 +12999,27 @@ console.log("\n===== object-wide changes: asked before the build, flagged when u
       "entity-rule:DemoLine.Customer": "D48", "entity-rule:DemoLine.Order": "D48", "mixed-navigation:DemoLine": "D49" })
       && va.objectWide.unplanned.every((u) => u.approvedBy === "D48") && !/that the plan does not list and no decision approves/.test(va.markdown),
     () => va.objectWide.unplanned);
+  // One `Approves:` line per address, as orchestrate-build.md tells the agent to write it — every
+  // line of the entry counts, not only the first; the same for a repeated `Closes:` line.
+  const repeated = parseDecisionRecords("## D51 — Keep the Classic edit cards\n- Kind: answer\n- Decided by: user\n- Asked: q\n- Quote: \"keep them\"\n"
+    + "- Approves: `mixed-navigation:MbDeliveryNote`\n- Approves: `mixed-navigation:MbReturnNote`\n- **Approves:** `mixed-navigation:MbContractItem`\n"
+    + "- Approves: `write:schema:MbContract@MbMigrationBench:change:Number`\n- Approves: `write:schema:MbContract@MbMigrationBench:change:Amount`\n"
+    + "- Closes: `main#business-rule:Status`\n- Closes: `main#business-rule:Owner`\n");
+  check("object-wide: repeated `Approves:` lines in one decision are all read — three object-wide changes and two writes, each credited to it; repeated `Closes:` lines too",
+    () => JSON.stringify(approvedObjectWide(repeated)) === JSON.stringify({ "mixed-navigation:MbDeliveryNote": "D51",
+      "mixed-navigation:MbReturnNote": "D51", "mixed-navigation:MbContractItem": "D51" })
+      && [...(approvedWrites(repeated).get("D51") || [])].join() === "write:schema:mbcontract@mbmigrationbench:change:Number,write:schema:mbcontract@mbmigrationbench:change:Amount"
+      && closedRuleAttributes(repeated).map((c) => c.key).join() === "main#business-rule:Status,main#business-rule:Owner"
+      && !provenanceIssues(repeated).length,
+    () => ({ approved: approvedObjectWide(repeated), writes: approvedWrites(repeated), closes: closedRuleAttributes(repeated), issues: provenanceIssues(repeated) }));
+  const edgeLines = parseDecisionRecords("## D52 — Keep the Classic edit cards\n- Kind: answer\n- Decided by: user\n- Asked: q\n- Quote: \"keep them\"\n"
+    + "- Approves:\n- Approves: `mixed-navigation:MbDeliveryNote`\n- Approves: `mixed-navigation:MbDeliveryNote`, `mixed-navigation:MbReturnNote`\n"
+    + "- Closes: `main#business-rule:Status`\n- Closes: `main#business-rule:Status`\n");
+  check("object-wide: a blank first `Approves:` line is skipped and an address repeated on a later line is read once",
+    () => edgeLines[0].fields.approves === "mixed-navigation:MbDeliveryNote, mixed-navigation:MbReturnNote"
+      && JSON.stringify(approvedObjectWide(edgeLines)) === JSON.stringify({ "mixed-navigation:MbDeliveryNote": "D52", "mixed-navigation:MbReturnNote": "D52" })
+      && closedRuleAttributes(edgeLines).length === 1 && !provenanceIssues(edgeLines).length,
+    () => ({ fields: edgeLines[0].fields, closes: closedRuleAttributes(edgeLines), issues: provenanceIssues(edgeLines) }));
   check("object-wide: `Approves:` counts only on the user's own answer and only for `entity-rule:<Entity>.<Attribute>` or `mixed-navigation:<Entity>`",
     () => {
       const orch = parseDecisionRecords("## D49 — x\n- Kind: answer\n- Decided by: orchestrator\n- Asked: q\n- Approves: `entity-rule:DemoLine.Customer`\n");

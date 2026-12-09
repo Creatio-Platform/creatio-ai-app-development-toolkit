@@ -177,12 +177,21 @@ export function runPartialVerdictChecks({ check, tmp, RUN }) {
   const unjudged = report(tasksOf(), { rows: verifyOf().rows.map((r) => (r.deliverable === JUDGED ? { ...r, awaiting: undefined, unjudgedRecord: "main#quality" } : r)) });
   check("◐ (AC-1): a design pass filed and waiting only for its judge is still a person's check",
     () => unjudged.verdictColour === "partial", () => unjudged.reasons);
-  // A marker on a row the engine does not read as ⚠ is named and changes nothing.
-  const onConfirm = report(tasksOf({ notes: `${GAP_NOTES}\n- Verifier gap (row 1): x\n- Check on stand (row 1): y` }),
-    { rows: verifyOf().rows.map((r) => (r.deliverable === "Field 1" ? { ...r, kind: "confirm", outcome: "skip" } : r)) });
-  check("⛔ (AC-3): a `Verifier gap` line on a row that is not a ⚠ machine row (a confirm-on-stand row) is not honoured and is named",
-    () => onConfirm.verdictColour === "red" && onConfirm.reasons.some((r) => /page-main\.md row 1: not a ⚠ row the engine checks/.test(r)),
-    () => onConfirm.reasons);
+  // A marker on a row a person confirms by hand anyway (☐ confirm) asks for nothing the row does not already ask:
+  // it blocks nothing and the verdict reads as it does without it.
+  const confirmRows = { rows: verifyOf().rows.map((r) => (r.deliverable === "Field 1" ? { ...r, kind: "confirm", outcome: "skip", status: "☐ confirm on-stand" } : r)) };
+  const confirmGapNotes = `${GAP_NOTES}\n- Verifier gap (row 1): x\n- Check on stand (row 1): y`;
+  const onConfirm = report(tasksOf({ notes: confirmGapNotes }), confirmRows);
+  const confirmUnmarked = report(tasksOf(), confirmRows);
+  check("◐: a `Verifier gap` line on a ☐ confirm-manually row does not block — the run reads ◐ PARTIAL, as it does without the line, and no reason names it",
+    () => onConfirm.verdictColour === "partial" && onConfirm.reasons.length === 0 && verdictLine(onConfirm) === verdictLine(confirmUnmarked),
+    () => ({ colour: onConfirm.verdictColour, reasons: onConfirm.reasons, line: verdictLine(onConfirm), without: verdictLine(confirmUnmarked) }));
+  const onConfirmAndMissing = report(tasksOf({ notes: confirmGapNotes }),
+    { rows: confirmRows.rows.map((r) => (r.deliverable === CAPTIONS ? { ...r, outcome: "missing", status: "❌ MISSING" } : r)) });
+  check("⛔: beside a harmless line on a ☐ row, a `Verifier gap` line on a ❌ MISSING row still blocks and is the only line named",
+    () => onConfirmAndMissing.verdictColour === "red"
+      && onConfirmAndMissing.reasons.some((r) => /1 `Verifier gap` line not honoured \(page-main\.md row 2: ❌ MISSING row\)/.test(r)),
+    () => onConfirmAndMissing.reasons);
 
   // The CLI's exit legs and its `--out` note follow the report.
   const short = { missing: 0, unverified: 4 };

@@ -26,7 +26,7 @@ import { featureVerifyType, featureVerifyExtraTypes, analogsOf, knownCardActions
   STANDARD_COMPONENTS_GUIDANCE_ID, ATTACHMENTS_DATA_SOURCE, FEATURE_ATTACHMENTS, featureGuidanceId, widgetGuidanceId } from "./mapping-table.mjs"; // the feature -> crt.* gate types, from the ONE shared table, and a feature's OTHER required halves
 import { LIST_GRID, LIST_FILTER_TYPE, SECRET_TYPE_LABELS, FEATURE_UNAVAILABLE, withheldFeatureId, withheldIds, ENTITY_RULES_DELIVERABLE,
   LIST_DECISION_KIND, inheritedActionItem } from "./mapper.mjs"; // the grid + filter control the ChangeSet targets — the gate must require the same
-import { conventionsPlanLines, isObj, bundleCustomNames, foreignNames, prefixesOf, NAME_KINDS, moduleAliases, handlerEntriesByRequest, moduleShape, MODULE_SCHEMA_NAME, normalizePrefix } from "./conventions.mjs";
+import { conventionsPlanLines, isObj, bundleCustomNames, foreignNames, prefixesOf, NAME_KINDS, moduleAliases, handlerEntriesByRequest, moduleShape, MODULE_SCHEMA_NAME } from "./conventions.mjs";
 import { QUALITY_ROW_RULES, QUALITY_RULES, MODULE_BODY_RULES, CLIO_ROW_RULES, runQualityOf, qualityRunKey, runModuleLint } from "./quality.mjs";
 import { clioGapOf, skippedReason } from "./clio-lint.mjs";
 import { CSHARP_ROW_RULES, CSHARP_RULES, isClioSchemaRule, lintServerSchemas } from "./csharp.mjs";
@@ -6468,9 +6468,10 @@ function serverCodeGroups(planGroups, opts, scopePageKey = null) {
   return scopeGroups(groups, scopePageKey);
 }
 function serverCodeRows(opts, schemas) {
-  const prefix = normalizePrefix(opts.projectConventions?.requestPrefix) || null;
+  // A created schema carries the stand's `SchemaNamePrefix`, which is not the team's request namespace.
+  const prefix = opts.projectConventions?.schemaNamePrefix || null;
   const constantsGuids = opts.constantsGuids || [];
-  // Without a recorded prefix the prefix row is a check to make by hand (`manualCheck`), never a note that passes.
+  // Without a recorded stand prefix the prefix row is a check to make by hand (`manualCheck`), never a note that passes.
   const byHand = { when: "on-stand" };
   return CSHARP_ROW_RULES.map(({ rule, label }) => ({ deliverableId: `server-code:${rule}`, label: `[server-code] ${rule} — ${label}`,
     vk: { type: "servercode", rule, schemas, prefix, constantsGuids, ...(rule === CSHARP_RULES.schemaPrefix && !prefix ? { manualCheck: byHand } : {}) } }));
@@ -6488,7 +6489,7 @@ function serverLintOf(root, vk) {
 }
 export function resolveServerCodeVk(vk, ctx) {
   if (vk.rule === CSHARP_RULES.schemaPrefix && !vk.prefix) {
-    return ["☐ confirm on-stand", "the run recorded no `projectConventions` prefix, so the schema names were not checked — confirm each carries the project prefix", "skip"];
+    return ["☐ confirm on-stand", "the run recorded no stand schema prefix (`projectConventions.schemaNamePrefix`, the `SchemaNamePrefix` system setting), so the schema names were not checked — confirm each carries that prefix", "skip"];
   }
   const run = serverLintOf(ctx.root, vk);
   if (run.unread.length) {

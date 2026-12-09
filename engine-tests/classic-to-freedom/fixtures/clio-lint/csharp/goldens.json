@@ -260,6 +260,16 @@
         ],
         "skipped": []
       }
+    },
+    {
+      "key": "UsrMbContractNumberGenerator|Usr|5381194359e1aff4",
+      "name": "UsrMbContractNumberGenerator",
+      "prefix": "Usr",
+      "source": "namespace Terrasoft.Configuration\n{\n\tusing System;\n\tpublic class UsrMbContractNumberGenerator\n\t{\n\t\tprivate class Counter { }\n\t\tpublic string Next() => \"ORD-\" + DateTime.Now.Ticks;\n\t}\n}",
+      "report": {
+        "findings": [],
+        "skipped": []
+      }
     }
   ]
 }

@@ -575,9 +575,10 @@ const isUnconfirmedMachine = (v) => v?.outcome === "unverified" && v.kind === "m
 const awaitsDesignPass = (v) => !!(v.awaiting || v.unjudgedRecord);
 
 // Why a `Verifier gap` line on a row with verify row `v` is not honoured, or null when it is. A row the machine
-// confirms needs no person's check, so a line left on it is satisfied, not a mistake: "satisfied".
+// confirms needs no person's check, and a ☐ confirm row is a person's check already, so a line left on either asks
+// for nothing more: "satisfied".
 function gapLineVerdict(v, hasCheck) {
-  if (v?.outcome === "ok") return "satisfied";
+  if (v?.outcome === "ok" || v?.kind === "confirm") return "satisfied";
   if (v?.outcome === "missing") return "❌ MISSING row";
   if (!verifierGapHolds(v)) return "not a ⚠ row the engine checks";
   if (!hasCheck) return "no `Check on stand (row N)` line";

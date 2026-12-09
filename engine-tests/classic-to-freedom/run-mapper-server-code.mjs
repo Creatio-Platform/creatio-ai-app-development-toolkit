@@ -36,6 +36,7 @@ const UNPREFIXED = `namespace Terrasoft.Configuration
 \t}
 }`;
 const PREFIXED = UNPREFIXED.replace("public class OrderNumberGenerator", "public class AbOrderNumberGenerator");
+const USR_GENERATOR = UNPREFIXED.replace("public class OrderNumberGenerator", "public class UsrMbContractNumberGenerator");
 const FRAMEWORK_LISTENER = `namespace Terrasoft.Configuration
 {
 \tusing System.Web;
@@ -73,7 +74,9 @@ const CONSTANTS = `namespace Terrasoft.Configuration
 
 export function runServerCodeChecks({ check, renderVerify, result, opts: pageOpts, built }) {
   const restoreRunner = useRecordedSchemaLint();
-  const opts = { ...pageOpts, projectConventions: { ...pageOpts.projectConventions, requestPrefix: "ab" } };
+  // The schemas carry the stand's schema name prefix `ab`; the request namespace is another one, so a row that read
+  // the request prefix would flag every schema here.
+  const opts = { ...pageOpts, projectConventions: { ...pageOpts.projectConventions, requestPrefix: "usr", schemaNamePrefix: "ab" } };
   check("quality: classic-api-in-freedom-code has its Code quality row",
     () => QUALITY_ROW_RULES.some((r) => r.rule === R.classicApiInFreedomCode));
 
@@ -231,6 +234,21 @@ export function runServerCodeChecks({ check, renderVerify, result, opts: pageOpt
   check("verify: without a recorded project prefix the prefix row is a check by hand (kind `confirm`), never a note that passes",
     () => /☐ confirm/.test(rowLine(noPrefix.markdown, C.schemaPrefix)) && kindOf(noPrefix, C.schemaPrefix) === "confirm",
     () => ({ line: rowLine(noPrefix.markdown, C.schemaPrefix), kind: kindOf(noPrefix, C.schemaPrefix) }));
+  // A team whose requests live in `mb.` on a stand whose `SchemaNamePrefix` is `Usr`: the schemas the run creates are
+  // named after the stand, so the prefix row checks them against `Usr`, never against `mb`.
+  const standConventions = (extra) => ({ ...opts.projectConventions, requestPrefix: "mb", schemaNamePrefix: undefined, ...extra });
+  const standCreated = [{ name: "UsrMbContractNumberGenerator", pageKey: "main" }];
+  const usrSchemas = withSchemas({ UsrMbContractNumberGenerator: USR_GENERATOR });
+  const standPrefix = renderVerify(result, { ...opts, projectConventions: standConventions({ schemaNamePrefix: "Usr" }), createdSchemas: standCreated }, usrSchemas);
+  check("verify: the prefix row checks a created schema against the stand's recorded `SchemaNamePrefix`, not the request prefix — a `Usr` schema with request prefix `mb` passes",
+    () => /✅ Done/.test(rowLine(standPrefix.markdown, C.schemaPrefix))
+      && !standPrefix.rows.some((r) => r.vkType === "servercode" && r.outcome === "unverified"),
+    () => ({ line: rowLine(standPrefix.markdown, C.schemaPrefix), open: standPrefix.rows.filter((r) => r.vkType === "servercode" && r.outcome === "unverified") }));
+  const requestOnly = renderVerify(result, { ...opts, projectConventions: standConventions({}), createdSchemas: standCreated }, usrSchemas);
+  check("verify: with a request prefix but no recorded stand `SchemaNamePrefix`, the prefix row is a check by hand, never a finding against the request prefix",
+    () => /☐ confirm/.test(rowLine(requestOnly.markdown, C.schemaPrefix)) && kindOf(requestOnly, C.schemaPrefix) === "confirm"
+      && !rowLine(requestOnly.markdown, C.schemaPrefix).includes("`mb`"),
+    () => ({ line: rowLine(requestOnly.markdown, C.schemaPrefix), kind: kindOf(requestOnly, C.schemaPrefix) }));
   check("verify: a noted Server code finding (an id no constants class holds) stays a note (kind `info`)",
     () => kindOf(bad, C.guidLiteral) === "info", () => kindOf(bad, C.guidLiteral));
   const heldGuid = (opts.constantsGuids || [])[0];

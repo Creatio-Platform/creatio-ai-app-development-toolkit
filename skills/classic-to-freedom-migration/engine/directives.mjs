@@ -94,6 +94,9 @@ const FIELD_OF = new Map([
   ["re-asks", "reAsks"],
   ["via", "via"],
 ]);
+// The address lines an answer may repeat, one address per line: every line counts. Any other field keeps its first
+// line.
+const ADDRESS_LIST_FIELDS = new Set(["approves", "closes"]);
 // The `## D<N> — <title>` heading grammar.
 const DECISION_HEADING = /^#{1,6}\s+D(\d+)\b(.*)$/;
 const ANY_HEADING = /^(#{1,6})\s/;
@@ -210,7 +213,13 @@ function readEntryLine(log, line) {
   const f = fieldLine(line);
   if (f?.label.toLowerCase() === DECISION_LABEL && log.cur.decision === undefined) log.cur.decision = f.value;
   const field = f && FIELD_OF.get(f.label.toLowerCase());
-  if (field && !(field in log.cur.fields)) log.cur.fields[field] = cleanValue(field, f.value);
+  if (!field) return;
+  const prev = log.cur.fields[field];
+  if (prev === undefined) { log.cur.fields[field] = cleanValue(field, f.value); return; }
+  if (!ADDRESS_LIST_FIELDS.has(field)) return;
+  const have = scopeKeys(prev);
+  const added = scopeKeys(cleanValue(field, f.value)).filter((k) => !have.includes(k));
+  if (added.length) log.cur.fields[field] = [...have, ...added].join(", ");
 }
 export const parseDecisionRecords = (text) => parseDecisionLog(text).records;
 
