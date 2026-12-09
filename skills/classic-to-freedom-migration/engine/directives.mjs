@@ -217,8 +217,9 @@ function readEntryLine(log, line) {
   const prev = log.cur.fields[field];
   if (prev === undefined) { log.cur.fields[field] = cleanValue(field, f.value); return; }
   if (!ADDRESS_LIST_FIELDS.has(field)) return;
-  const value = cleanValue(field, f.value);
-  if (value) log.cur.fields[field] = prev ? `${prev}, ${value}` : value;
+  const have = scopeKeys(prev);
+  const added = scopeKeys(cleanValue(field, f.value)).filter((k) => !have.includes(k));
+  if (added.length) log.cur.fields[field] = [...have, ...added].join(", ");
 }
 export const parseDecisionRecords = (text) => parseDecisionLog(text).records;
 

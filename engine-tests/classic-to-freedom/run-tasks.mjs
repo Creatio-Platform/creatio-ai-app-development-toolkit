@@ -13012,6 +13012,14 @@ console.log("\n===== object-wide changes: asked before the build, flagged when u
       && closedRuleAttributes(repeated).map((c) => c.key).join() === "main#business-rule:Status,main#business-rule:Owner"
       && !provenanceIssues(repeated).length,
     () => ({ approved: approvedObjectWide(repeated), writes: approvedWrites(repeated), closes: closedRuleAttributes(repeated), issues: provenanceIssues(repeated) }));
+  const edgeLines = parseDecisionRecords("## D52 — Keep the Classic edit cards\n- Kind: answer\n- Decided by: user\n- Asked: q\n- Quote: \"keep them\"\n"
+    + "- Approves:\n- Approves: `mixed-navigation:MbDeliveryNote`\n- Approves: `mixed-navigation:MbDeliveryNote`, `mixed-navigation:MbReturnNote`\n"
+    + "- Closes: `main#business-rule:Status`\n- Closes: `main#business-rule:Status`\n");
+  check("object-wide: a blank first `Approves:` line is skipped and an address repeated on a later line is read once",
+    () => edgeLines[0].fields.approves === "mixed-navigation:MbDeliveryNote, mixed-navigation:MbReturnNote"
+      && JSON.stringify(approvedObjectWide(edgeLines)) === JSON.stringify({ "mixed-navigation:MbDeliveryNote": "D52", "mixed-navigation:MbReturnNote": "D52" })
+      && closedRuleAttributes(edgeLines).length === 1 && !provenanceIssues(edgeLines).length,
+    () => ({ fields: edgeLines[0].fields, closes: closedRuleAttributes(edgeLines), issues: provenanceIssues(edgeLines) }));
   check("object-wide: `Approves:` counts only on the user's own answer and only for `entity-rule:<Entity>.<Attribute>` or `mixed-navigation:<Entity>`",
     () => {
       const orch = parseDecisionRecords("## D49 — x\n- Kind: answer\n- Decided by: orchestrator\n- Asked: q\n- Approves: `entity-rule:DemoLine.Customer`\n");
