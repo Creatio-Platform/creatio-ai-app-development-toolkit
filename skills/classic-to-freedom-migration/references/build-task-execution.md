@@ -220,19 +220,19 @@ names:
 
 **Use the `creatio-ui-guidelines` skill while building the page — not only when asked.** Consult it
 BEFORE and WHILE authoring any Freedom page or part (placing/ordering fields, choosing a component,
-grid `layoutConfig`/`colSpan`/nesting, container styling, captions/tooltips) and run its review on
-each page you build. It catches layout defects the migration engine does not model — overlapping
-ExpansionPanels, lone-field islands, spacing/color/border-radius mismatches, accessibility. Do not
-wait for the user to ask for a UI review.
+grid `layoutConfig`/`colSpan`/nesting, container styling, captions/tooltips) and review each page
+you build with it. It catches layout defects the migration engine does not model — overlapping
+ExpansionPanels, lone-field islands, spacing/color/border-radius mismatches, accessibility.
 
-1. Use the safest Clio operation: `create-app`, `create-app-section`, `create-page` and a rule creator only after
-   re-checking that the artifact does not exist yet (a second run over the same folder must not duplicate it); `get-page` before `update-page`; `validate-page` before saving; the business-rule creators for supported rules;
-   `update-client-unit-schema` only for non-page schemas or when raw updates are explicitly needed.
+1. Use the safest Clio operation: `create-app`, `create-app-section`, `create-page` and a rule creator
+   only after re-checking the artifact is not there yet, so a rerun duplicates nothing; `get-page` before
+   `update-page`; `validate-page` before saving; rule creators for supported rules;
+   `update-client-unit-schema` only for non-page schemas or when a raw update is needed.
    - **A `success` from `validate-page`/`update-page` is NOT proof the page works** — clio reports
      `success` for bodies that fail at runtime. So make ONE browser check per task, after your last
-     save — not after each edit — and before you close the task: open the page (or run a runtime
-     render check), confirm it loads without console/render errors, and read the evidence your rows
-     need in the order *Evidence, cheapest first* below gives. Which tool runs it is the `Browser:`
+     save — not after each edit — and before you close the task: open the page (or run a render
+     check), confirm it loads without console/render errors, and read the evidence your rows need in the
+     order *Evidence, cheapest first* below gives. Which tool runs it is the `Browser:`
      line your prompt quotes: `page-smoke` → clio `page-smoke` on each form page you saved
      (read-only: no `click` unless a row needs one, and then only on a record it may change), with a
      browser surface for a list page or a data-request check when one is available; `surface` → a
