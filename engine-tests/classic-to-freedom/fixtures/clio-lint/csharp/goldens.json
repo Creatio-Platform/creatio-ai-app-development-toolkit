@@ -11,6 +11,45 @@
       }
     },
     {
+      "key": "AbHeld|usr|7368d2c0f398f905",
+      "name": "AbHeld",
+      "prefix": "usr",
+      "source": "namespace Terrasoft.Configuration { public class AbHeld { Guid Id = new Guid(\"1B7E3A3C-0000-4C5D-8E9F-0A1B2C3D4E5F\"); } }",
+      "report": {
+        "findings": [
+          {
+            "file": "AbHeld.cs",
+            "rule": "csharp-schema-prefix",
+            "severity": "warning",
+            "section": "schema",
+            "line": 0,
+            "column": 0,
+            "message": "schema `AbHeld` has no `usr` prefix — an unprefixed schema collides with a product or customer schema of the same name, and Creatio refuses it on an environment with this prefix",
+            "data": {
+              "kind": "schema",
+              "name": "AbHeld",
+              "prefix": "usr"
+            }
+          },
+          {
+            "file": "AbHeld.cs",
+            "rule": "csharp-schema-prefix",
+            "severity": "warning",
+            "section": "schema",
+            "line": 1,
+            "column": 44,
+            "message": "class `AbHeld` has no `usr` prefix — an unprefixed type in `Terrasoft.Configuration` collides with a product or customer type of the same name and breaks the compilation of the whole configuration",
+            "data": {
+              "kind": "class",
+              "name": "AbHeld",
+              "prefix": "usr"
+            }
+          }
+        ],
+        "skipped": []
+      }
+    },
+    {
       "key": "AbNumberGenerator|ab|09f1dadafb18d942",
       "name": "AbNumberGenerator",
       "prefix": "ab",
@@ -188,12 +227,114 @@
       }
     },
     {
+      "key": "AbOrderLineLockListener|usr|a93e7b50fa1c07d6",
+      "name": "AbOrderLineLockListener",
+      "prefix": "usr",
+      "source": "namespace Terrasoft.Configuration\n{\n\tusing System.Web;\n\tusing Terrasoft.Core.Entities;\n\tusing Terrasoft.Core.Entities.Events;\n\t// System.Web.HttpContext in a comment is not code.\n\t[EntityEventListener(SchemaName = \"AbOrderLine\")]\n\tpublic class AbOrderLineLockListener : BaseEntityEventListener\n\t{\n\t\tprivate static readonly Guid Approved = new Guid(\"6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b\");\n\t\tpublic override void OnSaving(object sender, EntityBeforeEventArgs e)\n\t\t{\n\t\t\tvar request = HttpContext.Current?.Request;\n\t\t\tvar text = \"using System.Web; is only text here\";\n\t\t}\n\t}\n}",
+      "report": {
+        "findings": [
+          {
+            "file": "AbOrderLineLockListener.cs",
+            "rule": "csharp-schema-prefix",
+            "severity": "warning",
+            "section": "schema",
+            "line": 0,
+            "column": 0,
+            "message": "schema `AbOrderLineLockListener` has no `usr` prefix — an unprefixed schema collides with a product or customer schema of the same name, and Creatio refuses it on an environment with this prefix",
+            "data": {
+              "kind": "schema",
+              "name": "AbOrderLineLockListener",
+              "prefix": "usr"
+            }
+          },
+          {
+            "file": "AbOrderLineLockListener.cs",
+            "rule": "csharp-schema-prefix",
+            "severity": "warning",
+            "section": "schema",
+            "line": 8,
+            "column": 9,
+            "message": "class `AbOrderLineLockListener` has no `usr` prefix — an unprefixed type in `Terrasoft.Configuration` collides with a product or customer type of the same name and breaks the compilation of the whole configuration",
+            "data": {
+              "kind": "class",
+              "name": "AbOrderLineLockListener",
+              "prefix": "usr"
+            }
+          },
+          {
+            "file": "AbOrderLineLockListener.cs",
+            "rule": "csharp-netframework-api",
+            "severity": "warning",
+            "section": "schema",
+            "line": 3,
+            "column": 2,
+            "message": "`System.Web` compiles on .NET Framework only, and Creatio also runs on .NET 8 — use `Terrasoft.Web.Http.Abstractions` (`HttpContextAccessor.GetInstance()`) or the `UserConnection`",
+            "data": {
+              "api": "System.Web"
+            }
+          },
+          {
+            "file": "AbOrderLineLockListener.cs",
+            "rule": "csharp-netframework-api",
+            "severity": "warning",
+            "section": "schema",
+            "line": 13,
+            "column": 18,
+            "message": "`HttpContext.Current` compiles on .NET Framework only, and Creatio also runs on .NET 8 — use `Terrasoft.Web.Http.Abstractions` (`HttpContextAccessor.GetInstance()`) or the `UserConnection`",
+            "data": {
+              "api": "HttpContext.Current"
+            }
+          }
+        ],
+        "skipped": []
+      }
+    },
+    {
       "key": "AbOrderNumberGenerator|ab|7cf7d579b8ce33f8",
       "name": "AbOrderNumberGenerator",
       "prefix": "ab",
       "source": "namespace Terrasoft.Configuration\n{\n\tusing System;\n\tpublic class AbOrderNumberGenerator\n\t{\n\t\tprivate class Counter { }\n\t\tpublic string Next() => \"ORD-\" + DateTime.Now.Ticks;\n\t}\n}",
       "report": {
         "findings": [],
+        "skipped": []
+      }
+    },
+    {
+      "key": "AbOrderNumberGenerator|usr|7cf7d579b8ce33f8",
+      "name": "AbOrderNumberGenerator",
+      "prefix": "usr",
+      "source": "namespace Terrasoft.Configuration\n{\n\tusing System;\n\tpublic class AbOrderNumberGenerator\n\t{\n\t\tprivate class Counter { }\n\t\tpublic string Next() => \"ORD-\" + DateTime.Now.Ticks;\n\t}\n}",
+      "report": {
+        "findings": [
+          {
+            "file": "AbOrderNumberGenerator.cs",
+            "rule": "csharp-schema-prefix",
+            "severity": "warning",
+            "section": "schema",
+            "line": 0,
+            "column": 0,
+            "message": "schema `AbOrderNumberGenerator` has no `usr` prefix — an unprefixed schema collides with a product or customer schema of the same name, and Creatio refuses it on an environment with this prefix",
+            "data": {
+              "kind": "schema",
+              "name": "AbOrderNumberGenerator",
+              "prefix": "usr"
+            }
+          },
+          {
+            "file": "AbOrderNumberGenerator.cs",
+            "rule": "csharp-schema-prefix",
+            "severity": "warning",
+            "section": "schema",
+            "line": 4,
+            "column": 9,
+            "message": "class `AbOrderNumberGenerator` has no `usr` prefix — an unprefixed type in `Terrasoft.Configuration` collides with a product or customer type of the same name and breaks the compilation of the whole configuration",
+            "data": {
+              "kind": "class",
+              "name": "AbOrderNumberGenerator",
+              "prefix": "usr"
+            }
+          }
+        ],
         "skipped": []
       }
     },
@@ -258,6 +399,94 @@
             }
           }
         ],
+        "skipped": []
+      }
+    },
+    {
+      "key": "OrderNumberGenerator|usr|7a65c1871d9e1096",
+      "name": "OrderNumberGenerator",
+      "prefix": "usr",
+      "source": "namespace Terrasoft.Configuration\n{\n\tusing System;\n\tpublic class OrderNumberGenerator\n\t{\n\t\tprivate class Counter { }\n\t\tpublic string Next() => \"ORD-\" + DateTime.Now.Ticks;\n\t}\n}",
+      "report": {
+        "findings": [
+          {
+            "file": "OrderNumberGenerator.cs",
+            "rule": "csharp-schema-prefix",
+            "severity": "warning",
+            "section": "schema",
+            "line": 0,
+            "column": 0,
+            "message": "schema `OrderNumberGenerator` has no `usr` prefix — an unprefixed schema collides with a product or customer schema of the same name, and Creatio refuses it on an environment with this prefix",
+            "data": {
+              "kind": "schema",
+              "name": "OrderNumberGenerator",
+              "prefix": "usr"
+            }
+          },
+          {
+            "file": "OrderNumberGenerator.cs",
+            "rule": "csharp-schema-prefix",
+            "severity": "warning",
+            "section": "schema",
+            "line": 4,
+            "column": 9,
+            "message": "class `OrderNumberGenerator` has no `usr` prefix — an unprefixed type in `Terrasoft.Configuration` collides with a product or customer type of the same name and breaks the compilation of the whole configuration",
+            "data": {
+              "kind": "class",
+              "name": "OrderNumberGenerator",
+              "prefix": "usr"
+            }
+          }
+        ],
+        "skipped": []
+      }
+    },
+    {
+      "key": "UsrMbContractNumberGenerator|mb|5381194359e1aff4",
+      "name": "UsrMbContractNumberGenerator",
+      "prefix": "mb",
+      "source": "namespace Terrasoft.Configuration\n{\n\tusing System;\n\tpublic class UsrMbContractNumberGenerator\n\t{\n\t\tprivate class Counter { }\n\t\tpublic string Next() => \"ORD-\" + DateTime.Now.Ticks;\n\t}\n}",
+      "report": {
+        "findings": [
+          {
+            "file": "UsrMbContractNumberGenerator.cs",
+            "rule": "csharp-schema-prefix",
+            "severity": "warning",
+            "section": "schema",
+            "line": 0,
+            "column": 0,
+            "message": "schema `UsrMbContractNumberGenerator` has no `mb` prefix — an unprefixed schema collides with a product or customer schema of the same name, and Creatio refuses it on an environment with this prefix",
+            "data": {
+              "kind": "schema",
+              "name": "UsrMbContractNumberGenerator",
+              "prefix": "mb"
+            }
+          },
+          {
+            "file": "UsrMbContractNumberGenerator.cs",
+            "rule": "csharp-schema-prefix",
+            "severity": "warning",
+            "section": "schema",
+            "line": 4,
+            "column": 9,
+            "message": "class `UsrMbContractNumberGenerator` has no `mb` prefix — an unprefixed type in `Terrasoft.Configuration` collides with a product or customer type of the same name and breaks the compilation of the whole configuration",
+            "data": {
+              "kind": "class",
+              "name": "UsrMbContractNumberGenerator",
+              "prefix": "mb"
+            }
+          }
+        ],
+        "skipped": []
+      }
+    },
+    {
+      "key": "UsrMbContractNumberGenerator|Usr|fd891be6b1e74797",
+      "name": "UsrMbContractNumberGenerator",
+      "prefix": "Usr",
+      "source": "namespace Terrasoft.Configuration\n{\n\\tusing System;\n\\tpublic class UsrMbContractNumberGenerator\n\\t{\n\\t\\tprivate class Counter { }\n\\t\\tpublic string Next() => \"ORD-\" + DateTime.Now.Ticks;\n\\t}\n}",
+      "report": {
+        "findings": [],
         "skipped": []
       }
     }
