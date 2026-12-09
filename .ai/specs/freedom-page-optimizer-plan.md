@@ -1,7 +1,7 @@
 # Freedom UI page optimizer — development plan
 
 Jira: ENG-108326 (epic ENG-95286). Design: [freedom-page-optimizer.md](freedom-page-optimizer.md).
-Status: plan rev. 7, 2026-12-09. Rev. 1–4 followed three independent reviews (Codex) that verified the plan
+Status: plan rev. 8, 2026-12-09. Rev. 1–4 followed three independent reviews (Codex) that verified the plan
 against the code and the clio 8.1.0.161 sources; rev. 4 narrowed what PR-D may write to what clio 8.1.0.161 can
 guard and moved the rest behind named clio prerequisites. Rev. 5 and rev. 6 follow the PR reviews: rev. 5 added
 `runtime-rules.mjs` to the shared engine map, clio prerequisite 0.9 and PR-F for replacing schemas (AC4); rev. 6
@@ -10,7 +10,9 @@ live analysis (AC1), says when a structural brief becomes an approvable proposal
 without a runtime baseline analysis-only (AC3, clio prerequisite 0.10) and records the AC2 scope note for offline
 and report-only results. Rev. 7 runs the runtime-check gate before the first write of PR-E2 and PR-F (module write,
 replacing-schema create), pins the parent layer through a replacing-layer edit (AC4), and keeps chart-bearing
-`viewConfigDiff` spans analysis-only until clio can preview the persisted body of a replace. This plan is authoritative for tiers, approval,
+`viewConfigDiff` spans analysis-only until clio can preview the persisted body of a replace. Rev. 8 stops a write whose
+read-back differs in a recorded state instead of rolling it back (4.6 step 7 now agrees with the 4.7 precondition)
+and extends clio prerequisite 0.3 to a guarded module create in a named package (PR-E2). This plan is authoritative for tiers, approval,
 baselines and the write protocol; the design doc summarises it. Effort figures are rough estimates, not
 measurements.
 
@@ -20,7 +22,7 @@ measurements.
 |---|---|---|
 | 0.1 | **Satisfied.** PR #330 (integration branch → `main`) merged, together with #328/#329 and #293 | Implementation branches start from `main`; the engine claims in this plan are checked against `main`. |
 | 0.2 | clio ≥ 8.1.0.161 on the developer machine | `validate-page` lints client modules and carries `handler-without-next`, `catch-discards-error`, `rights-read-not-batched`, `designer-readonly-binding` (clio #2012, #2019, #2024). |
-| 0.3 | **clio prerequisite for module writes** (ENG-108458): `update-client-unit-schema` gains an expected-checksum guard and an explicit target (schema UId / package) | At 8.1.0.161 it resolves the top layer by name and has neither a package selector nor a checksum (`ClientUnitSchemaUpdateTool.cs`). Until this ships, the optimizer never writes client modules: module changes stay proposals. Blocks PR-E2. |
+| 0.3 | **clio prerequisite for module writes** (ENG-108458): `update-client-unit-schema` gains an expected-checksum guard and an explicit target (schema UId / package); and a **guarded module create**: create a client unit schema in a package the developer names, refused when a schema with that name already exists in any package or layer of the environment, then read that exact schema back by UId | At 8.1.0.161 it resolves the top layer by name and has neither a package selector nor a checksum (`ClientUnitSchemaUpdateTool.cs`); a checksum or UId guard cannot apply to a module that does not exist yet, so the create needs its own guard. Until this ships, the optimizer never writes or creates client modules: module changes stay proposals. Blocks PR-E2. |
 | 0.7 | **clio prerequisite for non-exclusive targets** (ENG-108457): a server-side checksum-conditional page save, and a refusal (not a skip) when the server checksum is blank | At 8.1.0.161 `update-page` compares the checksum and then saves in a separate call, and a blank server checksum turns the check off ("fail open", `PageUpdateOptions.cs`). Until this ships, PR-D writes only to an exclusive test target (4.2). |
 | 0.8 | **clio prerequisite for structural compensation** (ENG-108459): identity- and checksum-guarded schema delete, and a way to remove page resource registrations | `delete-schema` (remote) deletes by name with no identity or checksum precondition (`DeleteSchemaTool.cs`); page resource entries are carried forward by a body-only restore (`ResourceStringHelper.cs`). Until this ships, creating schemas or resources stays proposal-only. Blocks PR-E2. |
 | 0.9 | **clio prerequisite for replacing schemas** (no ticket yet): create a replacing page schema in a package the developer names, guarded by the parent layer's identity and checksum, and read that exact layer back (`get-page` by schema UId / package) | `get-page` cannot read a chosen layer and returns a generated empty body when the resolved package has none (4.2). Until this ships, changes to read-only layers stay proposals. Blocks PR-F. |
@@ -263,8 +265,11 @@ editable body and checksum, the expected new body, write mode, and the checkpoin
 5. Read-back must equal the expected stored body (byte comparison) and carry the checkpoint checksum. A difference
    outside the approved spans or another checksum → failure (someone else's edit or re-serialization).
 6. Re-lint (target finding gone, nothing new) and the runtime check per 4.4.
-7. Any failure in steps 5–6 → **rollback of this change set** (4.7). Success → mark the change set confirmed,
-   re-analyse, mark stale proposals.
+7. A step-5 failure (the read-back differs from the expected stored body or carries another checksum) → **no
+   rollback**: the stored body is not the one this run wrote, so the 4.7 precondition cannot hold and a restore could
+   overwrite someone else's edit. Stop the run in a recorded state (checkpoint, read-back body and checksum) and list
+   the page in the report for manual cleanup. A step-6 failure (re-lint or runtime check; the read-back matched) →
+   **rollback of this change set** (4.7). Success → mark the change set confirmed, re-analyse, mark stale proposals.
 
 Stops and asks on conflict, `package-choice-required`, a new Error finding, a runtime regression, a checksum
 mismatch or `conflictCheck: not-applied`.
@@ -273,7 +278,9 @@ mismatch or `conflictCheck: not-applied`.
 
 Per change set, in reverse order: write the change set's **pre-proposal** body with the **checkpoint checksum** as
 the pin, only if the current body still equals the checkpoint's expected stored body; otherwise stop (edited
-since). Rollback runs the same checkpoint and read-back steps as 4.6 (steps 3–5). Earlier confirmed change sets
+since; the run stops in a recorded state and the report lists the page for manual cleanup, as in 4.6 step 7). It is
+reached only from a 4.6 step-6 failure, after the read-back matched. Rollback runs the same checkpoint and read-back
+steps as 4.6 (steps 3–5); a rollback whose own read-back differs stops the same way. Earlier confirmed change sets
 are kept. Because PR-D refuses pages with baseline Error findings, every pre-proposal body it restores already
 passed clio validation.
 
@@ -286,8 +293,8 @@ developer.
 ### 4.9 Exit criteria of PR-D (before any stand write ships)
 
 - Fake clio adapter tests: single-artifact write, checksum conflict, blank server checksum / `conflictCheck:
-  not-applied`, uncertain outcome in each of the three classes, read-back that differs outside the spans, failed
-  re-lint → rollback of the current change set with earlier ones kept, rollback after an intervening edit, refusal
+  not-applied`, uncertain outcome in each of the three classes, read-back that differs outside the spans → recorded
+  stop with no rollback write, failed re-lint → rollback of the current change set with earlier ones kept, rollback after an intervening edit, refusal
   of a baseline-Error page and of a non-exclusive target, refusal of a list page and of a page whose runtime
   baseline could not be captured, refusal of a proposal with a span in a chart-bearing `viewConfigDiff` (no write
   call reaches the adapter).
@@ -322,10 +329,10 @@ Gated on clio prerequisites 0.3 and 0.8; until then structural proposals stay pr
 | Step | Work |
 |---|---|
 | 6b.0 | **Runtime gate before the first write.** Before any artifact of a change set is written (the module comes first), the affected page passes the 4.2 runtime eligibility check (form page that `page-smoke` opens) and its runtime baseline is captured (4.4, 4.6 step 0). A list page or a failed baseline stops the change set before the module write; the proposal stays analysis-only. |
-| 6b.1 | Multi-artifact change sets: module create/extend with the guarded module write (0.3), `SCHEMA_DEPS` / `SCHEMA_ARGS` edits, package dependency checks, write order (module before the page that imports it), a checkpoint per artifact as in 4.6. |
+| 6b.1 | Multi-artifact change sets: module extend with the guarded module write and module create with the guarded module create (both 0.3) in a package the developer names — the approval of the change set covers that package and the module name — `SCHEMA_DEPS` / `SCHEMA_ARGS` edits, package dependency checks, write order (module before the page that imports it), a checkpoint per artifact as in 4.6. |
 | 6b.2 | After the change set's last write: re-lint (target finding gone, nothing new) and the no-click runtime check against the 6b.0 baseline (4.4). A failure there, any partial failure and any uncertain outcome are compensated using only guarded operations (0.8): created schemas, dependency edges, resource registrations. When compensation cannot be proved safe, the run stops in a recorded state and the report lists what is left for manual cleanup. |
 | 6b.3 | Structural verification: concrete diffs reviewed before approval; handler inventory per request — order, conditions and `next` paths — unchanged; advisory reachability (1.6) shows the same requests reached. |
-| 6b.4 | Exit criteria: fake-adapter multi-artifact tests (partial write, conflict mid-change-set, compensation, rollback after an intervening edit, failed re-lint or runtime check after the module write → compensation, refusal of a list page and of a page whose baseline could not be captured with zero write calls reaching the adapter) and 2 structural proposals on the stand with their manual checks. |
+| 6b.4 | Exit criteria: fake-adapter multi-artifact tests (partial write, conflict mid-change-set, module create refused when a module with that name exists in another package or layer, compensation, rollback after an intervening edit, failed re-lint or runtime check after the module write → compensation, refusal of a list page and of a page whose baseline could not be captured with zero write calls reaching the adapter) and 2 structural proposals on the stand with their manual checks. |
 
 ## 6c. PR-F — writes into a replacing schema
 
@@ -366,7 +373,7 @@ precondition and negative case.
 4. PR-E1 guided page apply — 4–5 d
 5. Validation (§8) for PR-D/E1 and report on ENG-108326 — 3–4 d
 6. clio prerequisites, separate clio PRs, can run in parallel from step 2: 0.7 conditional save (2–3 d), 0.3
-   guarded module write (2–3 d), 0.8 guarded delete and resource removal (3–4 d), 0.10 `page-smoke` list-page
+   guarded module write and create (2–3 d), 0.8 guarded delete and resource removal (3–4 d), 0.10 `page-smoke` list-page
    mode (ENG-109327)
 7. PR-E2 structural apply after 0.3 and 0.8 — 5–6 d; its validation cases — 1–2 d
 8. clio prerequisite 0.9 replacing-schema create and layer read (2–3 d), then PR-F writes into a replacing schema
@@ -384,7 +391,7 @@ list pages need 0.10.
 | Partial or uncertain writes | Checkpoint right after the write, byte-exact read-back, outcome classification, per-change-set rollback with the checkpoint pin (4.6–4.7); multi-artifact only in PR-E2 with guarded compensation. |
 | Concurrent edits slip past clio's non-atomic checksum check | Exclusive test targets only, non-blank checksum required, until clio 0.7. |
 | Save pipeline re-serializes sections | Byte-exact read-back; chart-bearing `viewConfigDiff` spans analysis-only until clio previews the persisted body of a replace. |
-| Module writes or schema deletes without guards | No module writes until 0.3; no schema/resource creation until 0.8. |
+| Module writes or schema deletes without guards | No module writes or creates until 0.3; no schema/resource creation until 0.8. |
 | Opening a page consumes data | Freedom open-effect classifier, unknown = authorization, designated test record (4.4). |
 | Rules drift between toolkit and clio | Decision 0.6 first, differential fixtures pinned to a clio version. |
 | Noise erodes trust | Developer profile, "inspected scope" wording, precision gate. |

@@ -122,12 +122,12 @@ rules stay in step with clio `PageBodyAstLinter.Quality.cs`.
    replace. Per approved proposal: runtime baseline →
    re-read and compare with the pre-proposal body and checksum → candidate with no Error finding → `update-page`
    in replace mode with explicit target and checksum, dry-run then write → checkpoint right after the write →
-   byte-exact read-back → re-lint and runtime check → on failure, rollback of this change set with the checkpoint
-   checksum as pin. Runtime checks open the page without any click or other UI action and classify every request on the exercised
+   byte-exact read-back (a mismatch stops the run in a recorded state and lists the page for manual cleanup) →
+   re-lint and runtime check → on failure, rollback of this change set with the checkpoint checksum as pin. Runtime checks open the page without any click or other UI action and classify every request on the exercised
    path (open, platform loads, attribute changes, navigation away); known or unknown writes need the developer's authorization; forms open on a test
    record the developer designated; no baseline or a list page → no write (analysis-only). Mechanical page edits ship first
    (PR-D), guided page edits next (PR-E1); non-exclusive targets wait for a clio conditional save, structural
-   apply (modules, schemas, resources) waits for clio's guarded module write and guarded delete (PR-E2); writes
+   apply (modules, schemas, resources) waits for clio's guarded module write and create and its guarded delete (PR-E2); writes
    into a replacing schema wait for clio's guarded replacing-schema create and layer read (PR-F).
 6. **Report** — what was found, applied, skipped and why; remaining findings.
 
