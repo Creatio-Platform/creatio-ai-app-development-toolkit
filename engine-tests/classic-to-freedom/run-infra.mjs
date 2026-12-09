@@ -11,6 +11,7 @@ import { readTarEntry, integrityOk, assertTarballIntegrity, sha256Lf } from "../
 import { checkVendorIntegrity } from "../../skills/classic-to-freedom-migration/engine/verify-vendor.mjs";
 import { parseSchema } from "../../skills/classic-to-freedom-migration/engine/engine.mjs";
 import { LIST_DECISION_KINDS } from "../../skills/classic-to-freedom-migration/engine/mapper.mjs";
+import { TAB_TYPES, ACTION_CARRIER_TYPES, LAYOUT_WIDGETS } from "../../skills/classic-to-freedom-migration/engine/designspec.mjs";
 import { MAPPING_ROWS } from "../../skills/classic-to-freedom-migration/engine/mapping-table.mjs";
 import { vendoredIndex } from "../../skills/classic-to-freedom-migration/engine/mapping-registry.mjs";
 import { toRegex, baseDir } from "../../scripts/check-sonar-exclusions.mjs";
@@ -707,33 +708,28 @@ check("cba workflow: the verdict is computed AFTER the repair round — hoisting
       && /including a copy that differs only in its values/.test(contract));
   check("page-code-architecture.md: a shared export is called, never written again, and a block repeated in one module is one helper — the threshold stated",
     () => /A shared export is called, never written again/.test(contract) && contract.includes("`shared-export-reimplemented`")
-      && contract.includes("`repeated-block-in-module`") && /from nine distinct steps/.test(contract));
+      && contract.includes("`repeated-block-in-module`") && /from nine\s+distinct steps/.test(contract));
   check("page-code-architecture.md: a constant is one value under any name, and a repeat finding is fixed by sharing, never by rewording",
     () => /under\s+the same name or another one/.test(contract) && /A repeat finding is fixed by sharing, never by rewording/.test(contract)
-      && /the judge rejects a record that relies on it/.test(contract)
+      && /the\s+judge rejects a record that relies on it/.test(contract)
       && /`Module created: <ModuleSchemaName>`/.test(contract) && /never of one an earlier run created/.test(contract));
   const judgeBrief = read("judge-brief.md");
   check("judge-brief.md: a repeat across modules cleared by rewriting the copy is not fixed — the record is not convincing",
     () => /is fixed\s+only by sharing/.test(judgeBrief) && /check that it now calls the shared function or imports the shared value/.test(judgeBrief.replace(/\s+/g, " "))
       && /it is `convincing: false`/.test(judgeBrief));
   const headings = contract.split("\n").filter((l) => l.startsWith("#"));
-  check("page-code-architecture.md keeps the measured rules: several handlers per request run as a chain so each calls `next` and returns its result, no helper in the page factory body (a Designer save deletes it), the module is part of the page artifact, and a sibling page is never a copy",
-    () => /every handler takes `next`, calls `next\?\.handle\(request\)` and returns its\s+result/.test(contract) && /Never in the page factory body/.test(contract)
-      && /Designer save deletes it/.test(contract) && /part of the page artifact/.test(contract)
+  check("page-code-architecture.md keeps the migration rules: every handler calls `next` and returns its result unless a decision ends the chain, the module is part of the page artifact, and a sibling page is never a copy",
+    () => /every handler takes\s+`next`, calls `next\?\.handle\(request\)` and returns its result/.test(contract)
+      && /ends the chain only when the plan says so/.test(contract) && /part of the page artifact/.test(contract)
       && /sibling-page/.test(contract) && /Copying the earlier page/.test(contract),
     () => headings);
-  check("page-code-architecture.md requires what the runtime defects of built modules broke: a write's outcome is checked and a failure reaches the user, a bulk action counts its failures, a total is one aggregate query",
-    () => /## 6\. A write reports its outcome, and the user sees a failure/.test(contract) && /A bulk action counts its failures/.test(contract)
-      && /A total comes from the server/.test(contract) && /ESQ aggregation/.test(contract),
-    () => headings);
-  // manifest-conditional-inputs.md → siblingOf points here BY HEADING, and references are looked up by `grep -n '^#'`.
-  check("page-code-architecture.md has the heading the siblingOf section points to, and shows an incorrect as well as a correct example",
+  check("page-code-architecture.md has the heading the siblingOf section points to",
     () => headings.includes("## A page that matches an earlier one")
-      && read("manifest-conditional-inputs.md").includes("`./references/page-code-architecture.md` → *A page that matches an earlier one*")
-      && /\/\/ Incorrect/.test(contract) && /\/\/ Correct/.test(contract),
+      && read("manifest-conditional-inputs.md").includes("`./references/page-code-architecture.md` → *A page that matches an earlier one*"),
     () => headings);
-  check("page-code-architecture.md links the clio guides that own the mechanics instead of restating them",
-    () => ["page-schema/handlers", "page-schema/shared-client-logic", "related-data/*"].every((g) => contract.includes(g)));
+  check("page-code-architecture.md points at clio's `page-schema-code-architecture` guide for the generic rules instead of restating them, and keeps no example of its own",
+    () => contract.includes("`page-schema-code-architecture`") && ["page-schema-handlers", "shared-client-logic"].every((g) => contract.includes(g))
+      && !/\/\/ (Incorrect|Correct)/.test(contract) && !/ESQ aggregation/.test(contract) && !/A bulk action counts its failures/.test(contract));
 }
 
   const docPath = "skills/classic-to-freedom-migration/references/classic-to-freedom-mapping.md";
@@ -745,7 +741,7 @@ check("cba workflow: the verdict is computed AFTER the repair round — hoisting
   const allDocTypes = [...new Set((doc.match(/crt\.[A-Za-z][A-Za-z0-9]*/g) || []))];
   // A `crt.*Request` / `crt.*Service` / `crt.*Handler` is NOT a component: requests live in the CDN's separate
   // RequestRegistry (published for `latest` only, and it does not carry all of them — `crt.HandlerChainService` is
-  // an Angular service, `crt.EntityStageProgressBarLoadDataRequest` a component-specific request), and a `*Handler`
+  // an Angular service), and a `*Handler`
   // is platform-registered against a request rather than placed on a page (`crt.ValidateDuplicatesOnSaveHandler`
   // on `crt.SaveDataRequest`). The component index cannot judge any of the three, so they are excluded here and
   // remain UNCHECKED — stated rather than silently folded in. The exclusion is kept honest below: a suffix-excluded
@@ -789,33 +785,38 @@ check("cba workflow: the verdict is computed AFTER the repair round — hoisting
   // does not exist — the run-time check would only find it once some real page emitted it.
   //
   // The exclusions, all stated: `crt.*Request` / `crt.*Service` and the pipe converters are not components (see
-  // above), and `crt.Tab` is an ACCEPTANCE spelling — `TAB_TYPES` carries it so `--verify` accepts a built page that still reports it,
-  // measured on a live stand as a type no platform builds. The engine never EMITS it, and the golden suite asserts
-  // that separately (a rich tabbed page emits `crt.TabContainer`).
+  // above). No type is excused for being an accepted spelling: every set the engine matches built pages against
+  // holds registry types only.
   const engineSrc = ["mapper.mjs", "designspec.mjs", "migrate.mjs", "mapping-table.mjs", "mapping-registry.mjs"]
     .map((f) => readFileSync(fileURLToPath(new URL("../../skills/classic-to-freedom-migration/engine/" + f, import.meta.url)), "utf8")).join("\n");
-  const ACCEPTANCE_ONLY = new Set(["crt.Tab"]);
   // The same counter-example rule the doc lint applies: a note saying "NOT `crt.X`" is a WARNING that the type does
   // not exist, and the engine's own notes carry one (`crt.ContactCommunication` — the `ContactCommunication` ENTITY
   // with a `crt.` prefix, which resolves to nothing on a stand). Exempt here, checked the other way round below.
   const codeCounterExamples = new Set([...engineSrc.matchAll(/NOT\s+`(crt\.[A-Za-z][A-Za-z0-9]*)`/g)].map((m) => m[1]));
   const engineTypes = [...new Set(engineSrc.match(/crt\.[A-Za-z][A-Za-z0-9]*/g) || [])]
-    .filter((t) => isComponentName(t) && !ACCEPTANCE_ONLY.has(t) && !codeCounterExamples.has(t) && !REGISTRY_GATED.has(t));
+    .filter((t) => isComponentName(t) && !codeCounterExamples.has(t) && !REGISTRY_GATED.has(t));
   const unknownEngineTypes = engineTypes.filter((t) => !index.components[t]);
-  check("code lint: every crt.* component type the engine's modules name exists in the vendored registry index (excluding requests/services/handlers, pipe converters, the crt.Tab acceptance spelling and the registry-gated rows' types)",
+  check("code lint: every crt.* component type the engine's modules name exists in the vendored registry index (excluding requests/services/handlers, pipe converters and the registry-gated rows' types)",
     engineTypes.length >= 15 && unknownEngineTypes.length === 0,
     () => ({ checked: engineTypes.length, unknown: unknownEngineTypes }));
-  // The acceptance-only exclusion has to stay HONEST: `crt.Tab` may be excluded because it does not exist, not as
-  // a convenient way to hide a type. If the registry ever carries it, the exclusion is wrong.
   check("code lint: a type the engine's notes name as a counter-example is really absent from the registry — the exemption cannot hide a valid component",
     codeCounterExamples.size >= 1 && [...codeCounterExamples].every((t) => !index.components[t]),
     () => [...codeCounterExamples].filter((t) => index.components[t]));
   check("code lint: the pipe-converter exclusion is justified — every listed converter is named by the engine and is absent from the component index",
     [...PIPE_CONVERTERS].every((t) => engineSrc.includes(t) && !index.components[t]),
     () => [...PIPE_CONVERTERS].map((t) => ({ t, named: engineSrc.includes(t), component: !!index.components[t] })));
-  check("code lint: the `crt.Tab` exclusion is justified — it really is absent from the registry, so excluding it is not a way of hiding a real type",
-    !index.components["crt.Tab"],
-    () => Object.keys(index.components).filter((t) => t.startsWith("crt.Tab")));
+  check("code lint: every tab type `isTabOp` accepts is a registry component (no spelling the platform does not have)",
+    TAB_TYPES.length >= 1 && TAB_TYPES.every((t) => index.components[t]),
+    () => TAB_TYPES.filter((t) => !index.components[t]));
+  // The type sets the engine writes out are the roles the index has no category for. Once the index gives every
+  // member of a set one category, that category is the set: read it from the index instead of the literal.
+  const typeSets = { TAB_TYPES: [...TAB_TYPES], ACTION_CARRIER_TYPES: [...ACTION_CARRIER_TYPES], LAYOUT_WIDGETS: [...LAYOUT_WIDGETS] };
+  const categoryOf = (t) => index.components[t]?.taxonomy?.category || null;
+  const sharedCategory = (types) => { const cats = new Set(types.map(categoryOf)); return cats.size === 1 && !cats.has(null) ? [...cats][0] : null; };
+  check("code lint: each component type set the engine writes out is a role the component index has no category for, and every member is a registry component",
+    Object.values(typeSets).every((types) => types.every((t) => index.components[t]) && sharedCategory(types) === null),
+    () => Object.fromEntries(Object.entries(typeSets).map(([k, types]) => [k, { categories: types.map((t) => [t, categoryOf(t)]),
+      missing: types.filter((t) => !index.components[t]) }])));
 
   // The sync note must point at the file that actually HOLDS the data. It pointed at mapper.mjs and its four
   // catalogs after they moved — a stale pointer sends the next reader to the wrong file to make the paired edit,

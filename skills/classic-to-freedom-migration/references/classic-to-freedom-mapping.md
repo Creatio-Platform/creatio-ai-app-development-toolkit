@@ -340,8 +340,10 @@ template's demo object, so **re-bind it to your entity** (point the page's entit
 object) before building the rest. FALLBACK (already on a no-bar template, or the page exists): hand-add
 `crt.EntityStageProgressBar` (`entityName`, `recordId: $Id`, `value: $PDS_<stage>`, `saveOnChange: true`) in
 **`MainContainer`** (the content container BELOW the header) at the **top of the content** (first child, above
-the tabs) — NOT in `MainHeader`, and NOT as a bare child of `Main`. If it hangs in a loading spinner, wire the
-page-level DCM handlers (`crt.EntityStageProgressBarLoadDataRequest`, `stageChanged`, `setAllowedStages`).
+the tabs) — NOT in `MainHeader`, and NOT as a bare child of `Main`. Wire no handler for it: the platform wires
+the bar's load and stage handlers to every `crt.EntityStageProgressBar`, and a page that adds some of them itself
+breaks its rendering. A bar stuck in a loading spinner is a binding to fix (`entityName`, `recordId`, `value`), read
+against the component doc (`get-component-info crt.EntityStageProgressBar`).
 
 **Next steps** — a **tab in the card toggle panel, beside the Feed and Attachments tabs**, built EXACTLY like
 them (read a working page such as an Account page for the reference shape): the tab `caption` via

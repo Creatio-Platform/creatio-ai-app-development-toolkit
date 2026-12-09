@@ -14,10 +14,11 @@
 //   that owns the built-in request catalog — only that guide, because other guides also name requests to forbid them
 //   (`never a handler/crt.InitRequest`) or for mobile only. `sdk` members and SDK-object methods come from the
 //   `@creatio-devkit/common` guides (`page-schema/creatio-devkit-common*.md`).
-// - The toolkit's own references (`TOOLKIT_REQUESTS`): a request the migration skill instructs that neither source
-//   catalogs yet. Each must still be named by its reference, or the build fails.
-// - `PACKAGE_SDK`: `sdk` exports and FilterGroup methods confirmed against the published package and not yet in the
-//   guides. An SDK name outside the file is only noted by the rule, so this part may lag the package.
+// - `REFUSED_SDK`: `sdk` exports and FilterGroup methods the guides' owner declined to document, each with the reason
+//   it gave. A name the guides do not carry belongs upstream first; this list holds only the refused ones, and a name
+//   the guides carry is dropped from it (the build fails while both have it).
+//
+// There is no toolkit-kept request list: every request comes from the registry or the request guide.
 //
 //   node scripts/build-platform-surface.mjs --registry <dir> --knowledge <clio-knowledge checkout> [--knowledge-ref <commit>] [--out <file>]
 //
@@ -35,15 +36,8 @@ const GUIDES = path.join("guidance", "mcp", "guides", "page-schema");
 const REQUEST_GUIDE = path.join(GUIDES, "handlers-requests.md");
 const SDK_GUIDE = /^creatio-devkit-common.*\.md$/;
 
-export const TOOLKIT_REQUESTS = Object.freeze({
-  "crt.CompleteProcessElementRequest": "references/process-page.md",
-  "crt.EntityStageProgressBarLoadDataRequest": "references/classic-to-freedom-mapping.md",
-});
-export const PACKAGE_SDK = Object.freeze({
-  source: "@creatio-devkit/common 0.834.0 exports",
-  members: ["AggregationEvalType", "AggregationType", "FilterType", "LicenseService", "LogicalOperatorType", "SchemaModalService", "SysValuesService"],
-  classMethods: { FilterGroup: ["addSchemaColumnBetweenFilterWithParameters", "addSchemaColumnInFilterWithParameters", "addSchemaColumnIsNotNullFilter", "addSchemaColumnIsNullFilter"] },
-});
+// `{ <name>: "<reason upstream gave>" }` per part. Empty: the guides carry every name the toolkit allows.
+export const REFUSED_SDK = Object.freeze({ members: Object.freeze({}), classMethods: Object.freeze({ FilterGroup: Object.freeze({}) }) });
 
 const REQUEST = /\bcrt\.[A-Za-z0-9]+Request\b/g;
 const SDK_MEMBER = /\bsdk\.([A-Z][A-Za-z0-9]*)/g;
@@ -74,17 +68,12 @@ function readKnowledge(dir, file, sources) {
   return raw.toString("utf8");
 }
 
-export function buildPlatformSurface({ registry, knowledge, knowledgeRef = null, skillDir = SKILL }) {
+export function buildPlatformSurface({ registry, knowledge, knowledgeRef = null, refused = REFUSED_SDK }) {
   const sources = [];
   const requests = registryRequests(registry, sources);
   for (const m of readKnowledge(knowledge, REQUEST_GUIDE, sources).matchAll(REQUEST)) requests.add(m[0]);
-  for (const [request, reference] of Object.entries(TOOLKIT_REQUESTS)) {
-    if (!readFileSync(path.join(skillDir, reference), "utf8").includes(request)) throw new Error(`${reference} does not name ${request}: drop it from TOOLKIT_REQUESTS`);
-    requests.add(request);
-    sources.push({ source: "toolkit", file: reference, request });
-  }
-  const sdkMembers = new Set(PACKAGE_SDK.members);
-  const filterMethods = new Set(PACKAGE_SDK.classMethods.FilterGroup);
+  const sdkMembers = new Set();
+  const filterMethods = new Set();
   const sdkGuides = readdirSync(path.join(knowledge, GUIDES)).filter((f) => SDK_GUIDE.test(f)).sort();
   if (!sdkGuides.length) throw new Error("no creatio-devkit-common guide in clio-knowledge");
   for (const f of sdkGuides) {
@@ -92,7 +81,8 @@ export function buildPlatformSurface({ registry, knowledge, knowledgeRef = null,
     for (const m of text.matchAll(SDK_MEMBER)) sdkMembers.add(m[1]);
     for (const m of text.matchAll(FILTER_METHOD)) filterMethods.add(m[1]);
   }
-  sources.push({ source: "package", note: PACKAGE_SDK.source });
+  addRefused(sdkMembers, refused.members, "sdk member", sources);
+  addRefused(filterMethods, refused.classMethods.FilterGroup, "FilterGroup method", sources);
   return {
     description: "The documented Freedom UI platform surface the `undocumented-platform-api` rule allows. Generated — do not hand-edit: change a source and rerun scripts/build-platform-surface.mjs. A request missing here is a finding for a decision; an `sdk` member or SDK-object method missing here is noted, since the SDK part may lag the package.",
     meta: { generator: "scripts/build-platform-surface.mjs", ...(knowledgeRef ? { knowledgeRef } : {}), sources },
@@ -100,6 +90,17 @@ export function buildPlatformSurface({ registry, knowledge, knowledgeRef = null,
     sdkMembers: sorted(sdkMembers),
     sdkClassMethods: { FilterGroup: sorted(filterMethods) },
   };
+}
+
+// A refused name joins the list with its reason recorded in `meta`; one the guides already carry fails the build, so
+// the list cannot keep a name upstream has since documented.
+function addRefused(into, names, kind, sources) {
+  for (const [name, reason] of Object.entries(names)) {
+    if (into.has(name)) throw new Error(`the guides document ${kind} ${name}: drop it from REFUSED_SDK`);
+    if (!reason) throw new Error(`REFUSED_SDK ${kind} ${name} has no reason`);
+    into.add(name);
+    sources.push({ source: "refused", kind, name, reason });
+  }
 }
 
 function argOf(name) {

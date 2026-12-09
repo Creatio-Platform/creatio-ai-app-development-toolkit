@@ -1,0 +1,18 @@
+{
+  "findings": [
+    {
+      "file": "module.js",
+      "rule": "paged-read-loop",
+      "severity": "warning",
+      "section": "module",
+      "line": 5,
+      "column": 39,
+      "message": "A loop reads page after page of rows (`rowsOffset` computed in it); ask for the total with one aggregate query.",
+      "data": {
+        "function": "total",
+        "inLoop": true
+      }
+    }
+  ],
+  "skipped": []
+}

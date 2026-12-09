@@ -43,9 +43,9 @@ not a process page.
   handler keeps the way-out row at ⚠. Once recorded, the button is built and checked like a routed one; the
   handler itself does not run on the Freedom click, so the plan names it and any other work it does moves into the
   process or a page handler.
-- **A list edited in place keeps its edits.** A Classic inline-editable grid saved each row on its own. A Freedom
-  list edited in place keeps its edits in the page until something saves them: its own row Save panel
-  (`features.editable.floatingEditPanel: true`) or the page's save. When no process button saves the page (its
+- **A list edited in place keeps its edits.** A Classic inline-editable grid saved each row on its own; a Freedom
+  one keeps its edits until a row Save panel or the page's save stores them (`process-preconfigured-page`). When no
+  process button saves the page (its
   buttons complete the step without saving or only close the page), the plan's *Inline-editable lists* table asks
   for each such list: a row Save panel (each row saved on its own, as in Classic) or a read-only list. Record the
   answer in `manifest.processPage.editableLists` (`{ "<Classic detail element>": "row-save" | "read-only" }`);
@@ -56,10 +56,9 @@ not a process page.
   Freedom template's `BackButton` / `CloseButton`), even where the Classic page removed its Close. A hide rule never
   removes that exit.
 
-Why the element decides: in Freedom UI the Pre-configured page process element names the buttons that complete the
-step, and the runtime appends `crt.CompleteProcessElementRequest` to exactly those buttons, after the button's own
-requests and with the element's `validate` flag. The page code alone cannot end a step. `crt.SaveRecordRequest`,
-`crt.ClosePageRequest` and `crt.CancelRecordChangesRequest` are all valid on a completing button, and so is no request.
+Why the element decides: the Pre-configured page process element names the buttons that complete the step, and the
+page code alone cannot end it (`process-preconfigured-page` → *How a stored button ends the step*, with the requests
+a completing button may send).
 
 ## Discovery: the process steps
 

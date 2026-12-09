@@ -13,7 +13,7 @@ Other MCP-capable agents can use the repository manually if they can read the sa
 Prerequisites:
 
 - An AI coding agent supported by the installer, or another MCP-capable coding agent for manual use.
-- [clio](https://github.com/Advance-Technologies-Foundation/clio) installed and available in `PATH`.
+- [clio](https://github.com/Advance-Technologies-Foundation/clio) installed and available in `PATH`. A Classic → Freedom migration needs clio 8.1.0.167 or later (`dotnet tool update clio -g`): its `--verify` runs `clio lint-page` on the built pages. A run that creates C# source-code schemas needs a clio release newer than 8.1.0.167, the first with `lint-page --schema`.
 - Access to a running Creatio instance for implementation after Business Plan approval.
 
 There are three ways to install — pick one.

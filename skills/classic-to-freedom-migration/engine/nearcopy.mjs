@@ -263,16 +263,6 @@ const MIN_EXPORT_DOMAIN_MATCH = 0.5;
 const MIN_EXPORT_COVERAGE = 0.85;
 // A function more than this many times the export's size does more than the export; it is not compared.
 const MAX_EXPORT_SIZE_RATIO = 1.5;
-// A block is worth one helper from this many distinct steps on, of which this many say what the block does: a call,
-// a `new` or an API key that is not common vocabulary (GENERIC_STEPS). Two functions that share only a try/catch,
-// a log line, array helpers and a return share no block.
-const MIN_BLOCK_STEPS = 9;
-const MIN_BLOCK_OWN_STEPS = 5;
-// Every member makes the block's calls and branches (its steps without object keys: the order of an object's keys
-// changes nothing) in this share in the block's order: the same calls in another order are other code.
-const MIN_BLOCK_ORDER = 0.8;
-// A function more than this many times the size of the other does more than the same block; it is not compared.
-const MAX_SIZE_RATIO = 2.5;
 const WILDCARD = "*";
 const STEP_NODES = new Set(["TryStatement", "CatchClause", "IfStatement", "ReturnStatement", "ThrowStatement",
   "ForStatement", "ForOfStatement", "ForInStatement", "WhileStatement", "DoWhileStatement", "ConditionalExpression"]);
@@ -410,38 +400,4 @@ function bestExportFor(facts, patterns) {
     if (coverage >= MIN_EXPORT_COVERAGE && (!best || coverage > best.coverage)) best = { ex, coverage };
   }
   return best;
-}
-
-const inside = (inner, outer) => inner.start >= outer.start && inner.end <= outer.end;
-
-// Groups of two or more functions of one module that each hold the same block. A group is built around its smallest
-// function, the block: every other member holds every distinct step of it (at least MIN_BLOCK_STEPS, MIN_BLOCK_OWN_STEPS
-// of them its own) and its steps in their order at MIN_BLOCK_ORDER (a filter built before or after the model is
-// created is still one block), so all members share that one block, never only a chain of pairs. A function that
-// repeats two blocks is a member of both groups. A function nested in another, or one that calls the other, is not a
-// repeat of it. Each group is its members `{ fnName, line }` in line order; the groups in the order of their first
-// member.
-export function repeatedBlocks(functions) {
-  const ownSteps = (set) => [...set].filter((t) => !GENERIC_STEPS.has(t)).length;
-  const items = functions.map((f) => ({ f, ...stepFacts(f.fn) }))
-    .filter((x) => x.set.size >= MIN_BLOCK_STEPS && ownSteps(x.set) >= MIN_BLOCK_OWN_STEPS)
-    .sort((a, b) => a.set.size - b.set.size || a.f.line - b.f.line);
-  const groups = [];
-  for (const item of items) {
-    const joined = groups.filter((g) => sameBlock(g[0], item));
-    for (const g of joined) g.push(item);
-    if (!joined.length) groups.push([item]);
-  }
-  return groups.filter((g) => g.length > 1)
-    .map((g) => g.map((x) => ({ fnName: x.f.name, line: x.f.line })).sort((a, b) => a.line - b.line))
-    .sort((a, b) => a[0].line - b[0].line);
-}
-
-function sameBlock(a, b) {
-  const [small, large] = a.set.size <= b.set.size ? [a, b] : [b, a];
-  if (large.set.size > MAX_SIZE_RATIO * small.set.size) return false;
-  if (![...small.set].every((t) => large.set.has(t))) return false;
-  if (stepsInOrder(small.plain, large.plain) < MIN_BLOCK_ORDER * small.plain.length) return false;
-  if (inside(small.f.fn, large.f.fn) || inside(large.f.fn, small.f.fn)) return false;
-  return !large.set.has("call " + small.f.name) && !small.set.has("call " + large.f.name);
 }

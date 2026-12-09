@@ -17,7 +17,7 @@
 // enters the Markdown — this alone kills all line-based injection (headings/quotes/fences/new table rows),
 // since an injected char cannot start a new line. Safe for engine-authored text too (single-line).
 import { RECONCILE_MODE_CLASSIC } from "./reconcile-modes.mjs";
-import { analyzePageCode, findingCount, findingPhrases, pageSentRequests } from "./codemap.mjs"; // the `Page code` row measures what the writer's code map shows
+import { analyzePageCode, findingCount, findingPhrases, pageSentRequests, pageCodeFindings, pageCodeGapOf, moduleGapText as moduleGapTextOf } from "./codemap.mjs"; // the `Page code` row measures what the writer's code map shows
 import { resourceKey, HEADER_TOP_REGION } from "./engine.mjs"; // canonical resource-key normalization + the shared "Header / top" region sentinel
 import { featureVerifyType, featureVerifyExtraTypes, analogsOf, knownCardActions, cardActionSignals,
   // the guidance item that OWNS the canonical settings for Feed / Attachments, the companion artifact an
@@ -27,8 +27,9 @@ import { featureVerifyType, featureVerifyExtraTypes, analogsOf, knownCardActions
 import { LIST_GRID, LIST_FILTER_TYPE, SECRET_TYPE_LABELS, FEATURE_UNAVAILABLE, withheldFeatureId, withheldIds, ENTITY_RULES_DELIVERABLE,
   LIST_DECISION_KIND, inheritedActionItem } from "./mapper.mjs"; // the grid + filter control the ChangeSet targets — the gate must require the same
 import { conventionsPlanLines, isObj, bundleCustomNames, foreignNames, prefixesOf, NAME_KINDS, moduleAliases, handlerEntriesByRequest, moduleShape, MODULE_SCHEMA_NAME, normalizePrefix } from "./conventions.mjs";
-import { QUALITY_ROW_RULES, QUALITY_RULES, DEFAULT_QUALITY_THRESHOLDS, MODULE_BODY_RULES, runQualityOf, qualityRunKey, runModuleLint } from "./quality.mjs";
-import { CSHARP_ROW_RULES, CSHARP_RULES, lintServerSchemas } from "./csharp.mjs";
+import { QUALITY_ROW_RULES, QUALITY_RULES, MODULE_BODY_RULES, CLIO_ROW_RULES, runQualityOf, qualityRunKey, runModuleLint } from "./quality.mjs";
+import { clioGapOf, skippedReason } from "./clio-lint.mjs";
+import { CSHARP_ROW_RULES, CSHARP_RULES, isClioSchemaRule, lintServerSchemas } from "./csharp.mjs";
 import { render as renderDiagnosticsBlock, normalize as normalizeDiagnostics } from "./diagnostics.mjs"; // the `### Run diagnostics` block, one format for chat, worklog and plan
 import { PLAN_QUESTION_KINDS, CARD_DASHBOARDS_PREFIX, DASHBOARD_RIGHTS_PREFIX, audienceOf, sectionRecordOwner, dataOnOpenQuestion, DATA_ON_OPEN_CHOICES, choiceLabel } from "./plan-questions.mjs";
 import { DIRECTIVE_REQUIRES, DIRECTIVE_FILED, DIRECTIVE_JUDGED, directiveRowId, directiveCovers, RUN_SCOPE, userDecision, premiseId } from "./directives.mjs";
@@ -71,7 +72,7 @@ export const countFormFields = (diff) =>
   (diff || []).filter((o) => o?.values && (o.values.control != null || o.values.type === "crt.ImageInput")).length;
 const DASH = "—";
 
-// Climb the emitted insert tree from a container to the region that holds it: crt.Tab → that tab,
+// Climb the emitted insert tree from a container to the region that holds it: a tab → that tab,
 // SideAreaProfileContainer → the side profile (with the island container appended, #9b), Header → header,
 // else the raw container name (a base-template container not re-emitted here).
 // The nearest CAPTIONED group label for a container, or null — resolved real text OR a human-readable key, but
@@ -997,9 +998,11 @@ export function childTemplateChoice(n, hasTabs, nDetails) {
 export const CHILD_TEMPLATE_SCHEMA = { mini: "BaseMiniPageTemplate", grid: "PageWithAreaFreedomTemplate" };
 // The `values.type` spellings that denote ONE TAB. Exported so every tab predicate reads the SAME list — the
 // child-template banner here, `expTabs`, the BUILT_TYPES gate below, and migrate.mjs's fold-time `hasTabs` — and a
-// platform rename stays a one-line change. `crt.TabContainer` is what the mapper emits and what a real stand
-// builds; `crt.Tab` is kept only as a legacy spelling (see the BUILT_TYPES note).
-export const TAB_TYPES = ["crt.TabContainer", "crt.Tab"];
+// platform rename stays a one-line change. `crt.TabContainer` is the one tab type the component registry carries
+// (inside a `crt.TabPanel`); every type here must be one the registry has. The set is written out because
+// `component-index.json` has no category for it (`taxonomy.category` names only communication, data-collection,
+// media and chart); a golden fails once the index gives these types a category of their own, to read it from there.
+export const TAB_TYPES = ["crt.TabContainer"];
 export const isTabOp = (o) => TAB_TYPES.includes(o?.values?.type);
 // Child-page template recommendation banner. Applies to related-list child pages only.
 function childFormRecommendation(cs, fields, opts) {
@@ -1901,7 +1904,8 @@ function renderFidelityWarnings(result) {
   return P;
 }
 
-function renderPlanBanners(result, opts) {
+// The three hard-stop banners: the gate, a structure with inputs missing, a schema member nothing accounts for.
+function hardStopBanners(result) {
   const P = [];
   const gate = result.gate || { blocked: false, reasons: [] };
   if (gate.blocked) {
@@ -1923,6 +1927,11 @@ function renderPlanBanners(result, opts) {
     for (const it of coverage.issues) P.push(`> - ${esc(it)}`);
     P.push("");
   }
+  return P;
+}
+
+function renderPlanBanners(result, opts) {
+  const P = hardStopBanners(result);
   P.push(...renderBehaviourIndexBanners(result));
   if ((result.statusIssues || []).length) P.push(`> ⛔ **PLAN INCOMPLETE — ${result.statusIssues.length} \`manifest.deliverableStatus\` entr(y/ies) cannot be applied:**`,
     ...result.statusIssues.map((x) => `> - ${esc(statusIssueText(x))}`), "");
@@ -1935,6 +1944,8 @@ function renderPlanBanners(result, opts) {
   // The keys come from the engine's gate (requiredPlacementKeys in migrate.mjs), never a second list kept here.
   const placementKeys = opts.placementKeys || [];
   if (placementBlockers.length) P.push(`> ⛔ **PLAN INCOMPLETE — placement not settled:** the target app cannot be shown to host this section yet. ${placementBlockers.map((b) => "\n> - " + b).join("")}\n>\n> Record the answers in \`manifest.placement\` (${placementKeys.map((k) => "`" + k + "`").join(" · ")}), then re-run \`migrate.mjs --plan\`. Collect them read-only: package editability from \`list-packages\` + \`SysPackage.InstallType\` + per-layer \`isClientEditable\`; the app from \`get-app-info\` / \`find-app\`; the primary package from \`get-app-info\` (an app that errors with *"Primary package not found in response."* HAS none — that is a resolved \`null\`, not a failed check); composition from \`odata-read SysPackageInInstalledApp\` filtered by \`SysPackage/Id\`. **\`create-app-section\` takes no package parameter** — it writes to the app's primary package, so \`existing-app\` is legal only when that primary IS the target package and is editable. \`existing-section\` registers nothing: it needs the existing section's \`listPage\` / \`formPage\` names on \`sectionHost\` and \`planMeta.freedomExists: true\`.`, "");
+  const ignoredThresholds = opts.ignoredQualityThresholds || [];
+  if (ignoredThresholds.length) P.push(`> ℹ **\`manifest.qualityThresholds\` is ignored** (${ignoredThresholds.map((k) => "`" + esc(k) + "`").join(", ")}): clio's page lint sets the limits a page's code is held to. Remove the block from the manifest.`, "");
   P.push(...conventionsBanner(opts.conventionsBlockers || []), ...processStepsBanner(result.processPageBlockers || []),
     ...processListsBanner(result.processListBlockers || []),
     ...launchedProcessesBanner(result.launchedProcessesBlockers || []));
@@ -3531,20 +3542,19 @@ function qualityGateRows(pageKey) {
 // (codemap.mjs) before it writes; this row is where the build is held to it. It closes on the built page's handler
 // source, so it needs no stand call beyond the read-back, and a deliberate exception is a `D<N>` decision like any
 // other row (`--decide D<N> --wont-do`).
-// The label names the threshold KEY, never its value, so a decision recorded on the row survives a changed limit.
+// The label names no limit, so a decision recorded on the row survives a changed limit.
 function pageCodeRows(opts) {
-  return [{ deliverableId: "page-code", label: "Page code — no function longer than `maxFunctionLines`, no helper declared twice on the page, no request declared but never sent",
+  return [{ deliverableId: "page-code", label: "Page code — no function longer than clio's page lint allows, no helper declared twice on the page, no request declared but never sent",
     vk: { type: "pagecode", ...qualityRunOf(opts) } }];
 }
 // What the Page code and Code quality rows measure the run against, and the one cache key of that measurement, so
 // both kinds of row read the same lint of the run.
 function qualityRunOf(opts) {
-  const thresholds = opts.qualityThresholds || DEFAULT_QUALITY_THRESHOLDS;
   const constantsGuids = opts.constantsGuids || [];
   const externalModules = externalModulesOf(opts);
   const createdModules = [...new Set(opts.createdModules || [])];
-  return { thresholds, constantsGuids, externalModules, createdModules,
-    runKey: qualityRunKey(thresholds, constantsGuids, externalModules, createdModules) };
+  return { constantsGuids, externalModules, createdModules,
+    runKey: qualityRunKey(constantsGuids, externalModules, createdModules) };
 }
 // The modules the code rows do not follow into: the project's declared helper and constants modules, existing code
 // the run did not write. Every other module a built page imports is read back and held to the same rules.
@@ -3557,15 +3567,12 @@ const MODULE_READ_HINT = "`get-page` each one and copy its `.clio-pages/<Module>
   + " — a module that is existing project code, not written by this run, goes in `projectConventions.helperModules` instead";
 const codeList = (names) => names.map((n) => "`" + esc(String(n)) + "`").join(", ");
 // What a page's imported modules leave unmeasured: one not filed, or one filed that does not parse. Null when neither.
-function moduleGapText(run) {
-  const parts = [];
-  if (run?.unreadModules?.length) parts.push(`imports ${codeList(run.unreadModules)}, whose source the read-back did not file — ${MODULE_READ_HINT}`);
-  if (run?.unparsedModules?.length) {
-    parts.push(`${run.unparsedModules.map((n) => "`reads/modules/" + esc(n) + ".js`").join(", ")} does not parse, so that module and the`
-      + " modules it imports were not measured — re-copy the module's `.clio-pages/<Module>/body.js` whole, then re-run");
-  }
-  return parts.length ? parts.join("; ") : null;
-}
+const READ_BACK_MODULES = {
+  missing: `the read-back did not file — ${MODULE_READ_HINT}`,
+  fileOf: (n) => "`reads/modules/" + esc(n) + ".js`",
+  reparse: "re-copy the module's `.clio-pages/<Module>/body.js` whole, then re-run",
+};
+const moduleGapText = (run) => moduleGapTextOf(run, READ_BACK_MODULES, esc);
 // PACKAGE PLACEMENT (D5). Emitted ONLY when the expected package is known: with no `targetPackage` there is nothing
 // to compare against, and a row that can never resolve would turn every `renderVerify(res, {}, …)` call into a
 // permanently-unverified run. Own fn so `buildPageRows` gains no branch of its own (Sonar CC 15).
@@ -4600,14 +4607,8 @@ function resolveImageVk(vk, ctx) {
 // The component types a built page may legitimately use for a checked deliverable, in ONE place so a platform
 // rename is a one-line change here rather than a hunt through the resolvers.
 //
-// TABS: measured on a live stand (2026-08-08) — `crt.Tab` does NOT exist. `get-component-info` for the target
-// environment lists `crt.TabContainer` ("Single tab within a TabPanel") and `crt.TabPanel`, and NO `crt.Tab`;
-// eight real Freedom pages across two stands carry 0 `crt.Tab` nodes and 2-7 `crt.TabContainer` each. The gate
-// counted `crt.Tab`, so the "Tabs — N expected" row could never read ✅ on a correctly built page. Both spellings
-// are accepted rather than swapped: if any older platform version does emit `crt.Tab`, accepting it costs
-// nothing, while rejecting `crt.TabContainer` mis-reports every current page.
-// NOTE: the mapper now emits `crt.TabContainer` (the type the platform actually builds); `crt.Tab` stays
-// accepted here only as a legacy spelling, for a page built before that fix.
+// TABS: a tab is a `crt.TabContainer` ("Single tab within a TabPanel") inside a `crt.TabPanel`, the only tab
+// type the platform builds.
 const BUILT_TYPES = {
   tabs: TAB_TYPES,
   details: ["crt.DataGrid"],
@@ -4937,8 +4938,9 @@ function builtElementNamesAction(texts, name, siblings = []) {
 }
 // Only an element that can trigger an action is evidence for one: a crt.Button, a crt.MenuItem, or any element with a
 // `clicked` request. A field, tab or label named or captioned after the action (`PostDate` for `post`) is not. An op
-// that carries no type at all (a raw `merge` of an inherited element) is kept, since nothing says what it is.
-const ACTION_CARRIER_TYPES = new Set(["crt.Button", "crt.MenuItem"]);
+// that carries no type at all (a raw `merge` of an inherited element) is kept, since nothing says what it is. Written
+// out for the reason `TAB_TYPES` gives: the component index has no category for an action carrier.
+export const ACTION_CARRIER_TYPES = new Set(["crt.Button", "crt.MenuItem"]);
 function canCarryAction(o) {
   const type = o.type || o.values?.type;
   return !type || ACTION_CARRIER_TYPES.has(type) || opRequest(o) != null;
@@ -6149,6 +6151,12 @@ function widgetPortVerdict(sym, ctx, vk = {}) {
   return widgetSourceVerdict(read, new Set(vk.queries || []), `the page shows ${what} ${where}`);
 }
 
+// An unparsable file by name: a module, the page's saved body (clio could not parse it), or a section of the bundle.
+function unreadableName(s) {
+  if (s.startsWith("module ")) return s;
+  return s === "body" ? "the page's `body.js`" : "the bundle's `" + s + "`";
+}
+
 // One `Ported as (row N): <symbol>` claim against the built page: `{ ok, text }`, with `missing: true` when the
 // symbol is a port of a known kind that is short on the page. A symbol counts only when it is on the page AND
 // something reaches it — a request some handler or element sends, a page function a handler calls, a module
@@ -6251,35 +6259,33 @@ export function requestsSentElsewhere(root, pageKey) {
   return out;
 }
 // The `Page code` row. Not provided ⇒ not checkable, the same non-gating answer a handler row gives; findings ⇒
-// ⚠ verify, which gates the run until the code is fixed or a decision records why it stays.
+// ⚠ verify, which gates the run until the code is fixed or a decision records why it stays. The findings are clio's
+// page lint's, on the page's body and the modules it imports; without them (no body filed, no clio with `lint-page`,
+// a body clio cannot parse) the row says so and never passes.
 export function resolvePageCodeVk(vk, ctx) {
   if (ctx.entryAbsent) return absentEntry(ctx, "the page's handler code");
   if (ctx.page === false) return ["☐ confirm on-stand", "the page is reported as NOT BUILT, so it has no code to check", "skip"];
   const entry = entryObject(ctx.page);
-  const sections = { validators: entry?.validators, converters: entry?.converters };
-  if (ctx.handlersSrc == null && typeof sections.validators !== "string" && typeof sections.converters !== "string") {
-    return ["☐ confirm on-stand", "handlers not provided — pass the page's get-page `bundle` (handlers and viewConfig) to auto-check this", "skip"];
+  const hasCode = ctx.handlersSrc != null || typeof entry?.validators === "string" || typeof entry?.converters === "string";
+  if (!hasCode && typeof entry?.body !== "string") {
+    return ["☐ confirm on-stand", "handlers not provided — pass the page's get-page `bundle` (handlers and viewConfig) and its `body.js` to auto-check this", "skip"];
   }
   // One row per page, so one analysis per page; the cell is escaped where the table is rendered.
-  const thresholds = vk.thresholds || DEFAULT_QUALITY_THRESHOLDS;
-  const a = analyzePageCode(ctx.handlersSrc, entry?.viewConfig, requestsSentElsewhere(ctx.root, ctx.pageKey), thresholds, sections);
+  const a = analyzePageCode(ctx.handlersSrc);
   if (a.error) return ["⚠ verify", `${a.error} — re-read the page with get-page and check the saved body`, "unverified"];
-  // The functions of the modules the page imports are the page's code too, held to the same length limit.
-  const run = runQualityOf(ctx.root, thresholds, vk.constantsGuids, vk.externalModules, vk.runKey, vk.createdModules).get(ctx.pageKey);
-  a.findings.push(...moduleLengthFindings(run));
-  // A module not measured holds the row; the page's own findings are still listed beside it.
-  const gap = moduleGapText(run);
-  if (gap) return ["⚠ verify", [gap, ...findingPhrases(a)].join("; "), "unverified"];
+  const run = runQualityOf(ctx.root, vk.constantsGuids, vk.externalModules, vk.runKey, vk.createdModules);
+  const page = run.get(ctx.pageKey);
+  a.findings = pageCodeFindings(page, requestsSentElsewhere(ctx.root, ctx.pageKey));
+  const clioGap = pageCodeGapOf(page, run.clio?.get(ctx.pageKey));
+  // A module not measured, or a page clio did not lint or could not parse, holds the row; the findings so far are listed beside it.
+  const moduleGap = moduleGapText(page);
+  if (clioGap?.kind === "unread" && !moduleGap && !findingCount(a)) return ["☐ confirm on-stand", clioGap.text, "skip"];
+  const gap = [clioGap?.text, moduleGap].filter(Boolean).join("; ");
+  if (gap) return ["⚠ verify", [gap, ...findingPhrases(a, esc)].join("; "), "unverified"];
   if (!findingCount(a)) {
-    const sends = a.sendsChecked ? "every declared request is sent" : "requests sent from the view not checked (no viewConfig in the payload)";
-    return ["✅ Done", `${a.handlers.length} handler(s): none over ${a.maxFunctionLines} lines, no helper declared twice, ${sends}`, "ok"];
+    return ["✅ Done", `${a.handlers.length} handler(s): clio's page lint finds no function too long, no helper declared twice and no request nobody sends`, "ok"];
   }
-  return ["⚠ verify", `${findingPhrases(a).join("; ")} — fix the code (run \`engine/codemap.mjs\` on the saved get-page response to see the map), or record a \`D<N>\` decision for a deliberate exception (a request sent only from a module outside the built pages is one)`, "unverified"];
-}
-// The over-limit functions of a page's imported modules, as `Page code` findings named `Module › function`.
-function moduleLengthFindings(run) {
-  return (run?.findings || []).filter((f) => f.rule === QUALITY_RULES.functionTooLong && f.module)
-    .map((f) => ({ rule: f.rule, where: `${f.module} › ${f.name || "line " + f.line}`, lines: f.value, limit: f.limit }));
+  return ["⚠ verify", `${findingPhrases(a, esc).join("; ")} — fix the code (run \`engine/codemap.mjs\` on the saved get-page response to see the map), or record a \`D<N>\` decision for a deliberate exception (a request sent only from a module outside the built pages is one)`, "unverified"];
 }
 export function resolveVmAttrVk(vk, ctx) {
   if (ctx.entryAbsent) return absentEntry(ctx, `the view-model attribute \`${esc(vk.name)}\``);
@@ -6470,7 +6476,7 @@ function serverCodeRows(opts, schemas) {
     vk: { type: "servercode", rule, schemas, prefix, constantsGuids, ...(rule === CSHARP_RULES.schemaPrefix && !prefix ? { manualCheck: byHand } : {}) } }));
 }
 const schemaList = (names) => names.map((n) => "`" + esc(n) + "`").join(", ");
-// One lint of a page's schemas per payload, shared by its four rows (the rows of a page carry the same inputs).
+// One lint of a page's schemas per payload, shared by its five rows (the rows of a page carry the same inputs).
 const SERVER_LINT = new WeakMap();
 function serverLintOf(root, vk) {
   const owner = root && typeof root === "object" ? root : SERVER_LINT;
@@ -6488,6 +6494,7 @@ export function resolveServerCodeVk(vk, ctx) {
   if (run.unread.length) {
     return ["⚠ verify", `${schemaList(run.unread)} not read back — read each source off the stand and copy it whole to \`reads/schemas/<Schema>.cs\`, then re-run`, "unverified"];
   }
+  if (isClioSchemaRule(vk.rule) && run.clioGap) return ["⚠ verify", run.clioGap.text, "unverified"];
   const found = vk.schemas.flatMap((n) => run.byName.get(n) || []).filter((f) => f.rule === vk.rule);
   const blocking = found.filter((f) => !f.advisory);
   const noted = found.filter((f) => f.advisory);
@@ -6495,8 +6502,8 @@ export function resolveServerCodeVk(vk, ctx) {
   if (noted.length) return ["ℹ noted", `${noted.length} noted, not blocking: ${listQualityFindings(noted)}`, "skip"];
   return ["✅ Done", `${vk.schemas.length} schema(s) the tasks recorded as \`Schema created:\` checked: ${schemaList(vk.schemas)}`, "ok"];
 }
-// The code-quality rows of one page, one per rule. The thresholds and the constants modules' record ids travel in
-// the row itself, so the resolver needs nothing but the built root.
+// The code-quality rows of one page, one per rule. The constants modules' record ids travel in the row itself, so the
+// resolver needs nothing but the built root.
 function codeQualityRows(opts, pageKey, root) {
   const run = qualityRunOf(opts);
   // A rule whose check needs something the run did not record says so on its own row.
@@ -6518,7 +6525,7 @@ function codeQualityRows(opts, pageKey, root) {
 // request.
 function chainEndingRequests(root, pageKey, run) {
   if (!root || !pageKey) return [];
-  const page = runQualityOf(root, run.thresholds, run.constantsGuids, run.externalModules, run.runKey, run.createdModules).get(pageKey);
+  const page = runQualityOf(root, run.constantsGuids, run.externalModules, run.runKey, run.createdModules).get(pageKey);
   const requests = (page?.findings || []).filter((f) => f.rule === QUALITY_RULES.handlerWithoutNext && f.request).map((f) => f.request);
   return [...new Set(requests)].sort((a, b) => a.localeCompare(b));
 }
@@ -6529,9 +6536,9 @@ const MODULE_QUALITY_RULES = new Set([QUALITY_RULES.catchLogOnly, QUALITY_RULES.
   QUALITY_RULES.sequentialAwaits, QUALITY_RULES.guidLiteral, QUALITY_RULES.planCodeInComment,
   QUALITY_RULES.uncheckedWriteResult, QUALITY_RULES.pagedReadLoop, QUALITY_RULES.catchDiscardsError,
   QUALITY_RULES.rightsReadNotBatched, QUALITY_RULES.classicApiInFreedomCode, QUALITY_RULES.fixedWaitBeforeRead,
-  QUALITY_RULES.fieldChangeSavesRecord, QUALITY_RULES.undocumentedPlatformApi]);
-// A blocking finding is the BUILDER's to fix — or the user's to accept, by a decision or a raised threshold in
-// `manifest.qualityThresholds` — never a pass. An advisory one is noted. A page that was not read, or is reported
+  QUALITY_RULES.fieldChangeSavesRecord, QUALITY_RULES.undocumentedPlatformApi, QUALITY_RULES.undocumentedSdkMember,
+  QUALITY_RULES.repeatedBlockInModule, QUALITY_RULES.unknownClioRule]);
+// A blocking finding is the BUILDER's to fix — or the user's to accept, by a decision — never a pass. An advisory one is noted. A page that was not read, or is reported
 // not built, has no code to measure: the page's own rows already block on that, so these rows only say so.
 // What one Code quality row reads. A page-side rule reads the page's own lint only (null when the bundle has no code).
 // A module rule also reads the run's module record for the page — kept apart, so a module finding or an unreadable
@@ -6554,17 +6561,27 @@ function moduleGapCell(gap, note, blocking, noted) {
     noted.length ? `${noted.length} noted, not blocking: ${listQualityFindings(noted)}` : ""];
   return ["⚠ verify", parts.filter(Boolean).join("; "), "unverified"];
 }
-export function resolveQualityVk(vk, ctx) {
+// The cell of a page with no code to check: not in `--built`, or reported as not built. Null when it has code.
+function noPageCodeCell(ctx) {
   if (ctx.entryAbsent) return ["☐ confirm on-stand", `no \`--built.pages["${esc(ctx.pageKey)}"]\` entry — the page's code is checked once the page is read`, "skip"];
   if (ctx.page === false) return ["☐ confirm on-stand", "the page is reported as NOT BUILT, so there is no code to check", "skip"];
-  const run = runQualityOf(ctx.root, vk.thresholds, vk.constantsGuids, vk.externalModules, vk.runKey, vk.createdModules);
+  return null;
+}
+export function resolveQualityVk(vk, ctx) {
+  const absent = noPageCodeCell(ctx);
+  if (absent) return absent;
+  const run = runQualityOf(ctx.root, vk.constantsGuids, vk.externalModules, vk.runKey, vk.createdModules);
   const page = run.get(ctx.pageKey);
+  if (CLIO_ROW_RULES.has(vk.rule)) {
+    const held = clioRowGap(vk.rule, run.clio?.get(ctx.pageKey));
+    if (held) return held;
+  }
   const rec = qualityRecord(run, ctx.pageKey, vk.rule);
   if (!rec) return ["☐ confirm on-stand", "the bundle carries no `handlers` / `validators` / `converters` — pass get-page's `bundle.json` whole to auto-check the page's code", "skip"];
   if (rec.notChecked.includes(vk.rule)) {
     return ["☐ confirm on-stand", "the page has handlers but its bundle carries no `deps` or no schema name, so its own module could not be checked — pass get-page's `bundle.json` and `meta.json` whole", "skip"];
   }
-  if (rec.unreadable.length) return ["⚠ verify", `${rec.unreadable.map((s) => (s.startsWith("module ") ? s : "the bundle's `" + s + "`")).join(", ")} could not be parsed, so the code was not checked`, "unverified"];
+  if (rec.unreadable.length) return ["⚠ verify", `${rec.unreadable.map(unreadableName).join(", ")} could not be parsed, so the code was not checked`, "unverified"];
   const found = rec.findings.filter((f) => f.rule === vk.rule
     && (vk.rule !== QUALITY_RULES.handlerWithoutNext || (f.request || null) === (vk.request || null)));
   const blocking = found.filter((f) => !f.advisory);
@@ -6574,12 +6591,21 @@ export function resolveQualityVk(vk, ctx) {
   if (gap) return moduleGapCell(gap, vk.note, blocking, noted);
   const listed = listQualityFindings;
   if (blocking.length) {
-    return ["⚠ verify", `${blocking.length} finding(s): ${listed(blocking)} — fix the code, or record a decision (\`--decide D<N>\`) that accepts it${blocking.some((f) => f.limit != null) ? ", or raise the limit in `manifest.qualityThresholds`" : ""}`, "unverified"];
+    return ["⚠ verify", `${blocking.length} finding(s): ${listed(blocking)} — fix the code, or record a decision (\`--decide D<N>\`) that accepts it`, "unverified"];
   }
   if (vk.manualCheck && noted.length) return manualCheckCell(vk.manualCheck, noted);
   if (noted.length) return ["ℹ noted", `${note}${noted.length} noted, not blocking: ${listed(noted)}`, "skip"];
   if (note) return ["ℹ noted", note.trim(), "skip"];
   return ["✅ Done", "none on the built page", "ok"];
+}
+// What a clio row says when clio's findings for the page are not there to read: the body was not filed (a hand
+// check, never a pass), clio has no `lint-page` (blocking, with the command that updates it), or clio failed
+// (blocking). A rule clio did not run on the page says why. Null when the row reads clio's findings.
+function clioRowGap(rule, result) {
+  const gap = clioGapOf(result);
+  if (gap) return gap.kind === "unread" ? ["☐ confirm on-stand", gap.text, "skip"] : ["⚠ verify", gap.text, "unverified"];
+  const reason = skippedReason(result, rule);
+  return reason ? ["☐ confirm on-stand", `clio's page lint did not run this rule: ${esc(reason)}`, "skip"] : null;
 }
 // A rule whose findings are right as built but need a look by hand at some later point (`manualCheck` on its row rule):
 // the row lists them and joins the manual checks, never blocking.
@@ -6812,7 +6838,9 @@ const VERIFY_FIELD_RE = /^crt\.(Input|ComboBox|DateTimePicker|Checkbox|NumberInp
 // what the `layout` vk measures a region against. `caption` is the raw binding (`#ResourceString(…TabCaption)#`),
 // matched loosely by the caption words the plan published.
 const LAYOUT_FIELD_RE = /^crt\.(Input|ComboBox|DateTimePicker|Checkbox|NumberInput|MoneyInput|ColorEdit|TextArea|MultilineInput|RichTextEdit|ImageInput|PhoneInput|EmailInput|RadioGroup|IconRadioButton)$/;
-const LAYOUT_WIDGETS = new Set(["crt.Feed", "crt.EntityStageProgressBar", "crt.NextSteps", "crt.FileList", "crt.CommunicationOptions", "crt.ApprovalList", "crt.Approval"]);
+// The widgets a region can hold besides fields and related lists. Written out for the reason `TAB_TYPES` gives: the
+// component index has no category for them (two carry one, `media` and `communication`, which other types share).
+export const LAYOUT_WIDGETS = new Set(["crt.Feed", "crt.EntityStageProgressBar", "crt.NextSteps", "crt.FileList", "crt.CommunicationOptions", "crt.ApprovalList", "crt.Approval"]);
 function collectLayout(node, acc) {
   if (Array.isArray(node)) { for (const n of node) { collectLayout(n, acc); } return acc; }
   if (!node || typeof node !== "object") return acc;

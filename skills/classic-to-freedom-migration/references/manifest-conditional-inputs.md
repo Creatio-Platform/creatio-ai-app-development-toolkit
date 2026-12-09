@@ -61,9 +61,8 @@ is unrelated to where its section's schema lives, so that shortcut returns a *wr
 than an empty one — a packaged dashboard reads as stand-only. Worked example:
 `./references/classic-to-freedom-mapping.md` → *Section dashboards*.
 
-**Who sees each dashboard (its access rights).** `SysDashboard` is administered by records, so each
-dashboard carries its own read rights. Read them from the object that holds `SysDashboard`'s record
-rights (find it with `find-entity-schema`), as a user who sees all, and record who may read the
+**Who sees each dashboard (its access rights).** Read each dashboard's read rights as `dashboard-rights`
+says, as a user who sees all, and record who may read the
 dashboard in the item's `rights`, in the user's terms (`"rights": "Finance managers only"`); `true`
 when the rights limit it but you cannot name the audience; `false` when every user who can open the
 section reads the dashboard. Write `rights` on every item, as for the dashboards shown inside a page

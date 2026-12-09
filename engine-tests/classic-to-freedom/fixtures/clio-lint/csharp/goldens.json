@@ -1,0 +1,265 @@
+{
+  "recordings": [
+    {
+      "key": "AbHeld|ab|7368d2c0f398f905",
+      "name": "AbHeld",
+      "prefix": "ab",
+      "source": "namespace Terrasoft.Configuration { public class AbHeld { Guid Id = new Guid(\"1B7E3A3C-0000-4C5D-8E9F-0A1B2C3D4E5F\"); } }",
+      "report": {
+        "findings": [],
+        "skipped": []
+      }
+    },
+    {
+      "key": "AbNumberGenerator|ab|09f1dadafb18d942",
+      "name": "AbNumberGenerator",
+      "prefix": "ab",
+      "source": "namespace Terrasoft.Configuration\n{\n\tpublic class AbNumberGenerator\n\t{\n\t\tpublic string Next(UserConnection uc) => new SequenceMap(uc).GetByNameOrDefault(\"AbNumber\").GetNextValue().ToString();\n\t}\n}",
+      "report": {
+        "findings": [],
+        "skipped": []
+      }
+    },
+    {
+      "key": "AbNumberGenerator|ab|0b7e64e086e56d0a",
+      "name": "AbNumberGenerator",
+      "prefix": "ab",
+      "source": "public class AbCounter { private static int _next; public int Take() { return ++_next; } }",
+      "report": {
+        "findings": [
+          {
+            "file": "AbNumberGenerator.cs",
+            "rule": "csharp-in-process-counter",
+            "severity": "warning",
+            "section": "schema",
+            "line": 1,
+            "column": 34,
+            "message": "keeps the static field `_next` as a counter inside one process — on a web farm each server has its own, so two nodes can hand out the same number; use a database sequence (`SequenceMap`) or an atomic database update, or record a decision",
+            "data": {
+              "advisory": false,
+              "guard": "static field",
+              "field": "_next"
+            }
+          }
+        ],
+        "skipped": []
+      }
+    },
+    {
+      "key": "AbNumberGenerator|ab|66958ceabc7f945a",
+      "name": "AbNumberGenerator",
+      "prefix": "ab",
+      "source": "public class AbTips {\n\tprivate static readonly object G = new object();\n\tpublic void Show(UserConnection uc, bool value) {\n\t\tlock (G) {\n\t\t\tfor (int i = 0; i < 3; i++) { Log(i); }\n\t\t\tSysSettings.SetValue(uc, \"UsrShowTips\", value);\n\t\t}\n\t}\n}",
+      "report": {
+        "findings": [
+          {
+            "file": "AbNumberGenerator.cs",
+            "rule": "csharp-in-process-counter",
+            "severity": "warning",
+            "section": "schema",
+            "line": 4,
+            "column": 3,
+            "message": "`lock` guards a system-setting write, but no number is stepped there — check the setting is not a counter kept unique by it",
+            "data": {
+              "advisory": true,
+              "guard": "lock"
+            }
+          }
+        ],
+        "skipped": []
+      }
+    },
+    {
+      "key": "AbNumberGenerator|ab|97f5eec25cd6de61",
+      "name": "AbNumberGenerator",
+      "prefix": "ab",
+      "source": "namespace Terrasoft.Configuration\n{\n\tpublic class AbNumberGenerator\n\t{\n\t\tprivate static readonly object SyncRoot = new object();\n\t\tpublic string Next(UserConnection uc) {\n\t\t\tlock (SyncRoot) {\n\t\t\t\tint next = Convert.ToInt32(CoreSysSettings.GetValue(uc, \"AbLastNumber\")) + 1;\n\t\t\t\tCoreSysSettings.SetDefValue(uc, \"AbLastNumber\", next);\n\t\t\t\treturn next.ToString();\n\t\t\t}\n\t\t}\n\t}\n}",
+      "report": {
+        "findings": [
+          {
+            "file": "AbNumberGenerator.cs",
+            "rule": "csharp-in-process-counter",
+            "severity": "warning",
+            "section": "schema",
+            "line": 7,
+            "column": 4,
+            "message": "keeps the counter in a system setting unique with `lock` inside one process — on a web farm each server has its own, so two nodes can hand out the same number; use a database sequence (`SequenceMap`) or an atomic database update, or record a decision",
+            "data": {
+              "advisory": false,
+              "guard": "lock"
+            }
+          }
+        ],
+        "skipped": []
+      }
+    },
+    {
+      "key": "AbNumberGenerator|ab|a26bd7be01c807c2",
+      "name": "AbNumberGenerator",
+      "prefix": "ab",
+      "source": "public class AbCache { private static readonly object Gate = new object(); public void Put(string k) { lock (Gate) { _map[k] = 1; } } }",
+      "report": {
+        "findings": [],
+        "skipped": []
+      }
+    },
+    {
+      "key": "AbNumberGenerator|ab|da4b651a855a0e27",
+      "name": "AbNumberGenerator",
+      "prefix": "ab",
+      "source": "public class AbCache {\n\tprivate static readonly object Gate = new object();\n\tpublic void Put(string k) { lock (Gate) { _map[k] = 1; } }\n\tpublic void Remember(UserConnection uc, string v) { SysSettings.SetValue(uc, \"AbLastUser\", v); }\n}",
+      "report": {
+        "findings": [
+          {
+            "file": "AbNumberGenerator.cs",
+            "rule": "csharp-in-process-counter",
+            "severity": "warning",
+            "section": "schema",
+            "line": 3,
+            "column": 30,
+            "message": "`lock` and a system-setting write are in this schema but the write is outside the guarded code — check the setting is not a counter kept unique by it",
+            "data": {
+              "advisory": true,
+              "guard": "lock"
+            }
+          }
+        ],
+        "skipped": []
+      }
+    },
+    {
+      "key": "AbOrderLineLockListener||b319b19131bc3956",
+      "name": "AbOrderLineLockListener",
+      "prefix": null,
+      "source": "namespace Terrasoft.Configuration\n{\n\tusing Terrasoft.Web.Http.Abstractions;\n\tusing Terrasoft.Core.Entities;\n\tusing Terrasoft.Core.Entities.Events;\n\t// System.Web.HttpContext in a comment is not code.\n\t[EntityEventListener(SchemaName = \"AbOrderLine\")]\n\tpublic class AbOrderLineLockListener : BaseEntityEventListener\n\t{\n\t\tprivate static readonly Guid Approved = new Guid(\"6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b\");\n\t\tpublic override void OnSaving(object sender, EntityBeforeEventArgs e)\n\t\t{\n\t\t\tvar request = HttpContextAccessor.GetInstance()?.Request;\n\t\t\tvar text = \"using System.Web; is only text here\";\n\t\t}\n\t}\n}",
+      "report": {
+        "findings": [],
+        "skipped": [
+          {
+            "rule": "csharp-schema-prefix",
+            "reason": "no --prefix given: pass the environment's SchemaNamePrefix to check the schema and type names"
+          }
+        ]
+      }
+    },
+    {
+      "key": "AbOrderLineLockListener|ab|a93e7b50fa1c07d6",
+      "name": "AbOrderLineLockListener",
+      "prefix": "ab",
+      "source": "namespace Terrasoft.Configuration\n{\n\tusing System.Web;\n\tusing Terrasoft.Core.Entities;\n\tusing Terrasoft.Core.Entities.Events;\n\t// System.Web.HttpContext in a comment is not code.\n\t[EntityEventListener(SchemaName = \"AbOrderLine\")]\n\tpublic class AbOrderLineLockListener : BaseEntityEventListener\n\t{\n\t\tprivate static readonly Guid Approved = new Guid(\"6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b\");\n\t\tpublic override void OnSaving(object sender, EntityBeforeEventArgs e)\n\t\t{\n\t\t\tvar request = HttpContext.Current?.Request;\n\t\t\tvar text = \"using System.Web; is only text here\";\n\t\t}\n\t}\n}",
+      "report": {
+        "findings": [
+          {
+            "file": "AbOrderLineLockListener.cs",
+            "rule": "csharp-netframework-api",
+            "severity": "warning",
+            "section": "schema",
+            "line": 3,
+            "column": 2,
+            "message": "`System.Web` compiles on .NET Framework only, and Creatio also runs on .NET 8 — use `Terrasoft.Web.Http.Abstractions` (`HttpContextAccessor.GetInstance()`) or the `UserConnection`",
+            "data": {
+              "api": "System.Web"
+            }
+          },
+          {
+            "file": "AbOrderLineLockListener.cs",
+            "rule": "csharp-netframework-api",
+            "severity": "warning",
+            "section": "schema",
+            "line": 13,
+            "column": 18,
+            "message": "`HttpContext.Current` compiles on .NET Framework only, and Creatio also runs on .NET 8 — use `Terrasoft.Web.Http.Abstractions` (`HttpContextAccessor.GetInstance()`) or the `UserConnection`",
+            "data": {
+              "api": "HttpContext.Current"
+            }
+          }
+        ],
+        "skipped": []
+      }
+    },
+    {
+      "key": "AbOrderLineLockListener|ab|b319b19131bc3956",
+      "name": "AbOrderLineLockListener",
+      "prefix": "ab",
+      "source": "namespace Terrasoft.Configuration\n{\n\tusing Terrasoft.Web.Http.Abstractions;\n\tusing Terrasoft.Core.Entities;\n\tusing Terrasoft.Core.Entities.Events;\n\t// System.Web.HttpContext in a comment is not code.\n\t[EntityEventListener(SchemaName = \"AbOrderLine\")]\n\tpublic class AbOrderLineLockListener : BaseEntityEventListener\n\t{\n\t\tprivate static readonly Guid Approved = new Guid(\"6f1c2a3b-4d5e-4f60-8a7b-9c0d1e2f3a4b\");\n\t\tpublic override void OnSaving(object sender, EntityBeforeEventArgs e)\n\t\t{\n\t\t\tvar request = HttpContextAccessor.GetInstance()?.Request;\n\t\t\tvar text = \"using System.Web; is only text here\";\n\t\t}\n\t}\n}",
+      "report": {
+        "findings": [],
+        "skipped": []
+      }
+    },
+    {
+      "key": "AbOrderNumberGenerator|ab|7cf7d579b8ce33f8",
+      "name": "AbOrderNumberGenerator",
+      "prefix": "ab",
+      "source": "namespace Terrasoft.Configuration\n{\n\tusing System;\n\tpublic class AbOrderNumberGenerator\n\t{\n\t\tprivate class Counter { }\n\t\tpublic string Next() => \"ORD-\" + DateTime.Now.Ticks;\n\t}\n}",
+      "report": {
+        "findings": [],
+        "skipped": []
+      }
+    },
+    {
+      "key": "AbSpread|ab|4c13bf7362946388",
+      "name": "AbSpread",
+      "prefix": "ab",
+      "source": "[EntityEventListener(\n\tSchemaName = \"AbOrderLine\")]\npublic class AbSpread { }",
+      "report": {
+        "findings": [],
+        "skipped": []
+      }
+    },
+    {
+      "key": "OrderNumberGenerator||7a65c1871d9e1096",
+      "name": "OrderNumberGenerator",
+      "prefix": null,
+      "source": "namespace Terrasoft.Configuration\n{\n\tusing System;\n\tpublic class OrderNumberGenerator\n\t{\n\t\tprivate class Counter { }\n\t\tpublic string Next() => \"ORD-\" + DateTime.Now.Ticks;\n\t}\n}",
+      "report": {
+        "findings": [],
+        "skipped": [
+          {
+            "rule": "csharp-schema-prefix",
+            "reason": "no --prefix given: pass the environment's SchemaNamePrefix to check the schema and type names"
+          }
+        ]
+      }
+    },
+    {
+      "key": "OrderNumberGenerator|ab|7a65c1871d9e1096",
+      "name": "OrderNumberGenerator",
+      "prefix": "ab",
+      "source": "namespace Terrasoft.Configuration\n{\n\tusing System;\n\tpublic class OrderNumberGenerator\n\t{\n\t\tprivate class Counter { }\n\t\tpublic string Next() => \"ORD-\" + DateTime.Now.Ticks;\n\t}\n}",
+      "report": {
+        "findings": [
+          {
+            "file": "OrderNumberGenerator.cs",
+            "rule": "csharp-schema-prefix",
+            "severity": "warning",
+            "section": "schema",
+            "line": 0,
+            "column": 0,
+            "message": "schema `OrderNumberGenerator` has no `ab` prefix — an unprefixed schema collides with a product or customer schema of the same name, and Creatio refuses it on an environment with this prefix",
+            "data": {
+              "kind": "schema",
+              "name": "OrderNumberGenerator",
+              "prefix": "ab"
+            }
+          },
+          {
+            "file": "OrderNumberGenerator.cs",
+            "rule": "csharp-schema-prefix",
+            "severity": "warning",
+            "section": "schema",
+            "line": 4,
+            "column": 9,
+            "message": "class `OrderNumberGenerator` has no `ab` prefix — an unprefixed type in `Terrasoft.Configuration` collides with a product or customer type of the same name and breaks the compilation of the whole configuration",
+            "data": {
+              "kind": "class",
+              "name": "OrderNumberGenerator",
+              "prefix": "ab"
+            }
+          }
+        ],
+        "skipped": []
+      }
+    }
+  ]
+}

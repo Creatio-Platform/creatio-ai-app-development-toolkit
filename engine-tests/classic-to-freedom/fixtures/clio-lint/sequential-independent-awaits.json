@@ -1,0 +1,15 @@
+{
+  "findings": [
+    {
+      "file": "page.js",
+      "rule": "sequential-independent-awaits",
+      "severity": "warning",
+      "section": "handlers",
+      "line": 10,
+      "column": 9,
+      "message": "3 awaited model loads run one after another although none uses another's result (limit 2); start them together with `Promise.all`, or read the data through the page's data sources.",
+      "data": null
+    }
+  ],
+  "skipped": []
+}
