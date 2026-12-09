@@ -3490,7 +3490,7 @@ export function reportRegistryFindings(changeSet, manifest, baseDir, reg = resol
   //
   // A missing component is a needsDecision item, not a gate block, and the reason is that the source can be
   // WEAKER than the run: with no `componentRegistry` and no `platformVersion` the check runs against a UNION of
-  // seven versions, and blocking a plan on a union check would stop a migration whose stand is simply newer than
+  // every indexed version, and blocking a plan on a union check would stop a migration whose stand is simply newer than
   // the vendored index. The item states which source answered, so an operator can tell "your stand does not carry
   // this" from "nobody asked your stand".
   const regRun = validateRun(changeSet, { index: reg.index, version: reg.version });
