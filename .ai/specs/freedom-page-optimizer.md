@@ -35,7 +35,7 @@ and the write protocol; this document summarises them.
 ## What exists to reuse
 
 - **Migration engine lint** (`skills/classic-to-freedom-migration/engine/quality.mjs` on `main`):
-  25 rule ids, detect-only. Imports `engine.mjs` (acorn helpers), `conventions.mjs` (`GUID_RE`, `bundleDeps`,
+  31 rule ids in `QUALITY_RULES` (three of them re-exported from `runtime-rules.mjs`), detect-only. Imports `engine.mjs` (acorn helpers), `conventions.mjs` (`GUID_RE`, `bundleDeps`,
   `memberKey`), `nearcopy.mjs` and `runtime-rules.mjs` — never `designspec.mjs`. `runtime-rules.mjs` imports
   `engine.mjs`, `conventions.mjs` (`memberKey`) and `node:fs` / `node:path` / `node:url` to read
   `registry/platform-surface.json`, so it is shared together with that data file. Verified standalone: run with no manifest on
