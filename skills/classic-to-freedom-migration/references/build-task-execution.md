@@ -57,8 +57,8 @@ its `## Deliverables` table is where you say what happened to each one. Nothing 
    `Module.function` from a module the page lists in its `define()` deps, or from a module one of those modules
    imports (write the module's schema name, even where the code calls it through a factory parameter, as in
    `contractPage.refreshCanEditFields(…)`); several symbols go in as code spans. A port that is page
-   configuration names it the same way: the validator or converter (`usr.NonNegativeValidator`) — the page must
-   declare it in `validators` / `converters` and bind it on the attribute of the Classic field (the column
+   configuration names it the same way: the validator or converter (`usr.NonNegativeValidator`), declared as
+   `page-schema-validators` / `page-schema-converters` say and bound on the attribute of the Classic field (the column
    `addColumnValidator` guarded, the attribute a dependency recomputed) — or, for a dashboard rebuilt as
    widgets, the widget elements or the panel that holds them, each widget reading an entity the Classic method
    queried. `--verify` closes the row only when the built page reaches the symbol: the request is sent by a handler
@@ -73,8 +73,9 @@ its `## Deliverables` table is where you say what happened to each one. Nothing 
    of the run: one recorded not built, or recorded by no task, reads ❌ MISSING. An adjustment you leave to another
    task is recorded by that task, not by yours.
    **A Classic detail you built as a grid under another name gets one line per detail:** `Grid for
-   <ClassicDetail>: <GridName>` (`Grid for AccountOrdersDetailV2: OrdersGrid`). The row-action, row-link and
-   sort checks find the list by that name, else by the Classic detail's name.
+   <ClassicDetail>: <GridName>` (`Grid for AccountOrdersDetailV2: OrdersGrid`). Either name of the detail works:
+   its schema name or its name on the Classic page, whichever your task card shows. The row-action, row-link and
+   sort checks find the list by that name, else by the Classic detail's names.
    **Append it with an in-place edit — never a shell heredoc, never a whole-file write.** A note put through the
    shell breaks on quoting and on command-length limits, and the table above your notes is the engine's: rewriting
    the file drops the `Outcome` cells your status is computed from.
@@ -170,8 +171,6 @@ you.
   (`page:<…>`) includes the page's own logic module, `<PageSchema>Module`
   (`./references/page-code-architecture.md`, which the module follows as the page does): the page's
   tasks write both, one at a time.
-- **Re-check for an existing Freedom artifact before every create** — an app, a section, a page, a
-  rule — a second run over the same folder must not duplicate one that is already there.
 
 **Build preflight (Contract rule 7), scoped to YOUR task.** Before you create or edit the artifact
 your task names: (a) the plan's `⚠ Confirm` list is your worklist — every item is RESOLVED by
@@ -221,19 +220,19 @@ names:
 
 **Use the `creatio-ui-guidelines` skill while building the page — not only when asked.** Consult it
 BEFORE and WHILE authoring any Freedom page or part (placing/ordering fields, choosing a component,
-grid `layoutConfig`/`colSpan`/nesting, container styling, captions/tooltips) and run its review on
-each page you build. It catches layout defects the migration engine does not model — overlapping
-ExpansionPanels, lone-field islands, spacing/color/border-radius mismatches, accessibility. Do not
-wait for the user to ask for a UI review.
+grid `layoutConfig`/`colSpan`/nesting, container styling, captions/tooltips) and review each page
+you build with it. It catches layout defects the migration engine does not model — overlapping
+ExpansionPanels, lone-field islands, spacing/color/border-radius mismatches, accessibility.
 
-1. Use the safest Clio operation: `create-app`, `create-app-section` and `create-page` only when
-   that artifact does not exist yet; `get-page` before `update-page`; `validate-page` before saving; the business-rule creators for supported rules;
-   `update-client-unit-schema` only for non-page schemas or when raw updates are explicitly needed.
+1. Use the safest Clio operation: `create-app`, `create-app-section`, `create-page` and a rule creator
+   only after re-checking the artifact is not there yet, so a rerun duplicates nothing; `get-page` before
+   `update-page`; `validate-page` before saving; rule creators for supported rules;
+   `update-client-unit-schema` only for non-page schemas or when a raw update is needed.
    - **A `success` from `validate-page`/`update-page` is NOT proof the page works** — clio reports
      `success` for bodies that fail at runtime. So make ONE browser check per task, after your last
-     save — not after each edit — and before you close the task: open the page (or run a runtime
-     render check), confirm it loads without console/render errors, and read the evidence your rows
-     need in the order *Evidence, cheapest first* below gives. Which tool runs it is the `Browser:`
+     save — not after each edit — and before you close the task: open the page (or run a render
+     check), confirm it loads without console/render errors, and read the evidence your rows need in the
+     order *Evidence, cheapest first* below gives. Which tool runs it is the `Browser:`
      line your prompt quotes: `page-smoke` → clio `page-smoke` on each form page you saved
      (read-only: no `click` unless a row needs one, and then only on a record it may change), with a
      browser surface for a list page or a data-request check when one is available; `surface` → a

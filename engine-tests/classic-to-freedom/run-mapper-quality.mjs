@@ -7,8 +7,10 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { lintPageQuality, lintRunQuality, lintModuleQuality, runModuleLint, qualityThresholdsOf, QUALITY_RULES, QUALITY_ROW_RULES, DEFAULT_QUALITY_THRESHOLDS, MODULE_BODY_RULES }
+import { lintPageQuality, lintRunQuality, lintModuleQuality, runModuleLint, QUALITY_RULES, QUALITY_ROW_RULES, MODULE_BODY_RULES, PAGE_CODE_RULES, CLIO_ROW_RULES }
   from "../../skills/classic-to-freedom-migration/engine/quality.mjs";
+import { setClioLintRunner, applyClioPolicy, readRunOutput, runClioLintPage, clioRunOf, clioGapOf, unparsedFiles, CLIO_RULES, UNKNOWN_CLIO_RULE }
+  from "../../skills/classic-to-freedom-migration/engine/clio-lint.mjs";
 import { verifyRowKey, checklistGroups } from "../../skills/classic-to-freedom-migration/engine/designspec.mjs";
 import { createdModuleNames } from "../../skills/classic-to-freedom-migration/engine/tasks.mjs";
 import { assembleBuilt } from "../../skills/classic-to-freedom-migration/engine/assemble.mjs";
@@ -22,55 +24,121 @@ const lines = (n) => Array.from({ length: n }, (_, i) => `const v${i} = ${i};`).
 const rulesOf = (page) => page.findings.filter((f) => !f.advisory).map((f) => f.rule);
 const count = (page, rule) => page.findings.filter((f) => f.rule === rule).length;
 
-// One synthetic page per rule: the defect, and the same page written the way the rule wants it.
-const CASES = [
-  { rule: R.functionTooLong, bad: handler("usr.Long", lines(61)), good: handler("usr.Long", lines(20)) },
-  { rule: R.nestedFunctions,
-    bad: handler("usr.Nested", "const a = () => 1; const b = () => 2; function c() { return 3; } const d = function() { return 4; };"),
-    good: handler("usr.Nested", "const a = () => 1; const b = () => 2; const c = () => 3; [1].map((x) => x).filter(function(x) { return x; });") },
-  { rule: R.duplicateInPage,
-    bad: `${handler("usr.A", "const idOf = (v) => v && v.value ? v.value : v; idOf(1);")}, ${handler("usr.B", "const lookupId = (v) => v && v.value ? v.value : v; lookupId(2);")}`,
-    good: `${handler("usr.A", "const idOf = (v) => v && v.value ? v.value : v; idOf(1);")}, ${handler("usr.B", "const nameOf = (v) => v && v.displayValue ? v.displayValue : v; nameOf(2);")}` },
-  { rule: R.catchLogOnly, bad: handler("usr.Save", "try { await request.$context.save(); } catch (e) { console.error(e); }"),
-    good: handler("usr.Save", "try { await request.$context.save(); } catch (e) { console.error(e); throw e; }") },
-  { rule: R.numericComparisonType, bad: handler("usr.Filter", "const f = { comparisonType: 3 };"),
-    good: handler("usr.Filter", "const f = { comparisonType: sdk.ComparisonType.Equal };") },
-  { rule: R.sequentialAwaits, bad: handler("usr.Init", "const a = await m1.load(); const b = await m2.load(); const c = await m3.load();"),
-    good: handler("usr.Init", "const [a, b, c] = await Promise.all([m1.load(), m2.load(), m3.load()]);") },
-  { rule: R.planCodeInComment, bad: handler("usr.Commented", "// C04 AC-2: lock the fields (D8)\nconst x = 1;"),
-    good: handler("usr.Commented", "// Lock the fields while the record is approved.\nconst x = 1;") },
-  { rule: R.handlerWithoutNext, bad: '{ request: "usr.Post", handler: async (request) => { await post(request); } }',
-    good: handler("usr.Post", "await post(request);") },
-  { rule: R.pagedReadLoop,
-    bad: handler("usr.Count", "for (let page = 0; page < 10; page++) { rows = await model.load({ options: { pagingConfig: { rowsOffset: page * 500, rowCount: 500 } } }); }"),
-    good: handler("usr.Count", "rows = await model.load({ options: { pagingConfig: { rowsOffset: 0, rowCount: 10 } } });") },
-  { rule: R.uncheckedWriteResult,
-    bad: handler("usr.Recalc", "const model = await sdk.Model.create(\"A\");\nasync function save(id) { try { await model.update({ A: 1 }, id); } catch (e) { return null; } return 1; }\nawait save(1);"),
-    good: handler("usr.Recalc", "const model = await sdk.Model.create(\"A\");\nasync function save(id) { try { await model.update({ A: 1 }, id); } catch (e) { return null; } return 1; }\nif ((await save(1)) == null) await showFailure(request);") },
-];
 const pageOf = (handlers) => ({ handlers: `[${handlers}]`, viewConfig: { items: [{ type: "crt.Button", name: "B", clicked: { request: "usr.Sent" } }] } });
 
+// clio's page lint, as the goldens see it: the report `clio lint-page` gave for each fixture of clio's conformance
+// corpus (`fixtures/clio-lint/<rule>.json`, compared with a live clio by `clio-lint-conformance.mjs`, run by hand),
+// and findings written the same way for the verify rows.
+const CLIO_REC = path.join(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1")), "fixtures", "clio-lint");
+const recorded = (rule) => JSON.parse(fs.readFileSync(path.join(CLIO_REC, `${rule}.json`), "utf8"));
+const clioFinding = (rule, line, message, data = null, section = "handlers") => ({ file: "page.js", rule, severity: "warning", section, line, column: 1, message, data });
+const moduleFinding = (module, rule, line, message, data = null) => ({ file: `${module}.js`, rule, severity: "warning", section: "module", line, column: 1, message, data });
+
 export function runQualityChecks({ check, runMigration, renderVerify, checklistOpts, CLEAN_SEED, FULL_PLANMETA, FULL_SIGNALS, FULL_PLACEMENT, FIX }) {
-  // each rule fires on its defect and stays silent on the clean counterpart.
-  for (const { rule, bad, good } of CASES) {
-    const badPage = lintPageQuality(pageOf(bad));
-    const goodPage = lintPageQuality(pageOf(good));
-    check(`quality: ${rule} fires on the defect and stays silent on the clean page`,
-      () => rulesOf(badPage).includes(rule) && !rulesOf(goodPage).includes(rule),
-      () => ({ bad: badPage.findings, good: goodPage.findings }));
-  }
-  // The same rules read the validators and converters sections, and say which section a finding is in.
-  const sections = lintPageQuality({ handlers: "[]",
-    validators: `{ "usr.Positive": { validator: (config) => { return function(control) {\n${lines(61)}\nreturn null; }; }, params: [] } }`,
-    converters: `{ "usr.ToStatus": function(value) {\n// C04 AC-2: map the status\ntry { return value === "aaaaaaaa-0000-4000-8000-000000000001"; } catch (e) { console.error(e); }\n} }` });
-  const inSection = (rule, section) => sections.findings.some((f) => f.rule === rule && f.section === section && f.line > 0);
-  check("quality: validators and converters are linted too, each finding naming its section and line",
-    () => inSection(R.functionTooLong, "validators") && inSection(R.planCodeInComment, "converters")
-      && inSection(R.catchLogOnly, "converters") && inSection(R.guidLiteral, "converters"),
-    () => sections.findings);
-  const cleanSections = lintPageQuality({ handlers: "[]", validators: '{ "usr.Positive": { validator: () => () => null, params: [] } }',
-    converters: '{ "usr.ToStatus": function(value) { return value === Constants.Status.Active; } }' });
-  check("quality: clean validators and converters raise nothing", () => cleanSections.findings.length === 0, () => cleanSections.findings);
+  // The runner the verify rows read through: a page body is a tag, answered with the report filed under it.
+  const reports = new Map();
+  const jobs = [];
+  let answer = null;
+  const say = (tag, findings = [], skipped = []) => { reports.set(tag, { findings, skipped }); return tag; };
+  const previousRunner = setClioLintRunner((job) => {
+    jobs.push(job);
+    return answer || { status: "ok", report: reports.get(job.page.text) || { findings: [], skipped: [] } };
+  });
+
+  // ---- the policy over clio's findings ----
+  const corpus = fs.readdirSync(CLIO_REC).filter((f) => f.endsWith(".json")).map((f) => f.replace(/\.json$/, "")).sort((a, b) => a.localeCompare(b));
+  const rowRules = new Set([...QUALITY_ROW_RULES.map((r) => r.rule), ...PAGE_CODE_RULES]);
+  check("clio lint: every rule clio owns has a recorded report of its conformance fixture, and each report finds its own rule",
+    () => Object.values(CLIO_RULES).every((rule) => corpus.includes(rule) && recorded(rule).findings.some((f) => f.rule === rule)),
+    () => Object.values(CLIO_RULES).filter((rule) => !corpus.includes(rule)));
+  check("clio lint: every rule id in the recorded reports is one the policy table knows and a verify row shows",
+    () => corpus.every((rule) => recorded(rule).findings.every((f) => Object.values(CLIO_RULES).includes(f.rule) && rowRules.has(f.rule))),
+    () => corpus.flatMap((rule) => recorded(rule).findings.map((f) => f.rule)).filter((r) => !rowRules.has(r)));
+  const policyOf = (rule, ctx) => applyClioPolicy(recorded(rule).findings.map((f) => ({ ...f.data, rule: f.rule, section: f.section, line: f.line, text: f.message })), ctx);
+  const recId = recorded(CLIO_RULES.guidLiteral).findings[0].data.recordId;
+  check("clio lint: a record id in page logic that a constants module holds blocks; one it does not hold, and any id in the page's configuration, is noted",
+    () => policyOf(CLIO_RULES.guidLiteral, { constantsGuids: new Set([recId]) }).every((f) => !f.advisory)
+      && policyOf(CLIO_RULES.guidLiteral, {}).every((f) => f.advisory)
+      && policyOf(CLIO_RULES.widgetFilterPinnedRecord, { constantsGuids: new Set([recId]) })
+        .filter((f) => f.rule === CLIO_RULES.guidLiteral).every((f) => f.advisory && f.section === "viewConfigDiff"),
+    () => policyOf(CLIO_RULES.guidLiteral, { constantsGuids: new Set([recId]) }));
+  check("clio lint: a widget pinned to one record blocks",
+    () => policyOf(CLIO_RULES.widgetFilterPinnedRecord, {}).some((f) => f.rule === CLIO_RULES.widgetFilterPinnedRecord && !f.advisory));
+  const ids = (typedInSequence) => applyClioPolicy([{ rule: CLIO_RULES.generatedIdNotUnique, section: "viewConfigDiff", line: 4, text: "ids", typedInSequence, count: 2 }]);
+  check("clio lint: element ids typed in sequence are noted; an id given to two elements blocks",
+    () => policyOf(CLIO_RULES.generatedIdNotUnique, {}).every((f) => f.advisory) && ids(true)[0].advisory === true && !ids(false)[0].advisory);
+  check("clio lint: a read-only binding is noted (the row makes it a check after a Designer edit), and the rest of the corpus blocks",
+    () => policyOf(CLIO_RULES.designerReadonlyBinding, {}).every((f) => f.advisory)
+      && [CLIO_RULES.catchLogOnly, CLIO_RULES.handlerWithoutNext, CLIO_RULES.fixedWaitBeforeRead, CLIO_RULES.fieldChangeSavesRecord,
+        CLIO_RULES.undocumentedPlatformApi, CLIO_RULES.repeatedBlockInModule].every((rule) => policyOf(rule, {}).every((f) => !f.advisory)));
+  const unknown = applyClioPolicy([{ rule: "a-rule-clio-added", section: "handlers", line: 3, text: "Something new." }]);
+  check("clio lint: a rule id the policy table does not know is a noted finding on its own row, naming the rule — never dropped",
+    () => unknown.length === 1 && unknown[0].rule === UNKNOWN_CLIO_RULE && unknown[0].advisory === true && unknown[0].clioRule === "a-rule-clio-added"
+      && unknown[0].text.startsWith("`a-rule-clio-added`: ") && QUALITY_ROW_RULES.some((r) => r.rule === UNKNOWN_CLIO_RULE),
+    () => unknown);
+  const syntax = [{ rule: "syntax-error", section: null, line: 1, text: "Not valid JavaScript" }, { rule: "syntax-error", module: "UsrM", section: "module UsrM", line: 2, text: "x" }];
+  check("clio lint: a file clio could not parse is no finding but an unreadable file, the page's body or the module named",
+    () => applyClioPolicy(syntax).length === 0 && JSON.stringify(unparsedFiles(syntax)) === '{"body":true,"modules":["UsrM"]}',
+    () => unparsedFiles(syntax));
+  // The runner's answers: a clio without `lint-page`, a report, a broken output, no answer.
+  const oldClio = readRunOutput({ status: 1, stdout: "\nERROR(S):\n  Verb 'lint-page' is not recognized.\n", stderr: "" });
+  const goodRun = readRunOutput({ status: 0, stdout: JSON.stringify(recorded(CLIO_RULES.catchLogOnly)), stderr: "" });
+  check("clio lint: a clio older than `lint-page` is told apart from a report, a broken output and no answer",
+    () => oldClio.status === "no-lint-page" && goodRun.status === "ok" && goodRun.report.findings[0].rule === CLIO_RULES.catchLogOnly
+      && readRunOutput({ status: 0, stdout: "not json", stderr: "" }).status === "failed"
+      && readRunOutput({ error: { code: "ETIMEDOUT" } }).status === "failed",
+    () => [oldClio, goodRun.status]);
+  const savedPath = [process.env.PATH, process.env.Path];
+  process.env.PATH = path.join(os.tmpdir(), "no-clio-here");
+  if (savedPath[1] !== undefined) process.env.Path = process.env.PATH;
+  const noClio = runClioLintPage({ page: { name: "UsrP", text: "x" }, modules: [] });
+  process.env.PATH = savedPath[0];
+  if (savedPath[1] !== undefined) process.env.Path = savedPath[1];
+  check("clio lint: with no clio on PATH the runner says so instead of reporting a clean page",
+    () => noClio.status === "missing" && /not on PATH/.test(noClio.detail), () => noClio);
+  // One run: each page's body with the modules it imports, the list page flagged, a page without a body unread.
+  jobs.length = 0;
+  const shared = 'define("UsrShared", ["@creatio-devkit/common"], function(sdk) { return {}; });';
+  const own = 'define("UsrA_FormPageModule", ["UsrShared"], function(shared) { return {}; });';
+  const lintRoot = { pages: {
+    main: { schemaName: "UsrA_FormPage", body: say("body-main", [clioFinding(CLIO_RULES.handlerWithoutNext, 9,
+      "This handler takes no `next`, so the rest of the chain for `crt.SaveRecordRequest` (and the platform's own handling of a `crt.*` request) is skipped"),
+      moduleFinding("UsrShared", CLIO_RULES.catchLogOnly, 3, "This catch block only logs.")]), deps: '["UsrA_FormPageModule", "UsrMissing"]', entitySchemaName: "UsrA" },
+    list: { schemaName: "UsrA_ListPage", body: say("body-list"), deps: "[]" },
+    "child:B": { schemaName: "UsrB_FormPage", deps: "[]" } },
+  modules: { UsrA_FormPageModule: own, UsrShared: shared } };
+  const lintRun = clioRunOf(lintRoot);
+  const mainJob = jobs.find((j) => j.page.name === "UsrA_FormPage");
+  check("clio lint: each page is linted once with the filed modules it imports, directly or through another module; the list page says it is one",
+    () => jobs.length === 2 && mainJob.modules.map((m) => m.name).join() === "UsrA_FormPageModule,UsrShared" && mainJob.entity === "UsrA"
+      && !mainJob.listPage && jobs.find((j) => j.page.name === "UsrA_ListPage").listPage === true && clioRunOf(lintRoot) === lintRun && jobs.length === 2,
+    () => jobs.map((j) => [j.page.name, j.modules.map((m) => m.name), j.listPage]));
+  const mainFindings = lintRun.get("main").findings;
+  check("clio lint: a module's finding names the module, and a chain finding the request its handler answers",
+    () => mainFindings.some((f) => f.rule === CLIO_RULES.catchLogOnly && f.module === "UsrShared" && f.section === "module UsrShared")
+      && mainFindings.some((f) => f.rule === CLIO_RULES.handlerWithoutNext && f.request === "crt.SaveRecordRequest" && f.section === "handlers"),
+    () => mainFindings);
+  check("clio lint: a page whose body was not filed is not linted — it is unread, and its rows say so",
+    () => lintRun.get("child:B").status === "unread" && /reads\/pages\/<Schema>\.js/.test(clioGapOf(lintRun.get("child:B")).text));
+  jobs.length = 0;
+  answer = { status: "no-lint-page", detail: "this clio has no `lint-page`" };
+  const oldRun = clioRunOf({ pages: { a: { body: "a" }, b: { body: "b" } } });
+  answer = null;
+  check("clio lint: a clio without `lint-page` is asked once for the run, and every page says to update it",
+    () => jobs.length === 1 && [...oldRun.values()].every((r) => r.status === "no-lint-page")
+      && /dotnet tool update clio -g/.test(clioGapOf(oldRun.get("b")).text), () => [jobs.length, [...oldRun.values()]]);
+  jobs.length = 0;
+  answer = { status: "failed", noAnswer: true, detail: "clio gave no answer in 120 s" };
+  const hungRun = clioRunOf({ pages: { a: { body: "a" }, b: { body: "b" } } });
+  answer = { status: "failed", detail: "clio exited with 1: bad page" };
+  const failedRun = clioRunOf({ pages: { a: { body: "a" }, b: { body: "b" } } });
+  answer = null;
+  check("clio lint: a clio that gives no answer is started once for the run; a page clio fails on does not stop the next page",
+    () => jobs.length === 3 && [...hungRun.values()].every((r) => r.noAnswer)
+      && [...failedRun.values()].every((r) => clioGapOf(r).kind === "failed" && /bad page/.test(clioGapOf(r).text)),
+    () => [jobs.length, [...hungRun.values()], [...failedRun.values()]]);
+
+  // ---- the rules this toolkit keeps ----
   const prose = lintPageQuality(pageOf(handler("usr.Commented", "// Uses ISO-8601 dates, HTTP/2 and the v2 API; step 3 of the wizard.\nconst x = 1;")));
   check("quality: ordinary technical tokens in a comment are not plan codes", () => count(prose, R.planCodeInComment) === 0, () => prose.findings);
   const commentCodes = (comment) => lintPageQuality(pageOf(handler("usr.Commented", `${comment}
@@ -90,270 +158,6 @@ const x = 1;`))).findings
   const sentenceEnds = ["// Locked by Common/C04.", "// Built for card C04.", "// Locked by Common/C04, see the plan"];
   check("quality: a scoped or named card id at the end of a sentence is still a plan code (`Common/C04.`, `card C04.`)",
     () => sentenceEnds.every((c) => commentCodes(c).length === 1), () => sentenceEnds.map((c) => [c, commentCodes(c)]));
-
-  // The handler chain: each way a handler can pass the request on, and each way it can end the chain.
-  const passesOn = [
-    "async (request, next) => { const result = await next?.handle(request); await after(); return result; }",
-    "async (request, next) => { let r; r = await next.handle(request); return r; }",
-    "(request, next) => next?.handle(request)",
-    "async (request, next) => { await before(); return next?.handle(request); }",
-    "(request, next = null) => next?.handle(request)",
-    "async (request, next) => { const r = await next.handle(request); if (r) { return r; } else { return r; } }",
-    "async (request, next) => { try { return await next?.handle(request); } catch (e) { await show(e); throw e; } }",
-    "async (request, next) => { try { await before(); } finally { return next?.handle(request); } }",
-    "async (request, next) => { switch (request.kind) { case 1: case 2: return next.handle(request); default: return next.handle(request); } }",
-    "(request, next) => { return next.handle(request).then((r) => r); }",
-    "async (request, next) => { if (await isLocked(request)) { await showLocked(request); return true; } return next?.handle(request); }",
-    "async (request, next) => { const child = page.childOf(request); if (child) { return page.openChild(request, child); } return next?.handle(request); }",
-    "async (request, next) => { if (!request.value) { return; } return next?.handle(request); }",
-    "async (request, next) => { if (!request.value) { return next?.handle(request); } else { return page.open(request); } }",
-    "async (request, next) => { const r = await next.handle(request); switch (request.kind) { case 1: log(); case 2: return r; default: return r; } }",
-    "async (request, next) => { let result; switch (request.kind) { case 1: if (request.value) { result = await next.handle(request); break; } return true; default: result = await next.handle(request); } return result; }",
-    "async (request, next) => { try { const r = await next.handle(request); return r; } finally { cleanup(); } }",
-    "async (request, next) => { try { await load(); } catch (e) { return false; } return next?.handle(request); }",
-    "async (request, next) => { switch (request.mode) { case \"a\": case \"b\": return next.handle(request); default: return page.open(request); } }",
-    "async (request, next) => { outer: for (const x of request.items) { if (x) { break outer; } } return next.handle(request); }",
-    "async (request, next) => { for (const item of request.items) { if (item.matches) { return next.handle(request); } } return false; }",
-    "async (request, next) => { while (true) { return next.handle(request); } }",
-    "async (request, next) => { do { return next.handle(request); } while (false); }",
-    "async (request, next) => { for (;;) { if (request.ready) { return next.handle(request); } await wait(); } }",
-  ];
-  const endsChain = [
-    ["async (request) => { await post(request); }", /takes no `next`/],
-    ["async (request, next) => { await post(request); }", /never calls/],
-    ["async (request, next) => { await next?.handle(request); await post(request); }", /no `return` gives its result/],
-    ["async (request, next) => { const r = await next?.handle(request); return true; }", /no `return` gives its result/],
-    ["(request, next) => next.handle(request) && true", /no `return` gives its result/],
-    ["async (request, next) => { [1].forEach(() => next.handle(request)); return null; }", /never calls/],
-    ["(request, next) => post(request)", /never calls/],
-    ["async (request, next) => { const r = await next.handle(request); if (r) return; return r; }", /a `return` reached after that call does not give its result/],
-    ["async (request, next) => { if (request.value) { return next?.handle(request); } }", /can reach its end without a `return`, which ends the chain/],
-    ["async (request, next) => { switch (request.kind) { case 1: return next.handle(request); case 2: return next.handle(request); } }", /can reach its end without a `return`, which ends the chain/],
-    ["async (request, next) => { try { return next.handle(request); } catch (e) { return false; } }", /a `return` reached after that call does not give its result/],
-    ["async (request, next) => { let r; do { r = await next.handle(request); } while (request.again); if (request.skip) { return true; } return r; }", /a `return` reached after that call does not give its result/],
-    ["async (request, next) => { while (request.retry) { await next.handle(request); if (request.done) { return false; } } return next.handle(request); }", /a `return` reached after that call does not give its result/],
-    ["async (request, next) => { for (const item of request.items) { await next.handle(request); } if (request.skip) { return false; } return next.handle(request); }", /a `return` reached after that call does not give its result/],
-    ["async (request, next) => { let r; while (true) { r = await next.handle(request); if (r) { break; } } if (request.skip) { return true; } return r; }", /a `return` reached after that call does not give its result/],
-    ["async (request, next) => { await next.handle(request); outer: for (const x of request.items) { if (x) { return false; } } return next.handle(request); }", /a `return` reached after that call does not give its result/],
-    ["async (request, next) => { switch (request.kind) { case 1: await next.handle(request); case 2: return true; default: return next.handle(request); } return next.handle(request); }", /a `return` reached after that call does not give its result/],
-    ["async (request, next) => { switch (request.kind) { case 1: await next.handle(request); case 2: return true; default: return next.handle(request); } }", /a `return` reached after that call does not give its result/],
-    ["async (request, next) => { const r = await next.handle(request); if (!r) { return false; } return r; }", /a `return` reached after that call does not give its result/],
-    ["async (request, next) => { await next.handle(request); switch (request.kind) { case 1: return true; default: return next.handle(request); } }", /a `return` reached after that call does not give its result/],
-    ["async (request, next) => { for (const x of request.items) { if (x) { return false; } await next.handle(request); } return next.handle(request); }", /a `return` reached after that call does not give its result/],
-    ["async (request, next) => { const r = await next.handle(request); if (r) { return r; } }", /can reach its end after that call without a `return`/],
-  ];
-  const chainOf = (fn) => lintPageQuality({ handlers: `[{ request: "usr.Post", handler: ${fn} }]` }).findings.filter((f) => f.rule === R.handlerWithoutNext);
-  check("quality: a handler that calls next.handle(request) and returns its result passes the request on",
-    () => passesOn.every((fn) => chainOf(fn).length === 0), () => passesOn.map((fn) => [fn, chainOf(fn)]).filter(([, f]) => f.length));
-  check("quality: a handler without next, one that never calls it (a call inside a callback does not count) or one that drops its result ends the chain, and the finding says which",
-    () => endsChain.every(([fn, why]) => { const f = chainOf(fn); return f.length === 1 && why.test(f[0].text) && f[0].request === "usr.Post"; }),
-    () => endsChain.map(([fn]) => [fn, chainOf(fn)]));
-  const validatorFn = lintPageQuality({ handlers: "[]", validators: '{ "usr.V": { validator: (config) => (control) => null, params: [] } }' });
-  check("quality: the chain rule reads handlers only — a validator or converter has no next",
-    () => count(validatorFn, R.handlerWithoutNext) === 0, () => validatorFn.findings);
-  const checkedWrite = lintPageQuality(pageOf(handler("usr.Recalc",
-    "async function save(id) { try { await model.update({ A: 1 }, id); } catch (e) { return false; } return true; }\nconst ok = await save(1); if (!ok) await showFailure(request);")));
-  const noFailureValue = lintPageQuality(pageOf(handler("usr.Recalc",
-    "async function save(id) { await model.update({ A: 1 }, id); return true; }\nawait save(1);")));
-  const notDataWrites = [
-    "const selected = new Set(); function unselect(id) { if (!id) return false; selected.delete(id); return true; }\nunselect(1);",
-    "const model = await sdk.Model.create(\"A\");\nasync function save(id) { if (!id) return false; await model.update({ A: 1 }, id); return true; }\nawait save(1);",
-  ].map((code) => lintPageQuality(pageOf(handler("usr.Recalc", code))));
-  check("quality: a write function's result used by its caller, or one that has no failure value to drop, is not an unchecked write",
-    () => count(checkedWrite, R.uncheckedWriteResult) === 0 && count(noFailureValue, R.uncheckedWriteResult) === 0,
-    () => [checkedWrite.findings, noFailureValue.findings]);
-  check("quality: only a data model's or the settings service's insert/update/delete is a data write, and a `return false` guard before the first write is not a failed write",
-    () => notDataWrites.every((p) => count(p, R.uncheckedWriteResult) === 0), () => notDataWrites.map((p) => p.findings));
-  const onePage = ["rows = await model.load({ options: { pagingConfig: { rowsOffset: request.offset, rowCount: 10 } } });",
-    "const { rowsOffset } = request; rows = await model.load({ options: { pagingConfig: { rowsOffset, rowCount: PAGE } } });",
-    "rows = await model.load({ options: { pagingConfig: { rowsOffset: pageIndex * PAGE, rowCount: PAGE } } });"]
-    .map((code) => lintPageQuality(pageOf(handler("usr.Page", code))));
-  check("quality: a computed rowsOffset outside any loop reads the one page asked for — not a paged read",
-    () => onePage.every((p) => count(p, R.pagedReadLoop) === 0), () => onePage.map((p) => p.findings));
-  const viaHelper = lintPageQuality(pageOf(handler("usr.Sum",
-    "async function loadPage(p) { return model.load({ options: { pagingConfig: { rowsOffset: p * 500, rowCount: 500 } } }); }\nfor (let p = 0; p < 9; p++) { await loadPage(p); }")));
-  check("quality: a computed rowsOffset in a helper that a loop calls is a paged read",
-    () => count(viaHelper, R.pagedReadLoop) === 1, () => viaHelper.findings);
-
-  // A real built page and its modules, as a migration run built them: every runtime defect the build contract
-  // forbids is found at its line — a Post handler that ends the chain, totals and counts paged in the browser, bulk
-  // actions and numbering that only log a failure, and a recalculation whose failure the caller drops.
-  const fixtureIn = (dir) => (f) => fs.readFileSync(path.join(FIX, dir, f), "utf8");
-  // A fixture folder of client modules as `{ ModuleName: source }`, in name order.
-  const readModuleDir = (dir) => Object.fromEntries(fs.readdirSync(path.join(FIX, dir)).sort((a, b) => a.localeCompare(b))
-    .map((f) => [f.replace(/\.js$/, ""), fs.readFileSync(path.join(FIX, dir, f), "utf8")]));
-  const v2 = fixtureIn("client-modules-v2");
-  const at = (page, rule) => page.findings.filter((f) => f.rule === rule && !f.advisory).map((f) => f.line);
-  const v2Post = lintPageQuality({ handlers: v2("UsrMbContractsV2App_MbDeliveryNoteFormPage.handlers.js") });
-  const v2Totals = lintModuleQuality("UsrMbContractsV2DocumentTotals", v2("UsrMbContractsV2DocumentTotals.js"));
-  const v2Form = lintModuleQuality("UsrMbContractsV2App_FormPageModule", v2("UsrMbContractsV2App_FormPageModule.js"));
-  const v2List = lintModuleQuality("UsrMbContractsV2App_ListPageModule", v2("UsrMbContractsV2App_ListPageModule.js"));
-  const v2Expected = [
-    ["the Post handler ends the chain", at(v2Post, R.handlerWithoutNext), [30]],
-    ["the totals page through every row", at(v2Totals, R.pagedReadLoop), [28]],
-    ["the item count pages through every row", at(v2Form, R.pagedReadLoop), [105]],
-    ["the log write after a post fails silently", at(v2Totals, R.catchLogOnly), [161]],
-    ["the recalculation result is dropped after a post", at(v2Totals, R.uncheckedWriteResult), [168]],
-    ["Deactivate selected and the number assignment only log", at(v2Form, R.catchLogOnly), [137, 211, 282]],
-    ["Close selected only logs", at(v2List, R.catchLogOnly), [32]],
-  ];
-  check("quality: the built client modules of a real run — every runtime defect of the build contract is found at its line",
-    () => [v2Post, v2Totals, v2Form, v2List].every((p) => p.unreadable.length === 0)
-      && v2Expected.every(([, got, want]) => got.join() === want.join()),
-    () => v2Expected.filter(([, got, want]) => got.join() !== want.join()));
-
-  // The next run of the same package: the record and list pages stop the chain on purpose when a record opens its own
-  // page, before the request is handed on, and the return-note module was saved with a bare comparisonType before
-  // the gate's repair round rewrote it.
-  const v3 = fixtureIn("client-modules-v3");
-  const v3Form = lintPageQuality({ handlers: v3("UsrMbContractsV3App_FormPage.handlers.js") });
-  const v3List = lintPageQuality({ handlers: v3("UsrMbContractsV3App_ListPage.handlers.js") });
-  const v3ReturnNote = lintModuleQuality("UsrMbContractsV3App_MbReturnNoteFormPageModule", v3("UsrMbContractsV3App_MbReturnNoteFormPageModule.js"));
-  check("quality: a handler that returns before calling next (the record opens its own page) and returns next.handle(request) on every other path keeps the chain",
-    () => [v3Form, v3List].every((p) => p.unreadable.length === 0 && count(p, R.handlerWithoutNext) === 0),
-    () => [v3Form.findings, v3List.findings]);
-  check("quality: the return-note module as saved before the repair — its bare comparisonType is found at its line",
-    () => v3ReturnNote.unreadable.length === 0 && at(v3ReturnNote, R.numericComparisonType).join() === "20",
-    () => v3ReturnNote.findings);
-
-  // A catch that drops the error: nothing rethrown, logged, shown or passed on. A fallback value alone is not enough.
-  const catchOf = (body) => lintPageQuality(pageOf(handler("usr.Load", `try { await load(); } ${body}`)));
-  const drops = ["catch (e) { return { success: false }; }", "catch (e) { return null; }", "catch { return false; }",
-    "catch (e) { state = { success: false }; }", "catch (e) { await retry(); }", "catch (e) { await session.logout(); }",
-    "catch (e) { return { e: false }; }", "catch (e) { return cfg.e; }", "catch (e) { items.forEach((e) => use(e)); return null; }"];
-  const keeps = ["catch (e) { console.error(e); return null; }", "catch (e) { throw e; }", "catch (e) { return { success: false, error: e }; }",
-    "catch (e) { showMessage($context, await $context.LoadFailedMessage); }", "catch (e) { helper.showInformationDialog({ message: \"x\" }); }",
-    "catch (e) { logger.warn(\"load failed\"); return null; }", "catch (e) { throw new Error(\"load failed\"); }",
-    "catch { await request.$context.executeRequest({ type: \"crt.ShowDialogRequest\", $context: request.$context }); }",
-    "catch ({ message }) { return { success: false, error: message }; }",
-    "catch (e) { await new sdk.DialogService().open({ message: \"Load failed\", actions: [] }); }"];
-  check("quality: a catch that drops the error — not rethrown, logged, shown or passed on — is one catch-discards-error finding",
-    () => drops.every((b) => count(catchOf(b), R.catchDiscardsError) === 1), () => drops.map((b) => [b, catchOf(b).findings]));
-  check("quality: a catch that logs, rethrows, shows a message or passes the error on is not catch-discards-error, and a log-only catch stays catch-log-only",
-    () => keeps.every((b) => count(catchOf(b), R.catchDiscardsError) === 0)
-      && count(catchOf("catch (e) { console.error(e); }"), R.catchLogOnly) === 1 && count(catchOf("catch (e) { console.error(e); }"), R.catchDiscardsError) === 0,
-    () => keeps.map((b) => [b, catchOf(b).findings]));
-
-  // Operation rights read at more than one place of a source: through a wrapper called twice, or two direct calls.
-  const rightsOf = (code) => lintModuleQuality("UsrRights", `define("UsrRights", ["@creatio-devkit/common"], function(sdk) {\n${code}\nreturn {};\n});`);
-  const rightsWrapper = "async function readRights(codes) { return new sdk.RightsService().getCanExecuteOperations(codes); }\n";
-  const twoSites = rightsOf(rightsWrapper + "async function a() { return readRights([\"A\"]); }\nasync function b() { return readRights([\"B\"]); }");
-  const twoDirect = rightsOf("const s = new sdk.RightsService();\nasync function a() { return s.getCanExecuteOperation(\"A\"); }\nasync function b() { return s.getCanExecuteOperation(\"B\"); }");
-  const oneSite = rightsOf(rightsWrapper + "async function a() { return readRights([\"A\", \"B\"]); }");
-  const oneDirect = rightsOf("async function a() { return new sdk.RightsService().getCanExecuteOperations([\"A\", \"B\"]); }");
-  check("quality: rights read at two places — a wrapper called twice, or two direct calls — are one rights-read-not-batched finding naming both lines",
-    () => [twoSites, twoDirect].every((p) => count(p, R.rightsReadNotBatched) === 1 && p.findings.find((f) => f.rule === R.rightsReadNotBatched).value === 2),
-    () => [twoSites.findings, twoDirect.findings]);
-  check("quality: every right read in one batched call — direct, or through a wrapper called once — is not rights-read-not-batched",
-    () => count(oneSite, R.rightsReadNotBatched) === 0 && count(oneDirect, R.rightsReadNotBatched) === 0, () => [oneSite.findings, oneDirect.findings]);
-  const rightsValue = (code) => rightsOf(code).findings.find((f) => f.rule === R.rightsReadNotBatched)?.value ?? 0;
-  const svc = "const s = new sdk.RightsService();\n";
-  const readOnce = {
-    nested: "async function applyRights() { const read = () => new sdk.RightsService().getCanExecuteOperations([\"A\", \"B\"]); return read(); }\nasync function init() { return applyRights(); }",
-    recursive: svc + "async function readRights(codes, n) { try { return await s.getCanExecuteOperations(codes); } catch (e) { if (n < 2) { return readRights(codes, n + 1); } throw e; } }\nasync function init() { return readRights([\"A\"], 0); }",
-    sameName: svc + "async function load() { return s.getCanExecuteOperations([\"A\", \"B\"]); }\nasync function a() { await model.load(); await model.load(); return load(); }",
-    chain: svc + "async function read(c) { return s.getCanExecuteOperations(c); }\nasync function readAll() { return read([\"A\", \"B\"]); }\nasync function a() { return readAll(); }",
-  };
-  const readTwice = {
-    chainTwice: svc + "async function read(c) { return s.getCanExecuteOperations(c); }\nasync function readAll() { return read([\"A\"]); }\nasync function a() { await readAll(); return readAll(); }",
-    twoInOneWrapper: svc + "async function readBoth() { await s.getCanExecuteOperation(\"A\"); return s.getCanExecuteOperation(\"B\"); }\nasync function a() { return readBoth(); }",
-    loop: svc + "async function a(codes) { for (const code of codes) { await s.getCanExecuteOperation(code); } }",
-    mapByReference: svc + "async function readRight(code) { return s.getCanExecuteOperation(code); }\nasync function a(codes) { return Promise.all(codes.map(readRight)); }",
-  };
-  check("quality: one server request for rights — a nested helper, a recursive retry, a helper sharing a member's name, a chain of helpers — is not rights-read-not-batched",
-    () => Object.values(readOnce).every((code) => rightsValue(code) === 0), () => Object.entries(readOnce).map(([k, c]) => [k, rightsOf(c).findings]));
-  check("quality: rights-read-not-batched counts server requests — a chain called twice, two reads in one helper, a read per item in a loop or through `map` — and states the count",
-    () => Object.values(readTwice).every((code) => rightsValue(code) === 2), () => Object.entries(readTwice).map(([k, c]) => [k, rightsValue(c)]));
-  const pageRights = lintPageQuality(pageOf([handler("usr.A", "await new sdk.RightsService().getCanExecuteOperation(\"A\");"),
-    handler("usr.B", "await new sdk.RightsService().getCanExecuteOperation(\"B\");")].join(",")));
-  check("quality: rights read in two handlers of the page's own code are one rights-read-not-batched finding with value 2",
-    () => pageRights.findings.filter((f) => f.rule === R.rightsReadNotBatched).map((f) => f.value).join() === "2", () => pageRights.findings);
-
-  // The fixture: a module with catch blocks that drop the error and rights read from three places, and a page with three
-  // read-only rules bound to attributes.
-  const po = (f) => fs.readFileSync(path.join(FIX, "po-retest-rules", f), "utf8");
-  const poModule = lintModuleQuality("UsrDemoLine_FormPageModule", po("UsrDemoLine_FormPageModule.js"));
-  const poPage = lintPageQuality(JSON.parse(po("UsrDemoLine_FormPage.bundle.json")));
-  check("quality: the po-retest-rules fixture — 3 catch blocks that drop the error, rights read in 3 server calls, 3 read-only bindings",
-    () => poModule.unreadable.length === 0 && count(poModule, R.catchDiscardsError) === 3 && count(poModule, R.catchLogOnly) === 0
-      && poModule.findings.find((f) => f.rule === R.rightsReadNotBatched)?.value === 3
-      && JSON.stringify(poPage.findings.filter((f) => f.rule === R.designerReadonlyBinding).map((f) => [f.element, f.advisory]))
-        === JSON.stringify([["UsrAmount", true], ["UsrStatus", true], ["UsrComment", true]]),
-    () => [poModule.findings, poPage.findings]);
-
-  const measured = lintPageQuality(pageOf(handler("usr.Long", lines(61))));
-  check("quality: a long function's finding states the measured length and the limit",
-    () => measured.findings.some((f) => f.rule === R.functionTooLong && f.value === 64 && f.limit === 60 && /64 lines \(limit 60\)/.test(f.text)),
-    () => measured.findings);
-
-  const keyNamed = lintPageQuality(pageOf(handler("usr.Init", "const data = await a.load(); const b1 = await b.load({ data: 1 }); const c1 = await c.load();")));
-  check("quality: an object key that shares a load result's name is not a read of it — the loads stay independent",
-    () => count(keyNamed, R.sequentialAwaits) === 1, () => keyNamed.findings);
-
-  const inHelper = lintPageQuality(pageOf(handler("usr.Init", "const loadAll = async () => { const a = await m1.load(); const b = await m2.load(); const c = await m3.load(); return [a, b, c]; }; await loadAll();")));
-  check("quality: loads inside a helper declared in a handler are checked as their own sequence",
-    () => count(inHelper, R.sequentialAwaits) === 1, () => inHelper.findings);
-  const reassigned = lintPageQuality(pageOf(handler("usr.Init", "let data = await a.load(); data = await b.load(); const c1 = await c.load();")));
-  check("quality: assigning a new load result to an earlier load's variable is a write, not a read — the loads stay independent",
-    () => count(reassigned, R.sequentialAwaits) === 1, () => reassigned.findings);
-  const dataIds = ["await request.$context.executeRequest({ type: \"usr.Open\", id: \"8dc41780-1234-4000-8000-000000000001\" });",
-    "const owner = { id: \"8dc41780-1234-4000-8000-000000000001\", displayValue: \"Supervisor\" };",
-    "const filter = { recordId: \"8dc41780-1234-4000-8000-000000000001\" };"];
-  check("quality: a record id passed as data — a request id, a lookup value, a recordId — is a GUID finding whatever its key",
-    () => dataIds.every((code) => count(lintPageQuality(pageOf(handler("usr.Data", code))), R.guidLiteral) === 1));
-  const nestedCopies = lintPageQuality(pageOf(`${handler("usr.A", "const outer = (cfg) => { const inner = (v) => v && v.value ? v.value : v; return inner(cfg); }; outer(1);")}, `
-    + handler("usr.B", "const other = (x) => { const inner = (v) => v && v.value ? v.value : v; return inner(x) + 1; }; other(2);")));
-  check("quality: a helper nested in another helper is part of it — its copies are not reported on their own",
-    () => count(nestedCopies, R.duplicateInPage) === 0, () => nestedCopies.findings);
-
-  const declared = lintPageQuality(pageOf(`${handler("usr.A", "function fmt(v) { return v && v.value ? v.value : v; } fmt(1);")}, `
-    + handler("usr.B", "function fmt2(v) { return v && v.value ? v.value : v; } fmt2(2);")));
-  check("quality: two `function name() {}` helpers with one body in two handlers are a duplicate",
-    () => count(declared, R.duplicateInPage) === 1, () => declared.findings);
-  // Operators, declaration kinds and template text are properties, not child nodes: helpers that differ only there
-  // have different logic, and merging them would change what the page does.
-  const tick = String.fromCodePoint(96);
-  const operatorPairs = [
-    ['v && v.status && v.status.value === "a"', 'v && v.status && v.status.value !== "a"'],
-    ["v && v.status && v.status.value", "v || v.status || v.status.value"],
-    ["v.count + v.extra + v.base", "v.count - v.extra - v.base"],
-    ["{ let n = v.count; n += v.extra; return n; }", "{ let n = v.count; n -= v.extra; return n; }"],
-    ["{ const n = v.count; return n + v.extra; }", "{ let n = v.count; return n + v.extra; }"],
-    ["!v.status && !v.status.value && v.x", "-v.status && -v.status.value && v.x"],
-    ["{ let n = v.count; n++; return n; }", "{ let n = v.count; n--; return n; }"],
-    ["{ let n = v.count; n++; return n; }", "{ let n = v.count; ++n; return n; }"],
-    [tick + "${v.status.value} open ${v.x}" + tick, tick + "${v.status.value} closed ${v.x}" + tick],
-  ];
-  const differing = operatorPairs.map(([a, b]) => lintPageQuality(pageOf(`${handler("usr.A", "const isOpen = (v) => " + a + "; isOpen(1);")}, `
-    + handler("usr.B", "const isClosed = (v) => " + b + "; isClosed(2);"))));
-  check("quality: helpers that differ only in an operator, a declaration kind or template text are not duplicates",
-    () => differing.every((r) => count(r, R.duplicateInPage) === 0),
-    () => differing.map((r, i) => [operatorPairs[i][0], count(r, R.duplicateInPage)]).filter(([, c]) => c));
-  const sameOps = lintPageQuality(pageOf(`${handler("usr.A", 'const isOpen = (v) => v && v.status && v.status.value !== "a"; isOpen(1);')}, `
-    + handler("usr.B", 'const notA = (v) => v && v.status && v.status.value !== "a"; notA(2);')));
-  check("quality: helpers with one body, operators included, are still a duplicate",
-    () => count(sameOps, R.duplicateInPage) === 1, () => sameOps.findings);
-  // A helper closing over its handler's own variables is a binding of that handler, not a copy of a helper.
-  const wrapper = "const { $context, scopes } = request; const process = (config) => sdk.HandlerChainService.instance.process({ ...config, $context, scopes: [...scopes] }); await process({ type: \"usr.Sent\" });";
-  check("quality: a helper reading its handler's $context/scopes is not a duplicate in another handler",
-    () => count(lintPageQuality(pageOf(`${handler("usr.A", wrapper)}, ${handler("usr.B", wrapper)}`)), R.duplicateInPage) === 0);
-
-  // a local element id is never a finding; a record id used as data is.
-  const ids = lintPageQuality({ handlers: `[${handler("usr.Cols", "const column = { id: \"8dc41780-0000-4000-8000-000000000002\", code: \"Name\" }; if (s === \"8dc41780-1234-4000-8000-000000000001\") { return; }")}]`,
-    viewConfig: { items: [{ type: "crt.ListWidget", columns: [{ id: "8dc41780-0000-4000-8000-000000000001" }] }] } });
-  check("quality: an element's own `id` (an element-shaped handler object or viewConfig columns[].id) is never a GUID finding; a compared record id is",
-    () => ids.findings.filter((f) => f.rule === R.guidLiteral).map((f) => f.text).join() === "`8dc41780-1234-4000-8000-000000000001`",
-    () => ids.findings);
-  const held = "1b7e3a3c-0000-4c5d-8e9f-0a1b2c3d4e5f";
-  const comparesHeld = 'if (s === "' + held + '" || t === "aaaaaaaa-0000-4000-8000-000000000001") { return; }';
-  const guidPage = { handlers: `[${handler("usr.G", comparesHeld)}]` };
-  const withModule = lintPageQuality(guidPage, DEFAULT_QUALITY_THRESHOLDS, new Set([held]));
-  check("quality: a record id a constants module holds blocks; any other data GUID is advisory",
-    () => withModule.findings.filter((f) => f.rule === R.guidLiteral && !f.advisory).length === 1
-      && withModule.findings.filter((f) => f.rule === R.guidLiteral && f.advisory).length === 1,
-    () => withModule.findings);
-
-  // The run-wide checks: a helper copied from another page, a request no page sends.
   const helper = "const idOf = (v) => v && v.value ? v.value : v; idOf(1);";
   const run = lintRunQuality({ main: pageOf(handler("usr.Sent", helper)), "child:Other": { handlers: `[${handler("usr.Other", helper)}]` } });
   check("quality: a helper copied from another page of the run is reported on the copying page only",
@@ -367,13 +171,7 @@ const x = 1;`))).findings
   check("quality: a bundle without handlers/validators/converters is not linted (null), an unparsable section is named",
     () => lintPageQuality({ viewConfig: {} }) === null && lintPageQuality({ handlers: "[ {" }).unreadable.join() === "handlers");
 
-  // Thresholds — the manifest overrides them key by key; anything but a positive whole number is ignored.
-  check("quality: manifest.qualityThresholds overrides the defaults key by key and ignores invalid values",
-    () => JSON.stringify(qualityThresholdsOf({ qualityThresholds: { maxFunctionLines: 100, maxNestedFunctionsPerHandler: -1, maxSequentialIndependentAwaits: "4" } }))
-      === JSON.stringify({ maxFunctionLines: 100, maxNestedFunctionsPerHandler: 3, maxSequentialIndependentAwaits: 2 })
-      && JSON.stringify(qualityThresholdsOf({})) === JSON.stringify(DEFAULT_QUALITY_THRESHOLDS));
-
-  // the verify rows, through the plan the engine renders.
+  // ---- the verify rows, through the plan the engine renders ----
   const dir = path.join(FIX, "conventions");
   const body = (f) => fs.readFileSync(path.join(dir, f), "utf8");
   const AB = { resolved: true, requestPrefix: "usr", helperModules: [], constantsModules: ["AbConstants"], source: "fallback",
@@ -383,87 +181,121 @@ const x = 1;`))).findings
     projectConventions: AB, constantsModules: { AbConstants: { body: body("AbConstants.js") } }, ...extra });
   const result = runMigration(manifest(), { baseDir: dir });
   const opts = checklistOpts(manifest());
-  const built = (handlers) => ({ pages: { main: { parentSchemaName: "PageWithTabsFreedomTemplate", packageName: "UsrSU",
+  const withLimits = runMigration(manifest({ qualityThresholds: { maxFunctionLines: 90, maxNestedFunctions: 4 } }), { baseDir: dir });
+  check("plan: a manifest that still sets `qualityThresholds` gets a note naming its keys — clio's page lint sets the limits — and no other change",
+    () => /ℹ \*\*`manifest\.qualityThresholds` is ignored\*\* \(`maxFunctionLines`, `maxNestedFunctions`\)/.test(withLimits.plan)
+      && !/qualityThresholds/.test(result.plan) && withLimits.complete === result.complete,
+    () => withLimits.plan.split("\n").filter((l) => l.includes("qualityThresholds")));
+  const held = "1b7e3a3c-0000-4c5d-8e9f-0a1b2c3d4e5f";
+  const quiet = `[${handler("usr.ApplyButtonClicked", "const x = 1;")}]`;
+  // A built page, its body the tag clio's report is filed under (none: the body was not filed).
+  const built = (handlers, bodyTag = "body-clean") => ({ pages: { main: { parentSchemaName: "PageWithTabsFreedomTemplate", packageName: "UsrSU",
     schemaUId: "11111111-1111-4111-8111-111111111111", viewConfig: { items: [{ type: "crt.Button", name: "ApplyButton", clicked: { request: "usr.ApplyButtonClicked" } }] },
-    handlers, validators: "{}", converters: "{}", deps: '["AbConstants"]' } } });
+    handlers, validators: "{}", converters: "{}", deps: '["AbConstants"]', ...(bodyTag ? { body: bodyTag } : {}) } } });
   const rowLine = (md, rule) => md.split("\n").find((l) => l.includes(`[code-quality] ${rule} —`)) || "";
   const pageCodeLine = (md) => (md.split("\n").find((l) => l.includes("| Page code — ")) || "").replaceAll("ˋ", "`");
   const ROW_RULES = QUALITY_ROW_RULES.map((r) => r.rule);
-  const longHandler = `[${handler("usr.ApplyButtonClicked", lines(70))}]`;
-  const failing = renderVerify(result, opts, built(longHandler));
-  check("verify: a function over the limit makes the Page code row a blocking ⚠ (the limit comes from quality.mjs) that keeps the page from complete",
-    () => /⚠ verify/.test(pageCodeLine(failing.markdown)) && /`usr\.ApplyButtonClicked` is 73 lines \(limit 60\)/.test(pageCodeLine(failing.markdown)) && !failing.complete,
+  const CLIO_ROWS = ROW_RULES.filter((r) => CLIO_ROW_RULES.has(r));
+  const kindOf = (v, rule) => v.rows.find((r) => r.deliverable.includes(`[code-quality] ${rule} —`))?.kind;
+
+  const longTag = say("body-long", [clioFinding(CLIO_RULES.functionTooLong, 9, "Function is 73 lines long (limit 60); split it into named requests or module functions, one behavior each.")]);
+  const failing = renderVerify(result, opts, built(quiet, longTag));
+  check("verify: clio's function-too-long makes the Page code row a blocking ⚠ that names where and the rule, and keeps the page from complete",
+    () => /⚠ verify/.test(pageCodeLine(failing.markdown)) && /`handlers line 9` \(function-too-long\): Function is 73 lines long \(limit 60\)/.test(pageCodeLine(failing.markdown)) && !failing.complete,
     () => pageCodeLine(failing.markdown));
   check("verify: function length is held by the Page code row only — Code quality has no row for it, nor for duplicates or unsent requests",
-    () => [R.functionTooLong, R.duplicateInPage, R.requestWithoutSender].every((rule) => !rowLine(failing.markdown, rule)));
-  const longBody = Array.from({ length: 70 }, (_, i) => `const s${i} = ${i};`).join("\n");
-  const builtWith = (extra) => { const b = built(`[${handler("usr.ApplyButtonClicked", "const x = 1;")}]`); Object.assign(b.pages.main, extra); return b; };
-  const longValidator = renderVerify(result, opts, builtWith({ validators: `{ "usr.Positive": { validator: (config) => { return function(control) {\n${longBody}\nreturn null; }; }, params: [] } }` }));
-  check("verify: a validator function over the limit holds the Page code row ⚠, named by its section",
-    () => /⚠ verify/.test(pageCodeLine(longValidator.markdown)) && /`validators › line \d+` is \d+ lines \(limit 60\)/.test(pageCodeLine(longValidator.markdown)),
-    () => pageCodeLine(longValidator.markdown));
-  const longConverter = renderVerify(result, opts, builtWith({ converters: `{ "usr.ToUpper": function(value) {\n${longBody}\nreturn value; } }` }));
-  check("verify: a converter function over the limit holds the Page code row ⚠, named by its section",
-    () => /⚠ verify/.test(pageCodeLine(longConverter.markdown)) && /`converters › usr\.ToUpper` is \d+ lines \(limit 60\)/.test(pageCodeLine(longConverter.markdown)),
-    () => pageCodeLine(longConverter.markdown));
-  const raised = renderVerify(result, checklistOpts(manifest({ qualityThresholds: { maxFunctionLines: 100 } })), built(longHandler));
-  check("verify: raising manifest.qualityThresholds.maxFunctionLines over the length clears the Page code row, under the same label",
-    () => /✅ Done/.test(pageCodeLine(raised.markdown)) && pageCodeLine(raised.markdown).includes("no function longer than `maxFunctionLines`"),
-    () => pageCodeLine(raised.markdown));
-  const failingLabel = "Page code — no function longer than `maxFunctionLines`, no helper declared twice on the page, no request declared but never sent";
-  const decided = renderVerify(result, opts, built(longHandler), new Set([verifyRowKey("main", failingLabel)]));
+    () => PAGE_CODE_RULES.every((rule) => !rowLine(failing.markdown, rule)));
+  const unsentTag = say("body-unsent", [clioFinding(CLIO_RULES.requestWithoutSender, 15, "`usr.Orphan` has a handler, but nothing on this page sends it.", { request: "usr.Orphan" })]);
+  const sentByChild = renderVerify(result, opts, (() => { const b = built(quiet, unsentTag);
+    b.pages["child:Mini"] = { parentSchemaName: "PageWithTabsFreedomTemplate", viewConfig: { items: [{ type: "crt.Button", clicked: { request: "usr.Orphan" } }] }, handlers: "[]" };
+    return b; })());
+  check("verify: a request clio finds unsent on the page is sent when another built page of the run sends it",
+    () => /⚠ verify/.test(pageCodeLine(renderVerify(result, opts, built(quiet, unsentTag)).markdown)) && !/usr\.Orphan/.test(pageCodeLine(sentByChild.markdown)),
+    () => pageCodeLine(sentByChild.markdown));
+  const failingLabel = "Page code — no function longer than clio's page lint allows, no helper declared twice on the page, no request declared but never sent";
+  const decided = renderVerify(result, opts, built(quiet, longTag), new Set([verifyRowKey("main", failingLabel)]));
   check("verify: a D<N> decision recorded on the Page code row closes it, and nothing else holds the same finding",
     () => !/⚠ verify/.test(pageCodeLine(decided.markdown)) && (decided.decided || []).some((d) => /Page code/.test(d.label || JSON.stringify(d)))
       && ROW_RULES.every((rule) => !/⚠ verify/.test(rowLine(decided.markdown, rule))),
     () => ({ row: pageCodeLine(decided.markdown), decided: decided.decided }));
-  const decidedRaised = renderVerify(result, checklistOpts(manifest({ qualityThresholds: { maxFunctionLines: 65 } })), built(longHandler),
-    new Set([verifyRowKey("main", failingLabel)]));
-  check("verify: a decision recorded on the Page code row still holds after the threshold changes (the label names no value)",
-    () => !/⚠ verify/.test(pageCodeLine(decidedRaised.markdown)), () => pageCodeLine(decidedRaised.markdown));
   // A page that imports its own module, filed by the read-back, with nothing in it to report: every row closes.
   const ownModule = { UsrOrder_FormPageModule: 'define("UsrOrder_FormPageModule", [], function() { return {}; });' };
-  const cleanBuilt = Object.assign(built(`[${handler("usr.ApplyButtonClicked", "const x = 1;")}]`), { modules: ownModule });
+  const cleanBuilt = Object.assign(built(quiet), { modules: ownModule });
   Object.assign(cleanBuilt.pages.main, { schemaName: "UsrOrder_FormPage", deps: '["AbConstants", "UsrOrder_FormPageModule"]' });
   const clean = renderVerify(result, opts, cleanBuilt);
-  check("verify: a clean page closes every Code quality row ✅ (the advisory one never reads ⚠)",
-    () => ROW_RULES.every((rule) => rule === R.unusedResourceString
+  check("verify: a clean page closes the Page code row and every Code quality row ✅ (the advisory one never reads ⚠)",
+    () => /✅ Done/.test(pageCodeLine(clean.markdown)) && ROW_RULES.every((rule) => rule === R.unusedResourceString
       ? !/⚠ verify/.test(rowLine(clean.markdown, rule)) : /✅ Done/.test(rowLine(clean.markdown, rule))),
-    () => clean.markdown.split("\n").filter((l) => l.includes("[code-quality]")));
+    () => [pageCodeLine(clean.markdown), ...clean.markdown.split("\n").filter((l) => l.includes("[code-quality]"))]);
+  // No body filed: clio's rows are a hand check that names the file to copy, never a pass; the rows this toolkit
+  // holds still read the bundle.
+  const noBody = renderVerify(result, opts, Object.assign(built(quiet, null), { modules: ownModule }));
+  check("verify: a page whose body was not filed leaves every clio row and the Page code row a hand check naming `reads/pages/`, never a ✅",
+    () => CLIO_ROWS.every((rule) => /☐ confirm on-stand/.test(rowLine(noBody.markdown, rule)) && /reads\/pages\//.test(rowLine(noBody.markdown, rule).replaceAll("ˋ", "`")))
+      && /☐ confirm on-stand/.test(pageCodeLine(noBody.markdown)) && /✅ Done/.test(rowLine(noBody.markdown, R.planCodeInComment)),
+    () => [pageCodeLine(noBody.markdown), rowLine(noBody.markdown, R.catchLogOnly)]);
+  // A body clio cannot parse beside a bundle that parses: clio exits 0 with `syntax-error` and runs nothing else on
+  // the body, so neither the Page code row nor a Code quality row reads its silence as a pass.
+  const unparsedTag = say("body-unparsed", [{ file: "page.js", rule: "syntax-error", severity: "error", section: null, line: 3, column: 7, message: "Unexpected token (3:7)", data: null }]);
+  const unparsed = renderVerify(result, opts, Object.assign(built(quiet, unparsedTag), { modules: ownModule }));
+  check("verify: a page body clio cannot parse holds the Page code row ⚠ naming the line, and the clio rows, though the saved bundle parses",
+    () => /⚠ verify/.test(pageCodeLine(unparsed.markdown)) && /could not parse the page's `body\.js` \(line 3: Unexpected token/.test(pageCodeLine(unparsed.markdown))
+      && /⚠ verify/.test(rowLine(unparsed.markdown, R.catchLogOnly)) && !unparsed.complete,
+    () => [pageCodeLine(unparsed.markdown), rowLine(unparsed.markdown, R.catchLogOnly)]);
+  // A clio without `lint-page`, or none at all: every clio row and the Page code row block with the update command.
+  for (const status of ["no-lint-page", "missing"]) {
+    answer = { status, detail: status === "missing" ? "clio is not on PATH" : "this clio has no `lint-page`" };
+    const stale = renderVerify(result, opts, (() => { const b = built(quiet, `body-${status}`); b.modules = ownModule;
+      Object.assign(b.pages.main, { schemaName: "UsrOrder_FormPage", deps: '["AbConstants", "UsrOrder_FormPageModule"]' }); return b; })());
+    answer = null;
+    check(`verify: with ${status === "missing" ? "no clio on PATH" : "a clio that has no lint-page"} every clio row and the Page code row block with the command that updates clio; the toolkit's own rows still read the bundle`,
+      () => CLIO_ROWS.every((rule) => /⚠ verify/.test(rowLine(stale.markdown, rule)) && /dotnet tool update clio -g/.test(rowLine(stale.markdown, rule).replaceAll("ˋ", "`")))
+        && /⚠ verify/.test(pageCodeLine(stale.markdown)) && /dotnet tool update clio -g/.test(pageCodeLine(stale.markdown))
+        && /✅ Done/.test(rowLine(stale.markdown, R.planCodeInComment)) && !stale.complete,
+      () => [pageCodeLine(stale.markdown), rowLine(stale.markdown, R.catchLogOnly)]);
+  }
+  const newRule = renderVerify(result, opts, Object.assign(built(quiet, say("body-new-rule", [clioFinding("a-rule-clio-added", 4, "Something clio checks now.")])), { modules: ownModule }));
+  check("verify: a finding of a rule the policy table does not know is noted on its own row, naming the rule, and blocks nothing",
+    () => /ℹ noted/.test(rowLine(newRule.markdown, UNKNOWN_CLIO_RULE)) && rowLine(newRule.markdown, UNKNOWN_CLIO_RULE).includes("a-rule-clio-added")
+      && kindOf(newRule, UNKNOWN_CLIO_RULE) !== "gap",
+    () => rowLine(newRule.markdown, UNKNOWN_CLIO_RULE));
+  const skippedRule = renderVerify(result, opts, built(quiet, say("body-skipped", [], [{ rule: CLIO_RULES.undocumentedPlatformApi, reason: "the request registry could not be read" }])));
+  check("verify: a rule clio did not run on the page is a hand check with clio's reason, never a ✅",
+    () => /☐ confirm on-stand/.test(rowLine(skippedRule.markdown, R.undocumentedPlatformApi)) && /request registry could not be read/.test(rowLine(skippedRule.markdown, R.undocumentedPlatformApi)),
+    () => rowLine(skippedRule.markdown, R.undocumentedPlatformApi));
   // A read-only rule bound to an attribute is a check after a Designer edit: the row names the field, does not block,
   // and joins the manual checks.
-  const readonlyBuilt = Object.assign(built(`[${handler("usr.ApplyButtonClicked", "const x = 1;")}]`), { modules: ownModule });
-  Object.assign(readonlyBuilt.pages.main, { schemaName: "UsrOrder_FormPage", deps: '["AbConstants", "UsrOrder_FormPageModule"]',
-    viewConfig: { items: [{ type: "crt.Button", name: "ApplyButton", clicked: { request: "usr.ApplyButtonClicked" } },
-      { type: "crt.Input", name: "UsrAmount", readonly: "$CanEditAmount | crt.InvertBooleanValue" }] } });
+  const readonlyBuilt = Object.assign(built(quiet, say("body-readonly", [clioFinding(CLIO_RULES.designerReadonlyBinding, 4,
+    "`UsrAmount` is read-only through a binding (`readonly: \"$CanEditAmount\"`).", { element: "UsrAmount", binding: "$CanEditAmount" }, "viewConfigDiff")])), { modules: ownModule });
+  Object.assign(readonlyBuilt.pages.main, { schemaName: "UsrOrder_FormPage", deps: '["AbConstants", "UsrOrder_FormPageModule"]' });
   const readonlyVerify = renderVerify(result, opts, readonlyBuilt);
   check("verify: a read-only binding is a manual check after a Designer edit — named, not blocking, kind confirm",
     () => /☐ confirm after a Designer edit/.test(rowLine(readonlyVerify.markdown, R.designerReadonlyBinding))
       && rowLine(readonlyVerify.markdown, R.designerReadonlyBinding).includes("UsrAmount")
       && readonlyVerify.rows.find((r) => r.deliverable.includes(`[code-quality] ${R.designerReadonlyBinding} —`))?.kind === "confirm" && readonlyVerify.complete === clean.complete
-      && /✅ Done/.test(rowLine(clean.markdown, R.designerReadonlyBinding))
-      && clean.rows.find((r) => r.deliverable.includes(`[code-quality] ${R.designerReadonlyBinding} —`))?.kind !== "confirm",
+      && /✅ Done/.test(rowLine(clean.markdown, R.designerReadonlyBinding)),
     () => [rowLine(readonlyVerify.markdown, R.designerReadonlyBinding), readonlyVerify.rows.find((r) => r.deliverable.includes(`[code-quality] ${R.designerReadonlyBinding} —`))?.kind]);
-  // The two new blocking rules hold the page through its own module, and a decision closes each row.
-  const poModuleBuilt = Object.assign(built(`[${handler("usr.ApplyButtonClicked", "const x = 1;")}]`),
-    { modules: { UsrOrder_FormPageModule: fs.readFileSync(path.join(FIX, "po-retest-rules", "UsrDemoLine_FormPageModule.js"), "utf8")
-      .replaceAll("UsrDemoLine_FormPageModule", "UsrOrder_FormPageModule") } });
-  Object.assign(poModuleBuilt.pages.main, { schemaName: "UsrOrder_FormPage", deps: '["AbConstants", "UsrOrder_FormPageModule"]' });
-  const poVerify = renderVerify(result, opts, poModuleBuilt);
-  check("verify: a module's dropped errors and rights read in three calls hold the page — both rows ⚠ verify, naming the module and the count",
-    () => [R.catchDiscardsError, R.rightsReadNotBatched].every((rule) => /⚠ verify/.test(rowLine(poVerify.markdown, rule))
-      && rowLine(poVerify.markdown, rule).includes("UsrOrder_FormPageModule"))
-      && /3 separate server calls/.test(rowLine(poVerify.markdown, R.rightsReadNotBatched)) && !poVerify.complete,
-    () => [rowLine(poVerify.markdown, R.catchDiscardsError), rowLine(poVerify.markdown, R.rightsReadNotBatched)]);
-  const ownCatch = renderVerify(result, opts, Object.assign(built(`[${handler("usr.ApplyButtonClicked", "try { await load(); } catch (e) { return null; }")}]`),
-    { modules: ownModule, pages: { main: { ...cleanBuilt.pages.main, handlers: `[${handler("usr.ApplyButtonClicked", "try { await load(); } catch (e) { return null; }")}]` } } }));
-  check("verify: a catch that drops the error in the page's own handler holds the catch-discards-error row",
-    () => /⚠ verify/.test(rowLine(ownCatch.markdown, R.catchDiscardsError)) && !ownCatch.complete, () => rowLine(ownCatch.markdown, R.catchDiscardsError));
+  // Findings in the page's own module hold the page, named by the module, and a decision closes each row.
+  const moduleTag = say("body-module", [moduleFinding("UsrOrder_FormPageModule", CLIO_RULES.catchDiscardsError, 12, "This catch block drops the error."),
+    moduleFinding("UsrOrder_FormPageModule", CLIO_RULES.rightsReadNotBatched, 20, "Operation rights are read in 3 separate server calls (lines 20, 31, 44).")]);
+  const moduleBuilt = Object.assign(built(quiet, moduleTag), { modules: ownModule });
+  Object.assign(moduleBuilt.pages.main, { schemaName: "UsrOrder_FormPage", deps: '["AbConstants", "UsrOrder_FormPageModule"]' });
+  const moduleVerify = renderVerify(result, opts, moduleBuilt);
+  check("verify: a module's dropped error and rights read in three calls hold the page — both rows ⚠ verify, naming the module and the count",
+    () => [R.catchDiscardsError, R.rightsReadNotBatched].every((rule) => /⚠ verify/.test(rowLine(moduleVerify.markdown, rule))
+      && rowLine(moduleVerify.markdown, rule).includes("UsrOrder_FormPageModule"))
+      && /3 separate server calls/.test(rowLine(moduleVerify.markdown, R.rightsReadNotBatched)) && !moduleVerify.complete,
+    () => [rowLine(moduleVerify.markdown, R.catchDiscardsError), rowLine(moduleVerify.markdown, R.rightsReadNotBatched)]);
   const labelOf = (rule) => QUALITY_ROW_RULES.find((r) => r.rule === rule).label;
-  const poDecided = renderVerify(result, opts, poModuleBuilt, new Set([R.catchDiscardsError, R.rightsReadNotBatched]
+  const moduleDecided = renderVerify(result, opts, moduleBuilt, new Set([R.catchDiscardsError, R.rightsReadNotBatched]
     .map((rule) => verifyRowKey("main", `[code-quality] ${rule} — ${labelOf(rule)}`))));
-  check("verify: a decision recorded on each new row closes it",
-    () => [R.catchDiscardsError, R.rightsReadNotBatched].every((rule) => !/⚠ verify/.test(rowLine(poDecided.markdown, rule))),
-    () => [rowLine(poDecided.markdown, R.catchDiscardsError), rowLine(poDecided.markdown, R.rightsReadNotBatched)]);
+  check("verify: a decision recorded on each row closes it",
+    () => [R.catchDiscardsError, R.rightsReadNotBatched].every((rule) => !/⚠ verify/.test(rowLine(moduleDecided.markdown, rule))),
+    () => [rowLine(moduleDecided.markdown, R.catchDiscardsError), rowLine(moduleDecided.markdown, R.rightsReadNotBatched)]);
+  const projectModule = renderVerify(result, opts, (() => { const b = built(quiet, say("body-project-module",
+    [moduleFinding("AbConstants", CLIO_RULES.catchLogOnly, 2, "This catch block only logs.")])); b.modules = { AbConstants: body("AbConstants.js") }; return b; })());
+  check("verify: a finding in a declared project module (existing code the run did not write) does not hold the page",
+    () => !/⚠ verify/.test(rowLine(projectModule.markdown, R.catchLogOnly)), () => rowLine(projectModule.markdown, R.catchLogOnly));
   const unread = renderVerify(result, opts, { ...cleanBuilt, modules: undefined });
   check("verify: a page whose own module was not filed holds the module rows, naming the module and `reads/modules/` — never a ✅ nobody earned",
     () => MODULE_BODY_RULES.every((rule) => /⚠ verify/.test(rowLine(unread.markdown, rule)) && rowLine(unread.markdown, rule).includes("UsrOrder_FormPageModule")
@@ -471,15 +303,16 @@ const x = 1;`))).findings
     () => unread.markdown.split("\n").filter((l) => l.includes("[code-quality]")));
   // Two handlers end the chain; the plan decides that only the save does. The decision closes that handler's row,
   // and the other handler's row stays open: one decision never covers a handler it does not name.
-  const chainEnded = '[{ request: "crt.SaveRecordRequest", handler: async (request) => { await save(request); return true; } },'
-    + ' { request: "usr.ApplyButtonClicked", handler: async (request) => { await post(request); } }]';
+  const chainOf = (request, line) => clioFinding(CLIO_RULES.handlerWithoutNext, line,
+    `This handler takes no \`next\`, so the rest of the chain for \`${request}\` (and the platform's own handling of a \`crt.*\` request) is skipped or its result lost, without an error.`);
+  const chainEnded = say("body-chain", [chainOf("crt.SaveRecordRequest", 9), chainOf("usr.ApplyButtonClicked", 15)]);
   const chainRule = QUALITY_ROW_RULES.find((r) => r.rule === R.handlerWithoutNext);
   const chainRows = (md) => md.split("\n").filter((l) => l.includes(`[code-quality] ${R.handlerWithoutNext} —`));
   const chainRowOf = (md, request) => chainRows(md).find((l) => l.includes(request)) || "";
   const saveLabel = `[code-quality] ${R.handlerWithoutNext} — \`crt.SaveRecordRequest\` ${chainRule.label.replace(/^every handler /, "")}`;
-  const chainOpen = renderVerify(result, opts, built(chainEnded));
-  const chainDecided = renderVerify(result, opts, built(chainEnded), new Set([verifyRowKey("main", saveLabel)]));
-  const sharedDecided = renderVerify(result, opts, built(chainEnded),
+  const chainOpen = renderVerify(result, opts, built(quiet, chainEnded));
+  const chainDecided = renderVerify(result, opts, built(quiet, chainEnded), new Set([verifyRowKey("main", saveLabel)]));
+  const sharedDecided = renderVerify(result, opts, built(quiet, chainEnded),
     new Set([verifyRowKey("main", `[code-quality] ${R.handlerWithoutNext} — ${chainRule.label}`)]));
   check("verify: each handler that ends the chain blocks a row of its own, named by its request; the shared row stays ✅",
     () => /⚠ verify/.test(chainRowOf(chainOpen.markdown, "crt.SaveRecordRequest")) && /⚠ verify/.test(chainRowOf(chainOpen.markdown, "usr.ApplyButtonClicked"))
@@ -492,14 +325,13 @@ const x = 1;`))).findings
   check("verify: a decision on the shared handler-without-next row closes neither named handler",
     () => /⚠ verify/.test(chainRowOf(sharedDecided.markdown, "crt.SaveRecordRequest")) && /⚠ verify/.test(chainRowOf(sharedDecided.markdown, "usr.ApplyButtonClicked")),
     () => chainRows(sharedDecided.markdown));
-  const usesHeld = `[${handler("usr.ApplyButtonClicked", 'if (s === "' + held + '") { return; }')}]`;
-  const heldId = renderVerify(result, opts, built(usesHeld));
+  const heldTag = say("body-held", [clioFinding(CLIO_RULES.guidLiteral, 10, `Record id \`${held}\` is hard-coded in page code.`, { recordId: held, count: 1 })]);
+  const heldId = renderVerify(result, opts, built(quiet, heldTag));
   check("verify: a record id the declared constants module holds blocks the GUID row",
     () => /⚠ verify/.test(rowLine(heldId.markdown, R.guidLiteral)), () => rowLine(heldId.markdown, R.guidLiteral));
   // With no conventions recorded, AbConstants is not a declared module, so its source is filed like any other import.
   const noConventions = renderVerify(result, { ...opts, projectConventions: null, constantsGuids: [] },
-    { ...built(usesHeld), modules: { AbConstants: body("AbConstants.js") } });
-  const kindOf = (v, rule) => v.rows.find((r) => r.deliverable.includes(`[code-quality] ${rule} —`))?.kind;
+    { ...built(quiet, heldTag), modules: { AbConstants: body("AbConstants.js") } });
   check("verify: without recorded projectConventions the GUID row says the constants-module check was skipped, does not block, and is a note (not a hand-confirm item)",
     () => /ℹ noted/.test(rowLine(noConventions.markdown, R.guidLiteral)) && /check was skipped/.test(rowLine(noConventions.markdown, R.guidLiteral))
       && kindOf(noConventions, R.guidLiteral) === "info",
@@ -516,132 +348,102 @@ const x = 1;`))).findings
   check("verify: an unparsable handlers section blocks every Code quality row and names the section",
     () => /⚠ verify/.test(rowLine(unparsable.markdown, R.catchLogOnly)) && /[`ˋ]handlers[`ˋ] could not be parsed/.test(rowLine(unparsable.markdown, R.catchLogOnly)) && !unparsable.complete,
     () => rowLine(unparsable.markdown, R.catchLogOnly));
+  const brokenBody = renderVerify(result, opts, built(quiet, say("body-broken", [{ file: "page.js", rule: "syntax-error", severity: "error", section: null, line: 3, column: 1, message: "Not valid JavaScript" }])));
+  check("verify: a body clio could not parse blocks the Code quality rows, naming the page's body.js",
+    () => /⚠ verify/.test(rowLine(brokenBody.markdown, R.catchLogOnly)) && /body\.js/.test(rowLine(brokenBody.markdown, R.catchLogOnly).replaceAll("ˋ", "`")) && !brokenBody.complete,
+    () => rowLine(brokenBody.markdown, R.catchLogOnly));
   const noBundle = renderVerify(result, opts, { pages: { main: { parentSchemaName: "PageWithTabsFreedomTemplate", viewConfig: { items: [] } } } });
-  check("verify: a bundle without code sections cannot be checked — the rows are confirm-on-stand, never a silent ✅",
-    () => /confirm on-stand/.test(rowLine(noBundle.markdown, R.catchLogOnly)), () => rowLine(noBundle.markdown, R.catchLogOnly));
+  check("verify: a bundle without code sections or a body cannot be checked — the rows are confirm-on-stand, never a silent ✅",
+    () => /confirm on-stand/.test(rowLine(noBundle.markdown, R.catchLogOnly)) && /confirm on-stand/.test(rowLine(noBundle.markdown, R.planCodeInComment)),
+    () => [rowLine(noBundle.markdown, R.catchLogOnly), rowLine(noBundle.markdown, R.planCodeInComment)]);
 
-  // Through the REAL payload path: get-page's bundle.json → assembleBuilt → built.json → --verify.
+  // Through the REAL payload path: get-page's bundle.json and body.js → assembleBuilt → built.json → --verify.
   const asDir = fs.mkdtempSync(path.join(os.tmpdir(), "quality-assemble-"));
   try {
     const w = (f, v) => fs.writeFileSync(path.join(asDir, f), typeof v === "string" ? v : JSON.stringify(v));
-    fs.mkdirSync(path.join(asDir, "reads"));
+    fs.mkdirSync(path.join(asDir, "reads", "pages"), { recursive: true });
     w("reads/index.json", { version: 1, reads: [{ kind: "pageMeta", file: "reads/01-meta-main.json", pageKey: "main", what: "m" },
       { kind: "pageBundle", file: "reads/02-bundle-main.json", pageKey: "main", what: "b" }] });
     w("reads/01-meta-main.json", { page: { schemaName: "UsrOrder_FormPage", schemaUId: "11111111-1111-4111-8111-111111111111", packageName: "UsrSU", parentSchemaName: "PageWithTabsFreedomTemplate" } });
-    w("reads/02-bundle-main.json", { name: "UsrOrder_FormPage", viewConfig: [], deps: '["AbConstants"]', validators: "{}", converters: "{}",
-      handlers: `[${handler("usr.ApplyButtonClicked", "try { await request.$context.save(); } catch (e) { console.error(e); }")}]` });
+    w("reads/02-bundle-main.json", { name: "UsrOrder_FormPage", viewConfig: [], deps: '["AbConstants"]', validators: "{}", converters: "{}", handlers: quiet });
+    w("reads/pages/UsrOrder_FormPage.js", say("body-assembled", [clioFinding(CLIO_RULES.catchLogOnly, 12, "This catch block only logs (or ignores) the error.")]));
+    w("reads/pages/notes.txt", "not a page");
     const { built: assembled } = assembleBuilt(asDir);
     const viaFile = renderVerify(result, opts, assembled);
-    check("verify via assembleBuilt: a log-only catch block in get-page's bundle reaches the Code quality row and blocks it",
-      () => /⚠ verify/.test(rowLine(viaFile.markdown, R.catchLogOnly)), () => rowLine(viaFile.markdown, R.catchLogOnly));
+    check("verify via assembleBuilt: reads/pages/<Schema>.js becomes the page's body, and clio's log-only catch in it blocks the Code quality row",
+      () => assembled.pages.main.body === "body-assembled" && /⚠ verify/.test(rowLine(viaFile.markdown, R.catchLogOnly)),
+      () => [assembled.pages.main.body, rowLine(viaFile.markdown, R.catchLogOnly)]);
   } finally { fs.rmSync(asDir, { recursive: true, force: true }); }
 
-  // CLIENT MODULES. A page's Code quality and Page code rows cover every client module the page imports, directly or
-  // through another module, with the rules that hold outside a page section.
-  const MOD = path.join(FIX, "module-lint-v2");
-  const modSrc = (name) => fs.readFileSync(path.join(MOD, name + ".js"), "utf8");
-  const V2 = ["UsrDemoV2App_FormPageModule", "UsrDemoV2App_ListPageModule", "UsrDemoV2DocumentTotals"];
-  const v2Modules = Object.fromEntries(V2.map((n) => [n, modSrc(n)]));
-  const formModule = lintModuleQuality(V2[0], v2Modules[V2[0]]);
-  check("module lint: the benchmark form-page module reports its 3 log-only catches and its bare numeric comparisonType, each under the module's name",
-    () => count(formModule, R.catchLogOnly) === 3 && count(formModule, R.numericComparisonType) === 1
-      && formModule.findings.every((f) => f.section === `module ${V2[0]}`), () => formModule.findings);
-  check("module lint: the module's own deps are read from its define(), and each finding names its module",
-    () => JSON.stringify(formModule.deps) === JSON.stringify(["@creatio-devkit/common", "UsrDemoV2DocumentTotals"])
-      && formModule.findings.every((f) => f.module === V2[0]), () => formModule);
-  check("module lint: the list-page module's log-only catch and the shared module's comment-only catch are reported",
-    () => count(lintModuleQuality(V2[1], v2Modules[V2[1]]), R.catchLogOnly) === 1 && count(lintModuleQuality(V2[2], v2Modules[V2[2]]), R.catchLogOnly) === 1);
-  const factoryOnly = lintModuleQuality("UsrBig", `define("UsrBig", [], function() {\n${lines(150)}\nfunction long() {\n${lines(70)}\n}\nreturn {};\n});`);
-  check("module lint: the factory is the module itself and is not measured; a function in it over the limit is",
-    () => count(factoryOnly, R.functionTooLong) === 1 && factoryOnly.findings[0].name === "long", () => factoryOnly.findings);
-  const guidModule = `define("UsrIds", [], function() { const STATUS = { Closed: "${held}", Other: "aaaaaaaa-0000-4000-8000-000000000009" }; return STATUS; });`;
-  const guids = lintModuleQuality("UsrIds", guidModule, DEFAULT_QUALITY_THRESHOLDS, new Set([held.toLowerCase()]));
-  check("module lint: a record id the constants module holds blocks in a module too; another one is only noted",
-    () => guids.findings.filter((f) => f.rule === R.guidLiteral && !f.advisory).length === 1
-      && guids.findings.filter((f) => f.rule === R.guidLiteral && f.advisory).length === 1, () => guids.findings);
-  check("module lint: a module that does not parse is unreadable, not clean",
-    () => lintModuleQuality("UsrBroken", "define(\"UsrBroken\", [], function() { return {").unreadable[0] === "module UsrBroken");
-  const loads = (dependent) => `define("UsrLoads", [], function() { async function read(sdk) {\n`
-    + `const a = await sdk.Model.create("A");\nconst b = await sdk.Model.create(${dependent ? "a.name" : '"B"'});\n`
-    + `const c = await sdk.Model.create(${dependent ? "b.name" : '"C"'});\nreturn [a, b, c]; } return { read }; });`;
-  const seqLoads = lintModuleQuality("UsrLoads", loads(false));
-  check("module lint: independent loads awaited one after another in a module function are reported under the module",
-    () => count(seqLoads, R.sequentialAwaits) === 1 && seqLoads.findings[0].section === "module UsrLoads"
-      && count(lintModuleQuality("UsrLoads", loads(true)), R.sequentialAwaits) === 0, () => seqLoads.findings);
+  // CLIENT MODULES. A page's rows cover every client module the page imports, directly or through another module.
+  const readModuleDir = (d) => Object.fromEntries(fs.readdirSync(path.join(FIX, d)).sort((a, b) => a.localeCompare(b))
+    .map((f) => [f.replace(/\.js$/, ""), fs.readFileSync(path.join(FIX, d, f), "utf8")]));
   const planCodes = lintModuleQuality("UsrPlan", "/** Built for card C04. */\ndefine(\"UsrPlan\", [], function() {\n"
     + "// covers AC-16\nfunction f() { return 1; }\nreturn { f }; });");
   const plainHeader = lintModuleQuality("UsrPlan", "/** Totals of a contract. */\ndefine(\"UsrPlan\", [], function() {\n"
     + "// sums the active rows\nfunction f() { return 1; }\nreturn { f }; });");
   check("module lint: a plan code in the module's header JSDoc or an inner comment is reported; plain comments are not",
-    () => count(planCodes, R.planCodeInComment) === 2 && planCodes.findings.every((f) => f.section === "module UsrPlan")
-      && count(plainHeader, R.planCodeInComment) === 0, () => planCodes.findings);
-  const elementIds = lintModuleQuality("UsrCols", `define("UsrCols", [], function() { return { columns: [{ id: "${held}", code: "X" }] }; });`,
-    DEFAULT_QUALITY_THRESHOLDS, new Set([held.toLowerCase()]));
-  check("module lint: an element's generated local id is not a record id, in a module as on a page",
-    () => count(elementIds, R.guidLiteral) === 0, () => elementIds.findings);
-
+    () => count(planCodes, R.planCodeInComment) === 2 && planCodes.findings.every((f) => f.section === "module UsrPlan" && f.module === "UsrPlan")
+      && count(plainHeader, R.planCodeInComment) === 0 && JSON.stringify(planCodes.deps) === "[]", () => planCodes.findings);
+  check("module lint: a module that does not parse is unreadable, not clean",
+    () => lintModuleQuality("UsrBroken", "define(\"UsrBroken\", [], function() { return {").unreadable[0] === "module UsrBroken");
+  const M = { UsrA_FormPageModule: 'define("UsrA_FormPageModule", ["@creatio-devkit/common", "UsrShared"], function(sdk, shared) { return {}; });',
+    UsrA_ListPageModule: 'define("UsrA_ListPageModule", [], function() { return {}; });',
+    UsrShared: '/** card C04 */\ndefine("UsrShared", [], function() { return {}; });' };
   const pageEntry = (deps) => ({ handlers: `[${handler("usr.A", "const x = 1;")}]`, validators: "{}", converters: "{}", deps });
-  const v2Pages = { main: pageEntry('["@creatio-devkit/common", "UsrDemoV2App_FormPageModule"]'), list: pageEntry('["UsrDemoV2App_ListPageModule"]') };
-  const v2Run = lintRunQuality(v2Pages, DEFAULT_QUALITY_THRESHOLDS, new Set(), v2Modules, new Set());
-  check("run: a page carries the findings of the modules it imports, and of the modules those import (form page: 3 + 1 from the shared module)",
-    () => count(v2Run.get("main"), R.catchLogOnly) === 4 && count(v2Run.get("main"), R.numericComparisonType) === 1
-      && JSON.stringify(v2Run.get("main").modules) === JSON.stringify([V2[0], V2[2]]) && count(v2Run.get("list"), R.catchLogOnly) === 1,
-    () => ({ main: v2Run.get("main").findings.map((f) => f.section + ":" + f.rule), list: v2Run.get("list").modules }));
-  const partial = lintRunQuality(v2Pages, DEFAULT_QUALITY_THRESHOLDS, new Set(), { [V2[0]]: v2Modules[V2[0]] }, new Set());
+  const mPages = { main: pageEntry('["@creatio-devkit/common", "UsrA_FormPageModule"]'), list: pageEntry('["UsrA_ListPageModule"]') };
+  const mRun = lintRunQuality(mPages, M, new Set());
+  check("run: a page carries the findings of the modules it imports, and of the modules those import",
+    () => count(mRun.get("main"), R.planCodeInComment) === 1 && JSON.stringify(mRun.get("main").modules) === JSON.stringify(["UsrA_FormPageModule", "UsrShared"])
+      && count(mRun.get("list"), R.planCodeInComment) === 0,
+    () => ({ main: mRun.get("main").findings.map((f) => f.section + ":" + f.rule), list: mRun.get("list").modules }));
+  const partial = lintRunQuality(mPages, { UsrA_FormPageModule: M.UsrA_FormPageModule }, new Set());
   check("run: an imported module whose source was not filed is named as unread, also when only another module imports it",
-    () => JSON.stringify(partial.get("main").unreadModules) === JSON.stringify([V2[2]]) && JSON.stringify(partial.get("list").unreadModules) === JSON.stringify([V2[1]]));
-  const external = lintRunQuality(v2Pages, DEFAULT_QUALITY_THRESHOLDS, new Set(), { [V2[0]]: v2Modules[V2[0]] }, new Set([V2[2]]));
+    () => JSON.stringify(partial.get("main").unreadModules) === JSON.stringify(["UsrShared"]) && JSON.stringify(partial.get("list").unreadModules) === JSON.stringify(["UsrA_ListPageModule"]));
+  const external = lintRunQuality(mPages, { UsrA_FormPageModule: M.UsrA_FormPageModule }, new Set(["UsrShared"]));
   check("run: a declared project module (existing code) is not followed — neither linted nor owed",
-    () => external.get("main").unreadModules.length === 0 && count(external.get("main"), R.catchLogOnly) === 3);
-  const shared = lintRunQuality({ a: pageEntry('["UsrDemoV2App_ListPageModule"]'), b: pageEntry('["UsrDemoV2App_ListPageModule"]') },
-    DEFAULT_QUALITY_THRESHOLDS, new Set(), v2Modules, new Set());
-  check("run: a module two pages import counts on each of them",
-    () => count(shared.get("a"), R.catchLogOnly) === 1 && count(shared.get("b"), R.catchLogOnly) === 1);
+    () => external.get("main").unreadModules.length === 0 && count(external.get("main"), R.planCodeInComment) === 0);
 
-  const withModules = (deps, modules) => { const b = built(`[${handler("usr.ApplyButtonClicked", "const x = 1;")}]`); b.pages.main.deps = deps; b.modules = modules; return b; };
-  const v2Verify = renderVerify(result, opts, withModules('["AbConstants", "UsrDemoV2App_FormPageModule"]', v2Modules));
-  check("verify: a log-only catch in an imported module blocks the page's Code quality row, named by the module",
-    () => /⚠ verify/.test(rowLine(v2Verify.markdown, R.catchLogOnly)) && rowLine(v2Verify.markdown, R.catchLogOnly).includes(`module ${V2[0]}`)
-      && /⚠ verify/.test(rowLine(v2Verify.markdown, R.numericComparisonType)) && !v2Verify.complete,
-    () => rowLine(v2Verify.markdown, R.catchLogOnly));
-  const unreadVerify = renderVerify(result, opts, withModules('["AbConstants", "UsrDemoV2App_FormPageModule"]', {}));
+  const withModules = (deps, modules, tag = "body-clean") => { const b = built(quiet, tag); b.pages.main.deps = deps; b.modules = modules; return b; };
+  const unreadVerify = renderVerify(result, opts, withModules('["AbConstants", "UsrA_FormPageModule"]', {}));
   check("verify: an imported module the read-back did not file holds the Code quality and Page code rows ⚠, saying where its source goes",
     () => /⚠ verify/.test(rowLine(unreadVerify.markdown, R.catchLogOnly)) && /reads\/modules\//.test(rowLine(unreadVerify.markdown, R.catchLogOnly).replaceAll("ˋ", "`"))
-      && /⚠ verify/.test(pageCodeLine(unreadVerify.markdown)) && pageCodeLine(unreadVerify.markdown).includes(V2[0]) && !unreadVerify.complete,
+      && /⚠ verify/.test(pageCodeLine(unreadVerify.markdown)) && pageCodeLine(unreadVerify.markdown).includes("UsrA_FormPageModule") && !unreadVerify.complete,
     () => [rowLine(unreadVerify.markdown, R.catchLogOnly), pageCodeLine(unreadVerify.markdown)]);
-  const longModule = `define("UsrLongModule", [], function() {\nfunction recalculate() {\n${lines(70)}\n}\nreturn { recalculate };\n});`;
-  const longVerify = renderVerify(result, opts, withModules('["UsrLongModule"]', { UsrLongModule: longModule }));
-  check("verify: a module function over the limit holds the Page code row ⚠, named `Module › function`",
-    () => /⚠ verify/.test(pageCodeLine(longVerify.markdown)) && /`UsrLongModule › recalculate` is \d+ lines \(limit 60\)/.test(pageCodeLine(longVerify.markdown)),
+  const longModuleTag = say("body-long-module", [moduleFinding("UsrLongModule", CLIO_RULES.functionTooLong, 2, "Function is 72 lines long (limit 60); split it.")]);
+  const longVerify = renderVerify(result, opts, withModules('["UsrLongModule"]', { UsrLongModule: 'define("UsrLongModule", [], function() { return {}; });' }, longModuleTag));
+  check("verify: a module function clio finds too long holds the Page code row ⚠, named `Module › line`",
+    () => /⚠ verify/.test(pageCodeLine(longVerify.markdown)) && /`UsrLongModule › line 2` \(function-too-long\)/.test(pageCodeLine(longVerify.markdown)),
     () => pageCodeLine(longVerify.markdown));
-  const raisedModule = renderVerify(result, checklistOpts(manifest({ qualityThresholds: { maxFunctionLines: 200 } })),
-    withModules('["UsrLongModule"]', { UsrLongModule: longModule }));
-  check("verify: raising manifest.qualityThresholds.maxFunctionLines clears a module function's Page code finding",
-    () => /✅ Done/.test(pageCodeLine(raisedModule.markdown)), () => pageCodeLine(raisedModule.markdown));
   const brokenModule = renderVerify(result, opts, withModules('["UsrBroken"]', { UsrBroken: 'define("UsrBroken", [], function() { return {' }));
   check("verify: a filed module that does not parse holds both the Page code and Code quality rows ⚠, naming its reads/modules file",
     () => /⚠ verify/.test(pageCodeLine(brokenModule.markdown)) && pageCodeLine(brokenModule.markdown).includes("reads/modules/UsrBroken.js")
       && /⚠ verify/.test(rowLine(brokenModule.markdown, R.catchLogOnly)) && !/bundle's/.test(rowLine(brokenModule.markdown, R.catchLogOnly)),
     () => [pageCodeLine(brokenModule.markdown), rowLine(brokenModule.markdown, R.catchLogOnly)]);
+  const clioBrokenTag = say("body-clio-broken-module", [{ file: "UsrShaky.js", rule: "syntax-error", severity: "error", section: null, line: 1, column: 1, message: "Unexpected token", data: null }]);
+  const clioBroken = renderVerify(result, opts, withModules('["UsrShaky"]', { UsrShaky: 'define("UsrShaky", [], function() { return {}; });' }, clioBrokenTag));
+  check("verify: a module clio cannot parse holds only the rows a module's code can break — the page's own rows keep their verdict",
+    () => /⚠ verify/.test(rowLine(clioBroken.markdown, R.catchLogOnly)) && rowLine(clioBroken.markdown, R.catchLogOnly).includes("reads/modules/UsrShaky.js")
+      && /✅ Done/.test(rowLine(clioBroken.markdown, R.nestedFunctions)) && !/⚠ verify/.test(rowLine(clioBroken.markdown, R.unusedResourceString)),
+    () => [rowLine(clioBroken.markdown, R.catchLogOnly), rowLine(clioBroken.markdown, R.nestedFunctions)]);
   // A module not filed holds only the rows its code can break, and keeps each row's own findings and note.
-  const unfiledWithCatch = renderVerify(result, opts, (() => { const b = withModules('["UsrMissing"]', {});
-    b.pages.main.handlers = `[${handler("usr.ApplyButtonClicked", "try { await request.$context.save(); } catch (e) { console.error(e); }")}]`; return b; })());
+  const pageCatch = say("body-page-catch", [clioFinding(CLIO_RULES.catchLogOnly, 12, "This catch block only logs (or ignores) the error.")]);
+  const unfiledWithCatch = renderVerify(result, opts, withModules('["UsrMissing"]', {}, pageCatch));
   check("verify: an unfiled module holds the catch-log-only row and the page's own log-only catch is still listed",
     () => /⚠ verify/.test(rowLine(unfiledWithCatch.markdown, R.catchLogOnly)) && rowLine(unfiledWithCatch.markdown, R.catchLogOnly).includes("UsrMissing")
-      && rowLine(unfiledWithCatch.markdown, R.catchLogOnly).includes("the catch block only logs the error"),
+      && rowLine(unfiledWithCatch.markdown, R.catchLogOnly).includes("only logs"),
     () => rowLine(unfiledWithCatch.markdown, R.catchLogOnly));
   check("verify: an unfiled module leaves the rows no module can break on their own path (nested functions ✅, unused strings not ⚠)",
     () => /✅ Done/.test(rowLine(unfiledWithCatch.markdown, R.nestedFunctions)) && !/⚠ verify/.test(rowLine(unfiledWithCatch.markdown, R.unusedResourceString)),
     () => [rowLine(unfiledWithCatch.markdown, R.nestedFunctions), rowLine(unfiledWithCatch.markdown, R.unusedResourceString)]);
-  const noConventionsUnfiled = renderVerify(result, { ...opts, projectConventions: null, constantsGuids: [] }, built(usesHeld));
+  const noConventionsUnfiled = renderVerify(result, { ...opts, projectConventions: null, constantsGuids: [] }, built(quiet, heldTag));
   check("verify: without projectConventions an unfiled import holds the GUID row, which keeps the 'check was skipped' note and the page's own record id",
     () => /⚠ verify/.test(rowLine(noConventionsUnfiled.markdown, R.guidLiteral)) && /check was skipped/.test(rowLine(noConventionsUnfiled.markdown, R.guidLiteral))
       && rowLine(noConventionsUnfiled.markdown, R.guidLiteral).includes("AbConstants") && rowLine(noConventionsUnfiled.markdown, R.guidLiteral).includes(held),
     () => rowLine(noConventionsUnfiled.markdown, R.guidLiteral));
-  const unreadAndLong = renderVerify(result, opts, (() => { const b = withModules('["UsrMissing"]', {});
-    b.pages.main.handlers = longHandler; return b; })());
+  const unreadAndLong = renderVerify(result, opts, withModules('["UsrMissing"]', {}, longTag));
   check("verify: an unread module does not hide the page's own Page code findings",
-    () => pageCodeLine(unreadAndLong.markdown).includes("UsrMissing") && /`usr\.ApplyButtonClicked` is \d+ lines/.test(pageCodeLine(unreadAndLong.markdown)),
+    () => pageCodeLine(unreadAndLong.markdown).includes("UsrMissing") && /`handlers line 9` \(function-too-long\)/.test(pageCodeLine(unreadAndLong.markdown)),
     () => pageCodeLine(unreadAndLong.markdown));
   // The page also imports its own module, so the own-module row closes too.
   const cleanModule = renderVerify(result, opts, (() => { const b = withModules('["UsrClean_FormPageModule", "UsrCleanModule"]', {
@@ -656,11 +458,11 @@ const x = 1;`))).findings
   try {
     fs.mkdirSync(path.join(modDir, "reads", "modules"), { recursive: true });
     fs.writeFileSync(path.join(modDir, "reads", "index.json"), JSON.stringify({ version: 1, reads: [] }));
-    fs.writeFileSync(path.join(modDir, "reads", "modules", `${V2[1]}.js`), v2Modules[V2[1]]);
+    fs.writeFileSync(path.join(modDir, "reads", "modules", "UsrA_ListPageModule.js"), M.UsrA_ListPageModule);
     fs.writeFileSync(path.join(modDir, "reads", "modules", "notes.txt"), "not a module");
     const { built: fromDir } = assembleBuilt(modDir);
     check("assembleBuilt: each reads/modules/<Module>.js becomes built.modules[<Module>], and nothing else in the folder does",
-      () => fromDir.modules?.[V2[1]] === v2Modules[V2[1]] && Object.keys(fromDir.modules).length === 1, () => Object.keys(fromDir?.modules || {}));
+      () => fromDir.modules?.UsrA_ListPageModule === M.UsrA_ListPageModule && Object.keys(fromDir.modules).length === 1, () => Object.keys(fromDir?.modules || {}));
   } finally { fs.rmSync(modDir, { recursive: true, force: true }); }
 
   // the engine stays zero-dependency: quality.mjs imports only its siblings.
@@ -709,15 +511,15 @@ const x = 1;`))).findings
       "child:Return": page("UsrApp_ReturnPage", noteDeps("UsrApp_ReturnPageModule"), noteHandlers("returnPage"), noteArgs("returnPage")),
     });
     const sharedOnly = [() => ["@creatio-devkit/common", "UsrTotals"], () => copied, () => "(sdk, totals)"];
-    const bad = lint(pages(...sharedOnly), DEFAULT_QUALITY_THRESHOLDS, new Set(), badModules);
+    const bad = lint(pages(...sharedOnly), badModules);
     const goodNoteModule = (n, k = 2) => mod(n, ["UsrTotals"], "totals", `function onAmount($context) { $context.Total = $context.Amount * ${k}; }`, "{ onAmount }");
     const good = lint(pages((m) => [m],
       (arg) => handler("crt.HandleViewModelAttributeChangeRequest", `if (request.attributeName === "Amount") ${arg}.onAmount(request.$context);`), (arg) => `(${arg})`),
-    DEFAULT_QUALITY_THRESHOLDS, new Set(), { ...goodModules,
+    { ...goodModules,
       UsrApp_DeliveryPageModule: goodNoteModule("UsrApp_DeliveryPageModule"), UsrApp_ReturnPageModule: goodNoteModule("UsrApp_ReturnPageModule", 3) });
     const at = (run) => Object.fromEntries([...run].map(([k, p]) => [k, (p?.findings || []).map((f) => f.rule + " " + f.text)]));
     const MODULE_RULES = [R.pageWithoutModule, R.duplicateHandlerAcrossPages, R.duplicateAcrossModules, R.sharedValueInTwoModules,
-      R.unusedModuleExport, R.wrappedCallInlined, R.sharedExportReimplemented, R.repeatedBlockInModule];
+      R.unusedModuleExport, R.wrappedCallInlined, R.sharedExportReimplemented];
 
     check("modules: a page with handlers and no `<PageSchema>Module` of its own is reported, each one — a shared module alone is not its module",
       () => count(bad.get("child:Delivery"), R.pageWithoutModule) === 1 && count(bad.get("child:Return"), R.pageWithoutModule) === 1
@@ -750,8 +552,7 @@ const x = 1;`))).findings
         return count(r.get("child:Delivery"), R.pageWithoutModule) === 1
           && [...r.values()].every((p) => [R.duplicateAcrossModules, R.sharedValueInTwoModules, R.unusedModuleExport, R.wrappedCallInlined].every((x) => count(p, x) === 0)); });
     check("modules: an unreadable module body is named, never silently skipped",
-      () => { const r = lint(pages((m) => [m], (a) => thin(a), (a) => `(${a})`), DEFAULT_QUALITY_THRESHOLDS, new Set(),
-        { ...goodModules, UsrApp_DeliveryPageModule: "define(\"UsrApp_DeliveryPageModule\", [], function() { return {", UsrApp_ReturnPageModule: goodNoteModule("UsrApp_ReturnPageModule", 3) });
+      () => { const r = lint(pages((m) => [m], (a) => thin(a), (a) => `(${a})`),  { ...goodModules, UsrApp_DeliveryPageModule: "define(\"UsrApp_DeliveryPageModule\", [], function() { return {", UsrApp_ReturnPageModule: goodNoteModule("UsrApp_ReturnPageModule", 3) });
         return r.get("child:Delivery").unreadable.some((u) => /UsrApp_DeliveryPageModule/.test(u)); },
       () => null);
     check("modules: every module rule has its Code quality row",
@@ -759,7 +560,7 @@ const x = 1;`))).findings
 
     // Through the verify table, not just the lint: the module bodies reach `runQualityOf` and the owning page's rows.
     const verifyRoot = (mods) => ({ pages: { main: { ...page("UsrApp_FormPage", ["UsrApp_FormPageModule"], thin("formPage")),
-      parentSchemaName: "PageWithTabsFreedomTemplate", viewConfig: { items: [] }, validators: "{}", converters: "{}" } }, modules: mods });
+      parentSchemaName: "PageWithTabsFreedomTemplate", viewConfig: { items: [] }, validators: "{}", converters: "{}", body: "body-clean" } }, modules: mods });
     const rowOf = (md, rule) => md.split("\n").find((l) => l.includes(`[code-quality] ${rule} —`)) || "";
     const badTable = renderVerify(result, opts, verifyRoot(badModules)).markdown;
     const goodTable = renderVerify(result, opts, verifyRoot(goodModules)).markdown;
@@ -767,9 +568,9 @@ const x = 1;`))).findings
       () => [R.sharedValueInTwoModules, R.unusedModuleExport, R.wrappedCallInlined].every((r) => /⚠ verify/.test(rowOf(badTable, r)) && /✅ Done/.test(rowOf(goodTable, r))),
       () => [R.sharedValueInTwoModules, R.unusedModuleExport, R.wrappedCallInlined].map((r) => [rowOf(badTable, r), rowOf(goodTable, r)]));
     const v5Table = renderVerify(result, opts, verifyRoot(readModuleDir("module-lint-v5"))).markdown;
-    check("modules (verify): a function doing what a shared export does and a block repeated in one module each block their own Code quality row; the clean modules close both",
-      () => [R.sharedExportReimplemented, R.repeatedBlockInModule].every((r) => /⚠ verify/.test(rowOf(v5Table, r)) && /✅ Done/.test(rowOf(goodTable, r))),
-      () => [R.sharedExportReimplemented, R.repeatedBlockInModule].map((r) => [rowOf(v5Table, r), rowOf(goodTable, r)]));
+    check("modules (verify): a function doing what a shared export does blocks its own Code quality row; the clean modules close it",
+      () => /⚠ verify/.test(rowOf(v5Table, R.sharedExportReimplemented)) && /✅ Done/.test(rowOf(goodTable, R.sharedExportReimplemented)),
+      () => [rowOf(v5Table, R.sharedExportReimplemented), rowOf(goodTable, R.sharedExportReimplemented)]);
     // `Module created:` end to end: the task records -> `createdModuleNames` -> `renderVerify`'s `createdModules`.
     const sharedSpare = { UsrApp_FormPageModule: mod("UsrApp_FormPageModule", [], "", "function init(c) { return c; }", "{ init }"),
       UsrApp_SharedModule: mod("UsrApp_SharedModule", [], "", "function spare() { return 1; }", "{ spare }") };
@@ -798,8 +599,7 @@ const x = 1;`))).findings
 
     // Unused exports: only the run's own page modules are judged — a project module also serves pages outside the run.
     const projectModule = mod("UsrProjectConstants", [], "", `const CLOSED = "${GUID}";`, "{ CLOSED }");
-    const withProject = lint({ main: page("UsrApp_FormPage", ["UsrApp_FormPageModule"], thin("formPage")) }, DEFAULT_QUALITY_THRESHOLDS, new Set(),
-      { UsrApp_FormPageModule: mod("UsrApp_FormPageModule", [], "", "function init(c) { return c; }\nfunction spare() { return 1; }", "{ init, spare }"), UsrProjectConstants: projectModule },
+    const withProject = lint({ main: page("UsrApp_FormPage", ["UsrApp_FormPageModule"], thin("formPage")) },  { UsrApp_FormPageModule: mod("UsrApp_FormPageModule", [], "", "function init(c) { return c; }\nfunction spare() { return 1; }", "{ init, spare }"), UsrProjectConstants: projectModule },
       new Set(["UsrProjectConstants"]), true);
     check("modules: an unused export of a module the run built is reported; one of a declared project module (projectConventions) is not",
       () => { const f = withProject.get("main").findings.filter((x) => x.rule === R.unusedModuleExport).map((x) => x.text);
@@ -808,7 +608,7 @@ const x = 1;`))).findings
     // A shared module of another app (no run page's prefix) can serve pages outside the run, whose imports nothing
     // here sees: its exports are never judged.
     const withShared = lint({ main: page("UsrApp_FormPage", ["UsrApp_FormPageModule", "UsrShared"], thin("formPage"), "(formPage, shared)") },
-      DEFAULT_QUALITY_THRESHOLDS, new Set(), { UsrApp_FormPageModule: mod("UsrApp_FormPageModule", [], "", "function init(c) { return c; }", "{ init }"),
+      { UsrApp_FormPageModule: mod("UsrApp_FormPageModule", [], "", "function init(c) { return c; }", "{ init }"),
         UsrShared: mod("UsrShared", [], "", `const CLOSED = "${GUID}";
 function spare() { return 1; }`, "{ CLOSED, spare }") });
     check("modules: an unused export of a shared module without the run's app prefix is not reported — only the run's own modules are judged",
@@ -816,8 +616,7 @@ function spare() { return 1; }`, "{ CLOSED, spare }") });
       () => [...withShared.values()]);
     // A module other than a page's own is judged only when a build task of this run created it (`Module created:`).
     const exportsModule = (name) => mod(name, [], "", "function spare() { return 1; }", "{ spare }");
-    const ownAnd = (extra, external, created) => lint({ main: page("UsrApp_FormPage", ["UsrApp_FormPageModule"], thin("formPage")) }, DEFAULT_QUALITY_THRESHOLDS, new Set(),
-      { UsrApp_FormPageModule: mod("UsrApp_FormPageModule", [], "", "function init(c) { return c; }", "{ init }"), ...extra }, external, true, created);
+    const ownAnd = (extra, external, created) => lint({ main: page("UsrApp_FormPage", ["UsrApp_FormPageModule"], thin("formPage")) },  { UsrApp_FormPageModule: mod("UsrApp_FormPageModule", [], "", "function init(c) { return c; }", "{ init }"), ...extra }, external, true, created);
     const unusedIn = (r, name) => [...r.values()].flatMap((p) => p.findings).filter((f) => f.rule === R.unusedModuleExport && f.text.includes(name)).length;
     const withCreated = ownAnd({ UsrApp_ProjectConstants: exportsModule("UsrApp_ProjectConstants"), UsrApp_SharedModule: exportsModule("UsrApp_SharedModule") },
       new Set(["UsrApp_ProjectConstants"]), new Set(["UsrApp_ProjectConstants", "UsrApp_SharedModule"]));
@@ -830,7 +629,7 @@ function spare() { return 1; }`, "{ CLOSED, spare }") });
       () => unusedIn(fromEarlierRun, "UsrApp_SharedModule") === 0, () => [...fromEarlierRun.values()]);
     // The binding a page names in `args` decides which module `x.export` reads from.
     const bound = (call) => lint({ main: { ...page("UsrApp_FormPage", ["UsrApp_FormPageModule"], handler("crt.HandleViewModelInitRequest", `${call}(request.$context);`)), args: "(formPage)" } },
-      DEFAULT_QUALITY_THRESHOLDS, new Set(), { UsrApp_FormPageModule: mod("UsrApp_FormPageModule", [], "", "function init(c) { return c; }", "{ init }") }).get("main");
+      { UsrApp_FormPageModule: mod("UsrApp_FormPageModule", [], "", "function init(c) { return c; }", "{ init }") }).get("main");
     check("modules: with the page's `args`, only a read through the module's own binding counts as a use",
       () => count(bound("formPage.init"), R.unusedModuleExport) === 0 && count(bound("other.init"), R.unusedModuleExport) === 1,
       () => [bound("formPage.init").findings, bound("other.init").findings]);
@@ -838,25 +637,25 @@ function spare() { return 1; }`, "{ CLOSED, spare }") });
     const hiddenTotals = mod("UsrTotals", ["@creatio-devkit/common"], "sdk", "function processRequest(r) { return sdk.HandlerChainService.instance.process(r); }", "{}");
     const pageInlines = lint({ main: page("UsrApp_FormPage", ["@creatio-devkit/common", "UsrApp_FormPageModule", "UsrTotals"],
       handler("crt.HandleViewModelInitRequest", "await sdk.HandlerChainService.instance.process({ type: \"crt.LoadDataRequest\", $context: request.$context });"), "(sdk, formPage, totals)") },
-    DEFAULT_QUALITY_THRESHOLDS, new Set(), { UsrApp_FormPageModule: mod("UsrApp_FormPageModule", [], "", "function init(c) { return c; }", "{ init }"), UsrTotals: hiddenTotals }).get("main");
+    { UsrApp_FormPageModule: mod("UsrApp_FormPageModule", [], "", "function init(c) { return c; }", "{ init }"), UsrTotals: hiddenTotals }).get("main");
     check("modules: a page handler writing out a call a module function wraps is reported on the page, and an unexported wrapper says to export it",
       () => pageInlines.findings.some((f) => f.rule === R.wrappedCallInlined && f.text.startsWith("the page calls") && /export it and call it/.test(f.text)),
       () => pageInlines.findings);
     check("modules: a body the bounded walk refuses is named unreadable before any other walk runs over it",
       () => { const deep = "define(\"UsrApp_FormPageModule\", [], function() { const x = " + "[".repeat(1200) + "]".repeat(1200) + "; return {}; });";
-        const r = lint({ main: page("UsrApp_FormPage", ["UsrApp_FormPageModule"], thin("formPage")) }, DEFAULT_QUALITY_THRESHOLDS, new Set(), { UsrApp_FormPageModule: deep });
+        const r = lint({ main: page("UsrApp_FormPage", ["UsrApp_FormPageModule"], thin("formPage")) }, { UsrApp_FormPageModule: deep });
         return r.get("main").unreadable.some((u) => /UsrApp_FormPageModule/.test(u)); });
 
     // A wrapper FORWARDS its parameters. A one-call function with fixed arguments does one specific thing: it is no
     // wrapper of the API it calls, and other calls to that API are not "inlined" against it.
-    const fixedArg = lint({ main: page("UsrApp_FormPage", ["UsrApp_FormPageModule"], thin("formPage"), "(formPage)") }, DEFAULT_QUALITY_THRESHOLDS, new Set(), {
+    const fixedArg = lint({ main: page("UsrApp_FormPage", ["UsrApp_FormPageModule"], thin("formPage"), "(formPage)") }, {
       UsrApp_FormPageModule: mod("UsrApp_FormPageModule", ["@creatio-devkit/common", "UsrStatuses"], "sdk, statuses",
         "async function init($context) { await statuses.loadStatuses(); return sdk.HandlerChainService.instance.process({ type: \"crt.SaveRecordRequest\", $context }); }", "{ init }"),
       UsrStatuses: mod("UsrStatuses", ["@creatio-devkit/common"], "sdk",
         "function loadStatuses() { return sdk.HandlerChainService.instance.process({ type: \"crt.LoadDataRequest\", dataSourceName: \"StatusDS\" }); }", "{ loadStatuses }") });
     check("modules: a one-call function with fixed arguments wraps nothing — a different call to the same API is not reported against it",
       () => count(fixedArg.get("main"), R.wrappedCallInlined) === 0, () => fixedArg.get("main").findings);
-    const otherRoot = lint({ main: page("UsrApp_FormPage", ["UsrApp_FormPageModule"], thin("formPage"), "(formPage)") }, DEFAULT_QUALITY_THRESHOLDS, new Set(), {
+    const otherRoot = lint({ main: page("UsrApp_FormPage", ["UsrApp_FormPageModule"], thin("formPage"), "(formPage)") }, {
       UsrApp_FormPageModule: mod("UsrApp_FormPageModule", ["UsrCache"], "cache", "function init(c) { return cache.store.items.get(c); }", "{ init }"),
       UsrTotals: totals });
     check("modules: the wrapper's root is compared by the module it names — the same path on another module's object is not its call",
@@ -864,7 +663,7 @@ function spare() { return 1; }`, "{ CLOSED, spare }") });
 
     // An export used through destructuring, or by handing the module object on, is used.
     const usedBy = (body) => lint({ main: page("UsrApp_FormPage", ["UsrApp_FormPageModule"], handler("crt.HandleViewModelInitRequest", body), "(formPage)") },
-      DEFAULT_QUALITY_THRESHOLDS, new Set(), { UsrApp_FormPageModule: mod("UsrApp_FormPageModule", [], "", "function init(c) { return c; }\nfunction spare() { return 1; }", "{ init, spare }") }).get("main");
+      { UsrApp_FormPageModule: mod("UsrApp_FormPageModule", [], "", "function init(c) { return c; }\nfunction spare() { return 1; }", "{ init, spare }") }).get("main");
     check("modules: an export read through destructuring (`const { init } = formPage`) is used, the one not destructured is still reported",
       () => { const f = usedBy("const { init } = formPage; init(request.$context);").findings.filter((x) => x.rule === R.unusedModuleExport);
         return f.length === 1 && /spare/.test(f[0].text); },
@@ -891,8 +690,7 @@ function spare() { return 1; }`, "{ CLOSED, spare }") });
 
     // The page-side binding path of unused exports, as get-page returns it.
     const bindingCase = (args, call) => lint({ main: page("UsrApp_FormPage", ["@creatio-devkit/common", "UsrApp_FormPageModule", "UsrOther"],
-      handler("crt.HandleViewModelInitRequest", `${call}(request.$context);`), args) }, DEFAULT_QUALITY_THRESHOLDS, new Set(),
-    { UsrApp_FormPageModule: mod("UsrApp_FormPageModule", [], "", "function init(c) { return c; }", "{ init }") }).get("main");
+      handler("crt.HandleViewModelInitRequest", `${call}(request.$context);`), args) },  { UsrApp_FormPageModule: mod("UsrApp_FormPageModule", [], "", "function init(c) { return c; }", "{ init }") }).get("main");
     check("modules (args): an export called through the name bound to its module is used",
       () => count(bindingCase("(sdk, formPage, other)", "formPage.init"), R.unusedModuleExport) === 0);
     check("modules (args): the same export read through a name bound to ANOTHER module does not count — the export is reported",
@@ -911,7 +709,7 @@ function spare() { return 1; }`, "{ CLOSED, spare }") });
     const pageFor = (mod) => ({ schemaName: mod.replace(/Module$/, ""), handlers: "[]", args: "(sdk, own, shared)",
       deps: JSON.stringify(["@creatio-devkit/common", mod, SHARED]) });
     const runFindings = (pages, modules, created = new Set()) => {
-      const run = lintRunQuality(pages, DEFAULT_QUALITY_THRESHOLDS, new Set(), modules, new Set(), true, created);
+      const run = lintRunQuality(pages, modules, new Set(), true, created);
       return [...run.modules.values()].flatMap((r) => r.findings);
     };
     const v3Findings = runFindings(Object.fromEntries(Object.keys(v3).filter((n) => n !== SHARED).map((n) => [n, pageFor(n)])), v3);
@@ -1055,14 +853,8 @@ function spare() { return 1; }`, "{ CLOSED, spare }") });
       () => v5Exports);
     check("shared export (v5): a function that calls the export, and the export itself, are not reported",
       () => v5Exports.length === 2 && !v5Exports.some((t) => /`applyItemFlags`|`applyFlagsFailClosed` of/.test(t)), () => v5Exports);
-    const v5Blocks = v5Of(R.repeatedBlockInModule);
-    check("repeated block (v5): four shapes of one load block in one module — filters built before or after the model, one filter or two, with or without options, the first row returned or used — are one finding naming all four",
-      () => v5Blocks.length === 1 && /^`readItem` \(line 7\), `readItemPrice` \(line \d+\), `readItemUnit` \(line \d+\), `readOpenDiscount` \(line \d+\) in `UsrDemoV5App_ItemFormPageModule`.*extract one helper/.test(v5Blocks[0]),
-      () => v5Blocks);
-    check("repeated block (v5): a function that calls the block's function is a use of it, not a repeat",
-      () => !v5Blocks.some((t) => /readItemName/.test(t)), () => v5Blocks);
     const exportFindings = (pages, modules, wholeRun = true) => {
-      const run = lintRunQuality(pages, DEFAULT_QUALITY_THRESHOLDS, new Set(), modules, new Set(), wholeRun, new Set());
+      const run = lintRunQuality(pages, modules, new Set(), wholeRun, new Set());
       return [...run.modules.values()].flatMap((r) => r.findings).filter((f) => f.rule === R.sharedExportReimplemented).map((f) => f.text);
     };
     const QUOTA = "UsrDemoV5App_QuotaFormPageModule";
@@ -1079,8 +871,7 @@ function spare() { return 1; }`, "{ CLOSED, spare }") });
     check("shared export: a module that reaches the shared module only through another module, which does not return the export, is told to import the shared module",
       () => transitive.length === 1 && /— import `UsrDemoV5App_SharedModule` and call it/.test(transitive[0]), () => transitive);
     const copiedModule = v5[V5SHARED].replace(`define("${V5SHARED}"`, "define(\"UsrC_PageModule\"").replace("async function applyFlagsFailClosed", "async function applyLocksFailClosed");
-    const copiedRun = lintRunQuality({ c: { schemaName: "UsrC_Page", handlers: "[]", deps: '["UsrC_PageModule"]' } }, DEFAULT_QUALITY_THRESHOLDS, new Set(),
-      { UsrC_PageModule: copiedModule, [V5SHARED]: v5[V5SHARED] }, new Set(), true, new Set());
+    const copiedRun = lintRunQuality({ c: { schemaName: "UsrC_Page", handlers: "[]", deps: '["UsrC_PageModule"]' } },  { UsrC_PageModule: copiedModule, [V5SHARED]: v5[V5SHARED] }, new Set(), true, new Set());
     const copiedFindings = [...copiedRun.modules.values()].flatMap((r) => r.findings).filter((f) => /applyLocksFailClosed/.test(f.text));
     // A reported copy is told apart by its function, not its name: a nested `lock` the near-copy check reports does not
     // hide a top-level `lock` of the same module that writes the shared helper out again.
@@ -1089,7 +880,7 @@ function spare() { return 1; }`, "{ CLOSED, spare }") });
       .replace("async function readEditQuotaRight", "async function lock").replace("readEditQuotaRight: readEditQuotaRight", "lock: lock")
       .replace("\n\treturn {", `\n\tfunction setup(request) { ${openSrc("lock", "UsrItemPage")} return lock(request); }\n\treturn {`);
     const sameNameRun = lintRunQuality({ p: { schemaName: "UsrP_Page", handlers: "[]", deps: '["UsrP_PageModule"]' },
-      q: { schemaName: "UsrQ_Page", handlers: "[]", deps: '["UsrQ_PageModule"]' } }, DEFAULT_QUALITY_THRESHOLDS, new Set(), {
+      q: { schemaName: "UsrQ_Page", handlers: "[]", deps: '["UsrQ_PageModule"]' } }, {
       UsrP_PageModule: twoLocks, [V5SHARED]: v5[V5SHARED],
       UsrQ_PageModule: `define("UsrQ_PageModule", ["@creatio-devkit/common"], function(sdk) { ${openSrc("openOther", "UsrOrderPage")} return { openOther }; });` },
     new Set(), true, new Set());
@@ -1115,10 +906,10 @@ function spare() { return 1; }`, "{ CLOSED, spare }") });
       const mods = readModuleDir("mbcontract-v4-recorded/modules");
       const first = Object.keys(mods).find((n) => n.endsWith("PageModule"));
       const run = lintRunQuality({ main: { schemaName: first.replace(/Module$/, ""), handlers: "[]", deps: JSON.stringify(Object.keys(mods)) } },
-        DEFAULT_QUALITY_THRESHOLDS, new Set(), mods, new Set(), false, new Set());
-      return [...run.modules.values()].flatMap((r) => r.findings).filter((f) => [R.sharedExportReimplemented, R.repeatedBlockInModule].includes(f.rule));
+        mods, new Set(), false, new Set());
+      return [...run.modules.values()].flatMap((r) => r.findings).filter((f) => f.rule === R.sharedExportReimplemented);
     })();
-    check("shared export / repeated block: with one page in hand the mbcontract-v4-recorded golden gives neither finding",
+    check("shared export: with one page in hand the mbcontract-v4-recorded golden gives neither finding",
       () => mbSingle.length === 0, () => mbSingle);
     // The goldens of the earlier benchmark runs: their standard handler wrappers, request dispatch and module calls
     // give neither finding.
@@ -1126,11 +917,11 @@ function spare() { return 1; }`, "{ CLOSED, spare }") });
       const mods = readModuleDir(dir);
       const pages = Object.fromEntries(Object.keys(mods).filter((n) => n !== shared).map((n) => [n,
         { schemaName: n.replace(/Module$/, ""), handlers: "[]", args: "(sdk, own, shared)", deps: JSON.stringify(["@creatio-devkit/common", n, shared]) }]));
-      return runFindings(pages, mods, created).filter((f) => [R.sharedExportReimplemented, R.repeatedBlockInModule].includes(f.rule));
+      return runFindings(pages, mods, created).filter((f) => f.rule === R.sharedExportReimplemented);
     };
     for (const [dir, shared] of [["module-lint-v3", SHARED], ["module-lint-v4", V4SHARED], ["mbcontract-v4-recorded/modules", "UsrMbContractsV4App_SharedModule"]]) {
       const found = goldenNew(dir, shared, new Set([shared]));
-      check(`shared export / repeated block: the ${dir} golden gives neither finding`, () => found.length === 0, () => found);
+      check(`shared export: the ${dir} golden gives neither finding`, () => found.length === 0, () => found);
     }
     const stepCount = (src) => new Set(stepsOf(parseJsExpression(`(${src})`))).size;
     // Standard Freedom boilerplate at both thresholds: two dispatchers of different requests with nine distinct steps
@@ -1144,9 +935,9 @@ function spare() { return 1; }`, "{ CLOSED, spare }") });
     const dispatch = runFindings({ a: { schemaName: "UsrA_Page", handlers: "[]", deps: '["UsrA_PageModule"]' } }, {
       UsrA_PageModule: `define("UsrA_PageModule", ["@creatio-devkit/common", "UsrSharedModule"], function(sdk, shared) { ${openItemSrc} ${reloadSrc} ${wrapperSrc("onSaved", "reload")} ${wrapperSrc("onOpened", "openItem")} ${guardedSrc} return { openItem, reload, onSaved, onOpened, onBeforeSave }; });`,
       UsrSharedModule: `define("UsrSharedModule", ["@creatio-devkit/common"], function(sdk) { ${dispatchSrc} return { dispatch }; });` })
-      .filter((f) => [R.sharedExportReimplemented, R.repeatedBlockInModule].includes(f.rule));
+      .filter((f) => f.rule === R.sharedExportReimplemented);
     const ownSteps = (src) => stepsOf(parseJsExpression(`(${src})`)).filter((t) => !t.startsWith("key ")).length;
-    check("shared export / repeated block: dispatchers of different requests, a shared dispatch export and `next?.handle(request)` wrappers — each at its rule's threshold — give neither finding",
+    check("shared export: dispatchers of different requests, a shared dispatch export and `next?.handle(request)` wrappers — each at its rule's threshold — give neither finding",
       () => stepCount(openItemSrc) >= 9 && stepCount(reloadSrc) >= 9 && ownSteps(dispatchSrc) >= 8 && ownSteps(guardedSrc) >= 8 && dispatch.length === 0,
       () => [stepCount(openItemSrc), stepCount(reloadSrc), ownSteps(dispatchSrc), ownSteps(guardedSrc), dispatch]);
     // Request wrappers share their control flow — try, a mode check, dispatch, a failure branch, `next?.handle`, a catch
@@ -1190,56 +981,6 @@ function spare() { return 1; }`, "{ CLOSED, spare }") });
       .filter((f) => f.rule === R.sharedExportReimplemented);
     check("shared export: through the lint, a page wrapper that saves a new record is not told to call the shared wrapper that dispatches the incoming request",
       () => lintWrappers.length === 0, () => lintWrappers);
-    // The threshold: a block is worth one helper from nine distinct steps on (calls, `new`, API keys, branches,
-    // returns, loops). The open-page request below has nine; without its `action` key it has eight.
-    const openPage = (name, schema, action = "action: \"edit\", ") => `function ${name}(request) { return sdk.HandlerChainService.instance.process({ type: "crt.OpenPageRequest", schemaName: "${schema}", modelInitConfigs: [{ ${action}recordId: request.recordId }], $context: request.$context, scopes: [...request.scopes] }); }`;
-    const blocksIn = (...fns) => runFindings({ a: { schemaName: "UsrA_Page", handlers: "[]", deps: '["UsrA_PageModule"]' } },
-      { UsrA_PageModule: `define("UsrA_PageModule", ["@creatio-devkit/common"], function(sdk) {\n${fns.join("\n")}\nreturn {};\n});` })
-      .filter((f) => f.rule === R.repeatedBlockInModule);
-    // The members a finding names, in its order.
-    const membersOf = (f) => [...f.text.matchAll(/`(\w+)` \(line \d+\)/g)].map((m) => m[1]);
-    const nine = blocksIn(openPage("openItem", "UsrItemPage"), openPage("openOrder", "UsrOrderPage"));
-    const eight = blocksIn(openPage("openItem", "UsrItemPage", ""), openPage("openOrder", "UsrOrderPage", ""));
-    // Two different blocks that a third function both holds are two groups, never one chained through the third.
-    const loadOne = (name) => `async function ${name}(id) { const model = await sdk.Model.create("UsrItem"); const filters = new sdk.FilterGroup();`
-      + " await filters.addSchemaColumnFilterWithParameter(sdk.ComparisonType.Equal, \"Id\", id);"
-      + " const rows = await model.load({ attributes: [\"Name\"], parameters: [{ type: sdk.ModelParameterType.Filter, value: filters }] }); return rows?.[0] || null; }";
-    const both = "async function loadAndOpen(request, id) { const model = await sdk.Model.create(\"UsrItem\"); const filters = new sdk.FilterGroup();"
-      + " await filters.addSchemaColumnFilterWithParameter(sdk.ComparisonType.Equal, \"Id\", id);"
-      + " const rows = await model.load({ attributes: [\"Name\"], parameters: [{ type: sdk.ModelParameterType.Filter, value: filters }] });"
-      + " if (!rows?.[0]) { return null; } return sdk.HandlerChainService.instance.process({ type: \"crt.OpenPageRequest\", schemaName: \"UsrItemPage\","
-      + " modelInitConfigs: [{ action: \"edit\", recordId: id }], $context: request.$context, scopes: [...request.scopes] }); }";
-    const chained = blocksIn(loadOne("readItem"), openPage("openItem", "UsrItemPage"), both);
-    check("repeated block: two different blocks that one larger function both holds are two groups, the larger function in each, never one group of all three",
-      () => chained.length === 2 && membersOf(chained[0]).join() === "readItem,loadAndOpen" && membersOf(chained[1]).join() === "openItem,loadAndOpen",
-      () => chained);
-    // Common vocabulary is no block: two unrelated functions that share only a try/catch, logging, array helpers and
-    // returns are not reported, although every distinct step of the smaller one is a step of the larger.
-    const notes = "async function saveNotes(rows, id) { try { const items = rows.filter((r) => r.id).map((r) => r.text);"
-      + " items.forEach((t) => console.log(t)); if (!items.length) { return false; } return items.includes(id); } catch (e) { console.error(e); return false; } }";
-    const tags = "async function syncTags(model, id) { try { const rows = await model.load({ attributes: [\"Tag\"] }); const items = rows.filter((r) => r.Tag).map((r) => r.Tag);"
-      + " items.forEach((t) => console.log(t)); items.push(id); if (!items.length) { return false; } return items.includes(id); } catch (e) { console.error(e); return false; } }";
-    const stepSet = (src) => new Set(stepsOf(parseJsExpression(`(${src})`)));
-    const vocabulary = blocksIn(notes, tags);
-    check("repeated block: two unrelated functions that share only common vocabulary (try/catch, console, array helpers, return) are no block",
-      () => stepSet(notes).size >= 9 && [...stepSet(notes)].every((t) => stepSet(tags).has(t)) && vocabulary.length === 0,
-      () => [stepSet(notes).size, vocabulary]);
-    // The same calls in another order are other code; the same request with its keys in another order is the same.
-    const calls = (name, order) => {
-      const body = order.map((c) => "x." + c + "();").join(" ");
-      return `function ${name}(x) { ${body} }`;
-    };
-    const steps9 = ["open", "lock", "read", "check", "write", "save", "close", "notify", "unlock"];
-    const sameOrder = blocksIn(calls("first", steps9), calls("second", steps9));
-    const reversedCalls = blocksIn(calls("first", steps9), calls("second", [...steps9].reverse()));
-    const reordered = "function openOrder(request) { return sdk.HandlerChainService.instance.process({ scopes: [...request.scopes], $context: request.$context,"
-      + " modelInitConfigs: [{ recordId: request.recordId, action: \"edit\" }], schemaName: \"UsrOrderPage\", type: \"crt.OpenPageRequest\" }); }";
-    const keysMoved = blocksIn(openPage("openItem", "UsrItemPage"), reordered);
-    check("repeated block: the same nine calls in the same order are one block, in reverse order they are not; a request with its keys in another order is the same block",
-      () => sameOrder.length === 1 && reversedCalls.length === 0 && keysMoved.length === 1, () => [sameOrder, reversedCalls, keysMoved]);
-    check("repeated block: two functions that differ only in a literal are one block — at nine distinct steps it is reported, at eight it is not",
-      () => stepCount(openPage("a", "X")) === 9 && stepCount(openPage("a", "X", "")) === 8 && nine.length === 1 && eight.length === 0,
-      () => [stepCount(openPage("a", "X")), stepCount(openPage("a", "X", "")), nine, eight]);
   }
 
   runServerCodeChecks({ check, renderVerify, result, opts, built });
@@ -1248,4 +989,5 @@ function spare() { return 1; }`, "{ CLOSED, spare }") });
   check("quality: quality.mjs imports only engine siblings (no package)",
     () => { const from = [...src.matchAll(/\bfrom\s+["']([^"']+)["']/g)].map((m) => m[1]);
       return from.length >= 2 && from.every((m) => m.startsWith("./")) && !/\bimport\s*\(/.test(src) && !/\brequire\s*\(/.test(src); });
+  setClioLintRunner(previousRunner);
 }

@@ -725,8 +725,8 @@ function createContainers(ctx) {
     let parentName;
     if (templateOwned) {
       // F9×F3: a BASE-TEMPLATE tab (e.g. ESNTab) is provided by the Freedom counterpart template —
-      // synthesizing a fresh crt.Tab here would duplicate/conflict with it. Route the field to the
-      // EXISTING tab and flag placement; never emit a new crt.Tab/grid for a template-owned tab.
+      // synthesizing a fresh tab here would duplicate/conflict with it. Route the field to the
+      // EXISTING tab and flag placement; never emit a new tab/grid for a template-owned tab.
       parentName = tab;
       nd.push({ kind: "base-tab-placement", item: tab,
         reason: `payload field(s) target base-template tab '${tab}' — place into the Freedom template's existing equivalent (do NOT create a new tab); confirm the target container` });
@@ -736,13 +736,10 @@ function createContainers(ctx) {
       const tItem = index.get(tab);
       const c = caption(tItem?.caption, tab);
       structural.push(
-        // A tab is a `crt.TabContainer` under `Tabs.items` — verified on a live stand (2026-08-08): the component
-        // catalog lists crt.TabContainer ("Single tab within a TabPanel") and crt.TabPanel but NO `crt.Tab`, nine
-        // real Freedom pages across two stands carry 0 crt.Tab nodes, and a real tab insert reads
+        // A tab is a `crt.TabContainer` under `Tabs.items`: the component registry carries crt.TabContainer
+        // ("Single tab within a TabPanel") and crt.TabPanel, and a real tab insert reads
         // `{parentName:"Tabs", propertyName:"items", values:{type:"crt.TabContainer", items:[], caption:"#ResourceString(K)#"}}`.
-        // Emitting `crt.Tab` into `propertyName:"tabs"` with a `$Resources.Strings.*` caption would be a
-        // component that does not exist, in a slot that is not the one the platform fills, with the one caption
-        // form the skill's own mapping reference says will NOT render on a tab.
+        // The caption is a `#ResourceString(K)#`: a `$Resources.Strings.*` caption does not render on a tab.
         { operation: "insert", name: tab, parentName: "Tabs", propertyName: "items",
           values: { type: TAB_COMPONENT, items: [], caption: tabCaption(c), iconPosition: "only-text", visible: true } },
         { operation: "insert", name: parentName, parentName: tab, propertyName: "items",
@@ -2562,6 +2559,9 @@ function mapRemainingLogic(eff, payloadMethods, payloadComponents) {
       // the method is assigned from another module (`x: VisaHelper.Method`) — its behaviour is defined outside
       // this page body, so the port target is that module, not a body the reader can look up in this schema
       externalRef: f?.externalRef || null,
+      // the define() dependency that body is read from, or null when the reference names none (`this.x`, a platform
+      // member, a local): only a reference with a module can be asked for that body's card
+      externalModule: f?.externalModule || null,
       // `calls` is capped for payload size; `callsTotal` is what the body actually made, so a renderer can say how
       // much the cap hid instead of presenting the retained slice as the whole list.
       evidence: f ? { kinds: f.kinds, calls: f.calls.slice(0, 12), callsTotal: f.calls.length, readsAttrs: f.readsAttrs, writesAttrs: f.writesAttrs,

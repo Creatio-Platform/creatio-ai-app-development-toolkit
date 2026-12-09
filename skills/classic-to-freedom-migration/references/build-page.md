@@ -22,7 +22,7 @@ clio-safety rules apply to every write.
    into another page's task is how two sub-agents write the same schema. Your page's own spec is the
    one under `### Child page mappings` when your page key is a child.
    **Your task file's `## Project conventions` block is the project's namespace and modules**: name custom
-   requests, validators and converters in its prefix (over any guide that says `usr.`), reuse its helper
+   requests, validators and converters in its prefix, reuse its helper
    modules, and reference record ids through its constants modules in SCHEMA_DEPS, never as pasted GUIDs.
    `--verify` checks both, on the form page and on the list page: a foreign name keeps the page open, and so
    does a declared module the CLASSIC page imported, or the plan maps your page's record ids to, that yours
@@ -124,15 +124,11 @@ clio-safety rules apply to every write.
      `card-widget` set stays `TODO`/`BLOCKED`. **Full result-envelope contract + field breakdown:**
      the mapping reference → *Card widgets* (`references/classic-to-freedom-mapping.md`) — the
      single canonical description.
-   - **A widget you build by hand on a record page shows the OPEN record.** When a decision has you
-     rebuild a Classic dashboard's widgets on a record page, a Classic filter on one record of the
-     page's object (a sample record the dashboard was set up with) becomes the page's record: bind it
-     through the widget's `dependencies` (`attributePath` = the column, `relationPath` = `PDS.Id`),
-     never a literal record id. When the Classic filter cannot be told apart from a deliberate one
+   - **A widget you build by hand on a record page shows the OPEN record** (`dashboard-design` has the
+     `PDS.Id` binding): a Classic filter on one record of the page's object becomes the page's record. When the Classic filter cannot be told apart from a deliberate one
      (the widget really is about one record), record the row `not-built — needs-decision`. `--verify`
-     blocks on `widget-filter-pinned-record`. Every element id you generate (`columns[].id`, an
-     expression schema's `uId`) comes from `crypto.randomUUID()`, once: keep it on every later save
-     of the page, and never type ids in sequence (`generated-id-not-unique`). Per-dashboard access
+     blocks on `widget-filter-pinned-record`. Element ids follow `dashboard-design`
+     (`generated-id-not-unique`). Per-dashboard access
      rights are the user's to drop, never yours: the plan asks them (`access-rights`).
    - Resolve any `detail-unresolved` (auto-named `SchemaNDetail`) by fetching the detail schema
      first. For every `detail-editpage` flag, confirm a Freedom form exists for the child entity or
@@ -261,45 +257,15 @@ When that cell names more than one card, or in the task's Notes, cite card-quali
 carries no card id, AC number, decision id or task id — not in a comment, a name or a string
 (`classic-ui-expert` → `08-card-contract.md`, *Shipped code cites nothing*).
 
-**Lock and permission flags fail closed.** A flag that locks fields, hides an action or grants an
-operation (`CanEditFields`, `IsReadOnly`, `CanApprove`, …) starts at its RESTRICTIVE value and
-becomes permissive only after a check returns a clear positive answer. When the check throws, is
-denied, or returns nothing (no record, no rights to read it, an empty response), the flag stays
-restrictive and the page tells the user why, with a localizable message. No `try/catch` that only
-logs around such a check.
-
-```js
-// Incorrect — permissive default, the error is only logged: a failed read leaves the page editable.
-// viewModelConfig: attributes: { "CanEditFields": { "value": true } }
-try { await setCanEditFieldsByStatus(request); } catch (e) { console.error(e); }
-
-// Correct — restrictive default, permissive only on a positive answer, the failure is shown.
-// viewModelConfig: attributes: { "CanEditFields": { "value": false } }
-let canEdit = false;
-try {
-  const status = await readStatus(request);          // null when the record cannot be read
-  canEdit = status != null && editableStatuses.includes(status);
-  if (status == null) await showLockMessage(request, "NoData");
-} catch (e) {
-  await showLockMessage(request, "CheckFailed");
-}
-request.$context.CanEditFields = canEdit;
-```
-
-`readStatus`, `setCanEditFieldsByStatus` and `showLockMessage` are stand-ins, not platform APIs:
-show the message the way the page shows any other dialog or notification, with its text a
-localizable resource string.
-
-The rule covers lock and permission flags only. Any other read — a tooltip, a counter, a
-default value — may still fail without blocking the page. Test the closed path as one of the row's
-ACs: one record in a status the lock does not allow shows that the field stays locked on a negative
-answer. That record does not exercise a check that throws or comes back empty, so confirm that path
-in the code: the flag's default is restrictive and every `catch` and empty branch shows the message.
-Setting up a user without read rights is not required.
+**Lock and permission flags fail closed** (`page-schema-code-architecture` → 8). Test the closed path as one of
+the row's ACs: one record in a status the lock does not allow shows that the field stays locked on a negative
+answer. That record does not exercise a check that throws or comes back empty, so confirm that path in the code:
+the flag's default is restrictive and every `catch` and empty branch shows the message. Setting up a user without
+read rights is not required.
 
 **A handler passes the request on; a failed write reaches the user; a total is one query.** These
-hold for the page and its module alike — `./references/page-code-architecture.md` → 2, 5 and 6 has
-the rules and their examples, and `--verify` checks them in the page's Code quality rows, in the
+hold for the page and its module alike — `page-schema-code-architecture` has the rules and their
+examples, `./references/page-code-architecture.md` → 2 the chain a decision may end, and `--verify` checks them in the page's Code quality rows, in the
 page's own code and in every client module it imports.
 
 **A filter test needs a positive control.** A filter, a lookup filter or a list's fixed filter is
@@ -412,32 +378,13 @@ rules.
 
 - **Feature downgraded to a list.** Rebuilding a Visa (Approvals) as a plain `ApplicantVisa`
   DataGrid, or Activities/Emails as a `crt.Timeline`. → the mapping reference → *Standard features, widgets & actions*.
-- **DCM widgets mis-placed / mis-built — and the wrong form template.** When a DCM case is present
-  the form page needs a stage **progress bar**, so PREFER building the form on
-  **`PageWithTabsAndProgressBarTemplate`** (it ships the bar placed + the top profile island) and
-  re-bind the page to the entity; hand-adding `crt.EntityStageProgressBar` into a plain template's
-  `MainContainer` is the FALLBACK. This steer applies to NON-typed pages too, not only typed ones —
-  the engine emits a `Template — DCM case present` note and flags a chosen template that has no
-  progress bar (e.g. `FormPageTemplate`). If you do hand-add: the **progress bar** goes in
-  `MainContainer` (top of content, below the header) — NOT `MainHeader`, not a bare child of `Main`.
-  **Next steps** is a tab BESIDE Feed/Attachments, built like them (caption via `#ResourceString#`,
-  icon = `flag-icon`, header in the tab's `tools` slot, widget in `items`) — not a bare widget and
-  not an ExpansionPanel. Both auto-populate from the case; don't hand-author stages/steps. →
+- **DCM widgets mis-placed / mis-built — and the wrong form template.** A DCM case wants
+  `PageWithTabsAndProgressBarTemplate`, on non-typed pages too. → the mapping reference → *Build recipes for the components agents get wrong*.
+- **Added container doesn't match the template's.** → the mapping reference → *Embedded profile cards*.
+- **Run-process button mis-placed / missing on a surface.** It goes on every surface its binding names. →
   the mapping reference → *Build recipes for the components agents get wrong*.
-- **Added container doesn't match the template's.** An island/container you ADD (e.g. a second
-  profile island) must copy the template island's `color`/`padding`/`borderRadius`/card settings —
-  not a bare, differently-styled box. → the mapping reference → *Embedded profile cards*.
-- **Run-process button mis-placed / missing on a surface.** Read the process BINDING
-  (`ProcessInModules` by SysModule): it may be bound to the **list**, the **form/record card**, or
-  **both** — add it as a menu item in the existing `Actions` button on EACH bound surface (list →
-  run for selected rows; form → run for the current record via `$Id`), labelled with the process
-  **Caption** (not its code). Never a standalone button; don't assume list-only or form-only. →
-  the mapping reference → *Build recipes for the components agents get wrong*.
-- **Plan layout simplified at build.** Collapsing the plan's profile islands (or groups/tabs) into
-  one "for simplicity" is an unannounced plan deviation — build EVERY island the plan shows (each is
-  its own `crt.GridContainer` in the side profile) and every group/tab. A genuinely better
-  simplification is a proposal to raise, not a change to apply silently. →
-  the mapping reference → *Embedded profile cards*.
+- **Plan layout simplified at build.** Build every island, group and tab the plan shows; a simplification is a
+  proposal to raise. → the mapping reference → *Embedded profile cards*.
 - **UI-guidelines gate deferred or run shallow.** Two failure shapes, both = page NOT done: (1)
   marking the gate `PENDING` and reporting the page done anyway; (2) running `creatio-ui-guidelines`
   only as a surface review (screenshot + schema) and skipping the
@@ -446,41 +393,17 @@ rules.
   runs when the page is saved, its core is the tool-based style diff (reference page +
   `get-component-info` per added component), and its evidence is a mandatory row in the step-8
   Plan-vs-Done table. → the guidelines skill's "Style parity" checklist item.
-- **Means-of-communication downgraded to a grid.** A `ContactCommunication` detail is the native
-  **Communication-options** component (`crt.CommunicationOptions`, the compositeOnly component the
-  "Communication options" composite assembles — NOT `crt.ContactCommunication`, which is the ENTITY
-  name, not a component type), not a plain Expanded-list — if its component/`CrtCustomer360App`
-  package is missing on-stand, RAISE it, don't silently build a grid. →
-  the mapping reference → *Standard features, widgets & actions*.
+- **Means-of-communication downgraded to a grid.** It is `crt.CommunicationOptions`. → the mapping reference →
+  *Standard features, widgets & actions*.
 - **Auto-filled companion fields dropped → lone-field island.** An island/group field whose column
   is NOT on the entity (e.g. `Department`/`Job title` loaded from the selected `Request` by an
   `on<Lookup>Change`/`set<Lookup>Info` handler) must be built as a **read-only field on a view-model
   attribute** + the on-change handler — not dropped because it has no real column. Dropping them is
   what leaves a one-field island. → the mapping reference → *Embedded profile cards*.
-- **`success` mistaken for "works".** clio returns `success` for bodies that fail at runtime —
-  render in the browser.
-- **Browser checked after each edit.** Opening the page after every save, with screenshots and DOM
-  walks as the evidence, made one section's page-build tasks cost about 4.5× those that skipped it.
-  One browser check per task, after the last save; between edits read the saved schema back with
-  `get-page`; and read the cheap evidence first — the data requests, then the console, then the
-  DOM, a screenshot only for layout — as `build-task-execution.md` → *Evidence, cheapest first*
-  ranks it.
-- **The save-check-fix loop.** Save, open the page, fix what it shows, save, open it again — four
-  of one section's seven page tasks ran that cycle three to five times, and clicked and typed
-  through the form to exercise each rule. Browser checks are at most two per task, the second only
-  confirming a fix the first found; a question between saves is a `get-page` read-back; a rule is
-  exercised with one value change per AC; and the task's `Browser checks:` Notes line shows the count.
-- **Browser capability assumed instead of checked.** A run that promises automatic render
-  verification without ever calling `list_connected_browsers` finds out at the END that it had no
-  surface — and the built-in pane is no substitute, because its per-action approval gate survives a
-  bypass-permissions session. The orchestrator settles it with the user before the first build
-  task and your prompt quotes the outcome as the `Browser:` line; with
-  `page-smoke` the check needs no surface at all. A stored preference that later proves
-  unachievable is RE-ASKED, never silently downgraded while still reporting itself as automatic.
-- **One answer widened into a policy.** "I'll check it myself" about one page became "Browser
-  checks: 0" for every task of a four-day build, and nothing was ever opened. Only the `Browser:`
-  line decides whether you check; a remark about one page in your prompt or in `decisions.md` does
-  not switch the check off for yours.
+- **Browser checks past the rules.** A clio `success` is not a working page. Check once per task after the last
+  save, not after each edit (between edits, read back with `get-page`), and no save-check-fix loop: at most two
+  checks, the second confirming a fix. Only the `Browser:` line decides whether you check. →
+  `build-task-execution.md` → *Before and during every write* (1), *Evidence, cheapest first*.
 - **Registry filter bar / section actions dropped.** The Classic section body carries **quick
   filters** (`initFixedFiltersConfig`) and **custom section actions** (`getSectionActions`) — the
   engine now surfaces both in the plan's `### List page` block. They are page-CENTRIC blind spots
@@ -496,15 +419,9 @@ rules.
   deviation to propose, equivalent only if it holds for every AC; and Evidence carries
   one entry per AC with negative ACs exercised on-stand, else `⚠ Partial` (Plan-vs-Done). →
   Plan-vs-Done evidence / Contract rule 7.
-- **Imperative lookup filter read as "no filter".** A lookup filtered in
-  `attributes.<Col>.lookupListConfig.filters` is the SAME user-visible behaviour as a declarative
-  `businessRules` FILTRATION, but it is not a business rule and does not come across as one — it
-  needs a Freedom filter handler. Same for `attributes.<Col>.dependencies` (the classic "recompute
-  when these columns change" wiring → an on-change handler) and for a **virtual** attribute with no
-  entity column behind it (page UI state — an editability/mode flag, a collection backing a menu —
-  which no field insert carries). All three are now members with their own decisions; none of them
-  may be reported as absent. →
-  the mapping reference → *Distinguish declarative business rules from imperative logic*.
+- **Imperative lookup filter read as "no filter".** Lookup filters in `lookupListConfig`, `dependencies` and
+  virtual attributes are members with decisions. → the mapping reference →
+  *Distinguish declarative business rules from imperative logic*.
 - **Detail add flow ≠ plain related list.** Many details are NOT a default add-new list: they ADD
   via a **lookup** (pick existing), call a backend **service** to link/insert, and/or are an
   **inline-editable grid**. The engine detects this from the detail body

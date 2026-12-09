@@ -412,15 +412,40 @@ export const resourceKey = (raw) => String(raw ?? "").replace(/^\$?Resources\.St
 //  • A member only the STAND carries ⇒ advisory. What the engine does know is still correct, and blocking would
 //    stop every migration on the day a release adds a member.
 //  • A member only the ENGINE carries ⇒ not a finding: an older stand legitimately predates it.
+//  • A malformed echo (`shapeErrors`) ⇒ blocking. clio's `get-classic-page-sources` writes exactly these three
+//    keys, each an object of numbers, and leaves out a table it could not read. A key outside them, or a value of
+//    the wrong type, means the echo is broken, and a broken echo must not read like no echo: that would leave the
+//    guard inert with nothing to show for it. Absent (the key left out), or partial (a table left out or empty), stays
+//    a legitimate no-op. Whatever is present must be an object: `enumVocabulary: null` and `{ ContentType: null }` block.
 const DRIFT_TABLES = { ViewItemType: AST_VIEW_ITEM_TYPE, ContentType: CONTENT_TYPE, DataValueType: DATA_VALUE_TYPE };
+const isPlainObject = (v) => plainObj(v) === v;
+function typeName(v) {
+  if (v === null) return "null";
+  if (typeof v === "number" && !Number.isFinite(v)) return String(v); // "Infinity", "NaN": "number" would contradict the message
+  return Array.isArray(v) ? "array" : typeof v;
+}
+function enumShapeErrors(vocabulary) {
+  if (vocabulary === undefined) return [];
+  if (!isPlainObject(vocabulary)) return [`enumVocabulary is not an object (got ${typeName(vocabulary)})`];
+  const expected = Object.keys(DRIFT_TABLES).join(", ");
+  return Object.entries(vocabulary).flatMap(([enumName, table]) => {
+    // `Object.hasOwn`, never `in`: an own `toString` key must read as unrecognised, not as an inherited table.
+    if (!Object.hasOwn(DRIFT_TABLES, enumName)) return [`enumVocabulary.${enumName} is not a recognised enum (expected ${expected})`];
+    if (!isPlainObject(table)) return [`enumVocabulary.${enumName} is not an object (got ${typeName(table)})`];
+    return Object.entries(table).filter(([, v]) => !Number.isFinite(v))
+      .map(([member, v]) => `enumVocabulary.${enumName}.${member} is not a number (got ${typeName(v)})`);
+  });
+}
 export function enumDriftIssues(vocabulary) {
   const live = plainObj(vocabulary);
   const mismatches = [], newMembers = [];
+  const shapeErrors = enumShapeErrors(vocabulary).sort(byLocale);
   for (const [enumName, pinned] of Object.entries(DRIFT_TABLES)) {
     const standTable = plainObj(live[enumName]);
     if (!Object.keys(standTable).length) continue;   // not echoed for this enum — nothing to compare, not a finding
     for (const [member, standValue] of Object.entries(standTable)) {
-      if (!isNum(standValue)) continue;              // a non-numeric echo is not evidence either way
+      // `Number.isFinite`, not `isNum`: NaN/Infinity are shape errors above, never a drift finding
+      if (!Number.isFinite(standValue)) continue;
       // `Object.hasOwn`, never `in`: the echo is UNTRUSTED input, and `in` walks the prototype chain — an echoed
       // `toString`/`constructor`/`valueOf` key would count as pinned and be compared against a native function,
       // producing a BLOCKING mismatch whose text names `function toString() { [native code] }`.
@@ -430,7 +455,7 @@ export function enumDriftIssues(vocabulary) {
   }
   mismatches.sort(byLocale);
   newMembers.sort(byLocale);
-  return { mismatches, newMembers };
+  return { mismatches, newMembers, shapeErrors };
 }
 
 // Depth cap for the static evaluator: the body is UNTRUSTED, so a pathologically deep-nested literal must
@@ -677,6 +702,8 @@ function bindDeclaration(d, scope) {
   else if (d.init.type === "MemberExpression") scope.set(d.id.name, { kind: "memberAlias", node: d.init });
 }
 
+// The platform modules a page receives as define() dependencies. They hold no page behaviour to port.
+const PLATFORM_DEP_KIND = Object.freeze({ BusinessRuleModule: "brm", terrasoft: "terrasoft" });
 function buildAstScope(factory, amdDeps) {
   const scope = new Map();
   (factory.params || []).forEach((p, i) => {
@@ -685,7 +712,7 @@ function buildAstScope(factory, amdDeps) {
     // fixtures ALWAYS receive Terrasoft as a define() param, so treating it as an opaque proxy dropped every
     // enum access (`Terrasoft.ViewItemType.CONTROL_GROUP` → null → group degraded to a plain container).
     if (p.type === "Identifier") {
-      const kind = { BusinessRuleModule: "brm", terrasoft: "terrasoft" }[amdDeps[i]] || "proxy";
+      const kind = PLATFORM_DEP_KIND[amdDeps[i]] || "proxy";
       scope.set(p.name, { kind });
     }
   });
@@ -796,7 +823,7 @@ function parseSchemaModule(src, pkg, mod) {
     // nodes, so a failure here degrades the same way the value pass does (below), never half-populated.
     return { ...buildSchemaResult(pkg, src, null, captured, amdDeps),
       ...sectionActionsFromAst(retArg, scope, pkg),
-      methodFacts: methodFactsFromAst(retArg, scope), astDiagnostics };
+      methodFacts: methodFactsFromAst(retArg, scope, factoryBindings(factory, mod.depSlots ?? amdDeps)), astDiagnostics };
   } catch (e) {
     const why = e instanceof RangeError ? "schema too deeply nested (evaluation aborted)" : String(e?.message || e);
     return { ...buildSchemaResult(pkg, src, "static evaluation failed: " + why, {}, amdDeps), astDiagnostics };
@@ -1108,11 +1135,85 @@ export const endLineOf = (n) => n?.loc?.end?.line ?? lineOf(n);
 // this schema at all. That is not "no evidence": it says exactly where the behaviour lives, and the module is a
 // define() dependency the ledger already tracks. Recording the reference is the difference between a blank cell
 // the reader skips and "port this from VisaHelper".
-function externalMethodFact(name, fn) {
+// The `externalRef` of a method assigned from an expression the static reader cannot name (a call, a conditional):
+// no module to read a body from. Exported so the wiring-only gate can tell it from a resolved reference.
+export const UNRESOLVED_EXTERNAL_REF = "(not statically resolvable)";
+// `externalModule` is the define() dependency the body is read from, or null when the reference has none: its root
+// is `this` (a member of this same page), a platform module (`Terrasoft.emptyFn`), a local or a global. Only a
+// reference with a module says where a body lives, so only it can be asked for that body's card.
+function externalMethodFact(name, fn, ownership) {
   const ref = calleePath(fn) || (fn?.type === "Identifier" ? fn.name : null);
   return { name, lines: null, sloc: null, params: [], calls: [], kinds: [], readsAttrs: [], readsResources: [],
     writesAttrs: [], publishes: [], subscribes: [], dataWrites: [], addModeOnlyCalls: [], truncated: false,
-    externalRef: ref || "(not statically resolvable)", callParentOnly: false, isEmpty: false };
+    externalRef: ref || UNRESOLVED_EXTERNAL_REF, externalModule: dependencyOf(ref, ownership),
+    callParentOnly: false, isEmpty: false };
+}
+// What each name the factory binds stands for, for `dependencyOf`: `{ dep }` for a parameter paired with a custom
+// dependency, `{ alias }` for a top-level `var`/`let`/`const` initialised from a name or a dotted path (the node to
+// follow), `{ local: true }` for anything else the factory owns (a platform parameter, a function declaration, any
+// other initialiser). Parameters pair with the deps array BY POSITION (`depSlots`), so a non-literal slot pairs with
+// nothing instead of shifting every later parameter. `reassigned` holds every name the factory may rebind after its
+// declaration: what such a name holds when the schema reads it is not known statically, so it resolves to no dependency.
+function factoryBindings(factory, depSlots) {
+  const bindings = new Map();
+  (factory?.params || []).forEach((p, i) => {
+    if (p.type === "Identifier") bindings.set(p.name, paramBinding(depSlots[i]));
+  });
+  const block = factory?.body?.type === "BlockStatement" ? factory.body : null;
+  for (const st of block?.body || []) for (const [name, binding] of statementBindings(st)) bindings.set(name, binding);
+  return { bindings, deps: depSlots.filter((d) => typeof d === "string"), reassigned: reassignedNames(block) };
+}
+// Every name written anywhere in the factory after it is bound: an assignment (`=`, `+=`, a destructuring target), an
+// update (`++`), a `for…in`/`for…of` target, or a second `var`/`let`/`const` of the same name (a redeclaration, or an
+// inner scope's own — over-counting only makes a reference advisory). A walk the node budget cut short cannot prove a
+// name is never written, so then every name counts as written.
+const EVERY_NAME = Object.freeze({ has: () => true });
+function reassignedNames(block) {
+  const written = new Set(), declared = new Set();
+  const { truncated } = walkAstBounded(block, (n) => {
+    if (n.type === "AssignmentExpression") patternNames(n.left, written);
+    else if (n.type === "UpdateExpression") patternNames(n.argument, written);
+    else if ((n.type === "ForInStatement" || n.type === "ForOfStatement") && n.left.type !== "VariableDeclaration") patternNames(n.left, written);
+    else if (n.type === "VariableDeclarator" && n.id.type === "Identifier") {
+      if (declared.has(n.id.name)) written.add(n.id.name);
+      declared.add(n.id.name);
+    }
+  });
+  return truncated ? EVERY_NAME : written;
+}
+// The plain names a write target binds: `a`, `[a, b]`, `{ k: a, ...rest }`, `a = 1` in a pattern. A member target
+// (`obj.x = …`) rebinds no name.
+function patternNames(p, out) {
+  if (p?.type === "Identifier") out.add(p.name);
+  else if (p?.type === "ArrayPattern") p.elements.forEach((el) => patternNames(el, out));
+  else if (p?.type === "ObjectPattern") p.properties.forEach((pr) => patternNames(pr.type === "RestElement" ? pr.argument : pr.value, out));
+  else if (p?.type === "AssignmentPattern") patternNames(p.left, out);
+  else if (p?.type === "RestElement") patternNames(p.argument, out);
+}
+function paramBinding(dep) {
+  return typeof dep === "string" && !Object.hasOwn(PLATFORM_DEP_KIND, dep) ? { dep } : { local: true };
+}
+// The `[name, binding]` pairs one top-level statement of the factory introduces, in source order.
+function statementBindings(st) {
+  if (st.type === "FunctionDeclaration") return st.id ? [[st.id.name, { local: true }]] : [];
+  if (st.type !== "VariableDeclaration") return [];
+  return st.declarations.filter((d) => d.id.type === "Identifier")
+    .map((d) => [d.id.name, d.init && calleePath(d.init) != null ? { alias: d.init } : { local: true }]);
+}
+// The custom define() dependency a reference is read from, resolved through the factory's own bindings first: a
+// parameter paired with a dependency names it, an alias is followed to what it was initialised from, and any other
+// name the factory binds (a local function, a platform parameter) is never a dependency, even when a dependency of
+// the same name is declared. Only a name the factory does not bind falls back to the dependency's own name used as a
+// global. A name the factory may rebind (`ownership.reassigned`) resolves to none, wherever it sits in an alias chain.
+// `seen` stops an alias cycle (`var a = b, b = a`).
+function dependencyOf(ref, ownership, seen = new Set()) {
+  const root = ref?.split(".")[0];
+  if (!root || root === "this" || seen.has(root) || ownership.reassigned.has(root)) return null;
+  const bound = ownership.bindings.get(root);
+  if (bound?.dep) return bound.dep;
+  if (bound?.alias) return dependencyOf(calleePath(bound.alias), ownership, seen.add(root));
+  if (bound) return null;
+  return ownership.deps.includes(root) && !Object.hasOwn(PLATFORM_DEP_KIND, root) ? root : null;
 }
 
 // A body that is ONE `return { Key: <string> }` statement — the shape of a Classic hook that hands a lookup table to
@@ -1156,7 +1257,7 @@ function ownMethodFact(name, fn) {
   };
 }
 
-function methodFactsFromAst(retArg, scope) {
+function methodFactsFromAst(retArg, scope, ownership) {
   const obj = objectNodeOf(retArg, scope);
   if (!obj) return [];
   const mo = objectNodeOf(obj.properties.find((p) => staticPropKey(p) === "methods")?.value, scope);
@@ -1165,7 +1266,7 @@ function methodFactsFromAst(retArg, scope) {
   for (const p of mo.properties) {
     const name = staticPropKey(p);
     if (!name) continue;
-    out.push(isFnNode(p.value) ? ownMethodFact(name, p.value) : externalMethodFact(name, p.value));
+    out.push(isFnNode(p.value) ? ownMethodFact(name, p.value) : externalMethodFact(name, p.value, ownership));
   }
   return out;
 }

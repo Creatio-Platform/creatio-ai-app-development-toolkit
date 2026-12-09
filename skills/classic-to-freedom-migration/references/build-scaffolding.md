@@ -124,12 +124,11 @@ build does this, in this order, inside the ONE task that owns the page:
    the body, and the card then **hangs the browser** with `$Id` undefined. Measured on a live run.
 6. Only now author the layout into the new page.
 
-**A process page** (the plan has a `### Process page` section) has no object. `create-page` gets no
-`--entity-schema-name`, there is no RelatedPage add-on to bind (step 4), and step 5 is skipped: the page
-declares no primary data source, and its fields bind to the page parameters the process maps. The Pages
-row *Bound to the process parameters* fails `--verify` when the built page has a primary data source
-(`./process-page.md`). A list the page edits in place follows the plan's *Inline-editable lists* table: a
-row Save panel is `features.editable.floatingEditPanel: true`, a read-only list is `features.editable.enable:
-false`. A list edited in place with neither a row Save panel nor a visible save fails `--verify`.
+**A process page** (the plan has a `### Process page` section) is built as `process-preconfigured-page` says for a
+page with no object: no `--entity-schema-name`, no primary data source, fields bound to the process parameters, so
+there is no RelatedPage add-on to bind (step 4) and step 5 is skipped. The Pages row *Bound to the process
+parameters* fails `--verify` when the built page has a primary data source (`./process-page.md`). A list the page
+edits in place follows the plan's *Inline-editable lists* table; one with neither a row Save panel nor a visible save
+fails `--verify`.
 
 A re-template that stops after step 3 is the failure this sequence exists to prevent.

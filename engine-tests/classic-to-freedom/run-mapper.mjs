@@ -8,7 +8,7 @@ import { runHonestVerdictChecks } from "./run-mapper-honest-verdict.mjs";
 import { runProcessPageChecks } from "./run-mapper-process-page.mjs";
 import { runLaunchedProcessesChecks } from "./run-mapper-launched-processes.mjs";
 import { runQualityChecks } from "./run-mapper-quality.mjs";
-import { runCorrectExampleChecks } from "./run-mapper-correct-examples.mjs";
+import { useRecordedSchemaLint } from "./clio-schema-recordings.mjs";
 import { runWritesOnOpenChecks } from "./run-mapper-writes-on-open.mjs";
 import { runCounterOnOpenChecks } from "./run-mapper-counter-on-open.mjs";
 import { runPlanQuestionChecks } from "./run-mapper-plan-questions.mjs";
@@ -8019,27 +8019,25 @@ check("checklist: a section migration carries a 'Navigable section registered' d
 // A correctly-built page with a DATE field (crt.DateTimePicker) + multiple tabs must verify
 // COMPLETE. Guards renderVerify's field/tab component-type vocabulary against the mapper's ACTUAL emitted types —
 // the mapper emits crt.DateTimePicker for dates (NOT crt.DateTimeEdit).
-// This fixture is ALSO the one place `BUILT_TYPES.tabs`'s deliberate LEGACY tolerance is exercised: the EXPECTED
-// side is what the mapper plans today (`crt.TabContainer`), while the BUILT side reports the legacy `crt.Tab`
-// spelling. If some older platform version still reports it, the gate must not read a tab miss. (The expected side
-// must not say `crt.Tab` too — that would make `expTabs` 0, emit no Tabs row at all, and leave the tab half of this
-// check vacuously true.)
-const vTypes = renderVerify(
-  { changeSet: { viewConfigDiff: [
+// A tab that is not a `crt.TabContainer` is not a tab: a built page carrying a `crt.Tab` node reads one tab short.
+const vTypesRun = () => ({ changeSet: { viewConfigDiff: [
       { name: "DueDate", parentName: "T1", values: { control: "$DueDate", type: "crt.DateTimePicker" } },
       { name: "Name",    parentName: "T1", values: { control: "$Name",    type: "crt.Input" } },
       { name: "T1", values: { type: "crt.TabContainer", caption: "#ResourceString(T1)#" } },
       { name: "T2", values: { type: "crt.TabContainer", caption: "#ResourceString(T2)#" } },
-    ], standardFeatures: [], details: [], cardActions: [] }, signals: {} },
-  {},
-  { ops: [
+    ], standardFeatures: [], details: [], cardActions: [] }, signals: {} });
+const vTypesBuilt = (tab2) => ({ ops: [
       { name: "DueDate", type: "crt.DateTimePicker" }, { name: "Name", type: "crt.Input" },
-      // BUILT side deliberately reports the LEGACY spelling — `BUILT_TYPES.tabs` accepts it on purpose.
-      { name: "TabsCtr", type: "crt.TabContainer" }, { name: "T1", type: "crt.Tab" }, { name: "T2", type: "crt.Tab" },
+      { name: "T1", type: "crt.TabContainer" }, { name: "T2", type: tab2 },
     ], parentSchemaName: "FormPageTemplate", miniPageBuilt: null, ...QG_EVIDENCE });
-check("verify: correctly-built page with a date field (crt.DateTimePicker) + 2 tabs → complete — incl. a built page still reporting the LEGACY crt.Tab spelling against crt.TabContainer expectations (no false 'fewer than expected' / tab miss)",
+const vTypes = renderVerify(vTypesRun(), {}, vTypesBuilt("crt.TabContainer"));
+check("verify: correctly-built page with a date field (crt.DateTimePicker) + 2 tabs → complete (no false 'fewer than expected' / tab miss)",
   vTypes.complete === true && vTypes.missing === 0 && vTypes.unverified === 0,
   () => vTypes.markdown.split("\n").filter((l) => /Fields|Tabs|Verdict/.test(l)));
+const vLegacyTab = renderVerify(vTypesRun(), {}, vTypesBuilt("crt.Tab"));
+check("verify: a built `crt.Tab` node is no tab — 2 tabs expected, one `crt.TabContainer` and one `crt.Tab` built, reads the Tabs row short",
+  vLegacyTab.complete === false && /Tabs — 2 expected .*1\/2 crt\.TabContainer built/.test(vLegacyTab.markdown),
+  () => vLegacyTab.markdown.split("\n").filter((l) => /Tabs|Verdict/.test(l)));
 
 // Live-stand: a tab is `crt.TabContainer`, and `crt.Tab` DOES NOT EXIST. Measured 2026-08-08 against
 // a real environment: `get-component-info` lists crt.TabContainer ("Single tab within a TabPanel") and
@@ -9305,6 +9303,137 @@ check("wiringOnly: a blank `card` is not a wiring card either — the row is UND
     return r.behaviourIndex.wiringOnly.length === 0 && /⚠ not described/.test(renderPlan(r, {}));
   })());
 
+// The wiring-only rows the engine can PROVE are a plan gap, not an advisory: the engine has detected the missing
+// body card, so a human noticing a banner is not the guard. The one exception is an `externalRef` the engine could
+// not resolve: there is no module to read a body from, so demanding its card would block on a fact nobody can supply.
+check("wiringOnly gate: a wiring-only `mixin:` row and a wiring-only resolvable `externalRef` row are a PLAN GAP naming each key",
+  () => planGaps(hoWire).some((g) => /wiring-only/.test(g) && /mixin:LeadMixin/.test(g) && /\bwired\b/.test(g)),
+  () => planGaps(hoWire));
+check("wiringOnly gate: the plan says ⛔ NOT approvable for those rows and names the fix (add the bodyCard)",
+  () => /⛔[^\n]*only a wiring card/.test(renderPlan(hoWire, {})) && /`bodyCard`/.test(renderPlan(hoWire, {})),
+  () => renderPlan(hoWire, {}).split("\n").filter((l) => /wiring card/.test(l)));
+check("wiringOnly gate: the same rows carrying a body card raise no gap",
+  () => !planGaps(hoWireOk).some((g) => /wiring-only/.test(g)), () => planGaps(hoWireOk));
+const WIRE_UNRESOLVED_BODY = WIRE_BODY.replace("wired: LeadHelper.CreateLead", "wired: LeadHelper.CreateLead, picked: pickHandler(\"x\")");
+const hoWireUnresolved = runMigration({ entity: "Deal", schemas: [{ pkg: "P", body: WIRE_UNRESOLVED_BODY }], behaviourIndex: {
+  picked: { card: "main/C30", ac: ["AC-300"] },                  // externalRef the engine cannot resolve → advisory
+} });
+check("wiringOnly gate: a wiring-only `externalRef` the engine could NOT resolve stays advisory — no plan gap, a ⚠ banner",
+  () => hoWireUnresolved.behaviourIndex.wiringOnly.length === 0
+    && hoWireUnresolved.behaviourIndex.wiringOnlyUnresolved.join("|") === "picked"
+    && !planGaps(hoWireUnresolved).some((g) => /wiring-only/.test(g))
+    && /⚠[^\n]*other than a define\(\) dependency[^\n]*`picked`/.test(renderPlan(hoWireUnresolved, {})),
+  () => ({ bi: hoWireUnresolved.behaviourIndex, gaps: planGaps(hoWireUnresolved),
+    banner: renderPlan(hoWireUnresolved, {}).split("\n").filter((l) => /picked/.test(l)) }));
+// Only a reference rooted in a custom define() dependency names a module to read a body from. `this.x`, a platform
+// member, a local and a global name none, so a wiring card alone on them is advisory, never a plan gap.
+const WIRE_SCOPE_BODY = `define("ScopePage", ["LeadHelper", "terrasoft"], function(Helper, Terrasoft) {
+  var localFn = null;
+  return {
+  entitySchemaName: "Deal",
+  methods: {
+    own: function() { return this.get("Amount"); },
+    viaParam: Helper.CreateLead,
+    noop: Terrasoft.emptyFn,
+    sameSchema: this.own,
+    viaLocal: localFn,
+    viaGlobal: OtherGlobal.Run
+  },
+  diff: []
+}; });`;
+const scopeKeys = ["viaParam", "noop", "sameSchema", "viaLocal", "viaGlobal"];
+const hoWireScope = runMigration({ entity: "Deal", schemas: [{ pkg: "P", body: WIRE_SCOPE_BODY }],
+  behaviourIndex: Object.fromEntries(scopeKeys.map((k, i) => [k, { card: `main/C4${i}`, ac: [`AC-40${i}`] }])) });
+check("wiringOnly gate: only a method read from a custom define() dependency blocks; this.x, Terrasoft.emptyFn, a local and a global stay advisory",
+  () => hoWireScope.behaviourIndex.wiringOnly.join("|") === "viaParam"
+    && [...hoWireScope.behaviourIndex.wiringOnlyUnresolved].sort().join("|") === "noop|sameSchema|viaGlobal|viaLocal",
+  () => ({ bi: hoWireScope.behaviourIndex,
+    stubs: hoWireScope.stubIndex.flatMap((s) => s.stubs.map((st) => `${st.method}=${st.externalRef}→${st.externalModule}`)) }));
+check("wiringOnly gate: a factory parameter resolves to the dependency it is paired with",
+  () => hoWireScope.stubIndex.flatMap((s) => s.stubs).find((st) => st.method === "viaParam")?.externalModule === "LeadHelper",
+  () => hoWireScope.stubIndex.flatMap((s) => s.stubs));
+// Ownership comes from the factory's bindings, not from a name match. A local function that shares a dependency's
+// name is the page's own, so it does not block; an alias initialised from a dependency member is that dependency's,
+// so it does.
+const bindingRun = (body) => runMigration({ entity: "Deal", schemas: [{ pkg: "P", body }],
+  behaviourIndex: { wired: { card: "main/C50", ac: ["AC-500"] } } });
+const hoLocalShadow = bindingRun(`define("ShadowPage", ["LeadHelper"], function() {
+  function LeadHelper() { return 1; }
+  return { entitySchemaName: "Deal", methods: { wired: LeadHelper }, diff: [] }; });`);
+check("wiringOnly gate: a factory-local function named like a declared dependency is the page's own — advisory, no gap",
+  () => hoLocalShadow.behaviourIndex.wiringOnly.length === 0 && hoLocalShadow.behaviourIndex.wiringOnlyUnresolved.join("|") === "wired"
+    && !planGaps(hoLocalShadow).some((g) => /wiring-only/.test(g)),
+  () => ({ bi: hoLocalShadow.behaviourIndex, stubs: hoLocalShadow.stubIndex.flatMap((s) => s.stubs) }));
+const hoAlias = bindingRun(`define("AliasPage", ["LeadHelper"], function(Helper) {
+  const createLead = Helper.CreateLead;
+  var viaChain = createLead;
+  return { entitySchemaName: "Deal", methods: { wired: viaChain }, diff: [] }; });`);
+check("wiringOnly gate: an alias initialised from a dependency member is followed to that dependency — it blocks",
+  () => hoAlias.behaviourIndex.wiringOnly.join("|") === "wired"
+    && hoAlias.stubIndex.flatMap((s) => s.stubs).find((st) => st.method === "wired")?.externalModule === "LeadHelper",
+  () => ({ bi: hoAlias.behaviourIndex, stubs: hoAlias.stubIndex.flatMap((s) => s.stubs) }));
+const hoAliasCycle = bindingRun(`define("CyclePage", ["LeadHelper"], function() {
+  var a = b, b = a;
+  return { entitySchemaName: "Deal", methods: { wired: a }, diff: [] }; });`);
+check("wiringOnly gate: an alias cycle resolves to no dependency instead of looping",
+  () => hoAliasCycle.behaviourIndex.wiringOnly.length === 0, () => hoAliasCycle.behaviourIndex);
+// A binding is trusted only while nothing rebinds it: what a rebound name holds when the schema reads it is not known
+// statically, so it is advisory however it was initialised.
+const rebound = (decl, write) => bindingRun(`define("ReboundPage", ["LeadHelper"], function(Helper) {
+  ${decl}
+  ${write}
+  return { entitySchemaName: "Deal", methods: { wired: handler }, diff: [] }; });`);
+const reboundCases = {
+  assigned: rebound("let handler = Helper.CreateLead;", "handler = function () { return 1; };"),
+  inMethod: rebound("var handler = Helper.CreateLead;", "function reset() { handler = null; }"),
+  destructured: rebound("var handler = Helper.CreateLead;", "[handler] = [function () {}];"),
+  redeclared: rebound("var handler = Helper.CreateLead;", "if (Helper.Off) { var handler = function () {}; }"),
+  aliasTarget: rebound("var inner = Helper.CreateLead; var handler = inner;", "inner = function () {};"),
+};
+check("wiringOnly gate: a binding rebound after its declaration (assignment, nested write, destructuring, redeclaration, an alias's target) is advisory — no gap",
+  () => Object.values(reboundCases).every((r) => r.behaviourIndex.wiringOnly.length === 0
+    && r.behaviourIndex.wiringOnlyUnresolved.join("|") === "wired" && !planGaps(r).some((g) => /wiring-only/.test(g))),
+  () => Object.fromEntries(Object.entries(reboundCases).map(([k, r]) => [k, r.behaviourIndex])));
+const notRebound = rebound("var handler = Helper.CreateLead;", "var other = 1; other = 2;");
+check("wiringOnly gate: a write to a DIFFERENT name leaves the alias resolved — it still blocks",
+  () => notRebound.behaviourIndex.wiringOnly.join("|") === "wired"
+    && notRebound.stubIndex.flatMap((s) => s.stubs).find((st) => st.method === "wired")?.externalModule === "LeadHelper",
+  () => notRebound.behaviourIndex);
+// One bare key, two rows: `wired` is a resolved reference on the record page and an unresolved expression on the
+// mini page. The stronger verdict wins — the key blocks and is not also listed as advisory.
+const hoWireMixed = runMigration({ ...wireManifest,
+  addRecordMiniPage: { schema: "DealMini" },
+  miniPageSchemas: { DealMini: { entity: "Deal", schemas: [{ pkg: "P",
+    body: WIRE_BODY.replaceAll("WirePage", "DealMini").replace("wired: LeadHelper.CreateLead", "wired: pickHandler(\"x\")") }] } },
+  behaviourIndex: { wired: { card: "main/C28", ac: ["AC-201"] } } });
+check("wiringOnly gate: a key that is a resolved reference on one scope and unresolved on another BLOCKS and is not also advisory",
+  () => hoWireMixed.behaviourIndex.wiringOnly.includes("wired") && !hoWireMixed.behaviourIndex.wiringOnlyUnresolved.includes("wired"),
+  () => ({ wiringOnly: hoWireMixed.behaviourIndex.wiringOnly, unresolved: hoWireMixed.behaviourIndex.wiringOnlyUnresolved,
+    stubs: hoWireMixed.stubIndex.map((s) => (s.stubs || []).map((st) => `${s.schema || s.role}:${st.method}=${st.externalRef}`)) }));
+// The exit code says what the plan says: the CLI exits non-zero, naming the rows, for wiring-only rows and for a
+// malformed vocabulary. The in-process checks above cannot see a leg missing from the CLI's own exit decision.
+const wireCli = runMigrate(["-"], { input: JSON.stringify({ ...wireManifest, behaviourIndex: { "mixin:LeadMixin": { card: "main/C28" } } }) });
+check("wiringOnly gate (CLI): a wiring-only row exits non-zero with the ⛔ WIRING-ONLY ROWS line naming the key",
+  () => wireCli.status !== 0 && /⛔ WIRING-ONLY ROWS[^\n]*mixin:LeadMixin/.test(wireCli.stderr || ""),
+  () => ({ status: wireCli.status, stderr: (wireCli.stderr || "").slice(0, 600) }));
+const wireOkCli = runMigrate(["-"], { input: JSON.stringify({ ...wireManifest, behaviourIndex: { "mixin:LeadMixin": { card: "main/C28", bodyCard: "shared/C09" } } }) });
+check("wiringOnly gate (CLI): with the body card the WIRING-ONLY line is gone",
+  () => !/WIRING-ONLY ROWS/.test(wireOkCli.stderr || ""), () => (wireOkCli.stderr || "").slice(0, 600));
+// An advisory row leaves the exit code as it is: the same manifest with and without the unresolved row exits the same.
+const unresolvedIndex = { "mixin:LeadMixin": { card: "main/C28", bodyCard: "shared/C09" }, wired: { card: "main/C28", bodyCard: "shared/C09" } };
+const unresolvedInput = (index) => JSON.stringify({ entity: "Deal", schemas: [{ pkg: "P", body: WIRE_UNRESOLVED_BODY }], behaviourIndex: index });
+const unresolvedCli = runMigrate(["-"], { input: unresolvedInput({ ...unresolvedIndex, picked: { card: "main/C30" } }) });
+const unresolvedBaseCli = runMigrate(["-"], { input: unresolvedInput(unresolvedIndex) });
+check("wiringOnly gate (CLI): an unresolved wiring-only externalRef keeps the exit code and prints no WIRING-ONLY line",
+  () => unresolvedCli.status === unresolvedBaseCli.status && !/WIRING-ONLY ROWS/.test(unresolvedCli.stderr || "")
+    && /"wiringOnlyUnresolved":\s*\[\s*"picked"\s*\]/.test(unresolvedCli.stdout || ""),
+  () => ({ status: unresolvedCli.status, base: unresolvedBaseCli.status, stderr: (unresolvedCli.stderr || "").slice(0, 600),
+    stdout: (unresolvedCli.stdout || "").match(/"wiringOnly[^\]]*\]/g) }));
+const vocabCli = runMigrate(["-"], { input: JSON.stringify({ ...wireManifest, enumVocabulary: { ViewItemTyp: { DETAIL: 2 } } }) });
+check("drift shape (CLI): a misspelled enumVocabulary key exits non-zero with GATE BLOCKED naming the key",
+  () => vocabCli.status !== 0 && /⛔ GATE BLOCKED[^\n]*enumVocabulary\.ViewItemTyp\b/.test(vocabCli.stderr || ""),
+  () => ({ status: vocabCli.status, stderr: (vocabCli.stderr || "").slice(0, 600) }));
+
 // A folded scope (mini page / child page) sees the SAME index: one report covers the whole surface.
 const hoMini = runMigration({ ...handoffManifest, addRecordMiniPage: { schema: "DealMiniPage" },
   miniPageSchemas: { DealMiniPage: { entity: "Deal", schemas: [{ pkg: "DealPkg", body: HANDOFF_BODY.replaceAll("HandoffPage", "DealMiniPage") }] } },
@@ -9554,12 +9683,14 @@ check("childpage: resolved from the EXTRACTED CONTENT — an entry that yields Z
   () => ({ empty: pgChildEmpty.pages["child:U1"], built: pgChildBuilt.pages["child:U1"] }));
 // A schema a child page's task created keeps its Server code rows on that page, the same in the full sweep and in that
 // page's own view; the main page's own view does not take them.
+const restoreSchemaLint = useRecordedSchemaLint();
 const pgServerPages = (scopePageKey) => renderVerify(pgRun, { ...pgOpts, createdSchemas: [{ name: "UsrOrderGenerator", pageKey: "child:U1" }], ...(scopePageKey ? { scopePageKey } : {}) },
   { pages: { main: pgFullMain }, serverSchemas: { UsrOrderGenerator: "public class UsrOrderGenerator { }" } }).rows.filter((r) => r.vkType === "servercode").map((r) => r.pageKey);
 check("server code: a child page's schema has the same rows on its page in the full sweep and in that page's own view, and none in main's view",
   pgServerPages(null).length > 0 && pgServerPages(null).every((k) => k === "child:U1")
   && pgServerPages("child:U1").join() === pgServerPages(null).join() && pgServerPages("main").length === 0,
   () => ({ full: pgServerPages(null), child: pgServerPages("child:U1"), main: pgServerPages("main") }));
+restoreSchemaLint();
 /* ---- F4/D3: "every published key carries at least one gated row" means a row that CANNOT be closed by nothing.
    The unresolved child's `childpage` vk closes on `ops.length >= 1`, and `walkViewConfig` counts a node as a
    component when it carries a `name` OR a `type` — so the one-key literal `{"viewConfig":{"name":"x"}}` closed
@@ -10614,7 +10745,7 @@ const m12Row = (v, label) => v.markdown.split("\n").find((l) => /^\| \d/.test(l)
 // The six component TYPES this page's rows look for, all present in the right NUMBER — but not one of them
 // carrying a `name`. This is the checker's payload: right count, right types, zero identity. `crt.Approval` is
 // Approvals' second required half (the module above the profile island, gated alongside the list).
-const M12_NAMELESS = [{ type: "crt.Input" }, { type: "crt.Tab" }, { type: "crt.Approval" }, { type: "crt.ApprovalList" }, { type: "crt.EntityStageProgressBar" }, { type: "crt.NextSteps" }];
+const M12_NAMELESS = [{ type: "crt.Input" }, { type: "crt.TabContainer" }, { type: "crt.Approval" }, { type: "crt.ApprovalList" }, { type: "crt.EntityStageProgressBar" }, { type: "crt.NextSteps" }];
 const M12_NAMED = M12_NAMELESS.map((o, i) => ({ name: `E${i}`, ...o }));
 M12_NAMED[0].name = "MainF";   // the one element whose NAME the plan actually expects
 
@@ -10788,7 +10919,6 @@ runHonestVerdictChecks({ check, runMigration, CLEAN_SEED, FULL_SIGNALS, docPlanM
 runProcessPageChecks({ check, runMigration, runMigrate, renderVerify, checklistOpts, CLEAN_SEED, FULL_PLANMETA, FULL_PLACEMENT, FULL_CONVENTIONS, FIX });
 runLaunchedProcessesChecks({ check, runMigration, runMigrate, renderVerify, checklistOpts, CLEAN_SEED, FULL_PLANMETA, FULL_SIGNALS, FULL_PLACEMENT, FULL_CONVENTIONS, FIX });
 runQualityChecks({ check, runMigration, renderVerify, checklistOpts, CLEAN_SEED, FULL_PLANMETA, FULL_SIGNALS, FULL_PLACEMENT, FIX });
-runCorrectExampleChecks({ check });
 runWritesOnOpenChecks({ check, runMigration, runMigrate, checklistOpts, CLEAN_SEED, FULL_PLANMETA, FULL_SIGNALS, FIX });
 runCounterOnOpenChecks({ check, runMigration, checklistOpts, CLEAN_SEED, FULL_PLANMETA, FULL_SIGNALS, FIX });
 runPlanQuestionChecks({ check, runMigration, runMigrate, CLEAN_SEED, FULL_PLANMETA, FULL_PLACEMENT, FULL_CONVENTIONS, FIX });
@@ -11224,7 +11354,7 @@ try {
     && idx.meta.componentCount === Object.keys(idx.components).length,
     () => ({ versions: idx.meta.versions, sources: idx.meta.sources.length, count: idx.meta.componentCount, actual: Object.keys(idx.components).length }));
   // THE CI CHECK the ticket asks for, and it is run against the OLDEST version the index carries, not the union:
-  // `latest` is a superset (205 components against 152 at 8.3.0), so a union check green-lights a target that
+  // `latest` carries many more components than 8.3.0, so a union check green-lights a target that
   // cannot render on an 8.3 stand — which is precisely the failure this validation exists to catch.
   const oldest = idx.meta.versions[0];
   const vOldest = validateTable({ version: oldest });
@@ -11295,7 +11425,7 @@ try {
     () => validateRow(fakeRow({ componentType: "crt.Label", slot: "items", propMap: {} }), { version: "7.1.0" }));
   // ---- the RUN-TIME registry (the half that keeps this reachable without the clio change) ----------
   // Three sources, deliberately distinguished, because "checked against the stand", "checked against a pinned
-  // version" and "checked against a union of seven versions" are three different strengths of evidence.
+  // version" and "checked against a union of every indexed version" are three different strengths of evidence.
   const exportJson = { resolvedTargetVersion: "8.3.5", components: [{ componentType: "crt.Button", inputs: { caption: { type: "string" } }, outputs: { clicked: {} } }],
     references: { baseInputs: { name: { type: "string" } } } };
   const strip = ({ index, ...rest }) => rest;
@@ -13027,6 +13157,52 @@ try {
     !advRun.gate.reasons.some((r) => /enum drift/.test(r))
     && advRun.changeSet.needsDecision.some((d) => d.kind === "enum-drift-advisory" && /ViewItemType\.BRAND_NEW \(77\)/.test(d.reason) && /does not block/.test(d.reason)),
     () => ({ blocked: advRun.gate.blocked, reasons: advRun.gate.reasons, nd: advRun.changeSet.needsDecision.filter((d) => d.kind === "enum-drift-advisory") }));
+  // The SHAPE of the echo is checked: a misspelled table name is never looked up, so without the check a broken
+  // echo is indistinguishable from no echo and the guard is silently inert.
+  const shapeOf = (v) => enumDriftIssues(v).shapeErrors;
+  check("drift shape — an unrecognised top-level key is a shape error naming the key and the expected ones",
+    () => shapeOf({ ViewItemTyp: { DETAIL: 2 } }).length === 1
+      && /enumVocabulary\.ViewItemTyp/.test(shapeOf({ ViewItemTyp: { DETAIL: 2 } })[0])
+      && /ViewItemType, ContentType, DataValueType/.test(shapeOf({ ViewItemTyp: { DETAIL: 2 } })[0]),
+    () => shapeOf({ ViewItemTyp: { DETAIL: 2 } }));
+  check("drift shape — an own `toString` top-level key is unrecognised too (never read through the prototype)",
+    () => shapeOf(JSON.parse('{"toString":{"DETAIL":2}}')).some((e) => /enumVocabulary\.toString/.test(e)),
+    () => shapeOf(JSON.parse('{"toString":{"DETAIL":2}}')));
+  const typoRun = gmRun(null, "", { enumVocabulary: { ViewItemTyp: { DETAIL: 2 } } });
+  check("drift shape — a shape error BLOCKS the correctness gate with a reason naming the key",
+    () => typoRun.gate.blocked && typoRun.gate.reasons.some((r) => /enumVocabulary/.test(r) && /ViewItemTyp\b/.test(r)),
+    () => typoRun.gate.reasons);
+  check("drift shape — a non-object vocabulary, a non-object table and a non-numeric member each name their path",
+    () => /enumVocabulary is not an object/.test(shapeOf([1]).join(""))
+      && /enumVocabulary is not an object/.test(shapeOf("x").join(""))
+      && /enumVocabulary\.ContentType is not an object/.test(shapeOf({ ContentType: [1, 2] }).join(""))
+      && /enumVocabulary\.DataValueType\.TEXT is not a number/.test(shapeOf({ DataValueType: { TEXT: "1" } }).join("")),
+    () => [shapeOf([1]), shapeOf("x"), shapeOf({ ContentType: [1, 2] }), shapeOf({ DataValueType: { TEXT: "1" } })]);
+  check("drift shape — a non-numeric member is a shape error — it is neither a mismatch nor a new member, ",
+    () => { const r = enumDriftIssues({ ViewItemType: { DETAIL: "2", BRAND_NEW: null } });
+      return r.mismatches.length === 0 && r.newMembers.length === 0 && r.shapeErrors.length === 2; },
+    () => enumDriftIssues({ ViewItemType: { DETAIL: "2", BRAND_NEW: null } }));
+  check("drift shape — a non-finite member (JSON `1e999` parses to Infinity) is one shape error, never a mismatch or a new member",
+    () => { const r = enumDriftIssues({ DataValueType: { TEXT: Infinity } });
+      return r.shapeErrors.length === 1 && /enumVocabulary\.DataValueType\.TEXT is not a number \(got Infinity\)/.test(r.shapeErrors[0])
+        && r.mismatches.length === 0 && r.newMembers.length === 0; },
+    () => enumDriftIssues({ DataValueType: { TEXT: Infinity } }));
+  const partialEchoes = [undefined, {}, { ViewItemType: { DETAIL: 2 } }, { ContentType: {}, DataValueType: { TEXT: 1 } }];
+  check("drift shape — an absent vocabulary and a PARTIAL echo (a table left out or empty) raise nothing",
+    () => partialEchoes.every((v) => shapeOf(v).length === 0), () => partialEchoes.map(shapeOf));
+  check("drift shape — a table that is present but null is a shape error naming its path (left out is the omitted form)",
+    () => shapeOf({ ContentType: null }).length === 1 && /enumVocabulary\.ContentType is not an object \(got null\)/.test(shapeOf({ ContentType: null })[0]),
+    () => shapeOf({ ContentType: null }));
+  check("drift shape — a vocabulary that is present but null is a shape error (only leaving the key out is the omitted form)",
+    () => shapeOf(null).length === 1 && /enumVocabulary is not an object \(got null\)/.test(shapeOf(null)[0]),
+    () => shapeOf(null));
+  const nullVocabRun = gmRun(null, "", { enumVocabulary: null });
+  check("drift shape — `enumVocabulary: null` BLOCKS the correctness gate with a reason naming its path",
+    () => nullVocabRun.gate.blocked && nullVocabRun.gate.reasons.some((r) => /enumVocabulary is not an object \(got null\)/.test(r)),
+    () => nullVocabRun.gate.reasons);
+  const noVocabRun = gmRun(null, "", {});
+  check("drift shape — an absent vocabulary contributes no gate reason",
+    () => !noVocabRun.gate.reasons.some((r) => /enumVocabulary|enum drift/.test(r)), () => noVocabRun.gate.reasons);
   const noDriftRun = gmRun(null, "", { enumVocabulary: { ViewItemType: { DETAIL: 2 } } });
   check("a member only the ENGINE carries raises no advisory either — the arm is silent, not merely non-blocking",
     !noDriftRun.changeSet.needsDecision.some((d) => d.kind === "enum-drift-advisory"),

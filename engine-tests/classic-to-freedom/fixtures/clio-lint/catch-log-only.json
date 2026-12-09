@@ -1,0 +1,15 @@
+{
+  "findings": [
+    {
+      "file": "page.js",
+      "rule": "catch-log-only",
+      "severity": "warning",
+      "section": "handlers",
+      "line": 12,
+      "column": 11,
+      "message": "This catch block only logs (or ignores) the error, so the page carries on as if the operation had worked. Show the user a message, stop the action, or let the error reach the platform.",
+      "data": null
+    }
+  ],
+  "skipped": []
+}

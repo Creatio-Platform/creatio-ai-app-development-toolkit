@@ -1,23 +1,21 @@
 // DASHBOARD WIDGETS ON A RECORD PAGE, AND THE DASHBOARDS SEVERAL RUNS DECIDE. A Classic dashboard rebuilt as widgets
-// on a record page shows the open record: a widget filter that names one record of the page's own object shows that
-// record's data everywhere, and the `--verify` Code quality rows block on it. The page's configuration is read for
-// record ids (noted) and for generated element ids given twice (blocking) or typed in sequence (noted). Who may see a
-// moved dashboard is a plan question, never the orchestrator's choice, and a dashboard an earlier migration beside
-// this one already decided is a plan question too.
-// The fixtures under `fixtures/dashboard-widgets/` model a subscription card with usage widgets (`card.bundle.json`,
-// a get-page bundle) and the record-page migration that built them (`earlier-run/migration-RecordPage`).
+// on a record page shows the open record: a widget filter that names one record of the page's own object, and
+// generated element ids given twice, are clio's page lint's findings, and the `--verify` Code quality rows block on
+// them. Who may see a moved dashboard is a plan question, never the orchestrator's choice, and a dashboard an earlier
+// migration beside this one already decided is a plan question too.
+// The fixture under `fixtures/dashboard-widgets/` is the record-page migration that rebuilt a section's dashboards as
+// widgets (`earlier-run/migration-RecordPage`).
 // Imported and run by `run-mapper.mjs`, which hands it its `check` and the shared fixtures so the tally stays one number.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { lintPageQuality, lintRunQuality, QUALITY_RULES, QUALITY_ROW_RULES } from "../../skills/classic-to-freedom-migration/engine/quality.mjs";
+import { QUALITY_RULES, QUALITY_ROW_RULES } from "../../skills/classic-to-freedom-migration/engine/quality.mjs";
 import { dashboardRightsQuestions, planQuestionsOf, PLAN_QUESTION_KINDS } from "../../skills/classic-to-freedom-migration/engine/plan-questions.mjs";
 import { readEarlierRuns, earlierRunQuestions } from "../../skills/classic-to-freedom-migration/engine/earlier-runs.mjs";
 import { parseDecisionRecords, provenanceIssues, readDecisionRecords } from "../../skills/classic-to-freedom-migration/engine/directives.mjs";
 import { readDecisions } from "../../skills/classic-to-freedom-migration/engine/report.mjs";
 import { runMigration } from "../../skills/classic-to-freedom-migration/engine/migrate.mjs";
 
-const SUBSCRIPTION = "0b5f2c1e-7d4a-4c3b-9e21-6a8f0d3c7b54";
 const DASHBOARDS = [
   { id: "a1d0e5c2-1111-4a1b-9c1d-0e1f2a3b4c01", caption: "Usage limits", rights: "Finance managers only" },
   { id: "a1d0e5c2-2222-4a1b-9c1d-0e1f2a3b4c02", caption: "Partner apps - ARR" },
@@ -38,82 +36,6 @@ function readEarlierRunsOf(pages) {
 
 export function runDashboardWidgetChecks({ check, runMigrate, FIX, sectionManifest }) {
   const dir = path.join(FIX, "dashboard-widgets");
-  const bundle = JSON.parse(fs.readFileSync(path.join(dir, "card.bundle.json"), "utf8"));
-  const lint = lintPageQuality(bundle);
-  const of = (rule) => (lint?.findings || []).filter((f) => f.rule === rule);
-
-  // AC-1: a widget filter pinned to one record of the page's own object.
-  const pinned = of(QUALITY_RULES.widgetFilterPinnedRecord);
-  check("dashboard widgets: a widget filter on one record of the page's object blocks, named by the widget, the column and the record",
-    () => pinned.length === 2 && pinned.every((f) => !f.advisory && f.recordId === SUBSCRIPTION && f.column === "UsrSubscription")
-      && /`LicensesWithTokensMetric` filters `UsrSubscription` to the one record `S-000417` \(`0b5f2c1e/.test(pinned[0].text)
-      && /filter by the page's record \(the widget's `dependencies`\), or ask the user/.test(pinned[0].text),
-    () => pinned);
-  check("dashboard widgets: a filter with no reference schema is pinned when the widget's dependencies bind its column to the page",
-    () => pinned.some((f) => f.element === "LimitsBySourceChart"), () => pinned);
-  check("dashboard widgets: a lookup value (a status, a limit type) is no pinned record, nor is a widget bound only through dependencies",
-    () => !pinned.some((f) => f.element === "ActiveLicensesMetric") && !pinned.some((f) => /Total tokens/.test(f.text)),
-    () => pinned);
-  const unbound = lintPageQuality({ ...bundle, modelConfig: {} });
-  check("dashboard widgets: without the page's data source the dependencies alone still find the pinned filter",
-    () => unbound.findings.filter((f) => f.rule === QUALITY_RULES.widgetFilterPinnedRecord).length === 2);
-
-  // AC-2: record ids in the configuration, and generated element ids.
-  const guids = of(QUALITY_RULES.guidLiteral);
-  check("dashboard widgets: record ids in the configuration are a noted guid-literal-data-reference, one finding per value with its count",
-    () => guids.length === 3 && guids.every((f) => f.advisory && f.section === "viewConfig")
-      && guids.some((f) => f.text === `\`${SUBSCRIPTION}\` (3×)`) && guids.some((f) => /^`4e9a7d21-[^`]+` \(2×\)$/.test(f.text)),
-    () => guids);
-  check("dashboard widgets: generated element ids are not record ids",
-    () => !guids.some((f) => /8dc41780|5c1f6a2e|d1a7c3f0/.test(f.text)), () => guids);
-  const held = lintPageQuality(bundle, undefined, new Set(["9c3e1b7a-5d2f-4a86-b0e4-71f8a2c6d935"]));
-  check("dashboard widgets: a configuration record id a project constants module holds blocks",
-    () => held.findings.some((f) => f.rule === QUALITY_RULES.guidLiteral && !f.advisory && /9c3e1b7a/.test(f.text)));
-  const ids = of(QUALITY_RULES.generatedIdNotUnique);
-  check("dashboard widgets: an element id given to two elements blocks; ids typed in sequence are noted",
-    () => ids.filter((f) => !f.advisory).length === 1 && /`8dc41780-0000-4000-8000-000000000002` is the id of 2 elements/.test(ids.find((f) => !f.advisory).text)
-      && ids.filter((f) => f.advisory).length === 1 && /3 ids differ only in their last characters \(`5c1f6a2e-[^`]+0e11` … `[^`]+0e13`\)/.test(ids.find((f) => f.advisory).text),
-    () => ids);
-  check("dashboard widgets: two sequential ids are no run, and a page with unique random ids has no id finding",
-    () => !ids.some((f) => f.advisory && /8dc41780/.test(f.text))
-      && lintPageQuality({ handlers: "[]", viewConfig: [{ type: "crt.ListWidget", name: "L", config: { columns: [{ id: "d1a7c3f0-62b4-4e9d-8f15-3a0b7e6c2d48", code: "A" }] } }] })
-        .findings.every((f) => f.rule !== QUALITY_RULES.generatedIdNotUnique));
-  check("dashboard widgets: the configuration is read as get-page returns it, also when a section is a JSON string",
-    () => lintPageQuality({ ...bundle, viewConfig: JSON.stringify(bundle.viewConfig), modelConfig: JSON.stringify(bundle.modelConfig) })
-      .findings.filter((f) => f.rule === QUALITY_RULES.widgetFilterPinnedRecord).length === 2);
-  const listFilter = { handlers: "[]", modelConfig: bundle.modelConfig, viewConfig: [{ type: "crt.IndicatorWidget", name: "TopSubscriptionMetric",
-    config: { data: { providing: { filters: { filter: { items: { f0: { referenceSchemaName: "UsrSubscription",
-      leftExpression: { columnPath: "UsrSubscription" },
-      rightExpressions: [{ parameter: { value: [SUBSCRIPTION, { value: "7f2d0c4b-8a1e-4d3f-b6c9-5e0a1b2c3d4e", displayValue: "S-000418" }] } }] } } } } } } } }] };
-  const pinsOf = (lint) => lint.findings.filter((f) => f.rule === QUALITY_RULES.widgetFilterPinnedRecord);
-  const onForm = pinsOf(lintPageQuality(listFilter));
-  const onList = pinsOf(lintPageQuality(listFilter, undefined, undefined, { listPage: true }));
-  check("dashboard widgets: an \"in list\" filter names each record it pins, and its ids are noted as record ids",
-    () => onForm.length === 2 && onForm.some((f) => /`S-000418`/.test(f.text))
-      && lintPageQuality(listFilter).findings.some((f) => f.rule === QUALITY_RULES.guidLiteral && f.text.startsWith("`" + SUBSCRIPTION + "`")),
-    () => onForm);
-  check("dashboard widgets: on the list page, which opens no record, a filter on one record of its object is no pin; one bound through dependencies still is",
-    () => onList.length === 0 && pinsOf(lintRunQuality({ list: bundle }).get("list")).length === 2,
-    () => onList);
-  // A filter that is switched off filters nothing: neither the condition nor a group around it pins a record, and the
-  // record ids it names are still counted.
-  const switched = (mutate) => { const b = structuredClone(bundle); mutate(b.viewConfig[0].items[0].config.data.providing.filters.filter); return lintPageQuality(b); };
-  const conditionOff = switched((f) => { f.items.f0.isEnabled = false; });
-  const groupOff = switched((f) => { f.isEnabled = false; });
-  check("dashboard widgets: a disabled filter condition, or a disabled group around it, pins no record; its record ids are still noted",
-    () => [conditionOff, groupOff].every((l) => pinsOf(l).length === 1 && pinsOf(l)[0].element === "LimitsBySourceChart"
-      && l.findings.filter((f) => f.rule === QUALITY_RULES.guidLiteral).length === guids.length),
-    () => [pinsOf(conditionOff), pinsOf(groupOff)]);
-  const widget = (providing, extra = {}) => ({ handlers: "[]", ...extra, viewConfig: [{ type: "crt.IndicatorWidget", name: "W", config: { data: { providing } } }] });
-  const literal = { parameter: { value: SUBSCRIPTION } };
-  check("dashboard widgets: the page's object comes from the read-back's `entitySchemaName` when the bundle carries no model config",
-    () => pinsOf(lintPageQuality(widget({ filters: { filter: { items: { f0: { referenceSchemaName: "UsrSubscription", leftExpression: { columnPath: "Parent" }, rightExpressions: [literal] } } } } }, { entitySchemaName: "UsrSubscription" }))).length === 1);
-  check("dashboard widgets: a filter with no column path is pinned only by its reference schema",
-    () => pinsOf(lintPageQuality(widget({ filters: { filter: { items: { f0: { leftExpression: { expressionType: 1 }, rightExpressions: [literal] } } } }, dependencies: [{ attributePath: "UsrSubscription" }] }))).length === 0);
-  check("dashboard widgets: a nested `dependencies` replaces the outer one for the filters inside it",
-    () => pinsOf(lintPageQuality(widget({ dependencies: [{ attributePath: "UsrSubscription" }],
-      series: [{ data: { providing: { dependencies: [{ attributePath: "UsrAccount" }],
-        filters: { filter: { items: { f0: { leftExpression: { columnPath: "UsrSubscription" }, rightExpression: literal } } } } } } }] }))).length === 0);
   check("dashboard widgets: both rules are Code quality rows",
     () => [QUALITY_RULES.widgetFilterPinnedRecord, QUALITY_RULES.generatedIdNotUnique].every((r) => QUALITY_ROW_RULES.some((row) => row.rule === r)));
 

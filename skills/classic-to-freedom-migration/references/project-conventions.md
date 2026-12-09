@@ -8,8 +8,7 @@ ignores this produces pages that work and still do not belong to the project: `u
 plan's `#### Project conventions` block (in its closing `### Technical details` section), copies them into every build and fix task file and checks them in
 `--verify`.
 
-**They override the generic guidance.** Where a guide says custom requests "MUST" be `usr.`, the project's
-recorded prefix wins; `usr.` is the default only for a project that has no namespace of its own.
+`usr.` is the prefix only for a project that has no namespace of its own.
 
 ## 1. Detect the request prefix — read-only, first hit wins
 

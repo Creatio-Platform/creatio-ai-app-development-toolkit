@@ -1,0 +1,18 @@
+{
+  "findings": [
+    {
+      "file": "page.js",
+      "rule": "generated-id-not-unique",
+      "severity": "warning",
+      "section": "viewConfigDiff",
+      "line": 4,
+      "column": 107,
+      "message": "3 ids differ only in their last characters (`00000000-0000-0000-0000-000000000001` … `00000000-0000-0000-0000-000000000003`): typed in sequence, not generated. Generate each id (`crypto.randomUUID()`).",
+      "data": {
+        "typedInSequence": true,
+        "count": 3
+      }
+    }
+  ],
+  "skipped": []
+}
