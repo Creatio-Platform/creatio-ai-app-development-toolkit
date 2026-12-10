@@ -117,9 +117,9 @@ rules stay in step with clio `PageBodyAstLinter.Quality.cs`.
    `get-page` resolved, on a target the developer declared exclusive, with `require-checksum` (clio ≥ 8.1.0.165; it
    refuses a missing or blank checksum but is not atomic), on a page
    without baseline Error findings (those pages stay analysis-only), and only when a runtime check is available — a
-   form page with a runtime baseline (list pages and pages without a baseline stay analysis-only). The same gate runs
-   before the first write of a structural change set (the module write, PR-E2) and before a replacing-schema create
-   (PR-F). Spans in a chart-bearing `viewConfigDiff` stay analysis-only until clio can preview the persisted body of a
+   form page with a runtime baseline (list pages and pages without a baseline stay analysis-only). In a structural
+   change set (PR-E2) these preconditions hold for every artifact, modules included, and the runtime gate runs before
+   its first write (the module write); it also runs before a replacing-schema create (PR-F). Spans in a chart-bearing `viewConfigDiff` stay analysis-only until clio can preview the persisted body of a
    replace. Per approved proposal: runtime baseline →
    re-read and compare with the pre-proposal body and checksum → candidate with no Error finding → `update-page`
    in replace mode with explicit target, checksum and `require-checksum`, dry-run then write → checkpoint right after the write →
