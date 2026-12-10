@@ -271,8 +271,9 @@ editable body and checksum, the expected new body, write mode, and the checkpoin
 3. `update-page` in **replace** mode with `target-schema-uid`, the pre-proposal checksum and `require-checksum`; `dry-run` first, then
    the write. Never `append` for handler changes (append de-duplicates handlers by request).
 4. **Checkpoint immediately after the write**, before any check: target, expected stored body, the returned
-   checksum. Uncertain outcome (timeout, transport error) → re-read: body equals the expected body → `written`;
-   equals the pre-proposal body → `not written`; anything else → `unknown`, stop the run.
+   checksum. Uncertain outcome (timeout, transport error) → re-read: body equals the expected body → `written`,
+   and the checksum of that re-read becomes the checkpoint checksum (a timed-out write returns none); equals the
+   pre-proposal body → `not written`; anything else → `unknown`, stop the run.
 5. Read-back must equal the expected stored body (byte comparison) and carry the checkpoint checksum. Any byte
    difference or another checksum → failure (someone else's edit or re-serialization).
 6. Re-lint (target finding gone, nothing new) and the runtime check per 4.4.
@@ -305,7 +306,7 @@ developer.
 ### 4.9 Exit criteria of PR-D (before any stand write ships)
 
 - Fake clio adapter tests: single-artifact write, checksum conflict, blank server checksum (`checksum-unavailable`) and missing
-  checksum (`checksum-missing`), uncertain outcome in each of the three classes, read-back that differs from the expected stored body (any byte) → recorded
+  checksum (`checksum-missing`), uncertain outcome in each of the three classes (a resolved `written` records the re-read checksum as the checkpoint checksum), read-back that differs from the expected stored body (any byte) → recorded
   stop with no rollback write, failed re-lint → rollback of the current change set with earlier ones kept, rollback after an intervening edit, refusal
   of a baseline-Error page and of a non-exclusive target, refusal of a list page and of a page whose runtime
   baseline could not be captured, refusal of a proposal with a span in a chart-bearing `viewConfigDiff` (no write
