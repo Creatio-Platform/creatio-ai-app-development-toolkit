@@ -738,5 +738,5 @@ span, passthrough-vs-real, assigned-from-another-module) — the parser still ne
 ## Tests & internals
 
 Golden runners, fixtures and the detailed engine-internals notes live **outside** the shipped skill, in
-`engine-tests/classic-to-freedom/` (see its `README.md` and `engine-internals.md`), so this folder ships
+`toolkit/engines/classic-to-freedom/tests/` of the source repository (see its `README.md` and `engine-internals.md`), so this folder ships
 runtime-only.

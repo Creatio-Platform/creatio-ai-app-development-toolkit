@@ -86,9 +86,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # A push releases exactly the merged commit; a manual run releases the
-          # head of `main`. The tag is put on this commit; the `release` branch
+          # head of `main`, and a dry run rehearses the commit it was started from. The tag is put on this commit; the `release` branch
           # gets a build commit made from it (see "Commit the built tree").
-          ref: ${{ github.event_name == 'push' && github.sha || 'main' }}
+          ref: ${{ (github.event_name == 'push' || inputs.dry_run) && github.sha || 'main' }}
           fetch-depth: 0
           # Persist the app token so `git push` (tag + release branch) below
           # authenticates as the release-bot App, which holds the ruleset bypass.
@@ -203,12 +203,16 @@ jobs:
 
       - name: Commit the built tree for the `release` branch
         # Hosts install the plugin from the `release` branch, so the branch carries the
-        # built flat tree, not the layered `main` commit. The commit is a child of the
+        # built flat tree, not the layered `main` commit, plus `release_branch_extras`
+        # (`.gitattributes` keeps the LF line endings a Windows clone needs, and the docs
+        # the README links to). The commit is a child of the
         # current `release` tip, so moving the branch stays a fast-forward. Runs in a dry
         # run too, to prove the build commit can be made; only the push is guarded.
         run: |
           set -euo pipefail
-          OUT="/tmp/creatio-ai-app-development-toolkit-${RELEASE_VERSION}"
+          BRANCH_OUT="/tmp/creatio-ai-app-development-toolkit-${RELEASE_VERSION}-branch"
+          rm -rf "$BRANCH_OUT"
+          python3 installer/build_plugin.py --release-branch --out "$BRANCH_OUT"
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           SOURCE_SHA=$(git rev-parse HEAD)
@@ -216,7 +220,7 @@ jobs:
           INDEX="$(mktemp)"
           rm -f "$INDEX"
           # -f: the built tree is committed exactly as built, whatever an ignore file says.
-          GIT_INDEX_FILE="$INDEX" git --git-dir="$GIT_DIR_ABS" --work-tree="$OUT" -C "$OUT" add -A -f .
+          GIT_INDEX_FILE="$INDEX" git --git-dir="$GIT_DIR_ABS" --work-tree="$BRANCH_OUT" -C "$BRANCH_OUT" add -A -f .
           TREE=$(GIT_INDEX_FILE="$INDEX" git write-tree)
           rm -f "$INDEX"
           PARENT=$(git rev-parse --verify --quiet refs/remotes/origin/release || true)

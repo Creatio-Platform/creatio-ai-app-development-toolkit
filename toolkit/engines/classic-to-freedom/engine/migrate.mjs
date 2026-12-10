@@ -4,7 +4,7 @@
 // manual fallback) into one effective Classic page and a Freedom ChangeSet + needsDecision[]. This is the
 // deterministic 80% of the work the skill would otherwise ask the agent to do by hand (enumerate chain → merge diff/details/
 // businessRules by eye). A thin I/O wrapper over engine.mjs (mergeHierarchy) + mapper.mjs (mapToFreedom); the
-// golden runners (repo-root engine-tests/classic-to-freedom/run.mjs + run-mapper.mjs) are the gate for the logic itself.
+// golden runners (toolkit/engines/classic-to-freedom/tests/run.mjs + run-mapper.mjs in the source repository) are the gate for the logic itself.
 //
 // Manifest shape (JSON):
 //   {
@@ -2830,7 +2830,7 @@ export const DETAIL_FEATURE_SCAN_FNS = [lastMemberCode, switchedOff, toolsMenuDe
 // Exported for a direct perf/ReDoS golden: every text-scan below uses BOUNDED quantifiers ([\s\S]{0,80}? etc.) or a
 // linear global match — no nested/ambiguous quantifier — so a large adversarial body stays linear (no catastrophic
 // backtracking). engine.mjs documents why the quantifiers are bounded: an unbounded one costs ~32s on 700KB. GUARDED by two goldens in
-// engine-tests/classic-to-freedom/run-mapper.mjs — a wall-clock timing bound on a ~700KB adversarial body
+// toolkit/engines/classic-to-freedom/tests/run-mapper.mjs — a wall-clock timing bound on a ~700KB adversarial body
 // ("ReDoS (timing): detectAddMode …") and a timing-independent structural assert that every `[\s\S]` run stays bounded
 // ({0,N}) ("ReDoS (structural) …") — so a future edit reintroducing exponential backtracking fails a test, not prose.
 // `scan` carries what `detailSchemaRecord` already computed for the same body (its literal spans and its filter reading),

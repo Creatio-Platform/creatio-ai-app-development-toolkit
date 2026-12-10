@@ -162,7 +162,7 @@ artifact and imports it keeps testing what actually ships.
 ### Codex, or any host with Node.js and a filesystem
 
 ```bash
-CORE=skills/_workflow-core
+CORE=skills/_workflow-core   # installed plugin; toolkit/drivers/workflow-core in a source checkout
 
 # --workflow: classic-behaviour-analysis (step 5.1)
 node $CORE/cli.mjs start run.json \
@@ -218,11 +218,11 @@ result the core would misread must not enter the journal.
    `scripts/build-workflows.mjs` (module order is declared, not derived — the
    list is short enough to check by eye, and the generator fails loudly on a
    top-level name collision).
-4. Extend `engine-tests/classic-to-freedom/run-workflow-core.mjs`: the protocol,
+4. Extend `toolkit/engines/classic-to-freedom/tests/run-workflow-core.mjs`: the protocol,
    the capability stops, resume, and **cross-host parity** — the Claude adapter
    and the CLI must return the identical result for identical inputs.
 5. If the workflow REPLACES a hand-written script, commit that script under
-   `engine-tests/classic-to-freedom/baseline/` and add the pair to
+   `toolkit/engines/classic-to-freedom/tests/baseline/` and add the pair to
    `run-workflow-parity.mjs`. It drives both against one scripted host and
    requires an identical phase sequence, agent dispatch order, **prompt text byte
    for byte** and return value. The prompt leg is not decoration: the first port

@@ -223,7 +223,7 @@ page does not help.
 
 ---
 
-**Maintaining these files.** The RCA agent's files (`skills/rca-orchestration/`, `modules/rca/`, `hooks/hooks.json`,
-`tests/test_rca_*.py`) are maintained by the RCA team and updated here as a whole. A change made only here is
+**Maintaining these files.** The RCA agent's files (in the source repository `toolkit/skills/rca-orchestration/`,
+`toolkit/mcp/rca/`, `toolkit/hooks/rca/`, the RCA entries of `toolkit/hooks/hooks.json`, `tests/test_rca_*.py`) are maintained by the RCA team and updated here as a whole. A change made only here is
 replaced by the next update; propose changes to the RCA team instead.
 

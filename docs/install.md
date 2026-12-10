@@ -178,7 +178,16 @@ Cursor stays on the local file-copy install model and is not affected by the `re
 ### Testing unreleased changes through a marketplace agent
 
 When you need to validate work-in-progress changes through Claude, Codex, or Copilot (not via the
-Cursor file-copy path), the path is per-CLI native:
+Cursor file-copy path), the path is per-CLI native. A branch holds the layered source (`portable/`,
+`toolkit/`), not the flat plugin tree hosts load, so build the tree first and load it from a folder:
+
+```bash
+python3 installer/build_plugin.py --out dist/plugin
+claude --plugin-dir dist/plugin
+```
+
+A marketplace install straight from a branch works only for a branch that carries a built tree, as the
+`release` branch does:
 
 - **Claude Code** — register a second, dev-scoped marketplace pinned to your branch via the URL
   fragment, then install the plugin from it:

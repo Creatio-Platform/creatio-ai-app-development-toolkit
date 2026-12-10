@@ -21,6 +21,13 @@
   "release_extras": [
     "installer"
   ],
+  "release_branch_extras": [
+    ".gitattributes",
+    "CONTRIBUTING.md",
+    "CODE_OF_CONDUCT.md",
+    "RELEASE-NOTES.md",
+    "docs"
+  ],
   "sources": {
     "skills/README.md": "toolkit/skills/README.md",
     "skills/creatio-schema-naming": "portable/wrappers/creatio-schema-naming",

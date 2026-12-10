@@ -226,7 +226,7 @@ right shape. Honor that shape; do not invent a generic Expanded-list.
 > the hand-mapping fallback when Node is unavailable. When you add, rename, or reclassify a feature/widget,
 > change **both in the same commit** — they must not drift.
 >
-> Two halves of that rule are now CHECKED rather than trusted (`engine-tests/classic-to-freedom/run-infra.mjs`):
+> Two halves of that rule are now CHECKED rather than trusted (`toolkit/engines/classic-to-freedom/tests/run-infra.mjs` in the source repository):
 > every `crt.*` type named anywhere in this file must exist in the vendored component registry index, and every
 > feature/widget the table carries must be named in this section. What stays hand-curated is everything a
 > registry cannot answer: the build recipes, the on-stand checks, and the **Do NOT** column.
