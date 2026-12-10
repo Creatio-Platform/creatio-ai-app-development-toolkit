@@ -444,7 +444,15 @@ class ProductTelemetryContractTests(unittest.TestCase):
                 skill = read("skills", name, "SKILL.md")
                 self.assertIn("no workflow of its own", skill)
                 self.assertIn("would double-count", skill)
-                self.assertIn("app-maintenance", skill)
+                self.assertIn('`workflow: "app-maintenance"`', skill)
+                # A standalone run still needs its emission points, and the skill carries them
+                # itself instead of reaching outside its folder.
+                self.assertIn("`plan_skipped` at the start", skill)
+                self.assertIn("`work_item_completed` for each verified change", skill)
+                self.assertIn("get-guidance name=product-telemetry", skill)
+                self.assertNotIn(
+                    "context/product-telemetry.md", skill,
+                    "a skill must not reach outside its folder for telemetry guidance")
 
     def test_cursor_gets_an_always_applied_telemetry_rule(self):
         # Cursor has no PreToolUse hook, so without an always-applied rule a
