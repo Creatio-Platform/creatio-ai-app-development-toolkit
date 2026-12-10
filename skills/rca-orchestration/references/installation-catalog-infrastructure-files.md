@@ -191,9 +191,9 @@ three are worth recognizing precisely because the message sounds like a platform
   `System.IO.DirectoryNotFoundException: Could not find a part of the path '…\Temp\<old name>\…metadata.json'`.
   The story is almost always the same: *"the browser renamed it to `package (1).zip` when we downloaded it
   twice."*
-- *Mechanism:* **a single package file's name must equal the package name inside it.** Rename it and the
-  descriptor no longer matches. A zip holding **several** packages is a different thing and may be renamed
-  freely — the individual package files inside it may not. That distinction is the whole entry.
+- *Mechanism:* **a single package file's name must equal the package name inside it.** Renaming the file
+  creates a mismatch with the descriptor. A zip holding **several** packages can have any name, and the
+  naming rule applies to each package file inside it.
 - *Verify:* the name in the message is the evidence; quote it. If the intended package name is known, check
   whether such a package exists here already — useful context, not proof.
 - *Recommendation:* re-download or re-export the file under its original name — no duplicate suffix, no
@@ -262,7 +262,7 @@ three are worth recognizing precisely because the message sounds like a platform
 
 **IE24 — Pages break after a package was deleted** `[Tier B]`
 - *Signature:* client-side errors when opening pages or the section wizard, after a package or a
-  configuration element was removed. The generated content still references schemas that no longer exist.
+  configuration element was removed. The generated content still references deleted schemas.
 - *Mechanism:* the same asymmetry as **IE23**, in the opposite direction: removal changes the configuration
   and leaves stale generated content behind.
 - *Verify:* confirm from `SysPackage` and the configuration that the elements are genuinely gone, and from

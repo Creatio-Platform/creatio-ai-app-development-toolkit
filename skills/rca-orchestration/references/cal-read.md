@@ -1,13 +1,6 @@
----
-name: rca-cal-read
-description: Read the Creatio Configuration Activity Log (ConfActivityLog) through the Creatio data tools to gather evidence for a Root-Cause Analysis. Find an incident record (by Id, Number, or by filtering operation/status/date), read its Description summary, and walk the parent-child operation tree. Read-only.
-required_tools: [creatio_describe_object, creatio_search_objects, creatio_list_records, creatio_get_record]
-supported_modes: [Builder, SDK]
----
+# Reading the Configuration Activity Log
 
-# rca-cal-read — read the Configuration Activity Log
-
-Read-only access to `ConfActivityLog` (the Configuration Activity Log) through `creatio_list_records` and `creatio_get_record`. This skill is the primary evidence source for an RCA. It never writes.
+Read-only access to `ConfActivityLog` (the Configuration Activity Log) through `creatio_list_records` and `creatio_get_record`. This part is the primary evidence source for an RCA. It never writes.
 
 ## Step 0 — confirm the schema only when needed
 
@@ -17,7 +10,7 @@ Field and lookup captions are environment-specific, but the schema below is the 
 relevant lookup) and adapt. Prefer filtering lookups by **dotted navigation** (`Operation.Name`,
 `Status.Name`) so you never need to read a lookup table to resolve its GUIDs. Lookup cells returned by
 `creatio_list_records` / `creatio_get_record` already carry `{ value, displayValue }`, so the caption is
-part of the row — no extra lookup read needed. If `ConfActivityLog` is not exposed, call `creatio_search_objects` with `{ "query": "configuration activity log" }` to find the correct object code before concluding it is unavailable (`rca-env-readonly-query`, "Finding an object's code").
+part of the row — no extra lookup read needed. If `ConfActivityLog` is not exposed, call `creatio_search_objects` with `{ "query": "configuration activity log" }` to find the correct object code before concluding it is unavailable (`env-readonly-query.md`, "Finding an object's code").
 
 Describe returns the **structural** metadata (`columnCode`, `columnType`, `refersToObjectCode`, `required`,
 `primaryColumn`, `primaryDisplayColumn`); a semantic `title` / `description` may be absent, and RCA does not
@@ -35,7 +28,7 @@ default is more than enough.
 | `Name` | Record title (e.g. `Compilation (LOG-000123)`). |
 | `Element`, `ElementUId` | Affected element text / UId (can be empty on a top-level compilation). |
 | `PackageName`, `ApplicationCode` | Package / application context (often empty for a whole-workspace compilation). |
-| `Description` | Large **HTML** summary. For compilations prefer the structured `CompilationHistory` detail (see `rca-env-readonly-query`); never pull it in a multi-row list. |
+| `Description` | Large **HTML** summary. For compilations prefer the structured `CompilationHistory` detail (see `env-readonly-query.md`); never pull it in a multi-row list. |
 | `Parent` → self `ConfActivityLog` | Parent operation; builds the parent-child tree. Filter children as `Parent.Id`. |
 | `DurationInSeconds` | Duration of the operation. |
 | `Number` | Unique per-record number, e.g. `LOG-000123`. |
@@ -90,8 +83,8 @@ if it is non-empty and use what is in it.** A configuration `Update` records the
 typically an explicit previous-value / current-value pair. Nothing else on the platform retains the old
 value: the record's own `ModifiedOn`/`ModifiedBy` say when and who, and the object you are diagnosing
 only ever shows its *current* state. Skipping `Description` is how an answer ends up reporting "the value
-is X" when the evidence supported "someone changed it from Y to X" — the same facts, but one names a
-regression and hands back the value to restore, and the other does not.
+is X" when the evidence supported "someone changed it from Y to X". Reporting the change identifies what
+broke the behavior and gives the value to restore.
 
 Two consequences worth stating plainly:
 
@@ -102,10 +95,10 @@ Two consequences worth stating plainly:
   evidence in the record.
 
 **The one exemption is compilations**, where the structured detail in `CompilationHistory` already
-carries the same diagnostics — see `rca-env-readonly-query`.
+carries the same diagnostics — see `env-readonly-query.md`.
 
 > **Always exclude `Description`** from list `columns` (it is large HTML). For compilations, the actionable
-> detail is in `CompilationHistory`, not this record — see `rca-env-readonly-query`.
+> detail is in `CompilationHistory`, not this record — see `env-readonly-query.md`.
 
 ## Resolving lookup captions
 
@@ -189,12 +182,12 @@ symptom was then matched against — including the ones that were ruled out. An 
 - **Parent of a record:** read the record's `Parent` value, then `creatio_get_record` that Id.
 
 Use the tree to place a failed operation next to the change (e.g. an `Update`) that preceded it — this is how
-`rca-root-cause-vs-consequence` separates the trigger from the cascade.
+`root-cause-vs-consequence.md` separates the trigger from the cascade.
 
 ## Guardrails
 
 - Read-only: use only `creatio_describe_object`, `creatio_search_objects`, `creatio_list_records`, `creatio_get_record`.
-  Never `creatio_create_record` / `creatio_update_record` / `delete` / `execute-process` — see the read-only rules (`rca-safety-and-access`; on the AI Platform, the system prompt).
+  Never `creatio_create_record` / `creatio_update_record` / `delete` / `execute-process` — see the read-only rules (`safety-and-access.md`; on the AI Platform, the system prompt).
 - If a query returns nothing, widen the time window or relax a filter before concluding "no data".
 - Report the exact record `Id`/`Number` used, so findings are reproducible.
 - **A record's `Operation` and `Status` are evidence that an operation was *attempted and reported*, never

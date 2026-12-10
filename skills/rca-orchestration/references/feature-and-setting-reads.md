@@ -1,9 +1,8 @@
-# rca-env-readonly-query — feature and system-setting reads
+# Feature and system-setting reads
 
-Part of `rca-env-readonly-query`: the reads that answer what state a feature is in for a user or an admin
-unit, which features and settings are candidates for a symptom, and what a system setting's value is. The
-skill's `SKILL.md` holds what applies to every read here: read-only access, when to describe an object
-first, and the lookup naming rule (filter through the bare lookup name, never the `Id` alias).
+Part of `env-readonly-query.md`: the reads that answer what state a feature is in for a user or an admin
+unit, which features and settings are candidates for a symptom, and what a system setting's value is.
+`env-readonly-query.md` covers read-only access, when to describe an object first, and the lookup naming rule (filter through the bare lookup name, never the `Id` alias).
 
 ## Feature & system-setting state checks
 
@@ -53,7 +52,7 @@ the database-backed ones.
 
 ### Discovery probe — finding candidates when no code is known
 
-Which words to probe with is decided by `rca-knowledge-base`'s `references/feature-flags-and-settings.md` §3.1; this is the read
+Which words to probe with is decided by `feature-flags-and-settings.md` §3.1; this is the read
 mechanics. Two properties verified live: **`contains` is case-insensitive** (don't spend
 probes on casing), and **all terms belong in one `any` filter** — one round-trip, with the state columns
 selected in the same read so the shortlist needs no follow-up.
@@ -187,7 +186,7 @@ rows were left out: read again with fewer codes, or with only the setting in que
 which rows exist — never report a user's or role's value as absent from a truncated read.
 
 The lookups are `SysSettings` and `SysAdminUnit`, bare, with no `Id` suffix — the "Lookup naming rule" in
-this skill's `SKILL.md`. Select `SysSettings.Code`, not only the `SysSettings` lookup: its `displayValue` is
+`env-readonly-query.md`. Select `SysSettings.Code`, not only the `SysSettings` lookup: its `displayValue` is
 the setting's `Name`, which can be empty.
 
 - **The site-wide value is the row of the role *All employees*** (`SysAdminUnit` =

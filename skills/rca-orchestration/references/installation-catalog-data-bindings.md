@@ -128,7 +128,7 @@ them is a UI action:
 - **what a row references** — re-point it, rather than reproducing the identifier it points at.
 
 Identifier-level work is needed only when an identity must be **preserved** because something else already
-depends on it. Treat that as the exception it is; `rca-diagnosis-report` covers how to present it.
+depends on it. Treat that as the exception it is; `diagnosis-report.md` covers how to present it.
 
 **Say which side each step belongs to.** The error surfaces on the **target**; the durable fix is usually on
 the **source**, and the reader's access differs between them — someone who can edit a record on the target
@@ -288,7 +288,7 @@ binding carries a record that points at another record, and that other record is
      you have named the table you read.
   2. **Reach the rest of the set through what you now hold**, not through Ids the log never gave you. From
      the section's code or name, read `SysModule` / `SysModuleEntity` / `SysModuleInWorkplace` /
-     `SysWorkplace` (see `rca-env-readonly-query`, "Section bindings") and report which are present. Name the
+     `SysWorkplace` (see `env-readonly-query.md`, "Section bindings") and report which are present. Name the
      filter column only after `creatio_describe_object` confirms it on this environment.
      **This step needs two things the incident may not supply: a section name or code to start from, and a
      connected environment that is actually the one that failed.** When the incident names no section — the
@@ -375,7 +375,7 @@ binding carries a record that points at another record, and that other record is
   **functional index on `upper(<column>)`**, so uniqueness is **case-insensitive** — `Test 1` and `TEST 1`
   collide, and a search for the exact string can miss the blocker; search case-insensitively. And the
   constraint name in the error (`Index1`) is the name the developer typed in the index editor, which is why
-  it maps to nothing readable — but you no longer need it to.
+  it maps to nothing readable. The statement supplies the table and columns directly.
 
   Only when the log is unavailable does this stay a refusal: say the index name cannot be resolved, ask for
   the `install_*.txt`, and do not guess which column the index covers or split its name into a table.
@@ -480,7 +480,7 @@ in `installation-catalog-data-bindings-reference.md` §A.
   read one level out before concluding:
 
   - the section set — is there **more than one `SysModule`** with that code, and which one do
-    `SysModuleInWorkplace` rows actually point at? (see `rca-env-readonly-query`, "Section bindings");
+    `SysModuleInWorkplace` rows actually point at? (see `env-readonly-query.md`, "Section bindings");
   - `SysModuleEntity.TypeColumnUId` on the **active** section object — null there is the symptom's direct
     cause;
   - how many `SysModuleEdit` rows exist for that active object — **zero** is a different diagnosis from
@@ -563,7 +563,7 @@ in `installation-catalog-data-bindings-reference.md` §A.
 
   With the delivering operation established, take the binding its install log names — the line has the form
   `Data "<binding>" from package "<package>" installed` — then read that binding's per-column settings
-  per `rca-env-readonly-query`'s "Binding column settings — `SysPackageSchemaDataColumn`" section, and ask
+  per `env-readonly-query.md`'s "Binding column settings — `SysPackageSchemaDataColumn`" section, and ask
   whether the empty column is in that list at all:
 
   - **Absent — the binding does not carry the column.** `[observed]`: the settings
@@ -593,7 +593,7 @@ in `installation-catalog-data-bindings-reference.md` §A.
   the localization files before
   concluding an empty `Name` was never sent; `installation-catalog-localization.md` owns the
   culture dimension. On the log entry they come either as one `data.<culture>.json` per culture or as one
-  `localization.json` that holds them by file name (`rca-cal-file-read`'s `references/sysfile-model.md`).
+  `localization.json` that holds them by file name (`sysfile-model.md`).
   That one keeps only the cultures active on the environment, so a culture missing from it does not show
   that the delivered package lacked it.
 
@@ -655,7 +655,7 @@ routes here from both rows.
   1. **The skip itself** — in the installer log, the data-install block of this delivery: the binding
      whose quoted name carries `Skipped, InstallType = …` (the spine's §2.5). This is the direct evidence.
   2. **Why it skipped** — `SysPackageSchemaData` for the delivery's package
-     (`rca-env-readonly-query`, "Binding state on the target", which decodes the values): `InstallType = 1`
+     (`env-readonly-query.md`, "Binding state on the target", which decodes the values): `InstallType = 1`
      (FirstInstall) on a package that was already on the environment, or `3` (InstallIfNotExists) on a
      binding that already existed. Confirm the package was there before: an earlier successful install of
      the same application or package (the spine's §2.4b), or the package's `CreatedOn` earlier than this
@@ -688,7 +688,7 @@ routes here from both rows.
     columns from read 4, with the values from `data.json` — then repeat the install so the script runs.
     It is a hand edit the next delivery may overwrite, so the proper fix still follows.
   - **Do not recommend making the script tolerate "no rows".** The error goes away and the data that
-    should have arrived stays missing (`rca-root-cause-vs-consequence`, "The failing element did not find
+    should have arrived stays missing (`root-cause-vs-consequence.md`, "The failing element did not find
     something").
 
 **IB9 — A repeated install does not heal a failed structure update** `[Tier A]`
@@ -770,7 +770,7 @@ routes here from both rows.
      statement as a mistake.
   2. **Confirm the object itself exists here** — `SysSchema` filtered by that `Name`, projecting
      `SysPackage`. Expect **several rows**, one per package that extends the object (see
-     `rca-env-readonly-query`): that is the inheritance chain, not an anomaly. This corroborates *which object
+     `env-readonly-query.md`): that is the inheritance chain, not an anomaly. This corroborates *which object
      the delivery touches*; it says nothing about logging.
   3. **Do not probe the `Sys*Log` table.** `SysContactLog` and `ContactLog` answer `INVALID_ENTITY` with
      logging **on** and data written, exactly as with logging off — the probe distinguishes nothing in

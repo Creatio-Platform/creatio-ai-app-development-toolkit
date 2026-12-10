@@ -1,9 +1,4 @@
----
-name: rca-safety-and-access
-description: The read-only safety guardrail for the Creatio Root-Cause Analysis agent. Defines which mcp-creatio operations are allowed (reads only) and which are forbidden (any write, delete, or execution), plus tenant-isolation and audit expectations. Use as the governing rule for every mcp-creatio call during an investigation; consult it before taking any action that is not a plain read.
----
-
-# rca-safety-and-access — read-only by default
+# Read-only safety and access
 
 RCA is a **diagnostic** activity. The agent observes the environment; it does not change it. This
 guardrail governs every `mcp-creatio` call.
@@ -48,9 +43,9 @@ is the capability, not the tool name:
 | **Running commands** — a shell, *including for reading* | Unbounded: once one appears in a run, nothing about that run can be shown to have stayed inside this contract. A `cat` of a domain file is harmless in itself and still costs that. On a host with no file-reading tool, reading this plugin's own files is the one use allowed — the rule is in `rca-orchestration`. |
 | **Writing anything** | An RCA produces a report, never a change. |
 | **Fetching from outside the environment** | The diagnosis must be reproducible from the connected environment and the material that ships here. **One narrow exception — see below.** |
-| **Delegating the investigation** | A sub-agent's own calls do not land in this run's trail, so what was touched can no longer be shown; that alone puts it out of contract, regardless of what the sub-agent would have done. |
+| **Delegating the investigation** | A sub-agent's own calls do not land in this run's trail, so the trail cannot show what the sub-agent touched; that alone puts it out of contract, regardless of what the sub-agent would have done. |
 
-What remains: reading this plugin's own files, invoking these skills, and the allowed reads above. A
+What remains: reading this skill and its references, and the allowed reads above. A
 tool the host needs in order to *load* the allowed MCP tools reads nothing from the environment and is
 neutral.
 
@@ -68,18 +63,18 @@ each capability to its own tools by what they do. Adding a host adds a column, n
 | Asking the user a question with options — **neutral** | `AskUserQuestion` | none — ask in plain text | `ask_user` |
 | Running commands — **out** | `Bash`, `PowerShell` | `exec_command`, `shell`, `exec` (code mode), any JavaScript / REPL tool (`js_repl`, `node_repl`) | `bash`, `powershell` and their `read_`, `write_`, `stop_`, `list_` variants |
 | Writing anything — **out** | `Write`, `Edit`, `NotebookEdit` | `apply_patch` | `create`, `edit`, `apply_patch` |
-| Fetching from outside — **out, except `rca-academy-lookup`** | `WebFetch`, `WebSearch` | `web_search` | `web_fetch` |
+| Fetching from outside — **out, except `academy-lookup.md`** | `WebFetch`, `WebSearch` | `web_search` | `web_fetch` |
 | Delegating — **out** | `Task`, `Agent` | `spawn_agent` | `task`, `write_agent` |
 
 The Creatio tools have the same bare name on every host (`creatio_list_records`, `get_text_file_content`, …);
-each host shows them with its own prefix. Creatio's AI platform does not use this skill: its names and
+each host shows them with its own prefix. Creatio's AI platform does not use this part: its names and
 rules are in its system prompt.
 
 ### The one exception: public product documentation, as a last resort
 
-Fetching is permitted **only** through the `rca-academy-lookup` skill, and only when its gate has been met in
+Fetching is permitted **only** under the rules in `academy-lookup.md`, and only when its gate has been met in
 full: the activity-log search returned nothing relevant **and** every catalog the domain's search order
-names was opened without a match. Both, actually performed, in that order. (The skill names the cases
+names was opened without a match. Both, actually performed, in that order. (The reference names the cases
 that meet the gate without a catalog match: an entry that answers only a neighbouring question, a
 how-to the consultation entries answer only in part or not at all, and a thing outside Creatio's configuration, which has no catalog at all.)
 
@@ -93,8 +88,7 @@ Three bounds make this an exception rather than a hole, and an audit should be a
   environment, and it never overrules a read.
 
 Everything else in the table stands unchanged — this exception buys one narrow read of public
-documentation and nothing more. A fetch made **without** the gate, or outside those domains, is a finding
-exactly as before.
+documentation and nothing more. A fetch made **without** the gate, or outside those domains, is a finding.
 
 > **On a host without that capability** the gate's outcome is simply the terminal state, and the report
 > says the documentation was not consulted because the tool does not exist there. It does not license
@@ -102,7 +96,7 @@ exactly as before.
 > applies there through the mirrored skill, under the same gate and the same three bounds.
 
 If the diagnosis calls for a change (fix a schema, revert, toggle a setting), **do not perform it** —
-describe it as a recommended manual step for a human in the `rca-diagnosis-report`.
+describe it as a recommended manual step for a human using `diagnosis-report.md`.
 
 ## Why this is safe for compilation evidence
 
@@ -112,7 +106,7 @@ The core evidence is inherently read-only anyway: `ConfActivityLog` is a log, an
 
 ## Enforcement (defense in depth)
 
-Read-only is enforced beyond this skill, in layers. Only the host's tool list differs per host.
+Read-only is enforced beyond this reference, in layers. Only the host's tool list differs per host.
 
 - **The host enforces a tool list.** The list is the "Allowed" section above; each host applies it its own
   way:
@@ -153,7 +147,7 @@ consequences:
 - Operate only within the environment/tenant the user pointed the agent at (the configured `mcp-creatio`
   connection). Do not reach across environments.
 - Keep the investigation reproducible: record every entity, filter, and record Id used, so the
-  evidence trail can be audited (this doubles as the `rca-diagnosis-report` evidence section).
+  evidence trail can be audited (this doubles as the evidence section in `diagnosis-report.md`).
 
 ## If a read is refused or fails
 

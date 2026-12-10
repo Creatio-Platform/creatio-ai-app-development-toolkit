@@ -1,24 +1,16 @@
----
-name: rca-knowledge-base
-description: The RCA knowledge base — the domain knowledge of the Root-Cause Analysis agent. references/NAVIGATION.md classifies an incident and routes it; each references/<domain>.md is the playbook for one domain. Opened by the investigation loop at its classify step and read WHOLE, on demand — deterministic navigation, not retrieval. Reference material, never the starting point of an investigation on its own.
-user-invocable: false
-supported_modes: [Builder, SDK]
----
+# Classifying incidents and following domain playbooks
 
-# rca-knowledge-base — classify, then follow the domain playbook
-
-This one skill carries the whole RCA knowledge base as on-demand reference files, so navigation is
-**deterministic** (read the right file in full, in order). It is **not** per-domain:
-`./references/NAVIGATION.md` is the single general cross-domain router, and each domain is one file under
-`./references/` (e.g. `./references/compilation.md`). New domains are **new files here**, never new skills.
+The RCA knowledge base uses on-demand reference files for **deterministic** navigation. Read the right file
+in full, in order. `NAVIGATION.md` is the single cross-domain router, and each domain has a playbook in this
+folder (e.g. `compilation.md`). Add each new domain as a file in this folder.
 
 ## How to use (every investigation)
 
-1. **Read `./references/NAVIGATION.md` in full.** Use its routing table to classify the incident from the
+1. **Read `NAVIGATION.md` in full.** Use its routing table to classify the incident from the
    `ConfActivityLog` record's **Operation** / **Status** (or from the user's symptom).
-2. **Open the matching domain file in `./references/` and read it in full**, then follow it top to bottom.
-   Today `./references/compilation.md`, `./references/feature-flags-and-settings.md` and
-   `./references/installation.md` exist.
+2. **Open the matching domain file in this folder and read it in full**, then follow it top to bottom.
+   Today `compilation.md`, `feature-flags-and-settings.md` and
+   `installation.md` exist.
 3. **Where a domain ships as a spine plus catalogs, read the spine first and open a catalog only from
    the spine.** Both `installation.md` and `compilation.md` work this way. The spine owns the
    classification that decides *which* catalog applies — and whether one applies at all. Opening a
@@ -89,16 +81,16 @@ references/
 ```
 
 > `installation.md` is a **spine**: all of its catalogs are installed here, and its table names the one
-> that owns an incident so a report can say which. Should the search order reach a catalog that is not in
-> `./references/`, that is a **covered** outcome, not a dead end: the spine's §5 says what to report
+> that owns an incident so a report can say which. Should the search order reach a catalog that is absent from
+> this folder, that is a **covered** outcome, not a dead end: the spine's §5 says what to report
 > instead. `installation-catalog-reference.md` is not part of that search — the spine opens it in two
 > cases only: after every catalog has been tried without a match, and for a delivery question that is not
 > an incident.
 
-> The files live **flat** under `./references/`, with no sub-folders: every cross-reference between them is
+> The files live side by side in this folder, with no sub-folders: every cross-reference between them is
 > a bare file name, and the platform's skill editor cannot create sub-folders anyway. That is purely
-> organizational — navigation is unchanged.
+> organizational.
 
-The general RCA skills (`rca-cal-read`, `rca-env-readonly-query`, `rca-cal-file-read`,
-`rca-root-cause-vs-consequence`, `rca-diagnosis-report`) provide the *how to investigate*; this knowledge
+The general RCA references (`cal-read.md`, `env-readonly-query.md`, `cal-file-read.md`,
+`root-cause-vs-consequence.md`, `diagnosis-report.md`) provide the *how to investigate*; this knowledge
 base provides the *what an incident means and how to fix it*.

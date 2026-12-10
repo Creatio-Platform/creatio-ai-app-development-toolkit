@@ -1,20 +1,13 @@
----
-name: rca-env-readonly-query
-description: Run supporting read-only queries against the connected Creatio environment to enrich a Root-Cause Analysis — read the CompilationHistory rows linked to a ConfActivityLog record, read any record by Id, check schema flags (IsChanged / IsLocked), resolve lookups, read feature and system-setting state, and corroborate an installation (delivery) incident — packages and their dependencies, schema state on the target, binding and localized-resource state, and whether a record named in a foreign-key error actually exists. Use alongside rca-cal-read whenever an investigation needs evidence beyond the main activity-log record.
-required_tools: [creatio_describe_object, creatio_search_objects, creatio_list_records, creatio_get_record]
-supported_modes: [Builder, SDK]
----
+# Supporting read-only checks
 
-# rca-env-readonly-query — supporting read-only checks
-
-Secondary evidence gathering for an RCA. All access is **read-only** (`creatio_describe_object`, `creatio_search_objects`, `creatio_list_records`, `creatio_get_record`). Never write — see the read-only rules (`rca-safety-and-access`; on the AI Platform, the system prompt).
+Use these checks alongside `cal-read.md` when an RCA needs evidence beyond the main activity-log record. All access is **read-only** (`creatio_describe_object`, `creatio_search_objects`, `creatio_list_records`, `creatio_get_record`). Never write — see the read-only rules (`safety-and-access.md`; on the AI Platform, the system prompt).
 
 ## Step 0 — confirm the schema only when needed
 
-The schemas in this skill's reference files are the **expected shape** — you do **not** need to
+The schemas in the read references below are the **expected shape** — you do **not** need to
 `creatio_describe_object` every run. Describe only when a query **errors** or you're unsure of a
 column/caption (especially the `CompilationHistory` foreign-key column — see
-`./references/compilation-reads.md`), then adapt. Describe returns structural metadata (`columnCode`, `columnType`, `refersToObjectCode`,
+`compilation-reads.md`), then adapt. Describe returns structural metadata (`columnCode`, `columnType`, `refersToObjectCode`,
 `required`) — enough for RCA.
 
 ### Finding an object's code
@@ -49,20 +42,19 @@ reading the error's `Valid options include: …` list — it lists the bare name
 
 ## Where each read lives — open the file before you run its reads
 
-The reads themselves are in five files under `./references/`, one per kind of question. Other skills and the
-knowledge base name a read by its **heading** — find that heading in the list below and open the file it is
+The reads themselves are in five sibling files, one per kind of question. Other parts and the knowledge base name a read by its **heading** — find that heading in the list below and open the file it is
 in. **Read that file whole (on the AI Platform: with `read_skill_file`) before you run any read from it**: the columns, the
 filters, and what an empty result does and does not prove are there, not here. A read run from memory of
 its heading is run without them.
 
-- **`./references/compilation-reads.md`** — what a compilation reported, project by project, and whether the
+- **`compilation-reads.md`** — what a compilation reported, project by project, and whether the
   build is broken now; also for a compilation that ran inside a delivery.
   Headings: "CompilationHistory — details of a compilation"; "Follow-up turns — confirm the run is still the
   latest before reusing its rows"; "Build state checks (verified via `creatio_describe_object`, not
   assumed)"; "`VwCompilationErrors` — current, run-independent compilation-error state";
   "`SysPackageReferenceAssembly` — is a reference assembly published?"; "`PackageCompilationState` — is a
   specific package flagged as needing compilation?"; "Post-install build state".
-- **`./references/package-and-schema-reads.md`** — a package's composition, its dependencies and a
+- **`package-and-schema-reads.md`** — a package's composition, its dependencies and a
   dependency cycle; a schema's name, lock, change flag and last error, on any environment and on the
   target of a delivery.
   Headings: "Package & schema state checks (verified via `creatio_describe_object`, not assumed)"; "Package
@@ -71,7 +63,7 @@ its heading is run without them.
   link — verify before trusting)"; "Delivery reads — packages, dependencies and schemas on the target";
   "Packages and their dependencies"; "Walking the dependency graph — finding a cycle"; "Schema state on
   the target".
-- **`./references/delivery-reads.md`** — an installation's record tree and attachments, whether a record
+- **`delivery-reads.md`** — an installation's record tree and attachments, whether a record
   named in an error exists, section bindings, the state of data bindings on the target — including what
   each `InstallType` skips, and which bindings hold a schema a delivery tried to remove — and the state of
   a package's SQL scripts.
@@ -80,12 +72,12 @@ its heading is run without them.
   bindings — `SysModule` / `SysModuleEntity` / `SysModuleInWorkplace` / `SysWorkplace`"; "Binding state on
   the target — `SysPackageSchemaData`"; "SQL script state on the target — `SysPackageSqlScript`"; "Binding
   column settings — `SysPackageSchemaDataColumn`".
-- **`./references/localization-reads.md`** — localized values on the target, the localization changes a
+- **`localization-reads.md`** — localized values on the target, the localization changes a
   delivery made, change-log state, and cultures.
   Headings: "Localization and change-log reads"; "Localized resources — `SysLocalizableValue`";
   "Localization changes attributed to a log record — `LocalizationChangeLog`"; "Change-log state —
   `VwLogObjects` (semantics unproven — read the caveat)"; "Cultures — `SysCulture`".
-- **`./references/feature-and-setting-reads.md`** — a feature's state for a user or an admin unit, finding
+- **`feature-and-setting-reads.md`** — a feature's state for a user or an admin unit, finding
   candidate features and settings from a symptom, and a system setting's value.
   Headings: "Feature & system-setting state checks"; "Features — `AppFeature` (primary read; the only read
   that covers every provider)"; "Discovery probe — finding candidates when no code is known"; "Features —

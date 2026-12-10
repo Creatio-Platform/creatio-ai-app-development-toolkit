@@ -66,7 +66,7 @@ Every entry is tagged by **evidence tier**:
 **Never name an internal case id, a tier, or this file to the user** — `IC7`, "Tier B" and
 "the conflicts catalog" mean nothing to a requester and make a diagnosis read as a lookup rather than an
 investigation. They are how *we* refer to the work; the answer names the mechanism, the evidence and the
-fix. See `rca-diagnosis-report`'s scrubbing rules, which apply from the moment an entry is matched — including
+fix. See `diagnosis-report.md`'s scrubbing rules, which apply from the moment an entry is matched — including
 in any progress narration the requester can see, which is where this leaks in practice.
 
 **Three rules that apply to every entry in this file.**
@@ -83,7 +83,7 @@ before anyone executes them. This agent does not run them and does not offer to.
 environments disagree, and the agent sees one of them. Confirm the side you can read, say which side that
 was, ask the human for the other, and lower confidence. Never report a difference that was not observed.
 
-Case ids (`IC*`) are internal — they never appear in a report. See `rca-diagnosis-report`'s scrubbing rules,
+Case ids (`IC*`) are internal — they never appear in a report. See `diagnosis-report.md`'s scrubbing rules,
 which apply from the moment an entry here is matched.
 
 ## 0. The inventory pass — run it before matching any entry below
@@ -103,7 +103,7 @@ the files that came with it. This is the schema-side twin of the spine's §2.4a 
 binding's delivered rows off the child entry; this one reads a schema's delivered artefacts off the same
 place. Reachable, and worth naming as evidence:
 
-- **The installation log, read whole** (`install_<yyyyMMdd>_<HHmmss>.txt` via `rca-cal-file-read`). Its
+- **The installation log, read whole** (`install_<yyyyMMdd>_<HHmmss>.txt` via `cal-file-read.md`). Its
   `Loading file:` line names the archive, with the export moment inside the file name — and an identical
   line across two attempts proves the **same** archive was re-installed, which is a finding on its own. The
   per-element lines that follow are the delivery's own inventory of what it touched.
@@ -162,7 +162,7 @@ and pick the entry the state supports — not the one the message resembles.
   `SchemaData` for a binding. The delivery reports the failure per element and carries on, so several of
   these can sit in one log. In Configuration such elements are marked with an asterisk.
 - *Verify:* `SysSchema` filtered by `Name` → `IsChanged`, `IsLocked`, `SysPackage.Name`; for a binding,
-  `SysPackageSchemaData` filtered by `Name` → the same flags plus `LastError` (see `rca-env-readonly-query`).
+  `SysPackageSchemaData` filtered by `Name` → the same flags plus `LastError` (see `env-readonly-query.md`).
   **List the concrete elements** instead of restating the platform's refusal. The same read separates the
   two causes: if `SysPackage.Name` on the target matches the package named in the log, the element was
   edited here; if it names a **different** package, the element was moved between packages on the source
@@ -230,7 +230,7 @@ and pick the entry the state supports — not the one the message resembles.
   **To show *what* differs — not merely that something does — read the artefacts of both records.** The
   element's `Create`/`Update` entry from the delivery and the separate `Update` entry **with no parent**
   (the local edit) each carry their own `metadata.json` and source file, both reachable through
-  `rca-cal-file-read`. Read live this way: the delivered page carried two buttons and the target's protected
+  `cal-file-read.md`. Read live this way: the delivered page carried two buttons and the target's protected
   copy carried one — which is precisely the "old version" the user is looking at.
 - *Recommendation:* manual, for a human — lock the package and its schemas on the target, reset
   `IsChanged`, reinstall. On cloud the lock goes through a support request. The standing rule is the real
@@ -243,9 +243,9 @@ and pick the entry the state supports — not the one the message resembles.
 - *Verify:* `SysPackage` filtered by the `UId` from the message (or by `Name`) → the target already holds
   that package. Report `InstallType`, `SysRepository`, `RepositoryRevisionNumber`, `IsLocked` and
   `Maintainer` as read. A non-null `SysRepository` with a revision number **would be** the repository-bound
-  copy the message refers to — but that state has never been observed: on the environment used to verify
-  this file all 466 packages had `SysRepository = null` **and the `SysRepository` lookup itself was empty**,
-  so the mechanism is unconfirmed rather than merely unverified here. What *was* read there is a weaker
+  copy the message refers to — but that state is unconfirmed. In the verification environment, all 466
+  packages had `SysRepository = null` **and the `SysRepository` lookup itself was empty**.
+  What *was* read there is a weaker
   signal worth reporting instead: a locally created package carries `InstallType: 0` and
   `Maintainer: "Customer"`, while everything that arrived through a delivery carries `InstallType: 1`. Say
   the package is present, quote what you read, and do not assert the mechanism beyond it.
@@ -390,7 +390,7 @@ and pick the entry the state supports — not the one the message resembles.
   pre-install state plus a fix on the source by the package's developers — a human decision whose cost is
   the whole delivery.
 - *The failed rollback is the same defect, not a second incident* — the previous package version expects a
-  name this environment no longer has. That bears on the restore answer rather than on the diagnosis: the
+  name absent from this environment. That bears on the restore answer rather than on the diagnosis: the
   rollback has already demonstrated that it fails, so running another one blind, before the names are
   aligned, can leave a worse state than the one it was meant to repair. Carry that into the spine's restore
   gate, which still owns the question itself.
@@ -450,7 +450,7 @@ and pick the entry the state supports — not the one the message resembles.
   this delivery.
 - *Verify:* when the failing statement names an `Id`, read that record on the object behind the constraint
   — an **empty result confirms the absence**, and the absence is the evidence, not the constraint name
-  (see `rca-env-readonly-query`). That is Tier A, and it names the missing record. When no Id appears in the
+  (see `env-readonly-query.md`). That is Tier A, and it names the missing record. When no Id appears in the
   statement, the orphan set needs a left-join scan these reads cannot express, so count the rows first as
   in **IC9**. Business tables in this case (for example `ContactCommunication` → `Contact`)
   are normally far past what a paged read can enumerate, so Tier C stands here in practice — but say that
@@ -498,7 +498,7 @@ proposing anything be renamed or removed.
 - *Signature:* no error at all. After the transfer the element's logic matches an earlier version even
   though the package carries the new code — stale metadata won over the delivered source.
 - *Verify:* read the element's artefacts from its `Create` / `Update` activity-log entry through
-  `rca-cal-file-read` — `metadata.json`, `readable.metadata.json` and the `.cs` / `.js` file — and compare
+  `cal-file-read.md` — `metadata.json`, `readable.metadata.json` and the `.cs` / `.js` file — and compare
   what the target holds against what the requester says was delivered. Tier B: this shows what is on the
   target. Which version is canonical needs the source environment, which one connected environment cannot
   show; say which side you read.
@@ -509,7 +509,7 @@ proposing anything be renamed or removed.
 
 ## 5. Environments that have drifted apart
 
-**IC14 — Changes were made directly on the target and the environments no longer match** `[Tier C]`
+**IC14 — Direct edits on the target leave the environments out of sync** `[Tier C]`
 - *Signature:* deliveries fail on objects or `UId`s "nobody remembers creating"; errors reference `UId`s
   that exist on neither the source nor the pre-change backup; business rules disappear and pages come back
   replaced. The requester's own question is usually "could someone have changed things on prod directly?"
@@ -560,7 +560,7 @@ the entries above rather than left as assumptions: `ManagerName = 'ServiceSchema
 service (`IC7`), and **`SysPackage.IsLocked`'s polarity is not established** — of 466 packages the only
 `IsLocked = true` row was the one editable on that environment, i.e. the inverse of what "locked" means in
 the support material — so `IC2` and `IC3` report that flag as a raw value and never diagnose lock state
-from it alone. That open question belongs to `rca-env-readonly-query`'s package reads, not to this file.
+from it alone. That open question belongs to `env-readonly-query.md`'s package reads, not to this file.
 
 **A second pass established the delivery's own decision rules** in
 `installation-catalog-conflicts-reference.md`, and replayed them against a failed delivery on a

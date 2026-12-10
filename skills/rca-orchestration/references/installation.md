@@ -162,13 +162,13 @@ the plug-in for Microsoft Word is set up on the user's computer). Check whether 
 thing asked about** — a component the product ships. A name the user gives for **their own** package, schema or setting is not that thing — it is an
 example of a kind, and the topic that covers the kind answers it. Then check the question part by
 part — supported or not, the steps, the requirements, what to do if it hangs. If a topic answers every
-part, answer from it. If it answers some, answer those and open `rca-academy-lookup` for the rest, and give the user
-both, each with its source. If none does, do not assemble the procedure yourself: open `rca-academy-lookup`. On this route
+part, answer from it. If it answers some, answer those and open `academy-lookup.md` for the rest, and give the user
+both, each with its source. If none does, do not assemble the procedure yourself: open `academy-lookup.md`. On this route
 its gate is already met — the route reads no log by design, and the consultation topics were read
 without one fitting. A procedure written from general knowledge and labelled "documented platform
 behaviour" is the worst answer this route can give: it carries the label that tells the user to trust it.
 
-**The answer's shape — and it is not the incident report.** `rca-diagnosis-report`'s Summary/Recommendation
+**The answer's shape — and it is not the incident report.** `diagnosis-report.md`'s Summary/Recommendation
 discipline still applies to how you write, but the report's sections do not: there is **no evidence
 table, no root cause, no consequences, no restore answer and no confidence tier**, because a consultation
 answer has none of those things and inventing them is the failure mode this section exists to prevent.
@@ -179,7 +179,7 @@ Answer in this order instead:
    one; a refusal that arrives before the alternative reads as a dead end.
 2. **The supported procedure**, as numbered **manual steps for a human**. Never a workaround when a
    supported route exists, and never a step this agent would perform itself. The steps come from the
-   entry, or — when no entry has them — from `rca-academy-lookup`, tagged as documentation; never from general
+   entry, or — when no entry has them — from `academy-lookup.md`, tagged as documentation; never from general
    knowledge.
 3. **A version, when the rule has one.** "Yes since <version>" is an answer; a flat yes is wrong on an
    older environment.
@@ -229,7 +229,7 @@ order and cite what you read.
 
 ### 2.1 Locate the installation record
 
-`rca-cal-read`, filtered by the **operation only**, any status:
+`cal-read.md`, filtered by the **operation only**, any status:
 
 ```
 objectCode: 'ConfActivityLog'
@@ -344,7 +344,7 @@ is the whole reason the ask comes first.
 
 The analysis depends on a small amount of configuration, and when it is wrong a perfectly good archive
 is refused. **These are readable with the allowed reads** — `SysSettings` + `SysSettingsValue` for the settings and
-feature state per `rca-env-readonly-query` — so check them before you conclude anything about the archive,
+feature state per `env-readonly-query.md` — so check them before you conclude anything about the archive,
 and report whatever is off as a finding in its own right:
 
 | What | Kind | Expected |
@@ -431,7 +431,7 @@ one is worth reporting — after the other five are eliminated.
 
 ### 2.2 Fetch the installation log
 
-Use `rca-cal-file-read`. Its allowlist is already authoritative here: the `install_<yyyyMMdd_HHmmss>.txt`
+Use `cal-file-read.md`. Its allowlist is already authoritative here: the `install_<yyyyMMdd_HHmmss>.txt`
 (and the `backup_*.zip`, which is **never** fetched) hangs on the **parent** row of the delivery
 operation (§2.1's caption set). A `Compilation` record has no files of its own; if its `Parent` is an
 install operation, the log is on that parent.
@@ -443,7 +443,7 @@ parent.
 
 **Read discipline for an installer log — it depends on the size, and the two rules do not conflict.**
 A **small** log (single-digit KB, a few dozen lines) is read **whole, in one unfiltered call**: filtering it
-costs a round-trip and hides the surrounding lines that do the bracketing. That is `rca-cal-file-read`'s general
+costs a round-trip and hides the surrounding lines that do the bracketing. That is `cal-file-read.md`'s general
 rule (whole at or under 800 KB) and it stands. Verified live: a 2 878-byte log read whole gave the error,
 its stack and the full stage sequence in one call.
 
@@ -470,7 +470,7 @@ all:
    > log shows nothing — and see §5.2, which owns what to do with a hit.
 2. One stage-marker read — §2.5's vocabulary as a single `filterLinesWithRegex`. This is what brackets the
    failure and gives §3 its answer.
-3. Only when those two do not establish the stage: read the file whole (within `rca-cal-file-read`'s size
+3. Only when those two do not establish the stage: read the file whole (within `cal-file-read.md`'s size
    rule), or page around the error hits for the exception and its stack.
 
 Any conclusion from a partial read must state its coverage — the tool returns `matchedLines` /
@@ -535,7 +535,7 @@ three-hour gap.
 
 ### 2.4 Walk the children
 
-`rca-cal-read`'s parent-child pattern — `Parent.Id eq <parentId>`. The tree is **flat and large**: verified
+`cal-read.md`'s parent-child pattern — `Parent.Id eq <parentId>`. The tree is **flat and large**: verified
 live, one failed application install had **1 037 children and no grandchildren**.
 
 **When the log is available, one bounded read — not a walk.** `includeTotalCount: true`, `compact: true`,
@@ -590,7 +590,7 @@ Three reads:
 2. **List its attachments** — `SysFile` with `RecordSchemaName eq 'ConfActivityLog'` and `RecordId` =
    **that child's Id**. Expect `data.json`, `descriptor.json`, a `filter.json` when the binding has a
    filter, and the localization — one `data.<culture>.json` per culture, or one `localization.json` that
-   holds the active cultures' files (`rca-cal-file-read`'s `references/sysfile-model.md`).
+   holds the active cultures' files (`sysfile-model.md`).
    Filtering `SysFile` on the **parent** Id returns the installer log and nothing else; that is the read
    made by reflex, and it is why the payload goes unopened.
 3. **Read `descriptor.json`, then `data.json`.** The descriptor carries the binding's `UId`, and the log's
@@ -795,7 +795,7 @@ wrong stage.
 > never ran successfully**. Match the wording, never the position.
 
 **`Schema "X" saved in package "X"` is emitted for schemas the same operation is DELETING.** Measured on
-an application install whose new version of the package no longer contained them:
+an application install whose incoming package omitted them:
 
 ```
 …:14,239 Schema "<schema A>" saved in package "<package>"
@@ -830,7 +830,7 @@ here rather than in a catalog, because every catalog hits them:
   that carries `Skipped` means not applied, whatever the line ends with. Quote such a line in full in the
   report — shortened to `Data "<binding>" … installed` it says the opposite. Every binding the delivery
   carried is in this block; look for `Skipped` in it **before** you settle any later stage's error, because
-  a later step that read the skipped data fails on its absence (`rca-root-cause-vs-consequence`, "The
+  a later step that read the skipped data fails on its absence (`root-cause-vs-consequence.md`, "The
   failing element did not find something").
 
 - **There are two error markers, and only one of them is misspelled.** Verified across three installer
@@ -1072,11 +1072,11 @@ failure nor the last.
 > anyone here has read. Say so when you route to one of them, and add the marker to this table the first
 > time you see it.
 
-**Corroborating reads, by stage.** `rca-env-readonly-query` is a **general** skill: it knows which tables to
+**Corroborating reads, by stage.** `env-readonly-query.md` is a **general** reference: it knows which tables to
 read and what a read proves, and it knows nothing about this file or about stages. The mapping is therefore
 this file's job, not its:
 
-| Stage | Section of `rca-env-readonly-query` that corroborates it |
+| Stage | Section of `env-readonly-query.md` that corroborates it |
 |---|---|
 | Load & compose | "Packages and their dependencies" — is the named package present, and what dependency graph is actually stored |
 | SQL scripts | "SQL script state on the target — `SysPackageSqlScript`" for the script itself; "Does the record named in an error actually exist?" — the table or object the script expected; and, when the script found nothing, "Binding state on the target — `SysPackageSchemaData`" for the bindings of the same delivery |
@@ -1157,7 +1157,7 @@ shape; that is precisely the guess this section exists to prevent.
 | **Failed and rolled back** | the log records work through to its last line, and **none of it persisted**: the packages, schemas and applications it reports as saved are not in the configuration |
 | **Completed with errors** | the delivery ran to the end and **part of it persisted** while other elements failed — a genuinely partial state, and the most dangerous one |
 | **Completed, but the delivered changes were not applied** | the log reports success and the environment still runs the old version |
-| **Completed, and it removed elements** | the log reports success, and elements the target held before are **gone** — the delivered package no longer contains them |
+| **Completed, and it removed elements** | the log reports success, and elements the target held before are **gone** — the delivered package omits them |
 | **Clean success** | every stage completed, nothing skipped |
 
 > **A build failure is "completed with errors", and it is the least intuitive instance of that row.**
@@ -1180,7 +1180,7 @@ outcome is *Completed with errors* however blocking that one error looked — na
 while its consequences say part of it persisted is making two claims at once, and the reader will act on
 whichever one they read first.
 
-**A delivery deletes what its packages no longer contain — including elements created on the target — and
+**A delivery deletes elements absent from the incoming versions of its packages — including elements created on the target — and
 says nothing about it.** Measured: a package delivered carrying one schema; a second schema then created
 on the target **inside that same package**; then a second delivery whose package carried no schemas at
 all. Both schemas were removed, the run reported `Application installed successfully`, and the package was
@@ -1259,7 +1259,7 @@ operation among them. Nothing observable had been removed; there had only ever b
 
 So whenever a conclusion depends on what an operation *did* — a clear, a restore, an earlier install, a
 compilation — **name the read that shows the effect**. If no allowed read can show it, report the operation
-as a claim and its effect as **not established**. `rca-cal-read`'s guardrails carry this as the general rule
+as a claim and its effect as **not established**. `cal-read.md`'s guardrails carry this as the general rule
 for any domain.
 
 The "changes were not applied" outcome is a first-class result, not a footnote — it is the shape of a
@@ -1369,15 +1369,15 @@ first whose *Verify* step confirms:
    > symptom as a question about intended behaviour before concluding that nothing explains it.
 
    **4c. Only then, outside the repository.** With no relevant record, no catalog match, no signature
-   class and no consultation entry that fits, the `rca-academy-lookup` skill checks Creatio's public
+   class and no consultation entry that fits, follow `academy-lookup.md` to check Creatio's public
    documentation — the single point in an investigation where anything outside the environment is
    consulted, and only with all of the above actually done. Whatever it returns is documentation about
    the product, tagged as such, never evidence about this environment, and the report says outright that
    the search left the environment and why. Where that capability is unavailable on the host, say so
    rather than answering from recollection.
 
-   Then report. **That is the terminal state** — the same answer this section used to allow at the start,
-   now available only at the end, and now with something to say instead of a shrug.
+   Then report. **This is the terminal state** of the search. Include the evidence and the outcome of the
+   fallback checks above.
 
    **`installation-catalog-reference.md` is reachable from here and nowhere else in the search.** It is
    cheap to read and it always seems to fit, which is exactly why opening it before step 4 is a search
@@ -1410,11 +1410,11 @@ catalog per row. Concretely:
 - a binding or a package was **refused on the source** while preparing the delivery → the same bindings
   catalog; nothing was installed, so there is no log and no stage to look for.
 
-> **A symptom with no error needs the log narrowed before it can be read — `rca-cal-read` owns the gates.**
+> **A symptom with no error needs the log narrowed before it can be read — `cal-read.md` owns the gates.**
 > An environment in use accumulates deliveries, builds and per-element rows from work that has nothing to
 > do with what was reported, and with no error to anchor on, **the loudest candidate is simply the most
-> recent one**. That is how an unrelated delivery gets reported as the cause. Run that skill's relevance
-> gates — anchor, window from the last known good, element overlap, mechanism plausibility, whether the
+> recent one**. That is how an unrelated delivery gets reported as the cause. Run the relevance
+> gates in `cal-read.md` — anchor, window from the last known good, element overlap, mechanism plausibility, whether the
 > record changed anything at all — before deciding which delivery you are even investigating, and say in
 > the report how many records were set aside and on which gate. One of those gates reverses here and is
 > worth knowing: a delivery that **applied nothing** is not a cause of new breakage, but it is the leading
@@ -1445,8 +1445,8 @@ signatures match what you actually read first; if neither matches, that is not t
 continue with §5.1's order rather than forcing the incident into the nearer file.
 
 **If the catalog for the established stage is not in the repository**, that is step 3 of the search order:
-skip it and continue with the next catalog. It is no longer a reason to stop — but it **is** a reason to
-say so in the report, because it changes what the answer rests on.
+skip it and continue with the next catalog. Note the missing catalog in the report because it changes
+what the answer rests on.
 
 > **Say it even when you solved the incident anyway — this is the half that gets skipped.** Measured on
 > two independent blind runs of the same incident: routing landed on a catalog that is not in the repo,
@@ -1498,7 +1498,7 @@ duration, take `ModifiedOn` − `CreatedOn`, which on the verified run gave the 
    not a failure that does not exist; a shared-project build did compile every ordinary package, so a
    failure saved in any of them surfaces in it. The same `Description` carries the status and the full
    diagnostic list, which makes it a cheap cross-check on read 2.
-2. **Who owns each failing project?** Read `CompilationHistory` for that child (see `rca-env-readonly-query`):
+2. **Who owns each failing project?** Read `CompilationHistory` for that child (see `env-readonly-query.md`):
    every row with `Result = false`, and from each row's `ErrorsWarnings` the entries with
    `IsWarning = false` — `FileName`, `ErrorNumber`, `ErrorText`, `Line`. **Attribute each entry to a
    package by its `FileName`, not by `ProjectName`:** a source file is named `<Schema>.<Package>.cs`, so
@@ -1530,7 +1530,7 @@ duration, take `ModifiedOn` − `CreatedOn`, which on the verified run gave the 
    it names → **the build was already broken and the delivery only ran it**. Any other combination: say
    which read contradicts which, and do not round it up to either verdict.
    **When the failing `FileName` names a schema the delivery created, its source is readable** — the
-   element's own artefacts hang on the `Create` child row for that schema, and `rca-cal-file-read` opens them.
+   element's own artefacts hang on the `Create` child row for that schema, and `cal-file-read.md` opens them.
    Verified live: on a delivery whose build failed on a syntax error, the delivered source file was a
    few hundred bytes and carried the defective line itself. That turns "the package is at fault" into the
    line the developer has to change, which is the difference between a diagnosis they can act on and one
@@ -1557,7 +1557,7 @@ duration, take `ModifiedOn` − `CreatedOn`, which on the verified run gave the 
    - **a superset** → something is failing **outside** this build's scope, which read 1 may well have
      excluded — pursue it, because that is the shape flow B takes when the build was package-scoped;
    - **empty, and a later compilation succeeded** → the environment builds now; the failure is historical,
-     and `rca-root-cause-vs-consequence`'s currency rules apply before anything is reported as live;
+     and `root-cause-vs-consequence.md`'s currency rules apply before anything is reported as live;
    - **empty, while this delivery's failed build is still the latest compilation** → the view does not
      reflect that build, and it settles nothing either way. `[observed]` — after a delivery whose build
      failed, `VwCompilationErrors` returned no rows while `CompilationHistory` held the failure and no
@@ -1604,7 +1604,7 @@ from a delivery that did not fully land, and the two produce opposite recommenda
 | The two questions return | What it means | Where it goes |
 |---|---|---|
 | carried **and** present, and it still has what the error names | the delivery applied it; this identifier is not the story — keep reading the diagnostics | back to step 2 |
-| carried **and** present, but **without the member the error names** — a column, a method, a property the failing code uses | the delivery removed it: the delivered version of the element no longer has that member, and code elsewhere still depends on it | **this is the cause**, even when the failing file belongs to a package the delivery did not carry. Establish that the member existed before the delivery: the failing file compiled clean in read 3's build and its schema has not changed since (no `Update` of it after that build) — a clean build of code that uses the member is the proof. Read the element as it is now (`describe_object` for an object) to confirm the member is gone. Two addressees: the package that removed the member (was the removal intended?) and the package that still uses it. `[observed]` — a delivery that removed an object's column failed its build in a file of an undelivered package that read the column; the file had compiled clean minutes before the delivery, and the delivery's own records carried no earlier metadata of the object, so that clean build was the evidence the column had existed |
+| carried **and** present, but **without the member the error names** — a column, a method, a property the failing code uses | the delivery removed it: the delivered version of the element omits that member, and code elsewhere still depends on it | **this is the cause**, even when the failing file belongs to a package the delivery did not carry. Establish that the member existed before the delivery: the failing file compiled clean in read 3's build and its schema has not changed since (no `Update` of it after that build) — a clean build of code that uses the member is the proof. Read the element as it is now (`describe_object` for an object) to confirm the member is gone. Two addressees: the package that removed the member (was the removal intended?) and the package that still uses it. `[observed]` — a delivery that removed an object's column failed its build in a file of an undelivered package that read the column; the file had compiled clean minutes before the delivery, and the delivery's own records carried no earlier metadata of the object, so that clean build was the evidence the column had existed |
 | **carried but not present** | the delivery brought it and the environment did not take it — a silent skip, not a coding mistake | **this is the cause.** The mechanism belongs to the stage that skipped it: a binding's installation type or its column settings → `installation-catalog-data-bindings.md`; a copy not newer than the target's, or a package that did not travel → `installation-catalog-dependencies.md`; an element blocked because it is locked or locally modified → `installation-catalog-conflicts.md`. Re-enter §5.1's order with **that** stage |
 | not carried, and the delivered code plainly expects it | the archive is incomplete | `installation-catalog-dependencies.md` |
 | not carried, and nothing suggests it should have been | the delivered code refers to something that does not exist here | the code itself — the compilation catalog entry decides which shape |
@@ -1614,8 +1614,8 @@ obvious report reads the diagnostic literally: the delivered code references som
 so the code is wrong — send the package back. The correct one is that the delivery carried **both** the
 code and the thing it needs, the thing was not applied for a reason the delivery itself states, and the
 fix is to make it apply. Getting this backwards returns a sound package to its developer, who cannot
-reproduce anything, and leaves the environment broken in the same way. `rca-root-cause-vs-consequence` is the
-skill for holding that line: the compiler diagnostic is the loudest event, and it is downstream of the
+reproduce anything, and leaves the environment broken in the same way. `root-cause-vs-consequence.md` is the
+reference for holding that line: the compiler diagnostic is the loudest event, and it is downstream of the
 element that quietly did not land.
 
 **Name the cell, not the category.** With the payload open, the report can say which value the delivery
@@ -1704,9 +1704,9 @@ Answer it in this order:
    cases, including installs that attached nothing, so the marker alone never settles it.
 3. **Is the environment broken *now*, or did the delivery merely not apply?** These need different
    answers, and the check must stay inside the allowed reads: connectivity and identity via
-   `creatio_get_current_user`, current build state via `VwCompilationErrors` (see `rca-env-readonly-query`).
+   `creatio_get_current_user`, current build state via `VwCompilationErrors` (see `env-readonly-query.md`).
    **"Is the site serving" and "is the workspace assembly initialized" are not answerable with the allowed
-   tools** — they need an HTTP probe of the site or a server-side check. Do not reach for a tool outside the allowed list of the read-only rules (`rca-safety-and-access`; on the AI Platform, the system prompt) to get them: ask the human, and say which half of the picture you
+   tools** — they need an HTTP probe of the site or a server-side check. Do not reach for a tool outside the allowed list of the read-only rules (`safety-and-access.md`; on the AI Platform, the system prompt) to get them: ask the human, and say which half of the picture you
    could read and which you could not.
 3a. **Read whether the delivered elements are on the environment now — this step is three queries, not a
    judgement.** The log says what the installer attempted; only the environment says what survived, and
@@ -1719,7 +1719,7 @@ Answer it in this order:
    SysInstalledApp  Code eq '<application code>'     -> Id, Name, Code, Version
    ```
 
-   **Zero rows from all three is a finding, not an empty result**: the delivery is no longer on this
+   **Zero rows from all three is a finding, not an empty result**: the delivery is absent from this
    environment — most often because somebody uninstalled it afterwards, which a later `Delete` record for
    the same application will confirm — and the restore answer is then "nothing to restore", however
    alarming the log read. Rows present mean the partial state is live, and the reader needs to know which
@@ -1755,24 +1755,23 @@ still the latest event of its kind are all answerable with the reads this domain
 what you read first, then name what only a human can decide, and say why it needs them. An answer that
 skips straight to the hand-off is indistinguishable, to the person reading it, from not having looked.
 
-This gate feeds `rca-root-cause-vs-consequence`'s **Unblock now (temporary)** / **Proper fix** pair. In this
+This gate feeds `root-cause-vs-consequence.md`'s **Unblock now (temporary)** / **Proper fix** pair. In this
 domain the reversal is usually "restore the configuration" or "uninstall the app", and its cost is the
 whole delivery — name it. **The compilation stage is the exception:** there the delivered elements are what
 a restore would take away (§4), so reversing the delivery is not the unblock; the unblock is the smallest
-change on the target that makes the blocking reference resolve (§8). And the standing rule from that skill
-applies unchanged: **a delivery that is no longer blocking anything gets no unblock branch at all.**
+change on the target that makes the blocking reference resolve (§8). And the standing rule from `root-cause-vs-consequence.md` applies: **the unblock branch applies only while a delivery is blocking something.**
 
 ## 7. Currency & follow-up turns
 
 The environment is shared and it changes between turns; deliveries are the loudest example. From the
 user's second message onward, the **first** action is a narrow re-check: the latest delivery operation
 (the §2.1 caption set), **any** status, narrow columns, `orderBy CreatedOn desc` —
-compared against the record you examined earlier. Report newer runs before answering, per the follow-up-turn rule (`rca-orchestration`; on the AI Platform, the system prompt) and `rca-diagnosis-report` item 0.
+compared against the record you examined earlier. Report newer runs before answering, per the follow-up-turn rule (`rca-orchestration`; on the AI Platform, the system prompt) and `diagnosis-report.md` item 0.
 
 Two facts specific to this domain expire at the turn boundary and are worth re-reading rather than
 recalling:
 
-- **A reinstall of an application that previously failed performs a full uninstall + reinstall of its
+- **A reinstall of an application whose last install failed performs a full uninstall + reinstall of its
   packages.** That is recovery behavior, not damage — but it means the state you described last turn may
   have been rebuilt from scratch since.
 - **"Another operation is in progress"** is live state. An installation or compilation running right now
@@ -1780,7 +1779,7 @@ recalling:
 
 ## 8. Report
 
-Hand to `rca-diagnosis-report`, leading with the two classifications:
+Hand to `diagnosis-report.md`, leading with the two classifications:
 
 1. **The outcome and the stage, stated precisely** — "the delivery failed at the data stage", "the
    delivery completed, but the changes were not applied". Never "the installation failed" alone: which
@@ -1817,7 +1816,7 @@ Hand to `rca-diagnosis-report`, leading with the two classifications:
 6. **Recommendation** — the delivery order or fix, as manual steps for a human, with the
    **Unblock now / Proper fix** pair only when a real reversal exists. On the compilation stage the unblock
    is the smallest change on the target that makes the blocking reference resolve, not a reversal of the
-   delivery (`rca-root-cause-vs-consequence`, "Quick unblock").
+   delivery (`root-cause-vs-consequence.md`, "Quick unblock").
    **A reinstall is not a step of that fix.** The delivered elements are already on the environment, so
    once the blocking reference resolves, a full compile finishes the job; recommend a reinstall only for a
    reason the evidence names, never "to complete the delivery". `[unverified here]` An application left in
@@ -1851,7 +1850,7 @@ an uninstall's existence, status and child count are visible in one row, and tha
 build a confident wrong narrative from (§2.4b). **Claim a difference between two environments it did
 not observe** — one connected environment cannot diff dev against prod, so confirm this side, ask the
 human for the other, and lower confidence; and **name any internal case id** (`IB*`, `IL*`, `IC*`, `ID*`,
-`IR*`) or any other internal reference — see `rca-diagnosis-report`'s scrubbing rules, which apply from the
+`IR*`) or any other internal reference — see `diagnosis-report.md`'s scrubbing rules, which apply from the
 moment you match a catalog entry — including the compilation domain's own `C*` ids, which become
 reachable from here through §5.2.
 
@@ -1872,8 +1871,7 @@ means and what would identify a specific case.
 
 **Covered by the compilation domain, under this file's framing:** the **compilation stage** — §5.2 owns
 the delivery gate and the hand-off, `compilation.md` the mechanics, and
-`compilation-catalog-cases.md` the signatures, several of which carry a delivery variant. This is
-no longer an uncovered stage, and reporting it as one is a gap in the search, not an honest boundary.
+`compilation-catalog-cases.md` the signatures, several of which carry a delivery variant. Follow this route before reporting the outcome of the compilation stage.
 
 **Not covered here:**
 - The validation/upload and static-content stages, plus the wider infrastructure family
@@ -1881,4 +1879,4 @@ no longer an uncovered stage, and reporting it as one is a gap in the search, no
   An error on one of those stages still gets an answer: §5.1's step 4 hands it the generic signature
   table, which is a class-level answer and says so.
 - WorkspaceConsole's own failures — a separate domain.
-- Anything outside a delivery — route via `references/NAVIGATION.md`.
+- Anything outside a delivery — route via `NAVIGATION.md`.

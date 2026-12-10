@@ -53,7 +53,7 @@ and they are not interchangeable:
 
 ## 3. Verify — gather evidence (read-only)
 
-Use `rca-env-readonly-query`'s "Feature & system-setting state checks" section. Two entry points:
+Use `env-readonly-query.md`'s "Feature & system-setting state checks" section. Two entry points:
 
 - the **user** named a code (or pasted one) → go straight to 3.2;
 - the user described a **symptom** → 3.1 is **mandatory**, then 3.2 on the shortlist.
@@ -106,7 +106,7 @@ nothing was found. Answer the user in their own language; only the probe terms a
 **Step 3 — probe BOTH mechanisms, every time.** One read against `AppFeature` **and** one against
 `SysSettings`, in the same pass. Combine the tag and all keywords into a single `any` filter per read so
 each costs one round-trip, and select the state columns in the same read — then no follow-up call is
-needed for the shortlist. Exact read shapes are in `rca-env-readonly-query`.
+needed for the shortlist. Exact read shapes are in `env-readonly-query.md`.
 
 Probing features and stopping there is a recurring, invisible failure: the two live in different objects
 with different fill rates, nothing in a feature probe hints that a setting exists, and a symptom about
@@ -192,7 +192,7 @@ out" — never "no feature relates to this".
      (prefixes matter — see `FS6`) and try a `contains` match before concluding the code doesn't exist on
      this environment at all.
 2. **System setting:** two reads for all the codes at once — `SysSettings` for the definition,
-   `SysSettingsValue` for the values (`rca-env-readonly-query`'s `references/feature-and-setting-reads.md`,
+   `SysSettingsValue` for the values (`feature-and-setting-reads.md`,
    "System settings", holds both reads and the column of each value type).
    - A code with **no `SysSettings` row** **doesn't exist** on this environment — a missing
      data-binding/package-install gap, a different fix (install it) from "it exists but holds the wrong
@@ -220,7 +220,7 @@ Check both sides:
 
 - **the record's own stamps** — `ModifiedOn` / `ModifiedBy` on the `Feature` row, on the
   `AdminUnitFeatureState` override row, or on the `SysSettingsValue` row that actually applies;
-- **the configuration log** — `rca-cal-read` for entries around that timestamp, which can name the
+- **the configuration log** — `cal-read.md` for entries around that timestamp, which can name the
   operation and the person behind it.
 
 **The log names the element.** `ConfActivityLog` carries an `Element` column holding the code that was
@@ -230,7 +230,7 @@ you just confirmed instead of paging recent operations and guessing which one is
 **Read the log record's `Description` — when it is filled, the before-value lives there.** The row's
 stamps tell you *when* and *who*; a filled `Description` tells you *what changed*, often as an explicit
 previous-value / current-value pair. That turns "the value is X" into "someone changed it from Y to X" —
-the difference between describing a state and naming a regression, and it hands you the value to restore.
+the difference between describing a state and identifying a change that broke the behavior, and it hands you the value to restore.
 So whenever you correlate a log entry with a state you are diagnosing, open its `Description` and fold
 what it says into the finding. **If it comes back empty, ignore it and move on** — the field is only
 populated for some element types, so its emptiness carries no information and does not belong in the
@@ -244,7 +244,7 @@ one the timestamp stays exactly that — a timestamp.
 **Say what you found either way.** "Last modified <when> by <who>, and the log shows <operation>" and "no
 change recorded — this looks like the shipped state" are both useful answers. Silence is not: leaving the
 question unasked is what makes a report look complete while omitting the one fact that decides whether
-this is a regression or a never-configured environment.
+the behavior broke after a change or the environment was never configured.
 
 ## 4. Case catalog
 
@@ -269,7 +269,7 @@ this is a regression or a never-configured environment.
   checking the feature below; no compiler code is involved and this symptom typically never reaches the
   activity log at all.
 - *Verify:* read `AppFeature` for `Code = 'UseConfirmInstallAppFromZip'`.
-- *Recommendation:* if off, enabling it changes the upload sequencing (the UI no longer calls package
+- *Recommendation:* if off, enabling it changes the upload sequencing (the UI skips package
   validation before the file finishes uploading) — enable the feature at `{site}/0/flags`, clear the
   browser cache, and retry.
 
@@ -317,7 +317,7 @@ this is a regression or a never-configured environment.
 
 ## 5. Report
 
-Follow `rca-diagnosis-report`'s existing format and its "never expose internal reasoning scaffolding"
+Follow the format in `diagnosis-report.md` and its "never expose internal reasoning scaffolding"
 rule as written — it already applies to this domain without changes (no `FS#` id, no file path or line
 number in the user-facing output; translate the finding into the underlying technical fact, e.g. "a
 role-level override is turning this off for you specifically even though it's enabled for the
@@ -332,7 +332,7 @@ organization" rather than "StateForCurrentUser disagrees with State").
   A confirmed root cause with no word on its history is an incomplete report: the reader cannot tell
   whether something regressed or was never set up.
 - **Recommendation:** the concrete manual toggle (feature at `{site}/0/flags`, setting via System
-  Designer → System settings, or — if entirely missing — the data-binding install step). The agent never performs the toggle itself, per the read-only rules (`rca-safety-and-access`; on the AI Platform, the system prompt).
+  Designer → System settings, or — if entirely missing — the data-binding install step). The agent never performs the toggle itself, per the read-only rules (`safety-and-access.md`; on the AI Platform, the system prompt).
 - **Confidence & gaps:** for FS6-style cases, say plainly which half of the diagnosis is a confirmed read
   and which half is recognized-but-unverifiable from this platform.
 - **A discovered candidate is a hypothesis, not a diagnosis.** Keep the two apart in the wording:

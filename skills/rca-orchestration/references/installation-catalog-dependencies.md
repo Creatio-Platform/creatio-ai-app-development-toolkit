@@ -34,7 +34,7 @@ No entry here requires a write. Every fix is a manual step for a human.
 > on this build. Where a message exists in two channel variants, web
 > installer and WorkspaceConsole, both are given.
 
-**Never name an internal case id, a tier, or this file to the user** — see `rca-diagnosis-report`'s
+**Never name an internal case id, a tier, or this file to the user** — see `diagnosis-report.md`'s
 scrubbing rules, which apply from the moment you match an entry.
 
 ---
@@ -550,7 +550,7 @@ child-count read; **provisional as a root cause until reproduced**, see the clos
   > **The timeout is the consequence; the cycle is the cause.** Report the cycle. Do not hand this to an
   > infrastructure explanation because a timeout is visible.
 - *Verify:* resolve the package from the `Package Id` in the message (`SysPackage` by `UId`), then read
-  `SysPackageDependency` and walk the chain from it — see `rca-env-readonly-query`'s "Walking the dependency
+  `SysPackageDependency` and walk the chain from it — see `env-readonly-query.md`'s "Walking the dependency
   graph — finding a cycle"
   recipe. **Name the packages in the cycle, in order.** With file-system development, also report the
   package's `ModifiedOnUtc`/descriptor state, since a stale descriptor can produce a phantom cycle.

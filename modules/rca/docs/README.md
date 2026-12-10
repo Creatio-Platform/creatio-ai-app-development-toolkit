@@ -31,23 +31,23 @@ Claude Code a hook of the plugin denies every other tool of the two. The host's 
 other MCP servers are not covered by it; there the agent's instructions and the host's permission prompts apply. A
 read-only Creatio user, as the sections below ask for, is what keeps the site itself from any change.
 
-Its skills (`skills/rca-*`) come with the toolkit, for **Claude Code**, **Codex** and **GitHub Copilot CLI**. What
-it needs from you is a connection to your site, set up in the sections below.
+The `rca-orchestration` skill comes with the toolkit for **Claude Code**, **Codex** and **GitHub Copilot CLI**.
+What it needs from you is a connection to your site, set up in the sections below.
 
 ## How it works
 
 ```
-your incident ─▶ rca-orchestration ─▶ NAVIGATION.md ─▶ the domain's playbook
-                       │                                        │
-                       ├─ rca-cal-read ──────────┐                  │ signature → hypothesis
-                       ├─ rca-env-readonly-query ┤ evidence (MCP)   │ → verification → fix
-                       ├─ rca-cal-file-read ─────┤                  │
-                       ├─ rca-root-cause-vs-consequence             │
-                       └─ rca-diagnosis-report ◀──────── diagnosis ┘
-        (rca-safety-and-access governs every call — read-only)
+your incident ─▶ rca-orchestration
+                 ├─ classify        references/knowledge-base.md → references/NAVIGATION.md → domain playbook
+                 ├─ gather evidence references/cal-read.md, references/env-readonly-query.md,
+                 │                  references/cal-file-read.md
+                 ├─ verify trigger  references/root-cause-vs-consequence.md
+                 ├─ check Academy   references/academy-lookup.md (gated fallback)
+                 └─ report          references/diagnosis-report.md
+                 references/safety-and-access.md governs every call
 ```
 
-The entry skill, `rca-orchestration`, classifies the incident, reads the evidence, separates the **trigger** from
+The skill classifies the incident, reads the evidence, separates the **trigger** from
 its consequences, checks whether the failure is still current, and returns a diagnosis with its evidence and a
 recommendation. When the break can simply be undone, the recommendation splits into **Unblock now (temporary)**
 and **Proper fix**. Anything outside a covered domain is answered honestly: the agent says so and hands back the
@@ -168,9 +168,9 @@ Then restart Copilot; it opens the browser to sign in to `rca-creatio-http` the 
 
 ## Usage
 
-**Start the message with the entry skill, `rca-orchestration`.** An agent picks a skill on its own only when it
+**Start the message with the skill name, `rca-orchestration`.** An agent picks a skill on its own only when it
 shows the model that skill's description, and with many plugins installed it may not — then the investigation runs
-without the RCA skills and can reach a wrong root cause. Naming the skill removes the guess:
+without the RCA guidance and can reach a wrong root cause. Naming the skill removes the guess:
 
 | Agent | How to name it |
 |---|---|
@@ -218,7 +218,7 @@ page does not help.
 
 ---
 
-**Maintaining these files.** The RCA agent's files (`skills/rca-*`, `modules/rca/`, `hooks/hooks.json`,
+**Maintaining these files.** The RCA agent's files (`skills/rca-orchestration/`, `modules/rca/`, `hooks/hooks.json`,
 `tests/test_rca_*.py`) are maintained by the RCA team and updated here as a whole. A change made only here is
 replaced by the next update; propose changes to the RCA team instead.
 

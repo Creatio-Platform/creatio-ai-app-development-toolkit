@@ -42,7 +42,7 @@ failure this file exists to prevent — the agent cannot see the disk. Say that 
 shape of a full disk, that it cannot be verified from here, and that infrastructure can confirm it in one
 look.
 
-**Never name an internal case id, a tier, or this file to the user** — `rca-diagnosis-report`'s scrubbing rules
+**Never name an internal case id, a tier, or this file to the user** — `diagnosis-report.md`'s scrubbing rules
 apply from the moment an entry is matched.
 
 **Several answers here are organizational, not technical** — a maintenance window, a rule against parallel

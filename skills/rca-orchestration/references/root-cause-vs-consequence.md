@@ -1,14 +1,8 @@
----
-name: rca-root-cause-vs-consequence
-description: Separate the true root cause of a Creatio incident from its downstream consequences, so a Root-Cause Analysis reports the triggering change rather than the loudest symptom. Use during any RCA when there are many errors, a cascade of failures, or when it is unclear which failure caused the others (e.g. one broken source file producing dozens of compiler errors across dependent schemas), and whenever an element failed because something it expected was not there (no rows, not found, missing value) — the cause is then usually an earlier step that skipped or failed.
-supported_modes: [Builder, SDK]
----
-
-# rca-root-cause-vs-consequence — isolate the trigger
+# Separating the root cause from its consequences
 
 Incidents cascade: one change breaks something, which breaks the next thing, and the log fills with errors.
 The goal of an RCA is the **earliest confirmed trigger**, not the most numerous or most visible error. This
-skill is the discipline for getting there. It is domain-agnostic — it applies to every RCA, not just compilation.
+part is the discipline for getting there. It is domain-agnostic — it applies to every RCA, not just compilation.
 
 ## Classify every finding into one layer
 
@@ -16,7 +10,7 @@ skill is the discipline for getting there. It is domain-agnostic — it applies 
 - **Immediate failure** — the condition that directly produced the symptom (e.g. the build returned errors,
   so the assembly was not produced).
 - **Root trigger** — the earliest confirmed cause that set off the chain (e.g. a specific source-code
-  schema was edited and no longer compiles).
+  edit to a schema prevents it from compiling).
 - **Amplifiers** — things that widened the impact but did not start it (many dependent schemas, retries,
   restarts, high load).
 - **Recovery** — what restored a working state, and why it worked.
@@ -29,7 +23,7 @@ do not promote a consequence to a cause.
 1. **Order by time.** Sort the relevant `ConfActivityLog` records / errors by `CreatedOn` (there is no
    `OperationDate` column). The first meaningful error is a far better trigger candidate than the last.
 2. **Use the parent-child tree.** A failed operation's parent and preceding siblings (via the self-lookup
-   `Parent`, from `rca-cal-read`) often contain the change that caused it — e.g. an `Update` to a schema right
+   `Parent`, from `cal-read.md`) often contain the change that caused it — e.g. an `Update` to a schema right
    before the failed operation.
 3. **Follow the dependency direction.** The element whose own definition is invalid is the trigger; elements
    that fail only because they reference it are consequences. (In compilation: a `CS0246`/`CS0103` in many
@@ -92,7 +86,7 @@ decide whether the incident is **live** or **historical**:
   only catches staleness when a newer run happened to occur.
 
 If the evidence does not confirm the failure is still unresolved, report it as a **dated, historical
-finding** and lower the confidence in `rca-diagnosis-report` — never present a stale failure as a live outage.
+finding** and lower the confidence in `diagnosis-report.md` — never present a stale failure as a live outage.
 
 ## Quick unblock — can the trigger simply be reversed?
 
@@ -107,7 +101,7 @@ Derive it **only when all four hold**:
    expected-behavior/consultation question, and **not a failure that has already been resolved**. This is
    the condition most easily got wrong: finding a failure record with real blocking errors is *not* enough,
    because a stored failure can be hours old and already fixed. If a later run succeeded (or completed with
-   warnings only), or the element named in the error **no longer exists** (see the existence check in
+   warnings only), or the element named in the error **is absent** (see the existence check in
    "Current or already recovered?" above), then **nothing is blocked and there is nothing to unblock** —
    the environment is already working, and telling the user to delete or revert something is advice to
    damage a healthy system. Establish currency **first**, then decide about the unblock. When the incident
@@ -158,7 +152,7 @@ edit.
 **Naming the cost is mandatory.** A reversal is a destructive step in a way "correct line 7" is not — if you
 cannot say what the user loses by reverting, do not offer the reversal at all.
 
-Hand both paths to `rca-diagnosis-report`, which presents them as the labelled **Unblock now (temporary)** /
+Hand both paths to `diagnosis-report.md`, which presents them as the labelled **Unblock now (temporary)** /
 **Proper fix** branches. The unblock is never the preferred option — it is what you offer someone who is
 blocked, and it explicitly leaves the underlying defect in place.
 
@@ -169,6 +163,6 @@ blocked, and it explicitly leaves the underlying defect in place.
   outcome of every step that should have provided it, in the same operation first? If not, the element is
   still only the immediate failure.
 - Is the trigger backed by a specific record/field you actually read? If not, mark it as a hypothesis, not a
-  conclusion, and lower the confidence in `rca-diagnosis-report`.
+  conclusion, and lower the confidence in `diagnosis-report.md`.
 - Avoid claiming a product defect unless the evidence directly supports it; prefer "the evidence indicates" /
   "the most likely cause is" when the trail is circumstantial.

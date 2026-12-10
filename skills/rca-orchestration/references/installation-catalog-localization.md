@@ -170,7 +170,7 @@ delivery (IL2), and source generation failing on a resource missing for one cult
   covered by any domain yet.
 
 **The data-binding side of localization, as far as it was checked.** Three neighbouring entities were
-described live; their verified columns are in `rca-env-readonly-query`:
+described live; their verified columns are in `env-readonly-query.md`:
 - **`LocalizationChangeLog`** — populated and useful, now part of IL2's verify step above.
 - **`SysDataLocalizableValue`** — localized values of *bound data* (per record, per column, per culture).
   Columns confirmed, but **empty on the reference environment**, so its behaviour is unverified. Reach for

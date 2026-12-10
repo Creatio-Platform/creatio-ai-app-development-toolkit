@@ -1,9 +1,8 @@
-# rca-env-readonly-query — compilation reads
+# Compilation reads
 
-Part of `rca-env-readonly-query`: the reads that answer what a compilation reported, project by project,
-and whether the build is broken now — also when the compilation ran as a stage of a delivery. The skill's
-`SKILL.md` holds what applies to every read here: read-only access, when to describe an object first, and
-the lookup naming rule (filter through the bare lookup name, never the `Id` alias).
+Part of `env-readonly-query.md`: the reads that answer what a compilation reported, project by project,
+and whether the build is broken now — also when the compilation ran as a stage of a delivery.
+`env-readonly-query.md` covers read-only access, when to describe an object first, and the lookup naming rule (filter through the bare lookup name, never the `Id` alias).
 
 ## CompilationHistory — details of a compilation
 
@@ -80,14 +79,14 @@ Query pattern — go straight to the failures:
      warning as your answer, and never substitute a recognized `IsWarning: true` entry for the real error
      just because it is easier to explain — an unreached error is a reason to keep narrowing and re-reading
      (step 2), not a reason to give up or guess.
-4. Feed the entries into the compilation domain (the `rca-knowledge-base` skill's `references/compilation.md`) for interpretation.
+4. Feed the entries into the compilation domain (`compilation.md`) for interpretation.
    This structured detail is **the only evidence you need** for a compilation. **Do not fetch the log
    record's `Description` field for this** — it is large HTML that repeats the same diagnostics you
    already have in `ErrorsWarnings`, just far more verbosely; pulling it adds a large, redundant block to
    context for zero new information. **This exemption is specific to compilations**, and only because
    `CompilationHistory` already carries the same detail in structured form. For other logged operations —
    a configuration `Update` above all — `Description` is not redundant, it is where the change detail
-   lives; see `rca-cal-read`'s "Reading the Description".
+   lives; see `cal-read.md`'s "Reading the Description".
 
 To also assess warnings, reuse the same rows from step 1 (drop the `Result = false` filter only if you
 didn't already fetch the unfiltered set) and collect the `IsWarning: true` entries (they can span many
@@ -101,7 +100,7 @@ The environment is shared and moves between turns: another user can compile, or 
 which runs a compilation of its own**, without the person talking to you knowing about it.
 
 So on the **second and later** message of a conversation, before you reuse any `CompilationHistory` row
-from context, first re-run `rca-cal-read`'s **currency re-check** (latest `Operation = Compilation`, *any*
+from context, first re-run `cal-read.md`'s **currency re-check** (latest `Operation = Compilation`, *any*
 status, narrow columns) and compare it to the record those rows belong to. **Do this before deciding what
 the follow-up is asking for** — "they only want the warning explained, so the rows I have are enough" is
 exactly the reasoning that produces a stale answer, because the explanation and the fix you attach to it
@@ -130,7 +129,7 @@ this actually still broken, or just a stale flag" question (e.g. an install bloc
 Read `columns: ['ProjectName','ErrorsWarnings']` and compare against the **latest** `CompilationHistory` row
 for the same `ProjectName` — if this view still lists errors for a project whose most recent actual compile
 succeeded, that is direct, strong proof the stored state is **stale**, not a live failure (see
-`rca-root-cause-vs-consequence` "current or already recovered"). Never pull this view unfiltered yourself —
+`root-cause-vs-consequence.md` "current or already recovered"). Never pull this view unfiltered yourself —
 a small, limited read (e.g. `limit: 5`) is enough to know whether it's empty; an unfiltered pull against
 this view is a known source of heavy DB load.
 

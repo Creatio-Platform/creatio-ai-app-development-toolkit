@@ -208,7 +208,7 @@ assumes. This table is the checklist for *"the install succeeded but nothing cha
 And three that change what a failure means rather than what happens: `continueIfError` (errors are logged and
 the run proceeds — and it is half of the silent no-op in §6), `skipConstraints` (foreign keys are not
 created, so data that would have been rejected is accepted), and `treatDataErrorsAsWarnings` (binding
-failures no longer set the exit code). `clearWorkspace` is destructive and wipes the workspace's package
+failures do not set the exit code). `clearWorkspace` is destructive and wipes the workspace's package
 storage before installing.
 
 `dbCommandTimeout` is the one lever for a structural change that is being cancelled on a large table — the

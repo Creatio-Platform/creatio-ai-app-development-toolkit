@@ -1,8 +1,7 @@
-# rca-env-readonly-query — localization reads
+# Localization reads
 
-Part of `rca-env-readonly-query`: the reads that answer what a localized value is on the target, which
-localization changes a delivery made, what the change log records, and which cultures exist. The skill's
-`SKILL.md` holds what applies to every read here: read-only access, when to describe an object first, and
+Part of `env-readonly-query.md`: the reads that answer what a localized value is on the target, which
+localization changes a delivery made, what the change log records, and which cultures exist. `env-readonly-query.md` holds what applies to every read here: read-only access, when to describe an object first, and
 the lookup naming rule (filter through the bare lookup name, never the `Id` alias).
 
 ## Localization and change-log reads

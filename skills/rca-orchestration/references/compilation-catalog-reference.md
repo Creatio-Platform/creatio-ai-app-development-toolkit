@@ -44,7 +44,7 @@ the root is fixed.
 | `CS0114` / `CS0108` (member hides inherited member) | Often **generated** code on replacing entity schemas hiding a base member without `new`/`override` | Usually benign platform noise (no runtime effect); if you want them gone, add `new`/`override` in schema generation. Flag as low-priority. |
 | `CS0219` (variable assigned but never used) | Dead local variable | Remove the unused variable. |
 | `CS0618` / `CS0612` (use of `[Obsolete]` API) | Calling a deprecated member, often from a partner solution | Migrate to the recommended replacement; if the code is a partner's, report it to the vendor to modernize the API usage. |
-| `CS1030` (`#warning` directive) | A deliberate `#warning` pragma left in source | Remove the `#warning` line if no longer needed. |
+| `CS1030` (`#warning` directive) | A deliberate `#warning` pragma left in source | Remove the `#warning` line if it serves no purpose. |
 | `MSB3106` (assembly-reference-path warning) | Known MSBuild path-resolution quirk | Fixed in platform **8.3.3**; safe to ignore below that version. |
 | `Terrasoft.ML.Interfaces.dll is either a path ... or a full assembly name ...` | MSBuild path-interpretation warning | Safe to ignore — no functional effect. |
 
@@ -57,7 +57,7 @@ table is case **C34**.)*
 ## 2. Advisory & consultation topics (not incidents — expected-behavior questions)
 
 These aren't failures to root-cause; they're recurring questions where the right "diagnosis" is an
-explanation of expected mechanics, sometimes backed by a read. Still close with `rca-diagnosis-report`'s
+explanation of expected mechanics, sometimes backed by a read. Still close with `diagnosis-report.md`'s
 Summary/Recommendation shape, applied lightly (skip Evidence/Consequences if there's no error to point at).
 
 **C35 — Compilation load & app restart during work hours**
@@ -113,7 +113,7 @@ read or check.
   the hardest source to guess: the compilation is not started by a person clicking Compile, and it doesn't
   look like a compilation from the UI the user is watching.
 - *Verify:* from the user's second message onward, **as your first action and before deciding what the
-  follow-up is asking for**, re-run `rca-cal-read`'s **currency re-check**. A request to explain the
+  follow-up is asking for**, re-run `cal-read.md`'s **currency re-check**. A request to explain the
   finding, break down a warning, or give a fix path is **not** an exemption — the recommendation you attach
   to it ("change this, then recompile and verify") is about the live environment, and a run that already
   happened can make it wrong. The query: latest

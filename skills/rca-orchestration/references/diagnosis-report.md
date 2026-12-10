@@ -1,17 +1,11 @@
----
-name: rca-diagnosis-report
-description: Format the outcome of a Creatio Root-Cause Analysis into a clear diagnosis — a support/internal technical report. Use at the end of an investigation to present the root cause, the supporting evidence, and concrete recommendations (a temporary unblock alongside the proper fix where one exists), degrading gracefully when some evidence is missing.
-supported_modes: [Builder, SDK]
----
-
-# rca-diagnosis-report — present the diagnosis
+# Presenting the diagnosis
 
 Turn the investigation into an explanation a human can act on. Lead with the answer, back it with evidence,
 and be honest about confidence and gaps. Domain-agnostic — used at the end of every RCA.
 
 ## Never expose your own internal reasoning scaffolding
 
-The user has never seen this skill's reference material and doesn't know it exists. That means an entire
+The user has never seen this part's reference material and doesn't know it exists. That means an entire
 category of true statements about *how you reached your answer* are meaningless or actively confusing to
 them, no matter how naturally they occur to you while writing. This is not a style preference to weigh
 against clarity — it's a hard boundary, because every one of the concepts below is invisible to the user
@@ -40,9 +34,9 @@ context"** — regardless of how naturally it fits the sentence:
   from *any* domain file you consulted this run, not just the one you happen to remember an example for.
 - Any confidence-tier label (`Tier A`/`B`/`C`).
 - The nouns "knowledge base", "KB", "signature catalog", "documented case", "known case", or "known
-  signature" used to mean *your own internal reference material* (as opposed to, say, a customer's own
+  signature" when they refer to *your own internal reference material* (as opposed to, say, a customer's own
   documented incident — that's a different, legitimate use of "documented").
-- Any file path under `./references/` (or any internal skill file path at all).
+- Any internal skill file path, including any path to a reference file.
 - Any line number tied to an internal document.
 - Any **section reference** into internal material — `§4`, `§2.1`, "section 3", "the routing section",
   "per the spine". These read like a citation the user could look up, and there is nothing to look up. The
@@ -60,7 +54,7 @@ confidence*, not a sentence to write down. Translate it into the plain technical
 defend on its own merits. For example, instead of:
 
 > "This is a known signature in the compilation reference: C32 — install blocked by 'compilation errors on
-> site' despite a clean compile (references/compilation.md)."
+> site' despite a clean compile (compilation.md)."
 
 write:
 
@@ -71,7 +65,7 @@ Same confidence, same technical content, zero reference to how or where you look
 
 A second, real example — this one from the feature flags & settings domain, caught live — instead of:
 
-> "This is a known case in this repo's knowledge base (references/feature-flags-and-settings.md, case FS3)."
+> "This is a known case in this repo's knowledge base (feature-flags-and-settings.md, case FS3)."
 
 write nothing at all in that sentence's place, or if a sentence like it is truly needed for flow, replace
 it with the plain fact it was standing in for (here, simply move straight to reporting what was read —
@@ -81,8 +75,7 @@ the sentence added no technical content of its own, only the citation).
 sentence and check for**: any bare letter-prefix-plus-digits token that could be an internal case id (not
 just `C`+digits — check against whatever scheme the domain file(s) you actually opened this run use, e.g.
 `FS`/`IB`/`IL`/`IC`/`ID`+digits), the words "knowledge base"/"KB"/"signature"/"case"/"repo"/"this repository" used as a noun
-referring to your own internal reference material, any file path (any `./references/...` path or any
-internal skill file path at all), or any line number. If you find one, rewrite that sentence around the
+referring to your own internal reference material, any internal file path (including any path to a reference file), or any line number. If you find one, rewrite that sentence around the
 underlying technical fact instead of just deleting the citation — a vague half-scrubbed reference ("this
 matches a documented pattern" with no further explanation) is still a leak of the fact that a catalog
 exists, and also a weaker report. This check is mandatory every time, not only when you notice yourself
@@ -146,7 +139,7 @@ them into prose has left them out.
    the named stage*, and a delivery whose log carried on past the error is *Completed with errors* however
    blocking that error reads. If your own evidence section says the run continued, the summary may not say
    it stopped.
-2. **Root cause** — the triggering change/condition (from `rca-root-cause-vs-consequence`), stated plainly.
+2. **Root cause** — the triggering change/condition (from `root-cause-vs-consequence.md`), stated plainly.
 3. **Evidence** — the concrete facts you read, each with its source so it is reproducible:
    `ConfActivityLog` record `Id`/`Number`, operation/status, and the relevant linked detail (for a
    compilation: verbatim `CS####` codes, schema/element names, timestamps from `CompilationHistory`).
@@ -163,7 +156,7 @@ them into prose has left them out.
    Summary is the one to fix**: the consequences describe what you actually read, the Summary is where
    the rounding happens.
 5. **Recommendation** and **5a. Restore answer** — **before you write either, read
-   `./references/recommendation-and-restore.md` of this skill (on the AI Platform: with `read_skill_file`) — in every report, not
+   `recommendation-and-restore.md` (on the AI Platform: with `read_skill_file`) — in every report, not
    only when the recommendation looks hard.** It holds how the recommendation is built (labelled branches
    in a fixed order, which of them the incident has, what makes a step one a person can perform, when there
    are no branches at all), the restore answer every delivery incident carries under its own heading, and
@@ -213,7 +206,7 @@ The next three apply to a delivery incident only, and they are the ones a delive
    These are findings, not background: the first two decide who the fix is addressed to, the third whether
    the break is live.
 7. **The recommendation checks (7 and 8).** For a delivery incident, run them from the end of
-   `./references/recommendation-and-restore.md`, against the recommendation you actually wrote — whether the
+   `recommendation-and-restore.md`, against the recommendation you actually wrote — whether the
    restore answer and the unblock fit a build that failed inside a delivery, and how an element refused as
    locally modified is handled.
 
@@ -225,7 +218,7 @@ Write the analysis in the language the user asked for (or the language of their 
 technical identifiers — error codes, schema/file/package names, product names — unchanged; translate the
 explanation around them, not the diagnostic tokens.
 
-**Labels and headings are explanation, not identifiers.** The branch names this skill uses ("Unblock now
+**Labels and headings are explanation, not identifiers.** The branch names this part uses ("Unblock now
 (temporary)", "Proper fix", "Technical option"), the section headings, and the names of a domain's outcome
 rows ("Completed with errors") are written in the user's language; the pairing rule for the branch labels
 holds for the translated labels just the same. Only verbatim evidence — log lines, error text, entity and
@@ -237,7 +230,7 @@ column names — stays in its original form.
   the exact query/record that would close the gap.
 - Never fabricate a record Id, error code, or field value to fill a hole. Absence of evidence is a finding.
 - **A statement taken from the public documentation is labelled as one, and stands apart from the rest.**
-  When the `rca-academy-lookup` gate was used, the report says so in its own words — what the log and the
+  When an Academy lookup meets the gate in `academy-lookup.md`, the report says so in its own words — what the log and the
   knowledge base did and did not cover, and that the product's documentation was consulted for the rest
   — and every claim drawn from it carries the page title and URL. It explains how the product is meant to behave; it never asserts what **this**
   environment did, and it never outranks something a read established. Keep it visually separate from
@@ -246,7 +239,7 @@ column names — stays in its original form.
   knowledge-base entry, or a documentation page. "Usually the order is…" with no source is the failure
   this check exists for — your own recollection of the product's UI, which invents sections and buttons
   that do not exist. If the draft has one: when the knowledge base left that part unanswered, open
-  `rca-academy-lookup` now and replace it with what the documentation says; otherwise delete it and say what was not
+  `academy-lookup.md` now and replace it with what the documentation says; otherwise delete it and say what was not
   covered.
 - **When only the user can close the gap, make the ask concrete and put it where it will be acted on.**
   Some evidence never reaches the platform at all — a dialog shown in their browser, a second

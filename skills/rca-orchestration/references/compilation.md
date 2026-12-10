@@ -97,7 +97,7 @@ the **warnings** analyzed and fixed. It is optional — their choice. For exampl
 
 ## 4. Verify — gather evidence (read-only)
 
-1. **Get the record** (`rca-cal-read`): by Id/Number if given. Otherwise:
+1. **Get the record** (`cal-read.md`): by Id/Number if given. Otherwise:
    - **Default — the latest `Operation = Compilation` of *any* status**, `orderBy CreatedOn desc`, filtered
      by the **operation only**. Use this for "what's the status of the last compilation?", for any question
      about current state, and whenever the user hasn't specifically reported a failure. **Do not add a
@@ -110,7 +110,7 @@ the **warnings** analyzed and fixed. It is optional — their choice. For exampl
      (the default query) before treating it as current — see step 6.
 
    **If there is no record** — the user only pasted an error signature — skip straight to step 7.
-2. **Read the build detail** (`rca-env-readonly-query`): read `CompilationHistory` filtered by
+2. **Read the build detail** (`env-readonly-query.md`): read `CompilationHistory` filtered by
    `ConfActivityLog = <recordId>`. Parse each row's `ErrorsWarnings` JSON:
    - **Errors** = entries with `IsWarning = false` (rows with `Result = false`) → `ErrorNumber`,
      `ErrorText`, `FileName`, `Line`, `Column`. `FileName` names the offending schema **and its
@@ -130,7 +130,7 @@ the **warnings** analyzed and fixed. It is optional — their choice. For exampl
    the query you ran.
 3. **(Optional) Read the log `Description`** only for a narrative summary; the structured
    `ErrorsWarnings` above is the primary evidence.
-4. **Find the trigger** (`rca-root-cause-vs-consequence`, for errors): follow the dependency direction — the
+4. **Find the trigger** (`root-cause-vs-consequence.md`, for errors): follow the dependency direction — the
    schema whose *own* code is invalid is the root; schemas failing only because they reference it are
    consequences. If a change preceded the build, check the parent-child tree (`Parent.Id`) for an
    `Update` to the offending schema just before the `Compilation`.
@@ -149,7 +149,7 @@ the **warnings** analyzed and fixed. It is optional — their choice. For exampl
    you attach to it are about the live environment. The
    environment is shared: between your last answer and this message, another user can have compiled, or
    **installed an application, which runs a compilation of its own**, with the person talking to you having
-   no way to know. Re-run `rca-cal-read`'s **currency re-check** (latest `Operation = Compilation`, *any*
+   no way to know. Re-run `cal-read.md`'s **currency re-check** (latest `Operation = Compilation`, *any*
    status, narrow columns — not filtered to `Status = Error`, since a newer `Success`/`Warning` run is
    precisely what you're looking for) and compare it to the record you analyzed earlier in the
    conversation. If a newer run appeared, **notify the user about it before answering** — how many, when,
@@ -176,18 +176,18 @@ the **warnings** analyzed and fixed. It is optional — their choice. For exampl
 
 State the **precise outcome first** (Success / Success with warnings / Failed / Failed + warnings — or,
 for a signature-only Tier B/C match with no `ConfActivityLog` record, say so plainly instead), then hand
-to `rca-diagnosis-report`:
+to `diagnosis-report.md`:
 
 - **Errors** (if any): root cause (the offending schema + error, or the underlying condition identified via
   a matched catalog entry — describe it in plain technical language; never cite the catalog entry's own
-  `C##` id or its tier to the user, see `rca-diagnosis-report`) → evidence (log record Id/Number +
+  `C##` id or its tier to the user, see `diagnosis-report.md`) → evidence (log record Id/Number +
   operation/status; verbatim `ErrorNumber`/`ErrorText`/`FileName` from the failing `CompilationHistory`
   row, plus whatever catalog-specific check you ran — e.g. an `IsPublic` value, a `VwCompilationErrors`
   state) → consequences (dependent errors, briefly) → recommendation.
   **If the build was broken by something that can simply be undone** — a schema or business process newly
   created, an application installed, a schema edited, a package deleted, an assembly reference removed —
   the recommendation splits into the labelled **Unblock now (temporary)** / **Proper fix** branches (see
-  `rca-root-cause-vs-consequence`'s "Quick unblock"). **The most common case by far is a newly created
+  `root-cause-vs-consequence.md`'s "Quick unblock"). **The most common case by far is a newly created
   element**: a business process or source-code schema is added, its generated code doesn't compile
   (`CS0161`, `CS0029`, `CS1002` in a `UsrProcess_*`/`Usr*` generated file), and every build fails from
   that moment. Deleting the element that was just created — or removing only the script task whose

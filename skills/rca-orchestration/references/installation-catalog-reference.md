@@ -122,7 +122,7 @@ not execute scripts, and does not offer to.
 - *Corroborating read (optional):* `SysPackage` filtered by `Name`, projecting `Name`, `UId`,
   `Maintainer`, `Version` — it answers "does this environment already hold that package, and under which
   `UId`", for the connected environment only; it says nothing about a target the agent is not connected
-  to. `[observed]` — the projection is confirmed on a live environment; `rca-env-readonly-query`'s
+  to. `[observed]` — the projection is confirmed on a live environment; `env-readonly-query.md`'s
   "Packages and their dependencies" owns it, including the duplicate-name reading.
 - *The misreading to head off:* "we will install everything and delete the extra elements on production
   afterwards." Deleted elements return with the next delivery of the same package, and deleting on the
@@ -135,9 +135,9 @@ not execute scripts, and does not offer to.
 - *Procedure:* develop and test on dev → export → install on pre-production → verify there → install on
   production. Keep changes on one environment: editing the same elements on the target while deliveries
   arrive from dev is how a package stops installing cleanly.
-- *If they have already edited the target:* that is no longer a consultation. A locally modified element
+- *If they have already edited the target:* treat it as an investigation. A locally modified element
   blocks the incoming one, and `installation-catalog-conflicts.md` owns it. Which elements are
-  locally changed is readable only per element (`rca-env-readonly-query`, "Schema state on the target") — do not
+  locally changed is readable only per element (`env-readonly-query.md`, "Schema state on the target") — do not
   assert it about their environment in general.
 - `[unverified here]` for the flow itself — it is documented platform behaviour, not something reproduced
   on a connected environment. What corroborates the in-place part is **IR1**'s identity read: the same
@@ -150,7 +150,7 @@ not execute scripts, and does not offer to.
   order — packages with none first, dependents after. Ordering the archive does nothing.
 - *The exception that does stop it:* a **cyclic** dependency. The installation halts, and the cycle has
   to be broken by removing a dependency — a decision for the package's owner, never for this agent.
-- *Corroborating read:* the dependency graph **stored on this environment**, via `rca-env-readonly-query`'s
+- *Corroborating read:* the dependency graph **stored on this environment**, via `env-readonly-query.md`'s
   "Walking the dependency graph — finding a cycle". Report a cycle as an ordered path (`A → B → C → A`);
   "there is a circular dependency" is not an answer. `[observed]` for the walk, which was measured on a
   real configuration.
@@ -172,7 +172,7 @@ Two symptoms, one mechanism: the environment decides **whose** packages may be e
   comparison, and nothing else, is the claim.
 - *Do not use `SysPackage.IsLocked` for this.* Its polarity is not established: on the reference
   environment the one package with `IsLocked = true` was the package that is editable there, while every
-  delivered package read `false`. `rca-env-readonly-query` carries the full caution — quote those flags as
+  delivered package read `false`. `env-readonly-query.md` carries the full caution — quote those flags as
   read values, never as a verdict. (`SysSchema.IsLocked` is a different column with a settled meaning;
   keep the two apart.)
 - *Where the randomly named packages come from:* when a designer change has nowhere to go — the
@@ -347,7 +347,7 @@ Two symptoms, one mechanism: the environment decides **whose** packages may be e
   **values** — production URLs, credentials, endpoints — into a package that moves between environments.
   Configure those directly on production after the delivery, and keep dev/test values on dev/test.
 - *Corroborating read:* the setting's current value — the *All employees* row of `SysSettingsValue` — and
-  its per-user / per-role rows (`rca-env-readonly-query`, "System settings"). That answers "what is
+  its per-user / per-role rows (`env-readonly-query.md`, "System settings"). That answers "what is
   it right now", which is usually the real question underneath.
 - *Cross-reference:* when a value **has** been overwritten by a delivery, that is
   `installation-catalog-data-bindings.md`'s business — it owns the reads that show which binding

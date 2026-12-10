@@ -147,7 +147,7 @@ parallel, when the environment is configured for it.
 `Lookup values "X" … installed`.
 
 **One exclusion is worth knowing**, because it produces a "nothing happened" report that is correct
-behaviour: **data that merely moved from one package to another is not reinstalled.** The delivery
+behaviour: **reassigning data to another package does not reinstall it.** The delivery
 recognizes it as the same data under new ownership and leaves the rows alone. `[unverified here]` —
 *verify:* the descriptor exists on the target under the new package while no `Data … installed` line
 appears for it.

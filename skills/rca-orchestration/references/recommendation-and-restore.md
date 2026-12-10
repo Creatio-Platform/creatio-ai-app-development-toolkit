@@ -1,8 +1,7 @@
-# rca-diagnosis-report — the recommendation and the restore answer
+# The recommendation and the restore answer
 
-Part of `rca-diagnosis-report`: items 5 and 5a of the report — what to recommend, and whether anything
-needs rolling back — and the two pre-send checks that test them for a delivery incident. The skill's
-`SKILL.md` holds the rest of the report (summary, root cause, evidence, consequences, confidence), the
+Part of `diagnosis-report.md`: items 5 and 5a of the report — what to recommend, and whether anything
+needs rolling back — and the two pre-send checks that test them for a delivery incident. `diagnosis-report.md` holds the rest of the report (summary, root cause, evidence, consequences, confidence), the
 rule that nothing internal reaches the user, and the language rules — the branch labels below are written
 in the user's language, and the pairing rule holds for the translated labels just the same.
 
@@ -12,7 +11,7 @@ in the user's language, and the pairing rule holds for the translated labels jus
    agent is read-only: everything here is a manual step for a human, never performed by the agent.
 
    **Structure it as labelled branches, in this order, and put nothing outside them** (see
-   `rca-root-cause-vs-consequence`, "Quick unblock"). The **order** is fixed; which of the three
+   `root-cause-vs-consequence.md`, "Quick unblock"). The **order** is fixed; which of the three
    the incident actually has is decided below:
 
    - **Unblock now (temporary)** — the fastest route back to working software, usually on the **target**.
@@ -58,7 +57,7 @@ in the user's language, and the pairing rule holds for the translated labels jus
    "create the record with the same `Id`" leaves the reader stuck at the first click.
 
    **A resolved incident gets no branches at all.** If the failure is historical — a later run succeeded or
-   completed with warnings, or the offending element no longer exists — the user is **not blocked**, so
+   completed with warnings, or the offending element is absent — the user is **not blocked**, so
    there is nothing to unblock and no reason to tell them to delete or revert anything. Report the incident
    as resolved, say what resolved it, and stop. Offering an "unblock" for a build that is already green is
    advice to break a working environment.
@@ -76,7 +75,7 @@ in the user's language, and the pairing rule holds for the translated labels jus
 
    Never resolve the tension by keeping the label and dropping the branch, and never invent a reversal to
    fill the shape. If you reached for "Proper fix" and found nothing to put above it, that is the signal to
-   re-check `rca-root-cause-vs-consequence`'s reversal table against your trigger's `Operation` — a trigger
+   re-check `root-cause-vs-consequence.md`'s reversal table against your trigger's `Operation` — a trigger
    that **created** something is reversible by deleting it, which is easy to miss — and if nothing there
    fits, remove the label.
 5a. **Restore answer** — *its own section under its own heading, for every delivery incident (install /

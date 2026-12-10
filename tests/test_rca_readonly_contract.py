@@ -1,9 +1,10 @@
 """The RCA agent's read-only contract: one list of read tools, applied on every host.
 
-The "Allowed" list in skills/rca-safety-and-access/SKILL.md names the tools the agent may call. Codex applies it as
-`enabled_tools` (modules/rca/mcp/codex.json), Copilot CLI as `tools` (modules/rca/mcp/copilot.json, which the toolkit's
-root .mcp.json carries, since Copilot reads only that file), and Claude Code through a PreToolUse hook of the plugin
-(hooks/hooks.json, running modules/rca/hooks/rca-readonly-guard.mjs), which reads codex.json's list. These tests keep
+The "Allowed" list in skills/rca-orchestration/references/safety-and-access.md names the tools the agent may call.
+Codex applies it as `enabled_tools` (modules/rca/mcp/codex.json), Copilot CLI as `tools` (modules/rca/mcp/copilot.json,
+which the toolkit's root .mcp.json carries, since Copilot reads only that file), and Claude Code through a PreToolUse
+hook of the plugin (hooks/hooks.json, running modules/rca/hooks/rca-readonly-guard.mjs), which reads codex.json's list.
+These tests keep
 the host files equal where they must be, check that the hook is registered, run the hook on sample tool names, and
 check that the toolkit's installer keeps the RCA servers away from Cursor, which has no allow-list.
 """
@@ -20,14 +21,14 @@ from pathlib import Path
 
 def _root() -> Path:
     for parent in Path(__file__).resolve().parents:
-        if (parent / "modules" / "rca").is_dir() and (parent / "skills" / "rca-safety-and-access").is_dir():
+        if (parent / "modules" / "rca").is_dir() and (parent / "skills" / "rca-orchestration").is_dir():
             return parent
-    raise RuntimeError("no folder above this test holds both modules/rca and skills/rca-safety-and-access")
+    raise RuntimeError("no folder above this test holds both modules/rca and skills/rca-orchestration")
 
 
 ROOT = _root()
 RCA = ROOT / "modules" / "rca"
-SAFETY_SKILL = ROOT / "skills" / "rca-safety-and-access" / "SKILL.md"
+SAFETY_SKILL = ROOT / "skills" / "rca-orchestration" / "references" / "safety-and-access.md"
 GUARD = RCA / "hooks" / "rca-readonly-guard.mjs"
 INSTALLER = ROOT / "installer" / "install.py"
 SERVERS = ("rca-creatio-http", "rca-files")
@@ -93,7 +94,7 @@ class HostFilesTests(unittest.TestCase):
 
     def test_tool_lists_equal_the_skill_allowed_list(self):
         allowed = _skill_allowed()
-        self.assertTrue(allowed, "the Allowed list of rca-safety-and-access is empty")
+        self.assertTrue(allowed, f"the Allowed list in {SAFETY_SKILL} is empty")
         codex = _host("codex.json")
         lists = {"copilot.json": _host("copilot.json")}
         if IN_TOOLKIT:
@@ -103,7 +104,7 @@ class HostFilesTests(unittest.TestCase):
                 with self.subTest(server=server, file=name):
                     self.assertEqual(set(servers[server]["tools"]), set(codex[server]["enabled_tools"]))
         listed = set().union(*(codex[server]["enabled_tools"] for server in SERVERS))
-        self.assertEqual(listed, allowed, "the hosts' tool lists and the skill's Allowed list differ")
+        self.assertEqual(listed, allowed, f"the hosts' tool lists and the Allowed list in {SAFETY_SKILL} differ")
 
     def test_headers_take_the_same_variables(self):
         expected = {name: _variable(value) for name, value in _host("codex.json")[HTTP]["env_http_headers"].items()}

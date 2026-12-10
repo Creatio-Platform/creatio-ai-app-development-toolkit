@@ -1,8 +1,8 @@
-# rca-env-readonly-query — package and schema reads
+# Package and schema reads
 
-Part of `rca-env-readonly-query`: the reads that answer what a package holds and depends on, whether the
+Part of `env-readonly-query.md`: the reads that answer what a package holds and depends on, whether the
 dependencies form a cycle, and what state a schema is in — on any environment and on the target of a
-delivery. The skill's `SKILL.md` holds what applies to every read here: read-only access, when to describe
+delivery. `env-readonly-query.md` holds what applies to every read here: read-only access, when to describe
 an object first, and the lookup naming rule (filter through the bare lookup name, never the `Id` alias).
 
 ## Package & schema state checks (verified via `creatio_describe_object`, not assumed)
@@ -159,7 +159,7 @@ Same entity as above; this subsection is the **walk**, for the question "which p
    so the reader can judge whether the graph reflects reality. Whether the descriptor file on disk is
    current is **not** readable from here — say so rather than implying it was checked.
 
-Never break an edge yourself: which dependency to drop is the package owner's decision, and this skill
+Never break an edge yourself: which dependency to drop is the package owner's decision, and this reference
 writes nothing.
 
 ### Schema state on the target

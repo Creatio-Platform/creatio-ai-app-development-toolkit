@@ -1,8 +1,8 @@
-# rca-env-readonly-query — delivery reads
+# Delivery reads
 
-Part of `rca-env-readonly-query`: the reads that corroborate an installation — its record tree and
+Part of `env-readonly-query.md`: the reads that corroborate an installation — its record tree and
 attachments, whether a record named in an error exists, section bindings, and the state of data bindings
-on the target. The skill's `SKILL.md` holds what applies to every read here: read-only access, when to
+on the target. `env-readonly-query.md` holds what applies to every read here: read-only access, when to
 describe an object first, and the lookup naming rule (filter through the bare lookup name, never the `Id`
 alias).
 
@@ -10,12 +10,12 @@ alias).
 
 Reads that corroborate an incident around a **package or application installation**. Their job is to turn
 an exception text into a named fact about the environment in front of you: which record is missing, which
-schema is blocked, which package is absent. As everywhere else in this skill, this section answers *what to
+schema is blocked, which package is absent. As with the other supporting reads, this section answers *what to
 read and what it proves* — the caller decides when to run it.
 
 ### The delivery record and its children
 
-Same entity and columns as `rca-cal-read`; nothing new to verify here.
+Same entity and columns as `cal-read.md`; nothing new to verify here.
 
 - **The delivery itself:** `ConfActivityLog` filtered by its operation, **any status**,
   `orderBy 'CreatedOn desc'`, narrow columns.
@@ -33,14 +33,13 @@ Same entity and columns as `rca-cal-read`; nothing new to verify here.
 > operation `Id` when the caller supplies one. As an illustration of the spread, one environment returned
 > `Install application or package` (`53c58a15-c7d9-4cf4-b3ae-54160d7efb82`), `Install data`,
 > `Install SQL Scripts` and `Install package from repository`, while another spelled the first of those
-> `Install application`. The caller owns which captions matter for its case; this skill owns the rule that
+> `Install application`. The caller owns which captions matter for its case; this reference owns the rule that
 > they are resolved, not assumed.
 
 ### Attachments of a log record
 
 Listing attachments (`SysFile`), deciding from `Operation` × `Element Type` whether any are expected at
-all, and fetching content are **`rca-cal-file-read`'s** job. Use that skill rather than reimplementing either
-half here.
+all, and fetching content are covered by **`cal-file-read.md`**. Follow that reference for both listing and content.
 
 ### Does the record named in an error actually exist?
 
@@ -99,7 +98,7 @@ this table it is an integer with four values (on `SysPackage` the same column na
 |---|---|
 | `0` — Install | always; on a row that already exists it overwrites only the columns with `IsForceUpdate` |
 | `1` — FirstInstall | **only when the package is new on this environment** — on any later install of the package the whole binding is skipped |
-| `2` — Update | always; the same as `0` except for a *localized* row (`rca-knowledge-base`'s `references/installation-catalog-data-bindings-reference.md` §A) |
+| `2` — Update | always; the same as `0` except for a *localized* row (`installation-catalog-data-bindings-reference.md` §A) |
 | `3` — InstallIfNotExists | **only when the binding does not already exist in the target package** |
 
 Where each row comes from: all four are read from the installer's own branch on the type (the same §A); `0`

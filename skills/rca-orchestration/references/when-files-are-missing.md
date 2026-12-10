@@ -1,23 +1,23 @@
-# rca-cal-file-read — when the attachments are not what the table says
+# When the attachments are not what the table says
 
-Part of `rca-cal-file-read`. Read this before you report an attachment list that is empty, one that lacks
-a file the allowlist table in `SKILL.md` leads you to expect, or an entry whose operation matches no row of
+Part of `cal-file-read.md`. Read this before you report an attachment list that is empty, one that lacks
+a file the allowlist table in `cal-file-read.md` leads you to expect, or an entry whose operation matches no row of
 that table. Each of these has a known reading, and none of them means by itself that the operation did not
 happen or that the read failed.
 
 ## Operation captions differ between versions
 
 > **Captions drift between Creatio versions.** The `Operation` / `Element Type` values in the allowlist
-> table in `SKILL.md` were read live from `ConfOperation` / `ConfElementType` on a connected environment. A mismatch does **not** raise an
+> table in `cal-file-read.md` were read live from `ConfOperation` / `ConfElementType` on a connected environment. A mismatch does **not** raise an
 > error — a filter on a caption this environment spells differently returns **zero rows silently**. If a
 > row you expect is missing, read the two lookup tables (`columns: ["Id","Name"]`) before concluding the
 > operation never happened. Every caption in this table was read from `ConfOperation` on a connected
 > environment; captions that were not there have been removed rather than carried on the chance that some
-> version has them — an uninstall, in particular, is a `Delete` row (see the `Delete` × `Application` row of the table in `SKILL.md`), not an
+> version has them — an uninstall, in particular, is a `Delete` row (see the `Delete` × `Application` row of the table in `cal-file-read.md`), not an
 > `Uninstall*` operation.
 > **A second environment, read live, spelled the parent operation `Install application or package`** —
 > not `Install application` — and additionally exposed `Install package from repository` and
-> `Install SQL Scripts`. **All three are now in the table rows in `SKILL.md`**, because the gate there acts on the
+> `Install SQL Scripts`. **All three are now in the table rows in `cal-file-read.md`**, because the gate there acts on the
 > table and not on this note — `Install SQL Scripts` as a verified **No** after a live check on a real
 > delivery's child row. Treat the Operation column as *a* verified set, not *the* set: match
 > against `ConfOperation` (`columns: ["Id","Name"]`) on the environment in front of you before deciding an

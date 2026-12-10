@@ -119,7 +119,7 @@ log actually writes, and matching on it is how the stage is established.
   introduced directly in the database is neither detected nor repaired. `[observed]` — on PostgreSQL, a
   column the package's own schema defines was renamed away and the same version delivered again; the column
   did not come back and the delivery reported success. Two consequences for a diagnosis: **"reinstall the
-  package" is not a remedy for a table that no longer matches its schema**, and **a delivery that succeeded
+  package" is not a remedy for a table that differs from its schema**, and **a delivery that succeeded
   is not evidence that the schema matches — nor that the database user holds the rights the stage would
   have needed**, because a stage that does no work meets no permission.
 - **Source regeneration precedes the DB structure update, and may run in the background.** The delivery can

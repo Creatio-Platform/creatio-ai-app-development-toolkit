@@ -1,7 +1,7 @@
 # RCA Knowledge Base — Navigation
 
 Entry point for the RCA agent's domain knowledge. Classify the incident, then open the matching domain file
-(it sits next to this one in `references/`). Each domain file follows the pattern
+(it sits next to this one). Each domain file follows the pattern
 **signature → hypothesis → verification (read-query) → fix**.
 
 Read this at the start of every investigation (the agent's loop, step 1), including a new incident raised later in
@@ -9,7 +9,7 @@ the same conversation — an earlier read of this file does not cover it.
 
 ## How to classify
 
-1. **If you have a `ConfActivityLog` record** (Id / Number / link): read it with the `rca-cal-read` skill and note
+1. **If you have a `ConfActivityLog` record** (Id / Number / link): read it using `cal-read.md` and note
    its **Operation**, **Type**, and **Status** (the reliable classifiers). `Description` is a large HTML
    summary — you rarely need it just to classify.
 2. **If the user pasted a specific error signature** (a server-log excerpt, a stack trace, a browser-console
@@ -97,10 +97,10 @@ the same conversation — an earlier read of this file does not cover it.
 | **Compilation** | `compilation.md` | Operation = `Compilation`; Status = `Error`/`Warning`; linked `CompilationHistory` rows (a failing one has `Result = false` with `CS####` codes in `ErrorsWarnings`) — **or** a pasted compiler/server/browser error signature matching the file's case catalog (e.g. a .NET SDK error, a locked dll, a browser-console message). **A `Compilation` whose `Parent` is a delivery is not this row** — it is the installation spine's compilation stage, and the spine hands the signature back to this domain's catalog after its own gate | ✅ **Covered** |
 | **Installation (delivery)** | `installation.md` — the **spine**, and the only entry point: it establishes the stage and routes on to its own catalogs (and, for a delivery question with no incident, takes §1a straight to the consultation half of `installation-catalog-reference.md`) | `Operation` is one of the delivery operations (**the captions differ between versions — the spine's §2.1 holds the set and resolves it against `ConfOperation`**); an `install_<yyyyMMdd_HHmmss>.txt` attachment; a `Compilation` record whose `Parent` is a delivery operation; **or** any delivery symptom — "the package installed with errors", "the app import failed", "install succeeded but prod still runs the old version", a CI/CD delivery action that failed. This covers data bindings, localization, dependencies, install order, schema conflicts, locking, environment drift **and a build that failed during the delivery** — do not route those to a file of their own from here. The compilation stage is the one the spine diagnoses with the **compilation domain's** material, after the gate in its §5.2 establishes whether the delivery broke the build or found it already broken. **Also covers delivery questions with no incident at all** — how to move only part of a package, package identity and install order, publisher/maintainer and read-only packages, transferring roles or email templates, the cloud package-size limit, what `Modified` means in an installer log — via the spine's §1a | ✅ **Covered (spine; its catalogs land one sub-domain at a time — see the spine's own table)** |
 | Infrastructure & environment | — | DB timeout, locks, permissions/FS, disk, proxy/LB (`413`), web farm, cloud preparation | ✅ **Covered inside the installation domain, when it happened during a delivery** — route to the spine; its `installation-catalog-infrastructure.md` and `installation-catalog-infrastructure-files.md` hold `IE1`–`IE27`, reachable from any stage. An environment symptom with **no delivery** behind it is still uncovered |
-| App Hub lifecycle | `app-hub-lifecycle.md` | install/update/delete/restore, `SysInstalledApp` integrity | ⛔ Not yet covered |
+| App Hub lifecycle | — | install/update/delete/restore, `SysInstalledApp` integrity | ⛔ Not yet covered |
 | Feature flags & system settings | `feature-flags-and-settings.md` | "no option in the UI," a section opening in the wrong mode, a direct "is X enabled" question, **or a runtime/service exception thrown by an App Hub/UI action (install, export, deploy) whose real cause is a disabled feature or setting, not a broken build** (e.g. a `FileNotFoundException` right after picking a file to install) — usually **no** `ConfActivityLog` record and no compiler code (`CS####`) attached → resolves to a feature (`AppFeature`/`Feature`) or system-setting (`SysSettings`/`SysSettingsValue`) state | ✅ **Covered (scoped — see the file's Boundaries)** |
 | Command-line delivery (WorkspaceConsole, clio) | — | a delivery driven from a command line rather than the UI | ✅ **Covered inside the installation domain** — route to the spine as any other delivery; its mechanism files `installation-workspaceconsole-reference.md` and `installation-clio-reference.md` hold what each channel adds |
-| Best practices | `best-practices.md` | consultation / prevention questions — **except delivery ones**, which the installation spine's §1a owns | ⛔ Not yet covered |
+| Best practices | — | consultation / prevention questions — **except delivery ones**, which the installation spine's §1a owns | ⛔ Not yet covered |
 
 ## If the incident is not covered
 
@@ -119,5 +119,5 @@ spine, saying plainly that the answer is a class-level one. If the signals point
 - do **not** improvise a diagnosis outside a covered domain,
 - and when the request is about something set up **outside Creatio's configuration** (a desktop add-in,
   a browser extension, a mobile app) or asks for a procedure no file here names, follow the not-covered
-  answer with `rca-academy-lookup` once the log has been read — it says what the documentation says, tagged
+  answer with `academy-lookup.md` once the log has been read — it says what the documentation says, tagged
   as documentation; a procedure written from general knowledge is the improvisation this list forbids.

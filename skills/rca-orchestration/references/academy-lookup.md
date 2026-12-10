@@ -1,11 +1,6 @@
----
-name: rca-academy-lookup
-description: Lookup of Creatio's public product documentation (Academy), gated. Use it when an investigation found nothing — no relevant activity-log record AND no matching catalog entry; when the knowledge base answers a how-to question only in part or not at all; or for something set up outside Creatio's configuration (a desktop add-in such as the plug-in for Microsoft Word, a browser extension, a mobile app). Announce it to the user, and report whatever it returns as documentation about the product, never as evidence about the connected environment. Trigger only from the investigation loop (`rca-orchestration`; on the AI Platform, the system prompt), once its gate below is met.
----
+# Academy lookup as a last resort
 
-# rca-academy-lookup — the last resort, and the rules that keep it one
-
-This skill is **the only exception** to the rule that an RCA is answered from the connected environment
+This part is **the only exception** to the rule that an RCA is answered from the connected environment
 and the material that ships here. It exists because a real investigation can end with nothing: the log
 holds no relevant record, and no catalog entry matches the symptom. That is a legitimate outcome — and
 before reporting it, one more source is worth trying.
@@ -14,9 +9,9 @@ It is also the easiest way to ruin the agent's credibility, so the gates below a
 
 ## The gate — both conditions, in this order
 
-**Do not open this skill until both have actually happened**, not until they look likely:
+**Do not open this part until both have actually happened**, not until they look likely:
 
-1. **The activity log yielded nothing relevant.** `rca-cal-read`'s relevance gates were run and either returned
+1. **The activity log yielded nothing relevant.** `cal-read.md`'s relevance gates were run and either returned
    no record in the window, or eliminated every candidate. "I did not look" is not condition 1.
 2. **The domain search ended without a match** — all of it, not just the case catalogs. The spine's search
    order was followed to the end, every catalog it names was opened and tried, the **generic signature
@@ -25,7 +20,7 @@ It is also the easiest way to ruin the agent's credibility, so the gates below a
    > **The consultation step is the one most often skipped, and it is the one most likely to hold the
    > answer here.** An incident with no error, no record and no matching case is frequently not an
    > incident: the platform behaved as designed, and the repository already documents why. Reaching
-   > outside for something that is inside is the worst version of this skill's failure mode.
+   > outside for something that is inside is the worst version of this part's failure mode.
 
    > **"Fitting" means answering the question that was asked — not a neighbouring one.** An entry on how
    > an installation behaves when it seems to hang does not answer "what is the installation procedure
@@ -42,7 +37,7 @@ once its topics were read and at least one part of the question — the steps, t
 do if it hangs — is left without an answer. When the topics answered the rest, the lookup is for the
 missing parts only, and the answer gives both: the entry's part as documented platform behaviour, the
 documentation's part tagged `[documentation]` with its page. Asking for the installation steps of a named application or
-add-in is the common case. Writing those steps from general knowledge instead is this skill's failure
+add-in is the common case. Writing those steps from general knowledge instead is this part's failure
 mode, however plausible they look.
 
 **Outside the configuration entirely.** Some requests are about a thing that is not a Creatio
@@ -90,7 +85,7 @@ arrives looking like a platform read is worse than no answer, because it cannot 
 
 ## What comes back is documentation — treat it as a separate tier
 
-Everything this skill returns is **`[documentation]`**: a statement about how the product is meant to
+Everything this part returns is **`[documentation]`**: a statement about how the product is meant to
 behave. It is never `[observed]`, and it never becomes evidence about the connected environment.
 
 Concretely, in the report:
@@ -110,8 +105,8 @@ Concretely, in the report:
 
 ## The read-only boundary is unchanged
 
-This skill adds **one** capability: fetching public product documentation. It adds nothing else. Every other prohibition of the read-only rules (`rca-safety-and-access`; on the AI Platform, the system prompt) stands — no writes, no execution, no shell, no delegation, and
-no fetching anything other than the documentation this skill is for. A fix found in the documentation is
+This part adds **one** capability: fetching public product documentation. It adds nothing else. Every other prohibition of the read-only rules (`safety-and-access.md`; on the AI Platform, the system prompt) stands — no writes, no execution, no shell, no delegation, and
+no fetching anything other than the documentation this part is for. A fix found in the documentation is
 still handed over as a **manual step for a human**.
 
 ## Reporting shape
@@ -131,17 +126,17 @@ this" is a complete, useful answer; a plausible mechanism presented without a so
 **This is the case on Creatio's AI platform and on Codex.** There a web search is a **built-in of the
 model's toolset** — present whether or not anyone enabled it, and not something this agent's configuration
 can switch off — so the choice was never *whether* the capability exists, only whether it is governed.
-This skill is what governs it; on the AI platform it is attached for exactly that reason.
+This part is what governs it; on the AI platform it is attached for exactly that reason.
 
 That makes one thing load-bearing. **The three bounds are not enforced by the host; they are enforced
 here, by you reading this.** Where web access has to be granted to the agent, a missing tool would stop a
 lookup that skipped them. Where it is built in nothing stops it, so each bound has to hold because the
-skill says so and for no other reason:
+part says so and for no other reason:
 
 1. **The gate above, both conditions, actually done** — not "there was probably nothing", but a log
    search that ran and a catalog search that reached the end, including the generic fallback and the
    consultation entries — or, on the consultation route and for a thing outside the configuration, the
-   condition this skill states for that case.
+   condition this part states for that case.
 2. **The search restricted to the product's own documentation.** The host applies no domain filter for
    you, so you apply it, exactly as "How to search" says — the tool's domain filter when it has one, the
    domain in the query and off-domain results dropped when it does not. A general search that pulls in a
@@ -154,5 +149,5 @@ skill says so and for no other reason:
 and how you write — so neither is a reason not to look. If the gate is not met, do not look: the answer is
 in the work not done yet. If it is met, look; ending with "the documentation was not consulted" after a
 met gate leaves the exception unused, and is not the cautious choice. Either way, never do what this
-skill exists to prevent — **paraphrasing remembered documentation to fill the gap.** Unsourced recall
+part exists to prevent — **paraphrasing remembered documentation to fill the gap.** Unsourced recall
 reads exactly like a finding and is not one, on any host.
