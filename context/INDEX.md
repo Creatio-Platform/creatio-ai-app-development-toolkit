@@ -57,7 +57,7 @@ Reading rules:
 | Business Plan validator | `runtime/scripts/plan-validator.mjs` | Node script that checks a Business Plan against the requirements contract; command and exit codes in `runbooks/02-requirements-gathering.md` |
 | Telemetry routing hook | `hooks/telemetry-routing.mjs`, `hooks/telemetry/` | `PostToolUse`/`UserPromptSubmit`/`Stop` entry point and its split-out modules (state directory and marker claims, transcript scanning, floor/usage protocols, dispatch, identity, reminder prose) — the code that emits `workflow_started` and `session_usage`, not the vocabulary they carry (see `context/product-telemetry.md` for that) |
 | Why shipped code takes no runtime dependency, and where that stops | `docs/engine-zero-dependency-decision.md` | ADR: why the shipped code (`skills/`, `hooks/`, `runtime/` from `plugin_runtime`, `installer/` from `release_extras`) imports only the standard library, the vendored acorn exception and its safeguards, and why `.github/workflows/`, `scripts/`, `engine-tests/` and `tests/` may take npm dev dependencies |
-| Why the hook drives clio's MCP server itself | `docs/telemetry-transport-decision.md` | ADR: why `hooks/telemetry-routing.mjs` drives clio's stdio MCP server itself, the CLIO_CMD single-path rule it keeps, and the floor's exactly-once contract and invariants |
+| Why the hook drives clio's MCP server itself | `docs/telemetry-transport-decision.md` | ADR: why `hooks/telemetry-routing.mjs` drives clio's stdio MCP server itself, the single-path rule it keeps for its own clio setting, and the floor's exactly-once contract and invariants |
 
 ## Canonical MCP Guidance
 

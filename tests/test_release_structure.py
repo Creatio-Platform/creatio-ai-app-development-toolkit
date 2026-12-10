@@ -522,7 +522,7 @@ class ReleaseStructureTests(unittest.TestCase):
                 if path.is_file() and path.suffix in {".md", ".mdc", ".mjs", ".js", ".py", ".json"}
             )
         python_under_runtime = re.compile(
-            r"runtime[/\\](?:scripts[/\\])?(?:mcp_client|clio_mcp_preflight|workflow_validators|path_store)\.py"
+            r"\b(?:mcp_client|clio_mcp_preflight|workflow_validators|path_store)\.py\b"
             r"|from runtime\.scripts|import (?:mcp_client|clio_mcp_preflight|workflow_validators)\b"
         )
         for path in shipped:

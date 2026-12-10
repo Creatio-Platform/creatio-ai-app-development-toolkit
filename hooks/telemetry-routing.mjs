@@ -14,7 +14,7 @@
 // is the denominator that makes the funnel's own reliability measurable.
 //
 // This hook talks to clio's MCP server itself, outside the host's native MCP connection. That is
-// deliberate and the reasoning — plus the CLIO_CMD single-path rule it keeps — is recorded in
+// deliberate and the reasoning — plus the single-path rule it keeps for `CAADT_TELEMETRY_CLIO` — is recorded in
 // docs/telemetry-transport-decision.md.
 //
 // EMIT MECHANISM: clio exposes telemetry only as an MCP tool, so this drives clio's stdio MCP

@@ -1,5 +1,6 @@
+import { realpathSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 
 export class WorkflowError extends Error {
   constructor(message) {
@@ -486,6 +487,28 @@ function validateAnalytics(text) {
   }
 }
 
+// A plan saved by Windows PowerShell 5.1 is UTF-16LE with a byte order mark; every other plan is UTF-8.
+function decodePlan(bytes) {
+  if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) {
+    return new TextDecoder("utf-16le").decode(bytes.subarray(2));
+  }
+  if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) {
+    return new TextDecoder("utf-16be").decode(bytes.subarray(2));
+  }
+  return new TextDecoder("utf-8").decode(bytes).replace(/^\uFEFF/, "");
+}
+
+async function readPlan(path) {
+  if (path !== undefined) {
+    return readFile(path);
+  }
+  const chunks = [];
+  for await (const chunk of process.stdin) {
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
+}
+
 async function runCli(args) {
   if (args.length > 1) {
     console.error("Usage: node plan-validator.mjs [path]");
@@ -493,27 +516,20 @@ async function runCli(args) {
     return;
   }
 
-  let content = "";
-  if (args.length === 1) {
-    try {
-      content = await readFile(args[0], "utf8");
-    } catch (error) {
-      if (!error.code) {
-        throw error;
-      }
-      console.error(`Unable to read '${args[0]}': ${error.code}`);
-      process.exitCode = 2;
-      return;
+  let content;
+  try {
+    content = decodePlan(await readPlan(args[0]));
+  } catch (error) {
+    if (!error.code) {
+      throw error;
     }
-  } else {
-    process.stdin.setEncoding("utf8");
-    for await (const chunk of process.stdin) {
-      content += chunk;
-    }
+    console.error(`Unable to read '${args[0] ?? "stdin"}': ${error.code}`);
+    process.exitCode = 2;
+    return;
   }
 
   try {
-    validateRequirementsDoc(content.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n"));
+    validateRequirementsDoc(content.replace(/\r\n?/g, "\n"));
   } catch (error) {
     if (!(error instanceof WorkflowError)) {
       throw error;
@@ -525,6 +541,18 @@ async function runCli(args) {
   console.log("Business Plan validation PASSED");
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+// The CLI runs only when this file is the entry point, compared after resolving symlinks on both sides.
+function isEntryPoint() {
+  if (!process.argv[1]) {
+    return false;
+  }
+  try {
+    return realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+
+if (isEntryPoint()) {
   await runCli(process.argv.slice(2));
 }

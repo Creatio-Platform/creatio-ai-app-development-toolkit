@@ -1,4 +1,7 @@
+import os
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -6,7 +9,7 @@ TESTS = Path(__file__).resolve().parent
 if str(TESTS) not in sys.path:
     sys.path.insert(0, str(TESTS))
 
-from plan_validator_node import NODE, WorkflowError, run_cli, validate_requirements_doc  # noqa: E402
+from plan_validator_node import NODE, VALIDATOR, WorkflowError, run_cli, validate_requirements_doc  # noqa: E402
 
 
 VALID_DOC = """# TestApp - Requirements
@@ -990,7 +993,6 @@ class TestPlanValidatorCli(unittest.TestCase):
     """The command the requirements runbook tells the agent to run."""
 
     def write_plan(self, text, newline="\n"):
-        import tempfile
         handle = tempfile.NamedTemporaryFile("w", suffix=".md", delete=False, encoding="utf-8", newline=newline)
         with handle:
             handle.write(text)
@@ -1010,6 +1012,26 @@ class TestPlanValidatorCli(unittest.TestCase):
     def test_windows_line_endings_and_bom_are_accepted(self):
         result = run_cli(self.write_plan("\ufeff" + VALID_DOC, newline="\r\n"))
         self.assertEqual(0, result.returncode, result.stderr)
+
+    def test_utf16_plan_from_windows_powershell_is_accepted(self):
+        handle = tempfile.NamedTemporaryFile(suffix=".md", delete=False)
+        with handle:
+            handle.write(b"\xff\xfe" + VALID_DOC.replace("\n", "\r\n").encode("utf-16-le"))
+        self.addCleanup(Path(handle.name).unlink)
+        result = run_cli(handle.name)
+        self.assertEqual(0, result.returncode, result.stderr)
+
+    def test_a_symlinked_entry_point_still_validates(self):
+        link_dir = tempfile.mkdtemp()
+        link = Path(link_dir) / "plan-validator.mjs"
+        try:
+            os.symlink(VALIDATOR, link)
+        except (OSError, NotImplementedError):
+            self.skipTest("symlinks are not available")
+        self.addCleanup(lambda: (link.unlink(), os.rmdir(link_dir)))
+        result = subprocess.run([NODE, str(link), str(link.with_suffix(".absent"))],
+                                capture_output=True, check=False, timeout=60)
+        self.assertEqual(2, result.returncode, "the CLI ran and reported the missing file")
 
     def test_invalid_plan_exits_1_with_the_reason_on_stderr(self):
         broken = VALID_DOC.replace("## 1. Business Outcome", "## 1. Outcome")

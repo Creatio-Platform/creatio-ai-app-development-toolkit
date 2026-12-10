@@ -374,11 +374,20 @@ class DefaultContractDocsTests(unittest.TestCase):
             self.assertIn("native", content, str(path))
         for path in TRANSPORT_AWARE_DOCS:
             content = read_text(path).lower()
-            for retired in ("mcp_client", "clio_mcp_preflight", "stdio wrapper", "escape hatch", "state b"):
+            for retired in ("mcp_client", "clio_mcp_preflight", "stdio wrapper", "escape hatch", "state b",
+                            "json-rpc"):
                 self.assertNotIn(retired, content, f"{path} names '{retired}'")
+        agents = read_text(ROOT / "AGENTS.md")
+        start = agents.index("clio MCP availability preflight")
+        section = agents[start:agents.index("clio MCP transport preference", start)]
+        no_native = section[section.index("**No native clio tools surfaced"):]
+        self.assertTrue(no_native.split(":", 1)[1].lstrip().startswith("STOP"),
+                        "without native clio tools the preflight stops")
+        self.assertIn("instead of degrading to another path", no_native)
+        self.assertIn("clio MCP is reached only through the host's native tool-calls", section)
 
     def test_docs_require_single_clio_context(self):
-        # native MCP and the wrapper must resolve the same clio
+        # native MCP and the local clio CLI must resolve the same clio
         # (one config / one registered-environments list) — no split-brain.
         for path in SINGLE_CLIO_CONTEXT_DOCS:
             content = read_text(path).lower()
@@ -524,7 +533,7 @@ class DefaultContractDocsTests(unittest.TestCase):
             self.assertIn("session reload", content, str(path))
 
     def test_agents_preflight_section_has_no_hardcoded_per_agent_mcp_steps(self):
-        # State B: how you connect native MCP drifts per agent,
+        # How you connect native MCP drifts per agent,
         # so the behavioral contract must NOT hardcode agent-specific steps (config.toml
         # edits, installer commands) inside the preflight section — those belong in the
         # install docs. Scope the check to the preflight section so the unrelated
@@ -591,8 +600,7 @@ class DefaultContractDocsTests(unittest.TestCase):
         self.assertRegex(impl, r"(?i)dashboard-rights[\s\S]{0,120}(survive|package|transfer)")
 
     def test_prose_section_count_matches_required_sections(self):
-        # The Business Plan section count is asserted in prose across several docs and
-        # already drifted once in this PR's history (a stale "7-section"). Bind the
+        # The Business Plan section count is asserted in prose across several docs. Bind the
         # prose count to the single source of truth (REQUIRED_REQUIREMENTS_SECTIONS)
         # so a future add/remove of a section fails here until the prose is updated.
         n = len(plan_validator_node.constants()["REQUIRED_REQUIREMENTS_SECTIONS"])
