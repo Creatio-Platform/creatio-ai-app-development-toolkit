@@ -57,7 +57,7 @@ in the user's language, and the pairing rule holds for the translated labels jus
    "create the record with the same `Id`" leaves the reader stuck at the first click.
 
    **A resolved incident gets no branches at all.** If the failure is historical — a later run succeeded or
-   completed with warnings, or the offending element is absent — the user is **not blocked**, so
+   completed with warnings, or the offending element no longer exists — the user is **not blocked**, so
    there is nothing to unblock and no reason to tell them to delete or revert anything. Report the incident
    as resolved, say what resolved it, and stop. Offering an "unblock" for a build that is already green is
    advice to break a working environment.

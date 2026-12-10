@@ -83,8 +83,8 @@ if it is non-empty and use what is in it.** A configuration `Update` records the
 typically an explicit previous-value / current-value pair. Nothing else on the platform retains the old
 value: the record's own `ModifiedOn`/`ModifiedBy` say when and who, and the object you are diagnosing
 only ever shows its *current* state. Skipping `Description` is how an answer ends up reporting "the value
-is X" when the evidence supported "someone changed it from Y to X". Reporting the change identifies what
-broke the behavior and gives the value to restore.
+is X" when the evidence supported "someone changed it from Y to X" — the same facts, but one names a
+regression and hands back the value to restore, and the other does not.
 
 Two consequences worth stating plainly:
 

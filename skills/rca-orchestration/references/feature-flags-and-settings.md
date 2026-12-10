@@ -230,7 +230,7 @@ you just confirmed instead of paging recent operations and guessing which one is
 **Read the log record's `Description` — when it is filled, the before-value lives there.** The row's
 stamps tell you *when* and *who*; a filled `Description` tells you *what changed*, often as an explicit
 previous-value / current-value pair. That turns "the value is X" into "someone changed it from Y to X" —
-the difference between describing a state and identifying a change that broke the behavior, and it hands you the value to restore.
+the difference between describing a state and naming a regression, and it hands you the value to restore.
 So whenever you correlate a log entry with a state you are diagnosing, open its `Description` and fold
 what it says into the finding. **If it comes back empty, ignore it and move on** — the field is only
 populated for some element types, so its emptiness carries no information and does not belong in the
@@ -244,7 +244,7 @@ one the timestamp stays exactly that — a timestamp.
 **Say what you found either way.** "Last modified <when> by <who>, and the log shows <operation>" and "no
 change recorded — this looks like the shipped state" are both useful answers. Silence is not: leaving the
 question unasked is what makes a report look complete while omitting the one fact that decides whether
-the behavior broke after a change or the environment was never configured.
+this is a regression or a never-configured environment.
 
 ## 4. Case catalog
 
@@ -269,7 +269,7 @@ the behavior broke after a change or the environment was never configured.
   checking the feature below; no compiler code is involved and this symptom typically never reaches the
   activity log at all.
 - *Verify:* read `AppFeature` for `Code = 'UseConfirmInstallAppFromZip'`.
-- *Recommendation:* if off, enabling it changes the upload sequencing (the UI skips package
+- *Recommendation:* if off, enabling it changes the upload sequencing (the UI no longer calls package
   validation before the file finishes uploading) — enable the feature at `{site}/0/flags`, clear the
   browser cache, and retry.
 

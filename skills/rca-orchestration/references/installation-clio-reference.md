@@ -187,7 +187,7 @@ failed.** Establish the environment's side first.
   the caller's machine. The delivery never started.
 - **A version mismatch between the client and the product.** The client is developed separately and its
   operations track the product's API; an older or newer client can address an endpoint the site does not
-  offer, or send a shape it rejects. The symptom is a refusal that mentions nothing about packages.
+  offer, or send a shape it no longer accepts. The symptom is a refusal that mentions nothing about packages.
   **This possibility has to be named rather than ruled out from here**, because neither the client's version
   nor its release history is readable on the environment.
 - **A generic failure message that explains nothing.** `[unverified here]` When a package install fails,

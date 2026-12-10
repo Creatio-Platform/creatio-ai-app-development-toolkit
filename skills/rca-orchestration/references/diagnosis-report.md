@@ -34,7 +34,7 @@ context"** — regardless of how naturally it fits the sentence:
   from *any* domain file you consulted this run, not just the one you happen to remember an example for.
 - Any confidence-tier label (`Tier A`/`B`/`C`).
 - The nouns "knowledge base", "KB", "signature catalog", "documented case", "known case", or "known
-  signature" when they refer to *your own internal reference material* (as opposed to, say, a customer's own
+  signature" used to mean *your own internal reference material* (as opposed to, say, a customer's own
   documented incident — that's a different, legitimate use of "documented").
 - Any internal skill file path, including any path to a reference file.
 - Any line number tied to an internal document.

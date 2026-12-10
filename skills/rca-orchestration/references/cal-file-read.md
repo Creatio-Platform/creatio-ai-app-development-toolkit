@@ -40,7 +40,7 @@ every run. Only when a query errors on an unknown column, run `creatio_describe_
 > collides with it or depends on it. Whether the switch above also governs these rows is
 > `[unverified here]`.
 
-## When to invoke — the allowlist gate (call **before** listing files)
+## When to read attachments — the allowlist gate (apply it **before** listing files)
 
 Files exist on `ConfActivityLog` **only** for the combinations below. For any other
 `Operation × Element Type` the log entry attaches nothing — skip this part and save the

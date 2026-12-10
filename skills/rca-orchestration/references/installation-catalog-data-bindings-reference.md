@@ -89,7 +89,7 @@ implementation, not from a live environment.*
 | `Key columns "…" contain duplicate records "…"` | blocking | two payload rows collide on the key — **IB3's** collision, caught before the install instead of as `23505` |
 | `The record with Id "…" is already bound in the data "…" of package "…" for schema "…"` | blocking **inside one package**, advisory across packages | **IB5's** mechanic — but see the caution below before using the split |
 | `Item with name "…" already exists` | blocking | **IB6's** two-bindings-one-name, caught before the install |
-| `Schema with Id "…" not found` / `Column with Id "…" in schema "…" not found` | blocking | the binding references a schema or column absent from the configuration |
+| `Schema with Id "…" not found` / `Column with Id "…" in schema "…" not found` | blocking | the binding references a schema or column the configuration no longer has |
 | `Bound schema … is not accessible for data …` | blocking | the bound object is not reachable through this package's dependencies |
 | `Data is not bound for connected object "…" by column "…". Value: "…"` | blocking | **IB1's** missing reference, named **on the source** — and it carries the value, which the runtime error cannot always give |
 | `The data bind is performed by the "Id" column` | advisory | bound by `Id` rather than by a business key |

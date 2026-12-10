@@ -44,7 +44,7 @@ the root is fixed.
 | `CS0114` / `CS0108` (member hides inherited member) | Often **generated** code on replacing entity schemas hiding a base member without `new`/`override` | Usually benign platform noise (no runtime effect); if you want them gone, add `new`/`override` in schema generation. Flag as low-priority. |
 | `CS0219` (variable assigned but never used) | Dead local variable | Remove the unused variable. |
 | `CS0618` / `CS0612` (use of `[Obsolete]` API) | Calling a deprecated member, often from a partner solution | Migrate to the recommended replacement; if the code is a partner's, report it to the vendor to modernize the API usage. |
-| `CS1030` (`#warning` directive) | A deliberate `#warning` pragma left in source | Remove the `#warning` line if it serves no purpose. |
+| `CS1030` (`#warning` directive) | A deliberate `#warning` pragma left in source | Remove the `#warning` line if no longer needed. |
 | `MSB3106` (assembly-reference-path warning) | Known MSBuild path-resolution quirk | Fixed in platform **8.3.3**; safe to ignore below that version. |
 | `Terrasoft.ML.Interfaces.dll is either a path ... or a full assembly name ...` | MSBuild path-interpretation warning | Safe to ignore — no functional effect. |
 

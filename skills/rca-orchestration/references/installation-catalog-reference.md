@@ -135,7 +135,7 @@ not execute scripts, and does not offer to.
 - *Procedure:* develop and test on dev → export → install on pre-production → verify there → install on
   production. Keep changes on one environment: editing the same elements on the target while deliveries
   arrive from dev is how a package stops installing cleanly.
-- *If they have already edited the target:* treat it as an investigation. A locally modified element
+- *If they have already edited the target:* that is no longer a consultation. A locally modified element
   blocks the incoming one, and `installation-catalog-conflicts.md` owns it. Which elements are
   locally changed is readable only per element (`env-readonly-query.md`, "Schema state on the target") — do not
   assert it about their environment in general.

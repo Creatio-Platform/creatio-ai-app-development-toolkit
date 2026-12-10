@@ -89,7 +89,7 @@ references/
 
 > The files live side by side in this folder, with no sub-folders: every cross-reference between them is
 > a bare file name, and the platform's skill editor cannot create sub-folders anyway. That is purely
-> organizational.
+> organizational — navigation is unchanged.
 
 The general RCA references (`cal-read.md`, `env-readonly-query.md`, `cal-file-read.md`,
 `root-cause-vs-consequence.md`, `diagnosis-report.md`) provide the *how to investigate*; this knowledge

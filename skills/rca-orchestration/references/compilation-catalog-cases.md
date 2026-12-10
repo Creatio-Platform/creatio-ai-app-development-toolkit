@@ -224,7 +224,7 @@ always a manual step for a human. Entries that don't match anything below fall b
 
 **C15 — `System.Data.SqlClient` unsupported on .NET 6+/Linux** `[Tier B]`
 - *Signature:* errors compiling or loading `System.Data.SqlClient` on a .NET 6+ environment or Linux —
-  that runtime does not support the legacy ADO.NET provider.
+  the legacy ADO.NET provider is no longer supported there.
 - *Verify:* the error text plus knowing the environment is .NET 6+/Linux is sufficient to recognize the
   case; there is no further platform read that narrows it — the fix is a source/csproj change.
 - *Recommendation:* replace `System.Data.SqlClient` with `Microsoft.Data.SqlClient` in the code; for
@@ -559,7 +559,7 @@ compilation cases.
   `libicu*.so.50`; seen after upgrading an older Linux distribution (e.g. Amazon Linux 2) to a newer
   Creatio/.NET major version (e.g. 8.3.0/.NET 8).
 - *Off-platform:* the installed ICU library version on the OS is not visible via this MCP.
-- *Recommendation:* .NET 8 requires complete ICU data — update the ICU libraries on the
+- *Recommendation:* .NET 8 no longer falls back on incomplete ICU data — update the ICU libraries on the
   server to a version .NET 8 supports, then restart the app. **Escalate to infra**; recommend checking
   OS-level prerequisites whenever a Creatio major-version upgrade is planned on an older Linux distribution.
 

@@ -178,7 +178,7 @@ moment the user names something that happened here.
   includes "is X possible / enabled" and "how does X behave" questions about the connected environment —
   general knowledge about what Creatio usually does is not evidence about *this* environment, whose own
   feature/setting state can override the general case. Run the loop rather than answering from memory.
-  **Never answer from your own knowledge of the product, even a one-line how-to.** Load the knowledge base
+  **Never answer from your own knowledge of the product, even a one-line how-to.** Read `./references/knowledge-base.md`
   first and check the question part by part: every part answered → answer from the entries; some parts →
   answer those, then `./references/academy-lookup.md` for the rest, and give both with their sources; none → `./references/academy-lookup.md`.
   A step, menu path or button you cannot source is not written.

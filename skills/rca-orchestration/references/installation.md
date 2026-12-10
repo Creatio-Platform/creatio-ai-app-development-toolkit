@@ -795,7 +795,7 @@ wrong stage.
 > never ran successfully**. Match the wording, never the position.
 
 **`Schema "X" saved in package "X"` is emitted for schemas the same operation is DELETING.** Measured on
-an application install whose incoming package omitted them:
+an application install whose new version of the package no longer contained them:
 
 ```
 …:14,239 Schema "<schema A>" saved in package "<package>"
@@ -1157,7 +1157,7 @@ shape; that is precisely the guess this section exists to prevent.
 | **Failed and rolled back** | the log records work through to its last line, and **none of it persisted**: the packages, schemas and applications it reports as saved are not in the configuration |
 | **Completed with errors** | the delivery ran to the end and **part of it persisted** while other elements failed — a genuinely partial state, and the most dangerous one |
 | **Completed, but the delivered changes were not applied** | the log reports success and the environment still runs the old version |
-| **Completed, and it removed elements** | the log reports success, and elements the target held before are **gone** — the delivered package omits them |
+| **Completed, and it removed elements** | the log reports success, and elements the target held before are **gone** — the delivered package no longer contains them |
 | **Clean success** | every stage completed, nothing skipped |
 
 > **A build failure is "completed with errors", and it is the least intuitive instance of that row.**
@@ -1180,7 +1180,7 @@ outcome is *Completed with errors* however blocking that one error looked — na
 while its consequences say part of it persisted is making two claims at once, and the reader will act on
 whichever one they read first.
 
-**A delivery deletes elements absent from the incoming versions of its packages — including elements created on the target — and
+**A delivery deletes what its packages no longer contain — including elements created on the target — and
 says nothing about it.** Measured: a package delivered carrying one schema; a second schema then created
 on the target **inside that same package**; then a second delivery whose package carried no schemas at
 all. Both schemas were removed, the run reported `Application installed successfully`, and the package was
@@ -1376,8 +1376,8 @@ first whose *Verify* step confirms:
    the search left the environment and why. Where that capability is unavailable on the host, say so
    rather than answering from recollection.
 
-   Then report. **This is the terminal state** of the search. Include the evidence and the outcome of the
-   fallback checks above.
+   Then report. **That is the terminal state** — the same answer this section used to allow at the start,
+   now available only at the end, and now with something to say instead of a shrug.
 
    **`installation-catalog-reference.md` is reachable from here and nowhere else in the search.** It is
    cheap to read and it always seems to fit, which is exactly why opening it before step 4 is a search
@@ -1445,8 +1445,8 @@ signatures match what you actually read first; if neither matches, that is not t
 continue with §5.1's order rather than forcing the incident into the nearer file.
 
 **If the catalog for the established stage is not in the repository**, that is step 3 of the search order:
-skip it and continue with the next catalog. Note the missing catalog in the report because it changes
-what the answer rests on.
+skip it and continue with the next catalog. It is no longer a reason to stop — but it **is** a reason to
+say so in the report, because it changes what the answer rests on.
 
 > **Say it even when you solved the incident anyway — this is the half that gets skipped.** Measured on
 > two independent blind runs of the same incident: routing landed on a catalog that is not in the repo,
@@ -1604,7 +1604,7 @@ from a delivery that did not fully land, and the two produce opposite recommenda
 | The two questions return | What it means | Where it goes |
 |---|---|---|
 | carried **and** present, and it still has what the error names | the delivery applied it; this identifier is not the story — keep reading the diagnostics | back to step 2 |
-| carried **and** present, but **without the member the error names** — a column, a method, a property the failing code uses | the delivery removed it: the delivered version of the element omits that member, and code elsewhere still depends on it | **this is the cause**, even when the failing file belongs to a package the delivery did not carry. Establish that the member existed before the delivery: the failing file compiled clean in read 3's build and its schema has not changed since (no `Update` of it after that build) — a clean build of code that uses the member is the proof. Read the element as it is now (`describe_object` for an object) to confirm the member is gone. Two addressees: the package that removed the member (was the removal intended?) and the package that still uses it. `[observed]` — a delivery that removed an object's column failed its build in a file of an undelivered package that read the column; the file had compiled clean minutes before the delivery, and the delivery's own records carried no earlier metadata of the object, so that clean build was the evidence the column had existed |
+| carried **and** present, but **without the member the error names** — a column, a method, a property the failing code uses | the delivery removed it: the delivered version of the element no longer has that member, and code elsewhere still depends on it | **this is the cause**, even when the failing file belongs to a package the delivery did not carry. Establish that the member existed before the delivery: the failing file compiled clean in read 3's build and its schema has not changed since (no `Update` of it after that build) — a clean build of code that uses the member is the proof. Read the element as it is now (`describe_object` for an object) to confirm the member is gone. Two addressees: the package that removed the member (was the removal intended?) and the package that still uses it. `[observed]` — a delivery that removed an object's column failed its build in a file of an undelivered package that read the column; the file had compiled clean minutes before the delivery, and the delivery's own records carried no earlier metadata of the object, so that clean build was the evidence the column had existed |
 | **carried but not present** | the delivery brought it and the environment did not take it — a silent skip, not a coding mistake | **this is the cause.** The mechanism belongs to the stage that skipped it: a binding's installation type or its column settings → `installation-catalog-data-bindings.md`; a copy not newer than the target's, or a package that did not travel → `installation-catalog-dependencies.md`; an element blocked because it is locked or locally modified → `installation-catalog-conflicts.md`. Re-enter §5.1's order with **that** stage |
 | not carried, and the delivered code plainly expects it | the archive is incomplete | `installation-catalog-dependencies.md` |
 | not carried, and nothing suggests it should have been | the delivered code refers to something that does not exist here | the code itself — the compilation catalog entry decides which shape |
@@ -1719,7 +1719,7 @@ Answer it in this order:
    SysInstalledApp  Code eq '<application code>'     -> Id, Name, Code, Version
    ```
 
-   **Zero rows from all three is a finding, not an empty result**: the delivery is absent from this
+   **Zero rows from all three is a finding, not an empty result**: the delivery is no longer on this
    environment — most often because somebody uninstalled it afterwards, which a later `Delete` record for
    the same application will confirm — and the restore answer is then "nothing to restore", however
    alarming the log read. Rows present mean the partial state is live, and the reader needs to know which
@@ -1771,7 +1771,7 @@ compared against the record you examined earlier. Report newer runs before answe
 Two facts specific to this domain expire at the turn boundary and are worth re-reading rather than
 recalling:
 
-- **A reinstall of an application whose last install failed performs a full uninstall + reinstall of its
+- **A reinstall of an application that previously failed performs a full uninstall + reinstall of its
   packages.** That is recovery behavior, not damage — but it means the state you described last turn may
   have been rebuilt from scratch since.
 - **"Another operation is in progress"** is live state. An installation or compilation running right now

@@ -243,10 +243,21 @@ class ServerSelfProtectionTests(unittest.TestCase):
 
     def test_the_safety_reference_requires_a_read_only_account_for_both_servers(self):
         text = SAFETY_SKILL.read_text(encoding="utf-8")
-        self.assertIn("Read-only account (required, on every host)", text)
-        for server in SERVERS:
-            with self.subTest(server=server):
-                self.assertIn(f"`{server}`", text)
+        match = re.search(r"^- \*\*Read-only account \(required, on every host\)\.\*\*(.*?)(?=^\S|^- |\Z)",
+                          text, re.S | re.M)
+        self.assertIsNotNone(match, f"{SAFETY_SKILL} has no required read-only account item")
+        item = " ".join(match.group(1).split())
+        for needle in (f"`{HTTP}`", "`CREATIO_LOGIN` user", "read-only rights", "Never sign in as `Supervisor`"):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, item)
+
+    def test_the_readme_lets_only_read_only_users_sign_in(self):
+        readme = (RCA / "docs" / "README.md").read_text(encoding="utf-8")
+        match = re.search(r"^- \*\*Permitted users:\*\*(.*?)(?=^- |^\s*$)", readme, re.S | re.M)
+        self.assertIsNotNone(match, "the README has no Permitted users item")
+        item = " ".join(match.group(1).split())
+        self.assertIn("read-only Creatio users", item)
+        self.assertIn("not `Supervisor`", item)
 
 
 @unittest.skipUnless(IN_TOOLKIT and INSTALLER.is_file(), "the toolkit's installer is not here")

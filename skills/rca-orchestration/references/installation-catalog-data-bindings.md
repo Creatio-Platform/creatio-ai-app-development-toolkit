@@ -375,7 +375,7 @@ binding carries a record that points at another record, and that other record is
   **functional index on `upper(<column>)`**, so uniqueness is **case-insensitive** — `Test 1` and `TEST 1`
   collide, and a search for the exact string can miss the blocker; search case-insensitively. And the
   constraint name in the error (`Index1`) is the name the developer typed in the index editor, which is why
-  it maps to nothing readable. The statement supplies the table and columns directly.
+  it maps to nothing readable — but you no longer need it to.
 
   Only when the log is unavailable does this stay a refusal: say the index name cannot be resolved, ask for
   the `install_*.txt`, and do not guess which column the index covers or split its name into a table.

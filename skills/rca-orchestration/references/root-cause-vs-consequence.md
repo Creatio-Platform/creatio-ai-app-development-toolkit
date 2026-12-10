@@ -10,7 +10,7 @@ part is the discipline for getting there. It is domain-agnostic — it applies t
 - **Immediate failure** — the condition that directly produced the symptom (e.g. the build returned errors,
   so the assembly was not produced).
 - **Root trigger** — the earliest confirmed cause that set off the chain (e.g. a specific source-code
-  edit to a schema prevents it from compiling).
+  schema was edited and no longer compiles).
 - **Amplifiers** — things that widened the impact but did not start it (many dependent schemas, retries,
   restarts, high load).
 - **Recovery** — what restored a working state, and why it worked.
@@ -101,7 +101,7 @@ Derive it **only when all four hold**:
    expected-behavior/consultation question, and **not a failure that has already been resolved**. This is
    the condition most easily got wrong: finding a failure record with real blocking errors is *not* enough,
    because a stored failure can be hours old and already fixed. If a later run succeeded (or completed with
-   warnings only), or the element named in the error **is absent** (see the existence check in
+   warnings only), or the element named in the error **no longer exists** (see the existence check in
    "Current or already recovered?" above), then **nothing is blocked and there is nothing to unblock** —
    the environment is already working, and telling the user to delete or revert something is advice to
    damage a healthy system. Establish currency **first**, then decide about the unblock. When the incident

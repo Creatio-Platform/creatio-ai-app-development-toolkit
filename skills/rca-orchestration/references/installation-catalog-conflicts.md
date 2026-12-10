@@ -243,9 +243,9 @@ and pick the entry the state supports — not the one the message resembles.
 - *Verify:* `SysPackage` filtered by the `UId` from the message (or by `Name`) → the target already holds
   that package. Report `InstallType`, `SysRepository`, `RepositoryRevisionNumber`, `IsLocked` and
   `Maintainer` as read. A non-null `SysRepository` with a revision number **would be** the repository-bound
-  copy the message refers to — but that state is unconfirmed. In the verification environment, all 466
-  packages had `SysRepository = null` **and the `SysRepository` lookup itself was empty**.
-  What *was* read there is a weaker
+  copy the message refers to — but that state has never been observed: on the environment used to verify
+  this file all 466 packages had `SysRepository = null` **and the `SysRepository` lookup itself was empty**,
+  so the mechanism is unconfirmed rather than merely unverified here. What *was* read there is a weaker
   signal worth reporting instead: a locally created package carries `InstallType: 0` and
   `Maintainer: "Customer"`, while everything that arrived through a delivery carries `InstallType: 1`. Say
   the package is present, quote what you read, and do not assert the mechanism beyond it.
@@ -390,7 +390,7 @@ and pick the entry the state supports — not the one the message resembles.
   pre-install state plus a fix on the source by the package's developers — a human decision whose cost is
   the whole delivery.
 - *The failed rollback is the same defect, not a second incident* — the previous package version expects a
-  name absent from this environment. That bears on the restore answer rather than on the diagnosis: the
+  name this environment no longer has. That bears on the restore answer rather than on the diagnosis: the
   rollback has already demonstrated that it fails, so running another one blind, before the names are
   aligned, can leave a worse state than the one it was meant to repair. Carry that into the spine's restore
   gate, which still owns the question itself.
@@ -509,7 +509,7 @@ proposing anything be renamed or removed.
 
 ## 5. Environments that have drifted apart
 
-**IC14 — Direct edits on the target leave the environments out of sync** `[Tier C]`
+**IC14 — Changes were made directly on the target and the environments no longer match** `[Tier C]`
 - *Signature:* deliveries fail on objects or `UId`s "nobody remembers creating"; errors reference `UId`s
   that exist on neither the source nor the pre-change backup; business rules disappear and pages come back
   replaced. The requester's own question is usually "could someone have changed things on prod directly?"
