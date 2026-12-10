@@ -1,7 +1,7 @@
 # Freedom UI page optimizer — development plan
 
 Jira: ENG-108326 (epic ENG-95286). Design: [freedom-page-optimizer.md](freedom-page-optimizer.md).
-Status: plan rev. 10, 2026-12-10. Rev. 1–4 followed three independent reviews (Codex) that verified the plan
+Status: plan rev. 11, 2026-12-10. Rev. 1–4 followed three independent reviews (Codex) that verified the plan
 against the code and the clio 8.1.0.161 sources; rev. 4 narrowed what PR-D may write to what clio 8.1.0.161 can
 guard and moved the rest behind named clio prerequisites. Rev. 5 and rev. 6 follow the PR reviews: rev. 5 added
 `runtime-rules.mjs` to the shared engine map, clio prerequisite 0.9 and PR-F for replacing schemas (AC4); rev. 6
@@ -20,7 +20,8 @@ check byte equality only, and lists which 4.2 preconditions a replacing-layer wr
 `require-checksum`, which every write now passes while exclusivity stays; 0.3 is split into the shipped guarded
 module write and the still-open guarded create; 0.8 is shipped and gates PR-F too. It limits the PR-F guarded
 delete to the create, so the first write into a new layer follows 4.6 step 7 and 4.7 unchanged, and states that a
-step-6 failure rolls back before the run stops and asks. This plan is authoritative for tiers, approval,
+step-6 failure rolls back before the run stops and asks. Rev. 11 quotes the AC2 scope note of ENG-108326 word for word in §0; the note in Jira now also
+covers live structural briefs until PR-E2 materializes them. This plan is authoritative for tiers, approval,
 baselines and the write protocol; the design doc summarises it. Effort figures are rough estimates, not
 measurements.
 
@@ -64,10 +65,13 @@ measurements.
 
 ### Scope decisions (Alex, 2026-12-08)
 
-- **AC2 scope note.** Offline results and report-only results carry **no before/after code**: offline mode yields
-  findings and briefs only (a merged bundle does not map back to the editable body), and report-only rules have no
-  fix recipe. Every live mechanical and guided proposal carries its before/after diff; a structural brief gets one
-  when it is materialized (3.4). The same note is recorded in the AC2 of ENG-108326.
+- **AC2 scope note.** The AC2 of ENG-108326 records this note word for word (decided 2026-12-08, structural briefs
+  added 2026-12-10): "offline results (a saved bundle.json or body.js) and report-only results carry no before/after
+  code. Offline mode yields findings and briefs only, because a merged bundle does not map back to the editable body;
+  report-only rules have no fix recipe. A live structural finding yields a brief with no before/after code until its
+  concrete diff is materialized against the exact live targets (PR-E2); only then does it become a before/after
+  proposal that can be approved. Live mechanical and guided findings carry their before/after code." In this plan the
+  materialization is 3.4 and 6b.3.
 - **AC3 runtime-check gate.** A proposal is written only when a runtime check is available for its page: a form
   page with a runtime baseline captured before the write (4.2, 4.4). List pages are analysis-only until clio
   prerequisite 0.10 (ENG-109327) ships; pages without a baseline stay analysis-only regardless.
