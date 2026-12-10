@@ -140,7 +140,8 @@ export const SECTION_DASHBOARD_GROUP_RE = new RegExp(
 );
 
 const TITLE_RE = new RegExp(`${LINE_START}# ${LINE_TEXT}+ - Requirements${LINE_END}`, "u");
-const LINE_BREAK_RE = /\r\n|[\n\r\v\f\x1c-\x1e\x85\u2028\u2029]/u;
+const LINE_SEPARATOR_CHARS = String.raw`\x1c-\x1e`;
+const LINE_BREAK_RE = new RegExp(String.raw`\r\n|[\n\r\v\f${LINE_SEPARATOR_CHARS}\x85\u2028\u2029]`, "u");
 const TRIM_START_RE = new RegExp(`^${SPACE}+`, "u");
 const TRIM_END_RE = new RegExp(`${SPACE}+$`, "u");
 const DECIMAL_DIGIT_RE = new RegExp(DIGIT, "u");
