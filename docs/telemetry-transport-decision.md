@@ -3,6 +3,8 @@
 **Status:** accepted · **Scope:** `hooks/telemetry-routing.mjs`, `runtime/scripts/mcp_client.py` ·
 **Raised in** review of the telemetry transport change
 
+**Update:** `runtime/scripts/mcp_client.py` was removed when the toolkit dropped Python outside the installer and the tests (architecture rule R27). The hook is now the only place the toolkit drives clio's MCP server outside the host's native connection; the `CLIO_CMD` path guard below still holds for it.
+
 ## The observation
 
 The toolkit now talks to clio's MCP server from two places, in two languages:

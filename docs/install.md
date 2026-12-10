@@ -5,6 +5,7 @@ This repository is the root plugin package for the Creatio AI App Development To
 ## Prerequisites
 
 - `clio` must be installed and available in `PATH`.
+- Node.js must be available in `PATH`: the hooks and the Business Plan validator run on it.
 - The target coding agent must support plugin installation, local skills, or MCP configuration.
 
 ## MCP
