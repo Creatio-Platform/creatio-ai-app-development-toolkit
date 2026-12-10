@@ -131,7 +131,8 @@ cd creatio-ai-app-development-toolkit
 python installer/install.py
 ```
 
-The installer detects the current checkout as the install source via `.release-manifest.json` and the plugin manifests at the repository root.
+The installer detects the checkout using `.release-manifest.json` and the root plugin manifests.
+The [release structure](release-structure.md) describes how to assemble the host-facing tree locally.
 
 ### Common flags
 
@@ -147,7 +148,7 @@ Claude Code marketplace auto-update is enabled separately through Claude's own m
 The Claude, Copilot, and Codex marketplace manifests (`.claude-plugin/marketplace.json`,
 `.github/plugin/marketplace.json`, `.agents/plugins/marketplace.json`) pin the plugin payload to
 the `release` branch via `source.ref: "release"`. The `release` branch is a moving pointer that
-the release workflow force-updates to the latest released SHA after `gh release create` succeeds.
+the release workflow advances to the assembled plugin commit after `gh release create` succeeds.
 Effect: `claude plugin install creatio-ai-app-development-toolkit@creatio`, the Codex `/plugins`
 install, and the Copilot equivalent always fetch the most-recent published release, never an
 unreleased commit on `main`.
@@ -228,7 +229,8 @@ deterministically records one `workflow_started` per session (attributed to
 is the denominator: without it there is no way to tell "few runs happened" from "runs happened
 and went unreported".
 
-The hook is `hooks/telemetry-routing.mjs`. It emits the floor through clio's own MCP tool, so it
+The installed hook is `hooks/telemetry-routing.mjs`. Its source is
+`toolkit/hooks/telemetry-routing.mjs`. It emits the floor through clio's own MCP tool, so it
 needs `clio` on `PATH` and stored consent of `granted` — an `unknown` or `denied` decision makes
 it silent, and it never prompts. `CAADT_TELEMETRY_HOOK_HOST` selects how the routing text is
 handed back; the floor event itself is identical on every host.

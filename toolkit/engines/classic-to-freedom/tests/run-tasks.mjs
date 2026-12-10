@@ -9,9 +9,9 @@ import path from "node:path";
 import os from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { spawnSync } from "node:child_process";
-import { runMigration, checklistOpts, repairRoundLines } from "../../skills/classic-to-freedom-migration/engine/migrate.mjs";
-import { checklistGroups, subPageNodes, planGaps, LIST_PAGE_KEY, renderVerify, verifyRowKey, mixedNavigationDecisions } from "../../skills/classic-to-freedom-migration/engine/designspec.mjs";
-import { renderFinalReport, browserChecksOf, savedPage, readDecisionTexts, unexercisedNote, browserAnswerUnreadNote } from "../../skills/classic-to-freedom-migration/engine/report.mjs";
+import { runMigration, checklistOpts, repairRoundLines } from "../engine/migrate.mjs";
+import { checklistGroups, subPageNodes, planGaps, LIST_PAGE_KEY, renderVerify, verifyRowKey, mixedNavigationDecisions } from "../engine/designspec.mjs";
+import { renderFinalReport, browserChecksOf, savedPage, readDecisionTexts, unexercisedNote, browserAnswerUnreadNote } from "../engine/report.mjs";
 import { buildTaskSet, mergeTaskSet, parseTaskFile, renderTaskFile, renderTaskIndex, syncTaskDir, notBuiltRows, notBuiltOpenRows, notBuiltOpenItems, NOT_BUILT_CAUSES, assertedBoundaryRows,
   taskFileName, addTasks, unreadableLedger, TASK_STATUSES, TASK_ORIGINS, TASK_INDEX_FILE, TASK_BUDGET,
   ARTIFACT_SCAFFOLD, ARTIFACT_REFS, ARTIFACT_WHOLE, REFS_DIR, buildRepairTasks, syncRepairDir,
@@ -26,22 +26,23 @@ import { buildTaskSet, mergeTaskSet, parseTaskFile, renderTaskFile, renderTaskIn
   BROWSER_ANSWERS, worklogBrowser, writesPage, browserAnswerOf, pageWorkBegun, browserAnswerOwed, browserAnswerUngated,
   withTimingsLock, TIMINGS_LOCK, TIMINGS_LOCK_FILE, REFUSED_TIMINGS_LOCKED, REFUSED_LEDGER_BUSY,
   readFrozenMode, freezeMode, resolveFrozenMode, effectiveFrozenMode, RECONCILE_MODE_CLASSIC, RECONCILE_MODE_OVERLAY,
-  RECONCILE_MODE_DEFAULT, TASK_CARD_HEADING } from "../../skills/classic-to-freedom-migration/engine/tasks.mjs";
-import { writeFileAtomic, FileBusyError, LEDGER_RENAME } from "../../skills/classic-to-freedom-migration/engine/fsatomic.mjs";
+  RECONCILE_MODE_DEFAULT, TASK_CARD_HEADING } from "../engine/tasks.mjs";
+import { writeFileAtomic, FileBusyError, LEDGER_RENAME } from "../engine/fsatomic.mjs";
 import { runPartialVerdictChecks } from "./run-tasks-partial-verdict.mjs";
 import { runVerifierGapRoundChecks } from "./run-tasks-verifier-gap-rounds.mjs";
 import { runStandChangesChecks } from "./run-tasks-stand-changes.mjs";
-import { parseSplit, resolveSplit, rowKey, splitProblems, SPLIT_FILE, isFiledGateRow } from "../../skills/classic-to-freedom-migration/engine/split.mjs";
-import { readPlan, ensureRecordFiles, recordFilesWarning, MERGE_ATTEMPTS, RENAME_ATTEMPTS, isRenameLockError } from "../../skills/classic-to-freedom-migration/engine/reads.mjs";
+import { parseSplit, resolveSplit, rowKey, splitProblems, SPLIT_FILE, isFiledGateRow } from "../engine/split.mjs";
+import { readPlan, ensureRecordFiles, recordFilesWarning, MERGE_ATTEMPTS, RENAME_ATTEMPTS, isRenameLockError } from "../engine/reads.mjs";
 // The build-phase tables, read as a namespace so the guard over them reports a missing export as a failed check
 // rather than a module that does not link.
-import * as TASKS_MODULE from "../../skills/classic-to-freedom-migration/engine/tasks.mjs";
+import * as TASKS_MODULE from "../engine/tasks.mjs";
 import { approvePlan, recordBrowserAnswer, setOutcome } from "./_testkit.mjs";
 import { parseDecisionRecords, provenanceIssues, directivesOf, orchestratorDecisions, scopeKeys, approvedObjectWide }
-  from "../../skills/classic-to-freedom-migration/engine/directives.mjs";
+  from "../engine/directives.mjs";
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
-const ENGINE_DIR = path.join(DIR, "..", "..", "skills", "classic-to-freedom-migration", "engine");
+const ENGINE_DIR = path.join(DIR, "..", "engine");
+const SKILL_DIR = path.join(DIR, "../../../skills/classic-to-freedom-migration");
 const MIGRATE = path.join(ENGINE_DIR, "migrate.mjs");
 
 let pass = 0, fail = 0;
@@ -651,7 +652,7 @@ check("owner: a page task gives its writer the page's code to own; it carries no
     && !/Build ONLY what is listed/.test(SAMPLE_TEXT) && !/sequential is not permission/.test(SAMPLE_TEXT),
   () => SAMPLE_TEXT.split("\n").slice(18, 32).join("\n"));
 {
-  const ob = fs.readFileSync(path.join(DIR, "..", "..", "skills", "classic-to-freedom-migration", "references", "orchestrate-build.md"), "utf8");
+  const ob = fs.readFileSync(path.join(SKILL_DIR, "references", "orchestrate-build.md"), "utf8");
   check("owner: orchestrate-build.md rule 2 hands the next task to a different sub-agent that takes the page over as its OWNER, sends post-build changes for one page as one dispatch, and carries no `Sequential is not an exception` wording",
     () => /it is not a guest: it takes the\s+page over as its \*\*owner\*\*/.test(ob) && /one task per page per round/.test(ob)
       && !/Sequential is not an exception/.test(ob));
@@ -6987,7 +6988,7 @@ console.log("\n===== the hand-off readers: planApprovalLine / worklogRoute =====
   {
     // The decisions.md TEMPLATE in migration-documentation.md, filled in the obvious way, must pass the gate the
     // hand-off applies — a template whose value line carries its own explanation fails the exact version match.
-    const doc = fs.readFileSync(path.join(ENGINE_DIR, "..", "references", "migration-documentation.md"), "utf8");
+    const doc = fs.readFileSync(path.join(SKILL_DIR, "references", "migration-documentation.md"), "utf8");
     const fence = "```markdown\n";
     const open = doc.indexOf(fence, doc.indexOf("### decisions.md\n"));
     const block = open < 0 ? "" : doc.slice(open + fence.length, doc.indexOf("```", open + fence.length));
@@ -7082,7 +7083,7 @@ console.log("\n===== migrate.mjs --tasks <dir> --handoff (CLI) =====");
   {
     // THE NOTE AND 7.1b NAME THE SAME ANSWERS. Each side had its own test, so they drifted apart once; this reads the
     // option labels from 7.1b itself and requires every one of them in the tool output.
-    const doc = fs.readFileSync(path.join(ENGINE_DIR, "..", "references", "orchestrate-build.md"), "utf8");
+    const doc = fs.readFileSync(path.join(SKILL_DIR, "references", "orchestrate-build.md"), "utf8");
     const gate = doc.slice(doc.indexOf("**7.1b "), doc.indexOf("**7.2 "));
     const labels = [...gate.matchAll(/^\d+\. \*\*([^*]+?)(?: \(Recommended\))?\*\*/gm)].map((m) => m[1]);
     check("--handoff (R4): every 7.1b answer is named in the stdout note, so the tool output and the question cannot disagree",
@@ -9706,7 +9707,7 @@ check("child page wiring: every binding row states that the add-on is object-wid
 check("child page wiring: build-page.md names the call, argument and fields of the SysModuleEdit read",
   () => {
     const doc = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)),
-      "../../skills/classic-to-freedom-migration/references/build-page.md"), "utf8");
+      "../../../skills/classic-to-freedom-migration/references/build-page.md"), "utf8");
     const step = doc.slice(doc.indexOf("read the entity's `SysModuleEdit` cards"), doc.indexOf("is not an answer."));
     return step.length > 0 && /`list-entity-client-schemas` with `entity-name`/.test(step)
       && /`editPages\[\]`/.test(step) && /`cardSchema`/.test(step) && /`kind: classic`/.test(step)
@@ -9717,7 +9718,7 @@ check("child page wiring: build-page.md names the call, argument and fields of t
 check("child page wiring: the `editPages[]` page field the wiring step reads is the one SKILL.md's Arg-facts names",
   () => {
     const skill = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)),
-      "../../skills/classic-to-freedom-migration/SKILL.md"), "utf8");
+      "../../../skills/classic-to-freedom-migration/SKILL.md"), "utf8");
     const argFacts = skill.split("\n").find((l) => l.startsWith("> Arg-facts:") && l.includes("list-entity-client-schemas")) || "";
     return /`editPages` \(each with the page it opens in `cardSchema`/.test(argFacts);
   });

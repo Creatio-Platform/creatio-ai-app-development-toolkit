@@ -7,16 +7,16 @@ import { mkdirSync, mkdtempSync, writeFileSync, readFileSync, copyFileSync, rmSy
 import path from "node:path";
 import os from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { readTarEntry, integrityOk, assertTarballIntegrity, sha256Lf } from "../../skills/classic-to-freedom-migration/engine/verify-vendor-upstream.mjs";
-import { checkVendorIntegrity } from "../../skills/classic-to-freedom-migration/engine/verify-vendor.mjs";
-import { parseSchema } from "../../skills/classic-to-freedom-migration/engine/engine.mjs";
-import { LIST_DECISION_KINDS } from "../../skills/classic-to-freedom-migration/engine/mapper.mjs";
-import { MAPPING_ROWS } from "../../skills/classic-to-freedom-migration/engine/mapping-table.mjs";
-import { vendoredIndex } from "../../skills/classic-to-freedom-migration/engine/mapping-registry.mjs";
-import { toRegex, baseDir } from "../../scripts/check-sonar-exclusions.mjs";
-import { stripImports, buildManifest } from "../../scripts/build-workflows.mjs";
+import { readTarEntry, integrityOk, assertTarballIntegrity, sha256Lf } from "../engine/verify-vendor-upstream.mjs";
+import { checkVendorIntegrity } from "../engine/verify-vendor.mjs";
+import { parseSchema } from "../engine/engine.mjs";
+import { LIST_DECISION_KINDS } from "../engine/mapper.mjs";
+import { MAPPING_ROWS } from "../engine/mapping-table.mjs";
+import { vendoredIndex } from "../engine/mapping-registry.mjs";
+import { toRegex, baseDir } from "../../../../scripts/check-sonar-exclusions.mjs";
+import { stripImports, buildManifest } from "../../../../scripts/build-workflows.mjs";
 import { spawnSync } from "node:child_process";
-import * as diag from "../../skills/classic-to-freedom-migration/engine/diagnostics.mjs";
+import * as diag from "../engine/diagnostics.mjs";
 
 // git is spawned by absolute path, never by bare name: a writable directory earlier on PATH
 // could otherwise shadow it (Sonar S4036). These are the stock install locations on the CI
@@ -42,7 +42,7 @@ const check = (name, cond, detail) => {
 // The rows of orchestrate-build.md 7.3 (what each sub-agent is handed), as [kind, recogniser, briefs, references]
 // cells. Empty when the step or its table moved, so every check that reads it also asserts the rows it expects.
 const handedRows = () => {
-  const orchestrate = readFileSync(fileURLToPath(new URL("../../skills/classic-to-freedom-migration/references/orchestrate-build.md", import.meta.url)), "utf8");
+  const orchestrate = readFileSync(fileURLToPath(new URL("../../../skills/classic-to-freedom-migration/references/orchestrate-build.md", import.meta.url)), "utf8");
   const stepStart = orchestrate.indexOf("**7.3 What each sub-agent is handed.**");
   const stepEnd = stepStart < 0 ? -1 : orchestrate.indexOf("**7.4 ", stepStart);
   return (stepStart < 0 || stepEnd < 0 ? "" : orchestrate.slice(stepStart, stepEnd))
@@ -125,20 +125,20 @@ check("integrity: a registry record whose integrity does not match throws",
 console.log("\n===== glob → regex matcher (offline) =====");
 check("glob: `*` stays within a path segment (does NOT cross `/`)",
   toRegex("engine/*").test("engine/a.js") === true && toRegex("engine/*").test("engine/a/b.js") === false);
-check("glob: `**` spans directories", toRegex("skills/**/fixtures/**").test("skills/x/y/fixtures/a/b.js") === true);
+check("glob: `**` spans directories", toRegex("example/**/fixtures/**").test("example/x/y/fixtures/a/b.js") === true);
 check("glob: a regex metacharacter in a path segment is treated LITERALLY (the `.` is escaped)",
   toRegex("a.b/*").test("a.b/x.js") === true && toRegex("a.b/*").test("aXb/x.js") === false);
 check("glob: bracket/paren metacharacters in a segment are escaped (matched literally, no regex class)",
   toRegex("f[o]o/*").test("f[o]o/z") === true && toRegex("f[o]o/*").test("foo/z") === false);
 check("glob: anchored — a prefix match alone does not pass", toRegex("engine/**").test("otherengine/x") === false);
-check("baseDir: literal prefix before the first wildcard", baseDir("skills/x/engine/vendor/**") === "skills/x/engine/vendor");
+check("baseDir: literal prefix before the first wildcard", baseDir("example/x/engine/vendor/**") === "example/x/engine/vendor");
 check("baseDir: a leading-wildcard glob has an empty base (always active)", baseDir("*.js") === "");
 
 console.log("\n===== vendor runtime integrity gate (offline) =====");
 // Fix A: parseSchema feeds UNTRUSTED bodies to the vendored acorn parser; it now verifies vendor/ integrity at
 // RUNTIME (not only in CI) via the PURE checkVendorIntegrity export. These goldens exercise that pure check
 // offline against copied/tampered fixtures under the OS temp dir — never touching the real vendor files.
-const VENDOR = fileURLToPath(new URL("../../skills/classic-to-freedom-migration/engine/vendor/", import.meta.url));
+const VENDOR = fileURLToPath(new URL("../engine/vendor/", import.meta.url));
 check("vendor-gate: importing verify-vendor.mjs did NOT exit the process (CLI run is guarded by import.meta.url) — the pure export is a function",
   typeof checkVendorIntegrity === "function");
 check("vendor-gate: the REAL vendor dir passes (positive control — the check is not vacuously failing)",
@@ -172,10 +172,10 @@ console.log("\n===== engine + classic-behaviour-analysis: source pins (offline) 
 // Each pin below guards a FALSE SUCCESS or a nontermination path: the run reports done, or never stops, while the
 // thing it exists to guarantee did not happen. They read the shipped source because the guarantee is a call site or
 // a construction, which no behavioural test of the pure helpers can see.
-const bhSrc = readFileSync(path.join(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", ".."),
-  "skills/classic-to-freedom-migration/classic-behaviour-analysis.workflow.js"), "utf8");
-const mgSrc = readFileSync(path.join(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", ".."),
-  "skills/classic-to-freedom-migration/engine/migrate.mjs"), "utf8");
+const bhSrc = readFileSync(path.join(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", ".."),
+  "toolkit/drivers/generated/classic-behaviour-analysis.workflow.js"), "utf8");
+const mgSrc = readFileSync(path.join(path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", ".."),
+  "toolkit/engines/classic-to-freedom/engine/migrate.mjs"), "utf8");
 
 check("plan version: EVERY file-backed manifest input contributes its CONTENT, not its path — a `section` / `detailSchemas` / `profileSchemas` file could be rewritten with the version unchanged, so an old approval authorised a plan the user never saw",
   /typeof value\.file === "string" \|\| typeof value\.body === "string"/.test(mgSrc)
@@ -216,7 +216,7 @@ check("behaviour analysis: a BLANK card is not coverage — the schema sets no m
    "a kind absent from a run's plan means the run had nothing to ask, never that the question went unasked" — which a
    reader ACTS on: a kind the engine raises while the doc names a smaller set reads as spurious rather than as a
    question they must answer. That makes the list load-bearing prose, so it is pinned here. --- */
-const specDoc = readFileSync(fileURLToPath(new URL("../../skills/classic-to-freedom-migration/references/page-design-spec.md", import.meta.url)), "utf8");
+const specDoc = readFileSync(fileURLToPath(new URL("../../../skills/classic-to-freedom-migration/references/page-design-spec.md", import.meta.url)), "utf8");
 const docKinds = [...new Set([...specDoc.matchAll(/\*\*\[(list-[a-z-]+)\]\*\*/g)].map((m) => m[1]))].sort((a, b) => a.localeCompare(b));
 const engineKinds = [...LIST_DECISION_KINDS].sort((a, b) => a.localeCompare(b));
 check("page-design-spec.md: documents EVERY `list-*` decision kind the engine can raise, and no kind it cannot — the doc calls the set closed, so a reader treats an undocumented item as spurious instead of answering it",
@@ -225,7 +225,7 @@ check("page-design-spec.md: documents EVERY `list-*` decision kind the engine ca
     notEmittedByEngine: docKinds.filter((k) => !engineKinds.includes(k)) }));
 // …and the registry has to BE the source. A push site that inlines the string would grow the emitted set without
 // growing `LIST_DECISION_KINDS`, so the check above would pass on a stale doc — the exact drift it exists to catch.
-const mapperSrc = readFileSync(fileURLToPath(new URL("../../skills/classic-to-freedom-migration/engine/mapper.mjs", import.meta.url)), "utf8");
+const mapperSrc = readFileSync(fileURLToPath(new URL("../engine/mapper.mjs", import.meta.url)), "utf8");
 check("mapper.mjs: every list decision reads its kind from `LIST_DECISION_KIND` — no push site inlines the string, so the exported set cannot fall behind what the engine emits",
   // The count ALONE is not self-sufficient: swapping one kind for another keeps it at 10 and the check stays
   // green. Naming the kinds is what makes the assertion say which set it pins, so
@@ -239,7 +239,7 @@ check("mapper.mjs: every list decision reads its kind from `LIST_DECISION_KIND` 
 // …and the same rule for the ⚠ Confirm worklist. It is RENDERED from `needsDecision`, and a row appended to the
 // rendered list reaches plan.md and no other channel: `confirmWorklistRows`, the one feed for `--checklist`,
 // `--verify` and the build tasks, maps the record alone.
-const designspecSrc = readFileSync(fileURLToPath(new URL("../../skills/classic-to-freedom-migration/engine/designspec.mjs", import.meta.url)), "utf8");
+const designspecSrc = readFileSync(fileURLToPath(new URL("../engine/designspec.mjs", import.meta.url)), "utf8");
 // BOTH producers of a Confirm line, not the renderer alone: a row pushed inside `foldedConfirmRows` reaches
 // plan.md by the same path and would leave a renderer-only pin green.
 const NL = "\n";
@@ -304,7 +304,7 @@ check("designspec.mjs: every ChangeSet field the PLAN renders is also read by a 
 // Base-field overrides are APPLIED ONTO the template's existing fields, so they build after the fields are laid
 // out and before coverage counts them. Pinned on the phase table itself: the ordering is the whole reason the
 // group has a phase of its own, and nothing else fails if it drifts.
-const tasksSrc = readFileSync(fileURLToPath(new URL("../../skills/classic-to-freedom-migration/engine/tasks.mjs", import.meta.url)), "utf8");
+const tasksSrc = readFileSync(fileURLToPath(new URL("../engine/tasks.mjs", import.meta.url)), "utf8");
 const phaseOfGroup = (title) => {
   const line = tasksSrc.split(NL).find((l) => l.includes(title) && l.includes("],"));
   // Sliced, not matched: a `\\d+` followed by a literal that can fail backtracks at every start offset.
@@ -332,15 +332,13 @@ check("tasks.mjs: base-field overrides build between the layout that creates the
    defect: the skill cannot run at all.
    ================================================================================================== */
 {
-  const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-  const skillsDir = path.join(repoRoot, "skills");
-  const wfFiles = [];
-  for (const d of readdirSync(skillsDir)) {
-    const dir = path.join(skillsDir, d);
-    if (!statSync(dir).isDirectory()) continue;
-    for (const f of readdirSync(dir)) if (f.endsWith(".workflow.js")) wfFiles.push(path.join(dir, f));
-  }
-  check("workflow scripts: at least one `*.workflow.js` ships under skills/ (else the checks below are vacuous)",
+  const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "..");
+  // Generated scripts live in `toolkit/drivers/generated/`; the build places each one into its skill folder.
+  const generatedDir = path.join(repoRoot, "toolkit/drivers/generated");
+  const wfFiles = existsSync(generatedDir)
+    ? readdirSync(generatedDir).filter((f) => f.endsWith(".workflow.js")).map((f) => path.join(generatedDir, f))
+    : [];
+  check("workflow scripts: at least one generated `*.workflow.js` exists under toolkit/drivers/generated/ (else the checks below are vacuous)",
     wfFiles.length >= 1, () => ({ found: wfFiles.map((f) => path.basename(f)) }));
 
   /* LINE ENDINGS. A CR in one of these files does not break the script — it stops the host from ever running it.
@@ -386,7 +384,7 @@ check("tasks.mjs: base-field overrides build between the layout that creates the
     const crFixtures = [
       "ContractInInvoice", "ContractInOrder", "CoreContracts", "DocumentInContract",
       "SalesContracts", "WorkCompliance", "WorkOverride",
-    ].map((stem) => path.join("engine-tests", "classic-to-freedom", "fixtures", "contract", `${stem}.js`));
+    ].map((stem) => path.join("toolkit/engines/classic-to-freedom/tests", "fixtures", "contract", `${stem}.js`));
 
     const gitExecutable = resolveGitExecutable();
     const r = gitExecutable
@@ -452,7 +450,7 @@ check("tasks.mjs: base-field overrides build between the layout that creates the
 // ---------------------------------------------------------------------------
 const BEGIN = "// ---8<--- PURE DECISION HELPERS ---8<---";
 const END = "// ---8<--- END PURE DECISION HELPERS ---8<---";
-const CBA = fileURLToPath(new URL("../../skills/classic-to-freedom-migration/classic-behaviour-analysis.workflow.js", import.meta.url));
+const CBA = fileURLToPath(new URL("../../../drivers/generated/classic-behaviour-analysis.workflow.js", import.meta.url));
 const cbaSrc = readFileSync(CBA, "utf8");
 const cbaFrom = cbaSrc.indexOf(BEGIN), cbaTo = cbaSrc.indexOf(END);
 check("cba workflow: the pure-helper block is present and delimited in the shipped file",
@@ -609,9 +607,9 @@ check("cba workflow: a return that is present but NOT a critique gets its own lo
     && /treating the pass as dead/.test(cbaSrc));
 /* ---- the Critique retry, EXECUTED — MOVED --------------------------------------------------------------
    `retryOnDeath`, `critiqueDeathLine` and `isCritiqueShape` now live in the host-neutral core
-   (skills/_workflow-core/behaviour-analysis/helpers.mjs), and the retry is a DELEGATING GENERATOR: it asks the
+   (toolkit/drivers/workflow-core/behaviour-analysis/helpers.mjs), and the retry is a DELEGATING GENERATOR: it asks the
    driver for one more attempt instead of calling `agent()` itself. Their executable goldens moved with them, to
-   `engine-tests/classic-to-freedom/run-workflow-core.mjs` — driven there against the real generator, plus the
+   `toolkit/engines/classic-to-freedom/tests/run-workflow-core.mjs` — driven there against the real generator, plus the
    same checks through the real core (a rejecting Critique retried once, `critiqueRan:false`, the CAUSE in the
    log) and through the SHIPPED generated file. Both runners run in CI.
    What stays HERE is the call-site pin above: the source-level guarantee that the shipped workflow still routes
@@ -648,9 +646,9 @@ check("cba workflow: the verdict is computed AFTER the repair round — hoisting
 // thread was blocked, where no script could ever have answered. The rule and the order are what the file is for,
 // so the doc lint holds it to both, and SKILL.md must actually send a builder there.
 {
-  const p = "skills/classic-to-freedom-migration/references/freedom-ui-browser-check.md";
-  const doc = readFileSync(fileURLToPath(new URL("../../" + p, import.meta.url)), "utf8");
-  const skill = readFileSync(fileURLToPath(new URL("../../skills/classic-to-freedom-migration/SKILL.md", import.meta.url)), "utf8");
+  const p = "toolkit/skills/classic-to-freedom-migration/references/freedom-ui-browser-check.md";
+  const doc = readFileSync(fileURLToPath(new URL("../../../../" + p, import.meta.url)), "utf8");
+  const skill = readFileSync(fileURLToPath(new URL("../../../skills/classic-to-freedom-migration/SKILL.md", import.meta.url)), "utf8");
   check("browser-check doc: it states the ORDER — console, then the error boundary, then structure — because a component census tells you the page is absent while the console tells you why, which is the only actionable half",
     () => /READ THE CONSOLE FIRST/.test(doc) && /error boundary/i.test(doc) && /STRUCTURE, LAST/.test(doc),
     () => doc.slice(0, 400));
@@ -680,8 +678,8 @@ check("cba workflow: the verdict is computed AFTER the repair round — hoisting
 // answer the measured facts must stay in it: several handlers per request run as a chain (stand check on 10.1/10.2),
 // so `next` is the rule, and a helper in the page factory body is deleted by a Designer save.
 {
-  const ref = "skills/classic-to-freedom-migration/references/";
-  const read = (p) => readFileSync(fileURLToPath(new URL("../../" + ref + p, import.meta.url)), "utf8");
+  const ref = "toolkit/skills/classic-to-freedom-migration/references/";
+  const read = (p) => readFileSync(fileURLToPath(new URL("../../../../" + ref + p, import.meta.url)), "utf8");
   const contract = read("page-code-architecture.md");
   // Child page wiring is deliberately NOT a writer: it writes the RelatedPage add-on (`wiring:<…>`), never a page body.
   const writers = handedRows().filter((c) => /^(Page build|Repair round|Whole migration|Section dashboards)/.test(c[0]));
@@ -736,8 +734,8 @@ check("cba workflow: the verdict is computed AFTER the repair round — hoisting
     () => ["page-schema/handlers", "page-schema/shared-client-logic", "related-data/*"].every((g) => contract.includes(g)));
 }
 
-  const docPath = "skills/classic-to-freedom-migration/references/classic-to-freedom-mapping.md";
-  const doc = readFileSync(fileURLToPath(new URL("../../" + docPath, import.meta.url)), "utf8");
+  const docPath = "toolkit/skills/classic-to-freedom-migration/references/classic-to-freedom-mapping.md";
+  const doc = readFileSync(fileURLToPath(new URL("../../../../" + docPath, import.meta.url)), "utf8");
   const index = vendoredIndex();
   // Every `crt.X` the doc names must be a real component. This is the fabricated-type defect in its
   // DOC form: `crt.ContactCommunication` was written in prose long before anyone checked it against a stand, and
@@ -793,7 +791,7 @@ check("cba workflow: the verdict is computed AFTER the repair round — hoisting
   // measured on a live stand as a type no platform builds. The engine never EMITS it, and the golden suite asserts
   // that separately (a rich tabbed page emits `crt.TabContainer`).
   const engineSrc = ["mapper.mjs", "designspec.mjs", "migrate.mjs", "mapping-table.mjs", "mapping-registry.mjs"]
-    .map((f) => readFileSync(fileURLToPath(new URL("../../skills/classic-to-freedom-migration/engine/" + f, import.meta.url)), "utf8")).join("\n");
+    .map((f) => readFileSync(fileURLToPath(new URL("../engine/" + f, import.meta.url)), "utf8")).join("\n");
   const ACCEPTANCE_ONLY = new Set(["crt.Tab"]);
   // The same counter-example rule the doc lint applies: a note saying "NOT `crt.X`" is a WARNING that the type does
   // not exist, and the engine's own notes carry one (`crt.ContactCommunication` — the `ContactCommunication` ENTITY
@@ -834,13 +832,13 @@ check("doc lint: the sync note names the shared mapping table, not the catalogs 
 // left `skipping` armed and deleted an arbitrary span with no error, and `--check`
 // could not see it because it compares two outputs of the same broken transform.
 {
-  const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-  const coreDir = path.join(repoRoot, "skills/_workflow-core");
+  const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "..");
+  const coreDir = path.join(repoRoot, "toolkit/drivers/workflow-core");
   const generated = readFileSync(
-    path.join(repoRoot, "skills/classic-to-freedom-migration/classic-behaviour-analysis.workflow.js"), "utf8");
+    path.join(repoRoot, "toolkit/drivers/generated/classic-behaviour-analysis.workflow.js"), "utf8");
   const declRe = /^export\s+(?:async\s+)?(?:function\*?|class|const|let|var)\s+([A-Za-z_$][\w$]*)/gm;
   // The module list is read out of the build script itself, so this check follows the target's
-  // declared dependency order rather than every file under _workflow-core (the CLI-only adapters
+  // declared dependency order rather than every file in the workflow core (the CLI-only adapters
   // are deliberately not inlined into the Claude artifact).
   const buildSrc = readFileSync(path.join(repoRoot, "scripts/build-workflows.mjs"), "utf8");
   // One `modules:` array only. The artifact path above is hardcoded to the single target, so a second
@@ -910,8 +908,8 @@ check("build-workflows: a single-line DOUBLE-quoted import is dropped without ar
 // and not as the only thing standing behind the gate.
 {
   const cliSrc = readFileSync(path.join(
-    path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", ".."),
-    "skills/_workflow-core/cli.mjs"), "utf8");
+    path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", ".."),
+    "toolkit/drivers/workflow-core/cli.mjs"), "utf8");
   const advanceCalls = [...cliSrc.matchAll(/await advance\(\{[\s\S]{0,400}?\}\)/g)].map((m) => m[0]);
   const withoutRequires = advanceCalls.filter((c) => !/requires:/.test(c));
   check("cli.mjs: every `advance(...)` replay carries the workflow's WORKFLOW_REQUIRES — a run-level gate enforced on one command and not the others is a guarantee in name only",
@@ -923,12 +921,12 @@ check("build-workflows: a single-line DOUBLE-quoted import is dropped without ar
    `installer/install.py` must not recover each workflow's name by lexing the generated JavaScript with a
    hand-written JS sub-lexer in Python - that is the consumer parsing the producer's output language, while
    `TARGETS` holds `{name, script, phases}` in structured form at emit time. `scripts/build-workflows.mjs`
-   now emits `skills/_workflow-core/workflows.json` from that same table and `--check` fails on drift.
+   emits `toolkit/drivers/workflow-core/workflows.json` from that same table and `--check` fails on drift.
    Asserted here as well as in the drift gate, because the consequence of a stale row is not a red test:
    `provision_named_workflows` refuses a script the manifest does not carry, so it is a failed INSTALL. */
 {
-  const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-  const manifestPath = path.join(repoRoot, "skills/_workflow-core/workflows.json");
+  const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "..");
+  const manifestPath = path.join(repoRoot, "toolkit/drivers/workflow-core/workflows.json");
   const shipped = existsSync(manifestPath) ? readFileSync(manifestPath, "utf8") : null;
   check("build-workflows: the shipped workflow manifest is exactly what TARGETS generates — a stale mapping fails an install, not a test, so it is pinned on both sides",
     shipped === buildManifest(), () => {
@@ -936,17 +934,18 @@ check("build-workflows: a single-line DOUBLE-quoted import is dropped without ar
       return `shipped ${shippedSize} vs generated ${buildManifest().length} bytes`;
     });
   const manifest = shipped ? JSON.parse(shipped) : { workflows: [] };
-  check("build-workflows: every manifest row names a script that EXISTS, and every shipped `*.workflow.js` has a row — a row without a file provisions nothing, a file without a row refuses to install",
+  check("build-workflows: installed paths in the manifest correspond one-to-one with the generated source scripts",
     () => {
+      // `.release-manifest.json` `sources` maps each installed script path to the generated file it is built from.
+      const sources = JSON.parse(readFileSync(path.join(repoRoot, ".release-manifest.json"), "utf8")).sources || {};
       const rows = manifest.workflows.map((w) => w.script);
-      const onDisk = readdirSync(path.join(repoRoot, "skills"))
-        .flatMap((skill) => {
-          const dir = path.join(repoRoot, "skills", skill);
-          if (!statSync(dir).isDirectory()) return [];
-          return readdirSync(dir).filter((f) => f.endsWith(".workflow.js")).map((f) => `skills/${skill}/${f}`);
-        });
-      return rows.every((r) => existsSync(path.join(repoRoot, r)))
-        && onDisk.every((f) => rows.includes(f)) && rows.length === onDisk.length;
+      const generatedDir = path.join(repoRoot, "toolkit/drivers/generated");
+      const onDisk = existsSync(generatedDir)
+        ? readdirSync(generatedDir).filter((f) => f.endsWith(".workflow.js")).map((f) => `toolkit/drivers/generated/${f}`)
+        : [];
+      const built = rows.map((r) => sources[r]);
+      return built.every((f) => onDisk.includes(f))
+        && onDisk.every((f) => built.includes(f)) && rows.length === onDisk.length;
     },
     () => JSON.stringify({ rows: manifest.workflows.map((w) => w.script) }));
   check("build-workflows: every manifest name is usable as a filename under ~/.claude/workflows/ — the installer writes `<name>.js` there, and the name arrives with a marketplace tree",
@@ -954,18 +953,11 @@ check("build-workflows: a single-line DOUBLE-quoted import is dropped without ar
     () => manifest.workflows.map((w) => w.name).join(", "));
 }
 
-/* THE MODULE'S VERIFICATION CONTRACT HAS ONE SOURCE OF TRUTH, AND THIS PINS IT.
-   There were three competing declarations of what verifying this module means — the CI job's enumerated steps,
-   `engine/package.json` `scripts.test`, and this directory's README — and only the CI one was enforced, i.e. the
-   one a contributor cannot see from inside the module. Someone following the documented path ran roughly half the
-   gate and pushed a branch that failed checks they had no way to know to run, the drift check included.
-
-   `scripts.test` is now the declaration. CI still runs the same commands as SEPARATE steps on purpose (each with
-   `if: always()`, so one runner's failure does not hide another's), which a single `npm test` step would lose — so
-   the guarantee is this assertion instead: the two lists must name the same runners, in the same order. */
+/* The checkout command and the CI job run the same checks in the same order.
+   CI uses separate steps with `if: always()` to report each result. */
 {
-  const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-  const enginePkg = JSON.parse(readFileSync(path.join(repoRoot, "skills/classic-to-freedom-migration/engine/package.json"), "utf8"));
+  const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "..");
+  const packageJson = JSON.parse(readFileSync(path.join(repoRoot, "package.json"), "utf8"));
   // CRLF folded to LF: a Windows checkout (autocrlf) carries CRLF, and the job-boundary and step scans below are line-based.
   const prYml = readFileSync(path.join(repoRoot, ".github/workflows/pr.yml"), "utf8").replaceAll("\r\n", "\n");
   // The engine-goldens job only — the file carries other jobs whose `run:` lines are none of this contract's
@@ -991,11 +983,10 @@ check("build-workflows: a single-line DOUBLE-quoted import is dropped without ar
   };
   const jobSrc = jobBoundarySlice(prYml, "name: Classic\u2192Freedom engine goldens");
   // Both sides reduced to the same vocabulary: the REPO-RELATIVE file each command executes, plus `--check`.
-  // Each command is resolved against the directory it runs in: a CI step's `working-directory` (repo root when absent), and the engine
-  // folder for `scripts.test`, which npm runs from there.
+  // A CI step resolves from its working directory. npm resolves the test script from the repository root.
   // Tokenised rather than matched with one unanchored regex (super-linear on a long file, S8786): every test
   // below looks at one short whitespace-free token.
-  const ENGINE_REL = "skills/classic-to-freedom-migration/engine";
+  const ENGINE_REL = "toolkit/engines/classic-to-freedom/engine";
   const SAFE_PATH = /^[\w./-]+$/;
   const runnersOfCommand = (command, cwd) => {
     const tokens = command.trim().split(/\s+/);
@@ -1076,13 +1067,13 @@ check("build-workflows: a single-line DOUBLE-quoted import is dropped without ar
     return { runners, unresolved };
   };
   const scriptRunners = (scriptsTest) => {
-    const parts = scriptsTest.split("&&").map((c) => runnersOfCommand(c, ENGINE_REL));
+    const parts = scriptsTest.split("&&").map((c) => runnersOfCommand(c, "."));
     return { runners: parts.flatMap((p) => p.runners), unresolved: parts.flatMap((p) => p.unresolved) };
   };
   // Every position where the two sequences disagree, named by the runner on each side.
   const sequenceMismatches = (pkg, ci) => Array.from({ length: Math.max(pkg.length, ci.length) }, (_, i) => i)
     .filter((i) => pkg[i] !== ci[i])
-    .map((i) => `#${i + 1}: scripts.test runs ${pkg[i] ?? "(nothing)"}, the CI job runs ${ci[i] ?? "(nothing)"}`);
+    .map((i) => `#${i + 1}: test:engine runs ${pkg[i] ?? "(nothing)"}, the CI job runs ${ci[i] ?? "(nothing)"}`);
   // The workflow's `working-directory` lines outside its `jobs:` map — where a workflow-level `defaults:` sits, which
   // would move every step that does not set its own directory. Top-level keys are the lines with no indentation.
   const workflowLevelDirs = (yml) => {
@@ -1103,19 +1094,19 @@ check("build-workflows: a single-line DOUBLE-quoted import is dropped without ar
   const parityHolds = (p) => p.ciSteps.length > 0 && p.unresolved.length === 0 && p.mismatches.length === 0;
   const missingRunners = (runners) => runners.filter((r) => !existsSync(path.join(repoRoot, r.replace(/ --check$/, ""))));
 
-  const scriptsTest = enginePkg.scripts?.test || "";
+  const scriptsTest = packageJson.scripts?.["test:engine"] || "";
   const real = parityOf(jobSrc, scriptsTest, workflowLevelDirs(prYml));
-  check("the CI job and `engine/package.json` `scripts.test` run the SAME runner files in the SAME order, resolved from where each actually runs — one declaration of what verifying this module means, so a contributor running the documented command runs the whole gate",
+  check("the CI job and `npm run test:engine` run the SAME runner files in the SAME order, resolved from where each actually runs — one declaration of what verifying this module means, so a contributor running the documented command runs the whole gate",
     parityHolds(real),
     () => real);
   check("every runner both sides resolve to exists in the repo — two declarations that agree on a path nothing is at would still pass the parity check",
     missingRunners(real.scriptsTest).length === 0,
     () => missingRunners(real.scriptsTest));
   check("the sequence is the full gate, not a subset — the integrity check, EVERY golden runner (this list is the enumeration) and the drift check are all in it",
-    [`${ENGINE_REL}/verify-vendor.mjs`, "engine-tests/classic-to-freedom/run.mjs", "engine-tests/classic-to-freedom/run-mapper.mjs",
-      "engine-tests/classic-to-freedom/run-infra.mjs", "scripts/build-workflows.mjs --check", "engine-tests/classic-to-freedom/run-workflow-core.mjs",
-      "engine-tests/classic-to-freedom/run-workflow-parity.mjs", "engine-tests/classic-to-freedom/run-tasks.mjs",
-      "engine-tests/classic-to-freedom/run-bookkeeping.mjs", "engine-tests/classic-to-freedom/run-codemap.mjs", "engine-tests/classic-to-freedom/run-benchmark-package.mjs"]
+    [`${ENGINE_REL}/verify-vendor.mjs`, "toolkit/engines/classic-to-freedom/tests/run.mjs", "toolkit/engines/classic-to-freedom/tests/run-mapper.mjs",
+      "toolkit/engines/classic-to-freedom/tests/run-infra.mjs", "scripts/build-workflows.mjs --check", "toolkit/engines/classic-to-freedom/tests/run-workflow-core.mjs",
+      "toolkit/engines/classic-to-freedom/tests/run-workflow-parity.mjs", "toolkit/engines/classic-to-freedom/tests/run-tasks.mjs",
+      "toolkit/engines/classic-to-freedom/tests/run-bookkeeping.mjs", "toolkit/engines/classic-to-freedom/tests/run-codemap.mjs", "toolkit/engines/classic-to-freedom/tests/run-benchmark-package.mjs"]
       .every((r) => real.scriptsTest.includes(r)),
     () => real.scriptsTest);
 
@@ -1123,46 +1114,46 @@ check("build-workflows: a single-line DOUBLE-quoted import is dropped without ar
   const jobLines = jobSrc.split("\n");
   const mapperStep = jobLines.findIndex((l) => l.includes("name: Run mapper goldens"));
   const wdLine = jobLines.findIndex((l, i) => i > mapperStep && l.includes("working-directory:"));
-  const swapped = jobLines.map((l, i) => (i === wdLine ? l.replace(/working-directory:.*/, "working-directory: engine-tests/build-workflows") : l)).join("\n");
+  const swapped = jobLines.map((l, i) => (i === wdLine ? l.replace(/working-directory:.*/, "working-directory: toolkit/engines/build-workflows") : l)).join("\n");
   const swappedParity = parityOf(swapped, scriptsTest);
   check("(negative) a CI step with its working-directory swapped fails the parity check, and the mismatch NAMES the runner that moved",
     mapperStep >= 0 && wdLine > mapperStep && swapped !== jobSrc && !parityHolds(swappedParity)
       && swappedParity.mismatches.length === 1 && swappedParity.mismatches[0].includes("run-mapper.mjs")
-      && swappedParity.mismatches[0].includes("engine-tests/build-workflows/run-mapper.mjs"),
+      && swappedParity.mismatches[0].includes("toolkit/engines/build-workflows/run-mapper.mjs"),
     () => ({ mapperStep, wdLine, mismatches: swappedParity.mismatches }));
-  const pkgSwapped = scriptsTest.replace("../../../engine-tests/classic-to-freedom/run-mapper.mjs", "../../engine-tests/classic-to-freedom/run-mapper.mjs");
+  const pkgSwapped = scriptsTest.replace("toolkit/engines/classic-to-freedom/tests/run-mapper.mjs", "toolkit/engines/tests/run-mapper.mjs");
   const pkgSwappedParity = parityOf(jobSrc, pkgSwapped);
-  check("(negative) a `scripts.test` runner path with one `../` too few fails the parity check, and the mismatch names the file it resolves to",
+  check("(negative) an incorrect `test:engine` runner path fails the parity check, and the mismatch names the file it resolves to",
     pkgSwapped !== scriptsTest && !parityHolds(pkgSwappedParity) && pkgSwappedParity.mismatches.length === 1
-      && pkgSwappedParity.mismatches[0].includes("skills/engine-tests/classic-to-freedom/run-mapper.mjs"),
+      && pkgSwappedParity.mismatches[0].includes("toolkit/engines/tests/run-mapper.mjs"),
     () => pkgSwappedParity.mismatches);
   check("(negative) a runner path that points at no file is reported missing, and only that one",
-    JSON.stringify(missingRunners(["engine-tests/classic-to-freedom/no-such-runner.mjs", "scripts/build-workflows.mjs --check"]))
-      === JSON.stringify(["engine-tests/classic-to-freedom/no-such-runner.mjs"]),
-    () => missingRunners(["engine-tests/classic-to-freedom/no-such-runner.mjs", "scripts/build-workflows.mjs --check"]));
-  // Each synthetic job below is paired with a `scripts.test` that runs the same file, so the only thing that can
+    JSON.stringify(missingRunners(["toolkit/engines/classic-to-freedom/tests/no-such-runner.mjs", "scripts/build-workflows.mjs --check"]))
+      === JSON.stringify(["toolkit/engines/classic-to-freedom/tests/no-such-runner.mjs"]),
+    () => missingRunners(["toolkit/engines/classic-to-freedom/tests/no-such-runner.mjs", "scripts/build-workflows.mjs --check"]));
+  // Each synthetic job below is paired with a `test:engine` that runs the same file, so the only thing that can
   // break parity is the construct under test.
   const J = (lines) => lines.join("\n");
-  const RUN_IN_C2F = "node ../../../engine-tests/classic-to-freedom/run.mjs";
+  const RUN_IN_C2F = "node toolkit/engines/classic-to-freedom/tests/run.mjs";
   for (const header of ["|", "|-", ">+", ">2"]) {
-    const blockParity = parityOf(J(["    steps:", "      - name: Block-scalar step", "        working-directory: engine-tests/classic-to-freedom",
+    const blockParity = parityOf(J(["    steps:", "      - name: Block-scalar step", "        working-directory: toolkit/engines/classic-to-freedom/tests",
       `        run: ${header}`, "          node run.mjs"]), RUN_IN_C2F);
     check(`(negative) a runner inside a \`run: ${header}\` block is reported unresolved, so the parity check fails closed instead of silently dropping the step`,
       !parityHolds(blockParity) && blockParity.ciSteps.length === 0 && blockParity.unresolved.some((u) => u.includes("run.mjs")),
       () => blockParity);
   }
-  const jobDefaultsFirst = parityOf(J(["    defaults:", "      run:", "        working-directory: engine-tests", "    steps:", "      - run: node run.mjs"]), "node ../../../run.mjs");
+  const jobDefaultsFirst = parityOf(J(["    defaults:", "      run:", "        working-directory: toolkit/engines", "    steps:", "      - run: node run.mjs"]), "node run.mjs");
   check("(negative) a job-level working-directory before `steps:` is reported unresolved and fails the parity check",
     !parityHolds(jobDefaultsFirst) && jobDefaultsFirst.unresolved.some((u) => u.includes("working-directory")),
     () => jobDefaultsFirst);
-  const jobDefaultsAfter = parityOf(J(["    steps:", "      - working-directory: engine-tests/classic-to-freedom", "        run: node run.mjs",
+  const jobDefaultsAfter = parityOf(J(["    steps:", "      - working-directory: toolkit/engines/classic-to-freedom/tests", "        run: node run.mjs",
     "    defaults:", "      run:", "        working-directory: elsewhere"]), RUN_IN_C2F);
   check("(negative) a job-level working-directory AFTER `steps:` is reported unresolved and never rewrites the last step's directory",
-    !parityHolds(jobDefaultsAfter) && JSON.stringify(jobDefaultsAfter.ciSteps) === JSON.stringify(["engine-tests/classic-to-freedom/run.mjs"])
+    !parityHolds(jobDefaultsAfter) && JSON.stringify(jobDefaultsAfter.ciSteps) === JSON.stringify(["toolkit/engines/classic-to-freedom/tests/run.mjs"])
       && jobDefaultsAfter.unresolved.some((u) => u.includes("working-directory: elsewhere")),
     () => jobDefaultsAfter);
   const workflowDefaults = J(["name: PR checks", "defaults:", "  run:", "    working-directory: elsewhere", "jobs:", "  goldens:", "    steps:", "      - run: node run.mjs"]);
-  const workflowDefaultsParity = parityOf(jobBoundarySlice(workflowDefaults, "goldens:"), "node ../../../run.mjs", workflowLevelDirs(workflowDefaults));
+  const workflowDefaultsParity = parityOf(jobBoundarySlice(workflowDefaults, "goldens:"), "node run.mjs", workflowLevelDirs(workflowDefaults));
   check("(negative) a workflow-level `defaults:` working-directory outside the job slice is reported unresolved and fails the parity check",
     !parityHolds(workflowDefaultsParity) && workflowDefaultsParity.unresolved.some((u) => u.includes("working-directory: elsewhere"))
       && ciStepRunners(jobBoundarySlice(workflowDefaults, "goldens:")).unresolved.length === 0 && workflowLevelDirs(prYml).length === 0,
@@ -1170,8 +1161,8 @@ check("build-workflows: a single-line DOUBLE-quoted import is dropped without ar
   // And the README states no claim nothing enforces.
   const readme = readFileSync(fileURLToPath(new URL("./README.md", import.meta.url)), "utf8");
   check("the README does not prescribe its own two-runner subset, nor claim it is 'exactly what the CI job runs' — it points at the one declaration instead",
-    !/This is exactly what the CI job/.test(readme) && /scripts\.test/.test(readme) && /npm test/.test(readme),
-    () => readme.split("\n").filter((l) => /CI job|npm test|scripts\.test/.test(l)).slice(0, 5).join("\n"));
+    !/This is exactly what the CI job/.test(readme) && /npm run test:engine/.test(readme),
+    () => readme.split("\n").filter((l) => /CI job|test:engine/.test(l)).slice(0, 5).join("\n"));
 }
 
 // The parity check above proves both declarations run the same FILES; it cannot prove a runner works from any
@@ -1200,7 +1191,7 @@ check("build-workflows: a single-line DOUBLE-quoted import is dropped without ar
   const runnerFiles = readdirSync(runnersDir).filter((f) => f.endsWith(".mjs") && f !== "run-infra.mjs");
   const calls = runnerFiles.flatMap((f) => spawnCalls(readFileSync(path.join(runnersDir, f), "utf8")).map((call) => ({ f, call })));
   const offenders = calls.filter(({ call }) => unpinned(call)).map(({ f, call }) => `${f}: ${call.slice(0, 140)}`);
-  check("every golden runner that spawns migrate.mjs with a manifest on stdin pins the child's `cwd`, so the goldens pass from any directory (`npm test` runs them from the engine folder, CI from engine-tests/)",
+  check("every golden runner that spawns migrate.mjs with a manifest on stdin pins the child's `cwd`, so the goldens pass from any directory (`npm run test:engine` runs them from the repository root, CI from the test directory)",
     offenders.length === 0, () => offenders);
   check("the stdin-spawn scan sees the real call sites (run-mapper's runMigrate and run-tasks' stdin helpers), so a green result is not an empty scan",
     // Both runners that pipe a manifest are seen, through at least the three stdin spawns they hold.
@@ -1232,10 +1223,10 @@ check("build-workflows: a single-line DOUBLE-quoted import is dropped without ar
   // linted in the file that carries it, and each slice has its own anti-vacuity guard. Both are whitespace-flattened:
   // these docs hard-wrap, and a phrase straddling a line break is still the same sentence.
   const flatten = (t) => t.replace(/\s+/g, " ");
-  const read = (rel) => readFileSync(fileURLToPath(new URL("../../skills/classic-to-freedom-migration/" + rel, import.meta.url)), "utf8");
+  const read = (rel) => readFileSync(fileURLToPath(new URL("../../../skills/classic-to-freedom-migration/" + rel, import.meta.url)), "utf8");
   const skill = read("SKILL.md");
   const orchestrate = read("references/orchestrate-build.md");
-  const engineReadme = read("engine/README.md");
+  const engineReadme = readFileSync(new URL("../engine/README.md", import.meta.url), "utf8");
   const step7 = flatten(skill.slice(skill.indexOf("### 7. Implement The Approved Plan"), skill.indexOf("### 8.")));
   const orchStep7 = flatten(orchestrate.slice(orchestrate.indexOf("## Step 7"), orchestrate.indexOf("## Step 8")));
   const orchStep8 = orchestrate.slice(orchestrate.indexOf("## Step 8"));
@@ -1380,14 +1371,14 @@ console.log("\n===== run diagnostics (offline, injected runner) =====");
   const checkoutWins = diag.render(diag.collect({ root: cached, run: runner() }));
   check("diagnostics: a git checkout is read from git even when a registry record exists — git names the commit that is on disk",
     () => checkoutWins.includes("branch `feature/x` · commit `abc1234`"), () => checkoutWins);
-  const json = spawnSync(process.execPath, [path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../skills/classic-to-freedom-migration/engine/diagnostics.mjs"), "--json"],
+  const json = spawnSync(process.execPath, [path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../engine/diagnostics.mjs"), "--json"],
     { encoding: "utf8", env: { PATH: "" } });
   check("diagnostics: `--json` prints the same values as one object, the shape `manifest.runDiagnostics` takes",
     () => { const d = JSON.parse(json.stdout); return json.status === 0 && typeof d.skillVersion === "string" && d.clioVersion === "unknown (clio not found on PATH)"; },
     () => json.stdout);
   check("diagnostics: the CLI entry point exits 0 and prints the block even when nothing can be read",
     () => {
-      const r = spawnSync(process.execPath, [path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../skills/classic-to-freedom-migration/engine/diagnostics.mjs")],
+      const r = spawnSync(process.execPath, [path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../engine/diagnostics.mjs")],
         { encoding: "utf8", env: { PATH: "" } });
       return r.status === 0 && r.stdout.startsWith("### Run diagnostics") && r.stdout.includes("unknown (clio not found on PATH)");
     });

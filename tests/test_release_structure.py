@@ -1,9 +1,9 @@
 import json
 import re
-import subprocess
 import unittest
-import warnings
 from pathlib import Path
+
+from plugin_tree import assemble_for_module
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -48,39 +48,19 @@ LOAD_BEARING_DESCRIPTION_SUBSTRINGS = {
 }
 
 
+def setUpModule():
+    global PLUGIN
+    PLUGIN = assemble_for_module()
+
+
 def read_json(relative_path):
-    return json.loads((ROOT / relative_path).read_text(encoding="utf-8"))
-
-
-def _git_tracked_skill_md():
-    """SKILL.md paths git tracks under skills/, or None if git is unavailable.
-
-    Scopes the structural tests to SHIPPED skills only — an untracked
-    work-in-progress skill directory in the working tree is not part of any
-    release and must not turn the suite red.
-    """
-    try:
-        out = subprocess.run(
-            ["git", "-C", str(ROOT), "ls-files", "skills"],
-            capture_output=True, text=True, check=True,
-        ).stdout
-    except (OSError, subprocess.CalledProcessError) as exc:
-        warnings.warn(f"git ls-files unavailable; falling back to all on-disk skills: {exc}")
-        return None
-    return {line for line in out.splitlines() if line.endswith("/SKILL.md")}
+    return json.loads((PLUGIN / relative_path).read_text(encoding="utf-8"))
 
 
 def skill_dirs():
-    """Every shipped (git-tracked) skill directory (each holds a SKILL.md).
-
-    Falls back to all on-disk skills when git is unavailable (e.g. a released
-    tarball), which contains no untracked WIP dirs anyway.
-    """
-    dirs = sorted(p.parent for p in (ROOT / "skills").glob("*/SKILL.md"))
-    tracked = _git_tracked_skill_md()
-    if tracked is None:
-        return dirs
-    return [d for d in dirs if f"skills/{d.name}/SKILL.md" in tracked]
+    """Skill directories exposed to hosts by the assembled plugin."""
+    return sorted(p for p in (PLUGIN / "skills").iterdir()
+                  if p.is_dir() and not p.name.startswith("_"))
 
 
 def parse_fenced_flat_mapping(text):
@@ -143,11 +123,13 @@ class ReleaseStructureTests(unittest.TestCase):
             self.assertRegex(manifest["version"], r"^\d+\.\d+\.\d+$")
             self.assertIn("Creatio", manifest["description"])
 
-        self.assertEqual(read_json(".codex-plugin/plugin.json")["skills"], "./skills/")
+        for name in (".codex-plugin/plugin.json", ".cursor-plugin/plugin.json"):
+            skills_path = read_json(name)["skills"]
+            self.assertEqual(skills_path, "./skills/")
+            self.assertTrue((PLUGIN / skills_path).is_dir(), name)
 
         cursor = read_json(".cursor-plugin/plugin.json")
         self.assertEqual(cursor["displayName"], "Creatio AI App Development Toolkit")
-        self.assertEqual(cursor["skills"], "./skills/")
         self.assertEqual(cursor["rules"], "./rules/")
         self.assertEqual(cursor["mcpServers"], "./.mcp.json")
 
@@ -159,7 +141,7 @@ class ReleaseStructureTests(unittest.TestCase):
             ".github/plugin/plugin.json",
             ".claude-plugin/marketplace.json",
             ".github/plugin/marketplace.json",
-            "skills/creatio-app-orchestrator/SKILL.md",
+            "toolkit/skills/creatio-app-orchestrator/SKILL.md",
             "rules/creatio-app-orchestrator.mdc",
         ]
 
@@ -177,7 +159,7 @@ class ReleaseStructureTests(unittest.TestCase):
 
     def test_cursor_plugin_rule_is_valid(self):
         self.assertFalse((ROOT / ".cursor").exists())
-        rule_path = ROOT / "rules/creatio-app-orchestrator.mdc"
+        rule_path = PLUGIN / "rules/creatio-app-orchestrator.mdc"
         rule = rule_path.read_text(encoding="utf-8")
         self.assertTrue(rule.startswith("---\n"))
         self.assertIn("description:", rule)
@@ -288,10 +270,13 @@ class ReleaseStructureTests(unittest.TestCase):
                 f"(bare paths resolve to the wrong directory at runtime)",
             )
             resolved = (entry_path.parent / ref).resolve()
+            # The prerequisite message links to both the shipped README and the checkout's install guide.
+            if resolved == PLUGIN / "docs/install.md":
+                resolved = ROOT / "docs/install.md"
             self.assertTrue(resolved.exists(), f"{entry_path.name}: `{ref}` -> {resolved}")
 
     def test_main_skill_frontmatter_and_references_are_valid(self):
-        skill = ROOT / "skills/creatio-app-orchestrator/SKILL.md"
+        skill = PLUGIN / "skills/creatio-app-orchestrator/SKILL.md"
         content = skill.read_text(encoding="utf-8")
 
         self.assertTrue(content.startswith("---\n"))
@@ -309,7 +294,7 @@ class ReleaseStructureTests(unittest.TestCase):
         plan when the skill loads from outside the repo.
         """
         entry_files = [
-            ROOT / "skills/creatio-app-orchestrator/SKILL.md",
+            ROOT / "toolkit/skills/creatio-app-orchestrator/SKILL.md",
             ROOT / "rules/creatio-app-orchestrator.mdc",
         ]
         # Match on the load-bearing concepts (root anchor + a fail-loud
@@ -372,10 +357,10 @@ class ReleaseStructureTests(unittest.TestCase):
         This intentionally does NOT require every shipped skill to be wired:
         standalone skills are invoked directly and have no orchestrator handoff.
         """
-        orchestrator = (ROOT / "skills/creatio-app-orchestrator/SKILL.md").read_text(encoding="utf-8")
+        orchestrator = (ROOT / "toolkit/skills/creatio-app-orchestrator/SKILL.md").read_text(encoding="utf-8")
         for name in self.ORCHESTRATOR_HANDOFF_SKILLS:
             self.assertTrue(
-                (ROOT / "skills" / name / "SKILL.md").exists(),
+                (PLUGIN / "skills" / name / "SKILL.md").exists(),
                 f"{name}/SKILL.md is required by the orchestrator handoff",
             )
             self.assertIn(
@@ -423,7 +408,7 @@ class ReleaseStructureTests(unittest.TestCase):
         in an OpenAI manifest, which routes on `short_description` / `default_prompt`.
         """
         skill_name = "creatio-app-orchestrator"
-        manifest_path = ROOT / "skills" / skill_name / "agents" / "openai.yaml"
+        manifest_path = ROOT / "toolkit/skills" / skill_name / "agents" / "openai.yaml"
         data = parse_fenced_flat_mapping(manifest_path.read_text(encoding="utf-8"))
         manifest_text = " ".join(
             data.get(key, "") for key in ("short_description", "default_prompt"))
@@ -515,10 +500,10 @@ class ReleaseStructureTests(unittest.TestCase):
     def test_shipped_text_names_no_python_under_runtime(self):
         # `runtime/` ships to hosts that have Node but may have no Python, so nothing the
         # release delivers may point the agent at a Python script there.
-        shipped = [ROOT / "AGENTS.md", ROOT / "README.md", ROOT / "docs" / "install.md"]
+        shipped = [PLUGIN / "AGENTS.md", PLUGIN / "README.md", ROOT / "docs" / "install.md"]
         for folder in ("context", "rules", "runbooks", "skills", "hooks", "installer"):
             shipped.extend(
-                path for path in (ROOT / folder).rglob("*")
+                path for path in (PLUGIN / folder).rglob("*")
                 if path.is_file() and path.suffix in {".md", ".mdc", ".mjs", ".js", ".py", ".json"}
             )
         python_under_runtime = re.compile(
@@ -527,8 +512,8 @@ class ReleaseStructureTests(unittest.TestCase):
         )
         for path in shipped:
             match = python_under_runtime.search(path.read_text(encoding="utf-8", errors="replace"))
-            self.assertIsNone(match, f"{path.relative_to(ROOT)}: {match and match.group(0)}")
-        self.assertEqual(sorted(p.name for p in (ROOT / "runtime").rglob("*.py")
+            self.assertIsNone(match, f"{path}: {match and match.group(0)}")
+        self.assertEqual(sorted(p.name for p in (PLUGIN / "runtime").rglob("*.py")
                                     if p.name != "version_check.py"), [])
 
     def test_install_docs_lead_with_local_install_command(self):
@@ -568,12 +553,12 @@ class ReleaseStructureTests(unittest.TestCase):
         # --force-with-lease degrades to plain --force when pushing a raw
         # SHA:refspec without a tracked local branch.
         self.assertIn(
-            'git push origin "$GITHUB_SHA:refs/heads/release" --force-with-lease="refs/heads/release:${EXPECTED}"',
+            'git push origin "$BUILD_SHA:refs/heads/release" --force-with-lease="refs/heads/release:${EXPECTED}"',
             workflow,
         )
-        self.assertIn("Verify `release` branch now points to released SHA", workflow)
+        self.assertIn("Verify `release` branch now points to the build commit", workflow)
         self.assertNotIn('node scripts/bump-version.js "$RELEASE_VERSION"', workflow)
-        self.assertNotIn("git commit", workflow)
+        self.assertNotRegex(workflow, r"\bgit commit(?:\s|$)")
         self.assertNotIn("git push origin main", workflow)
         self.assertIn('git push origin "refs/tags/$RELEASE_VERSION"', workflow)
 
@@ -595,7 +580,7 @@ class ReleaseStructureTests(unittest.TestCase):
         manifest = read_json(".release-manifest.json")
         for relative_path in [*manifest["plugin_runtime"], *manifest["release_extras"]]:
             self.assertTrue(
-                (ROOT / relative_path).exists(),
+                (PLUGIN / relative_path).exists(),
                 f"{relative_path} listed in .release-manifest.json but does not exist",
             )
 
@@ -634,6 +619,7 @@ class ReleaseStructureTests(unittest.TestCase):
     def test_release_workflow_builds_and_uploads_curated_asset(self):
         workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
         self.assertIn(".release-manifest.json", workflow)
+        self.assertIn('python3 installer/build_plugin.py --out "$OUT"', workflow)
         self.assertIn("creatio-ai-app-development-toolkit-${RELEASE_VERSION}.zip", workflow)
         # Asset is attached via `gh release create` (draft → upload → publish in
         # one call) so a transient upload failure leaves a draft instead of a
@@ -642,7 +628,9 @@ class ReleaseStructureTests(unittest.TestCase):
         self.assertNotIn("gh release upload", workflow)
         self.assertRegex(
             workflow,
-            r'gh release create "\$RELEASE_VERSION"[^\n]*(?:\n[ \t]+[^\n]+)*\n[ \t]+"/tmp/creatio-ai-app-development-toolkit-\$\{RELEASE_VERSION\}\.zip"',
+            r'gh release create "\$RELEASE_VERSION"[^\n]*\\\n'
+            r'(?:[ \t]*--[^\n]*\\\n)*'
+            r'[ \t]*"/tmp/creatio-ai-app-development-toolkit-\$\{RELEASE_VERSION\}\.zip"',
         )
 
     def test_gh_steps_set_gh_host_for_custom_hosts(self):

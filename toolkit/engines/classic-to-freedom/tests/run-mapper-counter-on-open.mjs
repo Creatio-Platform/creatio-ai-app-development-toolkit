@@ -9,11 +9,11 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { parseSchema, mergeHierarchy } from "../../skills/classic-to-freedom-migration/engine/engine.mjs";
-import { writesOnOpen } from "../../skills/classic-to-freedom-migration/engine/mapper.mjs";
-import { dataWritingPages, counterPages } from "../../skills/classic-to-freedom-migration/engine/designspec.mjs";
-import { buildTaskSet, renderTaskFile, dataWritingBlock, keptCounters, syncTaskDir } from "../../skills/classic-to-freedom-migration/engine/tasks.mjs";
-import { renderFinalReport } from "../../skills/classic-to-freedom-migration/engine/report.mjs";
+import { parseSchema, mergeHierarchy } from "../engine/engine.mjs";
+import { writesOnOpen } from "../engine/mapper.mjs";
+import { dataWritingPages, counterPages } from "../engine/designspec.mjs";
+import { buildTaskSet, renderTaskFile, dataWritingBlock, keptCounters, syncTaskDir } from "../engine/tasks.mjs";
+import { renderFinalReport } from "../engine/report.mjs";
 
 const page = (name, methods) => `define("${name}", [], function() { return { entitySchemaName: "UsrThing", diff: [], methods: { ${methods} } }; });`;
 const openedOf = (layers, opts) => writesOnOpen(mergeHierarchy(layers.map(([pkg, body]) => parseSchema(body, pkg)), opts).methods);

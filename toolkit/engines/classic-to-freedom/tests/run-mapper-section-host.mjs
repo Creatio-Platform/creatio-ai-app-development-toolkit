@@ -9,15 +9,15 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { inheritedSectionActions, defineNameOf, planDecisionsFolder } from "../../skills/classic-to-freedom-migration/engine/migrate.mjs";
-import { parseSchema } from "../../skills/classic-to-freedom-migration/engine/engine.mjs";
-import { checklistGroups, renderVerify, resolveVk, SECTION_KEY, NO_RECORD } from "../../skills/classic-to-freedom-migration/engine/designspec.mjs";
-import { LIST_DECISION_KIND } from "../../skills/classic-to-freedom-migration/engine/mapper.mjs";
-import { sectionRecordQuestion, PLAN_QUESTION_KINDS } from "../../skills/classic-to-freedom-migration/engine/plan-questions.mjs";
-import { buildTaskSet, syncTaskDir, readMergedTaskDir } from "../../skills/classic-to-freedom-migration/engine/tasks.mjs";
-import { parseDecisionRecords } from "../../skills/classic-to-freedom-migration/engine/directives.mjs";
-import { readPlan, READS_DIR, READS_INDEX_FILE } from "../../skills/classic-to-freedom-migration/engine/reads.mjs";
-import { assembleBuilt, problemBanner, problemLines } from "../../skills/classic-to-freedom-migration/engine/assemble.mjs";
+import { inheritedSectionActions, defineNameOf, planDecisionsFolder } from "../engine/migrate.mjs";
+import { parseSchema } from "../engine/engine.mjs";
+import { checklistGroups, renderVerify, resolveVk, SECTION_KEY, NO_RECORD } from "../engine/designspec.mjs";
+import { LIST_DECISION_KIND } from "../engine/mapper.mjs";
+import { sectionRecordQuestion, PLAN_QUESTION_KINDS } from "../engine/plan-questions.mjs";
+import { buildTaskSet, syncTaskDir, readMergedTaskDir } from "../engine/tasks.mjs";
+import { parseDecisionRecords } from "../engine/directives.mjs";
+import { readPlan, READS_DIR, READS_INDEX_FILE } from "../engine/reads.mjs";
+import { assembleBuilt, problemBanner, problemLines } from "../engine/assemble.mjs";
 
 const RECORD_ID = "7d0c1b2e-4a35-4f6b-9a1e-2c3d4e5f6a7b";
 const ENTITY_ROW_ID = "3e9f8a7b-6c5d-4e3f-8a2b-1c0d9e8f7a6b";

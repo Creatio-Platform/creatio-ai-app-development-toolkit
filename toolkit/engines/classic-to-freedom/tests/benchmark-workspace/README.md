@@ -4,8 +4,8 @@ A small, synthetic Classic UI app for trying the `classic-to-freedom-migration` 
 own. Install it on a clean stand, migrate it, and compare the result before and after a toolkit
 change. It holds no customer data: every name, record and line of code here is made up.
 
-This folder is a clio workspace. The package source is `packages/MbMigrationBench/`. The tests under
-`engine-tests/` do not load it, and the release zip does not ship it.
+This folder is a clio workspace. The package source is `packages/MbMigrationBench/`. The benchmark
+stays in the source checkout, and the engine test harness exercises its client code with stubs.
 
 ## What is in it
 
@@ -76,7 +76,7 @@ by hand if a run needs the exact baseline.
 
 ## Check the Post button
 
-`engine-tests/classic-to-freedom/run-benchmark-package.mjs` checks the order of **Post** against stubbed
+`../run-benchmark-package.mjs` checks the order of **Post** against stubbed
 Classic APIs on every PR. On a stand, from the baseline:
 
 1. **Edited amount, then Post.** Open delivery note D-0002, change the amount from 300 to 500 and

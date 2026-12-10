@@ -8,13 +8,13 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { lintPageQuality, lintRunQuality, lintModuleQuality, runModuleLint, qualityThresholdsOf, QUALITY_RULES, QUALITY_ROW_RULES, DEFAULT_QUALITY_THRESHOLDS, MODULE_BODY_RULES }
-  from "../../skills/classic-to-freedom-migration/engine/quality.mjs";
-import { verifyRowKey, checklistGroups } from "../../skills/classic-to-freedom-migration/engine/designspec.mjs";
-import { createdModuleNames } from "../../skills/classic-to-freedom-migration/engine/tasks.mjs";
-import { assembleBuilt } from "../../skills/classic-to-freedom-migration/engine/assemble.mjs";
+  from "../engine/quality.mjs";
+import { verifyRowKey, checklistGroups } from "../engine/designspec.mjs";
+import { createdModuleNames } from "../engine/tasks.mjs";
+import { assembleBuilt } from "../engine/assemble.mjs";
 import { runServerCodeChecks } from "./run-mapper-server-code.mjs";
-import { stepsOf, reimplementedExports } from "../../skills/classic-to-freedom-migration/engine/nearcopy.mjs";
-import { parseJsExpression } from "../../skills/classic-to-freedom-migration/engine/engine.mjs";
+import { stepsOf, reimplementedExports } from "../engine/nearcopy.mjs";
+import { parseJsExpression } from "../engine/engine.mjs";
 
 const R = QUALITY_RULES;
 const handler = (request, body) => `{ request: "${request}", handler: async (request, next) => {\n${body}\nreturn next?.handle(request);\n} }`;
@@ -1227,7 +1227,7 @@ function spare() { return 1; }`, "{ CLOSED, spare }") });
 
   runServerCodeChecks({ check, renderVerify, result, opts, built });
 
-  const src = fs.readFileSync(new URL("../../skills/classic-to-freedom-migration/engine/quality.mjs", import.meta.url), "utf8");
+  const src = fs.readFileSync(new URL("../engine/quality.mjs", import.meta.url), "utf8");
   check("quality: quality.mjs imports only engine siblings (no package)",
     () => { const from = [...src.matchAll(/\bfrom\s+["']([^"']+)["']/g)].map((m) => m[1]);
       return from.length >= 2 && from.every((m) => m.startsWith("./")) && !/\bimport\s*\(/.test(src) && !/\brequire\s*\(/.test(src); });

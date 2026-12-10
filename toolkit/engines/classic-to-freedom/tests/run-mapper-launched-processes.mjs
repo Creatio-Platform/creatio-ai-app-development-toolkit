@@ -7,8 +7,8 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { assembleBuilt, PROCESS_FILE } from "../../skills/classic-to-freedom-migration/engine/assemble.mjs";
-import { launchedProcessesInfo, LAUNCHED_DECISION } from "../../skills/classic-to-freedom-migration/engine/launched-processes.mjs";
+import { assembleBuilt, PROCESS_FILE } from "../engine/assemble.mjs";
+import { launchedProcessesInfo, LAUNCHED_DECISION } from "../engine/launched-processes.mjs";
 
 export function runLaunchedProcessesChecks({ check, runMigration, runMigrate, renderVerify, checklistOpts, CLEAN_SEED, FULL_PLANMETA, FULL_SIGNALS,
   FULL_PLACEMENT, FULL_CONVENTIONS, FIX }) {

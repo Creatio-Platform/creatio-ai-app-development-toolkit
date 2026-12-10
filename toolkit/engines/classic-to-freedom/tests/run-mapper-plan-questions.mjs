@@ -10,11 +10,11 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { planQuestionsOf, dataOnOpenQuestion, planQuestionAnswers, PLAN_QUESTION_KINDS }
-  from "../../skills/classic-to-freedom-migration/engine/plan-questions.mjs";
+  from "../engine/plan-questions.mjs";
 import { questionsAfterApproval, parseDecisionLog, parseDecisionRecords, provenanceIssues, provenanceById }
-  from "../../skills/classic-to-freedom-migration/engine/directives.mjs";
-import { unaccountedDecisions } from "../../skills/classic-to-freedom-migration/engine/tasks.mjs";
-import { renderFinalReport } from "../../skills/classic-to-freedom-migration/engine/report.mjs";
+  from "../engine/directives.mjs";
+import { unaccountedDecisions } from "../engine/tasks.mjs";
+import { renderFinalReport } from "../engine/report.mjs";
 
 const USER = (q) => ({ decidedBy: "user", quote: q });
 

@@ -64,15 +64,24 @@ check matching policy blocks, conditional host integration, and shipped instruct
 and hook scripts for `$skill-name` references that the release does not ship. The existing PR test workflow discovers this file
 automatically. Verify the same rules against the assembled release before publishing it.
 
+## Source layout
+
+Edit portable skill wrappers in `portable/wrappers/` and portable procedures in `portable/procedures/`.
+Edit toolkit-specific skills in `toolkit/skills/`, the Classic→Freedom engine and plan validator
+in `toolkit/engines/`, and the workflow core in `toolkit/drivers/workflow-core/`. Hook sources
+live in `toolkit/hooks/`, and RCA host configs, server code, and documentation live in
+[`toolkit/mcp/rca/`](toolkit/mcp/rca/docs/README.md).
+
+The release manifest maps these sources to the paths hosts load. See
+[Release Structure](docs/release-structure.md) for how to assemble the plugin locally.
+
 ## Dependencies
 
-Code the release ships (`skills/`, `hooks/`, `modules/` and `runtime/` from `plugin_runtime`, plus `installer/` from
-`release_extras` in `.release-manifest.json`) imports only the standard library and files shipped next to
-it: it runs on the developer's machine with no install step. The other shipped entries, `.github/plugin`
-included, carry data only. CI, test and maintenance code (`.github/workflows/`, `scripts/`,
-`engine-tests/`, `tests/`) may take npm dev dependencies.
-The reasoning, the vendored-parser exception and the exact boundary are in
-[`docs/engine-zero-dependency-decision.md`](docs/engine-zero-dependency-decision.md).
+Release code uses only the standard library and files shipped alongside it. The release manifest
+lists the installed paths and the additional files included in the release zip. CI, test, and
+maintenance code in `.github/workflows/`, `scripts/`, `tests/`, and
+`toolkit/engines/classic-to-freedom/tests/` may use npm dev dependencies.
+See the [dependency boundary and vendored-parser decision](docs/engine-zero-dependency-decision.md).
 
 ## Comments Describe the Code, Not Its Review History
 
@@ -81,7 +90,8 @@ right now. Who found a defect, in which ticket, pull request or review round, ho
 called and how the code behaved before the fix belong to the issue tracker and the pull request
 thread, which keep that history already and keep it searchable.
 
-So, in any comment, check title or doc under `skills/`, `runbooks/`, `context/` or `engine-tests/`:
+So, in any comment, check title or doc under `portable/`, `toolkit/skills/`, `runbooks/`, `context/`, or
+`toolkit/engines/classic-to-freedom/tests/`.
 
 - No ticket key (`ENG-12345`), pull request number, review round, severity label or person's handle.
 - No `before the fix`, `previously`, `used to`, `no longer` or `regression` narrative.

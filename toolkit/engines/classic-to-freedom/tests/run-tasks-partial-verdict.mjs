@@ -6,11 +6,11 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { renderFinalReport, partialNote, unexercisedNote, ledgerBlocksExit } from "../../skills/classic-to-freedom-migration/engine/report.mjs";
-import { verifyExitLegs, outFileNote } from "../../skills/classic-to-freedom-migration/engine/migrate.mjs";
+import { renderFinalReport, partialNote, unexercisedNote, ledgerBlocksExit } from "../engine/report.mjs";
+import { verifyExitLegs, outFileNote } from "../engine/migrate.mjs";
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
-const SKILL = path.join(DIR, "..", "..", "skills", "classic-to-freedom-migration");
+const SKILL = path.join(DIR, "..", "..", "..", "skills", "classic-to-freedom-migration");
 
 const STATUS_OF = { ok: "✅ Done", missing: "❌ MISSING", unverified: "⚠ verify" };
 const vrow = (n, deliverable, outcome, extra = {}) => ({ n, pageKey: "main", group: "Form", deliverable,

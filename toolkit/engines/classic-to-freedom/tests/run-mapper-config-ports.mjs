@@ -4,9 +4,9 @@
 // view config. A Classic detail can become a grid under another name; a build task records that name, and the
 // row-action, row-link and sort checks find the list by it, else by the Classic name.
 // Imported and run by `run-mapper.mjs`, which hands it its `check`, `verifyCtx` and `resolveVk`.
-import { builtGridNames } from "../../skills/classic-to-freedom-migration/engine/tasks.mjs";
-import { parseSchema, mergeHierarchy } from "../../skills/classic-to-freedom-migration/engine/engine.mjs";
-import { mapToFreedom } from "../../skills/classic-to-freedom-migration/engine/mapper.mjs";
+import { builtGridNames } from "../engine/tasks.mjs";
+import { parseSchema, mergeHierarchy } from "../engine/engine.mjs";
+import { mapToFreedom } from "../engine/mapper.mjs";
 
 // A Classic card whose validator config guards two columns (one with a page method, one inline) and whose statistics
 // method opens two queries (a factory and a constructor).

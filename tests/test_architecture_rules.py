@@ -8,9 +8,10 @@ The gate runs in report mode. Each rule lists its findings as ``path:line`` and
 never fails the build. A rule joins ``BLOCKING_RULES`` once its findings reach
 zero, and from then on any finding of that rule fails the build.
 
-The rules are checked against today's tree through the path map below. A skill
-folder missing from the map is a finding of its own, and every path in the map
-is asserted to exist, so the map cannot go stale without a failing test.
+The rules are checked against the layered tree through the path map below: the
+layer a skill folder sits in gives its class. A folder under ``portable/`` or
+``toolkit/`` that is not a known layer is a finding of its own, and every path in
+the map is asserted to exist, so the map cannot go stale without a failing test.
 
 Run ``python3 tests/test_architecture_rules.py --report`` to print the findings.
 """
@@ -30,26 +31,26 @@ ROOT = Path(__file__).resolve().parents[1]
 
 Finding = namedtuple("Finding", "rule path line text")
 
-# Path map for today's tree. "portable" skills become wrappers and procedures,
-# "retiring" skills become articles and leave the skill set, "toolkit-only"
-# skills need a command, a hook or a server from the Toolkit, and a "driver"
-# leads the agent through steps. Every class is delivered with the skills today.
-PORTABLE_TODAY = frozenset({
-    "creatio-schema-naming",
-    "creatio-mobile-page-conversion",
-    "creatio-branding-orchestrator",
-})
+# Path map of the layers. A skill folder is ``<layer>/<name>/``, and its layer
+# gives its class: "portable" skills are wrappers and procedures that need only
+# clio, "toolkit-only" skills need a command, a hook or a server from the
+# Toolkit. "Retiring" skills sit in the Toolkit layer until they become articles
+# and leave the skill set. Engines and drivers sit beside the skills, and a
+# driver leads the agent through steps. Every class is delivered with the skills
+# today, built into one flat ``skills/`` folder.
+SKILL_LAYERS = {
+    "portable/wrappers": "portable",
+    "portable/procedures": "portable",
+    "toolkit/skills": "toolkit-only",
+}
 RETIRING_TODAY = frozenset({"creatio-ui-guidelines", "classic-ui-expert"})
-TOOLKIT_ONLY_TODAY = frozenset({
-    "classic-to-freedom-migration",
-    "creatio-app-orchestrator",
-    "rca-orchestration",
-})
-DRIVER_TODAY = frozenset({"_workflow-core"})
-
-# Engine and driver folders today, relative to the repository root.
-ENGINE_DIRS_TODAY = ("skills/classic-to-freedom-migration/engine",)
-DRIVER_DIRS_TODAY = ("skills/_workflow-core",)
+ENGINE_ROOT = "toolkit/engines"
+DRIVER_ROOT = "toolkit/drivers"
+# Folders of the Toolkit layer that hold no skills.
+OTHER_LAYERS = frozenset({ENGINE_ROOT, DRIVER_ROOT, "toolkit/hooks", "toolkit/mcp"})
+LAYER_ROOTS = ("portable", "toolkit")
+# An engine's own tests sit in ``<engine>/tests/`` and are not engine code.
+ENGINE_TESTS = "tests"
 
 CODE_SUFFIXES = frozenset({".mjs", ".js", ".cjs", ".ts", ".py", ".sh", ".ps1"})
 JS_SUFFIXES = frozenset({".mjs", ".js", ".cjs", ".ts"})
@@ -92,7 +93,7 @@ RULE_TEXT = {
     RULE_INLINE: "A portable skill runs no inline shell command.",
     RULE_GATE: "Engine and driver output carries no hard-gate or stop text.",
     RULE_PYTHON: "Python appears only in the installer and the tests.",
-    RULE_UNCLASSIFIED: "Every skill folder has a class in the path map.",
+    RULE_UNCLASSIFIED: "Every folder of the layers is one the path map knows.",
 }
 
 # Rules the gate does not check yet, with the reason. A person or a later change
@@ -115,6 +116,9 @@ NOT_CHECKED = (
 # Rules that fail the build: each one has reached zero findings.
 BLOCKING_RULES = frozenset({
     RULE_FRONTMATTER,
+    RULE_CODE,
+    RULE_TOOLKIT_PATH,
+    RULE_UNCLASSIFIED,
 })
 
 PARENT_SEGMENT = re.compile(r"(?<![\w./-])(?:\.\./)+")
@@ -132,25 +136,47 @@ HARD_GATE = re.compile("HARD GATE")
 PREFIX_PATTERN = re.compile(re.escape(PLUGIN_PREFIX))
 
 
-def skill_class(name):
-    """The class a skill folder holds in the target layout, from the path map."""
-    if name in PORTABLE_TODAY:
-        return "portable"
-    if name in RETIRING_TODAY:
+def skill_class(layer, name):
+    """The class a skill folder holds, from its layer in the path map."""
+    cls = SKILL_LAYERS.get(layer, "unclassified")
+    if cls == "toolkit-only" and name in RETIRING_TODAY:
         return "retiring"
-    if name in TOOLKIT_ONLY_TODAY:
-        return "toolkit-only"
-    if name in DRIVER_TODAY:
-        return "driver"
-    return "unclassified"
+    return cls
 
 
 def skill_folders(root):
-    """Names of the folders directly under ``skills/``."""
-    base = root / "skills"
-    if not base.is_dir():
-        return []
-    return sorted(p.name for p in base.iterdir() if p.is_dir() and not p.name.startswith("."))
+    """``(layer, name)`` of each folder directly under a skill layer."""
+    found = []
+    for layer in SKILL_LAYERS:
+        base = root / layer
+        if base.is_dir():
+            found.extend((layer, p.name) for p in base.iterdir() if p.is_dir() and not p.name.startswith("."))
+    return sorted(found)
+
+
+def unknown_layers(root):
+    """Folders directly under a layer root that the path map does not know."""
+    known = set(SKILL_LAYERS) | OTHER_LAYERS
+    found = []
+    for top in LAYER_ROOTS:
+        base = root / top
+        if base.is_dir():
+            found.extend(
+                top + "/" + p.name for p in base.iterdir()
+                if p.is_dir() and not p.name.startswith(".") and top + "/" + p.name not in known
+            )
+    return sorted(found)
+
+
+def skill_location(rel):
+    """``(layer, name)`` when ``rel`` is a file inside a skill folder, else ``None``."""
+    for layer in SKILL_LAYERS:
+        prefix = layer + "/"
+        if rel.startswith(prefix):
+            rest = rel[len(prefix):].split("/")
+            if len(rest) >= 2:
+                return layer, rest[0]
+    return None
 
 
 def in_skipped_directory(rel):
@@ -187,12 +213,13 @@ def repo_files(root):
 
 
 def delivered_roots(root):
-    """The ``plugin_runtime`` entries of the release manifest, or none without one."""
+    """The delivered source paths: ``plugin_runtime`` entries and the sources they are built from."""
     try:
         manifest = json.loads((root / ".release-manifest.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return ()
-    return tuple(manifest.get("plugin_runtime", []))
+    sources = manifest.get("sources") or {}
+    return tuple(manifest.get("plugin_runtime", [])) + tuple(sources.values())
 
 
 def is_delivered(rel, roots):
@@ -200,7 +227,13 @@ def is_delivered(rel, roots):
 
 
 def in_engine_or_driver(rel):
-    return any(rel.startswith(d + "/") for d in ENGINE_DIRS_TODAY + DRIVER_DIRS_TODAY)
+    """True for engine and driver files, an engine's own tests left out."""
+    parts = rel.split("/")
+    if rel.startswith(DRIVER_ROOT + "/"):
+        return len(parts) >= 4
+    if rel.startswith(ENGINE_ROOT + "/"):
+        return len(parts) >= 4 and parts[3] != ENGINE_TESTS
+    return False
 
 
 def read_text(root, rel):
@@ -309,16 +342,15 @@ def scan(root=ROOT):
     """Every finding in the tree at ``root``, in the order of ``RULE_TEXT``."""
     files = repo_files(root)
     folders = skill_folders(root)
-    classes = {folder: skill_class(folder) for folder in folders}
-    names = [folder for folder in folders if not folder.startswith("_")]
-    portable_names = {name for name in names if classes[name] == "portable"}
+    classes = {folder: skill_class(*folder) for folder in folders}
+    names = sorted({name for _, name in folders})
+    portable_names = {name for (_, name), cls in classes.items() if cls == "portable"}
     all_names = name_pattern(names)
     roots = delivered_roots(root)
     findings = []
 
-    for folder in folders:
-        if classes[folder] == "unclassified":
-            findings.append(Finding(RULE_UNCLASSIFIED, "skills/" + folder, 0, "not in the path map"))
+    for layer in unknown_layers(root):
+        findings.append(Finding(RULE_UNCLASSIFIED, layer, 0, "not in the path map"))
 
     for rel in files:
         if rel.endswith(".py") and not rel.startswith(("installer/", "tests/")):
@@ -329,10 +361,18 @@ def scan(root=ROOT):
             if text is not None:
                 findings.extend(lines_matching(rel, text, PREFIX_PATTERN, RULE_PREFIX))
 
-        parts = rel.split("/")
-        if len(parts) < 3 or parts[0] != "skills":
+        if in_engine_or_driver(rel):
+            text = read_text(root, rel)
+            if text is not None:
+                findings.extend(lines_matching(rel, text, all_names, RULE_CODE_NAMES))
+                if Path(rel).suffix in JS_SUFFIXES:
+                    findings.extend(gate_findings(rel, text))
             continue
-        folder = parts[1]
+
+        location = skill_location(rel)
+        if location is None:
+            continue
+        layer, folder = location
         text = read_text(root, rel)
         if text is None:
             continue
@@ -340,17 +380,13 @@ def scan(root=ROOT):
         if Path(rel).suffix in CODE_SUFFIXES:
             findings.append(Finding(RULE_CODE, rel, 0, "code file inside a skill folder"))
             findings.extend(lines_matching(rel, text, all_names, RULE_CODE_NAMES))
-            if in_engine_or_driver(rel) and Path(rel).suffix in JS_SUFFIXES:
-                findings.extend(gate_findings(rel, text))
             continue
 
-        cls = classes.get(folder, "unclassified")
+        cls = classes.get(location, "unclassified")
         findings.extend(lines_matching(rel, text, PARENT_SEGMENT, RULE_PARENT))
         findings.extend(lines_matching(rel, text, ROOT_ARTIFACT, RULE_PARENT))
-        if rel =="skills/" + folder + "/SKILL.md":
+        if rel == layer + "/" + folder + "/SKILL.md":
             findings.extend(frontmatter_findings(rel, text))
-        if cls == "driver":
-            findings.extend(lines_matching(rel, text, all_names, RULE_CODE_NAMES))
         if cls in ("portable", "retiring"):
             others = name_pattern([name for name in names if name != folder])
             findings.extend(lines_matching(rel, text, others, RULE_PORTABLE_NAMES))
@@ -411,55 +447,65 @@ def skill(name, body=""):
 class FixtureTests(unittest.TestCase):
     def test_clean_tree_has_no_findings(self):
         root = make_repo(self, {
-            "skills/creatio-schema-naming/SKILL.md": skill("creatio-schema-naming", "Steps.\n"),
-            "skills/classic-to-freedom-migration/SKILL.md": skill("classic-to-freedom-migration", "Steps.\n"),
-            "skills/classic-to-freedom-migration/engine/readme.md": "Engine notes.\n",
-        }, manifest={"plugin_runtime": ["skills"]})
+            "portable/wrappers/creatio-schema-naming/SKILL.md": skill("creatio-schema-naming", "Steps.\n"),
+            "toolkit/skills/classic-to-freedom-migration/SKILL.md": skill("classic-to-freedom-migration", "Steps.\n"),
+            "toolkit/engines/classic-to-freedom/engine/readme.md": "Engine notes.\n",
+        }, manifest={"plugin_runtime": ["skills"], "sources": {"skills/x": "portable/wrappers"}})
         self.assertEqual([], scan(root))
 
     def test_portable_skill_naming_another_skill_is_reported(self):
         root = make_repo(self, {
-            "skills/creatio-schema-naming/SKILL.md": skill(
+            "portable/wrappers/creatio-schema-naming/SKILL.md": skill(
                 "creatio-schema-naming", "Hand over to creatio-mobile-page-conversion.\n"),
-            "skills/creatio-mobile-page-conversion/SKILL.md": skill("creatio-mobile-page-conversion"),
+            "portable/procedures/creatio-mobile-page-conversion/SKILL.md": skill("creatio-mobile-page-conversion"),
         })
         self.assertEqual(
-            [("skills/creatio-schema-naming/SKILL.md", 6)],
+            [("portable/wrappers/creatio-schema-naming/SKILL.md", 6)],
             where(scan(root), RULE_PORTABLE_NAMES),
         )
 
     def test_toolkit_only_skill_may_name_a_portable_skill_only(self):
         root = make_repo(self, {
-            "skills/classic-to-freedom-migration/SKILL.md": skill(
+            "toolkit/skills/classic-to-freedom-migration/SKILL.md": skill(
                 "classic-to-freedom-migration",
                 "Naming follows creatio-schema-naming.\nColours follow creatio-ui-guidelines.\n"),
-            "skills/creatio-schema-naming/SKILL.md": skill("creatio-schema-naming"),
-            "skills/creatio-ui-guidelines/SKILL.md": skill("creatio-ui-guidelines"),
+            "portable/wrappers/creatio-schema-naming/SKILL.md": skill("creatio-schema-naming"),
+            "toolkit/skills/creatio-ui-guidelines/SKILL.md": skill("creatio-ui-guidelines"),
         })
         self.assertEqual(
-            [("skills/classic-to-freedom-migration/SKILL.md", 7)],
+            [("toolkit/skills/classic-to-freedom-migration/SKILL.md", 7)],
             where(scan(root), RULE_TOOLKIT_NAMES),
         )
 
-    def test_engine_code_naming_a_skill_and_living_in_a_skill_is_reported(self):
+    def test_engine_code_naming_a_skill_is_reported_and_its_tests_are_not(self):
         root = make_repo(self, {
-            "skills/classic-to-freedom-migration/engine/mapper.mjs":
+            "toolkit/engines/classic-to-freedom/engine/mapper.mjs":
                 "export const hint = 'creatio-ui-guidelines';\n",
-            "skills/creatio-ui-guidelines/SKILL.md": skill("creatio-ui-guidelines"),
+            "toolkit/engines/classic-to-freedom/tests/run.mjs":
+                "const s = 'creatio-ui-guidelines HARD GATE';\n",
+            "toolkit/skills/creatio-ui-guidelines/SKILL.md": skill("creatio-ui-guidelines"),
         })
         findings = scan(root)
         self.assertEqual(
-            [("skills/classic-to-freedom-migration/engine/mapper.mjs", 1)],
+            [("toolkit/engines/classic-to-freedom/engine/mapper.mjs", 1)],
             where(findings, RULE_CODE_NAMES),
         )
+        self.assertEqual([], where(findings, RULE_GATE))
+        self.assertEqual([], where(findings, RULE_CODE))
+
+    def test_code_inside_a_skill_folder_is_reported(self):
+        root = make_repo(self, {
+            "toolkit/skills/classic-to-freedom-migration/SKILL.md": skill("classic-to-freedom-migration"),
+            "toolkit/skills/classic-to-freedom-migration/helper.mjs": "export const x = 1;\n",
+        })
         self.assertEqual(
-            [("skills/classic-to-freedom-migration/engine/mapper.mjs", 0)],
-            where(findings, RULE_CODE),
+            [("toolkit/skills/classic-to-freedom-migration/helper.mjs", 0)],
+            where(scan(root), RULE_CODE),
         )
 
     def test_driver_hard_gate_and_string_stop_are_reported_but_not_identifiers(self):
         root = make_repo(self, {
-            "skills/_workflow-core/driver.mjs": (
+            "toolkit/drivers/workflow-core/driver.mjs": (
                 "// HARD GATE here\n"
                 "const msg = `Read it. STOP now`;\n"
                 "const STOP_REASON = 'x';\n"
@@ -467,56 +513,56 @@ class FixtureTests(unittest.TestCase):
             ),
         })
         self.assertEqual(
-            [("skills/_workflow-core/driver.mjs", 1), ("skills/_workflow-core/driver.mjs", 2)],
+            [("toolkit/drivers/workflow-core/driver.mjs", 1), ("toolkit/drivers/workflow-core/driver.mjs", 2)],
             where(scan(root), RULE_GATE),
         )
 
     def test_frontmatter_key_outside_the_optional_set_is_reported(self):
         root = make_repo(self, {
-            "skills/rca-cal-read/SKILL.md": (
+            "toolkit/skills/rca-cal-read/SKILL.md": (
                 "---\nname: rca-cal-read\ndescription: Reads CAL.\n"
                 "required_tools: [x]\n---\n\nSteps.\n"
             ),
         })
         self.assertEqual(
-            [("skills/rca-cal-read/SKILL.md", 4)],
+            [("toolkit/skills/rca-cal-read/SKILL.md", 4)],
             where(scan(root), RULE_FRONTMATTER),
         )
 
     def test_parent_segment_is_reported_and_own_folder_path_is_not(self):
         root = make_repo(self, {
-            "skills/rca-orchestration/SKILL.md": skill(
+            "toolkit/skills/rca-orchestration/SKILL.md": skill(
                 "rca-orchestration",
                 "See [kb](../rca-knowledge-base/references/a.md).\n"
                 "Own file: [b](references/b.md).\n"),
-            "skills/rca-knowledge-base/SKILL.md": skill("rca-knowledge-base"),
+            "toolkit/skills/rca-knowledge-base/SKILL.md": skill("rca-knowledge-base"),
         })
         self.assertEqual(
-            [("skills/rca-orchestration/SKILL.md", 6)],
+            [("toolkit/skills/rca-orchestration/SKILL.md", 6)],
             where(scan(root), RULE_PARENT),
         )
 
     def test_root_artifact_named_in_prose_or_code_is_reported_but_a_bare_word_is_not(self):
         root = make_repo(self, {
-            "skills/creatio-app-orchestrator/SKILL.md": skill(
+            "toolkit/skills/creatio-app-orchestrator/SKILL.md": skill(
                 "creatio-app-orchestrator",
                 "The directory that contains AGENTS.md is the toolkit root.\n"
                 "Read `context/product-telemetry.md` first.\n"
                 "A runtime/service exception is a different thing.\n"),
         })
         self.assertEqual(
-            [("skills/creatio-app-orchestrator/SKILL.md", 6),
-             ("skills/creatio-app-orchestrator/SKILL.md", 7)],
+            [("toolkit/skills/creatio-app-orchestrator/SKILL.md", 6),
+             ("toolkit/skills/creatio-app-orchestrator/SKILL.md", 7)],
             where(scan(root), RULE_PARENT),
         )
 
     def test_portable_inline_command_is_reported(self):
         root = make_repo(self, {
-            "skills/creatio-branding-orchestrator/SKILL.md": skill(
+            "portable/procedures/creatio-branding-orchestrator/SKILL.md": skill(
                 "creatio-branding-orchestrator", "Check first: !`git status`.\n"),
         })
         self.assertEqual(
-            [("skills/creatio-branding-orchestrator/SKILL.md", 6)],
+            [("portable/procedures/creatio-branding-orchestrator/SKILL.md", 6)],
             where(scan(root), RULE_INLINE),
         )
 
@@ -530,50 +576,50 @@ class FixtureTests(unittest.TestCase):
 
     def test_plugin_prefix_is_reported_only_in_delivered_files(self):
         root = make_repo(self, {
-            "skills/creatio-schema-naming/SKILL.md": skill(
+            "portable/wrappers/creatio-schema-naming/SKILL.md": skill(
                 "creatio-schema-naming", "Use " + PLUGIN_PREFIX + "creatio-schema-naming.\n"),
             "tests/notes.md": PLUGIN_PREFIX + "x\n",
-        }, manifest={"plugin_runtime": ["skills"]})
+        }, manifest={"plugin_runtime": ["skills"], "sources": {"skills/x": "portable/wrappers"}})
         self.assertEqual(
-            [("skills/creatio-schema-naming/SKILL.md", 6)],
+            [("portable/wrappers/creatio-schema-naming/SKILL.md", 6)],
             where(scan(root), RULE_PREFIX),
         )
 
     def test_portable_skill_referring_to_the_toolkit_is_reported(self):
         root = make_repo(self, {
-            "skills/creatio-schema-naming/SKILL.md": skill(
+            "portable/wrappers/creatio-schema-naming/SKILL.md": skill(
                 "creatio-schema-naming", "The engine lives in toolkit/engines/naming.\n"),
         })
         self.assertEqual(
-            [("skills/creatio-schema-naming/SKILL.md", 6)],
+            [("portable/wrappers/creatio-schema-naming/SKILL.md", 6)],
             where(scan(root), RULE_TOOLKIT_PATH),
         )
 
-    def test_skill_folder_missing_from_the_path_map_is_reported(self):
-        root = make_repo(self, {"skills/brand-new-skill/SKILL.md": skill("brand-new-skill")})
+    def test_folder_of_a_layer_missing_from_the_path_map_is_reported(self):
+        root = make_repo(self, {"portable/extras/brand-new-skill/SKILL.md": skill("brand-new-skill")})
         self.assertEqual(
-            [("skills/brand-new-skill", 0)],
+            [("portable/extras", 0)],
             where(scan(root), RULE_UNCLASSIFIED),
         )
 
     def test_files_outside_the_git_scope_are_not_walked(self):
         root = make_repo(self, {
-            "skills/creatio-schema-naming/SKILL.md": skill("creatio-schema-naming"),
-            ".claude/worktrees/other/skills/x/SKILL.md": skill("x"),
+            "portable/wrappers/creatio-schema-naming/SKILL.md": skill("creatio-schema-naming"),
+            ".claude/worktrees/other/portable/wrappers/x/SKILL.md": skill("x"),
         })
         files = repo_files(root)
-        self.assertIn("skills/creatio-schema-naming/SKILL.md", files)
+        self.assertIn("portable/wrappers/creatio-schema-naming/SKILL.md", files)
         self.assertFalse(any(name.startswith(".claude/") for name in files))
 
     def test_tracked_vendor_files_are_skipped_like_the_walk_skips_them(self):
         root = make_repo(self, {
-            "skills/creatio-schema-naming/SKILL.md": skill("creatio-schema-naming"),
-            "skills/classic-to-freedom-migration/engine/vendor/acorn.cjs": "const s = 'HARD GATE';\n",
+            "portable/wrappers/creatio-schema-naming/SKILL.md": skill("creatio-schema-naming"),
+            "toolkit/engines/classic-to-freedom/engine/vendor/acorn.cjs": "const s = 'HARD GATE';\n",
         })
         subprocess.run(["git", "-C", str(root), "init", "-q"], check=True)
         subprocess.run(["git", "-C", str(root), "add", "-A"], check=True)
         files = repo_files(root)
-        self.assertIn("skills/creatio-schema-naming/SKILL.md", files)
+        self.assertIn("portable/wrappers/creatio-schema-naming/SKILL.md", files)
         self.assertEqual([], [name for name in files if "/vendor/" in name])
         self.assertEqual([], [f for f in scan(root) if "/vendor/" in f.path])
 
@@ -604,12 +650,23 @@ class JsLiteralTests(unittest.TestCase):
 
 class RealTreeTests(unittest.TestCase):
     def test_path_map_names_live_folders(self):
-        for name in PORTABLE_TODAY | RETIRING_TODAY | TOOLKIT_ONLY_TODAY | DRIVER_TODAY:
+        for layer in list(SKILL_LAYERS) + sorted(OTHER_LAYERS):
+            with self.subTest(layer=layer):
+                self.assertTrue((ROOT / layer).is_dir(), layer)
+        names = {name for _, name in skill_folders(ROOT)}
+        for name in RETIRING_TODAY:
             with self.subTest(name=name):
-                self.assertTrue((ROOT / "skills" / name).is_dir(), name)
-        for directory in ENGINE_DIRS_TODAY + DRIVER_DIRS_TODAY:
-            with self.subTest(directory=directory):
-                self.assertTrue((ROOT / directory).is_dir(), directory)
+                self.assertTrue((ROOT / "toolkit" / "skills" / name).is_dir(), name)
+        self.assertTrue(RETIRING_TODAY <= names)
+
+    def test_every_built_skill_comes_from_a_skill_layer(self):
+        manifest = json.loads((ROOT / ".release-manifest.json").read_text(encoding="utf-8"))
+        layered = {layer + "/" + name for layer, name in skill_folders(ROOT)}
+        built = {
+            source for target, source in manifest["sources"].items()
+            if target.startswith("skills/") and target.count("/") == 1 and (ROOT / source / "SKILL.md").is_file()
+        }
+        self.assertEqual(layered, built)
 
     def test_blocking_rules_are_described(self):
         self.assertLessEqual(BLOCKING_RULES, set(RULE_TEXT), BLOCKING_RULES - set(RULE_TEXT))
@@ -617,7 +674,7 @@ class RealTreeTests(unittest.TestCase):
     def test_scope_reaches_the_skill_tree(self):
         files = repo_files(ROOT)
         self.assertGreater(len(files), 100, "scan scope collapsed")
-        self.assertIn("skills/creatio-schema-naming/SKILL.md", files)
+        self.assertIn("portable/wrappers/creatio-schema-naming/SKILL.md", files)
 
     def test_report_mode_does_not_fail_on_findings(self):
         findings = scan(ROOT)

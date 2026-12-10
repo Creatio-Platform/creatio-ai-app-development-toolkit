@@ -86,8 +86,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # A push releases exactly the merged commit; a manual run releases the
-          # head of `main`. The `release` branch is later moved to $GITHUB_SHA,
-          # so the tag and the branch point at the same commit either way.
+          # head of `main`. The tag is put on this commit; the `release` branch
+          # gets a build commit made from it (see "Commit the built tree").
           ref: ${{ github.event_name == 'push' && github.sha || 'main' }}
           fetch-depth: 0
           # Persist the app token so `git push` (tag + release branch) below
@@ -190,30 +190,46 @@ jobs:
       # === Release execution ===
 
       - name: Build release asset from .release-manifest.json
+        # The repository keeps skills in the portable/ and toolkit/ layers; hosts and the
+        # installer read one flat plugin tree. installer/build_plugin.py builds that tree
+        # from `plugin_runtime`, `release_extras` and the `sources` map of the manifest.
         run: |
           set -euo pipefail
           OUT="/tmp/creatio-ai-app-development-toolkit-${RELEASE_VERSION}"
           rm -rf "$OUT"
-          mkdir -p "$OUT"
-          jq -r '.plugin_runtime[], .release_extras[]' .release-manifest.json | while read -r src; do
-            if [ -z "$src" ]; then continue; fi
-            case "$src" in
-              /*|*..*)
-                echo "ERROR: .release-manifest.json contains unsafe path: $src"
-                exit 1
-                ;;
-            esac
-            if [ ! -e "$src" ]; then
-              echo "ERROR: .release-manifest.json references missing path: $src"
-              exit 1
-            fi
-            dest_parent="$OUT/$(dirname "$src")"
-            mkdir -p "$dest_parent"
-            cp -r "$src" "$OUT/$src"
-          done
-          cp .release-manifest.json "$OUT/"
+          python3 installer/build_plugin.py --out "$OUT"
           (cd /tmp && zip -r "creatio-ai-app-development-toolkit-${RELEASE_VERSION}.zip" "creatio-ai-app-development-toolkit-${RELEASE_VERSION}" >/dev/null)
           ls -la "/tmp/creatio-ai-app-development-toolkit-${RELEASE_VERSION}.zip"
+
+      - name: Commit the built tree for the `release` branch
+        # Hosts install the plugin from the `release` branch, so the branch carries the
+        # built flat tree, not the layered `main` commit. The commit is a child of the
+        # current `release` tip, so moving the branch stays a fast-forward. Runs in a dry
+        # run too, to prove the build commit can be made; only the push is guarded.
+        run: |
+          set -euo pipefail
+          OUT="/tmp/creatio-ai-app-development-toolkit-${RELEASE_VERSION}"
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          SOURCE_SHA=$(git rev-parse HEAD)
+          GIT_DIR_ABS=$(git rev-parse --absolute-git-dir)
+          INDEX="$(mktemp)"
+          rm -f "$INDEX"
+          # -f: the built tree is committed exactly as built, whatever an ignore file says.
+          GIT_INDEX_FILE="$INDEX" git --git-dir="$GIT_DIR_ABS" --work-tree="$OUT" -C "$OUT" add -A -f .
+          TREE=$(GIT_INDEX_FILE="$INDEX" git write-tree)
+          rm -f "$INDEX"
+          PARENT=$(git rev-parse --verify --quiet refs/remotes/origin/release || true)
+          MESSAGE="Release ${RELEASE_VERSION}
+
+          Built from ${SOURCE_SHA} with installer/build_plugin.py."
+          if [ -n "$PARENT" ]; then
+            BUILD_SHA=$(git commit-tree "$TREE" -p "$PARENT" -m "$MESSAGE")
+          else
+            BUILD_SHA=$(git commit-tree "$TREE" -m "$MESSAGE")
+          fi
+          echo "BUILD_SHA=$BUILD_SHA" >> "$GITHUB_ENV"
+          git ls-tree --name-only "$BUILD_SHA" | sed 's/^/  /'
 
       - name: Generate SHA256 checksum for the release asset
         # Published alongside the zip so users can verify the download:
@@ -302,7 +318,7 @@ jobs:
           # by the dedicated App.
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
 
-      - name: Fast-forward `release` branch to new release SHA
+      - name: Fast-forward `release` branch to the build commit
         if: ${{ !inputs.dry_run }}
         # `release` is the moving pointer that marketplace.json's source.ref
         # points to for Claude/Copilot plugin installs. Update it AFTER the
@@ -318,9 +334,9 @@ jobs:
         # ref to not exist, which is the correct semantic for bootstrap.
         run: |
           EXPECTED=$(git rev-parse --verify --quiet refs/remotes/origin/release || true)
-          git push origin "$GITHUB_SHA:refs/heads/release" --force-with-lease="refs/heads/release:${EXPECTED}"
+          git push origin "$BUILD_SHA:refs/heads/release" --force-with-lease="refs/heads/release:${EXPECTED}"
 
-      - name: Verify `release` branch now points to released SHA
+      - name: Verify `release` branch now points to the build commit
         if: ${{ !inputs.dry_run }}
         # Defence in depth: catch the case where the push above silently
         # no-op'd (network glitch, branch-protection bypass misconfigured,
@@ -328,7 +344,7 @@ jobs:
         # release branch behind a successful gh release.
         run: |
           REMOTE_SHA=$(git ls-remote origin refs/heads/release | awk '{print $1}')
-          if [ "$REMOTE_SHA" != "$GITHUB_SHA" ]; then
-            echo "ERROR: release branch is at $REMOTE_SHA, expected $GITHUB_SHA"
+          if [ "$REMOTE_SHA" != "$BUILD_SHA" ]; then
+            echo "ERROR: release branch is at $REMOTE_SHA, expected $BUILD_SHA"
             exit 1
           fi

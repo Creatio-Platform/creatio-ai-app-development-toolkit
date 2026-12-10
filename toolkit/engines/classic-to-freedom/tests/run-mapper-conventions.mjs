@@ -7,10 +7,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { projectConventionsIssues, constantsGuidIndex, conventionsOf, bundleDeps, bundleCustomNames, foreignNames,
-  DEFAULT_REQUEST_PREFIX } from "../../skills/classic-to-freedom-migration/engine/conventions.mjs";
-import { verifyRowKey, checklistGroups } from "../../skills/classic-to-freedom-migration/engine/designspec.mjs";
-import { assembleBuilt } from "../../skills/classic-to-freedom-migration/engine/assemble.mjs";
-import { syncTaskDir, renderTaskFile } from "../../skills/classic-to-freedom-migration/engine/tasks.mjs";
+  DEFAULT_REQUEST_PREFIX } from "../engine/conventions.mjs";
+import { verifyRowKey, checklistGroups } from "../engine/designspec.mjs";
+import { assembleBuilt } from "../engine/assemble.mjs";
+import { syncTaskDir, renderTaskFile } from "../engine/tasks.mjs";
 
 export function runConventionsChecks({ check, runMigration, runMigrate, renderVerify, checklistOpts, CLEAN_SEED, FULL_PLANMETA, FULL_SIGNALS,
   FULL_PLACEMENT, FULL_CONVENTIONS, FIX, ENGINE_DIR }) {

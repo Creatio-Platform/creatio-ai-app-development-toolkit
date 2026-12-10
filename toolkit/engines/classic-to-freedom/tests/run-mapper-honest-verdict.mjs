@@ -11,10 +11,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { checklistOpts } from "../../skills/classic-to-freedom-migration/engine/migrate.mjs";
-import { renderVerify } from "../../skills/classic-to-freedom-migration/engine/designspec.mjs";
-import { parseDecisionRecords, provenanceIssues, premisesOf, provenanceById, approvedObjectWide, userAnswerIds, orchestratorDecisions, userDecision, closedRuleAttributes } from "../../skills/classic-to-freedom-migration/engine/directives.mjs";
-import { builderDropReasons, renderFinalReport } from "../../skills/classic-to-freedom-migration/engine/report.mjs";
+import { checklistOpts } from "../engine/migrate.mjs";
+import { renderVerify } from "../engine/designspec.mjs";
+import { parseDecisionRecords, provenanceIssues, premisesOf, provenanceById, approvedObjectWide, userAnswerIds, orchestratorDecisions, userDecision, closedRuleAttributes } from "../engine/directives.mjs";
+import { builderDropReasons, renderFinalReport } from "../engine/report.mjs";
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 const FIX = path.join(DIR, "fixtures", "honest-verdict");

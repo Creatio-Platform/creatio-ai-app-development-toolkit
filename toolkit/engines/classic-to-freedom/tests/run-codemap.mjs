@@ -8,15 +8,15 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { analyzePageCode, renderCodeMap, findingCount, findingPhrases, codeMapRoot, runModuleFindings, readModuleDir }
-  from "../../skills/classic-to-freedom-migration/engine/codemap.mjs";
-import { QUALITY_RULES, DEFAULT_QUALITY_THRESHOLDS } from "../../skills/classic-to-freedom-migration/engine/quality.mjs";
+  from "../engine/codemap.mjs";
+import { QUALITY_RULES, DEFAULT_QUALITY_THRESHOLDS } from "../engine/quality.mjs";
 
 const LIMIT = DEFAULT_QUALITY_THRESHOLDS.maxFunctionLines;
 const ofRule = (a, rule) => a.findings.filter((f) => f.rule === rule);
-import { renderVerify, esc } from "../../skills/classic-to-freedom-migration/engine/designspec.mjs";
+import { renderVerify, esc } from "../engine/designspec.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const CLI = path.resolve(here, "../../skills/classic-to-freedom-migration/engine/codemap.mjs");
+const CLI = path.resolve(here, "../engine/codemap.mjs");
 
 let pass = 0, fail = 0;
 const check = (name, cond, detail) => {

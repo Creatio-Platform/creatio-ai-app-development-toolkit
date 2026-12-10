@@ -4,11 +4,18 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+
+from plugin_tree import assemble_for_module
 from unittest.mock import patch
 
 
 ROOT = Path(__file__).resolve().parents[1]
 INSTALLER_PATH = ROOT / "installer/install.py"
+
+
+def setUpModule():
+    global PLUGIN
+    PLUGIN = assemble_for_module()
 
 
 def load_installer():
@@ -857,12 +864,12 @@ class ShippedWorkflowScriptTests(unittest.TestCase):
 
     def test_every_shipped_workflow_declares_a_namespaced_meta_name(self):
         installer = load_installer()
-        scripts = installer.discover_workflow_scripts(ROOT)
+        scripts = installer.discover_workflow_scripts(PLUGIN)
         self.assertTrue(scripts, "the repository ships no *.workflow.js")
-        declared = installer.workflow_manifest_names(ROOT)
+        declared = installer.workflow_manifest_names(PLUGIN)
         for script in scripts:
             with self.subTest(script=script.name):
-                name = declared[script.relative_to(ROOT).as_posix()]
+                name = declared[script.relative_to(PLUGIN).as_posix()]
                 # ~/.claude/workflows/ is shared across every project and
                 # plugin, and project scope wins a name collision.
                 self.assertTrue(
@@ -884,10 +891,10 @@ class ShippedWorkflowScriptTests(unittest.TestCase):
         targets, but it must not lead.
         """
         installer = load_installer()
-        declared = installer.workflow_manifest_names(ROOT)
-        for script in installer.discover_workflow_scripts(ROOT):
+        declared = installer.workflow_manifest_names(PLUGIN)
+        for script in installer.discover_workflow_scripts(PLUGIN):
             with self.subTest(script=script.name):
-                name = declared[script.relative_to(ROOT).as_posix()]
+                name = declared[script.relative_to(PLUGIN).as_posix()]
                 # The call form is documented in SKILL.md or in the reference the step that
                 # runs the workflow sends the agent to; whichever doc names it, scriptPath leads.
                 docs = [script.parent / "SKILL.md",

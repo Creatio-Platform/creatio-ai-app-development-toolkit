@@ -5,8 +5,8 @@
 // Imported and run by `run-tasks.mjs`, which hands it its `check`, `tmp` and the gate-clean `RUN` / `OPTS`.
 import fs from "node:fs";
 import path from "node:path";
-import { syncTaskDir, syncRepairDir } from "../../skills/classic-to-freedom-migration/engine/tasks.mjs";
-import { repairRoundLines } from "../../skills/classic-to-freedom-migration/engine/migrate.mjs";
+import { syncTaskDir, syncRepairDir } from "../engine/tasks.mjs";
+import { repairRoundLines } from "../engine/migrate.mjs";
 
 const verifyRow = (n, deliverable, outcome) => ({ n, deliverable, outcome, owner: "builder",
   status: outcome === "missing" ? "❌ MISSING" : "⚠ verify",

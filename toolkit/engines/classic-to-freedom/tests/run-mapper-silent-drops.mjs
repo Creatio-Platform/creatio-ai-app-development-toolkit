@@ -9,10 +9,10 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { scanDetailFeatures, checklistOpts, BULK_EDIT_ITEM } from "../../skills/classic-to-freedom-migration/engine/migrate.mjs";
-import { checklistGroups, resolveVk, renderVerify, detailFeatureRows, detailFeatureQuestions, verifyRowKey, DETAIL_FEATURE_KIND } from "../../skills/classic-to-freedom-migration/engine/designspec.mjs";
-import { parseDecisionRecords, provenanceIssues, premisesOf } from "../../skills/classic-to-freedom-migration/engine/directives.mjs";
-import { builderDropReasons, renderFinalReport } from "../../skills/classic-to-freedom-migration/engine/report.mjs";
+import { scanDetailFeatures, checklistOpts, BULK_EDIT_ITEM } from "../engine/migrate.mjs";
+import { checklistGroups, resolveVk, renderVerify, detailFeatureRows, detailFeatureQuestions, verifyRowKey, DETAIL_FEATURE_KIND } from "../engine/designspec.mjs";
+import { parseDecisionRecords, provenanceIssues, premisesOf } from "../engine/directives.mjs";
+import { builderDropReasons, renderFinalReport } from "../engine/report.mjs";
 import os from "node:os";
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));

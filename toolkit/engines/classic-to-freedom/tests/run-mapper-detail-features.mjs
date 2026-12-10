@@ -8,9 +8,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { detectAddMode, scanDetailFeatures, classifyDetailFilters, DETAIL_FEATURE_SCAN_FNS, attachDetailFeatureDecisions,
-  applySummariesDirective } from "../../skills/classic-to-freedom-migration/engine/migrate.mjs";
-import { checklistGroups, resolveVk, verifyCtx, renderDesignSpec, detailFeatureRows, renderVerify } from "../../skills/classic-to-freedom-migration/engine/designspec.mjs";
-import { GROUP_PHASE } from "../../skills/classic-to-freedom-migration/engine/tasks.mjs";
+  applySummariesDirective } from "../engine/migrate.mjs";
+import { checklistGroups, resolveVk, verifyCtx, renderDesignSpec, detailFeatureRows, renderVerify } from "../engine/designspec.mjs";
+import { GROUP_PHASE } from "../engine/tasks.mjs";
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 // The plan reads each related list in its own block under `### Child page mappings`: a `Child page: … — opened by
@@ -30,7 +30,7 @@ export function planDetailRows(plan) {
   }
   return out;
 }
-const SKILL_MD = path.join(DIR, "../../skills/classic-to-freedom-migration/SKILL.md");
+const SKILL_MD = path.join(DIR, "../../../skills/classic-to-freedom-migration/SKILL.md");
 
 // A record page with one tab holding the given details, and an optional extra diff.
 const page = (details, extraDiff = "") => `define("XPage",[],function(){return{entitySchemaName:"X",details:${details},diff:[`

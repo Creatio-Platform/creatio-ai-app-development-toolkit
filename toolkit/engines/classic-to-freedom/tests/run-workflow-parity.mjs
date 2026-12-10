@@ -29,7 +29,7 @@ import path from "node:path";
 import os from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "..");
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
 let pass = 0, fail = 0, warn = 0;
@@ -298,7 +298,7 @@ const PAIRS = [
   {
     name: "classic-behaviour-analysis",
     baseline: path.join(HERE, "baseline/classic-behaviour-analysis.baseline.js"),
-    shipped: path.join(ROOT, "skills/classic-to-freedom-migration/classic-behaviour-analysis.workflow.js"),
+    shipped: path.join(ROOT, "toolkit/drivers/generated/classic-behaviour-analysis.workflow.js"),
     scenarios: () => behaviourScenarios(),
   },
 ];

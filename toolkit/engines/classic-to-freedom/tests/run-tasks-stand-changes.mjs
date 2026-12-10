@@ -9,13 +9,13 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { renderFinalReport } from "../../skills/classic-to-freedom-migration/engine/report.mjs";
-import { parseStandChange, readStandChanges, addOnTarget, STAND_CHANGE_MARKER } from "../../skills/classic-to-freedom-migration/engine/stand-changes.mjs";
-import { notesMarkers } from "../../skills/classic-to-freedom-migration/engine/tasks.mjs";
-import { conventionsTaskLines } from "../../skills/classic-to-freedom-migration/engine/conventions.mjs";
+import { renderFinalReport } from "../engine/report.mjs";
+import { parseStandChange, readStandChanges, addOnTarget, STAND_CHANGE_MARKER } from "../engine/stand-changes.mjs";
+import { notesMarkers } from "../engine/tasks.mjs";
+import { conventionsTaskLines } from "../engine/conventions.mjs";
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
-const SKILL = path.join(DIR, "..", "..", "skills", "classic-to-freedom-migration");
+const SKILL = path.join(DIR, "..", "..", "..", "skills", "classic-to-freedom-migration");
 
 const userAnswer = (id, title) => `## ${id} — ${title}\n- Kind: answer\n- Decided by: user\n- Asked: q\n- Quote: "yes"\n`;
 const DECISIONS = [
@@ -405,7 +405,7 @@ export function runStandChangesChecks({ check, tmp, RUN }) {
     () => /An id the module does not hold is NOT added to it.*Ask \(`Decision needed`\), or add the id to a module this run created/
       .test(conventionsTaskLines({ requestPrefix: "ab", validatorPrefix: "ab", converterPrefix: "ab", helperModules: [], constantsModules: ["AbConstants"] }, String).join("\n")));
 
-  const contract = [path.join(SKILL, "engine", "tasks.mjs"), path.join(SKILL, "references", "build-task-execution.md"),
+  const contract = [path.join(DIR, "../engine/tasks.mjs"), path.join(SKILL, "references", "build-task-execution.md"),
     path.join(SKILL, "references", "orchestrate-build.md")].map((f) => fs.readFileSync(f, "utf8"));
   check("stand changes: the build-task contract, the build-task reference and the orchestrator reference state the `Stand change` line and its kinds",
     () => /Stand change \(row N\): <kind>: <what> — D<N>/.test(contract[0])

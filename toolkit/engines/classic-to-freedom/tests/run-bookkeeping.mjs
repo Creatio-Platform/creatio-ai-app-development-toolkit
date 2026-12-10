@@ -8,17 +8,17 @@ import os from "node:os";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { runMigration, checklistOpts } from "../../skills/classic-to-freedom-migration/engine/migrate.mjs";
+import { runMigration, checklistOpts } from "../engine/migrate.mjs";
 import { buildTaskSet, syncTaskDir, startTask, readTaskDir, renderProgress, renderResume, buildRepairTasks, REPAIR_ROUND_CAP,
   readMergedTaskDir, dispatchAudit, TASK_INDEX_FILE }
-  from "../../skills/classic-to-freedom-migration/engine/tasks.mjs";
-import { renderFinalReport, readDecisions } from "../../skills/classic-to-freedom-migration/engine/report.mjs";
-import { assembleBuilt } from "../../skills/classic-to-freedom-migration/engine/assemble.mjs";
-import { READS_DIR, READS_INDEX_FILE } from "../../skills/classic-to-freedom-migration/engine/reads.mjs";
+  from "../engine/tasks.mjs";
+import { renderFinalReport, readDecisions } from "../engine/report.mjs";
+import { assembleBuilt } from "../engine/assemble.mjs";
+import { READS_DIR, READS_INDEX_FILE } from "../engine/reads.mjs";
 import { approvePlan, recordBrowserAnswer, checker, setOutcome } from "./_testkit.mjs";
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
-const MIGRATE = path.join(DIR, "..", "..", "skills", "classic-to-freedom-migration", "engine", "migrate.mjs");
+const MIGRATE = path.join(DIR, "..", "engine", "migrate.mjs");
 
 const { check, counts } = checker();
 

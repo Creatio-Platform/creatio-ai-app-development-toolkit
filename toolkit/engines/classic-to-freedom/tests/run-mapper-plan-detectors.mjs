@@ -7,11 +7,11 @@
 // Imported and run by `run-mapper.mjs`, which hands it its `check` and the shared fixtures so the tally stays one number.
 import fs from "node:fs";
 import path from "node:path";
-import { parseSchema, mergeHierarchy } from "../../skills/classic-to-freedom-migration/engine/engine.mjs";
+import { parseSchema, mergeHierarchy } from "../engine/engine.mjs";
 import { planSignalsOf, detectorQuestions, cardDashboardsOf, dashboardAudienceIssues }
-  from "../../skills/classic-to-freedom-migration/engine/plan-detectors.mjs";
-import { planQuestionsOf, DETECTOR_PREFIXES } from "../../skills/classic-to-freedom-migration/engine/plan-questions.mjs";
-import { sharedDashboardQuestions } from "../../skills/classic-to-freedom-migration/engine/migrate.mjs";
+  from "../engine/plan-detectors.mjs";
+import { planQuestionsOf, DETECTOR_PREFIXES } from "../engine/plan-questions.mjs";
+import { sharedDashboardQuestions } from "../engine/migrate.mjs";
 
 const USER = (q) => ({ decidedBy: "user", quote: q });
 

@@ -10,12 +10,12 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { lintPageQuality, lintRunQuality, QUALITY_RULES, QUALITY_ROW_RULES } from "../../skills/classic-to-freedom-migration/engine/quality.mjs";
-import { dashboardRightsQuestions, planQuestionsOf, PLAN_QUESTION_KINDS } from "../../skills/classic-to-freedom-migration/engine/plan-questions.mjs";
-import { readEarlierRuns, earlierRunQuestions } from "../../skills/classic-to-freedom-migration/engine/earlier-runs.mjs";
-import { parseDecisionRecords, provenanceIssues, readDecisionRecords } from "../../skills/classic-to-freedom-migration/engine/directives.mjs";
-import { readDecisions } from "../../skills/classic-to-freedom-migration/engine/report.mjs";
-import { runMigration } from "../../skills/classic-to-freedom-migration/engine/migrate.mjs";
+import { lintPageQuality, lintRunQuality, QUALITY_RULES, QUALITY_ROW_RULES } from "../engine/quality.mjs";
+import { dashboardRightsQuestions, planQuestionsOf, PLAN_QUESTION_KINDS } from "../engine/plan-questions.mjs";
+import { readEarlierRuns, earlierRunQuestions } from "../engine/earlier-runs.mjs";
+import { parseDecisionRecords, provenanceIssues, readDecisionRecords } from "../engine/directives.mjs";
+import { readDecisions } from "../engine/report.mjs";
+import { runMigration } from "../engine/migrate.mjs";
 
 const SUBSCRIPTION = "0b5f2c1e-7d4a-4c3b-9e21-6a8f0d3c7b54";
 const DASHBOARDS = [

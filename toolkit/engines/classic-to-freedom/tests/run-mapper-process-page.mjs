@@ -7,11 +7,11 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { assembleBuilt, PROCESS_FILE } from "../../skills/classic-to-freedom-migration/engine/assemble.mjs";
-import { buildTaskSet, buildTaskSetFromSplit, renderTaskIndex } from "../../skills/classic-to-freedom-migration/engine/tasks.mjs";
-import { checklistGroups, pageTitleOf } from "../../skills/classic-to-freedom-migration/engine/designspec.mjs";
+import { assembleBuilt, PROCESS_FILE } from "../engine/assemble.mjs";
+import { buildTaskSet, buildTaskSetFromSplit, renderTaskIndex } from "../engine/tasks.mjs";
+import { checklistGroups, pageTitleOf } from "../engine/designspec.mjs";
 import { processTemplateOfManifest, processButtonsOf, processStepsIssues, PROCESS_BEHAVIOUR, PROCESS_TEMPLATES }
-  from "../../skills/classic-to-freedom-migration/engine/process-page.mjs";
+  from "../engine/process-page.mjs";
 
 export function runProcessPageChecks({ check, runMigration, runMigrate, renderVerify, checklistOpts, CLEAN_SEED, FULL_PLANMETA, FULL_PLACEMENT,
   FULL_CONVENTIONS, FIX }) {

@@ -8,8 +8,8 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { planAdjustments } from "../../skills/classic-to-freedom-migration/engine/designspec.mjs";
-import { adjustmentRecords, adjustmentRecordsAsked, asksAdjustmentRecords, renderTaskFile } from "../../skills/classic-to-freedom-migration/engine/tasks.mjs";
+import { planAdjustments } from "../engine/designspec.mjs";
+import { adjustmentRecords, adjustmentRecordsAsked, asksAdjustmentRecords, renderTaskFile } from "../engine/tasks.mjs";
 
 const PLAN = [
   "## Overview", "", "Generated tables.", "",

@@ -2,10 +2,10 @@
 // no fixed wait before a read, no field change that saves the record, no request or SDK member outside the documented
 // surface — and the C# counter kept unique by an in-process lock. Each fires on the pattern and stays silent on the
 // form it asks for. Imported and run by `run-mapper-server-code.mjs`, which hands it its `check`.
-import { lintModuleQuality, lintRunQuality, QUALITY_RULES, QUALITY_ROW_RULES } from "../../skills/classic-to-freedom-migration/engine/quality.mjs";
-import { CSHARP_RULES, CSHARP_ROW_RULES, lintServerSchema } from "../../skills/classic-to-freedom-migration/engine/csharp.mjs";
-import { platformSurface } from "../../skills/classic-to-freedom-migration/engine/runtime-rules.mjs";
-import { buildPlatformSurface } from "../../scripts/build-platform-surface.mjs";
+import { lintModuleQuality, lintRunQuality, QUALITY_RULES, QUALITY_ROW_RULES } from "../engine/quality.mjs";
+import { CSHARP_RULES, CSHARP_ROW_RULES, lintServerSchema } from "../engine/csharp.mjs";
+import { platformSurface } from "../engine/runtime-rules.mjs";
+import { buildPlatformSurface } from "../../../../scripts/build-platform-surface.mjs";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";

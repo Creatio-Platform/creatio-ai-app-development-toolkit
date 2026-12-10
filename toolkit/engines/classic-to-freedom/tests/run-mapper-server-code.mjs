@@ -7,11 +7,11 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { lintPageQuality, lintModuleQuality, QUALITY_RULES, QUALITY_ROW_RULES } from "../../skills/classic-to-freedom-migration/engine/quality.mjs";
+import { lintPageQuality, lintModuleQuality, QUALITY_RULES, QUALITY_ROW_RULES } from "../engine/quality.mjs";
 import { CSHARP_RULES, CSHARP_ROW_RULES, csharpTokens, declaredTypes, lintServerSchema, lintServerSchemas, hasPrefix }
-  from "../../skills/classic-to-freedom-migration/engine/csharp.mjs";
-import { createdSchemaNames } from "../../skills/classic-to-freedom-migration/engine/tasks.mjs";
-import { assembleBuilt } from "../../skills/classic-to-freedom-migration/engine/assemble.mjs";
+  from "../engine/csharp.mjs";
+import { createdSchemaNames } from "../engine/tasks.mjs";
+import { assembleBuilt } from "../engine/assemble.mjs";
 import { runRuntimePatternChecks } from "./run-mapper-runtime-patterns.mjs";
 
 const R = QUALITY_RULES;
@@ -265,7 +265,7 @@ export function runServerCodeChecks({ check, renderVerify, result, opts: pageOpt
 
   runRuntimePatternChecks(check);
 
-  const src = fs.readFileSync(new URL("../../skills/classic-to-freedom-migration/engine/csharp.mjs", import.meta.url), "utf8");
+  const src = fs.readFileSync(new URL("../engine/csharp.mjs", import.meta.url), "utf8");
   check("csharp: csharp.mjs imports only engine siblings (no package)",
     () => { const from = [...src.matchAll(/\bfrom\s+["']([^"']+)["']/g)].map((m) => m[1]);
       return from.length >= 1 && from.every((m) => m.startsWith("./")) && !/\bimport\s*\(/.test(src) && !/\brequire\s*\(/.test(src); });

@@ -7,9 +7,9 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { assembleBuilt } from "../../skills/classic-to-freedom-migration/engine/assemble.mjs";
-import { READS_DIR, MODULES_DIR } from "../../skills/classic-to-freedom-migration/engine/reads.mjs";
-import { bundleArgs } from "../../skills/classic-to-freedom-migration/engine/conventions.mjs";
+import { assembleBuilt } from "../engine/assemble.mjs";
+import { READS_DIR, MODULES_DIR } from "../engine/reads.mjs";
+import { bundleArgs } from "../engine/conventions.mjs";
 
 export function runModuleDepChecks({ check, verifyCtx, resolveVk, FIX }) {
   const DIR = path.join(FIX, "mbcontract-v2-recorded");

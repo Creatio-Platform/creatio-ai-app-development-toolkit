@@ -6,8 +6,8 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { packageNameOf, textMismatches } from "../../skills/classic-to-freedom-migration/engine/designspec.mjs";
-import { closedRuleAttributes } from "../../skills/classic-to-freedom-migration/engine/directives.mjs";
+import { packageNameOf, textMismatches } from "../engine/designspec.mjs";
+import { closedRuleAttributes } from "../engine/directives.mjs";
 
 export function runVerifyFalseNegativeChecks({ check, runMigration, runMigrate, checklistOpts, checklistGroups, renderVerify, resolveVk,
   resolveRuleVk, verifyCtx, parseDecisionRecords, verifyManifest, DIR }) {

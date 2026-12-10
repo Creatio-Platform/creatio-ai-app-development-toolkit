@@ -5,9 +5,9 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { renderDesignSpec, TECHNICAL_DETAILS_HEADING, adjustmentsSection } from "../../skills/classic-to-freedom-migration/engine/designspec.mjs";
-import { conventionsTaskLines } from "../../skills/classic-to-freedom-migration/engine/conventions.mjs";
-import { withCarriedAdjustments, planAgentNote } from "../../skills/classic-to-freedom-migration/engine/migrate.mjs";
+import { renderDesignSpec, TECHNICAL_DETAILS_HEADING, adjustmentsSection } from "../engine/designspec.mjs";
+import { conventionsTaskLines } from "../engine/conventions.mjs";
+import { withCarriedAdjustments, planAgentNote } from "../engine/migrate.mjs";
 import { planLayoutManifest } from "./plan-layout-fixture.mjs";
 
 // Lines from `heading` up to the next heading of the same or a higher level.

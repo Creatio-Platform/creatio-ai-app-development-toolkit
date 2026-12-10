@@ -27,4 +27,4 @@
 # engine normalizes line endings before parsing, that rewrite leaves the goldens GREEN — the corpus would quietly
 # stop being the bytes the stand produced, with no failing test to notice it. `-text` opts them out of every EOL
 # conversion, which is also how they behaved before the rules above existed.
-engine-tests/classic-to-freedom/fixtures/** -text
+toolkit/engines/classic-to-freedom/tests/fixtures/** -text

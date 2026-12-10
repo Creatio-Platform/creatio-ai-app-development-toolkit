@@ -8,13 +8,13 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { parseSchema, mergeHierarchy } from "../../skills/classic-to-freedom-migration/engine/engine.mjs";
-import { writesOnOpen } from "../../skills/classic-to-freedom-migration/engine/mapper.mjs";
-import { dataWritingPages } from "../../skills/classic-to-freedom-migration/engine/designspec.mjs";
+import { parseSchema, mergeHierarchy } from "../engine/engine.mjs";
+import { writesOnOpen } from "../engine/mapper.mjs";
+import { dataWritingPages } from "../engine/designspec.mjs";
 import { buildTaskSet, renderTaskFile, dataWritingBlock, syncTaskDir, worklogFieldValues, addModeChecks, notesMarkers,
-  STAND_DATA_FIELD, ADD_MODE_FIELD, STAND_DATA_MARKER } from "../../skills/classic-to-freedom-migration/engine/tasks.mjs";
-import { renderFinalReport } from "../../skills/classic-to-freedom-migration/engine/report.mjs";
-import { parseDecisionRecords } from "../../skills/classic-to-freedom-migration/engine/directives.mjs";
+  STAND_DATA_FIELD, ADD_MODE_FIELD, STAND_DATA_MARKER } from "../engine/tasks.mjs";
+import { renderFinalReport } from "../engine/report.mjs";
+import { parseDecisionRecords } from "../engine/directives.mjs";
 
 // a page body whose methods are given as source text
 const page = (name, methods) => `define("${name}", [], function() { return { entitySchemaName: "UsrThing", diff: [], methods: { ${methods} } }; });`;
