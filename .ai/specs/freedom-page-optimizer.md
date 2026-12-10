@@ -48,7 +48,7 @@ and the write protocol; this document summarises them.
   baseline, overwrites the folder), `validate-page` (22 `PageBodyAstLinter` rules; also lints client module
   bodies), `update-page` (dry-run, conflict detection, `package-choice-required`; 5 Error rules block a save),
   `get-client-unit-schema` / `update-client-unit-schema`, `get-page-hierarchy`, `page-smoke`. Minimum clio
-  8.1.0.161.
+  8.1.0.161 for analysis, 8.1.0.165 for any write (`require-checksum`) and 8.1.0.166 for module writes (plan 0.2).
 - **Fix recipes**: `references/page-code-architecture.md` (migration skill) rules 1–6 are generic Freedom code
   guidance: a platform handler only routes; one handler per feature and `return next?.handle(request)`; logic
   in a `<PageSchema>Module` client module; parallel reads; writes report their outcome and `catch` keeps the
