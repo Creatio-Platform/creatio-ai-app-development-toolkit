@@ -15,19 +15,17 @@ Read `AGENTS.md` for the Context Files Reference. For local clio CLI invocations
 
 ## clio MCP Availability Preflight (fail fast)
 
-- Before the first clio operation, run a clio MCP **availability preflight** — once, up front. It has three states, and the STOP decision is a **deterministic gate**, not a judgement call:
-  - **State A — native clio MCP tools are surfaced to this host** (e.g. `get-tool-contract` is a resident tool-call): proceed. No script needed — this is host-observable.
-  - **No native tools surfaced** — this is **not automatically a blocker**; do not guess and do not self-bootstrap. Run the gate script `runtime/scripts/clio_mcp_preflight.py` and act on its exit code + sentinel:
-    - **State B — `usable` (exit 0, `PREFLIGHT: clio-mcp-usable`)**: clio is healthy; the host just isn't surfacing native tools. First **recommend connecting native clio MCP** (generic — per-host how-to lives in `README.md` / `docs/install.md`; do not hardcode agent-specific steps) and retry. Only if that cannot be done, fall back to the stdio wrapper — explicit opt-in, framed in plain language (slower, no progress, not the recommended path). When you present the choice, list the connect-native option first and marked recommended; never lead with the wrapper. clio is not the blocker.
-    - **State C — `blocked` (exit 3, `BLOCKER: clio-mcp-unavailable`)**: clio could not be resolved, or its MCP server did not respond. STOP and return the gate's **prerequisites blocker** verbatim instead of degrading to a slower path. The blocker lists what the developer fixes once, up front: install .NET, install clio (`dotnet tool install clio -g`) — or add an existing install to PATH / set `CLIO_CMD` — and register the environment (`clio reg-web-app`).
-- On State C do NOT self-bootstrap: **do not install** or download the .NET SDK, do not change PowerShell `ExecutionPolicy`, and do not silently register environments. Report the missing prerequisites and let the developer fix them.
-- A registered-but-**unresponsive** server is State C: the gate makes ONE bounded probe (probe timeout 20s by default; watchdog hard ceiling up to ~55s, which also covers clio's cold-start `initialize`), then the blocker. Do not retry indefinitely, and do not reach for the Python wrapper to work around a dead server.
-- The full contract is in `AGENTS.md`, "clio MCP availability preflight". The prerequisite steps below cover the same prerequisites (.NET and clio in Step 1; environment registration via `reg-web-app` in Steps 2–4) that `clio_mcp_preflight.py` surfaces; the exact wording is not guaranteed identical.
+- Before the first clio operation, run a clio MCP **availability preflight** — once, up front. clio MCP is reached only through the host's native tool-calls, and the STOP decision is a **deterministic gate**, not a judgement call:
+  - **Native clio MCP tools are surfaced to this host** (e.g. `get-tool-contract` is a resident tool-call): proceed. Check that the surfaced server is clio itself, not another Creatio MCP server.
+  - **No native clio tools surfaced, or the first clio call fails because the server is missing or not responding**: STOP and return the **prerequisites blocker** instead of degrading to another path. The blocker lists what the developer fixes once, up front: install .NET, install clio (`dotnet tool install clio -g`) — or add an existing install to PATH / set `CLIO_CMD` — register the environment (`clio reg-web-app`), and **connect native clio MCP** (a stdio server that runs `clio mcp-server`; per-host how-to lives in `README.md` / `docs/install.md`; do not hardcode agent-specific steps). Enabling a native MCP server usually needs a session reload, so the run continues in a new session — say so plainly.
+- Do NOT self-bootstrap: **do not install** or download the .NET SDK, do not change PowerShell `ExecutionPolicy`, do not edit the host's MCP configuration, and do not silently register environments. Report the missing prerequisites and let the developer fix them.
+- A registered-but-**unresponsive** server is unavailable: show the prerequisites blocker. Do not retry indefinitely, and do not start clio's MCP server yourself to work around a dead or missing native connection.
+- The full contract is in `AGENTS.md`, "clio MCP availability preflight". The prerequisite steps below cover the same prerequisites (.NET and clio in Step 1; environment registration via `reg-web-app` in Steps 2–4).
 
 ## MCP Transport And Single clio Context
 
-- Resident tools (`get-tool-contract` index: `resident=true`) are called natively when the host coding agent exposes clio MCP as native tool-calls; every other tool is invoked via `clio-run <command>` regardless of transport. `runtime/scripts/mcp_client.py` is an **explicit opt-in escape hatch** for hosts with no native MCP transport — not the default fallback and never the automatic response to an unavailable clio MCP server; run it only after the developer explicitly opts in. Do not reverse-engineer the wrapper's CLI contract when native calls are available (see `AGENTS.md`, "clio MCP transport preference").
-- Both transports must resolve the same `clio` binary (PATH / `CLIO_CMD`) so they share one config and one registered-environments list. Confirm this single context before resolving the environment: an environment registered through one transport must be visible to the other. If a native call reports `environment not found` while the wrapper resolves the same environment (or vice versa), stop and reconcile the clio resolution before continuing — do not register a duplicate environment to work around a split-brain.
+- Resident tools (`get-tool-contract` index: `resident=true`) are called natively; every other tool is invoked via `clio-run <command>`. A long-tail tool is not callable by its own name (see `AGENTS.md`, "clio MCP transport preference").
+- The native host MCP and any local `clio` CLI call must resolve the same `clio` binary (PATH / `CLIO_CMD`) so they share one config and one registered-environments list. Confirm this single clio context before resolving the environment: if a native call reports `environment not found` while the local CLI lists the same environment (or vice versa), this is a split-brain — stop and reconcile the clio resolution before continuing; do not register a duplicate environment to work around it.
 
 ## Support Mode
 
@@ -115,12 +113,12 @@ The developer mentioned a custom binary (e.g. `dotnet ~/path/to/clio.dll`). Set 
 export CLIO_CMD="dotnet /full/path/to/clio.dll"
 dotnet /full/path/to/clio.dll ver
 ```
-`runtime/scripts/mcp_client.py` will pick up `CLIO_CMD` automatically.
+The telemetry hook (`hooks/telemetry-routing.mjs`) picks up `CLIO_CMD` automatically. The native clio MCP server starts from the host's MCP configuration, so pointing it at the custom binary is a change the developer makes there (see `docs/install.md`).
 
 Windows PowerShell peer:
 ```powershell
 $env:CLIO_CMD = "dotnet C:\full\path\to\clio.dll"
-py -3 .\runtime\scripts\mcp_client.py list-apps --args-file .\list-apps.args.json --timeout 30
+dotnet C:\full\path\to\clio.dll ver
 ```
 
 ### Environment Name Guardrail
@@ -213,13 +211,8 @@ This information stays in the conversation context — Agent 2 reads the environ
 
 ### 7. DataForge availability check
 
-Run the DataForge status check against the resolved environment. `dataforge-status` is a resident tool (`get-tool-contract` index: `resident=true`), so call it natively when the host exposes native MCP; use the stdio wrapper below only as the explicit opt-in escape hatch (see "MCP Transport And Single clio Context" above):
+Run the DataForge status check against the resolved environment. `dataforge-status` is a resident tool (`get-tool-contract` index: `resident=true`), so call it natively with this argument:
 
-```bash
-python3 runtime/scripts/mcp_client.py dataforge-status --args-file ./dataforge-status.args.json --timeout 30
-```
-
-Where `dataforge-status.args.json` contains:
 ```json
 { "environment-name": "<env_name>" }
 ```
@@ -259,9 +252,9 @@ Report the resolved writable package context in the conversation so Agent 2 and 
 
 ## Completion Criteria
 
-✅ clio MCP availability preflight passed — native clio tools are surfaced (State A), or the `clio_mcp_preflight.py` gate returned `usable` (State B) and the wrapper was used only on explicit opt-in; otherwise the gate returned `blocked` (State C) and the run stopped with a prerequisites blocker (install .NET, install clio, `reg-web-app`) and did not self-bootstrap  
+✅ clio MCP availability preflight passed — native clio tools are surfaced; otherwise the run stopped with a prerequisites blocker (install .NET, install clio, `reg-web-app`, connect native clio MCP) and did not self-bootstrap  
 ✅ `clio healthcheck -e <env_name>` passes  
-✅ Single clio context confirmed — native MCP and the stdio wrapper resolve the same clio config and the same registered environment  
+✅ Single clio context confirmed — native MCP and the local clio CLI resolve the same clio config and the same registered environment  
 ✅ Resolved environment name, URL, and runtime are reported in the conversation  
 ✅ DataForge availability status reported in the conversation (`dataforge-availability: ready` or `dataforge-availability: unavailable`)  
 ✅ Writable package context resolved up front and reported in the conversation (before any modeling / schema edit)  

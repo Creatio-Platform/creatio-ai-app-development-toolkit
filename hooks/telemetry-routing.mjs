@@ -13,9 +13,9 @@
 // there is no way to tell "few runs happened" from "runs happened and went unreported" — the floor
 // is the denominator that makes the funnel's own reliability measurable.
 //
-// This is the SECOND place the toolkit talks to clio's MCP server; `runtime/scripts/mcp_client.py`
-// is the first. That is deliberate and the reasoning — plus the one rule both sides must keep in
-// step, the CLIO_CMD single-path rule — is recorded in docs/telemetry-transport-decision.md.
+// This hook talks to clio's MCP server itself, outside the host's native MCP connection. That is
+// deliberate and the reasoning — plus the CLIO_CMD single-path rule it keeps — is recorded in
+// docs/telemetry-transport-decision.md.
 //
 // EMIT MECHANISM: clio exposes telemetry only as an MCP tool, so this drives clio's stdio MCP
 // server for one call (~1.2s). The floor is once per session; `session_usage` is a series, so it can

@@ -17,7 +17,7 @@ Start with `AGENTS.md`, then follow the current stage runbook in `runbooks/`.
 When you need exact tool names, required fields, aliases, defaults, response shapes, or error codes:
 
 1. Call `tools/list` to confirm tool availability.
-2. Call `get-tool-contract` — natively when the host exposes clio MCP as tool-calls. If native tools are not surfaced, that is not automatically a blocker: run the `clio_mcp_preflight.py` gate (see `AGENTS.md`, "clio MCP availability preflight") — State B means clio is usable over stdio, State C means stop with a prerequisites blocker. Do not silently fall back. `runtime/scripts/mcp_client.py` is an explicit opt-in escape hatch, not the default fallback. Both transports must resolve the same `clio` (one config, one environment list); see `AGENTS.md`, "clio MCP transport preference".
+2. Call `get-tool-contract` natively — clio MCP is reached only through the host's native tool-calls. If native tools are not surfaced, stop with the prerequisites blocker (see `AGENTS.md`, "clio MCP availability preflight"); do not silently fall back. The native MCP and any local `clio` CLI call must resolve the same `clio` (one config, one environment list); see `AGENTS.md`, "clio MCP transport preference".
 3. Use `docs://mcp/guides/app-modeling` for app-modeling semantics.
 4. Treat repository docs as workflow and policy guidance only.
 
@@ -54,10 +54,10 @@ Reading rules:
 | Local clio CLI commands | `context/clio-cli-reference.md` | environment setup, package management, dev tools |
 | DataForge tool parameter contract and response fields | `context/model-discovery-evidence.md` | DataForge tool reference for Agent 1 availability check |
 | Product telemetry consent, events, and payload | `context/product-telemetry.md` | consent flow, the payload fields, the flow-agnostic stage vocabulary, and the `workflow` values that identify each flow (app-creation, classic-to-freedom-migration, mobile-page-conversion, branding, app-maintenance) |
-| MCP transport helper | `runtime/scripts/mcp_client.py` | stdio client wrapper — explicit opt-in escape hatch only, used after the developer opts in on a host with no native clio MCP; never the automatic response to an unavailable server |
+| Business Plan validator | `runtime/scripts/plan-validator.mjs` | Node script that checks a Business Plan against the requirements contract; command and exit codes in `runbooks/02-requirements-gathering.md` |
 | Telemetry routing hook | `hooks/telemetry-routing.mjs`, `hooks/telemetry/` | `PostToolUse`/`UserPromptSubmit`/`Stop` entry point and its split-out modules (state directory and marker claims, transcript scanning, floor/usage protocols, dispatch, identity, reminder prose) — the code that emits `workflow_started` and `session_usage`, not the vocabulary they carry (see `context/product-telemetry.md` for that) |
 | Why shipped code takes no runtime dependency, and where that stops | `docs/engine-zero-dependency-decision.md` | ADR: why the shipped code (`skills/`, `hooks/`, `runtime/` from `plugin_runtime`, `installer/` from `release_extras`) imports only the standard library, the vendored acorn exception and its safeguards, and why `.github/workflows/`, `scripts/`, `engine-tests/` and `tests/` may take npm dev dependencies |
-| Why the hook is a second clio transport | `docs/telemetry-transport-decision.md` | ADR: why `hooks/telemetry-routing.mjs` does not share `mcp_client.py`'s implementation, what narrow surface the two do share, and the floor's exactly-once contract and invariants |
+| Why the hook drives clio's MCP server itself | `docs/telemetry-transport-decision.md` | ADR: why `hooks/telemetry-routing.mjs` drives clio's stdio MCP server itself, the CLIO_CMD single-path rule it keeps, and the floor's exactly-once contract and invariants |
 
 ## Canonical MCP Guidance
 

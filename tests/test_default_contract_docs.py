@@ -5,11 +5,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
-# Bind the doc-token assertions to the gate script's own constants so a
-# rename in clio_mcp_preflight.py cannot pass both this suite and the behavioral suite
-# while the docs silently describe a sentinel/exit code the script does not emit.
-sys.path.insert(0, str(ROOT / "runtime" / "scripts"))
-import clio_mcp_preflight as pf  # noqa: E402  (path set above)
+# The Business Plan literals the docs prescribe are bound to the validator's own constants.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import plan_validator_node  # noqa: E402  (path set above)
 
 
 def existing(paths):
@@ -89,8 +87,8 @@ DOT_STYLE_APPLICATION_TOOL_DOCS = [
     ROOT / "context/essentials.md",
 ]
 
-# native MCP tool-calls are preferred over the mcp_client.py stdio wrapper.
-NATIVE_MCP_FIRST_DOCS = [
+# clio MCP is reached only through the host's native tool-calls.
+NATIVE_MCP_ONLY_DOCS = [
     ROOT / "AGENTS.md",
     ROOT / "context/INDEX.md",
     ROOT / "context/essentials.md",
@@ -98,7 +96,7 @@ NATIVE_MCP_FIRST_DOCS = [
     ROOT / "runbooks/01-environment-setup.md",
 ]
 
-# native MCP and the wrapper must share one clio config / environment list.
+# native MCP and the local clio CLI must share one clio config / environment list.
 SINGLE_CLIO_CONTEXT_DOCS = [
     ROOT / "AGENTS.md",
     ROOT / "runbooks/01-environment-setup.md",
@@ -126,16 +124,16 @@ DEFAULT_APP_CREATION_DOCS = [
 
 # run a clio MCP availability preflight before the first clio operation
 # and fail fast with a prerequisites blocker when clio MCP is unavailable — never
-# self-bootstrap the environment or silently degrade to the Python wrapper.
+# self-bootstrap the environment or degrade to another transport.
 CLIO_MCP_PREFLIGHT_DOCS = [
     ROOT / "AGENTS.md",
     ROOT / "skills/creatio-app-orchestrator/SKILL.md",
     ROOT / "runbooks/01-environment-setup.md",
 ]
 
-# the mcp_client.py wrapper is an explicit opt-in escape hatch, not the
-# default degraded path. Every transport-aware doc must frame it that way.
-OPT_IN_ESCAPE_HATCH_DOCS = [
+# every doc that describes how clio MCP is reached; none may route the agent to a
+# transport other than the host's native tool-calls.
+TRANSPORT_AWARE_DOCS = [
     ROOT / "AGENTS.md",
     ROOT / "skills/creatio-app-orchestrator/SKILL.md",
     ROOT / "runbooks/01-environment-setup.md",
@@ -368,14 +366,16 @@ class DefaultContractDocsTests(unittest.TestCase):
         self.assertRegex(essentials, r"(?i)web vs mobile")
         self.assertRegex(essentials, r"(?i)default to web")
 
-    def test_docs_prefer_native_mcp_over_stdio_wrapper(self):
-        # every transport-aware doc must prefer native MCP and treat
-        # runtime/scripts/mcp_client.py as the stdio fallback, not the default.
-        for path in NATIVE_MCP_FIRST_DOCS:
+    def test_docs_reach_clio_mcp_through_native_tool_calls_only(self):
+        # every transport-aware doc routes clio MCP through native tool-calls and names
+        # no second transport for the agent to fall back to.
+        for path in NATIVE_MCP_ONLY_DOCS:
             content = read_text(path).lower()
             self.assertIn("native", content, str(path))
-            self.assertIn("fallback", content, str(path))
-            self.assertIn("mcp_client.py", content, str(path))
+        for path in TRANSPORT_AWARE_DOCS:
+            content = read_text(path).lower()
+            for retired in ("mcp_client", "clio_mcp_preflight", "stdio wrapper", "escape hatch", "state b"):
+                self.assertNotIn(retired, content, f"{path} names '{retired}'")
 
     def test_docs_require_single_clio_context(self):
         # native MCP and the wrapper must resolve the same clio
@@ -510,77 +510,18 @@ class DefaultContractDocsTests(unittest.TestCase):
             self.assertIn("unresponsive", content, str(path))
             self.assertIn("retry indefinitely", content, str(path))
 
-    def test_docs_mandate_deterministic_preflight_gate_script(self):
-        # Elevation: the STOP decision is a deterministic gate, not prose
-        # the agent can reason past. Every contract doc must name the gate script and
-        # the three-state verdict (usable / blocked) with its sentinels + exit codes.
-        # Sentinel/exit tokens are derived from the script constants so a rename
-        # is caught here instead of drifting silently.
-        usable_token = pf.SENTINEL_USABLE.split(": ", 1)[1].lower()   # clio-mcp-usable
-        blocked_token = pf.SENTINEL_BLOCKED.split(": ", 1)[1].lower()  # clio-mcp-unavailable
+    def test_docs_make_the_preflight_a_deterministic_gate_with_a_connect_native_step(self):
+        # The STOP decision is a gate, not prose the agent can reason past, and the
+        # blocker tells the developer to connect native clio MCP, with a pointer to the
+        # install docs for the per-host steps.
         for path in CLIO_MCP_PREFLIGHT_DOCS:
             content = read_text(path).lower()
-            self.assertIn("clio_mcp_preflight.py", content, str(path))
             self.assertIn("deterministic gate", content, str(path))
-            self.assertIn(usable_token, content, str(path))
-            self.assertIn(blocked_token, content, str(path))
-            self.assertIn(f"exit {pf.EXIT_USABLE}", content, str(path))
-            self.assertIn(f"exit {pf.EXIT_BLOCKED}", content, str(path))
-            self.assertIn("state b", content, str(path))
-            self.assertIn("state c", content, str(path))
-            # "no native tools surfaced" is explicitly NOT auto-blocking (challenge C5)
-            self.assertIn("not automatically a blocker", content, str(path))
-
-    def test_docs_state_preflight_probe_timeout_matches_script(self):
-        # the "default 20s" probe bound stated in the docs is bound to
-        # the script constant, so changing DEFAULT_PROBE_TIMEOUT flags the stale docs.
-        timeout_token = f"{pf.DEFAULT_PROBE_TIMEOUT}s"
-        for path in [ROOT / "AGENTS.md", ROOT / "runbooks/01-environment-setup.md"]:
-            self.assertIn(timeout_token, read_text(path), str(path))
-
-    def test_docs_define_precise_wrapper_opt_in_signal(self):
-        # Elevation, challenge C2: a generic approval is not opt-in; the
-        # escape hatch is unlocked only by an explicit developer instruction, and the
-        # contract-level doc (AGENTS.md) must say so.
-        content = read_text(ROOT / "AGENTS.md").lower()
-        self.assertIn("opt-in signal", content)
-        # markup-tolerant: matches "not opt-in" or "not** opt-in" (bold emphasis)
-        self.assertRegex(content, r"not\*{0,2}\s*opt-in")
-        self.assertIn("approved command prefix", content)
-
-    def test_docs_frame_mcp_client_as_opt_in_escape_hatch(self):
-        # the Python client is an explicit opt-in escape hatch,
-        # not the default degraded path. Keep the native/fallback framing
-        # while removing any "silent fallback" legitimization.
-        for path in OPT_IN_ESCAPE_HATCH_DOCS:
-            content = read_text(path).lower()
-            self.assertIn("explicit opt-in", content, str(path))
-            self.assertIn("escape hatch", content, str(path))
-            self.assertIn("mcp_client.py", content, str(path))
-
-    def test_docs_state_b_prefers_native_mcp_before_wrapper(self):
-        # State B: in State B the agent must FIRST recommend
-        # connecting native clio MCP (host-agnostic) and defer the per-host how-to to
-        # the install docs — only then fall back to the wrapper. Every contract doc
-        # states the recommendation and points at the install docs.
-        for path in CLIO_MCP_PREFLIGHT_DOCS:
-            content = read_text(path).lower()
             self.assertIn("native clio mcp", content, str(path))
             self.assertIn("connect", content, str(path))
-            self.assertTrue(
-                "docs/install.md" in content or "install docs" in content,
-                f"{path}: State B must point to the install docs for per-host setup",
-            )
-        # Finding 3: prefer-native is an ORDERING guarantee, not just token presence —
-        # within AGENTS.md State B, the native recommendation must precede the wrapper.
-        agents = read_text(ROOT / "AGENTS.md")
-        sb_start = agents.index("**State B")
-        sb = agents[sb_start:agents.index("**State C", sb_start)]
-        self.assertLess(
-            sb.index("connect clio as a native MCP server"),
-            sb.index("mcp_client.py"),
-            "AGENTS.md State B must recommend native MCP before mentioning the wrapper",
-        )
+            self.assertIn("clio mcp-server", content, str(path))
+            self.assertIn("docs/install.md", content, str(path))
+            self.assertIn("session reload", content, str(path))
 
     def test_agents_preflight_section_has_no_hardcoded_per_agent_mcp_steps(self):
         # State B: how you connect native MCP drifts per agent,
@@ -598,77 +539,18 @@ class DefaultContractDocsTests(unittest.TestCase):
         self.assertIn("native mcp server", section)
         self.assertIn("docs/install.md", section)
 
-    def test_docs_frame_wrapper_fallback_in_plain_language(self):
-        # State B: the wrapper fallback must be framed in plain
-        # language — slower, no progress, not recommended — never buried behind jargon
-        # like "may appear to hang".
-        agents = read_text(ROOT / "AGENTS.md").lower()
-        self.assertIn("slower", agents)
-        self.assertIn("no progress", agents)
-        self.assertIn("frozen", agents)
-        self.assertTrue(
-            "not the recommended" in agents or "not recommended" in agents, "AGENTS.md",
-        )
-        # Finding 4: the compact mirrors must carry the same plain-language framing so a
-        # mirror cannot silently drop it (repo's identical-rules-across-docs ethos).
-        for path in (ROOT / "skills/creatio-app-orchestrator/SKILL.md",
-                     ROOT / "runbooks/01-environment-setup.md"):
-            mirror = read_text(path).lower()
-            self.assertIn("slower", mirror, str(path))
-            self.assertIn("no progress", mirror, str(path))
-            self.assertTrue(
-                "not the recommended" in mirror or "not recommended" in mirror, str(path),
-            )
-
-    def test_docs_state_b_gives_actionable_how_to_and_reload_caveat(self):
-        # State B must be actionable AND honest — surface WHERE the
-        # per-host connect steps live (install-docs pointer + optional paste-ready
-        # config snippet the developer applies), and be honest that enabling native MCP
-        # usually needs a session reload (fresh context), so "retry" is a new session,
-        # not this one — recommend native at task start, name the mid-task trade-off.
-        agents = read_text(ROOT / "AGENTS.md").lower()
-        # #2 — actionable how-to (not just "what")
-        self.assertIn("config snippet", agents)
-        self.assertIn("docs/install.md", agents)
-        # #3 — reload honesty
-        self.assertIn("session reload", agents)
-        self.assertIn("mid-task", agents)
-        # Finding 2 (section-scoped) — the two safety invariants of this increment:
-        raw = read_text(ROOT / "AGENTS.md")
-        sb_start = raw.index("**State B")
-        sb = raw[sb_start:raw.index("**State C", sb_start)].lower()
-        # (a) snippet apply-boundary: showing is fine, APPLYING it is self-bootstrap —
-        # locks the config-editing axis of the no-self-bootstrap rule.
-        self.assertIn("config snippet", sb)
-        self.assertIn("the developer applies", sb)
-        self.assertIn("self-bootstrap", sb)
-        # (b) opt-in precedence: "mid-task" must NOT license a self-selected wrapper —
-        # the explicit-opt-in requirement is co-located in the same State B block.
-        self.assertIn("mid-task", sb)
-        self.assertIn("explicit opt-in", sb)
-
-
-    def test_docs_present_native_option_first_and_recommended(self):
-        # Choice presentation: when the agent asks the developer how to
-        # proceed in State B, the connect-native option must be listed FIRST and marked
-        # recommended, and the wrapper must never be the first/default choice — leading
-        # with the wrapper (even if native is offered second) violates prefer-native.
-        agents = read_text(ROOT / "AGENTS.md").lower()
-        self.assertIn("first choice and is labelled the recommended", agents)
-        self.assertIn("never list the wrapper as the first", agents)
-        # Finding 2 (self-review): selecting the labelled wrapper option IS the explicit
-        # opt-in; a generic yes outside such a choice is not — closes the offer-vs-opt-in
-        # circularity the presented choice introduces.
-        self.assertIn("counts as the developer's explicit opt-in", agents)
-        for path in (ROOT / "skills/creatio-app-orchestrator/SKILL.md",
-                     ROOT / "runbooks/01-environment-setup.md"):
-            mirror = read_text(path).lower()
-            # Finding 1 (self-review): assert the SPECIFIC composite anchor (encodes
-            # native-listed-first) — not bare "first"/"recommended", which are satisfied
-            # by unrelated text ("before the first clio operation", "not the recommended
-            # path") and would let a wrapper-first answer pass.
-            self.assertIn("connect-native option first and marked recommended", mirror, str(path))
-            self.assertIn("never lead with the wrapper", mirror, str(path))
+    def test_agents_preflight_gives_actionable_how_to_and_reload_caveat(self):
+        # The blocker is actionable and honest: it says WHERE the per-host connect steps
+        # live, the developer applies any config snippet (applying it is self-bootstrap),
+        # and enabling native MCP usually needs a session reload.
+        agents = read_text(ROOT / "AGENTS.md")
+        start = agents.index("clio MCP availability preflight")
+        section = agents[start:agents.index("clio MCP transport preference", start)].lower()
+        self.assertIn("config snippet", section)
+        self.assertIn("the developer applies", section)
+        self.assertIn("self-bootstrap", section)
+        self.assertIn("session reload", section)
+        self.assertIn("do not edit the host's mcp configuration", section)
 
     def test_workplace_analytics_flow_anchors_survive_in_impl_runbook(self):
         # §7.2 (workplace analytics) is prose in the implementation runbook. Pin the
@@ -713,9 +595,7 @@ class DefaultContractDocsTests(unittest.TestCase):
         # already drifted once in this PR's history (a stale "7-section"). Bind the
         # prose count to the single source of truth (REQUIRED_REQUIREMENTS_SECTIONS)
         # so a future add/remove of a section fails here until the prose is updated.
-        import workflow_validators as wv  # runtime/scripts is on sys.path (set above)
-
-        n = len(wv.REQUIRED_REQUIREMENTS_SECTIONS)
+        n = len(plan_validator_node.constants()["REQUIRED_REQUIREMENTS_SECTIONS"])
         count_docs = [
             ROOT / "AGENTS.md",
             ROOT / "context/business-checklist.md",
@@ -737,16 +617,16 @@ class DefaultContractDocsTests(unittest.TestCase):
         # The conditional `## 8. Portal section` contract is spread across the runbook (the spec), the
         # orchestrator SKILL, AGENTS.md and the discovery checklist, and enforced by the validator. Bind
         # every doc's literals to the validator constants so a rename in one place fails here.
-        import workflow_validators as wv  # runtime/scripts is on sys.path (set above)
-
+        wv = plan_validator_node.constants()
+        matches = plan_validator_node.regex_matches
         full_contract = [
-            wv.PORTAL_HEADING,
-            wv.EDGE_CASES_HEADING_WITH_PORTAL,
+            wv["PORTAL_HEADING"],
+            wv["EDGE_CASES_HEADING_WITH_PORTAL"],
             "portal sections:",
             "external workplace:",
             "external access:",
             "external record scope:",
-            wv.EXTERNAL_AUDIENCE_ROLE,
+            wv["EXTERNAL_AUDIENCE_ROLE"],
         ]
         for path in (ROOT / "runbooks/02-requirements-gathering.md", ROOT / "skills/creatio-app-orchestrator/SKILL.md"):
             doc = read_text(path)
@@ -754,21 +634,21 @@ class DefaultContractDocsTests(unittest.TestCase):
                 self.assertIn(literal, doc, f"{path} must carry the Portal section literal '{literal}'")
         for path in (ROOT / "AGENTS.md", ROOT / "context/business-checklist.md"):
             doc = read_text(path)
-            for literal in (wv.PORTAL_HEADING, "external workplace:", "external record scope:"):
+            for literal in (wv["PORTAL_HEADING"], "external workplace:", "external record scope:"):
                 self.assertIn(literal, doc, f"{path} must carry the Portal section literal '{literal}'")
         # The validator's label regexes must accept the literals the docs prescribe.
-        self.assertRegex("- portal sections: 1 (Requests)", wv.PORTAL_SECTIONS_LABEL_RE)
-        self.assertRegex("- portal sections: 1 (Requests)", wv.PORTAL_SECTIONS_COUNT_RE)
-        self.assertRegex("- external workplace: new Portal workplace Service portal", wv.EXTERNAL_WORKPLACE_LABEL_RE)
-        self.assertRegex("  - external access: read", wv.EXTERNAL_ACCESS_LABEL_RE)
-        for operation in wv.EXTERNAL_ACCESS_OPERATIONS:
+        self.assertTrue(matches("PORTAL_SECTIONS_LABEL_RE", "- portal sections: 1 (Requests)"))
+        self.assertTrue(matches("PORTAL_SECTIONS_COUNT_RE", "- portal sections: 1 (Requests)"))
+        self.assertTrue(matches("EXTERNAL_WORKPLACE_LABEL_RE", "- external workplace: new Portal workplace Service portal"))
+        self.assertTrue(matches("EXTERNAL_ACCESS_LABEL_RE", "  - external access: read"))
+        for operation in wv["EXTERNAL_ACCESS_OPERATIONS"]:
             self.assertIn(f"`{operation}`", read_text(ROOT / "runbooks/02-requirements-gathering.md"),
                           f"the runbook must document the external access operation '{operation}'")
         runbook = read_text(ROOT / "runbooks/02-requirements-gathering.md")
         scope_start = runbook.index("- `external record scope:` per exposed section")
         scope_bullet = runbook[scope_start:runbook.index("\n\n", scope_start)]
-        for value in wv.EXTERNAL_RECORD_SCOPE_VALUES:
-            self.assertRegex(f"  - external record scope: {value}", wv.EXTERNAL_RECORD_SCOPE_LABEL_RE)
+        for value in wv["EXTERNAL_RECORD_SCOPE_VALUES"]:
+            self.assertTrue(matches("EXTERNAL_RECORD_SCOPE_LABEL_RE", f"  - external record scope: {value}"))
             self.assertIn(f"`{value}`", scope_bullet,
                           f"the record-scope bullet must document the value '{value}'")
 
@@ -828,9 +708,9 @@ class DefaultContractDocsTests(unittest.TestCase):
         for literal in ("get-guidance name=administration", "manage-role", "manage-user", "manage-license",
                         "never passes through the agent", "only the external roles", "unknown-topic error"):
             self.assertIn(literal, provision_step, f"the provisioning step must state '{literal}'")
-        import workflow_validators as wv  # runtime/scripts is on sys.path (set above)
-        self.assertRegex("- roles to create: none", wv.ROLES_TO_CREATE_LABEL_RE)
-        self.assertRegex("- users to create: none", wv.USERS_TO_CREATE_LABEL_RE)
+        matches = plan_validator_node.regex_matches
+        self.assertTrue(matches("ROLES_TO_CREATE_LABEL_RE", "- roles to create: none"))
+        self.assertTrue(matches("USERS_TO_CREATE_LABEL_RE", "- users to create: none"))
         self.assertIn("Provision the planned roles and users first",
                       read_text(ROOT / "skills/creatio-app-orchestrator/SKILL.md"))
 
@@ -849,8 +729,7 @@ class DefaultContractDocsTests(unittest.TestCase):
         for path in docs:
             self.assertIn(literal, read_text(path), f"{path} must state '{literal}'")
         # the validator pins the same literal value in DASHBOARD_ACCESS_RIGHTS_RE
-        validator = read_text(ROOT / "runtime/scripts/workflow_validators.py")
-        self.assertRegex(validator, r"DASHBOARD_ACCESS_RIGHTS_RE\s*=.*All Employees")
+        self.assertIn("All Employees", plan_validator_node.constants()["DASHBOARD_ACCESS_RIGHTS_RE"]["regex"])
 
 
 if __name__ == "__main__":

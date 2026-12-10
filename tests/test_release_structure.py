@@ -262,7 +262,7 @@ class ReleaseStructureTests(unittest.TestCase):
         #   - the toolkit-root files that are read by bare name (AGENTS.md,
         #     .mcp.json) — a bare `AGENTS.md` is the defect this guards against.
         # This deliberately ignores *referential* bare filenames such as
-        # `mcp_client.py` (already anchored where it is actually read, in the
+        # `plan-validator.mjs` (already anchored where it is actually read, in the
         # Load Order) and non-path tokens like `get-tool-contract`.
         root_read_files = {"AGENTS.md", ".mcp.json"}
 
@@ -511,6 +511,25 @@ class ReleaseStructureTests(unittest.TestCase):
             content = path.read_text(encoding="utf-8")
             for stale_path in stale_paths:
                 self.assertIsNone(re.search(stale_path, content), f"{path}: {stale_path}")
+
+    def test_shipped_text_names_no_python_under_runtime(self):
+        # `runtime/` ships to hosts that have Node but may have no Python, so nothing the
+        # release delivers may point the agent at a Python script there.
+        shipped = [ROOT / "AGENTS.md", ROOT / "README.md", ROOT / "docs" / "install.md"]
+        for folder in ("context", "rules", "runbooks", "skills", "hooks", "installer"):
+            shipped.extend(
+                path for path in (ROOT / folder).rglob("*")
+                if path.is_file() and path.suffix in {".md", ".mdc", ".mjs", ".js", ".py", ".json"}
+            )
+        python_under_runtime = re.compile(
+            r"runtime[/\\](?:scripts[/\\])?(?:mcp_client|clio_mcp_preflight|workflow_validators|path_store)\.py"
+            r"|from runtime\.scripts|import (?:mcp_client|clio_mcp_preflight|workflow_validators)\b"
+        )
+        for path in shipped:
+            match = python_under_runtime.search(path.read_text(encoding="utf-8", errors="replace"))
+            self.assertIsNone(match, f"{path.relative_to(ROOT)}: {match and match.group(0)}")
+        self.assertEqual([], sorted(p.name for p in (ROOT / "runtime").rglob("*.py")
+                                    if p.name != "version_check.py"))
 
     def test_install_docs_lead_with_local_install_command(self):
         install_doc = (ROOT / "docs/install.md").read_text(encoding="utf-8")

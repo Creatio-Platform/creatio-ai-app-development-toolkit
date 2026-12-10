@@ -25,7 +25,7 @@ are not accessible from this session, and do not produce a plan from memory.
 4. For environment setup, read `../runbooks/01-environment-setup.md`.
 5. For requirements gathering, read `../runbooks/02-requirements-gathering.md`.
 6. For post-Gate-R implementation and scaffolding (including the transient section-creation failure playbook), read `../runbooks/03-app-implementation.md`.
-7. For executable helper behavior, use `../runtime/scripts/mcp_client.py` and `../runtime/scripts/workflow_validators.py`.
+7. For executable helper behavior, validate the Business Plan with `../runtime/scripts/plan-validator.mjs` (command in `../runbooks/02-requirements-gathering.md`).
 
 ## Analytics Context
 

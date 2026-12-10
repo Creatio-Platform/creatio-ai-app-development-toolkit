@@ -417,47 +417,21 @@ Before finalizing the BA draft, verify at minimum:
 - every §7.1 dashboard states `access rights: All Employees` (the static default — dashboards are created visible to everyone; the validator pins this exact value). The role a dashboard is for shapes its **content** (`scope:`/`widgets:`), not its access
 - `### 7.2` describes exactly one `home page:` block with a non-empty `scope:` line and a `widgets:` line of **at least 10** `;`-separated widgets, and has **no** `dashboard:` blocks and **no** `access rights:` line (a home page is one page whose audience is the workplace, not a per-page grant) — the validator rejects `dashboard:`/`access rights:` under §7.2
 
-Before presenting the draft for approval, save the Business Plan to a temp file and validate using the platform-appropriate command:
+Before presenting the draft for approval, save the Business Plan to a temp file and validate it with the platform-appropriate command, run from the toolkit root. The validator needs only Node.js, which the toolkit already requires.
 
 **Windows (PowerShell):**
 ```powershell
-# Validate Business Plan
-$python = @(
-  @{ cmd = "py"; args = @("-3", "-c") }
-  @{ cmd = "python"; args = @("-c") }
-  @{ cmd = "python3"; args = @("-c") }
-) | Where-Object { Get-Command $_.cmd -ErrorAction SilentlyContinue } | Select-Object -First 1
-
-if (-not $python) {
-  throw "No Python launcher found. Tried: py, python, python3."
-}
-
-$pythonCmd = $python.cmd
-$pythonArgs = $python.args
-
-Get-Content "$env:TEMP\<appname>-plan.md" -Raw | & $pythonCmd @pythonArgs "
-import sys
-from pathlib import Path
-sys.path.insert(0, str(Path.cwd()))
-from runtime.scripts.workflow_validators import validate_requirements_doc
-validate_requirements_doc(sys.stdin.read())
-print('Business Plan validation PASSED')
-"
+node runtime/scripts/plan-validator.mjs "$env:TEMP\<appname>-plan.md"
 ```
 
 **macOS / Linux (bash):**
 ```bash
-python3 -c "
-import sys
-from pathlib import Path
-sys.path.insert(0, str(Path.cwd()))
-from runtime.scripts.workflow_validators import validate_requirements_doc
-validate_requirements_doc(sys.stdin.read())
-print('Business Plan validation PASSED')
-" < /tmp/<appname>-plan.md
+node runtime/scripts/plan-validator.mjs /tmp/<appname>-plan.md
 ```
 
-If validation raises `WorkflowError`, fix the artifact and re-validate before presenting for approval.
+The validator prints `Business Plan validation PASSED` and exits 0 when the plan is valid. Exit 1 means the plan breaks the contract: the reason is printed on stderr. Exit 2 means the file could not be read.
+
+If validation exits 1, fix the artifact and re-validate before presenting for approval.
 
 ## Business Modeling Rules
 
