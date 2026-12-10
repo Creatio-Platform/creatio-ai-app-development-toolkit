@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Deterministic Classic→Freedom merge engine + mapper (runtime only). Golden runners + fixtures live in toolkit/engines/classic-to-freedom/tests of the source repository (outside the shipped skill). The vendored acorn parser is the CommonJS build (vendor/acorn.cjs), loaded via a plain synchronous require() after the integrity check — so there is NO raised Node floor (works on the repo's Node 20 baseline and up).",
   "scripts": {
-    "test": "cd ../../../.. && npm run test:engine",
+    "test": "node verify-vendor.mjs",
     "test:verify-vendor": "node verify-vendor.mjs"
   }
 }

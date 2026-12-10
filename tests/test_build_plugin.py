@@ -87,6 +87,15 @@ class AssembleTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "symbolic link"):
             build_plugin.assemble(root, root / "out")
 
+    def test_the_source_tree_holds_no_installed_layout(self):
+        manifest = json.loads((ROOT / ".release-manifest.json").read_text(encoding="utf-8"))
+        for installed in manifest["sources"]:
+            with self.subTest(installed=installed):
+                self.assertFalse((ROOT / installed).exists(), f"{installed} exists beside its source")
+        for legacy in ("skills", "hooks", "modules", "engine-tests"):
+            with self.subTest(legacy=legacy):
+                self.assertFalse((ROOT / legacy).exists(), f"{legacy}/ belongs to the built tree only")
+
     def test_the_repository_builds_a_flat_skills_folder(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = build_plugin.assemble(ROOT, Path(tmp) / "plugin")

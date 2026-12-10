@@ -77,11 +77,13 @@ The release manifest maps these sources to the paths hosts load. See
 
 ## Dependencies
 
-Release code uses only the standard library and files shipped alongside it. The release manifest
-lists the installed paths and the additional files included in the release zip. CI, test, and
-maintenance code in `.github/workflows/`, `scripts/`, `tests/`, and
-`toolkit/engines/classic-to-freedom/tests/` may use npm dev dependencies.
-See the [dependency boundary and vendored-parser decision](docs/engine-zero-dependency-decision.md).
+Code the release ships (the skills, engines, drivers, hooks and MCP servers under `portable/` and `toolkit/`,
+`runtime/`, plus `installer/` from `release_extras` in `.release-manifest.json`) imports only the standard library and
+files shipped next to it: it runs on the developer's machine with no install step. The other shipped entries,
+`.github/plugin` included, carry data only. CI, test and maintenance code (`.github/workflows/`, `scripts/`,
+`toolkit/engines/*/tests/`, `tests/`) may take npm dev dependencies.
+The reasoning, the vendored-parser exception and the exact boundary are in
+[`docs/engine-zero-dependency-decision.md`](docs/engine-zero-dependency-decision.md).
 
 ## Comments Describe the Code, Not Its Review History
 
@@ -90,8 +92,7 @@ right now. Who found a defect, in which ticket, pull request or review round, ho
 called and how the code behaved before the fix belong to the issue tracker and the pull request
 thread, which keep that history already and keep it searchable.
 
-So, in any comment, check title or doc under `portable/`, `toolkit/skills/`, `runbooks/`, `context/`, or
-`toolkit/engines/classic-to-freedom/tests/`.
+So, in any comment, check title or doc under `portable/`, `toolkit/`, `runbooks/` or `context/`:
 
 - No ticket key (`ENG-12345`), pull request number, review round, severity label or person's handle.
 - No `before the fix`, `previously`, `used to`, `no longer` or `regression` narrative.

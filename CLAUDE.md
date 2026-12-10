@@ -19,8 +19,8 @@ The agent must:
 
 ## Comments Describe the Code, Not Its Review History
 
-When you write or edit a comment, a test's check title or a doc under `portable/`, `toolkit/skills/`,
-`runbooks/`, `context/`, or `toolkit/engines/classic-to-freedom/tests/`, state the rule that holds now — never the story of how the code got
+When you write or edit a comment, a test's check title or a doc under `portable/`, `toolkit/`,
+`runbooks/` or `context/`, state the rule that holds now — never the story of how the code got
 here. You have the ticket and the review thread in context, and it is tempting to record what you
 were asked to change; do not. The reader of the comment does not have that context and does not
 need it, and the tracker keeps it already.
