@@ -40,13 +40,16 @@ and the write protocol; this document summarises them.
   `engine.mjs`, `conventions.mjs` (`memberKey`) and `node:fs` / `node:path` / `node:url` to read
   `registry/platform-surface.json`, so it is shared together with that data file. Verified standalone: run with no manifest on
   1239 raw Freedom page bodies from PackageStore 7.8.0 — 0 crashes, 0 unreadable.
-- **Run-wide rules only the toolkit has**: `duplicate-function-across-pages`, `duplicate-handler-across-pages`,
-  `duplicate-function-across-modules`, `shared-value-in-two-modules`, `unused-module-export`,
-  `wrapped-call-inlined`, plus `paged-read-loop`, `unchecked-write-result`, `widget-filter-pinned-record`,
-  `generated-id-not-unique`, `request-without-sender`, `unused-resource-string`.
+- **Rules only the toolkit has**: the cross-page and cross-module rules `duplicate-function-across-pages`,
+  `duplicate-handler-across-pages`, `duplicate-function-across-modules`, `shared-value-in-two-modules`,
+  `unused-module-export`, plus `wrapped-call-inlined` and `unused-resource-string`.
+- **Page-local rules both have**: `paged-read-loop`, `unchecked-write-result`, `widget-filter-pinned-record` and
+  `generated-id-not-unique` are in clio's `PageBodyAstLinter` from 8.1.0.167 and run in `validate-page`;
+  `request-without-sender` too, but only in `lint-page`, which knows the page's modules. At the 8.1.0.161 analysis
+  floor only the toolkit checks them. Decision 0.6 and the clio parity fixtures (plan §8) cover these five.
 - **clio**: `get-page` (writes `.clio-pages/<schema>/{body.js,bundle.json,meta.json}`, keeps a checksum
-  baseline, overwrites the folder), `validate-page` (22 `PageBodyAstLinter` rules; also lints client module
-  bodies), `update-page` (dry-run, conflict detection, `package-choice-required`; 5 Error rules block a save),
+  baseline, overwrites the folder), `validate-page` (`PageBodyAstLinter`: 22 rules at 8.1.0.161, 32 at 8.1.0.167;
+  also lints client module bodies), `update-page` (dry-run, conflict detection, `package-choice-required`; 5 Error rules block a save),
   `get-client-unit-schema` / `update-client-unit-schema`, `get-page-hierarchy`, `page-smoke`. Minimum clio
   8.1.0.161 for analysis, 8.1.0.165 for any write (`require-checksum`) and 8.1.0.166 for module writes (plan 0.2).
 - **Fix recipes**: `references/page-code-architecture.md` (migration skill) rules 1–6 are generic Freedom code
