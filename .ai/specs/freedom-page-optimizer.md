@@ -26,7 +26,7 @@ and the write protocol; this document summarises them.
 | Topic | Decision |
 |---|---|
 | Lint source | A shared engine extracted from the migration engine (`quality.mjs`, `nearcopy.mjs`, AST helpers, bundle readers), used by both the migration skill and the new skill. clio `validate-page` stays the save-time gate. |
-| Apply scope | Mechanical AND structural improvements, each approved by the developer separately. Structural apply comes after the clio prerequisites 0.3 and 0.8 (PR-E2) and is proposal-only until then; writes into a replacing schema come after 0.9 (PR-F). |
+| Apply scope | Mechanical, guided and structural improvements, each approved by the developer separately. Guided page apply ships in PR-E1. Structural apply comes after the clio prerequisites 0.3 and 0.8 (PR-E2) and is proposal-only until then; writes into a replacing schema come after 0.9 (PR-F). |
 | Base | `main` (PR #330 merged); no work on top of the integration branch. |
 | Analysis scope | Code (page + client modules) by this skill; UX/layout delegated to `creatio-ui-guidelines` by skill name. |
 | AC2 scope (2026-12-08) | Offline results and report-only results carry no before/after code: offline mode yields findings and briefs only, report-only rules have no fix recipe. Recorded in the AC2 of ENG-108326. |
@@ -85,7 +85,7 @@ rules stay in step with clio `PageBodyAstLinter.Quality.cs`.
    belongs to the developer's package. OOTB / foreign-package layers are read-only; a change to them means a
    replacing schema in a package the developer names (written in PR-F, after clio prerequisite 0.9; until then
    such changes stay proposals). The developer approves the create separately; page-edit approvals are asked again
-   against the new layer, which needs the same exclusivity declaration as any target until clio's conditional save.
+   against the new layer, which needs the same exclusivity declaration as any target until clio's atomic conditional save.
    Each of those approvals stays pinned to the parent layer's identity and checksum, which are rechecked before the
    dry-run and before the save; a changed parent stops the write.
 2. **Read** — `get-page` writes to the clio host's `.clio-pages/<schema>/` and overwrites it on the next read, so
@@ -113,21 +113,23 @@ rules stay in step with clio `PageBodyAstLinter.Quality.cs`.
    - *report-only*: rules without a recipe (`numeric-comparison-type`, `widget-filter-pinned-record`,
      `generated-id-not-unique`, `request-without-sender`, `unused-resource-string`, `unused-module-export`,
      `designer-readonly-binding`) and any uncatalogued rule.
-5. **Apply** — writes only where clio 8.1.0.161 can guard them: the existing unlocked editable layer that
-   `get-page` resolved, on a target the developer declared exclusive, with a non-blank server checksum, on a page
+5. **Apply** — writes only where clio can guard them: the existing unlocked editable layer that
+   `get-page` resolved, on a target the developer declared exclusive, with `require-checksum` (clio ≥ 8.1.0.165; it
+   refuses a missing or blank checksum but is not atomic), on a page
    without baseline Error findings (those pages stay analysis-only), and only when a runtime check is available — a
    form page with a runtime baseline (list pages and pages without a baseline stay analysis-only). The same gate runs
    before the first write of a structural change set (the module write, PR-E2) and before a replacing-schema create
    (PR-F). Spans in a chart-bearing `viewConfigDiff` stay analysis-only until clio can preview the persisted body of a
    replace. Per approved proposal: runtime baseline →
    re-read and compare with the pre-proposal body and checksum → candidate with no Error finding → `update-page`
-   in replace mode with explicit target and checksum, dry-run then write → checkpoint right after the write →
+   in replace mode with explicit target, checksum and `require-checksum`, dry-run then write → checkpoint right after the write →
    byte-exact read-back (a mismatch stops the run in a recorded state and lists the page for manual cleanup) →
    re-lint and runtime check → on failure, rollback of this change set with the checkpoint checksum as pin. Runtime checks open the page without any click or other UI action and classify every request on the exercised
    path (open, platform loads, attribute changes, navigation away); known or unknown writes need the developer's authorization; forms open on a test
    record the developer designated; no baseline or a list page → no write (analysis-only). Mechanical page edits ship first
-   (PR-D), guided page edits next (PR-E1); non-exclusive targets wait for a clio conditional save, structural
-   apply (modules, schemas, resources) waits for clio's guarded module write and create and its guarded delete (PR-E2); writes
+   (PR-D), guided page edits next (PR-E1); non-exclusive targets wait for a clio atomic conditional save, structural
+   apply (modules, schemas, resources) waits for clio's guarded module create (the guarded module write and guarded
+   delete have shipped) (PR-E2); writes
    into a replacing schema wait for clio's guarded replacing-schema create and layer read (PR-F).
 6. **Report** — what was found, applied, skipped and why; remaining findings.
 
