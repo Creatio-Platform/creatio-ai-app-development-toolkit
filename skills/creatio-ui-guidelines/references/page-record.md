@@ -1,19 +1,14 @@
 # Record page
 
-Use this reference for what goes where on a record page: template, islands, balance, groups and the companions some fields need. Read it whole when you build or review a record page; components and grid mechanics are in `layout-mechanics.md`, single elements in the `block-*.md` files. Where a rule's strength is not obvious, its lead sentence names it: **pass/fail**, **default** or **heuristic** (`SKILL.md`, *When rules collide*).
+Use this reference for what a record page holds beyond its layout: the template, field groups and the companions some fields need. Read it whole when you build or review a record page. The layout itself (what the first screen carries, islands and their recipe, balance, the spacing grid, expansion panels, component alignment) is clio `get-guidance name=page-modification-layout`: read it before this file. Grid mechanics are in `layout-mechanics.md`, single elements in the `block-*.md` files. Where a rule's strength is not obvious, its lead sentence names it: **pass/fail**, **default** or **heuristic** (clio `get-guidance name=page-modification-design`, *Rule strength*).
 
 ## What the page must do
 
-- **The template fits the composition (default)** — side profile column, header above tabs, or the progress-bar template for a staged record (*Choosing the page template (before you create the page)*). Native shapes and island look: *What native Creatio looks like* in `visual-judgement.md`.
-- **The header carries the decision (default).** If the page exists to make a decision (Approve, Escalate), that decision is in its header buttons for the record's current state, both outcomes of a two-outcome decision included (*Where an action goes*, *The record page header* in `block-actions.md`). An action on the record may instead sit in the profile island that shows it (*Button placement* in `block-actions.md`).
-- **State is in the first screenful (default)** — stage, overdue, at risk, approved — via the stage progress bar or a status in the profile island, never in a later tab.
-- **Each tab answers its own question (heuristic)**, so two tabs never show the same grid of fields; a tab strip needs two or more meaningful tabs (*Tabs, sections or separate pages* in `design-judgement.md`).
+The template fits the composition, the header carries the decision, state is on the first screen, each tab answers its own question, and a long page is split into tabs and groups: `page-modification-layout`, *What the page must do*. The template is chosen before `create-page`: *Choosing the page template* below.
 
 ## Page composition
 
-- Use ready page templates; they carry standard spacing and alignment. Spacing: *Spacing grid* in `layout-mechanics.md`.
-- Put controls in proper containers, not loose on a grid where alignment breaks (buttons: *Button placement* in `block-actions.md`).
-- **A dense or overloaded layout is a fix or a question for the user, never an optional refinement (default).** Before calling a page done, reread the rendered page against *Balance the page*, the spacing in *New island / card container — standard settings* in `layout-mechanics.md` and *Field groups*. How dense the page should be: `design-judgement.md`, *How dense*.
+Ready templates, controls in proper containers (buttons: *Button placement* in `block-actions.md`): `page-modification-layout`, *Page composition*. A dense or overloaded layout is a fix or a question for the user: `page-modification-design` principle 4; the recheck also covers *Field groups* below. How dense the page should be: `design-judgement.md`, *How dense*.
 
 ### Choosing the page template (before you create the page)
 
@@ -28,31 +23,21 @@ The template decides which slots exist and where. It is fixed at `create-page` a
 
 ### Island structure
 
-- On a complex record page, prefer islands: record header; profile island for key stable data; metrics, widgets and charts; related record profiles; progress bar; tabs and collapsible expansion panels for secondary information.
-- **Avoid long, unstructured record pages (default).** When reaching an area takes more than about two screens of scrolling, split the information into tabs and groups so the user reaches it in one click.
-- Avoid mixing one-column and two-column fields in one group unless it improves reading flow.
+`page-modification-layout`, *Islands* and *What the page must do*.
 
 ### Balance the page
 
-**The left and right areas are proportional in length (default, checked on the rendered page).** Test with the first tab open: the left column ends roughly level with the bottom of the right area's content; it fails when it ends above the right area's middle. Judge the rendered height, not the schema.
+The side-column test, more islands rather than extra fields, the subtract check, a Contact or Account profile island, collapsing islands under the profile, their order and the flex column with the template's gap, the empty side column: `page-modification-layout`, *Balance the page*. Measure it on the rendered page in the check window (*The minimum check* in `visual-check.md`). One option the article does not name:
 
-- **Fill the left column with more islands, not one or two extra fields (default).** The record template ships one left island. When the right area is long, add a second (and if needed a third) left island below it with the same settings (*New island / card container — standard settings* in `layout-mechanics.md`) and distribute key stable fields into them until the test passes.
-- **Fill it only with what the user needs on this page (heuristic):** key stable fields, a related-record profile, a metric that answers the page's question. Every block passes the subtract check: remove it; is anything lost? Decorative widgets, a metric that repeats a field and placeholder groups fail it.
-- **With more than two islands in the left column, collapse the longer ones under the profile until every island's title is on the first screen (default).** The first screen is what the check window shows before any scroll (*Required fields* in `block-fields.md`); the user folds away what is not needed now and reaches the next island without scrolling. The profile island never collapses, and an island of a few lines stays open as a plain titled island: a metrics island of a few tiles, or an island of a few key fields.
-  - The order is the profile island first, the metrics island directly under it (or above it, *Charts and metric tiles* in `block-widgets.md`), then the other islands.
-  - The island itself is the collapsible block: one island, one `crt.ExpansionPanel` with the island's own recipe set on the panel (*New island / card container — standard settings* in `layout-mechanics.md`), its title and chevron the same as every other panel on the page (one chevron style per page, *Native appearance* in `layout-mechanics.md`).
-  - Its header takes icon buttons only, and only while the title and the icons fit one line (*Actions in a panel header* in `block-actions.md`).
-  - Stack the islands in a flex column with the template's own gap between them: the side container's default `small`, 8 px, measured between the three side islands of the shipped `Tasks_FormPage` on `PageWithTabsFreedomTemplate` (10.3.1281); a stand whose template measures otherwise wins (*Match existing styles* in `layout-mechanics.md`). The flex column lets a collapsed island give its space back (*Flex vs Grid* in `layout-mechanics.md`).
 - **Small single-value status islands may stack in the left column**: one metric or status per island, with an icon and, where relevant, a state badge, rather than one island of unlabeled numbers.
-- **An empty side column is filled first, then dropped (default).** When the side column holds one or two fields (a lone `Name`), move the record's key stable fields into it from the content area (status, owner, key dates, the amount the page is about) until it passes the test above. Only when the object has nothing worth moving does the template change: take the one with the profile island on top, above the tabs (resolved with `list-page-templates`).
 
 ### Contextual side panel
 
-**Reference information or tools that accompany a record go in a contextual side panel, not in the page body or a modal (default).** Use a right-docked panel the user opens from the header and can close (a customer summary while handling a case). Reuse the platform's ready panels (attachments, communication) instead of rebuilding them.
+`page-modification-layout`, *Contextual side panel*.
 
 ### Article page
 
-**A content page uses a full-width reading column, not the record field grid (default).** Long-form text (knowledge-base article, note, digest) is one full-width rich-text column with a short meta row above it (type, last updated, author), in the predefined typography presets; no side profile islands.
+`page-modification-layout`, *Article page*.
 
 ## Grouping and page flow
 
@@ -101,5 +86,4 @@ Some fields imply a component beside them. A deadline's timer and a business con
 
 - A new side island holds only `Name` → *Field groups*.
 - Fields in schema order instead of fill order → *Field layout and order* in `block-fields.md`.
-- A tab strip with one meaningful tab, or two tabs showing the same grid of fields → *What the page must do*.
-- Borders, shadows or backgrounds drawn on islands to separate them → *Native appearance* in `layout-mechanics.md`.
+- A tab strip with one meaningful tab, two tabs showing the same fields, islands separated by drawn borders, shadows or backgrounds → `page-modification-layout`, *Typical mistakes*.

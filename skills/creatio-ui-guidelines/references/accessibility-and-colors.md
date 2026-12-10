@@ -6,8 +6,7 @@ Use this reference when creating or reviewing Creatio Freedom UI pages for WCAG/
 
 - Creatio provides built-in accessibility features for Freedom UI. Since Creatio 8.2.2 Energy, Creatio states compatibility with WCAG 2.0-2.2 AA, Revised Section 508, EN 301 549, and ISO/IEC 40500.
 
-
-- **Checked on every page you build, not only in an audit (pass/fail).** Text contrast per *Contrast rules*, custom tabs, areas, charts, backgrounds, images, dialogs and components included; every component's accessible name carries a real value (*Inputs, forms & validation*); colour is never the only channel (*Freedom UI color guidance*).
+- **Checked on every page you build, not only in an audit**: colour is never the only signal, text contrast is at least 4.5:1 (large text 3:1) and every component has a real accessible name, measured from the rendered colours (clio `get-guidance name=page-modification-design`, principles 6 and 7). The criteria behind them: *Contrast rules*, *Inputs, forms & validation*.
 
 ## WCAG principles to apply
 
@@ -85,8 +84,7 @@ Native components bring their own roles, names, and keyboard behaviour. A confor
 
 ## Contrast rules
 
-- Minimum contrast ratio for standard and small text: **4.5:1**.
-- Minimum contrast ratio for large text: **3:1**.
+- Minimum contrast: 4.5:1 for standard and small text, 3:1 for large text (`page-modification-design` principle 7).
 - Validate custom color pairs with a contrast checker before applying.
 - Pay special attention to widgets, tabs, Area backgrounds, chart values, glassmorphism effects, and desktop wallpapers.
 - Prefer dark solid desktop backgrounds. Light wallpapers can reduce contrast for overlay text and widget values.
@@ -97,44 +95,26 @@ Native components bring their own roles, names, and keyboard behaviour. A confor
 - **Non-text elements need 3:1 against what is next to them (SC 1.4.11):** input and control boundaries, focus indicators, icons that carry meaning, checkbox and switch states, chart marks and lines, and progress-bar segments. Native components on the default theme are built for this; check every custom colour, every Area background placed behind inputs, and every custom icon.
 - **Placeholder text is content.** Where it sits on a non-default background or has been restyled, it must still meet the text minimum above — and it is never the only label of a field.
 - **Disabled and read-only content stays legible.** Disabled controls are exempt from the contrast minimums, but a user needs to read a disabled or read-only value to understand why it cannot change; do not grey custom-styled disabled content further than the platform does.
-- **A coloured status chip must pass as text.** The platform derives both parts of the chip from the one colour you set (clio `get-guidance name=lookup-colors`); validate the rendered text against the rendered background, and keep the status in words (see *Freedom UI color guidance*). A chip that fails is an accessibility finding: report it with the colours that fail and leave the change to the user, who decides whether to recolour the lookup.
+- **A coloured status chip must pass as text.** The platform derives both parts of the chip from the one colour you set (clio `get-guidance name=lookup-colors`); validate the rendered text against the rendered background, and keep the status in words (see *Freedom UI color guidance*). A chip that fails is an accessibility finding: tell the user the measured ratio and a more contrasting option, and leave the change to the user, who decides whether to recolour the lookup (`page-modification-design` principle 7).
 
 ## Freedom UI color guidance
 
-- Widget colours, a chart's series colours included: pick per clio's `get-guidance name=widget-color-and-icon`, which owns that palette; the Widget Color picker in the Designers also offers colours below 3:1, so a colour from it is not safe by itself.
+Where each colour is set (tabs, metrics and charts, chips, the stage bar), which chart types colour their segments themselves, and the rule that every colour behind text or a data mark is measured as a pair on the rendered component: clio `get-guidance name=page-modification-layout`, *Creatio colours*. Widget and chart colours: `get-guidance name=widget-color-and-icon`.
+
 - Pipeline, Sales pipeline, Full pipeline, Doughnut, and Progress bar widgets use preset accessible color sequences and are not user-configurable.
-- Tabs and Area backgrounds require manual validation because text/background combinations can fail contrast.
 - **Assign status colors from a consistent semantic scale, and always pair the color with text.** When you color a status, use one meaning-to-color scale across the app: green = on-track / ready / positive / done; amber = paused / waiting / needs attention; red = a problem that needs action — stopped / overdue / failed / at-risk; blue = in progress / active, not yet judged; neutral gray = draft / inactive / not started / closed, and a routine outcome of the process such as *Lost* or *Rejected*, which must not look like a failure (`visual-judgement.md`). A status such as *In progress* may be blue (active, not yet judged) or green (on track): both are positive, so either is right; keep the one you pick across the app. The same state uses the same color everywhere, the label states the status in words (color is never the only signal), and every pair meets the contrast minimums above.
 
 ## Tab and title colors
 
-For tabs, configure colors in the Appearance block of the Tabs layout element. Styles include “Fully colored,” “Partially colored,” and “Plain white.” Validate all selected/unselected title colors and tab panel colors.
-
-Recommended tab/title colors, by their palette name; the page config stores the value in brackets:
-
-- Blue (`#0058EF`)
-- Burnt coral (`#BE1B5A`)
-- Dark turquoise (`#08857E`)
-- Steel blue (`#1566B9`)
-- Vivid purple (`#9641A9`)
-- Cadmium red (`#E00022`)
-- Forest green (`#0B6A32`)
-- Violet (`#7848EE`)
-- Navy blue (`#4F43C2`)
-- Dark blue (`#0D2E4E`)
-
-Do not assume black, gray, red, green, white, or light tones are valid in every tab configuration. Validate the exact foreground/background pair.
+The `crt.TabPanel` colour inputs and their tokens: `get-component-info crt.TabPanel`; title colours take theme tokens only. Measure every selected and unselected pair: `page-modification-layout`, *Creatio colours*.
 
 ## Area backgrounds
 
-- Avoid Area background colors behind text or chart values unless contrast is verified.
-- Light and bright colors often reduce readability. Use them only when they satisfy contrast in the actual component context.
+Text and chart values on an area background are measured as a pair; light and bright backgrounds fail most often: `page-modification-layout`, *Creatio colours*.
 
 ## Progress bars
 
-- Progress bar colors are predefined. Darker colors improve stage readability.
-- Recommended progress bar colors, by name, with the value the config stores in brackets: Gray (`#757575`), Blue (`#0058EF`), Green (`#0B8500`), Red (`#B61303`).
-- Avoid light progress bar colors because they reduce stage readability.
+The stage bar has no colour input on the page: each stage brings its own colour (`get-component-info crt.EntityStageProgressBar`; the stages: `get-guidance name=process-dynamic-case`). Measure each stage against its text: `page-modification-layout`, *Creatio colours*.
 
 ## Images, icons, and non-text content
 

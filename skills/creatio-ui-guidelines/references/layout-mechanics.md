@@ -1,6 +1,6 @@
 # Layout mechanics
 
-Use this reference before every `update-page`: how a component is chosen, how it is placed on the grid, which container settings it takes, and how it keeps the native look. Most rules here are checked by a tool or a measurement. Where a rule's strength is not obvious, its lead sentence names it: **pass/fail**, **default** or **heuristic** (`SKILL.md`, *When rules collide*).
+Use this reference before every `update-page`: how a component is chosen, how the stand's conventions are read, and how a component is placed on the grid. The layout rules themselves (the island recipe, the spacing grid, expansion panels, component alignment) are clio `get-guidance name=page-modification-layout`; the native look, restyling and custom CSS are principles 2 and 3 of `get-guidance name=page-modification-design`. Where a rule's strength is not obvious, its lead sentence names it: **pass/fail**, **default** or **heuristic** (`page-modification-design`, *Rule strength*).
 
 ## Choosing the component (source of truth)
 
@@ -18,39 +18,32 @@ This reference names components by UX concept: profile island, field group, deta
 
 ### Match existing styles
 
-- **Read the stand's conventions before building, and follow them (default).** Before the first `update-page`, look at what this environment already does, in this order, and stop at the first source that shows the convention:
+- **Read the stand's conventions before building, and follow them (default).** Before the first `update-page`, look at what this environment already does, in this order, and stop at the first source that shows the convention (`page-modification-layout`, *Precedence*):
   1. **this page** (`get-page`), when it exists;
-  2. **the other pages of this app or package**, and on a customer environment one or two of its other custom record and list pages (`list-pages`, then `get-page`).
+  2. **the other pages of this app or package**, and on a customer environment one or two of its other custom record and list pages (`list-pages`, then `get-page`);
+  3. **a shipped page on the same template**.
 
-  When neither shows a convention, the style values this skill names apply. A shipped page is the reference for what looks native (*The minimum check* in `visual-check.md`), not a convention to copy.
+  When none shows a convention, the style values of `page-modification-layout` and of this skill apply. A stand value off the spacing scale is not copied: take the nearest step and tell the user.
 
   Note each style convention you find, for example: panel chevron type and position (`toggleType`, `togglePosition`), `fullWidthHeader` and title width, island colour, padding, radius and gaps, field `labelPosition`, column count, tab style, button styles and icons inside components, chart style (fully filled, say), chip colours of the stand's lookups, widget colours, the theme. Reuse them for every new element, and name them in the plan with the page they came from. A differently styled component next to existing ones is a defect.
 - **The style values this skill names apply on a stand with no convention of its own.** `toggleType: "default"`, `fullWidthHeader: false`, the chip colours of clio `get-guidance name=lookup-colors`: when the stand's pages consistently do it differently, follow the stand and say so in the plan.
-- **The stand owns styles, not sizes.** Sizes and layout limits are this skill's rules, and a stand's pages do not override them: tile and chart sizes, at most 6 rows for a chart open on a data tab, one size per metric row on a record page (*Charts and metric tiles* in `block-widgets.md`), the spacing grid (*Spacing grid*), the header's button limits (*The record page header* in `block-actions.md`). Layout and behaviour rules (nothing cut, no gaps, balanced columns, an action in one place) hold too. A stand that breaks them is not a convention to copy (*When rules collide* in `SKILL.md`).
-- **Compare the rendered page with a native page on the same template before calling it done (pass/fail)**: `visual-check.md`.
+- **The stand owns styles, not sizes.** Sizes and layout limits are rules of `page-modification-layout` (the spacing grid, the field grid, balance, alignment) and of this skill, and a stand's pages do not override them: tile and chart sizes, at most 6 rows for a chart open on a data tab, one size per metric row on a record page (*Charts and metric tiles* in `block-widgets.md`), the header's button limits (*The record page header* in `block-actions.md`). Layout and behaviour rules (nothing cut, no gaps, balanced columns, an action in one place) hold too. A stand that breaks them is not a convention to copy (*When rules collide* in `SKILL.md`).
+- **Compare the rendered page with a native page on the same template before calling it done** when the saved verification preference (clio `core-rules`, "Verification in browser preference") is automatic: `visual-check.md`. On manual, tell the user what to compare (`page-modification-design` principle 8).
 
 ### Native appearance
 
-- **Custom additions do not stand out from the base product (default).** Keep the default component appearance, typography, colors, spacing and borders. A customization that makes the page look different from base Creatio, even "nicer", is a defect. Deviate only for a business priority, as a deliberate, scoped and confirmed decision.
-- **Every `crt.ExpansionPanel` sets `toggleType` explicitly, and all panels on a page share one chevron (pass/fail).** Field groups, lists and collapsible side islands alike take the same `toggleType` and `togglePosition`: the stand's own chevron when its pages have one (*Match existing styles*), otherwise `"default"`. Two chevron styles on one page (an accent square in the content area, a plain arrow on the side islands) read as two different controls. Leaving `toggleType` out is not the default (`get-component-info component-type='crt.ExpansionPanel'`).
-- **Do not restyle components to fix a small nuance or satisfy another rule (default).** Switching every `crt.Input` to `appearance: "outline"`, or changing fonts, borders or colors across a form to work around one issue, makes the whole form deviate. Fix only the specific field when truly needed.
+Native components and the template's look; a restyle, even with a component's native inputs, is named to the user and confirmed before the write, and touches only that component: `page-modification-design` principle 2. One chevron per page, with `toggleType` set explicitly: `page-modification-layout`, *Expansion panels on a page*.
 
 ### Custom CSS
 
-**Custom CSS is a last resort: native inputs first, then warn and confirm (pass/fail).** A visual requirement (color, background, font, text size, spacing, border, size, alignment) is custom CSS once expressed as a `styles` object, a `classes` CSS class, or an `extraStyles` hook (`extraStyles.toggle`, `extraStyles.label`) carrying raw values such as `color`, `fill` or `font-family`; the three count equally, and `extraStyles` is not native because it is a component input. A changed font-family or a hard-coded color is never a native default, since both come from theme tokens. Custom CSS is outside Creatio's upgrade-compatibility guarantees and can break on a future upgrade. The order:
-
-1. Exhaust the component's native inputs (`get-component-info`). If one achieves the look, use it and do not mention CSS.
-2. Otherwise tell the user no native option exists, warn about the upgrade risk, and get explicit confirmation before writing `styles`, `classes` or `extraStyles`.
-3. If the user declines, apply none: offer the nearest native alternative or say the look is not achievable natively.
-
-"Just apply, don't ask" waives the question, not the one-line upgrade-risk warning.
+No-code first; a `styles` object, a `classes` CSS class or an `extraStyles` hook only after telling the user no native option exists, with the upgrade-risk warning and their explicit confirmation: `page-modification-design` principle 3.
 
 ## Containers
 
 ### Containers for grouping inputs
 
 - **Input groups go in a `crt.ExpansionPanel` or a profile island (default).** An ExpansionPanel is a titled, collapsible field group (it also wraps a list to form a detail); a profile island (`SideAreaProfileContainer`) holds key stable data. Inside either, lay fields out with a `crt.GridContainer` or `crt.FlexContainer` (*Flex vs Grid*). Prefer a panel over a bare grid when a group needs a title or should collapse.
-- **Expansion panels stack vertically at full width (pass/fail).** A panel spans the full width of its tab or container, one under another with a gap; never two in one row or in a two-column grid. Two columns apply to the fields inside a panel.
+- **Expansion panels stack vertically at full width**: `page-modification-layout`, *Expansion panels on a page*.
 
 ### Flex vs Grid
 
@@ -63,52 +56,16 @@ This reference names components by UX concept: profile island, field group, deta
 
 ### Spacing grid
 
-**In the containers you add, every spacing is a step of one scale: 8, 12, 16, 24 or 32 px, on a base of 8 (pass/fail, measured with `__vcSpacing()`).** The gaps between groups, fields and buttons and the padding of a plain container take one of these values, or none; no other value appears.
+The scale (8, 12, 16, 24 or 32 px), the `gap` and `padding` keywords and what each renders, the 12 and 32 px pixel exception, the field grid, even spacing on one level and the native recipe of islands and template containers: `page-modification-layout`, *Spacing grid*. Measure it with `__vcSpacing()`: *The minimum check* and *Measure spacing* in `visual-check.md`.
 
-- **Islands, tabs and template containers take their native recipe (pass/fail).** A new island takes *New island / card container — standard settings*; tab and template containers stay as the template ships them. The grid does not replace a recipe, and a padding is never invented: an island whose padding differs from its recipe is the defect.
-- **The deeper inside a card, the smaller the step (default).** The largest steps (24–32) separate the cards and outer blocks you add (the template's own gaps stay as shipped: its side islands stand 8 px apart, *Balance the page* in `page-record.md`), the middle ones (16–24) the groups inside a card, the smallest (8–12) a field from its label and from the field above or below it; field columns keep the island recipe's Large column gap, since field rows have no gap between them.
-- **One rule for all spacing: objects on one level of nesting have the same space around them (pass/fail on the rendered page).** Siblings in one container are spaced evenly, and two cards side by side or one under another get the same gap.
-- **Write the `gap` and `padding` keywords (default); never a value off the scale, and never a spacing in `styles` (pass/fail).** A spacing in `styles` is custom CSS (*Custom CSS*). Each keyword renders a fixed step, the platform's container classes, measured on 10.3.1281; on another version confirm a step with `__vcSpacing()` before relying on it:
-
-  | Keyword | Renders | On the scale |
-  |---|---|---|
-  | `none` | 0 | no space |
-  | `extra-small` | 4 px | no: not used for spacing between blocks |
-  | `small` | 8 px | yes |
-  | `medium` | 16 px | yes |
-  | `large` | 24 px | yes |
-
-  The steps of 12 and 32 px have no keyword. When a case needs one of them, write the pixel value directly in `gap` or `padding` (the platform applies a number as pixels) and name it with its reason in the plan; any other pixel value is off the scale. The component types also list `extra-large`, `xxl` and `xxxl`; on 10.3.1281 they rendered no spacing class, and they are off the scale anyway: do not use them.
-
-The grid is this skill's rule, like the layout sizes: a stand whose pages space otherwise does not override it (*Match existing styles*). How to measure: *The minimum check* in `visual-check.md`.
+- The component types also list `extra-large`, `xxl` and `xxxl`; on 10.3.1281 they rendered no spacing class, and they are off the scale anyway: do not use them.
 
 ### New island / card container — standard settings
 
-A new island (a `crt.GridContainer` or card-style group) takes these settings, not the Designer defaults. They are the expected native values; when the stand's own page that sets the convention (*Match existing styles*), else a shipped page on the same template, measures otherwise, the measurement wins (*When rules collide* in `SKILL.md`; how to measure: `visual-check.md`).
+The island recipe, the collapsible island (the recipe on the `crt.ExpansionPanel` itself, keywords only) and the plain grid for inputs: `page-modification-layout`, *Islands*. Property names come from `get-component-info`:
 
-- **Column spacing:** Large
-- **Row spacing:** None
-- **Border radius:** Medium
-- **Spacing (padding):** Top = Medium, Bottom = Medium, Left = Large, Right = Large
-- **Color:** White (the card background)
-
-Resolve the property keys and enums with `get-component-info crt.GridContainer`. "Column spacing" and "Row spacing" are the `gap.columnGap` / `gap.rowGap` object (there are no `columnSpacing` / `rowSpacing` properties); the card look is `color`, `borderRadius` and the per-side `padding` object.
-
-**A collapsible island takes the same recipe on the panel itself (pass/fail).** When an island collapses (*Balance the page* in `page-record.md`), the `crt.ExpansionPanel` is the island, with no container around it, so the card look goes on the panel.
-- **Write** `color: "primary"` (white), `borderRadius: "medium"` and `padding: { top: "medium", bottom: "medium", left: "large", right: "large" }` (`get-component-info crt.ExpansionPanel`), all as keywords. The panel applies them as the platform's container classes on its first inner element (`crt-expansion-panel > div`), the element that carries the padding.
-- **What renders** (measured in the side column of a `PageWithTabsFreedomTemplate` page, 10.3.1338): with the recipe, the header (chevron and title) and the fields sit 16 px from the white edge at the top and bottom and 24 px at the sides, and the side islands stay 8 px apart. Without the recipe the panel still renders white with an 8 px radius, but its default padding is 8 px at the top and bottom and 16 px at the sides, 8 px short on every side. A pixel `padding` or a hex colour did not apply, although the component type accepts a number. On another version check both with `__vcSpacing()`.
-- **Only keywords apply on a panel**, so the 12 and 32 px steps of *Spacing grid* are not available there: use the nearest keyword.
-- The fields inside sit in a plain grid (below), and the panel's body adds its own 8 px above them.
-
-**Plain grid for inputs (not an island) (default).** A bare `crt.GridContainer` that only lays out inputs inside an island, panel or tab has no card chrome:
-
-- **Column spacing:** Large
-- **Row spacing:** None
-- **Border radius:** None
-- **Spacing (padding):** None on all sides
-- **Color:** Transparent (the parent shows through)
-
-**Spacing fits the content (default).** Inputs: no row spacing, column spacing kept so the columns do not touch. Widgets, charts and metrics: proportional row and column spacing, consistent with each other and with the widgets' size, never zero (*Spacing grid*).
+- On `crt.GridContainer`, *Column spacing* and *Row spacing* are the `gap.columnGap` / `gap.rowGap` object (there are no `columnSpacing` / `rowSpacing` properties); the card look is `color`, `borderRadius` and the per-side `padding` object.
+- On `crt.ExpansionPanel`, write the recipe as keywords: `color: "primary"` (white), `borderRadius: "medium"`, `padding: { top: "medium", bottom: "medium", left: "large", right: "large" }`. The panel applies them on its first inner element (`crt-expansion-panel > div`); its body adds its own 8 px above the plain grid of fields inside.
 
 ## Placement
 
@@ -124,4 +81,4 @@ Resolve the property keys and enums with `get-component-info crt.GridContainer`.
 
 ### Component alignment
 
-**A component among fields aligns with them on both axes (pass/fail, measured).** A timer, badge, button or read-only value in a field group takes a field's anatomy: caption in the label column, value in the value column. Its left edge lines up with the field values (or with the labels, when its caption sits in the label column), never starting under a label. It takes a whole grid row, its text on the same line as the fields' text in that row; a component shorter than a field row does not ride up against the field above or leave a gap below. Measure on the rendered page: text top and left edge within 2px of the neighbouring fields.
+A component among fields aligns with them on both axes, within 2 px on the rendered page: `page-modification-layout`, *Component alignment*.
