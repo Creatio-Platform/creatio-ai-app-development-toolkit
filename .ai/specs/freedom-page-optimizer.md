@@ -61,7 +61,7 @@ and the write protocol; this document summarises them.
 
 ## Shared engine extraction
 
-Location (decided in the plan, step 1.0): **B** — the shared modules stay in the migration engine folder, made
+Location (open decision in the plan, step 1.0; recommendation **B**): **B** — the shared modules stay in the migration engine folder, made
 migration-agnostic, and the new skill imports them; or **A** — `skills/_shared/page-quality/`, which needs the whole
 vendor distribution moved and an installed-artifact check that `_`-prefixed folders ship at runtime. The
 dependency/export map lives in one place, [freedom-page-optimizer-plan.md](freedom-page-optimizer-plan.md) §1.0;
