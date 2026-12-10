@@ -26,10 +26,13 @@ The agent is **read-only**: it never changes the environment. It reads Creatio's
 activity log, the installer logs attached to it, packages, schemas, settings — through two MCP servers: Creatio's
 hosted MCP server, signed in as you, and a small local server for the files attached to the log.
 
-The plugin enforces that for those two servers on every host: Codex and Copilot CLI get only their read tools, and on
-Claude Code a hook of the plugin denies every other tool of the two. The host's own tools (a shell, a web fetch) and
-other MCP servers are not covered by it; there the agent's instructions and the host's permission prompts apply. A
-read-only Creatio user, as the sections below ask for, is what keeps the site itself from any change.
+Read-only holds on every host without relying on the host: the local files server lists and runs only its read
+tool, and both servers act as a **read-only Creatio user**, so the site itself rejects any change. Sign in to
+Creatio's hosted MCP server only as such a user, and set the same kind of user for the files server (sections below).
+On top of that the plugin limits the two servers to their read tools per host: Codex and Copilot CLI get only those
+tools, and on Claude Code a hook of the plugin denies every other tool of the two. The host's own tools (a shell, a
+web fetch) and other MCP servers are not covered by it; there the agent's instructions and the host's permission
+prompts apply.
 
 The `rca-orchestration` skill comes with the toolkit for **Claude Code**, **Codex** and **GitHub Copilot CLI**.
 What it needs from you is a connection to your site, set up in the sections below.
@@ -63,7 +66,9 @@ An administrator creates it once: **System Designer → OAuth 2.0 integrated app
 - **Authorized redirect URIs:** `https://<region>-mcp.creatio.com/oauth/callback` — the region of your site (`eu1`,
   `eu3`, `uk1`, `us1`, `ca1`, `mx1`, `au1`, `jp1`, `ae1`). It must be on the same host as the MCP server you connect
   to (`CREATIO_HTTP_MCP_URL`); otherwise the sign-in fails.
-- **Permitted users:** everyone who will use the agent. An empty list lets no one in.
+- **Permitted users:** the read-only Creatio users the agent signs in as — dedicated least-privilege users, not
+  `Supervisor` and not anyone who can change configuration or data. The agent acts as the user who signs in, so
+  this list is what keeps the hosted MCP server read-only. An empty list lets no one in.
 
 Note the app's **Client ID**.
 
@@ -137,7 +142,7 @@ in. **A toolkit update brings the plugin's files anew: paste the prompt again af
 
 #### Claude Code
 
-The servers read all their values from the environment variables. Sign in: `/mcp` →
+The servers read all their values from the environment variables. Sign in, as the read-only user: `/mcp` →
 `rca-creatio-http` → **Authenticate**.
 
 #### Codex

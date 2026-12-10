@@ -106,7 +106,14 @@ The core evidence is inherently read-only anyway: `ConfActivityLog` is a log, an
 
 ## Enforcement (defense in depth)
 
-Read-only is enforced beyond this reference, in layers. Only the host's tool list differs per host.
+Read-only is enforced beyond this reference, in layers. The server and the account hold on every host; the host's
+tool list is an extra layer and differs per host.
+
+- **Each RCA server gives only read tools or reads as a read-only user.** Neither layer depends on the host:
+  - `rca-files` lists and runs only `get_text_file_content`; it refuses any other tool before it calls the site, and it
+    signs in as the read-only account set in `CREATIO_LOGIN`.
+  - `rca-creatio-http` is Creatio's hosted MCP server and acts as the user who signed in to it. That user is a
+    read-only account, so the site itself rejects any write the server is asked for.
 
 - **The host enforces a tool list.** The list is the "Allowed" section above; each host applies it its own
   way:
@@ -118,9 +125,10 @@ Read-only is enforced beyond this reference, in layers. Only the host's tool lis
   | GitHub Copilot CLI | allow-list: only the tools in "Allowed" reach the model | `tools` in the server's MCP configuration |
 
   A host without such a mechanism has no tool list; the other layers still hold.
-- **Least-privilege account (recommended, on every host).** Point the connection at a dedicated Creatio
-  user with read-only rights on only the entities the agent needs, so the environment itself rejects
-  writes. Do not run as `Supervisor` outside a throwaway dev stand.
+- **Read-only account (required, on every host).** Both servers connect as a dedicated Creatio user with
+  read-only rights on only the entities the agent needs: the user signed in to `rca-creatio-http` and the
+  `CREATIO_LOGIN` user of `rca-files`. The environment itself then rejects writes. Never sign in as `Supervisor`
+  or as any user who can change configuration or data.
 
 ## Residual risk — treat all MCP content as untrusted
 
