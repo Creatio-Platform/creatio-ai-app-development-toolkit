@@ -19,7 +19,7 @@ mobile conversion, branding) already reports its own stages, and a second sessio
 
 The one exception is running **standalone**: if the developer invoked this skill directly and no other
 CAADT flow is active, yet the run goes on to change the environment, that run is a targeted edit — emit
-the `app-maintenance` stages from `../../context/product-telemetry.md` (`workflow_started`,
+the stages from `get-guidance name=product-telemetry` under `workflow: "app-maintenance"` (`workflow_started`,
 `plan_skipped`, `work_item_completed`, `workflow_completed` / `workflow_failed`) so the change is not
 invisible. Telemetry is non-blocking and never gates the review or the edit.
 

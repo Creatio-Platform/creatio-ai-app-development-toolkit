@@ -268,7 +268,10 @@ class ProductTelemetryContractTests(unittest.TestCase):
         for skill_name, workflow in SKILL_WORKFLOWS.items():
             with self.subTest(skill=skill_name):
                 skill = read("skills", skill_name, "SKILL.md")
-                self.assertIn("context/product-telemetry.md", skill)
+                self.assertIn("get-guidance name=product-telemetry", skill)
+                self.assertNotIn(
+                    "context/product-telemetry.md", skill,
+                    "a skill must not reach outside its folder for telemetry guidance")
                 self.assertIn("send-telemetry", skill)
                 # Its own workflow value, and the shared stages — not per-flow names.
                 self.assertIn(f'`workflow: "{workflow}"`', skill)
@@ -282,7 +285,10 @@ class ProductTelemetryContractTests(unittest.TestCase):
         ):
             with self.subTest(surface=path.name):
                 text = path.read_text(encoding="utf-8")
-                self.assertIn("context/product-telemetry.md", text)
+                self.assertIn("get-guidance name=product-telemetry", text)
+                self.assertNotIn(
+                    "context/product-telemetry.md", text,
+                    "a skill must not reach outside its folder for telemetry guidance")
                 self.assertIn("Analytics Context", text)
                 self.assertIn("`coding_agent`", text)
                 self.assertIn("`plugin_version`", text)
@@ -332,10 +338,9 @@ class ProductTelemetryContractTests(unittest.TestCase):
 
     def test_the_two_orchestrator_telemetry_sections_do_not_drift(self):
         # The whole section — the flow-to-stage mapping included — is hand-mirrored into the Cursor
-        # rule, and hand-mirrored copies drift the next time a flow's gates change. They are supposed
-        # to differ in exactly ONE way: the relative path to `context/product-telemetry.md`, because
-        # the rule sits one directory shallower than the skill. Everything else must be identical, so
-        # a change to one surface that is not made to the other fails here rather than in a session.
+        # rule, and hand-mirrored copies drift the next time a flow's gates change. The two surfaces
+        # carry the same section byte for byte, so a change to one surface that is not made to the
+        # other fails here rather than in a session.
         heading = "## Product telemetry"
         sections = {}
         for name, path in (
@@ -345,17 +350,15 @@ class ProductTelemetryContractTests(unittest.TestCase):
             text = path.read_text(encoding="utf-8")
             start = text.index(heading)
             end = text.find(chr(10) + "## ", start + len(heading))
-            section = text[start:end if end > 0 else len(text)]
-            # Normalise only the documented difference.
-            sections[name] = section.replace("../../context/", "../context/").strip()
+            sections[name] = text[start:end if end > 0 else len(text)]
 
         self.assertEqual(
             sections["SKILL.md"], sections["cursor-rule"],
             "the Claude and Cursor telemetry sections have drifted apart; change both or neither")
-        # Guard the normalisation itself: if both surfaces stop referencing the file, the comparison
-        # above would still pass while saying nothing.
         for name, section in sections.items():
-            self.assertIn("../context/product-telemetry.md", section, f"{name} must route to the file")
+            self.assertIn(
+                "get-guidance name=product-telemetry", section,
+                f"{name} must route to the guidance article")
 
     def test_every_stage_is_documented_at_a_point_of_use(self):
         # A stage that exists in the vocabulary but is named in no skill is a stage
