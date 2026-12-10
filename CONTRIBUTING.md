@@ -27,6 +27,7 @@ Pull requests are welcome. Before opening one:
 3. Update or add tests under `tests/` for any behavior change. Run the existing test suite locally before pushing.
 4. Update relevant documentation (`README.md`, `docs/`, `AGENTS.md`, `runbooks/`, `context/`) when your change affects them.
 5. Follow the repository's existing style and the agent-orchestration contract documented in `AGENTS.md`.
+6. For a change to `skills/creatio-ui-guidelines`, follow `docs/ui-guidelines-structure.md` (one home per rule, a checklist item for a new pass/fail rule) and measure the change with the `ui-*` cases described in `evals/README.md`.
 
 By submitting a pull request you agree that your contribution is licensed under the same MIT License as the rest of the repository (see [LICENSE](LICENSE)).
 
