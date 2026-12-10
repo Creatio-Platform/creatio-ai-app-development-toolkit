@@ -64,39 +64,39 @@ function singleLineLabel(label) {
   return new RegExp(`^[ \\t\\-*>#\x60]*${foldAscii(label)}:${VALUE}(?=\\n?$)`, "u");
 }
 
-export const PORTAL_HEADING_RE = new RegExp(`${LINE_START}## 8\\. Portal section${SPACE}*${LINE_END}`, "u");
+export const PORTAL_HEADING_RE = new RegExp(String.raw`${LINE_START}## 8\. Portal section${SPACE}*${LINE_END}`, "u");
 export const PORTAL_SECTIONS_LABEL_RE = bulletLabel("portal sections");
 export const EXTERNAL_ACCESS_LABEL_RE = bulletLabel("external access", `${VALUE}${LINE_END}`);
 export const EXTERNAL_WORKPLACE_LABEL_RE = singleLineLabel("external workplace");
 export const EXTERNAL_RECORD_SCOPE_LABEL_RE = bulletLabel("external record scope", `${VALUE}${LINE_END}`);
 export const PORTAL_HEADING_NEAR_MISS_RE = new RegExp(
-  `${LINE_START}#{1,6}${HORIZONTAL_SPACE}*${DIGIT}+\\.?${HORIZONTAL_SPACE}*${foldAscii("portal")}(?!${WORD})${LINE_TEXT}*${LINE_END}`,
+  String.raw`${LINE_START}#{1,6}${HORIZONTAL_SPACE}*${DIGIT}+\.?${HORIZONTAL_SPACE}*${foldAscii("portal")}(?!${WORD})${LINE_TEXT}*${LINE_END}`,
   "u",
 );
 export const PORTAL_SECTIONS_COUNT_RE = bulletLabel("portal sections", `${HORIZONTAL_SPACE}*\x60?(?<count>${DIGIT}+)`);
 export const ROLES_TO_CREATE_LABEL_RE = singleLineLabel("roles to create");
 export const USERS_TO_CREATE_LABEL_RE = singleLineLabel("users to create");
 
-const OBJECT_HEADING_PREFIX = `${LINE_START}${SPACE}*#{3,6}${SPACE}+3\\.${DIGIT}+${SPACE}+`;
+const OBJECT_HEADING_PREFIX = String.raw`${LINE_START}${SPACE}*#{3,6}${SPACE}+3\.${DIGIT}+${SPACE}+`;
 export const OBJECT_HEADING_RE = new RegExp(`${OBJECT_HEADING_PREFIX}(Section object|Object):`, "u");
 export const LOOKUPS_HEADING_RE = new RegExp(`${OBJECT_HEADING_PREFIX}Lookups${SPACE}*${LINE_END}`, "u");
 export const SECTION_OBJECT_HEADING_RE = new RegExp(`${OBJECT_HEADING_PREFIX}Section object:`, "u");
-const TABLE_CELL_SEPARATOR = `${SPACE}*\\|${SPACE}*`;
+const TABLE_CELL_SEPARATOR = String.raw`${SPACE}*\|${SPACE}*`;
 export const TABLE_HEADER_RE = new RegExp(
-  `${LINE_START}${TABLE_CELL_SEPARATOR}${["Title", "Code", "Description", "Data type", "Required", "Default"]
-    .map(foldAscii).join(TABLE_CELL_SEPARATOR)}${SPACE}*\\|`,
+  String.raw`${LINE_START}${TABLE_CELL_SEPARATOR}${["Title", "Code", "Description", "Data type", "Required", "Default"]
+    .map(foldAscii).join(TABLE_CELL_SEPARATOR)}${SPACE}*\|`,
   "u",
 );
 const LIST_LABEL_PREFIX = foldAscii("list ");
 const LIST_LABEL_TYPES = `${foldAscii("columns")}|${foldAscii("filters")}`;
 export const UX_CARRIER_RE = new RegExp(`^[${SPACE_CHARS}-]*${LIST_LABEL_PREFIX}(${LIST_LABEL_TYPES}):`, "u");
-export const LIST_COLUMNS_LABEL_RE = new RegExp(`${LINE_START}[${SPACE_CHARS}\\-*>#]*${foldAscii("list columns")}:`, "u");
+export const LIST_COLUMNS_LABEL_RE = new RegExp(String.raw`${LINE_START}[${SPACE_CHARS}\-*>#]*${foldAscii("list columns")}:`, "u");
 export const RETIRED_LIST_LABEL_RE = new RegExp(
-  `${LINE_START}[${SPACE_CHARS}\\-*>#]*${foldAscii("default ")}${LIST_LABEL_PREFIX}(?:${LIST_LABEL_TYPES}):`,
+  String.raw`${LINE_START}[${SPACE_CHARS}\-*>#]*${foldAscii("default ")}${LIST_LABEL_PREFIX}(?:${LIST_LABEL_TYPES}):`,
   "u",
 );
 export const CHECKLIST_SOURCE_RE = new RegExp(
-  `(?:^|\\n)${SPACE}*(?:${foldAscii("source")}${SPACE}*[:=]${SPACE}*["']?(?:${foldAscii("confirmed")}|${foldAscii("assumed")})["']?` +
+  String.raw`(?:^|\n)${SPACE}*(?:${foldAscii("source")}${SPACE}*[:=]${SPACE}*["']?(?:${foldAscii("confirmed")}|${foldAscii("assumed")})["']?` +
     `|${foldAscii("confirmed")}${SPACE}*:|${foldAscii("assumed")}${SPACE}*:|${foldAscii("complete")}${SPACE}*=${SPACE}*${foldAscii("true")})`,
   "u",
 );
@@ -114,7 +114,7 @@ export const PAGE_FORM_LABEL_RE = new RegExp(
   "u",
 );
 
-const ANALYTICS_HEADING_PREFIX = `${LINE_START}${SPACE}*#{3,6}${SPACE}+7\\.`;
+const ANALYTICS_HEADING_PREFIX = String.raw`${LINE_START}${SPACE}*#{3,6}${SPACE}+7\.`;
 export const ANALYTICS_SECTION_SUBHEADING_RE = new RegExp(
   `${ANALYTICS_HEADING_PREFIX}1${SPACE}+${foldAscii("Section analytics")}(?!${WORD})`,
   "u",
@@ -140,7 +140,7 @@ export const SECTION_DASHBOARD_GROUP_RE = new RegExp(
 );
 
 const TITLE_RE = new RegExp(`${LINE_START}# ${LINE_TEXT}+ - Requirements${LINE_END}`, "u");
-const LINE_BREAK_RE = new RegExp(String.raw`\r\n|[\n\r\v\f\x1c-\x1e\x85\u2028\u2029]`, "u");
+const LINE_BREAK_RE = /\r\n|[\n\r\v\f\x1c-\x1e\x85\u2028\u2029]/u;
 const TRIM_START_RE = new RegExp(`^${SPACE}+`, "u");
 const TRIM_END_RE = new RegExp(`${SPACE}+$`, "u");
 const DECIMAL_DIGIT_RE = new RegExp(DIGIT, "u");
@@ -239,12 +239,25 @@ function hasLabeledValue(text, labelRe) {
 }
 
 function headingLineRe(heading) {
-  const escaped = heading.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const escaped = heading.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
   return new RegExp(`${LINE_START}${escaped}${HORIZONTAL_SPACE}*${LINE_END}`, "u");
 }
 
+// Strips leading and trailing backtick runs in linear time.
+function stripBackticks(value) {
+  let start = 0;
+  let end = value.length;
+  while (start < end && value[start] === "`") {
+    start++;
+  }
+  while (end > start && value[end - 1] === "`") {
+    end--;
+  }
+  return value.slice(start, end);
+}
+
 function trimLabelValue(value) {
-  return trim(trim(value).replace(/^`+|`+$/g, ""));
+  return trim(stripBackticks(trim(value)));
 }
 
 function labelValue(match) {
@@ -262,7 +275,7 @@ function decimalCount(digits) {
     }
     result += (code - start) % 10;
   }
-  return result.replace(/^0+(?=[0-9])/, "");
+  return result.replace(/^0+(?=\d)/, "");
 }
 
 function validatePortalSection(portalText, section2Text) {
@@ -324,7 +337,7 @@ function countWidgets(block) {
   return widgets.split(";").filter((widget) => trim(widget)).length;
 }
 
-export function validateRequirementsDoc(text) {
+function validateDocShape(text) {
   if (!TITLE_RE.test(text)) {
     throw new WorkflowError("Requirements doc failed: title must match '# <AppName> - Requirements'");
   }
@@ -342,49 +355,43 @@ export function validateRequirementsDoc(text) {
   if (RETIRED_LIST_LABEL_RE.test(text)) {
     throw new WorkflowError("Requirements doc failed: retired label 'default list columns:'/'default list filters:' is no longer accepted; use 'list columns:' / 'list filters:' (drop the 'default ' prefix)");
   }
-  const section6Text = extractSection(text, UX_HEADING, ANALYTICS_HEADING);
-  if (!LIST_COLUMNS_LABEL_RE.test(section6Text)) {
-    throw new WorkflowError("Requirements doc failed: missing required marker: list columns: (in section 6 UX Expectations)");
-  }
-  const section2Text = extractSection(text, ROLES_HEADING, OBJECT_MODEL_HEADING);
+}
+
+function validateRoles(section2Text) {
   for (const [label, labelRe] of [["roles to create:", ROLES_TO_CREATE_LABEL_RE], ["users to create:", USERS_TO_CREATE_LABEL_RE]]) {
     if (!hasLabeledValue(section2Text, labelRe)) {
       throw new WorkflowError(`Requirements doc failed: section 2 Roles and Permissions must state '${label}' with the planned items or 'none'`);
     }
   }
-  if (!SECTION_OBJECT_HEADING_RE.test(text)) {
-    throw new WorkflowError("Requirements doc failed: missing 'Section object' subsection in section 3");
-  }
-  if (!LOOKUPS_HEADING_RE.test(text)) {
-    throw new WorkflowError("Requirements doc failed: missing Lookups subsection in section 3");
-  }
+}
 
+// Returns the Portal section text (or undefined without a portal) and the Edge Cases heading in force.
+function validatePortalLayout(text, section2Text) {
   const portalMatch = PORTAL_HEADING_RE.exec(text);
-  if (!portalMatch) {
-    const nearMiss = PORTAL_HEADING_NEAR_MISS_RE.exec(text);
-    if (nearMiss) {
-      throw new WorkflowError(`Requirements doc failed: '${trim(nearMiss[0])}' looks like the Portal section but the heading must be exactly '${PORTAL_HEADING}'`);
-    }
+  const nearMiss = portalMatch ? null : PORTAL_HEADING_NEAR_MISS_RE.exec(text);
+  if (nearMiss) {
+    throw new WorkflowError(`Requirements doc failed: '${trim(nearMiss[0])}' looks like the Portal section but the heading must be exactly '${PORTAL_HEADING}'`);
   }
   const edgeCasesHeading = portalMatch ? EDGE_CASES_HEADING_WITH_PORTAL : EDGE_CASES_HEADING;
   const edgeCasesMatch = headingLineRe(edgeCasesHeading).exec(text);
   if (!edgeCasesMatch) {
     throw new WorkflowError(`Requirements doc failed: missing required section: ${edgeCasesHeading}`);
   }
-  let portalText;
-  if (portalMatch) {
-    if (headingLineRe(EDGE_CASES_HEADING).test(text)) {
-      throw new WorkflowError(`Requirements doc failed: with '${PORTAL_HEADING}' present, Edge Cases is '${EDGE_CASES_HEADING_WITH_PORTAL}' only; remove the leftover '${EDGE_CASES_HEADING}'`);
-    }
-    if (portalMatch.index > edgeCasesMatch.index) {
-      throw new WorkflowError(`Requirements doc failed: '${PORTAL_HEADING}' must come before '${EDGE_CASES_HEADING_WITH_PORTAL}'`);
-    }
-    portalText = extractSection(text, PORTAL_HEADING, edgeCasesHeading);
-    validatePortalSection(portalText, section2Text);
+  if (!portalMatch) {
+    return { portalText: undefined, edgeCasesHeading };
   }
+  if (headingLineRe(EDGE_CASES_HEADING).test(text)) {
+    throw new WorkflowError(`Requirements doc failed: with '${PORTAL_HEADING}' present, Edge Cases is '${EDGE_CASES_HEADING_WITH_PORTAL}' only; remove the leftover '${EDGE_CASES_HEADING}'`);
+  }
+  if (portalMatch.index > edgeCasesMatch.index) {
+    throw new WorkflowError(`Requirements doc failed: '${PORTAL_HEADING}' must come before '${EDGE_CASES_HEADING_WITH_PORTAL}'`);
+  }
+  const portalText = extractSection(text, PORTAL_HEADING, edgeCasesHeading);
+  validatePortalSection(portalText, section2Text);
+  return { portalText, edgeCasesHeading };
+}
 
-  const section3Text = extractSection(text, OBJECT_MODEL_HEADING, "## 4. Lifecycle and Statuses");
-  const section7Text = extractSection(text, ANALYTICS_HEADING, portalMatch ? PORTAL_HEADING : edgeCasesHeading);
+function validateObjectBlocks(section3Text) {
   const objectBlocks = labeledBlocks(section3Text, OBJECT_HEADING_RE);
   if (!objectBlocks.length) {
     throw new WorkflowError("Requirements doc failed: section 3 must contain at least one Section object or Object heading");
@@ -400,6 +407,36 @@ export function validateRequirementsDoc(text) {
       throw new WorkflowError(`Requirements doc failed: object block starting at '${heading}' must include its own field table`);
     }
   }
+}
+
+function validateInlineRelatedLists(section6Text) {
+  for (const [, block] of surfaceBlocks(section6Text, "related list")) {
+    if (INLINE_INTERACTION_RE.test(block) && PAGE_FORM_LABEL_RE.test(block)) {
+      throw new WorkflowError("Requirements doc failed: an inline related list must not also list form fields / form groups / add page / edit page (inline add/edit happens in the grid; those labels imply a separate page)");
+    }
+  }
+}
+
+export function validateRequirementsDoc(text) {
+  validateDocShape(text);
+  const section6Text = extractSection(text, UX_HEADING, ANALYTICS_HEADING);
+  if (!LIST_COLUMNS_LABEL_RE.test(section6Text)) {
+    throw new WorkflowError("Requirements doc failed: missing required marker: list columns: (in section 6 UX Expectations)");
+  }
+  const section2Text = extractSection(text, ROLES_HEADING, OBJECT_MODEL_HEADING);
+  validateRoles(section2Text);
+  if (!SECTION_OBJECT_HEADING_RE.test(text)) {
+    throw new WorkflowError("Requirements doc failed: missing 'Section object' subsection in section 3");
+  }
+  if (!LOOKUPS_HEADING_RE.test(text)) {
+    throw new WorkflowError("Requirements doc failed: missing Lookups subsection in section 3");
+  }
+
+  const { portalText, edgeCasesHeading } = validatePortalLayout(text, section2Text);
+  const hasPortal = portalText !== undefined;
+  const section3Text = extractSection(text, OBJECT_MODEL_HEADING, "## 4. Lifecycle and Statuses");
+  const section7Text = extractSection(text, ANALYTICS_HEADING, hasPortal ? PORTAL_HEADING : edgeCasesHeading);
+  validateObjectBlocks(section3Text);
 
   const [businessPlan] = text.split("## Technical Implementation Handoff", 1);
   const checklistMatch = CHECKLIST_SOURCE_RE.exec(businessPlan);
@@ -408,18 +445,15 @@ export function validateRequirementsDoc(text) {
   }
   const objectModelLower = section3Text.toLowerCase();
   checkUxCarriers(section6Text, objectModelLower, "UX");
-  if (portalMatch) {
+  if (hasPortal) {
     checkUxCarriers(portalText, objectModelLower, "Portal");
   }
-  for (const [, block] of surfaceBlocks(section6Text, "related list")) {
-    if (INLINE_INTERACTION_RE.test(block) && PAGE_FORM_LABEL_RE.test(block)) {
-      throw new WorkflowError("Requirements doc failed: an inline related list must not also list form fields / form groups / add page / edit page (inline add/edit happens in the grid; those labels imply a separate page)");
-    }
-  }
+  validateInlineRelatedLists(section6Text);
   validateAnalytics(section7Text);
 }
 
-function validateAnalytics(text) {
+// Each Analytics subsection ends at the next subsection heading or the end of Analytics.
+function splitAnalytics(text) {
   const sectionHeading = ANALYTICS_SECTION_SUBHEADING_RE.exec(text);
   if (!sectionHeading) {
     throw new WorkflowError("Requirements doc failed: section 7 Analytics is missing its '### 7.1 Section analytics' subsection");
@@ -428,16 +462,14 @@ function validateAnalytics(text) {
   if (!workplaceHeading) {
     throw new WorkflowError("Requirements doc failed: section 7 Analytics is missing its '### 7.2 Workplace analytics' subsection");
   }
-  // Each subsection ends at the next heading or the end of Analytics.
   const sectionText = text.slice(sectionHeading.index + sectionHeading[0].length,
     workplaceHeading.index > sectionHeading.index ? workplaceHeading.index : text.length);
   const workplaceText = text.slice(workplaceHeading.index + workplaceHeading[0].length,
     sectionHeading.index > workplaceHeading.index ? sectionHeading.index : text.length);
+  return { sectionText, workplaceText };
+}
 
-  const dashboards = labeledBlocks(sectionText, DASHBOARD_LABEL_RE);
-  if (!dashboards.length) {
-    throw new WorkflowError("Requirements doc failed: section 7.1 Section analytics must contain at least one 'dashboard:' (per-section dashboards are mandatory, not just a grouping heading)");
-  }
+function validateDashboardGroups(sectionText) {
   const firstGroup = SECTION_DASHBOARD_GROUP_RE.exec(sectionText);
   if (!firstGroup) {
     throw new WorkflowError("Requirements doc failed: section 7.1 Section analytics must group dashboards by section under a '#### <Section> section dashboards' heading (so it is explicit which section hosts each dashboard), not a flat list");
@@ -450,21 +482,24 @@ function validateAnalytics(text) {
       throw new WorkflowError("Requirements doc failed: every '#### <Section> section dashboards' heading in section 7.1 must have at least one 'dashboard:' under it (no empty grouping headings)");
     }
   }
-  for (const dashboard of dashboards) {
-    if (!DASHBOARD_SCOPE_LABEL_RE.test(dashboard)) {
-      throw new WorkflowError("Requirements doc failed: every dashboard in section 7.1 Section analytics must state a non-empty 'scope:' line (what the dashboard shows / the question it answers)");
-    }
-    if (!DASHBOARD_WIDGETS_LABEL_RE.test(dashboard)) {
-      throw new WorkflowError("Requirements doc failed: every dashboard in section 7.1 Section analytics must list a non-empty 'widgets:' line");
-    }
-    if (countWidgets(dashboard) < DASHBOARD_MIN_WIDGETS) {
-      throw new WorkflowError(`Requirements doc failed: every dashboard in section 7.1 Section analytics must list at least ${DASHBOARD_MIN_WIDGETS} widgets (a metric band plus charts/lists), separated by ';'`);
-    }
-    if (!DASHBOARD_ACCESS_RIGHTS_RE.test(dashboard)) {
-      throw new WorkflowError("Requirements doc failed: every dashboard in section 7.1 Section analytics must state 'access rights: All Employees' (dashboard access is a static default — every dashboard is created visible to All Employees; the role a dashboard is for drives its content, not its access)");
-    }
-  }
+}
 
+function validateDashboard(dashboard) {
+  if (!DASHBOARD_SCOPE_LABEL_RE.test(dashboard)) {
+    throw new WorkflowError("Requirements doc failed: every dashboard in section 7.1 Section analytics must state a non-empty 'scope:' line (what the dashboard shows / the question it answers)");
+  }
+  if (!DASHBOARD_WIDGETS_LABEL_RE.test(dashboard)) {
+    throw new WorkflowError("Requirements doc failed: every dashboard in section 7.1 Section analytics must list a non-empty 'widgets:' line");
+  }
+  if (countWidgets(dashboard) < DASHBOARD_MIN_WIDGETS) {
+    throw new WorkflowError(`Requirements doc failed: every dashboard in section 7.1 Section analytics must list at least ${DASHBOARD_MIN_WIDGETS} widgets (a metric band plus charts/lists), separated by ';'`);
+  }
+  if (!DASHBOARD_ACCESS_RIGHTS_RE.test(dashboard)) {
+    throw new WorkflowError("Requirements doc failed: every dashboard in section 7.1 Section analytics must state 'access rights: All Employees' (dashboard access is a static default — every dashboard is created visible to All Employees; the role a dashboard is for drives its content, not its access)");
+  }
+}
+
+function validateHomePage(workplaceText) {
   if (DASHBOARD_LABEL_RE.test(workplaceText)) {
     throw new WorkflowError("Requirements doc failed: section 7.2 Workplace analytics is the app's home page (a single page), not dashboards — describe it as one 'home page:' with its widgets, not 'dashboard:' blocks");
   }
@@ -485,6 +520,19 @@ function validateAnalytics(text) {
   if (countWidgets(homePage) < HOME_PAGE_MIN_WIDGETS) {
     throw new WorkflowError(`Requirements doc failed: the section 7.2 home page must list at least ${HOME_PAGE_MIN_WIDGETS} widgets (it aggregates the whole app), separated by ';'`);
   }
+}
+
+function validateAnalytics(text) {
+  const { sectionText, workplaceText } = splitAnalytics(text);
+  const dashboards = labeledBlocks(sectionText, DASHBOARD_LABEL_RE);
+  if (!dashboards.length) {
+    throw new WorkflowError("Requirements doc failed: section 7.1 Section analytics must contain at least one 'dashboard:' (per-section dashboards are mandatory, not just a grouping heading)");
+  }
+  validateDashboardGroups(sectionText);
+  for (const dashboard of dashboards) {
+    validateDashboard(dashboard);
+  }
+  validateHomePage(workplaceText);
 }
 
 // A plan saved by Windows PowerShell 5.1 is UTF-16LE with a byte order mark; every other plan is UTF-8.

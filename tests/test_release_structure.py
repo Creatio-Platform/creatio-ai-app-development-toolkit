@@ -528,8 +528,8 @@ class ReleaseStructureTests(unittest.TestCase):
         for path in shipped:
             match = python_under_runtime.search(path.read_text(encoding="utf-8", errors="replace"))
             self.assertIsNone(match, f"{path.relative_to(ROOT)}: {match and match.group(0)}")
-        self.assertEqual([], sorted(p.name for p in (ROOT / "runtime").rglob("*.py")
-                                    if p.name != "version_check.py"))
+        self.assertEqual(sorted(p.name for p in (ROOT / "runtime").rglob("*.py")
+                                    if p.name != "version_check.py"), [])
 
     def test_install_docs_lead_with_local_install_command(self):
         install_doc = (ROOT / "docs/install.md").read_text(encoding="utf-8")
