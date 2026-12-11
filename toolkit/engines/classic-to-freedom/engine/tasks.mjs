@@ -146,7 +146,7 @@ const NOTES_GUIDANCE = "<!-- YOURS. Never rewritten: what you built, the evidenc
 // BUILD PHASE per group: the order of a page's groups. The one per-row exception is the declared virtual attributes,
 // which VIRTUAL_ATTRIBUTE_PHASE moves ahead of the handlers. The Confirm worklist runs FIRST because
 // its rows are open questions answered by reading the stand — resolving them after the page is built is how a page
-// gets built against a guess. Quality gates runs LAST because the `creatio-ui-guidelines` pass needs a page to
+// gets built against a guess. Quality gates runs LAST because the page-design pass needs a page to
 // look at. A group not named here lands between the two, in the order `checklistGroups` emitted it.
 // EVERY KEY MUST BE A TITLE `checklistGroups` EMITS. A key nothing emits matches nothing, and the group it was
 // meant for falls to DEFAULT_PHASE without a word — where it is ordered only by emission, which can put a page's
@@ -5745,8 +5745,8 @@ export function renderResume(f) {
     ? `\`${f.next.id}\` (step ${stepOf(f.next)} · ${f.next.pageKey} · ${f.next.group})`
     : `none right now — \`--next\` answers \`${f.verdict}\`; ask it and act on that answer`;
   const prompt = [
-    `Resume the Classic to Freedom UI migration build in ${f.migrationDir} with the classic-to-freedom-migration skill.`,
-    `Read ${path.join(f.migrationDir, RESUME_FILE)}, then the skill's references/orchestrate-build.md (Resuming), and`,
+    `Resume the Classic to Freedom UI migration build in ${f.migrationDir}.`,
+    `Read ${path.join(f.migrationDir, RESUME_FILE)}, then the Resuming section of the skill's references/orchestrate-build.md, and`,
     `continue step 7 with: ${f.nextCommand}`,
     `The manifest is ${f.manifestPath}.`,
   ].join("\n");

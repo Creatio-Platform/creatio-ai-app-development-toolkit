@@ -72,7 +72,7 @@ Two consequences make the whole thing work:
 {
   "id": "describe.1.main-page",
   "phase": "Describe",
-  "role": "classic-ui-expert",
+  "role": "classic-analysis",
   "prompt": "…",
   "promptFile": "prompts/describe.1.main-page.prompt.md",
   "inputFiles": ["d.json", "out/customizations-shared-core.md"],
@@ -84,7 +84,7 @@ Two consequences make the whole thing work:
 ```
 
 `role` names the *contract* the item must be performed under, not an agent type —
-`classic-ui-expert` means the analysis contract (member ledger, counted zeros,
+`classic-analysis` means the Classic analysis contract (member ledger, counted zeros,
 refusals, numbered acceptance criteria). `access` is the per-item safety level:
 an analysis phase says `stand-read-only` and a host that cannot honour that must
 not run it. **It is declarative today, not negotiated** — `capabilities.mjs` has
