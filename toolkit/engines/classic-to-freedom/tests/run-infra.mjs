@@ -1302,7 +1302,7 @@ console.log("\n===== run diagnostics (offline, injected runner) =====");
   mk(".codex-plugin/plugin.json", JSON.stringify({ version: "1.12.0" }));
   const out = diag.render(diag.collect({ environment: "demo", root, run: runner() }));
   check("diagnostics: the skill version is read from the first plugin.json present, and a non-git install prints no branch/commit (it is not an error)",
-    () => out.includes("classic-to-freedom-migration `1.12.0`\n") && !/branch|commit/.test(out.split("\n")[2]), () => out);
+    () => out.includes("**Migration engine:** `1.12.0`\n") && !/branch|commit/.test(out.split("\n")[2]), () => out);
   check("diagnostics: clio and bundled cliogate versions come from `clio info`", () => out.includes("`8.1.0.134` (CLI on PATH) · bundled cliogate `2.0.0.53`"), () => out);
   check("diagnostics: the stand URL is looked up case-insensitively in the clio settings file, and nothing else from that entry is printed",
     () => out.includes("`demo` · `https://demo.example`") && !out.includes("secret"), () => out);
@@ -1366,7 +1366,7 @@ console.log("\n===== run diagnostics (offline, injected runner) =====");
   writeFileSync(path.join(plugins, "installed_plugins.json"), JSON.stringify({ version: 2, plugins: { "toolkit@creatio": [{ installPath: cached, gitCommitSha: "" }] } }));
   const noSha = diag.render(diag.collect({ root: cached, run: runner() }));
   check("diagnostics: a registry record with an empty commit prints the version alone and does not throw",
-    () => noSha.includes("classic-to-freedom-migration `1.12.0`\n"), () => noSha);
+    () => noSha.includes("**Migration engine:** `1.12.0`\n"), () => noSha);
   mkdirSync(path.join(cached, ".git"));
   const checkoutWins = diag.render(diag.collect({ root: cached, run: runner() }));
   check("diagnostics: a git checkout is read from git even when a registry record exists — git names the commit that is on disk",
