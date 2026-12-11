@@ -36,7 +36,7 @@ Many defects show only on the render (an under-filled column, a heading that doe
 
 - [ ] The section has a unique icon that stays recognisable in collapsed navigation. **N-01** `[render]`
 - [ ] The section icon is filled, rounded, dark blue from the base palette, SVG where possible. **N-02** `[render]`
-- [ ] The primary display column is text, required, unique where possible, and auto-composed from key fields when derivable, still editable. **N-03** `[tool]` (*Special field controls* in `block-fields.md`)
+- [ ] The primary display column is text, required, unique where possible, and auto-composed from key fields when derivable, still editable. **N-03** `[tool]` (a data-model rule, not a page rule: the `creatio-schema-naming` skill, *Primary display column*)
 - [ ] The primary display value reads well in the page title, lookups, lists and record links. **N-04** `[judgement]`
 
 ### Layout and structure
@@ -106,7 +106,7 @@ Many defects show only on the render (an under-filled column, a heading that doe
 - [ ] Checkboxes and logical fields follow the fields they relate to. **F-11** `[tool]` (*Field layout and order* in `block-fields.md`)
 - [ ] Each field's guidance uses one fitting channel: placeholder for format, tooltip on demand, description line for must-see. **F-12** `[tool]` (*Field guidance* in `block-fields.md`)
 - [ ] Every placeholder is a format or a short sample, never a sentence of instructions. **F-21** `[tool]` (*Field guidance* in `block-fields.md`)
-- [ ] An optional field that usually stays empty on a saved record shows an actionable "Add …" placeholder. **F-13** `[render]` (*Field guidance* in `block-fields.md`)
+- [ ] A placeholder is a format or a sample value, never a call to action such as "Add …". **F-13** `[tool]` (clio `page-modification-fields-and-lists`, *Field guidance*)
 - [ ] Switches serve settings and modes; checkboxes serve plain record booleans. **F-14** `[tool]` (*Choice controls* in `block-fields.md`)
 - [ ] A consequential two- or three-way choice uses card options; ordinary value picks stay dropdowns. **F-15** `[judgement]` (*Choice controls* in `block-fields.md`)
 - [ ] A bounded numeric set by feel uses a slider; an exact value keeps a numeric input. **F-16** `[judgement]` (*Special field controls* in `block-fields.md`)

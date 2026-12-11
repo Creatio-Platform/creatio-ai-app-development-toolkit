@@ -41,16 +41,11 @@ The side-column test, more islands rather than extra fields, the subtract check,
 
 ## Grouping and page flow
 
-- Use field groups to divide information, nested at most two levels; tabs and groups for large datasets.
-- Put related fields next to each other (same group, adjacent rows), so the two columns read as pairs.
-- A process with clear steps gets a stepper (*Step-by-step page (stepper)* in `page-step-by-step.md`) or business rules that reveal later fields as earlier ones are filled.
+Field groups nested at most two levels, related fields side by side, a stepper or business rules for a process with steps: clio `get-guidance name=page-modification-fields-and-lists`, *Field layout and order* and *Field groups*. A stepper: *Step-by-step page (stepper)* in `page-step-by-step.md`.
 
 ### Field groups
 
-- **A group is a meaningful block (heuristic, except the single-field case).** A group, tab or island holds a coherent block of related fields; three or four fields is a signal to check against the page's question, not a quota (`design-judgement.md`, *Design principles*, "Rules are not counts"). A group with one data-entry field is a defect: merge it or add the fields of its block. A two-field group is a warning sign: combine it with a related group or pull in the rest of the block. Never split one business block into tiny groups. The same holds for an island: a side island with one field fails, except a related-record profile island (*A Contact or Account field gets that record's profile island*), which shows the record's profile, not only its lookup.
-- **A long group is split by meaning (heuristic).** A group of more than about ten fields, or one that takes more than a screen, becomes several groups named by what they hold (*Term and renewal*, *Commercial terms*, *Signature*): a long group scrolls its own caption away while the user fills it, and a caption per block lets the user find a field without reading the whole list.
-- **A group caption never repeats its tab's name (pass/fail).** A tab *General information* holding a panel *General information* says the same thing twice. Caption each group by its content; a tab that holds one group drops the group caption.
-- **Fill out the main information block (default).** The profile island plus the first tab carry the core attributes a user expects for the record type: owner, type or status, key dates, not `Name` alone.
+A group is a meaningful block (one field fails, two is a warning, the same for an island), a long group split by meaning, a caption that never repeats its tab, the main information block filled out: `page-modification-fields-and-lists`, *Field groups*.
 
 ## Field-driven companions
 

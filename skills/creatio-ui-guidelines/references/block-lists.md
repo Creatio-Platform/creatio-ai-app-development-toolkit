@@ -1,35 +1,18 @@
 # Lists
 
-Use this reference for a list on any page: its columns, a related list on a record page and a read-only list. Where a rule's strength is not obvious, its lead sentence names it: **pass/fail**, **default** or **heuristic** (`SKILL.md`, *When rules collide*).
+Use this reference for a list on any page. The rules for list columns, the related lists a record gets and how they add records, a list's panel and summary, and a read-only detail are clio `get-guidance name=page-modification-fields-and-lists`: read it before this file. What stays here is how to measure a list and the row-menu recipe of a read-only detail. Where a rule's strength is not obvious, its lead sentence names it: **pass/fail**, **default** or **heuristic** (clio `get-guidance name=page-modification-design`, *Rule strength*).
 
 ## List columns
 
-Applies to the section list and every related list. Check the rendered list with demo data at the check window (*The minimum check* in `visual-check.md`).
-
-- **Nothing is cut (pass/fail).** No value or header ends in an ellipsis; money shows the whole amount with its currency. The list's title and its panel's title are not cut either.
-- **Set a width on every column (default).** The platform gives each column 200–250 px, so six or more columns run past the edge of a related list. A date, a code, a count or a checkbox is narrow; a name or a description is wide. Shorten a caption rather than cut it (*Overdue*, not *Is overdue*).
-- **The columns fill the list's width (pass/fail).** Spare width goes to names, descriptions, accounts; a list with few columns widens them, and a list missing a column its user needs gets it. The list spans its panel (`fitContent: false` on `crt.DataGrid`). Measure the fill with `__vcListFill()`, not by eye.
-- **A horizontal scroll is the last resort (default).** Before it, narrow the columns to their values and remove the least needed ones (they stay in the column settings); never cut a value to avoid it. When the columns the user needs still do not fit, the list scrolls and the report names the list and its hidden columns.
-- **The record's name and its status come first, visible without scrolling (pass/fail)**, as does the column the user decides by.
-- **Height follows the rows (pass/fail):** no inner scroll, and no fixed height leaving a blank band below a short list.
+Nothing cut, a width on every column, the columns filling the list, a horizontal scroll as the last resort, name and status first, height by rows: `page-modification-fields-and-lists`, *List columns*. Check the rendered list with demo data at the check window (*The minimum check* in `visual-check.md`), and measure the fill with `__vcListFill()`, not by eye.
 
 ## Related lists
 
-**Every 1:M child object of this record gets a related list on the record page, with a working add flow (default).** Do not omit a list because the app is simple. A list whose records cannot be created, or whose "+ Add" opens a page not registered for the object, is a defect (pass/fail). The default is two layers together:
-
-- **Inline adding and editing, always on (default).** The user adds and edits rows in place, with the master link pre-set; how to turn it on is clio's (`get-guidance name=related-list`, inline grid add). Turn inline off only when the user names that restriction, and then follow *Read-only detail*.
-- **Plus a page for adding and editing (default).** Any one of three is right: a mini page for both adding and editing, a full page for both, or a mini page with the starter fields for adding and the full page for opening and editing. Register the pages you choose for the child's object (the adding page as add page, the opening page as default and edit page), also when the child has no section of its own.
-- **Only a tiny list skips the pages (heuristic):** a list of few columns, about three short values or fewer (a tag, a date, an amount), and no long text. A list with more columns gets a page as well as inline editing.
-
-Record the choice for each list in the plan. Lookups are not related lists. Build the list through clio: `get-guidance related-list`, the "Expanded list" composite (`get-component-info composite='Expanded list'`), and `get-guidance related-page-binding` for the pages.
-
-**The list's panel looks like the one the Designer drops (pass/fail on the rendered page):** build it from the *Expanded list* composite as clio gives it, then check the header on the rendered page: the title whole, the page's one chevron style, the toolbar icons in one row, each with its own spacing. The stand's own convention wins where its pages consistently differ (*Match existing styles* in `layout-mechanics.md`).
-
-The `+` at the right end of the list's column header adds columns to the list, not records: it is not a second add button. A list's own action beyond the standard icons (*Request quote* on a quotes list) takes a place from *Actions in a panel header* in `block-actions.md`.
-
-**A detail shows a summary where the user on this page needs the count or the total (heuristic):** a record count, a sum or another aggregate, at the right of the panel header (`crt.Summaries` with `crt.SummaryItem`, bound to the list's data source, never `PDS`, per `get-component-info`). Pick the aggregate by the user's question and name the reason in the plan; a list whose size or total nobody asks about gets none.
+A related list per 1:M child, inline editing plus a page for adding and editing, the small-list exception, the Designer's panel, the `+` of the column header, the summary: `page-modification-fields-and-lists`, *Related lists*. The wiring: clio `get-guidance name=related-list`; the pages: `get-guidance name=related-page-binding`. A list's own action in its panel header: clio `get-guidance name=page-modification-actions`, *Actions in a panel header*.
 
 ## Read-only detail
+
+What a read-only detail must not offer (the add button, inline editing, a row menu beyond Open, a bulk action that changes records): `page-modification-fields-and-lists`, *Read-only detail*. The row-menu recipe on `crt.DataGrid`, from the component contract:
 
 - **A read-only detail must be read-only on its rows too, not just have its add button hidden (pass/fail).** Hiding only the add (`+`) button leaves existing rows editable in place, and a row that still offers Copy or Delete still creates and destroys records. Rows still open, though: a read-only list is for looking records up. On a `crt.DataGrid` it takes three steps:
   1. Hide or remove the add (`+`) button.
@@ -39,10 +22,4 @@ The `+` at the right end of the list's column header adds columns to the list, n
 
 ## Traps
 
-- A detail's add button is hidden but rows still edit inline → *Read-only detail*.
-
-- A related list's rows are read-only because inline editing was not turned on → *Related lists*.
-
-- List columns keep default widths, cutting values while the right part stays empty, or are squeezed until values cut to avoid a horizontal scroll → *List columns*.
-
-- The list's panel header differs from the one the Designer drops: a stretched title, a bare chevron, glued toolbar icons → *Related lists*.
+- List traps: `page-modification-fields-and-lists`, *Typical mistakes*.

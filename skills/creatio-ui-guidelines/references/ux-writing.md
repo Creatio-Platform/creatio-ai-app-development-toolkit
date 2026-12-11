@@ -1,6 +1,6 @@
 # UX writing for Freedom UI pages
 
-Use this reference when you write or review the words on a Freedom UI page: button and menu captions, field labels, placeholders and tooltips, validation and error messages, empty states, confirmation dialogs, status and progress messages, and the wording around values an AI skill or a process filled in. It is the home of the text rules (§11 *Style basics*) and of the wording around long-running actions (§7). The component rules it builds on live elsewhere: *Field guidance* in `block-fields.md`, the buttons in `block-actions.md`, *Dialogs and modals* in `page-dialogs-and-mini.md`; each section below names the one it builds on. The through-line: **say what will happen, in the words the business already uses.** A button captioned *OK* or *Process* is a defect in the same way a gap in the layout is — it just does not show in the page schema.
+Use this reference for the words that clio's `page-modification-labels-and-text` guide does not cover: validation and error messages, empty states, confirmation dialogs, status and progress messages, the wording around values an AI skill or a process filled in, copy that depends on what sits beside it, and the check of the words on the rendered page. Captions, labels, placeholders, tooltips, terminology, localisation and style are that guide's: read it first (§1–3, §10 and §11 below point to it). The through-line: **say what will happen, in the words the business already uses.**
 
 ## Contents
 
@@ -19,83 +19,15 @@ Use this reference when you write or review the words on a Freedom UI page: butt
 
 ## 1. Buttons and actions
 
-Placement, the one-primary rule, icons and menus are in block-actions.md (*Button placement*, *Where an action goes*, *The record page header*, *Button styles*, *Icons*); sentence case and "result-oriented, not *Click here*" are in §11 *Style basics*. This section is about the caption itself.
-
-**A button caption says what the button does.** The test: read the caption with the rest of the page covered. If you cannot tell what happens when it is clicked, rewrite it.
-
-| Before | After | Why |
-|---|---|---|
-| Manage | Edit access | names the verb and the object |
-| Process | Recalculate totals | "process" is not something anyone does |
-| Run | Run reconciliation | names what runs |
-| OK | Delete invoices | says what the user agrees to |
-| Apply | Apply filters | names the object |
-| Yes / No | Cancel order / Keep order | a dialog's buttons answer its question |
-| Finish (last step of a stepper) | Create request | the last step names what completing it creates |
-
-- **Keep it to one or two words (heuristic):** a verb, and its object only when the act is unclear without it. Do not repeat what the page already shows: *Submit* on a request, not *Submit for approval*; *Add request*, not *New purchase request*. A caption of three words or more is a sign to cut, not a hard limit.
-- **Start with a verb and drop the article:** *Add contact*, not *Add a contact*.
-- **Keep the platform's own captions.** Buttons and actions the template or the platform provides (*Save*, *Cancel*, *Close*, the standard delete, *Print*) keep their standard caption, so the same function has the same name on every page — see accessibility-and-colors.md, *Element size & appearance* (consistent identification). Write outcome captions for the buttons you add.
-- **Two different acts get two captions.** When a page has *Save* and also an action that sends, publishes or posts the record, caption the second by its outcome (*Send*, *Post*), never a second *Save*.
-- **Step navigation stays generic; the step that commits does not.** *Next* and *Back* between stepper steps are navigation and stay the same on every step; the button that finally creates, sends or submits says what it creates or sends.
-- **An icon-only button's `Title` / tooltip is its caption** and follows the same rule: *Add contact*, *Refresh balance* — never *Button 1* or the icon's name.
-- **Menu items follow the same verb-plus-object rule** and do not repeat the menu's own word: under *Actions*, write *Archive*, not *Action: archive*.
-- Author every caption you add as a localizable string (section 10).
+What a button or menu caption says (the cover test, verb plus object, the platform's own captions, two acts with two captions, step navigation, an icon-only button's tooltip): clio `get-guidance name=page-modification-labels-and-text`, *Buttons and actions*. Where the button goes: `page-modification-actions`.
 
 ## 2. Terminology and consistency
 
-Sentence case and "use typical wording from existing Creatio interfaces" are in ux-writing.md, *11. Style basics*. This section is about which word to use.
-
-**Use the business's words, not the schema's.** If the organisation says *claim* and the object's code name is `UsrReimbursementRequest`, every caption says *Claim*. Code names follow the schema-naming rules of the creatio-schema-naming skill; the caption the user reads is a separate, localizable value and is written for the user.
-
-**Set the word on the object, not on one page.** A field's label normally comes from the column caption on the object, and lists, filters, exports and other pages reuse that caption. Fix a wrong word on the column caption so every place that binds it agrees; overriding the label on a single page creates a second word for the same thing.
-
-**Labels name things; they never narrate.** A caption is what the application would call the field, not a description of what sits under it.
-
-| Before | After |
-|---|---|
-| Where the time has gone | Notes |
-| Breaches at | Deadline |
-| What the new card will do | Card settings |
-| Confirming it is you | Identity checks |
-
-Explanation belongs in the tooltip, the description line or a helper line under a heading — never in the caption.
-
-**Tabs and groups are named by what they hold.** A tab caption tells the user what they will find there in the business's words: *Budget and payments*, *Schedule and tasks*, *Site and building*. Catch-all captions — *Details*, *Other*, *Misc*, *Info*, *Money*, *Additional* — say nothing; if the content has no common name, the grouping is wrong, not the caption.
-
-**One word per concept, across the app and with base Creatio.** Pick one of *delete / remove / archive*, *client / customer / account*, *user / member / person* and never mix them. When base Creatio already names a concept on a related page — the owner of a record, the account of a contact — reuse its word. Two words for one thing make people look for a difference that does not exist.
-
-**Words that mean different things stay different:**
-- **Delete** — the record is gone.
-- **Remove** — taken out of this list or link; the record still exists elsewhere (removing a contact from an opportunity's contact list).
-- **Archive / deactivate** — out of the way, recoverable.
-- **Cancel** — on Creatio dialogs and mini pages, *Cancel* closes without saving; keep that platform meaning. A business action that cancels an order, a booking or a subscription is captioned with its object — *Cancel order* — and its counterpart is *Keep order* or *Close*, never a second bare *Cancel*.
-
-**Do not invent business terminology.** If the page needs a term the business does not use, that is a question for the product owner, not a gap to fill with something plausible: an invented term spreads into training material and support scripts and is hard to pull back.
-
-**Keep configuration words out of end-user copy.** *Lookup*, *detail*, *entity*, *schema*, *business rule*, *record set* and *instance* are words for the people who configure Creatio. End users see *Contacts*, *Order lines*, *Status*.
+The business's words, the word set on the object, labels that name, tabs named by what they hold, one word per concept, *Delete* / *Remove* / *Archive* / *Cancel*, no invented terms, no configuration words: clio `get-guidance name=page-modification-labels-and-text`, *Terminology*.
 
 ## 3. Field labels and helper text
 
-When a field needs guidance, choosing between placeholder, tooltip and description line, the *Add …* placeholder for empty optional fields, and the read-only tooltip are in block-fields.md, *Field guidance*. This section adds how to word them.
-
-- **Labels are short nouns in the business's words:** *Expected close date*, not *Date*; *Delivery address*, not *Address info*.
-- **No colons, no articles** (case: *11. Style basics*).
-- **A placeholder is not a label.** It disappears when typing starts and it is quieter than the label, though still at least 4.5:1 (*Non-text contrast, placeholders, and disabled controls* in `accessibility-and-colors.md`); never hide a label and let the placeholder stand in for it. Use the placeholder for a format or a sample value, with the label present; the one exception is the *Add …* invitation on an optional field that usually stays empty (block-fields.md, *Field guidance*).
-- **State the rule before it is broken.** A tooltip or description line that says the limit up front beats a validation message afterwards.
-- **Explain why where the rule is surprising.** *Used to match payments on the bank statement* tells the user whether to be careful.
-- **For a read-only or calculated field, name the source and the moment it changes.**
-- **A checkbox is captioned with the state it sets, not as a code-style question.** *Critical project*, *Overdue*, *Permit required* — not *Is critical*, *Is overdue*, *Requires permit?* The same caption serves the field and the list column.
-- **Mark required the way the platform does.** Required fields carry the platform's own required marker (block-fields.md, *Required fields*); do not add *(required)* or *(optional)* to captions, and do not add a legend explaining the marker.
-
-| Field | Before | After |
-|---|---|---|
-| Invoice number — placeholder | Enter number | INV-000123 |
-| Discount, % — placeholder | Discount | 0–30 |
-| Discount, % — tooltip | Discount for the order | Up to 30% applies at once. A higher discount sends the order for approval |
-| Tax ID — description line | Tax ID of the company | 10 digits, no spaces. Used to match payments on the bank statement |
-| Score (calculated) — tooltip | Read-only field | Calculated from deal size, stage and last activity. Updates when the record is saved |
-| Responsible — tooltip | Select responsible | Only employees of the account's region are listed |
+How to word a label, a placeholder, a tooltip or a description line, a checkbox caption and the required mark, with examples: clio `get-guidance name=page-modification-labels-and-text`, *Field labels and helper text*. When a field needs guidance and which channel carries it: `page-modification-fields-and-lists`, *Field guidance*.
 
 ## 4. Errors: prevention, then recovery
 
@@ -133,7 +65,7 @@ When an error does happen, its text has three jobs:
 
 ## 5. Empty states
 
-The *Add …* placeholder for an empty optional field is in block-fields.md, *Field guidance*; a list's or detail's own *No data* text is rendered by the component. This section covers what to write where you control the words.
+A placeholder is a format or a sample value, never a call to action (`page-modification-fields-and-lists`, *Field guidance*); a list's or detail's own *No data* text is rendered by the component. This section covers what to write where you control the words.
 
 Four situations that are routinely given one generic text:
 
@@ -220,40 +152,18 @@ Business rules hide and show fields, panels and steps; templates move blocks; a 
 
 ## 10. Writing for localisation
 
-Tooltip and placeholder text is a localizable string (block-fields.md, *Field guidance*); accessibility-and-colors.md, *Localization, links & status*, requires every element to be translated into all enabled languages. This section is how to write strings that survive translation.
-
-- **Every user-visible string is a localizable string:** captions, button and menu labels, tooltips, placeholders, description and helper lines, validator messages, dialog titles, bodies and buttons, empty-state and status text. Column captions are localized on the object. An inline literal shows the same untranslated text to every culture.
-- **Name a resource key after its role, not its wording** (a discount tooltip, not the sentence it holds), so rewording the text does not leave a misleading key.
-- **Never build a sentence by concatenation.** *"You have " + n + " item(s)"* breaks in every language with grammatical number. Use one whole string with a placeholder for the value, and where the count changes the grammar, word it so it holds for any number: *Selected: 12*, *Invoices to post: 240*.
-- **Leave room.** Translations commonly run a third longer than English, and some much more. Keep buttons in a flex container (block-actions.md, *Button placement*) and never shorten the English to make a fixed width fit.
-- **No idiom, wordplay or humour.** It has no translation and reads badly in a business system.
-- **Do not put meaning in word order** a translator cannot keep — for example a sentence split across a label and the field after it.
-- **Keep sentences short and single-clause** — easier to read, easier to translate, better for people working in a second language.
-- **Dates, numbers and currency are formatted by the platform from the user's culture, never written by hand into a string.** A date field with the platform's date picker usually needs no format placeholder; where a typed format hint is needed, it shows the format the user's culture actually uses.
+Every visible string localizable, resource keys named by role, no concatenation, room for longer translations, no idiom, short sentences, dates and numbers formatted by the platform: clio `get-guidance name=page-modification-labels-and-text`, *Writing for localisation*.
 
 ## 11. Style basics
 
-- **Sentence case** for labels and headings: only the first word is capitalized unless grammar or a proper noun requires otherwise. No Title Case or all-caps headings. Multi-word captions the platform generates come out Title Case: fix them.
-- **No period** after the final sentence of short helper text, button or dialog copy, unless the local style guide requires it.
-- **Typical wording.** Short, result-oriented button labels in the words existing Creatio interfaces use (*Submit*, not *Click here*).
-- **A non-obvious section or tab gets one short helper line under its heading**: one sentence in muted body text, before the controls, saying what the area does, as a localizable string. Non-obvious: the title alone does not tell a new user what the area does.
-- **Error messages for admins and regular users can differ**; for regular users, say what happened and how they can solve it themselves.
-- **Check with a new user in mind**: without help from the project team, they understand what to do.
-
-- **Active voice:** *The system couldn't reach the bank*, not *The bank could not be reached*.
-- **Second person for the reader.** Keep the corporate *we* for cases where people really do something (*We'll email you when it's ready*).
-- **Short words:** *use*, not *utilise*; *help*, not *assist*; *start*, not *initiate*.
-- **Cut the words that do nothing:** *Please note that*, *In order to*, *You can now*, *Click here to*.
-- **Contractions** read naturally — *can't* over *cannot* — but match the base product's copy in the same area, and keep them out of legal and regulatory text, where precision is the point.
-- **No jargon the reader does not use**, including Creatio's own configuration vocabulary (section 2).
-- **No emoji** in captions, labels, empty states, dialogs or notifications.
+Sentence case, no full stop, typical wording, a helper line under a non-obvious heading, active voice, second person, short words, contractions, no jargon, no emoji: clio `get-guidance name=page-modification-labels-and-text`, *Style basics*.
 
 ## 12. Check the words on the rendered page
 
-Copy defects hide in the schema the same way layout defects do, so they are found on the rendered page. Before calling the copy done:
+What `get-page` shows is checked every time (clio `page-modification-labels-and-text`, *How the words are checked*). The rest needs the rendered page and follows the saved verification preference (`page-modification-design`, *How a check runs*): on automatic, do the checks below before calling the copy done; on manual, give the user this list and report each item as not checked.
 
 - **Read every string on the rendered page**, in each state the page can be in: a new record, a filled one, read-only, each business-rule branch, each stepper step, each dialog the page opens.
-- **Cover-test every button and menu item** (section 1).
+- **Cover-test every button and menu item** (`page-modification-labels-and-text`, *Buttons and actions*).
 - **Run the pointing-word sweep** (section 9).
 - **Check that nothing shows a resource key, an untranslated string or a mixed language**, and, where the environment has a second culture enabled, look at the page in it for truncated captions.
 - **Check that every message you wrote appears where the user is looking** — validator messages under their field, errors in a place that stays, status without stealing focus.

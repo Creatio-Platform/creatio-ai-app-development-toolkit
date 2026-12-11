@@ -99,22 +99,22 @@ Native components bring their own roles, names, and keyboard behaviour. A confor
 
 ## Freedom UI color guidance
 
-Where each colour is set (tabs, metrics and charts, chips, the stage bar), which chart types colour their segments themselves, and the rule that every colour behind text or a data mark is measured as a pair on the rendered component: clio `get-guidance name=page-modification-layout`, *Creatio colours*. Widget and chart colours: `get-guidance name=widget-color-and-icon`.
+Where each colour is set (tabs, metrics and charts, chips, the stage bar), which chart types colour their segments themselves, and the rule that every colour behind text or a data mark is measured as a pair on the rendered component: clio `get-guidance name=page-modification-layout-details`, *Creatio colours*. Widget and chart colours: `get-guidance name=widget-color-and-icon`.
 
 - Pipeline, Sales pipeline, Full pipeline, Doughnut, and Progress bar widgets use preset accessible color sequences and are not user-configurable.
 - **Assign status colors from a consistent semantic scale, and always pair the color with text.** When you color a status, use one meaning-to-color scale across the app: green = on-track / ready / positive / done; amber = paused / waiting / needs attention; red = a problem that needs action — stopped / overdue / failed / at-risk; blue = in progress / active, not yet judged; neutral gray = draft / inactive / not started / closed, and a routine outcome of the process such as *Lost* or *Rejected*, which must not look like a failure (`visual-judgement.md`). A status such as *In progress* may be blue (active, not yet judged) or green (on track): both are positive, so either is right; keep the one you pick across the app. The same state uses the same color everywhere, the label states the status in words (color is never the only signal), and every pair meets the contrast minimums above.
 
 ## Tab and title colors
 
-The `crt.TabPanel` colour inputs and their tokens: `get-component-info crt.TabPanel`; title colours take theme tokens only. Measure every selected and unselected pair: `page-modification-layout`, *Creatio colours*.
+The `crt.TabPanel` colour inputs and their tokens: `get-component-info crt.TabPanel`; title colours take theme tokens only. Measure every selected and unselected pair: `page-modification-layout-details`, *Creatio colours*.
 
 ## Area backgrounds
 
-Text and chart values on an area background are measured as a pair; light and bright backgrounds fail most often: `page-modification-layout`, *Creatio colours*.
+Text and chart values on an area background are measured as a pair; light and bright backgrounds fail most often: `page-modification-layout-details`, *Creatio colours*.
 
 ## Progress bars
 
-The stage bar has no colour input on the page: each stage brings its own colour (`get-component-info crt.EntityStageProgressBar`; the stages: `get-guidance name=process-dynamic-case`). Measure each stage against its text: `page-modification-layout`, *Creatio colours*.
+The stage bar has no colour input on the page: each stage brings its own colour (`get-component-info crt.EntityStageProgressBar`; the stages: `get-guidance name=process-dynamic-case`). Measure each stage against its text: `page-modification-layout-details`, *Creatio colours*.
 
 ## Images, icons, and non-text content
 
