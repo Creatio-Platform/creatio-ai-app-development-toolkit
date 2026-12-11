@@ -231,6 +231,7 @@ class PersistentMcpClient:
                 if parsed.get("id") == target_id:
                     return collected
             except json.JSONDecodeError:
+                # Non-JSON server output (logs, banners) is not a response; keep reading.
                 pass
         return collected
 
@@ -326,6 +327,7 @@ class PersistentMcpClient:
             try:
                 self._proc.kill()
             except Exception:
+                # Best-effort cleanup: the process may already have exited.
                 pass
         self._proc = None
 
