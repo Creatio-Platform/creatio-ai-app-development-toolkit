@@ -18,7 +18,7 @@ const page = () => `define("XPage",[],function(){return{entitySchemaName:"X",det
 const conditionRows = (r) => checklistGroups(r, {}).flatMap((g) => g.rows).filter((x) => x.vk?.type === "inheritedcondition");
 
 export function runInheritedConditionsChecks({ check, runMigration, CLEAN_SEED, FULL_SIGNALS, docPlanMeta }) {
-  const migrate = (layerBody, opts = {}) => runMigration({ entity: "X", seed: [...CLEAN_SEED, { pkg: "Vendor.Logging", body: layerBody }],
+  const migrate = (layerBody, opts = {}, pkg = "Vendor.Logging") => runMigration({ entity: "X", seed: [...CLEAN_SEED, { pkg, body: layerBody }],
     schemas: [{ pkg: "P", body: page() }], planMeta: docPlanMeta, signals: FULL_SIGNALS, ...opts });
   const guarded = migrate(read("guarded-layer.js"));
   const plain = migrate(read("plain-layer.js"));
@@ -92,6 +92,13 @@ export function runInheritedConditionsChecks({ check, runMigration, CLEAN_SEED, 
     () => JSON.stringify(shapeNames) === JSON.stringify(["operation-right CanReadA", "operation-right CanReadB", "operation-right CanReadC",
       "service PlainService.PlainMethod", "sys-setting SettingA", "sys-setting SettingB"]),
     () => shapeNames);
+
+  const documented = migrate(read("shapes-layer.js"), {}, "BaseModulePageV2/Vendor.Logging");
+  const docConds = documented.changeSet.inheritedDetails?.[0]?.conditions || [];
+  check("inherited conditions: a check repeated in another method attaches once, and the documented `Schema/Package` layer form finds the same checks",
+    () => shapeNames.filter((n) => n === "operation-right CanReadC").length === 1
+      && JSON.stringify(docConds.map((c) => `${c.kind} ${c.name}`)) === JSON.stringify(shapeNames),
+    () => ({ shapeNames, docConds }));
 
   // A detail hidden by its `visible` binding alone still carries a condition: there is no check to name, so verify asks.
   const bound = migrate(read("bound-layer.js"));

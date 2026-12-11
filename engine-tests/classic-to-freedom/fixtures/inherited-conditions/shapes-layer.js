@@ -12,6 +12,9 @@ define("BaseModulePageV2", ["RightUtilities"], function(RightUtilities) {
 				Terrasoft.SysSettings.querySysSettings(["SettingA", "SettingB"], Terrasoft.emptyFn, this);
 				Terrasoft.SysSettings.postSysSettingsValue("WrittenSetting", 1);
 			},
+			checkAgain: function() {
+				RightUtilities.getCanExecuteOperation("CanReadC", Terrasoft.emptyFn, this);
+			},
 			askService: function() {
 				this.callService("PlainService", "PlainMethod", Terrasoft.emptyFn, {}, this);
 			}
