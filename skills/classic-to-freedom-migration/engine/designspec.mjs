@@ -3565,9 +3565,15 @@ function externalModulesOf(opts) {
   const c = opts.projectConventions;
   return [...new Set([...(c?.helperModules || []), ...(c?.constantsModules || []), ...(opts.acceptedImports || [])].filter((m) => typeof m === "string"))];
 }
-// The `Unreadable import:` records (`opts.unreadableImports`) whose module the read-back did not file: a filed module
-// is measured like any other, whatever a task wrote about it.
-const acceptedImportsOf = (records, root) => (records || []).map((r) => r.name).filter((name) => typeof root?.modules?.[name] !== "string");
+// The `Unreadable import:` records (`opts.unreadableImports`) whose module the read-back did not file and the run did
+// not write: a filed module is measured like any other, and a module the run created (`Module created:`, or a page's
+// own `<PageSchema>Module`) is the run's code, read back and measured whatever a task wrote about it.
+function acceptedImportsOf(opts, root) {
+  const pages = root?.pages && typeof root.pages === "object" ? Object.values(root.pages) : [root];
+  const own = new Set([...(opts.createdModules || []),
+    ...pages.map((p) => p?.schemaName).filter((s) => typeof s === "string").map((s) => s + "Module")]);
+  return (opts.unreadableImports || []).map((r) => r.name).filter((name) => typeof root?.modules?.[name] !== "string" && !own.has(name));
+}
 // What a page's imported modules owe the code rows: a module the read-back did not file cannot be measured.
 const MODULE_READ_HINT = "`get-page` each one and copy its `.clio-pages/<Module>/body.js` to `reads/modules/<Module>.js`, then re-run"
   + " — a module that is existing project code, not written by this run, goes in `projectConventions.helperModules` instead;"
@@ -7300,7 +7306,7 @@ const tallyOf = (r, planTally, runTally) => (isRunRow(r) ? runTally : planTally)
 const closedByTaskDecision = (r, page, decidedKeys) => !isRunRow(r) && !!decidedKeys?.has(verifyRowKey(page, r.label));
 export function renderVerify(result, opts = {}, built = {}, decidedKeys = null) {
   const root = entryObject(built) || {};
-  opts = { ...opts, acceptedImports: acceptedImportsOf(opts.unreadableImports, root) };
+  opts = { ...opts, acceptedImports: acceptedImportsOf(opts, root) };
   const ctxFor = verifyCtxFactory(root, opts.reconcileMode || null, opts.createdPackage || null, opts.builtGrids || null);
   const tally = verifyTally();
   // `opts.scopePageKey` narrows the table AND the verdict to ONE page — the in-context single-unit gate's view

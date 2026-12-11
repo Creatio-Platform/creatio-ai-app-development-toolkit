@@ -485,6 +485,15 @@ const x = 1;`))).findings
   check("notes: an `Unreadable import:` line without a reason, or naming a placeholder, accepts nothing",
     () => unreadableImports(noteSet("Unreadable import: `PlatformConstantsResources`")).length === 0
       && unreadableImports(noteSet("Unreadable import: none — nothing unreadable")).length === 0);
+  // The run's own modules, not filed: the page's `<PageSchema>Module` and a module a task recorded creating.
+  const ownUnfiled = withModules('["UsrClean_FormPageModule", "UsrRun_SharedModule"]', {});
+  ownUnfiled.pages.main.schemaName = "UsrClean_FormPage";
+  const ownNoted = renderVerify(result, { ...opts, createdModules: ["UsrRun_SharedModule"],
+    unreadableImports: unreadableImports(noteSet("Unreadable import: `UsrClean_FormPageModule` — not read\nUnreadable import: `UsrRun_SharedModule` — not read")) }, ownUnfiled);
+  check("verify: a line naming the page's own module or a module the run created accepts nothing — the run's code is read back and measured",
+    () => /⚠ verify/.test(pageCodeLine(ownNoted.markdown)) && pageCodeLine(ownNoted.markdown).includes("UsrClean_FormPageModule")
+      && pageCodeLine(ownNoted.markdown).includes("UsrRun_SharedModule"),
+    () => pageCodeLine(ownNoted.markdown));
 
   // Through the real payload path: `reads/modules/<Module>.js` → assembleBuilt → built.modules.
   const modDir = fs.mkdtempSync(path.join(os.tmpdir(), "quality-modules-"));
