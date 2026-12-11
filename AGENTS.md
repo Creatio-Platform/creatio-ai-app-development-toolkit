@@ -2,9 +2,9 @@
 
 This file is for agents and people who work on this repository. It holds no app workflow: the Creatio app
 workflow (the orchestration contract, the Business Plan format, the gates and the stage playbooks) lives
-in the `creatio-app-orchestrator` skill, in `toolkit/skills/creatio-app-orchestrator/` and its
-`references/` folder. Platform rules live in clio-knowledge and reach the agent through `get-guidance`.
-The architecture rules for skills are checked by `tests/test_architecture_rules.py`.
+in the `creatio-app-orchestrator` skill of the app-dev plugin (`toolkit/skills/creatio-app-orchestrator/` in this
+repository, `skills/creatio-app-orchestrator/` in an installed plugin) and its `references/` folder. Platform rules live in clio-knowledge and reach the agent through `get-guidance`.
+In this repository, the architecture rules for skills are checked by `tests/test_architecture_rules.py`.
 
 ## clio Coupling
 
