@@ -6693,7 +6693,7 @@ const escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
 function conditionNamed(text, c) {
   const dot = c.kind === "service" ? c.name.lastIndexOf(".") : -1;
   if (dot < 0) return text.includes(c.name);
-  return new RegExp(`${escapeRegExp(c.name.slice(0, dot))}[/.]${escapeRegExp(c.name.slice(dot + 1))}\\b`).test(text);
+  return new RegExp(String.raw`${escapeRegExp(c.name.slice(0, dot))}[/.]${escapeRegExp(c.name.slice(dot + 1))}\b`).test(text);
 }
 // An inherited detail's conditions: each one's code is named in the built page's handlers or body, or a decision drops them.
 export function resolveInheritedConditionVk(vk, ctx) {
