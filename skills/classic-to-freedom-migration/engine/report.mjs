@@ -1158,9 +1158,10 @@ const FREEDOM_HAS_NO = /\bfreedom\s(?:has|offers|provides)\sno\b/i;
 const NO_EQUIVALENT = { test: (s) => NO_FREEDOM_EQUIVALENT.test(s) || FREEDOM_HAS_NO.test(s) };
 // The one row a no-equivalent claim names, the row its `Checked (row N)` line must answer.
 const ROW_REF = /\brow\s(\d+)\b/i;
-// Every row number an entry names: `row 8`, `rows 20-21` (or an en dash), `rows 3, 5 and 7`. A range wider than any
-// task's table is read as its two ends.
-const ROW_REFS = /\brows?\s+(\d[\d\s,–-]*(?:and\s+\d+)?)/gi;
+// Every row number an entry names: `row 8`, `rows 20-21` (or an en dash), `rows 3, 5 and 7`, `rows 1 and 3–5`. The
+// whole list is one reference, whatever mix of commas, `and` and ranges it holds, so a range after `and` is read too.
+// A range wider than any task's table is read as its two ends.
+const ROW_REFS = /\brows?\s+(\d(?:[\d\s,–-]|and\b)*)/gi;
 // A reference is read as tokens, numbers and dashes; a dash between two numbers makes a range.
 const ROW_TOKEN = /\d+|[-–]/g;
 const isDash = (t) => t === "-" || t === "–";

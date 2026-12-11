@@ -244,6 +244,8 @@ export function runSilentDropsChecks({ check, runMigration, CLEAN_SEED, FULL_SIG
       notes: "- Rows 2–4: won't do (D12).\n" },
     { what: "a range and a list in one reference", rows: tableOf(9, { 2: "wont-do", 3: "wont-do", 4: "wont-do", 6: "postponed", 8: "wont-do" }),
       notes: "- Rows 2 - 4, 6 and 8 stay won't-do or postponed (D12).\n" },
+    { what: "a list with a range after `and`", rows: tableOf(6, { 1: "wont-do", 3: "wont-do", 4: "postponed", 5: "wont-do" }),
+      notes: "- Dropped Classic rows 1 and 3–5 (D12).\n" },
   ]) {
     const found = dropsIn(rows, notes);
     check(`silent drops (decided rows): ${what} is no drop`, () => found.length === 0, () => found);
@@ -260,6 +262,10 @@ export function runSilentDropsChecks({ check, runMigration, CLEAN_SEED, FULL_SIG
       notes: "- Rows 19-21 are won't-do (D12).\n", open: "row 19" },
     { what: "a list naming two built rows beside a decided one", rows: builtWithRange,
       notes: "- Rows 10, 11 and 12 were dropped.\n", open: "rows 11, 12" },
+    { what: "a list with a range after `and` that covers a built row", rows: tableOf(6, { 1: "wont-do", 3: "wont-do", 5: "wont-do" }),
+      notes: "- Dropped Classic rows 1 and 3–5.\n", open: "row 4" },
+    { what: "a list with a hyphen range after `, and` that covers a built row", rows: tableOf(8, { 2: "wont-do", 5: "wont-do", 7: "wont-do" }),
+      notes: "- Rows 2, and 5-7 were dropped (D12).\n", open: "row 6" },
     { what: "a drop that names built rows only as a list", rows: tableOf(6), notes: "- Rows 3 and 5 were dropped.\n" },
     { what: "a metadata drop that names built rows as a list", rows: tableOf(6),
       notes: "- Designer metadata (className, key) was dropped for rows 3 and 5.\n" },

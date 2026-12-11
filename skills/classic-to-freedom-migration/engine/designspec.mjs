@@ -5607,21 +5607,33 @@ function resolveListColumnsVk(vk, ctx) {
 // the plan published, each field Classic made read-only must be built read-only, and a related list whose Classic
 // row actions changed must declare its row toolbar. Every other row of the block is a decision or a build note.
 // A detail's names as a related-list check reads them: its element name on the Classic page, and its schema name
-// when that differs (`gridForDetail` looks a grid up under either).
-function detailListNames(d) {
+// when that differs (`gridForDetail` looks a grid up under either). The schema name is a fallback only while it
+// names one detail on the page: two instances of one Classic schema (`Paid` and `Pending`, both `PaymentDetail`)
+// are told apart by their element names alone, and `sharedSchema` keeps the schema for the not-found text.
+function detailListNames(d, schemaUses) {
   const name = d.element || d.detailSchema;
-  return d.detailSchema && d.detailSchema !== name ? { name, schema: d.detailSchema } : { name };
+  if (!d.detailSchema) return { name };
+  const uses = schemaUses?.get(d.detailSchema) || 1;
+  if (uses > 1) return { name, sharedSchema: { schema: d.detailSchema, uses } };
+  return d.detailSchema === name ? { name } : { name, schema: d.detailSchema };
+}
+function detailSchemaUses(details) {
+  const uses = new Map();
+  for (const d of details) if (d.detailSchema) uses.set(d.detailSchema, (uses.get(d.detailSchema) || 0) + 1);
+  return uses;
 }
 const sortedListItem = (l) => "`" + esc(l.name) + "` (" + esc(l.column || "column not read") + " " + l.direction + ")";
 function detailFeatureCheckRows(cs) {
   const rows = [];
   const toolbarLists = [], unlinked = [], sorted = [];
-  for (const d of (cs.details || []).filter(placed)) {
+  const details = (cs.details || []).filter(placed);
+  const schemaUses = detailSchemaUses(details);
+  for (const d of details) {
     for (const q of d.features?.quickFilters || []) {
       rows.push({ deliverableId: `detail-filter:${q.element}`, label: `Detail quick filter \`${esc(q.element)}\` (${esc(q.kind)}, \`${esc(q.attribute)}\`) on ${detailName(d)}`,
         vk: { type: "detailfilter", n: 1, names: [q.element] } });
     }
-    const known = detailListNames(d);
+    const known = detailListNames(d, schemaUses);
     const dropped = droppedRowActions(d);
     if (dropped.names.length || d.addMode?.rowActionsRemoved?.length || d.addMode?.customAction) toolbarLists.push({ ...known, drop: dropped.requests, noToolbar: dropped.noToolbar });
     if (d.addMode?.rowsOpenNothing) unlinked.push(known);
@@ -5685,6 +5697,8 @@ const detailGridLabel = (l) => esc(String(l.name)) + (l.schema && l.schema !== l
 // <Grid>`, the page's records on `ctx.builtGrids`), else the grid named after either name. A recorded name no grid on
 // the page carries falls back to the next record, then to the Classic names, and the text says so.
 function gridForDetail(ctx, l) {
+  // A detail with no element name of its own, whose schema other details on the page share, cannot be told apart.
+  if (l.sharedSchema && l.name === l.sharedSchema.schema) return { sharedUnnamed: true };
   const names = detailNames(l);
   const recorded = names.filter((n) => ctx.builtGrids?.get(n)).map((n) => ({ under: n, grid: ctx.builtGrids.get(n) }));
   for (const r of recorded) {
@@ -5697,9 +5711,12 @@ function gridForDetail(ctx, l) {
   return { ...found, ...(recorded.length ? { recordedAbsent: recorded[0] } : {}) };
 }
 function gridNotFoundText(l, found) {
+  const shared = l.sharedSchema;
+  if (found.sharedUnnamed) return `a detail of ${esc(String(l.name))} has no element name on the Classic page, and ${shared.uses} details on the page use that schema, so its grid cannot be told apart`;
   const after = `no grid named after ${detailGridLabel(l)} on the built page`;
   const rec = found.recordedAbsent;
-  return rec ? `no grid named \`${esc(rec.grid)}\` (the grid recorded for ${esc(rec.under)}) and ${after}` : after;
+  const text = rec ? `no grid named \`${esc(rec.grid)}\` (the grid recorded for ${esc(rec.under)}) and ${after}` : after;
+  return shared ? `${text} (its schema ${esc(shared.schema)} is used by ${shared.uses} details on the page, so a grid or record under the schema name cannot tell them apart — record it under ${esc(String(l.name))})` : text;
 }
 // One check over the related lists a vk names (`lists`, or the older `names`): each list's grid is found by the name
 // a build task recorded for it or by the Classic detail's names (`gridForDetail`), and `gapOf(grid, list, ctx)`
