@@ -262,7 +262,8 @@ class CursorInstallTests(unittest.TestCase):
         spec.loader.exec_module(installer)
         with tempfile.TemporaryDirectory() as temp:
             home = Path(temp)
-            installer.install_cursor(ROOT, home)
+            self.assertTrue((PLUGIN / "modules/rca/mcp/codex.json").is_file(), "the plugin holds no RCA servers")
+            installer.install_cursor(PLUGIN, home)
             plugin = home / ".cursor" / "plugins" / "local" / installer.PLUGIN_NAME
             manifest = json.loads((plugin / ".cursor-plugin" / "plugin.json").read_text(encoding="utf-8"))
             files = {

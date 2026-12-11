@@ -538,8 +538,9 @@ def scan_built(out, source_root=ROOT, knowledge=None):
     The build script checks the set itself: index.json and skills/ only, a SKILL.md
     and a valid portable skill.json in each skill folder, and an index that lists
     exactly those folders with their manifest fields and hashes. Here the set must
-    hold exactly the portable skills of the source tree, so an empty or partial
-    build cannot pass on nothing, and every built file is scanned with the source
+    hold exactly the portable skills of the source tree, each folder the same files
+    with the same bytes as its source, so an empty, partial or altered build cannot
+    pass, and every built file is scanned with the source
     rules. A built skill's class comes from the kind in its ``skill.json``, and the
     skill names are the source tree's, so a built skill that names a Toolkit skill
     is caught.
@@ -554,6 +555,10 @@ def scan_built(out, source_root=ROOT, knowledge=None):
     if not portable_names or built != sorted(portable_names):
         findings.append(Finding(RULE_BUILT, BUILT_PREFIX + "skills", 0,
                                 "built {0}, the portable layer holds {1}".format(built, sorted(portable_names))))
+
+    layers = {name: layer for layer, name in source_folders}
+    for name in sorted(set(built) & portable_names):
+        findings.extend(copy_findings(Path(source_root) / layers[name] / name, skills_dir / name, name))
 
     classes = {}
     for name in built:
@@ -825,6 +830,36 @@ def plugin_findings(root=ROOT):
     return ordered(findings)
 
 
+# The files the build copies from a skill folder: installer/build_plugin.py's filter (shutil.ignore_patterns).
+COPY_SKIPPED_NAMES = frozenset({"__pycache__", "node_modules"})
+
+
+def copied_files(folder):
+    """``{relative posix path: bytes}`` of the files the build takes from ``folder``."""
+    found = {}
+    for base, directories, files in os.walk(folder):
+        directories[:] = [d for d in directories if d.lower() not in COPY_SKIPPED_NAMES]
+        for file_name in files:
+            if file_name.lower() in COPY_SKIPPED_NAMES or file_name.lower().endswith(".pyc"):
+                continue
+            full = Path(base) / file_name
+            found[full.relative_to(folder).as_posix()] = full.read_bytes()
+    return found
+
+
+def copy_findings(source, built, name):
+    """A built skill folder that is not its source folder file for file and byte for byte."""
+    expected, actual = copied_files(source), copied_files(built)
+    shown = BUILT_PREFIX + "skills/" + name
+    findings = [Finding(RULE_BUILT, shown + "/" + rel, 0, "missing from the built set")
+                for rel in sorted(set(expected) - set(actual))]
+    findings += [Finding(RULE_BUILT, shown + "/" + rel, 0, "not in the source skill folder")
+                 for rel in sorted(set(actual) - set(expected))]
+    findings += [Finding(RULE_BUILT, shown + "/" + rel, 0, "differs from the source file")
+                 for rel in sorted(set(expected) & set(actual)) if expected[rel] != actual[rel]]
+    return findings
+
+
 def scan_fresh_build(root=ROOT, knowledge=None):
     """Build the portable skill set of ``root`` into a throwaway folder and scan it."""
     with tempfile.TemporaryDirectory() as tmp:
@@ -970,6 +1005,25 @@ class FixtureTests(unittest.TestCase):
     def test_build_failure_is_a_blocking_finding(self):
         root = make_repo(self, dict(PLUGIN_JSON, **{NAMING + "SKILL.md": skill("creatio-schema-naming")}))
         self.assertEqual([("scripts/build-release.mjs", 0)], where(scan_fresh_build(root), RULE_BUILT))
+
+    def test_built_skill_that_lost_or_changed_a_source_file_is_reported(self):
+        root = make_repo(self, dict(PLUGIN_JSON, **{
+            NAMING + "SKILL.md": skill("creatio-schema-naming"),
+            NAMING + "skill.json": skill_json("creatio-schema-naming", "wrapper"),
+            NAMING + "references/standard.md": "Names.\n",
+            NAMING + "references/rules.md": "Rules.\n",
+        }))
+        out = root / "built"
+        self.assertEqual([], build_portable_set(root, out))
+        folder = out / "skills" / "creatio-schema-naming"
+        (folder / "references" / "standard.md").unlink()
+        (folder / "references" / "rules.md").write_text("Other.\n", encoding="utf-8")
+        (folder / "references" / "extra.md").write_text("Extra.\n", encoding="utf-8")
+        found = [(f.path, f.text) for f in scan_built(out, root) if f.rule == RULE_BUILT]
+        shown = "<built>/skills/creatio-schema-naming/references/"
+        self.assertIn((shown + "standard.md", "missing from the built set"), found)
+        self.assertIn((shown + "rules.md", "differs from the source file"), found)
+        self.assertIn((shown + "extra.md", "not in the source skill folder"), found)
 
     def test_partial_or_empty_built_set_is_reported(self):
         root = make_repo(self, {
