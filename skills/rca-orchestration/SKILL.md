@@ -293,7 +293,7 @@ English reads.
 `./references/academy-lookup.md` is a **last resort**. Start with the generic signature fallback, then
 read the **delivery consultation** entries. A symptom with no error and no matching case is often the
 product behaving as designed. Only after those checks can the Academy lookup consult Creatio's public
-product documentation. Follow the reference's gate, disclosure requirement and evidence tier; do not
-open it before all of that has actually been done, and never use the lookup as a substitute for saying
+product documentation: do not open it before all of that has actually been done. Follow the reference's
+gate, disclosure requirement and evidence tier, and never use the lookup as a substitute for saying
 that an environment fact could not be verified. The cases that meet the gate without a catalog match
 are in the reference and under "Principles".
