@@ -970,6 +970,7 @@ function recordCall(node, sinks, guarded = false) {
   (guarded ? sinks.addModeCalls : sinks.openCalls).add(p);
   const own = classifyCall(p);
   for (const k of own) sinks.kinds.add(k);
+  recordAccessCheck(node, p, own, sinks);
   const arg = firstStringArg(node);
   const factory = !!arg && CLASS_FACTORY_RX.test(p);
   const built = factory ? classifyCall(arg) : [];
@@ -981,6 +982,48 @@ function recordCall(node, sinks, guarded = false) {
   if (COLUMN_VALIDATOR_RX.test(p)) recordColumnValidator(node, arg, sinks.columnValidators);
   const hit = ARG_SINKS.find(([rx]) => rx.test(p));
   if (hit) sinks[hit[1]].add(arg);
+}
+
+// THE CHECKS THAT DECIDE WHO SEES WHAT: an operation right, a system setting, a feature toggle or a service answer.
+// A layer that shows an element only to some users runs one of these and hides the element on its answer, so the
+// check names the condition the element carries. `{ kind, name }` per check, keyed `kind name`. The kinds are the
+// call kinds `classifyCall` already gives (a setting WRITE is a data write, not a check), plus the operation right.
+const ACCESS_CHECK_KINDS = ["sys-setting", "feature-toggle", "service"];
+const OPERATION_RIGHT_RX = /(?:^|\.)(?:checkCanExecuteOperations?|getCanExecuteOperation)$/;
+const literalString = (n) => (n?.type === "Literal" && typeof n.value === "string" ? n.value : null);
+const literalStrings = (n) => (n?.type === "ArrayExpression" ? n.elements.map(literalString).filter(Boolean) : [literalString(n)].filter(Boolean));
+const propValue = (obj, key) => obj?.properties?.find((x) => x.type === "Property" && staticPropKey(x) === key)?.value;
+// The `var config = { … }` declarations of one body, read once per body and only when a check passes a variable
+// (the platform's `ServiceHelper.callService(config)` idiom).
+function localObjects(sinks) {
+  const body = sinks.body;
+  if (!body.objects) {
+    body.objects = new Map();
+    walkAstBounded(body.fnNode.body, (n) => {
+      if (n.type === "VariableDeclarator" && n.id?.type === "Identifier" && n.init?.type === "ObjectExpression" && !body.objects.has(n.id.name)) body.objects.set(n.id.name, n.init);
+    });
+  }
+  return body.objects;
+}
+function configObject(arg, sinks) {
+  if (arg?.type === "ObjectExpression") return arg;
+  return arg?.type === "Identifier" ? localObjects(sinks).get(arg.name) || null : null;
+}
+function accessCheckNames(kind, node, sinks) {
+  const [first, second] = node.arguments || [];
+  if (kind !== "operation-right" && kind !== "service") return literalStrings(first);
+  const cfg = configObject(first, sinks);
+  if (kind === "operation-right") return cfg ? [...literalStrings(propValue(cfg, "operation")), ...literalStrings(propValue(cfg, "operations"))] : literalStrings(first);
+  const service = cfg ? literalString(propValue(cfg, "serviceName")) : literalString(first);
+  const method = cfg ? literalString(propValue(cfg, "methodName")) : literalString(second);
+  if (!service) return [];
+  return [method ? `${service}.${method}` : service];
+}
+function recordAccessCheck(node, p, own, sinks) {
+  if (own.includes("data-write")) return;
+  const kinds = ACCESS_CHECK_KINDS.filter((k) => own.includes(k));
+  if (OPERATION_RIGHT_RX.test(p)) kinds.push("operation-right");
+  for (const kind of kinds) for (const name of accessCheckNames(kind, node, sinks)) sinks.accessChecks.set(`${kind} ${name}`, { kind, name });
 }
 // The entity a query reads: the `rootSchemaName` of its config object, when a literal names it.
 function recordQuery(node, queries) {
@@ -1054,13 +1097,14 @@ function walkMethodBody(fnNode) {
   const calls = new Set(), kinds = new Set(), reads = new Set(), writes = new Set();
   const publishes = new Set(), subscribes = new Set(), dataWrites = new Map(), loadsModules = new Set();
   const addModeCalls = new Set(), openCalls = new Set(), queries = new Set(), columnValidators = new Map();
+  const accessChecks = new Map(), body = { fnNode, objects: null };
   const guarded = addModeCallNodes(fnNode.body);
   // `new Terrasoft.EntitySchemaQuery({…})` is a NewExpression, NOT a CallExpression — handling only the latter
   // missed the single most common classic data-access idiom, so an ESQ-querying method reported no calls at all
   // and fell back to the name heuristic. Both node types carry `callee` + `arguments`, so one branch covers them.
   const { truncated } = walkAstBounded(fnNode.body, (node) => {
     if (node.type === "CallExpression" || node.type === "NewExpression")
-      recordCall(node, { calls, kinds, reads, writes, publishes, subscribes, dataWrites, loadsModules, addModeCalls, openCalls, queries, columnValidators }, guarded.has(node));
+      recordCall(node, { calls, kinds, reads, writes, publishes, subscribes, dataWrites, loadsModules, addModeCalls, openCalls, queries, columnValidators, accessChecks, body }, guarded.has(node));
   });
   const sorted = (s) => [...s].sort(byLocale);
   // `this.get("Resources.Strings.X")` is a RESOURCE read, not an attribute read — the classic API uses the same
@@ -1077,6 +1121,8 @@ function walkMethodBody(fnNode) {
     // are some, like `loadsModules`
     ...(queries.size ? { queries: sorted(queries) } : {}),
     ...(columnValidators.size ? { columnValidators: sorted(columnValidators.keys()).map((k) => columnValidators.get(k)) } : {}),
+    // the operation rights, system settings, feature toggles and services the body checks: only when there are some
+    ...(accessChecks.size ? { accessChecks: sorted(accessChecks.keys()).map((k) => accessChecks.get(k)) } : {}),
     // `{ call, target, addModeOnly }` per distinct data-writing call (CALL_KIND_RX `data-write`, and saves), so a
     // plan can name WHAT it writes and whether only a new card runs it
     dataWrites: [...dataWrites.keys()].sort(byLocale).map((k) => dataWrites.get(k)),
