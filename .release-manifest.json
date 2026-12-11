@@ -91,7 +91,11 @@
       "README.md",
       "SECURITY.md",
       "hooks/hooks.json",
-      "modules/rca",
+      "modules/rca/docs",
+      "modules/rca/hooks",
+      "modules/rca/mcp/claude.json",
+      "modules/rca/mcp/copilot.json",
+      "modules/rca/scripts",
       "skills/rca-orchestration"
     ]
   }

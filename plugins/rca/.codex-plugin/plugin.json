@@ -3,5 +3,5 @@
   "version": "1.18.0",
   "description": "Creatio AI App Development Toolkit, read-only root cause analysis of Creatio incidents.",
   "skills": "./skills/",
-  "mcpServers": "./modules/rca/mcp/codex.json"
+  "mcpServers": "./codex-mcp.json"
 }

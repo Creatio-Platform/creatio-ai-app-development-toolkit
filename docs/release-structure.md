@@ -30,12 +30,13 @@ file for file:
 
 | Plugin | Folder | Holds |
 | --- | --- | --- |
-| `creatio-toolkit-app-dev` | `plugins/app-dev/` | the portable skills, `creatio-app-orchestrator`, `creatio-ui-guidelines`, the root rules, runbooks and context, the plan validator, the telemetry hook and the clio MCP server |
-| `creatio-toolkit-migration` | `plugins/migration/` | the portable skills, `classic-to-freedom-migration` with its engine and the workflow core, `creatio-ui-guidelines`, `classic-ui-expert`, the root rules, runbooks and context, the telemetry hook and the clio MCP server |
-| `creatio-toolkit-rca` | `plugins/rca/` | `rca-orchestration`, the RCA hooks and the RCA MCP servers, which ship in no other plugin |
+| `creatio-toolkit-app-dev` | `plugins/app-dev/` | the portable skills, `creatio-app-orchestrator`, `creatio-ui-guidelines`, `AGENTS.md`, the Cursor rule, the runbooks and context, the plan validator, the telemetry hook and the clio MCP server |
+| `creatio-toolkit-migration` | `plugins/migration/` | the portable skills, `classic-to-freedom-migration` with its engine and the workflow core, `creatio-ui-guidelines`, `classic-ui-expert`, `AGENTS.md`, the runbooks and context, the telemetry hook and the clio MCP server |
+| `creatio-toolkit-rca` | `plugins/rca/` | `rca-orchestration`, the RCA hooks and the RCA MCP servers, which ship in no other plugin; no clio server, so the plugin stays read-only |
 
 `plugins/<domain>/` in the repository holds only the plugin's own files: its host manifests
-(`.claude-plugin/plugin.json`, `.codex-plugin/plugin.json`, `.github/plugin/plugin.json`) and its MCP configuration.
+(`.claude-plugin/plugin.json`, `.codex-plugin/plugin.json`, `.github/plugin/plugin.json`) and its MCP configuration
+(`.mcp.json` with clio for app-dev and migration, `codex-mcp.json` with only the RCA servers for Codex in rca).
 `python3 installer/build_plugin.py --plugins --out dist/plugins` builds the plugins, one folder each, and
 `--release-branch` adds them to the `release` branch under `plugins/<domain>/`.
 
@@ -47,8 +48,10 @@ marketplace registered from the `release` branch reads the plugins of the same c
 installer and in `clio install-toolkit` is not supported yet: both install the full plugin.
 
 `python3 tests/test_architecture_rules.py` builds the plugins and checks them: every skill is in some plugin, a
-plugin's skill folders are byte for byte the full plugin's, every skill a Toolkit-only skill names ships with it,
-the RCA runtime ships only in the RCA plugin, and every marketplace file lists every plugin both ways.
+plugin's skill folders are byte for byte the full plugin's, every plugin but rca ships every portable skill, every
+skill a Toolkit-only skill names ships with it, every path a host manifest names exists, the RCA runtime ships only
+in the RCA plugin and the RCA plugin ships it whole without clio, and every marketplace file lists every plugin once,
+both ways.
 
 ## Portable skill set
 

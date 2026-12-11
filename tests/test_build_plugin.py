@@ -167,6 +167,32 @@ class PluginSplitTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "no entry for the plugin tk-app"):
             build_plugin.assemble(root, root / "out", release_branch=True)
 
+    def test_a_plugin_listed_twice_is_an_error(self):
+        root = self.make_split_tree()
+        rel = ".claude-plugin/marketplace.json"
+        catalog = json.loads((root / rel).read_text(encoding="utf-8"))
+        catalog["plugins"].append(dict(catalog["plugins"][1]))
+        (root / rel).write_text(json.dumps(catalog), encoding="utf-8")
+        with self.assertRaisesRegex(RuntimeError, "twice"):
+            build_plugin.assemble(root, root / "out", release_branch=True)
+
+    def test_a_tree_without_plugins_is_an_error(self):
+        root = self.make_split_tree()
+        manifest = json.loads((root / ".release-manifest.json").read_text(encoding="utf-8"))
+        del manifest["plugins"]
+        (root / ".release-manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+        with self.assertRaisesRegex(RuntimeError, "lists no plugins"):
+            build_plugin.build_plugins(root, root / "out")
+
+    @unittest.skipIf(os.name == "nt", "symbolic links need extra rights on Windows")
+    def test_a_linked_plugin_folder_is_refused(self):
+        root = self.make_split_tree()
+        outside = root / "outside"
+        (root / "plugins/app").rename(outside)
+        (root / "plugins/app").symlink_to(outside, target_is_directory=True)
+        with self.assertRaisesRegex(RuntimeError, "outside the repository"):
+            build_plugin.build_plugins(root, root / "out")
+
     def test_an_unsafe_plugin_path_is_refused(self):
         root = self.make_split_tree()
         manifest = json.loads((root / ".release-manifest.json").read_text(encoding="utf-8"))

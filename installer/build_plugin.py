@@ -182,6 +182,9 @@ def assemble_plugins(repo_root: Path, full: Path, out: Path) -> list[Path]:
         own = repo_root / PLUGIN_SOURCES / domain
         if not own.is_dir():
             raise RuntimeError(f"plugin {domain} has no folder {PLUGIN_SOURCES}/{domain}")
+        # A linked folder on the way would copy files from outside the repository into a published plugin.
+        if own.resolve() != repo_root.resolve() / PLUGIN_SOURCES / domain:
+            raise RuntimeError(f"{PLUGIN_SOURCES}/{domain} leads outside the repository")
         plugin_name(repo_root, domain)
         target = out / domain
         for path in paths:
@@ -199,7 +202,10 @@ def point_marketplaces_at_plugins(repo_root: Path, tree: Path) -> None:
     for relative in MARKETPLACE_FILES:
         path = tree / relative
         catalog = json.loads(path.read_text(encoding="utf-8"))
-        entries = {e.get("name"): e for e in catalog.get("plugins", []) if isinstance(e, dict)}
+        listed = [e for e in catalog.get("plugins", []) if isinstance(e, dict)]
+        entries = {e.get("name"): e for e in listed}
+        if len(entries) != len(listed):
+            raise RuntimeError(f"{relative} lists a plugin name twice")
         for name, source in paths.items():
             if name not in entries:
                 raise RuntimeError(f"{relative} has no entry for the plugin {name}")
@@ -209,6 +215,8 @@ def point_marketplaces_at_plugins(repo_root: Path, tree: Path) -> None:
 
 def build_plugins(repo_root: Path, out: Path) -> list[Path]:
     """Build the domain plugins of *repo_root* into ``out/<domain>/``."""
+    if not plugin_domains(repo_root):
+        raise RuntimeError(f"{RELEASE_MANIFEST_FILENAME} lists no plugins: run it from a source checkout")
     with tempfile.TemporaryDirectory() as tmp:
         full = assemble(repo_root, Path(tmp) / "full", runtime_only=True)
         return assemble_plugins(repo_root, full, out)
@@ -227,6 +235,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
     out = args.out.resolve()
+    if out.exists() and not out.is_dir():
+        print(f"ERROR: {out} is not a directory", file=sys.stderr)
+        return 1
     if out.exists() and any(out.iterdir()):
         print(f"ERROR: {out} is not empty", file=sys.stderr)
         return 1
