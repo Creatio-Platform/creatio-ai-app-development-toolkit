@@ -110,6 +110,7 @@ BUILT_PREFIX = "<built>/"
 # The domain plugins: their host manifests, the one that alone may ship the RCA runtime, and the marketplace files.
 PLUGIN_HOST_MANIFESTS = (".claude-plugin/plugin.json", ".codex-plugin/plugin.json", ".github/plugin/plugin.json")
 RCA_PLUGIN = "rca"
+RCA_SERVERS = frozenset({"rca-creatio-http", "rca-files"})
 RCA_RUNTIME = ("hooks/hooks.json", "modules/rca/hooks", "modules/rca/mcp", "modules/rca/scripts")
 MARKETPLACE_FILES = (
     ".claude-plugin/marketplace.json",
@@ -605,30 +606,34 @@ def server_names(data):
     return {name for name, value in servers.items() if isinstance(value, dict) and ("command" in value or "url" in value)}
 
 
-def mcp_server_names(plugin):
-    """Server names of every MCP configuration a host loads from a built plugin.
+def host_server_names(plugin, host):
+    """Server names of the MCP configurations one host loads from a built plugin.
 
-    Claude Code loads ``.mcp.json`` at the plugin root by itself; every host loads
-    the configuration its manifest names in ``mcpServers``, a path or inline.
+    Every host loads the configuration its manifest names in ``mcpServers``, a
+    path or inline; Claude Code also loads ``.mcp.json`` at the plugin root.
     """
-    loaded = [plugin / ".mcp.json"]
+    loaded = [plugin / ".mcp.json"] if host == ".claude-plugin/plugin.json" else []
     names = set()
-    for host in PLUGIN_HOST_MANIFESTS:
-        try:
-            manifest = json.loads((plugin / host).read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            continue
-        servers = manifest.get("mcpServers") if isinstance(manifest, dict) else None
-        if isinstance(servers, str):
-            loaded.append(plugin / servers)
-        elif isinstance(servers, dict):
-            names |= server_names({"mcpServers": servers})
+    try:
+        manifest = json.loads((plugin / host).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        manifest = {}
+    servers = manifest.get("mcpServers") if isinstance(manifest, dict) else None
+    if isinstance(servers, str):
+        loaded.append(plugin / servers)
+    elif isinstance(servers, dict):
+        names |= server_names({"mcpServers": servers})
     for path in loaded:
         try:
             names |= server_names(json.loads(path.read_text(encoding="utf-8")))
         except (OSError, ValueError):
             continue
     return names
+
+
+def mcp_server_names(plugin):
+    """Server names of every MCP configuration any host loads from a built plugin."""
+    return set().union(*(host_server_names(plugin, host) for host in PLUGIN_HOST_MANIFESTS))
 
 
 def manifest_paths(manifest):
@@ -746,11 +751,13 @@ def plugin_findings(root=ROOT):
                 for rel in RCA_RUNTIME:
                     if not (plugin / rel).exists():
                         findings.append(Finding(RULE_RCA, where + rel, 0, "the RCA plugin lacks it"))
-                servers = mcp_server_names(plugin)
-                if not any(server.startswith("rca-") for server in servers):
-                    findings.append(Finding(RULE_RCA, where, 0, "no RCA MCP server"))
-                for server in sorted(s for s in servers if not s.startswith("rca-")):
-                    findings.append(Finding(RULE_RCA, where, 0, "MCP server {0} in the read-only RCA plugin".format(server)))
+                for host in PLUGIN_HOST_MANIFESTS:
+                    servers = host_server_names(plugin, host)
+                    for server in sorted(RCA_SERVERS - servers):
+                        findings.append(Finding(RULE_RCA, where + host, 0, "loads no MCP server " + server))
+                    for server in sorted(s for s in servers if not s.startswith("rca-")):
+                        findings.append(Finding(RULE_RCA, where + host, 0,
+                                                "MCP server {0} in the read-only RCA plugin".format(server)))
             else:
                 for rel in files_under(plugin):
                     if rel.startswith("modules/rca/") or rel == "hooks/hooks.json":
@@ -1125,7 +1132,7 @@ def plugin_repo(test, plugins=None, marketplace_drop=None, rca_mcp=False, catalo
         "app": ["skills/naming", "skills/builder"],
         "rca": ["hooks/hooks.json", "modules/rca", "skills/rca-check"],
     }
-    servers = rca_servers or {"rca-files": {"command": "node"}}
+    servers = rca_servers or {"rca-files": {"command": "node"}, "rca-creatio-http": {"url": "https://x"}}
     files = {
         "portable/wrappers/naming/SKILL.md": skill("naming"),
         "toolkit/skills/builder/SKILL.md": skill("builder", "Invoke naming first.\n"),
@@ -1193,10 +1200,22 @@ class PluginRuleTests(unittest.TestCase):
         self.assertEqual([("<plugin app>/.codex-plugin/plugin.json", 0)], where(plugin_findings(root), RULE_PLUGIN))
 
     def test_a_clio_server_in_the_rca_plugin_is_a_finding(self):
-        root = plugin_repo(self, rca_servers={"rca-files": {"command": "node"}, "clio": {"command": "clio"}})
+        root = plugin_repo(self, rca_servers={
+            "rca-files": {"command": "node"}, "rca-creatio-http": {"url": "https://x"}, "clio": {"command": "clio"},
+        })
         self.assertEqual(
-            ["MCP server clio in the read-only RCA plugin"],
+            ["MCP server clio in the read-only RCA plugin"] * 3,
             [f.text for f in plugin_findings(root) if f.rule == RULE_RCA],
+        )
+
+    def test_an_rca_host_without_both_servers_is_a_finding(self):
+        root = plugin_repo(self)
+        (root / "plugins/rca/.codex-plugin/plugin.json").write_text(
+            json.dumps({"name": "tk-rca", "version": "1.0.0", "mcpServers": {"rca-files": {"command": "node"}}}),
+            encoding="utf-8")
+        self.assertEqual(
+            [("<plugin rca>/.codex-plugin/plugin.json", "loads no MCP server rca-creatio-http")],
+            [(f.path, f.text) for f in plugin_findings(root) if f.rule == RULE_RCA],
         )
 
     def test_an_rca_plugin_without_its_runtime_is_a_finding(self):

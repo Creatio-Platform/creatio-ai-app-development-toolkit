@@ -131,6 +131,8 @@ def assemble_paths(repo_root: Path, installed_paths: list[str], out: Path) -> No
 def assemble(repo_root: Path, out: Path, runtime_only: bool = False, release_branch: bool = False) -> Path:
     """Build the flat plugin tree of *repo_root* into *out* and return *out*."""
     manifest = read_manifest(repo_root)
+    if release_branch and not is_layered(repo_root):
+        raise RuntimeError("the release branch is built from a source checkout, not from a built tree")
     paths = list(manifest.get("plugin_runtime") or [])
     if not runtime_only:
         paths += list(manifest.get("release_extras") or [])
@@ -198,7 +200,10 @@ def assemble_plugins(repo_root: Path, full: Path, out: Path) -> list[Path]:
 
 def point_marketplaces_at_plugins(repo_root: Path, tree: Path) -> None:
     """Point each domain plugin's marketplace entry in *tree* at ``./plugins/<domain>``."""
-    paths = {plugin_name(repo_root, d): f"./{PLUGIN_SOURCES}/{d}" for d in plugin_domains(repo_root)}
+    domains = plugin_domains(repo_root)
+    paths = {plugin_name(repo_root, d): f"./{PLUGIN_SOURCES}/{d}" for d in domains}
+    if len(paths) != len(domains):
+        raise RuntimeError("two plugins by domain share a name")
     for relative in MARKETPLACE_FILES:
         path = tree / relative
         catalog = json.loads(path.read_text(encoding="utf-8"))

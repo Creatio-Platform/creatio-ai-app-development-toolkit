@@ -176,6 +176,22 @@ class PluginSplitTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "twice"):
             build_plugin.assemble(root, root / "out", release_branch=True)
 
+    def test_two_plugins_with_one_name_are_an_error(self):
+        root = self.make_split_tree()
+        manifest = json.loads((root / ".release-manifest.json").read_text(encoding="utf-8"))
+        manifest["plugins"]["other"] = ["LICENSE"]
+        (root / ".release-manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+        (root / "plugins/other/.claude-plugin").mkdir(parents=True)
+        (root / "plugins/other/.claude-plugin/plugin.json").write_text(json.dumps({"name": "tk-app"}), encoding="utf-8")
+        with self.assertRaisesRegex(RuntimeError, "share a name"):
+            build_plugin.assemble(root, root / "out", release_branch=True)
+
+    def test_the_release_branch_is_not_built_from_a_built_tree(self):
+        root = self.make_split_tree()
+        built = build_plugin.assemble(root, root / "built")
+        with self.assertRaisesRegex(RuntimeError, "source checkout"):
+            build_plugin.assemble(built, root / "again", release_branch=True)
+
     def test_a_tree_without_plugins_is_an_error(self):
         root = self.make_split_tree()
         manifest = json.loads((root / ".release-manifest.json").read_text(encoding="utf-8"))
