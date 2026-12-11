@@ -205,6 +205,16 @@ const x = 1;`))).findings
     () => pageCodeLine(failing.markdown));
   check("verify: function length is held by the Page code row only — Code quality has no row for it, nor for duplicates or unsent requests",
     () => PAGE_CODE_RULES.every((rule) => !rowLine(failing.markdown, rule)));
+  // The report clio's page lint gives for a comparison code held in a `var` (or `let`) declared once and never written.
+  const varCodeHandlers = `[${handler("crt.HandleViewModelInitRequest",
+    "var IS_NULL = 1;\nrequest.$context.NameFilter = { filterType: 1, comparisonType: IS_NULL, leftExpression: { expressionType: 0, columnPath: \"Name\" } };")}]`;
+  const varCodeTag = say("body-var-comparison", [clioFinding(CLIO_RULES.numericComparisonType, 10,
+    "`comparisonType: IS_NULL` is the bare number `1` from a local constant; use the named `sdk.ComparisonType.<Name>` value so the operator can be read and checked (MCP guide: page-schema-handlers).")]);
+  const varCode = renderVerify(result, opts, built(varCodeHandlers, varCodeTag));
+  check("verify: a comparison code clio finds through a local var constant makes the numeric comparisonType row a blocking ⚠ and keeps the page from complete",
+    () => /⚠ verify/.test(rowLine(varCode.markdown, R.numericComparisonType)) && /IS_NULL/.test(rowLine(varCode.markdown, R.numericComparisonType).replaceAll("ˋ", "`"))
+      && !varCode.complete,
+    () => rowLine(varCode.markdown, R.numericComparisonType));
   const unsentTag = say("body-unsent", [clioFinding(CLIO_RULES.requestWithoutSender, 15, "`usr.Orphan` has a handler, but nothing on this page sends it.", { request: "usr.Orphan" })]);
   const sentByChild = renderVerify(result, opts, (() => { const b = built(quiet, unsentTag);
     b.pages["child:Mini"] = { parentSchemaName: "PageWithTabsFreedomTemplate", viewConfig: { items: [{ type: "crt.Button", clicked: { request: "usr.Orphan" } }] }, handlers: "[]" };
