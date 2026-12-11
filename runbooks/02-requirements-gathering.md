@@ -430,6 +430,7 @@ node runtime/scripts/plan-validator.mjs /tmp/<appname>-plan.md
 ```
 
 The validator prints `Business Plan validation PASSED` and exits 0 when the plan is valid. Exit 1 means the plan breaks the contract: the reason is printed on stderr. Exit 2 means bad usage (for example, more than one argument) or the file or stdin could not be read: the reason is printed on stderr.
+Exit 70 means the validator itself failed, not the plan: the internal error is printed on stderr. Report it and do not rewrite the plan because of it.
 
 If validation exits 1, fix the artifact and re-validate before presenting for approval.
 
