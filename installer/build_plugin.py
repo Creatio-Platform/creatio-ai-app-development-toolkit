@@ -77,7 +77,7 @@ def _copy(source: Path, target: Path) -> None:
         shutil.copytree(source, target, ignore=IGNORED, dirs_exist_ok=True)
     else:
         target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(source, target)
+        shutil.copy2(source, target)
 
 
 def _under(path: str, parent: str) -> bool:
