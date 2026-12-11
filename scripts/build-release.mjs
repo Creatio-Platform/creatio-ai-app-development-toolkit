@@ -191,7 +191,7 @@ function frontmatterName(text) {
 }
 
 // The article ids a skill's text reads. A call is `get-guidance name=<id>`, `get-guidance <id>` inside one code
-// span, or `get-guidance` with name `<id>`; every call names an article the manifest lists. An id alone in a code
+// span, or `get-guidance` with name `<id>` (also with `name` set to `<id>`); every call names an article the manifest lists. An id alone in a code
 // span ("the `branding` guidance") is a read only when the bundle has an article of that id, so a tool name or a
 // field name in a code span is never taken for an article. `name=list` asks for the catalog, not an article.
 const ID = "([a-z0-9]+(?:[.-][a-z0-9]+)*)";
@@ -199,7 +199,7 @@ const CODE_SPAN = new RegExp(`\`${ID}\``, "g");
 const CALLS = [
   new RegExp(`get-guidance\\s+name=["'\`]?${ID}`, "g"),
   new RegExp(`\`get-guidance\\s+["']?${ID}["']?\``, "g"),
-  new RegExp(`get-guidance\`?\\s+with\\s+name\\s+["'\`]${ID}`, "g"),
+  new RegExp(`get-guidance\`?\\s+with\\s+\`?name\`?\\s+(?:set\\s+to\\s+)?["'\`]${ID}`, "g"),
 ];
 const CATALOG = new Set(["list"]);
 
@@ -333,7 +333,8 @@ function sha256(bytes) {
   return createHash("sha256").update(bytes).digest("hex");
 }
 
-// One hash per skill folder: each file as "<relative path> NUL <SHA-256 of its bytes>", sorted by path.
+// One hash per skill folder: the SHA-256 of the lines "<path>\0<hex SHA-256 of the file>\n", one per file, joined
+// with nothing between them; <path> is relative to the folder with / separators, and the lines are in code-unit order.
 function folderHash(folder) {
   const lines = filesOf(folder).sort().map((rel) => `${rel}\0${sha256(fs.readFileSync(path.join(folder, ...rel.split("/"))))}\n`);
   return sha256(lines.join(""));
@@ -395,10 +396,20 @@ export function checkBuilt(out, schema, knowledge) {
   const folders = children.filter((e) => e.isDirectory()).map((e) => e.name).sort(byText);
   if (folders.length === 0) problems.push(builtProblem("skills", "no skill folder"));
   const entries = indexEntries(index, folders, problems);
+  problems.push(...knowledgeProblems(index, knowledge));
   for (const name of folders) {
     problems.push(...builtSkillProblems(path.join(skillsDir, name), name, { schema, knowledge, index, entry: entries.get(name) }));
   }
   return problems;
+}
+
+// A set built with --knowledge names its bundle; checked with another bundle, it was not validated against this one.
+function knowledgeProblems(index, knowledge) {
+  const claimed = index?.knowledge;
+  if (!knowledge || !claimed) return [];
+  return ["libraryId", "libraryVersion"]
+    .filter((field) => claimed[field] !== knowledge[field])
+    .map((field) => builtProblem(INDEX_FILE, `knowledge.${field} ${JSON.stringify(claimed[field])} is not the bundle's ${JSON.stringify(knowledge[field])}`));
 }
 
 function builtProblem(where, text) {
@@ -525,7 +536,21 @@ function main(argv) {
   return 0;
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+// Node resolves symlinks for import.meta.url but not for argv[1], and Windows paths differ in drive-letter case.
+function isEntryPoint(argv1) {
+  if (!argv1) return false;
+  const canonical = (file) => {
+    const real = fs.realpathSync(path.resolve(file));
+    return process.platform === "win32" ? real.toLowerCase() : real;
+  };
+  try {
+    return canonical(argv1) === canonical(fileURLToPath(import.meta.url));
+  } catch {
+    return false;
+  }
+}
+
+if (isEntryPoint(process.argv[1])) {
   try {
     process.exitCode = main(process.argv.slice(2));
   } catch (error) {

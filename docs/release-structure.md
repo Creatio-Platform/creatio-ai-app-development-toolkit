@@ -32,8 +32,9 @@ node scripts/build-release.mjs --out dist/portable-skills --knowledge "$CLIO_KNO
 The output is `skills/<name>/`, each folder byte for byte the folder the plugin tree gets, and `index.json`: the set
 version, the clio-knowledge release the article ids were checked against (`CLIO_KNOWLEDGE_MANIFEST` is the
 `manifest.json` of a `clio-knowledge-bundle.zip` release asset), and for each skill its name, kind,
-version, minimum clio version, article ids, path and the SHA-256 of its folder (each file as
-`<path> NUL <SHA-256 of its bytes>`, sorted by path, then hashed).
+version, minimum clio version, article ids, path and the SHA-256 of its folder: one line
+`<path>\0<hex SHA-256 of the file's bytes>\n` per file, `<path>` relative to the skill folder with `/` separators,
+the lines sorted by path in code-unit order and joined with nothing between them, and the SHA-256 taken of that text.
 
 Every portable skill has a `skill.json` that matches
 [`scripts/skill-manifest.schema.json`](../scripts/skill-manifest.schema.json). Its `version` is the Toolkit version,
