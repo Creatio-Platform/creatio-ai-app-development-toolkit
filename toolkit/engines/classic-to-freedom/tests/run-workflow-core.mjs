@@ -1072,7 +1072,7 @@ const genSrc = readFileSync(GENERATED, "utf8");
     writeFileSync(shipped, `${readFileSync(shipped, "utf8")}\n// drift introduced by the test\n`);
     const drifted = spawnSync(process.execPath, [path.join(tmpRoot, "scripts/build-workflows.mjs"), "--check"], { encoding: "utf8" });
     check("generator: `--check` really FAILS on a drifted artifact — the green result above is a measurement, not a constant",
-      drifted.status === 1 && /out of sync/.test(drifted.stderr || ""),
+      drifted.status === 1 && /classic-behaviour-analysis\.workflow\.js is out of sync/.test(drifted.stderr || ""),
       () => ({ status: drifted.status, stdout: drifted.stdout, stderr: drifted.stderr }));
     rmSync(tmpRoot, { recursive: true, force: true });
   }
