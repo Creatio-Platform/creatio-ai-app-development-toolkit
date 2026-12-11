@@ -476,11 +476,11 @@ is a standard method filtered out of the worklist (no parent row exists to fold 
 
 **The behaviour-analysis handoff (`--stubs` out, `manifest.behaviourIndex` back).** Four of the plan's imperative
 rows cannot be answered from the page bodies this engine reads — a method whose trigger it could not trace, a method
-assigned from another module, a `message`, a `mixin` — so SKILL.md step 5.1 sends them to the `classic-ui-expert`
-skill. `--stubs` writes the payload for that: per scope (main page · mini page · each child page) every row's method
-name, traced trigger, `externalRef` and line span, the `<kind>:<name>` member rows, and the standard-method names the
-worklist excluded (so "63 stubs vs 70 members" is a set difference, not a contradiction). It is a digest, not the
-result JSON — `evidence` is dropped, because the analysis run reads bodies from the stand itself.
+assigned from another module, a `message`, a `mixin` — so step 5.1 accounts for them in the member ledger under
+the Classic analysis contract. For each scope (main page · mini page · each child page), `--stubs` writes every
+row's method name, traced trigger, `externalRef` and line span, the `<kind>:<name>` member rows, and the
+standard-method names the worklist excluded (so "63 stubs vs 70 members" is a set difference, not a contradiction).
+It is a digest, not the result JSON — `evidence` is dropped, because the analysis run reads bodies from the stand itself.
 
 The answers come back as `manifest.behaviourIndex`: `{ "<method>" | "<schema>::<method>" | "<kind>:<name>":
 { trigger?, from?, card?, ac?: […], bodyCard?, bodyAc?: […], note? } }`. On the next run the engine folds each entry

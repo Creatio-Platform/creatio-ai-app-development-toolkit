@@ -479,7 +479,7 @@ check("dependsOn: the scaffolding depends on nothing and EVERY task that writes 
     return scaffold.dependsOn.join(",") === refs.id
       && SET.tasks.filter((t) => t.writesTo && t.id !== scaffold.id).every((t) => t.dependsOn.includes(scaffold.id));
   }, () => SET.tasks.map((t) => `${t.group}:${t.writesTo || "—"}:deps=${t.dependsOn.join(",")}`));
-check("dependsOn: a review depends on every task that wrote the page it judges — the `creatio-ui-guidelines` pass needs a page to look at, and half a page is what it would otherwise be handed",
+check("dependsOn: a review depends on every task that wrote the page it judges — the page-design pass needs the complete page",
   () => tasksOn(SET5, "review:main")[0].dependsOn.length >= tasksOn(SET5, "page:main").length
     && tasksOn(SET5, "page:main").every((p) => tasksOn(SET5, "review:main")[0].dependsOn.includes(p.id)),
   () => ({ review: tasksOn(SET5, "review:main")[0]?.dependsOn, page: tasksOn(SET5, "page:main").map((t) => t.id) }));
@@ -524,7 +524,7 @@ check("build order: within a page the `⚠ Confirm worklist` rows come FIRST —
     const at = first.rows.findIndex((r) => r.group === "⚠ Confirm worklist");
     return at < 0 || at === 0;
   }), () => SET.tasks.map((t) => `${t.order}:${t.pageKey}·${t.group}[${t.rows.map((r) => r.group).join("|")}]`));
-check("build order: within a page `Quality gates` is LAST — the `creatio-ui-guidelines` pass needs a page to look at",
+check("build order: within a page `Quality gates` is LAST — the page-design pass needs a page to look at",
   () => ["main", "child:C1", "child:G1", LIST_PAGE_KEY].every((k) => {
     const own = SET.tasks.filter((t) => t.pageKey === k);
     const gates = own.find((t) => t.artifact.startsWith("review:"));
@@ -7071,8 +7071,15 @@ console.log("\n===== migrate.mjs --tasks <dir> --handoff (CLI) =====");
     () => resume.includes(`**Next startable task:** \`${nextId}\``), () => ({ nextId, resume }));
   const promptBlock = (resume.split("## Resume prompt")[1] || "");
   check("--handoff (R1): the ONE copyable resume prompt names the migration folder and the manifest path verbatim, and the `--next` it continues with",
-    () => promptBlock.includes(path.resolve(folder)) && promptBlock.includes(COPY)
-      && promptBlock.includes("--next") && (promptBlock.match(/```/g) || []).length === 2,
+    () => {
+      const [, prompt] = promptBlock.split(/```(?:text)?/);
+      const [start, read, next, manifest, ...extra] = (prompt || "").trim().split("\n");
+      return start === `Resume the Classic to Freedom UI migration build in ${path.resolve(folder)}.`
+        && read === `Read ${RESUME}, then the Resuming section of the skill's references/orchestrate-build.md, and`
+        && next?.startsWith("continue step 7 with: ") && next.includes("--next")
+        && manifest === `The manifest is ${COPY}.` && extra.length === 0
+        && (promptBlock.match(/```/g) || []).length === 2;
+    },
     () => promptBlock);
   check("--handoff (R4): the stdout note names resume.md and the manifest copy, gives the prompt to paste into a fresh session, and sends the choice to the 7.1b question",
     () => (ok.stdout || "").includes(RESUME) && /fresh session/i.test(ok.stdout || "") && (ok.stdout || "").includes(COPY)

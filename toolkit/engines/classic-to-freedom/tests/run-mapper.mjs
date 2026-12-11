@@ -2056,7 +2056,7 @@ check("each list row gets the mechanism its DELIVERABLE allows — columns and f
   () => { const rows = checklistGroups(lpRun, lpOpts).flatMap((g) => g.rows).filter((r) => r.pageKey === "list");
     const ids = rows.filter((r) => r.vk?.type === "evidence").map((r) => r.vk.id);
     const byKind = Object.fromEntries(rows.filter((r) => r.list).map((r) => [r.list.kind + ":" + r.list.item, r.vk.type]));
-    // 4 deliverable rows (columns · 2 filters · 1 action) + the per-page `creatio-ui-guidelines` quality gate, which
+    // 4 deliverable rows (columns · 2 filters · 1 action) + the per-page design review, which
     // applies to a list page's layout like any other page's — a published key must carry exactly one of those.
     // composition, not a bare count: 4 deliverable rows (columns / 2 filters / 1 action) + 4
     // ⚠ Confirm items + the page's TWO quality-gate rows ("design pass ran" and "independently judged"
@@ -3250,15 +3250,15 @@ try {
     raAdversarial.length > 600 * 1024 && raMs < ceiling && raRes?.rowActionsUnreadable?.includes("addRecordOperationsMenuItems"),
     () => ({ raMs, ceiling, raRes }));
 }
-// ⛔ HARD GATE (RV1): the SAME manifest with NO seed is gate-BLOCKED — the CLI must exit non-zero AND the
+// Correctness check (RV1): the SAME manifest with NO seed is gate-BLOCKED — the CLI must exit non-zero AND the
 // plan must carry the ⛔ banner at the top (so a blocked run can't be mistaken for an approvable plan).
 const blockedRun = runMigrate(["-", "--plan"], {
   input: JSON.stringify({ entity: "SupportUnit", entityColumns: SU_COLS, schemas: SU_SCHEMAS, detailSchemas: SU_DETAILS }), encoding: "utf8" });
-check("HARD GATE: a no-seed run is blocked — CLI exits non-zero, stderr + top-of-plan ⛔ banner",
+check("Correctness check: a no-seed run is blocked — CLI exits non-zero, stderr + top-of-plan ⛔ banner",
   blockedRun.status !== 0 && /GATE BLOCKED/.test(blockedRun.stderr || "")
-  && /⛔ \*\*HARD GATE — BLOCKED/.test(blockedRun.stdout || "")
+  && /⛔ \*\*Correctness check: blocked/.test(blockedRun.stdout || "")
   && /unresolvedParents/.test(blockedRun.stdout || ""));
-check("HARD GATE: result.gate.blocked + reasons are exposed on the JSON result",
+check("Correctness check: result.gate.blocked + reasons are exposed on the JSON result",
   (() => { const r = runMigration({ entity: "SupportUnit", entityColumns: SU_COLS,
     schemas: [{ pkg: "SupportCalendar", file: "supportunitemployee/SupportCalendar_base.js" }, { pkg: "SupportService", file: "supportunitemployee/SupportService.js" }] }, { baseDir: FIX });
     return r.gate.blocked === true && r.gate.reasons.some(x => /unresolvedParents/.test(x)); })());
@@ -9977,9 +9977,9 @@ const RUN_DIAG = { skillVersion: "1.12.0", git: { branch: "feature/x", commit: "
   clioVersion: "8.1.0.134", gateVersion: "2.0.0.53", environment: "demo", uri: "https://demo.example",
   stand: { coreVersion: "10.0.0.941", productName: "unknown (cliogate not installed)", dbEngine: "PostgreSql", framework: ".NET 8" } };
 const pvDiag = runMigration({ ...PG_MANIFEST, runDiagnostics: RUN_DIAG }, { baseDir: FIX });
-check("`runDiagnostics` prints the `### Run diagnostics` block in the plan: skill build, clio and stand, one line each",
+check("`runDiagnostics` prints the `### Run diagnostics` block in the plan: migration engine, clio and stand, one line each",
   pvDiag.plan.includes("### Run diagnostics")
-    && pvDiag.plan.includes("classic-to-freedom-migration `1.12.0` · branch `feature/x` (marketplace ref) · commit `a5d7e1f`")
+    && pvDiag.plan.includes("**Migration plugin:** `1.12.0` · branch `feature/x` (marketplace ref) · commit `a5d7e1f`")
     && pvDiag.plan.includes("**clio:** `8.1.0.134` (CLI on PATH) · bundled cliogate `2.0.0.53`")
     && pvDiag.plan.includes("**Environment:** `demo` · `https://demo.example`")
     && pvDiag.plan.includes("Creatio `10.0.0.941` · product unknown (cliogate not installed) · DB `PostgreSql` · `.NET 8`"),
@@ -9997,7 +9997,7 @@ check("a registry branch is labelled as the marketplace ref in the plan",
   pvDiag.plan.includes("branch `feature/x` (marketplace ref) · commit `a5d7e1f`"), () => pvDiag.plan.split("### Run diagnostics")[1]?.slice(0, 300));
 const pvDiagOdd = runMigration({ ...PG_MANIFEST, runDiagnostics: { skillVersion: "1.0`\n## Boom", git: { commit: 42 }, stand: "down" } }, { baseDir: FIX }).plan;
 check("`runDiagnostics` values cannot break out of their code span or add a heading, and a field of the wrong type reads `unknown (not supplied)` instead of throwing",
-  !pvDiagOdd.includes("\n## Boom") && pvDiagOdd.includes("**clio:** unknown (not supplied)") && !/commit/.test(pvDiagOdd.split("**Skill:**")[1].split("\n")[0]),
+  !pvDiagOdd.includes("\n## Boom") && pvDiagOdd.includes("**clio:** unknown (not supplied)") && !/commit/.test(pvDiagOdd.split("**Migration plugin:**")[1].split("\n")[0]),
   () => pvDiagOdd.split("### Run diagnostics")[1]?.slice(0, 400));
 
 /* ==================================================================================================

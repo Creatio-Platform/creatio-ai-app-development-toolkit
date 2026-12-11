@@ -376,11 +376,10 @@ export function* run(rawInput, io = {}) {
     return {
       id,
       phase: 'Describe',
-      // The analysis contract itself — the member ledger, counted zeros, refusals
-      // and acceptance criteria a card must close with — is the `classic-ui-expert`
-      // skill, so the ROLE names it. A host without that skill installed cannot
-      // satisfy the item, and naming the role is what lets it say so.
-      role: 'classic-ui-expert',
+      // The role names the Classic analysis contract (member ledger, counted zeros, refusals,
+      // acceptance criteria). A host that cannot supply that contract cannot satisfy the item,
+      // and the role lets it say so.
+      role: 'classic-analysis',
       prompt: describePrompt({ RULES, batch, sharedCardList, sharedCorePath, partPath, round, roundNote }),
       inputFiles: [input.digest, sharedCorePath],
       responseSchema: DESCRIBE_SCHEMA,

@@ -917,7 +917,7 @@ function inheritedActionsTable(layers) {
     ...(noBase.length ? ["", `- ⚠ **No platform base layer in \`section.seed\` for:** ${noBase.map((n) => "`" + esc(n) + "`").join(", ")} — its first layer comes from another package and is read as a replacing layer; fetch the full chain to see the standard menu`] : [])];
 }
 
-// Standalone (non-embedded) spec header: title + Entity/Size preamble, plus the ⛔ HARD-GATE / STRUCTURE banners
+// Standalone (non-embedded) spec header: title + Entity/Size preamble, plus the ⛔ correctness-check / STRUCTURE banners
 // (shown here only when standalone; embedded-in-plan relies on renderPlan's banner). Extracted for Sonar CC 15.
 function renderSpecHeader(result, opts, entity, fields, cs) {
   const L = [];
@@ -936,7 +936,7 @@ function renderSpecHeader(result, opts, entity, fields, cs) {
   }
   const gate = result.gate || { blocked: false, reasons: [] };
   if (!opts.embedded && gate.blocked) {
-    L.push("> ⛔ **HARD GATE — BLOCKED. DO NOT BUILD.** The engine found unresolved correctness signals; fix them and re-run:");
+    L.push("> ⛔ **Correctness check: blocked** (`gate.blocked: true`, buildable: no, approvable: no). Unresolved correctness signals; resolve each cause below, then re-run the engine:");
     for (const r of gate.reasons) L.push(`> - ${esc(r)}`);
   }
   const structure = result.structure || { complete: true, issues: [] };
@@ -1029,7 +1029,7 @@ function headerTemplateRecommendation(cs, opts, result) {
   // template steer; a second top-area recommendation here only competes with it. Defer to the DCM banner.
   const dcmPresent = result?.signals?.dcm?.resolved === true && !!result.signals.dcm.present;
   if (dcmPresent) return [];
-  return [`> **Template recommendation — header elements present:** the Classic page has a populated Header block, so build this form on the **top-area template \`PageWithTopAreaAndTabsFreedomTemplate\`** ("Tabbed page with area on top") and place the header elements in **\`TopAreaProfileContainer\`** — not the narrow left profile. If the object ALSO has a DCM case, prefer the progress-bar template and place the header elements per \`creatio-ui-guidelines\`.`, ""];
+  return [`> **Template recommendation — header elements present:** the Classic page has a populated Header block, so build this form on the **top-area template \`PageWithTopAreaAndTabsFreedomTemplate\`** ("Tabbed page with area on top") and place the header elements in **\`TopAreaProfileContainer\`** — not the narrow left profile. If the object ALSO has a DCM case, prefer the progress-bar template and place the header elements per \`get-guidance name=page-modification-design\`.`, ""];
 }
 
 // Decision kinds that ALREADY have a section of their own — Layout, Child pages, or, for `method`, the
@@ -1901,7 +1901,7 @@ function renderPlanBanners(result, opts) {
   const P = [];
   const gate = result.gate || { blocked: false, reasons: [] };
   if (gate.blocked) {
-    P.push("> ⛔ **HARD GATE — BLOCKED. This plan is NOT ready to build or approve.** Fix these and re-run `migrate.mjs --plan`:");
+    P.push("> ⛔ **Correctness check: blocked** (`gate.blocked: true`, buildable: no, approvable: no). Unresolved correctness signals; resolve each cause below, then re-run `migrate.mjs --plan`:");
     for (const r of gate.reasons) P.push(`> - ${esc(r)}`);
     P.push("");
   }
@@ -4023,7 +4023,7 @@ function emitListPageGroups(groups, G, pageKey, isMain, pm, result, opts) {
     ]);
   } else if (listRows.some((r) => r.vk)) {
     // The quality gate is "one per published page key" (see the evidence-id shapes above) and the list page is now
-    // one of them — the `creatio-ui-guidelines` pass genuinely applies to a list page's layout, so omitting it here
+    // one of them — the page-design pass genuinely applies to a list page's layout, so omitting it here
     // would let the one page the skill was NOT run on be the one page nothing asks about.
     groups.push(pageGroup(LIST_PAGE_KEY, "List page", listRows, opts));
     // The list page's ⚠ Confirm items are gated like the form's — same evidence-id namespace, so a builder
@@ -4153,11 +4153,11 @@ export function checklistGroups(result, opts = {}) {
   // nothing is silently dropped, but they must NOT carry a machine row: it could never be closed. Every OTHER
   // child publishes a key and its rows are spliced in below.
   G("Child pages", childs.filter((c) => !c.pageRows).map((c) => ({ deliverableId: childPageId(c), child: c, label: `${esc(c.entity)} — separate page?` })));
-  // Quality gates — ALWAYS present. Named after the skill and worded so it CANNOT be waved through: the row is
-  // DONE only if the `creatio-ui-guidelines` skill was actually invoked on EVERY built page. Sessions gamed the
+  // Quality gates — ALWAYS present. The row is worded so it CANNOT be waved through: it is
+  // DONE only if the page-design review actually ran on EVERY built page. Sessions gamed the
   // old wording by asserting "native components used → style parity is inherent" (a false equivalence — native
   // components are necessary, not sufficient; a 950-field wall is still native) and demoting real layout problems
-  // to "refine if desired". So acceptance is now a single, checkable fact — did you run the skill on all pages —
+  // to "refine if desired". So acceptance is now a single, checkable fact — did you run the page-design pass on all pages —
   // and the escape phrases are explicitly rejected. See `qualityGateRows`: it is now an EVIDENCE-gated row.
   // Page code — ALWAYS present: the page's handler code measured, the same analysis the writer's code map prints.
   G("Page code", pageCodeRows(opts));
