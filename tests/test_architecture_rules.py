@@ -614,14 +614,14 @@ def server_names(data):
     return {name for name, value in servers.items() if isinstance(value, dict) and ("command" in value or "url" in value)}
 
 
-def host_server_names(plugin, host):
-    """Server names of the MCP configurations one host loads from a built plugin.
+def host_servers(plugin, host):
+    """The MCP servers one host loads from a built plugin, by name.
 
     Every host loads the configuration its manifest names in ``mcpServers``, a
     path or inline; Claude Code also loads ``.mcp.json`` at the plugin root.
     """
     loaded = [plugin / ".mcp.json"] if host == ".claude-plugin/plugin.json" else []
-    names = set()
+    configs = []
     try:
         manifest = json.loads((plugin / host).read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -630,13 +630,24 @@ def host_server_names(plugin, host):
     if isinstance(servers, str):
         loaded.append(plugin / servers)
     elif isinstance(servers, dict):
-        names |= server_names({"mcpServers": servers})
+        configs.append({"mcpServers": servers})
     for path in loaded:
         try:
-            names |= server_names(json.loads(path.read_text(encoding="utf-8")))
+            configs.append(json.loads(path.read_text(encoding="utf-8")))
         except (OSError, ValueError):
             continue
-    return names
+    found = {}
+    for data in configs:
+        names = server_names(data)
+        if names:
+            servers = data["mcpServers"] if isinstance(data.get("mcpServers"), dict) else data
+            found.update((name, servers[name]) for name in names)
+    return found
+
+
+def host_server_names(plugin, host):
+    """Server names of the MCP configurations one host loads from a built plugin."""
+    return set(host_servers(plugin, host))
 
 
 def mcp_server_names(plugin):
@@ -760,9 +771,15 @@ def plugin_findings(root=ROOT):
                     if not (plugin / rel).exists():
                         findings.append(Finding(RULE_RCA, where + rel, 0, "the RCA plugin lacks it"))
                 for host in PLUGIN_HOST_MANIFESTS:
-                    servers = host_server_names(plugin, host)
+                    defined = host_servers(plugin, host)
+                    servers = set(defined)
                     for server in sorted(RCA_SERVERS - servers):
                         findings.append(Finding(RULE_RCA, where + host, 0, "loads no MCP server " + server))
+                    in_full = host_servers(full, host)
+                    for server in sorted(RCA_SERVERS & servers):
+                        if defined[server] != in_full.get(server):
+                            findings.append(Finding(RULE_RCA, where + host, 0,
+                                                    "MCP server {0} is not as the full plugin defines it".format(server)))
                     for server in sorted(s for s in servers if not s.startswith("rca-")):
                         findings.append(Finding(RULE_RCA, where + host, 0,
                                                 "MCP server {0} in the read-only RCA plugin".format(server)))
@@ -1152,8 +1169,9 @@ def plugin_repo(test, plugins=None, marketplace_drop=None, rca_mcp=False, catalo
         "toolkit/hooks/rca/guard.mjs": "",
         "toolkit/mcp/rca/hosts/claude.json": json.dumps({"mcpServers": servers}),
         "toolkit/mcp/rca/server/files.mjs": "",
-        ".claude-plugin/plugin.json": json.dumps({"version": "1.0.0"}),
     }
+    for host in PLUGIN_HOST_MANIFESTS:
+        files[host] = json.dumps({"version": "1.0.0", "mcpServers": "./modules/rca/mcp/claude.json"})
     for domain in ("app", "rca"):
         for host in PLUGIN_HOST_MANIFESTS:
             manifest = {"name": "tk-" + domain, "version": "1.0.0"}
@@ -1170,7 +1188,8 @@ def plugin_repo(test, plugins=None, marketplace_drop=None, rca_mcp=False, catalo
         ] + [e for r, e in (catalog_extra or []) if r == rel]
         files[rel] = json.dumps({"plugins": entries})
     manifest = {
-        "plugin_runtime": [".claude-plugin", ".agents", ".github/plugin", "skills", "hooks", "modules/rca"],
+        "plugin_runtime": [".claude-plugin", ".codex-plugin", ".agents", ".github/plugin", "skills", "hooks",
+                           "modules/rca"],
         "sources": {
             "skills/naming": "portable/wrappers/naming",
             "skills/builder": "toolkit/skills/builder",
@@ -1239,6 +1258,27 @@ class PluginRuleTests(unittest.TestCase):
             [(f.path, f.text) for f in plugin_findings(root) if f.rule == RULE_RCA],
         )
 
+    def test_an_rca_server_unlike_the_full_plugin_is_a_finding(self):
+        root = plugin_repo(self)
+        (root / "plugins/rca/codex-mcp.json").write_text(json.dumps({"mcpServers": {
+            "rca-files": {"command": "node", "env_vars": ["EXTRA"]}, "rca-creatio-http": {"url": "https://x"},
+        }}), encoding="utf-8")
+        (root / "plugins/rca/.codex-plugin/plugin.json").write_text(
+            json.dumps({"name": "tk-rca", "version": "1.0.0", "mcpServers": "./codex-mcp.json"}), encoding="utf-8")
+        self.assertEqual(
+            [("<plugin rca>/.codex-plugin/plugin.json", "MCP server rca-files is not as the full plugin defines it")],
+            [(f.path, f.text) for f in plugin_findings(root) if f.rule == RULE_RCA],
+        )
+
+    def test_clio_in_the_rca_plugin_root_mcp_json_is_a_finding_for_claude_only(self):
+        root = plugin_repo(self)
+        (root / "plugins/rca/.mcp.json").write_text(
+            json.dumps({"mcpServers": {"clio": {"command": "clio"}}}), encoding="utf-8")
+        self.assertEqual(
+            [("<plugin rca>/.claude-plugin/plugin.json", "MCP server clio in the read-only RCA plugin")],
+            [(f.path, f.text) for f in plugin_findings(root) if f.rule == RULE_RCA],
+        )
+
     def test_an_rca_plugin_without_its_runtime_is_a_finding(self):
         root = plugin_repo(self, plugins={
             "app": ["skills/naming", "skills/builder"], "rca": ["skills/rca-check", "modules/rca/mcp"],
@@ -1285,6 +1325,20 @@ class PluginRuleTests(unittest.TestCase):
         catalog["plugins"][1]["source"]["sha"] = "0" * 40
         (root / rel).write_text(json.dumps(catalog), encoding="utf-8")
         self.assertEqual([(rel, 0)], where(plugin_findings(root), RULE_MARKETPLACE))
+
+    def test_a_wrong_ref_url_or_repo_is_a_finding(self):
+        cases = [
+            (".claude-plugin/marketplace.json", "ref", "main"),
+            (".agents/plugins/marketplace.json", "url", "https://example.com/fork.git"),
+            (".github/plugin/marketplace.json", "repo", "someone/fork"),
+        ]
+        for rel, key, value in cases:
+            with self.subTest(rel=rel, key=key):
+                root = plugin_repo(self)
+                catalog = json.loads((root / rel).read_text(encoding="utf-8"))
+                catalog["plugins"][1]["source"][key] = value
+                (root / rel).write_text(json.dumps(catalog), encoding="utf-8")
+                self.assertEqual([(rel, 0)], where(plugin_findings(root), RULE_MARKETPLACE))
 
     def test_a_failed_plugin_build_is_a_finding(self):
         root = plugin_repo(self, plugins={"app": ["skills/missing"]})

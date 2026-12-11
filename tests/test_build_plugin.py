@@ -1,5 +1,7 @@
 """The flat plugin tree is built from the layered sources through the release manifest."""
 
+import contextlib
+import io
 import json
 import os
 import sys
@@ -172,6 +174,30 @@ class PluginSplitTests(unittest.TestCase):
         (root / ".agents/plugins/marketplace.json").write_text("{", encoding="utf-8")
         with self.assertRaisesRegex(RuntimeError, "no readable marketplace catalog"):
             build_plugin.assemble(root, root / "out", release_branch=True)
+
+    def run_main(self, *argv):
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            return build_plugin.main(list(argv))
+
+    def test_plugins_with_another_build_option_is_a_usage_error(self):
+        with tempfile.TemporaryDirectory() as out:
+            for option in ("--release-branch", "--runtime-only"):
+                with self.subTest(option=option), self.assertRaises(SystemExit) as raised:
+                    self.run_main("--out", out, "--plugins", option)
+                self.assertEqual(2, raised.exception.code)
+
+    def test_an_out_that_is_a_file_is_an_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "file"
+            out.write_text("", encoding="utf-8")
+            self.assertEqual(1, self.run_main("--out", str(out), "--plugins"))
+
+    def test_plugins_alone_builds_one_folder_per_domain(self):
+        repo_root = Path(build_plugin.__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "out"
+            self.assertEqual(0, self.run_main("--out", str(out), "--plugins"))
+            self.assertEqual(sorted(build_plugin.plugin_domains(repo_root)), sorted(p.name for p in out.iterdir()))
 
     def test_a_plugin_listed_twice_is_an_error(self):
         root = self.make_split_tree()
