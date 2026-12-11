@@ -1,6 +1,6 @@
 # Product Telemetry Contract
 
-This file owns ONE thing: **where each CAADT flow's telemetry stages land** — which gate of which
+This file owns ONE thing: **where each CAADT flow's telemetry stages land** — which decision point of which
 workflow emits which stage.
 
 Everything else about telemetry is owned by clio and MUST be read from there, not restated here:
@@ -37,22 +37,21 @@ visible rather than guessed around.
 `workflow` identifies the flow; the stage names are shared. Pick the value for the flow you are
 actually running.
 
-| You are running | `workflow` | Gate P / Gate R applies |
+| You are running | `workflow` | Business-plan decision points apply |
 | --- | --- | --- |
 | App creation or business-shaped feature work | `app-creation` | Yes |
 | Classic→Freedom UI migration | `classic-to-freedom-migration` | No — that skill has its own plan and approval |
-| Freedom UI web→mobile page conversion | `mobile-page-conversion` | No — Gate M / Gate S instead |
-| Branding / theming | `branding` | No — single final confirmation instead |
+| Freedom UI web→mobile page conversion | `mobile-page-conversion` | No — `approve-conversion-plan` / `approve-section-registration` instead |
+| Branding / theming | `branding` | No — `approve-branding-summary` / `confirm-environment-wide-change` instead |
 | A targeted, implementation-ready edit to an existing app | `app-maintenance` | No |
 
-**Being exempt from Gate P/R is not being exempt from telemetry.** That exemption is exactly why those
-flows would report nothing if the event names hung off the app-creation gates: a flow that
-skipped those gates would emit nothing at all, no matter how the instructions were worded. Their
-emission points are their own gates instead, listed below.
+**Being exempt from the `confirm-understanding` / `approve-business-plan` decision points is not being exempt from telemetry.** Those
+flows do not reach the app-creation decision points, so event names tied to them would leave those
+flows with nothing to emit. Their emission points are their own approval points instead, listed below.
 
 ## Where each flow's stages land
 
-The stages are generic; the *points* are each flow's own gates.
+The stages are generic; the *points* are each flow's own approval points.
 
 **This table is the condensed, cross-flow summary — it is not the only place this mapping lives, and
 that is deliberate rather than the drift risk it can look like.** Each flow's own `SKILL.md` (and,
@@ -70,10 +69,10 @@ allow-list does not recognise.
 
 | Flow | `plan_presented` | `plan_approved` | `work_item_completed` | Notes |
 | --- | --- | --- | --- | --- |
-| `app-creation` | the BA-style Business Plan is shown in full | Gate R confirmation | per created section/page | `build_started` after Gate R, once runtime context is available |
+| `app-creation` | the BA-style Business Plan is shown in full | approval at `approve-business-plan` | per created section/page | `build_started` after approval at `approve-business-plan`, once runtime context is available |
 | `classic-to-freedom-migration` | the engine-written `plan.md`, presented verbatim | explicit approval, before the first Freedom artifact | per migrated page (`variant=page`) | `plan_blocked` with `variant=engine-gate` on each `⛔` run |
-| `mobile-page-conversion` | the plain-language conversion plan | **Gate M** | per built mobile page; also on **Gate S** registration (`variant=section`) | `plan_blocked` with `variant=converter-unavailable` when clio does not ship `get-mobile-page-conversion-guide` |
-| `branding` | the single final summary | confirmation of that summary | per applied asset (`variant=theme` / `logo` / `background`) | palette confirmation is a `user_input_received` |
+| `mobile-page-conversion` | the plain-language conversion plan | **`approve-conversion-plan`** | per built mobile page; also on registration at **`approve-section-registration`** (`variant=section`) | `plan_blocked` with `variant=converter-unavailable` when clio does not ship `get-mobile-page-conversion-guide` |
+| `branding` | the single final summary | approval at `approve-branding-summary` | per applied asset (`variant=theme` / `logo` / `background`) | palette confirmation is a `user_input_received` |
 | `app-maintenance` | — (skips planning) | — | per applied change | `plan_skipped` at the start makes the skip explicit |
 
 Two rules that decide *when*, and that this table depends on:

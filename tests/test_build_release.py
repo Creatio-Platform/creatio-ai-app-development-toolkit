@@ -71,6 +71,15 @@ def small_tree(test, **extra):
     return make_tree(test, files)
 
 
+POINT = {
+    "id": "approve-plan", "kind": "approval", "question": "Apply the plan?", "shows": "the plan",
+    "options": [{"id": "approve", "label": "Approve"}, {"id": "adjust", "label": "Adjust"}],
+    "before": ["create-page"], "repeat": "per-page",
+}
+MOBILE_WITH_POINT = ("---\nname: creatio-mobile-page-conversion\ndescription: x\n---\n"
+                     "The person decides at decision point `approve-plan`.\n")
+
+
 class BuildTests(unittest.TestCase):
     def build(self, root, *args):
         out = root / "out"
@@ -215,6 +224,114 @@ class BuildTests(unittest.TestCase):
         self.assertEqual(1, result.returncode)
         self.assertIn("no portable skill", result.stderr.decode("utf-8"))
         self.assertFalse(out.exists())
+
+    def test_decision_points_reach_the_index(self):
+        root = small_tree(self, **{
+            MOBILE + "/SKILL.md": MOBILE_WITH_POINT,
+            MOBILE + "/skill.json": manifest("creatio-mobile-page-conversion", "procedure", decisionPoints=[POINT]),
+        })
+        result, out = self.build(root)
+        self.assertEqual(0, result.returncode, result.stderr)
+        index = json.loads((out / "index.json").read_text(encoding="utf-8"))
+        mobile = next(s for s in index["skills"] if s["name"] == "creatio-mobile-page-conversion")
+        naming = next(s for s in index["skills"] if s["name"] == "creatio-schema-naming")
+        self.assertEqual([POINT], mobile["decisionPoints"])
+        self.assertNotIn("decisionPoints", naming)
+        check = node(str(SCRIPT), "--check-built", str(out), "--json")
+        self.assertEqual([], json.loads(check.stdout.decode("utf-8"))["problems"])
+
+    def test_built_skill_that_stops_naming_a_listed_decision_point_is_reported(self):
+        root = small_tree(self, **{
+            MOBILE + "/SKILL.md": MOBILE_WITH_POINT,
+            MOBILE + "/skill.json": manifest("creatio-mobile-page-conversion", "procedure", decisionPoints=[POINT]),
+        })
+        result, out = self.build(root)
+        self.assertEqual(0, result.returncode, result.stderr)
+        built_skill = out / "skills" / "creatio-mobile-page-conversion" / "SKILL.md"
+        built_skill.write_text(MOBILE_WITH_POINT.replace("decision point `approve-plan`", "the plan"), encoding="utf-8")
+        check = node(str(SCRIPT), "--check-built", str(out), "--json")
+        self.assertEqual(1, check.returncode)
+        texts = [p["text"] for p in json.loads(check.stdout.decode("utf-8"))["problems"]]
+        self.assertIn("decision point approve-plan is listed, but the skill never names it", texts)
+
+    def test_built_manifest_with_a_null_decision_point_or_option_reports_schema_problems(self):
+        root = small_tree(self, **{
+            MOBILE + "/SKILL.md": MOBILE_WITH_POINT,
+            MOBILE + "/skill.json": manifest("creatio-mobile-page-conversion", "procedure", decisionPoints=[POINT]),
+        })
+        result, out = self.build(root)
+        self.assertEqual(0, result.returncode, result.stderr)
+        built_manifest = out / "skills" / "creatio-mobile-page-conversion" / "skill.json"
+        for broken in ([None], [dict(POINT, options=[None, POINT["options"][0]])]):
+            with self.subTest(decisionPoints=broken):
+                data = json.loads(built_manifest.read_text(encoding="utf-8"))
+                data["decisionPoints"] = broken
+                built_manifest.write_text(json.dumps(data), encoding="utf-8")
+                check = node(str(SCRIPT), "--check-built", str(out), "--json")
+                self.assertEqual(1, check.returncode, check.stderr)
+                problems = json.loads(check.stdout.decode("utf-8"))["problems"]
+                self.assertTrue(any(p["path"].endswith("skill.json") for p in problems), problems)
+
+    def test_decision_point_the_skill_never_names_stops_the_build(self):
+        root = small_tree(self, **{MOBILE + "/skill.json": manifest(
+            "creatio-mobile-page-conversion", "procedure", decisionPoints=[POINT])})
+        result, out = self.build(root)
+        self.assertEqual(1, result.returncode)
+        self.assertIn("decision point approve-plan is listed, but the skill never names it",
+                      result.stderr.decode("utf-8"))
+        self.assertFalse(out.exists())
+
+    def test_decision_point_the_manifest_lacks_stops_the_build(self):
+        root = small_tree(self, **{MOBILE + "/SKILL.md": MOBILE_WITH_POINT})
+        result, out = self.build(root)
+        self.assertEqual(1, result.returncode)
+        self.assertIn("decision point approve-plan is named by the skill, but not listed",
+                      result.stderr.decode("utf-8"))
+        self.assertFalse(out.exists())
+
+    def test_decision_point_named_across_a_line_break_or_capitalised_counts(self):
+        text = MOBILE_WITH_POINT.replace("decision point", "decision\npoint") + "Decision point `pick-one`.\n"
+        root = small_tree(self, **{MOBILE + "/SKILL.md": text})
+        result, _ = self.build(root)
+        stderr = result.stderr.decode("utf-8")
+        self.assertIn("decision point approve-plan is named by the skill, but not listed", stderr)
+        self.assertIn("decision point pick-one is named by the skill, but not listed", stderr)
+
+    def test_decision_point_named_with_a_malformed_id_fails_the_build(self):
+        text = MOBILE_WITH_POINT + "Then decision point `Approve_Plan`.\n"
+        root = small_tree(self, **{MOBILE + "/SKILL.md": text})
+        result, _ = self.build(root)
+        self.assertEqual(1, result.returncode)
+        self.assertIn("decision point Approve_Plan is named by the skill, but is not a valid id",
+                      result.stderr.decode("utf-8"))
+
+    def test_decision_point_needs_two_distinct_options_and_a_unique_id(self):
+        single = dict(POINT, options=[POINT["options"][0]])
+        twice = dict(POINT, id="pick", kind="choice", options=[POINT["options"][0], POINT["options"][0]])
+        root = small_tree(self, **{
+            MOBILE + "/SKILL.md": MOBILE_WITH_POINT + "Then decision point `pick`.\n",
+            MOBILE + "/skill.json": manifest("creatio-mobile-page-conversion", "procedure",
+                                             decisionPoints=[single, twice, twice]),
+        })
+        result, _ = self.build(root)
+        errors = result.stderr.decode("utf-8")
+        self.assertEqual(1, result.returncode)
+        self.assertIn("decision point approve-plan has fewer than two options", errors)
+        self.assertIn("decision point pick repeats an option id", errors)
+        self.assertIn("decision point pick is listed more than once", errors)
+
+    def test_decision_point_shape_is_checked_by_the_schema(self):
+        wrong = dict(POINT, kind="gate", question="No question mark", before=["mcp__clio__create-page"])
+        del wrong["shows"]
+        root = small_tree(self, **{
+            MOBILE + "/SKILL.md": MOBILE_WITH_POINT,
+            MOBILE + "/skill.json": manifest("creatio-mobile-page-conversion", "procedure", decisionPoints=[wrong]),
+        })
+        result, _ = self.build(root)
+        errors = result.stderr.decode("utf-8")
+        self.assertEqual(1, result.returncode)
+        for text in ("missing shows", '"gate" is not one of', "No question mark", "mcp__clio__create-page"):
+            self.assertIn(text, errors)
 
     def test_invalid_manifest_stops_the_build(self):
         root = small_tree(self, **{NAMING + "/skill.json": manifest("creatio-schema-naming", "toolkit-only")})

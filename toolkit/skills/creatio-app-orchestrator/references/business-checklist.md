@@ -21,7 +21,7 @@ Every BA-style Business Plan presented to the developer **MUST** contain the fol
 | 8 (or 9) | Edge Cases and Exceptions | yes |
 
 The checklist groups below are discovery buckets, not an alternate final document structure.
-The plan body shown for Gate R approval must map the checklist outcome into the canonical 8-section Business Plan above (plus the conditional `## 8. Portal section`, which renumbers Edge Cases to 9, when external access is in scope).
+The plan body shown for approval at `approve-business-plan` must map the checklist outcome into the canonical 8-section Business Plan above (plus the conditional `## 8. Portal section`, which renumbers Edge Cases to 9, when external access is in scope).
 A wrapper such as `<proposed_plan>` is allowed by the host UI, but the body inside it must match the table above.
 
 Section mapping rules:
@@ -286,7 +286,7 @@ If not complete, continue clarification and do not proceed to implementation pla
 Technical questions are allowed only for:
 - execution blockers (URL, access, credentials)
 
-Runtime inputs such as URL and credentials are execution blockers after Gate R approval and may remain deferred until then.
+Runtime inputs such as URL and credentials are execution blockers after approval at `approve-business-plan` and may remain deferred until then.
 
 All other technical values should use deterministic defaults and be documented later in plan artifacts.
 
