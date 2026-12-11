@@ -27,7 +27,7 @@ need it, and the tracker keeps it already.
 - Never write a ticket key (`ENG-12345`), a pull request number, a review round, a severity label
   or a person's handle.
 - Never write `before the fix`, `previously`, `used to`, `no longer` or `regression` narrative.
-- Say what must be true and why. `// Guard for the ENG-95806 blocker Ana raised in round 3` becomes
+- Say what must be true and why. `// Guard for the ENG-12345 blocker Ana raised in round 3` becomes
   `// Identically labeled rows on different pages do not share state.`
 - When a block carries both a rule and its history, keep the rule and drop the history. When it is
   only history, delete it.
