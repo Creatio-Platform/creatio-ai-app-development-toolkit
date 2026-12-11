@@ -220,7 +220,7 @@ The single source of truth for the components agents most often mis-map. When yo
 right shape. Honor that shape; do not invent a generic Expanded-list.
 
 > **Keep this in sync with the engine.** These rows encode the same standard-feature / widget knowledge as the
-> shared mapping table `../engine/mapping-table.mjs` (the FEATURE, WIDGET, PROFILE_CARD and CARD_ACTION rows —
+> shared mapping table `engine/mapping-table.mjs` in the skill folder (the FEATURE, WIDGET, PROFILE_CARD and CARD_ACTION rows —
 > the four hand catalogs that would otherwise live in `mapper.mjs` are absorbed into it). The engine is what actually
 > emits `standardFeatures` / `widgets` / `cardActions` at runtime; this table is the human-readable guidance and
 > the hand-mapping fallback when Node is unavailable. When you add, rename, or reclassify a feature/widget,
@@ -260,7 +260,7 @@ A migration builds the **native Freedom component**, not a literal of the Classi
 expects a Classic-derived component type, `--verify` (`migrate.mjs`, `resolveComponentVk`) must accept the
 Freedom **analog** that a correct build actually produces, or a built page reads ❌ MISSING against its own
 plan. The accepted pairs are a small **curated hand table** (`COMPONENT_ANALOGS` in
-`../engine/designspec.mjs`), sourced from the rows above; fetch the analog's documentation
+`engine/designspec.mjs` in the skill folder), sourced from the rows above; fetch the analog's documentation
 (`get-component-info`) before building, and `--verify` matches either one.
 
 | Planned (Classic-derived) type | Accepted Freedom analog | Source row |

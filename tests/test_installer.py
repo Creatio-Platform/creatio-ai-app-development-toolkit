@@ -43,7 +43,6 @@ def write_release_manifest(repo_root, plugin_runtime=None):
         ".github/plugin",
         "context",
         "rules",
-        "runbooks",
         "runtime",
         "skills",
     ]
@@ -1635,19 +1634,6 @@ class InstallCursorTests(unittest.TestCase):
     def test_merges_mcp_config_and_writes_rule(self):
         installer = load_installer()
         with tempfile.TemporaryDirectory() as temp:
-            repo_root = Path(temp) / "repo"
-            repo_root.mkdir()
-            (repo_root / ".cursor-plugin").mkdir()
-            (repo_root / ".cursor-plugin" / "plugin.json").write_text(
-                '{"name":"creatio-ai-app-development-toolkit","version":"0.1.0"}\n',
-                encoding="utf-8",
-            )
-            (repo_root / ".mcp.json").write_text(
-                '{"mcpServers":{"clio":{"command":"clio","args":["mcp-server"]}}}\n',
-                encoding="utf-8",
-            )
-            write_release_manifest(repo_root, plugin_runtime=[".mcp.json", ".cursor-plugin"])
-
             home = Path(temp) / "home"
             cursor_home = home / ".cursor"
             cursor_home.mkdir(parents=True)
@@ -1656,7 +1642,8 @@ class InstallCursorTests(unittest.TestCase):
                 encoding="utf-8",
             )
 
-            installer.install_cursor(repo_root, home)
+            installer.ensure_required_references(PLUGIN)
+            installer.install_cursor(PLUGIN, home)
 
             merged = json.loads((cursor_home / "mcp.json").read_text(encoding="utf-8"))
             self.assertIn("clio", merged["mcpServers"])
@@ -1671,14 +1658,32 @@ class InstallCursorTests(unittest.TestCase):
             rule_body = rule_path.read_text(encoding="utf-8")
             self.assertIn("Creatio App Orchestrator", rule_body)
             self.assertIn(str(local_plugin_dir), rule_body)
-            self.assertNotIn(str(repo_root), rule_body)
+            self.assertNotIn(str(PLUGIN), rule_body)
             self.assertIn(str(cursor_home / "mcp.json"), rule_body)
-            self.assertIn("essentials", rule_body)
+            self.assertIn("get-guidance name=mobile-page-modification", rule_body)
+            self.assertIn("get-guidance name=core-rules", rule_body)
+            self.assertIn("get-guidance name=routing", rule_body)
             self.assertRegex(rule_body, r"(?i)mobile")
             self.assertIn("## Analytics Context", rule_body)
             self.assertIn("`coding_agent`: Cursor", rule_body)
             self.assertIn("`plugin_version`:", rule_body)
-            self.assertIn("Follow `context/product-telemetry.md`", rule_body)
+            self.assertIn(f"Follow `{(local_plugin_dir / 'context/product-telemetry.md').as_posix()}`", rule_body)
+
+            skill = "skills/creatio-app-orchestrator"
+            references = (
+                f"{skill}/references/orchestration-contract.md",
+                f"{skill}/references/environment-setup.md",
+                f"{skill}/references/requirements-gathering.md",
+                f"{skill}/references/business-checklist.md",
+                f"{skill}/references/app-implementation.md",
+                f"{skill}/engine/plan-validator.mjs",
+                "context/product-telemetry.md",
+            )
+            for relative_path in references:
+                installed_file = local_plugin_dir / relative_path
+                self.assertIn(relative_path, installer.REQUIRED_REFERENCE_PATHS)
+                self.assertTrue(installed_file.is_file(), relative_path)
+                self.assertIn(f"`{installed_file.as_posix()}`", rule_body)
 
             local_plugin_manifest = local_plugin_dir / ".cursor-plugin" / "plugin.json"
             self.assertTrue(local_plugin_manifest.exists())

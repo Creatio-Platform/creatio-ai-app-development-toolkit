@@ -5,7 +5,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 SKILL = ROOT / "portable/procedures/creatio-branding-orchestrator/SKILL.md"
 ASSETS = ROOT / "portable/procedures/creatio-branding-orchestrator/references/branding-assets.md"
-AGENTS = ROOT / "AGENTS.md"
+CONTRACT = ROOT / "toolkit/skills/creatio-app-orchestrator/references/orchestration-contract.md"
 
 
 def read_text(path):
@@ -51,7 +51,7 @@ class BrandingFaviconSkillTests(unittest.TestCase):
         self.assertIn("unless the user explicitly asked for the icon", content)
 
     def test_a_favicon_only_request_has_a_route_and_may_ask_for_a_file(self):
-        # The favicon is a branding trigger in AGENTS.md, so the request arrives here; without a
+        # The favicon is a branding trigger in orchestration-contract.md, so the request arrives here; without a
         # route it hits the logo step's "at least one file" rule and the no-extra-question rule.
         content = prose(SKILL)
         self.assertIn("## Logos and favicon", read_text(SKILL))
@@ -79,7 +79,7 @@ class BrandingFaviconSkillTests(unittest.TestCase):
     def test_the_branding_trigger_advertises_the_favicon(self):
         # This is the line that routes "change my tab icon" into the skill at all; losing it makes
         # the favicon-only path unreachable no matter what the skill says.
-        self.assertIn("browser-tab favicon", prose(AGENTS))
+        self.assertIn("browser-tab favicon", prose(CONTRACT))
 
     def test_favicon_visibility_caveat_is_a_sign_out_not_a_refresh(self):
         content = prose(SKILL)

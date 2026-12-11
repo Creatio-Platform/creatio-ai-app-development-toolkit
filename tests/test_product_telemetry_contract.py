@@ -4,6 +4,7 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[1]
+ORCHESTRATION_CONTRACT = "toolkit/skills/creatio-app-orchestrator/references/orchestration-contract.md"
 
 
 # The canonical, flow-agnostic stage vocabulary. WHICH flow a run belongs to
@@ -74,7 +75,7 @@ DEPRECATED_EVENT_NAMES = [
 
 # snake_case backtick tokens across these surfaces that name something other than a stage —
 # Analytics Context fields this contract also documents, or blocker-report categories from
-# AGENTS.md's own vocabulary. Anything snake_case in backticks that is NOT one of these and NOT
+# the orchestration contract's own vocabulary. Anything snake_case in backticks that is NOT one of these and NOT
 # in STAGE_EVENTS is either a typo'd stage name or a new one this list has not caught up with.
 ALLOWED_NON_STAGE_IDENTIFIERS = {
     "coding_agent",
@@ -150,26 +151,31 @@ def table_events(body: str) -> set:
 
 
 class ProductTelemetryContractTests(unittest.TestCase):
-    def test_agents_references_product_telemetry_contract_file(self):
-        agents = read("AGENTS.md")
+    def test_orchestration_contract_delegates_telemetry_consent_and_emission(self):
+        agents = read(ORCHESTRATION_CONTRACT)
 
         self.assertIn("Product Telemetry", agents)
-        self.assertIn("context/product-telemetry.md", agents)
+        self.assertIn("get-guidance name=product-telemetry", agents)
+        self.assertIn('the "Product telemetry" section of `SKILL.md` for the exact per-event emission points', agents)
         self.assertIn("source of truth for consent handling", agents)
 
     def test_agents_states_the_rule_outside_the_gate_flow(self):
-        agents = read("AGENTS.md")
+        agents = read(ORCHESTRATION_CONTRACT)
 
         # The defect was structural, not a wording problem: the app-creation
-        # checkpoints hang off Gate P/R and AGENTS.md exempts migration, mobile
+        # checkpoints hang off Gate P/R and the orchestration contract exempts migration, mobile
         # conversion and branding from those gates. The rule must say explicitly
         # that a gate exemption is not a telemetry exemption.
         self.assertIn("no skill is exempt", agents)
         self.assertIn("does **not** mean being exempt from telemetry", agents)
         # And the flow must be a field, not a name.
         self.assertIn("`workflow`", agents)
+        delegated_flow_labels = {
+            "classic-to-freedom-migration": "Classic→Freedom migration",
+            "mobile-page-conversion": "web→mobile conversion",
+        }
         for value in WORKFLOW_VALUES:
-            self.assertIn(value, agents)
+            self.assertIn(delegated_flow_labels.get(value, value), agents)
 
     def test_contract_delegates_the_vocabulary_and_consent_to_clio(self):
         telemetry = read("context", "product-telemetry.md")
@@ -224,8 +230,8 @@ class ProductTelemetryContractTests(unittest.TestCase):
         self.assertIn("`FLOOR_ATTEMPT_LIMIT`", telemetry)
         self.assertIn("upgrade clio", telemetry)
 
-    def test_agents_md_does_not_instruct_the_deprecated_event_names(self):
-        """AGENTS.md must not name the app-creation events the vocabulary replaced.
+    def test_orchestration_contract_does_not_instruct_the_deprecated_event_names(self):
+        """The orchestration contract must not name the app-creation events the vocabulary replaced.
 
         Enumerating them as mandatory emission points in the UX Contract and the
         Orchestration Checklist while the Product Telemetry section two headings above said
@@ -233,7 +239,7 @@ class ProductTelemetryContractTests(unittest.TestCase):
         top to bottom got both instructions, and a measured run reported its ENTIRE funnel
         under those names — invisible to every funnel built on the stages.
         """
-        agents = read("AGENTS.md")
+        agents = read(ORCHESTRATION_CONTRACT)
 
         for deprecated in DEPRECATED_EVENT_NAMES:
             self.assertNotIn(deprecated, agents)
@@ -394,12 +400,12 @@ class ProductTelemetryContractTests(unittest.TestCase):
         # The previous test catches a stage that exists but is never mentioned; this one catches
         # the opposite — a name that IS mentioned, in a place that reads as an emission point, but
         # is not in STAGE_EVENTS. Because the vocabulary is delegated rather than
-        # restated here, nothing before this test asserted that a name typo'd into AGENTS.md,
+        # restated here, nothing before this test asserted that a name typo'd into the orchestration contract,
         # this contract, a SKILL.md, or the Cursor rule would fail anywhere but at runtime against
         # a live clio — which rejects it silently into the hook's own `rejected`/retry path, not a
         # CI failure a reader would see.
         surfaces = {
-            "AGENTS.md": read("AGENTS.md"),
+            "orchestration-contract.md": read(ORCHESTRATION_CONTRACT),
             "product-telemetry.md": read("context", "product-telemetry.md"),
             "cursor-rule": read("rules", "creatio-app-orchestrator.mdc"),
             # The Cursor rule the installer writes to disk is a second copy of that same

@@ -10,18 +10,7 @@ palette conversation using clio's theming guidance and color tool, gather the cu
 offer a palette-matched background, then build and apply everything — colors and fonts through
 clio's theming guidance, logos and the background through clio's branding guidance. You never
 compute color math or judge a color by eye — clio makes every color decision and hands you a
-verdict; you put it in plain words and talk to the user. Defer routing and approval policy to
-`../../AGENTS.md`.
-
-## File resolution — read first
-
-All toolkit files referenced in this skill live under the **toolkit root** — the
-directory that contains AGENTS.md, which is the parent of the `skills/` folder
-this file lives in (`../../` from this file). Resolve every path below against that
-toolkit root, not your current working directory.
-
-If you cannot read `../../AGENTS.md`, STOP: tell the user the CAADT toolkit files
-are not accessible from this session, and do not run the branding flow from memory.
+verdict; you put it in plain words and talk to the user.
 
 ## When to use
 
@@ -79,9 +68,10 @@ and if clio rejects an event name (older clio), stop emitting for the rest of th
 ## Resolve the target environment first
 
 Before collecting brand inputs, make sure there is a Creatio environment to apply the branding
-to, and that it can accept the change. Resolve the environment the same way the app workflow
-does — follow `../../runbooks/01-environment-setup.md` (the DataForge availability check there
-is not needed for branding) — then confirm branding is available on it with clio's access check,
+to, and that it can accept the change. Resolve the environment through clio: take
+a registered one from `list-environments`, or register the URL the person gave with `reg-web-app`.
+Here the person must decide which environment to use when several registered ones match the URL,
+and must give the credentials for a URL that is not registered; never guess them — then confirm branding is available on it with clio's access check,
 as described in the relevant guidance (the `theming` guidance for the theme, the
 `branding` guidance for logos and the background — both fetched with `get-guidance`; resolve its
 argument shape via `get-tool-contract` rather than assuming one). Doing this first avoids running

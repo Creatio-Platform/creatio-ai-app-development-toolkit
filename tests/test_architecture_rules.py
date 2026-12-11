@@ -159,6 +159,7 @@ NOT_CHECKED = (
 # Rules that fail the build: each one has reached zero findings.
 BLOCKING_RULES = frozenset({
     RULE_FRONTMATTER,
+    RULE_PARENT,
     RULE_CODE,
     RULE_TOOLKIT_PATH,
     RULE_UNCLASSIFIED,
@@ -912,11 +913,12 @@ class FixtureTests(unittest.TestCase):
             "toolkit/skills/rca-orchestration/SKILL.md": skill("rca-orchestration"),
         }))
         findings = scan_fresh_build(root)
+        expected = [("<built>/skills/creatio-schema-naming/SKILL.md", 6)]
+        self.assertEqual(expected, where(findings, RULE_PARENT))
         self.assertEqual(
-            [("<built>/skills/creatio-schema-naming/SKILL.md", 6)],
-            where(findings, RULE_PARENT),
+            [(RULE_PARENT, path, line) for path, line in expected],
+            [(f.rule, f.path, f.line) for f in findings if f.rule in BLOCKING_RULES],
         )
-        self.assertEqual([], [f for f in findings if f.rule in BLOCKING_RULES])
 
     def test_built_set_naming_a_toolkit_skill_is_reported(self):
         root = make_repo(self, dict(PLUGIN_JSON, **{

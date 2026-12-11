@@ -25,8 +25,8 @@ Pull requests are welcome. Before opening one:
 1. Open an issue describing the change so it can be discussed before implementation.
 2. Keep changes focused — one logical change per pull request.
 3. Update or add tests under `tests/` for any behavior change. Run the existing test suite locally before pushing.
-4. Update relevant documentation (`README.md`, `docs/`, `AGENTS.md`, `runbooks/`, `context/`) when your change affects them.
-5. Follow the repository's existing style and the agent-orchestration contract documented in `AGENTS.md`.
+4. Update relevant documentation (`README.md`, `docs/`, `AGENTS.md`, `toolkit/skills/`, `context/`) when your change affects them.
+5. Follow the repository's existing style and the contract in `toolkit/skills/creatio-app-orchestrator/references/orchestration-contract.md` for app workflow changes.
 
 By submitting a pull request you agree that your contribution is licensed under the same MIT License as the rest of the repository (see [LICENSE](LICENSE)).
 
@@ -93,7 +93,7 @@ right now. Who found a defect, in which ticket, pull request or review round, ho
 called and how the code behaved before the fix belong to the issue tracker and the pull request
 thread, which keep that history already and keep it searchable.
 
-So, in any comment, check title or doc under `portable/`, `toolkit/`, `runbooks/` or `context/`:
+So, in any comment, check title or doc under `portable/`, `toolkit/` or `context/`:
 
 - No ticket key (`ENG-12345`), pull request number, review round, severity label or person's handle.
 - No `before the fix`, `previously`, `used to`, `no longer` or `regression` narrative.
