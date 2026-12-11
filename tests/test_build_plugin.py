@@ -108,5 +108,73 @@ class AssembleTests(unittest.TestCase):
             self.assertTrue((out / "skills" / "_workflow-core" / "workflows.json").is_file())
 
 
+
+class PluginSplitTests(unittest.TestCase):
+    def make_split_tree(self):
+        catalog = {"plugins": [{"name": "full", "source": {"source": "url", "url": "u", "ref": "release"}},
+                               {"name": "tk-app", "source": {"source": "git-subdir", "url": "u",
+                                                             "path": "plugins/app", "ref": "release"}}]}
+        files = {
+            "portable/wrappers/a/SKILL.md": "a",
+            "toolkit/skills/b/SKILL.md": "b",
+            "LICENSE": "license",
+            "plugins/app/.claude-plugin/plugin.json": json.dumps({"name": "tk-app"}),
+            ".claude-plugin/marketplace.json": json.dumps(catalog),
+            ".agents/plugins/marketplace.json": json.dumps(catalog),
+            ".github/plugin/marketplace.json": json.dumps(catalog),
+        }
+        manifest = {
+            "plugin_runtime": ["LICENSE", "skills", ".claude-plugin", ".agents", ".github/plugin"],
+            "sources": {"skills/a": "portable/wrappers/a", "skills/b": "toolkit/skills/b"},
+            "plugins": {"app": ["LICENSE", "skills/a"]},
+        }
+        return make_tree(self, files, manifest)
+
+    def test_a_domain_plugin_is_its_paths_with_its_own_files_over_them(self):
+        root = self.make_split_tree()
+        out = build_plugin.build_plugins(root, root / "out")
+        self.assertEqual([root / "out" / "app"], out)
+        built = sorted(p.relative_to(out[0]).as_posix() for p in out[0].rglob("*") if p.is_file())
+        self.assertEqual([".claude-plugin/plugin.json", "LICENSE", "skills/a/SKILL.md"], built)
+
+    def test_the_full_build_leaves_the_plugins_out(self):
+        root = self.make_split_tree()
+        out = build_plugin.assemble(root, root / "out")
+        self.assertFalse((out / "plugins").exists())
+        self.assertNotIn("plugins", json.loads((out / ".release-manifest.json").read_text(encoding="utf-8")))
+
+    def test_the_release_branch_holds_the_plugins_at_their_relative_paths(self):
+        root = self.make_split_tree()
+        out = build_plugin.assemble(root, root / "out", release_branch=True)
+        self.assertTrue((out / "plugins/app/skills/a/SKILL.md").is_file())
+        for rel in build_plugin.MARKETPLACE_FILES:
+            with self.subTest(rel=rel):
+                entries = json.loads((out / rel).read_text(encoding="utf-8"))["plugins"]
+                self.assertEqual({"source": "url", "url": "u", "ref": "release"}, entries[0]["source"])
+                self.assertEqual("./plugins/app", entries[1]["source"])
+
+    def test_a_plugin_path_the_full_plugin_lacks_is_an_error(self):
+        root = self.make_split_tree()
+        manifest = json.loads((root / ".release-manifest.json").read_text(encoding="utf-8"))
+        manifest["plugins"]["app"].append("skills/missing")
+        (root / ".release-manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+        with self.assertRaisesRegex(RuntimeError, "skills/missing"):
+            build_plugin.build_plugins(root, root / "out")
+
+    def test_a_plugin_without_a_marketplace_entry_is_an_error(self):
+        root = self.make_split_tree()
+        (root / ".agents/plugins/marketplace.json").write_text(json.dumps({"plugins": []}), encoding="utf-8")
+        with self.assertRaisesRegex(RuntimeError, "no entry for the plugin tk-app"):
+            build_plugin.assemble(root, root / "out", release_branch=True)
+
+    def test_an_unsafe_plugin_path_is_refused(self):
+        root = self.make_split_tree()
+        manifest = json.loads((root / ".release-manifest.json").read_text(encoding="utf-8"))
+        manifest["plugins"]["app"] = ["../LICENSE"]
+        (root / ".release-manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+        with self.assertRaisesRegex(RuntimeError, "unsafe path"):
+            build_plugin.build_plugins(root, root / "out")
+
+
 if __name__ == "__main__":
     unittest.main()

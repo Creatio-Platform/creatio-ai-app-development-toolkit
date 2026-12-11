@@ -70,7 +70,8 @@ Edit portable skill wrappers in `portable/wrappers/` and portable procedures in 
 Edit toolkit-specific skills in `toolkit/skills/`, the Classic→Freedom engine and plan validator
 in `toolkit/engines/`, and the workflow core in `toolkit/drivers/workflow-core/`. Hook sources
 live in `toolkit/hooks/`, and RCA host configs, server code, and documentation live in
-[`toolkit/mcp/rca/`](toolkit/mcp/rca/docs/README.md).
+[`toolkit/mcp/rca/`](toolkit/mcp/rca/docs/README.md). The plugins by domain (app development, migration, RCA) are
+listed in the `plugins` map of `.release-manifest.json`, and each keeps its own host manifests in `plugins/<domain>/`.
 
 The release manifest maps these sources to the paths hosts load. See
 [Release Structure](docs/release-structure.md) for how to assemble the plugin locally.

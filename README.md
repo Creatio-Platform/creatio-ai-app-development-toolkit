@@ -57,6 +57,15 @@ copilot plugin marketplace add https://github.com/Creatio-Platform/creatio-ai-ap
 copilot plugin install creatio-ai-app-development-toolkit@creatio
 ```
 
+**Install one domain only**
+
+The same marketplace also lists the Toolkit split by domain: `creatio-toolkit-app-dev` (app development),
+`creatio-toolkit-migration` (Classic UI to Freedom UI migration) and `creatio-toolkit-rca` (read-only root cause
+analysis). Install one of them instead of the full plugin, for example
+`claude plugin install creatio-toolkit-rca@creatio` or `copilot plugin install creatio-toolkit-rca@creatio`; in Codex
+pick it in `/plugins`. The installer and the wizard install the full plugin. See
+[Plugins by domain](docs/release-structure.md#plugins-by-domain).
+
 See [docs/install.md](docs/install.md) for release-zip installation and agent-specific install details.
 
 ### Install from a local checkout (developers)

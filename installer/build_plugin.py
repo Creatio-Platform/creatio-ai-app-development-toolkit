@@ -16,6 +16,15 @@ tree (plugin runtime and release extras). ``--runtime-only`` leaves the release
 extras out. ``--release-branch`` adds ``release_branch_extras``: files the
 ``release`` branch carries for a git checkout of it (``.gitattributes`` keeps the
 line endings hosts need) and for the links in its README, but the zip does not.
+
+The full tree is the full Toolkit plugin. The ``plugins`` map of the manifest
+splits it into plugins by domain: each domain lists the installed paths it
+takes from the full tree, and ``plugins/<domain>/`` holds its own host
+manifests, laid over them. ``--release-branch`` adds the domain plugins under
+``plugins/<domain>/`` and points their marketplace entries at those folders by
+relative path: hosts resolve a relative path in the clone they read the
+marketplace from, and only the ``release`` branch holds the built plugins.
+``--plugins`` builds the domain plugins alone, one folder each.
 """
 
 from __future__ import annotations
@@ -24,10 +33,21 @@ import argparse
 import json
 import shutil
 import sys
+import tempfile
 from pathlib import Path, PurePosixPath
 
 RELEASE_MANIFEST_FILENAME = ".release-manifest.json"
 SOURCES_KEY = "sources"
+PLUGINS_KEY = "plugins"
+PLUGIN_SOURCES = "plugins"
+# The full plugin and the release tree describe themselves; these keys only say how to build them.
+BUILD_KEYS = (SOURCES_KEY, "release_branch_extras", PLUGINS_KEY)
+MARKETPLACE_FILES = (
+    ".claude-plugin/marketplace.json",
+    ".agents/plugins/marketplace.json",
+    ".github/plugin/marketplace.json",
+)
+NAME_MANIFEST = ".claude-plugin/plugin.json"
 SKIPPED_PARTS = frozenset({"__pycache__", "node_modules"})
 IGNORED = shutil.ignore_patterns(*SKIPPED_PARTS, "*.pyc")
 
@@ -118,28 +138,106 @@ def assemble(repo_root: Path, out: Path, runtime_only: bool = False, release_bra
         paths += list(manifest.get("release_branch_extras") or [])
     out.mkdir(parents=True, exist_ok=True)
     assemble_paths(repo_root, paths, out)
-    # The built tree is flat and final: the source map and the branch extras say nothing about it.
-    flat = {k: v for k, v in manifest.items() if k not in (SOURCES_KEY, "release_branch_extras")}
+    # The built tree is flat and final: the build keys say nothing about it.
+    flat = {k: v for k, v in manifest.items() if k not in BUILD_KEYS}
     # Bytes, not text mode: the manifest keeps LF line endings on Windows too.
     (out / RELEASE_MANIFEST_FILENAME).write_bytes((json.dumps(flat, indent=2) + "\n").encode("utf-8"))
+    if release_branch:
+        assemble_plugins(repo_root, out, out / PLUGIN_SOURCES)
+        point_marketplaces_at_plugins(repo_root, out)
     return out
+
+
+def plugin_domains(repo_root: Path) -> dict[str, list[str]]:
+    """Each domain plugin with the installed paths it takes from the full plugin."""
+    domains = read_manifest(repo_root).get(PLUGINS_KEY) or {}
+    for domain, paths in domains.items():
+        _safe(domain)
+        if "/" in domain or not paths:
+            raise RuntimeError(f"{RELEASE_MANIFEST_FILENAME} has a bad plugin entry: {domain!r}")
+        for path in paths:
+            _safe(path)
+    return domains
+
+
+def plugin_name(repo_root: Path, domain: str) -> str:
+    path = repo_root / PLUGIN_SOURCES / domain / NAME_MANIFEST
+    try:
+        name = json.loads(path.read_text(encoding="utf-8"))["name"]
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        raise RuntimeError(f"plugin {domain} has no readable {NAME_MANIFEST}: {error}") from error
+    if not isinstance(name, str) or not name:
+        raise RuntimeError(f"plugin {domain} has no name in {NAME_MANIFEST}")
+    return name
+
+
+def assemble_plugins(repo_root: Path, full: Path, out: Path) -> list[Path]:
+    """Cut each domain plugin out of the full plugin tree *full* into ``out/<domain>/``.
+
+    A domain plugin is the installed paths its entry lists, copied from the full
+    tree as they are, with the files of ``plugins/<domain>/`` laid over them.
+    """
+    built = []
+    for domain, paths in plugin_domains(repo_root).items():
+        own = repo_root / PLUGIN_SOURCES / domain
+        if not own.is_dir():
+            raise RuntimeError(f"plugin {domain} has no folder {PLUGIN_SOURCES}/{domain}")
+        plugin_name(repo_root, domain)
+        target = out / domain
+        for path in paths:
+            if not (full / path).exists():
+                raise RuntimeError(f"plugin {domain} takes {path}, which the full plugin does not have")
+            _copy(full / path, target / path)
+        _copy(own, target)
+        built.append(target)
+    return built
+
+
+def point_marketplaces_at_plugins(repo_root: Path, tree: Path) -> None:
+    """Point each domain plugin's marketplace entry in *tree* at ``./plugins/<domain>``."""
+    paths = {plugin_name(repo_root, d): f"./{PLUGIN_SOURCES}/{d}" for d in plugin_domains(repo_root)}
+    for relative in MARKETPLACE_FILES:
+        path = tree / relative
+        catalog = json.loads(path.read_text(encoding="utf-8"))
+        entries = {e.get("name"): e for e in catalog.get("plugins", []) if isinstance(e, dict)}
+        for name, source in paths.items():
+            if name not in entries:
+                raise RuntimeError(f"{relative} has no entry for the plugin {name}")
+            entries[name]["source"] = source
+        path.write_bytes((json.dumps(catalog, indent=2) + "\n").encode("utf-8"))
+
+
+def build_plugins(repo_root: Path, out: Path) -> list[Path]:
+    """Build the domain plugins of *repo_root* into ``out/<domain>/``."""
+    with tempfile.TemporaryDirectory() as tmp:
+        full = assemble(repo_root, Path(tmp) / "full", runtime_only=True)
+        return assemble_plugins(repo_root, full, out)
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Assemble the flat plugin tree from the layered source tree.")
     parser.add_argument("--out", required=True, type=Path, help="Empty or missing directory to build into.")
     parser.add_argument("--runtime-only", action="store_true", help="Leave the release extras out.")
-    parser.add_argument("--release-branch", action="store_true", help="Add the release branch extras.")
+    parser.add_argument(
+        "--release-branch", action="store_true",
+        help="Add the release branch extras and the domain plugins under plugins/.",
+    )
+    parser.add_argument(
+        "--plugins", action="store_true", help="Build only the domain plugins, one folder each.",
+    )
     args = parser.parse_args(argv)
     out = args.out.resolve()
     if out.exists() and any(out.iterdir()):
         print(f"ERROR: {out} is not empty", file=sys.stderr)
         return 1
+    repo_root = Path(__file__).resolve().parents[1]
     try:
-        assemble(
-            Path(__file__).resolve().parents[1], out,
-            runtime_only=args.runtime_only, release_branch=args.release_branch,
-        )
+        if args.plugins:
+            if args.runtime_only or args.release_branch:
+                parser.error("--plugins takes no other build option")
+            build_plugins(repo_root, out)
+        else:
+            assemble(repo_root, out, runtime_only=args.runtime_only, release_branch=args.release_branch)
     except RuntimeError as error:
         print(f"ERROR: {error}", file=sys.stderr)
         return 1
