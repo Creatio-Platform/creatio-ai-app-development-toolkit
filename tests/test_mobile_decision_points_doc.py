@@ -65,16 +65,18 @@ class MobileDecisionPointDocTests(unittest.TestCase):
         self.assertIn("the step 8 report is never delivered while this point is still open", registration)
 
     def test_manifest_holds_back_the_same_tools_as_the_text(self):
+        skill = read(SKILL)
         points = {point["id"]: point for point in json.loads(MANIFEST.read_text(encoding="utf-8"))["decisionPoints"]}
-        self.assertEqual(
-            ["create-page", "update-page", "validate-page", "create-page-business-rule"],
-            points["approve-conversion-plan"]["before"])
-        self.assertEqual(
-            ["odata-update", "odata-create", "create-related-page-addon"],
-            points["approve-section-registration"]["before"])
-        self.assertEqual("per-page", points["approve-conversion-plan"]["repeat"])
-        self.assertEqual("per-page", points["approve-section-registration"]["repeat"])
+        for point_id in ("approve-conversion-plan", "approve-section-registration"):
+            row = re.search(r"\| decision point `%s` \|[^|]*\|[^|]*\| ([^|]+) \|" % point_id, skill)
+            self.assertIsNotNone(row, point_id)
+            cell = re.sub(r"\([^)]*\)", "", row.group(1))
+            self.assertEqual(re.findall(r"`([a-z0-9-]+)`", cell), points[point_id]["before"], point_id)
+            self.assertEqual("per-page", points[point_id]["repeat"])
 
+    def test_registration_hold_covers_the_whole_tool_because_the_skill_only_calls_it_for_mobile(self):
+        skill = read(SKILL)
+        self.assertIn("`create-related-page-addon` (this skill calls it only with `schema-type=mobile`)", skill)
 
 if __name__ == "__main__":
     unittest.main()

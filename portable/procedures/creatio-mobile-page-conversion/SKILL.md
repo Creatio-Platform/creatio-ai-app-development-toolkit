@@ -124,7 +124,7 @@ nothing listed under a point runs.
 | --- | --- | --- | --- |
 | decision point `reuse-existing-mobile-page` | a mobile page that already exists for the source page or its entity (step 2a) | reuse it, or convert the page again | `approve-conversion-plan` of that page |
 | decision point `approve-conversion-plan` | the plain-language conversion plan (step 5) | approve it, or view details and adjust it (the plan is shown again) | `create-page`, `update-page`, `validate-page`, `create-page-business-rule` |
-| decision point `approve-section-registration` | the section-registration intent: section or not, which workplace (step 7b) | register as proposed, adjust the registration (the intent is shown again), or skip | `odata-update`, `odata-create`, `create-related-page-addon` with `schema-type=mobile` |
+| decision point `approve-section-registration` | the section-registration intent: section or not, which workplace (step 7b) | register as proposed, adjust the registration (the intent is shown again), or skip | `odata-update`, `odata-create`, `create-related-page-addon` (this skill calls it only with `schema-type=mobile`) |
 | decision point `convert-missing-pages` | the "Missing pages" list of the step 8 report of the page first asked for (step 8a) | convert them now, one at a time, or not | the conversion of any page from that list |
 
 - `approve-conversion-plan` comes up for **every** page, and `approve-section-registration` for every page

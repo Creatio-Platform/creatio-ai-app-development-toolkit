@@ -10,7 +10,7 @@ This directory hosts the CAADT skills: the app-workflow orchestrator entrypoint,
 
 ## Design notes
 
-- The **stage references** under `creatio-app-orchestrator/references/` (environment setup, requirements gathering, implementation) are stage playbooks loaded by the orchestrator at the right phase. They are not independently triggerable and must not be promoted to standalone user-facing skills, as they would risk being invoked out of gate order.
-- **Reusable domain-expertise skills** invoked mid-workflow by the orchestrator are permitted: they carry naming/UI knowledge the orchestrator hands off to, not a stage of the sequential gate flow. The app orchestrator remains the single entrypoint **for the app workflow**.
+- The **stage references** under `creatio-app-orchestrator/references/` (environment setup, requirements gathering, implementation) are stage playbooks loaded by the orchestrator at the right phase. They are not independently triggerable and must not be promoted to standalone user-facing skills, as they would risk being invoked before the decision points that precede their stage are decided.
+- **Reusable domain-expertise skills** invoked mid-workflow by the orchestrator are permitted: they carry naming/UI knowledge the orchestrator hands off to, not a stage of the sequential decision-point flow. The app orchestrator remains the single entrypoint **for the app workflow**.
 - A **separate standalone entrypoint** is warranted only for an independent workflow with its own trigger and no place in the app workflow's decision sequence — `creatio-branding-orchestrator` is one (branding has no Business Plan and no business-plan decision points). Sequential workflow stages are not.
 - The implementation stage uses clio MCP tools after approval at `approve-business-plan`, guided by the approved Business Plan and Technical Implementation Handoff produced through this skill.
