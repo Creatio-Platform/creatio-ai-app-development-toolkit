@@ -91,6 +91,12 @@ def _refuse_links(source: Path) -> None:
             raise RuntimeError(f"symbolic link in the plugin sources: {path}")
 
 
+def _inside(repo_root: Path, source: Path) -> None:
+    """A source resolves inside the repository: a link in a parent folder cannot point the build outside it."""
+    if not source.resolve().is_relative_to(repo_root.resolve()):
+        raise RuntimeError(f"plugin source resolves outside the repository: {source}")
+
+
 def _copy(source: Path, target: Path) -> None:
     _refuse_links(source)
     if source.is_dir():
@@ -119,12 +125,19 @@ def assemble_paths(repo_root: Path, installed_paths: list[str], out: Path) -> No
         mapped = sorted((k for k in sources if _under(k, installed)), key=lambda k: (k.count("/"), k))
         if not own.exists() and not mapped:
             raise RuntimeError(f"{RELEASE_MANIFEST_FILENAME} references missing path: {installed}")
+        for key in mapped:
+            # A mapped path is built from its source alone: a folder kept at its installed path would ship
+            # files its source does not hold.
+            if key != installed and (repo_root / key).exists():
+                raise RuntimeError(f"{key} exists beside its source {sources[key]}; remove it")
         if own.exists():
+            _inside(repo_root, own)
             _copy(own, out / installed)
         for key in mapped:
             source = repo_root / sources[key]
             if not source.exists():
                 raise RuntimeError(f"{RELEASE_MANIFEST_FILENAME} maps {key} to missing source {sources[key]}")
+            _inside(repo_root, source)
             _copy(source, out / key)
 
 

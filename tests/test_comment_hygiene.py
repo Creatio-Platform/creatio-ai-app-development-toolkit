@@ -165,6 +165,7 @@ CONFIG_FILES = (".gitattributes", ".sonarcloud.properties")
 SHIPPED_DOC_ROOTS = (
     "toolkit/skills", "portable", "runbooks", "context",
     "toolkit/drivers/workflow-core", "toolkit/engines/classic-to-freedom/engine",
+    "toolkit/hooks", "toolkit/mcp",
 )
 RUNNER_DIR = "toolkit/engines/classic-to-freedom/tests"
 DOC_ROOTS = (*SHIPPED_DOC_ROOTS, RUNNER_DIR)

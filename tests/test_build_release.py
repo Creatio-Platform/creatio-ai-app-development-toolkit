@@ -179,6 +179,29 @@ class BuildTests(unittest.TestCase):
             result.stderr.decode("utf-8").strip().splitlines(),
         )
 
+    def test_guidance_call_with_the_name_in_a_code_span_is_checked(self):
+        root = small_tree(self, **{
+            MOBILE + "/SKILL.md": "---\nname: creatio-mobile-page-conversion\ndescription: x\n---\n"
+                                  "Call `get-guidance` with `name` set to `product-telemetyr`.\n",
+        })
+        bundle = root / "knowledge.json"
+        bundle.write_text(json.dumps({"resources": [{"itemId": "branding"}]}), encoding="utf-8")
+        result, _ = self.build(root, "--knowledge", str(bundle))
+        self.assertEqual(1, result.returncode)
+        self.assertIn("article product-telemetyr is read by the skill, but not listed", result.stderr.decode("utf-8"))
+
+    def test_the_script_runs_through_a_symbolic_link(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        link = Path(tmp.name) / "build-release.mjs"
+        try:
+            os.symlink(SCRIPT, link)
+        except (OSError, NotImplementedError) as error:
+            self.skipTest("no symbolic links here: {0}".format(error))
+        result = node(str(link), "--bogus")
+        self.assertEqual(1, result.returncode)
+        self.assertIn("--bogus", result.stderr.decode("utf-8"))
+
     def test_same_name_in_two_layers_stops_the_build(self):
         root = small_tree(self, **{
             "portable/procedures/creatio-schema-naming/SKILL.md": "---\nname: creatio-schema-naming\ndescription: x\n---\n",
@@ -418,6 +441,24 @@ class BuiltSetTests(unittest.TestCase):
         problems = [(p["path"], p["text"]) for p in json.loads(result.stdout.decode("utf-8"))["problems"]]
         self.assertEqual(
             [("skills/creatio-schema-naming/skill.json", "article branding is not in clio-knowledge 1.2.3")], problems)
+
+    def test_index_naming_another_bundle_is_reported(self):
+        root = small_tree(self)
+        built_with, checked_with = root / "built-with.json", root / "checked-with.json"
+        built_with.write_text(json.dumps({
+            "libraryId": "com.creatio.clio", "libraryVersion": "1.2.3", "resources": [{"itemId": "branding"}],
+        }), encoding="utf-8")
+        checked_with.write_text(json.dumps({
+            "libraryId": "com.creatio.clio", "libraryVersion": "1.2.4", "resources": [{"itemId": "branding"}],
+        }), encoding="utf-8")
+        out = root / "out"
+        build = node(str(SCRIPT), "--root", str(root), "--out", str(out), "--knowledge", str(built_with))
+        self.assertEqual(0, build.returncode, build.stderr)
+        result = node(str(SCRIPT), "--check-built", str(out), "--json", "--knowledge", str(checked_with))
+        problems = [(p["path"], p["text"]) for p in json.loads(result.stdout.decode("utf-8"))["problems"]]
+        self.assertEqual([("index.json", 'knowledge.libraryVersion "1.2.3" is not the bundle\'s "1.2.4"')], problems)
+        same = node(str(SCRIPT), "--check-built", str(out), "--json", "--knowledge", str(built_with))
+        self.assertEqual([], json.loads(same.stdout.decode("utf-8"))["problems"])
 
     def test_index_entry_without_fields_is_reported(self):
         out = self.built(self)

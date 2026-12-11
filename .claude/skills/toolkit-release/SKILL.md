@@ -142,8 +142,9 @@ git ls-remote origin refs/tags/X.Y.Z refs/heads/release
 ```
 
 The release is done when: the run is green; the release is not a draft and is titled `X.Y.Z — <hook>`;
-it carries `creatio-ai-app-development-toolkit-X.Y.Z.zip` and its `.sha256`; the tag and the `release`
-branch point at the merge commit; the banner URL answers 200.
+it carries `creatio-ai-app-development-toolkit-X.Y.Z.zip` and its `.sha256`; the tag points at the
+merge commit; the `release` branch points at the build commit whose message says `Built from <merge
+commit>`; the banner URL answers 200.
 
 If no `Release` run started on the merge, start it by hand with the same version:
 

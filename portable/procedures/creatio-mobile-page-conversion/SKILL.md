@@ -15,9 +15,7 @@ does **not** require a BA-style Business Plan or the app-generation flow.
 The conversion procedure lives next to this file at `./references/page-to-mobile-conversion.md`: the
 steps, their inputs and outputs, the decision points, and the plan and report formats. Every other
 source this skill reads is a clio article, fetched with `get-guidance`.
-
-If you cannot read `./references/page-to-mobile-conversion.md`, tell the user the CAADT toolkit files
-are not accessible from this session, and do not run the conversion from memory.
+The conversion follows that procedure, not memory.
 
 ## Preflight: confirm the converter surface is available (check first)
 

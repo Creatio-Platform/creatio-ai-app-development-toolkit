@@ -20,6 +20,8 @@ holds this `SKILL.md`, not your current working directory.
 6. For implementation after `approve-business-plan` and scaffolding (including the transient section-creation failure playbook), read `references/app-implementation.md`.
 7. For executable helper behavior: resident tools (`get-tool-contract` index: `resident=true`) are called natively; every other tool is invoked via `clio-run <command>`. Validate the Business Plan with the command in `references/requirements-gathering.md`.
 
+Steps 2 and 3 are read-only `get-guidance` calls. Gate P still comes before any other clio call, and when clio MCP is not connected yet, the discovery turn does not wait for them: read them after Gate P, right before the clio MCP availability preflight.
+
 ## Analytics Context
 
 Use these values for CAADT product telemetry when calling clio telemetry tools:

@@ -89,11 +89,16 @@ the one the request names (a registered name from `list-environments`, or a URL 
 `reg-web-app`). Here the person must choose the environment when the request names none or when
 several registered ones match its URL. A URL that matches no registered environment is decided by
 its host alone, taken after dropping any `user:pass@` prefix and `:port` suffix: a `localhost` or
-`127.0.0.1` host is registered without asking, with the default `Supervisor` / `Supervisor`
-credentials; any other host is registered only after the person confirms it and gives its
+`127.0.0.1` host is registered without asking, with the default `Supervisor` / `Supervisor` when the request
+gives no credentials, and with the request's own when it gives both login and password; a
+different login with no password, or any other partial set, means asking for the rest. Any other host is registered only after the person confirms it and gives its
 credentials, and you never guess them. Name the new environment with a slug of the host (letters,
-digits and dashes only), keep the whole URL with its path, and pass every `reg-web-app` argument as
-its own argument, never inside a shell string. Name the chosen environment when you confirm the branding — then confirm branding is available on it with clio's access check,
+digits and dashes only); when that name is already registered for another URL, add a numeric
+suffix rather than reuse it, since registering over it repoints the existing name. Keep the whole URL with its path, and pass every `reg-web-app` argument as
+its own argument, never inside a shell string. If `reg-web-app` fails or the login is rejected, stop
+and report the error; never retry with other credentials. Do not set up what clio needs yourself:
+do not install .NET or clio, do not edit the host's MCP configuration, and register no environment
+the person has not named. Name the chosen environment when you confirm the branding — then confirm branding is available on it with clio's access check,
 as described in the relevant guidance (the `theming` guidance for the theme, the
 `branding` guidance for logos and the background — both fetched with `get-guidance`; resolve its
 argument shape via `get-tool-contract` rather than assuming one). Doing this first avoids running
