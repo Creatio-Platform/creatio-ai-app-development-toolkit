@@ -25,7 +25,7 @@ import { featureVerifyType, featureVerifyExtraTypes, analogsOf, knownCardActions
   // Both constants are NAMES this file renders; neither is a property value.
   STANDARD_COMPONENTS_GUIDANCE_ID, ATTACHMENTS_DATA_SOURCE, FEATURE_ATTACHMENTS, featureGuidanceId, widgetGuidanceId } from "./mapping-table.mjs"; // the feature -> crt.* gate types, from the ONE shared table, and a feature's OTHER required halves
 import { LIST_GRID, LIST_FILTER_TYPE, SECRET_TYPE_LABELS, FEATURE_UNAVAILABLE, withheldFeatureId, withheldIds, ENTITY_RULES_DELIVERABLE,
-  LIST_DECISION_KIND, inheritedActionItem } from "./mapper.mjs"; // the grid + filter control the ChangeSet targets — the gate must require the same
+  LIST_DECISION_KIND, inheritedActionItem, conditionText } from "./mapper.mjs"; // the grid + filter control the ChangeSet targets — the gate must require the same
 import { conventionsPlanLines, isObj, bundleCustomNames, foreignNames, prefixesOf, NAME_KINDS, moduleAliases, handlerEntriesByRequest, moduleShape, MODULE_SCHEMA_NAME } from "./conventions.mjs";
 import { QUALITY_ROW_RULES, QUALITY_RULES, MODULE_BODY_RULES, CLIO_ROW_RULES, runQualityOf, qualityRunKey, runModuleLint } from "./quality.mjs";
 import { clioGapOf, skippedReason } from "./clio-lint.mjs";
@@ -1305,7 +1305,14 @@ function oneDetailFeatureRows(d) {
   rows.push(...detailRowSettingRows(name, d));
   return rows;
 }
-const inheritedDetailRow = (d) => [esc(d.schemaName || d.key), "Inherited detail", `declared by the template layer \`${esc(d.layer)}\``, "⚠ inherited — decide (⚠ Confirm `[detail-inherited]`)"];
+// A guarded detail names what its layer checks, and its conditions are a question of their own.
+function inheritedDetailRow(d) {
+  const conditions = d.conditions || [];
+  if (!conditions.length) return [esc(d.schemaName || d.key), "Inherited detail", `declared by the template layer \`${esc(d.layer)}\``, "⚠ inherited — decide (⚠ Confirm `[detail-inherited]`)"];
+  return [esc(d.schemaName || d.key), "Inherited detail",
+    `declared by the template layer \`${esc(d.layer)}\`, which shows it only as its checks allow: ${conditions.map((c) => conditionText(c, esc)).join(", ")}`,
+    "⚠ inherited — decide (⚠ Confirm `[detail-inherited]`); port or drop its conditions (⚠ Confirm `[detail-inherited-condition]`)"];
+}
 const uncheckedDetailRow = (name) => [esc(name), "Inherited detail", "declared by a template layer whose `pkg` names no package", "⚠ inheritance NOT checked — supply the layer's package to tell a customer or vendor layer from the platform"];
 const summaryBarRow = (bar) => [esc(bar.container), "Summaries", "labels in a summary container of the page", summariesTarget(bar.directive)];
 export function detailFeatureRows(cs) {
@@ -3362,6 +3369,9 @@ export function deliverableStatusOf(pageKey, row, ctx = {}) {
   const entry = [...(row.aliasIds || []), row.deliverableId].filter(Boolean)
     .map((id) => ctx.deliverableStatus?.[statusKey(pageKey, id)]).find(isStatusEntry);
   if (entry) return { kind: entry.status, decision: entry.decision || null };
+  // a row that only exists with another deliverable is not built when that one is not
+  const dropped = (row.dropsWith || []).map((id) => ctx.deliverableStatus?.[statusKey(pageKey, id)]).find((e) => e?.status === STATUS_WONT_DO);
+  if (dropped) return { kind: STATUS_WONT_DO, decision: dropped.decision || null };
   const soft = softStatusReason(row);
   return soft ? { kind: "not-applicable", reason: soft } : null;
 }
@@ -5633,7 +5643,17 @@ function detailFeatureCheckRows(cs) {
   if (sorted.length) rows.push({ deliverableId: "detail-sort", label: `Related lists keep Classic's row order in \`sortingConfig.default\`: ${sorted.map(sortedListItem).join(", ")}`, vk: { type: "listsort", n: sorted.length, lists: sorted } });
   const readOnly = (cs.viewConfigDiff || []).filter((o) => isField(o) && o.values?.readOnlyStatic).map((o) => o.name);
   if (readOnly.length) rows.push({ deliverableId: "fields-readonly-static", label: `Fields read-only in Classic built read-only × ${readOnly.length}`, vk: { type: "readonly", n: readOnly.length, names: readOnly } });
-  return [...rows, ...unroutedDetailFeatureRows(cs)];
+  return [...rows, ...inheritedConditionRows(cs), ...unroutedDetailFeatureRows(cs)];
+}
+// One row per inherited detail whose template layer checks who sees it: the built page's code names each condition,
+// or a decision drops them. A detail the user does not build takes its row with it.
+function inheritedConditionRows(cs) {
+  return (cs.inheritedDetails || []).filter((d) => d.conditions?.length).map((d) => {
+    const name = d.schemaName || d.key;
+    return { deliverableId: `inherited-condition:${name}`, dropsWith: [`confirm:detail-inherited:${name}`],
+      label: `Inherited detail \`${esc(name)}\` keeps the conditions of its template layer: ${d.conditions.map((c) => conditionText(c, esc)).join(", ")}`,
+      vk: { type: "inheritedcondition", detail: name, conditions: d.conditions.map((c) => ({ kind: c.kind, name: c.name })) } };
+  });
 }
 // A plan row that asks for a decision must reach a builder or a person: its ⚠ Confirm item is what becomes a task
 // row, and what a recorded decision closes. A ⚠ decide row whose item is missing from the page's questions would
@@ -6648,6 +6668,20 @@ export function resolveModuleDepVk(vk, ctx) {
   if (ctx.deps.includes(vk.module)) return ["✅ Done", `\`${esc(vk.module)}\` is in the built page's SCHEMA_DEPS`, "ok"];
   return ["⚠ verify", `\`${esc(vk.module)}\` is not in the built page's SCHEMA_DEPS (${ctx.deps.length ? ctx.deps.map(esc).join(", ") : "none"}) — import it where the page uses its values, or record a decision (\`--decide D<N>\`) why this page does not need it`, "unverified"];
 }
+// The token a ported condition leaves in the page code: the operation, setting or feature code, a service's method.
+const conditionToken = (c) => (c.kind === "service" ? c.name.slice(c.name.lastIndexOf(".") + 1) : c.name);
+// An inherited detail's conditions: each one's code is named in the built page's handlers or body, or a decision drops them.
+export function resolveInheritedConditionVk(vk, ctx) {
+  if (ctx.entryAbsent) return absentEntry(ctx, `the conditions of \`${esc(vk.detail)}\``);
+  if (ctx.page === false) return ["☐ confirm on-stand", "the page is reported as NOT BUILT, so it has no code to check", "skip"];
+  const entry = entryObject(ctx.page);
+  const code = [ctx.handlersSrc, typeof entry?.body === "string" ? entry.body : null].filter((s) => s != null);
+  if (!code.length) return ["☐ confirm on-stand", "handlers not provided — pass the page's get-page `bundle` (handlers) or its `body.js` to auto-check this", "skip"];
+  const text = code.join("\n");
+  const missing = vk.conditions.filter((c) => !text.includes(conditionToken(c)));
+  if (!missing.length) return ["✅ Done", `the page code names every condition of \`${esc(vk.detail)}\`: ${vk.conditions.map((c) => esc(c.name)).join(", ")}`, "ok"];
+  return ["⚠ verify", `the page code does not name ${missing.map((c) => "`" + esc(c.name) + "`").join(", ")} — port the condition to the page that shows \`${esc(vk.detail)}\`, or record a decision (\`--decide D<N>\`) that drops it`, "unverified"];
+}
 // S3776 — the dispatch is a table, not a ladder of ifs: a category set → its resolver, then the four single-type
 // resolvers by name. Same order and behaviour, one lookup each. (The sets are disjoint, so order among them is moot.)
 const VK_CATEGORY = [[VK_STRUCTURAL, resolveStructuralVk], [VK_COUNT, resolveCountVk], [VK_COMPONENT, resolveComponentVk],
@@ -6655,7 +6689,7 @@ const VK_CATEGORY = [[VK_STRUCTURAL, resolveStructuralVk], [VK_COUNT, resolveCou
   [VK_PLACEMENT, resolvePlacementVk], [VK_ENTITY, resolveEntityVk], [VK_PROCESS_PARAMS, resolveProcessParametersVk], [VK_CHILDPAGE, resolveChildPageVk], [VK_EVIDENCE, resolveEvidenceVk]];
 const VK_BY_TYPE = new Map([["detailfilter", (vk, ctx) => resolveQuickFilterVk(vk, ctx, "detail")], ["readonly", resolveReadonlyVk], ["rowtoolbar", resolveRowToolbarVk], ["rowlinks", resolveRowLinksVk], ["listsort", resolveListSortVk],
   ["handler", resolveHandlerVk], ["pagecode", resolvePageCodeVk], ["vmattr", resolveVmAttrVk], ["layout", resolveLayoutVk], ["cardnative", resolveCardNativeVk],
-  ["relatedpage", resolveRelatedPageVk], ["namespace", resolveNamespaceVk], ["moduledep", resolveModuleDepVk], ["quality", resolveQualityVk], ["servercode", resolveServerCodeVk],
+  ["relatedpage", resolveRelatedPageVk], ["namespace", resolveNamespaceVk], ["moduledep", resolveModuleDepVk], ["inheritedcondition", resolveInheritedConditionVk], ["quality", resolveQualityVk], ["servercode", resolveServerCodeVk],
   ["unrouted", resolveUnroutedVk], ["premise", resolvePremiseVk], ["adjustment", resolveAdjustmentVk],
   ...[...PROCESS_VK_RESOLVERS, ...LAUNCHED_VK_RESOLVERS].map(([t, fn]) => [t, (vk, ctx) => fn(vk, ctx, { absentEntry, esc })])]);
 export function resolveVk(vk, ctx) {
