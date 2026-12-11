@@ -400,11 +400,27 @@ Show a SHORT, plain-language plan — no JSON, no page body, no per-property det
   *"the fields in `<container>` will stack in one column on a phone and show 2 columns on a tablet."* State it
   as what the conversion DID, not as something to accept or decline: both the container columns and each
   child's placement are already in the pasted `values`, there is nothing separate to apply, and there is no
-  mechanism to honour a refusal. A different layout is an edit to those `values` before pasting.
-- **Other guide-surfaced facts to state** — if the guide reports a converted-tab body structure
-  (`guide.tabAreaLayers`) or normalized properties (`guide.normalizations`), state each as ONE aggregated
-  plain-language line. Per the guidance article these are FACTS to report in the plan, not decisions — never
-  offer to skip them. Omit when the field is absent.
+  mechanism to honour a refusal. A different layout is an edit to those `values` before pasting. A
+  banded grid is stated through its bands (*"`<fields>` sit side by side in `<n>` columns"*), and a 1-column
+  band *"takes the full tablet width"*.
+- **Known tablet limits** — for each multi-column container, state the tablet limits the guidance
+  article lists under ADAPTIVE LAYOUT that apply to it: rows in neighbouring columns do not line up, and a
+  grid the converter could not band keeps one column set for all its rows.
+- **Converted-tab body** — if the guide reports `guide.tabAreaLayers`, state in ONE plain-language line
+  that every converted tab gets a tab body with an Area card holding its content. It is the required
+  mobile structure, a fact and not a decision: never offer to skip or replace it.
+- **Normalized properties** — for each section of `guide.normalizations`, ONE aggregated plain-language
+  line per standard (what standard was applied where), plus a separate callout for every element the
+  standard could NOT be applied to, which keeps its web values. These are facts, not decisions: never offer
+  to restore the web value.
+- **Removed properties** — `guide.prunedProperties` as ONE aggregated line. The one exception is a removed
+  `bindings` property: name it as a LOST action only where `guide.requestConversions.droppedRequests` also
+  names it.
+- **Resource-string conflicts** — every conflict `guide.resourceStrings` carries, by its `kind`:
+  `changed-named-element` and `changed-scalar` → the template's value wins over the page's (editing the
+  entry in the diff is the way to keep the page's); `nameless-changed-in-place` → the page's element is kept
+  and will duplicate the template's own, so one of the two must be removed.
+- Omit each of the bullets above when its guide field is absent.
 - **Manual follow-ups** — page-level business rules are converted in `guide.pageBusinessRules` and
   re-created in step 7c; `droppedRules` (no surviving action) remain manual. Requests: supported ones are baked
   into `values` (`guide.requestConversions`); a `crt.Button` whose request the mobile app does not support is
@@ -471,8 +487,12 @@ one followed by a later summary):
 - **Adaptive layout:** from `guide.adaptiveLayout` — which containers got a per-screen layout (stack on
   phone, N columns on tablet). Both sides were already applied via the pasted `values`; it is a report,
   not a decision.
-- **Converted-tab body / normalized properties:** if the guide reported `guide.tabAreaLayers` or
-  `guide.normalizations`, state each as one aggregated line (what standard was applied where).
+- **Converted-tab body / normalized / removed properties:** if the guide reported `guide.tabAreaLayers`,
+  `guide.normalizations` or `guide.prunedProperties`, state each as in the plan: one aggregated line per
+  standard, with the separate callout for elements a standard could not be applied to, and a removed
+  `bindings` reported as lost only where `droppedRequests` names it.
+- **Resource-string conflicts:** each `guide.resourceStrings` entry by its `kind`, and which value the
+  page now shows (or which duplicate was removed).
 - **Remaining manual steps:** dropped business rules, dropped action components (a `crt.Button` whose
   request the mobile app does not support is removed from the page entirely — a `droppedElements` entry,
   not a "flagged" component that stayed on the page), mobile manifest / wizard registration, and any
