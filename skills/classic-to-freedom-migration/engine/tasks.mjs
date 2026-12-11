@@ -4912,23 +4912,18 @@ const UNREADABLE_IMPORT_MARKER = /^[\s*>-]*Unreadable import[\s:*]*([^\s:*].*)$/
 // stops following such a module only while the read-back has not filed it.
 export function unreadableImports(set) {
   const out = new Map();
-  for (const t of set?.tasks || []) {
-    if (t.unread) continue;
-    for (const line of String(t.notes || "").split(/\r?\n/)) {
-      const rec = unreadableImportOf(UNREADABLE_IMPORT_MARKER.exec(line)?.[1]);
-      if (rec && !out.has(rec.name)) out.set(rec.name, { ...rec, file: t.file });
-    }
+  for (const { task, value } of markerValues(set, UNREADABLE_IMPORT_MARKER)) {
+    const rec = unreadableImportOf(value);
+    if (rec && !out.has(rec.name)) out.set(rec.name, { ...rec, file: task.file });
   }
   return [...out.values()];
 }
 function unreadableImportOf(value) {
-  if (!value) return null;
   const text = value.trim();
   const span = /^`([^`]+)`(.*)$/.exec(text);
   const name = span ? span[1].trim() : /^[^\s,;:—–]*/.exec(text)[0];
-  const rest = span ? span[2] : text.slice(name.length);
-  const reason = rest.replace(/^[\s:—–-]+/, "").trim();
-  return MODULE_NAME.test(name) && reason ? { name, reason } : null;
+  const reason = (span ? span[2] : text.slice(name.length)).replace(/^[\s:—–-]+/, "").trim();
+  return MODULE_NAME.test(name) && !PLACEHOLDER_NAMES.has(name.toLowerCase()) && reason ? { name, reason } : null;
 }
 // `Schema created: <Schema>` — a C# source-code schema the task created. Same spelling rules as `Module created:`.
 // (`Schema compared: <Schema>`, an existing schema a task compared a listener with, is for the read-back only.)
@@ -4944,13 +4939,17 @@ export function createdSchemaNames(set) {
 // placeholder (`Schema created: none`, `no`, `nothing`) names nothing: a builder that created nothing may say so.
 const PLACEHOLDER_NAMES = new Set(["none", "no", "nothing", "na", "nil", "null", "empty"]);
 function markedNames(set, marker) {
+  return markerValues(set, marker).flatMap(({ task, value }) => moduleNamesIn(value)
+    .filter((name) => !PLACEHOLDER_NAMES.has(name.toLowerCase())).map((name) => ({ name, pageKey: task.pageKey || "main" })));
+}
+// The value of every line of the folder's readable tasks that `marker` matches, with its task, in file order.
+function markerValues(set, marker) {
   const out = [];
-  for (const t of set?.tasks || []) {
-    if (t.unread) continue;
-    for (const line of String(t.notes || "").split(/\r?\n/)) {
+  for (const task of set?.tasks || []) {
+    if (task.unread) continue;
+    for (const line of String(task.notes || "").split(/\r?\n/)) {
       const m = marker.exec(line);
-      const names = m ? moduleNamesIn(m[1]).filter((name) => !PLACEHOLDER_NAMES.has(name.toLowerCase())) : [];
-      for (const name of names) out.push({ name, pageKey: t.pageKey || "main" });
+      if (m) out.push({ task, value: m[1] });
     }
   }
   return out;

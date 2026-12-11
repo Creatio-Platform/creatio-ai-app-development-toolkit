@@ -456,34 +456,35 @@ const x = 1;`))).findings
   // AN IMPORT get-page CANNOT RETURN. The page imports a platform constants module; that module imports its own
   // resources schema, which get-page returns no body for. Every row a module can break holds on it until a build
   // task records it as `Unreadable import: <Module> — <reason>`; then the module is not followed and the rows close.
-  const platformBuilt = () => { const b = withModules('["UsrClean_FormPageModule", "PlatformConstants"]', {
+  const platformBuilt = withModules('["UsrClean_FormPageModule", "PlatformConstants"]', {
     UsrClean_FormPageModule: 'define("UsrClean_FormPageModule", [], function() { return {}; });',
     PlatformConstants: 'define("PlatformConstants", ["PlatformConstantsResources"], function(resources) { return { Type: { Email: "11111111-2222-4333-8444-555555555555" } }; });' });
-    b.pages.main.schemaName = "UsrClean_FormPage"; return b; };
-  const heldBy = (md, name) => md.split("\n").filter((l) => l.includes("⚠ verify") && l.includes(name) && (l.includes("[code-quality]") || l.includes("| Page code — ")));
-  const platformHeld = renderVerify(result, opts, platformBuilt());
+  platformBuilt.pages.main.schemaName = "UsrClean_FormPage";
   const noteSet = (notes) => ({ tasks: [{ file: "task-repair-round1-main.md", pageKey: "main", notes }] });
+  const verifyWithNote = (notes) => renderVerify(result, { ...opts, unreadableImports: unreadableImports(noteSet(notes)) }, platformBuilt);
+  const heldOnResources = (v) => v.markdown.split("\n").filter((l) => l.includes("⚠ verify") && l.includes("PlatformConstantsResources")
+    && (l.includes("[code-quality]") || l.includes("| Page code — "))).length;
+  const platformHeld = verifyWithNote("");
   const accepted = unreadableImports(noteSet("- Unreadable import: `PlatformConstantsResources` — the resources schema of a platform module; get-page returns no body for it"));
-  const platformAccepted = renderVerify(result, { ...opts, acceptedImports: accepted }, platformBuilt());
+  const platformAccepted = verifyWithNote("- Unreadable import: `PlatformConstantsResources` — the resources schema of a platform module; get-page returns no body for it");
   check("verify: a platform module's unread resources schema holds the Page code row and every module Code quality row",
-    () => heldBy(platformHeld.markdown, "PlatformConstantsResources").length >= 15 && /⚠ verify/.test(pageCodeLine(platformHeld.markdown)) && !platformHeld.complete,
-    () => heldBy(platformHeld.markdown, "PlatformConstantsResources").length);
+    () => heldOnResources(platformHeld) >= 15 && /⚠ verify/.test(pageCodeLine(platformHeld.markdown)) && !platformHeld.complete,
+    () => heldOnResources(platformHeld));
   check("verify: the hold names the Unreadable import route and forbids removing the import",
     () => /Unreadable import:/.test(pageCodeLine(platformHeld.markdown)) && /never remove the import/.test(pageCodeLine(platformHeld.markdown)),
     () => pageCodeLine(platformHeld.markdown));
   check("verify: an `Unreadable import:` line for that module closes every row it held — Page code and the module Code quality rows",
-    () => accepted.length === 1 && heldBy(platformAccepted.markdown, "PlatformConstantsResources").length === 0 && /✅ Done/.test(pageCodeLine(platformAccepted.markdown))
+    () => accepted.length === 1 && heldOnResources(platformAccepted) === 0 && /✅ Done/.test(pageCodeLine(platformAccepted.markdown))
       && ROW_RULES.filter((r) => r !== R.unusedResourceString).every((r) => /✅ Done/.test(rowLine(platformAccepted.markdown, r))),
     () => platformAccepted.markdown.split("\n").filter((l) => l.includes("[code-quality]") || l.includes("Page code")));
-  const filedNamed = renderVerify(result, { ...opts, acceptedImports: unreadableImports(noteSet("Unreadable import: PlatformConstants — platform module")) }, platformBuilt());
+  const filedNamed = verifyWithNote("Unreadable import: PlatformConstants — platform module");
   check("verify: a line naming a module the read-back filed accepts nothing — the module is still followed and its unread import still holds",
-    () => heldBy(filedNamed.markdown, "PlatformConstantsResources").length === heldBy(platformHeld.markdown, "PlatformConstantsResources").length,
-    () => pageCodeLine(filedNamed.markdown));
-  const otherNamed = renderVerify(result, { ...opts, acceptedImports: unreadableImports(noteSet("Unreadable import: `OtherResources` — not imported here")) }, platformBuilt());
+    () => heldOnResources(filedNamed) === heldOnResources(platformHeld), () => pageCodeLine(filedNamed.markdown));
   check("verify: a line naming a module the page does not import closes nothing",
-    () => heldBy(otherNamed.markdown, "PlatformConstantsResources").length === heldBy(platformHeld.markdown, "PlatformConstantsResources").length);
-  check("notes: an `Unreadable import:` line without a reason accepts nothing",
-    () => unreadableImports(noteSet("Unreadable import: `PlatformConstantsResources`")).length === 0);
+    () => heldOnResources(verifyWithNote("Unreadable import: `OtherResources` — not imported here")) === heldOnResources(platformHeld));
+  check("notes: an `Unreadable import:` line without a reason, or naming a placeholder, accepts nothing",
+    () => unreadableImports(noteSet("Unreadable import: `PlatformConstantsResources`")).length === 0
+      && unreadableImports(noteSet("Unreadable import: none — nothing unreadable")).length === 0);
 
   // Through the real payload path: `reads/modules/<Module>.js` → assembleBuilt → built.modules.
   const modDir = fs.mkdtempSync(path.join(os.tmpdir(), "quality-modules-"));

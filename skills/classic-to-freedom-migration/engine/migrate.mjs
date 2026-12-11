@@ -5799,7 +5799,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     let adjustmentsAsked = false;
     let createdModules = [];
     let createdSchemas = [];
-    let acceptedImports = [];
+    let unreadableImportLines = [];
     let preMergedSet = null;
     // The plan's Adjustments live in plan.md beside the task folder; each item is a checked row. A plan.md that
     // cannot be read stops the run naming it, never reads as a plan with no Adjustments.
@@ -5821,7 +5821,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
           adjustments = planAdjustments(planText);
           createdModules = createdModuleNames(preMergedSet);
           createdSchemas = createdSchemaNames(preMergedSet);
-          acceptedImports = unreadableImports(preMergedSet);
+          unreadableImportLines = unreadableImports(preMergedSet);
         } else preMergedSet = null;
       } catch { /* folder unreadable — fall back to plan walk; the report leg will name the failure */ }
     }
@@ -5849,7 +5849,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       else why = "no --tasks folder — classic-layout EXTRA-field gate NOT applied";
       process.stderr.write(`migrate.mjs: reconcile verify mode = ${why}.\n`);
     }
-    verifyRes = renderVerify(result, { ...runOpts(), reconcileMode: verifyMode2, portedAs, builtGrids, adjustments, adjustmentRecords: adjustmentRecs, adjustmentRecordsAsked: adjustmentsAsked, createdModules, createdSchemas, acceptedImports }, built, decidedKeys);
+    verifyRes = renderVerify(result, { ...runOpts(), reconcileMode: verifyMode2, portedAs, builtGrids, adjustments, adjustmentRecords: adjustmentRecs, adjustmentRecordsAsked: adjustmentsAsked, createdModules, createdSchemas, unreadableImports: unreadableImportLines }, built, decidedKeys);
     // The unread-file block goes INTO the artifact, above the table. The table is the only sanctioned report, so
     // a reader holding it must be able to tell a row nobody could read from a row nobody built.
     output = [...problemBanner(readProblems), verifyRes.markdown].join("\n") + "\n";

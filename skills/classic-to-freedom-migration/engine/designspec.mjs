@@ -3553,18 +3553,21 @@ function qualityRunOf(opts) {
   const constantsGuids = opts.constantsGuids || [];
   const externalModules = externalModulesOf(opts);
   const createdModules = [...new Set(opts.createdModules || [])];
-  const acceptedImports = [...new Set((opts.acceptedImports || []).map((a) => a.name))];
-  return { constantsGuids, externalModules, createdModules, acceptedImports,
-    runKey: qualityRunKey(constantsGuids, externalModules, createdModules, acceptedImports) };
+  return { constantsGuids, externalModules, createdModules,
+    runKey: qualityRunKey(constantsGuids, externalModules, createdModules) };
 }
 // The run's lint as one set of Page code / Code quality rows measures it (`qualityRunOf`).
-const qualityRun = (root, run) => runQualityOf(root, run.constantsGuids, run.externalModules, run.runKey, run.createdModules, run.acceptedImports);
+const qualityRun = (root, run) => runQualityOf(root, run.constantsGuids, run.externalModules, run.runKey, run.createdModules);
 // The modules the code rows do not follow into: the project's declared helper and constants modules, existing code
-// the run did not write. Every other module a built page imports is read back and held to the same rules.
+// the run did not write, and the imports a build task recorded as `Unreadable import:` that the read-back did not
+// file (`acceptedImportsOf`). Every other module a built page imports is read back and held to the same rules.
 function externalModulesOf(opts) {
   const c = opts.projectConventions;
-  return [...new Set([...(c?.helperModules || []), ...(c?.constantsModules || [])].filter((m) => typeof m === "string"))];
+  return [...new Set([...(c?.helperModules || []), ...(c?.constantsModules || []), ...(opts.acceptedImports || [])].filter((m) => typeof m === "string"))];
 }
+// The `Unreadable import:` records (`opts.unreadableImports`) whose module the read-back did not file: a filed module
+// is measured like any other, whatever a task wrote about it.
+const acceptedImportsOf = (records, root) => (records || []).map((r) => r.name).filter((name) => typeof root?.modules?.[name] !== "string");
 // What a page's imported modules owe the code rows: a module the read-back did not file cannot be measured.
 const MODULE_READ_HINT = "`get-page` each one and copy its `.clio-pages/<Module>/body.js` to `reads/modules/<Module>.js`, then re-run"
   + " — a module that is existing project code, not written by this run, goes in `projectConventions.helperModules` instead;"
@@ -7297,6 +7300,7 @@ const tallyOf = (r, planTally, runTally) => (isRunRow(r) ? runTally : planTally)
 const closedByTaskDecision = (r, page, decidedKeys) => !isRunRow(r) && !!decidedKeys?.has(verifyRowKey(page, r.label));
 export function renderVerify(result, opts = {}, built = {}, decidedKeys = null) {
   const root = entryObject(built) || {};
+  opts = { ...opts, acceptedImports: acceptedImportsOf(opts.unreadableImports, root) };
   const ctxFor = verifyCtxFactory(root, opts.reconcileMode || null, opts.createdPackage || null, opts.builtGrids || null);
   const tally = verifyTally();
   // `opts.scopePageKey` narrows the table AND the verdict to ONE page — the in-context single-unit gate's view
