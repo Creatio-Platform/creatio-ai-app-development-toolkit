@@ -36,7 +36,8 @@ file for file:
 
 `plugins/<domain>/` in the repository holds only the plugin's own files: its host manifests
 (`.claude-plugin/plugin.json`, `.codex-plugin/plugin.json`, `.github/plugin/plugin.json`) and its MCP configuration
-(`.mcp.json` with clio for app-dev and migration, `codex-mcp.json` with only the RCA servers for Codex in rca).
+(`.mcp.json` with clio for app-dev and migration, `modules/rca/mcp/codex.json` in rca, the RCA servers without clio, which Codex loads and the RCA read-only guard
+reads its list of read tools from).
 `python3 installer/build_plugin.py --plugins --out dist/plugins` builds the plugins, one folder each, and
 `--release-branch` adds them to the `release` branch under `plugins/<domain>/`.
 

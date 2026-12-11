@@ -4,6 +4,8 @@ import contextlib
 import io
 import json
 import os
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -198,6 +200,22 @@ class PluginSplitTests(unittest.TestCase):
             out = Path(tmp) / "out"
             self.assertEqual(0, self.run_main("--out", str(out), "--plugins"))
             self.assertEqual(sorted(build_plugin.plugin_domains(repo_root)), sorted(p.name for p in out.iterdir()))
+
+    @unittest.skipUnless(shutil.which("node"), "node is not on PATH")
+    def test_the_rca_guard_of_the_built_rca_plugin_reads_its_list(self):
+        guard = "modules/rca/hooks/rca-readonly-guard.mjs"
+        with tempfile.TemporaryDirectory() as tmp:
+            rca = Path(tmp) / "out" / "rca"
+            self.assertEqual(0, self.run_main("--out", str(Path(tmp) / "out"), "--plugins"))
+            for tool, decision in (("creatio_get_record", None), ("creatio_create_record", "deny")):
+                with self.subTest(tool=tool):
+                    run = subprocess.run(
+                        [shutil.which("node"), str(rca / guard)], capture_output=True, text=True, timeout=30,
+                        input=json.dumps({"tool_name": "mcp__plugin_creatio-toolkit-rca_rca-creatio-http__" + tool}),
+                    )
+                    self.assertEqual(0, run.returncode, run.stderr)
+                    got = json.loads(run.stdout)["hookSpecificOutput"]["permissionDecision"] if run.stdout.strip() else None
+                    self.assertEqual(decision, got, run.stdout)
 
     def test_a_plugin_listed_twice_is_an_error(self):
         root = self.make_split_tree()

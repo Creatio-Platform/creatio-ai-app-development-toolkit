@@ -117,6 +117,7 @@ MARKETPLACE_FILES = (
     ".agents/plugins/marketplace.json",
     ".github/plugin/marketplace.json",
 )
+SKILL_FOLDER_PATH = re.compile(r"\bskills/([A-Za-z0-9_][A-Za-z0-9_.-]*)/")
 REPOSITORY = "Creatio-Platform/creatio-ai-app-development-toolkit"
 REPOSITORY_URL = "https://github.com/" + REPOSITORY + ".git"
 
@@ -741,6 +742,11 @@ def plugin_findings(root=ROOT):
                     findings.append(Finding(RULE_PLUGIN, where + "skills/" + name, 0, "differs from the full plugin"))
                 if classes.get(name) != "toolkit-only":
                     continue
+                for rel in files_under(plugin / "skills" / name):
+                    for folder in sorted(set(SKILL_FOLDER_PATH.findall(read_text(plugin / "skills" / name, rel)))):
+                        if (full / "skills" / folder).is_dir() and not (plugin / "skills" / folder).is_dir():
+                            findings.append(Finding(RULE_PLUGIN, where + "skills/" + name + "/" + rel, 0,
+                                                    "names skills/{0}/, which the plugin lacks".format(folder)))
                 others = name_pattern([n for n in names if n != name and n not in skills])
                 for rel in files_under(plugin / "skills" / name):
                     text = read_text(plugin / "skills" / name, rel)
@@ -770,6 +776,10 @@ def plugin_findings(root=ROOT):
                 for rel in RCA_RUNTIME:
                     if not (plugin / rel).exists():
                         findings.append(Finding(RULE_RCA, where + rel, 0, "the RCA plugin lacks it"))
+                        continue
+                    if (full / rel).is_dir():
+                        for missing in sorted(set(files_under(full / rel)) - set(files_under(plugin / rel))):
+                            findings.append(Finding(RULE_RCA, where + rel + "/" + missing, 0, "the RCA plugin lacks it"))
                 for host in PLUGIN_HOST_MANIFESTS:
                     defined = host_servers(plugin, host)
                     servers = set(defined)
@@ -1278,6 +1288,37 @@ class PluginRuleTests(unittest.TestCase):
             [("<plugin rca>/.claude-plugin/plugin.json", "MCP server clio in the read-only RCA plugin")],
             [(f.path, f.text) for f in plugin_findings(root) if f.rule == RULE_RCA],
         )
+
+    def test_an_rca_plugin_missing_a_file_of_its_runtime_is_a_finding(self):
+        root = plugin_repo(self, plugins={
+            "app": ["skills/naming", "skills/builder"],
+            "rca": ["hooks/hooks.json", "modules/rca/hooks", "modules/rca/scripts", "skills/rca-check"],
+        })
+        (root / "toolkit/mcp/rca/hosts/codex.json").write_text("{}", encoding="utf-8")
+        (root / "plugins/rca/modules/rca/mcp").mkdir(parents=True)
+        (root / "plugins/rca/modules/rca/mcp/claude.json").write_text(
+            (root / "toolkit/mcp/rca/hosts/claude.json").read_text(encoding="utf-8"), encoding="utf-8")
+        self.assertEqual(
+            [("<plugin rca>/modules/rca/mcp/codex.json", "the RCA plugin lacks it")],
+            [(f.path, f.text) for f in plugin_findings(root) if f.rule == RULE_RCA],
+        )
+
+    def test_a_skill_folder_a_skill_names_but_its_plugin_lacks_is_a_finding(self):
+        root = plugin_repo(self)
+        (root / "toolkit/drivers/core").mkdir(parents=True)
+        (root / "toolkit/drivers/core/cli.mjs").write_text("", encoding="utf-8")
+        (root / "toolkit/skills/builder/SKILL.md").write_text(
+            skill("builder", "Invoke naming first, then run node skills/_core/cli.mjs.\n"), encoding="utf-8")
+        manifest = json.loads((root / ".release-manifest.json").read_text(encoding="utf-8"))
+        manifest["sources"]["skills/_core"] = "toolkit/drivers/core"
+        (root / ".release-manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+        self.assertEqual(
+            [("<plugin app>/skills/builder/SKILL.md", "names skills/_core/, which the plugin lacks")],
+            [(f.path, f.text) for f in plugin_findings(root) if f.rule == RULE_PLUGIN],
+        )
+        manifest["plugins"]["app"].append("skills/_core")
+        (root / ".release-manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+        self.assertEqual([], [f for f in plugin_findings(root) if f.rule == RULE_PLUGIN])
 
     def test_an_rca_plugin_without_its_runtime_is_a_finding(self):
         root = plugin_repo(self, plugins={
