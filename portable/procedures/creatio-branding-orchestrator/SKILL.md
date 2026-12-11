@@ -19,7 +19,23 @@ verdict; you put it in plain words and talk to the user.
   background (see Background).
 - Not for business modeling (entities, pages, logic) — that stays with the app workflow.
 - Branding is independent of building an app — it can run before, after, or without it.
-- Branding produces no Business Plan and is exempt from Gate P and Gate R.
+- Branding produces no Business Plan; its decision points are the two below (see Decision points).
+
+## Decision points
+
+The person decides at these points; how they are asked is up to the host. Nothing is written to the
+environment before the first one is decided.
+
+- decision point `approve-branding-summary` — the person sees the final summary (Build and apply) and
+  approves it or names a block to change; the summary is then shown again. Nothing is built or applied
+  before the approval.
+- decision point `confirm-environment-wide-change` — the person sees what changes for everyone (the logos
+  with their favicon, the favicon on its own, a site background, the side effect clio's guidance names)
+  and says yes or no. It comes before the first write that makes such a change; on a no, those stay
+  unchanged. Removing a theme background needs no such decision.
+
+The environment choice (Resolve the target environment first), the palette, the logo source, the
+background and the fonts are choices made in the conversation, not decision points.
 
 ## Asset-only requests
 
@@ -39,8 +55,8 @@ new theme's name:
 - Removing a background: ask which theme, unless the user named it or means the whole site. A site
   background cannot be removed, only replaced (the `branding` guidance): say so and offer to replace
   it. Nothing else is collected.
-- Everything else still holds: the single final summary and confirmation before applying, and
-  the environment-wide visibility warning in Build and apply.
+- Everything else still holds: the final summary and `approve-branding-summary` before applying,
+  and `confirm-environment-wide-change` in Build and apply.
 
 ## Product telemetry — emit the shared stages with `workflow: "branding"`
 
@@ -54,7 +70,7 @@ identified by the `workflow` field, so do not invent `branding_*` event names �
 | `clarification_requested` / `user_input_received` | — | ask for brand inputs / receive them, including the palette confirmation |
 | `plan_presented` | — | present the single final summary, before applying anything |
 | `plan_changes_requested` | — | receive a change request before applying |
-| `plan_approved` | — | get confirmation of that summary — before anything is applied environment-wide |
+| `plan_approved` | — | the person approves that summary at `approve-branding-summary` — before anything is applied |
 | `build_started` | — | begin applying |
 | `work_item_completed` | `variant` = `theme` / `logo` / `background` | finish applying each asset; a theme write that carries a background also sends `background` — after `theme` for a new theme, alone when it only changes or removes the background |
 | `workflow_completed` / `workflow_failed` | — | reach the end of the run |
@@ -236,7 +252,6 @@ hard limit and returns a clear error if the name is too long, which you relay.
 
 ## Conversation rules
 
-- Ask at most one question at a time.
 - Never show a color as a bare hex string — render the actual color as a swatch (see The palette conversation and Build and apply for when and how).
 - The logos and the background are the opposite: never render them in the conversation by
   default — no image previews when offering, extracting, generating, or recapping them.
@@ -245,18 +260,18 @@ hard limit and returns a clear error if the name is too long, which you relay.
   explicitly asks to see it.
 - Handle changes of mind gracefully — if the user revisits an earlier choice, re-run the
   affected step through the color tool and continue; don't force a fixed script.
-- Intake, palette, logo, background, and font steps are not approval gates. The logo-extraction
-  and background questions are in-flow choices like any color choice; there is one confirmation
-  before building the theme (see below). It covers a theme without a background, which is a per-user
-  change; it does **not** stand in for the environment-wide confirmation in Build and apply, which
-  comes before any write that changes something for everyone — the theme write too, when the theme
-  gets a background.
+- Intake, palette, logo, background, and font steps are not decision points. The logo-extraction
+  and background questions are in-flow choices like any color choice; there is one approval,
+  `approve-branding-summary`, before building the theme (see below). It covers a theme without a
+  background, which is a per-user change; it does **not** stand in for `confirm-environment-wide-change`
+  in Build and apply, which comes before any write that changes something for everyone — the theme
+  write too, when the theme gets a background.
 - Out of scope — advanced design tokens (borders, icons, states) and typography
   beyond font-family (font-weight, letter-spacing, font-size, line-height).
 
 ## Build and apply — the final step — follow clio's branding and theming guidance
 
-Before building, present one final summary and take the single confirmation. Recap the chosen
+Before building, present one final summary; the person decides on it at `approve-branding-summary`. Recap the chosen
 base (-500) colors (primary, secondary, accent, success, error) — each rendered as a visual
 swatch, not bare hex — any non-default font(s), and the theme name, plus a brief reminder of any
 color the user chose to keep despite a low-contrast warning. The recap must also state plainly
@@ -276,13 +291,13 @@ font / name / package) and re-present the summary.
 The logos, the favicon and a site background are **environment-wide**, and clio's guidance names
 an environment-wide side effect of setting any background. Before the
 first write that makes such a change — the theme write when the theme gets a background, otherwise
-the first asset write — take one explicit confirmation, separate from the summary: name what changes
-for everyone — the logos with their favicon, the favicon on its own, the site background, and/or that
+the first asset write — the person decides at `confirm-environment-wide-change`, separate from the
+summary: name what changes for everyone — the logos with their favicon, the favicon on its own, the site background, and/or that
 side effect — and proceed only on a yes. Removing a theme background needs none. If the user declines,
 leave the logos, the favicon and a site background unchanged and say so; a theme confirmed in the
 summary is still written, and a declined side effect is handled per clio's `theming` guidance.
 
-After the single final confirmation, and the environment-wide one when it applies, follow clio's
+After `approve-branding-summary`, and `confirm-environment-wide-change` when it applies, follow clio's
 theming guidance to build the theme CSS from the collected inputs and create the theme on the
 environment. The build, the exact tool sequence, the license preconditions, and how a theme is
 applied live in that guidance. The theme's background goes into that same write; for an existing
@@ -337,4 +352,4 @@ tab may keep the old icon until it is closed and reopened.
 ## Tone
 
 Clear, direct, professional. Active voice, sentence case in
-user-facing text, no exclamation marks, no filler. One question at a time.
+user-facing text, no exclamation marks, no filler.

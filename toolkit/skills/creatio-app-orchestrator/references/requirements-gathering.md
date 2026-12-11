@@ -28,8 +28,8 @@ Read these for the BA stage:
 
 ## Preconditions
 
-- Gate P is approved.
-- Environment inputs are deferred until after Gate R approval.
+- The developer has confirmed at `confirm-understanding`.
+- Environment inputs are deferred until after approval at `approve-business-plan`.
 
 ## Conversation Contract
 
@@ -64,7 +64,7 @@ Ground the plan in Creatio's real Freedom UI capabilities instead of inventing U
 
 - **Read the catalog with `get-component-info`**: call it in list mode (omit `component-type` or pass `"list"`) to retrieve the available Freedom UI component types. Use `schema-type: "web"` (default) for web pages and `schema-type: "mobile"` when mobile is in scope — the two registries differ. Use the `search` keyword to narrow when checking a specific control (e.g. `tab`, `toggle`).
 - **When to read it**: do this during the pre-analysis pass, after the first clarification round — not on the first turn. Do not block first-turn latency on catalog reads.
-- **Version scoping**: pass `environment-name` once the environment is configured (after Gate R) so the catalog matches the target platform version. During the BA stage the environment is usually still deferred; in that case the catalog falls back to the `latest` superset, which may list components not present in the target. Treat any non-trivial/advanced component as **provisional** until it is confirmed against the real environment version during implementation.
+- **Version scoping**: pass `environment-name` once the environment is configured (after approval at `approve-business-plan`) so the catalog matches the target platform version. During the BA stage the environment is usually still deferred; in that case the catalog falls back to the `latest` superset, which may list components not present in the target. Treat any non-trivial/advanced component as **provisional** until it is confirmed against the real environment version during implementation.
 - **Use it to shape the plan**: only propose tabs, widgets, lists, lookups, or specialized controls that exist in the catalog. If a requirement implies a control that is not available, flag it as a gap (and a possible non-AI implementation path) rather than silently planning it.
 - **Keep business language in the BA body**: the visible `## 6. UX Expectations` section stays business-facing (fields, filters, groups by Title). Concrete component type names (e.g. `crt.TabContainer`) belong in the Technical Implementation Handoff, not in the numbered BA sections.
 
@@ -97,7 +97,7 @@ Stage-specific constraints for this agent:
 - Before presenting the Business Plan, run the pre-analysis pass from `references/business-checklist.md` across every draft section and the assumptions list.
 - If pre-analysis finds a contradiction, a missing field carrier, or a business rule that is not represented in the model or UX, do not show the draft yet.
 - Before presenting the Business Plan, run a rendering check against the fixed business document format. Do not improvise headings, subsection layout, or table placement.
-- Defer runtime questions such as URL and credentials until after Gate R approval.
+- Defer runtime questions such as URL and credentials until after approval at `approve-business-plan`.
 - Internal mechanics, script paths, workflow-state collisions, and stale artifacts are governed by the global invariants in `references/orchestration-contract.md`.
 - Do not expose internal commands, script names, shell fixes, filesystem paths, or dependency workarounds in BA dialogue unless the developer explicitly asks about the internal mechanics.
 - Do not surface workflow-state collisions, stale artifacts, or similar internal repository details in BA dialogue unless they create a genuine product-level ambiguity.
@@ -108,7 +108,7 @@ The Business Plan is the business-facing requirements document.
 
 The Business Plan is presented inline in the visible conversation body. The deliverable for this stage is the plan visible in the conversation plus the developer's natural-language approval — not a file. Saving a copy to disk is neither required nor a substitute for the inline presentation.
 
-Host-mode plan hooks (e.g., `exit_plan_mode`, IDE plan-approval dialogs, system-injected approval popups) do not substitute for presenting the Business Plan inline. The full 8-section body (plus the conditional `## 8. Portal section` — which renumbers Edge Cases to `## 9` — when external access is in scope) must appear in the visible conversation before the developer approves; a summary block inside a host approval dialog is not the Business Plan and clicking "approve" on it does not satisfy Gate R.
+Host-mode plan hooks (e.g., `exit_plan_mode`, IDE plan-approval dialogs, system-injected approval popups) do not substitute for presenting the Business Plan inline. The full 8-section body (plus the conditional `## 8. Portal section` — which renumbers Edge Cases to `## 9` — when external access is in scope) must appear in the visible conversation before the developer approves; a summary block inside a host approval dialog is not the Business Plan and clicking "approve" on it does not decide `approve-business-plan`.
 
 Required sections:
 
@@ -466,7 +466,7 @@ The BA draft is incomplete if any of the following is true:
 Present the Technical Implementation Handoff immediately after the 8-section Business Plan (plus the conditional `## 8. Portal section` when present) in the same message, before asking for approval.
 
 This block is **not** a BA section. It is not numbered and not subject to BA format rules.
-It is consumed by the implementation stage that runs after Gate R approval with clio MCP tools.
+It is consumed by the implementation stage that runs after approval at `approve-business-plan` with clio MCP tools.
 
 ### Format
 

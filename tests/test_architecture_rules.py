@@ -97,6 +97,8 @@ RULE_PYTHON = "python-outside-installer-and-tests"
 RULE_UNCLASSIFIED = "skill-folder-not-in-path-map"
 RULE_MANIFEST = "portable-skill-manifest"
 RULE_ARTICLE = "manifest-articles-off-skill-or-bundle"
+RULE_DECISION = "manifest-decision-points-off-skill"
+RULE_SKILL_GATE = "skill-sets-its-own-gate"
 RULE_BUILT = "portable-set-not-built-from-the-layer"
 RULE_PLUGIN = "plugin-not-built-from-the-layers"
 RULE_RCA = "rca-runtime-outside-the-rca-plugin"
@@ -135,6 +137,8 @@ RULE_TEXT = {
     RULE_UNCLASSIFIED: "Every folder of the layers is one the path map knows.",
     RULE_MANIFEST: "A portable skill has a skill.json that matches the schema, its name and its folder.",
     RULE_ARTICLE: "A manifest lists exactly the articles the skill reads, and each one is in the current clio-knowledge bundle.",
+    RULE_DECISION: "A manifest lists exactly the decision points the skill names, each with two options or more.",
+    RULE_SKILL_GATE: "A skill names decision points; it sets no gate of its own and does not say how the host asks.",
     RULE_BUILT: "The portable skill set is built from portable/ alone, one folder per portable skill.",
     RULE_PLUGIN: "Each Toolkit plugin is cut from the full plugin and carries every skill its Toolkit-only skills name.",
     RULE_RCA: "The RCA hooks and MCP servers ship whole in the RCA plugin, without clio, and in no other plugin.",
@@ -150,9 +154,8 @@ NOT_CHECKED = (
     ("the analysis command makes no change requests", "needs a test site"),
     ("a change to a portable skill comes with a release note", "needs the release build"),
     ("engines run on Node without outside dependencies", "partly covered by the Python rule"),
-    ("decision points instead of gates in skill text", "not yet a script"),
     ("tool names without the server prefix", "not yet a script"),
-    ("articles describe the result and hold no steps", "needs the knowledge base"),
+    ("articles describe the result and hold no steps", "waits for the clio-knowledge release that moves the mobile steps out"),
     ("a skill with its own server is read-only", "needs the server layout"),
 )
 
@@ -166,6 +169,8 @@ BLOCKING_RULES = frozenset({
     RULE_UNCLASSIFIED,
     RULE_MANIFEST,
     RULE_ARTICLE,
+    RULE_DECISION,
+    RULE_SKILL_GATE,
     RULE_BUILT,
     RULE_PLUGIN,
     RULE_RCA,
@@ -184,6 +189,8 @@ TOOLKIT_PATH = re.compile(r"(?<![\w-])toolkit/")
 FRONTMATTER_KEY = re.compile(r"^([A-Za-z][\w-]*)\s*:")
 STOP_WORD = re.compile(r"\bSTOP\b")
 HARD_GATE = re.compile("HARD GATE")
+# A named gate ("Gate M"), a hard stop or gate, or an order to end the turn: the host owns how a decision is asked.
+SKILL_GATE = re.compile(r"\bGate [A-Z]\b|\bHARD (?:GATE|STOP)\b|\bEND THE TURN\b")
 PREFIX_PATTERN = re.compile(re.escape(PLUGIN_PREFIX))
 
 
@@ -454,6 +461,7 @@ def skill_file_findings(rel, shown, text, layer, folder, cls, names, portable_na
         return findings
     findings.extend(lines_matching(shown, text, PARENT_SEGMENT, RULE_PARENT))
     findings.extend(lines_matching(shown, text, ROOT_ARTIFACT, RULE_PARENT))
+    findings.extend(lines_matching(shown, text, SKILL_GATE, RULE_SKILL_GATE))
     if rel == layer + "/" + folder + "/SKILL.md":
         findings.extend(frontmatter_findings(shown, text))
     if cls in ("portable", "retiring"):
@@ -504,7 +512,7 @@ def manifest_findings(root, knowledge=None):
         problems = json.loads(result.stdout.decode("utf-8"))["problems"]
     except (ValueError, KeyError):
         raise RuntimeError("build-release.mjs --check failed: " + result.stderr.decode("utf-8", "replace"))
-    rules = {"manifest": RULE_MANIFEST, "article": RULE_ARTICLE}
+    rules = {"manifest": RULE_MANIFEST, "article": RULE_ARTICLE, "decision": RULE_DECISION}
     return [Finding(rules[p["rule"]], p["path"], 0, p["text"]) for p in problems]
 
 
@@ -879,6 +887,34 @@ class FixtureTests(unittest.TestCase):
             "toolkit/engines/classic-to-freedom/engine/readme.md": "Engine notes.\n",
         }, manifest={"plugin_runtime": ["skills"], "sources": {"skills/x": "portable/wrappers"}})
         self.assertEqual([], scan(root))
+
+    def test_gate_wording_in_any_skill_file_is_reported(self):
+        root = make_repo(self, {
+            NAMING + "SKILL.md": skill("creatio-schema-naming", "Wait at Gate M.\nA gate keeper is fine.\n"),
+            NAMING + "skill.json": skill_json("creatio-schema-naming", "wrapper"),
+            NAMING + "references/flow.md": "HARD STOP before writing.\nThen END THE TURN.\nStop if clio is missing.\n",
+            NAMING + "agents/openai.yaml": "default_prompt: \"follow Gate R\"\n",
+            "toolkit/skills/creatio-app-orchestrator/SKILL.md": skill("creatio-app-orchestrator", "After Gate P/R.\n"),
+        })
+        self.assertEqual(
+            [("portable/wrappers/creatio-schema-naming/SKILL.md", 6),
+             ("portable/wrappers/creatio-schema-naming/agents/openai.yaml", 1),
+             ("portable/wrappers/creatio-schema-naming/references/flow.md", 1),
+             ("portable/wrappers/creatio-schema-naming/references/flow.md", 2),
+             ("toolkit/skills/creatio-app-orchestrator/SKILL.md", 6)],
+            where(scan(root), RULE_SKILL_GATE))
+
+    def test_decision_points_must_match_the_skill_text(self):
+        point = {"id": "approve-plan", "kind": "approval", "question": "Apply it?", "shows": "the plan",
+                 "options": [{"id": "yes", "label": "Yes"}, {"id": "no", "label": "No"}], "repeat": "per-run"}
+        root = make_repo(self, {
+            NAMING + "SKILL.md": skill("creatio-schema-naming", "Then decision point `pick-one`.\n"),
+            NAMING + "skill.json": skill_json("creatio-schema-naming", "wrapper", decisionPoints=[point]),
+        })
+        found = sorted(f.text for f in scan(root) if f.rule == RULE_DECISION)
+        self.assertEqual(
+            ["decision point approve-plan is listed, but the skill never names it",
+             "decision point pick-one is named by the skill, but not listed"], found)
 
     def test_portable_skill_without_a_manifest_is_reported(self):
         root = make_repo(self, {NAMING + "SKILL.md": skill("creatio-schema-naming")})

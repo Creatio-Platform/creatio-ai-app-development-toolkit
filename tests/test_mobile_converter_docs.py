@@ -132,5 +132,21 @@ class MobileConverterDocsTests(unittest.TestCase):
             "the adaptive-layout gate line must state the tablet columns as fact, not as an experiment")
 
 
+    def test_the_skill_owns_what_the_plan_and_report_state_about_converter_facts(self):
+        # The guidance article describes the converted page only (R25); what the plan and the
+        # report say about each converter fact lives here, or nothing says it at all.
+        text = read(PLAYBOOK)
+        plan = text[text.index("### Conversion plan (what step 5 must show)"):text.index("### Conversion report (step 8)")]
+        report = text[text.index("### Conversion report (step 8)"):text.index("## Mobile constraints")]
+        for field in ("guide.tabAreaLayers", "guide.normalizations", "guide.prunedProperties",
+                      "guide.resourceStrings"):
+            self.assertIn(field, plan, "the plan must say how to state %s" % field)
+            self.assertIn(field, report, "the report must say how to state %s" % field)
+        self.assertIn("could not band", plan, "the plan must name the unbanded-grid tablet limit")
+        self.assertIn("could NOT be applied", plan,
+                      "the plan must call out elements a normalization standard skipped")
+        for kind in ("changed-named-element", "changed-scalar", "nameless-changed-in-place"):
+            self.assertIn(kind, plan, "the plan must state a resource-string conflict of kind %s" % kind)
+
 if __name__ == "__main__":
     unittest.main()
