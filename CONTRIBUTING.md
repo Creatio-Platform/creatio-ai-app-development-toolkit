@@ -34,7 +34,7 @@ By submitting a pull request you agree that your contribution is licensed under 
 
 This repository is public and its content runs on developers' machines: skills and rules steer what a coding agent reads, runs and sends, hooks and the installer execute code, and the workflows build and publish the release. A pull request that touches one of the paths below therefore needs a security review before merge, on top of the normal review.
 
-**Security-sensitive paths:** the entries in the security section of [`.github/CODEOWNERS`](.github/CODEOWNERS), which is the single list of these paths and of their security reviewers. GitHub requests their review on a pull request that touches one of them. This process requires their approval in every case; GitHub blocks the merge on it only while the branch ruleset has code-owner review turned on.
+**Security-sensitive paths:** the entries in the security section of [`.github/CODEOWNERS`](https://github.com/Creatio-Platform/creatio-ai-app-development-toolkit/blob/main/.github/CODEOWNERS), which is the single list of these paths and of their security reviewers. GitHub requests their review on a pull request that touches one of them. This process requires their approval in every case; GitHub blocks the merge on it only while the branch ruleset has code-owner review turned on.
 
 How it works:
 
@@ -64,13 +64,24 @@ check matching policy blocks, conditional host integration, and shipped instruct
 and hook scripts for `$skill-name` references that the release does not ship. The existing PR test workflow discovers this file
 automatically. Verify the same rules against the assembled release before publishing it.
 
+## Source layout
+
+Edit portable skill wrappers in `portable/wrappers/` and portable procedures in `portable/procedures/`.
+Edit toolkit-specific skills in `toolkit/skills/`, the Classic→Freedom engine and plan validator
+in `toolkit/engines/`, and the workflow core in `toolkit/drivers/workflow-core/`. Hook sources
+live in `toolkit/hooks/`, and RCA host configs, server code, and documentation live in
+[`toolkit/mcp/rca/`](https://github.com/Creatio-Platform/creatio-ai-app-development-toolkit/blob/main/toolkit/mcp/rca/docs/README.md).
+
+The release manifest maps these sources to the paths hosts load. See
+[Release Structure](docs/release-structure.md) for how to assemble the plugin locally.
+
 ## Dependencies
 
-Code the release ships (`skills/`, `hooks/`, `modules/` and `runtime/` from `plugin_runtime`, plus `installer/` from
-`release_extras` in `.release-manifest.json`) imports only the standard library and files shipped next to
-it: it runs on the developer's machine with no install step. The other shipped entries, `.github/plugin`
-included, carry data only. CI, test and maintenance code (`.github/workflows/`, `scripts/`,
-`engine-tests/`, `tests/`) may take npm dev dependencies.
+Code the release ships (the skills, engines, drivers, hooks and MCP servers under `portable/` and `toolkit/`,
+`runtime/`, plus `installer/` from `release_extras` in `.release-manifest.json`) imports only the standard library and
+files shipped next to it: it runs on the developer's machine with no install step. The other shipped entries,
+`.github/plugin` included, carry data only. CI, test and maintenance code (`.github/workflows/`, `scripts/`,
+`toolkit/engines/*/tests/`, `tests/`) may take npm dev dependencies.
 The reasoning, the vendored-parser exception and the exact boundary are in
 [`docs/engine-zero-dependency-decision.md`](docs/engine-zero-dependency-decision.md).
 
@@ -81,7 +92,7 @@ right now. Who found a defect, in which ticket, pull request or review round, ho
 called and how the code behaved before the fix belong to the issue tracker and the pull request
 thread, which keep that history already and keep it searchable.
 
-So, in any comment, check title or doc under `skills/`, `runbooks/`, `context/` or `engine-tests/`:
+So, in any comment, check title or doc under `portable/`, `toolkit/`, `runbooks/` or `context/`:
 
 - No ticket key (`ENG-12345`), pull request number, review round, severity label or person's handle.
 - No `before the fix`, `previously`, `used to`, `no longer` or `regression` narrative.
@@ -100,7 +111,7 @@ If you add such a record, add its path to that test's `EXEMPT_PATHS`.
 Maintainers cut a release with one release preparation PR: the `RELEASE-NOTES.md` section, a banner under
 `docs/assets/` and the manifest bump from `node scripts/bump-version.js X.Y.Z`. Merging it runs the `Release`
 workflow. The step-by-step procedure is the repository skill
-[`.claude/skills/toolkit-release/SKILL.md`](.claude/skills/toolkit-release/SKILL.md): Claude Code loads it in
+[`.claude/skills/toolkit-release/SKILL.md`](https://github.com/Creatio-Platform/creatio-ai-app-development-toolkit/blob/main/.claude/skills/toolkit-release/SKILL.md): Claude Code loads it in
 this repository on "cut a release", and any other agent or person can follow the same file.
 
 ## Code of Conduct

@@ -20,5 +20,34 @@
   ],
   "release_extras": [
     "installer"
-  ]
+  ],
+  "release_branch_extras": [
+    ".gitattributes",
+    "CONTRIBUTING.md",
+    "CODE_OF_CONDUCT.md",
+    "RELEASE-NOTES.md",
+    "docs"
+  ],
+  "sources": {
+    "skills/README.md": "toolkit/skills/README.md",
+    "skills/creatio-schema-naming": "portable/wrappers/creatio-schema-naming",
+    "skills/creatio-mobile-page-conversion": "portable/procedures/creatio-mobile-page-conversion",
+    "skills/creatio-branding-orchestrator": "portable/procedures/creatio-branding-orchestrator",
+    "skills/classic-to-freedom-migration": "toolkit/skills/classic-to-freedom-migration",
+    "skills/classic-to-freedom-migration/engine": "toolkit/engines/classic-to-freedom/engine",
+    "skills/classic-to-freedom-migration/classic-behaviour-analysis.workflow.js": "toolkit/drivers/generated/classic-behaviour-analysis.workflow.js",
+    "skills/creatio-app-orchestrator": "toolkit/skills/creatio-app-orchestrator",
+    "skills/rca-orchestration": "toolkit/skills/rca-orchestration",
+    "skills/creatio-ui-guidelines": "toolkit/skills/creatio-ui-guidelines",
+    "skills/classic-ui-expert": "toolkit/skills/classic-ui-expert",
+    "skills/_workflow-core": "toolkit/drivers/workflow-core",
+    "hooks/hooks.json": "toolkit/hooks/hooks.json",
+    "hooks/telemetry-routing.mjs": "toolkit/hooks/telemetry-routing.mjs",
+    "hooks/telemetry": "toolkit/hooks/telemetry",
+    "modules/rca/hooks": "toolkit/hooks/rca",
+    "modules/rca/mcp": "toolkit/mcp/rca/hosts",
+    "modules/rca/scripts": "toolkit/mcp/rca/server",
+    "modules/rca/docs": "toolkit/mcp/rca/docs",
+    "runtime/scripts/plan-validator.mjs": "toolkit/engines/plan-validator/plan-validator.mjs"
+  }
 }

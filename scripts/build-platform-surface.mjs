@@ -29,8 +29,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
-const SKILL = path.join(ROOT, "skills", "classic-to-freedom-migration");
-const DEFAULT_OUT = path.join(SKILL, "engine", "registry", "platform-surface.json");
+const SKILL = path.join(ROOT, "toolkit/skills/classic-to-freedom-migration");
+const DEFAULT_OUT = path.join(ROOT, "toolkit/engines/classic-to-freedom/engine/registry/platform-surface.json");
 const GUIDES = path.join("guidance", "mcp", "guides", "page-schema");
 const REQUEST_GUIDE = path.join(GUIDES, "handlers-requests.md");
 const SDK_GUIDE = /^creatio-devkit-common.*\.md$/;

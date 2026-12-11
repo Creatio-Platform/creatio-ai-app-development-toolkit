@@ -4,6 +4,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from plugin_tree import assemble_for_module
+
 
 ROOT = Path(__file__).resolve().parents[1]
 POLICY_PATTERN = re.compile(
@@ -16,15 +18,20 @@ SKILL_REFERENCE_PATTERN = re.compile(r"(?<![\w$])\$([a-z][a-z0-9]*(?:-[a-z0-9]+)
 POLICY_SECTION_HEADING = "## Attribution Policy Maintenance"
 
 
+def setUpModule():
+    global PLUGIN
+    PLUGIN = assemble_for_module()
+
+
 def is_instruction_file(path):
     return path.suffix.lower() in INSTRUCTION_SUFFIXES
 
 
-def shipped_instruction_paths(root=ROOT):
+def shipped_instruction_paths(root):
     """Read host instructions, prompts, manifests and hook scripts from the release manifest."""
     manifest = json.loads((root / ".release-manifest.json").read_text(encoding="utf-8"))
-    paths = {root / "CLAUDE.md"}
-    for entries in manifest.values():
+    paths = set()
+    for entries in (manifest["plugin_runtime"], manifest.get("release_extras", [])):
         for entry in entries:
             path = root / entry
             if path.is_dir():
@@ -37,11 +44,11 @@ def shipped_instruction_paths(root=ROOT):
     return sorted(paths)
 
 
-def shipped_skill_names(root=ROOT):
+def shipped_skill_names(root):
     return {path.parent.name for path in (root / "skills").glob("*/SKILL.md")}
 
 
-def find_unavailable_skill_violations(root=ROOT):
+def find_unavailable_skill_violations(root):
     """List shipped files that name the unavailable skill or a `$skill` the release does not ship."""
     shipped = shipped_skill_names(root)
     violations = []
@@ -108,12 +115,15 @@ class AttributionPolicyTests(unittest.TestCase):
 
     def test_public_instructions_reference_only_shipped_skills(self):
         # Arrange
-        paths = shipped_instruction_paths()
+        paths = shipped_instruction_paths(PLUGIN)
         # Act
-        violations = find_unavailable_skill_violations()
+        violations = find_unavailable_skill_violations(PLUGIN)
         # Assert
         self.assertTrue(paths, "The release inventory must include public instructions")
-        self.assertEqual(violations, [], "Public instructions must not route to unavailable tooling")
+        self.assertEqual(violations, [], "Public instructions must resolve skill references")
+        local_instructions = (ROOT / "CLAUDE.md").read_text(encoding="utf-8")
+        self.assertNotIn(UNAVAILABLE_SKILL, local_instructions.lower())
+        self.assertLessEqual(set(SKILL_REFERENCE_PATTERN.findall(local_instructions)), shipped_skill_names(PLUGIN))
 
     def test_attribution_is_conditional_on_host_and_installed_tooling(self):
         # Arrange

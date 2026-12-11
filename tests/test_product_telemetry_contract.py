@@ -114,6 +114,14 @@ SKILL_WORKFLOWS = {
 }
 
 
+def read_skill(name):
+    if name == "creatio-schema-naming":
+        return read("portable/wrappers", name, "SKILL.md")
+    if name in {"creatio-mobile-page-conversion", "creatio-branding-orchestrator"}:
+        return read("portable/procedures", name, "SKILL.md")
+    return read("toolkit/skills", name, "SKILL.md")
+
+
 def read(*parts: str) -> str:
     return (ROOT.joinpath(*parts)).read_text(encoding="utf-8")
 
@@ -267,7 +275,7 @@ class ProductTelemetryContractTests(unittest.TestCase):
     def test_every_environment_changing_skill_maps_the_stages_to_its_gates(self):
         for skill_name, workflow in SKILL_WORKFLOWS.items():
             with self.subTest(skill=skill_name):
-                skill = read("skills", skill_name, "SKILL.md")
+                skill = read_skill(skill_name)
                 self.assertIn("get-guidance name=product-telemetry", skill)
                 self.assertNotIn(
                     "context/product-telemetry.md", skill,
@@ -280,7 +288,7 @@ class ProductTelemetryContractTests(unittest.TestCase):
 
     def test_orchestrator_surfaces_stage_model_and_targeted_changes(self):
         for path in (
-            ROOT / "skills" / "creatio-app-orchestrator" / "SKILL.md",
+            ROOT / "toolkit/skills" / "creatio-app-orchestrator" / "SKILL.md",
             ROOT / "rules" / "creatio-app-orchestrator.mdc",
         ):
             with self.subTest(surface=path.name):
@@ -309,7 +317,7 @@ class ProductTelemetryContractTests(unittest.TestCase):
         # Asserted as a NEGATIVE plus an agreement check, because the positive assertions in the
         # test above all passed while the surfaces disagreed.
         surfaces = {
-            "SKILL.md": read("skills", "creatio-app-orchestrator", "SKILL.md"),
+            "SKILL.md": read_skill("creatio-app-orchestrator"),
             "cursor-rule": read("rules", "creatio-app-orchestrator.mdc"),
         }
 
@@ -344,7 +352,7 @@ class ProductTelemetryContractTests(unittest.TestCase):
         heading = "## Product telemetry"
         sections = {}
         for name, path in (
-            ("SKILL.md", ROOT / "skills" / "creatio-app-orchestrator" / "SKILL.md"),
+            ("SKILL.md", ROOT / "toolkit/skills" / "creatio-app-orchestrator" / "SKILL.md"),
             ("cursor-rule", ROOT / "rules" / "creatio-app-orchestrator.mdc"),
         ):
             text = path.read_text(encoding="utf-8")
@@ -366,7 +374,7 @@ class ProductTelemetryContractTests(unittest.TestCase):
         # when really nothing asked for it. This caught `changes_applied` and the
         # post-completion `changes_requested` being defined but never routed.
         surfaces = {
-            name: read("skills", name, "SKILL.md")
+            name: read_skill(name)
             for name in ("creatio-app-orchestrator", *SKILL_WORKFLOWS)
         }
         surfaces["cursor-rule"] = read("rules", "creatio-app-orchestrator.mdc")
@@ -408,7 +416,7 @@ class ProductTelemetryContractTests(unittest.TestCase):
             # scan entirely.
             "creatio-schema-naming", "creatio-ui-guidelines",
         ):
-            surfaces[name] = read("skills", name, "SKILL.md")
+            surfaces[name] = read_skill(name)
 
         # snake_case only: every WORKFLOW_VALUES entry is hyphenated, so this pattern already
         # excludes them without needing an explicit allowlist for that half of the vocabulary.
@@ -429,7 +437,7 @@ class ProductTelemetryContractTests(unittest.TestCase):
         # skipped build_started, "how many runs reached the writing phase" would
         # need a per-flow special case — the thing this design removes.
         for path in (
-            ROOT / "skills" / "creatio-app-orchestrator" / "SKILL.md",
+            ROOT / "toolkit/skills" / "creatio-app-orchestrator" / "SKILL.md",
             ROOT / "rules" / "creatio-app-orchestrator.mdc",
         ):
             with self.subTest(surface=path.name):
@@ -441,7 +449,7 @@ class ProductTelemetryContractTests(unittest.TestCase):
         # would double-count; but run standalone they must not be silent either.
         for name in ("creatio-ui-guidelines", "creatio-schema-naming"):
             with self.subTest(skill=name):
-                skill = read("skills", name, "SKILL.md")
+                skill = read_skill(name)
                 self.assertIn("no workflow of its own", skill)
                 self.assertIn("would double-count", skill)
                 self.assertIn('`workflow: "app-maintenance"`', skill)

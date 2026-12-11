@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import functools
 import json
 import os
@@ -12,6 +13,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -21,6 +23,7 @@ if str(_INSTALLER_DIR) not in sys.path:
     sys.path.insert(0, str(_INSTALLER_DIR))
 
 import agent_cli  # noqa: E402  (bound for test patch targets: installer.agent_cli.*)
+import build_plugin  # noqa: E402
 from agent_cli import (  # noqa: E402
     MARKETPLACE_GIT_URL,
     MARKETPLACE_NAME,
@@ -34,6 +37,9 @@ from agent_cli import (  # noqa: E402
 SKILL_NAME = "creatio-app-orchestrator"
 NAMED_WORKFLOW_DIR_NAME = "workflows"
 WORKFLOW_SCRIPT_SUFFIX = ".workflow.js"
+# Paths below are paths in the installed plugin tree. A source checkout keeps the
+# skills in the portable/ and toolkit/ layers, and plugin_root() builds the flat
+# tree from it first (see build_plugin.py), so these paths hold in both cases.
 WORKFLOW_MANIFEST_RELATIVE = "skills/_workflow-core/workflows.json"
 # A provisioned name becomes a FILENAME under ~/.claude/workflows/, so it is validated as one rather
 # than trusted. `pathlib` does not sanitise the right-hand side of `/`: "../../evil" traverses out of
@@ -327,11 +333,27 @@ def detect_targets(home: Path | None = None) -> list[dict[str, Any]]:
 
 
 def is_plugin_checkout(path: Path) -> bool:
+    """True for a flat plugin tree (a release) or a layered source checkout."""
     return (
         (path / ".claude-plugin" / "plugin.json").exists()
         and (path / ".mcp.json").exists()
-        and (path / "skills").is_dir()
+        and ((path / "skills").is_dir() or build_plugin.is_layered(path))
     )
+
+
+@contextlib.contextmanager
+def plugin_root(repo_root: Path):
+    """Yield the flat plugin tree to install from.
+
+    A release tree is already flat and is yielded as it is. A source checkout is
+    built into a temporary directory first, so every install step reads the same
+    tree the release ships.
+    """
+    if not build_plugin.is_layered(repo_root):
+        yield repo_root
+        return
+    with tempfile.TemporaryDirectory(prefix="caadt-plugin-") as staging:
+        yield build_plugin.assemble(repo_root, Path(staging) / "plugin")
 
 
 def current_checkout_root() -> Path | None:
@@ -1302,14 +1324,14 @@ def main(argv: list[str] | None = None) -> int:
     manifest_path: Path | None = None
     try:
         preflight_clio()
-        repo_root = resolve_repo_root()
-        targets = detect_targets()
-        installed, failed = install_for_targets(repo_root, targets, args.target)
-        manifest_path = (
-            write_setup_wizard_manifest(repo_root, installed)
-            if should_write_setup_wizard_manifest()
-            else None
-        )
+        with plugin_root(resolve_repo_root()) as repo_root:
+            targets = detect_targets()
+            installed, failed = install_for_targets(repo_root, targets, args.target)
+            manifest_path = (
+                write_setup_wizard_manifest(repo_root, installed)
+                if should_write_setup_wizard_manifest()
+                else None
+            )
     except RuntimeError as error:
         print(f"ERROR: {error}", file=sys.stderr)
         return 1

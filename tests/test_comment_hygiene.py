@@ -160,17 +160,21 @@ CODE_SUFFIXES = {
 CONFIG_FILES = (".gitattributes", ".sonarcloud.properties")
 
 # Markdown under these roots is reference material, so every line counts rather
-# than only its comments. ``SHIPPED_DOC_ROOTS`` are the entries `.release-manifest.json`
-# ships to end users and coding agents, so only the markers R3 names apply there.
-SHIPPED_DOC_ROOTS = ("skills", "runbooks", "context")
-DOC_ROOTS = SHIPPED_DOC_ROOTS + ("engine-tests",)
+# than only its comments. Only the shipped-document markers apply to the
+# source directories that supply those documents.
+SHIPPED_DOC_ROOTS = (
+    "toolkit/skills", "portable", "runbooks", "context",
+    "toolkit/drivers/workflow-core", "toolkit/engines/classic-to-freedom/engine",
+    "toolkit/hooks", "toolkit/mcp",
+)
+RUNNER_DIR = "toolkit/engines/classic-to-freedom/tests"
+DOC_ROOTS = (*SHIPPED_DOC_ROOTS, RUNNER_DIR)
 
 # The golden runners state their checks as title strings rather than comments,
 # and a check title carries history just as a comment does, so these files are
 # scanned for their check titles as well as their comments. Other code lines are
 # left alone: a runner asserts on product output, and a regex literal quoting
 # that output is the assertion itself, not prose about a review.
-RUNNER_DIR = "engine-tests/classic-to-freedom"
 RUNNER = "runner"
 
 # The title a ``check(...)`` call states, on the line the call opens.
@@ -207,13 +211,13 @@ EXEMPT_PATHS = (
     "tests/test_comment_hygiene.py",
     # A dated gap analysis whose subject IS the before-state it measured; its
     # `file:line` references deliberately point at the code as it was.
-    "skills/classic-to-freedom-migration/docs/imperative-logic-gap.md",
-    "engine-tests/classic-to-freedom/baseline",
+    "toolkit/skills/classic-to-freedom-migration/docs/imperative-logic-gap.md",
+    f"{RUNNER_DIR}/baseline",
 )
 
 # Under this root only the Markdown is scanned: the rest is Classic source
 # captured from a stand, which the engine parses byte for byte.
-FIXTURE_ROOT = "engine-tests/classic-to-freedom/fixtures"
+FIXTURE_ROOT = f"{RUNNER_DIR}/fixtures"
 
 
 def is_exempt(rel_path):
@@ -238,7 +242,7 @@ def markers_in(line, kinds=None):
 
 def marker_kinds_for(relative, token):
     """The marker kinds enforced on one file, by audience."""
-    if token is None and relative.split("/")[0] in SHIPPED_DOC_ROOTS:
+    if token is None and relative.startswith(tuple(root + "/" for root in SHIPPED_DOC_ROOTS)):
         return SHIPPED_DOC_MARKERS
     return None
 
@@ -396,7 +400,7 @@ def scanned_files():
             continue
         if is_exempt(relative):
             continue
-        if path.suffix == ".md" and relative.split("/")[0] in DOC_ROOTS:
+        if path.suffix == ".md" and relative.startswith(tuple(root + "/" for root in DOC_ROOTS)):
             yield path, relative, None
         elif relative.startswith(FIXTURE_ROOT + "/"):
             continue
@@ -511,10 +515,10 @@ class CommentHygieneTests(unittest.TestCase):
 
     def test_shipped_docs_carry_only_the_shipped_marker_set(self):
         """Product prose answers for ticket and PR refs — not for contributor vocabulary."""
-        self.assertEqual(SHIPPED_DOC_MARKERS, marker_kinds_for("skills/a/b.md", None))
+        self.assertEqual(SHIPPED_DOC_MARKERS, marker_kinds_for("toolkit/skills/a/b.md", None))
         self.assertNotIn("review_round", SHIPPED_DOC_MARKERS)
-        self.assertIsNone(marker_kinds_for("engine-tests/a/b.md", None))
-        self.assertIsNone(marker_kinds_for("skills/a/b.mjs", "//"))
+        self.assertIsNone(marker_kinds_for(f"{RUNNER_DIR}/a/b.md", None))
+        self.assertIsNone(marker_kinds_for("toolkit/skills/a/b.mjs", "//"))
         shipped = marker_kinds_for("context/essentials.md", None)
         self.assertEqual(
             [], markers_in("Use a stable slug, for example `gdpr-for-creatio`.", shipped)
@@ -560,7 +564,7 @@ class CommentHygieneTests(unittest.TestCase):
             with self.subTest(entry=entry):
                 self.assertTrue(is_exempt(entry))
         self.assertTrue(is_exempt(".ai/specs/ENG-95806-migrate-card-widgets.md"))
-        self.assertFalse(is_exempt("skills/classic-to-freedom-migration/engine/mapper.mjs"))
+        self.assertFalse(is_exempt("toolkit/engines/classic-to-freedom/engine/mapper.mjs"))
 
     def test_exemptions_are_live_paths(self):
         """Every exemption names a path that exists, so the list cannot go stale."""
