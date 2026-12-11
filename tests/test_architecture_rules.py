@@ -912,10 +912,12 @@ class JsLiteralTests(unittest.TestCase):
 
 class OptionTests(unittest.TestCase):
     def test_a_flag_without_a_value_is_a_usage_error(self):
-        for argv in (["--report", "--knowledge"], ["--built", "--knowledge", "x"]):
-            with self.subTest(argv=argv), self.assertRaises(SystemExit) as stop:
-                option_value(argv, argv[-1] if argv[-1].startswith("--") else argv[0])
-            self.assertIn("needs a value", str(stop.exception))
+        cases = ((["--report", "--knowledge"], "--knowledge"), (["--built", "--knowledge", "x"], "--built"))
+        for argv, flag in cases:
+            with self.subTest(argv=argv):
+                with self.assertRaises(SystemExit) as stop:
+                    option_value(argv, flag)
+                self.assertIn("needs a value", str(stop.exception))
 
     def test_a_flag_value_is_read(self):
         self.assertEqual("m.json", knowledge_file(["--report", "--knowledge", "m.json"]))
