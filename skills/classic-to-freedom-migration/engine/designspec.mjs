@@ -3553,26 +3553,45 @@ function qualityRunOf(opts) {
   const constantsGuids = opts.constantsGuids || [];
   const externalModules = externalModulesOf(opts);
   const createdModules = [...new Set(opts.createdModules || [])];
-  return { constantsGuids, externalModules, createdModules,
+  return { constantsGuids, externalModules, createdModules, acceptedImports: opts.acceptedImports || [],
     runKey: qualityRunKey(constantsGuids, externalModules, createdModules) };
 }
 // The run's lint as one set of Page code / Code quality rows measures it (`qualityRunOf`).
 const qualityRun = (root, run) => runQualityOf(root, run.constantsGuids, run.externalModules, run.runKey, run.createdModules);
 // The modules the code rows do not follow into: the project's declared helper and constants modules, existing code
-// the run did not write, and the imports a build task recorded as `Unreadable import:` that the read-back did not
-// file (`acceptedImportsOf`). Every other module a built page imports is read back and held to the same rules.
+// the run did not write. Every other module a built page imports is read back and held to the same rules.
 function externalModulesOf(opts) {
   const c = opts.projectConventions;
-  return [...new Set([...(c?.helperModules || []), ...(c?.constantsModules || []), ...(opts.acceptedImports || [])].filter((m) => typeof m === "string"))];
+  return [...new Set([...(c?.helperModules || []), ...(c?.constantsModules || [])].filter((m) => typeof m === "string"))];
 }
+// Whether the read-back filed a module's source under `--built.modules`.
+export const isFiledModule = (built, name) => typeof entryObject(built)?.modules?.[name] === "string";
 // The `Unreadable import:` records (`opts.unreadableImports`) whose module the read-back did not file and the run did
 // not write: a filed module is measured like any other, and a module the run created (`Module created:`, or a page's
-// own `<PageSchema>Module`) is the run's code, read back and measured whatever a task wrote about it.
+// own `<PageSchema>Module`) is the run's code, read back and measured whatever a task wrote about it. Each record keeps
+// the page of the task that wrote it (`pageKey`); `acceptedGapOf` applies it to that page's unread imports only.
 function acceptedImportsOf(opts, root) {
   const pages = root?.pages && typeof root.pages === "object" ? Object.values(root.pages) : [root];
   const own = new Set([...(opts.createdModules || []),
     ...pages.map((p) => p?.schemaName).filter((s) => typeof s === "string").map((s) => s + "Module")]);
-  return (opts.unreadableImports || []).map((r) => r.name).filter((name) => typeof root?.modules?.[name] !== "string" && !own.has(name));
+  return (opts.unreadableImports || []).filter((r) => !isFiledModule(root, r.name) && !own.has(r.name));
+}
+// A page's lint with the imports a build task of this page recorded as unreadable taken off its unread list, and
+// those records. A record written by a whole-run task (`pageKey` "run") speaks for every page. A module the page does
+// not import, or imports and the read-back filed, is never on the list, so a record naming it takes nothing off.
+function acceptedGapOf(page, accepted, pageKey) {
+  const unread = page?.unreadModules || [];
+  const mine = new Map(accepted.filter((r) => r.pageKey === pageKey || r.pageKey === "run").map((r) => [r.name, r]));
+  const taken = unread.filter((n) => mine.has(n)).map((n) => mine.get(n));
+  return taken.length ? { page: { ...page, unreadModules: unread.filter((n) => !mine.has(n)) }, taken } : { page, taken };
+}
+// A row whose only gap is an accepted unreadable import: its code was not measured, so the row is a person's check,
+// never a pass. Its own mark keeps it apart from a Code quality note (`rowKindOf`), so the result report lists it
+// under Check manually and the run stays ◐ PARTIAL until a `D<N>` decision on the row records the check.
+export const ACCEPTED_IMPORT_MARK = "☐ confirm unreadable import";
+function acceptedImportCell(taken) {
+  const what = taken.map((r) => `${codeList([r.name])} (${esc(r.reason)}; recorded in \`${esc(String(r.file || ""))}\`)`).join(", ");
+  return [ACCEPTED_IMPORT_MARK, `${what} recorded as an import \`get-page\` cannot return, so its code was not measured — check the reason and the module on the stand, then record a \`D<N>\` decision on this row`, "skip"];
 }
 // What a page's imported modules owe the code rows: a module the read-back did not file cannot be measured.
 const MODULE_READ_HINT = "`get-page` each one and copy its `.clio-pages/<Module>/body.js` to `reads/modules/<Module>.js`, then re-run"
@@ -6309,11 +6328,13 @@ export function resolvePageCodeVk(vk, ctx) {
   a.findings = pageCodeFindings(page, requestsSentElsewhere(ctx.root, ctx.pageKey));
   const clioGap = pageCodeGapOf(page, run.clio?.get(ctx.pageKey));
   // A module not measured, or a page clio did not lint or could not parse, holds the row; the findings so far are listed beside it.
-  const moduleGap = moduleGapText(page);
+  const accepted = acceptedGapOf(page, vk.acceptedImports || [], ctx.pageKey);
+  const moduleGap = moduleGapText(accepted.page);
   if (clioGap?.kind === "unread" && !moduleGap && !findingCount(a)) return ["☐ confirm on-stand", clioGap.text, "skip"];
   const gap = [clioGap?.text, moduleGap].filter(Boolean).join("; ");
   if (gap) return ["⚠ verify", [gap, ...findingPhrases(a, esc)].join("; "), "unverified"];
   if (!findingCount(a)) {
+    if (accepted.taken.length) return acceptedImportCell(accepted.taken);
     return ["✅ Done", `${a.handlers.length} handler(s): clio's page lint finds no function too long, no helper declared twice and no request nobody sends`, "ok"];
   }
   return ["⚠ verify", `${findingPhrases(a, esc).join("; ")} — fix the code (run \`engine/codemap.mjs\` on the saved get-page response to see the map), or record a \`D<N>\` decision for a deliberate exception (a request sent only from a module outside the built pages is one)`, "unverified"];
@@ -6619,7 +6640,9 @@ export function resolveQualityVk(vk, ctx) {
   const blocking = found.filter((f) => !f.advisory);
   const noted = found.filter((f) => f.advisory);
   const note = vk.note ? vk.note + " " : "";
-  const gap = MODULE_QUALITY_RULES.has(vk.rule) || MODULE_BODY_RULES.includes(vk.rule) ? moduleGapText(page) : null;
+  const moduleRule = MODULE_QUALITY_RULES.has(vk.rule) || MODULE_BODY_RULES.includes(vk.rule);
+  const accepted = moduleRule ? acceptedGapOf(page, vk.acceptedImports || [], ctx.pageKey) : { page, taken: [] };
+  const gap = moduleRule ? moduleGapText(accepted.page) : null;
   if (gap) return moduleGapCell(gap, vk.note, blocking, noted);
   const listed = listQualityFindings;
   if (blocking.length) {
@@ -6627,6 +6650,7 @@ export function resolveQualityVk(vk, ctx) {
   }
   if (vk.manualCheck && noted.length) return manualCheckCell(vk.manualCheck, noted);
   if (noted.length) return ["ℹ noted", `${note}${noted.length} noted, not blocking: ${listed(noted)}`, "skip"];
+  if (accepted.taken.length) return acceptedImportCell(accepted.taken);
   if (note) return ["ℹ noted", note.trim(), "skip"];
   return ["✅ Done", "none on the built page", "ok"];
 }
@@ -7142,6 +7166,7 @@ const CODE_LINT_TYPES = new Set(["quality", "servercode"]);
 function rowKindOf(r, outcome, mark) {
   if (r.na) return "na";
   if (r.info) return "info";
+  if (mark === ACCEPTED_IMPORT_MARK) return "confirm";
   // A Code quality row that does not block is a note about the page's code, never a plan item to confirm by hand —
   // except a rule with a manual check whose findings it lists (`manualCheckCell`).
   if (outcome === "skip" && CODE_LINT_TYPES.has(r.vk?.type)) {

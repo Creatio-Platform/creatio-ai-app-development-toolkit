@@ -477,24 +477,45 @@ const x = 1;`))).findings
   const platformHeld = verifyWithNote("");
   const accepted = unreadableImports(noteSet("- Unreadable import: `PlatformConstantsResources` — the resources schema of a platform module; get-page returns no body for it"));
   const platformAccepted = verifyWithNote("- Unreadable import: `PlatformConstantsResources` — the resources schema of a platform module; get-page returns no body for it");
+  // The Page code row and every Code quality row a module's code can break, as this fixture renders them.
+  const MODULE_HELD_ROWS = 22;
   check("verify: a platform module's unread resources schema holds the Page code row and every module Code quality row",
-    () => heldOnResources(platformHeld) >= 15 && /⚠ verify/.test(pageCodeLine(platformHeld.markdown)) && !platformHeld.complete,
+    () => heldOnResources(platformHeld) === MODULE_HELD_ROWS && /⚠ verify/.test(pageCodeLine(platformHeld.markdown)) && !platformHeld.complete,
     () => heldOnResources(platformHeld));
   check("verify: the hold names the Unreadable import route and forbids removing the import",
     () => /Unreadable import:/.test(pageCodeLine(platformHeld.markdown)) && /never remove the import/.test(pageCodeLine(platformHeld.markdown)),
     () => pageCodeLine(platformHeld.markdown));
-  check("verify: an `Unreadable import:` line for that module closes every row it held — Page code and the module Code quality rows",
-    () => accepted.length === 1 && heldOnResources(platformAccepted) === 0 && /✅ Done/.test(pageCodeLine(platformAccepted.markdown))
-      && ROW_RULES.filter((r) => r !== R.unusedResourceString).every((r) => /✅ Done/.test(rowLine(platformAccepted.markdown, r))),
+  const confirmOnResources = (v) => v.markdown.split("\n").filter((l) => l.includes("☐ confirm unreadable import") && l.includes("PlatformConstantsResources")
+    && l.includes("task-repair-round1-main.md") && (l.includes("[code-quality]") || l.includes("| Page code — "))).length;
+  check("verify: an `Unreadable import:` line for that module turns every row it held into a person's check naming the module, the reason and the task — never ✅ Done",
+    () => accepted.length === 1 && heldOnResources(platformAccepted) === 0 && confirmOnResources(platformAccepted) === MODULE_HELD_ROWS
+      && /the resources schema of a platform module/.test(pageCodeLine(platformAccepted.markdown)) && !/✅ Done/.test(pageCodeLine(platformAccepted.markdown)),
     () => platformAccepted.markdown.split("\n").filter((l) => l.includes("[code-quality]") || l.includes("Page code")));
-  const filedNamed = verifyWithNote("Unreadable import: PlatformConstants — platform module");
-  check("verify: a line naming a module the read-back filed accepts nothing — the module is still followed and its unread import still holds",
-    () => heldOnResources(filedNamed) === heldOnResources(platformHeld), () => pageCodeLine(filedNamed.markdown));
+  check("verify: the page-side Code quality rows the unread module never held still close ✅ Done beside the accepted import",
+    () => /✅ Done/.test(rowLine(platformAccepted.markdown, R.duplicateAcrossPages)), () => rowLine(platformAccepted.markdown, R.duplicateAcrossPages));
+  const otherPageNote = renderVerify(result, { ...opts, unreadableImports: unreadableImports({ tasks: [{ file: "task-build-detail.md", pageKey: "detail",
+    notes: "Unreadable import: `PlatformConstantsResources` — the resources schema of a platform module" }] }) }, platformBuilt);
+  check("verify: a line a build task of another page wrote accepts nothing on this page",
+    () => heldOnResources(otherPageNote) === MODULE_HELD_ROWS && confirmOnResources(otherPageNote) === 0, () => pageCodeLine(otherPageNote.markdown));
+  // A filed module with a finding of its own: a line naming it must not hide that finding.
+  const filedWithFinding = withModules('["UsrClean_FormPageModule", "PlatformConstants"]', {
+    UsrClean_FormPageModule: 'define("UsrClean_FormPageModule", [], function() { return {}; });',
+    PlatformConstants: 'define("PlatformConstants", [], function() {\n  // D8: see C04\n  return { Type: {} };\n});' });
+  filedWithFinding.pages.main.schemaName = "UsrClean_FormPage";
+  const filedNamed = renderVerify(result, { ...opts, unreadableImports: unreadableImports(noteSet("Unreadable import: PlatformConstants — platform module")) }, filedWithFinding);
+  check("verify: a line naming a module the read-back filed accepts nothing — the module's own finding still holds its row",
+    () => /⚠ verify/.test(rowLine(filedNamed.markdown, R.planCodeInComment)) && /[`ˋ]D8[`ˋ]/.test(rowLine(filedNamed.markdown, R.planCodeInComment))
+      && !/recorded as an import [`ˋ]get-page[`ˋ] cannot return/.test(filedNamed.markdown),
+    () => rowLine(filedNamed.markdown, R.planCodeInComment));
   check("verify: a line naming a module the page does not import closes nothing",
-    () => heldOnResources(verifyWithNote("Unreadable import: `OtherResources` — not imported here")) === heldOnResources(platformHeld));
+    () => heldOnResources(verifyWithNote("Unreadable import: `OtherResources` — not imported here")) === MODULE_HELD_ROWS);
   check("notes: an `Unreadable import:` line without a reason, or naming a placeholder, accepts nothing",
     () => unreadableImports(noteSet("Unreadable import: `PlatformConstantsResources`")).length === 0
       && unreadableImports(noteSet("Unreadable import: none — nothing unreadable")).length === 0);
+  check("notes: an `Unreadable imports:` heading and prose that mentions an unreadable import record nothing",
+    () => unreadableImports(noteSet("Unreadable imports: `PlatformConstantsResources` — listed below")).length === 0
+      && unreadableImports(noteSet("Unreadable import is recorded below for the resources schema")).length === 0
+      && unreadableImports(noteSet("**Unreadable import:** `PlatformConstantsResources` — the resources schema")).length === 1);
   // The run's own modules, not filed: the page's `<PageSchema>Module` and a module a task recorded creating.
   const ownUnfiled = withModules('["UsrClean_FormPageModule", "UsrRun_SharedModule"]', {});
   ownUnfiled.pages.main.schemaName = "UsrClean_FormPage";

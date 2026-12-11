@@ -83,6 +83,9 @@ export function runConventionsChecks({ check, runMigration, runMigrate, renderVe
     () => listed.conventionsBlockers.length === 0 && /\| Helper modules \| `AbClientHelperModule`, `PlatformConstants` \|/.test(section(listed.plan))
       && /\[module-dep\] PlatformConstants — project helper module: import it in the page's SCHEMA_DEPS/.test(listed.checklist),
     () => [listed.conventionsBlockers, section(listed.plan), listed.checklist.split("\n").filter((l) => /PlatformConstants/.test(l))]);
+  const asConstants = withPlatformConstants({ ...DW, constantsModules: [...DW.constantsModules, "PlatformConstants"] });
+  check("conventions: listed under constantsModules, the constants module clears the same blocker",
+    () => !asConstants.conventionsBlockers.some((b) => b.includes("`PlatformConstants`")), () => asConstants.conventionsBlockers);
   check("conventions: a Classic dependency outside the *Constants naming (BusinessRuleModule) raises no conventions blocker",
     () => ab.conventionsBlockers.length === 0);
 

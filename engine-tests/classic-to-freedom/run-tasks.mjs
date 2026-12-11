@@ -3164,8 +3164,9 @@ console.log("\n===== migrate.mjs --verify --tasks <dir> (CLI): an import get-pag
   fs.writeFileSync(taskFile, fs.readFileSync(taskFile, "utf8").replace(/## Notes\r?\n/,
     "## Notes\n\n- Unreadable import: `PlatformConstantsResources` — the resources schema of a platform module; get-page returns no body for it\n"));
   const after = cliTasks(["--verify", "--built", builtFile, "--tasks", dir], MANIFEST);
-  check("migrate.mjs --verify --tasks: an `Unreadable import:` line in a task's Notes reaches --verify — the rows it held no longer name the module, and the result lists the line",
+  check("migrate.mjs --verify --tasks: an `Unreadable import:` line in a task's Notes reaches --verify — the rows it held become a person's check naming the line, and the result lists the line",
     () => unreadHint.test(before.stdout || "") && !unreadHint.test(after.stdout || "")
+      && /### Check manually[\s\S]*?- [^\n]*UsrClean_FormPage[^\n]*: \d+ code rows? not measured — [`ˋ]PlatformConstantsResources[`ˋ] \(/.test(after.stdout || "")
       && /## Unreadable imports \(1\)/.test(after.stdout || "") && (after.stdout || "").includes(planTask),
     () => ({ before: unreadHint.test(before.stdout || ""), stderr: (before.stderr || "").slice(0, 300), after: (after.stdout || "").split("\n").filter((l) => /PlatformConstants|Unreadable imports/.test(l)).slice(0, 6) }));
   fs.rmSync(base, { recursive: true, force: true });

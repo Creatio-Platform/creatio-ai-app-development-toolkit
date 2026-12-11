@@ -1325,7 +1325,7 @@ function markersBlock() {
       + " checks it. Never write it for a row that is not built: a ❌ MISSING row stays a miss, and the result names the line.",
     "  - for an import `--verify` holds the code rows on because `get-page` cannot return it (a platform module, a"
       + " module's resources schema): `Unreadable import: <Module> — <why get-page cannot return it>`. `--verify` then"
-      + " stops following that module, and the result lists the line. Never remove the import, or paste the value it"
+      + " makes those rows of this page a person's check under the result's Check manually. Never remove the import, or paste the value it"
       + " gives (a record id is never a GUID literal), to clear the hold.",
     "  - for every change you made that reaches beyond this page and that the engine cannot read — an object"
       + " column's setting, a system setting: `Object-wide (row N): <what changed, on which object> — D<N>`, citing"
@@ -4906,15 +4906,18 @@ export function createdModuleNames(set) {
 }
 // `Unreadable import: <Module> — <why get-page cannot return it>` — an import of the page that the read-back cannot
 // file (a platform module, a module's resources schema). Not tied to a row: one line per module, the name as a code
-// span or the first word, then the reason. A line without a reason names nothing.
-const UNREADABLE_IMPORT_MARKER = /^[\s*>-]*Unreadable import[\s:*]*([^\s:*].*)$/i;
-// The run's unreadable imports, `[{ name, reason, file }]` in file order, the first line per module kept. `--verify`
-// stops following such a module only while the read-back has not filed it.
+// span or the first word, then the reason. A line without a reason names nothing. The colon is required, so prose that
+// mentions an unreadable import, or an `Unreadable imports:` heading, records nothing.
+const UNREADABLE_IMPORT_MARKER = /^[\s*>-]*Unreadable import(?![A-Za-z])[\s*]*:[\s:*]*([^\s:*].*)$/i;
+// The run's unreadable imports, `[{ name, reason, file, pageKey }]` in file order, the first line per module and page
+// kept. A line speaks for the page of its task only.
 export function unreadableImports(set) {
   const out = new Map();
   for (const { task, value } of markerValues(set, UNREADABLE_IMPORT_MARKER)) {
     const rec = unreadableImportOf(value);
-    if (rec && !out.has(rec.name)) out.set(rec.name, { ...rec, file: task.file });
+    const pageKey = task.pageKey || "main";
+    const key = `${pageKey}|${rec?.name}`;
+    if (rec && !out.has(key)) out.set(key, { ...rec, file: task.file, pageKey });
   }
   return [...out.values()];
 }

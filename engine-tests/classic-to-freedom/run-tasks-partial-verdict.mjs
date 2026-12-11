@@ -8,6 +8,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { renderFinalReport, partialNote, unexercisedNote, ledgerBlocksExit } from "../../skills/classic-to-freedom-migration/engine/report.mjs";
 import { verifyExitLegs, outFileNote } from "../../skills/classic-to-freedom-migration/engine/migrate.mjs";
+import { ACCEPTED_IMPORT_MARK } from "../../skills/classic-to-freedom-migration/engine/designspec.mjs";
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 const SKILL = path.join(DIR, "..", "..", "skills", "classic-to-freedom-migration");
@@ -265,6 +266,20 @@ export function runPartialVerdictChecks({ check, tmp, RUN }) {
   check("⛔ (decided rows, anti-vacuity): the same summary line over a row the builder built is a drop and keeps the run NOT COMPLETE",
     () => builtSummary.verdictColour === "red" && builtSummary.reasons.some((r) => /builder dropped a Classic feature/.test(r)),
     () => ({ colour: builtSummary.verdictColour, reasons: builtSummary.reasons }));
+
+  // A closed run whose only open item is a code row an `Unreadable import:` line left unmeasured: a person checks it.
+  const acceptedRow = (n) => ({ n, pageKey: "main", group: "Code quality", deliverable: `[code-quality] rule-${n}`, status: ACCEPTED_IMPORT_MARK,
+    evidence: "`PlatformConstantsResources` (the resources schema of a platform module; recorded in `page-main.md`) recorded as an import `get-page` cannot return",
+    outcome: "skip", kind: "confirm", vkType: "quality", owner: "builder" });
+  const withAccepted = renderFinalReport({ result: RUN, verifyRes: { rows: [...greenRows.rows, acceptedRow(4), acceptedRow(5)] },
+    set: { planVersion: RUN.planVersion, tasks: [{ id: "page-main", file: "page-main.md", group: "Page build", pageKey: "main", writesTo: "page:main",
+      status: "done", origin: "engine", dispatched: "yes", agentNonce: "tok-1", notes: "Browser checks: 1 — loads clean",
+      rows: [built("Field 1"), built("Field 2"), built("Field 3")] }] }, dir, built: {}, repair: null, gates: null });
+  check("◐ PARTIAL: a closed run whose only open items are code rows an `Unreadable import:` line left unmeasured is not complete, and Check manually names the import",
+    () => withAccepted.verdictColour === "partial" && !withAccepted.complete
+      && /2 code rows on an unreadable import/.test(verdictLine(withAccepted))
+      && /### Check manually[\s\S]*?: 2 code rows not measured — [`ˋ]PlatformConstantsResources[`ˋ]/.test(withAccepted.markdown),
+    () => ({ colour: withAccepted.verdictColour, verdict: verdictLine(withAccepted) }));
 
   // AC-8: every place that tells the agent what to say about the verdict says PARTIAL, exit 0, never complete.
   const read = (f) => fs.readFileSync(path.join(SKILL, f), "utf8");
