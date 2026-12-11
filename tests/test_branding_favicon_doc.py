@@ -5,7 +5,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 SKILL = ROOT / "portable/procedures/creatio-branding-orchestrator/SKILL.md"
 ASSETS = ROOT / "portable/procedures/creatio-branding-orchestrator/references/branding-assets.md"
-AGENTS = ROOT / "AGENTS.md"
+CONTRACT = ROOT / "toolkit/skills/creatio-app-orchestrator/references/orchestration-contract.md"
 
 
 def read_text(path):
@@ -16,6 +16,37 @@ def prose(path):
     """Text with every whitespace run collapsed, so a sentence may be rewrapped without
     breaking an assertion about what it says."""
     return " ".join(read_text(path).split())
+
+
+class BrandingEnvironmentTests(unittest.TestCase):
+    """The branding skill ships without the orchestration contract, so it carries its own copy of
+    the contract's URL registration rule; a drift between the two gives one input two behaviours."""
+
+    def test_only_a_loopback_host_registers_without_asking(self):
+        content = prose(SKILL)
+        self.assertIn("decided by its host alone", content)
+        self.assertIn("`localhost` or `127.0.0.1` host is registered without asking", content)
+        self.assertIn("Any other host is registered only after the person confirms it", content)
+        self.assertIn("you never guess them", content)
+
+    def test_registration_keeps_the_contract_safeguards(self):
+        content = prose(SKILL)
+        self.assertIn("slug of the host (letters, digits and dashes only)", content)
+        self.assertIn("pass every `reg-web-app` argument as its own argument", content)
+        self.assertIn("add a numeric suffix rather than reuse it", content)
+        self.assertIn("never retry with other credentials", content)
+        self.assertIn("do not edit the host's MCP configuration", content)
+
+    def test_the_branding_copy_and_the_contract_share_the_rule_tokens(self):
+        # Each token is a part of the rule both copies must state; dropping one from either side fails.
+        skill = prose(SKILL).lower()
+        contract = prose(CONTRACT).lower()
+        for token in ("`localhost` or `127.0.0.1`", "user:pass@", ":port", "supervisor` / `supervisor",
+                      "add a numeric suffix rather than reuse it", "reg-web-app"):
+            self.assertIn(token, skill, token)
+            self.assertIn(token, contract, token)
+        self.assertIn("no credentials", contract)
+        self.assertIn("gives no credentials", skill)
 
 
 class BrandingFaviconSkillTests(unittest.TestCase):
@@ -51,7 +82,7 @@ class BrandingFaviconSkillTests(unittest.TestCase):
         self.assertIn("unless the user explicitly asked for the icon", content)
 
     def test_a_favicon_only_request_has_a_route_and_may_ask_for_a_file(self):
-        # The favicon is a branding trigger in AGENTS.md, so the request arrives here; without a
+        # The favicon is a branding trigger in orchestration-contract.md, so the request arrives here; without a
         # route it hits the logo step's "at least one file" rule and the no-extra-question rule.
         content = prose(SKILL)
         self.assertIn("## Logos and favicon", read_text(SKILL))
@@ -79,7 +110,7 @@ class BrandingFaviconSkillTests(unittest.TestCase):
     def test_the_branding_trigger_advertises_the_favicon(self):
         # This is the line that routes "change my tab icon" into the skill at all; losing it makes
         # the favicon-only path unreachable no matter what the skill says.
-        self.assertIn("browser-tab favicon", prose(AGENTS))
+        self.assertIn("browser-tab favicon", prose(CONTRACT))
 
     def test_favicon_visibility_caveat_is_a_sign_out_not_a_refresh(self):
         content = prose(SKILL)

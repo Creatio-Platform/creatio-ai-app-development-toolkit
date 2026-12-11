@@ -156,7 +156,7 @@ NOTHING to Creatio. Persistence happens only after **Gate M** (step 6).
 7. **Create or update the Freedom UI Mobile page** (only after Gate M):
    - **Before building the body:** first call clio `get-guidance mobile-page-modification` — the
      platform-mandated mobile authoring guidance (mobile component registry, body constraints, Scaffold
-     inheritance rules); `../../context/essentials.md` requires it before editing ANY mobile page body.
+     inheritance rules); clio requires it before editing ANY mobile page body.
      Then **invoke the `creatio-ui-guidelines` skill** (per the skill Load order) and apply its
      mobile-relevant rules (component choice, lookups, fields, captions, tooltips, accessibility); run its
      review checklist before step 8. The `values` paste is mechanical, but `create-page`/`update-page`

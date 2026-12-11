@@ -13,13 +13,9 @@ flow.
 
 ## File resolution (read first)
 
-The conversion playbook lives next to this file at `./references/page-to-mobile-conversion.md`. Other
-toolkit files referenced here live under the **toolkit root** — the directory that contains `AGENTS.md`,
-the parent of the `skills/` folder this file lives in (`../../` from this file). Resolve every path below
-accordingly.
-
-If you cannot read `./references/page-to-mobile-conversion.md`, **STOP**: tell the user the CAADT
-toolkit files are not accessible from this session, and do not run the conversion from memory.
+The conversion playbook lives next to this file at `./references/page-to-mobile-conversion.md`. Every
+other source this skill reads is a clio article, fetched with `get-guidance`.
+The conversion follows that playbook, not memory.
 
 ## Preflight: confirm the converter surface is available (check first)
 
@@ -75,11 +71,11 @@ up-to-date user to update clio, every time they retry.
    guidance and the single source of truth for the body-building mechanics (component classification,
    per-operation `viewConfigDiff` rules, `values` paste, the paste-verbatim data-section rules, adaptive /
    tab-body / normalization behavior, the hard mobile rules). The playbook defers to it for all mechanics.
-3. Read `../../context/essentials.md` ("Freedom UI — Mobile Pages") for mobile platform basics
+3. Read clio `get-guidance` with name `mobile-page-modification` for mobile platform basics
    (separate web/mobile pages, body format, component-registry differences).
 4. **Before authoring the mobile page body (Flow step 7):** (a) call clio `get-guidance` with name
    `mobile-page-modification` — the platform-mandated mobile page-authoring guidance (mobile component
-   registry, body constraints, Scaffold inheritance rules). `../../context/essentials.md` requires this
+   registry, body constraints, Scaffold inheritance rules). clio requires this
    call before editing ANY mobile page body, and the mechanical `values` paste does not exempt it.
    Then (b) **invoke the `creatio-ui-guidelines` skill** and apply its mobile-relevant rules (component
    choice, lookups, fields, captions, tooltips, accessibility), and run its review checklist before
