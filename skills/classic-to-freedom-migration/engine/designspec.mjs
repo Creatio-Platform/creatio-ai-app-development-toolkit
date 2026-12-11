@@ -3499,7 +3499,8 @@ function confirmWorklistRows(pageKey, cs) {
   return (cs.needsDecision || [])
     .filter((nn) => !SHOWN_ELSEWHERE.has(nn.kind) && !SHOWN_IN_TABLE_CONFIRM_KINDS.has(nn.kind))
     .map((d) => evidenceRow(`${pageKey}#confirm:${d.kind}:${d.item}`, `[${esc(d.kind)}] ${esc(d.item)}`,
-      { deliverableId: `confirm:${d.kind}:${d.item}`, confirm: { kind: d.kind, item: d.item }, ...cardField(d), ...featureAlias(d) }));
+      { deliverableId: `confirm:${d.kind}:${d.item}`, confirm: { kind: d.kind, item: d.item }, ...cardField(d), ...featureAlias(d),
+        ...(d.dropsWith ? { dropsWith: d.dropsWith } : {}) }));
 }
 // The page a withheld feature's decision is read on. A nested fold is mapped before the root walk claims its page
 // key, so the fold hands it its base key (`statusPageKey`: `typed:<Schema>`, `mini:<Schema>`, `child:<Entity>`);
@@ -6668,8 +6669,15 @@ export function resolveModuleDepVk(vk, ctx) {
   if (ctx.deps.includes(vk.module)) return ["✅ Done", `\`${esc(vk.module)}\` is in the built page's SCHEMA_DEPS`, "ok"];
   return ["⚠ verify", `\`${esc(vk.module)}\` is not in the built page's SCHEMA_DEPS (${ctx.deps.length ? ctx.deps.map(esc).join(", ") : "none"}) — import it where the page uses its values, or record a decision (\`--decide D<N>\`) why this page does not need it`, "unverified"];
 }
-// The token a ported condition leaves in the page code: the operation, setting or feature code, a service's method.
-const conditionToken = (c) => (c.kind === "service" ? c.name.slice(c.name.lastIndexOf(".") + 1) : c.name);
+// Whether the page code names a ported condition: the operation, setting or feature code; for a service, the service
+// AND its method together (`Svc/Method` in a URL, `Svc.Method` in code), so two services that share a method name are
+// told apart.
+const escapeRegExp = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
+function conditionNamed(text, c) {
+  const dot = c.kind === "service" ? c.name.lastIndexOf(".") : -1;
+  if (dot < 0) return text.includes(c.name);
+  return new RegExp(`${escapeRegExp(c.name.slice(0, dot))}[/.]${escapeRegExp(c.name.slice(dot + 1))}\\b`).test(text);
+}
 // An inherited detail's conditions: each one's code is named in the built page's handlers or body, or a decision drops them.
 export function resolveInheritedConditionVk(vk, ctx) {
   if (ctx.entryAbsent) return absentEntry(ctx, `the conditions of \`${esc(vk.detail)}\``);
@@ -6681,7 +6689,7 @@ export function resolveInheritedConditionVk(vk, ctx) {
   // a `visible` binding leaves no name to look for: the Freedom page names its own attribute
   const checks = vk.conditions.filter((c) => c.kind !== VISIBLE_BINDING);
   if (!checks.length) return ["☐ confirm on-stand", `\`${esc(vk.detail)}\` is hidden in Classic by a \`visible\` binding alone, which leaves no name to find in the page code — confirm on the page who sees the list, or record a decision (\`--decide D<N>\`) that drops the condition`, "skip"];
-  const missing = checks.filter((c) => !text.includes(conditionToken(c)));
+  const missing = checks.filter((c) => !conditionNamed(text, c));
   if (!missing.length) return ["✅ Done", `the page code names every condition of \`${esc(vk.detail)}\`: ${checks.map((c) => esc(c.name)).join(", ")}`, "ok"];
   return ["⚠ verify", `the page code does not name ${missing.map((c) => "`" + esc(c.name) + "`").join(", ")} — port the condition to the page that shows \`${esc(vk.detail)}\`, or record a decision (\`--decide D<N>\`) that drops it`, "unverified"];
 }

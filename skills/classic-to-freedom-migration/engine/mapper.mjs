@@ -1944,10 +1944,20 @@ function layerConditions(eff, layer) {
   for (const c of checks) if (!byKey.has(`${c.kind} ${c.name}`)) byKey.set(`${c.kind} ${c.name}`, c);
   return [...byKey.keys()].sort((a, b) => a.localeCompare(b)).map((k) => byKey.get(k));
 }
-// A detail element whose `visible` is bound to a page value is shown only when that value says so, whether or not the
-// layer's checks that set it were recognised.
+// A detail whose element, or any container it sits in (its tab, a group), has `visible` bound to a page value is shown
+// only when that value says so, whether or not the layer's checks that set it were recognised. One condition per bound
+// element, the detail's own first.
 export const VISIBLE_BINDING = "visible-binding";
-const visibleBinding = (eff, key) => ((eff.items || []).find((i) => i.name === key)?.visible === "dynamic" ? [{ kind: VISIBLE_BINDING, name: key }] : []);
+function visibleBinding(eff, key) {
+  const byName = new Map((eff.items || []).map((i) => [i.name, i]));
+  const bound = [];
+  const seen = new Set();
+  for (let item = byName.get(key); item && !seen.has(item.name); item = byName.get(item.parent)) {
+    seen.add(item.name);
+    if (item.visible === "dynamic") bound.push({ kind: VISIBLE_BINDING, name: item.name });
+  }
+  return bound;
+}
 const CONDITION_LABEL = { "operation-right": "operation right", "sys-setting": "system setting", "feature-toggle": "feature", service: "service",
   [VISIBLE_BINDING]: "`visible` binding of the element" };
 // One condition as plan text: its kind, its name in code quotes, and the method that checks it. `escape` is the
@@ -1961,7 +1971,8 @@ export const conditionsText = (conditions, escape) => conditions.map((c) => cond
 // need the guard is the user's call.
 function inheritedConditionDecision(d) {
   const name = d.schemaName || d.key;
-  return { kind: "detail-inherited-condition", item: name, layer: d.layer, conditions: d.conditions,
+  // the detail's own Won't do leaves no list to guard, so it closes this question too
+  return { kind: "detail-inherited-condition", item: name, layer: d.layer, conditions: d.conditions, dropsWith: [`confirm:detail-inherited:${name}`],
     reason: `detail '${name}' is shown in Classic only as the template layer '${d.layer}' allows: it checks ${conditionsText(d.conditions)}. Decide: port these conditions to the Freedom page, or drop them — the list then shows to every user who can open the page` };
 }
 // Template details whose layers name no package at all: whether they are inherited from a customer or vendor layer

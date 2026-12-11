@@ -7,7 +7,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { checklistGroups, resolveVk, verifyCtx } from "../../skills/classic-to-freedom-migration/engine/designspec.mjs";
+import { checklistGroups, resolveVk, verifyCtx, renderVerify } from "../../skills/classic-to-freedom-migration/engine/designspec.mjs";
 import { planDetailRows } from "./run-mapper-detail-features.mjs";
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -25,9 +25,9 @@ export function runInheritedConditionsChecks({ check, runMigration, CLEAN_SEED, 
 
   // AC-1 — the layer's checks reach the inherited detail.
   const inh = guarded.changeSet.inheritedDetails?.[0];
-  const names = (inh?.conditions || []).map((c) => `${c.kind} ${c.name}`);
+  const names = new Set((inh?.conditions || []).map((c) => `${c.kind} ${c.name}`));
   check("inherited conditions: an operation right, a system setting, a feature toggle and a service call in the declaring layer's methods attach to its inherited detail",
-    () => ["operation-right CanReadVendorLog", "sys-setting VendorLogEnabled", "feature-toggle VendorLogFeature", "service VendorLogService.IsLogged"].every((n) => names.includes(n)),
+    () => ["operation-right CanReadVendorLog", "sys-setting VendorLogEnabled", "feature-toggle VendorLogFeature", "service VendorLogService.IsLogged"].every((n) => names.has(n)),
     () => ({ inh }));
   check("inherited conditions: the service call is read through a local config variable, as the platform's `ServiceHelper.callService(config)` idiom writes it",
     () => (inh?.conditions || []).some((c) => c.kind === "service" && c.name === "VendorLogService.IsLogged"), () => inh?.conditions);
@@ -75,7 +75,22 @@ export function runInheritedConditionsChecks({ check, runMigration, CLEAN_SEED, 
     .flatMap((g) => g.rows).find((x) => x.vk?.type === "inheritedcondition");
   check("inherited conditions (verify): a detail the user does not build takes its condition row with it",
     () => detailDropped?.status?.kind === "wont-do" && detailDropped.status.decision === "D2", () => detailDropped);
-  const questionDropped = checklistGroups(guarded, { deliverableStatus: { "main#confirm:detail-inherited-condition:VendorLogDetail": { status: "wont-do", decision: "D3" } } })
+  const detailWontDo = { "main#confirm:detail-inherited:VendorLogDetail": { status: "wont-do", decision: "D2" } };
+  const conditionConfirm = checklistGroups(guarded, { deliverableStatus: detailWontDo }).flatMap((g) => g.rows)
+    .find((x) => x.deliverableId === "confirm:detail-inherited-condition:VendorLogDetail");
+  const verifyLines = renderVerify(guarded, { deliverableStatus: detailWontDo }, { pages: { main: { parentSchemaName: "FormPageTemplate", entitySchemaName: "X", viewConfig: { items: [] }, handlers: partial } } })
+    .markdown.split("\n").filter((l) => /VendorLogDetail/.test(l) && /detail-inherited-condition|keeps the conditions/.test(l));
+  check("inherited conditions (verify): a detail the user does not build closes its condition question too — no evidence or judge asked for a list that will not exist",
+    () => conditionConfirm?.status?.kind === "wont-do" && conditionConfirm.status.decision === "D2"
+      && verifyLines.length > 0 && verifyLines.every((l) => !/⚠ verify|❌|☐/.test(l)),
+    () => ({ conditionConfirm, verifyLines }));
+  const otherService = `[{ request: "crt.HandleViewModelInitRequest", handler: async (request, next) => {
+    await rights.getCanExecuteOperation("CanReadVendorLog"); await settings.get("VendorLogEnabled"); features.isEnabled("VendorLogFeature");
+    await http.post("VendorAuditService/IsLogged"); await http.post("VendorLogService/Other"); return next?.handle(request); } }]`;
+  const otherR = row && resolveVk(row.vk, built(otherService));
+  check("inherited conditions (verify): a service check needs the service and its method together — the same method on another service does not count",
+    () => otherR?.[0] === "⚠ verify" && /`VendorLogService\.IsLogged`/.test(otherR[1]), () => otherR);
+  const questionDropped =checklistGroups(guarded, { deliverableStatus: { "main#confirm:detail-inherited-condition:VendorLogDetail": { status: "wont-do", decision: "D3" } } })
     .flatMap((g) => g.rows).find((x) => x.vk?.type === "inheritedcondition");
   check("inherited conditions (verify): dropping the conditions on their own question closes the row too",
     () => questionDropped?.status?.kind === "wont-do" && questionDropped.status.decision === "D3", () => questionDropped);
@@ -110,6 +125,12 @@ export function runInheritedConditionsChecks({ check, runMigration, CLEAN_SEED, 
     () => ({ inh: bound.changeSet.inheritedDetails, kinds: bound.changeSet.needsDecision.map((n) => n.kind) }));
   check("inherited conditions (verify): a `visible` binding alone leaves no name to find, so the row is a non-gating confirm, never ✅",
     () => boundR?.[2] === "skip" && /visible/.test(boundR[1]), () => boundR);
+  const tabBound = migrate(read("bound-tab-layer.js"));
+  const tabConds = tabBound.changeSet.inheritedDetails?.[0]?.conditions || [];
+  check("inherited conditions: a `visible` binding on the tab that holds the detail is a condition of the detail, with its decision and verify row",
+    () => tabConds.some((c) => c.kind === "visible-binding" && c.name === "LogTab")
+      && tabBound.changeSet.needsDecision.some((n) => n.kind === "detail-inherited-condition" && n.item === "VendorLogDetail") && conditionRows(tabBound).length === 1,
+    () => ({ tabConds, kinds: tabBound.changeSet.needsDecision.map((n) => n.kind) }));
 
   // AC-4 — the golden: the plan's rows and the condition question for a rights-guarded inherited detail.
   const golden = [...rows, ...guarded.plan.split("\n").filter((l) => /detail-inherited-condition/.test(l))].join("\n") + "\n";
