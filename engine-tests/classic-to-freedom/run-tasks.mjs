@@ -3148,6 +3148,30 @@ for (const { kind, split, said } of [
   fs.rmSync(base, { recursive: true, force: true });
 }
 
+console.log("\n===== migrate.mjs --verify --tasks <dir> (CLI): an import get-page cannot return =====");
+{
+  const base = tmp("cli-unreadable-import");
+  const dir = path.join(base, "build-tasks");
+  cliTasks(["--tasks", dir], MANIFEST);
+  const builtFile = path.join(base, "built.json");
+  fs.writeFileSync(builtFile, JSON.stringify({
+    pages: { main: { schemaUId: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", viewConfig: { items: [] }, schemaName: "UsrClean_FormPage", handlers: "[]", validators: "{}", converters: "{}", deps: '["PlatformConstants"]' } },
+    modules: { PlatformConstants: 'define("PlatformConstants", ["PlatformConstantsResources"], function(resources) { return {}; });' } }));
+  const unreadHint = /[`ˋ]PlatformConstantsResources[`ˋ], whose source the read-back did not file/;
+  const before = cliTasks(["--verify", "--built", builtFile, "--tasks", dir], MANIFEST);
+  const planTask = fs.readdirSync(dir).filter((f) => /^task-.*\.md$/.test(f) && !f.startsWith("task-repair-")).sort()[0];
+  const taskFile = path.join(dir, planTask);
+  fs.writeFileSync(taskFile, fs.readFileSync(taskFile, "utf8").replace(/## Notes\r?\n/,
+    "## Notes\n\n- Unreadable import: `PlatformConstantsResources` — the resources schema of a platform module; get-page returns no body for it\n"));
+  const after = cliTasks(["--verify", "--built", builtFile, "--tasks", dir], MANIFEST);
+  check("migrate.mjs --verify --tasks: an `Unreadable import:` line in a task's Notes reaches --verify — the rows it held become a person's check naming the line, and the result lists the line",
+    () => unreadHint.test(before.stdout || "") && !unreadHint.test(after.stdout || "")
+      && /### Check manually[\s\S]*?- [^\n]*UsrClean_FormPage[^\n]*: \d+ code rows? not measured — [`ˋ]PlatformConstantsResources[`ˋ] \(/.test(after.stdout || "")
+      && /## Unreadable imports \(1\)/.test(after.stdout || "") && (after.stdout || "").includes(planTask),
+    () => ({ before: unreadHint.test(before.stdout || ""), stderr: (before.stderr || "").slice(0, 300), after: (after.stdout || "").split("\n").filter((l) => /PlatformConstants|Unreadable imports/.test(l)).slice(0, 6) }));
+  fs.rmSync(base, { recursive: true, force: true });
+}
+
 console.log("\n===== migrate.mjs --verify --tasks <dir> (CLI): the repair round =====");
 {
   const base = tmp("cli-repair");

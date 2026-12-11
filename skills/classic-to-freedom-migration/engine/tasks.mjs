@@ -1323,6 +1323,10 @@ function markersBlock() {
       + " a list it cannot find by name): `Verifier gap (row N): <what the engine cannot read, and why>`, next to that"
       + " row's `Check on stand (row N)` line. The run then reads ◐ PARTIAL over that row instead of ⛔, and a person"
       + " checks it. Never write it for a row that is not built: a ❌ MISSING row stays a miss, and the result names the line.",
+    "  - for an import `--verify` holds the code rows on because `get-page` cannot return it (a platform module, a"
+      + " module's resources schema): `Unreadable import: <Module> — <why get-page cannot return it>`. `--verify` then"
+      + " makes those rows of this page a person's check under the result's Check manually. Never remove the import, or paste the value it"
+      + " gives (a record id is never a GUID literal), to clear the hold.",
     "  - for every change you made that reaches beyond this page and that the engine cannot read — an object"
       + " column's setting, a system setting: `Object-wide (row N): <what changed, on which object> — D<N>`, citing"
       + " the user's answer that approved it (entity rules and edit cards are listed from the plan and the stand, and"
@@ -4900,6 +4904,30 @@ const MODULE_NAME = /^[A-Za-z_$][\w$]*$/;
 export function createdModuleNames(set) {
   return [...new Set(markedNames(set, MODULE_CREATED_MARKER).map((x) => x.name))].sort((a, b) => a.localeCompare(b));
 }
+// `Unreadable import: <Module> — <why get-page cannot return it>` — an import of the page that the read-back cannot
+// file (a platform module, a module's resources schema). Not tied to a row: one line per module, the name as a code
+// span or the first word, then the reason. A line without a reason names nothing. The colon is required, so prose that
+// mentions an unreadable import, or an `Unreadable imports:` heading, records nothing.
+const UNREADABLE_IMPORT_MARKER = /^[\s*>-]*Unreadable import(?![a-z])[\s*]*:[\s:*]*([^\s:*].*)$/i;
+// The run's unreadable imports, `[{ name, reason, file, pageKey }]` in file order, the first line per module and page
+// kept. A line speaks for the page of its task only.
+export function unreadableImports(set) {
+  const out = new Map();
+  for (const { task, value } of markerValues(set, UNREADABLE_IMPORT_MARKER)) {
+    const rec = unreadableImportOf(value);
+    const pageKey = task.pageKey || "main";
+    const key = `${pageKey}|${rec?.name}`;
+    if (rec && !out.has(key)) out.set(key, { ...rec, file: task.file, pageKey });
+  }
+  return [...out.values()];
+}
+function unreadableImportOf(value) {
+  const text = value.trim();
+  const span = /^`([^`]+)`(.*)$/.exec(text);
+  const name = span ? span[1].trim() : /^[^\s,;:—–]*/.exec(text)[0];
+  const reason = (span ? span[2] : text.slice(name.length)).replace(/^[\s:—–-]+/, "").trim();
+  return MODULE_NAME.test(name) && !PLACEHOLDER_NAMES.has(name.toLowerCase()) && reason ? { name, reason } : null;
+}
 // `Schema created: <Schema>` — a C# source-code schema the task created. Same spelling rules as `Module created:`.
 // (`Schema compared: <Schema>`, an existing schema a task compared a listener with, is for the read-back only.)
 const SCHEMA_CREATED_MARKER = /^[\s*>-]*Schema created[\s:*]*([^\s:*].*)$/i;
@@ -4914,13 +4942,17 @@ export function createdSchemaNames(set) {
 // placeholder (`Schema created: none`, `no`, `nothing`) names nothing: a builder that created nothing may say so.
 const PLACEHOLDER_NAMES = new Set(["none", "no", "nothing", "na", "nil", "null", "empty"]);
 function markedNames(set, marker) {
+  return markerValues(set, marker).flatMap(({ task, value }) => moduleNamesIn(value)
+    .filter((name) => !PLACEHOLDER_NAMES.has(name.toLowerCase())).map((name) => ({ name, pageKey: task.pageKey || "main" })));
+}
+// The value of every line of the folder's readable tasks that `marker` matches, with its task, in file order.
+function markerValues(set, marker) {
   const out = [];
-  for (const t of set?.tasks || []) {
-    if (t.unread) continue;
-    for (const line of String(t.notes || "").split(/\r?\n/)) {
+  for (const task of set?.tasks || []) {
+    if (task.unread) continue;
+    for (const line of String(task.notes || "").split(/\r?\n/)) {
       const m = marker.exec(line);
-      const names = m ? moduleNamesIn(m[1]).filter((name) => !PLACEHOLDER_NAMES.has(name.toLowerCase())) : [];
-      for (const name of names) out.push({ name, pageKey: t.pageKey || "main" });
+      if (m) out.push({ task, value: m[1] });
     }
   }
   return out;
