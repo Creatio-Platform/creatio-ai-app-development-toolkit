@@ -231,6 +231,24 @@ class BuildTests(unittest.TestCase):
         texts = [p["text"] for p in json.loads(check.stdout.decode("utf-8"))["problems"]]
         self.assertIn("decision point approve-plan is listed, but the skill never names it", texts)
 
+    def test_built_manifest_with_a_null_decision_point_or_option_reports_schema_problems(self):
+        root = small_tree(self, **{
+            MOBILE + "/SKILL.md": MOBILE_WITH_POINT,
+            MOBILE + "/skill.json": manifest("creatio-mobile-page-conversion", "procedure", decisionPoints=[POINT]),
+        })
+        result, out = self.build(root)
+        self.assertEqual(0, result.returncode, result.stderr)
+        built_manifest = out / "skills" / "creatio-mobile-page-conversion" / "skill.json"
+        for broken in ([None], [dict(POINT, options=[None, POINT["options"][0]])]):
+            with self.subTest(decisionPoints=broken):
+                data = json.loads(built_manifest.read_text(encoding="utf-8"))
+                data["decisionPoints"] = broken
+                built_manifest.write_text(json.dumps(data), encoding="utf-8")
+                check = node(str(SCRIPT), "--check-built", str(out), "--json")
+                self.assertEqual(1, check.returncode, check.stderr)
+                problems = json.loads(check.stdout.decode("utf-8"))["problems"]
+                self.assertTrue(any(p["path"].endswith("skill.json") for p in problems), problems)
+
     def test_decision_point_the_skill_never_names_stops_the_build(self):
         root = small_tree(self, **{MOBILE + "/skill.json": manifest(
             "creatio-mobile-page-conversion", "procedure", decisionPoints=[POINT])})

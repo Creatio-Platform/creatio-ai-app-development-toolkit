@@ -205,11 +205,11 @@ NOTHING to Creatio. Persistence happens only after the developer approves at `ap
      ALREADY in the `values` you pasted — there is NO separate diff to apply, and no mechanism to decline
      it: a different layout is an edit to those `values` before pasting. `guide.adaptiveLayout` is a
      readable index of them; the article owns the field's shape.
-7b. **Register the mobile page** — only after the developer decides at `approve-section-registration` (see below). The bullets below are independently
+7b. **Register the mobile page** — only after the developer answers **Register** at `approve-section-registration` (see below). The bullets below are independently
    conditional, NOT all gated on one flag: the section + workplace bullets apply only when
    `sectionRegistration.sourcePageIsSection` is true (a form/edit page is NOT a section — skip those two
    for it), and the default-mobile-edit-page bullet applies only when `sectionRegistration.isFormPage` is
-   true. Skip 7b entirely only when the user declined or none of these conditions holds. Use the
+   true. Skip 7b entirely when the developer answered **Skip** or none of these conditions holds. Use the
    `guide.sectionRegistration` facts and `registrationActions`:
    - **Make the section mobile** (only when `sourcePageIsSection` is true): `odata-update` `SysModule` id = `sectionRegistration.sysModuleId`,
      data `{ "MobileSectionSchemaUId": "<new mobile list page schema UId>" }`, `confirm=true`. Get the
@@ -287,8 +287,10 @@ NOTHING to Creatio. Persistence happens only after the developer approves at `ap
      param from that rule instead of assuming `schemaName`. This is a point patch of one param on the
      binding already sitting there, not a clone-and-swap of a saved snapshot — there is no `originalBinding`
      field to clone. Then `update-page` and `validate-page`.
-     This is itself a write to an ALREADY-converted page and needs no separate `approve-conversion-plan` — the developer already
-     approved it by accepting this candidate — but report the outcome, per reference, in that page's own
+     This is itself a write to an ALREADY-converted page, whose own `approve-conversion-plan` was decided when
+     it was converted, so it needs no new one: `convert-missing-pages` shows the pages that point at each
+     target and get repointed, and accepting a candidate (and, at step 2a, reusing its existing page)
+     decides that repoint. It writes nothing else. Report the outcome, per reference, in that page's own
      step 8 report (see the "Missing pages" report bullet below). **Known limit:** `references[]` only
      covers elements on the page the CURRENT guide call analyzed; if an EARLIER page in this same session
      also named this exact target, its own binding needs the same repoint too — track every blanked
@@ -345,6 +347,9 @@ developer decides here. The same rules as `approve-conversion-plan` apply:
 - **Confirmation comes after the preview.** Present the section-registration intent from the
   conversion plan (is it a section? which workplace — existing mobile one, a new one, or skip?) and
   wait for an explicit answer.
+- **Three answers, one of them writes.** **Register** decides the point and lets step 7b write the intent
+  as shown. **Adjust** changes the intent and shows it again: the point stays open and nothing is
+  written until a Register on the adjusted intent. **Skip** closes the point with no registration write.
 - **Only the developer decides.** When no answer comes, no `odata-*` write runs: show the registration
   plan, ask, and wait, even in an autonomous or headless run.
 - Section registration runs in step 7b, AFTER the mobile page exists (its schema UId is required).
@@ -416,7 +421,7 @@ Show a SHORT, plain-language plan — no JSON, no page body, no per-property det
 - **Removed properties** — `guide.prunedProperties` as ONE aggregated line. The one exception is a removed
   `bindings` property: name it as a LOST action only where `guide.requestConversions.droppedRequests` also
   names it.
-- **Resource-string conflicts** — every conflict `guide.resourceStrings` carries, by its `kind`:
+- **Data-section conflicts** — every entry of `guide.dataSectionConflicts`, by its `kind`:
   `changed-named-element` and `changed-scalar` → the template's value wins over the page's (editing the
   entry in the diff is the way to keep the page's); `nameless-changed-in-place` → the page's element is kept
   and will duplicate the template's own, so one of the two must be removed.
@@ -491,7 +496,7 @@ one followed by a later summary):
   `guide.normalizations` or `guide.prunedProperties`, state each as in the plan: one aggregated line per
   standard, with the separate callout for elements a standard could not be applied to, and a removed
   `bindings` reported as lost only where `droppedRequests` names it.
-- **Resource-string conflicts:** each conflict `guide.resourceStrings` carries, by its `kind`: which value
+- **Data-section conflicts:** each entry of `guide.dataSectionConflicts`, by its `kind`: which value
   the page now shows, or, for `nameless-changed-in-place`, that the page and the template both carry the
   element and one of the two must be removed by hand (list it under Remaining manual steps).
 - **Remaining manual steps:** dropped business rules, dropped action components (a `crt.Button` whose

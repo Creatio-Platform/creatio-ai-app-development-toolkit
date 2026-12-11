@@ -139,7 +139,7 @@ class MobileConverterDocsTests(unittest.TestCase):
         plan = text[text.index("### Conversion plan (what step 5 must show)"):text.index("### Conversion report (step 8)")]
         report = text[text.index("### Conversion report (step 8)"):text.index("## Mobile constraints")]
         for field in ("guide.tabAreaLayers", "guide.normalizations", "guide.prunedProperties",
-                      "guide.resourceStrings"):
+                      "guide.dataSectionConflicts"):
             self.assertIn(field, plan, "the plan must say how to state %s" % field)
             self.assertIn(field, report, "the report must say how to state %s" % field)
         self.assertIn("could not band", plan, "the plan must name the unbanded-grid tablet limit")

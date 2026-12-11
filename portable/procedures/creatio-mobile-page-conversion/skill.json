@@ -16,7 +16,7 @@
       "question": "A mobile page for this page already exists: reuse it or convert the page again?",
       "shows": "the existing mobile page or pages found for the source page or its entity",
       "options": [
-        { "id": "reuse", "label": "Reuse it", "description": "Keep the existing mobile page; nothing new is created." },
+        { "id": "reuse", "label": "Reuse it", "description": "Keep the existing mobile page; nothing new is created. For a page from the missing-pages list, the pages that point at it are repointed to it." },
         { "id": "convert-again", "label": "Convert again", "description": "Build a new mobile page next to the existing one." }
       ],
       "repeat": "per-page"
@@ -50,7 +50,7 @@
       "id": "convert-missing-pages",
       "kind": "choice",
       "question": "These target pages have no mobile page yet: convert them now?",
-      "shows": "the Missing pages list of the conversion report of the page first asked for",
+      "shows": "the Missing pages list of the conversion report of the page first asked for, with the pages that point at each target and are repointed to it once it resolves",
       "options": [
         { "id": "convert", "label": "Convert them", "description": "Convert them one at a time, each with its own plan and decisions." },
         { "id": "not-now", "label": "Not now", "description": "Keep the list in the report; it is not offered again in this run." }

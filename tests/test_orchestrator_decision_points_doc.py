@@ -24,6 +24,14 @@ class OrchestratorDecisionPointDocTests(unittest.TestCase):
             for point in POINTS:
                 self.assertIn("`%s`" % point, text, "%s does not name %s" % (path.name, point))
 
+    def test_contract_declares_both_decision_points_with_their_requirements(self):
+        contract = read(CONTRACT)
+        points = contract[contract.index("## Decision points"):]
+        self.assertIn("Decision point `confirm-understanding`: - Requires short understanding summary, assumptions/risks, "
+                      "and natural-language confirmation.", points)
+        self.assertIn("Decision point `approve-business-plan`:", points)
+        self.assertIn("Requires the full business checklist to be complete or explicitly assumed.", points)
+
     def test_contract_runs_nothing_before_the_developer_confirms_understanding(self):
         contract = read(CONTRACT)
         self.assertIn(

@@ -249,12 +249,14 @@ export function readDecisionPoints(text) {
 function decisionProblems(rel, manifest, text) {
   const problems = [];
   const add = (message) => problems.push({ rule: "decision", path: rel, text: message });
-  const points = Array.isArray(manifest?.decisionPoints) ? manifest.decisionPoints : [];
+  const isObject = (value) => value !== null && typeof value === "object";
+  // A null or non-object entry is a schema problem, reported by validate; checking it here would throw.
+  const points = Array.isArray(manifest?.decisionPoints) ? manifest.decisionPoints.filter(isObject) : [];
   const listed = new Set();
   for (const point of points) {
     if (listed.has(point.id)) add(`decision point ${point.id} is listed more than once`);
     listed.add(point.id);
-    const options = Array.isArray(point.options) ? point.options : [];
+    const options = Array.isArray(point.options) ? point.options.filter(isObject) : [];
     if (options.length < 2) add(`decision point ${point.id} has fewer than two options`);
     if (new Set(options.map((option) => option.id)).size !== options.length) add(`decision point ${point.id} repeats an option id`);
   }

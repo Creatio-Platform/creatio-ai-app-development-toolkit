@@ -62,7 +62,16 @@ class MobileDecisionPointDocTests(unittest.TestCase):
         self.assertIn("no `odata-*` write runs", registration)
         self.assertIn("even in an autonomous or headless run", registration)
         self.assertIn("**Decided BEFORE step 8.**", registration)
+        self.assertIn("**Adjust** changes the intent and shows it again: the point stays open and nothing is written", registration)
+        self.assertIn("only after the developer answers **Register** at `approve-section-registration`", read(REFERENCE))
         self.assertIn("the step 8 report is never delivered while this point is still open", registration)
+
+    def test_the_repoint_after_a_missing_page_is_shown_before_it_is_decided(self):
+        points = {point["id"]: point for point in json.loads(MANIFEST.read_text(encoding="utf-8"))["decisionPoints"]}
+        self.assertIn("are repointed to it", points["convert-missing-pages"]["shows"])
+        reuse = {option["id"]: option for option in points["reuse-existing-mobile-page"]["options"]}["reuse"]
+        self.assertIn("are repointed to it", reuse["description"])
+        self.assertIn("`convert-missing-pages` shows the pages that point at each target and get repointed", read(REFERENCE))
 
     def test_manifest_holds_back_the_same_tools_as_the_text(self):
         skill = read(SKILL)
