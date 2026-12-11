@@ -5746,7 +5746,7 @@ export function renderResume(f) {
     : `none right now — \`--next\` answers \`${f.verdict}\`; ask it and act on that answer`;
   const prompt = [
     `Resume the Classic to Freedom UI migration build in ${f.migrationDir}.`,
-    `Read ${path.join(f.migrationDir, RESUME_FILE)}, then the Resuming section of references/orchestrate-build.md, and`,
+    `Read ${path.join(f.migrationDir, RESUME_FILE)}, then the Resuming section of the skill's references/orchestrate-build.md, and`,
     `continue step 7 with: ${f.nextCommand}`,
     `The manifest is ${f.manifestPath}.`,
   ].join("\n");

@@ -7075,7 +7075,7 @@ console.log("\n===== migrate.mjs --tasks <dir> --handoff (CLI) =====");
       const [, prompt] = promptBlock.split(/```(?:text)?/);
       const [start, read, next, manifest, ...extra] = (prompt || "").trim().split("\n");
       return start === `Resume the Classic to Freedom UI migration build in ${path.resolve(folder)}.`
-        && read === `Read ${RESUME}, then the Resuming section of references/orchestrate-build.md, and`
+        && read === `Read ${RESUME}, then the Resuming section of the skill's references/orchestrate-build.md, and`
         && next?.startsWith("continue step 7 with: ") && next.includes("--next")
         && manifest === `The manifest is ${COPY}.` && extra.length === 0
         && (promptBlock.match(/```/g) || []).length === 2;
