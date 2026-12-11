@@ -1305,7 +1305,7 @@ class RealTreeTests(unittest.TestCase):
         for name in RETIRING_TODAY:
             with self.subTest(name=name):
                 self.assertTrue((ROOT / "toolkit" / "skills" / name).is_dir(), name)
-        self.assertTrue(RETIRING_TODAY <= names)
+        self.assertLessEqual(RETIRING_TODAY, names)
 
     def test_every_built_skill_comes_from_a_skill_layer(self):
         manifest = json.loads((ROOT / ".release-manifest.json").read_text(encoding="utf-8"))
