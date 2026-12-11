@@ -217,6 +217,20 @@ class BuildTests(unittest.TestCase):
         check = node(str(SCRIPT), "--check-built", str(out), "--json")
         self.assertEqual([], json.loads(check.stdout.decode("utf-8"))["problems"])
 
+    def test_built_skill_that_stops_naming_a_listed_decision_point_is_reported(self):
+        root = small_tree(self, **{
+            MOBILE + "/SKILL.md": MOBILE_WITH_POINT,
+            MOBILE + "/skill.json": manifest("creatio-mobile-page-conversion", "procedure", decisionPoints=[POINT]),
+        })
+        result, out = self.build(root)
+        self.assertEqual(0, result.returncode, result.stderr)
+        built_skill = out / "skills" / "creatio-mobile-page-conversion" / "SKILL.md"
+        built_skill.write_text(MOBILE_WITH_POINT.replace("decision point `approve-plan`", "the plan"), encoding="utf-8")
+        check = node(str(SCRIPT), "--check-built", str(out), "--json")
+        self.assertEqual(1, check.returncode)
+        texts = [p["text"] for p in json.loads(check.stdout.decode("utf-8"))["problems"]]
+        self.assertIn("decision point approve-plan is listed, but the skill never names it", texts)
+
     def test_decision_point_the_skill_never_names_stops_the_build(self):
         root = small_tree(self, **{MOBILE + "/skill.json": manifest(
             "creatio-mobile-page-conversion", "procedure", decisionPoints=[POINT])})

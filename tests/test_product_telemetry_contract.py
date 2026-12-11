@@ -162,10 +162,10 @@ class ProductTelemetryContractTests(unittest.TestCase):
     def test_agents_states_the_rule_outside_the_gate_flow(self):
         agents = read(ORCHESTRATION_CONTRACT)
 
-        # The defect was structural, not a wording problem: the app-creation
-        # checkpoints hang off Gate P/R and the orchestration contract exempts migration, mobile
-        # conversion and branding from those gates. The rule must say explicitly
-        # that a gate exemption is not a telemetry exemption.
+        # The app-creation checkpoints hang off `confirm-understanding` / `approve-business-plan`,
+        # and the orchestration contract exempts migration, mobile conversion and branding from
+        # those decision points. The rule must say explicitly that this exemption is not a
+        # telemetry exemption.
         self.assertIn("no skill is exempt", agents)
         self.assertIn("does **not** mean being exempt from telemetry", agents)
         # And the flow must be a field, not a name.
