@@ -32,13 +32,45 @@ named identically in the app's page list, and paid an extra ~90-second call for 
 `create-app-section` is for a SECOND section in an app that already exists — that is what
 `existing-app` uses it for.
 
-**Never repair an app's package composition on your own.** Linking a package to an app or flipping
-its primary flag changes which package owns the app's identity and where the Section Wizard writes
-every future schema. Surface it as a decision with the `sectionHost.mode` values —
-`existing-app` (`create-app-section` into the app, which needs the app's primary package to be the
-target package and editable), `new-app` (the one `create-app` call above), `pages-only-no-menu`
-(no menu registration; the pages are reached by URL and page bindings) and, when a Freedom section
-for the object is already in the menu, `existing-section` — and the user picks.
+**Never repair an app's package composition on your own.** Linking a package to an app, flipping
+its primary flag or switching its current package changes which package owns the app's identity and
+where the Section Wizard writes every future schema. Surface it as a decision with the
+`sectionHost.mode` values — `existing-app` (below), `new-app` (the one `create-app` call above),
+`pages-only-no-menu` (no menu registration; the pages are reached by URL and page bindings) and, when
+a Freedom section for the object is already in the menu, `existing-section` — and the user picks.
+When the target package is not the package Creatio will use, one more option goes to the user: they
+make the target package the app's current package in the Application Hub themselves, and the run
+re-records `manifest.placement` and re-plans.
+
+## `existing-app` registers into the app's current package
+
+Creatio puts a section created through `create-app-section` into the app's current package: its
+editable `Current` package, else its editable primary package, else another editable package of the
+app, else a new package. Editable means `SysPackage.Maintainer` equals the `Maintainer` system
+setting and `InstallType` is 0; a `Current` link on a package that is not editable is ignored. So
+`existing-app` is offered only when the target package IS that package — the app's editable current
+package, or, when the app has no usable current package, its editable primary package — and then
+`new-app` and `pages-only-no-menu` are not put to the user (a parallel section the user chose in
+step 3.2 is still `new-app`). `new-app` and `pages-only-no-menu` are
+offered only when it is not: the app has neither, its current package is another package, or the
+target differs from it.
+
+Call `create-app-section` with `package-name` = the target package. clio predicts read-only which
+package Creatio will use and refuses before any change when it is not `package-name`, naming the
+package Creatio would use or saying a new package would be created; the result's package fields
+report the package the section was created in. A refusal is a blocker: stop and report it to the
+user with the package clio named. Do not register the section by hand (`SysModule` rows), do not
+call `create-app-section` without `package-name`, and do not switch the app's current package. An
+installed clio whose `create-app-section` has no `package-name` argument (check `get-tool-contract`)
+is the same blocker.
+
+Why a hand registration is never a fallback: the section template ships the whole registration, and a
+hand-made one has to rebuild it binding by binding in the target package — `SysModule`, the
+section's own `SysModuleEntity` (reusing the Classic one keeps "New" opening the Classic page),
+`SysModuleInWorkplace`, and `EntityEditPagesUITypes` when the Freedom page must be the object's
+default page. Even then the section icon (`SysModule.Image32`) is not carried: clio's DB-first data
+binding cannot transfer it. A section someone registered by hand that lacks any of these is
+incomplete, not a model to follow.
 
 ## `existing-section` scaffolds no app and no section
 

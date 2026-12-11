@@ -910,7 +910,8 @@ panel of widgets) that reads an entity the Classic method queried — else by a 
 the method name or of the caller it was folded under, or a branch on its Classic trigger attribute;
 a function that only carries the Classic name and is never called matches nothing. A related list's
 row-action, row-link and sort rows find its grid by the build agent's `Grid for <ClassicDetail>: <GridName>`
-line, filed under the detail's schema name or its Classic page name, else by either name. A `Module.function`
+line, filed under the detail's schema name or its Classic page name, else by either name (the schema name only
+while one detail on the page uses that schema; two instances of a schema are told apart by their page names). A `Module.function`
 symbol is checked against the page entry's optional `"deps"` and `"args"` (get-page's `bundle.deps` and
 `bundle.args`: the page's `define()` dependencies and the names its factory gives them), and is reached by a call
 of `Module.function` or of `<the module's name in args>.function`; a tab by the plan's caption words

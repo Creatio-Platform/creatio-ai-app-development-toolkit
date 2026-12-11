@@ -1042,19 +1042,23 @@ function signalUnresolved(k, signals) {
 // install-time wrapper with NO primary package, its one package was locked, and the editable target package was
 // not in the app's composition. None of the three is derivable from the page bodies, and `targetPackage` alone
 // proves only that SOME package is writable — not that the APP can register a menu section into it.
-// `create-app-section` takes NO package parameter: it writes to the app's PRIMARY package. So a menu-registered
-// Freedom section is possible only when the app's primary package IS the target package AND that package is
-// writable. Everything else is a decision, not a fallback — recorded here so it is made at plan time.
+// Creatio puts a section created through `create-app-section` into the APP'S CURRENT PACKAGE, never into a package
+// the caller names: the app's `Current` package when it is editable, else its editable primary package, else
+// another editable package of the app, else a new package. clio's `package-name` only refuses, read-only and before
+// any change, when that package is not the one named. So a menu-registered Freedom section is possible only when
+// the package Creatio will use (`sectionPackageOf`) IS the target package. Everything else is a decision, not a
+// fallback — recorded here so it is made at plan time.
 //   "placement": {
 //     "targetPackageEditable":     { "resolved": true, "value": true,  "evidence": "InstallType 0; every layer isClientEditable:true" },
 //     "application":               { "resolved": true, "code": "UsrTasksApp" | null },
+//     "currentPackage":            { "resolved": true, "name": "UsrTasks" | null, "editable": true }, // the app's `Current` link; null when none
 //     "primaryPackage":            { "resolved": true, "name": "UsrTasks" | null, "editable": true },
 //     "targetPackageInApplication":{ "resolved": true, "value": true },
 //     "sectionHost":               { "resolved": true, "mode": "existing-app" | "new-app" | "pages-only-no-menu" | "existing-section" | "section-host",
 //                                    "listPage": "Contracts_ListPage", "formPage": "Contracts_FormPage" } } // the two page names: existing-section only
-const PLACEMENT_KEYS = ["targetPackageEditable", "application", "primaryPackage", "targetPackageInApplication", "sectionHost"];
-// `existing-app` — register into the app that already owns the entity (the only mode that needs the primary ==
-// target match). `new-app` — the build creates its own Freedom app first (the answer when the owning app is a
+const PLACEMENT_KEYS = ["targetPackageEditable", "application", "currentPackage", "primaryPackage", "targetPackageInApplication", "sectionHost"];
+// `existing-app` — register into the app that already owns the entity (the only mode that needs the package
+// Creatio will use to BE the target package). `new-app` — the build creates its own Freedom app first (the answer when the owning app is a
 // vendor/install wrapper). `pages-only-no-menu` — pages ship, the section is deliberately NOT registered; a
 // legitimate outcome, but an APPROVED one, never a silent fallback: the whole point of this gate is that the
 // missing menu entry is a plan decision, not a surprise found two hours into a build. `existing-section` — a
@@ -1255,22 +1259,30 @@ function sectionRecordQuestions(manifest) {
   const ctx = { listPage: host.listPage, formPage: host.formPage, targetPackage: manifest.targetPackage };
   return host.sectionRecords.filter((r) => r && !blank(r.id)).map((r) => sectionRecordQuestion(r, ctx));
 }
+// The package Creatio will put a new section of the app into, as far as the recorded facts can predict it: the app's
+// `Current` package when it is editable (a `Current` link on a locked package is ignored), else its editable primary
+// package. `null` when neither — Creatio would then pick another editable package of the app or create a new one,
+// and the migration cannot name that package in advance. Editable = `SysPackage.Maintainer` equals the `Maintainer`
+// system setting AND `InstallType` 0.
+function sectionPackageOf(p) {
+  if (p.currentPackage?.name && p.currentPackage.editable === true) return { name: p.currentPackage.name, role: "current" };
+  if (p.primaryPackage?.name && p.primaryPackage.editable === true) return { name: p.primaryPackage.name, role: "primary" };
+  return null;
+}
 // The `existing-app` half of `placementIssues`, extracted so that function stays under Sonar's
 // cognitive-complexity budget. Each failure names the alternative modes, because "this app cannot host it" is not
 // a dead end — it is the fork.
 function existingAppIssues(p, target) {
   const issues = [];
-  const alt = "Either switch placement.sectionHost.mode to 'new-app' (the build creates its own Freedom app), to 'pages-only-no-menu' (ship the pages without a menu entry), or — when a Freedom section for this object is already in the menu — to 'existing-section' (extend that section's pages, register nothing); or fix the app's package composition on-stand FIRST and re-record these facts.";
+  const alt = "Either the user makes the target package the app's current package in the Application Hub and these facts are re-recorded, or switch placement.sectionHost.mode to 'new-app' (the build creates its own Freedom app), to 'pages-only-no-menu' (ship the pages without a menu entry), or — when a Freedom section for this object is already in the menu — to 'existing-section' (extend that section's pages, register nothing). Never change the app's package composition on your own.";
   if (!p.application.code) {
     issues.push(`placement.sectionHost.mode is 'existing-app' but placement.application.code is null — there is no app to register the section into. ${alt}`);
   }
-  if (!p.primaryPackage.name) {
-    issues.push(`placement.sectionHost.mode is 'existing-app' but app '${p.application.code || "(none)"}' has NO primary package — create-app-section writes to the app's primary package, so it cannot run at all. ${alt}`);
-  } else if (target && p.primaryPackage.name !== target) {
-    issues.push(`placement.sectionHost.mode is 'existing-app' but the app's primary package is '${p.primaryPackage.name}', not the target package '${target}' — create-app-section takes no package parameter, so the section would land in the WRONG package. ${alt}`);
-  }
-  if (p.primaryPackage.name && p.primaryPackage.editable !== true) {
-    issues.push(`placement.sectionHost.mode is 'existing-app' but the app's primary package '${p.primaryPackage.name}' is not editable — the section cannot be written into it. ${alt}`);
+  const host = sectionPackageOf(p);
+  if (!host) {
+    issues.push(`placement.sectionHost.mode is 'existing-app' but app '${p.application.code || "(none)"}' has NO editable current package and NO editable primary package — Creatio would put the section into another package of the app or a new one, so create-app-section with package-name '${target || "(unset)"}' would refuse. ${alt}`);
+  } else if (target && host.name !== target) {
+    issues.push(`placement.sectionHost.mode is 'existing-app' but Creatio would put the section into the app's ${host.role} package '${host.name}', not the target package '${target}' — create-app-section with package-name '${target}' would refuse. ${alt}`);
   }
   return issues;
 }
