@@ -63,7 +63,7 @@ export function runInheritedConditionsChecks({ check, runMigration, CLEAN_SEED, 
   check("inherited conditions (verify): a page whose code names every condition closes the row ✅",
     () => okR?.[0] === "✅ Done", () => okR);
   check("inherited conditions (verify): a page that drops a condition is ⚠ verify, names the missing ones and says how a decision closes it",
-    () => missR?.[0] === "⚠ verify" && missR[2] === "unverified" && /VendorLogEnabled/.test(missR[1]) && !/CanReadVendorLog,/.test(missR[1]) && /D<N>/.test(missR[1]),
+    () => missR?.[0] === "⚠ verify" && missR[2] === "unverified" && /`VendorLogEnabled`/.test(missR[1]) && !/`CanReadVendorLog`/.test(missR[1]) && /D<N>/.test(missR[1]),
     () => missR);
   check("inherited conditions (verify): no page code passed is a non-gating confirm, never a false ✅",
     () => noCode?.[2] === "skip", () => noCode);
@@ -75,6 +75,34 @@ export function runInheritedConditionsChecks({ check, runMigration, CLEAN_SEED, 
     .flatMap((g) => g.rows).find((x) => x.vk?.type === "inheritedcondition");
   check("inherited conditions (verify): a detail the user does not build takes its condition row with it",
     () => detailDropped?.status?.kind === "wont-do" && detailDropped.status.decision === "D2", () => detailDropped);
+  const questionDropped = checklistGroups(guarded, { deliverableStatus: { "main#confirm:detail-inherited-condition:VendorLogDetail": { status: "wont-do", decision: "D3" } } })
+    .flatMap((g) => g.rows).find((x) => x.vk?.type === "inheritedcondition");
+  check("inherited conditions (verify): dropping the conditions on their own question closes the row too",
+    () => questionDropped?.status?.kind === "wont-do" && questionDropped.status.decision === "D3", () => questionDropped);
+  const detailBuilt = checklistGroups(guarded, { deliverableStatus: { "main#confirm:detail-inherited:VendorLogDetail": { status: "build", decision: "D2" } } })
+    .flatMap((g) => g.rows).find((x) => x.vk?.type === "inheritedcondition");
+  check("inherited conditions (verify): building the detail does not close its condition row",
+    () => detailBuilt && !detailBuilt.status && !detailBuilt.na, () => detailBuilt);
+
+  // The call shapes a layer checks with: operation lists and plain names, setting lists, a positional service call;
+  // a setting it writes is no condition.
+  const shapes = migrate(read("shapes-layer.js"));
+  const shapeNames = (shapes.changeSet.inheritedDetails?.[0]?.conditions || []).map((c) => `${c.kind} ${c.name}`);
+  check("inherited conditions: an operation list, a plain operation name, a settings list and a positional service call each attach; a setting write does not",
+    () => JSON.stringify(shapeNames) === JSON.stringify(["operation-right CanReadA", "operation-right CanReadB", "operation-right CanReadC",
+      "service PlainService.PlainMethod", "sys-setting SettingA", "sys-setting SettingB"]),
+    () => shapeNames);
+
+  // A detail hidden by its `visible` binding alone still carries a condition: there is no check to name, so verify asks.
+  const bound = migrate(read("bound-layer.js"));
+  const boundRow = conditionRows(bound)[0];
+  const boundR = boundRow && resolveVk(boundRow.vk, built(ported));
+  check("inherited conditions: a detail whose `visible` is bound in a layer with no recognised check still gets a condition, a decision and a verify row",
+    () => (bound.changeSet.inheritedDetails?.[0]?.conditions || []).some((c) => c.kind === "visible-binding")
+      && bound.changeSet.needsDecision.some((n) => n.kind === "detail-inherited-condition" && n.item === "VendorLogDetail") && !!boundRow,
+    () => ({ inh: bound.changeSet.inheritedDetails, kinds: bound.changeSet.needsDecision.map((n) => n.kind) }));
+  check("inherited conditions (verify): a `visible` binding alone leaves no name to find, so the row is a non-gating confirm, never ✅",
+    () => boundR?.[2] === "skip" && /visible/.test(boundR[1]), () => boundR);
 
   // AC-4 — the golden: the plan's rows and the condition question for a rights-guarded inherited detail.
   const golden = [...rows, ...guarded.plan.split("\n").filter((l) => /detail-inherited-condition/.test(l))].join("\n") + "\n";

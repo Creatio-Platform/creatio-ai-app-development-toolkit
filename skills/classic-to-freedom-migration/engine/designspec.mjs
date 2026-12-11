@@ -25,7 +25,7 @@ import { featureVerifyType, featureVerifyExtraTypes, analogsOf, knownCardActions
   // Both constants are NAMES this file renders; neither is a property value.
   STANDARD_COMPONENTS_GUIDANCE_ID, ATTACHMENTS_DATA_SOURCE, FEATURE_ATTACHMENTS, featureGuidanceId, widgetGuidanceId } from "./mapping-table.mjs"; // the feature -> crt.* gate types, from the ONE shared table, and a feature's OTHER required halves
 import { LIST_GRID, LIST_FILTER_TYPE, SECRET_TYPE_LABELS, FEATURE_UNAVAILABLE, withheldFeatureId, withheldIds, ENTITY_RULES_DELIVERABLE,
-  LIST_DECISION_KIND, inheritedActionItem, conditionsText } from "./mapper.mjs"; // the grid + filter control the ChangeSet targets — the gate must require the same
+  LIST_DECISION_KIND, inheritedActionItem, conditionsText, VISIBLE_BINDING } from "./mapper.mjs"; // the grid + filter control the ChangeSet targets — the gate must require the same
 import { conventionsPlanLines, isObj, bundleCustomNames, foreignNames, prefixesOf, NAME_KINDS, moduleAliases, handlerEntriesByRequest, moduleShape, MODULE_SCHEMA_NAME } from "./conventions.mjs";
 import { QUALITY_ROW_RULES, QUALITY_RULES, MODULE_BODY_RULES, CLIO_ROW_RULES, runQualityOf, qualityRunKey, runModuleLint } from "./quality.mjs";
 import { clioGapOf, skippedReason } from "./clio-lint.mjs";
@@ -3368,10 +3368,10 @@ export function deliverableStatusOf(pageKey, row, ctx = {}) {
   const entry = [...(row.aliasIds || []), row.deliverableId].filter(Boolean)
     .map((id) => ctx.deliverableStatus?.[statusKey(pageKey, id)]).find(isStatusEntry);
   if (entry) return { kind: entry.status, decision: entry.decision || null };
-  // `dropsWith`: the deliverable this row exists for. Its Won't do closes the row too; its `build` does not build the
-  // row, which is why it is not an alias.
-  const dropped = row.dropsWith ? ctx.deliverableStatus?.[statusKey(pageKey, row.dropsWith)] : null;
-  if (dropped?.status === STATUS_WONT_DO) return { kind: STATUS_WONT_DO, decision: dropped.decision || null };
+  // `dropsWith`: the deliverables whose Won't do closes this row too (the one it exists for, the question that drops
+  // it). Their `build` does not build the row, which is why they are not aliases.
+  const dropped = (row.dropsWith || []).map((id) => ctx.deliverableStatus?.[statusKey(pageKey, id)]).find((e) => e?.status === STATUS_WONT_DO);
+  if (dropped) return { kind: STATUS_WONT_DO, decision: dropped.decision || null };
   const soft = softStatusReason(row);
   return soft ? { kind: "not-applicable", reason: soft } : null;
 }
@@ -5650,7 +5650,7 @@ function detailFeatureCheckRows(cs) {
 function inheritedConditionRows(cs) {
   return (cs.inheritedDetails || []).filter((d) => d.conditions?.length).map((d) => {
     const name = d.schemaName || d.key;
-    return { deliverableId: `inherited-condition:${name}`, dropsWith: `confirm:detail-inherited:${name}`,
+    return { deliverableId: `inherited-condition:${name}`, dropsWith: [`confirm:detail-inherited:${name}`, `confirm:detail-inherited-condition:${name}`],
       label: `Inherited detail \`${esc(name)}\` keeps the conditions of its template layer: ${conditionsText(d.conditions, esc)}`,
       vk: { type: "inheritedcondition", detail: name, conditions: d.conditions.map((c) => ({ kind: c.kind, name: c.name })) } };
   });
@@ -6678,8 +6678,11 @@ export function resolveInheritedConditionVk(vk, ctx) {
   const code = [ctx.handlersSrc, typeof entry?.body === "string" ? entry.body : null].filter((s) => s != null);
   if (!code.length) return ["☐ confirm on-stand", "handlers not provided — pass the page's get-page `bundle` (handlers) or its `body.js` to auto-check this", "skip"];
   const text = code.join("\n");
-  const missing = vk.conditions.filter((c) => !text.includes(conditionToken(c)));
-  if (!missing.length) return ["✅ Done", `the page code names every condition of \`${esc(vk.detail)}\`: ${vk.conditions.map((c) => esc(c.name)).join(", ")}`, "ok"];
+  // a `visible` binding leaves no name to look for: the Freedom page names its own attribute
+  const checks = vk.conditions.filter((c) => c.kind !== VISIBLE_BINDING);
+  if (!checks.length) return ["☐ confirm on-stand", `\`${esc(vk.detail)}\` is hidden in Classic by a \`visible\` binding alone, which leaves no name to find in the page code — confirm on the page who sees the list, or record a decision (\`--decide D<N>\`) that drops the condition`, "skip"];
+  const missing = checks.filter((c) => !text.includes(conditionToken(c)));
+  if (!missing.length) return ["✅ Done", `the page code names every condition of \`${esc(vk.detail)}\`: ${checks.map((c) => esc(c.name)).join(", ")}`, "ok"];
   return ["⚠ verify", `the page code does not name ${missing.map((c) => "`" + esc(c.name) + "`").join(", ")} — port the condition to the page that shows \`${esc(vk.detail)}\`, or record a decision (\`--decide D<N>\`) that drops it`, "unverified"];
 }
 // S3776 — the dispatch is a table, not a ladder of ifs: a category set → its resolver, then the four single-type

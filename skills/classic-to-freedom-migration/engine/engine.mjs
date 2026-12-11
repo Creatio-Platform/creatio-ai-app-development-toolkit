@@ -996,13 +996,14 @@ const propValue = (obj, key) => obj?.properties?.find((x) => x.type === "Propert
 // The `var config = { … }` declarations of one body, read once per body and only when a check passes a variable
 // (the platform's `ServiceHelper.callService(config)` idiom).
 function localObjects(sinks) {
-  if (!sinks.localObjects) {
-    sinks.localObjects = new Map();
-    walkAstBounded(sinks.fnNode.body, (n) => {
-      if (n.type === "VariableDeclarator" && n.id?.type === "Identifier" && n.init?.type === "ObjectExpression" && !sinks.localObjects.has(n.id.name)) sinks.localObjects.set(n.id.name, n.init);
+  const body = sinks.body;
+  if (!body.objects) {
+    body.objects = new Map();
+    walkAstBounded(body.fnNode.body, (n) => {
+      if (n.type === "VariableDeclarator" && n.id?.type === "Identifier" && n.init?.type === "ObjectExpression" && !body.objects.has(n.id.name)) body.objects.set(n.id.name, n.init);
     });
   }
-  return sinks.localObjects;
+  return body.objects;
 }
 function configObject(arg, sinks) {
   if (arg?.type === "ObjectExpression") return arg;
@@ -1096,14 +1097,14 @@ function walkMethodBody(fnNode) {
   const calls = new Set(), kinds = new Set(), reads = new Set(), writes = new Set();
   const publishes = new Set(), subscribes = new Set(), dataWrites = new Map(), loadsModules = new Set();
   const addModeCalls = new Set(), openCalls = new Set(), queries = new Set(), columnValidators = new Map();
-  const accessChecks = new Map();
+  const accessChecks = new Map(), body = { fnNode, objects: null };
   const guarded = addModeCallNodes(fnNode.body);
   // `new Terrasoft.EntitySchemaQuery({…})` is a NewExpression, NOT a CallExpression — handling only the latter
   // missed the single most common classic data-access idiom, so an ESQ-querying method reported no calls at all
   // and fell back to the name heuristic. Both node types carry `callee` + `arguments`, so one branch covers them.
   const { truncated } = walkAstBounded(fnNode.body, (node) => {
     if (node.type === "CallExpression" || node.type === "NewExpression")
-      recordCall(node, { calls, kinds, reads, writes, publishes, subscribes, dataWrites, loadsModules, addModeCalls, openCalls, queries, columnValidators, accessChecks, fnNode }, guarded.has(node));
+      recordCall(node, { calls, kinds, reads, writes, publishes, subscribes, dataWrites, loadsModules, addModeCalls, openCalls, queries, columnValidators, accessChecks, body }, guarded.has(node));
   });
   const sorted = (s) => [...s].sort(byLocale);
   // `this.get("Resources.Strings.X")` is a RESOURCE read, not an attribute read — the classic API uses the same
