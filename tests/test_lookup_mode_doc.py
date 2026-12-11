@@ -28,31 +28,29 @@ def paragraph(path, opening):
 class LookupModeRuleTests(unittest.TestCase):
     """Whether a lookup field opens a dropdown or the selection window is decided by `mode` on the
     `crt.ComboBox` first and by the column's `IsSimpleLookup` only when `mode` is omitted
-    (ComboboxPreprocessor in creatio-ui). A rule that puts the choice on the column only, or forbids
-    a page property, leaves an agent no fix for a column inherited from a base object."""
+    (ComboboxPreprocessor in creatio-ui). clio owns the rule (`page-modification-fields-and-lists`,
+    *Lookups*) and which setting wins (`page-modification-field-contract`, *Lookup: dropdown or
+    selection window*); the skill routes the agent to both and never forbids `mode` on the page."""
 
-    def rule(self):
-        return paragraph(FIELDS, "- **A lookup to a small fixed catalog opens as a dropdown")
+    GUIDES = ("page-modification-fields-and-lists", "*Lookups*",
+              "page-modification-field-contract", "*Lookup: dropdown or selection window*")
 
-    def test_rule_says_mode_wins_over_the_column_flag(self):
-        rule = self.rule()
-        for phrase in ("`mode` of the `crt.ComboBox`", "wins over the column in both directions",
-                       "`IsSimpleLookup` decides", '`"List"`', '`"SelectionWindow"`'):
+    def test_reference_routes_to_both_guides(self):
+        rule = paragraph(FIELDS, "- **A lookup to a small fixed catalog opens as a dropdown")
+        for phrase in self.GUIDES:
             self.assertIn(phrase, rule)
 
-    def test_rule_sets_the_flag_on_own_columns_and_mode_on_inherited_ones(self):
-        rule = self.rule()
-        self.assertIn("on a column of your own, `IsSimpleLookup`", rule)
-        self.assertIn("on a column inherited from a base object, `mode` on the field", rule)
+    def test_core_rule_routes_to_both_guides(self):
+        core = paragraph(SKILL, "- **Fields.**")
+        for phrase in self.GUIDES:
+            self.assertIn(phrase, core)
 
-    def test_checklist_item_reads_mode_then_the_column_flag(self):
+    def test_checklist_item_keeps_the_selection_window_for_growing_lookups(self):
         item = next(line for line in CHECKLISTS.read_text(encoding="utf-8").splitlines()
                     if "**F-04**" in line and line.startswith("- [ ]"))
-        self.assertIn("`mode` first, then the column's `IsSimpleLookup`", item)
-
-    def test_core_rule_names_both_places(self):
-        core = paragraph(SKILL, "- **Fields.**")
-        self.assertIn('`simple-lookup` on a column of your own, `mode: "List"` on an inherited one', core)
+        self.assertIn("open as dropdowns", item)
+        self.assertIn("keep the selection window", item)
+        self.assertIn("*Lookups*", item)
 
     def test_verdict_example_checks_mode_before_the_column_flag(self):
         row = next(line for line in VERDICT.read_text(encoding="utf-8").splitlines() if line.startswith("| F-04 |"))

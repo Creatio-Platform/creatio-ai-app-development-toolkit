@@ -14,7 +14,7 @@ Two columns, width by value length, labels, the fill order, checkboxes last, rel
 
 ### Lookups and status chips
 
-- **A lookup to a small fixed catalog opens as a dropdown; other lookups open the selection window (pass/fail).** Which lookups, the filter to relevant values and the status-like chips: `page-modification-fields-and-lists`, *Lookups*; the chip colours: clio `get-guidance name=lookup-colors`. What decides it on the page: the `mode` of the `crt.ComboBox` (`"List"` or `"SelectionWindow"`) wins over the column in both directions; without `mode` the column's `IsSimpleLookup` decides, not the registry's default `List`. Set it where the Page Designer does: on a column of your own, `IsSimpleLookup` (clio `simple-lookup: true` on a `modify` or `add` column operation), so other pages and the bulk edit dialog take it too; on a column inherited from a base object, `mode` on the field.
+- **A lookup to a small fixed catalog opens as a dropdown; other lookups open the selection window**: which lookups, the filter to relevant values and the status-like chips: `page-modification-fields-and-lists`, *Lookups*; which setting wins and where it is written: clio `get-guidance name=page-modification-field-contract`, *Lookup: dropdown or selection window*; the chip colours: clio `get-guidance name=lookup-colors`.
 - After colouring a lookup, confirm the chips render on the page and in a list; the rendered contrast check: *Non-text contrast, placeholders, and disabled controls* in `accessibility-and-colors.md`.
 
 ### Field guidance
@@ -35,5 +35,5 @@ Switch or checkbox, a radio group or cards for a consequential choice: `page-mod
 
 ## Traps
 
-- A small-catalog lookup opens a selection window → check the field's `mode` first, then the column's `IsSimpleLookup` (*Lookups and status chips*).
+- A small-catalog lookup opens a selection window → `page-modification-field-contract`, *Lookup: dropdown or selection window*.
 - Other field traps: `page-modification-fields-and-lists`, *Typical mistakes*.

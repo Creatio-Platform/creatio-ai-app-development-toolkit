@@ -70,12 +70,10 @@ Some fields imply a component beside them. A deadline's timer and a business con
 
 ### A Contact or Account field gets that record's profile island
 
-- **Applies to** Contact, Account and comparable lookups that name a business relationship (responsible, primary contact, customer, supplier, owner): someone the user needs to reach. Audit lookups (Created by, Modified by) are out of scope.
-- **Add a related-record profile island (default)**: the linked record's name (with photo where available), job title, company, phone, email and the platform's communication options, read-only, in its own island in the side column, captioned for the relationship (`Primary contact`, `Customer`). Get the assembly from `get-component-info` (`search='profile'`, `composite=` for communication options).
-- **Keep the lookup field (pass/fail)** in the form. The island is its read-only expanded view, not a second place to edit it and not editable copies of the related record's fields.
-- **Bind the island's visibility to the lookup (pass/fail)**, so an unfilled record shows no blank profile.
+- **The island, its profile component, the three or more key fields under it, the lookup that stays in the form and the visibility bound to it**: clio `get-guidance name=page-modification-layout`, *Balance the page*.
+- Audit lookups (Created by, Modified by) are out of scope: the rule is for lookups that name a business relationship (responsible, primary contact, customer, supplier, owner).
 - Two related profiles stack vertically as two standard islands, never side by side; they are the natural way to fill the left column (*Balance the page*).
-- Anti-patterns: a Contact lookup and nothing else; `Email` and `Phone` re-added as editable fields; a "related" profile built from the current record's own fields.
+- Anti-patterns: a Contact lookup and nothing else; `Email` and `Phone` re-added as editable fields instead of read-only ones under the profile; a "related" profile built from the current record's own fields.
 
 ## Traps
 

@@ -63,7 +63,7 @@ Many defects show only on the render (an under-filled column, a heading that doe
 - [ ] Every field's `parentName` is its intended group, with coordinates local to that container. **L-17** `[tool]` (*Layout coordinates and container nesting (avoiding gaps)* in `layout-mechanics.md`)
 - [ ] Every insert's `index` counts the parent's existing children, the template's included (its node in `get-page`); grid order follows row, then column. **L-18** `[tool]` (*Layout coordinates and container nesting (avoiding gaps)* in `layout-mechanics.md`)
 - [ ] Expansion panels are full width and stacked vertically, never side by side or with a partial `colSpan`. **L-19** `[tool]` (*Containers for grouping inputs* in `layout-mechanics.md`)
-- [ ] Read-only details take all three steps: no add button, no inline editing, `rowToolbarItems` holds only Open (localized caption, `edit-row-action`, `crt.UpdateRecordRequest`), never `[]` or `features.rows.toolbar: false`. **L-20** `[tool]` (*Read-only detail* in `block-lists.md`)
+- [ ] A read-only detail changes no record from any control (clio `page-modification-fields-and-lists`, *Read-only detail*); on a `crt.DataGrid` its `rowToolbarItems` holds only Open (localized caption, `edit-row-action`, `crt.UpdateRecordRequest`), never `[]` or `features.rows.toolbar: false`. **L-20** `[tool]` (*Read-only detail* in `block-lists.md`)
 - [ ] Side-column metrics are tiles with value text size S or XS (`text.fontSizeMode`), two per row; a tile goes across the island only when the short format and XS still cut its value. **L-21** `[render]` (*Charts and metric tiles* in `block-widgets.md`)
 - [ ] The side-column metrics block takes at most a third of the first screen. **L-39** `[render]` (*Charts and metric tiles* in `block-widgets.md`)
 - [ ] A chart standing on a data tab sits above the data it sums up and is at most 6 rows high, so that data starts on the first screen. **L-22** `[render]` (*Charts and metric tiles* in `block-widgets.md`)
@@ -96,7 +96,7 @@ Many defects show only on the render (an under-filled column, a heading that doe
 - [ ] Non-obvious fields (abbreviations, units, codes, formats) have a placeholder or tooltip; the form is no wall of bare inputs. **F-01** `[render]` (*Field guidance* in `block-fields.md`)
 - [ ] Lookup fields are filtered to relevant values. **F-02** `[tool]` (*Lookups and status chips* in `block-fields.md`)
 - [ ] The record's connections are one `crt.Connections`, not a ComboBox per link, and no column shows in both. **F-03** `[tool]` (*Record connections* in `block-fields.md`)
-- [ ] Small fixed catalogs (status, type, category) open as dropdowns; Contact, Account and parent keep the selection window. Read the field's `mode` first, then the column's `IsSimpleLookup`. **F-04** `[tool]` (*Lookups and status chips* in `block-fields.md`)
+- [ ] Small fixed catalogs (status, type, category) open as dropdowns; Contact, Account and parent keep the selection window. **F-04** `[tool]` (clio `page-modification-fields-and-lists`, *Lookups*)
 - [ ] Status-like lookups show chips by meaning on every value, on the page and in lists. **F-05** `[render]` (*Lookups and status chips* in `block-fields.md`; colours: clio `get-guidance name=lookup-colors`)
 - [ ] Date-only business fields have no time picker. **F-06** `[tool]` (*Special field controls* in `block-fields.md`)
 - [ ] Read-only fields have a tooltip saying why and how they are filled. **F-07** `[tool]` (*Field guidance* in `block-fields.md`)
@@ -105,15 +105,14 @@ Many defects show only on the render (an under-filled column, a heading that doe
 - [ ] Only fields the record cannot be created without are required. **F-10** `[judgement]` (*Required fields* in `block-fields.md`)
 - [ ] Checkboxes and logical fields follow the fields they relate to. **F-11** `[tool]` (*Field layout and order* in `block-fields.md`)
 - [ ] Each field's guidance uses one fitting channel: placeholder for format, tooltip on demand, description line for must-see. **F-12** `[tool]` (*Field guidance* in `block-fields.md`)
-- [ ] Every placeholder is a format or a short sample, never a sentence of instructions. **F-21** `[tool]` (*Field guidance* in `block-fields.md`)
-- [ ] A placeholder is a format or a sample value, never a call to action such as "Add …". **F-13** `[tool]` (clio `page-modification-fields-and-lists`, *Field guidance*)
+- [ ] Every placeholder is a format or a short sample value, never a sentence of instructions or a call to action. **F-21** `[tool]` (clio `page-modification-fields-and-lists`, *Field guidance*)
 - [ ] Switches serve settings and modes; checkboxes serve plain record booleans. **F-14** `[tool]` (*Choice controls* in `block-fields.md`)
-- [ ] A consequential two- or three-way choice uses card options; ordinary value picks stay dropdowns. **F-15** `[judgement]` (*Choice controls* in `block-fields.md`)
+- [ ] A consequential two- or three-way choice shows every option at once, as a radio group or as cards by the page's context; ordinary value picks stay dropdowns. **F-15** `[judgement]` (clio `page-modification-fields-and-lists`, *Special and choice controls*)
 - [ ] A bounded numeric set by feel uses a slider; an exact value keeps a numeric input. **F-16** `[judgement]` (*Special field controls* in `block-fields.md`)
 - [ ] Every amount the page asks a question about has analytics named in the plan, not a repeat of its own value. **F-17** `[judgement]` (*Field-driven companions* in `page-record.md`)
 - [ ] Every deadline acted on within the page's working horizon has a timer beside it, as its rule sets it. **F-18** `[tool]` (*A deadline field gets a timer beside it* in `page-record.md`)
 - [ ] Every timer shows only a true state: hidden while its date is empty, the negative text and colour once the date has passed. **F-20** `[render]` (*Field-driven companions* in `page-record.md`)
-- [ ] Every business-relationship Contact or Account lookup has a read-only profile island, captioned for the relationship, shown when filled. **F-19** `[tool]` (*Field-driven companions* in `page-record.md`)
+- [ ] Every business-relationship Contact or Account lookup has a profile island, captioned for the relationship, shown when filled, with three or more key fields of the linked record read-only under the profile. **F-19** `[tool]` (clio `page-modification-layout`, *Balance the page*)
 
 ### Buttons, actions, and dialogs
 
@@ -136,7 +135,7 @@ Many defects show only on the render (an under-filled column, a heading that doe
 - [ ] Long or conditional explanations sit in an `i` tooltip next to the control, not inline. **B-14** `[render]` (*Text-heavy modals* in `page-dialogs-and-mini.md`)
 - [ ] A profile island's action buttons follow their rule and are not repeated in the header. **B-15** `[tool]` (*Button placement* in `block-actions.md`)
 - [ ] Report printing uses the platform's Print button, placed as its rule says; no custom report button. **B-16** `[tool]` (*Button styles* in `block-actions.md`)
-- [ ] Button colours follow *Button styles*: green or red only where that section allows them, with the label carrying the meaning. **B-17** `[tool]` (*Button styles* in `block-actions.md`)
+- [ ] Button colours follow their rule: Focus or Warning only where clio `page-modification-actions` (*The record page header*, *Primary and coloured buttons in any context*) allows them, with the label carrying the meaning. **B-17** `[tool]` (*Button styles* in `block-actions.md`)
 - [ ] A focused set of operation parameters is gathered in a modal (needed fields, required marked, instructions above), not a page. **B-18** `[judgement]` (*Dialogs and modals* in `page-dialogs-and-mini.md`)
 - [ ] A panel header's own actions fit their place: in the side column icon buttons only, the title and icons on one line uncut; in the wide part set apart from the title. **B-22** `[render]` (*Actions in a panel header* in `block-actions.md`)
 - [ ] An action that only changes one field is that field, editable in the states that allow it, not a button beside it. **B-24** `[judgement]` (*Button placement* in `block-actions.md`)
@@ -226,7 +225,7 @@ Answer these fourteen questions **in writing** before anyone else sees the page,
 7. **Is the primary action unmistakable**, the only one competing for that role in its context?
 8. **Is the hierarchy strong without being noisy?** Could you promote one thing by demoting others instead of adding emphasis?
 9. **Is colour used consistently and semantically**, on data and status rather than on chrome?
-10. **Are the labels and messages specific?** Any *Manage*, *Process*, *OK*, *An error occurred*? Any button caption of three words or more?
+10. **Are the labels and messages specific?** Any *Manage*, *Process*, an *OK* on a click that decides something, *An error occurred*? Any button caption of three words or more?
 11. **Does it hold at real data volume**: thousands of rows, long names, empty optional fields?
 12. **Does it look deliberate rather than assembled?** Could you explain why each block has its size and place?
 13. **Is every pre-built composite the brief calls for on the page?** An approval step in the brief means the *Approval list* composite with the `crt.Approval` widget above the profile island (*Choosing the component* in `layout-mechanics.md`), not a hand-built island of approver fields. When a composite cannot be placed, say so and why in the report.
@@ -248,7 +247,7 @@ Score the rubric in every full audit, in the audit's *Quality rubric* section (`
 | **Colour** | decorative, inconsistent, custom | semantic but overused | on data and status only; one role per hue; theme colours only |
 | **Typography** | many sizes, custom fonts, weak contrast | the Freedom UI scale, inconsistently used | the Freedom UI scale only; values lead and labels recede |
 | **States** | missing empty, error, read-only or loading states | present, not all considered | every applicable state handled: empty, loading, error, read-only, disabled, no rights |
-| **Writing** | *OK* / *Manage* / "An error occurred" | clear, inconsistent terminology | specific business terms; errors say what to do next |
+| **Writing** | *OK* where the click decides / *Manage* / "An error occurred" | clear, inconsistent terminology | specific business terms; errors say what to do next |
 | **Patterns** | invented shape or hand-built composite | right page kind, mishandled | right page kind and template, native components and composites |
 | **Accessibility** | fails AA visibly | the components' built-in basics only | AA in full, verified by keyboard and zoom |
 | **Realism** | demo data, demo volume | plausible data | real volume, totals that add up, empty and error states seen |

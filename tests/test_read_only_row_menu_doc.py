@@ -35,7 +35,7 @@ class ReadOnlyRowMenuRecipeTests(unittest.TestCase):
     so any value of its own, an empty list included, replaces all three."""
 
     def rule(self):
-        return paragraph(LAYOUT, "- **A read-only detail must be read-only on its rows too")
+        return paragraph(LAYOUT, "- **On a `crt.DataGrid`, a read-only detail takes three steps")
 
     def test_rule_names_the_open_only_row_menu(self):
         rule = self.rule()
@@ -73,7 +73,7 @@ class ReadOnlyRowMenuRecipeTests(unittest.TestCase):
         self.assertIn("`get-component-info`", rule)
 
     def test_checklist_item_checks_the_open_only_row_menu(self):
-        item = paragraph(CHECKLISTS, "- [ ] Read-only details take all three steps")
+        item = paragraph(CHECKLISTS, "- [ ] A read-only detail changes no record from any control")
         self.assertIn("`rowToolbarItems`", item)
         self.assertIn("only Open", item)
         self.assertIn("`crt.UpdateRecordRequest`", item)

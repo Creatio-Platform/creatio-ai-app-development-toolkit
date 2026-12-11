@@ -31,7 +31,7 @@ How to word a label, a placeholder, a tooltip or a description line, a checkbox 
 
 ## 4. Errors: prevention, then recovery
 
-Error rules already in place: ux-writing.md, *11. Style basics* (admin and regular-user messages differ) and *Dialogs and modals* in `page-dialogs-and-mini.md` (dialog errors say what to do next); accessibility-and-colors.md, *Inputs, forms & validation* (errors identified, required marked at entry). This section is the wording and where each kind of message comes from.
+Error rules already in place: clio `page-modification-labels-and-text`, *Style basics* (admin and regular-user messages differ) and *Dialogs and modals* in `page-dialogs-and-mini.md` (dialog errors say what to do next); accessibility-and-colors.md, *Inputs, forms & validation* (errors identified, required marked at entry). This section is the wording and where each kind of message comes from.
 
 **The best error message is the one never shown.** Design the error out first with what Creatio already provides: a simple lookup with filtered values instead of free text, defaults and auto-substitution, a date-only column for a date, business rules that make a field required, read-only or hidden until it applies and that filter lookup values, and action buttons hidden or disabled while they cannot be used (block-actions.md, *Button placement*).
 
@@ -65,7 +65,7 @@ When an error does happen, its text has three jobs:
 
 ## 5. Empty states
 
-A placeholder is a format or a sample value, never a call to action (`page-modification-fields-and-lists`, *Field guidance*); a list's or detail's own *No data* text is rendered by the component. This section covers what to write where you control the words.
+Placeholders: `page-modification-fields-and-lists`, *Field guidance*; a list's or detail's own *No data* text is rendered by the component. This section covers what to write where you control the words.
 
 Four situations that are routinely given one generic text:
 
@@ -79,7 +79,7 @@ Four situations that are routinely given one generic text:
 - **Check what the component lets you author.** Resolve the list, detail or widget with `get-component-info`; if it exposes an empty-state text input, write it per the table. If it does not, the component's own text stands — do not lay a hand-built message over it.
 - **Bind the empty state to the list's own data (pass/fail).** Its visibility follows the platform's no-items converter on the grid's collection (`crt.DataGridHasNoItems` on a recent build; resolve it on the stand), never a flag a handler sets: a handler flag goes stale when a row is added, and the empty text then covers the new row. Check it on the rendered page by adding a row.
 - **Keep the filtered case honest.** A filtered-to-nothing list that reads like an empty one sends people to support, believing their records vanished. When you add custom filters (page-list.md, *Filters and search*), make sure their active state stays visible on the rendered page, so an empty result reads as filtered.
-- **Where only the surrounding copy is yours**, use the one-line helper under the heading (ux-writing.md, *11. Style basics*) to say what the area is for.
+- **Where only the surrounding copy is yours**, use the one-line helper under the heading (clio `page-modification-labels-and-text`, *Style basics*) to say what the area is for.
 - Keep it to a line or two: say what is missing and offer the next step; do not teach the whole page.
 
 ## 6. Confirmations and destructive actions
@@ -89,8 +89,8 @@ Whether an action gets a confirmation, an undo or neither is decided in design-j
 - **Do not double the platform's confirmation.** The standard delete already asks; do not add a second dialog in front of it.
 - **The title asks the real question:** *Delete selected invoices?*
 - **The body states the consequence**, including what cannot be undone: *The invoices are deleted permanently. This can't be undone.*
-- **The buttons are the two outcomes:** *Delete* / *Cancel* — never *Yes* / *No*. The title already names what is deleted, so the caption does not repeat it.
-- **The destructive button is not the default focus**, and it carries the destructive or danger style the platform dialog offers — resolve it, do not hand-style it.
+- **The buttons are the two outcomes:** *Delete* / *Cancel* — never *Yes* / *No* (the caption: clio `page-modification-labels-and-text`, *Buttons and actions*).
+- **The destructive button is not the default focus.**
 - **Say the count.** *Delete selected items?* is how people delete 240 rows believing they had 4. Write the count in a form that survives translation (section 10): *Selected: 12*.
 - **When the action cannot be undone and destroys a whole record set (a folder, an account with its history), ask the user to type the name** of what is being destroyed — only where the dialog or a modal page can carry an input; do not invent a component for it.
 
@@ -152,7 +152,7 @@ Business rules hide and show fields, panels and steps; templates move blocks; a 
 
 ## 10. Writing for localisation
 
-Every visible string localizable, resource keys named by role, no concatenation, room for longer translations, no idiom, short sentences, dates and numbers formatted by the platform: clio `get-guidance name=page-modification-labels-and-text`, *Writing for localisation*.
+Every visible string localizable, no concatenation, room for longer translations, no idiom, short sentences, dates and numbers formatted by the platform: clio `get-guidance name=page-modification-labels-and-text`, *Writing for localisation*.
 
 ## 11. Style basics
 

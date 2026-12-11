@@ -97,7 +97,7 @@ Use this reference once the kind of page is known, to build or judge it as that 
 
 - **Answers:** compare records of one kind row by row. List or cards: *Table, list or cards* in `design-judgement.md`.
 - **Structure in Creatio:** the section list, an expanded list on a record page (the "Expanded list" composite — *Related lists* in `block-lists.md`), or a list widget. The list's own actions: *Where an action goes* in `block-actions.md`.
-- **Columns:** identity first, then what people scan for, then dates and metadata; numbers in numeric columns so the list formats and aligns them natively; one status mark per row; on an overview, cap the rows and link to the full list.
+- **Columns:** `page-modification-fields-and-lists`, *List columns*; one status mark per row; on an overview, cap the rows and link to the full list.
 - **Row actions:** a row menu only where there is a real action; Open is the row click. A read-only list: *Read-only detail* in `block-lists.md`. Widths: *List columns*.
 - **Traps:** every column the object has; horizontal scrolling before asking whether the columns are needed; hover-only actions keyboard users cannot reach; restyled headers or zebra rows instead of the native list.
 
@@ -110,7 +110,7 @@ Use this reference once the kind of page is known, to build or judge it as that 
   - **Search** finds a known record by name or code; **Filters** (the advanced filter) takes the rare complex cases.
   - Placement and icons: *Filters and search* in `page-list.md`.
 - **On a dashboard** filters are configured per widget and in its data settings; there is no filter bar to draw.
-- **Traps:** a quick filter per column; filters sharing one icon; a hand-built apply-filter mechanism beside the platform's own; an active filter that is not visible, so an empty result looks like lost records (*Empty states* in `ux-writing.md`).
+- **Traps:** a quick filter per column; a hand-built apply-filter mechanism beside the platform's own; an active filter that is not visible, so an empty result looks like lost records (*Empty states* in `ux-writing.md`).
 
 ## Bulk operations and selection
 
@@ -124,7 +124,7 @@ Use this reference once the kind of page is known, to build or judge it as that 
 - **Structure in Creatio:** fields in expansion panels or profile islands per *Field layout and order*, *Field guidance* and *Required fields* in `block-fields.md` and *Field groups* in `page-record.md`; which fields lead: *Sort fields into critical, secondary and contextual* in `design-judgement.md`. A few starter fields make a mini page; a long sequential capture is a step-by-step page.
 - **Group by the user's task, not the schema.** A short sequential capture (mini page, dialog, one step) may run in one column where each answer depends on the previous one.
 - **Attachments** use the native "Attachments" composite, never a hand-built file field.
-- **Traps:** placeholder used as label; forty fields with no groups; required marks on fields the record can be created without; asking at creation for data needed only later.
+- **Traps:** forty fields with no groups; asking at creation for data needed only later. Placeholders and required marks: `page-modification-fields-and-lists`, *Field guidance* and *Required fields*.
 
 ## Tabs
 

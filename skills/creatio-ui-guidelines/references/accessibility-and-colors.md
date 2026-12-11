@@ -43,13 +43,13 @@ Use this reference when creating or reviewing Creatio Freedom UI pages for WCAG/
 Beyond the principles above, verify these page-design criteria. Each maps to a WCAG Success Criterion (SC).
 
 ### Inputs, forms & validation
-- **Meaningful element name (SC 4.1.2):** fill each element's `Title` (top of the properties panel) with a meaningful value — even when the title is visually hidden, assistive tech uses it. An icon-only "add contact" button must be "Add contact", not "Button 1".
+- **Meaningful element name (SC 4.1.2):** every element has a meaningful accessible name, even when its title is visually hidden; how an icon-only button gets it: clio `page-modification-labels-and-text`, *Buttons and actions*, and `page-modification-actions`, *Icons*.
 - **Error identification, suggestion & prevention (SC 3.3.1 / 3.3.3 / 3.3.4):** clearly identify input errors and offer correction hints (label/tooltip). Mark required fields at the point of entry (or via business rules), not at a later step. For critical/irreversible actions, add a confirmation step or Undo (e.g. a "Confirm order" step before submit).
 - **Avoid redundant entry (SC 3.3.7):** never ask the user to re-enter data the system already knows — pre-populate connection lookups (e.g. Account on a Contact created from an account), default addresses, and values carried from process steps.
 
 ### Element size & appearance
 - **Minimum target size ≥ 24×24 px (SC 2.5.8):** some Creatio controls (e.g. "S"-size buttons) are smaller than 24 px — leave gap/spacing around them (container gap ≥ 8 px) so the effective target area is adequate; always space independent buttons apart.
-- **Consistent identification (SC 3.2.4):** the same function uses the same icon, label, tooltip, and position across all pages (always "Save", never "Submit"/"Update" for the same action; "Customer Name" labeled the same everywhere).
+- **Consistent identification (SC 3.2.4):** the same function uses the same icon, label, tooltip, and position across all pages (*Customer name* is labeled the same everywhere); the captions: clio `page-modification-labels-and-text`, *Buttons and actions* and *Terminology*.
 
 ### Page structure
 - **Page title (SC 2.4.2):** keep the `PageTitle` label on every page — it drives the visible title and the browser-tab title, and on record pages auto-fills with the record's primary display value. Edit/move/restyle it, but never delete it.
@@ -93,7 +93,7 @@ Native components bring their own roles, names, and keyboard behaviour. A confor
 ### Non-text contrast, placeholders, and disabled controls
 
 - **Non-text elements need 3:1 against what is next to them (SC 1.4.11):** input and control boundaries, focus indicators, icons that carry meaning, checkbox and switch states, chart marks and lines, and progress-bar segments. Native components on the default theme are built for this; check every custom colour, every Area background placed behind inputs, and every custom icon.
-- **Placeholder text is content.** Where it sits on a non-default background or has been restyled, it must still meet the text minimum above — and it is never the only label of a field.
+- **Placeholder text is content.** Where it sits on a non-default background or has been restyled, it must still meet the text minimum above. A placeholder is never a field's only label: clio `page-modification-labels-and-text`, *Field labels and helper text*.
 - **Disabled and read-only content stays legible.** Disabled controls are exempt from the contrast minimums, but a user needs to read a disabled or read-only value to understand why it cannot change; do not grey custom-styled disabled content further than the platform does.
 - **A coloured status chip must pass as text.** The platform derives both parts of the chip from the one colour you set (clio `get-guidance name=lookup-colors`); validate the rendered text against the rendered background, and keep the status in words (see *Freedom UI color guidance*). A chip that fails is an accessibility finding: tell the user the measured ratio and a more contrasting option, and leave the change to the user, who decides whether to recolour the lookup (`page-modification-design` principle 7).
 
@@ -121,7 +121,7 @@ The stage bar has no colour input on the page: each stage brings its own colour 
 - Informative images must have descriptive alternative text.
 - Decorative images must have empty alt text, presentation role, or be implemented as decorative CSS background.
 - CSS images that convey information must have an accessible label on the containing element.
-- Icon buttons must have visible labels, tooltips, or accessible names.
+- Icon buttons have a tooltip and an accessible name: `page-modification-actions`, *Icons*.
 - Charts and complex diagrams need a text alternative or data table when the information is not otherwise available.
 
 ## Verifying accessibility on the rendered page

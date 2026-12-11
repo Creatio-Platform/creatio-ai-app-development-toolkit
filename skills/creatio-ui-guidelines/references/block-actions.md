@@ -14,8 +14,6 @@ Page-level actions in `ActionButtonsContainer`, context actions next to their re
 
 The two groups, one primary, one coloured second action, at most three Plain buttons and the *Actions* menu, the page group, one `⋯`, Print, the limits counted on the first row: `page-modification-actions`, *The record page header*.
 
-- On a read-only page the header is [content actions] · Close · [icon buttons] · the lock.
-
 ### Actions in a panel header
 
 Icon buttons only in the side column; a list's own action at the right end (`fullWidthHeader`, `titleWidth`, the `tools` grid) or among the standard icons; a group's action set apart by a padding: `page-modification-actions`, *Actions in a panel header*.
