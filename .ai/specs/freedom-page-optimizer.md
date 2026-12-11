@@ -88,7 +88,8 @@ rules stay in step with clio `PageBodyAstLinter.Quality.cs`.
    belongs to the developer's package. OOTB / foreign-package layers are read-only; a change to them means a
    replacing schema in a package the developer names (written in PR-F, after clio prerequisite 0.9; until then
    such changes stay proposals). The developer approves the create separately; page-edit approvals are asked again
-   against the new layer, which needs the same exclusivity declaration as any target until clio's atomic conditional save.
+   against the new layer. The developer declares that layer exclusive before its create, through any compensation:
+   clio's guarded delete is not atomic, and the save needs the declaration until clio's atomic conditional save.
    Each of those approvals stays pinned to the parent layer's identity and checksum, which are rechecked before the
    dry-run and before the save; a changed parent stops the write.
 2. **Read** — `get-page` writes to the clio host's `.clio-pages/<schema>/` and overwrites it on the next read, so
@@ -121,9 +122,10 @@ rules stay in step with clio `PageBodyAstLinter.Quality.cs`.
    refuses a missing or blank checksum but is not atomic), on a page
    without baseline Error findings (those pages stay analysis-only), and only when a runtime check is available — a
    form page with a runtime baseline (list pages and pages without a baseline stay analysis-only). In a structural
-   change set (PR-E2) these preconditions hold for every artifact, modules included, and the runtime gate runs before
-   its first write (the module write); it also runs before a replacing-schema create (PR-F). Spans in a chart-bearing `viewConfigDiff` stay analysis-only until clio can preview the persisted body of a
-   replace. Per approved proposal: runtime baseline →
+   change set (PR-E2) these preconditions hold for every artifact, modules included, and for every affected page
+   (the source page, every page written and every consumer of a written module), each checked against its own runtime
+   baseline; the runtime gate runs before the change set's first write (the module write); it also runs before a replacing-schema create (PR-F). A page with chart widgets stays analysis-only as a whole, because clio's before-save preprocessing can
+   re-serialize its `viewConfigDiff` on any write, until clio can preview the persisted body of a replace. Per approved proposal: runtime baseline →
    re-read and compare with the pre-proposal body and checksum → candidate with no Error finding → `update-page`
    in replace mode with explicit target, checksum and `require-checksum`, dry-run then write → checkpoint right after the write →
    byte-exact read-back (a mismatch stops the run in a recorded state and lists the page for manual cleanup) →
