@@ -19,6 +19,8 @@ Resolve the paths below from the folder that holds this rule.
 6. For post-Gate-R implementation and scaffolding (including the transient section-creation failure playbook), read `../skills/creatio-app-orchestrator/references/app-implementation.md`.
 7. For executable helper behavior: resident tools (`get-tool-contract` index: `resident=true`) are called natively; every other tool is invoked via `clio-run <command>`. Validate the Business Plan with the command in `../skills/creatio-app-orchestrator/references/requirements-gathering.md` using `../skills/creatio-app-orchestrator/engine/plan-validator.mjs`.
 
+Steps 2 and 3 are read-only `get-guidance` calls. Gate P still comes before any other clio call, and when clio MCP is not connected yet, the discovery turn does not wait for them: read them after Gate P, right before the clio MCP availability preflight.
+
 ## Analytics Context
 
 Use these values for CAADT product telemetry when calling clio telemetry tools:

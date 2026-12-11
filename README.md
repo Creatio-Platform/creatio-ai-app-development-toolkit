@@ -137,7 +137,7 @@ Business discovery tracks whether checklist inputs are `confirmed` or `assumed`;
 Use the repository docs by responsibility:
 
 - `AGENTS.md` defines repository policy for clio coupling, versioning, releases, and AI change attribution.
-- The `creatio-app-orchestrator` skill's `references/orchestration-contract.md` defines orchestration policy, approvals, support mode, and business invariants.
+- The `creatio-app-orchestrator` skill (app-dev plugin) and its `references/orchestration-contract.md` define orchestration policy, approvals, support mode, and business invariants.
 - The skill's `references/` folder holds the playbooks for environment setup, requirements gathering, and post-Gate-R implementation, including the transient section-creation failure playbook. Its `references/business-checklist.md` defines the Business Plan checklist and `confirmed` / `assumed` source tracking.
 - `get-guidance name=core-rules` provides platform rules, and `get-guidance name=routing` identifies the clio guidance for the current task.
 

@@ -171,7 +171,7 @@ BLOCKING_RULES = frozenset({
     RULE_MARKETPLACE,
 })
 
-PARENT_SEGMENT = re.compile(r"(?<![\w./-])(?:\.\./)+")
+PARENT_SEGMENT = re.compile(r"(?<![\w.-])(?:\.\./)+")
 # Repository-root artifacts, named in prose or in a code span. The file-shaped
 # forms only: a bare word such as "runtime" or "context" is not a path.
 ROOT_ARTIFACT = re.compile(
@@ -1047,6 +1047,17 @@ class FixtureTests(unittest.TestCase):
         })
         self.assertEqual(
             [("toolkit/skills/rca-orchestration/SKILL.md", 6)],
+            where(scan(root), RULE_PARENT),
+        )
+
+    def test_parent_segment_after_an_own_folder_is_reported(self):
+        root = make_repo(self, {
+            "toolkit/skills/rca-orchestration/SKILL.md": skill("rca-orchestration"),
+            "toolkit/skills/rca-orchestration/references/run.md":
+                "Read `references/../../outside.md` first.\n",
+        })
+        self.assertEqual(
+            [("toolkit/skills/rca-orchestration/references/run.md", 1)],
             where(scan(root), RULE_PARENT),
         )
 

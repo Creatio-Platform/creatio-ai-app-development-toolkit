@@ -26,14 +26,27 @@ class BrandingEnvironmentTests(unittest.TestCase):
         content = prose(SKILL)
         self.assertIn("decided by its host alone", content)
         self.assertIn("`localhost` or `127.0.0.1` host is registered without asking", content)
-        self.assertIn("any other host is registered only after the person confirms it", content)
+        self.assertIn("Any other host is registered only after the person confirms it", content)
         self.assertIn("you never guess them", content)
 
     def test_registration_keeps_the_contract_safeguards(self):
         content = prose(SKILL)
         self.assertIn("slug of the host (letters, digits and dashes only)", content)
         self.assertIn("pass every `reg-web-app` argument as its own argument", content)
-        self.assertIn("`localhost` or `127.0.0.1`", prose(CONTRACT))
+        self.assertIn("add a numeric suffix rather than reuse it", content)
+        self.assertIn("never retry with other credentials", content)
+        self.assertIn("do not edit the host's MCP configuration", content)
+
+    def test_the_branding_copy_and_the_contract_share_the_rule_tokens(self):
+        # Each token is a part of the rule both copies must state; dropping one from either side fails.
+        skill = prose(SKILL).lower()
+        contract = prose(CONTRACT).lower()
+        for token in ("`localhost` or `127.0.0.1`", "user:pass@", ":port", "supervisor` / `supervisor",
+                      "add a numeric suffix rather than reuse it", "reg-web-app"):
+            self.assertIn(token, skill, token)
+            self.assertIn(token, contract, token)
+        self.assertIn("no credentials", contract)
+        self.assertIn("gives no credentials", skill)
 
 
 class BrandingFaviconSkillTests(unittest.TestCase):

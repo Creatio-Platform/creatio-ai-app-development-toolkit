@@ -15,9 +15,7 @@ flow.
 
 The conversion playbook lives next to this file at `./references/page-to-mobile-conversion.md`. Every
 other source this skill reads is a clio article, fetched with `get-guidance`.
-
-If you cannot read `./references/page-to-mobile-conversion.md`, **STOP**: tell the user the CAADT
-toolkit files are not accessible from this session, and do not run the conversion from memory.
+The conversion follows that playbook, not memory.
 
 ## Preflight: confirm the converter surface is available (check first)
 

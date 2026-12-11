@@ -188,8 +188,8 @@ stops holding and one transport becomes the cheaper option.
 
 `readOutcome()`/`telemetryStatus()` guess at two response shapes clio might answer with —
 `structuredContent.status` and a JSON blob inside a text content block — rather than checking against
-a validated contract. The orchestrator contract at
-`toolkit/skills/creatio-app-orchestrator/references/orchestration-contract.md` directs agents to
+a validated contract. The orchestration contract in the `creatio-app-orchestrator` skill's
+`references/` folder directs agents to
 `get-tool-contract` to discover executable tool contracts. The hook runs as a standalone Node process
 that the host spawns on `PostToolUse`/`Stop`. It runs the clio binary directly over stdio and has no
 MCP tool-calling context of its own. So this gap cannot be closed by calling

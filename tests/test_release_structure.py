@@ -277,6 +277,8 @@ class ReleaseStructureTests(unittest.TestCase):
         for content in (skill, rule):
             self.assertNotIn("## File resolution", content)
             self.assertNotIn("If you cannot read", content)
+        for shipped_skill in PLUGIN.glob("skills/*/SKILL.md"):
+            self.assertNotIn("If you cannot read", shipped_skill.read_text(encoding="utf-8"), shipped_skill.parent.name)
             self.assertNotIn("`../AGENTS.md`", content)
 
     def test_every_skill_frontmatter_is_valid(self):
