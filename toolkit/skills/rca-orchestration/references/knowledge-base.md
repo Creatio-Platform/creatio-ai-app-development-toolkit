@@ -44,6 +44,10 @@ and every step matters (e.g. the compilation domain's mandatory warnings gate). 
 
 ## What lives here
 
+The tree below lists the knowledge-base files only. The other parts of the skill (`cal-read.md`,
+`env-readonly-query.md`, `safety-and-access.md` and the rest — see the "Parts of this skill" table in
+`SKILL.md`) share this folder but are not knowledge-base domain files.
+
 ```
 references/
 ├── NAVIGATION.md                        the single, general cross-domain classifier/router
