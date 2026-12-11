@@ -759,6 +759,9 @@ def plugin_findings(root=ROOT):
                         findings.append(Finding(RULE_RCA, where + host, 0,
                                                 "MCP server {0} in the read-only RCA plugin".format(server)))
             else:
+                for host in PLUGIN_HOST_MANIFESTS:
+                    if "clio" not in host_server_names(plugin, host):
+                        findings.append(Finding(RULE_PLUGIN, where + host, 0, "loads no MCP server clio"))
                 for rel in files_under(plugin):
                     if rel.startswith("modules/rca/") or rel == "hooks/hooks.json":
                         findings.append(Finding(RULE_RCA, where + rel, 0, "RCA runtime outside the RCA plugin"))
@@ -1146,11 +1149,12 @@ def plugin_repo(test, plugins=None, marketplace_drop=None, rca_mcp=False, catalo
     for domain in ("app", "rca"):
         for host in PLUGIN_HOST_MANIFESTS:
             manifest = {"name": "tk-" + domain, "version": "1.0.0"}
-            if domain == "rca":
-                manifest["mcpServers"] = "./modules/rca/mcp/claude.json"
+            manifest["mcpServers"] = "./modules/rca/mcp/claude.json" if domain == "rca" else "./.mcp.json"
             files["plugins/{0}/{1}".format(domain, host)] = json.dumps(manifest)
+    app_servers = {"clio": {"command": "clio"}}
     if rca_mcp:
-        files["plugins/app/.mcp.json"] = json.dumps({"rca-files": {"command": "node"}})
+        app_servers["rca-files"] = {"command": "node"}
+    files["plugins/app/.mcp.json"] = json.dumps({"mcpServers": app_servers})
     for rel in MARKETPLACE_FILES:
         entries = [{"name": "full", "source": full_url}] + [
             {"name": "tk-" + d, "source": sub_folder(rel, "plugins/" + d)}
@@ -1196,8 +1200,17 @@ class PluginRuleTests(unittest.TestCase):
     def test_a_manifest_path_the_plugin_lacks_is_a_finding(self):
         root = plugin_repo(self)
         (root / "plugins/app/.codex-plugin/plugin.json").write_text(
-            json.dumps({"name": "tk-app", "version": "1.0.0", "skills": "./missing/"}), encoding="utf-8")
+            json.dumps({"name": "tk-app", "version": "1.0.0", "skills": "./missing/", "mcpServers": "./.mcp.json"}), encoding="utf-8")
         self.assertEqual([("<plugin app>/.codex-plugin/plugin.json", 0)], where(plugin_findings(root), RULE_PLUGIN))
+
+    def test_a_host_of_a_domain_plugin_without_clio_is_a_finding(self):
+        root = plugin_repo(self)
+        (root / "plugins/app/.codex-plugin/plugin.json").write_text(
+            json.dumps({"name": "tk-app", "version": "1.0.0"}), encoding="utf-8")
+        self.assertEqual(
+            [("<plugin app>/.codex-plugin/plugin.json", "loads no MCP server clio")],
+            [(f.path, f.text) for f in plugin_findings(root) if f.rule == RULE_PLUGIN],
+        )
 
     def test_a_clio_server_in_the_rca_plugin_is_a_finding(self):
         root = plugin_repo(self, rca_servers={

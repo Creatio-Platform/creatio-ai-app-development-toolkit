@@ -206,7 +206,10 @@ def point_marketplaces_at_plugins(repo_root: Path, tree: Path) -> None:
         raise RuntimeError("two plugins by domain share a name")
     for relative in MARKETPLACE_FILES:
         path = tree / relative
-        catalog = json.loads(path.read_text(encoding="utf-8"))
+        try:
+            catalog = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as error:
+            raise RuntimeError(f"{relative} has no readable marketplace catalog: {error}") from error
         listed = [e for e in catalog.get("plugins", []) if isinstance(e, dict)]
         entries = {e.get("name"): e for e in listed}
         if len(entries) != len(listed):

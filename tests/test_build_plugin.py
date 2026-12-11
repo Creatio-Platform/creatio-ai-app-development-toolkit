@@ -167,6 +167,12 @@ class PluginSplitTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "no entry for the plugin tk-app"):
             build_plugin.assemble(root, root / "out", release_branch=True)
 
+    def test_an_unreadable_marketplace_catalog_is_an_error(self):
+        root = self.make_split_tree()
+        (root / ".agents/plugins/marketplace.json").write_text("{", encoding="utf-8")
+        with self.assertRaisesRegex(RuntimeError, "no readable marketplace catalog"):
+            build_plugin.assemble(root, root / "out", release_branch=True)
+
     def test_a_plugin_listed_twice_is_an_error(self):
         root = self.make_split_tree()
         rel = ".claude-plugin/marketplace.json"
