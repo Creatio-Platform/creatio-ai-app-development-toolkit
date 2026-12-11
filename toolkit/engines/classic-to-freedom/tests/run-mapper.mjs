@@ -9979,7 +9979,7 @@ const RUN_DIAG = { skillVersion: "1.12.0", git: { branch: "feature/x", commit: "
 const pvDiag = runMigration({ ...PG_MANIFEST, runDiagnostics: RUN_DIAG }, { baseDir: FIX });
 check("`runDiagnostics` prints the `### Run diagnostics` block in the plan: migration engine, clio and stand, one line each",
   pvDiag.plan.includes("### Run diagnostics")
-    && pvDiag.plan.includes("**Migration engine:** `1.12.0` · branch `feature/x` (marketplace ref) · commit `a5d7e1f`")
+    && pvDiag.plan.includes("**Migration plugin:** `1.12.0` · branch `feature/x` (marketplace ref) · commit `a5d7e1f`")
     && pvDiag.plan.includes("**clio:** `8.1.0.134` (CLI on PATH) · bundled cliogate `2.0.0.53`")
     && pvDiag.plan.includes("**Environment:** `demo` · `https://demo.example`")
     && pvDiag.plan.includes("Creatio `10.0.0.941` · product unknown (cliogate not installed) · DB `PostgreSql` · `.NET 8`"),
@@ -9997,7 +9997,7 @@ check("a registry branch is labelled as the marketplace ref in the plan",
   pvDiag.plan.includes("branch `feature/x` (marketplace ref) · commit `a5d7e1f`"), () => pvDiag.plan.split("### Run diagnostics")[1]?.slice(0, 300));
 const pvDiagOdd = runMigration({ ...PG_MANIFEST, runDiagnostics: { skillVersion: "1.0`\n## Boom", git: { commit: 42 }, stand: "down" } }, { baseDir: FIX }).plan;
 check("`runDiagnostics` values cannot break out of their code span or add a heading, and a field of the wrong type reads `unknown (not supplied)` instead of throwing",
-  !pvDiagOdd.includes("\n## Boom") && pvDiagOdd.includes("**clio:** unknown (not supplied)") && !/commit/.test(pvDiagOdd.split("**Migration engine:**")[1].split("\n")[0]),
+  !pvDiagOdd.includes("\n## Boom") && pvDiagOdd.includes("**clio:** unknown (not supplied)") && !/commit/.test(pvDiagOdd.split("**Migration plugin:**")[1].split("\n")[0]),
   () => pvDiagOdd.split("### Run diagnostics")[1]?.slice(0, 400));
 
 /* ==================================================================================================

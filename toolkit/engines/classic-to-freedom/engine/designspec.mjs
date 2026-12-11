@@ -917,7 +917,7 @@ function inheritedActionsTable(layers) {
     ...(noBase.length ? ["", `- ⚠ **No platform base layer in \`section.seed\` for:** ${noBase.map((n) => "`" + esc(n) + "`").join(", ")} — its first layer comes from another package and is read as a replacing layer; fetch the full chain to see the standard menu`] : [])];
 }
 
-// Standalone (non-embedded) spec header: title + Entity/Size preamble, plus the ⛔ HARD-GATE / STRUCTURE banners
+// Standalone (non-embedded) spec header: title + Entity/Size preamble, plus the ⛔ correctness-check / STRUCTURE banners
 // (shown here only when standalone; embedded-in-plan relies on renderPlan's banner). Extracted for Sonar CC 15.
 function renderSpecHeader(result, opts, entity, fields, cs) {
   const L = [];
@@ -936,7 +936,7 @@ function renderSpecHeader(result, opts, entity, fields, cs) {
   }
   const gate = result.gate || { blocked: false, reasons: [] };
   if (!opts.embedded && gate.blocked) {
-    L.push("> ⛔ **Correctness check: blocked** (`gate.blocked: true`, approvable: no). Unresolved correctness signals; they clear when the manifest is fixed and the engine re-runs:");
+    L.push("> ⛔ **Correctness check: blocked** (`gate.blocked: true`, buildable: no, approvable: no). Unresolved correctness signals; resolve each cause below, then re-run the engine:");
     for (const r of gate.reasons) L.push(`> - ${esc(r)}`);
   }
   const structure = result.structure || { complete: true, issues: [] };
@@ -1901,7 +1901,7 @@ function renderPlanBanners(result, opts) {
   const P = [];
   const gate = result.gate || { blocked: false, reasons: [] };
   if (gate.blocked) {
-    P.push("> ⛔ **Correctness check: blocked** (`gate.blocked: true`, approvable: no). Unresolved correctness signals; they clear when the manifest is fixed and `migrate.mjs --plan` re-runs:");
+    P.push("> ⛔ **Correctness check: blocked** (`gate.blocked: true`, buildable: no, approvable: no). Unresolved correctness signals; resolve each cause below, then re-run `migrate.mjs --plan`:");
     for (const r of gate.reasons) P.push(`> - ${esc(r)}`);
     P.push("");
   }

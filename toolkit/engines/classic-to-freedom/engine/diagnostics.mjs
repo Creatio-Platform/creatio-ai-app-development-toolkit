@@ -198,7 +198,7 @@ export function render(d) {
   const lines = [
     "### Run diagnostics",
     "",
-    `- **Migration engine:** ${tick(d.skillVersion)}${gitRef(d.git)}`,
+    `- **Migration plugin:** ${tick(d.skillVersion)}${gitRef(d.git)}`,
     `- **clio:** ${tick(d.clioVersion)} (CLI on PATH) · bundled cliogate ${tick(d.gateVersion)}`,
     `- **Environment:** ${tick(d.environment)}${uri}`,
   ];
