@@ -861,7 +861,8 @@ def render_load_order(repo_root: Path) -> str:
     requirements = repo_file(repo_root, f"{references}/requirements-gathering.md")
     return (
         f"1. Read `{repo_file(repo_root, ORCHESTRATION_CONTRACT_PATH)}` for the active orchestration contract.\n"
-        f"2. Read `{repo_file(repo_root, 'context/product-telemetry.md')}` for telemetry consent, event checkpoints, and payload shape.\n"
+        "2. Read `get-guidance name=product-telemetry` for telemetry consent and payload shape; the event checkpoints "
+        f"of the orchestrator's flows are in the \"Product telemetry\" section of `{repo_file(repo_root, f'{ORCHESTRATOR_PATH}/SKILL.md')}`.\n"
         "3. Read `get-guidance name=core-rules` and `get-guidance name=routing`; routing names the clio articles of the current task.\n"
         f"4. For environment setup, read `{repo_file(repo_root, f'{references}/environment-setup.md')}`.\n"
         f"5. For requirements gathering, read `{requirements}` together with "
@@ -900,7 +901,8 @@ def render_cursor_rule(repo_root: Path, mcp_config_path: Path) -> str:
         "- Pages are separate for web and mobile: before any page edit, read `get-guidance name=mobile-page-modification` and target web, mobile, or both as the requirement needs. Required even in autonomous/pre-approved runs.\n"
         "- Keep the visible planning artifact in the BA-style Business Plan format defined by "
         f"`{repo_file(repo_root, ORCHESTRATION_CONTRACT_PATH)}`.\n"
-        f"- Follow `{repo_file(repo_root, 'context/product-telemetry.md')}` for CAADT product telemetry; use the Analytics Context values when calling clio telemetry tools.\n"
+        "- Follow `get-guidance name=product-telemetry` and the \"Product telemetry\" section of "
+        f"`{repo_file(repo_root, f'{ORCHESTRATOR_PATH}/SKILL.md')}` for CAADT product telemetry; use the Analytics Context values when calling clio telemetry tools.\n"
         "- Resolve executable clio MCP tool contracts through `get-tool-contract`; do not invent payload shapes.\n"
         f"- The `clio` MCP server is registered in `{mcp_config_path}`.\n"
     )

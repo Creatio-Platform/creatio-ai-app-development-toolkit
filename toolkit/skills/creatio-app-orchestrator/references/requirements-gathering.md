@@ -1,5 +1,7 @@
 # Agent 02 - Requirements Gathering
 
+Every path below is relative to the `creatio-app-orchestrator` skill folder, the folder above `references/`.
+
 ## Role
 
 Run the business clarification loop directly with the developer and produce the Business Plan.

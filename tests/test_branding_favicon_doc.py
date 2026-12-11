@@ -18,6 +18,24 @@ def prose(path):
     return " ".join(read_text(path).split())
 
 
+class BrandingEnvironmentTests(unittest.TestCase):
+    """The branding skill ships without the orchestration contract, so it carries its own copy of
+    the contract's URL registration rule; a drift between the two gives one input two behaviours."""
+
+    def test_only_a_loopback_host_registers_without_asking(self):
+        content = prose(SKILL)
+        self.assertIn("decided by its host alone", content)
+        self.assertIn("`localhost` or `127.0.0.1` host is registered without asking", content)
+        self.assertIn("any other host is registered only after the person confirms it", content)
+        self.assertIn("you never guess them", content)
+
+    def test_registration_keeps_the_contract_safeguards(self):
+        content = prose(SKILL)
+        self.assertIn("slug of the host (letters, digits and dashes only)", content)
+        self.assertIn("pass every `reg-web-app` argument as its own argument", content)
+        self.assertIn("`localhost` or `127.0.0.1`", prose(CONTRACT))
+
+
 class BrandingFaviconSkillTests(unittest.TestCase):
     """The favicon rules the skill itself owns. The apply mechanics belong to clio and are
     resolved at runtime from `get-guidance name="branding"`, so asserting them here would

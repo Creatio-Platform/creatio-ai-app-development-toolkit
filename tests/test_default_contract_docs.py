@@ -534,7 +534,8 @@ class DefaultContractDocsTests(unittest.TestCase):
             self.assertIn("native clio mcp", content, str(path))
             self.assertIn("connect", content, str(path))
             self.assertIn("clio mcp-server", content, str(path))
-            self.assertIn("docs/install.md", content, str(path))
+            self.assertIn("install guide", content, str(path))
+            self.assertNotIn("docs/install.md", content, str(path))
             self.assertIn("session reload", content, str(path))
 
     def test_agents_preflight_section_has_no_hardcoded_per_agent_mcp_steps(self):
@@ -551,7 +552,7 @@ class DefaultContractDocsTests(unittest.TestCase):
         self.assertNotIn("installer/install.py", section)
         # the generic recommendation + docs pointer DO live in the section
         self.assertIn("native mcp server", section)
-        self.assertIn("docs/install.md", section)
+        self.assertIn("install guide", section)
 
     def test_agents_preflight_gives_actionable_how_to_and_reload_caveat(self):
         # The blocker is actionable and honest: it says WHERE the per-host connect steps

@@ -1,5 +1,7 @@
 # Business Clarification Checklist
 
+Every path below is relative to the `creatio-app-orchestrator` skill folder, the folder above `references/`.
+
 Use this checklist for natural-language app requests before moving to implementation planning.
 
 ## Output Format

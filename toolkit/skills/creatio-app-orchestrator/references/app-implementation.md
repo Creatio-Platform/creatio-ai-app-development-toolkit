@@ -1,5 +1,7 @@
 # Agent 03 — App Implementation
 
+Every path below is relative to the `creatio-app-orchestrator` skill folder, the folder above `references/`.
+
 ## Role
 
 Apply the approved Business Plan on the resolved Creatio environment through clio MCP: create the
