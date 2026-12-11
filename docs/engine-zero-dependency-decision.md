@@ -2,7 +2,6 @@
 
 **Status:** accepted · **Scope:** the code the release ships and runs on the developer's machine —
 `skills/`, `hooks/` and `runtime/` (`plugin_runtime`) plus `installer/` (`release_extras`) · **Raised in** the Technology Principles audit
-ENG-99929, recorded under ENG-100096
 
 ## The observation
 

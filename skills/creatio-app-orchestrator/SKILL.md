@@ -20,7 +20,7 @@ are not accessible from this session, and do not produce a plan from memory.
 ## Load Order
 
 1. Read `../../AGENTS.md` for the active orchestration contract.
-2. Read `../../context/product-telemetry.md` for telemetry consent, event checkpoints, and payload shape.
+2. Read `get-guidance name=product-telemetry` for telemetry consent and payload shape; the event checkpoints of this skill's flows are in "Product telemetry" below.
 3. Read `../../context/INDEX.md` to choose the smallest relevant reference set.
 4. For environment setup, read `../../runbooks/01-environment-setup.md`.
 5. For requirements gathering, read `../../runbooks/02-requirements-gathering.md`.
@@ -36,10 +36,10 @@ Use these values for CAADT product telemetry when calling clio telemetry tools:
 
 ## Product telemetry — the stage vocabulary plus your `workflow` value
 
-Read `../../context/product-telemetry.md` for which gate emits which stage. Event names are **flow-agnostic stages**; which flow it
-was travels in the `workflow` field. Read `get-guidance name=product-telemetry` for the vocabulary and
-the consent flow — clio owns both, along with the allow-list that validates them — and never spell a
-stage from memory. Send the Analytics Context values above on every event.
+The table below says which gate emits which stage. Event names are **flow-agnostic stages**;
+which flow it was travels in the `workflow` field. Read `get-guidance name=product-telemetry` for the
+vocabulary and the consent flow — clio owns both, along with the allow-list that validates them — and
+never spell a stage from memory. Send the Analytics Context values above on every event.
 
 - **Full app generation or business-shaped feature work** → `workflow: "app-creation"`. Map the stages onto
   this flow's gates: `plan_presented` when the BA-style Business Plan is shown in full, `plan_approved` at
@@ -88,7 +88,7 @@ Telemetry is non-blocking: never let it gate or delay the user's task, and if cl
 - **Schema naming is mandatory, not optional.** Whenever the workflow creates or names data-model elements (`create-entity-schema`, `update-entity-schema`, `create-lookup`, and the objects/columns implied by `create-app`/`create-app-section`), you MUST invoke the **`creatio-schema-naming`** skill **before** choosing object, title, column, field, lookup, Guid/UId, or relation-object names, and apply its rules together with `../../context/naming-conventions.md`. That starts at planning: invoke it **before drafting `## 3. Object Model`** of the Business Plan, because the codes and titles chosen there are the names the implementation creates. Do not invent names from memory — inconsistent or non-conventional names are hard to correct after the schema is published.
 - **Web→mobile page conversion is a dedicated skill.** Whenever the task is to make an existing Freedom UI web page available in the Creatio Mobile app (convert/port a page to mobile, build a mobile list/form page, or register a converted page as a mobile section/workplace), invoke the **`creatio-mobile-page-conversion`** skill — it loads the conversion playbook, invokes `creatio-ui-guidelines` before authoring the mobile body (satisfying the UI/UX rule above for its `create-page`/`update-page` calls), and enforces the conversion gates (Gate M before any write, Gate S before any section registration). Do not convert from memory or skip the gates. Note the delegate's **preflight**: it verifies clio actually ships `get-mobile-page-conversion-guide` and its guidance article, and STOPS asking the operator to update clio when either is missing — a Business Plan that references only Gate M/Gate S will hit this precondition before either gate.
 - Keep the visible planning artifact in the BA-style Business Plan format defined by `../../AGENTS.md`.
-- Follow `../../context/product-telemetry.md` for CAADT product telemetry; use the installed Analytics Context values when calling clio telemetry tools.
+- Follow `get-guidance name=product-telemetry` for CAADT product telemetry; use the installed Analytics Context values when calling clio telemetry tools.
 - Resolve executable clio MCP tool contracts through `get-tool-contract`; do not invent payload shapes.
 - **Run a clio MCP availability preflight before the first clio operation; the STOP decision is a deterministic gate, not a judgement call the agent can reason past.** If native clio MCP tools are surfaced to the host (e.g. `get-tool-contract` is a resident tool-call), proceed. If no native tools are surfaced, that is **not automatically a blocker** — run the gate script `../../runtime/scripts/clio_mcp_preflight.py` and act on its exit code and sentinel: **State B `usable` (exit 0, `PREFLIGHT: clio-mcp-usable`)** means clio is healthy but the host isn't surfacing native tools — **first recommend the developer connect native clio MCP** (generic; defer per-host how-to to `../../README.md` / `../../docs/install.md`, never hardcode agent-specific steps) and retry, and only if that cannot be done fall back to the stdio wrapper (explicit opt-in, framed in plain language: slower, no progress, not the recommended path) — and when you present the choice, list the **connect-native option first and marked recommended**, never lead with the wrapper; **State C `blocked` (exit 3, `BLOCKER: clio-mcp-unavailable`)** means STOP and return the gate's **prerequisites blocker** verbatim (install .NET, install clio via `dotnet tool install clio -g` — or add an existing install to PATH — and register the environment via `clio reg-web-app`). On State C do not self-bootstrap: **do not install** or download the .NET SDK, do not change PowerShell `ExecutionPolicy`, and do not silently register environments. A registered-but-**unresponsive** server is State C — one bounded probe, then the blocker; do not retry indefinitely. Full contract in `../../AGENTS.md`, "clio MCP availability preflight".
 - Resident tools (`get-tool-contract` index: `resident=true`) are called natively when the host exposes clio MCP as native tool-calls; every other tool is invoked via `clio-run <command>` regardless of transport. `../../runtime/scripts/mcp_client.py` is an **explicit opt-in escape hatch** for hosts with no native MCP transport — never the default degraded path and never the automatic response to an unavailable server; run it only after the developer explicitly opts in. Do not reverse-engineer its CLI contract when native calls are available (see `../../AGENTS.md`, "clio MCP transport preference").
