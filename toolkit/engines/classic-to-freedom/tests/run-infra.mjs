@@ -605,14 +605,14 @@ check("cba workflow: the REPORTED `critiqueRan` narrows the helper's `ran` throu
 check("cba workflow: a return that is present but NOT a critique gets its own log line — 'returned something unusable' and 'the host never answered' need different repairs, and one line for both made the first read as a clean pass",
   /if \(critiqueReturned && !ran\) \{/.test(cbaSrc)
     && /treating the pass as dead/.test(cbaSrc));
-/* ---- the Critique retry, EXECUTED — MOVED --------------------------------------------------------------
-   `retryOnDeath`, `critiqueDeathLine` and `isCritiqueShape` now live in the host-neutral core
+/* ---- the Critique retry, EXECUTED — in run-workflow-core.mjs -------------------------------------------
+   `retryOnDeath`, `critiqueDeathLine` and `isCritiqueShape` live in the host-neutral core
    (toolkit/drivers/workflow-core/behaviour-analysis/helpers.mjs), and the retry is a DELEGATING GENERATOR: it asks the
-   driver for one more attempt instead of calling `agent()` itself. Their executable goldens moved with them, to
+   driver for one more attempt instead of calling `agent()` itself. Their executable goldens are in
    `toolkit/engines/classic-to-freedom/tests/run-workflow-core.mjs` — driven there against the real generator, plus the
    same checks through the real core (a rejecting Critique retried once, `critiqueRan:false`, the CAUSE in the
    log) and through the SHIPPED generated file. Both runners run in CI.
-   What stays HERE is the call-site pin above: the source-level guarantee that the shipped workflow still routes
+   What this file checks is the call-site pin above: the source-level guarantee that the shipped workflow still routes
    the Critique through that helper with its notifier, which is the half a unit test cannot see. */
 
 check("cba workflow: the flagged rows are carried to the CRITIQUE and MERGE prompts and into the returned coverage, so a caller sees them too",
