@@ -21,12 +21,50 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.11'
+      # The architecture rules and the build tests run scripts/build-release.mjs, on the Node the other jobs use.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '20'
       - name: Install dependencies
         # --only-binary :all: → wheels only, so no source-dist setup scripts run (S8541); pinned versions, kept equal to tests/requirements.txt by tests/test_frontmatter_yaml.py (S8544).
         # Quoted: the unquoted `:all: ` (colon-space) makes YAML parse this as a nested mapping → workflow startup_failure.
         run: "pip install --only-binary :all: pytest==9.0.3 pyyaml==6.0.2"
       - name: Run tests
         run: pytest tests/
+
+  portable-set:
+    name: Portable skill set (build + checks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '20'
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11'
+      # The article ids in the skill manifests are checked against the clio-knowledge bundle clio installs today:
+      # the latest release asset. Only its manifest is read, as data: the list of item ids.
+      - name: Fetch the current clio-knowledge manifest
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/clio-knowledge-bundle.zip" \
+            https://github.com/Advance-Technologies-Foundation/clio-knowledge/releases/latest/download/clio-knowledge-bundle.zip
+          unzip -p "$RUNNER_TEMP/clio-knowledge-bundle.zip" manifest.json > "$RUNNER_TEMP/clio-knowledge-manifest.json"
+          echo "CLIO_KNOWLEDGE_MANIFEST=$RUNNER_TEMP/clio-knowledge-manifest.json" >> "$GITHUB_ENV"
+      - name: Build the portable skill set
+        run: node scripts/build-release.mjs --knowledge "$CLIO_KNOWLEDGE_MANIFEST" --out dist/portable-skills
+      # The built set is held to the same architecture rules as its sources: a finding of a blocking rule fails here.
+      - name: Architecture rules on the built set
+        run: python3 tests/test_architecture_rules.py --built dist/portable-skills
+      - name: Architecture rules report, article ids included
+        run: python3 tests/test_architecture_rules.py --report
+      - name: Upload the portable skill set
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: portable-skills
+          path: dist/portable-skills/
+          if-no-files-found: error
+          retention-days: 14
 
   version-check:
     name: Manifest version sync

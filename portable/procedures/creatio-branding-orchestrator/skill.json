@@ -1,0 +1,11 @@
+{
+  "name": "creatio-branding-orchestrator",
+  "kind": "procedure",
+  "version": "1.18.0",
+  "minClioVersion": "8.1.0.97",
+  "articles": [
+    "branding",
+    "theming",
+    "product-telemetry"
+  ]
+}
