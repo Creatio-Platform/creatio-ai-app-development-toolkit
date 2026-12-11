@@ -56,6 +56,7 @@ export function assertSupported(schema, where = "(schema)") {
   for (const key of Object.keys(schema)) {
     if (!ANNOTATIONS.has(key) && !SUPPORTED.has(key)) throw new Error(`unsupported schema keyword: ${key} at ${where}`);
   }
+  if ("type" in schema && typeof schema.type !== "string") throw new Error(`${where}: type supports only a single type name`);
   if ("additionalProperties" in schema && schema.additionalProperties !== false) {
     throw new Error(`${where}: additionalProperties supports only false`);
   }
@@ -350,7 +351,13 @@ function copySkill(source, target) {
 
 function toolkitVersion(root) {
   const file = path.join(root, ".claude-plugin", "plugin.json");
+  if (!fs.existsSync(file)) throw new Error(`no .claude-plugin/plugin.json under ${root}: the set takes its version from it`);
   return JSON.parse(fs.readFileSync(file, "utf8")).version;
+}
+
+function copyIndexed(root, out, skill, manifest) {
+  const hash = copySkill(path.join(root, ...skill.source.split("/")), path.join(out, "skills", skill.name));
+  return { ...Object.fromEntries(INDEX_FIELDS.map((field) => [field, manifest[field]])), path: posix("skills", skill.name), sha256: hash };
 }
 
 export function build(root, out, manifests, knowledge) {
@@ -358,12 +365,13 @@ export function build(root, out, manifests, knowledge) {
   const sources = portableSkills(root);
   if (sources.length === 0) throw new Error(`no portable skill under ${root}`);
   const version = toolkitVersion(root);
-  const skills = [];
-  for (const skill of sources) {
-    const manifest = manifests.get(skill.name);
-    const folder = posix("skills", skill.name);
-    const hash = copySkill(path.join(root, ...skill.source.split("/")), path.join(out, "skills", skill.name));
-    skills.push({ ...Object.fromEntries(INDEX_FIELDS.map((field) => [field, manifest[field]])), path: folder, sha256: hash });
+  let skills;
+  try {
+    skills = sources.map((skill) => copyIndexed(root, out, skill, manifests.get(skill.name)));
+  } catch (error) {
+    // out was empty: a failed build leaves it empty again, so the next run is not refused.
+    fs.rmSync(path.join(out, "skills"), { recursive: true, force: true });
+    throw error;
   }
   const index = { format: INDEX_FORMAT, version, skills };
   if (knowledge) index.knowledge = { libraryId: knowledge.libraryId, libraryVersion: knowledge.libraryVersion };
