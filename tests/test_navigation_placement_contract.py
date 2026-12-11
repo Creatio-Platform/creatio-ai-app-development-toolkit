@@ -22,11 +22,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
-AGENTS = ROOT / "AGENTS.md"
-CHECKLIST = ROOT / "context/business-checklist.md"
-ESSENTIALS = ROOT / "context/essentials.md"
-REQUIREMENTS_RUNBOOK = ROOT / "runbooks/02-requirements-gathering.md"
-IMPLEMENTATION_RUNBOOK = ROOT / "runbooks/03-app-implementation.md"
+CONTRACT = ROOT / "toolkit/skills/creatio-app-orchestrator/references/orchestration-contract.md"
+CHECKLIST = ROOT / "toolkit/skills/creatio-app-orchestrator/references/business-checklist.md"
+REQUIREMENTS_RUNBOOK = ROOT / "toolkit/skills/creatio-app-orchestrator/references/requirements-gathering.md"
+IMPLEMENTATION_RUNBOOK = ROOT / "toolkit/skills/creatio-app-orchestrator/references/app-implementation.md"
 ORCHESTRATOR_SKILL = ROOT / "toolkit/skills/creatio-app-orchestrator/SKILL.md"
 
 # The three tables a workplace spans. The toolkit must name them so an agent knows the model exists,
@@ -45,8 +44,8 @@ def read_text(path: Path) -> str:
 class FirstTurnDiscoveryContractTests(unittest.TestCase):
     """The first discovery batch is composed BEFORE any reference file is read.
 
-    `AGENTS.md` forbids reading large repository files until the first clarification turn is done, so
-    a requirement that lives only in `context/business-checklist.md` cannot reach the opening question
+    `orchestration-contract.md` forbids reading large repository files until the first clarification turn is done, so
+    a requirement that lives only in `references/business-checklist.md` cannot reach the opening question
     set. A live behavioural run confirmed it: asked to build a Todo app, the agent opened with metric
     scope, description, list editing, and platform — and never asked where the app belonged, because
     the business-discovery priority list did not mention it. These tests pin the requirement onto the
@@ -54,24 +53,24 @@ class FirstTurnDiscoveryContractTests(unittest.TestCase):
     """
 
     def test_discovery_priorities_include_navigation_placement(self):
-        content = read_text(AGENTS)
+        content = read_text(CONTRACT)
         self.assertIn("navigation placement and its audience", content)
 
     def test_placement_is_declared_critical_not_a_minor_implementation_question(self):
         # "ask only the minimum critical questions" is the pressure that drops it; the rule has to
         # win that argument explicitly.
-        content = read_text(AGENTS)
+        content = read_text(CONTRACT)
         self.assertIn('never a "minor implementation question"', content)
 
     def test_placement_is_required_in_the_first_batch(self):
-        content = read_text(AGENTS)
+        content = read_text(CONTRACT)
         self.assertIn("Keep it in the FIRST batch", content)
 
     def test_first_turn_scope_covers_a_new_section_not_only_a_new_app(self):
         # The entrypoint trigger explicitly covers "add an Orders section", so scoping the first-batch
         # requirement to a NEW app would let exactly the late/missed question this rule exists to prevent
         # back in through the section path.
-        content = read_text(AGENTS)
+        content = read_text(CONTRACT)
         self.assertNotIn("for a NEW app, navigation placement", content)
         self.assertNotIn("for a NEW app — navigation placement", content)
         self.assertIn("for a NEW app or a new section", content)
@@ -81,7 +80,7 @@ class FirstTurnDiscoveryContractTests(unittest.TestCase):
         # measured add-section run recommended creating a second workplace named after an app that
         # already had one, which is the SysWorkplace.Name collision the clio guide warns about.
         # The first batch can only carry the half that needs no read; the runbook owns the other half.
-        agents = read_text(AGENTS)
+        agents = read_text(CONTRACT)
         self.assertIn("recommending the new named workplace when the request is to scaffold a NEW app",
                       agents)
         runbook = read_text(REQUIREMENTS_RUNBOOK)
@@ -92,11 +91,11 @@ class FirstTurnDiscoveryContractTests(unittest.TestCase):
         # The placement question belongs in the first batch, but resolving where an existing app's
         # sections already live needs a live SysModuleInWorkplace read — and the first-turn latency
         # rule in this same file forbids blocking that turn on environment inspection. Asking for the
-        # read here would have made AGENTS.md contradict itself.
-        content = read_text(AGENTS)
+        # read here would have made orchestration-contract.md contradict itself.
+        content = read_text(CONTRACT)
         self.assertIn("Ask it from the PROMPT ALONE", content)
         self.assertNotIn("READ where that app's sections already live", content)
-        self.assertIn("runbooks/02-requirements-gathering.md", content)
+        self.assertIn("references/requirements-gathering.md", content)
 
     def test_existing_app_read_back_never_recommends_my_applications(self):
         # Every app this toolkit built before the placement question existed sits in My applications.
@@ -110,7 +109,7 @@ class FirstTurnDiscoveryContractTests(unittest.TestCase):
             self.assertIn("administrators-only", content)
 
     def test_multi_workplace_read_back_has_a_stated_tie_break(self):
-        # context/essentials.md documents SysModuleInWorkplace as one row per placement, so an app's
+        # The requirements playbook documents SysModuleInWorkplace as one row per placement, so an app's
         # sections can legitimately span several workplaces. Without a stated order the agent picks
         # arbitrarily from a set the developer never saw.
         for path in (CHECKLIST, REQUIREMENTS_RUNBOOK):
@@ -122,13 +121,13 @@ class FirstTurnDiscoveryContractTests(unittest.TestCase):
             self.assertIn("ask rather than choose when it is a tie", content)
 
     def test_first_turn_reason_names_the_section_path_too(self):
-        content = read_text(AGENTS)
+        content = read_text(CONTRACT)
         self.assertIn("create-app-section", content)
         self.assertIn("the entrypoint trigger covers both", content)
 
     def test_agents_states_why_the_checklist_cannot_carry_it(self):
         # Guards against a future edit that "tidies up" by moving this back into the checklist.
-        content = read_text(AGENTS)
+        content = read_text(CONTRACT)
         self.assertIn("not read until after that batch", content)
 
     def test_orchestrator_requires_placement_in_the_first_batch(self):
@@ -186,16 +185,16 @@ class OrchestratorTriggerContractTests(unittest.TestCase):
 
 
 class NavigationPlacementContractTests(unittest.TestCase):
-    def test_essentials_documents_the_workplace_model_and_home_page(self):
-        content = read_text(ESSENTIALS)
+    def test_implementation_runbook_documents_the_workplace_model_and_home_page(self):
+        content = read_text(IMPLEMENTATION_RUNBOOK)
         for table in WORKPLACE_TABLES:
             self.assertIn(table, content, f"{table} must be named in the navigation model")
         self.assertIn("HomePageUId", content)
         self.assertIn("get-guidance name=workplaces", content)
 
-    def test_essentials_states_the_default_workplace_is_administrators_only(self):
+    def test_implementation_runbook_states_the_default_workplace_is_administrators_only(self):
         # This is the fact that turns "we forgot to place it" into a user-visible defect.
-        content = read_text(ESSENTIALS)
+        content = read_text(IMPLEMENTATION_RUNBOOK)
         self.assertIn("My applications", content)
         self.assertIn("System administrators", content)
 
@@ -250,15 +249,14 @@ class NavigationPlacementContractTests(unittest.TestCase):
         # an older clio or an inactive library answers unknown-topic. Without a stated degrade the
         # agent falls back to improvising the writes from tool contracts — the precise failure the
         # guidance exists to prevent, and one that ships a broken binding to the next environment.
-        for path in (ESSENTIALS, IMPLEMENTATION_RUNBOOK):
-            content = read_text(path)
-            self.assertIn("unknown-topic", content)
-            self.assertIn("STOP", content)
-            # Naming the version is what makes the stop actionable: without it the developer learns
-            # an upgrade is needed but not to what, and cannot tell an old library from an inactive
-            # one. 1.13.0 is the first clio-knowledge release whose bundle carries the article;
-            # 1.12.0 does not.
-            self.assertIn("1.13.0", content)
+        content = read_text(IMPLEMENTATION_RUNBOOK)
+        self.assertIn("unknown-topic", content)
+        self.assertIn("STOP", content)
+        # Naming the version is what makes the stop actionable: without it the developer learns
+        # an upgrade is needed but not to what, and cannot tell an old library from an inactive
+        # one. 1.13.0 is the first clio-knowledge release whose bundle carries the article;
+        # 1.12.0 does not.
+        self.assertIn("1.13.0", content)
 
     def test_implementation_runbook_requires_telling_the_developer_about_re_login(self):
         content = read_text(IMPLEMENTATION_RUNBOOK)
@@ -279,7 +277,7 @@ class NavigationPlacementContractTests(unittest.TestCase):
 class PlacementRuleConsistencyTests(unittest.TestCase):
     """The rule is deliberately written twice, and each file's own test pins only its own wording.
 
-    `AGENTS.md` carries it into the first discovery batch; `context/business-checklist.md` carries the
+    `orchestration-contract.md` carries it into the first discovery batch; `references/business-checklist.md` carries the
     reference version that is read afterwards. With nothing comparing the two, they can drift
     apart while both files' individual substring assertions still passed — and they had already drifted on
     trigger scope before this test existed.
@@ -291,21 +289,21 @@ class PlacementRuleConsistencyTests(unittest.TestCase):
     ]
 
     def test_both_copies_state_the_same_essential_facts(self):
-        agents = read_text(AGENTS)
+        agents = read_text(CONTRACT)
         checklist = read_text(CHECKLIST)
         for fact in self.ESSENTIAL_FACTS:
-            self.assertIn(fact, agents, f"AGENTS.md must state {fact!r}")
+            self.assertIn(fact, agents, f"orchestration-contract.md must state {fact!r}")
             self.assertIn(fact, checklist, f"business-checklist.md must state {fact!r}")
 
     def test_neither_copy_scopes_the_rule_more_narrowly_than_the_trigger(self):
         # The trigger covers new apps AND new sections; neither copy may restrict the rule to apps only.
-        for path in (AGENTS, CHECKLIST):
+        for path in (CONTRACT, CHECKLIST):
             content = read_text(path)
             self.assertNotIn("for a NEW app,", content, f"{path} scopes the rule to a new app only")
             self.assertNotIn("for a NEW app —", content, f"{path} scopes the rule to a new app only")
 
     def test_both_copies_require_the_audience_not_only_the_placement(self):
-        for path in (AGENTS, CHECKLIST):
+        for path in (CONTRACT, CHECKLIST):
             content = read_text(path).lower()
             self.assertIn("audience", content, f"{path} must require the audience decision too")
 

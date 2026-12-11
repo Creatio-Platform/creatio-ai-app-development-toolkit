@@ -3,7 +3,7 @@
 A routine "add a section" run regressed to 50%+ of wall-time spent in model
 reasoning, with multi-minute silent gaps and recovered tool errors that read as
 failures. These doc-contract assertions lock the
-three mitigations into AGENTS.md so the orchestrator keeps a routine change
+three mitigations into orchestration-contract.md so the orchestrator keeps a routine change
 bounded and visible:
 
   1. bounded reasoning effort + a bounded recovery budget for routine changes,
@@ -11,7 +11,7 @@ bounded and visible:
   3. recovered, non-blocking tool errors reframed instead of surfaced as failures.
 
 Style mirrors test_default_contract_docs.py: plain unittest substring assertions
-over the policy docs (the repository treats AGENTS.md as the orchestration
+over the policy docs (the repository treats orchestration-contract.md as the orchestration
 contract, not the executable MCP contract).
 """
 
@@ -27,9 +27,9 @@ def read_text(path: Path) -> str:
 
 class ReasoningLatencyProgressUxContractTests(unittest.TestCase):
     def setUp(self):
-        self.agents = read_text(ROOT / "AGENTS.md")
+        self.agents = read_text(ROOT / "toolkit/skills/creatio-app-orchestrator/references/orchestration-contract.md")
         self.agents_lower = self.agents.lower()
-        self.runbook01 = read_text(ROOT / "runbooks/01-environment-setup.md")
+        self.runbook01 = read_text(ROOT / "toolkit/skills/creatio-app-orchestrator/references/environment-setup.md")
 
     def test_agents_defines_execution_ux_and_effort_budget_section(self):
         # The three mitigations live under one dedicated policy section.

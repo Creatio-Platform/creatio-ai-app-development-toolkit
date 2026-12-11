@@ -165,12 +165,12 @@ class ReleaseStructureTests(unittest.TestCase):
         self.assertIn("description:", rule)
         self.assertIn("alwaysApply: false", rule)
         self.assertIn("Creatio App Orchestrator", rule)
-        self.assertIn("runbooks/02-requirements-gathering.md", rule)
+        self.assertIn("../skills/creatio-app-orchestrator/references/requirements-gathering.md", rule)
         # The rule sits one level below the toolkit root, so every referenced
         # path must be anchored with `../` and resolve to a real file when
         # joined to the rule's own directory (how a host resolves it at
         # runtime), not when joined to the repo root.
-        self._assert_anchored_paths_resolve(rule_path, "../")
+        self._assert_anchored_paths_resolve(rule_path, ("../",))
 
     def test_marketplace_catalogs_point_to_plugin(self):
         claude = read_json(".claude-plugin/marketplace.json")
@@ -224,56 +224,29 @@ class ReleaseStructureTests(unittest.TestCase):
             },
         )
 
-    def _assert_anchored_paths_resolve(self, entry_path, anchor_prefix):
-        """Every backticked path reference in an entry file must be anchored
-        with ``anchor_prefix`` and resolve to a real file when joined to the
-        entry file's own directory.
-
-        Resolving against ``entry_path.parent`` (not ``ROOT``) mirrors how a
-        coding agent resolves the path at runtime: the skill/rule loads from
-        its installed directory, which is below the toolkit root that holds
-        ``AGENTS.md``. Resolving against ``ROOT`` would let a broken bare path
-        ship green — the files exist at ROOT, but never at the skill-relative
-        location the agent actually reads.
-        """
+    def _assert_anchored_paths_resolve(self, entry_path, anchor_prefixes):
+        """Check that read paths resolve from the installed entry file's directory."""
         content = entry_path.read_text(encoding="utf-8")
         references = re.findall(r"`([^`]+)`", content)
-        # Decide which backtick tokens are *read-paths* that must be anchored:
-        #   - any token with a directory component (e.g. context/INDEX.md),
-        #     excluding bare directory mentions like `skills/` / `rules/`;
-        #   - the toolkit-root files that are read by bare name (AGENTS.md,
-        #     .mcp.json) — a bare `AGENTS.md` is the defect this guards against.
-        # This deliberately ignores *referential* bare filenames such as
-        # `plan-validator.mjs` (already anchored where it is actually read, in the
-        # Load Order) and non-path tokens like `get-tool-contract`.
         root_read_files = {"AGENTS.md", ".mcp.json"}
 
-        def is_read_path(ref):
-            if ref.endswith("/"):
-                return False
-            if ref in root_read_files:
-                return True
-            return "/" in ref
-
-        path_refs = [ref for ref in references if is_read_path(ref)]
+        path_refs = [
+            ref for ref in references
+            if ("/" in ref and not ref.endswith("/")) or ref in root_read_files
+        ]
         self.assertGreater(
             len(path_refs), 0, f"{entry_path.name}: no toolkit file references found"
         )
         for ref in path_refs:
-            # Every toolkit file reference must be anchored to the toolkit root.
-            # A BARE path (e.g. `AGENTS.md`) resolves against the skill's own
-            # directory at runtime, where the file does not exist. Reject it
-            # here even though it would "resolve" against the repo root.
             self.assertTrue(
-                ref.startswith(anchor_prefix),
-                f"{entry_path.name}: `{ref}` is not anchored with `{anchor_prefix}` "
-                f"(bare paths resolve to the wrong directory at runtime)",
+                ref.startswith(anchor_prefixes),
+                f"{entry_path.name}: `{ref}` has no allowed prefix {anchor_prefixes}",
             )
             resolved = (entry_path.parent / ref).resolve()
-            # The prerequisite message links to both the shipped README and the checkout's install guide.
-            if resolved == PLUGIN / "docs/install.md":
-                resolved = ROOT / "docs/install.md"
-            self.assertTrue(resolved.exists(), f"{entry_path.name}: `{ref}` -> {resolved}")
+            self.assertTrue(resolved.is_file(), f"{entry_path.name}: `{ref}` -> {resolved}")
+            self.assertTrue(resolved.is_relative_to(PLUGIN), ref)
+            if entry_path.name == "SKILL.md":
+                self.assertTrue(resolved.is_relative_to(entry_path.parent), ref)
 
     def test_main_skill_frontmatter_and_references_are_valid(self):
         skill = PLUGIN / "skills/creatio-app-orchestrator/SKILL.md"
@@ -282,29 +255,29 @@ class ReleaseStructureTests(unittest.TestCase):
         self.assertTrue(content.startswith("---\n"))
         self.assertIn("name: creatio-app-orchestrator", content)
         self.assertIn("description:", content)
+        self._assert_anchored_paths_resolve(skill, ("references/", "engine/", "./"))
 
-        # The skill sits two levels below the toolkit root, so paths anchor
-        # with `../../` and must resolve from the skill's own directory.
-        self._assert_anchored_paths_resolve(skill, "../../")
+    def test_orchestrator_entry_files_share_the_skill_local_load_order(self):
+        skill = (PLUGIN / "skills/creatio-app-orchestrator/SKILL.md").read_text(encoding="utf-8")
+        rule = (PLUGIN / "rules/creatio-app-orchestrator.mdc").read_text(encoding="utf-8")
+        prefix = "../skills/creatio-app-orchestrator/"
+        validator = f" using `{prefix}engine/plan-validator.mjs`"
 
-    def test_orchestrator_entry_files_carry_root_anchor_and_fail_loud(self):
-        """Both entry files must tell the agent where the toolkit root is and
-        stop loudly (rather than silently planning from memory) when the
-        contract files are unreachable, instead of degrading to a free-form
-        plan when the skill loads from outside the repo.
-        """
-        entry_files = [
-            ROOT / "toolkit/skills/creatio-app-orchestrator/SKILL.md",
-            ROOT / "rules/creatio-app-orchestrator.mdc",
-        ]
-        # Match on the load-bearing concepts (root anchor + a fail-loud
-        # directive that forbids fabricating a plan), not an exact sentence, so
-        # benign rewording does not break the guard.
-        for entry in entry_files:
-            content = entry.read_text(encoding="utf-8")
-            self.assertIn("toolkit root", content, entry.name)
-            self.assertIn("STOP", content, entry.name)
-            self.assertIn("from memory", content, entry.name)
+        def load_order(content):
+            start = content.index("1. Read", content.index("## Load Order"))
+            return content[start:content.index("## Analytics Context", start)].strip()
+
+        self.assertIn("holds this `SKILL.md`", skill)
+        self.assertIn("Resolve the paths below from the folder that holds this rule.", rule)
+        self.assertIn(validator, load_order(rule))
+        self.assertEqual(
+            load_order(skill),
+            load_order(rule).replace(validator, "").replace(prefix, ""),
+        )
+        for content in (skill, rule):
+            self.assertNotIn("## File resolution", content)
+            self.assertNotIn("If you cannot read", content)
+            self.assertNotIn("`../AGENTS.md`", content)
 
     def test_every_skill_frontmatter_is_valid(self):
         """All shipped skills — not just the orchestrator — must start with a
@@ -426,9 +399,9 @@ class ReleaseStructureTests(unittest.TestCase):
         ships (any folder, not just `references/`) must use an explicit `./`
         anchor and resolve against the skill's own directory at runtime.
 
-        Links that go UP to the toolkit root (`../…`, e.g. the orchestrator's
-        `../../context/…`) are a different contract verified by
-        ``_assert_anchored_paths_resolve`` and are skipped here. Detection keys
+        The app orchestrator declares its own folder as the base and uses bare
+        `references/` and `engine/` paths. Parent references are covered by the
+        architecture rules. Detection keys
         on the path shape (a slash + a file extension), NOT on a folder name, so
         a future `./guides/x.md` or `./helpers/x.md` is covered too and a bare
         `guides/x.md` is rejected.
@@ -450,23 +423,23 @@ class ReleaseStructureTests(unittest.TestCase):
                 if "://" not in r and not r.startswith(("#", "/")) and looks_like_path(r)
             ]
             for ref in refs:
-                if ref.startswith("../"):
-                    # toolkit-root link — covered by _assert_anchored_paths_resolve
-                    continue
+                prefixes = ("./",)
+                if skill_dir.name == "creatio-app-orchestrator":
+                    prefixes = ("./", "references/", "engine/")
                 self.assertTrue(
-                    ref.startswith("./"),
-                    f"{skill_dir.name}: `{ref}` must be anchored with `./` "
-                    f"(explicit skill-relative path) or `../` (toolkit-root path)",
+                    ref.startswith(prefixes),
+                    f"{skill_dir.name}: `{ref}` must use a skill-relative prefix {prefixes}",
                 )
                 resolved = (skill_dir / ref).resolve()
-                self.assertTrue(resolved.exists(), f"{skill_dir.name}: `{ref}` -> {resolved}")
+                self.assertTrue(resolved.is_file(), f"{skill_dir.name}: `{ref}` -> {resolved}")
+                self.assertTrue(resolved.is_relative_to(skill_dir), ref)
                 checked += 1
         # Non-vacuous guard (mirrors _assert_anchored_paths_resolve): at least one
-        # `./`-anchored skill-relative reference must actually have been checked,
+        # skill-relative reference must actually have been checked,
         # so a silently-empty extraction can't let this test pass proving nothing.
         self.assertGreater(
             checked, 0,
-            "no ./-anchored skill-relative references were checked — extraction may match nothing",
+            "no skill-relative references were checked — extraction may match nothing",
         )
 
     def test_no_mcp_registry_or_custom_mcp_package_in_v1(self):
@@ -476,7 +449,7 @@ class ReleaseStructureTests(unittest.TestCase):
     def test_docs_and_runbooks_do_not_reference_deleted_runtime_helper_paths(self):
         docs = [
             *Path(ROOT / "docs").glob("*.md"),
-            *Path(ROOT / "runbooks").glob("*.md"),
+            *(ROOT / "toolkit/skills/creatio-app-orchestrator/references").glob("*.md"),
             *Path(ROOT / "runtime" / "scripts").glob("find_python.*"),
             ROOT / "README.md",
         ]
@@ -497,11 +470,32 @@ class ReleaseStructureTests(unittest.TestCase):
             for stale_path in stale_paths:
                 self.assertIsNone(re.search(stale_path, content), f"{path}: {stale_path}")
 
+    def test_removed_workflow_paths_stay_out_of_the_plugin(self):
+        retired_paths = (
+            "context/INDEX.md",
+            "context/business-checklist.md",
+            "context/essentials.md",
+            "context/naming-conventions.md",
+            "context/clio-cli-reference.md",
+            "context/model-discovery-evidence.md",
+            "runbooks/01-environment-setup.md",
+            "runbooks/02-requirements-gathering.md",
+            "runbooks/03-app-implementation.md",
+            "runtime/scripts/plan-validator.mjs",
+        )
+        for retired in retired_paths:
+            self.assertFalse((PLUGIN / retired).exists(), retired)
+        for path in PLUGIN.rglob("*"):
+            if path.is_file() and path.suffix in {".md", ".mdc", ".mjs", ".js", ".json", ".py"}:
+                content = path.read_text(encoding="utf-8")
+                for retired in retired_paths:
+                    self.assertNotIn(retired, content, str(path.relative_to(PLUGIN)))
+
     def test_shipped_text_names_no_python_under_runtime(self):
         # `runtime/` ships to hosts that have Node but may have no Python, so nothing the
         # release delivers may point the agent at a Python script there.
         shipped = [PLUGIN / "AGENTS.md", PLUGIN / "README.md", ROOT / "docs" / "install.md"]
-        for folder in ("context", "rules", "runbooks", "skills", "hooks", "installer", "runtime"):
+        for folder in ("context", "rules", "skills", "hooks", "installer", "runtime"):
             shipped.extend(
                 path for path in (PLUGIN / folder).rglob("*")
                 if path.is_file() and path.suffix in {".md", ".mdc", ".mjs", ".js", ".py", ".json"}

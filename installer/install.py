@@ -60,19 +60,17 @@ SETUP_WIZARD_AGENT_DISPLAY_NAMES = {
     "cursor": ("cursor", "Cursor"),
     "copilot": ("copilot", "GitHub Copilot CLI"),
 }
+ORCHESTRATOR_PATH = "skills/creatio-app-orchestrator"
+ORCHESTRATION_CONTRACT_PATH = f"{ORCHESTRATOR_PATH}/references/orchestration-contract.md"
 REQUIRED_REFERENCE_PATHS = (
     "AGENTS.md",
     "context/product-telemetry.md",
-    "context/INDEX.md",
-    "context/business-checklist.md",
-    "context/essentials.md",
-    "context/naming-conventions.md",
-    "context/clio-cli-reference.md",
-    "context/model-discovery-evidence.md",
-    "runbooks/01-environment-setup.md",
-    "runbooks/02-requirements-gathering.md",
-    "runbooks/03-app-implementation.md",
-    "runtime/scripts/plan-validator.mjs",
+    ORCHESTRATION_CONTRACT_PATH,
+    f"{ORCHESTRATOR_PATH}/references/business-checklist.md",
+    f"{ORCHESTRATOR_PATH}/references/environment-setup.md",
+    f"{ORCHESTRATOR_PATH}/references/requirements-gathering.md",
+    f"{ORCHESTRATOR_PATH}/references/app-implementation.md",
+    f"{ORCHESTRATOR_PATH}/engine/plan-validator.mjs",
 )
 
 
@@ -429,7 +427,7 @@ def workflow_manifest_names(source_root: Path) -> dict[str, str]:
     or a quote, the regex-versus-division ambiguity. Its failures are quiet: a wrong name written
     to ``~/.claude/workflows/`` so ``Workflow({ name })`` resolves to nothing while the install
     reports success, or a hard abort on a language path the generator's own goldens never exercise.
-    It is also what AGENTS.md forbids twice over - a generated artifact is a verification tool, not
+    The orchestration contract also forbids this twice over - a generated artifact is a verification tool, not
     a source to reverse-engineer a format from, and parsing text is not a substitute for a source
     that returns the same data as fields.
 
@@ -832,7 +830,7 @@ def repo_file(repo_root: Path, relative_path: str) -> str:
     # Render forward-slash paths so the agent load order stays consistent and
     # portable across hosts. Windows accepts forward slashes for reads, and the
     # rest of the toolkit references paths this way, so an absolute install path
-    # like `D:/…/runbooks/03-app-implementation.md` reads the same everywhere.
+    # like `D:/…/skills/creatio-app-orchestrator/references/app-implementation.md` reads the same everywhere.
     return (repo_root / relative_path).as_posix()
 
 
@@ -859,17 +857,22 @@ def render_analytics_context(repo_root: Path, coding_agent: str) -> str:
 
 
 def render_load_order(repo_root: Path) -> str:
+    references = f"{ORCHESTRATOR_PATH}/references"
+    requirements = repo_file(repo_root, f"{references}/requirements-gathering.md")
     return (
-        f"1. Read `{repo_file(repo_root, 'AGENTS.md')}` for the active orchestration contract.\n"
-        f"2. Read `{repo_file(repo_root, 'context/product-telemetry.md')}` for telemetry consent, event checkpoints, and payload shape.\n"
-        f"3. Read `{repo_file(repo_root, 'context/INDEX.md')}` to choose the smallest relevant reference set.\n"
-        f"4. For environment setup, read `{repo_file(repo_root, 'runbooks/01-environment-setup.md')}`.\n"
-        f"5. For requirements gathering, read `{repo_file(repo_root, 'runbooks/02-requirements-gathering.md')}`.\n"
+        f"1. Read `{repo_file(repo_root, ORCHESTRATION_CONTRACT_PATH)}` for the active orchestration contract.\n"
+        "2. Read `get-guidance name=product-telemetry` for telemetry consent and payload shape; the event checkpoints "
+        f"of the orchestrator's flows are in the \"Product telemetry\" section of `{repo_file(repo_root, f'{ORCHESTRATOR_PATH}/SKILL.md')}`.\n"
+        "3. Read `get-guidance name=core-rules` and `get-guidance name=routing`; routing names the clio articles of the current task.\n"
+        f"4. For environment setup, read `{repo_file(repo_root, f'{references}/environment-setup.md')}`.\n"
+        f"5. For requirements gathering, read `{requirements}` together with "
+        f"`{repo_file(repo_root, f'{references}/business-checklist.md')}`.\n"
         f"6. For post-Gate-R implementation and scaffolding (including the transient section-creation "
-        f"failure playbook), read `{repo_file(repo_root, 'runbooks/03-app-implementation.md')}`.\n"
-        f"7. For executable helper behavior, validate the Business Plan with "
-        f"`{repo_file(repo_root, 'runtime/scripts/plan-validator.mjs')}` (command in "
-        f"`{repo_file(repo_root, 'runbooks/02-requirements-gathering.md')}`).\n"
+        f"failure playbook), read `{repo_file(repo_root, f'{references}/app-implementation.md')}`.\n"
+        "7. For executable helper behavior: resident tools (`get-tool-contract` index: `resident=true`) "
+        "are called natively; every other tool is invoked via `clio-run <command>`. "
+        f"Validate the Business Plan with the command in `{requirements}` using "
+        f"`{repo_file(repo_root, f'{ORCHESTRATOR_PATH}/engine/plan-validator.mjs')}`.\n"
     )
 
 
@@ -895,9 +898,11 @@ def render_cursor_rule(repo_root: Path, mcp_config_path: Path) -> str:
         f"{render_analytics_context(repo_root, 'Cursor')}"
         "## Core Rules\n"
         "\n"
-        "- Pages are separate for web and mobile: before any page edit, read `context/essentials.md` (Freedom UI — Mobile Pages) and target web, mobile, or both as the requirement needs. Required even in autonomous/pre-approved runs.\n"
-        "- Keep the visible planning artifact in the BA-style Business Plan format defined by `AGENTS.md`.\n"
-        "- Follow `context/product-telemetry.md` for CAADT product telemetry; use the Analytics Context values when calling clio telemetry tools.\n"
+        "- Pages are separate for web and mobile: before any page edit, read `get-guidance name=mobile-page-modification` and target web, mobile, or both as the requirement needs. Required even in autonomous/pre-approved runs.\n"
+        "- Keep the visible planning artifact in the BA-style Business Plan format defined by "
+        f"`{repo_file(repo_root, ORCHESTRATION_CONTRACT_PATH)}`.\n"
+        "- Follow `get-guidance name=product-telemetry` and the \"Product telemetry\" section of "
+        f"`{repo_file(repo_root, f'{ORCHESTRATOR_PATH}/SKILL.md')}` for CAADT product telemetry; use the Analytics Context values when calling clio telemetry tools.\n"
         "- Resolve executable clio MCP tool contracts through `get-tool-contract`; do not invent payload shapes.\n"
         f"- The `clio` MCP server is registered in `{mcp_config_path}`.\n"
     )

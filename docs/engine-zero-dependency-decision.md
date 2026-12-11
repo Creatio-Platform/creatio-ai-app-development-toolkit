@@ -77,7 +77,7 @@ ships in the release zip without being installed into the agent's home.
 | `installer/**` (`release_extras`; runs before anything else is installed) | `tests/` (the pytest suite) |
 
 The other `plugin_runtime` entries — `.github/plugin`, the `.claude-plugin` / `.codex-plugin` /
-`.cursor-plugin` / `.agents` manifests, `.mcp.json`, `context/`, `rules/`, `runbooks/` and the top-level
+`.cursor-plugin` / `.agents` manifests, `.mcp.json`, `context/`, `rules/` and the top-level
 Markdown files — ship but carry data only (JSON manifests, Markdown and `.mdc` rule files), so the rule has nothing to bind
 there. It applies the moment one of them gains code.
 

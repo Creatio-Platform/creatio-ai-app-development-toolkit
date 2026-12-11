@@ -4,7 +4,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
-RUNBOOK = ROOT / "runbooks/03-app-implementation.md"
+SKILL = Path("toolkit/skills/creatio-app-orchestrator")
+INSTALLED_REFERENCES = "skills/creatio-app-orchestrator/references"
+RUNBOOK = ROOT / SKILL / "references/app-implementation.md"
 
 
 def _load_installer():
@@ -86,36 +88,38 @@ class ScaffoldingPlaybookDocTests(unittest.TestCase):
         # render_cursor_rule() embeds render_load_order(), so this covers both outputs.
         installer = _load_installer()
         load_order = installer.render_load_order(ROOT)
-        self.assertIn("runbooks/01-environment-setup.md", load_order)
-        self.assertIn("runbooks/02-requirements-gathering.md", load_order)
-        self.assertIn("runbooks/03-app-implementation.md", load_order)
+        self.assertIn(f"{INSTALLED_REFERENCES}/environment-setup.md", load_order)
+        self.assertIn(f"{INSTALLED_REFERENCES}/requirements-gathering.md", load_order)
+        self.assertIn(f"{INSTALLED_REFERENCES}/app-implementation.md", load_order)
         cursor_rule = installer.render_cursor_rule(ROOT, ROOT / ".mcp.json")
-        self.assertIn("runbooks/03-app-implementation.md", cursor_rule)
+        self.assertIn(f"{INSTALLED_REFERENCES}/app-implementation.md", cursor_rule)
 
     def test_installer_copies_the_runbook_on_install(self):
-        # REQUIRED_REFERENCE_PATHS drives the file copy into each installed target.
+        # The installer requires the implementation playbook in its input tree.
         installer = _load_installer()
         self.assertIn(
-            "runbooks/03-app-implementation.md", installer.REQUIRED_REFERENCE_PATHS
+            f"{INSTALLED_REFERENCES}/app-implementation.md", installer.REQUIRED_REFERENCE_PATHS
         )
 
     def test_static_surfaces_register_the_runbook(self):
         # AC6: the runbook must stay wired into every toolkit surface, not only the
         # installer-rendered output. Dropping the reference from any of these must fail.
-        path_referencing = [
-            "toolkit/skills/creatio-app-orchestrator/SKILL.md",
-            "rules/creatio-app-orchestrator.mdc",
-            "context/INDEX.md",
-            "context/essentials.md",
-            "AGENTS.md",
+        references = [
+            (SKILL / "SKILL.md", "references/app-implementation.md"),
+            (Path("rules/creatio-app-orchestrator.mdc"), f"../{INSTALLED_REFERENCES}/app-implementation.md"),
+            (SKILL / "references/orchestration-contract.md", "references/app-implementation.md"),
         ]
-        for rel in path_referencing:
+        for rel, reference in references:
             content = read_text(ROOT / rel)
             self.assertIn(
-                "runbooks/03-app-implementation.md",
+                reference,
                 content,
                 f"{rel} must reference the implementation runbook",
             )
+        # The skill owns stage selection and delegates platform guidance to clio.
+        skill = read_text(ROOT / SKILL / "SKILL.md")
+        self.assertIn("get-guidance name=routing", skill)
+        self.assertIn("get-guidance name=core-rules", skill)
         # README wires the runbook in descriptively rather than by path.
         readme = read_text(ROOT / "README.md")
         self.assertIn("transient section-creation failure playbook", readme)

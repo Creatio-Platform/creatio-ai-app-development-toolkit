@@ -7,25 +7,17 @@ alwaysApply: false
 
 Entrypoint for the Creatio AI App Development Toolkit (CAADT) workflow.
 
-## File resolution (read first)
-
-All toolkit files referenced in this rule live under the **toolkit root** — the
-directory that contains AGENTS.md, which is the parent of the `rules/` folder
-this file lives in (`../` from this file). Resolve every path below against that
-toolkit root, not your current working directory.
-
-If you cannot read `../AGENTS.md`, STOP: tell the user the CAADT toolkit files
-are not accessible from this session, and do not produce a plan from memory.
-
 ## Load Order
 
-1. Read `../AGENTS.md` for the active orchestration contract.
+Resolve the paths below from the folder that holds this rule.
+
+1. Read `../skills/creatio-app-orchestrator/references/orchestration-contract.md` for the active orchestration contract.
 2. Read `get-guidance name=product-telemetry` for telemetry consent and payload shape; the event checkpoints of this skill's flows are in "Product telemetry" below.
-3. Read `../context/INDEX.md` to choose the smallest relevant reference set.
-4. For environment setup, read `../runbooks/01-environment-setup.md`.
-5. For requirements gathering, read `../runbooks/02-requirements-gathering.md`.
-6. For post-Gate-R implementation and scaffolding (including the transient section-creation failure playbook), read `../runbooks/03-app-implementation.md`.
-7. For executable helper behavior, validate the Business Plan with `../runtime/scripts/plan-validator.mjs` (command in `../runbooks/02-requirements-gathering.md`).
+3. Read `get-guidance name=core-rules` and `get-guidance name=routing`; routing names the clio articles of the current task.
+4. For environment setup, read `../skills/creatio-app-orchestrator/references/environment-setup.md`.
+5. For requirements gathering, read `../skills/creatio-app-orchestrator/references/requirements-gathering.md` together with `../skills/creatio-app-orchestrator/references/business-checklist.md`.
+6. For post-Gate-R implementation and scaffolding (including the transient section-creation failure playbook), read `../skills/creatio-app-orchestrator/references/app-implementation.md`.
+7. For executable helper behavior: resident tools (`get-tool-contract` index: `resident=true`) are called natively; every other tool is invoked via `clio-run <command>`. Validate the Business Plan with the command in `../skills/creatio-app-orchestrator/references/requirements-gathering.md` using `../skills/creatio-app-orchestrator/engine/plan-validator.mjs`.
 
 ## Analytics Context
 
@@ -78,10 +70,9 @@ Telemetry is non-blocking: never let it gate or delay the user's task, and if cl
 
 ## Core Rules
 
-- Pages are separate for web and mobile: before any page edit, read `../context/essentials.md` ("Freedom UI — Mobile Pages") and target web, mobile, or both as the requirement needs. Required even in autonomous/pre-approved runs.
-- **Lookup/enum values are package data, never a runtime write.** Seed them inline via `sync-schemas`'s row-seeding parameter (name resolved via `get-tool-contract`) when the entity is created in that batch (preferred), or with `create-data-binding-db` when the entity already exists outside that batch — both are DB-first and install immediately, no compile step involved. Never seed lookup values through runtime OData/DataService calls or raw SQL: those bypass the platform, so the row lands in the table but the value doesn't surface as real package data. Details: `../context/essentials.md`, "Data Binding And Schema Inspection".
-- Keep the visible planning artifact in the BA-style Business Plan format defined by `../AGENTS.md`.
+- Pages are separate for web and mobile: before any page edit, read `get-guidance name=mobile-page-modification` and target web, mobile, or both as the requirement needs. Required even in autonomous/pre-approved runs.
+- **Lookup/enum values are package data, never a runtime write.** Seed them inline via `sync-schemas`'s row-seeding parameter (name resolved via `get-tool-contract`) when the entity is created in that batch (preferred), or with `create-data-binding-db` when the entity already exists outside that batch — both are DB-first and install immediately, no compile step involved. Never seed lookup values through runtime OData/DataService calls or raw SQL: those bypass the platform, so the row lands in the table but the value doesn't surface as real package data. Details: `get-guidance name=app-modeling`.
+- Keep the visible planning artifact in the BA-style Business Plan format defined by `../skills/creatio-app-orchestrator/references/orchestration-contract.md`.
 - Follow `get-guidance name=product-telemetry` for CAADT product telemetry; use the installed Analytics Context values when calling clio telemetry tools.
 - Resolve executable clio MCP tool contracts through `get-tool-contract`; do not invent payload shapes.
-- Use `../context/business-checklist.md`, `../context/essentials.md`, `../context/naming-conventions.md`, `../context/clio-cli-reference.md`, and `../context/model-discovery-evidence.md` as the canonical repository references.
 - Treat `../.mcp.json` as the plugin MCP connection definition; it starts the global `clio mcp-server` process through the host coding agent.
