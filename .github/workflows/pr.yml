@@ -2,7 +2,7 @@ name: PR checks
 
 on:
   # No `branches:` filter on purpose: with `[main]` these checks never ran on a PR that targets a feature base,
-  # and a stacked PR is exactly where drift between `_workflow-core/` and a generated `.workflow.js` is most likely.
+  # and a stacked PR is exactly where drift between the workflow core and a generated `.workflow.js` is most likely.
   pull_request:
 
 permissions:
@@ -52,7 +52,7 @@ jobs:
       # the vendored file's SHA-256 equals what npm publishes — so a pin bumped WITHOUT re-vendoring is caught
       # in the PR, not just tamper-evidenced against a same-commit pin.
       - name: Anchor vendored parser to upstream npm
-        run: node skills/classic-to-freedom-migration/engine/verify-vendor-upstream.mjs
+        run: node toolkit/engines/classic-to-freedom/engine/verify-vendor-upstream.mjs
 
   lint:
     name: ESLint (skills, hooks, scripts)
@@ -92,24 +92,24 @@ jobs:
       # supply-chain gate: the vendored acorn parser (the one executable processing untrusted schema-body)
       # must match its pinned upstream SHA-256 — a swapped/drifted bundle fails the build here.
       - name: Verify vendored parser integrity
-        run: node skills/classic-to-freedom-migration/engine/verify-vendor.mjs
-      # zero-dependency pure-ESM goldens (live in engine-tests/, outside the shipped skill); import the
-      # runtime engine from skills/…/engine. Each runner exits 1 on any failed check.
+        run: node toolkit/engines/classic-to-freedom/engine/verify-vendor.mjs
+      # zero-dependency pure-ESM goldens (live alongside the engine in its source tree); import the
+      # engine from the sibling engine directory. Each runner exits 1 on any failed check.
       - name: Run merge goldens
         if: always()   # run even if the integrity gate failed, so its result is still visible
-        working-directory: engine-tests/classic-to-freedom
+        working-directory: toolkit/engines/classic-to-freedom/tests
         run: node run.mjs
       - name: Run mapper goldens
         if: always()   # run even if the merge goldens failed, so one runner's failure never hides the other's results
-        working-directory: engine-tests/classic-to-freedom
+        working-directory: toolkit/engines/classic-to-freedom/tests
         run: node run-mapper.mjs
       # offline unit tests for the hand-rolled infra parsers (ustar reader / integrity / sonar glob matcher) that
       # otherwise run only inside live-network / real-tree jobs — deterministic, network-free coverage.
       - name: Run infra-parser goldens
         if: always()
-        working-directory: engine-tests/classic-to-freedom
+        working-directory: toolkit/engines/classic-to-freedom/tests
         run: node run-infra.mjs
-      # The shipped Claude `.workflow.js` files are GENERATED from skills/_workflow-core/ (a workflow script cannot
+      # The shipped Claude `.workflow.js` files are GENERATED from toolkit/drivers/workflow-core/ (a workflow script cannot
       # `import`, so the host-neutral core is inlined into them). This is the drift gate: an edit to the generated
       # file alone, or a core edit that was never re-generated, fails here instead of shipping two divergent
       # orchestrations — the Claude one and the one Codex runs through the CLI.
@@ -121,7 +121,7 @@ jobs:
       # must return the identical result), and an evaluation of the generated file the way the host evaluates it.
       - name: Run workflow-core goldens
         if: always()
-        working-directory: engine-tests/classic-to-freedom
+        working-directory: toolkit/engines/classic-to-freedom/tests
         run: node run-workflow-core.mjs
       # DIFFERENTIAL: the generated workflow scripts against the hand-written baselines they replaced, driven the
       # way the Claude host drives them. Identical phase sequence, identical agent dispatch order, identical
@@ -130,7 +130,7 @@ jobs:
       # deliberate behaviour change replaces them in its own reviewed commit.
       - name: Run workflow parity goldens (shipped vs baseline)
         if: always()
-        working-directory: engine-tests/classic-to-freedom
+        working-directory: toolkit/engines/classic-to-freedom/tests
         run: node run-workflow-parity.mjs
       # The approved plan sliced into a FOLDER of one-task files (`--tasks <dir>`), which an orchestrator walks one
       # task at a time instead of holding every deliverable in one context: content-derived ids (an inserted page
@@ -138,26 +138,26 @@ jobs:
       # notes surviving a re-run, nothing ever deleted, and a plan-level gap writing no folder at all.
       - name: Run task-slicing goldens
         if: always()
-        working-directory: engine-tests/classic-to-freedom
+        working-directory: toolkit/engines/classic-to-freedom/tests
         run: node run-tasks.mjs
       # The ledger moves a confirmed run reaches only through the engine (`--decide`, `--tasks`, `--verify`, a plan
       # change) close it rather than re-open it: one task set for every mode, per-row round caps, drift only on a
       # recorded row that changed, every `--row` answered.
       - name: Run bookkeeping goldens
         if: always()
-        working-directory: engine-tests/classic-to-freedom
+        working-directory: toolkit/engines/classic-to-freedom/tests
         run: node run-bookkeeping.mjs
       # The page code map a page writer reads before it writes, and the analysis behind the blocking `Page code`
       # verify row: a helper defined in several handlers, a function over the length limit, a request nothing sends.
       - name: Run page code-map goldens
         if: always()
-        working-directory: engine-tests/classic-to-freedom
+        working-directory: toolkit/engines/classic-to-freedom/tests
         run: node run-codemap.mjs
       # The benchmark package's client code (benchmark-workspace/): the Post button saves the page's edits first
       # and posts, logs and recalculates only after that save and the flag write succeed.
       - name: Run benchmark package goldens
         if: always()
-        working-directory: engine-tests/classic-to-freedom
+        working-directory: toolkit/engines/classic-to-freedom/tests
         run: node run-benchmark-package.mjs
       # The coverage report for everything the steps above ran, ubuntu leg only. Informational: no threshold is
       # configured, so a low percentage can never fail this job, and `continue-on-error` keeps a broken report
@@ -178,7 +178,7 @@ jobs:
           {
             echo "## Engine coverage (V8, every golden runner above)"
             echo
-            echo "Per file: statements, branches, functions, lines, over the engine and workflow-core sources under \`skills/\`. \`All files\` is the overall total. No threshold is enforced."
+            echo "Per file: statements, branches, functions, lines, over the Classic-to-Freedom engine and workflow-core sources. \`All files\` is the overall total. No threshold is enforced."
             echo
             echo '```text'
             cat coverage/summary.txt

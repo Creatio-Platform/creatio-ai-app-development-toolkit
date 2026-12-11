@@ -14,12 +14,20 @@ import re
 import unittest
 from pathlib import Path
 
+from plugin_tree import assemble_for_module
+
 ROOT = Path(__file__).resolve().parents[1]
-SKILL_DIR = ROOT / "skills/classic-to-freedom-migration"
+SKILL_DIR = ROOT / "toolkit/skills/classic-to-freedom-migration"
 SKILL = SKILL_DIR / "SKILL.md"
 REFERENCES = SKILL_DIR / "references"
 ORCHESTRATE = REFERENCES / "orchestrate-build.md"
-TASKS_ENGINE = SKILL_DIR / "engine/tasks.mjs"
+ENGINE_DIR = ROOT / "toolkit/engines/classic-to-freedom/engine"
+TASKS_ENGINE = ENGINE_DIR / "tasks.mjs"
+
+def setUpModule():
+    global PLUGIN
+    PLUGIN = assemble_for_module()
+
 
 # The body budget, in bytes. The driver pays for every one of them on every run,
 # before it has read a single page of the stand.
@@ -207,7 +215,7 @@ class BriefSelfSufficiencyTests(unittest.TestCase):
         self.assertIn("--verify --from <migration-folder> --tasks <migration-folder>/build-tasks", report)
         # The brief quotes the report's wording, and the engine writes that wording: each label
         # the brief promises must be one the engine prints, or the judge rules on words it never sees.
-        engine = read(SKILL_DIR / "engine/designspec.mjs") + read(SKILL_DIR / "engine/migrate.mjs")
+        engine = read(ENGINE_DIR / "designspec.mjs") + read(ENGINE_DIR / "migrate.mjs")
         for label in ("✅ Done", "❌ MISSING", "⚠ verify", "⛔ EVIDENCE MIS-FILED"):
             self.assertIn(f"`{label}`", report)
             self.assertIn(label, engine, f"judge-brief quotes {label!r} but the engine does not print it")
@@ -224,8 +232,8 @@ class EvidenceRecordContractTests(unittest.TestCase):
         # leaves out a field or an id shape, the sub-agent goes into the engine source to find
         # it. Both lists are read from the engine, so a field or shape added there fails here
         # until the briefs name it too.
-        designspec = read(SKILL_DIR / "engine/designspec.mjs")
-        reads = read(SKILL_DIR / "engine/reads.mjs")
+        designspec = read(ENGINE_DIR / "designspec.mjs")
+        reads = read(ENGINE_DIR / "reads.mjs")
         # The skeleton entry may hold one record shape or one per id kind (a directive's record has its own
         # fields); every shape it seeds is read.
         skeleton = re.search(r"\[EVIDENCE_SKELETON_FILE,(.*?)\],\s*\[JUDGE_SKELETON_FILE", reads, re.S)
@@ -242,7 +250,7 @@ class EvidenceRecordContractTests(unittest.TestCase):
         shapes = re.findall(r"^// {1,4}`([^`]+)`", shapes_block, re.M)
         self.assertEqual(len(shapes), 6, f"read {shapes} as the evidence-id shapes")
         # The files a decision that closes a raised finding is read from.
-        decision_files = re.search(r"export const DECISION_FILES = \[([^\]]*)\]", read(SKILL_DIR / "engine/assemble.mjs"))
+        decision_files = re.search(r"export const DECISION_FILES = \[([^\]]*)\]", read(ENGINE_DIR / "assemble.mjs"))
         self.assertIsNotNone(decision_files, "DECISION_FILES is no longer where this test reads it")
         decision_files = re.findall(r'"([^"]+)"', decision_files.group(1))
         self.assertTrue(decision_files, "read no decision files from assemble.mjs")
@@ -264,11 +272,12 @@ class ReferencePathTests(unittest.TestCase):
         # into `references/` points at `references/x.js`, and a host handed it as a
         # `scriptPath` fails to find the script.
         pattern = re.compile(r"[\"`(](\.{1,2}/[A-Za-z0-9_./-]+\.(?:md|js|mjs|json))")
+        skill_dir = PLUGIN / "skills/classic-to-freedom-migration"
         checked, broken = 0, []
-        for doc in sorted(REFERENCES.glob("*.md")):
+        for doc in sorted((skill_dir / "references").glob("*.md")):
             for number, line in enumerate(read(doc).splitlines(), 1):
                 for rel in pattern.findall(line):
-                    base = SKILL_DIR if rel.startswith("./references/") else doc.parent
+                    base = skill_dir if rel.startswith("./references/") else doc.parent
                     checked += 1
                     if not (base / rel).resolve().is_file():
                         broken.append(f"{doc.name}:{number} {rel} -> {(base / rel).resolve()}")

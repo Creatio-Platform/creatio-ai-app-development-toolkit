@@ -139,7 +139,7 @@ Repository docs do not define clio tool parameter or response shapes.
 
 The toolkit also carries the RCA agent, which investigates Creatio configuration incidents read-only and reports
 the root cause with evidence and a recommendation. How to set it up and use it:
-[RCA AI Agent for Creatio](modules/rca/docs/README.md).
+[RCA AI Agent for Creatio](https://github.com/Creatio-Platform/creatio-ai-app-development-toolkit/blob/main/toolkit/mcp/rca/docs/README.md).
 
 ## More Documentation
 

@@ -77,7 +77,7 @@ STDIO_ONLY_DOCS = existing([
     ROOT / "runbooks/01-environment-setup.md",
     ROOT / "runbooks/02-requirements-gathering.md",
     ROOT / "README.md",
-    ROOT / "skills/README.md",
+    ROOT / "toolkit/skills/README.md",
 ])
 
 DOT_STYLE_APPLICATION_TOOL_DOCS = [
@@ -92,7 +92,7 @@ NATIVE_MCP_ONLY_DOCS = [
     ROOT / "AGENTS.md",
     ROOT / "context/INDEX.md",
     ROOT / "context/essentials.md",
-    ROOT / "skills/creatio-app-orchestrator/SKILL.md",
+    ROOT / "toolkit/skills/creatio-app-orchestrator/SKILL.md",
     ROOT / "runbooks/01-environment-setup.md",
 ]
 
@@ -106,7 +106,7 @@ SINGLE_CLIO_CONTEXT_DOCS = [
 WRITABLE_PACKAGE_CONTEXT_DOCS = [
     ROOT / "AGENTS.md",
     ROOT / "runbooks/01-environment-setup.md",
-    ROOT / "skills/creatio-app-orchestrator/SKILL.md",
+    ROOT / "toolkit/skills/creatio-app-orchestrator/SKILL.md",
 ]
 
 # a prompt URL with no matching environment is auto-registered with
@@ -127,7 +127,7 @@ DEFAULT_APP_CREATION_DOCS = [
 # self-bootstrap the environment or degrade to another transport.
 CLIO_MCP_PREFLIGHT_DOCS = [
     ROOT / "AGENTS.md",
-    ROOT / "skills/creatio-app-orchestrator/SKILL.md",
+    ROOT / "toolkit/skills/creatio-app-orchestrator/SKILL.md",
     ROOT / "runbooks/01-environment-setup.md",
 ]
 
@@ -135,7 +135,7 @@ CLIO_MCP_PREFLIGHT_DOCS = [
 # transport other than the host's native tool-calls.
 TRANSPORT_AWARE_DOCS = [
     ROOT / "AGENTS.md",
-    ROOT / "skills/creatio-app-orchestrator/SKILL.md",
+    ROOT / "toolkit/skills/creatio-app-orchestrator/SKILL.md",
     ROOT / "runbooks/01-environment-setup.md",
     ROOT / "context/essentials.md",
     ROOT / "context/INDEX.md",
@@ -356,7 +356,7 @@ class DefaultContractDocsTests(unittest.TestCase):
 
     def test_docs_route_page_edits_to_web_vs_mobile(self):
         # Routing surfaces force reading essentials before a page edit (pointer, not nuance).
-        for path in [ROOT / "AGENTS.md", ROOT / "skills/creatio-app-orchestrator/SKILL.md"]:
+        for path in [ROOT / "AGENTS.md", ROOT / "toolkit/skills/creatio-app-orchestrator/SKILL.md"]:
             content = read_text(path)
             self.assertIn("essentials", content, str(path))
             self.assertRegex(content, r"(?i)web.{0,20}mobile|mobile.{0,20}web", str(path))
@@ -636,7 +636,7 @@ class DefaultContractDocsTests(unittest.TestCase):
             "external record scope:",
             wv["EXTERNAL_AUDIENCE_ROLE"],
         ]
-        for path in (ROOT / "runbooks/02-requirements-gathering.md", ROOT / "skills/creatio-app-orchestrator/SKILL.md"):
+        for path in (ROOT / "runbooks/02-requirements-gathering.md", ROOT / "toolkit/skills/creatio-app-orchestrator/SKILL.md"):
             doc = read_text(path)
             for literal in full_contract:
                 self.assertIn(literal, doc, f"{path} must carry the Portal section literal '{literal}'")
@@ -672,7 +672,7 @@ class DefaultContractDocsTests(unittest.TestCase):
         self.assertLess(object_model, rule, "the rule belongs to the Object Model contract")
         self.assertLess(rule, runbook.index("For each object block, include:", object_model),
                         "the rule comes before the object block contract it governs")
-        skill = read_text(ROOT / "skills/creatio-app-orchestrator/SKILL.md")
+        skill = read_text(ROOT / "toolkit/skills/creatio-app-orchestrator/SKILL.md")
         self.assertIn("invoke it **before drafting `## 3. Object Model`** of the Business Plan", skill,
                       "the orchestrator's naming rule must cover the planning stage")
 
@@ -701,7 +701,7 @@ class DefaultContractDocsTests(unittest.TestCase):
         planning_docs = (
             ROOT / "runbooks/02-requirements-gathering.md",
             ROOT / "context/business-checklist.md",
-            ROOT / "skills/creatio-app-orchestrator/SKILL.md",
+            ROOT / "toolkit/skills/creatio-app-orchestrator/SKILL.md",
         )
         for path in planning_docs:
             doc = read_text(path)
@@ -720,7 +720,7 @@ class DefaultContractDocsTests(unittest.TestCase):
         self.assertTrue(matches("ROLES_TO_CREATE_LABEL_RE", "- roles to create: none"))
         self.assertTrue(matches("USERS_TO_CREATE_LABEL_RE", "- users to create: none"))
         self.assertIn("Provision the planned roles and users first",
-                      read_text(ROOT / "skills/creatio-app-orchestrator/SKILL.md"))
+                      read_text(ROOT / "toolkit/skills/creatio-app-orchestrator/SKILL.md"))
 
     def test_static_access_rights_literal_is_consistent(self):
         # The static dashboard access grant `access rights: All Employees` is stated
@@ -732,7 +732,7 @@ class DefaultContractDocsTests(unittest.TestCase):
             ROOT / "runbooks/02-requirements-gathering.md",
             ROOT / "runbooks/03-app-implementation.md",
             ROOT / "context/business-checklist.md",
-            ROOT / "skills/creatio-app-orchestrator/SKILL.md",
+            ROOT / "toolkit/skills/creatio-app-orchestrator/SKILL.md",
         ]
         for path in docs:
             self.assertIn(literal, read_text(path), f"{path} must state '{literal}'")

@@ -27,7 +27,7 @@ CHECKLIST = ROOT / "context/business-checklist.md"
 ESSENTIALS = ROOT / "context/essentials.md"
 REQUIREMENTS_RUNBOOK = ROOT / "runbooks/02-requirements-gathering.md"
 IMPLEMENTATION_RUNBOOK = ROOT / "runbooks/03-app-implementation.md"
-ORCHESTRATOR_SKILL = ROOT / "skills/creatio-app-orchestrator/SKILL.md"
+ORCHESTRATOR_SKILL = ROOT / "toolkit/skills/creatio-app-orchestrator/SKILL.md"
 
 # The three tables a workplace spans. The toolkit must name them so an agent knows the model exists,
 # while clio stays the owner of the recipes.
@@ -147,7 +147,7 @@ class OrchestratorTriggerContractTests(unittest.TestCase):
     only one that could not match a natural request.
     """
 
-    ORCHESTRATOR_SKILL_MD = ROOT / "skills/creatio-app-orchestrator/SKILL.md"
+    ORCHESTRATOR_SKILL_MD = ROOT / "toolkit/skills/creatio-app-orchestrator/SKILL.md"
     ORCHESTRATOR_RULE_MDC = ROOT / "rules/creatio-app-orchestrator.mdc"
 
     @staticmethod
@@ -169,7 +169,7 @@ class OrchestratorTriggerContractTests(unittest.TestCase):
         # `interface:`) and never its wording, so the trigger fix reached SKILL.md and the .mdc while
         # OpenAI-format hosts kept selecting on artifact names alone — the exact non-selection this
         # whole fix exists to remove.
-        manifest = read_text(ROOT / "skills/creatio-app-orchestrator/agents/openai.yaml").lower()
+        manifest = read_text(ROOT / "toolkit/skills/creatio-app-orchestrator/agents/openai.yaml").lower()
         for verb in ("create", "add", "scaffold"):
             self.assertIn(verb, manifest, f"openai.yaml must match a plain '{verb}' request")
         self.assertIn("section", manifest,
