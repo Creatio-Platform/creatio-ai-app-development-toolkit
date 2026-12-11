@@ -68,10 +68,11 @@ and if clio rejects an event name (older clio), stop emitting for the rest of th
 ## Resolve the target environment first
 
 Before collecting brand inputs, make sure there is a Creatio environment to apply the branding
-to, and that it can accept the change. Resolve the environment through clio: take
-a registered one from `list-environments`, or register the URL the person gave with `reg-web-app`.
-Here the person must decide which environment to use when several registered ones match the URL,
-and must give the credentials for a URL that is not registered; never guess them — then confirm branding is available on it with clio's access check,
+to, and that it can accept the change. Resolve the environment through clio: use
+the one the request names (a registered name from `list-environments`, or a URL to register with
+`reg-web-app`). Here the person must choose the environment when the request names none or when
+several registered ones match its URL, and must give the credentials for a URL that is not
+registered; never guess them. Name the chosen environment when you confirm the branding — then confirm branding is available on it with clio's access check,
 as described in the relevant guidance (the `theming` guidance for the theme, the
 `branding` guidance for logos and the background — both fetched with `get-guidance`; resolve its
 argument shape via `get-tool-contract` rather than assuming one). Doing this first avoids running
