@@ -34,7 +34,7 @@ By submitting a pull request you agree that your contribution is licensed under 
 
 This repository is public and its content runs on developers' machines: skills and rules steer what a coding agent reads, runs and sends, hooks and the installer execute code, and the workflows build and publish the release. A pull request that touches one of the paths below therefore needs a security review before merge, on top of the normal review.
 
-**Security-sensitive paths:** the entries in the security section of [`.github/CODEOWNERS`](.github/CODEOWNERS), which is the single list of these paths and of their security reviewers. GitHub requests their review on a pull request that touches one of them. This process requires their approval in every case; GitHub blocks the merge on it only while the branch ruleset has code-owner review turned on.
+**Security-sensitive paths:** the entries in the security section of [`.github/CODEOWNERS`](https://github.com/Creatio-Platform/creatio-ai-app-development-toolkit/blob/main/.github/CODEOWNERS), which is the single list of these paths and of their security reviewers. GitHub requests their review on a pull request that touches one of them. This process requires their approval in every case; GitHub blocks the merge on it only while the branch ruleset has code-owner review turned on.
 
 How it works:
 
@@ -70,7 +70,7 @@ Edit portable skill wrappers in `portable/wrappers/` and portable procedures in 
 Edit toolkit-specific skills in `toolkit/skills/`, the Classic→Freedom engine and plan validator
 in `toolkit/engines/`, and the workflow core in `toolkit/drivers/workflow-core/`. Hook sources
 live in `toolkit/hooks/`, and RCA host configs, server code, and documentation live in
-[`toolkit/mcp/rca/`](toolkit/mcp/rca/docs/README.md). The plugins by domain (app development, migration, RCA) are
+[`toolkit/mcp/rca/`](https://github.com/Creatio-Platform/creatio-ai-app-development-toolkit/blob/main/toolkit/mcp/rca/docs/README.md). The plugins by domain (app development, migration, RCA) are
 listed in the `plugins` map of `.release-manifest.json`, and each keeps its own host manifests in `plugins/<domain>/`.
 
 The release manifest maps these sources to the paths hosts load. See
@@ -112,7 +112,7 @@ If you add such a record, add its path to that test's `EXEMPT_PATHS`.
 Maintainers cut a release with one release preparation PR: the `RELEASE-NOTES.md` section, a banner under
 `docs/assets/` and the manifest bump from `node scripts/bump-version.js X.Y.Z`. Merging it runs the `Release`
 workflow. The step-by-step procedure is the repository skill
-[`.claude/skills/toolkit-release/SKILL.md`](.claude/skills/toolkit-release/SKILL.md): Claude Code loads it in
+[`.claude/skills/toolkit-release/SKILL.md`](https://github.com/Creatio-Platform/creatio-ai-app-development-toolkit/blob/main/.claude/skills/toolkit-release/SKILL.md): Claude Code loads it in
 this repository on "cut a release", and any other agent or person can follow the same file.
 
 ## Code of Conduct

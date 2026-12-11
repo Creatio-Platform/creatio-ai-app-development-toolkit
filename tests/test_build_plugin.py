@@ -1,7 +1,11 @@
 """The flat plugin tree is built from the layered sources through the release manifest."""
 
+import contextlib
+import io
 import json
 import os
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -85,6 +89,30 @@ class AssembleTests(unittest.TestCase):
         })
         os.symlink(root / ".release-manifest.json", root / "portable/wrappers/a/link.md")
         with self.assertRaisesRegex(RuntimeError, "symbolic link"):
+            build_plugin.assemble(root, root / "out")
+
+    @unittest.skipIf(os.name == "nt", "creating a symbolic link needs a privilege on Windows")
+    def test_a_link_in_a_parent_of_a_source_is_refused(self):
+        root = make_tree(self, {"AGENTS.md": "a"}, {
+            "plugin_runtime": ["skills"], "sources": {"skills/a": "portable/wrappers/a"},
+        })
+        outside = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, outside, True)
+        (outside / "a").mkdir()
+        (outside / "a" / "SECRET").write_text("s", encoding="utf-8")
+        (root / "portable").mkdir()
+        os.symlink(outside, root / "portable" / "wrappers")
+        with self.assertRaisesRegex(RuntimeError, "outside the repository"):
+            build_plugin.assemble(root, root / "out")
+
+    def test_a_folder_left_at_an_installed_path_is_refused(self):
+        root = make_tree(self, {
+            "portable/wrappers/a/SKILL.md": "a",
+            "skills/a/stale.md": "left by an older checkout",
+        }, {
+            "plugin_runtime": ["skills"], "sources": {"skills/a": "portable/wrappers/a"},
+        })
+        with self.assertRaisesRegex(RuntimeError, "skills/a exists beside its source"):
             build_plugin.assemble(root, root / "out")
 
     def test_the_source_tree_holds_no_installed_layout(self):
@@ -172,6 +200,46 @@ class PluginSplitTests(unittest.TestCase):
         (root / ".agents/plugins/marketplace.json").write_text("{", encoding="utf-8")
         with self.assertRaisesRegex(RuntimeError, "no readable marketplace catalog"):
             build_plugin.assemble(root, root / "out", release_branch=True)
+
+    def run_main(self, *argv):
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            return build_plugin.main(list(argv))
+
+    def test_plugins_with_another_build_option_is_a_usage_error(self):
+        with tempfile.TemporaryDirectory() as out:
+            for option in ("--release-branch", "--runtime-only"):
+                with self.subTest(option=option), self.assertRaises(SystemExit) as raised:
+                    self.run_main("--out", out, "--plugins", option)
+                self.assertEqual(2, raised.exception.code)
+
+    def test_an_out_that_is_a_file_is_an_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "file"
+            out.write_text("", encoding="utf-8")
+            self.assertEqual(1, self.run_main("--out", str(out), "--plugins"))
+
+    def test_plugins_alone_builds_one_folder_per_domain(self):
+        repo_root = Path(build_plugin.__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "out"
+            self.assertEqual(0, self.run_main("--out", str(out), "--plugins"))
+            self.assertEqual(sorted(build_plugin.plugin_domains(repo_root)), sorted(p.name for p in out.iterdir()))
+
+    @unittest.skipUnless(shutil.which("node"), "node is not on PATH")
+    def test_the_rca_guard_of_the_built_rca_plugin_reads_its_list(self):
+        guard = "modules/rca/hooks/rca-readonly-guard.mjs"
+        with tempfile.TemporaryDirectory() as tmp:
+            rca = Path(tmp) / "out" / "rca"
+            self.assertEqual(0, self.run_main("--out", str(Path(tmp) / "out"), "--plugins"))
+            for tool, decision in (("creatio_get_record", None), ("creatio_create_record", "deny")):
+                with self.subTest(tool=tool):
+                    run = subprocess.run(
+                        [shutil.which("node"), str(rca / guard)], capture_output=True, text=True, timeout=30,
+                        input=json.dumps({"tool_name": "mcp__plugin_creatio-toolkit-rca_rca-creatio-http__" + tool}),
+                    )
+                    self.assertEqual(0, run.returncode, run.stderr)
+                    got = json.loads(run.stdout)["hookSpecificOutput"]["permissionDecision"] if run.stdout.strip() else None
+                    self.assertEqual(decision, got, run.stdout)
 
     def test_a_plugin_listed_twice_is_an_error(self):
         root = self.make_split_tree()
