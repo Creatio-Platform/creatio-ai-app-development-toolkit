@@ -861,7 +861,8 @@ reachability deliverables live in no page body** — `typedFormsBuilt`, `typedRo
 reuses an existing Freedom form — an unbound list opens nothing) and `sectionRegistered` — because
 they are config records the API's page read cannot see; each is `true` only once confirmed on-stand,
 `false` when genuinely absent (`❌ MISSING`), and an OMITTED key is `⚠ verify`, so a
-built-but-unreachable migration cannot pass. **`relatedPage:<Entity>`** — one per child entity
+built-but-unreachable migration cannot pass. A preview page the user chose to build adds three keys of the same
+kind — `previewTemplatePresent`, `previewPageBuilt` and `previewPageWired` (`./references/preview-page.md`). **`relatedPage:<Entity>`** — one per child entity
 whose page the plan rebuilds — is a read of the same kind, but its file holds the
 `get-related-page-addon` response copied WHOLE, never a flag: the engine itself matches the
 add-on's default page (and its add page, when there is one) against the built child page — by
