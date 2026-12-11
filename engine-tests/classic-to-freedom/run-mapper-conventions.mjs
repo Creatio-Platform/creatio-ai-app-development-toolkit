@@ -69,8 +69,26 @@ export function runConventionsChecks({ check, runMigration, runMigrate, renderVe
       && /\[module-dep\] BusinessRuleModule \|/.test(groups) && !/\[module-dep\] AbConstants, AbClientHelperModule/.test(groups),
     () => groups.split("\n").filter((l) => /module-dep/.test(l)));
 
+  // A platform constants module the Classic page imports is recorded by discovery: the plan blocks until a module list
+  // holds it, and a helper-module entry gives it the checked row the page's import is held to.
+  const withPlatformConstants = (conventions) => runMigration({ ...manifest(conventions), schemas: [{ pkg: "UsrOrders",
+    body: body("UsrOrderPage.js").replace('"BusinessRuleModule",', '"BusinessRuleModule", "PlatformConstants",').replace("BusinessRuleModule)", "BusinessRuleModule, PlatformConstants)") }] }, { baseDir: dir });
+  const unlisted = withPlatformConstants(DW);
+  const listed = withPlatformConstants({ ...DW, helperModules: [...DW.helperModules, "PlatformConstants"] });
+  check("conventions: --plan blocks while the Classic page imports a *Constants module neither module list holds, naming it and both lists",
+    () => unlisted.conventionsBlockers.length === 1 && /`PlatformConstants` in neither helperModules nor constantsModules/.test(unlisted.conventionsBlockers[0])
+      && /⛔/.test(unlisted.plan) && unlisted.plan.includes("PlatformConstants"),
+    () => unlisted.conventionsBlockers);
+  check("conventions: listed under helperModules, the platform constants module clears the plan and gets its checked [module-dep] row",
+    () => listed.conventionsBlockers.length === 0 && /\| Helper modules \| `AbClientHelperModule`, `PlatformConstants` \|/.test(section(listed.plan))
+      && /\[module-dep\] PlatformConstants — project helper module: import it in the page's SCHEMA_DEPS/.test(listed.checklist),
+    () => [listed.conventionsBlockers, section(listed.plan), listed.checklist.split("\n").filter((l) => /PlatformConstants/.test(l))]);
+  check("conventions: a Classic dependency outside the *Constants naming (BusinessRuleModule) raises no conventions blocker",
+    () => ab.conventionsBlockers.length === 0);
+
   // AC 2 — no custom requests and SchemaNamePrefix = Usr: the verified fallback is a valid, approvable answer.
-  const fallback = runMigration(manifest({ resolved: true, requestPrefix: "usr", source: "fallback", evidence: "no custom requests; SchemaNamePrefix = Usr", confirmedBy: "plan" }), { baseDir: dir });
+  // The Classic page imports `AbConstants`, so even the fallback records it.
+  const fallback = runMigration(manifest({ resolved: true, requestPrefix: "usr", helperModules: ["AbConstants"], source: "fallback", evidence: "no custom requests; SchemaNamePrefix = Usr", confirmedBy: "plan" }), { baseDir: dir });
   check("conventions: the verified fallback to `usr.` clears the gate and the plan says it is the fallback",
     () => fallback.conventionsBlockers.length === 0 && /verified fallback — no project namespace found — no custom requests; SchemaNamePrefix = Usr/.test(section(fallback.plan)),
     () => [fallback.conventionsBlockers, section(fallback.plan)]);

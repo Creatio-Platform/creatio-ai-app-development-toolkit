@@ -3553,9 +3553,12 @@ function qualityRunOf(opts) {
   const constantsGuids = opts.constantsGuids || [];
   const externalModules = externalModulesOf(opts);
   const createdModules = [...new Set(opts.createdModules || [])];
-  return { constantsGuids, externalModules, createdModules,
-    runKey: qualityRunKey(constantsGuids, externalModules, createdModules) };
+  const acceptedImports = [...new Set((opts.acceptedImports || []).map((a) => a.name))];
+  return { constantsGuids, externalModules, createdModules, acceptedImports,
+    runKey: qualityRunKey(constantsGuids, externalModules, createdModules, acceptedImports) };
 }
+// The run's lint as one set of Page code / Code quality rows measures it (`qualityRunOf`).
+const qualityRun = (root, run) => runQualityOf(root, run.constantsGuids, run.externalModules, run.runKey, run.createdModules, run.acceptedImports);
 // The modules the code rows do not follow into: the project's declared helper and constants modules, existing code
 // the run did not write. Every other module a built page imports is read back and held to the same rules.
 function externalModulesOf(opts) {
@@ -3564,7 +3567,9 @@ function externalModulesOf(opts) {
 }
 // What a page's imported modules owe the code rows: a module the read-back did not file cannot be measured.
 const MODULE_READ_HINT = "`get-page` each one and copy its `.clio-pages/<Module>/body.js` to `reads/modules/<Module>.js`, then re-run"
-  + " — a module that is existing project code, not written by this run, goes in `projectConventions.helperModules` instead";
+  + " — a module that is existing project code, not written by this run, goes in `projectConventions.helperModules` instead;"
+  + " one `get-page` cannot return (a platform module, a module's resources schema) is recorded in the task's `## Notes`"
+  + " as `Unreadable import: <Module> — <why>`: never remove the import, or paste the value it gives, to clear this";
 const codeList = (names) => names.map((n) => "`" + esc(String(n)) + "`").join(", ");
 // What a page's imported modules leave unmeasured: one not filed, or one filed that does not parse. Null when neither.
 const READ_BACK_MODULES = {
@@ -6273,7 +6278,7 @@ export function resolvePageCodeVk(vk, ctx) {
   // One row per page, so one analysis per page; the cell is escaped where the table is rendered.
   const a = analyzePageCode(ctx.handlersSrc);
   if (a.error) return ["⚠ verify", `${a.error} — re-read the page with get-page and check the saved body`, "unverified"];
-  const run = runQualityOf(ctx.root, vk.constantsGuids, vk.externalModules, vk.runKey, vk.createdModules);
+  const run = qualityRun(ctx.root, vk);
   const page = run.get(ctx.pageKey);
   a.findings = pageCodeFindings(page, requestsSentElsewhere(ctx.root, ctx.pageKey));
   const clioGap = pageCodeGapOf(page, run.clio?.get(ctx.pageKey));
@@ -6526,7 +6531,7 @@ function codeQualityRows(opts, pageKey, root) {
 // request.
 function chainEndingRequests(root, pageKey, run) {
   if (!root || !pageKey) return [];
-  const page = runQualityOf(root, run.constantsGuids, run.externalModules, run.runKey, run.createdModules).get(pageKey);
+  const page = qualityRun(root, run).get(pageKey);
   const requests = (page?.findings || []).filter((f) => f.rule === QUALITY_RULES.handlerWithoutNext && f.request).map((f) => f.request);
   return [...new Set(requests)].sort((a, b) => a.localeCompare(b));
 }
@@ -6571,7 +6576,7 @@ function noPageCodeCell(ctx) {
 export function resolveQualityVk(vk, ctx) {
   const absent = noPageCodeCell(ctx);
   if (absent) return absent;
-  const run = runQualityOf(ctx.root, vk.constantsGuids, vk.externalModules, vk.runKey, vk.createdModules);
+  const run = qualityRun(ctx.root, vk);
   const page = run.get(ctx.pageKey);
   if (CLIO_ROW_RULES.has(vk.rule)) {
     const held = clioRowGap(vk.rule, run.clio?.get(ctx.pageKey));

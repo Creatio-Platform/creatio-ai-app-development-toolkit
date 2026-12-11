@@ -80,7 +80,7 @@ import { syncTaskDir, syncRepairDir, freezeSplit, startTask, addTasks, DECL_SHAP
   REPAIR_ROUND_CAP, TASK_INDEX_FILE, attentionSummary, dispatchAudit, readTaskDir, notBuiltOpenItems,
   readMergedTaskDir, refreshTaskIndex, startableTasks, HOLD_DEPS, HOLD_OVERLAP, HOLD_SEQUENCED, HOLD_LEDGER, HOLD_DECISION, HOLD_BROWSER,
   NEXT_LEDGER, NEXT_FINISHED, NEXT_WAITING, NEXT_STUCK,
-  applyDecision, revokeDecision, decidedRowKeys, stepOf, portedRowSymbols, builtGridNames, adjustmentRecords, adjustmentRecordsAsked, createdModuleNames, createdSchemaNames, rowSubjects, REFUSED_STATUS, REFUSED_DECISIONS, decisionWaitingRows, decisionPendingRows, BUILD_MODE,
+  applyDecision, revokeDecision, decidedRowKeys, stepOf, portedRowSymbols, builtGridNames, adjustmentRecords, adjustmentRecordsAsked, createdModuleNames, createdSchemaNames, unreadableImports, rowSubjects, REFUSED_STATUS, REFUSED_DECISIONS, decisionWaitingRows, decisionPendingRows, BUILD_MODE,
   RESUME_FILE, RESUME_MANIFEST_FILE, DISPATCH_ROUTES, planApprovalLine, approvedPlanVersions, worklogRoute, readWorklogBrowser, BROWSER_ANSWERS, browserAnswerOwed, browserAnswerUngated, readTimingsFile, renderResume,
   REFUSED_UNREADABLE, REFUSED_UNRESOLVED, REFUSED_COVERAGE, REFUSED_CUT, REFUSED_TIMINGS, REFUSED_TIMINGS_LOCKED, REFUSED_LEDGER_BUSY, TIMINGS_LOCK, REFUSED_RETIRED, TIMINGS_FILE, SPLIT_HANDED,
   RECONCILE_MODES, RECONCILE_MODE_LIST, RECONCILE_MODE_CLASSIC, readFrozenModeState, effectiveFrozenMode, stampedModes, rawStampedValues,
@@ -89,7 +89,7 @@ import { parseSplit, SPLIT_FILE, SPLIT_SHAPE } from "./split.mjs";
 import { readPlan, renderReadPlan, writeReadIndex, ensureRecordFiles, recordFilesWarning, READS_DIR as READS_DIR_NAME } from "./reads.mjs";
 import { assembleBuilt, writeBuilt, problemLines, problemBanner, BUILT_FILE, VERIFY_FILE, REPORT_FILE, GUID_RE } from "./assemble.mjs";
 import { renderFinalReport, readDecisionFolder, unexercisedNote, partialNote, ledgerBlocksExit, browserAnswerUnreadNote } from "./report.mjs";
-import { conventionFacts, recordIdsUsed } from "./conventions.mjs";
+import { conventionFacts, recordIdsUsed, unlistedConstantsModules } from "./conventions.mjs";
 import { processTemplateOf, processTemplateOfManifest, recordProcessTemplate, processPageInfo, processButtonMap, withEditableLists } from "./process-page.mjs";
 import { launchedProcessesInfo } from "./launched-processes.mjs";
 
@@ -4021,7 +4021,7 @@ export function runMigration(manifest, opts = {}) {
   out.launchedProcesses = launchedProcessesOfRun(manifest, opts, out.processStarts, section);
   out.launchedProcessesBlockers = processPageBlockersOf(out.launchedProcesses);
   out.conventionsBlockers = [...new Set([...specOpts.conventionsBlockers, ...ownConventionsBlockers(manifest, opts),
-    ...folded.flatMap((f) => f.conventionsBlockers || [])])];
+    ...unlistedConstantsModules(out.changeSet, specOpts.projectConventions), ...folded.flatMap((f) => f.conventionsBlockers || [])])];
   // The plan's record-id table: the ids the builders port from (mapped change sets, Classic bodies) that a declared
   // constants module holds — this page's (its Classic page and section bodies too), and every folded sub-page's. `recordIdsUsed` touches no source when the
   // index is empty (no constants module declared).
@@ -5799,6 +5799,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     let adjustmentsAsked = false;
     let createdModules = [];
     let createdSchemas = [];
+    let acceptedImports = [];
     let preMergedSet = null;
     // The plan's Adjustments live in plan.md beside the task folder; each item is a checked row. A plan.md that
     // cannot be read stops the run naming it, never reads as a plan with no Adjustments.
@@ -5820,6 +5821,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
           adjustments = planAdjustments(planText);
           createdModules = createdModuleNames(preMergedSet);
           createdSchemas = createdSchemaNames(preMergedSet);
+          acceptedImports = unreadableImports(preMergedSet);
         } else preMergedSet = null;
       } catch { /* folder unreadable — fall back to plan walk; the report leg will name the failure */ }
     }
@@ -5847,7 +5849,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       else why = "no --tasks folder — classic-layout EXTRA-field gate NOT applied";
       process.stderr.write(`migrate.mjs: reconcile verify mode = ${why}.\n`);
     }
-    verifyRes = renderVerify(result, { ...runOpts(), reconcileMode: verifyMode2, portedAs, builtGrids, adjustments, adjustmentRecords: adjustmentRecs, adjustmentRecordsAsked: adjustmentsAsked, createdModules, createdSchemas }, built, decidedKeys);
+    verifyRes = renderVerify(result, { ...runOpts(), reconcileMode: verifyMode2, portedAs, builtGrids, adjustments, adjustmentRecords: adjustmentRecs, adjustmentRecordsAsked: adjustmentsAsked, createdModules, createdSchemas, acceptedImports }, built, decidedKeys);
     // The unread-file block goes INTO the artifact, above the table. The table is the only sanctioned report, so
     // a reader holding it must be able to tell a row nobody could read from a row nobody built.
     output = [...problemBanner(readProblems), verifyRes.markdown].join("\n") + "\n";

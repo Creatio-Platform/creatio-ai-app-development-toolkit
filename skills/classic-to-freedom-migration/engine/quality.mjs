@@ -375,19 +375,21 @@ function reportCopiesFromOtherPages(key, page, helperOwners) {
 // The run's findings, built once per `--built` root: the verify rows of every page read the same result. clio's
 // findings for each page are filed beside this file's, with the toolkit's policy applied.
 const RUN_CACHE = new WeakMap();
-// The key of one constants-module + external-module + created-module combination, built once per set of rows (see
-// `codeQualityRows`).
+// The key of one constants-module + external-module + created-module + accepted-import combination, built once per set
+// of rows (see `codeQualityRows`).
 const sortedList = (xs) => [...(xs || [])].sort((a, b) => a.localeCompare(b)).join();
-export const qualityRunKey = (constantsGuids, externalModules = [], createdModules = []) =>
-  sortedList(constantsGuids) + "|" + sortedList(externalModules) + "|" + sortedList(createdModules);
-export function runQualityOf(root, constantsGuids, externalModules = [], cacheKey = qualityRunKey(constantsGuids, externalModules), createdModules = []) {
+export const qualityRunKey = (constantsGuids, externalModules = [], createdModules = [], acceptedImports = []) =>
+  sortedList(constantsGuids) + "|" + sortedList(externalModules) + "|" + sortedList(createdModules) + "|" + sortedList(acceptedImports);
+// `acceptedImports` are the modules a build task recorded as `Unreadable import:`. One is not followed only while the
+// read-back has not filed it: a filed module is measured like any other, whatever a task wrote about it.
+export function runQualityOf(root, constantsGuids, externalModules = [], cacheKey = qualityRunKey(constantsGuids, externalModules), createdModules = [], acceptedImports = []) {
   const wholeRun = Boolean(root?.pages && typeof root.pages === "object");
   const pages = wholeRun ? root.pages : { main: root };
   const modules = root?.modules && typeof root.modules === "object" ? root.modules : null;
   let perRoot = RUN_CACHE.get(root);
   if (!perRoot) { perRoot = new Map(); RUN_CACHE.set(root, perRoot); }
   if (!perRoot.has(cacheKey)) {
-    const external = new Set(externalModules);
+    const external = new Set([...externalModules, ...(acceptedImports || []).filter((name) => typeof modules?.[name] !== "string")]);
     const run = lintRunQuality(pages, modules, external, wholeRun, new Set(createdModules || []));
     addClioFindings(run, root, Object.keys(pages), new Set((constantsGuids || []).map((g) => String(g).toLowerCase())), external);
     perRoot.set(cacheKey, run);

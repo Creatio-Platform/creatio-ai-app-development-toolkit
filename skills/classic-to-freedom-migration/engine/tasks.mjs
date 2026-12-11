@@ -1323,6 +1323,10 @@ function markersBlock() {
       + " a list it cannot find by name): `Verifier gap (row N): <what the engine cannot read, and why>`, next to that"
       + " row's `Check on stand (row N)` line. The run then reads ◐ PARTIAL over that row instead of ⛔, and a person"
       + " checks it. Never write it for a row that is not built: a ❌ MISSING row stays a miss, and the result names the line.",
+    "  - for an import `--verify` holds the code rows on because `get-page` cannot return it (a platform module, a"
+      + " module's resources schema): `Unreadable import: <Module> — <why get-page cannot return it>`. `--verify` then"
+      + " stops following that module, and the result lists the line. Never remove the import, or paste the value it"
+      + " gives (a record id is never a GUID literal), to clear the hold.",
     "  - for every change you made that reaches beyond this page and that the engine cannot read — an object"
       + " column's setting, a system setting: `Object-wide (row N): <what changed, on which object> — D<N>`, citing"
       + " the user's answer that approved it (entity rules and edit cards are listed from the plan and the stand, and"
@@ -4899,6 +4903,32 @@ const MODULE_NAME = /^[A-Za-z_$][\w$]*$/;
 // beside each page's own module. A module an earlier run created is not on it, so its exports are not judged.
 export function createdModuleNames(set) {
   return [...new Set(markedNames(set, MODULE_CREATED_MARKER).map((x) => x.name))].sort((a, b) => a.localeCompare(b));
+}
+// `Unreadable import: <Module> — <why get-page cannot return it>` — an import of the page that the read-back cannot
+// file (a platform module, a module's resources schema). Not tied to a row: one line per module, the name as a code
+// span or the first word, then the reason. A line without a reason names nothing.
+const UNREADABLE_IMPORT_MARKER = /^[\s*>-]*Unreadable import[\s:*]*([^\s:*].*)$/i;
+// The run's unreadable imports, `[{ name, reason, file }]` in file order, the first line per module kept. `--verify`
+// stops following such a module only while the read-back has not filed it.
+export function unreadableImports(set) {
+  const out = new Map();
+  for (const t of set?.tasks || []) {
+    if (t.unread) continue;
+    for (const line of String(t.notes || "").split(/\r?\n/)) {
+      const rec = unreadableImportOf(UNREADABLE_IMPORT_MARKER.exec(line)?.[1]);
+      if (rec && !out.has(rec.name)) out.set(rec.name, { ...rec, file: t.file });
+    }
+  }
+  return [...out.values()];
+}
+function unreadableImportOf(value) {
+  if (!value) return null;
+  const text = value.trim();
+  const span = /^`([^`]+)`(.*)$/.exec(text);
+  const name = span ? span[1].trim() : /^[^\s,;:—–]*/.exec(text)[0];
+  const rest = span ? span[2] : text.slice(name.length);
+  const reason = rest.replace(/^[\s:—–-]+/, "").trim();
+  return MODULE_NAME.test(name) && reason ? { name, reason } : null;
 }
 // `Schema created: <Schema>` — a C# source-code schema the task created. Same spelling rules as `Module created:`.
 // (`Schema compared: <Schema>`, an existing schema a task compared a listener with, is for the read-back only.)

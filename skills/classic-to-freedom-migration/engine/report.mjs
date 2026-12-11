@@ -31,7 +31,7 @@ import { esc, planGaps, dataWritingPages, pageTitleOf, adjustmentsSection } from
 import { designerBindingsSection, processRepointSection } from "./manual-handover.mjs";
 import { readStandChanges, standChangeReasons, standChangesSection, addOnTarget, userRefs, ADD_ON_ENTITY_RULES, isPageOnlyAddOn } from "./stand-changes.mjs";
 import { readDecisionLog, parseDecisionLog, orchestratorDecisions, questionsAfterApproval, PLAN_QUESTION_BUILD_ONLY, approvedObjectWide, approvedWrites, userAnswerIds, approvedOmissions, featureKey } from "./directives.mjs";
-import { unreadableLedger, notBuiltOpenItems, CHECK_MARKER, verifierGapLines, verifierGapHolds, assertedBoundaryRows, statusMark, ARTIFACT_REFS, notesMarker, notesMarkers, writesPage, readWorklogBrowserAnswer, browserAnswerOf,
+import { unreadableLedger, notBuiltOpenItems, CHECK_MARKER, verifierGapLines, verifierGapHolds, assertedBoundaryRows, unreadableImports, statusMark, ARTIFACT_REFS, notesMarker, notesMarkers, writesPage, readWorklogBrowserAnswer, browserAnswerOf,
   worklogFieldValues, addModeChecks, keptCounters, STAND_DATA_FIELD, STAND_DATA_MARKER,
   S_DONE, S_NOT_APPLICABLE, S_WONT_DO, S_POSTPONED, S_PARTIAL, S_IN_PROGRESS, S_TODO, S_BLOCKED, REFUSED_UNREADABLE,
   O_BUILT, O_NOT_BUILT, O_NOT_APPLICABLE, O_WONT_DO, O_POSTPONED } from "./tasks.mjs";
@@ -878,6 +878,18 @@ function recordedAddOnItems(ow, standChanges, decisions, schemaOf) {
     change: `${cell(lines[0].what)} (${lines.map((c) => c.where).join(", ")})`, status: "written by a task, not in the plan",
     ...approvalOf(lines.flatMap((c) => userRefs(c).map((d) => d.ref)), decisions, { fallback: "⚠ no answer of the user's cited", open: true }) }));
 }
+// The imports a build task recorded as `Unreadable import:`. `--verify` did not follow the ones the read-back did not
+// file; one it did file was measured anyway, and the table says so.
+function unreadableImportsSection(tasks, built) {
+  const items = unreadableImports({ tasks });
+  if (!items.length) return [];
+  const filed = (name) => typeof built?.modules?.[name] === "string";
+  const L = ["", `## Unreadable imports (${items.length})`, "",
+    "Imports `get-page` cannot return. `--verify` did not follow these modules into the code rows; a person checks the reason.", "",
+    "| # | Module | Reason | Recorded in | Followed by `--verify` |", "| --- | --- | --- | --- | --- |"];
+  items.forEach((it, i) => L.push(`| ${i + 1} | \`${esc(it.name)}\` | ${cell(it.reason)} | \`${esc(String(it.file || ""))}\` | ${filed(it.name) ? "yes — the read-back filed it" : "no"} |`));
+  return L;
+}
 function objectWideSection(items, pageName) {
   if (!items.length) return [];
   const open = items.filter((it) => it.open).length;
@@ -1556,6 +1568,7 @@ export function renderFinalReport({ result, verifyRes, set, dir, built = null, r
     "", ...decisionsSection(openNotBuilt, pageName, repairBuilt),
     "", ...boundariesSection(boundaries, decidedNotBuilt, pageName, declined),
     ...objectWideSection(objectWide, pageName),
+    ...unreadableImportsSection(tasks, built),
     ...(carryOver.length ? ["", ...carryOver] : []),
     ...(withoutYou.length ? ["", ...withoutYou] : []),
     ...(afterApproval.length ? ["", ...afterApproval] : []),

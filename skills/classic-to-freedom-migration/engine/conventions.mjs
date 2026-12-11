@@ -300,6 +300,19 @@ function childEntries(node) {
   return [];
 }
 
+// A constants module the Classic page imports holds ids its rules and filters compare against, and the Freedom page
+// needs the same values. Discovery records each one: a platform module (its body is not needed) as a helper module, a
+// project module with its body as a constants module. `changeSet` is the mapped Classic page; one issue per module
+// the conventions leave out. None when the conventions are not resolved: that gate already blocks.
+const CONSTANTS_MODULE_RX = /Constants$/;
+export function unlistedConstantsModules(changeSet, conventions) {
+  if (!conventions) return [];
+  const listed = new Set([...conventions.helperModules, ...conventions.constantsModules]);
+  const deps = (changeSet?.needsDecision || []).filter((n) => n.kind === "module-dep").flatMap((n) => n.modules || []);
+  return [...new Set(deps)].filter((m) => CONSTANTS_MODULE_RX.test(m) && !listed.has(m)).map((m) =>
+    `projectConventions lists \`${m}\` in neither helperModules nor constantsModules, although the Classic page imports it — record a platform constants module in helperModules, a project one with its body in constantsModules`);
+}
+
 // The record ids the builders will meet that a declared constants module holds, `[{ guid, paths }]` in first-seen
 // order. `sources` are what they port from: the mapped change sets (walked as values — the rule conditions and
 // filters compare against ids the plan tables never print) and the Classic bodies (scanned as text). A source may
