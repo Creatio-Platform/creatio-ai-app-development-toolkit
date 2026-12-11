@@ -495,7 +495,7 @@ class ReleaseStructureTests(unittest.TestCase):
         # `runtime/` ships to hosts that have Node but may have no Python, so nothing the
         # release delivers may point the agent at a Python script there.
         shipped = [PLUGIN / "AGENTS.md", PLUGIN / "README.md", ROOT / "docs" / "install.md"]
-        for folder in ("context", "rules", "skills", "hooks", "installer"):
+        for folder in ("context", "rules", "skills", "hooks", "installer", "runtime"):
             shipped.extend(
                 path for path in (PLUGIN / folder).rglob("*")
                 if path.is_file() and path.suffix in {".md", ".mdc", ".mjs", ".js", ".py", ".json"}

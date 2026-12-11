@@ -1759,7 +1759,8 @@ This gate feeds `root-cause-vs-consequence.md`'s **Unblock now (temporary)** / *
 domain the reversal is usually "restore the configuration" or "uninstall the app", and its cost is the
 whole delivery — name it. **The compilation stage is the exception:** there the delivered elements are what
 a restore would take away (§4), so reversing the delivery is not the unblock; the unblock is the smallest
-change on the target that makes the blocking reference resolve (§8). And the standing rule from `root-cause-vs-consequence.md` applies: **the unblock branch applies only while a delivery is blocking something.**
+change on the target that makes the blocking reference resolve (§8). And the standing rule from `root-cause-vs-consequence.md`
+applies unchanged: **a delivery that is no longer blocking anything gets no unblock branch at all.**
 
 ## 7. Currency & follow-up turns
 
@@ -1871,7 +1872,8 @@ means and what would identify a specific case.
 
 **Covered by the compilation domain, under this file's framing:** the **compilation stage** — §5.2 owns
 the delivery gate and the hand-off, `compilation.md` the mechanics, and
-`compilation-catalog-cases.md` the signatures, several of which carry a delivery variant. Follow this route before reporting the outcome of the compilation stage.
+`compilation-catalog-cases.md` the signatures, several of which carry a delivery variant. This is
+no longer an uncovered stage, and reporting it as one is a gap in the search, not an honest boundary.
 
 **Not covered here:**
 - The validation/upload and static-content stages, plus the wider infrastructure family

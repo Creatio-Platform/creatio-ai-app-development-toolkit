@@ -467,10 +467,18 @@ def skill_file_findings(rel, shown, text, layer, folder, cls, names, portable_na
     return findings
 
 
+def option_value(argv, flag):
+    """The value after ``flag``; a flag with no value stops with a usage error."""
+    position = list(argv).index(flag) + 1
+    if position >= len(argv) or argv[position].startswith("--"):
+        raise SystemExit("{0} needs a value".format(flag))
+    return argv[position]
+
+
 def knowledge_file(argv=()):
     """The clio-knowledge manifest given on the command line or in the environment, else ``None``."""
     if "--knowledge" in argv:
-        return argv[argv.index("--knowledge") + 1]
+        return option_value(argv, "--knowledge")
     return os.environ.get(KNOWLEDGE_ENV) or None
 
 
@@ -760,6 +768,9 @@ def plugin_findings(root=ROOT):
                         findings.append(Finding(RULE_RCA, where + host, 0,
                                                 "MCP server {0} in the read-only RCA plugin".format(server)))
             else:
+                for host in PLUGIN_HOST_MANIFESTS:
+                    if "clio" not in host_server_names(plugin, host):
+                        findings.append(Finding(RULE_PLUGIN, where + host, 0, "loads no MCP server clio"))
                 for rel in files_under(plugin):
                     if rel.startswith("modules/rca/") or rel == "hooks/hooks.json":
                         findings.append(Finding(RULE_RCA, where + rel, 0, "RCA runtime outside the RCA plugin"))
@@ -1148,11 +1159,12 @@ def plugin_repo(test, plugins=None, marketplace_drop=None, rca_mcp=False, catalo
     for domain in ("app", "rca"):
         for host in PLUGIN_HOST_MANIFESTS:
             manifest = {"name": "tk-" + domain, "version": "1.0.0"}
-            if domain == "rca":
-                manifest["mcpServers"] = "./modules/rca/mcp/claude.json"
+            manifest["mcpServers"] = "./modules/rca/mcp/claude.json" if domain == "rca" else "./.mcp.json"
             files["plugins/{0}/{1}".format(domain, host)] = json.dumps(manifest)
+    app_servers = {"clio": {"command": "clio"}}
     if rca_mcp:
-        files["plugins/app/.mcp.json"] = json.dumps({"rca-files": {"command": "node"}})
+        app_servers["rca-files"] = {"command": "node"}
+    files["plugins/app/.mcp.json"] = json.dumps({"mcpServers": app_servers})
     for rel in MARKETPLACE_FILES:
         entries = [{"name": "full", "source": full_url}] + [
             {"name": "tk-" + d, "source": sub_folder(rel, "plugins/" + d)}
@@ -1198,8 +1210,17 @@ class PluginRuleTests(unittest.TestCase):
     def test_a_manifest_path_the_plugin_lacks_is_a_finding(self):
         root = plugin_repo(self)
         (root / "plugins/app/.codex-plugin/plugin.json").write_text(
-            json.dumps({"name": "tk-app", "version": "1.0.0", "skills": "./missing/"}), encoding="utf-8")
+            json.dumps({"name": "tk-app", "version": "1.0.0", "skills": "./missing/", "mcpServers": "./.mcp.json"}), encoding="utf-8")
         self.assertEqual([("<plugin app>/.codex-plugin/plugin.json", 0)], where(plugin_findings(root), RULE_PLUGIN))
+
+    def test_a_host_of_a_domain_plugin_without_clio_is_a_finding(self):
+        root = plugin_repo(self)
+        (root / "plugins/app/.codex-plugin/plugin.json").write_text(
+            json.dumps({"name": "tk-app", "version": "1.0.0"}), encoding="utf-8")
+        self.assertEqual(
+            [("<plugin app>/.codex-plugin/plugin.json", "loads no MCP server clio")],
+            [(f.path, f.text) for f in plugin_findings(root) if f.rule == RULE_PLUGIN],
+        )
 
     def test_a_clio_server_in_the_rca_plugin_is_a_finding(self):
         root = plugin_repo(self, rca_servers={
@@ -1296,6 +1317,19 @@ class JsLiteralTests(unittest.TestCase):
         )
 
 
+class OptionTests(unittest.TestCase):
+    def test_a_flag_without_a_value_is_a_usage_error(self):
+        cases = ((["--report", "--knowledge"], "--knowledge"), (["--built", "--knowledge", "x"], "--built"))
+        for argv, flag in cases:
+            with self.subTest(argv=argv):
+                with self.assertRaises(SystemExit) as stop:
+                    option_value(argv, flag)
+                self.assertIn("needs a value", str(stop.exception))
+
+    def test_a_flag_value_is_read(self):
+        self.assertEqual("m.json", knowledge_file(["--report", "--knowledge", "m.json"]))
+
+
 class RealTreeTests(unittest.TestCase):
     def test_path_map_names_live_folders(self):
         for layer in list(SKILL_LAYERS) + sorted(OTHER_LAYERS):
@@ -1344,7 +1378,7 @@ class RealTreeTests(unittest.TestCase):
 def main(argv):
     knowledge = knowledge_file(argv)
     if "--built" in argv:
-        findings = scan_built(Path(argv[argv.index("--built") + 1]), ROOT, knowledge)
+        findings = scan_built(Path(option_value(argv, "--built")), ROOT, knowledge)
         print(render_report(findings, knowledge))
         return 1 if any(f.rule in BLOCKING_RULES for f in findings) else 0
     print(render_report(ordered(scan(ROOT, knowledge) + scan_fresh_build(ROOT, knowledge) + plugin_findings(ROOT)),
