@@ -1,14 +1,14 @@
-# Freedom UI Web → Mobile Page Conversion (conversion playbook)
+# Freedom UI Web → Mobile Page Conversion (conversion procedure)
 
-The authoritative **process** playbook for the `creatio-mobile-page-conversion` skill: converting an existing
+The **procedure** of the `creatio-mobile-page-conversion` skill: converting an existing
 **Freedom UI web page** into a **Freedom UI mobile page** for the Creatio Mobile app. This is a targeted, implementation-ready
-change: it does **not** require a full BA-style Business Plan (Gate R). It DOES require a blocking
-approval gate — **Gate M** — between analysis and any write to Creatio: present a plain-language
+change: it does **not** require a BA-style Business Plan. Between analysis and any write to Creatio
+the developer decides at decision point `approve-conversion-plan`: you present a plain-language
 **conversion plan** (what will be transferred, what will be adapted, what is unsupported), after
 which the developer either **reviews/adjusts the details** or **approves**. Nothing is persisted
 until the developer approves *after* seeing the plan.
 
-**Layering — where each rule lives.** This playbook owns the PROCESS: the flow, the gates, environment
+**Layering — where each rule lives.** This procedure owns the PROCESS: the steps, the decision points, environment
 resolution, the plan/report format, and section registration. The body-building MECHANICS — how to turn
 `guide.viewConfigDiff` and the guide's data-section diffs into a mobile page body (per-operation rules,
 `values` paste-verbatim, adaptive/tab/normalization behavior, the paste-don't-rebuild data-section
@@ -29,7 +29,7 @@ without re-creating it by hand in the Mobile Designer.
   conversion: explain that the page must first be converted to a Freedom UI web page (a separate
   classic-web → freedom-web converter), and only then converted to mobile.
 - The conversion is **model-driven and advisory-first**: a tool returns a deterministic guide; YOU
-  build the mobile page body and persist it only after **Gate M**. Never silently drop content — be
+  build the mobile page body and persist it only after the developer approves at `approve-conversion-plan`. Never silently drop content — be
   transparent about what maps directly, what is adapted, and what is unsupported.
 
 ## Executable contract
@@ -53,19 +53,19 @@ The tools used in this flow:
   Thread `create-page`'s returned `schemaUId` into `update-page` as `target-schema-uid` (see step 7) so the
   body lands in the created schema instead of a replacing schema in the design package.
 - `create-page-business-rule` — recreate the converted page-level business rules
-  (`guide.pageBusinessRules.convertedRules[].rule`) on the mobile page. Only after Gate M.
+  (`guide.pageBusinessRules.convertedRules[].rule`) on the mobile page. Only after `approve-conversion-plan`.
 - `get-component-info` (schema-type `mobile`) — full mobile component contract when the guide's
   inline `mobileContracts` entry is not enough.
 - `odata-read` — read-only lookups of the current section/workplace state (`SysModule`, `SysWorkplace`,
-  `SysModuleInWorkplace`). Use it WHILE building the plan (steps 4–5, before Gate M/S) to enumerate the
+  `SysModuleInWorkplace`). Use it WHILE building the plan (steps 4–5, before any decision point) to enumerate the
   real workplace options for the developer and avoid proposing a generic choice or creating a duplicate
-  `SysWorkplace` later. It is read-only and is NOT gated. (`get-mobile-page-conversion-guide` already
+  `SysWorkplace` later. It is read-only and waits for no decision point. (`get-mobile-page-conversion-guide` already
   probes this state into `guide.sectionRegistration`; use `odata-read` for anything it did not cover.)
 - `odata-update` / `odata-create` — section/workplace registration WRITES (set
-  `SysModule.MobileSectionSchemaUId`; add `SysModuleInWorkplace`; create `SysWorkplace`). Only after Gate S.
+  `SysModule.MobileSectionSchemaUId`; add `SysModuleInWorkplace`; create `SysWorkplace`). Only after `approve-section-registration`.
 - `create-related-page-addon` — for FORM pages: registers the converted mobile form page as the entity's
   default mobile edit page (`schema-type=mobile` with a single `is-default` page → `MobileRelatedPage`
-  add-on). The same tool configures the WEB `RelatedPage` add-on (its default, `schema-type=web`). Only after Gate S.
+  add-on). The same tool configures the WEB `RelatedPage` add-on (its default, `schema-type=web`). Only after `approve-section-registration`.
 
 Read `get-guidance` with name `freedom-page-web-to-mobile-conversion` before acting on the guide. This
 is the SAME one-time load the SKILL Load order and Flow step 1 name — its content does not change
@@ -74,8 +74,8 @@ steps.
 
 ## Flow
 
-This flow follows the steps below. Steps 1–6 are analysis and approval and write
-NOTHING to Creatio. Persistence happens only after **Gate M** (step 6).
+This flow follows the steps below. Steps 1–6 are analysis and the developer's decision and write
+NOTHING to Creatio. Persistence happens only after the developer approves at `approve-conversion-plan` (step 6).
 
 1. **Select the source page and resolve the environment.** Identify the Web page the developer wants
    in the Creatio Mobile app and the target **registered environment name** (Runbook 01 rules:
@@ -124,15 +124,16 @@ NOTHING to Creatio. Persistence happens only after **Gate M** (step 6).
      equivalent already exists is answered only by running this same step 2a (registration + entity
      content match) against the TARGET page itself, exactly as step 8a re-enters the flow at step 2a
      for it.
-   Treat a genuine match from any of the above exactly like a `guide.existingMobilePages` hit — ask the
-   developer before Gate M whether to reuse it or convert again. Skipping this risks silently creating a
+   Treat a genuine match from any of the above exactly like a `guide.existingMobilePages` hit — the
+   developer decides at decision point `reuse-existing-mobile-page` whether to reuse it or convert again,
+   before `approve-conversion-plan`. Skipping this risks silently creating a
    duplicate mobile page next to one that already exists — this has been confirmed to happen in
    practice: an audited environment held two independently-converted duplicates for the same mini-page,
    one saved under `guide.suggestedTargetSchemaName`'s `<SourceName>_Mobile` pattern and one under this
    playbook's own `<Entity>_MobileFormPage` convention (see the naming note in step 7).
    If every signal above comes up empty, continue.
 3. **Determine the source page type** from the returned `sourceType`:
-   - **Classic UI / not `freedom-web`:** conversion STOPS here. Offer the developer a separate
+   - **Classic UI / not `freedom-web`:** the conversion ends here. Offer the developer a separate
      Classic UI → Freedom UI migration first (a dedicated classic-web → freedom-web converter — not
      part of this stage). Do NOT create, update, or validate anything in Creatio.
    - **Freedom UI (`freedom-web`):** continue — the guide already analyzed components, layout,
@@ -149,11 +150,10 @@ NOTHING to Creatio. Persistence happens only after **Gate M** (step 6).
    only after approval (step 7).
 5. **Present the conversion plan (preview/summary)** — the plain-language plan (see "Conversion plan"
    below). No JSON, no page body, no per-property detail. Read-only; nothing is persisted yet.
-6. **Gate M — Mobile Conversion Approval (HARD STOP).** After the plan, offer the developer two
-   choices — **View details / Adjust** or **Approve** (see the gate rules below). Do NOT run
-   `create-page`, `update-page`, `validate-page`, or `create-page-business-rule` until the developer
-   approves.
-7. **Create or update the Freedom UI Mobile page** (only after Gate M):
+6. **Decision point `approve-conversion-plan`.** After the plan, the developer either views details /
+   adjusts or approves (see the rules below). Do NOT run `create-page`, `update-page`, `validate-page`,
+   or `create-page-business-rule` until the developer approves.
+7. **Create or update the Freedom UI Mobile page** (only after `approve-conversion-plan`):
    - **Before building the body:** first call clio `get-guidance mobile-page-modification` — the
      platform-mandated mobile authoring guidance (mobile component registry, body constraints, Scaffold
      inheritance rules); clio requires it before editing ANY mobile page body.
@@ -200,12 +200,12 @@ NOTHING to Creatio. Persistence happens only after **Gate M** (step 6).
    - Run `validate-page` and resolve findings before treating the page as done (undeclared bindings, a
      lookup-path attribute missing its `type`, a field missing its caption `label`). It is the backstop
      that blocks the save when a required property was dropped — the article details what it enforces.
-   - **Adaptive layout** — when `guide.adaptiveLayout` is present, state it at the gate as what the
+   - **Adaptive layout** — when `guide.adaptiveLayout` is present, state it in the plan as what the
      conversion DID (see "Conversion plan"). Both the container columns and each child's placement are
      ALREADY in the `values` you pasted — there is NO separate diff to apply, and no mechanism to decline
      it: a different layout is an edit to those `values` before pasting. `guide.adaptiveLayout` is a
      readable index of them; the article owns the field's shape.
-7b. **Register the mobile page** — only after **Gate S** (see below). The bullets below are independently
+7b. **Register the mobile page** — only after the developer decides at `approve-section-registration` (see below). The bullets below are independently
    conditional, NOT all gated on one flag: the section + workplace bullets apply only when
    `sectionRegistration.sourcePageIsSection` is true (a form/edit page is NOT a section — skip those two
    for it), and the default-mobile-edit-page bullet applies only when `sectionRegistration.isFormPage` is
@@ -222,7 +222,7 @@ NOTHING to Creatio. Persistence happens only after **Gate M** (step 6).
      `entity-schema-name`, `schema-type=mobile`, and `pages` = a single entry
      `{ page-schema-name, is-default: true }`). It writes the `MobileRelatedPage` add-on into the package
      (must be editable) and REPLACES the object's mobile related-page configuration with that default page.
-7c. **Recreate page-level business rules** — only after Gate M, and only if
+7c. **Recreate page-level business rules** — only after `approve-conversion-plan`, and only if
    `guide.pageBusinessRules.convertedRules` is non-empty. The guide already applied the conversion logic
    (how page rules convert is owned by the guidance article). For each `convertedRules[]` entry, pass its
    `rule` VERBATIM to `create-page-business-rule` (`environment-name`, `package-name`,
@@ -232,15 +232,16 @@ NOTHING to Creatio. Persistence happens only after **Gate M** (step 6).
    sentence: branch on `code` and get the wording from `get-guidance name=freedom-page-mobile-reason-codes`.
    Object-/entity-level business rules are shared across web and mobile — do NOT touch them.
 8. **Deliver the conversion report** (see below) — as ONE complete message, only once 7b and 7c are
-   fully resolved (Gate S answered — approved, declined, or skipped — and business rules recreated or
-   reported). Do NOT send a partial report before Gate S resolves and a separate summary afterward: the
-   report's "Section registration outcome" and "Missing pages" bullets need the Gate S answer and the
+   fully resolved (`approve-section-registration` decided — registered, declined, or skipped — and business
+   rules recreated or reported). Do NOT send a partial report before that point is decided and a separate
+   summary afterward: the report's "Section registration outcome" and "Missing pages" bullets need that
+   decision and the
    deduplicated missing-pages list to already be in hand, so gather them first, then deliver the report once.
 8a. **Offer sequential conversion of the missing target pages — one level only.** Only when the CURRENT
    page is the original page the developer asked to convert (not itself a step-8a follow-up) and its
-   step 8 report's "Missing pages" list is non-empty. Ask the developer once, **after** the complete
-   step 8 report (a separate question, never bundled into the same prompt as the Gate S question from
-   step 7b), whether to convert them now — asked in the same terms the list shows them, and claiming no
+   step 8 report's "Missing pages" list is non-empty. The developer decides once, at decision point
+   `convert-missing-pages`, **after** the complete step 8 report (a decision of its own, separate from
+   `approve-section-registration` of step 7b), whether to convert them now — asked in the same terms the list shows them, and claiming no
    more than it does: these targets have no converted Freedom UI mobile page yet, convert them now? If
    they decline or give no answer, stop here — do not re-offer later in the same run.
    - **A follow-up page never gets its own step 8a.** A page converted through this step runs the full
@@ -262,9 +263,9 @@ NOTHING to Creatio. Persistence happens only after **Gate M** (step 6).
      `web-page` and `entity-default-mobile-page` targets — no additional grouping needed on this side.
    - **Strictly one page at a time.** On acceptance, take candidates one by one. Each one runs the
      **full flow from step 1** (its resolved page name as the new source, re-resolving the environment if
-     it differs) through **Gate M**, the build, **Gate S** (if applicable), and its own step 8 report —
+     it differs) through **`approve-conversion-plan`**, the build, **`approve-section-registration`** (if applicable), and its own step 8 report —
      completed or explicitly declined — **before the next candidate starts.** Never batch, parallelize, or
-     pre-approve more than one missing-page conversion at once; Gate M stays "scoped to a single page"
+     pre-approve more than one missing-page conversion at once; `approve-conversion-plan` stays "scoped to a single page"
      (see below) for every one of these, exactly as for the original page.
    - **Repoint the referencing page(s) once a `web-page` target resolves.** This applies ONLY to a
      `web-page` candidate whose target param was actually blanked (`bindingRemoved: true` on the finding —
@@ -286,7 +287,7 @@ NOTHING to Creatio. Persistence happens only after **Gate M** (step 6).
      param from that rule instead of assuming `schemaName`. This is a point patch of one param on the
      binding already sitting there, not a clone-and-swap of a saved snapshot — there is no `originalBinding`
      field to clone. Then `update-page` and `validate-page`.
-     This is itself a write to an ALREADY-converted page and needs no separate Gate M — the developer already
+     This is itself a write to an ALREADY-converted page and needs no separate `approve-conversion-plan` — the developer already
      approved it by accepting this candidate — but report the outcome, per reference, in that page's own
      step 8 report (see the "Missing pages" report bullet below). **Known limit:** `references[]` only
      covers elements on the page the CURRENT guide call analyzed; if an EARLIER page in this same session
@@ -297,58 +298,59 @@ NOTHING to Creatio. Persistence happens only after **Gate M** (step 6).
      already converted, queued, or declined earlier in this same working session, do not offer it again —
      reference the earlier outcome instead of repeating the offer.
    - **Telemetry:** each accepted follow-up page still emits its own `work_item_completed` `variant=page`
-     (and `variant=section` if it also passes its own Gate S) — the same as the first page. The whole
+     (and `variant=section` if its own `approve-section-registration` registers it) — the same as the first page. The whole
      chain (the original page plus every accepted follow-up) stays inside the ONE
      `workflow_started`/`workflow_completed` pair opened for this run; see `SKILL.md`'s telemetry table.
 9. **Hand off.** Tell the developer to open the result in **Freedom UI Mobile Designer** for review
    and manual refinement. (If step 8a converted follow-up pages, this covers all of them, not just the
    original page.)
 
-### Gate M — Mobile Conversion Approval (HARD STOP)
+### Decision point `approve-conversion-plan`
 
 Persistence to Creatio (`create-page`, `update-page`, `validate-page`, `create-page-business-rule`)
-is FORBIDDEN until this gate passes. Gate M is analogous to Gate R, scoped to a single page.
+does not run until the developer approves here. The decision is scoped to a single page.
 
-- **Two choices after the plan.** Once the plain-language plan (step 5) is shown, offer exactly two
-  actions:
+- **Two answers after the plan.** Once the plain-language plan (step 5) is shown, the developer has
+  exactly two answers:
   - **View details / Adjust** — drill into the specifics on request (the full component mapping, the
     proposed `crt.List` columns, `mobileContracts`) and/or change a decision (template, column set,
     how an unsupported item is handled, target name/package, workplace). Any adjustment regenerates
-    the plan and re-presents it. **Nothing is persisted; the gate is NOT passed.**
-  - **Approve** — an explicit go-ahead given as a separate response AFTER the plan. Only this passes
-    the gate.
-- **Always mandatory.** The gate applies on every run, even when the source task looks complete and
+    the plan and re-presents it. **Nothing is persisted; the plan is NOT approved.**
+  - **Approve** — an explicit go-ahead given as a separate response AFTER the plan. Only this
+    approves it.
+- **Always asked.** The decision point comes up on every run, even when the source task looks complete and
   already contains decisions for every open item.
 - **The initial task message is NOT a confirmation.** A Jira description or the user's first message
   (e.g. *"convert Leads_ListPage to mobile, no form page, as a section"*) states the *request*, not
   approval of the plan. Confirmation (canonical step 6) is ONLY a separate user response given AFTER
   the preview/summary (step 5) has been shown. Answers to the open questions in step 4 are input to
-  the plan, NOT gate approval.
-- **No skipping in autonomous / headless mode.** If you cannot get an interactive answer, you must
-  still produce the preview/summary, ask for confirmation (`AskUserQuestion` or in text), and END THE
-  TURN without persisting anything. Never self-approve.
+  the plan, NOT approval of it.
+- **Only the developer decides.** When no answer comes, nothing is persisted: present the plan, ask,
+  and wait, even in an autonomous or headless run. Never approve on the developer's behalf.
 - **Applies per page, including step 8a follow-ups.** Converting a missing target page (step 8a) is a
   new run of this same flow, not an extension of the page that just finished — it gets its own plan and
-  its own Gate M. A developer accepting the sequential-conversion OFFER is not pre-approving any
-  individual page's plan; never treat that acceptance as Gate M for the pages that follow.
+  its own `approve-conversion-plan`. A developer accepting `convert-missing-pages` is not pre-approving
+  any individual page's plan; never treat that acceptance as `approve-conversion-plan` for the pages
+  that follow.
 
-### Gate S — Section Registration Approval (HARD STOP)
+### Decision point `approve-section-registration`
 
 Registering the converted page as a mobile section is a SEPARATE, opt-in decision the developer must
 make. Section/workplace writes (`odata-update` on `SysModule`, `odata-create` on `SysModuleInWorkplace`
-/ `SysWorkplace`) are FORBIDDEN until this gate passes. The same rules as Gate M apply:
+/ `SysWorkplace`) and `create-related-page-addon` with `schema-type=mobile` do not run until the
+developer decides here. The same rules as `approve-conversion-plan` apply:
 
 - **The decision to register the section is always the user's.** Never register a section just because
   the source request mentioned "as a section" — that is the request, not approval of the registration plan.
 - **Confirmation comes after the preview.** Present the section-registration intent from the
   conversion plan (is it a section? which workplace — existing mobile one, a new one, or skip?) and
   wait for an explicit answer.
-- **No skipping in autonomous / headless mode.** Show the registration plan, ask, and END THE TURN
-  without any `odata-*` write if you cannot get an answer.
+- **Only the developer decides.** When no answer comes, no `odata-*` write runs: show the registration
+  plan, ask, and wait, even in an autonomous or headless run.
 - Section registration runs in step 7b, AFTER the mobile page exists (its schema UId is required).
-- **Resolve this gate BEFORE step 8.** Ask and resolve Gate S as its own interaction, before the step 8
-  conversion report and before the step 8a follow-up-page offer — never bundle the Gate S question with
-  the step 8a offer in one prompt, and never deliver the step 8 report while Gate S is still unanswered.
+- **Decided BEFORE step 8.** This point is decided before the step 8 conversion report and before
+  `convert-missing-pages` of step 8a — the two are separate decisions — and the step 8 report is never
+  delivered while this point is still open.
   The report's "Section registration outcome" line must already state the final answer (registered /
   declined / skipped), not "pending."
 
@@ -391,7 +393,7 @@ Show a SHORT, plain-language plan — no JSON, no page body, no per-property det
 - **Section registration intent** (from `guide.sectionRegistration`) — whether the page is a section
   and whether it would be made available in mobile, and in which workplace (existing mobile one, a new
   one, or skip); for a FORM page, whether to register it as the entity's default mobile edit page
-  (via `create-related-page-addon` with `schema-type=mobile`). The actual decisions are taken at **Gate S**. If
+  (via `create-related-page-addon` with `schema-type=mobile`). The actual decisions are taken at **`approve-section-registration`**. If
   `sectionRegistration.probeOk` is false, say the environment could not be queried and registration
   must be verified manually.
 - **Adaptive layout (per-screen)** — when `guide.adaptiveLayout` is present, state it in plain words:
@@ -401,7 +403,7 @@ Show a SHORT, plain-language plan — no JSON, no page body, no per-property det
   mechanism to honour a refusal. A different layout is an edit to those `values` before pasting.
 - **Other guide-surfaced facts to state** — if the guide reports a converted-tab body structure
   (`guide.tabAreaLayers`) or normalized properties (`guide.normalizations`), state each as ONE aggregated
-  plain-language line. Per the guidance article these are FACTS to report at the gate, not decisions — never
+  plain-language line. Per the guidance article these are FACTS to report in the plan, not decisions — never
   offer to skip them. Omit when the field is absent.
 - **Manual follow-ups** — page-level business rules are converted in `guide.pageBusinessRules` and
   re-created in step 7c; `droppedRules` (no surviving action) remain manual. Requests: supported ones are baked
@@ -417,7 +419,7 @@ schema-type `mobile`). Do NOT dump these in the default plan.
 
 ### Conversion report (step 8)
 
-After `validate-page`, and after Gate S has an answer and 7c has run, deliver ONE report (not a partial
+After `validate-page`, and after `approve-section-registration` is decided and 7c has run, deliver ONE report (not a partial
 one followed by a later summary):
 
 - **Created/updated:** the mobile page schema, the package, and the environment.
@@ -490,7 +492,7 @@ live in the `freedom-page-web-to-mobile-conversion` guidance article — do not 
 - **Requests, adaptive layout, tab bodies, and normalized properties are handled by the converter** and
   already in `guide.viewConfigDiff[].values`; the advisory summaries live on the guide
   (`guide.requestConversions`, `guide.adaptiveLayout`, `guide.tabAreaLayers`, `guide.normalizations`).
-  Present them at the gate as FACTS (see "Conversion plan") — every one is already in the `values`, so none
+  Present them in the plan as FACTS (see "Conversion plan") — every one is already in the `values`, so none
   of them is a proposal to accept or decline; the article owns how they apply.
 - One data source per page. If the web page used several (see `guide.dataSources`), keep only the primary one.
 - Apply the data sections by pasting `guide.modelConfigDiff` / `guide.viewModelConfigDiff` verbatim — never

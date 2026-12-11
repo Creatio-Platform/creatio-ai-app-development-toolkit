@@ -938,9 +938,8 @@ Do not spell a stage from memory, and do not invent a per-flow name such as
 `migration_plan_approved`: clio validates `event_name` against a closed allow-list and rejects
 anything else.
 
-The migration, mobile-conversion and branding flows are exempt from Gate P/R. That does NOT
-exempt them from telemetry: their emission points are their own gates instead, listed in
-`{contract}`.
+The migration, mobile-conversion and branding flows have no business-plan decision points.
+They still report telemetry at the emission points listed for each flow in `{contract}`.
 
 Check `get-telemetry-consent` first; if it reports `telemetry_consent=unknown`, ask the developer
 once as a single-purpose question, and if there is nobody to ask, leave it unknown and emit

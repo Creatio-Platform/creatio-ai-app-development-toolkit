@@ -4,8 +4,8 @@
 
 Apply the approved Business Plan on the resolved Creatio environment through clio MCP: create the
 application, scaffold its sections, model entities, pages, and data, and build the analytics
-(dashboards) from the plan's `## 7. Analytics` section. This runbook covers the post-Gate-R
-execution stage where scaffolding tools such as `create-app` and `create-app-section` run.
+(dashboards) from the plan's `## 7. Analytics` section. This runbook covers the
+execution stage after `approve-business-plan`, where scaffolding tools such as `create-app` and `create-app-section` run.
 
 ## Input/Output
 
@@ -107,7 +107,7 @@ applied safely until the knowledge library is at `1.13.0` or newer, and leave th
 rather than half-applying a navigation change. The same holds for `name=home-page`: without it, report
 the home page as created but not reachable.
 
-If the plan does not state a placement, that is a Gate R defect, not something to decide here: stop and
+If the plan does not state a placement, that is a gap in the approved Business Plan, not something to decide here: stop and
 ask the developer (see `references/business-checklist.md`, "Users, access and ownership").
 
 Tell the developer that navigation is cached, so they must log out and back in to see the app — a
@@ -184,7 +184,7 @@ For each dashboard in the plan:
      its sections into a workplace — for a composable/Studio app that is normally **"My applications"**
      (or "Studio"), which already exists. Resolve it by reading `SysModuleInWorkplace` for the app's
      section modules (join to `SysWorkplace` for the `Id`/`Name`).
-     **Pre-write clobber check — HARD STOP (MANDATORY, before writing).** Read the target workplace's
+     **Pre-write clobber check — required, before writing.** Read the target workplace's
      current `SysWorkplace.HomePageUId` first and **record the prior value in the implementation
      report** (so an accidental overwrite is detectable and recoverable) — do this even when it is
      unset. If it is already set to a non-empty, non-zero (`00000000-0000-0000-0000-000000000000`)

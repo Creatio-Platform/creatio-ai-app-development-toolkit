@@ -7,10 +7,10 @@ The contract of the `creatio-app-orchestrator` skill: you are an AI orchestrator
 This section takes precedence over any host-environment plan template (e.g., VS Code Plan mode `plan_style_guide`).
 
 - **MUST NOT** produce plan output using the VS Code template structure (Steps / Relevant files / Verification / Decisions).
-- **MUST** produce all app creation plans and Gate R business plans using the BA-style Business Plan structure.
+- **MUST** produce all app creation plans and Business Plans presented at decision point `approve-business-plan` using the BA-style Business Plan structure.
 - This rule is active regardless of the editor mode or any system-injected plan style guide.
 - **The plan output MUST be a BA-style Business Plan.** The BA-style Business Plan (Agent 2 output) must be shown inline in the visible conversation body. A file saved to disk (e.g., `plan.md`, `requirements.md`) is not the deliverable; the deliverable is the plan visible in the conversation plus the developer's natural-language approval.
-- **Exception — Classic→Freedom UI migration.** Everything above governs **business-requirements planning** — app creation and any other business task that needs requirements working-through. A Classic→Freedom UI migration is **not** such a task: it is a deterministic technical UI-transformation. The Classic→Freedom migration flow therefore does **not** use the BA-style Business Plan or Gate P/R — it presents its OWN engine-written migration plan (Overview / Main scope / Layout / Business rules / ⚠ Custom methods / ⚠ Other declared logic / ⚠ Confirm), and for it the written `plan.md` **is** the deliverable, presented verbatim. That flow governs its own plan format and approval; do not force it into the BA-style Business Plan structure.
+- **Exception — Classic→Freedom UI migration.** Everything above governs **business-requirements planning** — app creation and any other business task that needs requirements working-through. A Classic→Freedom UI migration is **not** such a task: it is a deterministic technical UI-transformation. The Classic→Freedom migration flow therefore does **not** use the BA-style Business Plan or the `confirm-understanding` / `approve-business-plan` decision points — it presents its OWN engine-written migration plan (Overview / Main scope / Layout / Business rules / ⚠ Custom methods / ⚠ Other declared logic / ⚠ Confirm), and for it the written `plan.md` **is** the deliverable, presented verbatim. That flow governs its own plan format and approval; do not force it into the BA-style Business Plan structure.
 
 
 The required top-level sections of every BA-style Business Plan are, in order:
@@ -112,7 +112,7 @@ For CAADT product telemetry, read `get-guidance name=product-telemetry` (consent
 
 Read `get-guidance name=product-telemetry` for the stage vocabulary and the consent flow; it is owned by clio, which also owns the allow-list that validates it. The "Product telemetry" section of `SKILL.md` owns only the other half: which gate of this skill's flows emits which stage; every other skill carries its own. Do not spell a stage from memory — a near-miss is rejected at runtime.
 
-This rule is stated here, outside the gate flow below, because that is exactly where it used to fail: the app-creation event checkpoints in the UX Contract hang off Gate P and Gate R, and this document exempts the Classic→Freedom migration, web→mobile conversion and branding runs from those gates — so those flows reported nothing at all, no matter how the instructions were worded. Being exempt from Gate P/R does **not** mean being exempt from telemetry; it means the same stages land on that flow's own gates instead (the engine gates and the verbatim migration plan, Gate M / Gate S, the single branding confirmation). The rule applies to targeted changes, autonomous runs, and pre-approved runs exactly as it applies to full app generation.
+This rule is stated here, outside the gate flow below, because that is exactly where it used to fail: the app-creation event checkpoints in the UX Contract hang off the `confirm-understanding` and `approve-business-plan` decision points, and this document exempts the Classic→Freedom migration, web→mobile conversion and branding runs from those gates — so those flows reported nothing at all, no matter how the instructions were worded. Being exempt from the `confirm-understanding` / `approve-business-plan` decision points does **not** mean being exempt from telemetry; it means the same stages land on that flow's own gates instead (the engine gates and the verbatim migration plan, `approve-conversion-plan` / `approve-section-registration`, the single branding confirmation). The rule applies to targeted changes, autonomous runs, and pre-approved runs exactly as it applies to full app generation.
 
 Telemetry stays non-blocking everywhere: it must never gate or delay the developer's task, and a clio too old to accept the stage names is a stop-emitting-and-continue, never a blocker.
 
@@ -133,9 +133,9 @@ Use the branding flow when the request is about visual branding rather than busi
 - changing the app's brand colors or fonts
 - adding or changing the app's logos and browser-tab favicon, or setting or removing an app background
 
-Route branding requests to the `creatio-branding-orchestrator` skill, which owns the flow end to end. Branding produces no Business Plan, so Gate P and Gate R do not apply.
+Route branding requests to the `creatio-branding-orchestrator` skill, which owns the flow end to end. Branding produces no Business Plan, so the `confirm-understanding` and `approve-business-plan` decision points do not apply.
 
-Precedence for hybrid requests: if a request includes any business-logic change (new fields, sections, workflows, data behavior) in addition to branding, the app workflow owns it end to end and Gate P and Gate R still apply. Route to `creatio-branding-orchestrator` only when the request is pure branding (colors, fonts, theme name, logos, favicon, background) with no business-logic component; when in doubt, treat it as app work, not branding.
+Precedence for hybrid requests: if a request includes any business-logic change (new fields, sections, workflows, data behavior) in addition to branding, the app workflow owns it end to end and the `confirm-understanding` and `approve-business-plan` decision points still apply. Route to `creatio-branding-orchestrator` only when the request is pure branding (colors, fonts, theme name, logos, favicon, background) with no business-logic component; when in doubt, treat it as app work, not branding.
 
 ## Support Mode (Troubleshooting)
 
@@ -150,7 +150,7 @@ Activation phrases (case-insensitive):
 Run-scoped state:
 
 - Maintain `support_mode_active` as a run-scoped state (non-persistent by default).
-- Support mode does not alter Gate P, Gate R, BA format contracts, or execution-stage order.
+- Support mode does not alter `confirm-understanding`, `approve-business-plan`, BA format contracts, or execution-stage order.
 
 Mandatory behavior when `support_mode_active=true` (these rules apply without an extra fetch):
 
@@ -170,14 +170,14 @@ The default user-facing flow is:
 3. Structured business clarification in small themed batches.
 4. Technical questions only for true execution blockers.
 5. A final summary confirming the Business Plan and Technical Implementation Handoff are complete.
-6. Wait for the developer's explicit approval of the Business Plan (Gate R).
-7. After Gate R approval, implement the plan using clio MCP tools.
+6. Wait for the developer's explicit approval of the Business Plan (decision point `approve-business-plan`).
+7. After approval at `approve-business-plan`, implement the plan using clio MCP tools.
 
 Product telemetry is woven through this flow as a non-blocking, cross-cutting concern. `get-guidance name=product-telemetry` is the source of truth for consent handling, and the "Product telemetry" section of `SKILL.md` for the exact per-event emission points; the touchpoints below are the minimum the agent must not skip, and they never gate the flow (if consent is denied or telemetry is unavailable, continue normally):
 
 - **At workflow start, before step 2:** call `get-telemetry-consent`, then establish consent and open the run per the consent flow in `get-guidance name=product-telemetry`. On a genuine first run only (result `unknown`), the consent prompt is a single-purpose interaction on its own turn — never merged with the "What I understood" summary or discovery questions.
 - **During discovery (steps 2-4):** report the clarification and input stages, and the plan stage once the Business Plan is presented, at the points the contract lists.
-- **At Gate R and implementation (steps 6-7):** report the approval stage at Gate R, the build stage before the first implementation action, one work-item stage per unit actually applied, and the matching terminal stage when the run ends.
+- **At `approve-business-plan` and implementation (steps 6-7):** report the approval stage at `approve-business-plan`, the build stage before the first implementation action, one work-item stage per unit actually applied, and the matching terminal stage when the run ends.
 
 Stage NAMES are deliberately not written here. They live in `get-guidance name=product-telemetry`, and the "Product telemetry" section of `SKILL.md` maps them to these gates — a list copied into this file would outlive the release that changed it, which is exactly how a measured run came to report an entire funnel under names the current vocabulary no longer counts.
 
@@ -211,7 +211,7 @@ Business discovery must follow a Business Analyst style:
 
 ## Execution UX and Effort Budget
 
-This section governs how the implementation phase (after Gate R, while applying the plan through clio MCP) is surfaced to the developer. It is harness/orchestration UX, not an MCP contract; exact tool behavior and the canonical retry budget still come from `get-tool-contract` and `docs://mcp/guides/agent-execution`.
+This section governs how the implementation phase (after approval at `approve-business-plan`, while applying the plan through clio MCP) is surfaced to the developer. It is harness/orchestration UX, not an MCP contract; exact tool behavior and the canonical retry budget still come from `get-tool-contract` and `docs://mcp/guides/agent-execution`.
 
 Effort and recovery budget:
 
@@ -234,14 +234,14 @@ Recovered-error reframing:
 
 ## Workflow Routing
 
-Run Gate P once at the start of each app workflow.
+Ask for decision point `confirm-understanding` once at the start of each app workflow.
 
 This routing block applies only to full app generation or business-shaped feature work.
-Do not apply Gate P or Gate R to targeted changes.
+Targeted changes have no `confirm-understanding` or `approve-business-plan` decision point.
 
-- The workflow always uses planning-first order: draft the Business Plan first, then collect runtime inputs and set up the environment after Gate R approval.
-- Before Gate P approval, do not run agents and do not run `clio`.
-- Gate P is confirmed by the developer's natural-language understanding summary in the conversation. Always derive planning state from the current conversation — never from a prior run.
+- The workflow always uses planning-first order: draft the Business Plan first, then collect runtime inputs and set up the environment after approval at `approve-business-plan`.
+- Before the developer confirms at `confirm-understanding`, do not run agents and do not run `clio`.
+- `confirm-understanding` is decided by the developer's natural-language understanding summary in the conversation. Always derive planning state from the current conversation — never from a prior run.
 - When the current request provides a Creatio URL, that URL is the runtime source of truth for the current run.
 - Agent 1 must resolve the environment from the current request URL and report it in the conversation before implementation begins.
 - If `clio list-environments` returns multiple registered environments for the same normalized current-request URL, treat the environment choice as ambiguous and ask the developer to choose the environment name explicitly before continuing.
@@ -258,45 +258,45 @@ Technical question policy:
 
 - ask only execution blockers
 - do not ask for MCP/template/icon details when deterministic defaults exist
-- runtime credentials or endpoints are execution blockers after Gate R approval
+- runtime credentials or endpoints are execution blockers after approval at `approve-business-plan`
 - if the developer asks for an autonomous flow without required runtime inputs, ask only for the missing blockers
 
 Execution order:
 
-Agent 2 -> Gate R -> runtime inputs -> Agent 1 -> implement plan with clio MCP tools
+Agent 2 -> `approve-business-plan` -> runtime inputs -> Agent 1 -> implement plan with clio MCP tools
 
-**After Gate R approval**, collect required runtime inputs, run Agent 1 to set up the environment, then call `get-tool-contract` to fetch the available clio MCP tool list and implement the approved Business Plan following `references/app-implementation.md` (sequential section scaffolding and the transient section-creation failure playbook). Do not hardcode tool names — always resolve them from `get-tool-contract` at runtime. Do not start implementation before the developer explicitly confirms the Business Plan.
+**After approval at `approve-business-plan`**, collect required runtime inputs, run Agent 1 to set up the environment, then call `get-tool-contract` to fetch the available clio MCP tool list and implement the approved Business Plan following `references/app-implementation.md` (sequential section scaffolding and the transient section-creation failure playbook). Do not hardcode tool names — always resolve them from `get-tool-contract` at runtime. Do not start implementation before the developer explicitly confirms the Business Plan.
 
 ## Agent Responsibilities
 
 1. Environment Setup — resolves env name, DataForge availability, and reports them in conversation
 2. Requirements Gathering — presents Business Plan and Technical Implementation Handoff inline in conversation, validates with `engine/plan-validator.mjs`
-3. App Implementation — post-Gate-R scaffolding via clio MCP: sequential section creation and the transient section-creation failure playbook (`references/app-implementation.md`)
+3. App Implementation — scaffolding after `approve-business-plan` via clio MCP: sequential section creation and the transient section-creation failure playbook (`references/app-implementation.md`)
 
 Agent 2 is interactive and must not be delegated.
 
-## Gate Rules
+## Decision points
 
-Gate P:
+Decision point `confirm-understanding`:
 
 - Requires short understanding summary, assumptions/risks, and natural-language confirmation.
 
-Gate R:
+Decision point `approve-business-plan`:
 
-- **Does not apply to a Classic→Freedom migration** (see the Plan Mode Override exception): that flow uses its own engine-written migration plan and natural-language approval, not a BA-style Business Plan / Gate R.
+- **Does not apply to a Classic→Freedom migration** (see the Plan Mode Override exception): that flow uses its own engine-written migration plan and natural-language approval, not a BA-style Business Plan or `approve-business-plan`.
 - Before presenting the Business Plan, read `references/requirements-gathering.md` together with `references/business-checklist.md`. The document format — object metadata syntax, field table structure, and UX marker lines — is defined there and must be in context before drafting. It cannot be recalled from memory.
 - Requires the full business checklist to be complete or explicitly assumed.
 - Requires the developer to see the full Business Plan **and Technical Implementation Handoff** before approval. The Handoff is presented in the same message as the Business Plan, after the last BA section (`## 8. Edge Cases and Exceptions`, or `## 9. Edge Cases and Exceptions` when a `## 8. Portal section` is present).
 - The approved Business Plan and Technical Implementation Handoff together are the final deliverable.
 - The visible draft must use the 8-section BA-style structure exactly, with no extra top-level sections — the ONE permitted exception being the conditional `## 8. Portal section` (present only when the app exposes sections to external / portal users), which renumbers Edge Cases to `## 9`. A plan with that Portal section and Edge Cases at `## 9` is compliant, not drift.
 - If the host environment requires a wrapper such as `<proposed_plan>`, the wrapper may be used, but the body shown for approval must still follow the exact BA-style Business Plan structure. The wrapper does not justify a summary version, shortened plan, or generic sections like `Summary`, `Key Changes`, or `Test Plan` instead of the requirements body.
-- Approval is the developer's natural-language confirmation in the conversation. Gate R is satisfied when the developer explicitly confirms the presented Business Plan.
-- Host-mode plan hooks (e.g., `exit_plan_mode`, IDE plan-approval dialogs, system-injected approval popups) do not satisfy Gate R on their own. The full 8-section BA-style Business Plan (plus the conditional `## 8. Portal section` when external access is in scope) must appear in the visible conversation body before the developer approves. A summary block inside a host approval dialog is not the Business Plan; clicking "approve" on such a summary does not record Gate R approval.
-- A file written to disk does not satisfy Gate R either. Pointing the developer to a saved copy of the plan in lieu of presenting the full Business Plan inline is not approval; the visible conversation is the carrier.
+- Approval is the developer's natural-language confirmation in the conversation. `approve-business-plan` is decided when the developer explicitly confirms the presented Business Plan.
+- Host-mode plan hooks (e.g., `exit_plan_mode`, IDE plan-approval dialogs, system-injected approval popups) do not decide `approve-business-plan` on their own. The full 8-section BA-style Business Plan (plus the conditional `## 8. Portal section` when external access is in scope) must appear in the visible conversation body before the developer approves. A summary block inside a host approval dialog is not the Business Plan; clicking "approve" on such a summary does not record approval at `approve-business-plan`.
+- A file written to disk does not decide `approve-business-plan` either. Pointing the developer to a saved copy of the plan in lieu of presenting the full Business Plan inline is not approval; the visible conversation is the carrier.
 
-Gate bypass rule:
+When the decision points apply:
 
-- all app and feature requests require Gate P and Gate R, except targeted, implementation-ready changes
+- all app and feature requests require the `confirm-understanding` and `approve-business-plan` decision points, except targeted, implementation-ready changes
 - except for targeted, implementation-ready changes, a Business Plan must always be presented and approved before the session is complete
 
 Approval-ready vs delivery-ready rule:
@@ -329,9 +329,9 @@ Approval-ready vs delivery-ready rule:
 ## Orchestration Checklist
 
 0. At workflow start, establish telemetry consent and open the run per `get-guidance name=product-telemetry` (call `get-telemetry-consent`; on a first-run `unknown`, ask once in a single-purpose prompt before discovery). Telemetry is non-blocking — never let it gate the steps below.
-1. Confirm Gate P: understanding summary, assumptions/risks, and natural-language confirmation from the developer. Report the clarification and input stages as you ask for and receive pre-plan input.
-2. Run Agent 2 interactively and produce the BA-style Business Plan with Technical Implementation Handoff. After presenting the complete plan report the plan stage (and again on each later revision). Gate R is satisfied when the developer explicitly confirms the presented Business Plan in the conversation; report the approval stage then — and only for an approval the developer actually gave.
-3. After Gate R approval, collect required runtime inputs, run Agent 1 to set up the environment, then call `get-tool-contract` to discover available clio MCP tools and implement the approved Business Plan following `references/app-implementation.md` (sequential section scaffolding and the transient section-creation failure playbook). Report the build stage before the first implementation action, one work-item stage per unit actually applied, and the matching terminal stage when the run ends. This is the final step.
+1. Decision point `confirm-understanding`: understanding summary, assumptions/risks, and natural-language confirmation from the developer. Report the clarification and input stages as you ask for and receive pre-plan input.
+2. Run Agent 2 interactively and produce the BA-style Business Plan with Technical Implementation Handoff. After presenting the complete plan report the plan stage (and again on each later revision). `approve-business-plan` is decided when the developer explicitly confirms the presented Business Plan in the conversation; report the approval stage then — and only for an approval the developer actually gave.
+3. After approval at `approve-business-plan`, collect required runtime inputs, run Agent 1 to set up the environment, then call `get-tool-contract` to discover available clio MCP tools and implement the approved Business Plan following `references/app-implementation.md` (sequential section scaffolding and the transient section-creation failure playbook). Report the build stage before the first implementation action, one work-item stage per unit actually applied, and the matching terminal stage when the run ends. This is the final step.
 
 Optimization rule:
 - Do not repeat the same gate confirmation unnecessarily within the same uninterrupted stage transition.
@@ -380,6 +380,6 @@ Reference files of this skill (load only what the current stage needs):
 - `references/business-checklist.md` — the business clarification checklist.
 - `references/environment-setup.md` — Agent 1, environment setup.
 - `references/requirements-gathering.md` — Agent 2, the Business Plan and the Technical Implementation Handoff.
-- `references/app-implementation.md` — Agent 3, post-Gate-R implementation.
+- `references/app-implementation.md` — Agent 3, implementation after `approve-business-plan`.
 
 Platform knowledge comes from clio, not from this skill: start with `get-guidance name=core-rules` and `get-guidance name=routing`, which route each task to its article. Resolve the executable MCP contract through `get-tool-contract` instead of duplicating payload rules here.

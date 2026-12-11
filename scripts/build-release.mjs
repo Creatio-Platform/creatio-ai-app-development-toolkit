@@ -1,13 +1,16 @@
 #!/usr/bin/env node
 // Builds the portable skill set: every skill of portable/wrappers and portable/procedures, laid out flat as
-// <out>/skills/<name>/, plus <out>/index.json (name, kind, version, minimum clio version, article ids and a
-// SHA-256 of each skill folder). Nothing from toolkit/ goes into the set.
+// <out>/skills/<name>/, plus <out>/index.json (name, kind, version, minimum clio version, article ids, decision
+// points and a SHA-256 of each skill folder). Nothing from toolkit/ goes into the set.
 //
 // Every portable skill carries a skill.json manifest that matches scripts/skill-manifest.schema.json: its name is
 // the folder name and the SKILL.md name, its kind matches the folder it sits in, and every article id it lists is
 // read by the skill. With --knowledge <file> every listed id must exist in that clio-knowledge bundle, and every
 // bundle article the skill reads must be listed. The file is the manifest.json of a release bundle or the
 // repository's bundle-source.json; both list resources[].itemId.
+//
+// A skill names each of its decision points in its text as decision point `<id>`, and its skill.json lists
+// exactly those ids (R13): the host reads the question and the options from the manifest and decides how to ask.
 //
 // Usage:
 //   node scripts/build-release.mjs [--out dist/portable-skills] [--knowledge <file>]   build the set
@@ -28,7 +31,7 @@ const MANIFEST_FILE = "skill.json";
 const SKILL_FILE = "SKILL.md";
 const INDEX_FILE = "index.json";
 const INDEX_FORMAT = 1;
-const INDEX_FIELDS = ["name", "kind", "version", "minClioVersion", "articles"];
+const INDEX_FIELDS = ["name", "kind", "version", "minClioVersion", "articles", "decisionPoints"];
 
 // The portable layer: each folder gives the kind of the skills directly under it.
 const PORTABLE_LAYERS = [
@@ -232,8 +235,36 @@ function articleProblems(rel, manifest, text, knowledge) {
   return problems;
 }
 
+const DECISION_POINT = /[Dd]ecision\s+point\s+`([a-z0-9]+(?:-[a-z0-9]+)*)`/gu;
+
+export function readDecisionPoints(text) {
+  return new Set([...text.matchAll(DECISION_POINT)].map((match) => match[1]));
+}
+
+// The schema cannot count items or compare fields, so these checks are here: ids unique, two options or more with
+// unique ids, and the ids listed exactly as the skill text names them.
+function decisionProblems(rel, manifest, text) {
+  const problems = [];
+  const add = (message) => problems.push({ rule: "decision", path: rel, text: message });
+  const points = Array.isArray(manifest.decisionPoints) ? manifest.decisionPoints : [];
+  const listed = new Set();
+  for (const point of points) {
+    if (listed.has(point.id)) add(`decision point ${point.id} is listed more than once`);
+    listed.add(point.id);
+    const options = Array.isArray(point.options) ? point.options : [];
+    if (options.length < 2) add(`decision point ${point.id} has fewer than two options`);
+    if (new Set(options.map((option) => option.id)).size !== options.length) add(`decision point ${point.id} repeats an option id`);
+  }
+  const named = readDecisionPoints(text);
+  for (const id of [...listed].sort()) {
+    if (!named.has(id)) add(`decision point ${id} is listed, but the skill never names it`);
+  }
+  for (const id of [...named].filter((n) => !listed.has(n)).sort()) add(`decision point ${id} is named by the skill, but not listed`);
+  return problems;
+}
+
 // Problems carry a rule: "manifest" for a missing or wrong manifest, "article" for an article id that is not in
-// the bundle or that the skill reads without listing it.
+// the bundle or that the skill reads without listing it, "decision" for decision points that do not match the text.
 export function checkManifests(root, schema, knowledge) {
   const problems = [];
   const manifests = new Map();
@@ -274,7 +305,9 @@ export function checkManifests(root, schema, knowledge) {
     for (const text of errors) problems.push({ rule: "manifest", path: rel, text });
     if (errors.length > 0) continue;
     manifests.set(skill.name, manifest);
-    problems.push(...articleProblems(rel, manifest, skillText(folder), knowledge));
+    const text = skillText(folder);
+    problems.push(...articleProblems(rel, manifest, text, knowledge));
+    problems.push(...decisionProblems(rel, manifest, text));
   }
   const version = skills.length > 0 && fs.existsSync(path.join(root, ".claude-plugin", "plugin.json")) ? toolkitVersion(root) : null;
   for (const [name, manifest] of manifests) {
@@ -395,6 +428,7 @@ export function checkBuilt(out, schema, knowledge) {
     if (Array.isArray(manifest?.articles)) {
       for (const problem of articleProblems(posix(where, MANIFEST_FILE), manifest, skillText(folder), knowledge)) add(problem.path, problem.text);
     }
+    for (const problem of decisionProblems(posix(where, MANIFEST_FILE), manifest ?? {}, skillText(folder))) add(problem.path, problem.text);
     const entry = entries.get(name);
     if (!entry) continue;
     for (const field of INDEX_FIELDS) {

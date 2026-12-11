@@ -16,7 +16,7 @@ Resolve the paths below from the folder that holds this rule.
 3. Read `get-guidance name=core-rules` and `get-guidance name=routing`; routing names the clio articles of the current task.
 4. For environment setup, read `../skills/creatio-app-orchestrator/references/environment-setup.md`.
 5. For requirements gathering, read `../skills/creatio-app-orchestrator/references/requirements-gathering.md` together with `../skills/creatio-app-orchestrator/references/business-checklist.md`.
-6. For post-Gate-R implementation and scaffolding (including the transient section-creation failure playbook), read `../skills/creatio-app-orchestrator/references/app-implementation.md`.
+6. For implementation after `approve-business-plan` and scaffolding (including the transient section-creation failure playbook), read `../skills/creatio-app-orchestrator/references/app-implementation.md`.
 7. For executable helper behavior: resident tools (`get-tool-contract` index: `resident=true`) are called natively; every other tool is invoked via `clio-run <command>`. Validate the Business Plan with the command in `../skills/creatio-app-orchestrator/references/requirements-gathering.md` using `../skills/creatio-app-orchestrator/engine/plan-validator.mjs`.
 
 ## Analytics Context
@@ -35,12 +35,12 @@ never spell a stage from memory. Send the Analytics Context values above on ever
 
 - **Full app generation or business-shaped feature work** → `workflow: "app-creation"`. Map the stages onto
   this flow's gates: `plan_presented` when the BA-style Business Plan is shown in full, `plan_approved` at
-  Gate R, `build_started` once runtime context is available, `work_item_completed` per created
+  `approve-business-plan`, `build_started` once runtime context is available, `work_item_completed` per created
   section/page. Do NOT send the legacy `session_started` / `business_plan_*` / `implementation_*` names:
   clio still accepts them so an older installed toolkit keeps reporting, but a run that sends them is
   invisible to every funnel built on the stages — it has no `workflow_started` to be counted from.
 - **A targeted, implementation-ready change** to an existing app → `workflow: "app-maintenance"`, with
-  `plan_skipped` at the start to make the skipped planning explicit. These runs skip Gate P/R, so they have
+  `plan_skipped` at the start to make the skipped planning explicit. These runs skip the `confirm-understanding` / `approve-business-plan` decision points, so they have
   no approval stage — but they are not exempt from telemetry, which is exactly the gap this closes.
 - **A run you delegate to another skill** (Classic→Freedom migration, web→mobile conversion, branding) →
   that skill owns its own emission points and its own `workflow` value; do not emit on its behalf.
@@ -53,8 +53,8 @@ Both flows this skill owns emit the same stages; only the points differ:
 | `clarification_requested` / `user_input_received` | ask a discovery question / receive the answer | ask anything the change waits on / receive the answer |
 | `plan_presented` | show the full BA-style Business Plan | — |
 | `plan_skipped` | — | start the run (makes the skipped planning explicit) |
-| `plan_changes_requested` | receive a change request before Gate R | — |
-| `plan_approved` | get Gate R confirmation | — |
+| `plan_changes_requested` | receive a change request before approval at `approve-business-plan` | — |
+| `plan_approved` | get approval at `approve-business-plan` | — |
 | `build_started` | begin implementing, once runtime context is available | begin the first write |
 | `work_item_completed` | finish each section/page (`variant` = `section` / `page`) | finish each applied change |
 | `workflow_completed` / `workflow_failed` | reach the end of the run | reach the end of the run |

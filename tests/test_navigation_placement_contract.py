@@ -234,10 +234,10 @@ class NavigationPlacementContractTests(unittest.TestCase):
         content = read_text(IMPLEMENTATION_RUNBOOK)
         self.assertIn("get-guidance name=home-page", content)
 
-    def test_implementation_runbook_treats_a_missing_placement_as_a_gate_defect(self):
-        # The implementer must not quietly decide placement that Gate R failed to capture.
+    def test_implementation_runbook_treats_a_missing_placement_as_a_plan_gap(self):
+        # The implementer must not quietly decide placement that the approved Business Plan failed to capture.
         content = read_text(IMPLEMENTATION_RUNBOOK)
-        self.assertIn("Gate R defect", content)
+        self.assertIn("a gap in the approved Business Plan", content)
 
     def test_implementation_completion_criteria_verify_the_workplace_not_just_the_section(self):
         content = read_text(IMPLEMENTATION_RUNBOOK)

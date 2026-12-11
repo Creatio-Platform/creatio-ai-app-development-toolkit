@@ -275,7 +275,7 @@ class ProductTelemetryContractTests(unittest.TestCase):
         mapping = section(telemetry, "## Where each flow's stages land")
         for value in WORKFLOW_VALUES:
             self.assertIn(value, mapping)
-        self.assertIn("Gate M", mapping)
+        self.assertIn("`approve-conversion-plan`", mapping)
         self.assertIn("plan.md", mapping)
 
     def test_every_environment_changing_skill_maps_the_stages_to_its_gates(self):

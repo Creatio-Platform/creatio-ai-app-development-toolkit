@@ -7,5 +7,45 @@
     "branding",
     "theming",
     "product-telemetry"
+  ],
+  "decisionPoints": [
+    {
+      "id": "approve-branding-summary",
+      "kind": "approval",
+      "question": "Build and apply the branding as summarized?",
+      "shows": "the final summary: the base colors as swatches, the fonts, the theme name, the logos and favicon, the background with who sees it, and the package",
+      "options": [
+        {
+          "id": "approve",
+          "label": "Approve",
+          "description": "Build the theme and apply the branding as summarized."
+        },
+        {
+          "id": "change",
+          "label": "Change something",
+          "description": "Go back to a block and show the summary again."
+        }
+      ],
+      "repeat": "per-run"
+    },
+    {
+      "id": "confirm-environment-wide-change",
+      "kind": "approval",
+      "question": "Change these for every user of the environment?",
+      "shows": "what changes for everyone: the logos with their favicon, the favicon, the site background, and the side effect clio's guidance names",
+      "options": [
+        {
+          "id": "yes",
+          "label": "Yes",
+          "description": "Apply the environment-wide changes."
+        },
+        {
+          "id": "no",
+          "label": "No",
+          "description": "Leave the logos, the favicon and the site background unchanged; a theme already approved is still written."
+        }
+      ],
+      "repeat": "per-run"
+    }
   ]
 }
