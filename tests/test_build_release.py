@@ -322,6 +322,17 @@ class BuildTests(unittest.TestCase):
         result, _ = self.build(root)
         self.assertEqual(1, result.returncode)
         self.assertIn("symbolic link", result.stderr.decode("utf-8"))
+        self.assertEqual([], files_under(root / "out"), "a failed build leaves the output empty")
+        (root / NAMING / "link.md").unlink()
+        result, _ = self.build(root)
+        self.assertEqual(0, result.returncode, result.stderr.decode("utf-8"))
+
+    def test_a_tree_without_plugin_json_is_refused_by_name(self):
+        root = small_tree(self)
+        (root / ".claude-plugin" / "plugin.json").unlink()
+        result, _ = self.build(root)
+        self.assertEqual(1, result.returncode)
+        self.assertIn("no .claude-plugin/plugin.json", result.stderr.decode("utf-8"))
 
     def test_unknown_argument_is_refused(self):
         result = node(str(SCRIPT), "--outt", "x")
@@ -421,6 +432,11 @@ class SchemaTests(unittest.TestCase):
         result = self.validate(schema, 2)
         self.assertEqual(1, result.returncode)
         self.assertIn("unsupported schema keyword: minLength", result.stderr.decode("utf-8"))
+
+    def test_a_list_of_types_is_refused(self):
+        result = self.validate({"type": ["string", "null"]}, "x")
+        self.assertEqual(1, result.returncode)
+        self.assertIn("type supports only a single type name", result.stderr.decode("utf-8"))
 
     def test_clio_release_numbers_are_accepted(self):
         schema = json.loads((ROOT / "scripts" / "skill-manifest.schema.json").read_text(encoding="utf-8"))

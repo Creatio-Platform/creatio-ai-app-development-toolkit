@@ -3,7 +3,7 @@
 **Status:** accepted · **Scope:** `hooks/telemetry-routing.mjs`, `runtime/scripts/mcp_client.py` ·
 **Raised in** review of the telemetry transport change
 
-**Update:** `runtime/scripts/mcp_client.py` was removed when the toolkit dropped Python outside the installer and the tests (architecture rule R27). The hook is now the only place the toolkit drives clio's MCP server outside the host's native connection; the `CLIO_CMD` path guard below still holds for it.
+**Update:** `runtime/scripts/mcp_client.py` was removed when the toolkit dropped Python outside the installer and the tests (architecture rule R27). The hook is now the only place the toolkit drives clio's MCP server outside the host's native connection. Its guard is the `CAADT_TELEMETRY_CLIO` existence check (`CLIO_IS_SAFE`, in `hooks/telemetry/identity.mjs`) described below, and it still holds. The comparisons below with `mcp_client.py`, `CLIO_CMD` and `tests/test_mcp_client.py` are kept as the historical record of the decision; those files and that variable are gone from the toolkit, so read only the hook side as current.
 
 ## The observation
 
