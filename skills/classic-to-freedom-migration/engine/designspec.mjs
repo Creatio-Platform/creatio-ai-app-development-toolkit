@@ -6637,11 +6637,16 @@ export function resolveQualityVk(vk, ctx) {
   if (rec.unreadable.length) return ["⚠ verify", `${rec.unreadable.map(unreadableName).join(", ")} could not be parsed, so the code was not checked`, "unverified"];
   const found = rec.findings.filter((f) => f.rule === vk.rule
     && (vk.rule !== QUALITY_RULES.handlerWithoutNext || (f.request || null) === (vk.request || null)));
+  return qualityFindingsCell(vk, page, ctx.pageKey, found);
+}
+// A Code quality row's cell from its findings: held by a module not measured, blocked by a finding, noted, a person's
+// check for an accepted unreadable import, or done.
+function qualityFindingsCell(vk, page, pageKey, found) {
   const blocking = found.filter((f) => !f.advisory);
   const noted = found.filter((f) => f.advisory);
   const note = vk.note ? vk.note + " " : "";
   const moduleRule = MODULE_QUALITY_RULES.has(vk.rule) || MODULE_BODY_RULES.includes(vk.rule);
-  const accepted = moduleRule ? acceptedGapOf(page, vk.acceptedImports || [], ctx.pageKey) : { page, taken: [] };
+  const accepted = moduleRule ? acceptedGapOf(page, vk.acceptedImports || [], pageKey) : { page, taken: [] };
   const gap = moduleRule ? moduleGapText(accepted.page) : null;
   if (gap) return moduleGapCell(gap, vk.note, blocking, noted);
   const listed = listQualityFindings;

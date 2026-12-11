@@ -4908,7 +4908,7 @@ export function createdModuleNames(set) {
 // file (a platform module, a module's resources schema). Not tied to a row: one line per module, the name as a code
 // span or the first word, then the reason. A line without a reason names nothing. The colon is required, so prose that
 // mentions an unreadable import, or an `Unreadable imports:` heading, records nothing.
-const UNREADABLE_IMPORT_MARKER = /^[\s*>-]*Unreadable import(?![A-Za-z])[\s*]*:[\s:*]*([^\s:*].*)$/i;
+const UNREADABLE_IMPORT_MARKER = /^[\s*>-]*Unreadable import(?![a-z])[\s*]*:[\s:*]*([^\s:*].*)$/i;
 // The run's unreadable imports, `[{ name, reason, file, pageKey }]` in file order, the first line per module and page
 // kept. A line speaks for the page of its task only.
 export function unreadableImports(set) {
