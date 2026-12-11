@@ -238,10 +238,6 @@ class ReleaseStructureTests(unittest.TestCase):
             len(path_refs), 0, f"{entry_path.name}: no toolkit file references found"
         )
         for ref in path_refs:
-            if entry_path.name == "SKILL.md" and ref == "docs/install.md":
-                # The prerequisite message cites the contributor install guide.
-                self.assertTrue((ROOT / ref).is_file(), ref)
-                continue
             self.assertTrue(
                 ref.startswith(anchor_prefixes),
                 f"{entry_path.name}: `{ref}` has no allowed prefix {anchor_prefixes}",
@@ -427,9 +423,6 @@ class ReleaseStructureTests(unittest.TestCase):
                 if "://" not in r and not r.startswith(("#", "/")) and looks_like_path(r)
             ]
             for ref in refs:
-                if skill_dir.name == "creatio-app-orchestrator" and ref == "docs/install.md":
-                    self.assertTrue((ROOT / ref).is_file(), ref)
-                    continue
                 prefixes = ("./",)
                 if skill_dir.name == "creatio-app-orchestrator":
                     prefixes = ("./", "references/", "engine/")

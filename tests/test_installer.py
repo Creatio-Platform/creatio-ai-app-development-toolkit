@@ -1667,7 +1667,10 @@ class InstallCursorTests(unittest.TestCase):
             self.assertIn("## Analytics Context", rule_body)
             self.assertIn("`coding_agent`: Cursor", rule_body)
             self.assertIn("`plugin_version`:", rule_body)
-            self.assertIn(f"Follow `{(local_plugin_dir / 'context/product-telemetry.md').as_posix()}`", rule_body)
+            self.assertIn("Follow `get-guidance name=product-telemetry`", rule_body)
+            self.assertNotIn("context/product-telemetry.md", rule_body)
+            self.assertIn(f"`{(local_plugin_dir / 'skills/creatio-app-orchestrator/SKILL.md').as_posix()}`", rule_body)
+            self.assertIn("context/product-telemetry.md", installer.REQUIRED_REFERENCE_PATHS)
 
             skill = "skills/creatio-app-orchestrator"
             references = (
@@ -1677,7 +1680,6 @@ class InstallCursorTests(unittest.TestCase):
                 f"{skill}/references/business-checklist.md",
                 f"{skill}/references/app-implementation.md",
                 f"{skill}/engine/plan-validator.mjs",
-                "context/product-telemetry.md",
             )
             for relative_path in references:
                 installed_file = local_plugin_dir / relative_path
