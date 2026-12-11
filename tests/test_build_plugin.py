@@ -2,6 +2,7 @@
 
 import json
 import os
+import shutil
 import sys
 import tempfile
 import unittest
@@ -85,6 +86,30 @@ class AssembleTests(unittest.TestCase):
         })
         os.symlink(root / ".release-manifest.json", root / "portable/wrappers/a/link.md")
         with self.assertRaisesRegex(RuntimeError, "symbolic link"):
+            build_plugin.assemble(root, root / "out")
+
+    @unittest.skipIf(os.name == "nt", "creating a symbolic link needs a privilege on Windows")
+    def test_a_link_in_a_parent_of_a_source_is_refused(self):
+        root = make_tree(self, {"AGENTS.md": "a"}, {
+            "plugin_runtime": ["skills"], "sources": {"skills/a": "portable/wrappers/a"},
+        })
+        outside = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, outside, True)
+        (outside / "a").mkdir()
+        (outside / "a" / "SECRET").write_text("s", encoding="utf-8")
+        (root / "portable").mkdir()
+        os.symlink(outside, root / "portable" / "wrappers")
+        with self.assertRaisesRegex(RuntimeError, "outside the repository"):
+            build_plugin.assemble(root, root / "out")
+
+    def test_a_folder_left_at_an_installed_path_is_refused(self):
+        root = make_tree(self, {
+            "portable/wrappers/a/SKILL.md": "a",
+            "skills/a/stale.md": "left by an older checkout",
+        }, {
+            "plugin_runtime": ["skills"], "sources": {"skills/a": "portable/wrappers/a"},
+        })
+        with self.assertRaisesRegex(RuntimeError, "skills/a exists beside its source"):
             build_plugin.assemble(root, root / "out")
 
     def test_the_source_tree_holds_no_installed_layout(self):

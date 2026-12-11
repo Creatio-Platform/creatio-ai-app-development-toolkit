@@ -4,11 +4,12 @@ V1 ships as a single root-level plugin. All CAADT skills belong to the root plug
 the sources in two layers, `portable/` (portable skills) and `toolkit/` (Toolkit-only skills, engines, drivers, hooks
 and MCP servers); the release and every install read one flat plugin tree built from them.
 
-The canonical list of files that ship in the release zip is defined in [`.release-manifest.json`](../.release-manifest.json) at the repository root. Three sections:
+The canonical list of files that ship in the release zip is defined in [`.release-manifest.json`](../.release-manifest.json) at the repository root. Four sections:
 
 - `plugin_runtime[]` — paths bundled into the release zip and copied into the agent's plugin destination by the **local-install path** (Cursor, and the Codex plugin cache) via `copy_plugin_runtime_surface`, which reads this list directly. Claude Code and GitHub Copilot CLI install from the remote marketplace (`<cli> plugin marketplace add` + `plugin install`) and do not use this copy step — but they still rely on the bundled tree for the required-reference preflight. There is no parallel hardcoded list in the installer.
 - `release_extras[]` — additional paths bundled into the release zip but not installed into agent homes (currently `installer/`).
-- `sources` — maps an installed path to the source path it is built from (for example `skills/creatio-schema-naming` ← `portable/wrappers/creatio-schema-naming`). An installed path without an entry is copied from the same path in the repository. The built tree carries the manifest without `sources`.
+- `sources` — maps an installed path to the source path it is built from (for example `skills/creatio-schema-naming` ← `portable/wrappers/creatio-schema-naming`). An installed path without an entry is copied from the same path in the repository. The built tree carries the manifest without `sources` and `release_branch_extras`.
+- `release_branch_extras[]` — paths added only to the tree committed to the `release` branch (`.gitattributes`, the contributor documents and `docs/`), so links from the shipped README resolve there; the zip leaves them out.
 
 [`installer/build_plugin.py`](../installer/build_plugin.py) builds the flat tree. From the repository root:
 
@@ -48,7 +49,7 @@ artifact; publishing it with a release is not part of the release workflow yet.
 
 ## Release workflow
 
-The release workflow (`.github/workflows/release.yml`) builds this tree, zips it as `creatio-ai-app-development-toolkit-<version>.zip` and attaches it to the GitHub Release in a single `gh release create` call (draft → upload → publish). The installation wizard downloads this asset. The tag `X.Y.Z` stays on the `main` commit; the `release` branch gets a build commit with the same tree, a child of the previous `release` commit, because hosts install from that branch.
+The release workflow (`.github/workflows/release.yml`) builds this tree, zips it as `creatio-ai-app-development-toolkit-<version>.zip` and attaches it to the GitHub Release in a single `gh release create` call (draft → upload → publish). The installation wizard downloads this asset. The tag `X.Y.Z` stays on the `main` commit; the `release` branch gets a build commit with the zip's tree plus `release_branch_extras`, a child of the previous `release` commit, because hosts install from that branch.
 
 Included release files (full list lives in `.release-manifest.json`):
 
