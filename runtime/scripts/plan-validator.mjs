@@ -34,6 +34,7 @@ export const REQUIRED_REQUIREMENTS_MARKERS = Object.freeze(["Minimum to create:"
 export const DASHBOARD_MIN_WIDGETS = 5;
 export const HOME_PAGE_MIN_WIDGETS = 10;
 
+const EXIT_INTERNAL_ERROR = 70;
 const SPACE_CHARS = String.raw`\p{White_Space}\x1c-\x1f`;
 const SPACE = `[${SPACE_CHARS}]`;
 const NONSPACE = `[^${SPACE_CHARS}]`;
@@ -569,7 +570,7 @@ async function runCli(args) {
   try {
     content = decodePlan(await readPlan(args[0]));
   } catch (error) {
-    if (!error.code) {
+    if (!error?.code) {
       throw error;
     }
     console.error(`Unable to read '${args[0] ?? "stdin"}': ${error.code}`);
@@ -603,5 +604,11 @@ function isEntryPoint() {
 }
 
 if (isEntryPoint()) {
-  await runCli(process.argv.slice(2));
+  try {
+    await runCli(process.argv.slice(2));
+  } catch (error) {
+    const message = error?.message ?? String(error);
+    console.error(`Internal validator error: ${message}`.replaceAll(/[\r\n\u2028\u2029]+/g, " "));
+    process.exitCode = EXIT_INTERNAL_ERROR;
+  }
 }

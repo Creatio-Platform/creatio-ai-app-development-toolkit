@@ -1050,6 +1050,33 @@ class TestPlanValidatorCli(unittest.TestCase):
         result = run_cli("a.md", "b.md")
         self.assertEqual(2, result.returncode)
 
+    def test_internal_error_exits_70_with_one_stderr_line(self):
+        plan = self.write_plan(VALID_DOC)
+        with tempfile.TemporaryDirectory() as directory:
+            preload = Path(directory) / "fail-plan-read.mjs"
+            preload.write_text(
+                'import fs from "node:fs/promises";\n'
+                'import { syncBuiltinESMExports } from "node:module";\n'
+                'const { readFile } = fs;\n'
+                'fs.readFile = (path, ...args) => {\n'
+                '  if (path === process.argv[2]) throw new Error("Plan read failed\\nProvider unavailable");\n'
+                '  return readFile(path, ...args);\n'
+                '};\n'
+                'syncBuiltinESMExports();\n',
+                encoding="utf-8",
+            )
+            result = subprocess.run(
+                [NODE, "--import", preload.as_uri(), str(VALIDATOR), plan],
+                capture_output=True,
+                check=False,
+                timeout=60,
+            )
+        self.assertEqual(70, result.returncode, result.stderr)
+        self.assertEqual(
+            ["Internal validator error: Plan read failed Provider unavailable"],
+            result.stderr.decode("utf-8").splitlines(),
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
