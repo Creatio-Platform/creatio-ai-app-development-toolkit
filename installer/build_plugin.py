@@ -110,6 +110,36 @@ def _under(path: str, parent: str) -> bool:
     return path == parent or path.startswith(parent + "/")
 
 
+def _refuse_kept_installed(repo_root: Path, installed: str, mapped: list[str], sources: dict[str, str]) -> None:
+    """A mapped path is built from its source alone: a folder kept at its installed path would ship
+    files its source does not hold."""
+    for key in mapped:
+        if key != installed and (repo_root / key).exists():
+            raise RuntimeError(f"{key} exists beside its source {sources[key]}; remove it")
+
+
+def _copy_mapped(repo_root: Path, mapped: list[str], sources: dict[str, str], out: Path) -> None:
+    for key in mapped:
+        source = repo_root / sources[key]
+        if not source.exists():
+            raise RuntimeError(f"{RELEASE_MANIFEST_FILENAME} maps {key} to missing source {sources[key]}")
+        _inside(repo_root, source)
+        _copy(source, out / key)
+
+
+def _assemble_one(repo_root: Path, installed: str, sources: dict[str, str], out: Path) -> None:
+    _safe(installed)
+    own = repo_root / installed
+    mapped = sorted((k for k in sources if _under(k, installed)), key=lambda k: (k.count("/"), k))
+    if not own.exists() and not mapped:
+        raise RuntimeError(f"{RELEASE_MANIFEST_FILENAME} references missing path: {installed}")
+    _refuse_kept_installed(repo_root, installed, mapped, sources)
+    if own.exists():
+        _inside(repo_root, own)
+        _copy(own, out / installed)
+    _copy_mapped(repo_root, mapped, sources, out)
+
+
 def assemble_paths(repo_root: Path, installed_paths: list[str], out: Path) -> None:
     """Copy each installed path into *out*, built from its sources.
 
@@ -120,25 +150,7 @@ def assemble_paths(repo_root: Path, installed_paths: list[str], out: Path) -> No
     """
     sources = {_safe(k): _safe(v) for k, v in (read_manifest(repo_root).get(SOURCES_KEY) or {}).items()}
     for installed in installed_paths:
-        _safe(installed)
-        own = repo_root / installed
-        mapped = sorted((k for k in sources if _under(k, installed)), key=lambda k: (k.count("/"), k))
-        if not own.exists() and not mapped:
-            raise RuntimeError(f"{RELEASE_MANIFEST_FILENAME} references missing path: {installed}")
-        for key in mapped:
-            # A mapped path is built from its source alone: a folder kept at its installed path would ship
-            # files its source does not hold.
-            if key != installed and (repo_root / key).exists():
-                raise RuntimeError(f"{key} exists beside its source {sources[key]}; remove it")
-        if own.exists():
-            _inside(repo_root, own)
-            _copy(own, out / installed)
-        for key in mapped:
-            source = repo_root / sources[key]
-            if not source.exists():
-                raise RuntimeError(f"{RELEASE_MANIFEST_FILENAME} maps {key} to missing source {sources[key]}")
-            _inside(repo_root, source)
-            _copy(source, out / key)
+        _assemble_one(repo_root, installed, sources, out)
 
 
 def assemble(repo_root: Path, out: Path, runtime_only: bool = False, release_branch: bool = False) -> Path:
