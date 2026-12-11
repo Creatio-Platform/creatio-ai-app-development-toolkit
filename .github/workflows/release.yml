@@ -205,7 +205,8 @@ jobs:
         # Hosts install the plugin from the `release` branch, so the branch carries the
         # built flat tree, not the layered `main` commit, plus `release_branch_extras`
         # (`.gitattributes` keeps the LF line endings a Windows clone needs, and the docs
-        # the README links to). The commit is a child of the
+        # the README links to), and the plugins by domain under `plugins/<domain>/`, which
+        # its marketplace files name by relative path. The commit is a child of the
         # current `release` tip, so moving the branch stays a fast-forward. Runs in a dry
         # run too, to prove the build commit can be made; only the push is guarded.
         run: |

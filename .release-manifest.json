@@ -49,5 +49,54 @@
     "modules/rca/scripts": "toolkit/mcp/rca/server",
     "modules/rca/docs": "toolkit/mcp/rca/docs",
     "runtime/scripts/plan-validator.mjs": "toolkit/engines/plan-validator/plan-validator.mjs"
+  },
+  "plugins": {
+    "app-dev": [
+      "LICENSE",
+      "README.md",
+      "SECURITY.md",
+      "AGENTS.md",
+      "context",
+      "runbooks",
+      "rules",
+      "runtime",
+      "hooks/telemetry-routing.mjs",
+      "hooks/telemetry",
+      "skills/creatio-schema-naming",
+      "skills/creatio-mobile-page-conversion",
+      "skills/creatio-branding-orchestrator",
+      "skills/creatio-app-orchestrator",
+      "skills/creatio-ui-guidelines"
+    ],
+    "migration": [
+      "LICENSE",
+      "README.md",
+      "SECURITY.md",
+      "AGENTS.md",
+      "context",
+      "runbooks",
+      "runtime",
+      "hooks/telemetry-routing.mjs",
+      "hooks/telemetry",
+      "skills/creatio-schema-naming",
+      "skills/creatio-mobile-page-conversion",
+      "skills/creatio-branding-orchestrator",
+      "skills/classic-to-freedom-migration",
+      "skills/_workflow-core",
+      "skills/creatio-ui-guidelines",
+      "skills/classic-ui-expert"
+    ],
+    "rca": [
+      "LICENSE",
+      "README.md",
+      "SECURITY.md",
+      "hooks/hooks.json",
+      "modules/rca/docs",
+      "modules/rca/hooks",
+      "modules/rca/mcp/claude.json",
+      "modules/rca/mcp/copilot.json",
+      "modules/rca/scripts",
+      "skills/rca-orchestration"
+    ]
   }
 }
