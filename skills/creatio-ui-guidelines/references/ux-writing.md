@@ -19,7 +19,7 @@ Use this reference for the words that clio's `page-modification-labels-and-text`
 
 ## 1. Buttons and actions
 
-What a button or menu caption says (the cover test, verb plus object, the platform's own captions, two acts with two captions, step navigation, an icon-only button's tooltip): clio `get-guidance name=page-modification-labels-and-text`, *Buttons and actions*. Where the button goes: `page-modification-actions`.
+What a button or menu caption says (the test with only the page title or the dialog's question in view, one or two words that do not repeat the title, the platform's own captions, two acts with two captions, an icon-only button's tooltip): clio `get-guidance name=page-modification-labels-and-text`, *Buttons and actions*. Where the button goes: `page-modification-actions`.
 
 ## 2. Terminology and consistency
 
@@ -89,7 +89,7 @@ Whether an action gets a confirmation, an undo or neither is decided in design-j
 - **Do not double the platform's confirmation.** The standard delete already asks; do not add a second dialog in front of it.
 - **The title asks the real question:** *Delete selected invoices?*
 - **The body states the consequence**, including what cannot be undone: *The invoices are deleted permanently. This can't be undone.*
-- **The buttons are the two outcomes:** *Delete invoices* / *Cancel* — never *Yes* / *No*.
+- **The buttons are the two outcomes:** *Delete* / *Cancel* — never *Yes* / *No*. The title already names what is deleted, so the caption does not repeat it.
 - **The destructive button is not the default focus**, and it carries the destructive or danger style the platform dialog offers — resolve it, do not hand-style it.
 - **Say the count.** *Delete selected items?* is how people delete 240 rows believing they had 4. Write the count in a form that survives translation (section 10): *Selected: 12*.
 - **When the action cannot be undone and destroys a whole record set (a folder, an account with its history), ask the user to type the name** of what is being destroyed — only where the dialog or a modal page can carry an input; do not invent a component for it.
@@ -100,7 +100,7 @@ Worked example — a bulk action that sends email to every contact of the select
 |---|---|---|
 | Title | Are you sure? | Send the price update to selected accounts? |
 | Body | This action will be performed | Each contact of the selected accounts gets the email now. Sent email can't be recalled. Accounts selected: 18 |
-| Buttons | Yes / No | Send email / Cancel |
+| Buttons | Yes / No | Send / Cancel |
 
 ## 7. System status and progress
 
@@ -163,7 +163,7 @@ Sentence case, no full stop, typical wording, a helper line under a non-obvious 
 What `get-page` shows is checked every time (clio `page-modification-labels-and-text`, *How the words are checked*). The rest needs the rendered page and follows the saved verification preference (`page-modification-design`, *How a check runs*): on automatic, do the checks below before calling the copy done; on manual, give the user this list and report each item as not checked.
 
 - **Read every string on the rendered page**, in each state the page can be in: a new record, a filled one, read-only, each business-rule branch, each stepper step, each dialog the page opens.
-- **Cover-test every button and menu item** (`page-modification-labels-and-text`, *Buttons and actions*).
+- **Read every button and menu caption with only the page title or the dialog's question in view**: you can tell what a click does, and no word repeats the title (`page-modification-labels-and-text`, *Buttons and actions*).
 - **Run the pointing-word sweep** (section 9).
 - **Check that nothing shows a resource key, an untranslated string or a mixed language**, and, where the environment has a second culture enabled, look at the page in it for truncated captions.
 - **Check that every message you wrote appears where the user is looking** — validator messages under their field, errors in a place that stays, status without stealing focus.
