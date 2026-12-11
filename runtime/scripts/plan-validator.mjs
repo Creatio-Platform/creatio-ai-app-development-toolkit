@@ -566,9 +566,9 @@ async function runCli(args) {
     return;
   }
 
-  let content;
+  let bytes;
   try {
-    content = decodePlan(await readPlan(args[0]));
+    bytes = await readPlan(args[0]);
   } catch (error) {
     if (!error?.code) {
       throw error;
@@ -578,6 +578,7 @@ async function runCli(args) {
     return;
   }
 
+  const content = decodePlan(bytes);
   try {
     validateRequirementsDoc(content.replace(/\r\n?/g, "\n"));
   } catch (error) {

@@ -1077,6 +1077,35 @@ class TestPlanValidatorCli(unittest.TestCase):
             result.stderr.decode("utf-8").splitlines(),
         )
 
+    def test_decode_error_with_code_exits_70_not_2(self):
+        plan = self.write_plan(VALID_DOC)
+        with tempfile.TemporaryDirectory() as directory:
+            preload = Path(directory) / "fail-plan-decode.mjs"
+            preload.write_text(
+                "const { readFileSync } = await import(\"node:fs\");\n"
+                "const planText = readFileSync(process.argv[2], \"utf8\");\n"
+                "const { decode } = TextDecoder.prototype;\n"
+                "TextDecoder.prototype.decode = function (...args) {\n"
+                "  const text = decode.apply(this, args);\n"
+                "  if (text === planText) {\n"
+                '    throw Object.assign(new Error("Decoder failed"), { code: "ERR_DECODER" });\n'
+                "  }\n"
+                "  return text;\n"
+                "};\n",
+                encoding="utf-8",
+            )
+            result = subprocess.run(
+                [NODE, "--import", preload.as_uri(), str(VALIDATOR), plan],
+                capture_output=True,
+                check=False,
+                timeout=60,
+            )
+        self.assertEqual(70, result.returncode, result.stderr)
+        self.assertEqual(
+            ["Internal validator error: Decoder failed"],
+            result.stderr.decode("utf-8").splitlines(),
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
