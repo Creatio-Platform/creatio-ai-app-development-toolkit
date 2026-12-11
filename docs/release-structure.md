@@ -6,12 +6,13 @@ The repository keeps
 the sources in two layers, `portable/` (portable skills) and `toolkit/` (Toolkit-only skills, engines, drivers, hooks
 and MCP servers); the release and every install read one flat plugin tree built from them.
 
-The canonical list of files that ship in the release zip is defined in [`.release-manifest.json`](../.release-manifest.json) at the repository root. Three sections:
+The canonical list of files that ship in the release zip is defined in [`.release-manifest.json`](../.release-manifest.json) at the repository root. Four sections:
 
 - `plugin_runtime[]` — paths bundled into the release zip and copied into the agent's plugin destination by the **local-install path** (Cursor, and the Codex plugin cache) via `copy_plugin_runtime_surface`, which reads this list directly. Claude Code and GitHub Copilot CLI install from the remote marketplace (`<cli> plugin marketplace add` + `plugin install`) and do not use this copy step — but they still rely on the bundled tree for the required-reference preflight. There is no parallel hardcoded list in the installer.
 - `release_extras[]` — additional paths bundled into the release zip but not installed into agent homes (currently `installer/`).
 - `plugins` — the plugins by domain: for each domain, the installed paths it takes from the full plugin.
 - `sources` — maps an installed path to the source path it is built from (for example `skills/creatio-schema-naming` ← `portable/wrappers/creatio-schema-naming`). An installed path without an entry is copied from the same path in the repository. The built tree carries the manifest without `sources`, `release_branch_extras` and `plugins`.
+- `release_branch_extras[]` — paths added only to the tree committed to the `release` branch (`.gitattributes`, the contributor documents and `docs/`), so links from the shipped README resolve there; the zip leaves them out.
 
 [`installer/build_plugin.py`](../installer/build_plugin.py) builds the flat tree. From the repository root:
 
@@ -36,7 +37,8 @@ file for file:
 
 `plugins/<domain>/` in the repository holds only the plugin's own files: its host manifests
 (`.claude-plugin/plugin.json`, `.codex-plugin/plugin.json`, `.github/plugin/plugin.json`) and its MCP configuration
-(`.mcp.json` with clio for app-dev and migration, `codex-mcp.json` with only the RCA servers for Codex in rca).
+(`.mcp.json` with clio for app-dev and migration, `modules/rca/mcp/codex.json` in rca, the RCA servers without clio, which Codex loads and the RCA read-only guard
+reads its list of read tools from).
 `python3 installer/build_plugin.py --plugins --out dist/plugins` builds the plugins, one folder each, and
 `--release-branch` adds them to the `release` branch under `plugins/<domain>/`.
 
@@ -65,8 +67,9 @@ node scripts/build-release.mjs --out dist/portable-skills --knowledge "$CLIO_KNO
 The output is `skills/<name>/`, each folder byte for byte the folder the plugin tree gets, and `index.json`: the set
 version, the clio-knowledge release the article ids were checked against (`CLIO_KNOWLEDGE_MANIFEST` is the
 `manifest.json` of a `clio-knowledge-bundle.zip` release asset), and for each skill its name, kind,
-version, minimum clio version, article ids, path and the SHA-256 of its folder (each file as
-`<path> NUL <SHA-256 of its bytes>`, sorted by path, then hashed).
+version, minimum clio version, article ids, path and the SHA-256 of its folder: one line
+`<path>\0<hex SHA-256 of the file's bytes>\n` per file, `<path>` relative to the skill folder with `/` separators,
+the lines sorted by path in code-unit order and joined with nothing between them, and the SHA-256 taken of that text.
 
 Every portable skill has a `skill.json` that matches
 [`scripts/skill-manifest.schema.json`](../scripts/skill-manifest.schema.json). Its `version` is the Toolkit version,
@@ -80,7 +83,7 @@ artifact; publishing it with a release is not part of the release workflow yet.
 
 ## Release workflow
 
-The release workflow (`.github/workflows/release.yml`) builds this tree, zips it as `creatio-ai-app-development-toolkit-<version>.zip` and attaches it to the GitHub Release in a single `gh release create` call (draft → upload → publish). The installation wizard downloads this asset. The tag `X.Y.Z` stays on the `main` commit; the `release` branch gets a build commit with the same tree and the plugins by domain under `plugins/`, a child of the previous `release` commit, because hosts install from that branch.
+The release workflow (`.github/workflows/release.yml`) builds this tree, zips it as `creatio-ai-app-development-toolkit-<version>.zip` and attaches it to the GitHub Release in a single `gh release create` call (draft → upload → publish). The installation wizard downloads this asset. The tag `X.Y.Z` stays on the `main` commit; the `release` branch gets a build commit with the zip's tree plus `release_branch_extras` and the plugins by domain under `plugins/`, a child of the previous `release` commit, because hosts install from that branch.
 
 Included release files (full list lives in `.release-manifest.json`):
 

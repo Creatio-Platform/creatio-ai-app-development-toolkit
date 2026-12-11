@@ -117,6 +117,7 @@ MARKETPLACE_FILES = (
     ".agents/plugins/marketplace.json",
     ".github/plugin/marketplace.json",
 )
+SKILL_FOLDER_PATH = re.compile(r"\bskills/([A-Za-z0-9_][A-Za-z0-9_.-]*)/")
 REPOSITORY = "Creatio-Platform/creatio-ai-app-development-toolkit"
 REPOSITORY_URL = "https://github.com/" + REPOSITORY + ".git"
 
@@ -538,8 +539,9 @@ def scan_built(out, source_root=ROOT, knowledge=None):
     The build script checks the set itself: index.json and skills/ only, a SKILL.md
     and a valid portable skill.json in each skill folder, and an index that lists
     exactly those folders with their manifest fields and hashes. Here the set must
-    hold exactly the portable skills of the source tree, so an empty or partial
-    build cannot pass on nothing, and every built file is scanned with the source
+    hold exactly the portable skills of the source tree, each folder the same files
+    with the same bytes as its source, so an empty, partial or altered build cannot
+    pass, and every built file is scanned with the source
     rules. A built skill's class comes from the kind in its ``skill.json``, and the
     skill names are the source tree's, so a built skill that names a Toolkit skill
     is caught.
@@ -554,6 +556,10 @@ def scan_built(out, source_root=ROOT, knowledge=None):
     if not portable_names or built != sorted(portable_names):
         findings.append(Finding(RULE_BUILT, BUILT_PREFIX + "skills", 0,
                                 "built {0}, the portable layer holds {1}".format(built, sorted(portable_names))))
+
+    layers = {name: layer for layer, name in source_folders}
+    for name in sorted(set(built) & portable_names):
+        findings.extend(copy_findings(Path(source_root) / layers[name] / name, skills_dir / name, name))
 
     classes = {}
     for name in built:
@@ -615,14 +621,14 @@ def server_names(data):
     return {name for name, value in servers.items() if isinstance(value, dict) and ("command" in value or "url" in value)}
 
 
-def host_server_names(plugin, host):
-    """Server names of the MCP configurations one host loads from a built plugin.
+def host_servers(plugin, host):
+    """The MCP servers one host loads from a built plugin, by name.
 
     Every host loads the configuration its manifest names in ``mcpServers``, a
     path or inline; Claude Code also loads ``.mcp.json`` at the plugin root.
     """
     loaded = [plugin / ".mcp.json"] if host == ".claude-plugin/plugin.json" else []
-    names = set()
+    configs = []
     try:
         manifest = json.loads((plugin / host).read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -631,13 +637,24 @@ def host_server_names(plugin, host):
     if isinstance(servers, str):
         loaded.append(plugin / servers)
     elif isinstance(servers, dict):
-        names |= server_names({"mcpServers": servers})
+        configs.append({"mcpServers": servers})
     for path in loaded:
         try:
-            names |= server_names(json.loads(path.read_text(encoding="utf-8")))
+            configs.append(json.loads(path.read_text(encoding="utf-8")))
         except (OSError, ValueError):
             continue
-    return names
+    found = {}
+    for data in configs:
+        names = server_names(data)
+        if names:
+            servers = data["mcpServers"] if isinstance(data.get("mcpServers"), dict) else data
+            found.update((name, servers[name]) for name in names)
+    return found
+
+
+def host_server_names(plugin, host):
+    """Server names of the MCP configurations one host loads from a built plugin."""
+    return set(host_servers(plugin, host))
 
 
 def mcp_server_names(plugin):
@@ -731,6 +748,11 @@ def plugin_findings(root=ROOT):
                     findings.append(Finding(RULE_PLUGIN, where + "skills/" + name, 0, "differs from the full plugin"))
                 if classes.get(name) != "toolkit-only":
                     continue
+                for rel in files_under(plugin / "skills" / name):
+                    for folder in sorted(set(SKILL_FOLDER_PATH.findall(read_text(plugin / "skills" / name, rel)))):
+                        if (full / "skills" / folder).is_dir() and not (plugin / "skills" / folder).is_dir():
+                            findings.append(Finding(RULE_PLUGIN, where + "skills/" + name + "/" + rel, 0,
+                                                    "names skills/{0}/, which the plugin lacks".format(folder)))
                 others = name_pattern([n for n in names if n != name and n not in skills])
                 for rel in files_under(plugin / "skills" / name):
                     text = read_text(plugin / "skills" / name, rel)
@@ -760,10 +782,20 @@ def plugin_findings(root=ROOT):
                 for rel in RCA_RUNTIME:
                     if not (plugin / rel).exists():
                         findings.append(Finding(RULE_RCA, where + rel, 0, "the RCA plugin lacks it"))
+                        continue
+                    if (full / rel).is_dir():
+                        for missing in sorted(set(files_under(full / rel)) - set(files_under(plugin / rel))):
+                            findings.append(Finding(RULE_RCA, where + rel + "/" + missing, 0, "the RCA plugin lacks it"))
                 for host in PLUGIN_HOST_MANIFESTS:
-                    servers = host_server_names(plugin, host)
+                    defined = host_servers(plugin, host)
+                    servers = set(defined)
                     for server in sorted(RCA_SERVERS - servers):
                         findings.append(Finding(RULE_RCA, where + host, 0, "loads no MCP server " + server))
+                    in_full = host_servers(full, host)
+                    for server in sorted(RCA_SERVERS & servers):
+                        if defined[server] != in_full.get(server):
+                            findings.append(Finding(RULE_RCA, where + host, 0,
+                                                    "MCP server {0} is not as the full plugin defines it".format(server)))
                     for server in sorted(s for s in servers if not s.startswith("rca-")):
                         findings.append(Finding(RULE_RCA, where + host, 0,
                                                 "MCP server {0} in the read-only RCA plugin".format(server)))
@@ -797,6 +829,36 @@ def plugin_findings(root=ROOT):
             if branch and not same_tree(branch / folder, tmp / "plugins" / domain):
                 findings.append(Finding(RULE_MARKETPLACE, BUILT_PREFIX + folder, 0, "not the built plugin"))
     return ordered(findings)
+
+
+# The files the build copies from a skill folder: installer/build_plugin.py's filter (shutil.ignore_patterns).
+COPY_SKIPPED_NAMES = frozenset({"__pycache__", "node_modules"})
+
+
+def copied_files(folder):
+    """``{relative posix path: bytes}`` of the files the build takes from ``folder``."""
+    found = {}
+    for base, directories, files in os.walk(folder):
+        directories[:] = [d for d in directories if d.lower() not in COPY_SKIPPED_NAMES]
+        for file_name in files:
+            if file_name.lower() in COPY_SKIPPED_NAMES or file_name.lower().endswith(".pyc"):
+                continue
+            full = Path(base) / file_name
+            found[full.relative_to(folder).as_posix()] = full.read_bytes()
+    return found
+
+
+def copy_findings(source, built, name):
+    """A built skill folder that is not its source folder file for file and byte for byte."""
+    expected, actual = copied_files(source), copied_files(built)
+    shown = BUILT_PREFIX + "skills/" + name
+    findings = [Finding(RULE_BUILT, shown + "/" + rel, 0, "missing from the built set")
+                for rel in sorted(set(expected) - set(actual))]
+    findings += [Finding(RULE_BUILT, shown + "/" + rel, 0, "not in the source skill folder")
+                 for rel in sorted(set(actual) - set(expected))]
+    findings += [Finding(RULE_BUILT, shown + "/" + rel, 0, "differs from the source file")
+                 for rel in sorted(set(expected) & set(actual)) if expected[rel] != actual[rel]]
+    return findings
 
 
 def scan_fresh_build(root=ROOT, knowledge=None):
@@ -944,6 +1006,25 @@ class FixtureTests(unittest.TestCase):
     def test_build_failure_is_a_blocking_finding(self):
         root = make_repo(self, dict(PLUGIN_JSON, **{NAMING + "SKILL.md": skill("creatio-schema-naming")}))
         self.assertEqual([("scripts/build-release.mjs", 0)], where(scan_fresh_build(root), RULE_BUILT))
+
+    def test_built_skill_that_lost_or_changed_a_source_file_is_reported(self):
+        root = make_repo(self, dict(PLUGIN_JSON, **{
+            NAMING + "SKILL.md": skill("creatio-schema-naming"),
+            NAMING + "skill.json": skill_json("creatio-schema-naming", "wrapper"),
+            NAMING + "references/standard.md": "Names.\n",
+            NAMING + "references/rules.md": "Rules.\n",
+        }))
+        out = root / "built"
+        self.assertEqual([], build_portable_set(root, out))
+        folder = out / "skills" / "creatio-schema-naming"
+        (folder / "references" / "standard.md").unlink()
+        (folder / "references" / "rules.md").write_text("Other.\n", encoding="utf-8")
+        (folder / "references" / "extra.md").write_text("Extra.\n", encoding="utf-8")
+        found = [(f.path, f.text) for f in scan_built(out, root) if f.rule == RULE_BUILT]
+        shown = "<built>/skills/creatio-schema-naming/references/"
+        self.assertIn((shown + "standard.md", "missing from the built set"), found)
+        self.assertIn((shown + "rules.md", "differs from the source file"), found)
+        self.assertIn((shown + "extra.md", "not in the source skill folder"), found)
 
     def test_partial_or_empty_built_set_is_reported(self):
         root = make_repo(self, {
@@ -1153,8 +1234,9 @@ def plugin_repo(test, plugins=None, marketplace_drop=None, rca_mcp=False, catalo
         "toolkit/hooks/rca/guard.mjs": "",
         "toolkit/mcp/rca/hosts/claude.json": json.dumps({"mcpServers": servers}),
         "toolkit/mcp/rca/server/files.mjs": "",
-        ".claude-plugin/plugin.json": json.dumps({"version": "1.0.0"}),
     }
+    for host in PLUGIN_HOST_MANIFESTS:
+        files[host] = json.dumps({"version": "1.0.0", "mcpServers": "./modules/rca/mcp/claude.json"})
     for domain in ("app", "rca"):
         for host in PLUGIN_HOST_MANIFESTS:
             manifest = {"name": "tk-" + domain, "version": "1.0.0"}
@@ -1171,7 +1253,8 @@ def plugin_repo(test, plugins=None, marketplace_drop=None, rca_mcp=False, catalo
         ] + [e for r, e in (catalog_extra or []) if r == rel]
         files[rel] = json.dumps({"plugins": entries})
     manifest = {
-        "plugin_runtime": [".claude-plugin", ".agents", ".github/plugin", "skills", "hooks", "modules/rca"],
+        "plugin_runtime": [".claude-plugin", ".codex-plugin", ".agents", ".github/plugin", "skills", "hooks",
+                           "modules/rca"],
         "sources": {
             "skills/naming": "portable/wrappers/naming",
             "skills/builder": "toolkit/skills/builder",
@@ -1240,6 +1323,58 @@ class PluginRuleTests(unittest.TestCase):
             [(f.path, f.text) for f in plugin_findings(root) if f.rule == RULE_RCA],
         )
 
+    def test_an_rca_server_unlike_the_full_plugin_is_a_finding(self):
+        root = plugin_repo(self)
+        (root / "plugins/rca/codex-mcp.json").write_text(json.dumps({"mcpServers": {
+            "rca-files": {"command": "node", "env_vars": ["EXTRA"]}, "rca-creatio-http": {"url": "https://x"},
+        }}), encoding="utf-8")
+        (root / "plugins/rca/.codex-plugin/plugin.json").write_text(
+            json.dumps({"name": "tk-rca", "version": "1.0.0", "mcpServers": "./codex-mcp.json"}), encoding="utf-8")
+        self.assertEqual(
+            [("<plugin rca>/.codex-plugin/plugin.json", "MCP server rca-files is not as the full plugin defines it")],
+            [(f.path, f.text) for f in plugin_findings(root) if f.rule == RULE_RCA],
+        )
+
+    def test_clio_in_the_rca_plugin_root_mcp_json_is_a_finding_for_claude_only(self):
+        root = plugin_repo(self)
+        (root / "plugins/rca/.mcp.json").write_text(
+            json.dumps({"mcpServers": {"clio": {"command": "clio"}}}), encoding="utf-8")
+        self.assertEqual(
+            [("<plugin rca>/.claude-plugin/plugin.json", "MCP server clio in the read-only RCA plugin")],
+            [(f.path, f.text) for f in plugin_findings(root) if f.rule == RULE_RCA],
+        )
+
+    def test_an_rca_plugin_missing_a_file_of_its_runtime_is_a_finding(self):
+        root = plugin_repo(self, plugins={
+            "app": ["skills/naming", "skills/builder"],
+            "rca": ["hooks/hooks.json", "modules/rca/hooks", "modules/rca/scripts", "skills/rca-check"],
+        })
+        (root / "toolkit/mcp/rca/hosts/codex.json").write_text("{}", encoding="utf-8")
+        (root / "plugins/rca/modules/rca/mcp").mkdir(parents=True)
+        (root / "plugins/rca/modules/rca/mcp/claude.json").write_text(
+            (root / "toolkit/mcp/rca/hosts/claude.json").read_text(encoding="utf-8"), encoding="utf-8")
+        self.assertEqual(
+            [("<plugin rca>/modules/rca/mcp/codex.json", "the RCA plugin lacks it")],
+            [(f.path, f.text) for f in plugin_findings(root) if f.rule == RULE_RCA],
+        )
+
+    def test_a_skill_folder_a_skill_names_but_its_plugin_lacks_is_a_finding(self):
+        root = plugin_repo(self)
+        (root / "toolkit/drivers/core").mkdir(parents=True)
+        (root / "toolkit/drivers/core/cli.mjs").write_text("", encoding="utf-8")
+        (root / "toolkit/skills/builder/SKILL.md").write_text(
+            skill("builder", "Invoke naming first, then run node skills/_core/cli.mjs.\n"), encoding="utf-8")
+        manifest = json.loads((root / ".release-manifest.json").read_text(encoding="utf-8"))
+        manifest["sources"]["skills/_core"] = "toolkit/drivers/core"
+        (root / ".release-manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+        self.assertEqual(
+            [("<plugin app>/skills/builder/SKILL.md", "names skills/_core/, which the plugin lacks")],
+            [(f.path, f.text) for f in plugin_findings(root) if f.rule == RULE_PLUGIN],
+        )
+        manifest["plugins"]["app"].append("skills/_core")
+        (root / ".release-manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+        self.assertEqual([], [f for f in plugin_findings(root) if f.rule == RULE_PLUGIN])
+
     def test_an_rca_plugin_without_its_runtime_is_a_finding(self):
         root = plugin_repo(self, plugins={
             "app": ["skills/naming", "skills/builder"], "rca": ["skills/rca-check", "modules/rca/mcp"],
@@ -1286,6 +1421,20 @@ class PluginRuleTests(unittest.TestCase):
         catalog["plugins"][1]["source"]["sha"] = "0" * 40
         (root / rel).write_text(json.dumps(catalog), encoding="utf-8")
         self.assertEqual([(rel, 0)], where(plugin_findings(root), RULE_MARKETPLACE))
+
+    def test_a_wrong_ref_url_or_repo_is_a_finding(self):
+        cases = [
+            (".claude-plugin/marketplace.json", "ref", "main"),
+            (".agents/plugins/marketplace.json", "url", "https://example.com/fork.git"),
+            (".github/plugin/marketplace.json", "repo", "someone/fork"),
+        ]
+        for rel, key, value in cases:
+            with self.subTest(rel=rel, key=key):
+                root = plugin_repo(self)
+                catalog = json.loads((root / rel).read_text(encoding="utf-8"))
+                catalog["plugins"][1]["source"][key] = value
+                (root / rel).write_text(json.dumps(catalog), encoding="utf-8")
+                self.assertEqual([(rel, 0)], where(plugin_findings(root), RULE_MARKETPLACE))
 
     def test_a_failed_plugin_build_is_a_finding(self):
         root = plugin_repo(self, plugins={"app": ["skills/missing"]})

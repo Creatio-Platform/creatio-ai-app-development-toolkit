@@ -64,7 +64,7 @@ The same marketplace also lists the Toolkit split by domain: `creatio-toolkit-ap
 analysis). Install one of them instead of the full plugin, for example
 `claude plugin install creatio-toolkit-rca@creatio` or `copilot plugin install creatio-toolkit-rca@creatio`; in Codex
 pick it in `/plugins`. The installer and the wizard install the full plugin. See
-[Plugins by domain](docs/release-structure.md#plugins-by-domain).
+[Plugins by domain](https://github.com/Creatio-Platform/creatio-ai-app-development-toolkit/blob/main/docs/release-structure.md#plugins-by-domain).
 
 See [docs/install.md](docs/install.md) for release-zip installation and agent-specific install details.
 
