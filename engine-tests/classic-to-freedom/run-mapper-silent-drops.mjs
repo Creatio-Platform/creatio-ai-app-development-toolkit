@@ -194,6 +194,100 @@ export function runSilentDropsChecks({ check, runMigration, CLEAN_SEED, FULL_SIG
       && !/or Won.t do/.test(reasons[0] || "") && !/Row 9/.test(reasons[0] || "") && !/stale duplicate import/.test(reasons[0] || ""),
     () => reasons);
 
+  // A `Checked (row N)` line in another task of the run covers the same plan item: `row N` is the writing task's own
+  // row number, so it is read through that task's row table and matched by page + row label.
+  const claimRows = Array.from({ length: 11 }, (_, i) => ({ label: i === 10 ? "Post-save handler onSaved" : `Plan item ${i + 1}` }));
+  const claimTask = { file: "task-main-page-build.md", pageKey: "main", rows: claimRows,
+    notes: "- Row 11: Freedom has no equivalent of the Classic onSaved hook (shared/C01).\n" };
+  const checkTask = (over = {}) => ({ file: "task-repair-round1-main-missing.md", pageKey: "main", kind: "repair", repairRound: 1,
+    rows: [{ label: "Plan item 3" }, { label: "Post-save handler onSaved" }],
+    notes: "- Checked (row 2): `get-guidance` page-handlers — no request runs after a record is saved.\n", ...over });
+  const dropsOver = (...tasks) => builderDropReasons(tasks, decisions, omissions);
+  check("silent drops (checked in another task): a no-equivalent claim whose plan item a later task's `Checked` line covers, under that task's own row number, is no drop",
+    () => dropsOver(claimTask, checkTask()).length === 0, () => dropsOver(claimTask, checkTask()));
+  // A row filed under its own page (a whole-run task) is keyed by that page, not the task's.
+  const rowFiled = checkTask({ pageKey: "run", rows: [{ label: "Plan item 3" }, { label: "Post-save handler onSaved", pageKey: "main" }] });
+  check("silent drops (checked in another task): a `Checked` line on a row filed under the claim's page clears it, whatever page its task carries",
+    () => dropsOver(claimTask, rowFiled).length === 0, () => dropsOver(claimTask, rowFiled));
+  for (const { what, tasks } of [
+    { what: "the claim with no `Checked` line anywhere in the run", tasks: [claimTask] },
+    { what: "a later task with no `Checked` line for the claim's plan item", tasks: [claimTask, checkTask({ notes: "- Built the handler rows.\n" })] },
+    { what: "a `Checked` line on another plan item of the later task", tasks: [claimTask, checkTask({ notes: "- Checked (row 1): `get-component-info crt.Button` — a caption only.\n" })] },
+    { what: "a `Checked` line on a row with the same label on another page", tasks: [claimTask, checkTask({ pageKey: "other" })] },
+    { what: "a `Checked` line whose row is filed under another page in a task of the same page", tasks: [claimTask, checkTask({ rows: [{ label: "Plan item 3" }, { label: "Post-save handler onSaved", pageKey: "other" }] })] },
+    { what: "the claiming task's own `Checked` line on another row number of the same plan item", tasks: [{ ...claimTask,
+      rows: claimRows.map((row, i) => (i === 2 ? { label: "Post-save handler onSaved" } : row)),
+      notes: claimTask.notes + "- Checked (row 3): `get-guidance` page-handlers — no post-save request.\n" }] },
+    { what: "a `Checked (row N)` naming a row its own task does not have", tasks: [claimTask, checkTask({ notes: "- Checked (row 11): `get-guidance` page-handlers — no post-save request.\n" })] },
+  ]) {
+    const found = dropsOver(...tasks);
+    check(`silent drops (checked in another task, anti-vacuity): ${what} still keeps the run from completing`, () => found.length === 1, () => found);
+  }
+
+  // A builder's summary line may name rows a decision already closed: their won't-do is the person's decision, not a
+  // drop. Each row number is read through the writing task's own row table; every row the entry names must be closed
+  // `wont-do` / `postponed` / `not-applicable`, and every clause that holds a drop word must name one of them.
+  const decidedRun = new Map([...decisions, ["D11", "Legacy print action"], ["D12", "Archive tab"]]);
+  const tableOf = (n, closed = {}) => Array.from({ length: n }, (_, i) => ({ label: `Plan item ${i + 1}`, outcomeKind: closed[i + 1] || "built" }));
+  const summaryTask = (rows, notes) => ({ file: "task-main-page-build.md", pageKey: "main", rows, notes });
+  const dropsIn = (rows, notes) => builderDropReasons([summaryTask(rows, notes)], decidedRun, omissions);
+  const builtWithBoundary = tableOf(54, { 8: "wont-do", 54: "not-applicable" });
+  const builtWithRange = tableOf(21, { 10: "wont-do", 20: "not-applicable", 21: "not-applicable" });
+  for (const { what, rows, notes } of [
+    { what: "a summary naming one won't-do row and one boundary row", rows: builtWithBoundary,
+      notes: "- 52 rows built; row 8 stays won't-do (D11, pre-filled); row 54 is the plan's boundary.\n" },
+    { what: "a summary naming a won't-do row and a range of boundary rows inside parentheses", rows: builtWithRange,
+      notes: "- 18 rows built (row 10 is D12 won't-do; rows 20-21 are the plan's boundary). The rest is checked on the stand.\n" },
+    { what: "a list of postponed and won't-do rows", rows: tableOf(9, { 3: "wont-do", 5: "postponed", 7: "wont-do" }),
+      notes: "- Rows 3, 5 and 7 stay won't-do or postponed per D11.\n" },
+    { what: "an en-dash range of won't-do rows", rows: tableOf(6, { 2: "wont-do", 3: "wont-do", 4: "wont-do" }),
+      notes: "- Rows 2–4: won't do (D12).\n" },
+    { what: "a range and a list in one reference", rows: tableOf(9, { 2: "wont-do", 3: "wont-do", 4: "wont-do", 6: "postponed", 8: "wont-do" }),
+      notes: "- Rows 2 - 4, 6 and 8 stay won't-do or postponed (D12).\n" },
+    { what: "a list with a range after `and`", rows: tableOf(6, { 1: "wont-do", 3: "wont-do", 4: "postponed", 5: "wont-do" }),
+      notes: "- Dropped Classic rows 1 and 3–5 (D12).\n" },
+  ]) {
+    const found = dropsIn(rows, notes);
+    check(`silent drops (decided rows): ${what} is no drop`, () => found.length === 0, () => found);
+  }
+  for (const { what, rows, notes, open = "" } of [
+    { what: "a won't-do line on a row the task built", rows: builtWithBoundary, notes: "- Row 9 stays won't-do (D11).\n" },
+    { what: "a won't-do line on a row the task has not recorded", rows: tableOf(3).map((r, i) => (i === 1 ? { label: r.label } : r)),
+      notes: "- Row 2 won't do (D11).\n" },
+    { what: "a won't-do line on a row number the task has no row for", rows: tableOf(3, { 3: "wont-do" }),
+      notes: "- Rows 3 and 7 stay won't-do (D11).\n", open: "row 7" },
+    { what: "a decided row and a built row in one line", rows: builtWithBoundary,
+      notes: "- Row 8 stays won't-do (D11); row 12 was dropped.\n", open: "row 12" },
+    { what: "a range that runs past the decided rows", rows: builtWithRange,
+      notes: "- Rows 19-21 are won't-do (D12).\n", open: "row 19" },
+    { what: "a list naming two built rows beside a decided one", rows: builtWithRange,
+      notes: "- Rows 10, 11 and 12 were dropped.\n", open: "rows 11, 12" },
+    { what: "a list with a range after `and` that covers a built row", rows: tableOf(6, { 1: "wont-do", 3: "wont-do", 5: "wont-do" }),
+      notes: "- Dropped Classic rows 1 and 3–5.\n", open: "row 4" },
+    { what: "a list with a hyphen range after `, and` that covers a built row", rows: tableOf(8, { 2: "wont-do", 5: "wont-do", 7: "wont-do" }),
+      notes: "- Rows 2, and 5-7 were dropped (D12).\n", open: "row 6" },
+    { what: "a drop that names built rows only as a list", rows: tableOf(6), notes: "- Rows 3 and 5 were dropped.\n" },
+    { what: "a metadata drop that names built rows as a list", rows: tableOf(6),
+      notes: "- Designer metadata (className, key) was dropped for rows 3 and 5.\n" },
+    { what: "an existence check that names built rows as a range", rows: tableOf(6),
+      notes: "- Existence check: `list-pages` package `Work` found no Freedom counterpart of `OrderPage` for rows 3-5.\n" },
+    { what: "a decided row beside a clause that drops a Classic feature naming no row", rows: builtWithBoundary,
+      notes: "- Row 8 stays won't-do (D11); dropped the Classic print button.\n" },
+  ]) {
+    const found = dropsIn(rows, notes);
+    const named = open ? `, and the reason names ${open}` : "";
+    check(`silent drops (decided rows, anti-vacuity): ${what} still keeps the run from completing${named}`,
+      () => found.length === 1 && (open ? found[0].includes(`(open: ${open})`) : !found[0].includes("(open:")), () => found);
+  }
+
+  // A row reference is read in time linear in its length: a long run of digits and separators returns at once.
+  const longRef = `- Row ${"1".repeat(20000)}${", 2".repeat(5000)}x was dropped.\n`;
+  const started = performance.now();
+  const longFound = dropsIn(tableOf(3), longRef);
+  const elapsed = performance.now() - started;
+  check("silent drops (decided rows): a very long row reference is read without backtracking (well under a second) and still blocks",
+    () => longFound.length === 1 && elapsed < 1000, () => ({ elapsed, found: longFound.length }));
+
   // …and the final report reads them
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "silent-drops-"));
   const taskDir = path.join(tmp, "build-tasks");
@@ -206,5 +300,16 @@ export function runSilentDropsChecks({ check, runMigration, CLEAN_SEED, FULL_SIG
   check("silent drops (builder): the migration result is NOT COMPLETE over notes that drop features, and names them; the same task without them carries no such reason",
     () => !dropped.complete && dropped.reasons.some((x) => /builder dropped a Classic feature/.test(x)) && !clean.reasons.some((x) => /builder dropped a Classic feature/.test(x)),
     () => ({ dropped: dropped.reasons, clean: clean.reasons }));
+  const runReport = (tasks) => renderFinalReport({ result: r, verifyRes: { rows: [], missing: 0, unverified: 0, complete: true, pages: {} },
+    set: { planVersion: r.planVersion, tasks: tasks.map((t, i) => ({ id: `t${i + 1}`, status: "done", order: i + 1, ...t })) }, dir: taskDir });
+  const crossChecked = runReport([claimTask, checkTask()]);
+  const ownChecked = runReport([{ ...claimTask, notes: claimTask.notes + "- Checked (row 11): `get-guidance` page-handlers — no post-save request.\n" }]);
+  const SUMMARY_LINE = /\| No-equivalent claims checked in another task \|[^\n]*task-main-page-build\.md[^\n]*row 11[^\n]*task-repair-round1-main-missing\.md[^\n]*row 2/;
+  check("silent drops (checked in another task): the migration result carries no drop reason and its Summary names the task that holds the check",
+    () => !crossChecked.reasons.some((x) => /builder dropped a Classic feature/.test(x)) && SUMMARY_LINE.test(crossChecked.markdown),
+    () => ({ reasons: crossChecked.reasons, summary: crossChecked.markdown.split("## Summary")[1]?.slice(0, 1200) }));
+  check("silent drops (checked in another task, anti-vacuity): a claim checked in its own task adds no Summary line",
+    () => !/No-equivalent claims checked in another task/.test(ownChecked.markdown) && !ownChecked.reasons.some((x) => /builder dropped a Classic feature/.test(x)),
+    () => ownChecked.reasons);
   fs.rmSync(tmp, { recursive: true, force: true });
 }

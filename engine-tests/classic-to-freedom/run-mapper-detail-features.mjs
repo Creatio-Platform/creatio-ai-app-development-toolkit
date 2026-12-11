@@ -597,7 +597,50 @@ export function runDetailFeaturesChecks({ check, runMigration, CLEAN_SEED, FULL_
     () => recorded.length === 3 && recorded.every((l) => /✅ Done/.test(l) && /recorded/.test(l))
       && unrecorded.length === 3 && unrecorded.every((l) => /⚠ verify/.test(l)),
     () => ({ recorded, unrecorded }));
-  const decisionOf = (r) => r.changeSet.needsDecision.find((n) => n.kind === "detail-row-actions");
+  const bySchema = gridLines({ builtGrids: new Map([["main", new Map([["PaymentDetail", "PaymentsGrid"]])]]) });
+  check("detail features: a record under the detail's schema name (`PaymentDetail`) finds the grid as one under its page-level name (`D`) does",
+    () => bySchema.length === 3 && bySchema.every((l) => /✅ Done/.test(l) && /recorded/.test(l)),
+    () => bySchema);
+  // Two instances of one Classic schema on a page (`D` and `E`, both `PaymentDetail`) are told apart by their element
+  // names: a record or a grid under the shared schema name identifies neither of them.
+  const twoInstances = run("PaymentDetail", "Payment", PAYMENTS_BODY, { page: page(
+    `{D:{schemaName:"PaymentDetail",entitySchemaName:"Payment",filter:{detailColumn:"X",masterColumn:"Id"}},E:{schemaName:"PaymentDetail",entitySchemaName:"Payment",filter:{detailColumn:"Payer",masterColumn:"Id"}}}`,
+    `,{operation:"insert",name:"E",parentName:"T",propertyName:"items",values:{itemType:2}}`) });
+  const twoChecks = checklistGroups(twoInstances, {}).flatMap((g) => g.rows).filter((r) => /rowtoolbar|rowlinks|listsort/.test(r.vk?.type || ""));
+  const twoGridPage = (pendingGrid) => ({ pages: { main: { parentSchemaName: "FormPageTemplate", entitySchemaName: "X",
+    viewConfig: { items: [{ ...kept, name: "PaidGrid", items: "$PaidList" }, { ...pendingGrid, name: "PendingGrid", items: "$PendingList" }] },
+    viewModelConfig: { attributes: { PaidList: sortAttrs("desc").DList, PendingList: sortAttrs("desc").DList } } } } });
+  const twoLines = (records, pendingGrid) => renderVerify(twoInstances, { builtGrids: new Map([["main", new Map(records)]]) }, twoGridPage(pendingGrid))
+    .markdown.split("\n").filter((l) => /changed row actions|rows open nothing|keep Classic's row order/.test(l));
+  const bySharedSchema = twoLines([["PaymentDetail", "PaidGrid"]], standard);
+  const sharedGridName = renderVerify(twoInstances, {}, { pages: { main: { parentSchemaName: "FormPageTemplate", entitySchemaName: "X",
+    viewConfig: { items: [{ ...kept, name: "PaymentDetail", items: "$PaidList" }] }, viewModelConfig: { attributes: { PaidList: sortAttrs("desc").DList } } } } })
+    .markdown.split("\n").filter((l) => /changed row actions|rows open nothing|keep Classic's row order/.test(l));
+  const byElement = twoLines([["D", "PaidGrid"], ["E", "PendingGrid"]], standard);
+  const bothKept = twoLines([["D", "PaidGrid"], ["E", "PendingGrid"]], kept);
+  check("detail features: two details sharing one Classic schema carry their element names only — the schema name is no fallback for either",
+    () => twoChecks.length === 3 && twoChecks.every((r) => r.vk.lists.length === 2
+      && r.vk.lists.every((l) => !l.schema && l.sharedSchema?.schema === "PaymentDetail" && l.sharedSchema.uses === 2)),
+    () => twoChecks.map((r) => r.vk));
+  check("detail features: one record under a schema two details share passes neither of them — the rows stay ⚠ and say the schema cannot tell them apart",
+    () => bySharedSchema.length === 3 && bySharedSchema.every((l) => /⚠ verify/.test(l) && !/✅ Done/.test(l) && /used by 2 details on the page/.test(l)),
+    () => bySharedSchema);
+  check("detail features: a grid named after a schema two details share matches neither of them",
+    () => sharedGridName.length === 3 && sharedGridName.every((l) => /⚠ verify/.test(l)),
+    () => sharedGridName);
+  check("detail features: records under each element name check each instance's own grid — the one left with the standard toolbar fails, both built as Classic pass",
+    () => byElement.length === 3 && /❌ MISSING/.test(byElement.find((l) => /changed row actions/.test(l)) || "")
+      && /\bE built without|E still offers|E shows a row toolbar|\bE built with row links/.test(byElement.join("\n"))
+      && bothKept.length === 3 && bothKept.every((l) => /✅ Done/.test(l)),
+    () => ({ byElement, bothKept }));
+  const unnamedShared = { type: "rowlinks", n: 1, lists: [{ name: "PaymentDetail", sharedSchema: { schema: "PaymentDetail", uses: 2 } }] };
+  const unnamedCtx = verifyCtx({ pages: { main: { parentSchemaName: "FormPageTemplate", entitySchemaName: "X",
+    viewConfig: { items: [{ ...kept, name: "PaymentDetail" }] } } } }, "main");
+  const unnamedResult = resolveVk(unnamedShared, { ...unnamedCtx, builtGrids: new Map([["PaymentDetail", "PaymentDetail"]]) });
+  check("detail features: a detail with no element name whose schema another detail shares stays ⚠ — neither a record nor a grid under the schema identifies it",
+    () => unnamedResult[0] === "⚠ verify" && /no element name on the Classic page/.test(unnamedResult[1]),
+    () => unnamedResult);
+  const decisionOf =(r) => r.changeSet.needsDecision.find((n) => n.kind === "detail-row-actions");
   const settingRows = (r, schema) => planDetailRows(r.plan).filter((l) => new RegExp(String.raw`^\| ${schema} \| (Row actions|Row links|Sort) \|`).test(l));
   const openOnly = run("ViewOnlyDetail", "Line", OPEN_ONLY_BODY);
   const openOnlyTb = checklistGroups(openOnly, {}).flatMap((g) => g.rows).find((r) => r.vk?.type === "rowtoolbar");

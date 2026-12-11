@@ -61,12 +61,12 @@ is unrelated to where its section's schema lives, so that shortcut returns a *wr
 than an empty one — a packaged dashboard reads as stand-only. Worked example:
 `./references/classic-to-freedom-mapping.md` → *Section dashboards*.
 
-**Who sees each dashboard (its access rights).** `SysDashboard` is administered by records, so each
-dashboard carries its own read rights. Read them from the object that holds `SysDashboard`'s record
-rights (find it with `find-entity-schema`), as a user who sees all, and record who may read the
+**Who sees each dashboard (its access rights).** Read each dashboard's read rights as `dashboard-rights`
+says, as a user who sees all, and record who may read the
 dashboard in the item's `rights`, in the user's terms (`"rights": "Finance managers only"`); `true`
-when the rights limit it but you cannot name the audience. Leave `rights` out when every user who
-can open the section reads the dashboard. For every moved dashboard with `rights`, the engine asks
+when the rights limit it but you cannot name the audience; `false` when every user who can open the
+section reads the dashboard. Write `rights` on every item, as for the dashboards shown inside a page
+below. For every moved dashboard whose `rights` limit it, the engine asks
 the plan question `dashboard-rights:<id>` (kind `access-rights`): a Freedom dashboard is shown to
 everyone who opens its page, so keeping or dropping the Classic audience is the user's answer —
 never an orchestrator decision (`--plan` refuses one that decides rights on its own).
@@ -276,4 +276,4 @@ left to a builder to drop.
 
 ## enumVocabulary — the drift guard's only input
 
-the TARGET STAND's own enum values, as `{ "ViewItemType": {…}, "ContentType": {…}, "DataValueType": {…} }` (member name → number). The engine pins these three enums from core `sysenums.js` and reads them to identify every Classic element, so a stand on a different platform line can disagree. Supply this and the engine diffs it against its pinned tables: a **value mismatch BLOCKS** (every element of that kind would be mis-identified), a member only the **stand** carries surfaces as the non-blocking `enum-drift-advisory` (so a release that merely adds a member cannot halt every migration), and a member only the engine carries is not a finding. **Omit it and the guard reports nothing at all** — that is the documented behaviour, not a silent pass, and it is the current state: the clio-side `get-classic-page-sources` echo that would produce this key has not shipped yet. Nothing validates the shape, so a misspelled key is indistinguishable from omitting it.
+the TARGET STAND's own enum values, as `{ "ViewItemType": {…}, "ContentType": {…}, "DataValueType": {…} }` (member name → number). The engine pins these three enums from core `sysenums.js` and reads them to identify every Classic element, so a stand on a different platform line can disagree. Supply this and the engine diffs it against its pinned tables: a **value mismatch BLOCKS** (every element of that kind would be mis-identified), a member only the **stand** carries surfaces as the non-blocking `enum-drift-advisory` (so a release that merely adds a member cannot halt every migration), and a member only the engine carries is not a finding. clio's `get-classic-page-sources` writes this key into the manifest it assembles, read from the stand's own `sysenums.js`; it leaves out a table it could not read and says so in its warnings. **Omit it, or supply only some of the three tables (a table left out), and the guard reports nothing for what is missing** — that is the documented behaviour, not a silent pass. **A malformed key BLOCKS**: a key other than the three above (a misspelling such as `ViewItemTyp`), a table that is present but not an object (`null` included), a vocabulary that is present but not an object (`"enumVocabulary": null` included), or a member that is not a number fails the gate with a reason naming its path, because a broken echo would otherwise read exactly like an absent one. Re-collect it with `get-classic-page-sources` rather than editing it by hand.

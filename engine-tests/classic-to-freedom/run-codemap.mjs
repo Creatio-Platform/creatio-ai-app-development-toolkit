@@ -1,19 +1,19 @@
 // Offline unit tests for `engine/codemap.mjs` — the page code map a page writer reads before it writes, and the
-// analysis behind the blocking `Page code` row of `--verify`. The bodies are built inline in the shape clio
-// `get-page` returns in `bundle.handlers`: a relay-shaped body (the same helper in three handlers, a handler over
-// the length limit, a request nothing sends) and a clean one. Zero dependencies (node built-ins only).
+// blocking `Page code` row of `--verify`. The handler bodies are built inline in the shape clio `get-page` returns in
+// `bundle.handlers`; the findings are clio's page lint's (`clio lint-page`), fed in as the reports it gives, so the
+// map, the row and the CLI are tested without a clio. Zero dependencies (node built-ins only).
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { analyzePageCode, renderCodeMap, findingCount, findingPhrases, codeMapRoot, runModuleFindings, readModuleDir }
+import { analyzePageCode, pageCodeFindings, renderCodeMap, findingCount, findingPhrases, codeMapRoot, runModuleFindings, readModuleDir, pageSentRequests }
   from "../../skills/classic-to-freedom-migration/engine/codemap.mjs";
-import { QUALITY_RULES, DEFAULT_QUALITY_THRESHOLDS } from "../../skills/classic-to-freedom-migration/engine/quality.mjs";
+import { QUALITY_RULES } from "../../skills/classic-to-freedom-migration/engine/quality.mjs";
+import { setClioLintRunner } from "../../skills/classic-to-freedom-migration/engine/clio-lint.mjs";
 
-const LIMIT = DEFAULT_QUALITY_THRESHOLDS.maxFunctionLines;
 const ofRule = (a, rule) => a.findings.filter((f) => f.rule === rule);
-import { renderVerify, esc } from "../../skills/classic-to-freedom-migration/engine/designspec.mjs";
+import { renderVerify, esc, requestsSentElsewhere as requestsSentElsewhereOf } from "../../skills/classic-to-freedom-migration/engine/designspec.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const CLI = path.resolve(here, "../../skills/classic-to-freedom-migration/engine/codemap.mjs");
@@ -30,7 +30,7 @@ const check = (name, cond, detail) => {
   }
 };
 
-// One handler entry. `extraLines` pads the body so a length check has something to measure.
+// One handler entry. `extraLines` pads the body so the map has a length to show.
 const handler = (request, body, extraLines = 0) => `{
     request: "${request}",
     handler: async (request, next) => {
@@ -53,60 +53,104 @@ const CLEAN = `[
 ]`;
 const VIEW_SENDS_OPEN_HISTORY = [{ type: "crt.Button", name: "HistoryButton", clicked: { request: "usr.OpenHistory" } }];
 
-console.log("— analysis of a relay-shaped body");
-const relay = analyzePageCode(RELAY, []);
-const dupes = ofRule(relay, QUALITY_RULES.duplicateInPage);
-check("finds the helper declared in three handlers: two copies of the first", () => dupes.length === 2
-  && dupes.every((d) => d.name === "idOf" && d.original === "idOf" && d.count === 3), () => dupes);
-check("does not report a helper defined once", () => !dupes.some((d) => d.name === "readLookup"));
-const longs = ofRule(relay, QUALITY_RULES.functionTooLong);
-check(`finds the handler over ${LIMIT} lines and only that one`, () => longs.length === 1
-  && longs[0].where === "crt.HandleViewModelInitRequest" && longs[0].lines > LIMIT && longs[0].limit === LIMIT, () => longs);
-const unsent = ofRule(relay, QUALITY_RULES.requestWithoutSender);
-check("finds the request nothing sends, and not the one a handler sends", () => unsent.length === 1
-  && unsent[0].request === "usr.RefreshTotals", () => unsent);
-check("counts four findings", () => findingCount(relay) === 4, () => findingPhrases(relay));
-check("the limit is the run's manifest.qualityThresholds.maxFunctionLines",
-  () => ofRule(analyzePageCode(RELAY, [], new Set(), { ...DEFAULT_QUALITY_THRESHOLDS, maxFunctionLines: 500 }), QUALITY_RULES.functionTooLong).length === 0);
+// clio's report on the relay page's body: the long handler, two copies of `idOf`, the request nothing sends and a
+// finding no Page code rule holds.
+const clioFinding = (rule, line, message, data = null, file = "page.js") => ({ file, rule, severity: "warning", section: file === "page.js" ? "handlers" : "module", line, column: 1, message, data });
+const RELAY_REPORT = { skipped: [], findings: [
+  clioFinding("function-too-long", 9, "Function is 205 lines long (limit 60); split it into named requests or module functions, one behavior each."),
+  clioFinding("duplicate-function-in-page", 214, "`idOf` repeats `idOf` (line 10) — declared 3 times on the page; declare it once."),
+  clioFinding("duplicate-function-in-page", 222, "`idOf` repeats `idOf` (line 10) — declared 3 times on the page; declare it once."),
+  clioFinding("request-without-sender", 230, "`usr.RefreshTotals` is declared but nothing sends it.", { request: "usr.RefreshTotals" }),
+  clioFinding("catch-log-only", 40, "This catch block only logs the error.")] };
+// The run's lint of one page, the way `runQualityOf` holds it: clio's findings with their section and module.
+const lintOf = (findings) => ({ findings: findings.map((f) => ({ ...f.data, rule: f.rule, section: f.file === "page.js" ? f.section : `module ${f.file.replace(/\.js$/, "")}`,
+  line: f.line, text: f.message, ...(f.file !== "page.js" && { module: f.file.replace(/\.js$/, "") }) })) });
+
+console.log("— the handler map");
+const relay = analyzePageCode(RELAY);
 check("lists every handler with its line count and helpers", () => relay.handlers.length === 4
-  && relay.handlers[2].helpers.join(",") === "idOf,readLookup", () => relay.handlers);
+  && relay.handlers[2].helpers.join(",") === "idOf,readLookup" && relay.handlers[0].lines > 200, () => relay.handlers);
+check("the map holds no findings of its own: they are clio's", () => findingCount(relay) === 0);
+check("an empty body has no handlers and no findings", () => { const a = analyzePageCode(""); return a.handlers.length === 0 && findingCount(a) === 0; });
 
-check("a helper over the limit is reported under its own name, beside the handler that holds it",
-  () => { const big = `const big = () => {\n${"  1;\n".repeat(160)}};`;
-    const a = analyzePageCode(`[{ request: "usr.Short", handler: async (request, next) => { ${big} return next?.handle(request); } }]`, []);
-    return ofRule(a, QUALITY_RULES.functionTooLong).map((f) => f.where).join() === "usr.Short,usr.Short › big"; });
+console.log("— clio's Page code findings");
+relay.findings = pageCodeFindings(lintOf(RELAY_REPORT.findings));
+check("the Page code findings are clio's function-too-long, duplicate-function-in-page and request-without-sender — nothing else",
+  () => findingCount(relay) === 4 && ofRule(relay, QUALITY_RULES.functionTooLong).length === 1 && ofRule(relay, QUALITY_RULES.duplicateInPage).length === 2
+    && ofRule(relay, QUALITY_RULES.requestWithoutSender).length === 1 && !relay.findings.some((f) => f.rule === QUALITY_RULES.catchLogOnly),
+  () => relay.findings);
+check("each finding is named where it is: a section of the page's body by line, a module by name",
+  () => relay.findings[0].where === "handlers line 9"
+    && pageCodeFindings(lintOf([clioFinding("function-too-long", 12, "Function is 70 lines long (limit 60).", null, "UsrOrderModule.js")]))[0].where === "UsrOrderModule › line 12",
+  () => relay.findings.map((f) => f.where));
+check("a phrase names the place and the rule, and keeps clio's first sentence",
+  () => findingPhrases(relay)[0] === "`handlers line 9` (function-too-long): Function is 205 lines long (limit 60)", () => findingPhrases(relay));
+check("a request another built page sends is no finding",
+  () => pageCodeFindings(lintOf(RELAY_REPORT.findings), new Set(["usr.RefreshTotals"])).every((f) => f.rule !== QUALITY_RULES.requestWithoutSender));
+check("no lint of the page gives no findings", () => pageCodeFindings(undefined).length === 0);
 
-console.log("— analysis of a clean body");
-const clean = analyzePageCode(CLEAN, VIEW_SENDS_OPEN_HISTORY);
-check("a clean body has no findings", () => findingCount(clean) === 0, () => findingPhrases(clean));
-const unsentOf = (a) => ofRule(a, QUALITY_RULES.requestWithoutSender).map((f) => f.request).join();
-check("a request a button sends is not reported", () => !unsentOf(clean).includes("usr.OpenHistory"));
-check("the same request with a view that has no button for it is reported", () => unsentOf(analyzePageCode(CLEAN, [])) === "usr.OpenHistory");
-check("a handler that names its OWN request (a type check, a log line) does not count as sending it",
-  () => unsentOf(analyzePageCode(`[{ request: "usr.Self", handler: async (request, next) => { if (request.type === "usr.Self") { return 1; } return next?.handle(request); } }]`, [])) === "usr.Self");
-check("without a viewConfig nobody knows what the buttons send: the unsent check is skipped and the map says so",
-  () => { const a = analyzePageCode(CLEAN); return a.sendsChecked === false && unsentOf(a) === "" && findingCount(a) === 0
-    && renderCodeMap(a, "P").includes("Requests sent from the view were not checked"); });
-check("a platform request is never reported as unsent", () => !unsent.some((f) => f.request.startsWith("crt.")));
-check("an empty body has no handlers and no findings", () => { const a = analyzePageCode("", []); return a.handlers.length === 0 && findingCount(a) === 0; });
+console.log("— requests sent from another page");
+{
+  const declares = (request) => `[{ request: "${request}", handler: async (request, next) => { await save(); return next?.handle(request); } }]`;
+  const sends = (request) => `[{ request: "usr.Open", handler: async (request, next) => { await request.$context.executeRequest({ type: "${request}" }); return next?.handle(request); } }]`;
+  const payload = { pages: { a: { handlers: declares("usr.A"), viewConfig: [] }, b: { handlers: declares("usr.B"), viewConfig: [] },
+    c: { handlers: `[${declares("usr.Both").slice(1, -1)}]`, viewConfig: [] }, d: { handlers: `[${declares("usr.Both").slice(1, -1)}]`, viewConfig: [] } } };
+  const sentTo = (root, key, request) => requestsSentElsewhereOf(root, key).has(request);
+  check("two pages that each DECLARE a request nobody sends do not send it to each other: a page's own declaration is not a send",
+    () => !sentTo(payload, "c", "usr.Both") && !sentTo(payload, "d", "usr.Both") && !sentTo(payload, "a", "usr.A"));
+  const withSender = { pages: { ...payload.pages, mini: { handlers: sends("usr.A"), viewConfig: [] } } };
+  check("a request another page's handler sends is credited", () => sentTo(withSender, "a", "usr.A"));
+  const sendsTemplate = sends("usr.A").replace('type: "usr.A"', "type: `usr.A`");
+  const withTemplateSender = { pages: { ...payload.pages, mini: { handlers: sendsTemplate, viewConfig: [] } } };
+  check("a request another page sends as a template literal with no substitutions (`` type: `usr.A` ``) is credited too",
+    () => sendsTemplate.includes("`usr.A`") && pageSentRequests(sendsTemplate, []).has("usr.A") && sentTo(withTemplateSender, "a", "usr.A"),
+    () => [...pageSentRequests(sendsTemplate, [])]);
+  const sendsComputed = sends("usr.A").replace('type: "usr.A"', "type: `usr.${name}`");
+  check("a template literal with a substitution names no request: it is not counted as a send",
+    () => !pageSentRequests(sendsComputed, []).has("usr.A") && !pageSentRequests(sendsComputed, []).has("usr."), () => [...pageSentRequests(sendsComputed, [])]);
+  // A relay: page `mini` handles `usr.A` itself and forwards the same request to another page's context.
+  const relayBody = `[{ request: "usr.A", handler: async (request, next) => { if (request.type === "usr.A") { await request.$context.executeRequest({ type: "usr.A", $context: request.$context.parent }); } return next?.handle(request); } }]`;
+  const withRelay = { pages: { ...payload.pages, mini: { handlers: relayBody, viewConfig: [] } } };
+  check("a handler that forwards its OWN request name (`executeRequest({ type: \"usr.A\" })` inside the `usr.A` handler) sends it to the receiving page",
+    () => pageSentRequests(relayBody, []).has("usr.A") && sentTo(withRelay, "a", "usr.A"), () => [...pageSentRequests(relayBody, [])]);
+  const chainRelay = relayBody.replace("request.$context.executeRequest(", "sdk.HandlerChainService.instance.process(");
+  check("a same-name relay through `HandlerChainService.instance.process({ type: \"usr.A\" })` is a send too",
+    () => chainRelay !== relayBody && pageSentRequests(chainRelay, []).has("usr.A"), () => [...pageSentRequests(chainRelay, [])]);
+  // A plain object with the same `type` dispatches nothing: only the argument of a request-dispatch call is a send.
+  const plainObject = declares("usr.A").replace("await save();", "const logMetadata = { type: \"usr.A\" }; console.info(logMetadata); await save();");
+  const withPlainObject = { pages: { ...payload.pages, a: { handlers: plainObject, viewConfig: [] }, e: { handlers: declares("usr.A"), viewConfig: [] } } };
+  check("a plain object `{ type: \"usr.A\" }` inside the `usr.A` handler is not a send to the other page that declares `usr.A`",
+    () => plainObject.includes("logMetadata") && !pageSentRequests(plainObject, []).has("usr.A") && !sentTo(withPlainObject, "e", "usr.A"),
+    () => [...pageSentRequests(plainObject, [])]);
+  check("the same handler's type check alone (`request.type === \"usr.A\"`) is still not a send",
+    () => !pageSentRequests(relayBody.replace(/await request\.\$context\.executeRequest\([^)]*\); /, ""), []).has("usr.A"));
+  check("a request another page's view sends is still credited",
+    () => pageSentRequests("", [{ clicked: { request: "usr.B" } }]).has("usr.B") && !pageSentRequests(declares("usr.B"), []).has("usr.B"));
+}
 
 console.log("— input that cannot be read");
 check("a body that does not parse gives an error, not a throw", () => /does not parse/.test(analyzePageCode("[ { request: ").error || ""));
 check("a body that is not an array gives an error", () => /not an array/.test(analyzePageCode("{ a: 1 }").error || ""));
 check("a handler body past the engine's walk budget is an error, never a half-analysed map",
   () => /too large or too deeply nested/.test(analyzePageCode(`[{ request: "usr.Deep", handler: () => { const deep = ${"[".repeat(500)}1${"]".repeat(500)}; } }]`).error || ""));
-check("a computed `[request]` key is not read as the request", () => unsentOf(analyzePageCode(`[{ ["request"]: "usr.X", handler: () => {} }]`, [])) === "");
+check("a computed `[request]` key is not read as the request", () => analyzePageCode(`[{ ["request"]: "usr.X", handler: () => {} }]`).handlers.every((h) => h.request !== "usr.X"));
 
 console.log("— the map");
 const map = renderCodeMap(relay, "PIS_FormPage");
 check("the map names the page and the finding count", () => map.startsWith("# PIS_FormPage — code map") && map.includes("4 finding(s)"));
-check("the map lists each copy of the duplicate helper", () => (map.match(/- `idOf` repeats `idOf` \(line \d+\) — declared 3 times/g) || []).length === 2, () => map);
-check("the map flags the long handler", () => /\| `crt\.HandleViewModelInitRequest` \| \d+ ⚠ \|/.test(map), () => map);
+check("the map lists each finding by its place and rule", () => (map.match(/- `handlers line \d+` \(duplicate-function-in-page\): `idOf` repeats `idOf`/g) || []).length === 2
+  && map.includes("`handlers line 9` (function-too-long)"), () => map);
+check("the map lists every handler with its lines", () => /\| 1 \| `crt\.HandleViewModelInitRequest` \| \d+ \| `idOf` \|/.test(map), () => map);
+const clean = analyzePageCode(CLEAN);
 check("a clean map says the verify row will pass", () => renderCodeMap(clean, "P").includes("No findings"));
+check("a map whose page clio did not lint says so in its headline, never 'No findings'", () => {
+  const m = renderCodeMap({ ...clean, gap: "clio's page lint did not run" }, "P");
+  return m.includes("**Not checked: clio's page lint did not run**") && !m.includes("No findings");
+});
 check("names from the page body are escaped in the map — a backtick or a pipe cannot break the table", () => {
-  const odd = renderCodeMap({ handlers: [{ request: "usr.A|B`C", lines: 3, helpers: [] }], findings: [], sendsChecked: true, maxFunctionLines: LIMIT }, "P", esc);
+  const odd = renderCodeMap({ handlers: [{ request: "usr.A|B`C", lines: 3, helpers: [] }], findings: [] }, "P", esc);
   return odd.includes(String.raw`usr.A\|BˋC`) && !odd.includes("A|B");
-}, () => renderCodeMap({ handlers: [{ request: "usr.A|B`C", lines: 3, helpers: [] }], findings: [], sendsChecked: true, maxFunctionLines: LIMIT }, "P", esc));
+}, () => renderCodeMap({ handlers: [{ request: "usr.A|B`C", lines: 3, helpers: [] }], findings: [] }, "P", esc));
 
 console.log("— input shapes");
 check("a saved get-page response is its bundle", () => codeMapRoot(JSON.stringify({ bundle: { handlers: CLEAN } })).handlers === CLEAN);
@@ -120,27 +164,32 @@ console.log("— the `Page code` row of --verify");
     evidence: { "main#quality-gates": { referencePage: "an existing Freedom page reviewed for parity", components: ["crt.Input"] } },
     judge: { "main#quality-gates": { convincing: true, why: "the skill ran on every built page and its findings were fixed" } },
   };
+  // The page's body is a tag the runner answers with clio's report for it.
+  const reports = new Map([["relay-body", RELAY_REPORT], ["clean-body", { findings: [], skipped: [] }]]);
+  const previousRunner = setClioLintRunner((job) => ({ status: "ok", report: reports.get(job.page.text) || { findings: [], skipped: [] } }));
   // The view carries the plan's one field, plus whatever sends a request; the table renders backticks as ˋ.
-  const built = (handlers, extra = []) => ({ viewConfig: [{ name: "Notes", type: "crt.Input", control: "$Notes" }, ...extra], handlers, ...QG });
+  const built = (handlers, body, extra = []) => ({ viewConfig: [{ name: "Notes", type: "crt.Input", control: "$Notes" }, ...extra], handlers, ...(body ? { body } : {}), ...QG });
   const line = (v) => (v.markdown.split("\n").find((l) => l.includes("| Page code — ")) || "").replaceAll("ˋ", "`");
-  const open = renderVerify(res, {}, built(RELAY));
-  check("the relay body opens the row with every finding named, and the run is not complete", () => /⚠ verify/.test(line(open))
-    && line(open).includes("`idOf` repeats `idOf`") && line(open).includes("`usr.RefreshTotals` is declared but nothing sends it")
-    && /`crt\.HandleViewModelInitRequest` is \d+ lines/.test(line(open)) && open.complete === false, () => line(open));
-  const fixed = renderVerify(res, {}, built(CLEAN, VIEW_SENDS_OPEN_HISTORY));
-  check("the fixed body closes the row and the run completes", () => /✅ Done/.test(line(fixed)) && fixed.complete === true,
+  const open = renderVerify(res, {}, built(RELAY, "relay-body"));
+  check("clio's findings on the relay body open the row with every finding named, and the run is not complete", () => /⚠ verify/.test(line(open))
+    && (line(open).match(/\(duplicate-function-in-page\)/g) || []).length === 2 && line(open).includes("`usr.RefreshTotals` is declared but nothing sends it")
+    && line(open).includes("(function-too-long): Function is 205 lines long") && !line(open).includes("catch-log-only") && open.complete === false, () => line(open));
+  const fixed = renderVerify(res, {}, built(CLEAN, "clean-body", VIEW_SENDS_OPEN_HISTORY));
+  check("a body clio finds clean closes the row and the run completes", () => /✅ Done/.test(line(fixed)) && fixed.complete === true,
     () => ({ row: line(fixed), complete: fixed.complete, unverified: fixed.unverified, missing: fixed.missing }));
-  const decided = renderVerify(res, { deliverableStatus: { "main#page-code": { status: "wont-do", decision: "D5" } } }, built(RELAY));
-  check("a D<N> decision closes the row on the same relay body", () => /Won't do — D5/.test(line(decided)) && decided.complete === true,
-    () => ({ row: line(decided), complete: decided.complete }));
-  const broken = renderVerify(res, {}, built("[ { request: "));
-  check("a body that does not parse holds the row with the reason", () => /⚠ verify/.test(line(broken)) && /does not parse/.test(line(broken)), () => line(broken));
-  const noView = renderVerify(res, {}, { ops: [{ name: "Notes", type: "crt.Input" }], handlers: CLEAN, ...QG });
-  check("handlers without a viewConfig close the row on what can be checked and say the view's requests were not",
-    () => /✅ Done/.test(line(noView)) && /not checked \(no viewConfig/.test(line(noView)), () => line(noView));
+  const decided = renderVerify(res, { deliverableStatus: { "main#page-code": { status: "wont-do", decision: "D5" } } }, built(RELAY, "relay-body"));
+  const stillOpen = (v) => v.rows.filter((r) => r.outcome === "unverified" || r.outcome === "missing").map((r) => r.deliverable);
+  check("a D<N> decision closes the row on the same relay body; only the Code quality row of clio's other finding stays open",
+    () => /Won't do — D5/.test(line(decided)) && stillOpen(decided).length === 1 && /\[code-quality\] catch-log-only/.test(stillOpen(decided)[0]),
+    () => ({ row: line(decided), open: stillOpen(decided) }));
+  const broken = renderVerify(res, {}, built("[ { request: ", "clean-body"));
+  check("handlers that do not parse hold the row with the reason", () => /⚠ verify/.test(line(broken)) && /does not parse/.test(line(broken)), () => line(broken));
+  const noBody = renderVerify(res, {}, built(CLEAN, null, VIEW_SENDS_OPEN_HISTORY));
+  check("handlers without the page's body leave the row a hand check naming the file to copy — never a ✅",
+    () => /☐ confirm on-stand/.test(line(noBody)) && /reads\/pages\//.test(line(noBody)), () => line(noBody));
   const mini = `[{ request: "crt.HandleViewModelInitRequest", handler: async (request, next) => { await request.$context.executeRequest({ type: "usr.RefreshTotals" }); return next?.handle(request); } }]`;
-  const twoPages = renderVerify(res, {}, { pages: { main: built(RELAY), mini: { handlers: mini, viewConfig: [] } }, ...QG });
-  check("a request declared here and sent from another built page (its mini page) is not reported as unsent",
+  const twoPages = renderVerify(res, {}, { pages: { main: built(RELAY, "relay-body"), mini: { handlers: mini, viewConfig: [], body: "clean-body" } }, ...QG });
+  check("a request clio finds unsent here but another built page (its mini page) sends is not reported",
     () => /⚠ verify/.test(line(twoPages)) && !line(twoPages).includes("usr.RefreshTotals") && line(twoPages).includes("`idOf`"), () => line(twoPages));
   const notBuilt = renderVerify(res, {}, { pages: { main: false }, ...QG });
   check("a page reported NOT BUILT leaves the row to confirm — it has no code to check", () => /☐ confirm on-stand/.test(line(notBuilt))
@@ -149,25 +198,87 @@ console.log("— the `Page code` row of --verify");
   check("a payload with no entry for the page says the page was not read, never that its code is clean", () => !/✅ Done/.test(line(absent))
     && /handler code/.test(line(absent)), () => line(absent));
   const none = renderVerify(res, {}, { ops: [{ name: "Notes", type: "crt.Input" }], ...QG });
-  check("no handler source in the payload leaves the row to confirm, never a failure", () => /☐ confirm on-stand/.test(line(none)) && none.complete === true,
+  check("no handler source and no body in the payload leaves the row to confirm, never a failure", () => /☐ confirm on-stand/.test(line(none)) && none.complete === true,
     () => ({ row: line(none), complete: none.complete }));
+  setClioLintRunner(previousRunner);
 }
 
 console.log("— CLI");
+// The CLI runs in its own process with a PATH that holds no clio, so its answer never depends on the machine's clio.
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "codemap-"));
-const write = (name, body) => { const f = path.join(dir, name); fs.writeFileSync(f, body); return f; };
-const run = (...args) => spawnSync(process.execPath, [CLI, ...args], { encoding: "utf8" });
+const noClio = fs.mkdtempSync(path.join(os.tmpdir(), "codemap-no-clio-"));
+const write = (name, body) => { const f = path.join(dir, name); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, body); return f; };
+const run = (...args) => spawnSync(process.execPath, [CLI, ...args], { encoding: "utf8", env: { ...process.env, PATH: noClio, Path: noClio } });
 const r1 = run(write("relay.json", JSON.stringify({ bundle: { handlers: RELAY, viewConfig: [] } })), "--page", "PIS_FormPage");
-check("findings exit 2 and print the map", () => r1.status === 2 && r1.stdout.includes("idOf"), () => ({ status: r1.status, err: r1.stderr }));
-const r2 = run(write("clean.json", JSON.stringify({ bundle: { handlers: CLEAN, viewConfig: VIEW_SENDS_OPEN_HISTORY } })));
-check("a clean body exits 0", () => r2.status === 0, () => ({ status: r2.status, out: r2.stdout, err: r2.stderr }));
+check("with no body.js beside the response the map is printed, says clio's page lint did not run and why, and exits 2",
+  () => r1.status === 2 && r1.stdout.includes("crt.HandleViewModelInitRequest") && /no `body\.js` beside the input/.test(r1.stdout),
+  () => ({ status: r1.status, out: r1.stdout, err: r1.stderr }));
+write(path.join("UsrClean_FormPage", "body.js"), "define(\"UsrClean_FormPage\", [], function() { return {}; });");
+const r2 = run(write(path.join("UsrClean_FormPage", "response.json"), JSON.stringify({ page: { schemaName: "UsrClean_FormPage" }, bundle: { handlers: CLEAN, viewConfig: VIEW_SENDS_OPEN_HISTORY } })));
+check("with the body.js beside it and no clio on PATH the map says to update clio and exits 2 — never a clean exit",
+  () => r2.status === 2 && /dotnet tool update clio -g/.test(r2.stdout), () => ({ status: r2.status, out: r2.stdout, err: r2.stderr }));
+// The CLI with a stand-in clio: a copy of node under clio's name, which runs the `lint-page` script in its working
+// folder; `findings` is the JS source of the findings that script answers for the page file it is given. A copy, not a
+// link: Windows cannot delete a link to the node binary that is running this test.
+function runWithFakeClio(findings, ...args) {
+  const fakeDir = fs.mkdtempSync(path.join(os.tmpdir(), "codemap-fake-clio-"));
+  const fake = path.join(fakeDir, process.platform === "win32" ? "clio.exe" : "clio");
+  fs.copyFileSync(process.execPath, fake);
+  fs.chmodSync(fake, 0o700);
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), "codemap-fake-work-"));
+  try {
+    fs.writeFileSync(path.join(work, "lint-page"), "const a = process.argv; const page = a[a.indexOf('--page') + 1];\n"
+      + `process.stdout.write(JSON.stringify({ findings: ${findings}, skipped: [] }));\n`);
+    const withFake = `${fakeDir}${path.delimiter}${noClio}`;
+    return spawnSync(process.execPath, [CLI, ...args], { cwd: work, encoding: "utf8", env: { ...process.env, PATH: withFake, Path: withFake } });
+  } finally {
+    fs.rmSync(work, { recursive: true, force: true });
+    fs.rmSync(fakeDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  }
+}
+const headOf = (out) => out.split("## Handlers")[0];
+
+// A clio that cannot parse the body exits 0 and reports `syntax-error`.
+{
+  write(path.join("UsrBadBody_FormPage", "body.js"), "define(\"UsrBadBody_FormPage\", [], function() {\n  retur { ;\n});");
+  const response = write(path.join("UsrBadBody_FormPage", "response.json"), JSON.stringify({ page: { schemaName: "UsrBadBody_FormPage" }, bundle: { handlers: CLEAN, viewConfig: VIEW_SENDS_OPEN_HISTORY } }));
+  const r = runWithFakeClio("[{ file: page, rule: 'syntax-error', severity: 'error', section: null, line: 2, column: 5, message: 'Unexpected token (2:5)', data: null }]", response);
+  check("a body clio cannot parse beside a bundle that parses: the headline says the code was not checked, names the line, and the exit is 2",
+    () => r.status === 2 && /^\*\*Not checked: clio's page lint could not parse the page's `body\.js` \(line 2: Unexpected token/m.test(r.stdout) && !/No findings/.test(headOf(r.stdout)),
+    () => ({ status: r.status, out: r.stdout, err: r.stderr }));
+}
+
+// A clean clio report on a page whose imported module was not linted is no pass: the map holds as the `Page code` row
+// of `--verify` does, whether the module's source is missing or does not parse.
+{
+  const body = "define(\"UsrImports_FormPage\", [\"UsrImported\"], function(imported) {\n  return {};\n});";
+  write(path.join("UsrImports_FormPage", "body.js"), body);
+  const response = write(path.join("UsrImports_FormPage", "response.json"), JSON.stringify({ page: { schemaName: "UsrImports_FormPage" },
+    bundle: { handlers: CLEAN, viewConfig: VIEW_SENDS_OPEN_HISTORY, deps: "[\"UsrImported\"]" } }));
+  const missing = runWithFakeClio("[]", response);
+  check("an imported module whose source was not passed: the headline says the code was not checked, names the module and `--modules`, and the exit is 2",
+    () => missing.status === 2 && /^\*\*Not checked: imports `UsrImported`, whose source was not passed/m.test(missing.stdout)
+      && /--modules/.test(headOf(missing.stdout)) && !/No findings/.test(headOf(missing.stdout)),
+    () => ({ status: missing.status, out: missing.stdout, err: missing.stderr }));
+  const mods = path.join(dir, "imports-modules");
+  fs.mkdirSync(mods, { recursive: true });
+  fs.writeFileSync(path.join(mods, "UsrImported.js"), "define(\"UsrImported\", [], function() { return { ; });");
+  const unparsed = runWithFakeClio("[]", response, "--modules", mods);
+  check("an imported module that does not parse: the headline says the code was not checked, names the module, and the exit is 2",
+    () => unparsed.status === 2 && /^\*\*Not checked: `UsrImported` does not parse/m.test(unparsed.stdout) && !/No findings/.test(headOf(unparsed.stdout)),
+    () => ({ status: unparsed.status, out: unparsed.stdout, err: unparsed.stderr }));
+  fs.writeFileSync(path.join(mods, "UsrImported.js"), "define(\"UsrImported\", [], function() { return {}; });");
+  const whole = runWithFakeClio("[]", response, "--modules", mods);
+  check("the same page with its module passed and parsing: no gap, and the page's own headline says No findings",
+    () => !/Not checked/.test(whole.stdout) && /^\*\*No findings\*\*/m.test(whole.stdout), () => ({ status: whole.status, out: whole.stdout, err: whole.stderr }));
+}
 const r3 = run(write("broken.js", "[ { request: "));
 check("an unparsable body exits 1 with the reason", () => r3.status === 1 && /does not parse/.test(r3.stderr), () => ({ status: r3.status, err: r3.stderr }));
 const r4 = run();
 check("no file exits 1 with the usage", () => r4.status === 1 && /usage/.test(r4.stderr));
 const built = write("built.json", JSON.stringify({ pages: { main: { handlers: CLEAN, viewConfig: VIEW_SENDS_OPEN_HISTORY }, child: { handlers: RELAY } } }));
 const r5 = run(built, "--page", "child");
-check("a built.json is read per page, the way --verify reads it", () => r5.status === 2 && run(built).status === 0, () => ({ status: r5.status, err: r5.stderr }));
+check("a built.json is read per page, the way --verify reads it", () => r5.status === 2 && /\| 4 \| `usr\.RefreshTotals`/.test(r5.stdout), () => ({ status: r5.status, err: r5.stderr }));
 const r6 = run(built, "--page");
 check("`--page` without a key exits 1 instead of silently reading another page", () => r6.status === 1 && /needs a page key/.test(r6.stderr));
 const r7 = run(built, "--page", "nope");

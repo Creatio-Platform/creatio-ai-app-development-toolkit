@@ -574,11 +574,12 @@ export function mapToFreedom(eff, opts = {}) {
   D.needsDecision.forEach(d => needsDecision.push(d));
   D.accountedFor.forEach(a => accountedFor.add(a));
   // details a customer or vendor template layer declares: not this page's own, yet part of what its users saw
-  const inheritedDetails = inheritedLayerDetails(eff.details);
+  const inheritedDetails = inheritedLayerDetails(eff);
   const inheritanceUnchecked = uncheckedTemplateDetails(eff.details);
   inheritanceUnchecked.forEach((name) => needsDecision.push({ kind: "detail-inheritance-unchecked", item: name,
     reason: `detail '${name}' comes from a template layer whose \`pkg\` names no package, so whether a customer or vendor layer declares it was NOT checked — supply the layer's package, then decide it like an inherited detail` }));
   inheritedDetails.forEach((d) => needsDecision.push(inheritedDetailDecision(d, chainIsComplete(eff))));
+  inheritedDetails.filter((d) => d.conditions.length).forEach((d) => needsDecision.push(inheritedConditionDecision(d)));
 
   // ---- embedded profile cards (linked-record blocks) → the Freedom side profile ----
   const _pc = mapProfileCards(ctx);
@@ -725,8 +726,8 @@ function createContainers(ctx) {
     let parentName;
     if (templateOwned) {
       // F9×F3: a BASE-TEMPLATE tab (e.g. ESNTab) is provided by the Freedom counterpart template —
-      // synthesizing a fresh crt.Tab here would duplicate/conflict with it. Route the field to the
-      // EXISTING tab and flag placement; never emit a new crt.Tab/grid for a template-owned tab.
+      // synthesizing a fresh tab here would duplicate/conflict with it. Route the field to the
+      // EXISTING tab and flag placement; never emit a new tab/grid for a template-owned tab.
       parentName = tab;
       nd.push({ kind: "base-tab-placement", item: tab,
         reason: `payload field(s) target base-template tab '${tab}' — place into the Freedom template's existing equivalent (do NOT create a new tab); confirm the target container` });
@@ -736,13 +737,10 @@ function createContainers(ctx) {
       const tItem = index.get(tab);
       const c = caption(tItem?.caption, tab);
       structural.push(
-        // A tab is a `crt.TabContainer` under `Tabs.items` — verified on a live stand (2026-08-08): the component
-        // catalog lists crt.TabContainer ("Single tab within a TabPanel") and crt.TabPanel but NO `crt.Tab`, nine
-        // real Freedom pages across two stands carry 0 crt.Tab nodes, and a real tab insert reads
+        // A tab is a `crt.TabContainer` under `Tabs.items`: the component registry carries crt.TabContainer
+        // ("Single tab within a TabPanel") and crt.TabPanel, and a real tab insert reads
         // `{parentName:"Tabs", propertyName:"items", values:{type:"crt.TabContainer", items:[], caption:"#ResourceString(K)#"}}`.
-        // Emitting `crt.Tab` into `propertyName:"tabs"` with a `$Resources.Strings.*` caption would be a
-        // component that does not exist, in a slot that is not the one the platform fills, with the one caption
-        // form the skill's own mapping reference says will NOT render on a tab.
+        // The caption is a `#ResourceString(K)#`: a `$Resources.Strings.*` caption does not render on a tab.
         { operation: "insert", name: tab, parentName: "Tabs", propertyName: "items",
           values: { type: TAB_COMPONENT, items: [], caption: tabCaption(c), iconPosition: "only-text", visible: true } },
         { operation: "insert", name: parentName, parentName: tab, propertyName: "items",
@@ -1928,10 +1926,54 @@ const PLATFORM_PACKAGE = /^(?:Crt\w*|Base|NUI|UIv2|Platform\w*|Core|Terrasoft\w*
 const layerPackage = (pkg) => { const s = String(pkg || "").trim(); return s.slice(s.indexOf("/") + 1).trim() || null; };
 const nonPlatformLayer = (pkg) => { const p = layerPackage(pkg); return !!p && !PLATFORM_PACKAGE.test(p); };
 export const isPlatformPackage = (pkg) => { const p = layerPackage(pkg); return !!p && PLATFORM_PACKAGE.test(p); };
-function inheritedLayerDetails(details) {
-  return (details || []).filter((d) => d.fromTemplate && (d.provenance || []).some(nonPlatformLayer))
-    .map((d) => ({ key: d.key, schemaName: d.schemaName || null, entity: d.entitySchemaName || null,
-      layer: (d.provenance || []).findLast(nonPlatformLayer), parent: d.parent || null }));
+function inheritedLayerDetails(eff) {
+  return (eff.details || []).filter((d) => d.fromTemplate && (d.provenance || []).some(nonPlatformLayer))
+    .map((d) => {
+      const layer = (d.provenance || []).findLast(nonPlatformLayer);
+      return { key: d.key, schemaName: d.schemaName || null, entity: d.entitySchemaName || null, layer, parent: d.parent || null,
+        conditions: [...layerConditions(eff, layer), ...visibleBinding(eff, d.key)] };
+    });
+}
+// THE CONDITIONS A TEMPLATE LAYER PUTS ON ITS DETAIL: every access check in a method body of the layer that declares
+// it. The layer is the link, not the call path: a layer hides its tab through helpers of its own (`removeTab`) and
+// binds `visible` to an attribute a service answer sets, so only the layer holds all of a detail's conditions.
+function layerConditions(eff, layer) {
+  const checks = (eff.methods || []).flatMap((m) => (m.layers || []).filter((l) => l.pkg === layer)
+    .flatMap((l) => (l.facts?.accessChecks || []).map((c) => ({ ...c, method: m.name }))));
+  const byKey = new Map();
+  for (const c of checks) if (!byKey.has(`${c.kind} ${c.name}`)) byKey.set(`${c.kind} ${c.name}`, c);
+  return [...byKey.keys()].sort((a, b) => a.localeCompare(b)).map((k) => byKey.get(k));
+}
+// A detail whose element, or any container it sits in (its tab, a group), has `visible` bound to a page value is shown
+// only when that value says so, whether or not the layer's checks that set it were recognised. One condition per bound
+// element, the detail's own first.
+export const VISIBLE_BINDING = "visible-binding";
+function visibleBinding(eff, key) {
+  const byName = new Map((eff.items || []).map((i) => [i.name, i]));
+  const bound = [];
+  const seen = new Set();
+  for (let item = byName.get(key); item && !seen.has(item.name); item = byName.get(item.parent)) {
+    seen.add(item.name);
+    if (item.visible === "dynamic") bound.push({ kind: VISIBLE_BINDING, name: item.name });
+  }
+  return bound;
+}
+const CONDITION_LABEL = { "operation-right": "operation right", "sys-setting": "system setting", "feature-toggle": "feature", service: "service",
+  [VISIBLE_BINDING]: "`visible` binding of the element" };
+// One condition as plan text: its kind, its name in code quotes, and the method that checks it. `escape` is the
+// table cell's escaping, applied to the names only, so the code quotes stay quotes.
+export function conditionText(c, escape = (x) => x) {
+  const method = c.method ? " (" + escape(c.method) + ")" : "";
+  return `${CONDITION_LABEL[c.kind] || c.kind} \`${escape(c.name)}\`${method}`;
+}
+export const conditionsText = (conditions, escape) => conditions.map((c) => conditionText(c, escape)).join(", ");
+// What the detail shows only to some users. No recommendation, as for the detail itself: whether those users still
+// need the guard is the user's call.
+function inheritedConditionDecision(d) {
+  const name = d.schemaName || d.key;
+  // the detail's own Won't do leaves no list to guard, so it closes this question too
+  return { kind: "detail-inherited-condition", item: name, layer: d.layer, conditions: d.conditions, dropsWith: [`confirm:detail-inherited:${name}`],
+    reason: `detail '${name}' is shown in Classic only as the template layer '${d.layer}' allows: it checks ${conditionsText(d.conditions)}. Decide: port these conditions to the Freedom page, or drop them — the list then shows to every user who can open the page` };
 }
 // Template details whose layers name no package at all: whether they are inherited from a customer or vendor layer
 // was NOT checked, which the plan has to say rather than show an empty list that reads as "nothing inherited".
@@ -2562,6 +2604,9 @@ function mapRemainingLogic(eff, payloadMethods, payloadComponents) {
       // the method is assigned from another module (`x: VisaHelper.Method`) — its behaviour is defined outside
       // this page body, so the port target is that module, not a body the reader can look up in this schema
       externalRef: f?.externalRef || null,
+      // the define() dependency that body is read from, or null when the reference names none (`this.x`, a platform
+      // member, a local): only a reference with a module can be asked for that body's card
+      externalModule: f?.externalModule || null,
       // `calls` is capped for payload size; `callsTotal` is what the body actually made, so a renderer can say how
       // much the cap hid instead of presenting the retained slice as the whole list.
       evidence: f ? { kinds: f.kinds, calls: f.calls.slice(0, 12), callsTotal: f.calls.length, readsAttrs: f.readsAttrs, writesAttrs: f.writesAttrs,

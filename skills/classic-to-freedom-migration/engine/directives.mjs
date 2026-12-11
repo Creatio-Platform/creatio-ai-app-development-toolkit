@@ -31,8 +31,8 @@
 // append-only log, and an old file parses unchanged. The engine turns each directive into a pair of evidence rows
 // on every page its scope names (see `directiveRows` in designspec.mjs): the builder files how it followed the
 // directive, and an independent judge rules on that record against the built page.
-import fs from "node:fs";
 import path from "node:path";
+import { readTextIfPresent } from "./fsatomic.mjs";
 
 const KIND_DIRECTIVE = "directive";
 const KIND_ANSWER = "answer";
@@ -94,10 +94,12 @@ const FIELD_OF = new Map([
   ["re-asks", "reAsks"],
   ["via", "via"],
 ]);
-// The `## D<N> — <title>` heading grammar, shared with the decision-title reader in report.mjs so both read the same
-// entries and the same titles.
-export const DECISION_HEADING = /^#{1,4}\s+D(\d+)\b(.*)$/;
-const ANY_HEADING = /^#{1,4}\s/;
+// The address lines an answer may repeat, one address per line: every line counts. Any other field keeps its first
+// line.
+const ADDRESS_LIST_FIELDS = new Set(["approves", "closes"]);
+// The `## D<N> — <title>` heading grammar.
+const DECISION_HEADING = /^#{1,6}\s+D(\d+)\b(.*)$/;
+const ANY_HEADING = /^(#{1,6})\s/;
 // A field label: letters, spaces and hyphens (`Re-asks`), starting with a letter.
 const LABEL = /^[A-Za-z][A-Za-z -]*$/;
 // `- Quote: …`, `* Quote: …`, `- **Quote:** …` and `- **Quote**: …` are one field: `{ label, value }`, or null for
@@ -137,60 +139,87 @@ function cleanValue(field, raw) {
   return v;
 }
 // A heading's title: the text after `D<N>`, with the separator that follows the id stripped.
-export function headingTitle(raw) {
+function headingTitle(raw) {
   return String(raw || "").replace(/^[\s—–:.-]+/, "").trim();
 }
 
-// The non-empty value of an `Approved by:` or `Plan version:` line, with or without a list marker, as
-// `["approved by" | "plan version", value]`; null for any other line.
-const APPROVAL_LABELS = new Set(["approved by", "plan version"]);
+// An `Approved by:` or `Plan version:` line, with or without a list marker, bold or backticks, as
+// `{ label: "approved by" | "plan version", value }`; null for any other line. The value is read with the marks
+// dropped, so `` Plan version: `plan-4f9c` `` names the version `plan-4f9c`.
+const APPROVED_BY = "approved by";
+const PLAN_VERSION = "plan version";
+// A line with its list marker, bold and backticks dropped.
+export const plainLine = (line) => line.replace(/^\s*[-*]\s*/, "").replaceAll("**", "").replaceAll("`", "").trim();
 function approvalField(line) {
-  const s = line.trimStart();
-  const f = fieldLine(s.startsWith("- ") || s.startsWith("* ") ? s : `- ${s}`);
-  const label = f?.label.toLowerCase();
-  return APPROVAL_LABELS.has(label) && f.value !== "" ? label : null;
+  const plain = plainLine(line);
+  const colon = plain.indexOf(":");
+  const label = colon > 0 ? plain.slice(0, colon).trim().toLowerCase() : "";
+  return label === APPROVED_BY || label === PLAN_VERSION ? { label, value: plain.slice(colon + 1).trim() } : null;
 }
-// THE DECISION LOG: every `## D<N>` heading entry as `{ id, title, fields, afterApproval }`, in file order, and
-// whether the plan's approval is recorded (`approved`). A later heading for the same id replaces the earlier one, the
+// THE DECISION LOG, the one reader of `decisions.md` entries: every `D<N>` heading entry as
+// `{ id, title, fields, afterApproval, body }`, in file order; whether the plan's approval is recorded (`approved`);
+// and every entry with a non-empty `Approved by:` as the `Plan version:` lines it holds (`approvals`,
+// `[[line, version], …]` per entry, in file order). A later heading for the same id replaces the earlier one, the
 // way the decision titles are read. Only heading entries carry provenance: a table row or a plain line has no place
-// for the field lines. The approval is the entry that holds both a non-empty `Approved by:` and a `Plan version:`,
-// the rule the build gate applies; `afterApproval` marks an entry that follows the first one.
+// for the field lines.
+//
+// An ENTRY runs from its heading to the next heading of the same or a higher level, or to the next `D<N>` heading;
+// a deeper heading that is not a `D<N>` (`### Details` under `## D1`) stays inside it. A level-1 heading is the
+// document's title (`# Decisions And Approvals`), not an entry, so like the text before the first heading it ends at
+// any heading. The approval is the entry that holds both a non-empty `Approved by:` and a non-empty
+// `Plan version:`; `afterApproval` marks a decision that follows the first one.
 export function parseDecisionLog(text) {
-  const log = { byId: new Map(), cur: null, approved: false, entry: new Set(), seq: 0 };   // `entry`: the current entry's approval fields
+  const log = { byId: new Map(), cur: null, approved: false, approvals: [], entry: newEntry(Infinity), seq: 0 };
   for (const line of String(text || "").split(/\r?\n/)) {
-    if (ANY_HEADING.test(line)) openEntry(log, DECISION_HEADING.exec(line));
+    const level = ANY_HEADING.exec(line)?.[1].length;
+    const decision = level ? DECISION_HEADING.exec(line) : null;
+    if (decision || level <= log.entry.level) openEntry(log, decision, level);
     else readEntryLine(log, line);
   }
   closeEntry(log);
-  return { records: [...log.byId.values()], approved: log.approved };
+  return { records: [...log.byId.values()], approved: log.approved, approvals: log.approvals };
 }
+// `level`: the heading level that opened the entry; a heading at or above it ends the entry. The text before the
+// first heading and a title ends at any heading.
+const TITLE_LEVEL = 1;
+const newEntry = (level) => ({ level: level > TITLE_LEVEL ? level : Infinity, approvedBy: false, versions: [] });
 // The entry ends: it was the approval when it held both approval fields.
 function closeEntry(log) {
-  if (log.entry.size === APPROVAL_LABELS.size) log.approved = true;
-  log.entry = new Set();
+  const { approvedBy, versions } = log.entry;
+  if (approvedBy) log.approvals.push(versions);
+  if (approvedBy && versions.some(([, v]) => v !== "")) log.approved = true;
 }
 // A heading opens an entry; a `D<N>` heading opens a decision record. A later heading for the same id amends the
 // entry, which was decided where it was first recorded.
-function openEntry(log, h) {
+function openEntry(log, h, level) {
   closeEntry(log);
+  log.entry = newEntry(level);
   if (!h) { log.cur = null; return; }
   const id = `D${h[1]}`;
   const first = log.byId.get(id);
   // `firstAt`: where the id FIRST appears in the file. An amendment (a later heading for the same id) replaces the
   // entry's fields but not its place in the log's chronology.
   log.cur = { id, title: headingTitle(h[2]), fields: {}, afterApproval: first ? first.afterApproval : log.approved,
-    firstAt: first ? first.firstAt : log.seq++ };
+    firstAt: first ? first.firstAt : log.seq++, body: [] };
   log.byId.delete(id);
   log.byId.set(id, log.cur);
 }
 function readEntryLine(log, line) {
   const approval = approvalField(line);
-  if (approval) log.entry.add(approval);
+  if (approval?.label === APPROVED_BY && approval.value !== "") log.entry.approvedBy = true;
+  if (approval?.label === PLAN_VERSION) log.entry.versions.push([line, approval.value]);
   if (!log.cur) return;
+  log.cur.body.push(line);
   const f = fieldLine(line);
   if (f?.label.toLowerCase() === DECISION_LABEL && log.cur.decision === undefined) log.cur.decision = f.value;
   const field = f && FIELD_OF.get(f.label.toLowerCase());
-  if (field && !(field in log.cur.fields)) log.cur.fields[field] = cleanValue(field, f.value);
+  if (!field) return;
+  const prev = log.cur.fields[field];
+  if (prev === undefined) { log.cur.fields[field] = cleanValue(field, f.value); return; }
+  if (!ADDRESS_LIST_FIELDS.has(field)) return;
+  const have = scopeKeys(prev);
+  const added = scopeKeys(cleanValue(field, f.value)).filter((k) => !have.includes(k));
+  if (added.length) log.cur.fields[field] = [...have, ...added].join(", ");
 }
 export const parseDecisionRecords = (text) => parseDecisionLog(text).records;
 
@@ -235,17 +264,11 @@ function planQuestionIssues(r) {
   return [];
 }
 
-// The log of `<migrationDir>/decisions.md`; an empty one when the file is absent. Any other read failure is thrown: a
-// decisions.md that exists but cannot be read would otherwise drop every directive in it without a word.
+// The log of `<migrationDir>/decisions.md`; an empty one when the file is absent. Any other read failure is thrown
+// with the file's path: a decisions.md that exists but cannot be read would otherwise drop every directive in it
+// without a word.
 export function readDecisionLog(migrationDir) {
-  let text;
-  try {
-    text = fs.readFileSync(path.join(migrationDir, "decisions.md"), "utf8");
-  } catch (e) {
-    if (e?.code === "ENOENT") return { records: [], approved: false };
-    throw e;
-  }
-  return parseDecisionLog(text);
+  return parseDecisionLog(readTextIfPresent(path.join(migrationDir, "decisions.md")) ?? "");
 }
 export const readDecisionRecords = (migrationDir) => readDecisionLog(migrationDir).records;
 
