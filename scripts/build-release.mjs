@@ -236,7 +236,8 @@ function articleProblems(rel, manifest, text, knowledge) {
   return problems;
 }
 
-const DECISION_POINT = /[Dd]ecision\s+point\s+`([a-z0-9]+(?:-[a-z0-9]+)*)`/gu;
+const DECISION_POINT = /[Dd]ecision\s+point\s+`([^`\n]+)`/gu;
+const DECISION_POINT_ID = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u;
 
 export function readDecisionPoints(text) {
   return new Set([...text.matchAll(DECISION_POINT)].map((match) => match[1]));
@@ -257,6 +258,10 @@ function decisionProblems(rel, manifest, text) {
     if (new Set(options.map((option) => option.id)).size !== options.length) add(`decision point ${point.id} repeats an option id`);
   }
   const named = readDecisionPoints(text);
+  for (const id of [...named].filter((n) => !DECISION_POINT_ID.test(n)).sort(byText)) {
+    add(`decision point ${id} is named by the skill, but is not a valid id (lowercase words joined by hyphens)`);
+    named.delete(id);
+  }
   for (const id of [...listed].sort(byText)) {
     if (!named.has(id)) add(`decision point ${id} is listed, but the skill never names it`);
   }

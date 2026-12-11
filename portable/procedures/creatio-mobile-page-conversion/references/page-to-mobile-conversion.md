@@ -491,8 +491,9 @@ one followed by a later summary):
   `guide.normalizations` or `guide.prunedProperties`, state each as in the plan: one aggregated line per
   standard, with the separate callout for elements a standard could not be applied to, and a removed
   `bindings` reported as lost only where `droppedRequests` names it.
-- **Resource-string conflicts:** each `guide.resourceStrings` entry by its `kind`, and which value the
-  page now shows (or which duplicate was removed).
+- **Resource-string conflicts:** each conflict `guide.resourceStrings` carries, by its `kind`: which value
+  the page now shows, or, for `nameless-changed-in-place`, that the page and the template both carry the
+  element and one of the two must be removed by hand (list it under Remaining manual steps).
 - **Remaining manual steps:** dropped business rules, dropped action components (a `crt.Button` whose
   request the mobile app does not support is removed from the page entirely — a `droppedElements` entry,
   not a "flagged" component that stayed on the page), mobile manifest / wizard registration, and any

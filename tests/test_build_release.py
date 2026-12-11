@@ -242,6 +242,14 @@ class BuildTests(unittest.TestCase):
         self.assertIn("decision point approve-plan is named by the skill, but not listed", stderr)
         self.assertIn("decision point pick-one is named by the skill, but not listed", stderr)
 
+    def test_decision_point_named_with_a_malformed_id_fails_the_build(self):
+        text = MOBILE_WITH_POINT + "Then decision point `Approve_Plan`.\n"
+        root = small_tree(self, **{MOBILE + "/SKILL.md": text})
+        result, _ = self.build(root)
+        self.assertEqual(1, result.returncode)
+        self.assertIn("decision point Approve_Plan is named by the skill, but is not a valid id",
+                      result.stderr.decode("utf-8"))
+
     def test_decision_point_needs_two_distinct_options_and_a_unique_id(self):
         single = dict(POINT, options=[POINT["options"][0]])
         twice = dict(POINT, id="pick", kind="choice", options=[POINT["options"][0], POINT["options"][0]])
