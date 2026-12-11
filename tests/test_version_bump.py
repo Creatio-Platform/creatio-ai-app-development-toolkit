@@ -19,9 +19,15 @@ class VersionBumpTests(unittest.TestCase):
     def test_version_bump_config_covers_release_version_fields(self):
         config = json.loads((ROOT / ".version-bump.json").read_text(encoding="utf-8"))
         configured = {(entry["path"], entry["field"]) for entry in config["files"]}
+        domains = json.loads((ROOT / ".release-manifest.json").read_text(encoding="utf-8"))["plugins"]
+        catalogs = (".agents/plugins/marketplace.json", ".claude-plugin/marketplace.json", ".github/plugin/marketplace.json")
+        hosts = (".claude-plugin/plugin.json", ".codex-plugin/plugin.json", ".github/plugin/plugin.json")
+        # The full plugin is entry 0 of each marketplace; one entry per domain plugin follows it.
+        domain_fields = {(catalog, f"plugins.{i}.version") for catalog in catalogs for i in range(1, len(domains) + 1)}
+        domain_fields |= {(f"plugins/{domain}/{host}", "version") for domain in domains for host in hosts}
 
         self.assertEqual(
-            configured,
+            configured - domain_fields,
             {
                 (".claude-plugin/plugin.json", "version"),
                 (".codex-plugin/plugin.json", "version"),
@@ -35,6 +41,7 @@ class VersionBumpTests(unittest.TestCase):
                 ("portable/procedures/creatio-branding-orchestrator/skill.json", "version"),
             },
         )
+        self.assertLessEqual(domain_fields, configured, domain_fields - configured)
 
     def test_repo_versions_are_in_sync(self):
         node = self.require_node()

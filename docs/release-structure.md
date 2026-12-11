@@ -1,6 +1,8 @@
 # Release Structure
 
-V1 ships as a single root-level plugin. All CAADT skills belong to the root plugin package. The repository keeps
+The full Toolkit ships as one root-level plugin, `creatio-ai-app-development-toolkit`, with every CAADT skill, and
+the same release also carries the Toolkit split into plugins by domain (see [Plugins by domain](#plugins-by-domain)).
+The repository keeps
 the sources in two layers, `portable/` (portable skills) and `toolkit/` (Toolkit-only skills, engines, drivers, hooks
 and MCP servers); the release and every install read one flat plugin tree built from them.
 
@@ -8,7 +10,8 @@ The canonical list of files that ship in the release zip is defined in [`.releas
 
 - `plugin_runtime[]` — paths bundled into the release zip and copied into the agent's plugin destination by the **local-install path** (Cursor, and the Codex plugin cache) via `copy_plugin_runtime_surface`, which reads this list directly. Claude Code and GitHub Copilot CLI install from the remote marketplace (`<cli> plugin marketplace add` + `plugin install`) and do not use this copy step — but they still rely on the bundled tree for the required-reference preflight. There is no parallel hardcoded list in the installer.
 - `release_extras[]` — additional paths bundled into the release zip but not installed into agent homes (currently `installer/`).
-- `sources` — maps an installed path to the source path it is built from (for example `skills/creatio-schema-naming` ← `portable/wrappers/creatio-schema-naming`). An installed path without an entry is copied from the same path in the repository. The built tree carries the manifest without `sources`.
+- `plugins` — the plugins by domain: for each domain, the installed paths it takes from the full plugin.
+- `sources` — maps an installed path to the source path it is built from (for example `skills/creatio-schema-naming` ← `portable/wrappers/creatio-schema-naming`). An installed path without an entry is copied from the same path in the repository. The built tree carries the manifest without `sources`, `release_branch_extras` and `plugins`.
 
 [`installer/build_plugin.py`](../installer/build_plugin.py) builds the flat tree. From the repository root:
 
@@ -19,6 +22,36 @@ python3 installer/build_plugin.py --out dist/plugin
 `--runtime-only` leaves the release extras out. `installer/install.py` run from a source checkout builds the same tree
 into a temporary directory and installs from it, so a checkout and a release install the same files. A host that
 loads a plugin from a folder (for example `claude --plugin-dir`) needs the built tree, not the checkout.
+
+## Plugins by domain
+
+Hosts and developers can install only the domain they need. Each plugin is a part of the full plugin, cut from it
+file for file:
+
+| Plugin | Folder | Holds |
+| --- | --- | --- |
+| `creatio-toolkit-app-dev` | `plugins/app-dev/` | the portable skills, `creatio-app-orchestrator`, `creatio-ui-guidelines`, `AGENTS.md`, the Cursor rule, the runbooks and context, the plan validator, the telemetry hook and the clio MCP server |
+| `creatio-toolkit-migration` | `plugins/migration/` | the portable skills, `classic-to-freedom-migration` with its engine and the workflow core, `creatio-ui-guidelines`, `classic-ui-expert`, `AGENTS.md`, the runbooks and context, the telemetry hook and the clio MCP server |
+| `creatio-toolkit-rca` | `plugins/rca/` | `rca-orchestration`, the RCA hooks and the RCA MCP servers, which ship in no other plugin; no clio server, so the plugin stays read-only |
+
+`plugins/<domain>/` in the repository holds only the plugin's own files: its host manifests
+(`.claude-plugin/plugin.json`, `.codex-plugin/plugin.json`, `.github/plugin/plugin.json`) and its MCP configuration
+(`.mcp.json` with clio for app-dev and migration, `codex-mcp.json` with only the RCA servers for Codex in rca).
+`python3 installer/build_plugin.py --plugins --out dist/plugins` builds the plugins, one folder each, and
+`--release-branch` adds them to the `release` branch under `plugins/<domain>/`.
+
+Each marketplace file lists the full plugin and every domain plugin. On `main`, which hosts clone when the marketplace
+is registered from the repository URL, a domain plugin's entry reads its sub-folder of the `release` branch: a
+`git-subdir` source (`url`, `path`, `ref`) for Claude Code and Codex, a `github` source (`repo`, `path`, `ref`) for
+GitHub Copilot CLI. The `release` branch build rewrites these entries to relative paths (`./plugins/<domain>`), so a
+marketplace registered from the `release` branch reads the plugins of the same commit. Choosing a plugin in the
+installer and in `clio install-toolkit` is not supported yet: both install the full plugin.
+
+`python3 tests/test_architecture_rules.py` builds the plugins and checks them: every skill is in some plugin, a
+plugin's skill folders are byte for byte the full plugin's, every plugin but rca ships every portable skill, every
+skill a Toolkit-only skill names ships with it, every path a host manifest names exists, the RCA runtime ships only
+in the RCA plugin and the RCA plugin ships it whole without clio, and every marketplace file lists every plugin once,
+both ways.
 
 ## Portable skill set
 
@@ -47,7 +80,7 @@ artifact; publishing it with a release is not part of the release workflow yet.
 
 ## Release workflow
 
-The release workflow (`.github/workflows/release.yml`) builds this tree, zips it as `creatio-ai-app-development-toolkit-<version>.zip` and attaches it to the GitHub Release in a single `gh release create` call (draft → upload → publish). The installation wizard downloads this asset. The tag `X.Y.Z` stays on the `main` commit; the `release` branch gets a build commit with the same tree, a child of the previous `release` commit, because hosts install from that branch.
+The release workflow (`.github/workflows/release.yml`) builds this tree, zips it as `creatio-ai-app-development-toolkit-<version>.zip` and attaches it to the GitHub Release in a single `gh release create` call (draft → upload → publish). The installation wizard downloads this asset. The tag `X.Y.Z` stays on the `main` commit; the `release` branch gets a build commit with the same tree and the plugins by domain under `plugins/`, a child of the previous `release` commit, because hosts install from that branch.
 
 Included release files (full list lives in `.release-manifest.json`):
 
