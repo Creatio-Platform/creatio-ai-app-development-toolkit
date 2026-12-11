@@ -39,7 +39,7 @@ const PORTABLE_KINDS = new Set(PORTABLE_LAYERS.map((layer) => layer.kind));
 
 // The filter of installer/build_plugin.py (shutil.ignore_patterns), so a skill folder is built identically into
 // both artifacts: it applies to files and folders alike, and ignores case on Windows as fnmatch does there.
-const SKIPPED_NAMES = ["__pycache__", "node_modules"];
+const SKIPPED_NAMES = new Set(["__pycache__", "node_modules"]);
 const SKIPPED_SUFFIXES = [".pyc"];
 const FOLD_CASE = process.platform === "win32";
 
@@ -70,70 +70,71 @@ export function validate(schema, value, where = "") {
   return check(schema, value, where);
 }
 
+function typeOf(value) {
+  if (Array.isArray(value)) return "array";
+  if (value === null) return "null";
+  return typeof value;
+}
+
+// One check per keyword: each returns the errors of its keyword alone; "then" and "else" are applied by "if".
+const KEYWORDS = {
+  type(schema, value, where, at) {
+    const actual = typeOf(value);
+    return actual === schema.type ? [] : [`${at}: expected ${schema.type}, got ${actual}`];
+  },
+  enum(schema, value, where, at) {
+    return schema.enum.includes(value) ? [] : [`${at}: ${JSON.stringify(value)} is not one of ${schema.enum.join(", ")}`];
+  },
+  const(schema, value, where, at) {
+    return value === schema.const ? [] : [`${at}: expected ${JSON.stringify(schema.const)}`];
+  },
+  pattern(schema, value, where, at) {
+    if (typeof value !== "string" || new RegExp(schema.pattern, "u").test(value)) return [];
+    return [`${at}: ${JSON.stringify(value)} does not match ${schema.pattern}`];
+  },
+  required(schema, value, where, at) {
+    if (!isObject(value)) return [];
+    return schema.required.filter((name) => !Object.hasOwn(value, name)).map((name) => `${at}: missing ${name}`);
+  },
+  properties(schema, value, where) {
+    if (!isObject(value)) return [];
+    return Object.entries(schema.properties)
+      .filter(([name]) => Object.hasOwn(value, name))
+      .flatMap(([name, sub]) => check(sub, value[name], join(where, name)));
+  },
+  additionalProperties(schema, value, where, at) {
+    if (!isObject(value)) return [];
+    const known = schema.properties ?? {};
+    return Object.keys(value).filter((name) => !Object.hasOwn(known, name)).map((name) => `${at}: unknown field ${name}`);
+  },
+  items(schema, value, where) {
+    if (!Array.isArray(value)) return [];
+    return value.flatMap((item, i) => check(schema.items, item, join(where, String(i))));
+  },
+  uniqueItems(schema, value, where, at) {
+    if (!schema.uniqueItems || !Array.isArray(value)) return [];
+    const seen = new Set(value.map((item) => JSON.stringify(item)));
+    return seen.size === value.length ? [] : [`${at}: items are not unique`];
+  },
+  if(schema, value, where) {
+    const branch = check(schema.if, value, where).length === 0 ? schema.then : schema.else;
+    return branch ? check(branch, value, where) : [];
+  },
+  not(schema, value, where, at) {
+    if (check(schema.not, value, where).length > 0) return [];
+    return [`${at}: matches a shape the schema forbids (${JSON.stringify(schema.not)})`];
+  },
+};
+
 function check(schema, value, where) {
-  const errors = [];
   const at = where || "(root)";
-  for (const key of Object.keys(schema)) {
-    switch (key) {
-      case "type": {
-        const actual = Array.isArray(value) ? "array" : value === null ? "null" : typeof value;
-        if (actual !== schema.type) errors.push(`${at}: expected ${schema.type}, got ${actual}`);
-        break;
-      }
-      case "enum":
-        if (!schema.enum.includes(value)) errors.push(`${at}: ${JSON.stringify(value)} is not one of ${schema.enum.join(", ")}`);
-        break;
-      case "const":
-        if (value !== schema.const) errors.push(`${at}: expected ${JSON.stringify(schema.const)}`);
-        break;
-      case "pattern":
-        if (typeof value === "string" && !new RegExp(schema.pattern, "u").test(value)) {
-          errors.push(`${at}: ${JSON.stringify(value)} does not match ${schema.pattern}`);
-        }
-        break;
-      case "required":
-        if (isObject(value)) {
-          for (const name of schema.required) {
-            if (!Object.hasOwn(value, name)) errors.push(`${at}: missing ${name}`);
-          }
-        }
-        break;
-      case "properties":
-        if (isObject(value)) {
-          for (const [name, sub] of Object.entries(schema.properties)) {
-            if (Object.hasOwn(value, name)) errors.push(...check(sub, value[name], join(where, name)));
-          }
-        }
-        break;
-      case "additionalProperties":
-        if (isObject(value)) {
-          for (const name of Object.keys(value)) {
-            if (!Object.hasOwn(schema.properties ?? {}, name)) errors.push(`${at}: unknown field ${name}`);
-          }
-        }
-        break;
-      case "items":
-        if (Array.isArray(value)) value.forEach((item, i) => errors.push(...check(schema.items, item, join(where, String(i)))));
-        break;
-      case "uniqueItems":
-        if (schema.uniqueItems && Array.isArray(value)) {
-          const seen = new Set(value.map((item) => JSON.stringify(item)));
-          if (seen.size !== value.length) errors.push(`${at}: items are not unique`);
-        }
-        break;
-      case "if": {
-        const branch = check(schema.if, value, where).length === 0 ? schema.then : schema.else;
-        if (branch) errors.push(...check(branch, value, where));
-        break;
-      }
-      case "not":
-        if (check(schema.not, value, where).length === 0) errors.push(`${at}: matches a shape the schema forbids (${JSON.stringify(schema.not)})`);
-        break;
-      default:
-        break;
-    }
-  }
-  return errors;
+  return Object.keys(schema).flatMap((key) => (Object.hasOwn(KEYWORDS, key) ? KEYWORDS[key](schema, value, where, at) : []));
+}
+
+// Code unit order, as a bare sort() gives it and as Python's sorted() gives it for these names.
+function byText(a, b) {
+  if (a < b) return -1;
+  return a > b ? 1 : 0;
 }
 
 function isObject(value) {
@@ -150,7 +151,7 @@ function posix(...parts) {
 
 function skipped(name) {
   const folded = FOLD_CASE ? name.toLowerCase() : name;
-  return SKIPPED_NAMES.includes(folded) || SKIPPED_SUFFIXES.some((suffix) => folded.endsWith(suffix));
+  return SKIPPED_NAMES.has(folded) || SKIPPED_SUFFIXES.some((suffix) => folded.endsWith(suffix));
 }
 
 export function portableSkills(root) {
@@ -225,7 +226,7 @@ function articleProblems(rel, manifest, text, knowledge) {
     if (knowledge && !knowledge.ids.has(id)) add(`article ${id} is not in clio-knowledge ${knowledge.libraryVersion ?? ""}`.trim());
   }
   const read = new Set([...calls, ...(knowledge ? [...spans].filter((id) => knowledge.ids.has(id)) : [])]);
-  for (const id of [...read].filter((r) => !listed.has(r)).sort()) {
+  for (const id of [...read].filter((r) => !listed.has(r)).sort(byText)) {
     add(`article ${id} is read by the skill, but not listed`);
     if (knowledge && !knowledge.ids.has(id)) add(`article ${id} is not in clio-knowledge ${knowledge.libraryVersion ?? ""}`.trim());
   }
@@ -235,54 +236,78 @@ function articleProblems(rel, manifest, text, knowledge) {
 // Problems carry a rule: "manifest" for a missing or wrong manifest, "article" for an article id that is not in
 // the bundle or that the skill reads without listing it.
 export function checkManifests(root, schema, knowledge) {
-  const problems = [];
-  const manifests = new Map();
   const skills = portableSkills(root);
-  const seen = new Map();
+  const { problems, sources } = duplicateNames(skills);
+  const manifests = new Map();
   for (const skill of skills) {
-    if (seen.has(skill.name)) {
-      problems.push({ rule: "manifest", path: skill.source, text: `the name ${skill.name} is also ${seen.get(skill.name)}` });
-    }
-    seen.set(skill.name, skill.source);
+    const result = skillProblems(root, skill, schema, knowledge);
+    problems.push(...result.problems);
+    if (result.manifest) manifests.set(skill.name, result.manifest);
   }
-  for (const skill of skills) {
-    const folder = path.join(root, ...skill.source.split("/"));
-    const rel = posix(skill.source, MANIFEST_FILE);
-    const skillFile = path.join(folder, SKILL_FILE);
-    if (!fs.existsSync(skillFile)) {
-      problems.push({ rule: "manifest", path: posix(skill.source, SKILL_FILE), text: "no SKILL.md" });
-    } else if (frontmatterName(fs.readFileSync(skillFile, "utf8")) !== skill.name) {
-      problems.push({ rule: "manifest", path: posix(skill.source, SKILL_FILE), text: `the frontmatter name is not ${skill.name}` });
-    }
-    const file = path.join(folder, MANIFEST_FILE);
-    if (!fs.existsSync(file)) {
-      problems.push({ rule: "manifest", path: rel, text: "no skill.json" });
-      continue;
-    }
-    let manifest;
-    try {
-      manifest = JSON.parse(fs.readFileSync(file, "utf8"));
-    } catch (error) {
-      problems.push({ rule: "manifest", path: rel, text: `not JSON: ${error.message}` });
-      continue;
-    }
-    const errors = validate(schema, manifest);
-    if (isObject(manifest)) {
-      if (manifest.name !== skill.name) errors.push(`name ${JSON.stringify(manifest.name)} is not the folder name ${skill.name}`);
-      if (manifest.kind !== skill.kind) errors.push(`kind ${JSON.stringify(manifest.kind)} does not match ${skill.source.split("/").slice(0, 2).join("/")} (${skill.kind})`);
-    }
-    for (const text of errors) problems.push({ rule: "manifest", path: rel, text });
-    if (errors.length > 0) continue;
-    manifests.set(skill.name, manifest);
-    problems.push(...articleProblems(rel, manifest, skillText(folder), knowledge));
-  }
-  const version = skills.length > 0 && fs.existsSync(path.join(root, ".claude-plugin", "plugin.json")) ? toolkitVersion(root) : null;
-  for (const [name, manifest] of manifests) {
-    if (version && manifest.version !== version) {
-      problems.push({ rule: "manifest", path: posix(seen.get(name), MANIFEST_FILE), text: `version ${manifest.version} is not the Toolkit version ${version}` });
-    }
-  }
+  problems.push(...versionProblems(root, skills, manifests, sources));
   return { problems, manifests };
+}
+
+function manifestProblem(where, text) {
+  return { rule: "manifest", path: where, text };
+}
+
+function duplicateNames(skills) {
+  const problems = [];
+  const sources = new Map();
+  for (const skill of skills) {
+    if (sources.has(skill.name)) problems.push(manifestProblem(skill.source, `the name ${skill.name} is also ${sources.get(skill.name)}`));
+    sources.set(skill.name, skill.source);
+  }
+  return { problems, sources };
+}
+
+function skillFileProblems(folder, source, name) {
+  const where = posix(source, SKILL_FILE);
+  const skillFile = path.join(folder, SKILL_FILE);
+  if (!fs.existsSync(skillFile)) return [manifestProblem(where, "no SKILL.md")];
+  if (frontmatterName(fs.readFileSync(skillFile, "utf8")) !== name) return [manifestProblem(where, `the frontmatter name is not ${name}`)];
+  return [];
+}
+
+function readManifest(file) {
+  if (!fs.existsSync(file)) return { error: "no skill.json" };
+  try {
+    return { manifest: JSON.parse(fs.readFileSync(file, "utf8")) };
+  } catch (error) {
+    return { error: `not JSON: ${error.message}` };
+  }
+}
+
+function manifestErrors(schema, manifest, skill) {
+  const errors = validate(schema, manifest);
+  if (!isObject(manifest)) return errors;
+  if (manifest.name !== skill.name) errors.push(`name ${JSON.stringify(manifest.name)} is not the folder name ${skill.name}`);
+  if (manifest.kind !== skill.kind) {
+    errors.push(`kind ${JSON.stringify(manifest.kind)} does not match ${skill.source.split("/").slice(0, 2).join("/")} (${skill.kind})`);
+  }
+  return errors;
+}
+
+// The problems of one source skill, and its manifest when that manifest is valid.
+function skillProblems(root, skill, schema, knowledge) {
+  const folder = path.join(root, ...skill.source.split("/"));
+  const rel = posix(skill.source, MANIFEST_FILE);
+  const problems = skillFileProblems(folder, skill.source, skill.name);
+  const { manifest, error } = readManifest(path.join(folder, MANIFEST_FILE));
+  if (error) return { problems: [...problems, manifestProblem(rel, error)], manifest: null };
+  const errors = manifestErrors(schema, manifest, skill);
+  if (errors.length > 0) return { problems: [...problems, ...errors.map((text) => manifestProblem(rel, text))], manifest: null };
+  return { problems: [...problems, ...articleProblems(rel, manifest, skillText(folder), knowledge)], manifest };
+}
+
+function versionProblems(root, skills, manifests, sources) {
+  if (skills.length === 0 || !fs.existsSync(path.join(root, ".claude-plugin", "plugin.json"))) return [];
+  const version = toolkitVersion(root);
+  if (!version) return [];
+  return [...manifests]
+    .filter(([, manifest]) => manifest.version !== version)
+    .map(([name, manifest]) => manifestProblem(posix(sources.get(name), MANIFEST_FILE), `version ${manifest.version} is not the Toolkit version ${version}`));
 }
 
 function refuseLink(file) {
@@ -350,60 +375,90 @@ export function build(root, out, manifests, knowledge) {
 // A built set holds index.json and skills/ only; each skill folder holds a SKILL.md and a valid portable
 // skill.json, and the index lists exactly those folders with their manifest fields and folder hashes.
 export function checkBuilt(out, schema, knowledge) {
-  const problems = [];
-  const add = (where, text) => problems.push({ rule: "built", path: where, text });
-  if (!fs.existsSync(out)) {
-    add(".", "the built set does not exist");
-    return problems;
-  }
-  for (const entry of fs.readdirSync(out)) {
-    if (entry !== INDEX_FILE && entry !== "skills") add(entry, "not part of a portable skill set");
-  }
-  let index = null;
-  try {
-    index = JSON.parse(fs.readFileSync(path.join(out, INDEX_FILE), "utf8"));
-  } catch {
-    add(INDEX_FILE, "no readable index.json");
-  }
+  if (!fs.existsSync(out)) return [builtProblem(".", "the built set does not exist")];
+  const problems = fs.readdirSync(out)
+    .filter((entry) => entry !== INDEX_FILE && entry !== "skills")
+    .map((entry) => builtProblem(entry, "not part of a portable skill set"));
+  const { index, error } = readIndex(out);
+  if (error) problems.push(builtProblem(INDEX_FILE, error));
   const skillsDir = path.join(out, "skills");
   const children = fs.existsSync(skillsDir) ? fs.readdirSync(skillsDir, { withFileTypes: true }) : [];
-  for (const child of children.filter((e) => !e.isDirectory())) add(posix("skills", child.name), "not a skill folder");
-  const folders = children.filter((e) => e.isDirectory()).map((e) => e.name).sort();
-  if (folders.length === 0) add("skills", "no skill folder");
+  for (const child of children.filter((e) => !e.isDirectory())) problems.push(builtProblem(posix("skills", child.name), "not a skill folder"));
+  const folders = children.filter((e) => e.isDirectory()).map((e) => e.name).sort(byText);
+  if (folders.length === 0) problems.push(builtProblem("skills", "no skill folder"));
+  const entries = indexEntries(index, folders, problems);
+  for (const name of folders) {
+    problems.push(...builtSkillProblems(path.join(skillsDir, name), name, { schema, knowledge, index, entry: entries.get(name) }));
+  }
+  return problems;
+}
+
+function builtProblem(where, text) {
+  return { rule: "built", path: where, text };
+}
+
+function readIndex(out) {
+  try {
+    return { index: JSON.parse(fs.readFileSync(path.join(out, INDEX_FILE), "utf8")) };
+  } catch {
+    return { index: null, error: "no readable index.json" };
+  }
+}
+
+// The index's entries by name; problems of the index as a whole go into problems.
+function indexEntries(index, folders, problems) {
   const indexed = Array.isArray(index?.skills) ? index.skills : [];
   const entries = new Map(indexed.map((entry) => [entry?.name, entry]));
-  if (entries.size !== indexed.length) add(INDEX_FILE, "lists a skill more than once");
-  if (index && index.format !== INDEX_FORMAT) add(INDEX_FILE, `format is not ${INDEX_FORMAT}`);
-  const listed = [...entries.keys()].sort();
-  if (index && JSON.stringify(listed) !== JSON.stringify(folders)) add(INDEX_FILE, `lists ${listed.join(", ")}; the set holds ${folders.join(", ")}`);
-  for (const name of folders) {
-    const folder = path.join(skillsDir, name);
-    const where = posix("skills", name);
-    const skillFile = path.join(folder, SKILL_FILE);
-    if (!fs.existsSync(skillFile) || !fs.lstatSync(skillFile).isFile()) add(where, "no SKILL.md");
-    else if (frontmatterName(fs.readFileSync(skillFile, "utf8")) !== name) add(posix(where, SKILL_FILE), `the frontmatter name is not ${name}`);
-    let manifest;
-    try {
-      manifest = JSON.parse(fs.readFileSync(path.join(folder, MANIFEST_FILE), "utf8"));
-    } catch {
-      add(where, "no readable skill.json");
-      continue;
-    }
-    for (const text of validate(schema, manifest)) add(posix(where, MANIFEST_FILE), text);
-    if (manifest?.name !== name) add(posix(where, MANIFEST_FILE), `name is not ${name}`);
-    if (!PORTABLE_KINDS.has(manifest?.kind)) add(posix(where, MANIFEST_FILE), `kind ${JSON.stringify(manifest?.kind)} is not portable`);
-    if (Array.isArray(manifest?.articles)) {
-      for (const problem of articleProblems(posix(where, MANIFEST_FILE), manifest, skillText(folder), knowledge)) add(problem.path, problem.text);
-    }
-    const entry = entries.get(name);
-    if (!entry) continue;
-    for (const field of INDEX_FIELDS) {
-      if (JSON.stringify(entry[field]) !== JSON.stringify(manifest?.[field])) add(INDEX_FILE, `${name}.${field} differs from its skill.json`);
-    }
-    if (index.version !== manifest?.version) add(INDEX_FILE, `${name} is not at the set version ${index.version}`);
-    if (entry.path !== where) add(INDEX_FILE, `${name}.path is not ${where}`);
-    if (entry.sha256 !== folderHash(folder)) add(INDEX_FILE, `${name}.sha256 is not the hash of ${where}`);
+  if (entries.size !== indexed.length) problems.push(builtProblem(INDEX_FILE, "lists a skill more than once"));
+  if (!index) return entries;
+  if (index.format !== INDEX_FORMAT) problems.push(builtProblem(INDEX_FILE, `format is not ${INDEX_FORMAT}`));
+  const listed = [...entries.keys()].sort(byText);
+  if (JSON.stringify(listed) !== JSON.stringify(folders)) {
+    problems.push(builtProblem(INDEX_FILE, `lists ${listed.join(", ")}; the set holds ${folders.join(", ")}`));
   }
+  return entries;
+}
+
+function builtSkillFileProblems(folder, name, where) {
+  const skillFile = path.join(folder, SKILL_FILE);
+  if (!fs.existsSync(skillFile) || !fs.lstatSync(skillFile).isFile()) return [builtProblem(where, "no SKILL.md")];
+  if (frontmatterName(fs.readFileSync(skillFile, "utf8")) !== name) return [builtProblem(posix(where, SKILL_FILE), `the frontmatter name is not ${name}`)];
+  return [];
+}
+
+function builtManifestProblems(folder, name, manifest, schema, knowledge) {
+  const rel = posix("skills", name, MANIFEST_FILE);
+  const problems = validate(schema, manifest).map((text) => builtProblem(rel, text));
+  if (manifest?.name !== name) problems.push(builtProblem(rel, `name is not ${name}`));
+  if (!PORTABLE_KINDS.has(manifest?.kind)) problems.push(builtProblem(rel, `kind ${JSON.stringify(manifest?.kind)} is not portable`));
+  if (Array.isArray(manifest?.articles)) {
+    problems.push(...articleProblems(rel, manifest, skillText(folder), knowledge).map((problem) => builtProblem(problem.path, problem.text)));
+  }
+  return problems;
+}
+
+function entryProblems(folder, name, manifest, index, entry) {
+  const where = posix("skills", name);
+  const problems = INDEX_FIELDS
+    .filter((field) => JSON.stringify(entry[field]) !== JSON.stringify(manifest?.[field]))
+    .map((field) => builtProblem(INDEX_FILE, `${name}.${field} differs from its skill.json`));
+  if (index.version !== manifest?.version) problems.push(builtProblem(INDEX_FILE, `${name} is not at the set version ${index.version}`));
+  if (entry.path !== where) problems.push(builtProblem(INDEX_FILE, `${name}.path is not ${where}`));
+  if (entry.sha256 !== folderHash(folder)) problems.push(builtProblem(INDEX_FILE, `${name}.sha256 is not the hash of ${where}`));
+  return problems;
+}
+
+function builtSkillProblems(folder, name, { schema, knowledge, index, entry }) {
+  const where = posix("skills", name);
+  const problems = builtSkillFileProblems(folder, name, where);
+  let manifest;
+  try {
+    manifest = JSON.parse(fs.readFileSync(path.join(folder, MANIFEST_FILE), "utf8"));
+  } catch {
+    return [...problems, builtProblem(where, "no readable skill.json")];
+  }
+  problems.push(...builtManifestProblems(folder, name, manifest, schema, knowledge));
+  if (entry) problems.push(...entryProblems(folder, name, manifest, index, entry));
   return problems;
 }
 
@@ -432,22 +487,29 @@ function report(args, problems, extra = {}) {
   else for (const problem of problems) console.error(`${problem.path}: ${problem.text}`);
 }
 
+function knowledgeNote(knowledge) {
+  return knowledge ? `, clio-knowledge ${knowledge.libraryVersion}` : "";
+}
+
+function runCheckBuilt(args, schema, knowledge) {
+  const problems = checkBuilt(path.resolve(args["check-built"]), schema, knowledge);
+  report(args, problems);
+  if (problems.length > 0) return 1;
+  if (!args.json) console.log(`portable skill set: OK${knowledgeNote(knowledge)}`);
+  return 0;
+}
+
 function main(argv) {
   const args = parseArgs(argv);
   const schema = JSON.parse(fs.readFileSync(SCHEMA_PATH, "utf8"));
   assertSupported(schema);
   const knowledge = args.knowledge ? knowledgeIds(args.knowledge) : null;
-  if (args["check-built"]) {
-    const problems = checkBuilt(path.resolve(args["check-built"]), schema, knowledge);
-    report(args, problems);
-    if (problems.length === 0 && !args.json) console.log(`portable skill set: OK${knowledge ? `, clio-knowledge ${knowledge.libraryVersion}` : ""}`);
-    return problems.length > 0 ? 1 : 0;
-  }
+  if (args["check-built"]) return runCheckBuilt(args, schema, knowledge);
   const { problems, manifests } = checkManifests(args.root, schema, knowledge);
-  report(args, problems, { knowledge: knowledge && knowledge.libraryVersion });
+  report(args, problems, { knowledge: knowledge?.libraryVersion ?? null });
   if (problems.length > 0) return 1;
   if (args.check) {
-    if (!args.json) console.log(`skill manifests: OK (${manifests.size} portable skill(s)${knowledge ? `, clio-knowledge ${knowledge.libraryVersion}` : ""})`);
+    if (!args.json) console.log(`skill manifests: OK (${manifests.size} portable skill(s)${knowledgeNote(knowledge)})`);
     return 0;
   }
   const index = build(args.root, args.out, manifests, knowledge);

@@ -47,7 +47,7 @@ jobs:
       # the latest release asset. Only its manifest is read, as data: the list of item ids.
       - name: Fetch the current clio-knowledge manifest
         run: |
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/clio-knowledge-bundle.zip" \
+          curl -fsSL --proto "=https" --proto-redir "=https" --retry 3 -o "$RUNNER_TEMP/clio-knowledge-bundle.zip" \
             https://github.com/Advance-Technologies-Foundation/clio-knowledge/releases/latest/download/clio-knowledge-bundle.zip
           unzip -p "$RUNNER_TEMP/clio-knowledge-bundle.zip" manifest.json > "$RUNNER_TEMP/clio-knowledge-manifest.json"
           echo "CLIO_KNOWLEDGE_MANIFEST=$RUNNER_TEMP/clio-knowledge-manifest.json" >> "$GITHUB_ENV"
