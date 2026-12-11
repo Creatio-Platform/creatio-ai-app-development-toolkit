@@ -2,7 +2,7 @@
   "name": "creatio-branding-orchestrator",
   "kind": "procedure",
   "version": "1.18.0",
-  "minClioVersion": "8.1.0.97",
+  "minClioVersion": "8.1.0.119",
   "articles": [
     "branding",
     "theming",

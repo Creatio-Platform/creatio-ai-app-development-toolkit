@@ -26,19 +26,21 @@ The portable skill set is the second artifact: only the skills of `portable/`, f
 that take skills without the Toolkit. [`scripts/build-release.mjs`](../scripts/build-release.mjs) builds it:
 
 ```bash
-node scripts/build-release.mjs --out dist/portable-skills --knowledge <clio-knowledge manifest.json>
+node scripts/build-release.mjs --out dist/portable-skills --knowledge "$CLIO_KNOWLEDGE_MANIFEST"
 ```
 
 The output is `skills/<name>/`, each folder byte for byte the folder the plugin tree gets, and `index.json`: the set
-version, the clio-knowledge release the article ids were checked against, and for each skill its name, kind,
+version, the clio-knowledge release the article ids were checked against (`CLIO_KNOWLEDGE_MANIFEST` is the
+`manifest.json` of a `clio-knowledge-bundle.zip` release asset), and for each skill its name, kind,
 version, minimum clio version, article ids, path and the SHA-256 of its folder (each file as
 `<path> NUL <SHA-256 of its bytes>`, sorted by path, then hashed).
 
 Every portable skill has a `skill.json` that matches
 [`scripts/skill-manifest.schema.json`](../scripts/skill-manifest.schema.json). Its `version` is the Toolkit version,
-kept in step by `scripts/bump-version.js`. Its `articles` are the clio-knowledge item ids the skill reads, and the
-build refuses an id the skill never reads, one missing from the bundle, and a bundle article the skill reads
-without listing it. `node scripts/build-release.mjs --check-built <dir>` checks a built set, and
+kept in step by `scripts/bump-version.js`. Its `minClioVersion` is the first clio release with every tool and
+telemetry stage the skill uses. Its `articles` are the clio-knowledge item ids the skill reads, and the build
+refuses an id the skill never reads, one missing from the bundle, a `get-guidance` call to an article it does not
+list, and a bundle article it reads without listing it. `node scripts/build-release.mjs --check-built <dir>` checks a built set, and
 `python3 tests/test_architecture_rules.py --built <dir>` holds it to the same architecture rules as its sources.
 The PR workflow builds the set against the latest clio-knowledge release and uploads it as the `portable-skills`
 artifact; publishing it with a release is not part of the release workflow yet.

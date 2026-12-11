@@ -12,7 +12,7 @@
 // Usage:
 //   node scripts/build-release.mjs [--out dist/portable-skills] [--knowledge <file>]   build the set
 //   node scripts/build-release.mjs --check [--json] [--knowledge <file>]               check the manifests only
-//   node scripts/build-release.mjs --check-built <dir> [--json]                        check a built set
+//   node scripts/build-release.mjs --check-built <dir> [--json] [--knowledge <file>]   check a built set
 //   --root <dir> reads another source tree (the tests use it).
 // The archive and its checksum are made by the release workflow, not here.
 
@@ -188,11 +188,18 @@ function frontmatterName(text) {
   return null;
 }
 
-// The article ids a skill's text reads: `get-guidance name=<id>`, `get-guidance <id>`, `get-guidance` with name
-// `<id>`, and an id in a code span next to the word guidance or article. Only ids the bundle knows count, so a
-// tool name or a field name in a code span is never taken for an article.
-const CODE_SPAN = /`([a-z0-9]+(?:[.-][a-z0-9]+)*)`/g;
-const NAMED_CALL = /get-guidance[`\s]+(?:with\s+name\s+`|name=`?|`?)([a-z0-9]+(?:[.-][a-z0-9]+)*)/g;
+// The article ids a skill's text reads. A call is `get-guidance name=<id>`, `get-guidance <id>` inside one code
+// span, or `get-guidance` with name `<id>`; every call names an article the manifest lists. An id alone in a code
+// span ("the `branding` guidance") is a read only when the bundle has an article of that id, so a tool name or a
+// field name in a code span is never taken for an article. `name=list` asks for the catalog, not an article.
+const ID = "([a-z0-9]+(?:[.-][a-z0-9]+)*)";
+const CODE_SPAN = new RegExp(`\`${ID}\``, "g");
+const CALLS = [
+  new RegExp(`get-guidance\\s+name=["'\`]?${ID}`, "g"),
+  new RegExp(`\`get-guidance\\s+["']?${ID}["']?\``, "g"),
+  new RegExp(`get-guidance\`?\\s+with\\s+name\\s+["'\`]${ID}`, "g"),
+];
+const CATALOG = new Set(["list"]);
 
 function skillText(folder) {
   return filesOf(folder)
@@ -201,11 +208,28 @@ function skillText(folder) {
     .join("\n");
 }
 
-function mentionedIds(text) {
-  const ids = new Set();
-  for (const match of text.matchAll(CODE_SPAN)) ids.add(match[1]);
-  for (const match of text.matchAll(NAMED_CALL)) ids.add(match[1]);
-  return ids;
+export function readIds(text) {
+  const spans = new Set([...text.matchAll(CODE_SPAN)].map((match) => match[1]));
+  const calls = new Set(CALLS.flatMap((pattern) => [...text.matchAll(pattern)].map((match) => match[1])));
+  for (const id of CATALOG) calls.delete(id);
+  return { spans, calls };
+}
+
+function articleProblems(rel, manifest, text, knowledge) {
+  const problems = [];
+  const add = (message) => problems.push({ rule: "article", path: rel, text: message });
+  const { spans, calls } = readIds(text);
+  const listed = new Set(manifest.articles);
+  for (const id of manifest.articles) {
+    if (!spans.has(id) && !calls.has(id)) add(`article ${id} is listed, but the skill never reads it`);
+    if (knowledge && !knowledge.ids.has(id)) add(`article ${id} is not in clio-knowledge ${knowledge.libraryVersion ?? ""}`.trim());
+  }
+  const read = new Set([...calls, ...(knowledge ? [...spans].filter((id) => knowledge.ids.has(id)) : [])]);
+  for (const id of [...read].filter((r) => !listed.has(r)).sort()) {
+    add(`article ${id} is read by the skill, but not listed`);
+    if (knowledge && !knowledge.ids.has(id)) add(`article ${id} is not in clio-knowledge ${knowledge.libraryVersion ?? ""}`.trim());
+  }
+  return problems;
 }
 
 // Problems carry a rule: "manifest" for a missing or wrong manifest, "article" for an article id that is not in
@@ -250,18 +274,12 @@ export function checkManifests(root, schema, knowledge) {
     for (const text of errors) problems.push({ rule: "manifest", path: rel, text });
     if (errors.length > 0) continue;
     manifests.set(skill.name, manifest);
-    const mentioned = mentionedIds(skillText(folder));
-    for (const id of manifest.articles) {
-      if (!mentioned.has(id)) problems.push({ rule: "article", path: rel, text: `article ${id} is listed, but the skill never reads it` });
-      if (knowledge && !knowledge.ids.has(id)) {
-        problems.push({ rule: "article", path: rel, text: `article ${id} is not in clio-knowledge ${knowledge.libraryVersion ?? ""}`.trim() });
-      }
-    }
-    if (knowledge) {
-      const listed = new Set(manifest.articles);
-      for (const id of [...mentioned].filter((m) => knowledge.ids.has(m) && !listed.has(m)).sort()) {
-        problems.push({ rule: "article", path: rel, text: `article ${id} is read by the skill, but not listed` });
-      }
+    problems.push(...articleProblems(rel, manifest, skillText(folder), knowledge));
+  }
+  const version = skills.length > 0 && fs.existsSync(path.join(root, ".claude-plugin", "plugin.json")) ? toolkitVersion(root) : null;
+  for (const [name, manifest] of manifests) {
+    if (version && manifest.version !== version) {
+      problems.push({ rule: "manifest", path: posix(seen.get(name), MANIFEST_FILE), text: `version ${manifest.version} is not the Toolkit version ${version}` });
     }
   }
   return { problems, manifests };
@@ -318,7 +336,6 @@ export function build(root, out, manifests, knowledge) {
   const skills = [];
   for (const skill of sources) {
     const manifest = manifests.get(skill.name);
-    if (manifest.version !== version) throw new Error(`${skill.name}: skill.json version ${manifest.version} is not the Toolkit version ${version}`);
     const folder = posix("skills", skill.name);
     const hash = copySkill(path.join(root, ...skill.source.split("/")), path.join(out, "skills", skill.name));
     skills.push({ ...Object.fromEntries(INDEX_FIELDS.map((field) => [field, manifest[field]])), path: folder, sha256: hash });
@@ -332,7 +349,7 @@ export function build(root, out, manifests, knowledge) {
 
 // A built set holds index.json and skills/ only; each skill folder holds a SKILL.md and a valid portable
 // skill.json, and the index lists exactly those folders with their manifest fields and folder hashes.
-export function checkBuilt(out, schema) {
+export function checkBuilt(out, schema, knowledge) {
   const problems = [];
   const add = (where, text) => problems.push({ rule: "built", path: where, text });
   if (!fs.existsSync(out)) {
@@ -349,18 +366,22 @@ export function checkBuilt(out, schema) {
     add(INDEX_FILE, "no readable index.json");
   }
   const skillsDir = path.join(out, "skills");
-  const folders = fs.existsSync(skillsDir)
-    ? fs.readdirSync(skillsDir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name).sort()
-    : [];
+  const children = fs.existsSync(skillsDir) ? fs.readdirSync(skillsDir, { withFileTypes: true }) : [];
+  for (const child of children.filter((e) => !e.isDirectory())) add(posix("skills", child.name), "not a skill folder");
+  const folders = children.filter((e) => e.isDirectory()).map((e) => e.name).sort();
   if (folders.length === 0) add("skills", "no skill folder");
-  const entries = new Map((Array.isArray(index?.skills) ? index.skills : []).map((entry) => [entry?.name, entry]));
+  const indexed = Array.isArray(index?.skills) ? index.skills : [];
+  const entries = new Map(indexed.map((entry) => [entry?.name, entry]));
+  if (entries.size !== indexed.length) add(INDEX_FILE, "lists a skill more than once");
   if (index && index.format !== INDEX_FORMAT) add(INDEX_FILE, `format is not ${INDEX_FORMAT}`);
   const listed = [...entries.keys()].sort();
   if (index && JSON.stringify(listed) !== JSON.stringify(folders)) add(INDEX_FILE, `lists ${listed.join(", ")}; the set holds ${folders.join(", ")}`);
   for (const name of folders) {
     const folder = path.join(skillsDir, name);
     const where = posix("skills", name);
-    if (!fs.existsSync(path.join(folder, SKILL_FILE))) add(where, "no SKILL.md");
+    const skillFile = path.join(folder, SKILL_FILE);
+    if (!fs.existsSync(skillFile) || !fs.lstatSync(skillFile).isFile()) add(where, "no SKILL.md");
+    else if (frontmatterName(fs.readFileSync(skillFile, "utf8")) !== name) add(posix(where, SKILL_FILE), `the frontmatter name is not ${name}`);
     let manifest;
     try {
       manifest = JSON.parse(fs.readFileSync(path.join(folder, MANIFEST_FILE), "utf8"));
@@ -371,6 +392,9 @@ export function checkBuilt(out, schema) {
     for (const text of validate(schema, manifest)) add(posix(where, MANIFEST_FILE), text);
     if (manifest?.name !== name) add(posix(where, MANIFEST_FILE), `name is not ${name}`);
     if (!PORTABLE_KINDS.has(manifest?.kind)) add(posix(where, MANIFEST_FILE), `kind ${JSON.stringify(manifest?.kind)} is not portable`);
+    if (Array.isArray(manifest?.articles)) {
+      for (const problem of articleProblems(posix(where, MANIFEST_FILE), manifest, skillText(folder), knowledge)) add(problem.path, problem.text);
+    }
     const entry = entries.get(name);
     if (!entry) continue;
     for (const field of INDEX_FIELDS) {
@@ -412,13 +436,13 @@ function main(argv) {
   const args = parseArgs(argv);
   const schema = JSON.parse(fs.readFileSync(SCHEMA_PATH, "utf8"));
   assertSupported(schema);
+  const knowledge = args.knowledge ? knowledgeIds(args.knowledge) : null;
   if (args["check-built"]) {
-    const problems = checkBuilt(path.resolve(args["check-built"]), schema);
+    const problems = checkBuilt(path.resolve(args["check-built"]), schema, knowledge);
     report(args, problems);
-    if (problems.length === 0 && !args.json) console.log("portable skill set: OK");
+    if (problems.length === 0 && !args.json) console.log(`portable skill set: OK${knowledge ? `, clio-knowledge ${knowledge.libraryVersion}` : ""}`);
     return problems.length > 0 ? 1 : 0;
   }
-  const knowledge = args.knowledge ? knowledgeIds(args.knowledge) : null;
   const { problems, manifests } = checkManifests(args.root, schema, knowledge);
   report(args, problems, { knowledge: knowledge && knowledge.libraryVersion });
   if (problems.length > 0) return 1;

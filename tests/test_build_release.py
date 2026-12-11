@@ -155,6 +155,21 @@ class BuildTests(unittest.TestCase):
             result.stderr.decode("utf-8").strip(),
         )
 
+    def test_guidance_call_to_an_article_the_bundle_lacks_stops_the_build(self):
+        root = small_tree(self, **{
+            MOBILE + "/SKILL.md": "---\nname: creatio-mobile-page-conversion\ndescription: x\n---\n"
+                                  "Read `get-guidance name=\"brandnig\"` and `get-guidance name=list`.\n",
+        })
+        bundle = root / "knowledge.json"
+        bundle.write_text(json.dumps({"resources": [{"itemId": "branding"}]}), encoding="utf-8")
+        result, _ = self.build(root, "--knowledge", str(bundle))
+        self.assertEqual(1, result.returncode)
+        self.assertEqual(
+            ["portable/procedures/creatio-mobile-page-conversion/skill.json: article brandnig is read by the skill, but not listed",
+             "portable/procedures/creatio-mobile-page-conversion/skill.json: article brandnig is not in clio-knowledge"],
+            result.stderr.decode("utf-8").strip().splitlines(),
+        )
+
     def test_same_name_in_two_layers_stops_the_build(self):
         root = small_tree(self, **{
             "portable/procedures/creatio-schema-naming/SKILL.md": "---\nname: creatio-schema-naming\ndescription: x\n---\n",
@@ -188,9 +203,10 @@ class BuildTests(unittest.TestCase):
     def test_skill_version_must_be_the_toolkit_version(self):
         root = small_tree(self, **{MOBILE + "/skill.json": manifest(
             "creatio-mobile-page-conversion", "procedure", version="2.0.0")})
-        result, _ = self.build(root)
+        result, out = self.build(root)
         self.assertEqual(1, result.returncode)
-        self.assertIn("is not the Toolkit version", result.stderr.decode("utf-8"))
+        self.assertIn("version 2.0.0 is not the Toolkit version 1.0.0", result.stderr.decode("utf-8"))
+        self.assertFalse(out.exists())
 
     def test_non_empty_output_is_refused(self):
         root = small_tree(self)
@@ -249,6 +265,31 @@ class BuiltSetTests(unittest.TestCase):
         self.assertIn(("skills/creatio-schema-naming", "no SKILL.md"), problems)
         self.assertIn('kind "toolkit-only" is not portable', texts)
         self.assertIn("creatio-schema-naming.kind differs from its skill.json", texts)
+
+    def test_loose_file_duplicate_entry_and_renamed_skill_are_reported(self):
+        out = self.built(self)
+        (out / "skills" / "extra.js").write_text("code", encoding="utf-8")
+        skill_md = out / "skills" / "creatio-schema-naming" / "SKILL.md"
+        skill_md.write_text(skill_md.read_text(encoding="utf-8").replace("name: creatio-schema-naming", "name: naming"),
+                            encoding="utf-8")
+        index = json.loads((out / "index.json").read_text(encoding="utf-8"))
+        index["skills"].append(dict(index["skills"][0]))
+        (out / "index.json").write_text(json.dumps(index), encoding="utf-8")
+        problems = self.check(out)
+        self.assertIn(("skills/extra.js", "not a skill folder"), problems)
+        self.assertIn(("index.json", "lists a skill more than once"), problems)
+        self.assertIn(("skills/creatio-schema-naming/SKILL.md", "the frontmatter name is not creatio-schema-naming"),
+                      problems)
+
+    def test_built_article_missing_from_the_bundle_is_reported(self):
+        out = self.built(self)
+        bundle = out.parent / "knowledge.json"
+        bundle.write_text(json.dumps({"libraryVersion": "1.2.3", "resources": [{"itemId": "theming"}]}),
+                          encoding="utf-8")
+        result = node(str(SCRIPT), "--check-built", str(out), "--json", "--knowledge", str(bundle))
+        problems = [(p["path"], p["text"]) for p in json.loads(result.stdout.decode("utf-8"))["problems"]]
+        self.assertEqual(
+            [("skills/creatio-schema-naming/skill.json", "article branding is not in clio-knowledge 1.2.3")], problems)
 
     def test_index_entry_without_fields_is_reported(self):
         out = self.built(self)

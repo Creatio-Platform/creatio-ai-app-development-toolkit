@@ -484,9 +484,12 @@ def build_portable_set(root, out, knowledge=None):
     return []
 
 
-def built_set_findings(out):
-    """The build script's check of a built set: layout, manifests, index fields and folder hashes."""
-    result = run_build_script("--check-built", str(out), "--json")
+def built_set_findings(out, knowledge=None):
+    """The build script's check of a built set: layout, manifests, articles, index fields and folder hashes."""
+    args = ["--check-built", str(out), "--json"]
+    if knowledge:
+        args += ["--knowledge", str(knowledge)]
+    result = run_build_script(*args)
     try:
         problems = json.loads(result.stdout.decode("utf-8"))["problems"]
     except (ValueError, KeyError):
@@ -494,7 +497,7 @@ def built_set_findings(out):
     return [Finding(RULE_BUILT, BUILT_PREFIX + p["path"], 0, p["text"]) for p in problems]
 
 
-def scan_built(out, source_root=ROOT):
+def scan_built(out, source_root=ROOT, knowledge=None):
     """Every finding in a built portable skill set, with the rules the sources are held to.
 
     The build script checks the set itself: index.json and skills/ only, a SKILL.md
@@ -507,7 +510,7 @@ def scan_built(out, source_root=ROOT):
     is caught.
     """
     out = Path(out)
-    findings = built_set_findings(out)
+    findings = built_set_findings(out, knowledge)
     source_folders = skill_folders(source_root)
     portable_names = {name for layer, name in source_folders if skill_class(layer, name) == "portable"}
     skills_dir = out / "skills"
@@ -548,7 +551,7 @@ def scan_fresh_build(root=ROOT, knowledge=None):
     with tempfile.TemporaryDirectory() as tmp:
         out = Path(tmp) / "portable-skills"
         failed = build_portable_set(root, out, knowledge)
-        return failed or scan_built(out, root)
+        return failed or scan_built(out, root, knowledge)
 
 
 def render_report(findings, knowledge=None):
@@ -943,8 +946,8 @@ class RealTreeTests(unittest.TestCase):
 def main(argv):
     knowledge = knowledge_file(argv)
     if "--built" in argv:
-        findings = scan_built(Path(argv[argv.index("--built") + 1]), ROOT)
-        print(render_report(findings, knowledge=True))
+        findings = scan_built(Path(argv[argv.index("--built") + 1]), ROOT, knowledge)
+        print(render_report(findings, knowledge))
         return 1 if any(f.rule in BLOCKING_RULES for f in findings) else 0
     print(render_report(scan(ROOT, knowledge) + scan_fresh_build(ROOT, knowledge), knowledge))
     return 0

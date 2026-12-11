@@ -55,7 +55,7 @@ jobs:
         run: node scripts/build-release.mjs --knowledge "$CLIO_KNOWLEDGE_MANIFEST" --out dist/portable-skills
       # The built set is held to the same architecture rules as its sources: a finding of a blocking rule fails here.
       - name: Architecture rules on the built set
-        run: python3 tests/test_architecture_rules.py --built dist/portable-skills
+        run: python3 tests/test_architecture_rules.py --built dist/portable-skills --knowledge "$CLIO_KNOWLEDGE_MANIFEST"
       - name: Architecture rules report, article ids included
         run: python3 tests/test_architecture_rules.py --report
       - name: Upload the portable skill set
@@ -64,6 +64,7 @@ jobs:
           name: portable-skills
           path: dist/portable-skills/
           if-no-files-found: error
+          include-hidden-files: true
           retention-days: 14
 
   version-check:

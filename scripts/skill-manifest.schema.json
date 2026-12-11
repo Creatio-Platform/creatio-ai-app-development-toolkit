@@ -22,7 +22,7 @@
       "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
     },
     "minClioVersion": {
-      "description": "The oldest clio release that has every tool and article the skill relies on, as clio numbers its releases (8.1.0.137). clio cannot read it from a skill, so only CI checks its format.",
+      "description": "The first clio release that has every tool and telemetry stage the skill uses, as clio numbers its releases (8.1.0.137). clio cannot read it from a skill, so only CI checks its format.",
       "type": "string",
       "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(\\.[0-9]+)?$"
     },
