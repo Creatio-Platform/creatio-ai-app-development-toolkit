@@ -1939,14 +1939,11 @@ function inheritedLayerDetails(eff) {
 // it. The layer is the link, not the call path: a layer hides its tab through helpers of its own (`removeTab`) and
 // binds `visible` to an attribute a service answer sets, so only the layer holds all of a detail's conditions.
 function layerConditions(eff, layer) {
-  const found = new Map();
-  for (const m of eff.methods || []) {
-    for (const l of m.layers || []) {
-      if (l.pkg !== layer) continue;
-      for (const c of l.facts?.accessChecks || []) if (!found.has(`${c.kind} ${c.name}`)) found.set(`${c.kind} ${c.name}`, { ...c, method: m.name });
-    }
-  }
-  return [...found.keys()].sort((a, b) => a.localeCompare(b)).map((k) => found.get(k));
+  const checks = (eff.methods || []).flatMap((m) => (m.layers || []).filter((l) => l.pkg === layer)
+    .flatMap((l) => (l.facts?.accessChecks || []).map((c) => ({ ...c, method: m.name }))));
+  const byKey = new Map();
+  for (const c of checks) if (!byKey.has(`${c.kind} ${c.name}`)) byKey.set(`${c.kind} ${c.name}`, c);
+  return [...byKey.keys()].sort((a, b) => a.localeCompare(b)).map((k) => byKey.get(k));
 }
 const CONDITION_LABEL = { "operation-right": "operation right", "sys-setting": "system setting", "feature-toggle": "feature", service: "service" };
 // One condition as plan text: its kind, its name in code quotes, and the method that checks it. `escape` is the
@@ -1955,13 +1952,14 @@ export function conditionText(c, escape = (x) => x) {
   const method = c.method ? " (" + escape(c.method) + ")" : "";
   return `${CONDITION_LABEL[c.kind] || c.kind} \`${escape(c.name)}\`${method}`;
 }
+export const conditionsText = (conditions, escape) => conditions.map((c) => conditionText(c, escape)).join(", ");
 // What the detail shows only to some users. No recommendation, as for the detail itself: whether those users still
 // need the guard is the user's call.
 function inheritedConditionDecision(d) {
   const name = d.schemaName || d.key;
   const bound = d.visibleBound ? "; its `visible` is bound to a page value" : "";
   return { kind: "detail-inherited-condition", item: name, layer: d.layer, conditions: d.conditions,
-    reason: `detail '${name}' is shown in Classic only as the template layer '${d.layer}' allows: it checks ${d.conditions.map((c) => conditionText(c)).join(", ")}${bound}. Decide: port these conditions to the Freedom page, or drop them — the list then shows to every user who can open the page` };
+    reason: `detail '${name}' is shown in Classic only as the template layer '${d.layer}' allows: it checks ${conditionsText(d.conditions)}${bound}. Decide: port these conditions to the Freedom page, or drop them — the list then shows to every user who can open the page` };
 }
 // Template details whose layers name no package at all: whether they are inherited from a customer or vendor layer
 // was NOT checked, which the plan has to say rather than show an empty list that reads as "nothing inherited".

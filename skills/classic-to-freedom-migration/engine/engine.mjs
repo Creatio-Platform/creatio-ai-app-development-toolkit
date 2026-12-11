@@ -967,10 +967,10 @@ function recordCall(node, sinks, guarded = false) {
   const p = calleePath(node.callee);
   if (!p) return;
   sinks.calls.add(p);
-  recordAccessCheck(node, p, sinks.accessChecks, sinks.fnNode);
   (guarded ? sinks.addModeCalls : sinks.openCalls).add(p);
   const own = classifyCall(p);
   for (const k of own) sinks.kinds.add(k);
+  recordAccessCheck(node, p, own, sinks);
   const arg = firstStringArg(node);
   const factory = !!arg && CLASS_FACTORY_RX.test(p);
   const built = factory ? classifyCall(arg) : [];
@@ -986,41 +986,43 @@ function recordCall(node, sinks, guarded = false) {
 
 // THE CHECKS THAT DECIDE WHO SEES WHAT: an operation right, a system setting, a feature toggle or a service answer.
 // A layer that shows an element only to some users runs one of these and hides the element on its answer, so the
-// check names the condition the element carries. `{ kind, name }` per check, keyed `kind name`.
-const ACCESS_CHECK_RX = [
-  ["operation-right", /(?:^|\.)(?:checkCanExecuteOperations?|getCanExecuteOperation)$/],
-  ["sys-setting", /(?:^|\.)(?:querySysSettingsItem|querySysSettings|getCachedSysSetting)$/],
-  ["feature-toggle", /(?:^|\.)(?:getIsFeatureEnabled|Features\.getIsEnabled)$/],
-  ["service", /(?:^|\.)callService$/],
-];
+// check names the condition the element carries. `{ kind, name }` per check, keyed `kind name`. The kinds are the
+// call kinds `classifyCall` already gives (a setting WRITE is a data write, not a check), plus the operation right.
+const ACCESS_CHECK_KINDS = ["sys-setting", "feature-toggle", "service"];
+const OPERATION_RIGHT_RX = /(?:^|\.)(?:checkCanExecuteOperations?|getCanExecuteOperation)$/;
 const literalString = (n) => (n?.type === "Literal" && typeof n.value === "string" ? n.value : null);
 const literalStrings = (n) => (n?.type === "ArrayExpression" ? n.elements.map(literalString).filter(Boolean) : [literalString(n)].filter(Boolean));
 const propValue = (obj, key) => obj?.properties?.find((x) => x.type === "Property" && staticPropKey(x) === key)?.value;
-// A call's config object: inline, or a `var config = { … }` of the same body (the platform's `callService(config)` idiom).
-function configObject(arg, fnNode) {
-  if (arg?.type === "ObjectExpression") return arg;
-  if (arg?.type !== "Identifier") return null;
-  let found = null;
-  walkAstBounded(fnNode.body, (n) => {
-    if (!found && n.type === "VariableDeclarator" && n.id?.name === arg.name && n.init?.type === "ObjectExpression") found = n.init;
-  });
-  return found;
+// The `var config = { … }` declarations of one body, read once per body and only when a check passes a variable
+// (the platform's `ServiceHelper.callService(config)` idiom).
+function localObjects(sinks) {
+  if (!sinks.localObjects) {
+    sinks.localObjects = new Map();
+    walkAstBounded(sinks.fnNode.body, (n) => {
+      if (n.type === "VariableDeclarator" && n.id?.type === "Identifier" && n.init?.type === "ObjectExpression" && !sinks.localObjects.has(n.id.name)) sinks.localObjects.set(n.id.name, n.init);
+    });
+  }
+  return sinks.localObjects;
 }
-function accessCheckNames(kind, node, fnNode) {
+function configObject(arg, sinks) {
+  if (arg?.type === "ObjectExpression") return arg;
+  return arg?.type === "Identifier" ? localObjects(sinks).get(arg.name) || null : null;
+}
+function accessCheckNames(kind, node, sinks) {
   const [first, second] = node.arguments || [];
-  const cfg = configObject(first, fnNode);
+  if (kind !== "operation-right" && kind !== "service") return literalStrings(first);
+  const cfg = configObject(first, sinks);
   if (kind === "operation-right") return cfg ? [...literalStrings(propValue(cfg, "operation")), ...literalStrings(propValue(cfg, "operations"))] : literalStrings(first);
-  if (kind !== "service") return literalStrings(first);
   const service = cfg ? literalString(propValue(cfg, "serviceName")) : literalString(first);
   const method = cfg ? literalString(propValue(cfg, "methodName")) : literalString(second);
   if (!service) return [];
   return [method ? `${service}.${method}` : service];
 }
-function recordAccessCheck(node, p, out, fnNode) {
-  for (const [kind, rx] of ACCESS_CHECK_RX) {
-    if (!rx.test(p)) continue;
-    for (const name of accessCheckNames(kind, node, fnNode)) out.set(`${kind} ${name}`, { kind, name });
-  }
+function recordAccessCheck(node, p, own, sinks) {
+  if (own.includes("data-write")) return;
+  const kinds = ACCESS_CHECK_KINDS.filter((k) => own.includes(k));
+  if (OPERATION_RIGHT_RX.test(p)) kinds.push("operation-right");
+  for (const kind of kinds) for (const name of accessCheckNames(kind, node, sinks)) sinks.accessChecks.set(`${kind} ${name}`, { kind, name });
 }
 // The entity a query reads: the `rootSchemaName` of its config object, when a literal names it.
 function recordQuery(node, queries) {

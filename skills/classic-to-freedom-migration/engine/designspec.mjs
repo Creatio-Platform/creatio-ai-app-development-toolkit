@@ -25,7 +25,7 @@ import { featureVerifyType, featureVerifyExtraTypes, analogsOf, knownCardActions
   // Both constants are NAMES this file renders; neither is a property value.
   STANDARD_COMPONENTS_GUIDANCE_ID, ATTACHMENTS_DATA_SOURCE, FEATURE_ATTACHMENTS, featureGuidanceId, widgetGuidanceId } from "./mapping-table.mjs"; // the feature -> crt.* gate types, from the ONE shared table, and a feature's OTHER required halves
 import { LIST_GRID, LIST_FILTER_TYPE, SECRET_TYPE_LABELS, FEATURE_UNAVAILABLE, withheldFeatureId, withheldIds, ENTITY_RULES_DELIVERABLE,
-  LIST_DECISION_KIND, inheritedActionItem, conditionText } from "./mapper.mjs"; // the grid + filter control the ChangeSet targets — the gate must require the same
+  LIST_DECISION_KIND, inheritedActionItem, conditionsText } from "./mapper.mjs"; // the grid + filter control the ChangeSet targets — the gate must require the same
 import { conventionsPlanLines, isObj, bundleCustomNames, foreignNames, prefixesOf, NAME_KINDS, moduleAliases, handlerEntriesByRequest, moduleShape, MODULE_SCHEMA_NAME } from "./conventions.mjs";
 import { QUALITY_ROW_RULES, QUALITY_RULES, MODULE_BODY_RULES, CLIO_ROW_RULES, runQualityOf, qualityRunKey, runModuleLint } from "./quality.mjs";
 import { clioGapOf, skippedReason } from "./clio-lint.mjs";
@@ -1307,11 +1307,10 @@ function oneDetailFeatureRows(d) {
 }
 // A guarded detail names what its layer checks, and its conditions are a question of their own.
 function inheritedDetailRow(d) {
-  const conditions = d.conditions || [];
-  if (!conditions.length) return [esc(d.schemaName || d.key), "Inherited detail", `declared by the template layer \`${esc(d.layer)}\``, "⚠ inherited — decide (⚠ Confirm `[detail-inherited]`)"];
-  return [esc(d.schemaName || d.key), "Inherited detail",
-    `declared by the template layer \`${esc(d.layer)}\`, which shows it only as its checks allow: ${conditions.map((c) => conditionText(c, esc)).join(", ")}`,
-    "⚠ inherited — decide (⚠ Confirm `[detail-inherited]`); port or drop its conditions (⚠ Confirm `[detail-inherited-condition]`)"];
+  const guarded = d.conditions?.length > 0;
+  const checks = guarded ? `, which shows it only as its checks allow: ${conditionsText(d.conditions, esc)}` : "";
+  const ask = guarded ? "; port or drop its conditions (⚠ Confirm `[detail-inherited-condition]`)" : "";
+  return [esc(d.schemaName || d.key), "Inherited detail", `declared by the template layer \`${esc(d.layer)}\`${checks}`, `⚠ inherited — decide (⚠ Confirm \`[detail-inherited]\`)${ask}`];
 }
 const uncheckedDetailRow = (name) => [esc(name), "Inherited detail", "declared by a template layer whose `pkg` names no package", "⚠ inheritance NOT checked — supply the layer's package to tell a customer or vendor layer from the platform"];
 const summaryBarRow = (bar) => [esc(bar.container), "Summaries", "labels in a summary container of the page", summariesTarget(bar.directive)];
@@ -3369,9 +3368,10 @@ export function deliverableStatusOf(pageKey, row, ctx = {}) {
   const entry = [...(row.aliasIds || []), row.deliverableId].filter(Boolean)
     .map((id) => ctx.deliverableStatus?.[statusKey(pageKey, id)]).find(isStatusEntry);
   if (entry) return { kind: entry.status, decision: entry.decision || null };
-  // a row that only exists with another deliverable is not built when that one is not
-  const dropped = (row.dropsWith || []).map((id) => ctx.deliverableStatus?.[statusKey(pageKey, id)]).find((e) => e?.status === STATUS_WONT_DO);
-  if (dropped) return { kind: STATUS_WONT_DO, decision: dropped.decision || null };
+  // `dropsWith`: the deliverable this row exists for. Its Won't do closes the row too; its `build` does not build the
+  // row, which is why it is not an alias.
+  const dropped = row.dropsWith ? ctx.deliverableStatus?.[statusKey(pageKey, row.dropsWith)] : null;
+  if (dropped?.status === STATUS_WONT_DO) return { kind: STATUS_WONT_DO, decision: dropped.decision || null };
   const soft = softStatusReason(row);
   return soft ? { kind: "not-applicable", reason: soft } : null;
 }
@@ -5650,8 +5650,8 @@ function detailFeatureCheckRows(cs) {
 function inheritedConditionRows(cs) {
   return (cs.inheritedDetails || []).filter((d) => d.conditions?.length).map((d) => {
     const name = d.schemaName || d.key;
-    return { deliverableId: `inherited-condition:${name}`, dropsWith: [`confirm:detail-inherited:${name}`],
-      label: `Inherited detail \`${esc(name)}\` keeps the conditions of its template layer: ${d.conditions.map((c) => conditionText(c, esc)).join(", ")}`,
+    return { deliverableId: `inherited-condition:${name}`, dropsWith: `confirm:detail-inherited:${name}`,
+      label: `Inherited detail \`${esc(name)}\` keeps the conditions of its template layer: ${conditionsText(d.conditions, esc)}`,
       vk: { type: "inheritedcondition", detail: name, conditions: d.conditions.map((c) => ({ kind: c.kind, name: c.name })) } };
   });
 }
