@@ -349,6 +349,6 @@ jobs:
         run: |
           REMOTE_SHA=$(git ls-remote origin refs/heads/release | awk '{print $1}')
           if [ "$REMOTE_SHA" != "$BUILD_SHA" ]; then
-            echo "ERROR: release branch is at $REMOTE_SHA, expected $BUILD_SHA"
+            echo "ERROR: release branch is at $REMOTE_SHA, expected $BUILD_SHA" >&2
             exit 1
           fi
