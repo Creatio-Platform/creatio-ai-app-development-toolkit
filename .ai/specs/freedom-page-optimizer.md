@@ -87,7 +87,7 @@ rules stay in step with clio `PageBodyAstLinter.Quality.cs`.
 1. **Scope** — environment, page schema name; resolve the layer chain (`get-page-hierarchy`) and which layer
    belongs to the developer's package. OOTB / foreign-package layers are read-only; a change to them means a
    replacing schema in a package the developer names (written in PR-F, after clio prerequisite 0.9; until then
-   such changes stay proposals). The developer approves the create separately; page-edit approvals are asked again
+   such changes stay proposals). When the developer's package already holds an editable layer of the page, a parent-layer change goes into that layer through PR-D instead, and clio refuses a create into a package that holds one. The developer approves the create separately; page-edit approvals are asked again
    against the new layer. The developer declares that layer exclusive before its create, through any compensation:
    clio's guarded delete is not atomic, and the save needs the declaration until clio's atomic conditional save.
    Each of those approvals stays pinned to the parent layer's identity and checksum, which are rechecked before the
@@ -124,7 +124,7 @@ rules stay in step with clio `PageBodyAstLinter.Quality.cs`.
    form page with a runtime baseline (list pages and pages without a baseline stay analysis-only). In a structural
    change set (PR-E2) these preconditions hold for every artifact, modules included, and for every affected page
    (the source page, every page written and every consumer of a written module), each checked against its own runtime
-   baseline; the runtime gate runs before the change set's first write (the module write); it also runs before a replacing-schema create (PR-F). A page with chart widgets stays analysis-only as a whole, because clio's before-save preprocessing can
+   baseline; the runtime gate runs before the change set's first write (the module write); it also runs before a replacing-schema create (PR-F), with the same page preconditions (no chart widgets, no baseline Error findings). A page with chart widgets stays analysis-only as a whole, because clio's before-save preprocessing can
    re-serialize its `viewConfigDiff` on any write, until clio can preview the persisted body of a replace. Per approved proposal: runtime baseline →
    re-read and compare with the pre-proposal body and checksum → candidate with no Error finding → `update-page`
    in replace mode with explicit target, checksum and `require-checksum`, dry-run then write → checkpoint right after the write →
