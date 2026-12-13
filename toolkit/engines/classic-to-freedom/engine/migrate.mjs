@@ -273,7 +273,7 @@ function warningsReason(warnings) {
   return `warnings (${blocking.length}, correctness): ${quoted.join(" | ")}${more}`;
 }
 
-// ⛔ HARD GATE (RV1) — the correctness signals, computed ONCE so the CLI, renderer and callers share one verdict.
+// Correctness check (RV1) — the correctness signals, computed ONCE so the CLI, renderer and callers share one verdict.
 // Pure (no throw): returns { blocked, reasons }. Extracted from runMigration to keep it under Sonar CC 15 (S3776).
 function computeGate({ parseErrors, eff, manifest, parseDiagnostics, childPages, typedPages, miniPage }) {
   const reasons = [];
@@ -2980,7 +2980,7 @@ function parseDetailSchemas(manifest, bodyOf) {
 }
 
 // ---- MEMBER LEDGER + ⛔ COVERAGE GATE --------------------------------------------------------------------
-// Implements the completeness test the sibling classic-ui-expert skill specifies in `03-member-ledger.md`:
+// Implements the member ledger completeness test from the Classic analysis contract:
 // "every member is attributed to exactly one unit, or to a recorded zero — any member without a unit is a unit
 // you have not found". Here a "unit" is a DISPOSITION:
 //
@@ -3891,7 +3891,7 @@ export function runMigration(manifest, opts = {}) {
   ]);
   assignRootIndexKeys(behaviourIndex, opts.scopeSchema, behaviourIndexInput, stubIndex, rootAlias);
   const decisionSummary = tallyByKind(changeSet.needsDecision);
-  // ⛔ HARD GATE (RV1) — the four correctness signals, computed ONCE here so the CLI, the renderer, and any
+  // Correctness check (RV1) — the four correctness signals, computed ONCE here so the CLI, the renderer, and any
   // caller share one verdict instead of each re-deriving it (or, as before, never checking it at all). This
   // does NOT throw — runMigration stays pure so the golden runner can assert blocked/clean states; the CLI
   // turns `blocked` into a loud banner + non-zero exit, and the renderer prints the banner into the artifact.
@@ -5837,7 +5837,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     }
   }
   else output = JSON.stringify(result, null, 2) + "\n";
-  // ⛔ HARD GATE (RV1) + STRUCTURE VALIDATOR: the artifact carries the banners (renderer), but the CLI ALSO
+  // Correctness check (RV1) + STRUCTURE VALIDATOR: the artifact carries the banners (renderer), but the CLI ALSO
   // fails loudly so a blocked/incomplete run can't be mistaken for a clean one — stderr note + non-zero exit
   // (2, distinct from the exit-1 bad-input path). The plan/spec is still printed so the agent sees WHAT to fix.
   const gateBad = result.gate?.blocked;

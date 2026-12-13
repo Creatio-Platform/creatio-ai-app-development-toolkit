@@ -5,10 +5,9 @@
 // lets the suite assert the text a phase actually receives — a prompt that lost
 // its read-only clause is a safety hole no coverage arithmetic would catch.
 
-// Shared preamble. Embedded so no phase depends on another skill's files being
-// loaded in its context — except `classic-ui-expert` itself, which every Describe
-// agent invokes because IT is the analysis contract (member ledger, counted
-// zeros, refusals, acceptance criteria).
+// The shared preamble is embedded so each phase has the common rules in context.
+// Every Describe agent also loads the Classic analysis contract (member ledger,
+// counted zeros, refusals, acceptance criteria).
 export function rules({ surface, environment, outDir, digest, manifest }) {
   return `NON-NEGOTIABLE FOR EVERY PHASE OF THIS RUN:
 - READ-ONLY against the stand. Never write to Creatio, never open a browser. Use clio MCP through \`clio-run\` for non-resident tools, and read \`get-tool-contract\` before calling a tool whose argument shape you are unsure of.

@@ -6,7 +6,7 @@ export const meta = {
   // mirrored basename identical: named-workflow resolution may key on either.
   name: 'creatio-classic-behaviour-analysis',
   description:
-    'Step 5.1 of a Classic→Freedom migration: describe the imperative rows the engine can enumerate but not explain. One Context agent builds the stand-wide census and the shared core, a size-adaptive fan-out describes each surface scope through the classic-ui-expert skill, a Critique agent hunts UNCOVERED rows, and Merge emits one report plus the behaviourIndex the plan folds in. Coverage is computed in the script, never asserted by an agent.',
+    'Step 5.1 of a Classic→Freedom migration: describe the imperative rows the engine can enumerate but not explain. One Context agent builds the stand-wide census and the shared core, a size-adaptive fan-out describes each surface scope under the Classic analysis contract, a Critique agent hunts UNCOVERED rows, and Merge emits one report plus the behaviourIndex the plan folds in. Coverage is computed in the script, never asserted by an agent.',
   phases: [
     { title: 'Context', detail: 'one agent: census + shared core (base chain, mixins, message register) + the row inventory' },
     { title: 'Describe', detail: 'one agent per scope batch — count decided from the inventory, not fixed' },

@@ -6,7 +6,7 @@ export const meta = {
   // mirrored basename identical: named-workflow resolution may key on either.
   name: 'creatio-classic-behaviour-analysis',
   description:
-    'Step 5.1 of a Classic→Freedom migration: describe the imperative rows the engine can enumerate but not explain. One Context agent builds the stand-wide census and the shared core, a size-adaptive fan-out describes each surface scope through the classic-ui-expert skill, a Critique agent hunts UNCOVERED rows, and Merge emits one report plus the behaviourIndex the plan folds in. Coverage is computed in the script, never asserted by an agent.',
+    'Step 5.1 of a Classic→Freedom migration: describe the imperative rows the engine can enumerate but not explain. One Context agent builds the stand-wide census and the shared core, a size-adaptive fan-out describes each surface scope under the Classic analysis contract, a Critique agent hunts UNCOVERED rows, and Merge emits one report plus the behaviourIndex the plan folds in. Coverage is computed in the script, never asserted by an agent.',
   phases: [
     { title: 'Context', detail: 'one agent: census + shared core (base chain, mixins, message register) + the row inventory' },
     { title: 'Describe', detail: 'one agent per scope batch — count decided from the inventory, not fixed' },
@@ -1178,10 +1178,9 @@ const MERGE_SCHEMA = {
 // lets the suite assert the text a phase actually receives — a prompt that lost
 // its read-only clause is a safety hole no coverage arithmetic would catch.
 
-// Shared preamble. Embedded so no phase depends on another skill's files being
-// loaded in its context — except `classic-ui-expert` itself, which every Describe
-// agent invokes because IT is the analysis contract (member ledger, counted
-// zeros, refusals, acceptance criteria).
+// The shared preamble is embedded so each phase has the common rules in context.
+// Every Describe agent also loads the Classic analysis contract (member ledger,
+// counted zeros, refusals, acceptance criteria).
 function rules({ surface, environment, outDir, digest, manifest }) {
   return `NON-NEGOTIABLE FOR EVERY PHASE OF THIS RUN:
 - READ-ONLY against the stand. Never write to Creatio, never open a browser. Use clio MCP through \`clio-run\` for non-resident tools, and read \`get-tool-contract\` before calling a tool whose argument shape you are unsure of.
@@ -1675,11 +1674,10 @@ function* run(rawInput, io = {}) {
     return {
       id,
       phase: 'Describe',
-      // The analysis contract itself — the member ledger, counted zeros, refusals
-      // and acceptance criteria a card must close with — is the `classic-ui-expert`
-      // skill, so the ROLE names it. A host without that skill installed cannot
-      // satisfy the item, and naming the role is what lets it say so.
-      role: 'classic-ui-expert',
+      // The role names the Classic analysis contract (member ledger, counted zeros, refusals,
+      // acceptance criteria). A host that cannot supply that contract cannot satisfy the item,
+      // and the role lets it say so.
+      role: 'classic-analysis',
       prompt: describePrompt({ RULES, batch, sharedCardList, sharedCorePath, partPath, round, roundNote }),
       inputFiles: [input.digest, sharedCorePath],
       responseSchema: DESCRIBE_SCHEMA,
@@ -1971,7 +1969,7 @@ const CLAUDE_HOST = declareHost({
 // CAN bind a role to a dedicated agent type has one place to say so.
 const AGENT_TYPE_FOR_ROLE = {
   'general-purpose': 'general-purpose',
-  'classic-ui-expert': 'general-purpose',
+  'classic-analysis': 'general-purpose',
   builder: 'general-purpose',
   verifier: 'general-purpose',
   judge: 'general-purpose',

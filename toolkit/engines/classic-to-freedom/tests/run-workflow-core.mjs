@@ -425,8 +425,8 @@ const happyAnswer = (item) => {
     () => JSON.stringify(result.coverage));
   check("core: a small surface gets ONE describe item over the whole surface — the fan-out is only worth its cost above the threshold",
     asked.filter((i) => i.phase === "Describe").length === 1 && result.describeAgents === 1);
-  check("core: the Describe item's ROLE is the analysis contract itself (`classic-ui-expert`), so a host without that skill can say it cannot satisfy the item",
-    asked.find((i) => i.phase === "Describe").role === "classic-ui-expert");
+  check("core: the Describe item's role identifies the Classic analysis contract (`classic-analysis`), so a host that cannot supply it can say so",
+    asked.find((i) => i.phase === "Describe").role === "classic-analysis");
   check("core: every phase is declared READ-ONLY against the stand — a behaviour analysis that could write is the safety hole no coverage count would catch",
     asked.every((i) => i.access === ACCESS.STAND_READ_ONLY), () => asked.map((i) => `${i.phase}:${i.access}`).join(" "));
   check("core: the Critique step requires `independentRoles` — the adversarial pass is worthless from the context that wrote the cards",
@@ -1011,8 +1011,8 @@ console.log("\n===== cross-host parity =====");
     () => `${claudeRun.journal.map((e) => e.id).join(",")}\n      ${codexRun.journal.map((e) => e.id).join(",")}`);
   check("parity: each run records WHICH adapter executed it — two identical artifacts must still be attributable to their host",
     claudeRun.host.id === "claude-workflow" && codexRun.host.id === "codex");
-  check("claude adapter: a role maps to an agentType and the schema is passed through — the classic-ui-expert role runs as general-purpose and invokes the skill from its prompt, exactly as the hand-written workflow did",
-    () => { const o = agentOptionsFor(workItem({ ...okItem, role: "classic-ui-expert", label: "L" }));
+  check("claude adapter: the classic-analysis role runs as general-purpose and the schema is passed through",
+    () => { const o = agentOptionsFor(workItem({ ...okItem, role: "classic-analysis", label: "L" }));
       return o.agentType === "general-purpose" && o.phase === "Context" && o.label === "L" && !!o.schema; });
   check("claude adapter: a NULLISH `agent()` resolution is DEATH and a rejection is an ERROR — the host contract, read the same way as everywhere else",
     () => { const exec = makeExecute(async (p, o) => (o.label === "die" ? null : (() => { throw new Error("nope") })()));
