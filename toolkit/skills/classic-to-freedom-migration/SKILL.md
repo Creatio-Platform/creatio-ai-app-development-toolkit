@@ -50,7 +50,7 @@ These eight rules are non-negotiable. Everything else in this skill serves them.
 > brief it is handed carries them — `./references/build-task-execution.md` states both, and the orchestrator that
 > dispatched it neither builds around a `⚠` item nor accepts a page that skipped the UI-guidelines gate.
 
-> **This plan is standalone.** A Classic→Freedom migration is a technical UI-transformation, not a business-requirements task — so its plan is the engine-written `plan.md` above (Overview / Main scope / Layout / Business rules / ⚠ Custom methods / ⚠ Other declared logic / ⚠ Confirm), **not** a BA-style Business Plan, and it does **not** go through the orchestrator's Gate P/R (this skill is exempt from them). Present the engine's `plan.md` verbatim (rule 2).
+> **This plan is standalone.** A Classic→Freedom migration is a technical UI-transformation, not a business-requirements task — so its plan is the engine-written `plan.md` above (Overview / Main scope / Layout / Business rules / ⚠ Custom methods / ⚠ Other declared logic / ⚠ Confirm), **not** a BA-style Business Plan, and it does **not** go through the business-plan decision points of the app flow. Present the engine's `plan.md` verbatim (rule 2).
 
 ## Product telemetry — emit the shared stages with `workflow: "classic-to-freedom-migration"`
 

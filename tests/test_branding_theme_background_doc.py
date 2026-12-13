@@ -65,12 +65,13 @@ SKILL_RULES = (
     "environment-wide side effect of setting any background.",
     "If the user declines, leave the logos, the favicon and a site background unchanged and say so; a theme confirmed "
     "in the summary is still written, and a declined side effect is handled per clio's `theming` guidance.",
-    "After the single final confirmation, and the environment-wide one when it applies, follow clio's theming "
-    "guidance",
+    "After `approve-branding-summary`, and `confirm-environment-wide-change` when it applies, follow clio's "
+    "theming guidance",
     "It covers a theme without a background, which is a per-user change;",
     "Close by naming the package or packages the recap named",
     "Before the first write that makes such a change — the theme write when the theme gets a "
-    "background, otherwise the first asset write — take one explicit confirmation, separate from the summary",
+    "background, otherwise the first asset write — the person decides at `confirm-environment-wide-change`, "
+    "separate from the summary",
     "include it, unless the request already settled the background.",
     "Unless the request already names the font, ask whether to change it",
     "one font named in the request is used for everything.",

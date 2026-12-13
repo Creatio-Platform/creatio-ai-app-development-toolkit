@@ -39,6 +39,60 @@
       "description": "The engine a Toolkit-only skill runs, by its folder under toolkit/engines.",
       "type": "string",
       "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+    },
+    "decisionPoints": {
+      "description": "The points where the person decides before the procedure goes on. The skill names each one as decision point `<id>`; the host decides how to ask. Ids, questions and options are a contract of the skill (R19).",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "kind", "question", "shows", "options", "repeat"],
+        "properties": {
+          "id": {
+            "description": "Stable id, named in the skill text.",
+            "type": "string",
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+          },
+          "kind": {
+            "description": "approval: the person accepts what they were shown or asks for changes. choice: the person picks one of the options.",
+            "enum": ["approval", "choice"]
+          },
+          "question": {
+            "description": "The question in one sentence.",
+            "type": "string",
+            "pattern": "^\\S.*\\?$"
+          },
+          "shows": {
+            "description": "What the person sees before deciding.",
+            "type": "string",
+            "pattern": "^\\S"
+          },
+          "options": {
+            "description": "Two or more answers; the build checks the count and that ids are unique.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["id", "label"],
+              "properties": {
+                "id": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$" },
+                "label": { "type": "string", "pattern": "^\\S" },
+                "description": { "type": "string", "pattern": "^\\S" }
+              }
+            }
+          },
+          "before": {
+            "description": "clio tools, by name without a server prefix, that run only after this point is decided.",
+            "type": "array",
+            "uniqueItems": true,
+            "items": { "type": "string", "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$" }
+          },
+          "repeat": {
+            "description": "How often the point comes up: once per run, once per page, or once per item of a list.",
+            "enum": ["per-run", "per-page", "per-item"]
+          }
+        }
+      }
     }
   },
   "if": {

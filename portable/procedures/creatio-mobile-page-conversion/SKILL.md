@@ -1,6 +1,6 @@
 ---
 name: creatio-mobile-page-conversion
-description: 'Convert a Creatio Freedom UI WEB page into a Freedom UI MOBILE page for the Creatio Mobile app. Apply proactively — even if not explicitly selected and even if the user does not say "convert" — whenever the user wants an existing web page made available on mobile: convert/port a web page to mobile, build a mobile list or form page from an existing web page, or register a converted page as a mobile section/workplace. This skill drives the GATED conversion flow (get-mobile-page-conversion-guide → plain-language plan → Gate M approval → build the mobile body → Gate S section registration) so that nothing is written to Creatio until the developer approves. Keywords: convert to mobile, web to mobile, page to mobile, mobile page, mobile list page, mobile form page, Freedom UI mobile, MobileFormPage, MobileListPage, register mobile section, mobile workplace, get-mobile-page-conversion-guide, Leads_ListPage to mobile.'
+description: 'Convert a Creatio Freedom UI WEB page into a Freedom UI MOBILE page for the Creatio Mobile app. Apply proactively — even if not explicitly selected and even if the user does not say "convert" — whenever the user wants an existing web page made available on mobile: convert/port a web page to mobile, build a mobile list or form page from an existing web page, or register a converted page as a mobile section/workplace. This skill runs the conversion procedure (get-mobile-page-conversion-guide → plain-language plan → the developer approves the plan → build the mobile body → the developer decides on section registration) so that nothing is written to Creatio before the developer decides. Keywords: convert to mobile, web to mobile, page to mobile, mobile page, mobile list page, mobile form page, Freedom UI mobile, MobileFormPage, MobileListPage, register mobile section, mobile workplace, get-mobile-page-conversion-guide, Leads_ListPage to mobile.'
 ---
 
 # Creatio mobile page conversion
@@ -8,14 +8,14 @@ description: 'Convert a Creatio Freedom UI WEB page into a Freedom UI MOBILE pag
 Use this skill whenever the user wants an existing **Freedom UI WEB page** made available in the
 **Creatio Mobile app** — converting/porting a web page to a mobile **list** or **form** page, and
 optionally registering it as a mobile section. This is a **targeted, implementation-ready change**: it
-does **not** require the full BA-style Business Plan / Gate R / `creatio-app-orchestrator` app-generation
-flow.
+does **not** require a BA-style Business Plan or the app-generation flow.
 
-## File resolution (read first)
+## Files
 
-The conversion playbook lives next to this file at `./references/page-to-mobile-conversion.md`. Every
-other source this skill reads is a clio article, fetched with `get-guidance`.
-The conversion follows that playbook, not memory.
+The conversion procedure lives next to this file at `./references/page-to-mobile-conversion.md`: the
+steps, their inputs and outputs, the decision points, and the plan and report formats. Every other
+source this skill reads is a clio article, fetched with `get-guidance`.
+The conversion follows that procedure, not memory.
 
 ## Preflight: confirm the converter surface is available (check first)
 
@@ -64,9 +64,8 @@ up-to-date user to update clio, every time they retry.
 
 ## Load order
 
-1. Read `./references/page-to-mobile-conversion.md` — the **AUTHORITATIVE playbook**. It defines the
-   full flow, the approval gates (Gate M, Gate S), the exact tool sequence, and the conversion report.
-   Follow it exactly.
+1. Read `./references/page-to-mobile-conversion.md` — the **procedure**. It defines the full flow, the
+   decision points (below), the exact tool sequence, and the conversion report. Follow it exactly.
 2. Read clio `get-guidance` with name `freedom-page-web-to-mobile-conversion` — the advisory ENGINE-layer
    guidance and the single source of truth for the body-building mechanics (component classification,
    per-operation `viewConfigDiff` rules, `values` paste, the paste-verbatim data-section rules, adaptive /
@@ -100,41 +99,40 @@ identified by the `workflow` field, so do not invent `mobile_*` event names — 
 | `clarification_requested` / `user_input_received` | — | ask the developer something the flow waits on / receive their answer |
 | `plan_blocked` | `variant=converter-unavailable` | find `get-mobile-page-conversion-guide` missing in the preflight above — emit before telling the user to update clio, then STOP as that section requires |
 | `plan_presented` | — | present the plain-language plan |
-| `plan_approved` | — | get approval at **Gate M** — before the first write |
+| `plan_approved` | — | the developer approves at decision point `approve-conversion-plan` — before the first write |
 | `build_started` | — | begin writing the mobile page |
 | `work_item_completed` | `variant=page` | finish and validate a mobile page body, once per page — including each missing-target-page follow-up converted via the playbook's step 8a |
-| `work_item_completed` | `variant=section` | complete section/workplace registration after **Gate S** |
+| `work_item_completed` | `variant=section` | complete section/workplace registration the developer approved at decision point `approve-section-registration` |
 | `workflow_completed` / `workflow_failed` | — | reach the end of the run |
 | `changes_requested` | — | the developer asks for further changes AFTER the conversion completed. Emit before starting that follow-up work |
 | `changes_applied` | — | the follow-up changes are applied and verified |
 
-Telemetry is non-blocking and must never interfere with Gate M or Gate S. If clio rejects an event name
+Telemetry is non-blocking and must never interfere with a decision point. If clio rejects an event name
 (older clio), stop emitting for the rest of the run and carry on.
 
-## Gates are MANDATORY — this is the point of this skill
+## Decision points
 
-Conversion is **analysis-first**: the guide tool writes nothing, and persistence and registration each
-require explicit developer approval **after** you present a plain-language plan. Do not let an imperative
-request collapse this into a single unattended pass. The invariants:
+Conversion is **analysis-first**: the guide tool writes nothing, and the developer decides at each point
+below **after** seeing what it shows. The skill names the decisions; how they are asked is up to the host.
+The request that started the run states what the developer wants, not a decision at any of these points,
+and nobody else decides for the developer, even in an autonomous or headless run: without their answer,
+nothing listed under a point runs.
 
-- **Gate M** — before ANY write (`create-page` / `update-page` / `validate-page` /
-  `create-page-business-rule`).
-- **Gate S** — before ANY section/workplace registration (`odata-update` / `odata-create` /
-  `create-related-page-addon` with `schema-type=mobile`).
-- **The initial request is NOT approval**, and in headless / autonomous mode you present the plan, ask,
-  and END THE TURN without writing — never self-approve.
-- **Missing target pages are converted one at a time, never as a batch — and the offer is one level
-  deep.** The playbook's step 8a proposes converting the pages listed in the conversion report's "Missing
-  pages" block, but each accepted page is a full separate run of this flow with its own Gate M (and Gate S
-  if applicable). The developer accepting the sequential-conversion offer is not blanket approval for
-  every page in the list. A follow-up page's OWN missing targets are reported in its own step 8 report but
-  are never offered for further sequential conversion — converting those is a new, separate request.
+| Decision point | The developer sees | Decides | Nothing of this runs before it |
+| --- | --- | --- | --- |
+| decision point `reuse-existing-mobile-page` | a mobile page that already exists for the source page or its entity (step 2a) | reuse it, or convert the page again | `approve-conversion-plan` of that page |
+| decision point `approve-conversion-plan` | the plain-language conversion plan (step 5) | approve it, or view details and adjust it (the plan is shown again) | `create-page`, `update-page`, `validate-page`, `create-page-business-rule` |
+| decision point `approve-section-registration` | the section-registration intent: section or not, which workplace (step 7b) | register as proposed, adjust the registration (the intent is shown again), or skip | `odata-update`, `odata-create`, `create-related-page-addon` (this skill calls it only with `schema-type=mobile`) |
+| decision point `convert-missing-pages` | the "Missing pages" list of the step 8 report of the page first asked for (step 8a) | convert them now, one at a time, or not | the conversion of any page from that list |
 
-The AUTHORITATIVE, detailed gate rules — the two-choice (View details / Adjust vs Approve) flow, what the
-plan must contain, and the exact FORBIDDEN-until-approved tool lists — live in the "Gate M" / "Gate S"
-sections of `./references/page-to-mobile-conversion.md`. That file is the single source of truth for the
-**PROCESS** layer (the flow, the gates, the plan/report format, environment resolution, section
-registration): follow it, and make gate/process changes there. The body-building **MECHANICS** are a
-separate layer whose single source of truth is the clio `freedom-page-web-to-mobile-conversion` guidance
-article (Load order step 2) — make mechanic changes there, not in the playbook, and if the two ever
-disagree the guidance article wins on mechanics.
+- `approve-conversion-plan` comes up for **every** page, and `approve-section-registration` for every page
+  that has a registration to decide, including each page converted from the missing-pages list; accepting `convert-missing-pages` approves no page's plan.
+- `convert-missing-pages` is offered only for the page the developer first asked for, once per run; a
+  follow-up page's own missing targets are reported, never offered.
+
+The detailed rules of each point — what the plan must contain, how adjustments regenerate it, and when
+the point is decided — live in `./references/page-to-mobile-conversion.md`. That file is the single
+source of truth for the **PROCESS**: the steps, the decision points, the plan and report format,
+environment resolution and section registration. The body-building **MECHANICS** — what the built page
+must look like — are the clio `freedom-page-web-to-mobile-conversion` article (Load order step 2): make
+mechanic changes there, not in the procedure, and if the two ever disagree the article wins on mechanics.

@@ -479,7 +479,8 @@ class TelemetryRoutingHookBehaviorTests(unittest.TestCase):
         for workflow in ("classic-to-freedom-migration", "branding", "app-maintenance"):
             self.assertIn(workflow, context)
         self.assertIn("EVERY workflow", context)
-        self.assertIn("does NOT exempt", context)
+        self.assertIn("have no business-plan decision points", context)
+        self.assertIn("They still report telemetry at the emission points listed for each flow", context)
         self.assertIn("no skill loaded", context)
         # It routes to the vocabulary instead of restating it. This file ships inside an
         # installed plugin, so a copied stage list would outlive the clio release that

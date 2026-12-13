@@ -8,5 +8,54 @@
     "freedom-page-mobile-reason-codes",
     "mobile-page-modification",
     "product-telemetry"
+  ],
+  "decisionPoints": [
+    {
+      "id": "reuse-existing-mobile-page",
+      "kind": "choice",
+      "question": "A mobile page for this page already exists: reuse it or convert the page again?",
+      "shows": "the existing mobile page or pages found for the source page or its entity",
+      "options": [
+        { "id": "reuse", "label": "Reuse it", "description": "Keep the existing mobile page; nothing new is created. For a page from the missing-pages list, the pages that point at it are repointed to it." },
+        { "id": "convert-again", "label": "Convert again", "description": "Build a new mobile page next to the existing one." }
+      ],
+      "repeat": "per-page"
+    },
+    {
+      "id": "approve-conversion-plan",
+      "kind": "approval",
+      "question": "Apply this conversion plan to Creatio?",
+      "shows": "the plain-language conversion plan: what transfers, what is adapted, what is unsupported, the template and the registration intent",
+      "options": [
+        { "id": "approve", "label": "Approve", "description": "Create and fill the mobile page as planned." },
+        { "id": "adjust", "label": "View details / Adjust", "description": "Show more detail or change a decision; the plan is shown again." }
+      ],
+      "before": ["create-page", "update-page", "validate-page", "create-page-business-rule"],
+      "repeat": "per-page"
+    },
+    {
+      "id": "approve-section-registration",
+      "kind": "choice",
+      "question": "Register the converted page in the mobile app?",
+      "shows": "the section-registration intent: whether the page is a section, the workplace options, and the default mobile edit page for a form page",
+      "options": [
+        { "id": "register", "label": "Register", "description": "Register the page as the intent proposes: the section in the chosen workplace, or the default mobile edit page." },
+        { "id": "adjust", "label": "Adjust", "description": "Change the registration; it is shown again." },
+        { "id": "skip", "label": "Skip", "description": "Leave the page unregistered." }
+      ],
+      "before": ["odata-update", "odata-create", "create-related-page-addon"],
+      "repeat": "per-page"
+    },
+    {
+      "id": "convert-missing-pages",
+      "kind": "choice",
+      "question": "These target pages have no mobile page yet: convert them now?",
+      "shows": "the Missing pages list of the conversion report of the page first asked for, with the pages that point at each target and are repointed to it once it resolves",
+      "options": [
+        { "id": "convert", "label": "Convert them", "description": "Convert them one at a time, each with its own plan and decisions." },
+        { "id": "not-now", "label": "Not now", "description": "Keep the list in the report; it is not offered again in this run." }
+      ],
+      "repeat": "per-run"
+    }
   ]
 }
