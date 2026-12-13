@@ -1,8 +1,8 @@
 """The RCA agent's read-only contract: one list of read tools, applied on every host.
 
 The "Allowed" list in skills/rca-orchestration/references/safety-and-access.md names the tools the agent may call.
-Codex applies it as `enabled_tools` (modules/rca/mcp/codex.json), Copilot CLI as `tools` (modules/rca/mcp/copilot.json,
-which the toolkit's root .mcp.json carries, since Copilot reads only that file), and Claude Code through a PreToolUse
+Codex applies it as `enabled_tools` (modules/rca/mcp/codex.json), Copilot CLI as `tools` (modules/rca/mcp/copilot.json),
+and Claude Code through a PreToolUse
 hook of the plugin (hooks/hooks.json, running modules/rca/hooks/rca-readonly-guard.mjs), which reads codex.json's list.
 These tests keep
 the host files equal where they must be, check that the hook is registered, run the hook on sample tool names, and
@@ -74,9 +74,11 @@ def _variable(value: str) -> str:
 
 
 def _host_files() -> dict:
-    files = {"claude.json": _host("claude.json"), "codex.json": _host("codex.json"), "copilot.json": _host("copilot.json")}
-    files[".mcp.json"] = _root_mcp()
-    return files
+    return {
+        "claude.json": _host("claude.json"),
+        "codex.json": _host("codex.json"),
+        "copilot.json": _host("copilot.json"),
+    }
 
 
 class HostFilesTests(unittest.TestCase):
@@ -91,7 +93,6 @@ class HostFilesTests(unittest.TestCase):
         self.assertTrue(allowed, f"the Allowed list in {SAFETY_SKILL} is empty")
         codex = _host("codex.json")
         lists = {"copilot.json": _host("copilot.json")}
-        lists[".mcp.json"] = _root_mcp()
         for server in SERVERS:
             for name, servers in lists.items():
                 with self.subTest(server=server, file=name):
@@ -119,10 +120,14 @@ class HostFilesTests(unittest.TestCase):
         self.assertLessEqual({"CREATIO_BASE_URL", "CREATIO_LOGIN", "CREATIO_PASSWORD"},
                              set(_host("codex.json")[FILES]["env_vars"]))
 
-    def test_root_mcp_json_carries_the_copilot_servers_as_they_are(self):
-        self.assertEqual(_rca(_root_mcp()), _host("copilot.json"))
+    def test_copilot_gets_the_rca_servers_and_clio_from_its_own_file(self):
         manifest = _load(PLUGIN / ".github" / "plugin" / "plugin.json")
-        self.assertEqual(manifest["mcpServers"], "./.mcp.json")
+        self.assertEqual(manifest["mcpServers"], "./modules/rca/mcp/copilot.json")
+        self.assertEqual(_host("copilot.json")["clio"], _root_mcp()["clio"])
+
+    def test_root_mcp_json_holds_clio_only(self):
+        # Claude Code validates the root .mcp.json, which its RCA entries in Copilot's format fail.
+        self.assertEqual(set(_root_mcp()), {"clio"})
 
     def test_codex_gets_the_toolkit_clio(self):
         manifest = _load(PLUGIN / ".codex-plugin" / "plugin.json")

@@ -164,9 +164,8 @@ Then restart Codex and sign in: `codex mcp login rca-creatio-http`.
 ````text
 <MCP_CREATIO_URL> = [...replace with your region's MCP server URL]
 
-In the installed creatio-ai-app-development-toolkit plugin (`copilot plugin list` shows it), in the .mcp.json at the
-plugin's root, set "url" of the server "rca-creatio-http" to <MCP_CREATIO_URL>. In the creatio-toolkit-rca plugin the
-file is modules/rca/mcp/copilot.json. Change nothing else.
+In the installed creatio-ai-app-development-toolkit plugin (`copilot plugin list` shows it), in
+modules/rca/mcp/copilot.json, set "url" of the server "rca-creatio-http" to <MCP_CREATIO_URL>. Change nothing else.
 
 If the value above is still the [...] text, ask me for it first.
 ````
