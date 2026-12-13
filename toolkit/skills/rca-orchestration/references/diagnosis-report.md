@@ -36,7 +36,7 @@ context"** — regardless of how naturally it fits the sentence:
 - The nouns "knowledge base", "KB", "signature catalog", "documented case", "known case", or "known
   signature" used to mean *your own internal reference material* (as opposed to, say, a customer's own
   documented incident — that's a different, legitimate use of "documented").
-- Any internal skill file path, including any path to a reference file.
+- Any internal file name or path, including a bare reference file name such as `compilation.md`.
 - Any line number tied to an internal document.
 - Any **section reference** into internal material — `§4`, `§2.1`, "section 3", "the routing section",
   "per the spine". These read like a citation the user could look up, and there is nothing to look up. The
@@ -75,7 +75,7 @@ the sentence added no technical content of its own, only the citation).
 sentence and check for**: any bare letter-prefix-plus-digits token that could be an internal case id (not
 just `C`+digits — check against whatever scheme the domain file(s) you actually opened this run use, e.g.
 `FS`/`IB`/`IL`/`IC`/`ID`+digits), the words "knowledge base"/"KB"/"signature"/"case"/"repo"/"this repository" used as a noun
-referring to your own internal reference material, any internal file path (including any path to a reference file), or any line number. If you find one, rewrite that sentence around the
+referring to your own internal reference material, any internal file name or path (including a bare reference file name such as `compilation.md`), or any line number. If you find one, rewrite that sentence around the
 underlying technical fact instead of just deleting the citation — a vague half-scrubbed reference ("this
 matches a documented pattern" with no further explanation) is still a leak of the fact that a catalog
 exists, and also a weaker report. This check is mandatory every time, not only when you notice yourself
