@@ -519,7 +519,7 @@ class CommentHygieneTests(unittest.TestCase):
         self.assertNotIn("review_round", SHIPPED_DOC_MARKERS)
         self.assertIsNone(marker_kinds_for(f"{RUNNER_DIR}/a/b.md", None))
         self.assertIsNone(marker_kinds_for("toolkit/skills/a/b.mjs", "//"))
-        shipped = marker_kinds_for("context/essentials.md", None)
+        shipped = marker_kinds_for("context/product-telemetry.md", None)
         self.assertEqual(
             [], markers_in("Use a stable slug, for example `gdpr-for-creatio`.", shipped)
         )

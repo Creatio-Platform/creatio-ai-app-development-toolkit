@@ -35,7 +35,9 @@
       "CHANGELOG.md",
       "tests/**",
       "docs/**",
-      "runbooks/**",
+      "toolkit/skills/creatio-app-orchestrator/references/environment-setup.md",
+      "toolkit/skills/creatio-app-orchestrator/references/requirements-gathering.md",
+      "toolkit/skills/creatio-app-orchestrator/references/app-implementation.md",
       ".github/**"
     ]
   }

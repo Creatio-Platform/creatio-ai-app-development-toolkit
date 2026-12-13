@@ -13,7 +13,6 @@
     "context",
     "hooks",
     "rules",
-    "runbooks",
     "runtime",
     "skills",
     "modules/rca"
@@ -48,7 +47,7 @@
     "modules/rca/mcp": "toolkit/mcp/rca/hosts",
     "modules/rca/scripts": "toolkit/mcp/rca/server",
     "modules/rca/docs": "toolkit/mcp/rca/docs",
-    "runtime/scripts/plan-validator.mjs": "toolkit/engines/plan-validator/plan-validator.mjs"
+    "skills/creatio-app-orchestrator/engine/plan-validator.mjs": "toolkit/engines/plan-validator/plan-validator.mjs"
   },
   "plugins": {
     "app-dev": [
@@ -57,7 +56,6 @@
       "SECURITY.md",
       "AGENTS.md",
       "context",
-      "runbooks",
       "rules",
       "runtime",
       "hooks/telemetry-routing.mjs",
@@ -74,7 +72,6 @@
       "SECURITY.md",
       "AGENTS.md",
       "context",
-      "runbooks",
       "runtime",
       "hooks/telemetry-routing.mjs",
       "hooks/telemetry",

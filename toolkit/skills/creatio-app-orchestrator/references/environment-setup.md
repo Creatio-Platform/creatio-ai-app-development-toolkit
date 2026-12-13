@@ -1,5 +1,7 @@
 # Agent 01 — Environment Setup
 
+Every path below is relative to the `creatio-app-orchestrator` skill folder, the folder above `references/`.
+
 ## Role
 
 Configure clio CLI and establish connection to the target Creatio runtime for the current app workflow.
@@ -11,20 +13,20 @@ Configure clio CLI and establish connection to the target Creatio runtime for th
 
 ## Context
 
-Read `AGENTS.md` for the Context Files Reference. For local clio CLI invocations used during environment bootstrap, read `context/clio-cli-reference.md`.
+Read `references/orchestration-contract.md` for the orchestration contract. For a local clio CLI command used during environment bootstrap, read its help (`clio <command> --help`, or `docs://help/command/<name>` from clio MCP).
 
 ## clio MCP Availability Preflight (fail fast)
 
 - Before the first clio operation, run a clio MCP **availability preflight** — once, up front. clio MCP is reached only through the host's native tool-calls, and the STOP decision is a **deterministic gate**, not a judgement call:
   - **Native clio MCP tools are surfaced to this host** (e.g. `get-tool-contract` is a resident tool-call): proceed. Check that the surfaced server is clio itself, not another Creatio MCP server.
-  - **No native clio tools surfaced, or the first clio call fails because the server is missing or not responding**: STOP and return the **prerequisites blocker** instead of degrading to another path. The blocker lists what the developer fixes once, up front: install .NET, install clio (`dotnet tool install clio -g`) — or add an existing install to PATH — register the environment (`clio reg-web-app`), and **connect native clio MCP** (a stdio server that runs `clio mcp-server`; per-host how-to lives in `README.md` / `docs/install.md`; do not hardcode agent-specific steps). Enabling a native MCP server usually needs a session reload, so the run continues in a new session — say so plainly.
+  - **No native clio tools surfaced, or the first clio call fails because the server is missing or not responding**: STOP and return the **prerequisites blocker** instead of degrading to another path. The blocker lists what the developer fixes once, up front: install .NET, install clio (`dotnet tool install clio -g`) — or add an existing install to PATH — register the environment (`clio reg-web-app`), and **connect native clio MCP** (a stdio server that runs `clio mcp-server`; per-host how-to lives in the Toolkit's README and install guide; do not hardcode agent-specific steps). Enabling a native MCP server usually needs a session reload, so the run continues in a new session — say so plainly.
 - Do NOT self-bootstrap: **do not install** or download the .NET SDK, do not change PowerShell `ExecutionPolicy`, do not edit the host's MCP configuration, and do not silently register environments. Report the missing prerequisites and let the developer fix them.
 - A registered-but-**unresponsive** server is unavailable: show the prerequisites blocker. Do not retry indefinitely, and do not start clio's MCP server yourself to work around a dead or missing native connection.
-- The full contract is in `AGENTS.md`, "clio MCP availability preflight". The prerequisite steps below cover the same prerequisites (.NET and clio in Step 1; environment registration via `reg-web-app` in Steps 2–4).
+- The full contract is in `references/orchestration-contract.md`, "clio MCP availability preflight". The prerequisite steps below cover the same prerequisites (.NET and clio in Step 1; environment registration via `reg-web-app` in Steps 2–4).
 
 ## MCP Transport And Single clio Context
 
-- Resident tools (`get-tool-contract` index: `resident=true`) are called natively; every other tool is invoked via `clio-run <command>`. A long-tail tool is not callable by its own name (see `AGENTS.md`, "clio MCP transport preference").
+- Resident tools (`get-tool-contract` index: `resident=true`) are called natively; every other tool is invoked via `clio-run <command>`. A long-tail tool is not callable by its own name (see `get-guidance name=core-rules`).
 - The native host MCP and any local `clio` CLI call must resolve the same `clio` binary (PATH) so they share one config and one registered-environments list. Confirm this single clio context before resolving the environment: if a native call reports `environment not found` while the local CLI lists the same environment (or vice versa), this is a split-brain — stop and reconcile the clio resolution before continuing; do not register a duplicate environment to work around it.
 
 ## Support Mode
@@ -116,7 +118,7 @@ Windows PowerShell peer:
 ```powershell
 dotnet C:\full\path\to\clio.dll ver
 ```
-The native clio MCP server starts from the host's MCP configuration, which runs `clio` from PATH. Pointing that server entry at the custom binary, or putting it on PATH, is a change the developer makes (see `docs/install.md`); until then native clio tools are not surfaced and the preflight stops with the prerequisites blocker. The telemetry hook takes its clio from `CAADT_TELEMETRY_CLIO`.
+The native clio MCP server starts from the host's MCP configuration, which runs `clio` from PATH. Pointing that server entry at the custom binary, or putting it on PATH, is a change the developer makes (see the Toolkit's install guide); until then native clio tools are not surfaced and the preflight stops with the prerequisites blocker. The telemetry hook takes its clio from `CAADT_TELEMETRY_CLIO`.
 
 ### Environment Name Guardrail
 
@@ -228,7 +230,7 @@ Before any schema or page edit happens later in the flow, make sure there is a w
 - For a brand-new app, the package created by the new-app flow is writable; no extra action is needed here.
 - For an existing or installed app, confirm the target package is unlocked and editable. An installed-app package is frequently locked / read-only and will reject direct schema writes.
 - If the target package is locked or read-only, unlock it or select/create a writable maintainer package before modeling begins.
-- Resolve the exact tool and lock semantics through `get-tool-contract` and `docs://mcp/guides/existing-app-maintenance`; for local CLI lock/unlock invocations see `context/clio-cli-reference.md`.
+- Resolve the exact tool and lock semantics through `get-tool-contract` and `docs://mcp/guides/existing-app-maintenance`; for a local CLI lock/unlock command read its help (`docs://help/command/<name>`).
 
 Report the resolved writable package context in the conversation so Agent 2 and the implementation step do not rediscover it.
 
@@ -242,9 +244,9 @@ Report the resolved writable package context in the conversation so Agent 2 and 
 | `clio reg-web-app` auto-detection fails | Stop before app creation. Surface the clio error and ask the developer whether to retry with an explicit runtime override. |
 | `clio healthcheck` fails | Verify the URL is reachable (check for typos, trailing slashes). Verify login/password. Ask the developer to double-check credentials and retry. |
 | Registration fails | Check if the environment name is already taken (`clio list-environments`). Try a different name or update the existing one. |
-| `reg-web-app` login rejected (auth failure) | Stop with a clear error and report it. Do not retry with other guessed credentials. (Consistent with AGENTS.md Rule 1: stop on failure — do not auto-prompt and continue.) |
+| `reg-web-app` login rejected (auth failure) | Stop with a clear error and report it. Do not retry with other guessed credentials. (Consistent with the orchestration contract: stop on failure — do not auto-prompt and continue.) |
 | Connection timeout | Ask the developer to verify the Creatio instance is running and accessible from this machine. |
-| Recovered non-blocking tool error (read-back timeout where the operation actually succeeded, transient retry) | Do not surface it as a failure. Report it as normal progress or omit it; surface only an actual blocker that stops the run. See AGENTS.md "Execution UX and Effort Budget". |
+| Recovered non-blocking tool error (read-back timeout where the operation actually succeeded, transient retry) | Do not surface it as a failure. Report it as normal progress or omit it; surface only an actual blocker that stops the run. See `references/orchestration-contract.md`, "Execution UX and Effort Budget". |
 | Support mode + non-critical environment/tooling failure | Record canonical incident, apply bounded recovery first, and escalate to fail-fast only when unresolvable and blocking trustworthy CLIO MCP execution evidence. |
 
 ## Completion Criteria

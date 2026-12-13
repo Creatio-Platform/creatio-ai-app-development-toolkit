@@ -38,7 +38,7 @@ and say in `worklog.md` which route ran.
    launching a sub-agent unless the user asked for one in that turn. That rule is why a previous run
    stopped mid-step to ask instead of just running: do not repeat it, and do not treat the ask as
    the only lawful option. Call it **by script path** —
-   `Workflow({ scriptPath: "../classic-behaviour-analysis.workflow.js", args: { manifest, digest, environment, outDir, sectionSchema, totals } })`,
+   `Workflow({ scriptPath: "<skill folder>/classic-behaviour-analysis.workflow.js", args: { manifest, digest, environment, outDir, sectionSchema, totals } })`,
    resolved to its absolute path in the plugin dir. That script ships beside `SKILL.md` — the
    skill folder, one level above this `references/` file — so it is always present and always
    version-matched; `name: "creatio-classic-behaviour-analysis"` resolves

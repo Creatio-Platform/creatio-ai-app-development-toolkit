@@ -31,8 +31,8 @@ file for file:
 
 | Plugin | Folder | Holds |
 | --- | --- | --- |
-| `creatio-toolkit-app-dev` | `plugins/app-dev/` | the portable skills, `creatio-app-orchestrator`, `creatio-ui-guidelines`, `AGENTS.md`, the Cursor rule, the runbooks and context, the plan validator, the telemetry hook and the clio MCP server |
-| `creatio-toolkit-migration` | `plugins/migration/` | the portable skills, `classic-to-freedom-migration` with its engine and the workflow core, `creatio-ui-guidelines`, `classic-ui-expert`, `AGENTS.md`, the runbooks and context, the telemetry hook and the clio MCP server |
+| `creatio-toolkit-app-dev` | `plugins/app-dev/` | the portable skills, `creatio-app-orchestrator` with its contract, stage playbooks, Business Plan checklist and validator, `creatio-ui-guidelines`, `AGENTS.md`, the Cursor rule, the telemetry reference and hook, and the clio MCP server |
+| `creatio-toolkit-migration` | `plugins/migration/` | the portable skills, `classic-to-freedom-migration` with its engine and the workflow core, `creatio-ui-guidelines`, `classic-ui-expert`, `AGENTS.md`, the telemetry reference and hook, and the clio MCP server |
 | `creatio-toolkit-rca` | `plugins/rca/` | `rca-orchestration`, the RCA hooks and the RCA MCP servers, which ship in no other plugin; no clio server, so the plugin stays read-only |
 
 `plugins/<domain>/` in the repository holds only the plugin's own files: its host manifests
@@ -94,7 +94,8 @@ Included release files (full list lives in `.release-manifest.json`):
 - `.agents/plugins/marketplace.json` for the Codex CLI marketplace catalog (pins the plugin payload to the `release` branch).
 - `.mcp.json` for global clio MCP server configuration.
 - `rules/creatio-app-orchestrator.mdc` for Cursor plugin rule support.
-- `AGENTS.md`, `context/`, `runbooks/`, `runtime/`, and `skills/` for the installed CAADT orchestration runtime.
+- `skills/` and `runtime/` for the installed workflow and runtime. The app workflow lives under `skills/creatio-app-orchestrator/references/`, with its validator at `skills/creatio-app-orchestrator/engine/plan-validator.mjs`.
+- `AGENTS.md` for repository policy and `context/product-telemetry.md` for the telemetry reference.
 - `LICENSE`, `README.md`, and `SECURITY.md` for license compliance, in-zip product overview, and the vulnerability-reporting channel.
 - `installer/` so the extracted release zip can install itself.
 
