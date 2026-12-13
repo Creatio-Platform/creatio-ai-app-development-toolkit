@@ -55,9 +55,9 @@ def _root_mcp() -> dict:
     return _servers(path) if path.is_file() else {}
 
 
-# The toolkit: its root .mcp.json carries the RCA servers. This test also runs where the RCA agent is developed, whose
-# root .mcp.json does not; the cases about the toolkit's own files are skipped there.
-IN_TOOLKIT = HTTP in _root_mcp()
+# The toolkit: its root plugin manifest is here. This test also runs where the RCA agent is developed, which has none;
+# the cases about the toolkit's own files are skipped there.
+IN_TOOLKIT = (ROOT / ".claude-plugin" / "plugin.json").is_file()
 
 
 def _rca(servers: dict) -> dict:
@@ -79,10 +79,11 @@ def _variable(value: str) -> str:
 
 
 def _host_files() -> dict:
-    files = {"claude.json": _host("claude.json"), "codex.json": _host("codex.json"), "copilot.json": _host("copilot.json")}
-    if IN_TOOLKIT:
-        files[".mcp.json"] = _root_mcp()
-    return files
+    return {
+        "claude.json": _host("claude.json"),
+        "codex.json": _host("codex.json"),
+        "copilot.json": _host("copilot.json"),
+    }
 
 
 class HostFilesTests(unittest.TestCase):
@@ -97,8 +98,6 @@ class HostFilesTests(unittest.TestCase):
         self.assertTrue(allowed, f"the Allowed list in {SAFETY_SKILL} is empty")
         codex = _host("codex.json")
         lists = {"copilot.json": _host("copilot.json")}
-        if IN_TOOLKIT:
-            lists[".mcp.json"] = _root_mcp()
         for server in SERVERS:
             for name, servers in lists.items():
                 with self.subTest(server=server, file=name):
@@ -125,11 +124,16 @@ class HostFilesTests(unittest.TestCase):
         self.assertLessEqual({"CREATIO_BASE_URL", "CREATIO_LOGIN", "CREATIO_PASSWORD"},
                              set(_host("codex.json")[FILES]["env_vars"]))
 
-    @unittest.skipUnless(IN_TOOLKIT, "the toolkit's root .mcp.json is not here")
-    def test_root_mcp_json_carries_the_copilot_servers_as_they_are(self):
-        self.assertEqual(_rca(_root_mcp()), _host("copilot.json"))
+    @unittest.skipUnless(IN_TOOLKIT, "the toolkit's plugin manifests are not here")
+    def test_copilot_gets_the_rca_servers_and_clio_from_its_own_file(self):
         manifest = _load(ROOT / ".github" / "plugin" / "plugin.json")
-        self.assertEqual(manifest["mcpServers"], "./.mcp.json")
+        self.assertEqual(manifest["mcpServers"], "./modules/rca/mcp/copilot.json")
+        self.assertEqual(_host("copilot.json")["clio"], _root_mcp()["clio"])
+
+    @unittest.skipUnless(IN_TOOLKIT, "the toolkit's root .mcp.json is not here")
+    def test_root_mcp_json_holds_clio_only(self):
+        # Claude Code validates the root .mcp.json, which its RCA entries in Copilot's format fail.
+        self.assertEqual(set(_root_mcp()), {"clio"})
 
     @unittest.skipUnless(IN_TOOLKIT, "the toolkit's plugin manifests are not here")
     def test_codex_gets_the_toolkit_clio(self):
