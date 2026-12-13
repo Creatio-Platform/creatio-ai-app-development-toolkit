@@ -17,6 +17,51 @@
         "authentication": "ON_INSTALL"
       },
       "category": "development"
+    },
+    {
+      "name": "creatio-toolkit-app-dev",
+      "version": "1.18.0",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/Creatio-Platform/creatio-ai-app-development-toolkit.git",
+        "path": "plugins/app-dev",
+        "ref": "release"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "development"
+    },
+    {
+      "name": "creatio-toolkit-migration",
+      "version": "1.18.0",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/Creatio-Platform/creatio-ai-app-development-toolkit.git",
+        "path": "plugins/migration",
+        "ref": "release"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "development"
+    },
+    {
+      "name": "creatio-toolkit-rca",
+      "version": "1.18.0",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/Creatio-Platform/creatio-ai-app-development-toolkit.git",
+        "path": "plugins/rca",
+        "ref": "release"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "development"
     }
   ]
 }

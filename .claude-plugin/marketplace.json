@@ -16,6 +16,42 @@
       },
       "category": "development",
       "version": "1.18.0"
+    },
+    {
+      "name": "creatio-toolkit-app-dev",
+      "description": "Creatio AI App Development Toolkit, app development: business-plan driven Creatio app creation with the portable Creatio skills.",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/Creatio-Platform/creatio-ai-app-development-toolkit.git",
+        "path": "plugins/app-dev",
+        "ref": "release"
+      },
+      "category": "development",
+      "version": "1.18.0"
+    },
+    {
+      "name": "creatio-toolkit-migration",
+      "description": "Creatio AI App Development Toolkit, Classic UI to Freedom UI page migration with the portable Creatio skills.",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/Creatio-Platform/creatio-ai-app-development-toolkit.git",
+        "path": "plugins/migration",
+        "ref": "release"
+      },
+      "category": "development",
+      "version": "1.18.0"
+    },
+    {
+      "name": "creatio-toolkit-rca",
+      "description": "Creatio AI App Development Toolkit, read-only root cause analysis of Creatio incidents.",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/Creatio-Platform/creatio-ai-app-development-toolkit.git",
+        "path": "plugins/rca",
+        "ref": "release"
+      },
+      "category": "development",
+      "version": "1.18.0"
     }
   ]
 }
