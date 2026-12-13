@@ -17,10 +17,14 @@
 #
 # Security reviewers: @Alexandr-Kravchuk and @tetiana-moshon. Either one can approve; the pull request
 # author cannot approve their own change, so the other one reviews it. Both need write access.
-/skills/                    @Alexandr-Kravchuk @tetiana-moshon
-/hooks/                     @Alexandr-Kravchuk @tetiana-moshon
+/portable/                  @Alexandr-Kravchuk @tetiana-moshon
+/toolkit/skills/            @Alexandr-Kravchuk @tetiana-moshon
+/toolkit/engines/*/engine/  @Alexandr-Kravchuk @tetiana-moshon
+/toolkit/engines/plan-validator/ @Alexandr-Kravchuk @tetiana-moshon
+/toolkit/drivers/           @Alexandr-Kravchuk @tetiana-moshon
+/toolkit/hooks/             @Alexandr-Kravchuk @tetiana-moshon
+/toolkit/mcp/               @Alexandr-Kravchuk @tetiana-moshon
 /installer/                 @Alexandr-Kravchuk @tetiana-moshon
-/modules/                   @Alexandr-Kravchuk @tetiana-moshon
 /runtime/                   @Alexandr-Kravchuk @tetiana-moshon
 /rules/                     @Alexandr-Kravchuk @tetiana-moshon
 /context/                   @Alexandr-Kravchuk @tetiana-moshon

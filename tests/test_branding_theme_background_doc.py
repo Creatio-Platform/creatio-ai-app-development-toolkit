@@ -4,11 +4,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
-SKILL = ROOT / "skills/creatio-branding-orchestrator/SKILL.md"
-ASSETS = ROOT / "skills/creatio-branding-orchestrator/references/branding-assets.md"
-OPENAI = ROOT / "skills/creatio-branding-orchestrator/agents/openai.yaml"
+SKILL = ROOT / "portable/procedures/creatio-branding-orchestrator/SKILL.md"
+ASSETS = ROOT / "portable/procedures/creatio-branding-orchestrator/references/branding-assets.md"
+OPENAI = ROOT / "portable/procedures/creatio-branding-orchestrator/agents/openai.yaml"
 AGENTS = ROOT / "AGENTS.md"
-SKILLS_README = ROOT / "skills/README.md"
+SKILLS_README = ROOT / "toolkit/skills/README.md"
 TELEMETRY = ROOT / "context/product-telemetry.md"
 
 ROUTING_DOCS = (SKILL, OPENAI, AGENTS, SKILLS_README)

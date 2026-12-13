@@ -1,0 +1,137 @@
+"""The flat plugin tree is built from the layered sources through the release manifest."""
+
+import json
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "installer"))
+try:
+    import build_plugin
+finally:
+    sys.path.pop(0)
+
+
+def make_tree(test, files, manifest):
+    tmp = tempfile.TemporaryDirectory()
+    test.addCleanup(tmp.cleanup)
+    root = Path(tmp.name)
+    for rel, text in files.items():
+        path = root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+    (root / ".release-manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    return root
+
+
+class AssembleTests(unittest.TestCase):
+    def test_mapped_and_unmapped_paths_land_at_their_installed_paths(self):
+        root = make_tree(self, {
+            "portable/wrappers/naming/SKILL.md": "naming",
+            "toolkit/skills/migration/SKILL.md": "migration",
+            "toolkit/engines/migration/engine/run.mjs": "engine",
+            "toolkit/engines/migration/tests/run.mjs": "tests",
+            "AGENTS.md": "agents",
+            "installer/install.py": "installer",
+        }, {
+            "plugin_runtime": ["AGENTS.md", "skills"],
+            "release_extras": ["installer"],
+            "sources": {
+                "skills/naming": "portable/wrappers/naming",
+                "skills/migration": "toolkit/skills/migration",
+                "skills/migration/engine": "toolkit/engines/migration/engine",
+            },
+        })
+        out = build_plugin.assemble(root, root / "out")
+        built = sorted(p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file())
+        self.assertEqual(
+            [".release-manifest.json", "AGENTS.md", "installer/install.py", "skills/migration/SKILL.md",
+             "skills/migration/engine/run.mjs", "skills/naming/SKILL.md"],
+            built,
+        )
+        manifest = json.loads((out / ".release-manifest.json").read_text(encoding="utf-8"))
+        self.assertNotIn("sources", manifest)
+        self.assertFalse(build_plugin.is_layered(out))
+        self.assertTrue(build_plugin.is_layered(root))
+
+    def test_runtime_only_leaves_the_release_extras_out(self):
+        root = make_tree(self, {"AGENTS.md": "a", "installer/install.py": "i"}, {
+            "plugin_runtime": ["AGENTS.md"], "release_extras": ["installer"], "sources": {"x": "AGENTS.md"},
+        })
+        out = build_plugin.assemble(root, root / "out", runtime_only=True)
+        self.assertFalse((out / "installer").exists())
+
+    def test_an_installed_path_without_a_source_is_an_error(self):
+        root = make_tree(self, {"AGENTS.md": "a"}, {
+            "plugin_runtime": ["AGENTS.md", "skills"], "sources": {"skills/a": "portable/wrappers/a"},
+        })
+        with self.assertRaisesRegex(RuntimeError, "portable/wrappers/a"):
+            build_plugin.assemble(root, root / "out")
+
+    def test_an_unsafe_path_is_refused(self):
+        root = make_tree(self, {"AGENTS.md": "a"}, {
+            "plugin_runtime": ["AGENTS.md"], "sources": {"skills/a": "../outside"},
+        })
+        with self.assertRaisesRegex(RuntimeError, "unsafe path"):
+            build_plugin.assemble(root, root / "out")
+
+    @unittest.skipIf(os.name == "nt", "creating a symbolic link needs a privilege on Windows")
+    def test_a_symbolic_link_in_the_sources_is_refused(self):
+        root = make_tree(self, {"portable/wrappers/a/SKILL.md": "a"}, {
+            "plugin_runtime": ["skills"], "sources": {"skills/a": "portable/wrappers/a"},
+        })
+        os.symlink(root / ".release-manifest.json", root / "portable/wrappers/a/link.md")
+        with self.assertRaisesRegex(RuntimeError, "symbolic link"):
+            build_plugin.assemble(root, root / "out")
+
+    @unittest.skipIf(os.name == "nt", "creating a symbolic link needs a privilege on Windows")
+    def test_a_link_in_a_parent_of_a_source_is_refused(self):
+        root = make_tree(self, {"AGENTS.md": "a"}, {
+            "plugin_runtime": ["skills"], "sources": {"skills/a": "portable/wrappers/a"},
+        })
+        outside = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, outside, True)
+        (outside / "a").mkdir()
+        (outside / "a" / "SECRET").write_text("s", encoding="utf-8")
+        (root / "portable").mkdir()
+        os.symlink(outside, root / "portable" / "wrappers")
+        with self.assertRaisesRegex(RuntimeError, "outside the repository"):
+            build_plugin.assemble(root, root / "out")
+
+    def test_a_folder_left_at_an_installed_path_is_refused(self):
+        root = make_tree(self, {
+            "portable/wrappers/a/SKILL.md": "a",
+            "skills/a/stale.md": "left by an older checkout",
+        }, {
+            "plugin_runtime": ["skills"], "sources": {"skills/a": "portable/wrappers/a"},
+        })
+        with self.assertRaisesRegex(RuntimeError, "skills/a exists beside its source"):
+            build_plugin.assemble(root, root / "out")
+
+    def test_the_source_tree_holds_no_installed_layout(self):
+        manifest = json.loads((ROOT / ".release-manifest.json").read_text(encoding="utf-8"))
+        for installed in manifest["sources"]:
+            with self.subTest(installed=installed):
+                self.assertFalse((ROOT / installed).exists(), f"{installed} exists beside its source")
+        for legacy in ("skills", "hooks", "modules", "engine-tests"):
+            with self.subTest(legacy=legacy):
+                self.assertFalse((ROOT / legacy).exists(), f"{legacy}/ belongs to the built tree only")
+
+    def test_the_repository_builds_a_flat_skills_folder(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = build_plugin.assemble(ROOT, Path(tmp) / "plugin")
+            skills = sorted(p.parent.name for p in (out / "skills").glob("*/SKILL.md"))
+            layered = sorted(
+                p.parent.name for layer in ("portable/wrappers", "portable/procedures", "toolkit/skills")
+                for p in (ROOT / layer).glob("*/SKILL.md")
+            )
+            self.assertEqual(layered, skills)
+            self.assertTrue((out / "skills" / "_workflow-core" / "workflows.json").is_file())
+
+
+if __name__ == "__main__":
+    unittest.main()

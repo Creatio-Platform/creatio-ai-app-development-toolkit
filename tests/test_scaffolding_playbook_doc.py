@@ -103,7 +103,7 @@ class ScaffoldingPlaybookDocTests(unittest.TestCase):
         # AC6: the runbook must stay wired into every toolkit surface, not only the
         # installer-rendered output. Dropping the reference from any of these must fail.
         path_referencing = [
-            "skills/creatio-app-orchestrator/SKILL.md",
+            "toolkit/skills/creatio-app-orchestrator/SKILL.md",
             "rules/creatio-app-orchestrator.mdc",
             "context/INDEX.md",
             "context/essentials.md",

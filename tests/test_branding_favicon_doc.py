@@ -3,8 +3,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
-SKILL = ROOT / "skills/creatio-branding-orchestrator/SKILL.md"
-ASSETS = ROOT / "skills/creatio-branding-orchestrator/references/branding-assets.md"
+SKILL = ROOT / "portable/procedures/creatio-branding-orchestrator/SKILL.md"
+ASSETS = ROOT / "portable/procedures/creatio-branding-orchestrator/references/branding-assets.md"
 AGENTS = ROOT / "AGENTS.md"
 
 

@@ -1,7 +1,7 @@
 # Decision: CAADT holds the guidance-item ID, clio-knowledge owns the values
 
-**Status:** accepted · **Scope:** `skills/classic-to-freedom-migration/engine/mapping-table.mjs`,
-`skills/classic-to-freedom-migration/engine/designspec.mjs` ·
+**Status:** accepted · **Scope:** `toolkit/engines/classic-to-freedom/engine/mapping-table.mjs`,
+`toolkit/engines/classic-to-freedom/engine/designspec.mjs` ·
 **Raised in** review of the feed-attachments migration change
 
 ## The contract
@@ -103,7 +103,7 @@ merged, and a merge is precisely the case that needs the property set it cannot 
 container. **The criterion should be amended to "the basic-template path gains the same route, and
 nothing else about it changes"** — which is what the tests assert.
 
-`engine-tests/classic-to-freedom/run-mapper.mjs` pins both halves: the route is present on the basic
+`toolkit/engines/classic-to-freedom/tests/run-mapper.mjs` pins both halves: the route is present on the basic
 template, and the basic-template plan is byte-identical to the top-area one once the template name is
 substituted, so nothing *else* varies by template family.
 
