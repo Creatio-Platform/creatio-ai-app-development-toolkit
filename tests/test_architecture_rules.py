@@ -176,6 +176,7 @@ BLOCKING_RULES = frozenset({
     RULE_PLUGIN,
     RULE_RCA,
     RULE_MARKETPLACE,
+    RULE_PREFIX,
 })
 
 PARENT_SEGMENT = re.compile(r"(?<![\w.-])(?:\.\./)+")

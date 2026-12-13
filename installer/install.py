@@ -867,7 +867,7 @@ def render_load_order(repo_root: Path) -> str:
         f"4. For environment setup, read `{repo_file(repo_root, f'{references}/environment-setup.md')}`.\n"
         f"5. For requirements gathering, read `{requirements}` together with "
         f"`{repo_file(repo_root, f'{references}/business-checklist.md')}`.\n"
-        f"6. For post-Gate-R implementation and scaffolding (including the transient section-creation "
+        f"6. For implementation and scaffolding (including the transient section-creation "
         f"failure playbook), read `{repo_file(repo_root, f'{references}/app-implementation.md')}`.\n"
         "7. For executable helper behavior: resident tools (`get-tool-contract` index: `resident=true`) "
         "are called natively; every other tool is invoked via `clio-run <command>`. "

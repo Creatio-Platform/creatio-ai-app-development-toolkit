@@ -63,7 +63,9 @@ The same marketplace also lists the Toolkit split by domain: `creatio-toolkit-ap
 `creatio-toolkit-migration` (Classic UI to Freedom UI migration) and `creatio-toolkit-rca` (read-only root cause
 analysis). Install one of them instead of the full plugin, for example
 `claude plugin install creatio-toolkit-rca@creatio` or `copilot plugin install creatio-toolkit-rca@creatio`; in Codex
-pick it in `/plugins`. The installer and the wizard install the full plugin. See
+pick it in `/plugins`. The installer and the wizard install the full plugin: on Claude they first remove the marketplace
+with the plugins installed from it, and on Codex they clear its cache, so a single-domain install has to be repeated
+after them. See
 [Plugins by domain](https://github.com/Creatio-Platform/creatio-ai-app-development-toolkit/blob/main/docs/release-structure.md#plugins-by-domain).
 
 See [docs/install.md](docs/install.md) for release-zip installation and agent-specific install details.
@@ -138,7 +140,7 @@ Use the repository docs by responsibility:
 
 - `AGENTS.md` defines repository policy for clio coupling, versioning, releases, and AI change attribution.
 - The `creatio-app-orchestrator` skill (app-dev plugin) and its `references/orchestration-contract.md` define orchestration policy, approvals, support mode, and business invariants.
-- The skill's `references/` folder holds the playbooks for environment setup, requirements gathering, and post-Gate-R implementation, including the transient section-creation failure playbook. Its `references/business-checklist.md` defines the Business Plan checklist and `confirmed` / `assumed` source tracking.
+- The skill's `references/` folder holds the playbooks for environment setup, requirements gathering, and implementation, including the transient section-creation failure playbook. Its `references/business-checklist.md` defines the Business Plan checklist and `confirmed` / `assumed` source tracking.
 - `get-guidance name=core-rules` provides platform rules, and `get-guidance name=routing` identifies the clio guidance for the current task.
 
 Executable MCP contract is authoritative only in `clio MCP` through `get-tool-contract`.

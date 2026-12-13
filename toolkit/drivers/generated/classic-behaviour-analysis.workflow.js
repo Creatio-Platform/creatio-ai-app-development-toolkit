@@ -1209,7 +1209,7 @@ DO THREE THINGS, in order:
    - every \`mixin\` body the surface declares,
    - the referenced modules and constants its \`define()\` deps name,
    - the message publish/subscribe register: for EVERY message key on the surface, which schema publishes it and which subscribes. A message with no publisher found is a recorded zero WITH the search scope stated — that is the single hardest thing for a per-scope run to answer, which is why it is answered here.
-   Write these cards to \`${sharedCorePath}\` (invoke the \`creatio-ai-app-development-toolkit:classic-ui-expert\` skill and follow its card contract: trigger → effect, business purpose, verbatim source evidence, numbered acceptance criteria). Namespace their ids \`shared/C01\`, \`shared/C02\`, … and return the id + title of each in \`sharedCore.cards\`.
+   Write these cards to \`${sharedCorePath}\` (invoke the \`classic-ui-expert\` skill and follow its card contract: trigger → effect, business purpose, verbatim source evidence, numbered acceptance criteria). Namespace their ids \`shared/C01\`, \`shared/C02\`, … and return the id + title of each in \`sharedCore.cards\`.
 
 Return the schema. The cards live in the FILE; the return carries the inventory, the card index and the register.`
 }
@@ -1228,7 +1228,7 @@ function describePrompt({ RULES, batch, sharedCardList, sharedCorePath, partPath
         `\n    members: ${s.memberKeys.join(', ') || '(none)'}`,
     )
     .join('\n')
-  return `You are a DESCRIBE agent of a Classic-behaviour analysis run (migration step 5.1). Invoke the Skill tool with skill \`creatio-ai-app-development-toolkit:classic-ui-expert\` and follow it exactly — read its "When the digest covers ONE scope, not the surface" section, which governs this run.
+  return `You are a DESCRIBE agent of a Classic-behaviour analysis run (migration step 5.1). Invoke the Skill tool with skill \`classic-ui-expert\` and follow it exactly — read its "When the digest covers ONE scope, not the surface" section, which governs this run.
 
 ${RULES}
 
