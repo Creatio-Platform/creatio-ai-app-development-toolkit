@@ -4,11 +4,18 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+
+from plugin_tree import assemble_for_module
 from unittest.mock import patch
 
 
 ROOT = Path(__file__).resolve().parents[1]
 INSTALLER_PATH = ROOT / "installer/install.py"
+
+
+def setUpModule():
+    global PLUGIN
+    PLUGIN = assemble_for_module()
 
 
 def load_installer():
@@ -36,7 +43,6 @@ def write_release_manifest(repo_root, plugin_runtime=None):
         ".github/plugin",
         "context",
         "rules",
-        "runbooks",
         "runtime",
         "skills",
     ]
@@ -857,12 +863,12 @@ class ShippedWorkflowScriptTests(unittest.TestCase):
 
     def test_every_shipped_workflow_declares_a_namespaced_meta_name(self):
         installer = load_installer()
-        scripts = installer.discover_workflow_scripts(ROOT)
+        scripts = installer.discover_workflow_scripts(PLUGIN)
         self.assertTrue(scripts, "the repository ships no *.workflow.js")
-        declared = installer.workflow_manifest_names(ROOT)
+        declared = installer.workflow_manifest_names(PLUGIN)
         for script in scripts:
             with self.subTest(script=script.name):
-                name = declared[script.relative_to(ROOT).as_posix()]
+                name = declared[script.relative_to(PLUGIN).as_posix()]
                 # ~/.claude/workflows/ is shared across every project and
                 # plugin, and project scope wins a name collision.
                 self.assertTrue(
@@ -884,10 +890,10 @@ class ShippedWorkflowScriptTests(unittest.TestCase):
         targets, but it must not lead.
         """
         installer = load_installer()
-        declared = installer.workflow_manifest_names(ROOT)
-        for script in installer.discover_workflow_scripts(ROOT):
+        declared = installer.workflow_manifest_names(PLUGIN)
+        for script in installer.discover_workflow_scripts(PLUGIN):
             with self.subTest(script=script.name):
-                name = declared[script.relative_to(ROOT).as_posix()]
+                name = declared[script.relative_to(PLUGIN).as_posix()]
                 # The call form is documented in SKILL.md or in the reference the step that
                 # runs the workflow sends the agent to; whichever doc names it, scriptPath leads.
                 docs = [script.parent / "SKILL.md",
@@ -1628,19 +1634,6 @@ class InstallCursorTests(unittest.TestCase):
     def test_merges_mcp_config_and_writes_rule(self):
         installer = load_installer()
         with tempfile.TemporaryDirectory() as temp:
-            repo_root = Path(temp) / "repo"
-            repo_root.mkdir()
-            (repo_root / ".cursor-plugin").mkdir()
-            (repo_root / ".cursor-plugin" / "plugin.json").write_text(
-                '{"name":"creatio-ai-app-development-toolkit","version":"0.1.0"}\n',
-                encoding="utf-8",
-            )
-            (repo_root / ".mcp.json").write_text(
-                '{"mcpServers":{"clio":{"command":"clio","args":["mcp-server"]}}}\n',
-                encoding="utf-8",
-            )
-            write_release_manifest(repo_root, plugin_runtime=[".mcp.json", ".cursor-plugin"])
-
             home = Path(temp) / "home"
             cursor_home = home / ".cursor"
             cursor_home.mkdir(parents=True)
@@ -1649,7 +1642,8 @@ class InstallCursorTests(unittest.TestCase):
                 encoding="utf-8",
             )
 
-            installer.install_cursor(repo_root, home)
+            installer.ensure_required_references(PLUGIN)
+            installer.install_cursor(PLUGIN, home)
 
             merged = json.loads((cursor_home / "mcp.json").read_text(encoding="utf-8"))
             self.assertIn("clio", merged["mcpServers"])
@@ -1664,14 +1658,34 @@ class InstallCursorTests(unittest.TestCase):
             rule_body = rule_path.read_text(encoding="utf-8")
             self.assertIn("Creatio App Orchestrator", rule_body)
             self.assertIn(str(local_plugin_dir), rule_body)
-            self.assertNotIn(str(repo_root), rule_body)
+            self.assertNotIn(str(PLUGIN), rule_body)
             self.assertIn(str(cursor_home / "mcp.json"), rule_body)
-            self.assertIn("essentials", rule_body)
+            self.assertIn("get-guidance name=mobile-page-modification", rule_body)
+            self.assertIn("get-guidance name=core-rules", rule_body)
+            self.assertIn("get-guidance name=routing", rule_body)
             self.assertRegex(rule_body, r"(?i)mobile")
             self.assertIn("## Analytics Context", rule_body)
             self.assertIn("`coding_agent`: Cursor", rule_body)
             self.assertIn("`plugin_version`:", rule_body)
-            self.assertIn("Follow `context/product-telemetry.md`", rule_body)
+            self.assertIn("Follow `get-guidance name=product-telemetry`", rule_body)
+            self.assertNotIn("context/product-telemetry.md", rule_body)
+            self.assertIn(f"`{(local_plugin_dir / 'skills/creatio-app-orchestrator/SKILL.md').as_posix()}`", rule_body)
+            self.assertIn("context/product-telemetry.md", installer.REQUIRED_REFERENCE_PATHS)
+
+            skill = "skills/creatio-app-orchestrator"
+            references = (
+                f"{skill}/references/orchestration-contract.md",
+                f"{skill}/references/environment-setup.md",
+                f"{skill}/references/requirements-gathering.md",
+                f"{skill}/references/business-checklist.md",
+                f"{skill}/references/app-implementation.md",
+                f"{skill}/engine/plan-validator.mjs",
+            )
+            for relative_path in references:
+                installed_file = local_plugin_dir / relative_path
+                self.assertIn(relative_path, installer.REQUIRED_REFERENCE_PATHS)
+                self.assertTrue(installed_file.is_file(), relative_path)
+                self.assertIn(f"`{installed_file.as_posix()}`", rule_body)
 
             local_plugin_manifest = local_plugin_dir / ".cursor-plugin" / "plugin.json"
             self.assertTrue(local_plugin_manifest.exists())

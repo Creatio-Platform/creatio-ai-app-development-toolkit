@@ -1,13 +1,96 @@
 # Release Structure
 
-V1 ships as a single root-level plugin. All CAADT skills belong to the root plugin package.
+The full Toolkit ships as one root-level plugin, `creatio-ai-app-development-toolkit`, with every CAADT skill, and
+the same release also carries the Toolkit split into plugins by domain (see [Plugins by domain](#plugins-by-domain)).
+The repository keeps
+the sources in two layers, `portable/` (portable skills) and `toolkit/` (Toolkit-only skills, engines, drivers, hooks
+and MCP servers); the release and every install read one flat plugin tree built from them.
 
-The canonical list of files that ship in the release zip is defined in [`.release-manifest.json`](../.release-manifest.json) at the repository root. Two sections:
+The canonical list of files that ship in the release zip is defined in [`.release-manifest.json`](../.release-manifest.json) at the repository root. Four sections:
 
-- `plugin_runtime[]` — paths bundled into the release zip and copied into the agent's plugin destination by the **local-install path** (Cursor only) via `copy_plugin_runtime_surface`, which reads this list directly. Claude Code, Codex CLI, and GitHub Copilot CLI install from the remote marketplace (`<cli> plugin marketplace add` + `plugin install`/`plugin add`) and do not use this copy step — but they still rely on the bundled checkout for the required-reference preflight. There is no parallel hardcoded list in the installer.
+- `plugin_runtime[]` — paths bundled into the release zip and copied into the agent's plugin destination by the **local-install path** (Cursor, and the Codex plugin cache) via `copy_plugin_runtime_surface`, which reads this list directly. Claude Code and GitHub Copilot CLI install from the remote marketplace (`<cli> plugin marketplace add` + `plugin install`) and do not use this copy step — but they still rely on the bundled tree for the required-reference preflight. There is no parallel hardcoded list in the installer.
 - `release_extras[]` — additional paths bundled into the release zip but not installed into agent homes (currently `installer/`).
+- `plugins` — the plugins by domain: for each domain, the installed paths it takes from the full plugin.
+- `sources` — maps an installed path to the source path it is built from (for example `skills/creatio-schema-naming` ← `portable/wrappers/creatio-schema-naming`). An installed path without an entry is copied from the same path in the repository. The built tree carries the manifest without `sources`, `release_branch_extras` and `plugins`.
+- `release_branch_extras[]` — paths added only to the tree committed to the `release` branch (`.gitattributes`, the contributor documents and `docs/`), so links from the shipped README resolve there; the zip leaves them out.
 
-The release workflow (`.github/workflows/release.yml`) builds `creatio-ai-app-development-toolkit-<version>.zip` from `plugin_runtime + release_extras + .release-manifest.json` itself and attaches it to the GitHub Release in a single `gh release create` call (draft → upload → publish). The installation wizard downloads this asset.
+[`installer/build_plugin.py`](../installer/build_plugin.py) builds the flat tree. From the repository root:
+
+```bash
+python3 installer/build_plugin.py --out dist/plugin
+```
+
+`--runtime-only` leaves the release extras out. `installer/install.py` run from a source checkout builds the same tree
+into a temporary directory and installs from it, so a checkout and a release install the same files. A host that
+loads a plugin from a folder (for example `claude --plugin-dir`) needs the built tree, not the checkout.
+
+## Plugins by domain
+
+Hosts and developers can install only the domain they need. Each plugin is a part of the full plugin, cut from it
+file for file:
+
+| Plugin | Folder | Holds |
+| --- | --- | --- |
+| `creatio-toolkit-app-dev` | `plugins/app-dev/` | the portable skills, `creatio-app-orchestrator` with its contract, stage playbooks, Business Plan checklist and validator, `creatio-ui-guidelines`, `AGENTS.md`, the Cursor rule, the telemetry reference and hook, and the clio MCP server |
+| `creatio-toolkit-migration` | `plugins/migration/` | the portable skills, `classic-to-freedom-migration` with its engine and the workflow core, `creatio-ui-guidelines`, `classic-ui-expert`, `AGENTS.md`, the telemetry reference and hook, and the clio MCP server |
+| `creatio-toolkit-rca` | `plugins/rca/` | `rca-orchestration`, the RCA hooks and the RCA MCP servers, which ship in no other plugin; no clio server, so the plugin stays read-only |
+
+`plugins/<domain>/` in the repository holds only the plugin's own files: its host manifests
+(`.claude-plugin/plugin.json`, `.codex-plugin/plugin.json`, `.github/plugin/plugin.json`) and its MCP configuration
+(`.mcp.json` with clio for app-dev and migration, `modules/rca/mcp/codex.json` in rca, the RCA servers without clio, which Codex loads and the RCA read-only guard
+reads its list of read tools from).
+`python3 installer/build_plugin.py --plugins --out dist/plugins` builds the plugins, one folder each, and
+`--release-branch` adds them to the `release` branch under `plugins/<domain>/`.
+
+Each marketplace file lists the full plugin and every domain plugin. On `main`, which hosts clone when the marketplace
+is registered from the repository URL, a domain plugin's entry reads its sub-folder of the `release` branch: a
+`git-subdir` source (`url`, `path`, `ref`) for Claude Code and Codex, a `github` source (`repo`, `path`, `ref`) for
+GitHub Copilot CLI. The `release` branch build rewrites these entries to relative paths (`./plugins/<domain>`), so a
+marketplace registered from the `release` branch reads the plugins of the same commit. Choosing a plugin in the
+installer and in `clio install-toolkit` is not supported yet: both install the full plugin.
+
+`python3 tests/test_architecture_rules.py` builds the plugins and checks them: every skill is in some plugin, a
+plugin's skill folders are byte for byte the full plugin's, every plugin but rca ships every portable skill, every
+skill a Toolkit-only skill names ships with it, every path a host manifest names exists, the RCA runtime ships only
+in the RCA plugin and the RCA plugin ships it whole without clio, and every marketplace file lists every plugin once,
+both ways.
+
+## Portable skill set
+
+The portable skill set is the second artifact: only the skills of `portable/`, for the Accelerator and other hosts
+that take skills without the Toolkit. [`scripts/build-release.mjs`](../scripts/build-release.mjs) builds it:
+
+```bash
+node scripts/build-release.mjs --out dist/portable-skills --knowledge "$CLIO_KNOWLEDGE_MANIFEST"
+```
+
+The output is `skills/<name>/`, each folder byte for byte the folder the plugin tree gets, and `index.json`: the set
+version, the clio-knowledge release the article ids were checked against (`CLIO_KNOWLEDGE_MANIFEST` is the
+`manifest.json` of a `clio-knowledge-bundle.zip` release asset), and for each skill its name, kind,
+version, minimum clio version, article ids, decision points, path and the SHA-256 of its folder: one line
+`<path>\0<hex SHA-256 of the file's bytes>\n` per file, `<path>` relative to the skill folder with `/` separators,
+the lines sorted by path in code-unit order and joined with nothing between them, and the SHA-256 taken of that text.
+
+Every portable skill has a `skill.json` that matches
+[`scripts/skill-manifest.schema.json`](../scripts/skill-manifest.schema.json). Its `version` is the Toolkit version,
+kept in step by `scripts/bump-version.js`. Its `minClioVersion` is the first clio release with every tool and
+telemetry stage the skill uses. Its `articles` are the clio-knowledge item ids the skill reads, and the build
+refuses an id the skill never reads, one missing from the bundle, a `get-guidance` call to an article it does not
+list, and a bundle article it reads without listing it. Its optional `decisionPoints` are the points where the
+person decides before the procedure goes on (R13): each has a stable `id`, a `kind` (`approval` or `choice`), the
+`question`, what the person sees (`shows`), two or more `options`, how often it comes up (`repeat`), and in `before`
+the clio tools that run only after it is decided. The skill names each one in its text as decision point `<id>`,
+and the build refuses an id the text does not name, a named id the manifest does not list, a repeated id and a point
+with fewer than two options. The host decides how to ask; `index.json` carries the decision points so it can
+render them without reading the skill. The ids, questions and options are a contract of the portable skill (R19).
+The format is provisional until it is agreed with the Accelerator team (APD-19470). `node scripts/build-release.mjs --check-built <dir>` checks a built set, and
+`python3 tests/test_architecture_rules.py --built <dir>` holds it to the same architecture rules as its sources.
+The PR workflow builds the set against the latest clio-knowledge release and uploads it as the `portable-skills`
+artifact; publishing it with a release is not part of the release workflow yet.
+
+## Release workflow
+
+The release workflow (`.github/workflows/release.yml`) builds this tree, zips it as `creatio-ai-app-development-toolkit-<version>.zip` and attaches it to the GitHub Release in a single `gh release create` call (draft → upload → publish). The installation wizard downloads this asset. The tag `X.Y.Z` stays on the `main` commit; the `release` branch gets a build commit with the zip's tree plus `release_branch_extras` and the plugins by domain under `plugins/`, a child of the previous `release` commit, because hosts install from that branch.
 
 Included release files (full list lives in `.release-manifest.json`):
 
@@ -18,7 +101,8 @@ Included release files (full list lives in `.release-manifest.json`):
 - `.agents/plugins/marketplace.json` for the Codex CLI marketplace catalog (pins the plugin payload to the `release` branch).
 - `.mcp.json` for global clio MCP server configuration.
 - `rules/creatio-app-orchestrator.mdc` for Cursor plugin rule support.
-- `AGENTS.md`, `context/`, `runbooks/`, `runtime/`, and `skills/` for the installed CAADT orchestration runtime.
+- `skills/` and `runtime/` for the installed workflow and runtime. The app workflow lives under `skills/creatio-app-orchestrator/references/`, with its validator at `skills/creatio-app-orchestrator/engine/plan-validator.mjs`.
+- `AGENTS.md` for repository policy and `context/product-telemetry.md` for the telemetry reference.
 - `LICENSE`, `README.md`, and `SECURITY.md` for license compliance, in-zip product overview, and the vulnerability-reporting channel.
 - `installer/` so the extracted release zip can install itself.
 

@@ -2,10 +2,11 @@
   "name": "creatio-ai-app-development-toolkit-dev",
   "version": "0.0.0",
   "private": true,
-  "description": "Contributor tooling only (lint + coverage report). Never shipped: this file is outside .release-manifest.json plugin_runtime, and nothing under skills/ or hooks/ imports these packages.",
+  "description": "Contributor tooling only (lint, engine goldens, coverage report). Never shipped: this file is outside the built plugin tree, and nothing that ships imports these packages.",
   "scripts": {
     "lint": "eslint .",
-    "coverage:report": "c8 report"
+    "coverage:report": "c8 report",
+    "test:engine": "node toolkit/engines/classic-to-freedom/engine/verify-vendor.mjs && node toolkit/engines/classic-to-freedom/tests/run.mjs && node toolkit/engines/classic-to-freedom/tests/run-mapper.mjs && node toolkit/engines/classic-to-freedom/tests/run-infra.mjs && node scripts/build-workflows.mjs --check && node toolkit/engines/classic-to-freedom/tests/run-workflow-core.mjs && node toolkit/engines/classic-to-freedom/tests/run-workflow-parity.mjs && node toolkit/engines/classic-to-freedom/tests/run-tasks.mjs && node toolkit/engines/classic-to-freedom/tests/run-bookkeeping.mjs && node toolkit/engines/classic-to-freedom/tests/run-codemap.mjs && node toolkit/engines/classic-to-freedom/tests/run-benchmark-package.mjs"
   },
   "c8": {
     "temp-directory": "coverage/tmp",
@@ -18,11 +19,12 @@
     ],
     "all": true,
     "include": [
-      "skills/**/*.mjs"
+      "toolkit/engines/classic-to-freedom/engine/**/*.mjs",
+      "toolkit/drivers/workflow-core/**/*.mjs"
     ],
     "exclude": [
-      "skills/classic-to-freedom-migration/engine/vendor/**",
-      "skills/classic-to-freedom-migration/engine/registry/**"
+      "toolkit/engines/classic-to-freedom/engine/vendor/**",
+      "toolkit/engines/classic-to-freedom/engine/registry/**"
     ]
   },
   "devDependencies": {
