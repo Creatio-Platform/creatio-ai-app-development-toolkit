@@ -30,6 +30,9 @@ class VersionBumpTests(unittest.TestCase):
                 (".agents/plugins/marketplace.json", "plugins.0.version"),
                 (".claude-plugin/marketplace.json", "plugins.0.version"),
                 (".github/plugin/marketplace.json", "plugins.0.version"),
+                ("portable/wrappers/creatio-schema-naming/skill.json", "version"),
+                ("portable/procedures/creatio-mobile-page-conversion/skill.json", "version"),
+                ("portable/procedures/creatio-branding-orchestrator/skill.json", "version"),
             },
         )
 

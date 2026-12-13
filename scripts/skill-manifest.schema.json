@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "skill-manifest.schema.json",
+  "title": "Skill manifest (skill.json)",
+  "description": "What a host and the build need to know about one skill: its kind, its version, the oldest clio it works with and the Knowledge articles it reads.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["name", "kind", "version", "minClioVersion", "articles"],
+  "properties": {
+    "name": {
+      "description": "The skill name; equal to the folder name and to the SKILL.md name.",
+      "type": "string",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+    },
+    "kind": {
+      "description": "wrapper and procedure sit in portable/wrappers and portable/procedures, toolkit-only in toolkit/skills.",
+      "enum": ["wrapper", "procedure", "toolkit-only"]
+    },
+    "version": {
+      "description": "The Toolkit release version; scripts/bump-version.js keeps it in step.",
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+    },
+    "minClioVersion": {
+      "description": "The first clio release that has every tool and telemetry stage the skill uses, as clio numbers its releases (8.1.0.137). clio cannot read it from a skill, so only CI checks its format.",
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(\\.[0-9]+)?$"
+    },
+    "articles": {
+      "description": "Item ids of the clio-knowledge articles the skill reads through get-guidance; each one exists in the current bundle.",
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z0-9]+([.-][a-z0-9]+)*$"
+      }
+    },
+    "engine": {
+      "description": "The engine a Toolkit-only skill runs, by its folder under toolkit/engines.",
+      "type": "string",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+    }
+  },
+  "if": {
+    "properties": { "kind": { "const": "toolkit-only" } }
+  },
+  "else": {
+    "not": { "required": ["engine"] }
+  }
+}

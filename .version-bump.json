@@ -6,7 +6,10 @@
     { "path": ".github/plugin/plugin.json", "field": "version" },
     { "path": ".agents/plugins/marketplace.json", "field": "plugins.0.version" },
     { "path": ".claude-plugin/marketplace.json", "field": "plugins.0.version" },
-    { "path": ".github/plugin/marketplace.json", "field": "plugins.0.version" }
+    { "path": ".github/plugin/marketplace.json", "field": "plugins.0.version" },
+    { "path": "portable/wrappers/creatio-schema-naming/skill.json", "field": "version" },
+    { "path": "portable/procedures/creatio-mobile-page-conversion/skill.json", "field": "version" },
+    { "path": "portable/procedures/creatio-branding-orchestrator/skill.json", "field": "version" }
   ],
   "audit": {
     "exclude": [
