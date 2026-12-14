@@ -19,6 +19,8 @@ export const READS_INDEX_FILE = "index.json";
 export const READS_INDEX_VERSION = 1;
 // The client modules the built pages import, one `<Module>.js` each (see assemble.mjs).
 export const MODULES_DIR = "modules";
+// Each built page's own body (`.clio-pages/<Schema>/body.js`), one `<Schema>.js` each: clio's page lint reads it.
+export const PAGES_DIR = "pages";
 // The module a file in `reads/modules/` holds: `<Module>.js` (or a bare `<Module>` folder name) with an identifier name.
 // One rule for the read-back and the code map, so both see the same module set. Prototype names are never a module.
 const MODULE_FILE = /^([A-Za-z_$][\w$]*)(?:\.js)?$/;
@@ -321,6 +323,10 @@ export function renderReadPlan(plan, dir) {
     + " bundle slot. That reports the page ❌ MISSING and opens a repair. Leaving them unwritten instead says \"I"
     + " could not ask\", which is a re-read and never closes; writing `false` into only one of the two is read as a"
     + " copy error, because one `get-page` call cannot answer both ways.",
+  "", `**Then each built page's own body.** The same \`get-page\` call writes \`.clio-pages/<schema>/body.js\`: copy it whole to`
+    + ` \`${path.posix.join(READS_DIR, PAGES_DIR)}/<schema>.js\`, named by the page's schema name. clio's page lint (\`clio lint-page\`)`
+    + " checks the page's code there, with the modules it imports; a page whose body is missing is not linted, and its"
+    + " `Page code` and `Code quality` rows say so.",
   "", `**Then the client modules the built pages import.** For each project module in a page bundle's \`deps\` (and in`
     + " those modules' own `define` lists; not a platform module, whose name holds `@`, `!` or `/`, and not the"
     + ` project's declared helper or constants modules), \`get-page\` the module and copy its \`.clio-pages/<Module>/body.js\` whole to`

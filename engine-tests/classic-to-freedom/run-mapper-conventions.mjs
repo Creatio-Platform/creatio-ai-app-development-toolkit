@@ -80,6 +80,11 @@ export function runConventionsChecks({ check, runMigration, runMigrate, renderVe
     () => projectConventionsIssues({ projectConventions: { ...DW, validatorPrefix: "crt", constantsModules: [] } }).some((x) => /validatorPrefix is 'crt'/.test(x))
       && projectConventionsIssues({ projectConventions: { ...DW, requestPrefix: "ab.X", constantsModules: [] } }).some((x) => /is not a namespace/.test(x))
       && conventionsOf({ projectConventions: { ...DW, requestPrefix: "ab." } }).requestPrefix === "ab");
+  const standPrefixOf = (v) => conventionsOf({ projectConventions: { ...DW, requestPrefix: " Mb. ", schemaNamePrefix: v } });
+  check("conventions: the stand's schema name prefix keeps the stand's case without spaces or trailing dots; a missing or non-string one is empty; the request prefix is still lower-cased",
+    () => standPrefixOf(" Usr. ").schemaNamePrefix === "Usr" && standPrefixOf(undefined).schemaNamePrefix === ""
+      && standPrefixOf(42).schemaNamePrefix === "" && standPrefixOf("Usr").requestPrefix === "mb",
+    () => [" Usr. ", undefined, 42].map((v) => standPrefixOf(v).schemaNamePrefix));
 
   // AC 3 — two namespaces: one question with counts; the user's answer clears it.
   const conflict = { ...DW, conflict: { ab: 7, usr: 2 } };

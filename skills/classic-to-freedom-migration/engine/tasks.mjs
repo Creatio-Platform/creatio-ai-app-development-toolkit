@@ -42,7 +42,7 @@ import { writeFileAtomic, pauseSync, tempPathFor, FileBusyError } from "./fsatom
 import { checklistGroups, subPageNodes, LIST_PAGE_KEY, SECTION_KEY, verifyRowKey, STATUS_WONT_DO, esc, dataWritingPages, dataWriteBullets,
   MIXED_NAVIGATION, pageTitleOf, counterPages, COUNTER_KEPT_FIELD, COUNTER_RULE } from "./designspec.mjs";
 import { conventionsTaskLines } from "./conventions.mjs";
-import { directiveCovers, parseDirectiveRowId } from "./directives.mjs";
+import { directiveCovers, parseDirectiveRowId, parseDecisionLog, plainLine } from "./directives.mjs";
 import { SPLIT_FILE, resolveSplit, reconcile, splitProblems, parseSplit,
   slotIndex, takeSlot, coverageProblem, isRetiredAggregate, isFiledGateRow } from "./split.mjs";
 import { RECONCILE_MODES } from "./reconcile-modes.mjs";
@@ -1364,11 +1364,14 @@ function markersBlock() {
       + " `<schema> (existing|new, <package>) — <what changed>`), `section` (a section-registration row — `SysModule`,"
       + " `SysModuleEntity`, `SysModuleInWorkplace` — `<table> <code or id> (existing|new, <package>) — <old> → <new>`),"
       + " `binding` (a data binding you created or extended, `<binding> (existing|new, <package>) — <rows>`), `add-on`"
-      + " (`RelatedPage <Entity> → <page>`, `entity rules <Entity>`). For `schema`, `section` and `binding` the"
-      + " parentheses follow the name and name the package; a line without `(new` is read as existing. The migration"
+      + " (`RelatedPage <Entity> → <page>`, `entity rules <Entity>`, `page rules <page>` — page rules on a page this"
+      + " run built or created stay on that page, not object-wide). For `schema`, `section` and `binding` the parentheses follow the name and name the"
+      + " package; a line without `(new` is read as existing. The migration"
       + " result lists every line. A write to a schema, section record or binding this run did not create — a module"
       + " the customer's own pages import — needs the user's decision before you make it: without one, do not write it;"
-      + " the result reads ⛔ for an `existing` line that cites no decision.",
+      + " the result reads ⛔ for an `existing` line that cites no decision. A schema this run created — its `(new, <package>)`"
+      + " line in this or an earlier task, or one of the plan's pages — stays the run's own when a later line says"
+      + " `existing`: that write needs no decision.",
     "  - for every record or setting a browser check of yours created or changed (a `click` that saved,"
       + " `click.created`, an agreed add-mode check that took a number): `Stand data changed (row N): <what> <before> →"
       + " <after> (<page>)`, N the row whose check did it, one line per value. The migration result lists every one.",
@@ -5586,34 +5589,11 @@ export const RESUME_MANIFEST_FILE = "resume-manifest.json";
 // fresh session would have to decide how to dispatch, which is exactly what the line exists to settle.
 export const DISPATCH_ROUTES = Object.freeze(["agent", "codex", "copilot", "inline"]);
 
-// A line with its list marker, bold and backticks dropped.
-const plainLine = (line) => line.replace(/^\s*[-*]\s*/, "").replaceAll("**", "").replaceAll("`", "").trim();
-// A `Field: value` line as `[field, value]`, or null. Split on the first colon rather than matched by one regex:
-// the field name holds no colon, and a pattern with a lazy name group before `\s*(.*)` backtracks on long lines.
-function entryField(line) {
-  const plain = plainLine(line);
-  const colon = plain.indexOf(":");
-  const name = colon > 0 ? plain.slice(0, colon) : "";
-  return /^[A-Za-z][A-Za-z ]*$/.test(name) ? [name.toLowerCase(), plain.slice(colon + 1).trim()] : null;
-}
-// The `## ` entries of `decisions.md` that carry a non-empty `Approved by:` field, each as the `Plan version:`
-// fields it holds (`[line, value]`). The text before the first `## ` heading counts as an entry.
-// ONE reader for both questions below, so `--handoff` and the build gate cannot disagree on what an approval is.
-function approvedEntries(decisionsText) {
-  const entries = [[]];
-  for (const line of String(decisionsText || "").split(/\r?\n/)) {
-    if (/^##\s/.test(line)) entries.push([]);
-    entries.at(-1).push(line);
-  }
-  const approved = [];
-  for (const lines of entries) {
-    const fields = lines.map((line) => [line, entryField(line)]).filter(([, f]) => f);
-    if (!fields.some(([, [name, value]]) => name === "approved by" && value !== "")) continue;
-    approved.push(fields.filter(([, [name]]) => name === "plan version").map(([line, [, value]]) => [line, value]));
-  }
-  return approved;
-}
-// The `decisions.md` line that approves THIS plan version, read per `## ` entry: the entry must hold a
+// The `decisions.md` entries that carry a non-empty `Approved by:` field, each as the `Plan version:` lines it holds
+// (`[line, value]`), read by the one decision-log parser (`parseDecisionLog`), so `--handoff`, the build gate and the
+// result report cannot disagree on what an approval is.
+const approvedEntries = (decisionsText) => parseDecisionLog(decisionsText).approvals;
+// The `decisions.md` line that approves THIS plan version, read per entry: the entry must hold a
 // `Plan version:` field whose value IS the version (so `plan-4f9c` does not pass for `plan-4f9c2ab17e03`) AND a
 // non-empty `Approved by:` field. A line that only mentions the version, or a scope-change entry that records the
 // new version before anyone approved it, is not an approval. Returns that entry's `Plan version` line without its

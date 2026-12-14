@@ -13,11 +13,12 @@ import { renderFinalReport } from "../../skills/classic-to-freedom-migration/eng
 import { parseStandChange, readStandChanges, addOnTarget, STAND_CHANGE_MARKER } from "../../skills/classic-to-freedom-migration/engine/stand-changes.mjs";
 import { notesMarkers } from "../../skills/classic-to-freedom-migration/engine/tasks.mjs";
 import { conventionsTaskLines } from "../../skills/classic-to-freedom-migration/engine/conventions.mjs";
+import { setClioLintRunner } from "../../skills/classic-to-freedom-migration/engine/clio-lint.mjs";
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 const SKILL = path.join(DIR, "..", "..", "skills", "classic-to-freedom-migration");
 
-const userAnswer = (id, title) => `## ${id} — ${title}\n- Kind: answer\n- Decided by: user\n- Asked: q\n- Quote: "yes"\n`;
+export const userAnswer = (id, title) => `## ${id} — ${title}\n- Kind: answer\n- Decided by: user\n- Asked: q\n- Quote: "yes"\n`;
 const DECISIONS = [
   userAnswer("D19", "The limits list opens the new limit card"),
   userAnswer("D46", "Update cliogate and import the page parameters"),
@@ -36,7 +37,7 @@ const WORKLOG = [
   "Browser: page-smoke (remembered on this machine)",
   "Stand change: restart: stand, after the numbering listener compiled — D31",
 ].join("\n");
-const task = (id, pageKey, notes) => ({ id, file: `${id}.md`, group: id, pageKey, status: "done", origin: "engine",
+export const task = (id, pageKey, notes) => ({ id, file: `${id}.md`, group: id, pageKey, status: "done", origin: "engine",
   dispatched: "yes", agentNonce: `tok-${id}`, notes, rows: [] });
 const RERUN_TASKS = [
   task("t-limit-card", "child:UsrLimit", [
@@ -70,15 +71,18 @@ const RERUN_TASKS = [
   ].join("\n")),
 ];
 // The body of one `## <heading>` section of the result, empty when the result has none.
-const sectionAt = (md, heading) => {
+export const sectionAt = (md, heading) => {
   const at = md.indexOf(`## ${heading}`);
   if (at < 0) return "";
   const end = md.indexOf("\n## ", at + 3);
   return md.slice(at, end < 0 ? undefined : end);
 };
-const sectionOf = (md) => sectionAt(md, "Stand and configuration changes");
+export const sectionOf = (md) => sectionAt(md, "Stand and configuration changes");
 const objectWideOf = (md) => sectionAt(md, "Object-wide changes");
-const rowsOfKind = (section, kind) => section.split("\n").filter((l) => new RegExp(String.raw`^\| \d+ \| ${kind} \|`).test(l));
+export const rowsOfKind = (section, kind) => section.split("\n").filter((l) => new RegExp(String.raw`^\| \d+ \| ${kind} \|`).test(l));
+// The blocking verdict reason for `n` writes to something the run did not create.
+export const blockingReason = (n) => `${n} write${n === 1 ? "" : "s"} to an existing schema, section record or binding the run did not create, without the user's recorded decision`
+  + " — see Stand and configuration changes";
 
 export function runStandChangesChecks({ check, tmp, RUN }) {
   const base = tmp("stand-changes");
@@ -88,8 +92,6 @@ export function runStandChangesChecks({ check, tmp, RUN }) {
   fs.writeFileSync(path.join(base, "worklog.md"), WORKLOG);
   const report = (tasks, verifyRes = null, built = null) => renderFinalReport({ result: RUN, verifyRes: verifyRes ?? { rows: [] },
     set: { planVersion: RUN.planVersion, tasks }, dir, built: built ?? {}, repair: null });
-  const blockingReason = (n) => `${n} write${n === 1 ? "" : "s"} to an existing schema, section record or binding the run did not create, without the user's recorded decision`
-    + " — see Stand and configuration changes";
 
   const rerun = report(RERUN_TASKS);
   const section = sectionOf(rerun.markdown);
@@ -278,6 +280,63 @@ export function runStandChangesChecks({ check, tmp, RUN }) {
       && /entity business rules on UsrQuote.*\| \*\*D19\*\*/.test(objectWideOf(shapes.markdown))
       && /a lookup filter on the quote list.*\| ⚠ no answer of the user's cited \|/.test(objectWideOf(shapes.markdown)),
     () => objectWideOf(shapes.markdown));
+  // A retest's shape: the scaffolding task creates the form page and a later task its page module, both `(new …)`;
+  // every later builder finds them on the stand and marks its saves `(existing, …)`. Beside them, one real write to a
+  // shared constants module the run did not create: only that one blocks.
+  const ownPages = report([
+    task("t-scaffold", "main", "- Stand change (row 1): schema: UsrVendorV3_FormPage (new, UsrVendorV3) — page scaffolded — no decision"),
+    task("t-module", "main", "- Stand change (row 2): schema: UsrVendorV3_FormPageModule (new, UsrVendorV3) — page handlers module — no decision"),
+    ...[3, 4, 5, 6, 7].map((n) => task(`t-body-${n}`, "main",
+      `- Stand change (row ${n}): schema: UsrVendorV3_FormPage (existing, UsrVendorV3) — replaced body — no decision`)),
+    task("t-handlers", "main", "- Stand change (row 8): schema: UsrVendorV3_FormPageModule (existing, UsrVendorV3) — added onSave — no decision"),
+    task("t-shared", "child:UsrItem", "- Stand change (row 9): schema: UsrJsConstants (existing, UsrWork) — added OrderStatus.Signed — no decision"),
+  ]);
+  check("stand changes (AC-2, AC-6): five body saves of the run's form page and a write to its page module, marked `existing` after their `(new …)` lines, owe no decision — only the shared module's write blocks",
+    () => ownPages.reasons.includes(blockingReason(1))
+      && rowsOfKind(sectionOf(ownPages.markdown), "Schema outside the plan's pages")
+        .filter((l) => l.includes("UsrJsConstants (existing, UsrWork)") && l.endsWith("| ⛔ no decision of the user's |")).length === 1,
+    () => [ownPages.reasons, sectionOf(ownPages.markdown)]);
+
+  // Page business rules recorded as add-ons, as a builder writes them: on the page only, never object-wide.
+  const PAGE_RULE_LINES = [
+    "- Stand change (row 4): add-on: page business rules UsrVendorV3_FormPage — require Email when Status is Active — no decision",
+    "- Stand change (row 5): add-on: page rule on usrvendorv3_formpage — hide Notes for new records — no decision",
+    "- Stand change (row 6): add-on: RelatedPage UsrVendor → UsrVendorV3_FormPage — no decision",
+  ];
+  const pageOnlyRows = (r) => rowsOfKind(sectionOf(r.markdown), "Add-on").filter((l) => l.includes("on this page only, not object-wide"));
+  const createdPage = report([task("t-scaffold", "main", "- Stand change (row 1): schema: UsrVendorV3_FormPage (new, UsrVendorV3) — page scaffolded — no decision"),
+    task("t-rules", "main", PAGE_RULE_LINES.join("\n"))]);
+  const createdWide = objectWideOf(createdPage.markdown);
+  check("stand changes (AC-3): page business rules on a page a `(new …)` line of the run created are listed as page-only, not among the object-wide changes",
+    () => /^## Object-wide changes \(1\)$/m.test(createdWide) && /RelatedPage UsrVendor → UsrVendorV3_FormPage/.test(createdWide)
+      && !/business rules|page rule/.test(createdWide) && pageOnlyRows(createdPage).length === 2
+      && createdPage.reasons.some((r) => r.startsWith("1 object-wide change without a recorded decision")),
+    () => [createdWide, createdPage.reasons]);
+  const builtPage = report([task("t-rules", "main", PAGE_RULE_LINES.slice(0, 2).join("\n"))], null,
+    { pages: { main: { schemaName: "UsrVendorV3_FormPage", packageName: "UsrVendorV3" } } });
+  check("stand changes (AC-3): page business rules on a page the plan built are page-only and add no reason",
+    () => !objectWideOf(builtPage.markdown) && pageOnlyRows(builtPage).length === 2
+      && !builtPage.reasons.some((r) => /object-wide/.test(r)),
+    () => [sectionOf(builtPage.markdown), builtPage.reasons]);
+  const createdLater = report([task("t-rules", "main", PAGE_RULE_LINES[0]),
+    task("t-scaffold", "main", "- Stand change (row 1): schema: UsrVendorV3_FormPage (new, UsrVendorV3) — page scaffolded — no decision")]);
+  check("stand changes (AC-2, AC-3): page business rules written before a later task's `(new …)` line for that page are not the run's own — an open object-wide change",
+    () => /^## Object-wide changes \(1\)$/m.test(objectWideOf(createdLater.markdown)) && pageOnlyRows(createdLater).length === 0
+      && createdLater.reasons.some((r) => r.startsWith("1 object-wide change without a recorded decision")),
+    () => [objectWideOf(createdLater.markdown), createdLater.reasons]);
+  const foreignPage = report([task("t-rules", "main", [
+    "- Stand change (row 4): add-on: page business rules UsrCustomerOwn_FormPage — require Email — no decision",
+    "- Stand change (row 5): add-on: page rules on all pages of UsrItem — no decision",
+    "- Stand change (row 6): add-on: page rules — no decision",
+  ].join("\n"))], null, { pages: { main: { schemaName: "UsrVendorV3_FormPage", packageName: "UsrVendorV3" } } });
+  const foreignWide = objectWideOf(foreignPage.markdown);
+  check("stand changes (AC-2, AC-3): page business rules on a page the run did not build or create, or naming no page, are open object-wide changes that need the user's decision",
+    () => /^## Object-wide changes \(3\)$/m.test(foreignWide)
+      && ["UsrCustomerOwn_FormPage", "all pages of UsrItem", String.raw`page rules \(`].every((s) => new RegExp(String.raw`${s}.*\| ⚠ no answer of the user's cited \|`).test(foreignWide))
+      && pageOnlyRows(foreignPage).length === 0
+      && /UsrCustomerOwn_FormPage — require Email — on a page this run did not build or create/.test(sectionOf(foreignPage.markdown))
+      && foreignPage.reasons.some((r) => r.startsWith("3 object-wide changes without a recorded decision")),
+    () => [foreignWide, foreignPage.reasons]);
   const unapprovedAddOn = report([task("t-rules", "child:UsrItem", "- Stand change (row 4): add-on: entity rules UsrItem — two lookup filters — no decision")]);
   check("stand changes (AC-3): an add-on written with no answer of the user's is an open object-wide change, and a verdict reason",
     () => /entity rules UsrItem.*\| ⚠ no answer of the user's cited \|/.test(objectWideOf(unapprovedAddOn.markdown))
@@ -333,7 +392,12 @@ export function runStandChangesChecks({ check, tmp, RUN }) {
       && addOnTarget(parseStandChange("add-on: RelatedPage UsrLimit — D19")).page === null
       && addOnTarget(parseStandChange("add-on: entity business rules on UsrItem — no decision")).entity === "UsrItem"
       && addOnTarget(parseStandChange("add-on: entity rule UsrItem")).entity === "UsrItem"
-      && addOnTarget(parseStandChange("add-on: entity of some kind")) === null);
+      && addOnTarget(parseStandChange("add-on: entity of some kind")) === null
+      && JSON.stringify(addOnTarget(parseStandChange("add-on: page business rules of `UsrVendorV3_FormPage` — 6 rules")))
+        === JSON.stringify({ kind: "page-rules", page: "UsrVendorV3_FormPage" })
+      && addOnTarget(parseStandChange("add-on: entity rules of UsrItem")).entity === "UsrItem"
+      && addOnTarget(parseStandChange("add-on: page settings UsrVendorV3_FormPage")) === null
+      && addOnTarget(parseStandChange("add-on: page business rules — no decision")) === null);
 
   // The second half of the rerun: the section record re-pointed with two bindings, the four constants-module writes, the
   // read-only bindings of the built page and a process step the user declined to re-point.
@@ -355,12 +419,16 @@ export function runStandChangesChecks({ check, tmp, RUN }) {
   const verifyRows = [
     { n: 1, pageKey: "main", deliverable: "[process step] `UsrOrderProcess` / `ReportPage` — re-point the Pre-configured page element to the Freedom page", outcome: "unverified", kind: "machine", status: "⚠ verify" },
     { n: 2, pageKey: "main", deliverable: "[process step] `UsrDoneProcess` / `ReportPage` — re-point the Pre-configured page element to the Freedom page", outcome: "ok", kind: "machine", status: "✅ Done" }];
-  const builtPages = { pages: { main: { schemaName: "UsrDeliveryReportFormPage", viewConfig: [
-    { operation: "merge", name: "AccountReport", values: { readonly: "$IsLocked" } },
-    { name: "OrderReport", readonly: "$CanEdit | crt.InvertBooleanValue" },
-    { name: "RequestReport", readonly: true }] } } };
+  // The read-only bindings are clio's page-lint findings on the page's body: two bindings, and none for a fixed
+  // `readonly: true`, which a Designer edit cannot overwrite.
+  const readonlyFinding = (element, binding, line) => ({ file: "page.js", rule: "designer-readonly-binding", severity: "warning",
+    section: "viewConfigDiff", line, column: 1, message: `\`${element}\` is read-only through a binding.`, data: { element, binding } });
+  const builtPages = { pages: { main: { schemaName: "UsrDeliveryReportFormPage", body: "report-page-body" } } };
+  const previousRunner = setClioLintRunner(() => ({ status: "ok", report: { skipped: [], findings: [
+    readonlyFinding("AccountReport", "$IsLocked", 4), readonlyFinding("OrderReport", "$CanEdit | crt.InvertBooleanValue", 7)] } }));
   const golden = renderFinalReport({ result: { ...RUN, processPage: processInfo }, verifyRes: { rows: verifyRows },
     set: { planVersion: RUN.planVersion, tasks: [task("t-section", "section", SECTION_LINES), ...RERUN_TASKS.slice(1, 5)] }, dir, built: builtPages, repair: null });
+  setClioLintRunner(previousRunner);
   const goldenStand = sectionOf(golden.markdown);
   check("stand changes (AC-5, golden): the section record re-point and its two bindings are listed with their package, beside the four constants-module writes",
     () => rowsOfKind(goldenStand, "Section registration").length === 1
@@ -375,7 +443,7 @@ export function runStandChangesChecks({ check, tmp, RUN }) {
     () => /UsrBinding \(new\) — 2 rows — ⚠ package not recorded \|/.test(sectionOf(noPackage.markdown)),
     () => sectionOf(noPackage.markdown));
   const designer = sectionAt(golden.markdown, "Manual checks after a Designer edit");
-  check("stand changes (AC-7, golden): every Designer-fragile read-only binding of a built page is listed in the manual checks, and a fixed `readonly: true` is not",
+  check("stand changes (AC-7, golden): every Designer-fragile read-only binding clio finds on a built page is listed in the manual checks, and a fixed `readonly: true` is not",
     () => /^## Manual checks after a Designer edit \(2\)$/m.test(designer)
       && /`UsrDeliveryReportFormPage`: `AccountReport` read-only while `\$IsLocked`; `OrderReport` read-only while `\$CanEdit \| crt\.InvertBooleanValue`/.test(designer)
       && !/RequestReport/.test(designer),
