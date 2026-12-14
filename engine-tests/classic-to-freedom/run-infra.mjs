@@ -16,7 +16,8 @@ import { MAPPING_ROWS } from "../../skills/classic-to-freedom-migration/engine/m
 import { vendoredIndex } from "../../skills/classic-to-freedom-migration/engine/mapping-registry.mjs";
 import { toRegex, baseDir } from "../../scripts/check-sonar-exclusions.mjs";
 import { stripImports, buildManifest } from "../../scripts/build-workflows.mjs";
-import { spawnSync } from "node:child_process";
+import { spawnSync, execFile } from "node:child_process";
+import http from "node:http";
 import * as diag from "../../skills/classic-to-freedom-migration/engine/diagnostics.mjs";
 
 // git is spawned by absolute path, never by bare name: a writable directory earlier on PATH
@@ -1674,6 +1675,34 @@ const withStepSummary = (fn) => {
   check("component index: `--check --base <url>` reads the committed index, asks that base for every recorded version and, unreachable, exits 0 with NOT CHECKED",
     () => checkCli.status === 0 && /latest: NOT CHECKED/.test(checkCli.stderr + checkCli.stdout) && /::warning title=Component index NOT checked::/.test(checkCli.stderr + checkCli.stdout),
     () => ({ status: checkCli.status, out: (checkCli.stdout + checkCli.stderr).slice(0, 400) }));
+  // `--check --base` end to end against a local CDN: the script's exit code splits as `checkIndex` + `reportCheck` say.
+  // A 404 for every version and a registry whose bytes differ from the recorded ones are stale (exit 1); a 200 page that
+  // is not a registry is NOT CHECKED (exit 0). The child runs asynchronously so this process can answer its requests.
+  const cliAgainst = async (answer) => {
+    const server = http.createServer((req, res) => { const [status, body] = answer(req.url); res.writeHead(status); res.end(body); });
+    await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const base = `http://127.0.0.1:${server.address().port}/`;
+    const child = execFile(process.execPath, [fileURLToPath(new URL("../../scripts/build-registry-index.mjs", import.meta.url)), "--check", "--base", base],
+      { encoding: "utf8", timeout: 60000, env: { ...process.env, GITHUB_STEP_SUMMARY: "", NODE_USE_ENV_PROXY: "", HTTP_PROXY: "", http_proxy: "" } });
+    let out = "";
+    child.stdout.on("data", (d) => { out += d; });
+    child.stderr.on("data", (d) => { out += d; });
+    const status = await new Promise((resolve) => child.on("close", resolve));
+    await new Promise((resolve) => server.close(resolve));
+    return { status, out };
+  };
+  const indexed = JSON.parse(readFileSync(new URL("../../skills/classic-to-freedom-migration/engine/registry/component-index.json", import.meta.url), "utf8")).meta;
+  const recordedOnly = (url) => indexed.versions.some((v) => url === `/${v}/ComponentRegistry.json`);
+  const allGone = await cliAgainst(() => [404, ""]);
+  check("component index: `--check` run as a script exits 1 when the CDN answers 404 for the recorded versions, naming them",
+    () => allGone.status === 1 && /latest: in the index but the CDN answers 404/.test(allGone.out), () => allGone);
+  const otherBytes = await cliAgainst((url) => (recordedOnly(url) ? [200, registry(["crt.Changed"])] : [404, ""]));
+  check("component index: `--check` run as a script exits 1 when a recorded registry's bytes differ from its recorded SHA-256",
+    () => otherBytes.status === 1 && /latest: registry changed/.test(otherBytes.out) && /component index is stale/.test(otherBytes.out), () => otherBytes);
+  const pageNotRegistry = await cliAgainst(() => [200, "<!doctype html><title>Down for maintenance</title>"]);
+  check("component index: `--check` run as a script exits 0 with NOT CHECKED when the CDN answers a 200 page that is not a registry",
+    () => pageNotRegistry.status === 0 && /latest: NOT CHECKED \(HTTP 200 but not a component registry/.test(pageNotRegistry.out)
+      && !/component index is stale/.test(pageNotRegistry.out), () => pageNotRegistry);
 }
 
 console.log(`\n=================\nINFRA GOLDEN: ${pass} passed, ${fail} failed`);

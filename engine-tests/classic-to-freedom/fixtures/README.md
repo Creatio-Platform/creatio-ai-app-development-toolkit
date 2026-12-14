@@ -74,5 +74,10 @@ Provenance (important):
   "Edit selected records" (`ProductsDetail.js`), a `decisions.md` whose question states a Classic fact with no source,
   and a builder's `## Notes` that drop features on their own say-so. `run-mapper-silent-drops.mjs` asserts each one
   reaches a plan row, a ⚠ Confirm item, a judged premise or a blocking report reason.
+- `inherited-conditions/` — **synthetic**, placeholder names: a vendor template layer (`guarded-layer.js`) that
+  declares a log detail and shows its tab only on an operation right, a system setting, a feature toggle and a
+  service answer, and the same layer with no check (`plain-layer.js`). `guarded-plan.golden.md` is the detail's plan
+  rows and its condition question. `run-mapper-inherited-conditions.mjs` asserts discovery, the plan, the decision and
+  the `--verify` row.
 
 `employeescore/` was removed — no runner loaded it.

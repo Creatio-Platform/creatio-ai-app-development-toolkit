@@ -71,6 +71,17 @@ export function runQualityChecks({ check, runMigration, renderVerify, checklistO
     () => policyOf(CLIO_RULES.designerReadonlyBinding, {}).every((f) => f.advisory)
       && [CLIO_RULES.catchLogOnly, CLIO_RULES.handlerWithoutNext, CLIO_RULES.fixedWaitBeforeRead, CLIO_RULES.fieldChangeSavesRecord,
         CLIO_RULES.undocumentedPlatformApi, CLIO_RULES.repeatedBlockInModule].every((rule) => policyOf(rule, {}).every((f) => !f.advisory)));
+  // The policy of every rule, read from its recorded case with no constants module: the rules below are noted, every
+  // other rule blocks. A rule added to the table, or one whose policy moves, fails here until this list says so.
+  const NOTED_BY_DEFAULT = new Set([CLIO_RULES.guidLiteral, CLIO_RULES.designerReadonlyBinding, CLIO_RULES.generatedIdNotUnique]);
+  const policyDrift = Object.values(CLIO_RULES).flatMap((rule) => {
+    const own = policyOf(rule, {}).filter((f) => f.rule === rule);
+    if (!own.length) return [`${rule}: its recorded case gives no finding of the rule`];
+    return own.some((f) => Boolean(f.advisory) !== NOTED_BY_DEFAULT.has(rule))
+      ? [`${rule}: ${NOTED_BY_DEFAULT.has(rule) ? "expected noted" : "expected blocking"}, got ${own.map((f) => (f.advisory ? "noted" : "blocking")).join(", ")}`] : [];
+  });
+  check(`clio lint: each of the ${Object.values(CLIO_RULES).length} rules gives its own finding on its recorded case, and blocks or is noted as the policy table says`,
+    () => policyDrift.length === 0 && [...NOTED_BY_DEFAULT].every((rule) => Object.values(CLIO_RULES).includes(rule)), () => policyDrift);
   const unknown = applyClioPolicy([{ rule: "a-rule-clio-added", section: "handlers", line: 3, text: "Something new." }]);
   check("clio lint: a rule id the policy table does not know is a noted finding on its own row, naming the rule — never dropped",
     () => unknown.length === 1 && unknown[0].rule === UNKNOWN_CLIO_RULE && unknown[0].advisory === true && unknown[0].clioRule === "a-rule-clio-added"
