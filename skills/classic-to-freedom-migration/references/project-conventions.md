@@ -42,6 +42,9 @@ Otherwise the conventions are approved with the plan (`confirmedBy: "plan"`).
   module that returns ids and literal values is a **constants module**; one that returns functions is a
   **helper module**. Platform and utility modules (`BusinessRuleModule`, `ConfigurationEnums`, `css!…`) are
   neither — leave them out.
+- **A platform constants module the Classic page imports** (a `*Constants` module the platform ships) is the
+  exception: the Freedom page needs the same ids, so record it under `helperModules` (its body is not needed).
+  `--plan` stays ⛔ while the Classic page imports a `*Constants` module that neither list holds.
 - Put every constants module's body under `manifest.constantsModules` (`{ "<Name>": { "body": "<source>" } }`).
   The engine reads them (nothing is executed), maps every record id the plan uses to its `Module.Path`, and
   lists all candidates when two modules hold the same id. A declared constants module without a body blocks

@@ -27,11 +27,11 @@
 // folder's decisions.md / plan.md; writes nothing.
 import path from "node:path";
 import { readTextIfPresent } from "./fsatomic.mjs";
-import { esc, planGaps, dataWritingPages, pageTitleOf, adjustmentsSection } from "./designspec.mjs";
+import { esc, planGaps, dataWritingPages, pageTitleOf, adjustmentsSection, isFiledModule, ACCEPTED_IMPORT_MARK } from "./designspec.mjs";
 import { designerBindingsSection, processRepointSection } from "./manual-handover.mjs";
 import { readStandChanges, standChangeReasons, standChangesSection, addOnTarget, userRefs, ADD_ON_ENTITY_RULES, isPageOnlyAddOn } from "./stand-changes.mjs";
 import { readDecisionLog, parseDecisionLog, orchestratorDecisions, questionsAfterApproval, PLAN_QUESTION_BUILD_ONLY, approvedObjectWide, approvedWrites, userAnswerIds, approvedOmissions, featureKey } from "./directives.mjs";
-import { unreadableLedger, notBuiltOpenItems, CHECK_MARKER, verifierGapLines, verifierGapHolds, assertedBoundaryRows, statusMark, ARTIFACT_REFS, notesMarker, notesMarkers, writesPage, readWorklogBrowserAnswer, browserAnswerOf,
+import { unreadableLedger, notBuiltOpenItems, CHECK_MARKER, verifierGapLines, verifierGapHolds, assertedBoundaryRows, unreadableImports, statusMark, ARTIFACT_REFS, notesMarker, notesMarkers, writesPage, readWorklogBrowserAnswer, browserAnswerOf,
   worklogFieldValues, addModeChecks, keptCounters, STAND_DATA_FIELD, STAND_DATA_MARKER,
   S_DONE, S_NOT_APPLICABLE, S_WONT_DO, S_POSTPONED, S_PARTIAL, S_IN_PROGRESS, S_TODO, S_BLOCKED, REFUSED_UNREADABLE,
   O_BUILT, O_NOT_BUILT, O_NOT_APPLICABLE, O_WONT_DO, O_POSTPONED } from "./tasks.mjs";
@@ -551,6 +551,7 @@ function nonBlockingReasons(work) {
   const R = [];
   if (work.browserRows.length) R.push(`${plural(work.browserRows.length, "design-pass row")} to check in a browser`);
   if (work.gaps.length) R.push(`${plural(work.gaps.length, "verifier gap")} to check on the stand`);
+  if (work.acceptedImports.length) R.push(`${plural(acceptedRowCount(work), "code row")} left unmeasured by an unreadable import, to check on the stand`);
   if (work.browserTasks.open) R.push(`${plural(work.browserTasks.open, "task")} open only for a browser check or a verifier gap (${openStatusParts(work.browserTasks).join(" · ")})`);
   return R;
 }
@@ -626,9 +627,21 @@ function openWork(tasks, verifyRows, vidx) {
     const bucket = countBucket(t);
     if (OPEN_BUCKETS.has(bucket)) (waitsOnlyForPerson(t, bucket, personKeys) ? waiting : blocking).push(t);
   }
-  return { browserRows, gaps, personKeys, ignoredMarkers: ignored, supersededMarkers: superseded,
+  return { browserRows, gaps, personKeys, ignoredMarkers: ignored, supersededMarkers: superseded, acceptedImports: acceptedImportRows(verifyRows),
     blockingTasks: taskCounts(blocking), browserTasks: taskCounts(waiting) };
 }
+// The code rows an accepted `Unreadable import:` line left unmeasured, one entry per page: `{ pageKey, rows }`. A
+// person checks them on the stand; a `D<N>` decision on a row takes it off.
+function acceptedImportRows(verifyRows) {
+  const byPage = new Map();
+  for (const r of verifyRows || []) {
+    if (r.status !== ACCEPTED_IMPORT_MARK) continue;
+    if (!byPage.has(r.pageKey)) byPage.set(r.pageKey, []);
+    byPage.get(r.pageKey).push(r);
+  }
+  return [...byPage].map(([pageKey, rows]) => ({ pageKey, rows }));
+}
+const acceptedRowCount = (work) => work.acceptedImports.reduce((n, p) => n + p.rows.length, 0);
 // The unconfirmed verify rows a person checks: design-pass rows still waiting for their record or verdict, and rows
 // carrying an honoured verifier gap.
 function personCheckRows(tasks, verifyRows, honoured) {
@@ -877,6 +890,17 @@ function recordedAddOnItems(ow, standChanges, decisions, schemaOf) {
   return [...groups.values()].map((lines) => ({ pageKey: lines[0].task?.pageKey || "run",
     change: `${cell(lines[0].what)} (${lines.map((c) => c.where).join(", ")})`, status: "written by a task, not in the plan",
     ...approvalOf(lines.flatMap((c) => userRefs(c).map((d) => d.ref)), decisions, { fallback: "⚠ no answer of the user's cited", open: true }) }));
+}
+// The imports a build task recorded as `Unreadable import:`. `--verify` did not follow the ones the read-back did not
+// file; one it did file was measured anyway, and the table says so.
+function unreadableImportsSection(tasks, built) {
+  const items = unreadableImports({ tasks });
+  if (!items.length) return [];
+  const L = ["", `## Unreadable imports (${items.length})`, "",
+    "Imports `get-page` cannot return. `--verify` did not follow these modules into the code rows of the page whose task recorded them; each such row waits for a person to check the reason.", "",
+    "| # | Module | Reason | Recorded in | Followed by `--verify` |", "| --- | --- | --- | --- | --- |"];
+  items.forEach((it, i) => L.push(`| ${i + 1} | \`${esc(it.name)}\` | ${cell(it.reason)} | \`${esc(String(it.file || ""))}\` | ${isFiledModule(built, it.name) ? "yes — the read-back filed it" : "no"} |`));
+  return L;
 }
 function objectWideSection(items, pageName) {
   if (!items.length) return [];
@@ -1406,6 +1430,7 @@ function openItemsSection({ reasons, work, unexercised, partial, postponedRows, 
   const check = [
     ...work.browserRows.map((r) => `- ${pageName(r.pageKey)} — ${cell(r.deliverable)}: the design pass waits for a browser check of the built page`),
     ...work.gaps.map((g) => `- ${pageName(g.v.pageKey)} — ${cell(g.v.deliverable)}: verifier gap — ${cell(g.gap)}. Check on stand: ${cell(g.check)}`),
+    ...work.acceptedImports.map((p) => `- ${pageName(p.pageKey)}: ${plural(p.rows.length, "code row")} not measured — ${cell(p.rows[0].evidence)}`),
     ...(partial ? unexercised : []).map((p) => `- ${pageName(p.pageKey)}: never opened in a browser after its last save — see the browser section`),
   ];
   const nothing = [
@@ -1424,6 +1449,7 @@ function partialHeadline({ rc, work, unexercised, postponedRows }) {
   const parts = [`${rc.machineOk + rc.judgeOk}/${rc.machine + rc.judge} confirmed`];
   if (work.browserRows.length) parts.push(`${work.browserRows.length} to check in a browser`);
   if (work.gaps.length) parts.push(plural(work.gaps.length, "verifier gap"));
+  if (work.acceptedImports.length) parts.push(`${plural(acceptedRowCount(work), "code row")} on an unreadable import`);
   if (work.browserTasks.open) parts.push(`${plural(work.browserTasks.open, "task")} waiting for that check`);
   if (unexercised.length) parts.push(`${plural(unexercised.length, "page")} not opened in a browser`);
   if (postponedRows.length) parts.push(`${postponedRows.length} postponed`);
@@ -1557,6 +1583,7 @@ export function renderFinalReport({ result, verifyRes, set, dir, built = null, r
     "", ...decisionsSection(openNotBuilt, pageName, repairBuilt),
     "", ...boundariesSection(boundaries, decidedNotBuilt, pageName, declined),
     ...objectWideSection(objectWide, pageName),
+    ...unreadableImportsSection(tasks, built),
     ...(carryOver.length ? ["", ...carryOver] : []),
     ...(withoutYou.length ? ["", ...withoutYou] : []),
     ...(afterApproval.length ? ["", ...afterApproval] : []),

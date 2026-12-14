@@ -288,7 +288,9 @@ const NO_BODY_BESIDE = "clio's page lint did not run: there is no `body.js` besi
   + "which writes `.clio-pages/<Schema>/body.js`, and pass the response saved there";
 // Where the code map takes a page's modules from: the `--modules` folder (or a built.json's `modules`).
 const CLI_MODULES = {
-  missing: "was not passed — read each one with get-page and pass the folder holding its `.clio-pages/<Module>/body.js` with `--modules`",
+  missing: "was not passed — read each one with get-page and pass the folder holding its `.clio-pages/<Module>/body.js` with `--modules`;"
+    + " one get-page cannot return (a platform module, a module's resources schema) goes in your `## Notes` as `Unreadable import: <Module> — <why>`,"
+    + " never removed from the imports",
   fileOf: (n) => "`" + esc(n) + "`",
   reparse: "fix the module, save it, and read it again with get-page",
 };

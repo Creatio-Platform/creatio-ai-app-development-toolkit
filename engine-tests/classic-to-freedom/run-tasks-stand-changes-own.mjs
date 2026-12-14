@@ -43,6 +43,17 @@ export function runStandChangesOwnChecks({ check, tmp, RUN }) {
   const blocking = (r) => r.reasons.filter((x) => /existing schema, section record or binding/.test(x));
   writeWorklog([]);
 
+  const UNREADABLE = "- Unreadable import: `PlatformConstantsResources` — the resources schema of a platform module; get-page returns no body for it";
+  const withImports = report([task("t-repair", [UNREADABLE, "- Unreadable import: `UsrShared` — read-back missed it"])], { modules: { UsrShared: "define(\"UsrShared\", [], function() { return {}; });" } });
+  const importRows = withImports.markdown.split("\n").filter((l) => /^\| \d+ \| `/.test(l) && /Unreadable|t-repair/.test(l));
+  check("result: each `Unreadable import:` line is listed with its reason and task, and a module the read-back filed is marked as followed anyway",
+    () => /## Unreadable imports \(2\)/.test(withImports.markdown)
+      && importRows.some((l) => l.includes("PlatformConstantsResources") && l.includes("get-page returns no body") && l.includes("t-repair.md") && l.endsWith("| no |"))
+      && importRows.some((l) => l.includes("UsrShared") && l.includes("yes — the read-back filed it")),
+    () => importRows);
+  check("result: a run with no `Unreadable import:` line has no such section",
+    () => !/## Unreadable imports/.test(report([task("t-fields", [MODULE_NEW])]).markdown));
+
   // AC-1 / AC-6: created in task A, written in task B.
   const own = report([task("t-scaffold", []), task("t-fields", [MODULE_NEW]), task("t-actions", [MODULE_WRITE])]);
   check("own schemas (AC-1, AC-6): a module task A created `(new, <pkg>)` and task B wrote as `existing` is the run's own — no ⛔, no blocking reason",
