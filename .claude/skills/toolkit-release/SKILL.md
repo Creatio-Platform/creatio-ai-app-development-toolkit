@@ -146,10 +146,10 @@ it carries `creatio-ai-app-development-toolkit-X.Y.Z.zip` and its `.sha256`; the
 merge commit; the `release` branch points at the build commit whose message says `Built from <merge
 commit>`; the banner URL answers 200.
 
-**Hold (2026-12-13).** The next release waits for the articles of APD-19471. AGENTS.md makes changed workflow
-contracts and removed runbooks or gates a MAJOR change, so the next version is 2.0.0. After the Toolkit restructure,
-a tag no longer points at a tree people can install from. Open before that release: the install test on a layered
-checkout (PRs #368 and #378) and the test for the `get-guidance <id>` pattern (PR #369).
+**Hold (2026-12-13).** The next release waits for the articles of APD-19471. Until that release, a single-domain
+install from the marketplace files does not work: the domain folders are not on the release branch yet. The version of
+that release is set when it is prepared. Open before that release: the install test on a layered checkout (PRs #368 and
+#378) and the test for the `get-guidance <id>` pattern (PR #369).
 
 If no `Release` run started on the merge, start it by hand with the same version:
 
