@@ -105,10 +105,27 @@ def _inside(repo_root: Path, source: Path) -> None:
         raise RuntimeError(f"plugin source resolves outside the repository: {source}")
 
 
+def _merge_tree(source: Path, target: Path) -> None:
+    """Copy *source* over *target*, keeping what is there; the layers of a plugin overlay one another.
+
+    Written out by hand because dirs_exist_ok needs Python 3.8, and the dev toolchain accepts 3.7.
+    """
+    target.mkdir(parents=True, exist_ok=True)
+    names = [entry.name for entry in source.iterdir()]
+    skipped = IGNORED(str(source), names)
+    for name in names:
+        if name in skipped:
+            continue
+        if (source / name).is_dir():
+            _merge_tree(source / name, target / name)
+        else:
+            shutil.copy2(str(source / name), str(target / name))
+
+
 def _copy(source: Path, target: Path) -> None:
     _refuse_links(source)
     if source.is_dir():
-        shutil.copytree(source, target, ignore=IGNORED, dirs_exist_ok=True)
+        _merge_tree(source, target)
     else:
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(source, target)

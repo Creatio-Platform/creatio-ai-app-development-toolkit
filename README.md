@@ -96,8 +96,8 @@ claude plugin update creatio-ai-app-development-toolkit@creatio
 **Codex CLI**
 
 Codex has no native plugin update command — update it with the manual updater below (`--target codex`
-limits the run to Codex). It re-registers the marketplace and re-materializes the plugin from the latest
-release.
+limits the run to Codex). It re-registers the marketplace and re-materializes the full plugin from the latest
+release. After it, repeat a single-domain install: this update does not keep one.
 
 **GitHub Copilot CLI**
 
