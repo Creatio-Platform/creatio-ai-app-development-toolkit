@@ -398,6 +398,40 @@ console.log("\n===== E11: an Outcome written after a stray empty column =====");
   fs.rmSync(base, { recursive: true, force: true });
 }
 
+console.log("\n===== the final report over a decision record that cannot be read =====");
+// Planning and task writes stop on an unreadable record; the final report keeps the run's result, names the file,
+// keeps what the other record holds, fails the verification and writes no repair round from incomplete evidence.
+for (const file of ["decisions.md", "plan.md"]) {
+  const { base, dir, cli } = closedFolder(`unread-${file.replace(".", "-")}`);
+  const builtFile = path.join(base, "built.json");
+  fs.writeFileSync(builtFile, JSON.stringify({ pages: { main: false } }));
+  const target = path.join(base, file);
+  const other = file === "decisions.md" ? "plan.md" : "decisions.md";
+  fs.rmSync(target, { force: true });
+  fs.mkdirSync(target);
+  const repairs = () => readTaskDir(dir).filter((t) => t.kind === "repair").length;
+  const before = repairs();
+  const run = cli("--verify", "--built", builtFile, "--tasks", dir);
+  const stdout = run.stdout || "";
+  const warnings = stdout.split("\n").filter((l) => l.startsWith("> ⚠ cannot read"));
+  check(`\`--verify --tasks\` over an unreadable ${file}: the migration result is printed, its one ⚠ line names ${file} and not ${other}, the run exits 2 naming the file on stderr, and no repair round is written`,
+    () => run.status === 2 && /^# Migration result/m.test(stdout) && warnings.length === 1 && warnings[0].includes(target)
+      && !warnings[0].includes(other) && (run.stderr || "").includes(`COULD NOT READ 1 decision record`)
+      && (run.stderr || "").includes(target) && /NO REPAIR TASKS WRITTEN/.test(outOf(run)) && repairs() === before
+      && !(run.stderr || "").includes("    at "),
+    () => ({ status: run.status, warnings, stderr: (run.stderr || "").slice(0, 800), repairs: repairs(), before }));
+  if (file === "plan.md") {
+    check("`--verify --tasks` over an unreadable plan.md keeps the readable decisions.md: its D<N> titles still resolve in the report",
+      () => !/D5.*reads as not found|every D<N> decision/.test(stdout), () => warnings);
+    const relative = spawnSync(process.execPath, [MIGRATE, path.join(base, "m.json"), "--verify", "--built", builtFile, "--tasks", "build-tasks"],
+      { cwd: base, encoding: "utf8" });
+    check("`--verify --tasks build-tasks` (a relative folder) over an unreadable plan.md reports it once, not once per spelling of its path",
+      () => relative.status === 2 && (relative.stderr || "").includes("COULD NOT READ 1 decision record"),
+      () => ({ status: relative.status, stderr: (relative.stderr || "").slice(0, 800) }));
+  }
+  fs.rmSync(base, { recursive: true, force: true });
+}
+
 console.log("\n===== E12, E13a: the report title and the progress counters =====");
 {
   const base = tmp("e12");
@@ -408,6 +442,38 @@ console.log("\n===== E12, E13a: the report title and the progress counters =====
   check("a process page's report is titled by the page, as its plan is — not by the entity its first detail lists",
     () => title(asProcessPage) === "# Migration result — ReviewOrderPage (process page)", () => title(asProcessPage));
   check("a section's report is still titled by its entity", () => title(RUN) === "# Migration result — M", () => title(RUN));
+  const decisionsPath = path.join(base, "decisions.md");
+  fs.mkdirSync(decisionsPath);
+  const unreadable = renderFinalReport({ result: RUN, verifyRes: null, set: { tasks: [], planVersion: RUN.planVersion }, dir }).markdown;
+  check("a decisions.md that exists but cannot be read does not stop the report: a ⚠ line names it",
+    () => unreadable.split("\n").some((l) => l.startsWith("> ⚠ cannot read") && l.includes("decisions.md")), () => unreadable.slice(0, 600));
+  fs.rmSync(decisionsPath, { recursive: true, force: true });
+  fs.writeFileSync(decisionsPath, "## D1 — Field order\n- Kind: answer\n");
+  const planPath = path.join(base, "plan.md");
+  fs.mkdirSync(planPath);
+  const planUnread = renderFinalReport({ result: RUN, verifyRes: null, set: { tasks: [], planVersion: RUN.planVersion }, dir }).markdown;
+  const warnings = planUnread.split("\n").filter((l) => l.startsWith("> ⚠ cannot read"));
+  check("a plan.md that cannot be read beside a readable decisions.md: the one ⚠ line names plan.md and its Adjustments, not decisions.md",
+    () => warnings.length === 1 && warnings[0].includes("plan.md") && warnings[0].includes("Adjustment") && !warnings[0].includes("decisions.md"),
+    () => warnings);
+  fs.rmSync(planPath, { recursive: true, force: true });
+  fs.rmSync(decisionsPath);
+  // With otherwise passing evidence the verdict is COMPLETE; an unreadable record turns it, naming the file.
+  const passing = { markdown: "", missing: 0, unverified: 0, complete: true, pages: {}, rows: [] };
+  const verdictOf = () => renderFinalReport({ result: RUN, verifyRes: passing, set: { tasks: [], planVersion: RUN.planVersion }, dir });
+  const control = verdictOf();
+  check("control: with no decision record and passing evidence the final report is COMPLETE",
+    () => control.complete === true, () => ({ complete: control.complete, reasons: control.reasons }));
+  for (const file of ["decisions.md", "plan.md"]) {
+    const target = path.join(base, file);
+    fs.mkdirSync(target);
+    const blocked = verdictOf();
+    check(`an unreadable ${file} with otherwise passing evidence: the report is NOT complete, a blocking reason names the file, and the verdict is not the COMPLETE one`,
+      () => blocked.complete === false && blocked.reasons.some((r) => r.includes(target))
+        && blocked.verdictColour !== control.verdictColour,
+      () => ({ complete: blocked.complete, reasons: blocked.reasons, head: blocked.markdown.slice(0, 400) }));
+    fs.rmSync(target, { recursive: true, force: true });
+  }
   const repair = { id: "r1", order: Number.MAX_SAFE_INTEGER - 1, step: 3, status: "in-progress", group: "Repair round 1 — other",
     pageKey: "main", weight: 1, rows: [] };
   const built = (id, order) => ({ id, order, step: order, status: "done", group: "Page build", pageKey: "main", weight: 1, rows: [] });

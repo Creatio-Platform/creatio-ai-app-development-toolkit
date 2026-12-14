@@ -1,0 +1,30 @@
+{
+  "prefix": "Usr",
+  "findings": [
+    {
+      "file": "UsrRequestInfo.cs",
+      "rule": "csharp-netframework-api",
+      "severity": "warning",
+      "section": "schema",
+      "line": 2,
+      "column": 1,
+      "message": "`System.Web` compiles on .NET Framework only, and Creatio also runs on .NET 8 — use `Terrasoft.Web.Http.Abstractions` (`HttpContextAccessor.GetInstance()`) or the `UserConnection`",
+      "data": {
+        "api": "System.Web"
+      }
+    },
+    {
+      "file": "UsrRequestInfo.cs",
+      "rule": "csharp-netframework-api",
+      "severity": "warning",
+      "section": "schema",
+      "line": 13,
+      "column": 11,
+      "message": "`HttpContext.Current` compiles on .NET Framework only, and Creatio also runs on .NET 8 — use `Terrasoft.Web.Http.Abstractions` (`HttpContextAccessor.GetInstance()`) or the `UserConnection`",
+      "data": {
+        "api": "HttpContext.Current"
+      }
+    }
+  ],
+  "skipped": []
+}

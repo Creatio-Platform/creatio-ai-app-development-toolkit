@@ -8,8 +8,7 @@ ignores this produces pages that work and still do not belong to the project: `u
 plan's `#### Project conventions` block (in its closing `### Technical details` section), copies them into every build and fix task file and checks them in
 `--verify`.
 
-**They override the generic guidance.** Where a guide says custom requests "MUST" be `usr.`, the project's
-recorded prefix wins; `usr.` is the default only for a project that has no namespace of its own.
+`usr.` is the prefix only for a project that has no namespace of its own.
 
 ## 1. Detect the request prefix — read-only, first hit wins
 
@@ -62,6 +61,7 @@ closing `### Technical details`; an older plan has it as a `###` section) and re
 "projectConventions": {
   "resolved": true,
   "requestPrefix": "ab",
+  "schemaNamePrefix": "Usr",
   "helperModules": ["AbClientHelperModule"],
   "constantsModules": ["AbConstants"],
   "source": "freedom-pages",
@@ -76,6 +76,11 @@ closing `### Technical details`; an older plan has it as a `###` section) and re
 
 `validatorPrefix`, `converterPrefix`, `conflict` and `previous` are optional. A prefix is a bare namespace
 (`ab`, not `ab.X`); `crt` is the platform's and is refused.
+
+`schemaNamePrefix` is the stand's `SchemaNamePrefix` system setting as it reads (`get-sys-setting
+SchemaNamePrefix`, `Usr`), not the request namespace: every schema the run creates carries it. Record it always,
+even when the request prefix came from another step; it is optional only in that without it the C# schema
+prefix row of `--verify` is a check by hand.
 
 ## What the engine does with it
 
@@ -95,4 +100,6 @@ closing `### Technical details`; an older plan has it as a `###` section) and re
   published list page): a custom name the page declares
   (a handler entry's `request`, a validator or converter key) outside the confirmed namespace keeps the page
   from COMPLETE until it is renamed or a decision accepts it. A request a handler only dispatches is not read.
+- `--verify` checks the name of every C# schema a build task created, and every type it declares, against
+  `schemaNamePrefix` — never against `requestPrefix`, which names requests, not schemas.
 - Record the block on the root manifest only: a child bundle's own block is ignored and blocks the plan.

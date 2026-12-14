@@ -11,7 +11,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { spawnSync } from "node:child_process";
 import { runMigration, checklistOpts, repairRoundLines } from "../../skills/classic-to-freedom-migration/engine/migrate.mjs";
 import { checklistGroups, subPageNodes, planGaps, LIST_PAGE_KEY, renderVerify, verifyRowKey, mixedNavigationDecisions } from "../../skills/classic-to-freedom-migration/engine/designspec.mjs";
-import { renderFinalReport, browserChecksOf, savedPage, readDecisionTexts, unexercisedNote, browserAnswerUnreadNote } from "../../skills/classic-to-freedom-migration/engine/report.mjs";
+import { renderFinalReport, browserChecksOf, savedPage, readDecisions, readDecisionTexts, unexercisedNote, browserAnswerUnreadNote } from "../../skills/classic-to-freedom-migration/engine/report.mjs";
 import { buildTaskSet, mergeTaskSet, parseTaskFile, renderTaskFile, renderTaskIndex, syncTaskDir, notBuiltRows, notBuiltOpenRows, notBuiltOpenItems, NOT_BUILT_CAUSES, assertedBoundaryRows,
   taskFileName, addTasks, unreadableLedger, TASK_STATUSES, TASK_ORIGINS, TASK_INDEX_FILE, TASK_BUDGET,
   ARTIFACT_SCAFFOLD, ARTIFACT_REFS, ARTIFACT_WHOLE, REFS_DIR, buildRepairTasks, syncRepairDir,
@@ -31,14 +31,16 @@ import { writeFileAtomic, FileBusyError, LEDGER_RENAME } from "../../skills/clas
 import { runPartialVerdictChecks } from "./run-tasks-partial-verdict.mjs";
 import { runVerifierGapRoundChecks } from "./run-tasks-verifier-gap-rounds.mjs";
 import { runStandChangesChecks } from "./run-tasks-stand-changes.mjs";
+import { runStandChangesOwnChecks } from "./run-tasks-stand-changes-own.mjs";
 import { parseSplit, resolveSplit, rowKey, splitProblems, SPLIT_FILE, isFiledGateRow } from "../../skills/classic-to-freedom-migration/engine/split.mjs";
 import { readPlan, ensureRecordFiles, recordFilesWarning, MERGE_ATTEMPTS, RENAME_ATTEMPTS, isRenameLockError } from "../../skills/classic-to-freedom-migration/engine/reads.mjs";
 // The build-phase tables, read as a namespace so the guard over them reports a missing export as a failed check
 // rather than a module that does not link.
 import * as TASKS_MODULE from "../../skills/classic-to-freedom-migration/engine/tasks.mjs";
 import { approvePlan, recordBrowserAnswer, setOutcome } from "./_testkit.mjs";
-import { parseDecisionRecords, provenanceIssues, directivesOf, orchestratorDecisions, scopeKeys, approvedObjectWide }
-  from "../../skills/classic-to-freedom-migration/engine/directives.mjs";
+import { parseDecisionRecords, provenanceIssues, directivesOf, orchestratorDecisions, scopeKeys, approvedObjectWide,
+  approvedWrites, closedRuleAttributes, parseDecisionLog, readDecisionLog, questionsAfterApproval } from "../../skills/classic-to-freedom-migration/engine/directives.mjs";
+import { readEarlierRuns } from "../../skills/classic-to-freedom-migration/engine/earlier-runs.mjs";
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 const ENGINE_DIR = path.join(DIR, "..", "..", "skills", "classic-to-freedom-migration", "engine");
@@ -2880,6 +2882,29 @@ console.log("\n===== migrate.mjs --tasks / --start (CLI): the plan approval gate
       () => run.status === 2 && NOT_APPROVED.test(run.stdout || "") && !fs.existsSync(dir)
         && /records no approval of plan version/.test(run.stdout || ""),
       () => ({ status: run.status, stdout: run.stdout }));
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+
+  // T3b — decisions.md exists but cannot be read: `--tasks` and `--handoff` stop at its read naming the path, never
+  // report it as recording no approval.
+  {
+    const base = tmp("approval-unreadable");
+    const dir = path.join(base, "build-tasks");
+    fs.mkdirSync(path.join(base, "decisions.md"));
+    const run = cliUnapproved(["--tasks", dir], MANIFEST);
+    const said = `${run.stdout || ""}${run.stderr || ""}`;
+    check("approval gate T3b: a decisions.md that cannot be read stops `--tasks` naming the file, writes no task folder, and is not reported as a missing approval",
+      () => run.status !== 0 && !fs.existsSync(dir) && said.includes(`cannot read ${path.join(base, "decisions.md")}`)
+        && !/records no approval of plan version/.test(said) && !said.includes("    at "),
+      () => ({ status: run.status, said: said.slice(0, 500) }));
+    const manifestFile = path.join(base, "manifest.json");
+    fs.writeFileSync(manifestFile, JSON.stringify(MANIFEST));
+    const handoff = spawnSync(process.execPath, [MIGRATE, manifestFile, "--tasks", dir, "--handoff"], { cwd: DIR, encoding: "utf8" });
+    const handoffSaid = `${handoff.stdout || ""}${handoff.stderr || ""}`;
+    check("approval gate T3b: `--handoff` over a decisions.md that cannot be read names the file and does not also report a missing approval",
+      () => handoff.status !== 0 && handoffSaid.includes(`cannot read ${path.join(base, "decisions.md")}`)
+        && !/records no approval of plan version/.test(handoffSaid) && !handoffSaid.includes("    at "),
+      () => ({ status: handoff.status, said: handoffSaid.slice(0, 500) }));
     fs.rmSync(base, { recursive: true, force: true });
   }
 
@@ -6853,6 +6878,124 @@ console.log("\n===== migrate.mjs --tasks <dir> --next (CLI) =====");
     () => alone.status === 1 && /--tasks/.test(alone.stderr || ""),
     () => ({ status: alone.status, stderr: alone.stderr }));
   fs.rmSync(base, { recursive: true, force: true });
+}
+
+console.log("\n===== one decision-log reader: the readers the build gate, --handoff and the report share agree =====");
+{
+  // Every reader of decisions.md asks `parseDecisionLog`, so a sub-heading inside the approval entry cannot make one
+  // gate see an approved plan and another an unapproved one.
+  const V = "plan-4f9c2ab17e03";
+  const subHeading = `# Decisions\n\n## D1 — Plan approved\n- Approved by: user\n### Details\n- Plan version: \`${V}\`\n\n`
+    + "## D2 — Field order\n- Kind: answer\n- Decided by: user\n- Quote: \"keep it\"\n";
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "decision-log-"));
+  fs.writeFileSync(path.join(folder, "decisions.md"), subHeading);
+  const log = readDecisionLog(folder);
+  check("decision log: a `###` sub-heading inside the approval entry keeps it ONE entry — planApprovalLine, approvedPlanVersions, parseDecisionLog, readDecisionLog and questionsAfterApproval all read the plan as approved",
+    () => planApprovalLine(subHeading, V) === `Plan version: \`${V}\`` && approvedPlanVersions(subHeading).join() === V
+      && parseDecisionLog(subHeading).approved && log.approved && questionsAfterApproval(log).approved
+      && log.records.find((r) => r.id === "D2")?.afterApproval === true,
+    () => ({ gate: planApprovalLine(subHeading, V), log: parseDecisionLog(subHeading) }));
+  check("decision log: the sub-heading's lines are part of the decision's text the task card carries",
+    () => /### Details\n- Plan version/.test(readDecisionTexts(folder).get("D1") || ""), () => readDecisionTexts(folder).get("D1"));
+  const split = `## Decisions\n### D1 — Approval\n- Approved by: user\n### D2 — Version\n- Plan version: ${V}\n`;
+  check("decision log: `### D<N>` headings under one `## ` are separate entries — an `Approved by:` in one and a `Plan version:` in the next approve nothing, in every reader",
+    () => planApprovalLine(split, V) === null && approvedPlanVersions(split).length === 0 && !parseDecisionLog(split).approved,
+    () => parseDecisionLog(split));
+  const deeperDecision = `## D1 — Plan approved\n- Approved by: user\n#### D2 — Detail\n- Plan version: ${V}\n`;
+  check("decision log: a deeper heading that IS a `D<N>` still opens its own entry",
+    () => planApprovalLine(deeperDecision, V) === null && parseDecisionLog(deeperDecision).records.map((r) => r.id).join() === "D1,D2");
+  for (const level of [5, 6]) {
+    const hashes = "#".repeat(level);
+    const deepest = `## D1 — Plan approved\n- Approved by: user\n${hashes} D2 — Detail\n- Plan version: ${V}\n`;
+    check(`decision log: a level-${level} \`D<N>\` heading opens its own entry — an approval split across it approves nothing, in every reader`,
+      () => planApprovalLine(deepest, V) === null && approvedPlanVersions(deepest).length === 0 && !parseDecisionLog(deepest).approved
+        && parseDecisionLog(deepest).records.map((r) => r.id).join() === "D1,D2",
+      () => parseDecisionLog(deepest));
+    const nested = `## D1 — Plan approved\n- Approved by: user\n${hashes} Details\n- Plan version: ${V}\n`;
+    check(`decision log: a level-${level} heading that is not a \`D<N>\` stays inside the entry, so the approval holds`,
+      () => planApprovalLine(nested, V) === `Plan version: ${V}` && parseDecisionLog(nested).approved,
+      () => parseDecisionLog(nested));
+  }
+  fs.rmSync(folder, { recursive: true, force: true });
+
+  // The same sub-heading log through the CLI entry points that read it: the build gate, the hand-off and the report.
+  const cliBase = tmp("decision-log-cli");
+  const manifestFile = path.join(cliBase, "manifest.json");
+  const cliManifest = { ...MANIFEST, decisionsWithoutDeliverable: ["D1", "D2"] };
+  const cliRun = runMigration(cliManifest);
+  fs.writeFileSync(manifestFile, JSON.stringify(cliManifest));
+  const cli = (...args) => spawnSync(process.execPath, [MIGRATE, manifestFile, ...args], { encoding: "utf8" });
+  const migrationOf = (name, decisions) => {
+    const mig = path.join(cliBase, name);
+    fs.mkdirSync(mig, { recursive: true });
+    fs.writeFileSync(path.join(mig, "decisions.md"), decisions.replaceAll(V, cliRun.planVersion));
+    fs.writeFileSync(path.join(mig, "worklog.md"), "# Worklog\n\n## Build sliced\nRoute: agent\nBrowser: page-smoke\n");
+    return path.join(mig, "build-tasks");
+  };
+  const taskDir = migrationOf("sub-heading", subHeading.replace("- Kind: answer\n", "- Kind: answer\n- Asked: \"Which field order?\"\n"));
+  const sliced = cli("--tasks", taskDir);
+  check("decision log (CLI): the build gate `--tasks` slices a plan whose approval entry carries a `###` sub-heading",
+    () => sliced.status === 0 && fs.existsSync(taskDir) && fs.readdirSync(taskDir).length > 0,
+    () => ({ status: sliced.status, stdout: sliced.stdout, stderr: sliced.stderr }));
+  const splitDir = migrationOf("split", split);
+  const refused = cli("--tasks", splitDir);
+  check("decision log (CLI, control): the same gate refuses the log whose `Plan version:` sits in a separate `### D2` entry",
+    () => refused.status !== 0 && /records no approval/.test(refused.stdout + refused.stderr),
+    () => ({ status: refused.status, stdout: refused.stdout, stderr: refused.stderr }));
+  const handoff = cli("--tasks", taskDir, "--handoff");
+  const resumeFile = path.join(cliBase, "sub-heading", "resume.md");
+  const resumeText = fs.existsSync(resumeFile) ? fs.readFileSync(resumeFile, "utf8") : "";
+  check("decision log (CLI): `--handoff` reads the same entry as an approval and writes resume.md with the approved version",
+    () => handoff.status === 0 && !/records no approval/.test(handoff.stdout + handoff.stderr)
+      && resumeText.includes(`**Approved plan version:** \`${cliRun.planVersion}\``),
+    () => ({ status: handoff.status, stdout: handoff.stdout, stderr: handoff.stderr, resumeText }));
+  const reportVerify = { markdown: "### Plan-vs-Done", missing: 0, unverified: 0, complete: true, pages: {}, rows: [] };
+  const report = renderFinalReport({ result: cliRun, verifyRes: reportVerify, set: readMergedTaskDir(taskDir, cliRun, optsOf(cliManifest)), dir: taskDir }).markdown;
+  check("decision log (report): the rendered report reads the plan as approved and counts D2 as a question after approval, with no unread warning",
+    () => /## Questions after plan approval \(1\)/.test(report) && /\| D2 \| Field order \|/.test(report)
+      && !report.includes("could not be read"),
+    () => report.split("\n").filter((l) => /approval|D2|could not/.test(l)));
+  fs.rmSync(cliBase, { recursive: true, force: true });
+}
+
+console.log("\n===== a decisions record that exists but cannot be read is reported, never read as absent =====");
+{
+  const parent = fs.mkdtempSync(path.join(os.tmpdir(), "unreadable-records-"));
+  const own = path.join(parent, "own");
+  fs.mkdirSync(own);
+  check("readDecisions / readDecisionTexts: no decisions.md and no plan.md read as nothing recorded",
+    () => readDecisions(own).size === 0 && readDecisionTexts(own).size === 0);
+  fs.mkdirSync(path.join(own, "decisions.md"));
+  const thrown = (fn) => { try { fn(); return ""; } catch (e) { return e.message; } };
+  const decisionsPath = path.join(own, "decisions.md");
+  check("readDecisions / readDecisionTexts: a decisions.md that cannot be read is thrown with its path",
+    () => thrown(() => readDecisions(own)).includes(decisionsPath) && thrown(() => readDecisionTexts(own)).includes(decisionsPath),
+    () => [thrown(() => readDecisions(own)), thrown(() => readDecisionTexts(own))]);
+  fs.rmSync(decisionsPath, { recursive: true, force: true });
+  const planPath = path.join(own, "plan.md");
+  fs.writeFileSync(decisionsPath, "## D1 — Field order\n- Kind: answer\n");
+  fs.mkdirSync(planPath);
+  check("readDecisions / readDecisionTexts: a plan.md that cannot be read is thrown with its path",
+    () => thrown(() => readDecisions(own)).includes(planPath) && thrown(() => readDecisionTexts(own)).includes(planPath),
+    () => [thrown(() => readDecisions(own)), thrown(() => readDecisionTexts(own))]);
+  fs.rmSync(planPath, { recursive: true, force: true });
+  fs.writeFileSync(decisionsPath, Buffer.from([0x23, 0x23, 0x20, 0x44, 0x31, 0x20, 0xff, 0xfe, 0x0a]));
+  check("readDecisions / readDecisionLog: a decisions.md holding bytes that are not valid UTF-8 is thrown with its path, never read as a log with no entries",
+    () => thrown(() => readDecisions(own)).includes(decisionsPath) && thrown(() => readDecisionLog(own)).includes(decisionsPath),
+    () => [thrown(() => readDecisions(own)), thrown(() => readDecisionLog(own))]);
+  fs.rmSync(decisionsPath);
+  fs.mkdirSync(path.join(parent, "earlier"));
+  check("readEarlierRuns: a sibling folder with no decisions.md and no built.json decided nothing",
+    () => readEarlierRuns(own).length === 0);
+  const builtPath = path.join(parent, "earlier", "built.json");
+  fs.writeFileSync(builtPath, "{ not json");
+  check("readEarlierRuns: a sibling's corrupt built.json is thrown with its path",
+    () => thrown(() => readEarlierRuns(own)).includes(builtPath), () => thrown(() => readEarlierRuns(own)));
+  fs.rmSync(builtPath);
+  fs.mkdirSync(path.join(parent, "earlier", "decisions.md"));
+  check("readEarlierRuns: a sibling's unreadable decisions.md is thrown with its path",
+    () => thrown(() => readEarlierRuns(own)).includes(path.join(parent, "earlier", "decisions.md")), () => thrown(() => readEarlierRuns(own)));
+  fs.rmSync(parent, { recursive: true, force: true });
 }
 
 console.log("\n===== the hand-off readers: planApprovalLine / worklogRoute =====");
@@ -12856,6 +12999,27 @@ console.log("\n===== object-wide changes: asked before the build, flagged when u
       "entity-rule:DemoLine.Customer": "D48", "entity-rule:DemoLine.Order": "D48", "mixed-navigation:DemoLine": "D49" })
       && va.objectWide.unplanned.every((u) => u.approvedBy === "D48") && !/that the plan does not list and no decision approves/.test(va.markdown),
     () => va.objectWide.unplanned);
+  // One `Approves:` line per address, as orchestrate-build.md tells the agent to write it — every
+  // line of the entry counts, not only the first; the same for a repeated `Closes:` line.
+  const repeated = parseDecisionRecords("## D51 — Keep the Classic edit cards\n- Kind: answer\n- Decided by: user\n- Asked: q\n- Quote: \"keep them\"\n"
+    + "- Approves: `mixed-navigation:MbDeliveryNote`\n- Approves: `mixed-navigation:MbReturnNote`\n- **Approves:** `mixed-navigation:MbContractItem`\n"
+    + "- Approves: `write:schema:MbContract@MbMigrationBench:change:Number`\n- Approves: `write:schema:MbContract@MbMigrationBench:change:Amount`\n"
+    + "- Closes: `main#business-rule:Status`\n- Closes: `main#business-rule:Owner`\n");
+  check("object-wide: repeated `Approves:` lines in one decision are all read — three object-wide changes and two writes, each credited to it; repeated `Closes:` lines too",
+    () => JSON.stringify(approvedObjectWide(repeated)) === JSON.stringify({ "mixed-navigation:MbDeliveryNote": "D51",
+      "mixed-navigation:MbReturnNote": "D51", "mixed-navigation:MbContractItem": "D51" })
+      && [...(approvedWrites(repeated).get("D51") || [])].join() === "write:schema:mbcontract@mbmigrationbench:change:Number,write:schema:mbcontract@mbmigrationbench:change:Amount"
+      && closedRuleAttributes(repeated).map((c) => c.key).join() === "main#business-rule:Status,main#business-rule:Owner"
+      && !provenanceIssues(repeated).length,
+    () => ({ approved: approvedObjectWide(repeated), writes: approvedWrites(repeated), closes: closedRuleAttributes(repeated), issues: provenanceIssues(repeated) }));
+  const edgeLines = parseDecisionRecords("## D52 — Keep the Classic edit cards\n- Kind: answer\n- Decided by: user\n- Asked: q\n- Quote: \"keep them\"\n"
+    + "- Approves:\n- Approves: `mixed-navigation:MbDeliveryNote`\n- Approves: `mixed-navigation:MbDeliveryNote`, `mixed-navigation:MbReturnNote`\n"
+    + "- Closes: `main#business-rule:Status`\n- Closes: `main#business-rule:Status`\n");
+  check("object-wide: a blank first `Approves:` line is skipped and an address repeated on a later line is read once",
+    () => edgeLines[0].fields.approves === "mixed-navigation:MbDeliveryNote, mixed-navigation:MbReturnNote"
+      && JSON.stringify(approvedObjectWide(edgeLines)) === JSON.stringify({ "mixed-navigation:MbDeliveryNote": "D52", "mixed-navigation:MbReturnNote": "D52" })
+      && closedRuleAttributes(edgeLines).length === 1 && !provenanceIssues(edgeLines).length,
+    () => ({ fields: edgeLines[0].fields, closes: closedRuleAttributes(edgeLines), issues: provenanceIssues(edgeLines) }));
   check("object-wide: `Approves:` counts only on the user's own answer and only for `entity-rule:<Entity>.<Attribute>` or `mixed-navigation:<Entity>`",
     () => {
       const orch = parseDecisionRecords("## D49 — x\n- Kind: answer\n- Decided by: orchestrator\n- Asked: q\n- Approves: `entity-rule:DemoLine.Customer`\n");
@@ -12919,6 +13083,7 @@ console.log("\n===== object-wide changes: asked before the build, flagged when u
 runPartialVerdictChecks({ check, tmp, RUN });
 runVerifierGapRoundChecks({ check, tmp, RUN, OPTS });
 runStandChangesChecks({ check, tmp, RUN });
+runStandChangesOwnChecks({ check, tmp, RUN });
 
 console.log(`\n=================\nTASK-SLICING GOLDEN: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

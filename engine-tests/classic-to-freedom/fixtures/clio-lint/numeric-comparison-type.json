@@ -1,0 +1,15 @@
+{
+  "findings": [
+    {
+      "file": "page.js",
+      "rule": "numeric-comparison-type",
+      "severity": "warning",
+      "section": "handlers",
+      "line": 12,
+      "column": 11,
+      "message": "`comparisonType` is a bare number; use the named `sdk.ComparisonType.<Name>` value so the operator can be read and checked (MCP guide: page-schema-handlers).",
+      "data": null
+    }
+  ],
+  "skipped": []
+}

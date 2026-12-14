@@ -716,13 +716,13 @@ function resolveKey(entryKey, keys) {
 // schema by construction and the Context phase cards every mixin body, so an entry naming a wiring card with no
 // `bodyCard` is measurably incomplete. The other body-elsewhere kinds cannot be judged from the inventory: a
 // `message:` counterpart may sit on this same surface under the same card, one aggregated `module-dep` key hides
-// many bodies, and `externalRef` is not marked in the inventory at all (the engine flags THAT leg from the digest
-// instead, as an advisory `wiringOnly` plan banner). Keys outside `allKeys` are ignored — an entry for a row this
-// run does not own is the unmatched-key problem, reported elsewhere.
+// many bodies, and `externalRef` is not marked in the inventory at all (the engine checks THAT from the digest
+// instead). Keys outside `allKeys` are ignored — an entry for a row this run does not own is the unmatched-key
+// problem, reported elsewhere.
 //
-// This is the BLOCKING leg — it counts against `coverage.complete` and feeds the repair round. The engine's
-// `wiringOnlyKeys` (engine/migrate.mjs) is the ADVISORY leg: wider membership (`mixin:` + `externalRef`), banner
-// only. Separate functions because the engine is a different program; edit one, look at the other.
+// This is the EARLY leg — it counts against `coverage.complete` and feeds the repair round, so a mixin row is fixed
+// while the analysis still runs. The plan-time leg, and its full membership, is `wiringOnlyKeys` in
+// engine/migrate.mjs; this one may stay narrower than it, never wider.
 function wiringOnlyMixinKeys(entries, allKeys) {
   // A card NAMES something or it is absent. `""` is schema-valid (`INDEX_ENTRY` sets no `minLength`) and is what
   // a merge agent emits for "nowhere to put one"; read the same way by the engine's `cardRef`, so one entry

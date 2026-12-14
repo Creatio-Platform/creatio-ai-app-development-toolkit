@@ -1,0 +1,18 @@
+{
+  "findings": [
+    {
+      "file": "page.js",
+      "rule": "designer-readonly-binding",
+      "severity": "warning",
+      "section": "viewConfigDiff",
+      "line": 4,
+      "column": 96,
+      "message": "`Amount` is read-only through a binding (`readonly: \"$IsLocked\"`). Editing an element's Read-only setting in the Freedom Designer writes a fixed value over every binding to the same attribute (MCP guide: page-modification-overview, \"What survives an Interface Designer save\"). Keep read-only that page logic decides out of such a binding (MCP guide: business-rules, \"Conditions a page rule cannot express\"), or check the field after any Designer edit.",
+      "data": {
+        "element": "Amount",
+        "binding": "$IsLocked"
+      }
+    }
+  ],
+  "skipped": []
+}

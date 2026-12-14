@@ -4,32 +4,31 @@
 // re-reads the whole page body or adds its code beside code it never saw: a measured relay-built page had 11–15
 // writers, handlers of up to 390 lines and eight copies of the same helper, one per writer. The map gives the next
 // writer the facts it needs to own the page — which handlers exist, how long they are, which helpers are already
-// defined and where — in a few hundred tokens, and the same analysis feeds the blocking `Page code` row of
+// defined and where — in a few hundred tokens, and the same findings feed the blocking `Page code` row of
 // `--verify` (designspec.mjs `resolvePageCodeVk`), so the writer and the gate measure the same thing.
 //
 // Input: the page's handler SOURCE as clio `get-page` returns it in `bundle.handlers` (a JS array literal of
 // `{ request, handler }` entries), and optionally `bundle.viewConfig`, which is where a button sends a request.
-// Parsed with the engine's integrity-checked acorn and walked with its bounded walker; never executed. Function length
-// and a helper declared twice are measured by quality.mjs — the same rules, limit (`manifest.qualityThresholds`) and
-// ids as clio's save-time page lint — so the map, this row and the save-time warning agree.
+// Parsed with the engine's integrity-checked acorn and walked with its bounded walker; never executed. A function too
+// long, a helper declared twice and a request nobody sends are clio's page lint's findings (`clio lint-page`, run on
+// the page's `body.js`), so the map, this row and the save-time warning agree.
 //
 // CLI: `node engine/codemap.mjs <file> [--page <key>]` prints the map. `<file>` is a saved `get-page` response, a
-// `built.json` (the page is `--page`, default `main`), or the raw handler source. The page is read the way
-// `--verify` reads it. Exit 0 = no findings, 2 = findings, 1 = the input could not be read or parsed.
+// `built.json` (the page is `--page`, default `main`), or the raw handler source. A get-page response read from
+// `.clio-pages/<Schema>/` takes the `body.js` beside it for clio's lint. The page is read the way `--verify` reads it.
+// Exit 0 = no findings, 2 = findings or clio's page lint did not run, 1 = the input could not be read or parsed.
 import fs from "node:fs";
 import { pathToFileURL } from "node:url";
 import { getAcornParse, walkAstBounded, staticPropKey, isFnNode, parseDefineModule } from "./engine.mjs";
 import { bundleDeps } from "./conventions.mjs";
-import { lintPageQuality, lintRunQuality, runModuleLint, QUALITY_RULES, DEFAULT_QUALITY_THRESHOLDS, MODULE_BODY_RULES } from "./quality.mjs";
+import { lintRunQuality, runModuleLint, runQualityOf, QUALITY_RULES, MODULE_BODY_RULES, PAGE_CODE_RULES } from "./quality.mjs";
+import { CLIO_SYNTAX_ERROR, clioGapOf } from "./clio-lint.mjs";
+import { firstErrorLine } from "./diagnostics.mjs";
 import path from "node:path";
 import { moduleNameOf } from "./reads.mjs";
 // designspec.mjs imports this module for the verify row; neither module uses the other's exports while it loads,
 // so the cycle is safe, and the CLI below reads the page exactly the way `--verify` does.
-import { verifyCtx, esc } from "./designspec.mjs";
-
-// A request in this namespace is the platform's own: declaring a handler for it does not create a request that
-// something on the page has to send.
-const PLATFORM_PREFIX = "crt.";
+import { verifyCtx, esc, requestsSentElsewhere } from "./designspec.mjs";
 
 const linesOf = (n) => (n?.loc ? n.loc.end.line - n.loc.start.line + 1 : 0);
 
@@ -52,30 +51,47 @@ function handlerEntryOf(el, i) {
   return { request: request ?? `#${i + 1}`, declared: request !== null, fn };
 }
 
-// One walk per handler: the helpers it defines and every string literal it mentions — a request is SENT when its
-// name appears in a handler (`executeRequest({ type: "usr.X" })`) or in the view.
+// The text of a string literal or of a template literal with no substitutions; null for anything else.
+function staticString(n) {
+  if (n?.type === "Literal" && typeof n.value === "string") return n.value;
+  if (n?.type === "TemplateLiteral" && !n.expressions.length) return n.quasis[0]?.value.cooked ?? null;
+  return null;
+}
+
+// The calls that dispatch a request: `request.$context.executeRequest({ type })` and
+// `sdk.HandlerChainService.instance.process({ type })`.
+const DISPATCH_CALLS = new Set(["executeRequest", "process"]);
+// The static `type` of the request a dispatch call sends, or null when `n` is no such call.
+function dispatchedType(n) {
+  if (n.type !== "CallExpression") return null;
+  const callee = n.callee?.type === "MemberExpression" ? n.callee.property : n.callee;
+  const name = callee?.type === "Identifier" ? callee.name : null;
+  const arg = n.arguments?.[0];
+  if (!DISPATCH_CALLS.has(name) || arg?.type !== "ObjectExpression") return null;
+  const typeProp = arg.properties.find((p) => p.type === "Property" && staticPropKey(p) === "type");
+  return typeProp ? staticString(typeProp.value) : null;
+}
+
+// One walk per handler: the helpers it defines and every string it mentions — a request is SENT when its name appears
+// in a handler (`executeRequest({ type: "usr.X" })`, or a template literal with no substitutions, `` `usr.X` ``) or in
+// the view.
 function handlerFacts(entry) {
-  const helpers = new Set(), literals = new Set();
+  const helpers = new Set(), literals = new Set(), sends = new Set();
   const walk = entry.fn ? walkAstBounded(entry.fn.body, (n) => {
-    if (n.type === "Literal" && typeof n.value === "string") literals.add(n.value);
+    const text = staticString(n);
+    if (text != null) literals.add(text);
+    const dispatched = dispatchedType(n);
+    if (dispatched != null) sends.add(dispatched);
     const named = namedFunctionOf(n);
     if (named) helpers.add(named.name);
   }) : { truncated: false };
-  // A handler naming its OWN request (`request.type === "usr.X"`, a log line) does not send it.
-  if (entry.declared) literals.delete(entry.request);
+  // A handler naming its OWN request (`request.type === "usr.X"`, a log line, a plain `{ type: "usr.X" }` object) does
+  // not send it; a dispatch call with that type in its body does (a relay to another page's context).
+  if (entry.declared && !sends.has(entry.request)) literals.delete(entry.request);
   return { request: entry.request, lines: linesOf(entry.fn), helpers: [...helpers].sort((x, y) => x.localeCompare(y)),
     literals, truncated: walk.truncated };
 }
 
-// Where a long function sits: a handler by its request, a function inside it as `request › name`, and a validator or
-// converter function as `validators › name` (the section is a separate source, so its lines are its own).
-function whereIs(finding, entries) {
-  const own = finding.name || `line ${finding.line}`;
-  if (finding.section !== "handlers") return `${finding.section} › ${own}`;
-  const owner = entries.find((e) => e.fn && e.fn.loc.start.line <= finding.line && finding.line <= e.fn.loc.end.line)?.request;
-  if (!owner || own === owner) return own;
-  return `${owner} › ${own}`;
-}
 // The request names the view sends: `clicked: { request: "usr.X" }` and every other `request` value in the tree.
 export function viewRequests(viewConfig) {
   const out = new Set();
@@ -91,69 +107,93 @@ export function viewRequests(viewConfig) {
   return out;
 }
 
-// The analysis. `{ error }` when the source cannot be read as a handlers array; otherwise every fact the map and
-// the verify row report. Pure: no file system, no stand. Without a `viewConfig` nobody knows what the buttons send,
-// so the unsent-request check is skipped (`sendsChecked: false`) rather than reporting every button's request.
-// `sentElsewhere` names requests another built page sends (its mini page, a child page): a request declared here
-// and dispatched from there is sent, not dead. `thresholds` are the run's `manifest.qualityThresholds`. `sections`
-// carries the page's `validators` / `converters` source: their functions are held to the same length limit.
-export function analyzePageCode(handlersSrc, viewConfig = null, sentElsewhere = new Set(), thresholds = DEFAULT_QUALITY_THRESHOLDS, sections = {}) {
-  const text = String(handlersSrc ?? "").trim();
-  const sendsChecked = viewConfig != null;
-  const maxFunctionLines = thresholds.maxFunctionLines;
-  const others = Object.fromEntries(["validators", "converters"].filter((k) => typeof sections[k] === "string").map((k) => [k, sections[k]]));
-  if (!text && !Object.keys(others).length) return { handlers: [], findings: [], sendsChecked, maxFunctionLines };
-  const lint = lintPageQuality({ handlers: text || "[]", ...others }, thresholds);
-  if (lint?.unreadable.length) return { error: `the page's ${lint.unreadable.map((s) => "`" + s + "`").join(", ")} does not parse` };
-  if (!text) return { handlers: [], findings: lengthFindings(lint, []), sendsChecked, maxFunctionLines };
+// The `{ request, handler }` entries of a non-empty handlers source as `{ entries }`, or `{ error }` when it does not
+// parse as a handlers array.
+function handlerEntries(text) {
   let expr;
   try { expr = getAcornParse()(`(${text}\n)`, { ecmaVersion: "latest", sourceType: "script", locations: true }).body[0]?.expression; }
   catch (e) { return { error: `the handler source does not parse: ${String(e?.message || e)}` }; }
   if (expr?.type !== "ArrayExpression") return { error: "the handler source is not an array of `{ request, handler }` entries" };
-  const entries = expr.elements.map(handlerEntryOf).filter(Boolean);
-  const handlers = entries.map(handlerFacts);
-  if (handlers.some((h) => h.truncated)) return { error: "a handler is too large or too deeply nested to analyse — split it" };
-  const of = (rule) => (lint?.findings || []).filter((f) => f.rule === rule);
-  const sent = new Set([...handlers.flatMap((h) => [...h.literals]), ...viewRequests(viewConfig), ...sentElsewhere]);
-  const unsent = sendsChecked ? [...new Set(entries.filter((e) => e.declared).map((e) => e.request))]
-    .filter((r) => !r.startsWith(PLATFORM_PREFIX) && !sent.has(r)) : [];
-  return {
-    handlers: handlers.map(({ request, lines, helpers }) => ({ request, lines, helpers })),
-    findings: [
-      ...lengthFindings(lint, entries),
-      ...of(QUALITY_RULES.duplicateInPage).map((f) => ({ rule: f.rule, name: f.name, original: f.original, originalLine: f.originalLine, count: f.count })),
-      ...unsent.map((request) => ({ rule: QUALITY_RULES.requestWithoutSender, request })),
-    ],
-    sendsChecked,
-    maxFunctionLines,
-  };
+  return { entries: expr.elements.map(handlerEntryOf).filter(Boolean) };
+}
+// THE REQUESTS A PAGE SENDS: every string its handlers mention, bar each handler's own `request:` name
+// (`handlerFacts`), and every request its view sends. A page's own declaration is not a send, so two pages that each
+// declare a request nobody sends do not credit each other.
+const sentBy = (handlers, viewConfig) => new Set([...handlers.flatMap((h) => [...h.literals]), ...viewRequests(viewConfig)]);
+// The same set for another page of the payload. A handler source that does not parse sends nothing here; its own
+// `Page code` row reports the parse failure.
+export function pageSentRequests(handlersSrc, viewConfig = null) {
+  const text = String(handlersSrc ?? "").trim();
+  const { entries = [] } = text ? handlerEntries(text) : {};
+  return sentBy(entries.map(handlerFacts).filter((h) => !h.truncated), viewConfig);
 }
 
-// Every function over the length limit, in handlers, validators and converters alike.
-function lengthFindings(lint, entries) {
-  return (lint?.findings || []).filter((f) => f.rule === QUALITY_RULES.functionTooLong)
-    .map((f) => ({ rule: f.rule, where: whereIs(f, entries), lines: f.value, limit: f.limit }));
+// The handler map. `{ error }` when the source cannot be read as a handlers array; otherwise each handler's request,
+// length and the helpers it defines. Pure: no file system, no stand. The findings are clio's (`pageCodeFindings`).
+export function analyzePageCode(handlersSrc) {
+  const text = String(handlersSrc ?? "").trim();
+  if (!text) return { handlers: [], findings: [] };
+  const { entries, error } = handlerEntries(text);
+  if (error) return { error };
+  const handlers = entries.map(handlerFacts);
+  if (handlers.some((h) => h.truncated)) return { error: "a handler is too large or too deeply nested to analyse — split it" };
+  return { handlers: handlers.map(({ request, lines, helpers }) => ({ request, lines, helpers })), findings: [] };
+}
+
+// The `Page code` findings of one page: clio's function-too-long, duplicate-function-in-page and
+// request-without-sender, in the page's body and in the modules it imports. A request another built page sends (its
+// mini page, a child page) is sent, so it is no finding here. `page` is the run's lint of the page (`runQualityOf`).
+export function pageCodeFindings(page, sentElsewhere = new Set()) {
+  return (page?.findings || []).filter((f) => PAGE_CODE_RULES.includes(f.rule))
+    .filter((f) => f.rule !== QUALITY_RULES.requestWithoutSender || !sentElsewhere.has(f.request))
+    .map((f) => ({ ...f, where: f.module ? `${f.module} › line ${f.line}` : `${f.section || "body"} line ${f.line}` }));
 }
 
 export const findingCount = (a) => a.findings.length;
 
+// Why clio's page lint does not vouch for the page's code, or null when it read the body whole: no result to read
+// (`clioGapOf`), or a body clio could not parse. clio exits 0 on a body it cannot parse and reports `syntax-error`; the
+// rest of its rules did not run on that body, so its silence is no pass. `page` is the run's lint of the page
+// (`runQualityOf`), `result` clio's result for it (`run.clio`).
+export function pageCodeGapOf(page, result) {
+  const gap = clioGapOf(result);
+  if (gap || !page?.unreadable?.includes("body")) return gap;
+  const error = (result.findings || []).find((f) => f.rule === CLIO_SYNTAX_ERROR && !f.module);
+  // clio's message names the error, then repeats the advice this text gives: its first sentence is kept.
+  const reason = error ? firstErrorLine(error.text).replace(/\.(?:\s.*)?$/, "") : "";
+  const where = error ? ` (line ${error.line}: ${reason})` : "";
+  return { kind: "unparsed", text: `clio's page lint could not parse the page's \`body.js\`${where}, so it did not check the page's code — fix the body, save it, and read the page again with get-page` };
+}
+
+// What a page's imported modules leave unmeasured, or null: a module whose source was not supplied, or one that does
+// not parse. The `Page code` row and the code map both hold on it, each naming where its modules come from: `how` is
+// `{ missing, fileOf(name), reparse }`. `page` is the run's lint of the page (`runQualityOf`).
+export function moduleGapText(page, how, escape = String) {
+  const parts = [];
+  if (page?.unreadModules?.length) {
+    parts.push(`imports ${page.unreadModules.map((n) => "`" + escape(String(n)) + "`").join(", ")}, whose source ${how.missing}`);
+  }
+  if (page?.unparsedModules?.length) {
+    parts.push(`${page.unparsedModules.map(how.fileOf).join(", ")} does not parse, so that module and the modules it imports were not measured — ${how.reparse}`);
+  }
+  return parts.length ? parts.join("; ") : null;
+}
+
 // The findings as short phrases — the verify row's text and the map's summary say the same thing. `escape` is the
 // caller's Markdown escaping for names taken from the page body (designspec.mjs `esc`).
 export function findingPhrases(a, escape = String) {
-  const code = (s) => `\`${escape(s)}\``;
-  const phrase = {
-    [QUALITY_RULES.functionTooLong]: (f) => `${code(f.where)} is ${f.lines} lines (limit ${f.limit})`,
-    [QUALITY_RULES.duplicateInPage]: (f) => `${code(f.name)} repeats ${code(f.original)} (line ${f.originalLine}) — declared ${f.count} times`,
-    [QUALITY_RULES.requestWithoutSender]: (f) => `${code(f.request)} is declared but nothing sends it`,
-  };
-  return a.findings.map((f) => phrase[f.rule](f));
+  return a.findings.map((f) => `\`${escape(f.where)}\` (${f.rule}): ${escape(firstSentence(f.text))}`);
 }
+const firstSentence = (text) => {
+  const m = /^.*?[.;](?=\s|$)/.exec(String(text || ""));
+  return (m ? m[0].slice(0, -1) : String(text || "")).trim();
+};
 
 // THE RUN'S MODULES, as the map shows them: the checks that look across pages and modules (a page with no module of
 // its own, a handler copied between pages, a function or record id in two modules, an unused export, a call a module
 // already wraps). `null` when the input has no module bodies, so the map says it did not look rather than "none".
 export const RUN_MODULE_RULES = Object.freeze([QUALITY_RULES.pageWithoutModule, QUALITY_RULES.duplicateHandlerAcrossPages, ...MODULE_BODY_RULES]);
-export function runModuleFindings(root, pageKey, modules, thresholds = DEFAULT_QUALITY_THRESHOLDS) {
+export function runModuleFindings(root, pageKey, modules) {
   if (!modules || typeof modules !== "object") return null;
   const wholeRun = !!(root?.pages && typeof root.pages === "object");
   const pages = wholeRun ? root.pages : { [pageKey]: root };
@@ -161,7 +201,7 @@ export function runModuleFindings(root, pageKey, modules, thresholds = DEFAULT_Q
   // or through those modules. Two unrelated modules elsewhere in the folder are not this page's to fix.
   const reach = wholeRun ? null : importClosure(root, modules);
   const out = [];
-  const run = lintRunQuality(pages, thresholds, new Set(), modules, new Set(), wholeRun);
+  const run = lintRunQuality(pages, modules, new Set(), wholeRun);
   for (const key of new Set([...run.keys(), ...run.modules.keys()])) out.push(...pageModuleFindings(key, run.get(key), runModuleLint(run, key), reach));
   return { modules: Object.keys(modules).length, findings: out, wholeRun };
 }
@@ -190,16 +230,23 @@ function importClosure(entry, modules) {
   return reach;
 }
 
+// The map's first line: a gap (the code was not read whole) comes before any count, so a map with a gap never says
+// "No findings".
+function codeMapHeadline(gap, n) {
+  if (gap) {
+    const tail = n ? `; ${n} finding(s) in the code read so far:` : ".";
+    return `**Not checked: ${gap}** — the \`Page code\` row of \`--verify\` holds until it is${tail}`;
+  }
+  if (n) return `**${n} finding(s) to clear before this task closes** — the \`Page code\` row of \`--verify\` checks the same:`;
+  return "**No findings** — the `Page code` row of `--verify` will pass on this body.";
+}
+
 export function renderCodeMap(a, pageKey = "page", escape = String, run = null) {
   const code = (s) => `\`${escape(s)}\``;
-  const n = findingCount(a);
-  const L = [`# ${escape(pageKey)} — code map (derived from the page body; do not edit)`, "",
-    n ? `**${n} finding(s) to clear before this task closes** — the \`Page code\` row of \`--verify\` checks the same:`
-      : "**No findings** — the `Page code` row of `--verify` will pass on this body.",
+  const L = [`# ${escape(pageKey)} — code map (derived from the page body; do not edit)`, "", codeMapHeadline(a.gap, findingCount(a)),
     ...findingPhrases(a, escape).map((p) => `- ${p}`),
-    ...(a.sendsChecked ? [] : ["- Requests sent from the view were not checked: the input has no `viewConfig` — pass the saved get-page response, not the handler source alone."]),
     "", "## Handlers", "", "| # | Request | Lines | Helpers it defines |", "|---|---|---|---|"];
-  a.handlers.forEach((h, i) => L.push(`| ${i + 1} | ${code(h.request)} | ${h.lines}${h.lines > a.maxFunctionLines ? " ⚠" : ""} | ${h.helpers.map(code).join(", ") || "—"} |`));
+  a.handlers.forEach((h, i) => L.push(`| ${i + 1} | ${code(h.request)} | ${h.lines} | ${h.helpers.map(code).join(", ") || "—"} |`));
   L.push("", "## The run's modules", "");
   if (!run) L.push("Not checked: the input carries no module bodies. Pass `--modules <dir>` (a folder of `<Module>.js` files, or `.clio-pages` with each module's `body.js`) or a `built.json` with `modules`.");
   else if (!run.findings.length) L.push(`**No findings** across ${run.modules} module(s): every page with handlers has its own module and nothing is declared twice${run.wholeRun ? ", every export is used" : ""}.`);
@@ -237,6 +284,15 @@ export function readModuleDir(dir) {
   return out;
 }
 
+const NO_BODY_BESIDE = "clio's page lint did not run: there is no `body.js` beside the input — read the page with get-page, "
+  + "which writes `.clio-pages/<Schema>/body.js`, and pass the response saved there";
+// Where the code map takes a page's modules from: the `--modules` folder (or a built.json's `modules`).
+const CLI_MODULES = {
+  missing: "was not passed — read each one with get-page and pass the folder holding its `.clio-pages/<Module>/body.js` with `--modules`",
+  fileOf: (n) => "`" + esc(n) + "`",
+  reparse: "fix the module, save it, and read it again with get-page",
+};
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const stop = (msg) => { process.stderr.write(`codemap.mjs: ${msg}\n`); process.exit(1); };
   const argv = process.argv.slice(2);
@@ -254,13 +310,23 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (!root || typeof root !== "object") stop(`'${file}' holds no page: expected a get-page response, a built.json or handler source`);
   const ctx = verifyCtx(root, root.pages ? pageKey : "main");
   if (ctx.handlersSrc == null) stop(`no handler source for page \`${pageKey}\` in '${file}'`);
-  const a = analyzePageCode(ctx.handlersSrc, ctx.page?.viewConfig);
+  const a = analyzePageCode(ctx.handlersSrc);
   if (a.error) stop(a.error);
   let modules = root.modules && typeof root.modules === "object" ? root.modules : null;
   if (mi >= 0) {
     try { modules = { ...modules, ...readModuleDir(argv[mi + 1]) }; } catch (e) { stop(`cannot read '${argv[mi + 1]}': ${e.message}`); }
   }
+  // get-page writes the page's own body beside its response; clio lints that file.
+  const beside = path.join(path.dirname(file), "body.js");
+  if (!root.pages && typeof root.body !== "string" && fs.existsSync(beside)) root.body = fs.readFileSync(beside, "utf8");
+  const lintRoot = modules ? { ...root, modules } : root;
+  const key = root.pages ? pageKey : "main";
+  const quality = runQualityOf(lintRoot, []);
+  a.findings = pageCodeFindings(quality.get(key), root.pages ? requestsSentElsewhere(root, pageKey) : new Set());
+  const gap = pageCodeGapOf(quality.get(key), quality.clio.get(key));
+  const gaps = [gap?.kind === "unread" ? NO_BODY_BESIDE : gap?.text, moduleGapText(quality.get(key), CLI_MODULES, esc)].filter(Boolean);
+  a.gap = gaps.length ? gaps.join("; ") : null;
   const run = runModuleFindings(root, pageKey, modules);
   process.stdout.write(renderCodeMap(a, pageKey, esc, run));
-  process.exit(findingCount(a) || run?.findings.length ? 2 : 0);
+  process.exit(findingCount(a) || a.gap || run?.findings.length ? 2 : 0);
 }

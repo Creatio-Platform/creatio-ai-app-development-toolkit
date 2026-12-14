@@ -280,7 +280,7 @@ class EngineReadmeTests(unittest.TestCase):
         entry = section(read(ENGINE_README), "- **`--handoff` moves the build loop", "- **`--start` enforces")
         self.assertIn("in stages", entry)
         self.assertNotIn("at once, no", entry)
-        for fragment in ("plan-level gaps", "stdin", "`Approved by:`", "`## ` entry",
+        for fragment in ("plan-level gaps", "stdin", "`Approved by:`", "no entry of",
                          "`Route: TBD` is no route", "cites", "`ledger` or `stuck`", "`resume-manifest.json`"):
             self.assertIn(fragment, entry)
 
