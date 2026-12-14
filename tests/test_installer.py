@@ -84,6 +84,20 @@ def add_workflow_manifest_entry(source_root, script, meta_name, phases=("Describ
     return manifest_path
 
 
+def write_cursor_plugin_checkout(repo_root):
+    repo_root.mkdir()
+    (repo_root / ".cursor-plugin").mkdir()
+    (repo_root / ".cursor-plugin" / "plugin.json").write_text(
+        '{"name":"creatio-ai-app-development-toolkit","version":"0.1.0"}\n',
+        encoding="utf-8",
+    )
+    (repo_root / "mcp-clio.json").write_text(
+        '{"mcpServers":{"clio":{"command":"clio","args":["mcp-server"]}}}\n',
+        encoding="utf-8",
+    )
+    write_release_manifest(repo_root, plugin_runtime=["mcp-clio.json", ".cursor-plugin"])
+
+
 def write_minimal_plugin_checkout(repo_root):
     """Lay out the files the install_* functions read from the local checkout."""
     (repo_root / "mcp-clio.json").write_text(
@@ -1629,17 +1643,7 @@ class InstallCursorTests(unittest.TestCase):
         installer = load_installer()
         with tempfile.TemporaryDirectory() as temp:
             repo_root = Path(temp) / "repo"
-            repo_root.mkdir()
-            (repo_root / ".cursor-plugin").mkdir()
-            (repo_root / ".cursor-plugin" / "plugin.json").write_text(
-                '{"name":"creatio-ai-app-development-toolkit","version":"0.1.0"}\n',
-                encoding="utf-8",
-            )
-            (repo_root / "mcp-clio.json").write_text(
-                '{"mcpServers":{"clio":{"command":"clio","args":["mcp-server"]}}}\n',
-                encoding="utf-8",
-            )
-            write_release_manifest(repo_root, plugin_runtime=["mcp-clio.json", ".cursor-plugin"])
+            write_cursor_plugin_checkout(repo_root)
 
             home = Path(temp) / "home"
             cursor_home = home / ".cursor"
@@ -1707,17 +1711,7 @@ class InstallCursorTests(unittest.TestCase):
         installer = load_installer()
         with tempfile.TemporaryDirectory() as temp:
             repo_root = Path(temp) / "repo"
-            repo_root.mkdir()
-            (repo_root / ".cursor-plugin").mkdir()
-            (repo_root / ".cursor-plugin" / "plugin.json").write_text(
-                '{"name":"creatio-ai-app-development-toolkit","version":"0.1.0"}\n',
-                encoding="utf-8",
-            )
-            (repo_root / "mcp-clio.json").write_text(
-                '{"mcpServers":{"clio":{"command":"clio","args":["mcp-server"]}}}\n',
-                encoding="utf-8",
-            )
-            write_release_manifest(repo_root, plugin_runtime=["mcp-clio.json", ".cursor-plugin"])
+            write_cursor_plugin_checkout(repo_root)
 
             home = Path(temp) / "home"
             cursor_home = home / ".cursor"
