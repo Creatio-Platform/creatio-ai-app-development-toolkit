@@ -457,7 +457,11 @@ function builtProblem(where, text) {
 
 function readIndex(out) {
   try {
-    return { index: JSON.parse(fs.readFileSync(path.join(out, INDEX_FILE), "utf8")) };
+    const index = JSON.parse(fs.readFileSync(path.join(out, INDEX_FILE), "utf8"));
+    if (index === null || typeof index !== "object" || Array.isArray(index)) {
+      return { index: null, error: "index.json is not a JSON object" };
+    }
+    return { index };
   } catch {
     return { index: null, error: "no readable index.json" };
   }

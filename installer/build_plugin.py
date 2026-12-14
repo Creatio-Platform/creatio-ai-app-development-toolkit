@@ -91,9 +91,17 @@ def _refuse_links(source: Path) -> None:
             raise RuntimeError(f"symbolic link in the plugin sources: {path}")
 
 
+def _is_within(path, root):
+    try:
+        path.relative_to(root)
+    except ValueError:
+        return False
+    return True
+
+
 def _inside(repo_root: Path, source: Path) -> None:
     """A source resolves inside the repository: a link in a parent folder cannot point the build outside it."""
-    if not source.resolve().is_relative_to(repo_root.resolve()):
+    if not _is_within(source.resolve(), repo_root.resolve()):
         raise RuntimeError(f"plugin source resolves outside the repository: {source}")
 
 
