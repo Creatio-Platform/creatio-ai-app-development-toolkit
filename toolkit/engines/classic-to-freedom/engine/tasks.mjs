@@ -42,7 +42,7 @@ import { writeFileAtomic, pauseSync, tempPathFor, FileBusyError } from "./fsatom
 import { checklistGroups, subPageNodes, LIST_PAGE_KEY, SECTION_KEY, verifyRowKey, STATUS_WONT_DO, esc, dataWritingPages, dataWriteBullets,
   MIXED_NAVIGATION, pageTitleOf, counterPages, COUNTER_KEPT_FIELD, COUNTER_RULE } from "./designspec.mjs";
 import { conventionsTaskLines } from "./conventions.mjs";
-import { directiveCovers, parseDirectiveRowId } from "./directives.mjs";
+import { directiveCovers, parseDirectiveRowId, parseDecisionLog, plainLine } from "./directives.mjs";
 import { SPLIT_FILE, resolveSplit, reconcile, splitProblems, parseSplit,
   slotIndex, takeSlot, coverageProblem, isRetiredAggregate, isFiledGateRow } from "./split.mjs";
 import { RECONCILE_MODES } from "./reconcile-modes.mjs";
@@ -1323,6 +1323,10 @@ function markersBlock() {
       + " a list it cannot find by name): `Verifier gap (row N): <what the engine cannot read, and why>`, next to that"
       + " row's `Check on stand (row N)` line. The run then reads ◐ PARTIAL over that row instead of ⛔, and a person"
       + " checks it. Never write it for a row that is not built: a ❌ MISSING row stays a miss, and the result names the line.",
+    "  - for an import `--verify` holds the code rows on because `get-page` cannot return it (a platform module, a"
+      + " module's resources schema): `Unreadable import: <Module> — <why get-page cannot return it>`. `--verify` then"
+      + " makes those rows of this page a person's check under the result's Check manually. Never remove the import, or paste the value it"
+      + " gives (a record id is never a GUID literal), to clear the hold.",
     "  - for every change you made that reaches beyond this page and that the engine cannot read — an object"
       + " column's setting, a system setting: `Object-wide (row N): <what changed, on which object> — D<N>`, citing"
       + " the user's answer that approved it (entity rules and edit cards are listed from the plan and the stand, and"
@@ -1364,11 +1368,14 @@ function markersBlock() {
       + " `<schema> (existing|new, <package>) — <what changed>`), `section` (a section-registration row — `SysModule`,"
       + " `SysModuleEntity`, `SysModuleInWorkplace` — `<table> <code or id> (existing|new, <package>) — <old> → <new>`),"
       + " `binding` (a data binding you created or extended, `<binding> (existing|new, <package>) — <rows>`), `add-on`"
-      + " (`RelatedPage <Entity> → <page>`, `entity rules <Entity>`). For `schema`, `section` and `binding` the"
-      + " parentheses follow the name and name the package; a line without `(new` is read as existing. The migration"
+      + " (`RelatedPage <Entity> → <page>`, `entity rules <Entity>`, `page rules <page>` — page rules on a page this"
+      + " run built or created stay on that page, not object-wide). For `schema`, `section` and `binding` the parentheses follow the name and name the"
+      + " package; a line without `(new` is read as existing. The migration"
       + " result lists every line. A write to a schema, section record or binding this run did not create — a module"
       + " the customer's own pages import — needs the user's decision before you make it: without one, do not write it;"
-      + " the result reads ⛔ for an `existing` line that cites no decision.",
+      + " the result reads ⛔ for an `existing` line that cites no decision. A schema this run created — its `(new, <package>)`"
+      + " line in this or an earlier task, or one of the plan's pages — stays the run's own when a later line says"
+      + " `existing`: that write needs no decision.",
     "  - for every record or setting a browser check of yours created or changed (a `click` that saved,"
       + " `click.created`, an agreed add-mode check that took a number): `Stand data changed (row N): <what> <before> →"
       + " <after> (<page>)`, N the row whose check did it, one line per value. The migration result lists every one.",
@@ -4897,6 +4904,30 @@ const MODULE_NAME = /^[A-Za-z_$][\w$]*$/;
 export function createdModuleNames(set) {
   return [...new Set(markedNames(set, MODULE_CREATED_MARKER).map((x) => x.name))].sort((a, b) => a.localeCompare(b));
 }
+// `Unreadable import: <Module> — <why get-page cannot return it>` — an import of the page that the read-back cannot
+// file (a platform module, a module's resources schema). Not tied to a row: one line per module, the name as a code
+// span or the first word, then the reason. A line without a reason names nothing. The colon is required, so prose that
+// mentions an unreadable import, or an `Unreadable imports:` heading, records nothing.
+const UNREADABLE_IMPORT_MARKER = /^[\s*>-]*Unreadable import(?![a-z])[\s*]*:[\s:*]*([^\s:*].*)$/i;
+// The run's unreadable imports, `[{ name, reason, file, pageKey }]` in file order, the first line per module and page
+// kept. A line speaks for the page of its task only.
+export function unreadableImports(set) {
+  const out = new Map();
+  for (const { task, value } of markerValues(set, UNREADABLE_IMPORT_MARKER)) {
+    const rec = unreadableImportOf(value);
+    const pageKey = task.pageKey || "main";
+    const key = `${pageKey}|${rec?.name}`;
+    if (rec && !out.has(key)) out.set(key, { ...rec, file: task.file, pageKey });
+  }
+  return [...out.values()];
+}
+function unreadableImportOf(value) {
+  const text = value.trim();
+  const span = /^`([^`]+)`(.*)$/.exec(text);
+  const name = span ? span[1].trim() : /^[^\s,;:—–]*/.exec(text)[0];
+  const reason = (span ? span[2] : text.slice(name.length)).replace(/^[\s:—–-]+/, "").trim();
+  return MODULE_NAME.test(name) && !PLACEHOLDER_NAMES.has(name.toLowerCase()) && reason ? { name, reason } : null;
+}
 // `Schema created: <Schema>` — a C# source-code schema the task created. Same spelling rules as `Module created:`.
 // (`Schema compared: <Schema>`, an existing schema a task compared a listener with, is for the read-back only.)
 const SCHEMA_CREATED_MARKER = /^[\s*>-]*Schema created[\s:*]*([^\s:*].*)$/i;
@@ -4911,13 +4942,17 @@ export function createdSchemaNames(set) {
 // placeholder (`Schema created: none`, `no`, `nothing`) names nothing: a builder that created nothing may say so.
 const PLACEHOLDER_NAMES = new Set(["none", "no", "nothing", "na", "nil", "null", "empty"]);
 function markedNames(set, marker) {
+  return markerValues(set, marker).flatMap(({ task, value }) => moduleNamesIn(value)
+    .filter((name) => !PLACEHOLDER_NAMES.has(name.toLowerCase())).map((name) => ({ name, pageKey: task.pageKey || "main" })));
+}
+// The value of every line of the folder's readable tasks that `marker` matches, with its task, in file order.
+function markerValues(set, marker) {
   const out = [];
-  for (const t of set?.tasks || []) {
-    if (t.unread) continue;
-    for (const line of String(t.notes || "").split(/\r?\n/)) {
+  for (const task of set?.tasks || []) {
+    if (task.unread) continue;
+    for (const line of String(task.notes || "").split(/\r?\n/)) {
       const m = marker.exec(line);
-      const names = m ? moduleNamesIn(m[1]).filter((name) => !PLACEHOLDER_NAMES.has(name.toLowerCase())) : [];
-      for (const name of names) out.push({ name, pageKey: t.pageKey || "main" });
+      if (m) out.push({ task, value: m[1] });
     }
   }
   return out;
@@ -5586,34 +5621,11 @@ export const RESUME_MANIFEST_FILE = "resume-manifest.json";
 // fresh session would have to decide how to dispatch, which is exactly what the line exists to settle.
 export const DISPATCH_ROUTES = Object.freeze(["agent", "codex", "copilot", "inline"]);
 
-// A line with its list marker, bold and backticks dropped.
-const plainLine = (line) => line.replace(/^\s*[-*]\s*/, "").replaceAll("**", "").replaceAll("`", "").trim();
-// A `Field: value` line as `[field, value]`, or null. Split on the first colon rather than matched by one regex:
-// the field name holds no colon, and a pattern with a lazy name group before `\s*(.*)` backtracks on long lines.
-function entryField(line) {
-  const plain = plainLine(line);
-  const colon = plain.indexOf(":");
-  const name = colon > 0 ? plain.slice(0, colon) : "";
-  return /^[A-Za-z][A-Za-z ]*$/.test(name) ? [name.toLowerCase(), plain.slice(colon + 1).trim()] : null;
-}
-// The `## ` entries of `decisions.md` that carry a non-empty `Approved by:` field, each as the `Plan version:`
-// fields it holds (`[line, value]`). The text before the first `## ` heading counts as an entry.
-// ONE reader for both questions below, so `--handoff` and the build gate cannot disagree on what an approval is.
-function approvedEntries(decisionsText) {
-  const entries = [[]];
-  for (const line of String(decisionsText || "").split(/\r?\n/)) {
-    if (/^##\s/.test(line)) entries.push([]);
-    entries.at(-1).push(line);
-  }
-  const approved = [];
-  for (const lines of entries) {
-    const fields = lines.map((line) => [line, entryField(line)]).filter(([, f]) => f);
-    if (!fields.some(([, [name, value]]) => name === "approved by" && value !== "")) continue;
-    approved.push(fields.filter(([, [name]]) => name === "plan version").map(([line, [, value]]) => [line, value]));
-  }
-  return approved;
-}
-// The `decisions.md` line that approves THIS plan version, read per `## ` entry: the entry must hold a
+// The `decisions.md` entries that carry a non-empty `Approved by:` field, each as the `Plan version:` lines it holds
+// (`[line, value]`), read by the one decision-log parser (`parseDecisionLog`), so `--handoff`, the build gate and the
+// result report cannot disagree on what an approval is.
+const approvedEntries = (decisionsText) => parseDecisionLog(decisionsText).approvals;
+// The `decisions.md` line that approves THIS plan version, read per entry: the entry must hold a
 // `Plan version:` field whose value IS the version (so `plan-4f9c` does not pass for `plan-4f9c2ab17e03`) AND a
 // non-empty `Approved by:` field. A line that only mentions the version, or a scope-change entry that records the
 // new version before anyone approved it, is not an approval. Returns that entry's `Plan version` line without its

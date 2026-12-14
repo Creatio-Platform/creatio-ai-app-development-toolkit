@@ -153,7 +153,9 @@ packages, write each question the build will need into `manifest.planQuestions`,
   right or status the behaviour depends on, is one.
 - **`outside-package`** — a change the build would make outside `manifest.targetPackage`: a column,
   a lookup setting or a schema defined in another package, a system setting.
-- **`object-wide`** — a change that affects every page of an object: a column setting, an object rule.
+- **`object-wide`** — a change that affects every page of an object, as `./build-page.md` defines it
+  (*Object-wide changes are built only as approved*): an entity rule, an object column's setting, a RelatedPage
+  add-on entry, a system setting.
 - **`data-on-open`** — the engine raises it itself, as `data-on-open:<pageKey>`, for each page under
   **Pages that write data when opened**; answer it by that id with `{ "id", "answer" }`, and add
   `"choice"` with the option the user chose: `add` (the checks may open it as a new record), `edit`

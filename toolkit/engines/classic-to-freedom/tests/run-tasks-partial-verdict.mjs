@@ -8,6 +8,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { renderFinalReport, partialNote, unexercisedNote, ledgerBlocksExit } from "../engine/report.mjs";
 import { verifyExitLegs, outFileNote } from "../engine/migrate.mjs";
+import { ACCEPTED_IMPORT_MARK } from "../engine/designspec.mjs";
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 const SKILL = path.join(DIR, "..", "..", "..", "skills", "classic-to-freedom-migration");
@@ -177,12 +178,21 @@ export function runPartialVerdictChecks({ check, tmp, RUN }) {
   const unjudged = report(tasksOf(), { rows: verifyOf().rows.map((r) => (r.deliverable === JUDGED ? { ...r, awaiting: undefined, unjudgedRecord: "main#quality" } : r)) });
   check("◐ (AC-1): a design pass filed and waiting only for its judge is still a person's check",
     () => unjudged.verdictColour === "partial", () => unjudged.reasons);
-  // A marker on a row the engine does not read as ⚠ is named and changes nothing.
-  const onConfirm = report(tasksOf({ notes: `${GAP_NOTES}\n- Verifier gap (row 1): x\n- Check on stand (row 1): y` }),
-    { rows: verifyOf().rows.map((r) => (r.deliverable === "Field 1" ? { ...r, kind: "confirm", outcome: "skip" } : r)) });
-  check("⛔ (AC-3): a `Verifier gap` line on a row that is not a ⚠ machine row (a confirm-on-stand row) is not honoured and is named",
-    () => onConfirm.verdictColour === "red" && onConfirm.reasons.some((r) => /page-main\.md row 1: not a ⚠ row the engine checks/.test(r)),
-    () => onConfirm.reasons);
+  // A marker on a row a person confirms by hand anyway (☐ confirm) asks for nothing the row does not already ask:
+  // it blocks nothing and the verdict reads as it does without it.
+  const confirmRows = { rows: verifyOf().rows.map((r) => (r.deliverable === "Field 1" ? { ...r, kind: "confirm", outcome: "skip", status: "☐ confirm on-stand" } : r)) };
+  const confirmGapNotes = `${GAP_NOTES}\n- Verifier gap (row 1): x\n- Check on stand (row 1): y`;
+  const onConfirm = report(tasksOf({ notes: confirmGapNotes }), confirmRows);
+  const confirmUnmarked = report(tasksOf(), confirmRows);
+  check("◐: a `Verifier gap` line on a ☐ confirm-manually row does not block — the run reads ◐ PARTIAL, as it does without the line, and no reason names it",
+    () => onConfirm.verdictColour === "partial" && onConfirm.reasons.length === 0 && verdictLine(onConfirm) === verdictLine(confirmUnmarked),
+    () => ({ colour: onConfirm.verdictColour, reasons: onConfirm.reasons, line: verdictLine(onConfirm), without: verdictLine(confirmUnmarked) }));
+  const onConfirmAndMissing = report(tasksOf({ notes: confirmGapNotes }),
+    { rows: confirmRows.rows.map((r) => (r.deliverable === CAPTIONS ? { ...r, outcome: "missing", status: "❌ MISSING" } : r)) });
+  check("⛔: beside a harmless line on a ☐ row, a `Verifier gap` line on a ❌ MISSING row still blocks and is the only line named",
+    () => onConfirmAndMissing.verdictColour === "red"
+      && onConfirmAndMissing.reasons.some((r) => /1 `Verifier gap` line not honoured \(page-main\.md row 2: ❌ MISSING row\)/.test(r)),
+    () => onConfirmAndMissing.reasons);
 
   // The CLI's exit legs and its `--out` note follow the report.
   const short = { missing: 0, unverified: 4 };
@@ -240,6 +250,36 @@ export function runPartialVerdictChecks({ check, tmp, RUN }) {
     () => staleNoCheck.verdictColour === "green" && staleNoCheck.complete && staleNoCheck.reasons.length === 0
       && verdictLine(staleNoCheck) === verdictLine(closed()),
     () => ({ verdict: verdictLine(staleNoCheck), reasons: staleNoCheck.reasons }));
+
+  // A closed run whose builder sums up its rows, naming the rows a decision closed with their won't-do, reads as the
+  // same run without that line: the summary drops nothing.
+  const wontDoRow = { label: "Print action", outcomeKind: "wont-do", outcome: "wont-do — keep the Classic captions (D22)", outcomeReason: "keep the Classic captions (D22)" };
+  const boundary = { label: "Archive tab", outcomeKind: "not-applicable", outcome: "not-applicable — the plan's boundary", outcomeReason: "the plan's boundary", na: "the plan's boundary" };
+  const summarised = (rows) => report([{ id: "page-main", file: "page-main.md", group: "Page build", pageKey: "main", writesTo: "page:main",
+    status: "done", origin: "engine", dispatched: "yes", agentNonce: "tok-1", rows,
+    notes: "Browser checks: 1 — loads clean\n- 3 rows built; row 4 stays won't-do (D22, pre-filled); row 5 is the plan's boundary.\n" }], greenRows);
+  const decidedSummary = summarised([built("Field 1"), built("Field 2"), built("Field 3"), wontDoRow, boundary]);
+  check("🟢 (decided rows): a closed run whose builder's summary line names only rows a decision closed is not ⛔ and carries no drop reason",
+    () => decidedSummary.verdictColour !== "red" && !decidedSummary.reasons.some((r) => /builder dropped a Classic feature/.test(r)),
+    () => ({ colour: decidedSummary.verdictColour, reasons: decidedSummary.reasons }));
+  const builtSummary = summarised([built("Field 1"), built("Field 2"), built("Field 3"), built("Print action"), boundary]);
+  check("⛔ (decided rows, anti-vacuity): the same summary line over a row the builder built is a drop and keeps the run NOT COMPLETE",
+    () => builtSummary.verdictColour === "red" && builtSummary.reasons.some((r) => /builder dropped a Classic feature/.test(r)),
+    () => ({ colour: builtSummary.verdictColour, reasons: builtSummary.reasons }));
+
+  // A closed run whose only open item is a code row an `Unreadable import:` line left unmeasured: a person checks it.
+  const acceptedRow = (n) => ({ n, pageKey: "main", group: "Code quality", deliverable: `[code-quality] rule-${n}`, status: ACCEPTED_IMPORT_MARK,
+    evidence: "`PlatformConstantsResources` (the resources schema of a platform module; recorded in `page-main.md`) recorded as an import `get-page` cannot return",
+    outcome: "skip", kind: "confirm", vkType: "quality", owner: "builder" });
+  const withAccepted = renderFinalReport({ result: RUN, verifyRes: { rows: [...greenRows.rows, acceptedRow(4), acceptedRow(5)] },
+    set: { planVersion: RUN.planVersion, tasks: [{ id: "page-main", file: "page-main.md", group: "Page build", pageKey: "main", writesTo: "page:main",
+      status: "done", origin: "engine", dispatched: "yes", agentNonce: "tok-1", notes: "Browser checks: 1 — loads clean",
+      rows: [built("Field 1"), built("Field 2"), built("Field 3")] }] }, dir, built: {}, repair: null, gates: null });
+  check("◐ PARTIAL: a closed run whose only open items are code rows an `Unreadable import:` line left unmeasured is not complete, and Check manually names the import",
+    () => withAccepted.verdictColour === "partial" && !withAccepted.complete
+      && /2 code rows on an unreadable import/.test(verdictLine(withAccepted))
+      && /### Check manually[\s\S]*?: 2 code rows not measured — [`ˋ]PlatformConstantsResources[`ˋ]/.test(withAccepted.markdown),
+    () => ({ colour: withAccepted.verdictColour, verdict: verdictLine(withAccepted) }));
 
   // AC-8: every place that tells the agent what to say about the verdict says PARTIAL, exit 0, never complete.
   const read = (f) => fs.readFileSync(path.join(SKILL, f), "utf8");

@@ -13,6 +13,8 @@
 //     "requestPrefix": "ab",                  // the namespace custom requests use (`ab.SomethingRequest`)
 //     "validatorPrefix": "ab",                // optional; defaults to requestPrefix
 //     "converterPrefix": "ab",                // optional; defaults to requestPrefix
+//     "schemaNamePrefix": "Usr",              // optional; the stand's `SchemaNamePrefix` system setting, as read: the
+//                                             //   prefix of every schema the run creates, checked on C# schemas
 //     "helperModules": ["AbClientHelperModule"],   // modules the team's Freedom pages import for shared logic
 //     "constantsModules": ["AbConstants"],       // modules that hold the ids of existing records
 //     "source": "freedom-pages" | "schema-prefix" | "sys-setting" | "fallback",   // which detection step decided
@@ -46,7 +48,10 @@ const GUID_IN_TEXT = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]
 export const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
 // `ab`, `ab.`, ` Ab ` and `AB` are one namespace: recorded lower-case, as the reference tells the agent to write it
 // (a `SchemaNamePrefix` of `Usr` is the namespace `usr`), so the mapper emits and `--verify` reads the same spelling.
-export const normalizePrefix = (v) => (typeof v === "string" ? stripTrailingDots(v.trim()).toLowerCase() : "");
+export const normalizePrefix = (v) => trimPrefix(v).toLowerCase();
+// A prefix without its spaces and trailing dots, in its own case: the stand's schema name prefix stays as the stand
+// spells it (`Usr`), because it names schemas, not a request namespace.
+const trimPrefix = (v) => (typeof v === "string" ? stripTrailingDots(v.trim()) : "");
 function stripTrailingDots(s) {
   let end = s.length;
   while (end > 0 && s[end - 1] === ".") end--;
@@ -65,6 +70,7 @@ export function conventionsOf(manifest) {
     requestPrefix,
     validatorPrefix: normalizePrefix(raw.validatorPrefix) || requestPrefix,
     converterPrefix: normalizePrefix(raw.converterPrefix) || requestPrefix,
+    schemaNamePrefix: trimPrefix(raw.schemaNamePrefix),
     helperModules: nameList(raw.helperModules),
     constantsModules: nameList(raw.constantsModules),
     source: typeof raw.source === "string" ? raw.source : null,
@@ -294,6 +300,19 @@ function childEntries(node) {
   return [];
 }
 
+// A constants module the Classic page imports holds ids its rules and filters compare against, and the Freedom page
+// needs the same values. Discovery records each one: a platform module (its body is not needed) as a helper module, a
+// project module with its body as a constants module. `changeSet` is the mapped Classic page; one issue per module
+// the conventions leave out. `conventions` is the normalized block (`conventionsOf`), null unless the manifest records
+// it as resolved; none then, because that gate already blocks.
+export function unlistedConstantsModules(changeSet, conventions) {
+  if (!conventions) return [];
+  const listed = new Set([...(conventions.helperModules || []), ...(conventions.constantsModules || [])]);
+  const deps = (changeSet?.needsDecision || []).filter((n) => n.kind === "module-dep").flatMap((n) => n.modules || []);
+  return [...new Set(deps)].filter((m) => typeof m === "string" && m.endsWith("Constants") && !listed.has(m)).map((m) =>
+    `projectConventions lists \`${m}\` in neither helperModules nor constantsModules, although the Classic page imports it — record a platform constants module in helperModules, a project one with its body in constantsModules`);
+}
+
 // The record ids the builders will meet that a declared constants module holds, `[{ guid, paths }]` in first-seen
 // order. `sources` are what they port from: the mapped change sets (walked as values — the rule conditions and
 // filters compare against ids the plan tables never print) and the Classic bodies (scanned as text). A source may
@@ -315,6 +334,27 @@ export function recordIdsUsed(guidIndex, sources) {
 
 // ---- reading a BUILT page (the `--built` entry: get-page's merged bundle) ----
 //
+// A module the platform ships (`@creatio-devkit/common`, `css!...`, a path) is not the project's code.
+const isPlatformModule = (name) => /[@!/]/.test(name);
+// The section a finding in a client module names.
+export const moduleSection = (name) => `module ${name}`;
+
+// The project modules a page imports, directly or through a module it imports, in import order: `read` when the
+// payload carries the module's source, `unread` when it does not. Platform modules and `external` ones are not
+// followed; `depsOf(name)` gives the modules a filed module imports in turn.
+export function importedModulesOf(deps, modules, external, depsOf) {
+  const read = [], unread = [], seen = new Set();
+  const queue = [...(deps || [])];
+  while (queue.length) {
+    const name = queue.shift();
+    if (seen.has(name) || isPlatformModule(name) || external.has(name)) continue;
+    seen.add(name);
+    if (typeof modules[name] === "string") { read.push(name); queue.push(...depsOf(name)); }
+    else unread.push(name);
+  }
+  return { read, unread };
+}
+
 // get-page's `bundle.json` carries `deps`, `handlers`, `validators` and `converters` as SOURCE strings (a hand-built
 // payload may carry them parsed). Each reader accepts both and returns null when the bundle did not say, so a row
 // can tell "not provided" from "provided and empty".

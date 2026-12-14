@@ -23,8 +23,9 @@ export function runVerifierGapRoundChecks({ check, tmp, RUN, OPTS }) {
     fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace(/## Notes\n/, `## Notes\n\n${notes}\n`));
     const pageKey = row.pageKey || task.pageKey;
     const res = syncRepairDir(dir, RUN, { [pageKey]: { openRows: [{ ...verifyRow(1, row.label, outcome), ...extra }] } }, OPTS);
+    const roundText = res.written.map((t) => fs.readFileSync(path.join(dir, t.file), "utf8")).join("\n");
     fs.rmSync(dir, { recursive: true, force: true });
-    return { res, label: row.label, task };
+    return { res, label: row.label, task, roundText };
   };
   const GAP = "- Verifier gap (row 1): the list is built under another name the engine does not know";
   const CHECK = "- Check on stand (row 1): open the record → the Orders list shows its rows without the Copy action";
@@ -44,6 +45,10 @@ export function runVerifierGapRoundChecks({ check, tmp, RUN, OPTS }) {
   check("repair: a `Verifier gap` line without its `Check on stand` line holds nothing — the row gets its round",
     () => noCheck.res.written.length === 1 && noCheck.res.personChecks.length === 0,
     () => ({ written: noCheck.res.written.map((t) => t.file), held: noCheck.res.personChecks }));
+  check("repair: the round's task records an import get-page cannot return as `Unreadable import:` and forbids removing the import or pasting its value to clear the hold",
+    () => /`Unreadable import: <Module> — <why get-page cannot return it>`/.test(noCheck.roundText)
+      && /Never remove the import, or paste the value it\s+gives \(a record id is never a GUID literal\), to clear the hold/.test(noCheck.roundText),
+    () => noCheck.roundText.split("\n").filter((l) => /Unreadable import|Never remove the import/.test(l)));
   const missing = folder("gap-missing", `${GAP}\n${CHECK}`, "missing");
   check("repair: a marker on a ❌ MISSING row holds nothing — a miss is build work whatever the notes say",
     () => missing.res.written.length === 1 && missing.res.personChecks.length === 0,

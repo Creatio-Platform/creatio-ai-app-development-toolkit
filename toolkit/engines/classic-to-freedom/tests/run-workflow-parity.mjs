@@ -114,6 +114,14 @@ const read = (p) => readFileSync(p, "utf8");
 const ALLOWED_PROMPT_DIVERGENCES = {
   "classic-behaviour-analysis": [
     {
+      // The prompts name the migration skill without the plugin qualifier. The architecture rule
+      // `plugin-prefix-in-delivered-text` (tests/test_architecture_rules.py) forbids the plugin-qualified skill name
+      // in delivered text, so the qualified spelling the baseline froze cannot ship.
+      baseline: "skill `creatio-ai-app-development-toolkit:classic-ui-expert`",
+      shipped: "skill `classic-ui-expert`",
+      why: "the delivered prompt names the skill without the plugin qualifier, as plugin-prefix-in-delivered-text requires",
+    },
+    {
       // The Context prompt told the agent to write its cards to a literal `<outDir>/…` — a PLACEHOLDER, in a
       // prompt, that no agent can expand. That is the same defect this skill set already fixed for the engine
       // path and the reference docs (`REF_BLOCK`: "a relative path resolves against nothing and the agent either

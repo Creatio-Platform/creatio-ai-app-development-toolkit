@@ -14,11 +14,13 @@
 // A literal `null` is none of the three and is a problem of its own (see `readJson`).
 import fs from "node:fs";
 import path from "node:path";
-import { READS_DIR, READS_INDEX_FILE, MODULES_DIR, SCHEMAS_DIR, moduleNameOf, schemaNameOf } from "./reads.mjs";
+import { READS_DIR, READS_INDEX_FILE, MODULES_DIR, PAGES_DIR, SCHEMAS_DIR, moduleNameOf, schemaNameOf } from "./reads.mjs";
 import { isPageKey } from "./designspec.mjs";
 import { GUID_RE } from "./conventions.mjs";
 
 export const BUILT_FILE = "built.json";
+// Each built page's own body: the page's `get-page` writes it to `.clio-pages/<Schema>/body.js`, copied whole into
+// `reads/pages/` as `<Schema>.js`; it lands on the page as `body`, which clio's page lint reads.
 // The client modules the built pages import: `get-page` of a module writes its source to
 // `.clio-pages/<Module>/body.js`, copied whole into `reads/modules/` as `<Module>.js`. The code rows ask for each module
 // a page imports and name the ones not filed, so the folder needs no index of its own.
@@ -374,10 +376,17 @@ function mergeSideFiles(dir, built, acc, problems) {
   mergeSourceFolders(dir, built, problems);
 }
 
-// The module and C# schema sources the read-back filed, each under its own key of the payload.
+// The module and C# schema sources the read-back filed, each under its own key of the payload, and each page's own
+// body on the page whose schema name it carries.
 function mergeSourceFolders(dir, built, problems) {
   const modules = readSourceFiles(dir, problems, MODULE_SOURCES);
   if (modules) built.modules = modules;
+  const bodies = readSourceFiles(dir, problems, PAGE_SOURCES);
+  for (const entry of Object.values(bodies && built.pages && typeof built.pages === "object" ? built.pages : {})) {
+    if (entry && typeof entry === "object" && typeof entry.schemaName === "string" && typeof bodies[entry.schemaName] === "string") {
+      entry.body = bodies[entry.schemaName];
+    }
+  }
   const schemas = readSourceFiles(dir, problems, SCHEMA_SOURCES);
   if (schemas) built.serverSchemas = schemas;
 }
@@ -386,6 +395,8 @@ function mergeSourceFolders(dir, built, problems) {
 // `body.js`) and the C# schemas the tasks created or compared with (`<Schema>.cs`).
 const MODULE_SOURCES = { sub: MODULES_DIR, nameOf: moduleNameOf, folder: "the client module sources", item: "module",
   nonFile: ["a client module file", "is not a file — copy each module's `body.js` in as one `<Module>.js` file"] };
+const PAGE_SOURCES = { sub: PAGES_DIR, nameOf: moduleNameOf, folder: "the page bodies", item: "page body",
+  nonFile: ["a page body file", "is not a file — copy each page's `body.js` in as one `<Schema>.js` file"] };
 const SCHEMA_SOURCES = { sub: SCHEMAS_DIR, nameOf: schemaNameOf, folder: "the C# schema sources", item: "C# schema",
   nonFile: ["a C# schema file", "is not a file — copy each schema's source in as one `<Schema>.cs` file"] };
 // `{ name: source }` from one of those folders, or null when it is absent. A file whose name is not a source name is

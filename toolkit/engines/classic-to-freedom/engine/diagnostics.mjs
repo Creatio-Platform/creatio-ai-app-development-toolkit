@@ -135,7 +135,7 @@ export function parseStandReport(text) {
   }
 }
 
-const firstErrorLine = (text) => (text || "").split(/\r?\n/).map((l) => l.replace(/^\s*\[\w+\]\s*-\s*/, "").trim()).find(Boolean) || "no output";
+export const firstErrorLine = (text) => (text || "").split(/\r?\n/).map((l) => l.replace(/^\s*\[\w+\]\s*-\s*/, "").trim()).find(Boolean) || "no output";
 
 export function readStand(environment, run) {
   const r = run("clio", ["get-info", "-e", environment], STAND_TIMEOUT_MS);

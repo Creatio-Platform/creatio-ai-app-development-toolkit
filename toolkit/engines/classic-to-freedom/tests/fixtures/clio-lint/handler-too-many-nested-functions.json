@@ -1,0 +1,15 @@
+{
+  "findings": [
+    {
+      "file": "page.js",
+      "rule": "handler-too-many-nested-functions",
+      "severity": "warning",
+      "section": "handlers",
+      "line": 9,
+      "column": 16,
+      "message": "This handler declares 4 functions inside its body (limit 3): a, b, c, d. Keep the handler thin and move each behavior to its own named request or module function. Move shared helpers to a client module declared in SCHEMA_DEPS (MCP guide: shared-client-logic).",
+      "data": null
+    }
+  ],
+  "skipped": []
+}
