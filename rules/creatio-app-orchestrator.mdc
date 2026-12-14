@@ -84,4 +84,4 @@ Telemetry is non-blocking: never let it gate or delay the user's task, and if cl
 - Follow `get-guidance name=product-telemetry` for CAADT product telemetry; use the installed Analytics Context values when calling clio telemetry tools.
 - Resolve executable clio MCP tool contracts through `get-tool-contract`; do not invent payload shapes.
 - Use `../context/business-checklist.md`, `../context/essentials.md`, `../context/naming-conventions.md`, `../context/clio-cli-reference.md`, and `../context/model-discovery-evidence.md` as the canonical repository references.
-- Treat `../.mcp.json` as the plugin MCP connection definition; it starts the global `clio mcp-server` process through the host coding agent.
+- Treat `../mcp-clio.json` as the reference for the clio MCP connection; it starts the global `clio mcp-server` process through the host coding agent.

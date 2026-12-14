@@ -28,7 +28,7 @@ def write_required_references(installer, repo_root):
 def write_release_manifest(repo_root, plugin_runtime=None):
     paths = plugin_runtime if plugin_runtime is not None else [
         "AGENTS.md",
-        ".mcp.json",
+        "mcp-clio.json",
         ".agents",
         ".claude-plugin",
         ".codex-plugin",
@@ -86,7 +86,7 @@ def add_workflow_manifest_entry(source_root, script, meta_name, phases=("Describ
 
 def write_minimal_plugin_checkout(repo_root):
     """Lay out the files the install_* functions read from the local checkout."""
-    (repo_root / ".mcp.json").write_text(
+    (repo_root / "mcp-clio.json").write_text(
         '{"mcpServers":{"clio":{"command":"clio","args":["mcp-server"]}}}\n',
         encoding="utf-8",
     )
@@ -1635,11 +1635,11 @@ class InstallCursorTests(unittest.TestCase):
                 '{"name":"creatio-ai-app-development-toolkit","version":"0.1.0"}\n',
                 encoding="utf-8",
             )
-            (repo_root / ".mcp.json").write_text(
+            (repo_root / "mcp-clio.json").write_text(
                 '{"mcpServers":{"clio":{"command":"clio","args":["mcp-server"]}}}\n',
                 encoding="utf-8",
             )
-            write_release_manifest(repo_root, plugin_runtime=[".mcp.json", ".cursor-plugin"])
+            write_release_manifest(repo_root, plugin_runtime=["mcp-clio.json", ".cursor-plugin"])
 
             home = Path(temp) / "home"
             cursor_home = home / ".cursor"
@@ -1713,11 +1713,11 @@ class InstallCursorTests(unittest.TestCase):
                 '{"name":"creatio-ai-app-development-toolkit","version":"0.1.0"}\n',
                 encoding="utf-8",
             )
-            (repo_root / ".mcp.json").write_text(
+            (repo_root / "mcp-clio.json").write_text(
                 '{"mcpServers":{"clio":{"command":"clio","args":["mcp-server"]}}}\n',
                 encoding="utf-8",
             )
-            write_release_manifest(repo_root, plugin_runtime=[".mcp.json", ".cursor-plugin"])
+            write_release_manifest(repo_root, plugin_runtime=["mcp-clio.json", ".cursor-plugin"])
 
             home = Path(temp) / "home"
             cursor_home = home / ".cursor"
@@ -1884,7 +1884,7 @@ class McpConfigMergeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp) / "repo"
             root.mkdir()
-            (root / ".mcp.json").write_text(
+            (root / "mcp-clio.json").write_text(
                 '{"mcpServers":{"clio":{"command":"clio","args":["mcp-server"]},"caadt":{"command":"caadt"}}}\n',
                 encoding="utf-8",
             )
@@ -1908,7 +1908,7 @@ class McpConfigMergeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp) / "repo"
             root.mkdir()
-            (root / ".mcp.json").write_text(
+            (root / "mcp-clio.json").write_text(
                 '{"mcpServers":{"clio":{"command":"clio","args":["mcp-server"]}}}\n',
                 encoding="utf-8",
             )
@@ -1934,7 +1934,7 @@ class InstallRoutingTests(unittest.TestCase):
             repo_root.mkdir()
             write_minimal_plugin_checkout(repo_root)
             write_required_references(installer, repo_root)
-            write_release_manifest(repo_root, plugin_runtime=[".mcp.json"])
+            write_release_manifest(repo_root, plugin_runtime=["mcp-clio.json"])
             home = Path(temp) / "home"
             copilot_home = home / ".copilot"
             copilot_home.mkdir(parents=True)
@@ -2089,11 +2089,11 @@ class LoadPluginRuntimePathsTests(unittest.TestCase):
             repo_root = Path(temp) / "repo"
             repo_root.mkdir()
             (repo_root / ".release-manifest.json").write_text(
-                '{"plugin_runtime":["AGENTS.md",".mcp.json"],"release_extras":["installer"]}\n',
+                '{"plugin_runtime":["AGENTS.md","mcp-clio.json"],"release_extras":["installer"]}\n',
                 encoding="utf-8",
             )
             paths = installer.load_plugin_runtime_paths(repo_root)
-        self.assertEqual(paths, ["AGENTS.md", ".mcp.json"])
+        self.assertEqual(paths, ["AGENTS.md", "mcp-clio.json"])
 
     def test_raises_when_manifest_missing(self):
         installer = load_installer()
