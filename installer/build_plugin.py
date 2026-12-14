@@ -248,10 +248,16 @@ def assemble_plugins(repo_root: Path, full: Path, out: Path) -> list[Path]:
     return built
 
 
+# Domain plugins whose marketplace entries wait for the first release that carries their folder (the release hold
+# of APD-19467). Until then no marketplace file lists them; an entry that is listed is still pointed at its folder.
+PLUGINS_PENDING_RELEASE = frozenset({"app-dev", "migration", "rca"})
+
+
 def point_marketplaces_at_plugins(repo_root: Path, tree: Path) -> None:
     """Point each domain plugin's marketplace entry in *tree* at ``./plugins/<domain>``."""
     domains = plugin_domains(repo_root)
     paths = {plugin_name(repo_root, d): f"./{PLUGIN_SOURCES}/{d}" for d in domains}
+    pending = {plugin_name(repo_root, d) for d in domains if d in PLUGINS_PENDING_RELEASE}
     if len(paths) != len(domains):
         raise RuntimeError("two plugins by domain share a name")
     for relative in MARKETPLACE_FILES:
@@ -266,6 +272,8 @@ def point_marketplaces_at_plugins(repo_root: Path, tree: Path) -> None:
             raise RuntimeError(f"{relative} lists a plugin name twice")
         for name, source in paths.items():
             if name not in entries:
+                if name in pending:
+                    continue
                 raise RuntimeError(f"{relative} has no entry for the plugin {name}")
             entries[name]["source"] = source
         path.write_bytes((json.dumps(catalog, indent=2) + "\n").encode("utf-8"))

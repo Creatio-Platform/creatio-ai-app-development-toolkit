@@ -830,6 +830,8 @@ def plugin_findings(root=ROOT):
         for domain, name in plugin_names.items():
             folder = "{0}/{1}".format(build_plugin.PLUGIN_SOURCES, domain)
             for rel in MARKETPLACE_FILES:
+                if domain in build_plugin.PLUGINS_PENDING_RELEASE and (rel, name) not in on_main:
+                    continue
                 if not release_sub_folder(rel, on_main.get((rel, name)), folder):
                     findings.append(Finding(RULE_MARKETPLACE, rel, 0,
                                             "{0} is not listed at {1} of the release branch".format(name, folder)))
@@ -1453,11 +1455,15 @@ class PluginRuleTests(unittest.TestCase):
         )
 
     def test_a_plugin_missing_from_a_marketplace_is_a_finding(self):
-        root = plugin_repo(self, marketplace_drop=(".agents/plugins/marketplace.json", "rca"))
+        root = plugin_repo(self, marketplace_drop=(".agents/plugins/marketplace.json", "app"))
         self.assertEqual(
             [(".agents/plugins/marketplace.json", 0), ("installer/build_plugin.py", 0)],
             where(plugin_findings(root), RULE_MARKETPLACE),
         )
+
+    def test_a_domain_not_released_yet_needs_no_marketplace_entry(self):
+        root = plugin_repo(self, marketplace_drop=(".agents/plugins/marketplace.json", "rca"))
+        self.assertEqual([], where(plugin_findings(root), RULE_MARKETPLACE))
 
     def test_a_plugin_listed_twice_is_a_finding(self):
         extra = [(".claude-plugin/marketplace.json", {"name": "tk-app", "source": "./elsewhere"})]

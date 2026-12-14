@@ -1,12 +1,22 @@
 import json
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def build_plugin_module():
+    sys.path.insert(0, str(ROOT / "installer"))
+    try:
+        import build_plugin
+    finally:
+        sys.path.pop(0)
+    return build_plugin
 
 
 class VersionBumpTests(unittest.TestCase):
@@ -20,10 +30,11 @@ class VersionBumpTests(unittest.TestCase):
         config = json.loads((ROOT / ".version-bump.json").read_text(encoding="utf-8"))
         configured = {(entry["path"], entry["field"]) for entry in config["files"]}
         domains = json.loads((ROOT / ".release-manifest.json").read_text(encoding="utf-8"))["plugins"]
+        listed = [d for d in domains if d not in build_plugin_module().PLUGINS_PENDING_RELEASE]
         catalogs = (".agents/plugins/marketplace.json", ".claude-plugin/marketplace.json", ".github/plugin/marketplace.json")
         hosts = (".claude-plugin/plugin.json", ".codex-plugin/plugin.json", ".github/plugin/plugin.json")
-        # The full plugin is entry 0 of each marketplace; one entry per domain plugin follows it.
-        domain_fields = {(catalog, f"plugins.{i}.version") for catalog in catalogs for i in range(1, len(domains) + 1)}
+        # The full plugin is entry 0 of each marketplace; one entry per listed domain plugin follows it.
+        domain_fields = {(catalog, f"plugins.{i}.version") for catalog in catalogs for i in range(1, len(listed) + 1)}
         domain_fields |= {(f"plugins/{domain}/{host}", "version") for domain in domains for host in hosts}
 
         self.assertEqual(

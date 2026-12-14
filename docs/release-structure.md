@@ -1,7 +1,7 @@
 # Release Structure
 
 The full Toolkit ships as one root-level plugin, `creatio-ai-app-development-toolkit`, with every CAADT skill, and
-the same release also carries the Toolkit split into plugins by domain (see [Plugins by domain](#plugins-by-domain)).
+from the first release that carries them, the same release also holds the Toolkit split into plugins by domain (see [Plugins by domain](#plugins-by-domain)).
 The repository keeps
 the sources in two layers, `portable/` (portable skills) and `toolkit/` (Toolkit-only skills, engines, drivers, hooks
 and MCP servers); the release and every install read one flat plugin tree built from them.
@@ -27,7 +27,7 @@ loads a plugin from a folder (for example `claude --plugin-dir`) needs the built
 ## Plugins by domain
 
 Hosts and developers can install only the domain they need. Each plugin is a part of the full plugin, cut from it
-file for file:
+file for file. Until the first release that carries these folders, the domain plugins are in no marketplace file:
 
 | Plugin | Folder | Holds |
 | --- | --- | --- |
