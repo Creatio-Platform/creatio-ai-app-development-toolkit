@@ -28,8 +28,7 @@ export function looksLikePath(value) {
 // This hook runs automatically on every matching tool call, so the variable naming the executable is
 // a repeated code-execution primitive for anything that can set it before the host launches. It is
 // an install-time knob, and validating it costs nothing: a value that LOOKS like a path must resolve
-// to a real file, mirroring the `is_file()` guard `runtime/scripts/mcp_client.py` applies to
-// `CLIO_CMD`. A bare command name is left to PATH resolution, which is the documented default.
+// to a real file. A bare command name is left to PATH resolution, which is the documented default.
 export const CLIO_IS_SAFE = (() => {
 	if (!looksLikePath(CLIO)) {
 		return true;

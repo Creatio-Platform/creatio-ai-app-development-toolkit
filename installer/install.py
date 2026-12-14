@@ -66,8 +66,7 @@ REQUIRED_REFERENCE_PATHS = (
     "runbooks/01-environment-setup.md",
     "runbooks/02-requirements-gathering.md",
     "runbooks/03-app-implementation.md",
-    "runtime/scripts/mcp_client.py",
-    "runtime/scripts/workflow_validators.py",
+    "runtime/scripts/plan-validator.mjs",
 )
 
 
@@ -846,8 +845,9 @@ def render_load_order(repo_root: Path) -> str:
         f"5. For requirements gathering, read `{repo_file(repo_root, 'runbooks/02-requirements-gathering.md')}`.\n"
         f"6. For post-Gate-R implementation and scaffolding (including the transient section-creation "
         f"failure playbook), read `{repo_file(repo_root, 'runbooks/03-app-implementation.md')}`.\n"
-        f"7. For executable helper behavior, use `{repo_file(repo_root, 'runtime/scripts/mcp_client.py')}` "
-        f"and `{repo_file(repo_root, 'runtime/scripts/workflow_validators.py')}`.\n"
+        f"7. For executable helper behavior, validate the Business Plan with "
+        f"`{repo_file(repo_root, 'runtime/scripts/plan-validator.mjs')}` (command in "
+        f"`{repo_file(repo_root, 'runbooks/02-requirements-gathering.md')}`).\n"
     )
 
 
