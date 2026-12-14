@@ -5,6 +5,7 @@ This repository is the root plugin package for the Creatio AI App Development To
 ## Prerequisites
 
 - `clio` must be installed and available in `PATH`. A Classic → Freedom migration needs clio 8.1.0.167 or later (`dotnet tool update clio -g`): its `--verify` runs `clio lint-page` on the built pages, and with an older clio the page-code rows stay `⚠ verify`. A run that creates C# source-code schemas needs a clio release newer than 8.1.0.167, the first with `lint-page --schema`; with an older one the Server code rows of clio's three C# rules stay `⚠ verify`.
+- Node.js must be available in `PATH`: the hooks and the Business Plan validator run on it.
 - The target coding agent must support plugin installation, local skills, or MCP configuration.
 
 ## MCP

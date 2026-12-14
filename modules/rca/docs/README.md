@@ -26,28 +26,31 @@ The agent is **read-only**: it never changes the environment. It reads Creatio's
 activity log, the installer logs attached to it, packages, schemas, settings — through two MCP servers: Creatio's
 hosted MCP server, signed in as you, and a small local server for the files attached to the log.
 
-The plugin enforces that for those two servers on every host: Codex and Copilot CLI get only their read tools, and on
-Claude Code a hook of the plugin denies every other tool of the two. The host's own tools (a shell, a web fetch) and
-other MCP servers are not covered by it; there the agent's instructions and the host's permission prompts apply. A
-read-only Creatio user, as the sections below ask for, is what keeps the site itself from any change.
+Read-only holds on every host without relying on the host: the local files server lists and runs only its read
+tool, and both servers act as a **read-only Creatio user**, so the site itself rejects any change. Sign in to
+Creatio's hosted MCP server only as such a user, and set the same kind of user for the files server (sections below).
+On top of that the plugin limits the two servers to their read tools per host: Codex and Copilot CLI get only those
+tools, and on Claude Code a hook of the plugin denies every other tool of the two. The host's own tools (a shell, a
+web fetch) and other MCP servers are not covered by it; there the agent's instructions and the host's permission
+prompts apply.
 
-Its skills (`skills/rca-*`) come with the toolkit, for **Claude Code**, **Codex** and **GitHub Copilot CLI**. What
-it needs from you is a connection to your site, set up in the sections below.
+The `rca-orchestration` skill comes with the toolkit for **Claude Code**, **Codex** and **GitHub Copilot CLI**.
+What it needs from you is a connection to your site, set up in the sections below.
 
 ## How it works
 
 ```
-your incident ─▶ rca-orchestration ─▶ NAVIGATION.md ─▶ the domain's playbook
-                       │                                        │
-                       ├─ rca-cal-read ──────────┐                  │ signature → hypothesis
-                       ├─ rca-env-readonly-query ┤ evidence (MCP)   │ → verification → fix
-                       ├─ rca-cal-file-read ─────┤                  │
-                       ├─ rca-root-cause-vs-consequence             │
-                       └─ rca-diagnosis-report ◀──────── diagnosis ┘
-        (rca-safety-and-access governs every call — read-only)
+your incident ─▶ rca-orchestration
+                 ├─ classify        references/knowledge-base.md → references/NAVIGATION.md → domain playbook
+                 ├─ gather evidence references/cal-read.md, references/env-readonly-query.md,
+                 │                  references/cal-file-read.md
+                 ├─ verify trigger  references/root-cause-vs-consequence.md
+                 ├─ check Academy   references/academy-lookup.md (gated fallback)
+                 └─ report          references/diagnosis-report.md
+                 references/safety-and-access.md governs every call
 ```
 
-The entry skill, `rca-orchestration`, classifies the incident, reads the evidence, separates the **trigger** from
+The skill classifies the incident, reads the evidence, separates the **trigger** from
 its consequences, checks whether the failure is still current, and returns a diagnosis with its evidence and a
 recommendation. When the break can simply be undone, the recommendation splits into **Unblock now (temporary)**
 and **Proper fix**. Anything outside a covered domain is answered honestly: the agent says so and hands back the
@@ -63,7 +66,9 @@ An administrator creates it once: **System Designer → OAuth 2.0 integrated app
 - **Authorized redirect URIs:** `https://<region>-mcp.creatio.com/oauth/callback` — the region of your site (`eu1`,
   `eu3`, `uk1`, `us1`, `ca1`, `mx1`, `au1`, `jp1`, `ae1`). It must be on the same host as the MCP server you connect
   to (`CREATIO_HTTP_MCP_URL`); otherwise the sign-in fails.
-- **Permitted users:** everyone who will use the agent. An empty list lets no one in.
+- **Permitted users:** the read-only Creatio users the agent signs in as — dedicated least-privilege users, not
+  `Supervisor` and not anyone who can change configuration or data. The agent acts as the user who signs in, so
+  this list is what keeps the hosted MCP server read-only. An empty list lets no one in.
 
 Note the app's **Client ID**.
 
@@ -137,7 +142,7 @@ in. **A toolkit update brings the plugin's files anew: paste the prompt again af
 
 #### Claude Code
 
-The servers read all their values from the environment variables. Sign in: `/mcp` →
+The servers read all their values from the environment variables. Sign in, as the read-only user: `/mcp` →
 `rca-creatio-http` → **Authenticate**.
 
 #### Codex
@@ -168,9 +173,9 @@ Then restart Copilot; it opens the browser to sign in to `rca-creatio-http` the 
 
 ## Usage
 
-**Start the message with the entry skill, `rca-orchestration`.** An agent picks a skill on its own only when it
+**Start the message with the skill name, `rca-orchestration`.** An agent picks a skill on its own only when it
 shows the model that skill's description, and with many plugins installed it may not — then the investigation runs
-without the RCA skills and can reach a wrong root cause. Naming the skill removes the guess:
+without the RCA guidance and can reach a wrong root cause. Naming the skill removes the guess:
 
 | Agent | How to name it |
 |---|---|
@@ -218,7 +223,7 @@ page does not help.
 
 ---
 
-**Maintaining these files.** The RCA agent's files (`skills/rca-*`, `modules/rca/`, `hooks/hooks.json`,
+**Maintaining these files.** The RCA agent's files (`skills/rca-orchestration/`, `modules/rca/`, `hooks/hooks.json`,
 `tests/test_rca_*.py`) are maintained by the RCA team and updated here as a whole. A change made only here is
 replaced by the next update; propose changes to the RCA team instead.
 
