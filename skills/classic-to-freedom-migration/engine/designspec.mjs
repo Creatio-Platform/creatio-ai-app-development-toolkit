@@ -3600,9 +3600,10 @@ function acceptedGapOf(page, accepted, pageKey) {
 // never a pass. Its own mark keeps it apart from a Code quality note (`rowKindOf`), so the result report lists it
 // under Check manually and the run stays ◐ PARTIAL until a `D<N>` decision on the row records the check.
 export const ACCEPTED_IMPORT_MARK = "☐ confirm unreadable import";
-function acceptedImportCell(taken) {
+function acceptedImportCell(taken, noted = []) {
   const what = taken.map((r) => `${codeList([r.name])} (${esc(r.reason)}; recorded in \`${esc(String(r.file || ""))}\`)`).join(", ");
-  return [ACCEPTED_IMPORT_MARK, `${what} recorded as an import \`get-page\` cannot return, so its code was not measured — check the reason and the module on the stand, then record a \`D<N>\` decision on this row`, "skip"];
+  return [ACCEPTED_IMPORT_MARK, `${what} recorded as an import \`get-page\` cannot return, so its code was not measured — check the reason and the module on the stand, then record a \`D<N>\` decision on this row`
+    + (noted.length ? `; ${noted.length} noted in the code measured so far: ${listQualityFindings(noted)}` : ""), "skip"];
 }
 // What a page's imported modules owe the code rows: a module the read-back did not file cannot be measured.
 const MODULE_READ_HINT = "`get-page` each one and copy its `.clio-pages/<Module>/body.js` to `reads/modules/<Module>.js`, then re-run"
@@ -6674,9 +6675,10 @@ function qualityFindingsCell(vk, page, pageKey, found) {
   if (blocking.length) {
     return ["⚠ verify", `${blocking.length} finding(s): ${listed(blocking)} — fix the code, or record a decision (\`--decide D<N>\`) that accepts it`, "unverified"];
   }
+  // An accepted unreadable import outranks a note: the module is unmeasured, so the row stays a person's check.
+  if (accepted.taken.length) return acceptedImportCell(accepted.taken, noted);
   if (vk.manualCheck && noted.length) return manualCheckCell(vk.manualCheck, noted);
   if (noted.length) return ["ℹ noted", `${note}${noted.length} noted, not blocking: ${listed(noted)}`, "skip"];
-  if (accepted.taken.length) return acceptedImportCell(accepted.taken);
   if (note) return ["ℹ noted", note.trim(), "skip"];
   return ["✅ Done", "none on the built page", "ok"];
 }

@@ -504,6 +504,21 @@ const x = 1;`))).findings
     () => platformAccepted.markdown.split("\n").filter((l) => l.includes("[code-quality]") || l.includes("Page code")));
   check("verify: the page-side Code quality rows the unread module never held still close ✅ Done beside the accepted import",
     () => /✅ Done/.test(rowLine(platformAccepted.markdown, R.duplicateAcrossPages)), () => rowLine(platformAccepted.markdown, R.duplicateAcrossPages));
+  const noteLine = "- Unreadable import: `PlatformConstantsResources` — the resources schema of a platform module; get-page returns no body for it";
+  const advisoryBuilt = withModules('["UsrClean_FormPageModule", "PlatformConstants"]', platformBuilt.modules,
+    say("body-advisory-beside-unread", [clioFinding("a-rule-clio-added", 4, "Something clio checks now.")]));
+  advisoryBuilt.pages.main.schemaName = "UsrClean_FormPage";
+  const advisoryAccepted = renderVerify(result, { ...opts, unreadableImports: unreadableImports(noteSet(noteLine)) }, advisoryBuilt);
+  check("verify: an advisory finding on a row an accepted import held keeps the person's check and lists the finding beside it — never ℹ noted",
+    () => /☐ confirm unreadable import/.test(rowLine(advisoryAccepted.markdown, UNKNOWN_CLIO_RULE))
+      && rowLine(advisoryAccepted.markdown, UNKNOWN_CLIO_RULE).includes("a-rule-clio-added") && !/ℹ noted/.test(rowLine(advisoryAccepted.markdown, UNKNOWN_CLIO_RULE)),
+    () => rowLine(advisoryAccepted.markdown, UNKNOWN_CLIO_RULE));
+  const runTaskNote = renderVerify(result, { ...opts, unreadableImports: unreadableImports({ tasks: [{ file: "task-run-quality-gates.md", pageKey: "run",
+    notes: noteLine }] }) }, platformBuilt);
+  check("verify: a line a whole-run task wrote speaks for every page — the main page's held rows become the person's check",
+    () => heldOnResources(runTaskNote) === 0 && runTaskNote.markdown.split("\n").filter((l) => l.includes("☐ confirm unreadable import")
+      && l.includes("task-run-quality-gates.md")).length === MODULE_HELD_ROWS,
+    () => pageCodeLine(runTaskNote.markdown));
   const otherPageNote = renderVerify(result, { ...opts, unreadableImports: unreadableImports({ tasks: [{ file: "task-build-detail.md", pageKey: "detail",
     notes: "Unreadable import: `PlatformConstantsResources` — the resources schema of a platform module" }] }) }, platformBuilt);
   check("verify: a line a build task of another page wrote accepts nothing on this page",
