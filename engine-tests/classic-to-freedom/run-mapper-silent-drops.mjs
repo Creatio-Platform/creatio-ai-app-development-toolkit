@@ -264,8 +264,8 @@ export function runSilentDropsChecks({ check, runMigration, CLEAN_SEED, FULL_SIG
     { what: "a `Checked (row N)` naming a row its own task does not have", tasks: [claimTask, checkTask({ notes: "- Checked (row 11): `get-guidance` page-handlers — no post-save request.\n" })] },
   ]) {
     const found = dropsOver(...tasks);
-    check(`silent drops (checked in another task, anti-vacuity): ${what} still keeps the run from completing`,
-      () => found.length === 1 && found[0].startsWith(`${count} note line`), () => found);
+    check(`silent drops (checked in another task, anti-vacuity): ${what} still keeps the run from completing`, () => found.length === 1, () => found);
+    check(`silent drops (checked in another task, anti-vacuity): ${what} is counted as ${count} note line(s)`, () => !!found[0]?.startsWith(`${count} note line`), () => found);
   }
 
   // A builder's summary line may name rows a decision already closed: their won't-do is the person's decision, not a
@@ -293,7 +293,7 @@ export function runSilentDropsChecks({ check, runMigration, CLEAN_SEED, FULL_SIG
     { what: "a list with a range after `and`", rows: tableOf(6, { 1: "wont-do", 3: "wont-do", 4: "postponed", 5: "wont-do" }),
       notes: "- Dropped Classic rows 1 and 3–5 (D12).\n" },
     { what: "a bold sentence naming the built rows, before the sentence about the decided ones", rows: tableOf(17, closedRows(3, 13)),
-      notes: "**Rows 1, 2, 14–17 built on `UsrOrders_ListPage` (parent ListPageV3Template).** Rows 3–13 were already closed by D11 (wont-do) and D12 (postponed); left as they were.\n" },
+      notes: "**Rows 1, 2, 14–17 built on `Orders_ListPage` (parent ListPageV3Template).** Rows 3–13 were already closed by D11 (wont-do) and D12 (postponed); left as they were.\n" },
     { what: "a list of decided rows explained in brackets that end with a full stop", rows: tableOf(17, closedRows(3, 13)),
       notes: "- Rows 3–13 (tabs, buttons, etc.) stay won't-do (D11).\n" },
     { what: "a list of decided rows explained with an abbreviation", rows: tableOf(17, closedRows(3, 13)),
@@ -314,6 +314,8 @@ export function runSilentDropsChecks({ check, runMigration, CLEAN_SEED, FULL_SIG
       notes: "- Rows 3–9 (tabs, e.g. the grid bar) stay won't-do (D11), and rows 10–13 were dropped (D12).\n" },
     { what: "a drop joined without a comma to a clause about decided rows (an accepted gap)", rows: tableOf(17, closedRows(3, 13)),
       notes: "- Rows 3-13 stay won't-do (D11) and the Classic print button was dropped.\n" },
+    { what: "a built row in a clause that ends with `too`", rows: builtWithBoundary,
+      notes: "- Row 8 stays won't-do (D11); row 12 is built too.\n" },
     { what: "a clause that says a row is also built", rows: builtWithBoundary,
       notes: "- Row 8 stays won't-do (D11); row 12 is also built.\n" },
   ]) {
@@ -354,6 +356,10 @@ export function runSilentDropsChecks({ check, runMigration, CLEAN_SEED, FULL_SIG
       { what: `a Classic feature naming no row in a clause that continues the drop (${more})`, rows: tableOf(17, closedRows(3, 13)), notes: `- Rows 3-13 stay won't-do (D11); ${more}.\n` })),
     { what: "a built row that goes the same way", rows: builtWithBoundary,
       notes: "- Row 8 stays won't-do (D11); row 12 goes the same way.\n", open: "row 12" },
+    { what: "a built row that goes the same way as a decided one", rows: builtWithBoundary,
+      notes: "- Row 8 stays won't-do (D11); row 12 goes the same way as row 8.\n", open: "row 12" },
+    { what: "a Classic feature that goes the same way as a decided row", rows: builtWithBoundary,
+      notes: "- Row 8 stays won't-do (D11); the Classic print button went the same way as row 8.\n" },
     { what: "a drop in lower case after `e.g.`", rows: tableOf(17, closedRows(3, 13)),
       notes: "- Rows 3-13 stay won't-do (D11), e.g. the Classic print button was dropped.\n" },
     ...["but", "while"].map((join) => (
@@ -385,6 +391,21 @@ export function runSilentDropsChecks({ check, runMigration, CLEAN_SEED, FULL_SIG
       () => found.length === 1 && (open ? found[0].includes(`(open: ${open})`) : !found[0].includes("(open:")), () => found);
   }
 
+  // `row N of <task>` in a drop is a row of the task it names, never the writing task's row with that number.
+  const otherTask = { id: "893bbdc7", file: "task-other-page-build.md", pageKey: "other", rows: tableOf(12, { 3: "wont-do" }), notes: "" };
+  const dropsWithOther = (notes) => builderDropReasons([summaryTask(tableOf(12, { 3: "built", 12: "wont-do" }), notes), otherTask], decidedRun, omissions);
+  for (const { what, notes, open } of [
+    { what: "a built row of the task it names, under a number the writing task closed", notes: "- Row 12 of task-other-page-build.md was dropped (D11).\n" },
+    { what: "a built row of the task it names by id, beside a decided row", notes: "- Row 12 and row 12 of 893bbdc7 were dropped (D11).\n", open: "row 12 of 893bbdc7" },
+    { what: "a row of a task that is not in the run", notes: "- Row 12 of 0f29a720 was dropped (D11).\n" },
+    { what: "a row the task it names does not have", notes: "- Row 14 of 893bbdc7 was dropped (D11).\n" },
+  ]) {
+    const found = dropsWithOther(notes);
+    check(`silent drops (decided rows, anti-vacuity): a drop of ${what} keeps the run from completing`,
+      () => found.length === 1 && (!open || found[0].includes(`(open: ${open})`)), () => found);
+  }
+  check("silent drops (decided rows): a drop of a decided row of the task it names is no drop",
+    () => dropsWithOther("- Rows 3 of task 893bbdc7 stays won't-do (D11).\n").length === 0, () => dropsWithOther("- Rows 3 of task 893bbdc7 stays won't-do (D11).\n"));
   // A row reference is read in time linear in its length: a long run of digits and separators returns at once.
   const longRef = `- Row ${"1".repeat(20000)}${", 2".repeat(5000)}x was dropped.\n`;
   const started = performance.now();

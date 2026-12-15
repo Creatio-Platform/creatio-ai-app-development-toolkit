@@ -683,7 +683,8 @@ console.log("\n===== AC-6: a ledger through every bookkeeping move ends COMPLETE
   const restating = noted("- **Row 3 built.** Rows 1 and 2 stay won't-do (D6).");
   const dropping = noted("- Row 3 was dropped.");
   check("AC-6: a builder note that only restates the rows the person closed leaves the run complete; one that drops a built row does not",
-    () => restating.complete === true && restating.reasons.length === 0 && dropping.complete === false,
+    () => restating.complete === true && restating.reasons.length === 0 && dropping.complete === false
+      && dropping.reasons.some((x) => /builder dropped a Classic feature/.test(x)),
     () => ({ restating: restating.reasons, dropping: dropping.reasons }));
   check("AC-6: every task of the queue is settled and none is flagged as changed under its record",
     () => set.tasks.every((t) => ["done", "not-applicable", "wont-do"].includes(t.status) && !t.drifted)
