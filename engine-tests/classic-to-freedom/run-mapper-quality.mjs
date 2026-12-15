@@ -1084,9 +1084,19 @@ function spare() { return 1; }`, "{ CLOSED, spare }") });
 
   runServerCodeChecks({ check, renderVerify, result, opts, built });
 
-  const src = fs.readFileSync(new URL("../../skills/classic-to-freedom-migration/engine/quality.mjs", import.meta.url), "utf8");
-  check("quality: quality.mjs imports only engine siblings (no package)",
-    () => { const from = [...src.matchAll(/\bfrom\s+["']([^"']+)["']/g)].map((m) => m[1]);
-      return from.length >= 2 && from.every((m) => m.startsWith("./")) && !/\bimport\s*\(/.test(src) && !/\brequire\s*\(/.test(src); });
+  const engineSource = (file) => fs.readFileSync(new URL(`../../skills/classic-to-freedom-migration/engine/${file}`, import.meta.url), "utf8");
+  const importsOf = (src) => [...src.matchAll(/\bfrom\s+["']([^"']+)["']/g)].map((m) => m[1]);
+  const loadsNothingElse = (src) => !/\bimport\s*\(/.test(src) && !/\brequire\s*\(/.test(src);
+  const SHARED_SIBLINGS = ["./ast.mjs", "./bundle.mjs", "./clio-lint.mjs", "./nearcopy.mjs", "./runtime-rules.mjs"];
+  const quality = engineSource("quality.mjs");
+  check("quality: quality.mjs imports only the shared lint modules (no migration module, no package)",
+    () => { const from = importsOf(quality);
+      return from.length >= 2 && from.every((m) => SHARED_SIBLINGS.includes(m)) && loadsNothingElse(quality); },
+    () => importsOf(quality));
+  const runtimeRules = engineSource("runtime-rules.mjs");
+  check("quality: runtime-rules.mjs imports only shared siblings and node built-ins (no package)",
+    () => { const from = importsOf(runtimeRules);
+      return from.length >= 2 && from.every((m) => m.startsWith("node:") || ["./ast.mjs", "./bundle.mjs"].includes(m)) && loadsNothingElse(runtimeRules); },
+    () => importsOf(runtimeRules));
   setClioLintRunner(previousRunner);
 }
