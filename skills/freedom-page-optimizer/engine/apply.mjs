@@ -13,12 +13,10 @@
 // a recorded stop with no rollback; a failed check after it rolls the change set back, pinned to the checksum the write produced.
 import fs from "node:fs";
 import path from "node:path";
-import { analyse } from "./analyse.mjs";
-import { diffHashOf, sha256 } from "./contracts.mjs";
-import { pageInput } from "./inputs.mjs";
+import { APPLICABLE_TIERS, CONTRACT_VERSION, diffHashOf, sha256 } from "./contracts.mjs";
+import { analyseSnapshot, candidateFindings, introducedFindings, saveProposals } from "./proposals.mjs";
 import { classifyOpenEffects, compareRuntime, openCheckAllowed } from "./runtime.mjs";
-import { changeSetsOf, nextChangeSetId, pathsOf, readJson, worklog, writeJson } from "./runfolder.mjs";
-import { rankOfSeverity } from "./severity.mjs";
+import { changeSetPathsOf, changeSetsOf, nextChangeSetId, pathsOf, readJson, worklog, writeJson } from "./runfolder.mjs";
 import { splitBody } from "./sections.mjs";
 import { applyEdits, checkedEdits, structuralProblems } from "./transforms.mjs";
 
@@ -54,7 +52,7 @@ function loadRun(run) {
     original: fs.readFileSync(p.originalBody, "utf8"),
     findings: readJson(p.findings),
     proposals: readJson(p.proposals),
-    approvals: readJson(p.approvals, { contract: 1, kind: "approvals", approvals: [] }),
+    approvals: readJson(p.approvals, { contract: CONTRACT_VERSION, kind: "approvals", approvals: [] }),
   };
 }
 
@@ -74,7 +72,7 @@ export function approve(run, ids, { at = nowIso(), by = null } = {}) {
     const proposal = proposals.proposals.find((x) => x.id === id);
     if (!proposal) { failures.push(`${id}: there is no such proposal`); continue; }
     if (proposal.status !== "proposed") failures.push(`${id}: its status is ${proposal.status}, not proposed`);
-    if (!["mechanical", "guided"].includes(proposal.tier)) failures.push(`${id}: a ${proposal.tier} proposal is not applied by this skill`);
+    if (!APPLICABLE_TIERS.includes(proposal.tier)) failures.push(`${id}: a ${proposal.tier} proposal is not applied by this skill`);
     if (!Array.isArray(proposal.edits) || !proposal.edits.length) failures.push(`${id}: it has no diff yet; materialize it first`);
     else if (proposal.diffHash !== diffHashOf(proposal.edits)) failures.push(`${id}: its diff hash does not match its edits`);
     if (page && proposal.artifacts.some((a) => a.sourceHash !== sha256(original))) failures.push(`${id}: it was made for a body other than the run's snapshot`);
@@ -90,7 +88,7 @@ export function approve(run, ids, { at = nowIso(), by = null } = {}) {
     proposal.status = "approved";
   }
   writeJson(p.approvals, approvals);
-  writeJson(p.proposals, proposals);
+  saveProposals(run, proposals, findings.findings);
   worklog(run, `approved ${ids.join(", ")}${by ? ` (by ${by})` : ""}`, at);
   return { ok: true, failures: [] };
 }
@@ -127,11 +125,15 @@ export function preconditionFailures({ findings, original, facts }) {
 
 // ---- change sets ----
 
-const changeFile = (run, id) => path.join(pathsOf(run).changesets, id, "change.json");
-const readChange = (run, id) => readJson(changeFile(run, id));
+const readChange = (run, id) => readJson(changeSetPathsOf(run, id).change);
+const candidateOf = (run, id) => fs.readFileSync(changeSetPathsOf(run, id).candidate, "utf8");
+const ownedBy = (change, proposals) => proposals.proposals.filter((x) => change.proposalIds.includes(x.id));
+// Why an `update-page` answer is not a success, or null when it is one.
+const failureOf = (response, what) => (response?.success === true && !response.conflict ? null
+  : (response?.error || (response?.conflict ? `conflict: ${response.conflictDetails?.reason || "the editable layer changed"}` : `the ${what} did not succeed`)));
 function saveChange(run, change, at, step, ok, detail) {
   change.steps.push({ step, ok, at, ...(detail ? { detail } : {}) });
-  writeJson(changeFile(run, change.id), change);
+  writeJson(changeSetPathsOf(run, change.id).change, change);
   worklog(run, `${change.id} ${step}: ${ok ? "ok" : "failed"}${detail ? ` (${detail})` : ""}`, at);
 }
 function expectStatus(change, ...allowed) {
@@ -140,7 +142,7 @@ function expectStatus(change, ...allowed) {
 
 // The arguments of `update-page` for a change set's candidate body (or, for a rollback, the original).
 export function updateArgsOf(run, change, { dryRun, rollback = false }) {
-  const file = rollback ? pathsOf(run).originalBody : path.join(pathsOf(run).changesets, change.id, "candidate.body.js");
+  const file = rollback ? pathsOf(run).originalBody : changeSetPathsOf(run, change.id).candidate;
   const pin = rollback ? change.checkpoint : change.pin;
   return {
     "schema-name": change.schemaName, "body-file": path.resolve(file), mode: "replace", "dry-run": dryRun, validate: true,
@@ -151,7 +153,7 @@ export function updateArgsOf(run, change, { dryRun, rollback = false }) {
 // The approved proposals as one change set: every gate of the write checked, the candidate body made and kept, nothing written.
 // `{ ok: true, change, next }` where `next` is what to ask the stand, or `{ ok: false, failures }`.
 export function prepare(run, { facts, at = nowIso() }) {
-  const { p, original, findings, proposals, approvals } = loadRun(run);
+  const { original, findings, proposals, approvals } = loadRun(run);
   const failures = [];
   const selected = proposals.proposals.filter((x) => x.status === "approved");
   if (!selected.length) failures.push("no proposal is approved");
@@ -173,9 +175,9 @@ export function prepare(run, { facts, at = nowIso() }) {
   if (candidate !== null) failures.push(...structuralProblems(original, candidate));
   if (failures.length) { worklog(run, `prepare refused: ${failures[0]}`, at); return { ok: false, failures }; }
   const id = nextChangeSetId(run);
-  const dir = path.join(p.changesets, id);
-  fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, "candidate.body.js"), candidate);
+  const files = changeSetPathsOf(run, id);
+  fs.mkdirSync(files.dir, { recursive: true });
+  fs.writeFileSync(files.candidate, candidate);
   const change = {
     id, status: "prepared", schemaName: findings.page.schemaName, proposalIds: selected.map((x) => x.id), diffHash: diffHashOf(edits),
     pin: { checksum: findings.baseline.checksum, schemaUid: findings.baseline.schemaUid, packageUid: findings.baseline.packageUid ?? null },
@@ -189,9 +191,10 @@ export function prepare(run, { facts, at = nowIso() }) {
 export function recordDryRun(run, id, response, { at = nowIso() } = {}) {
   const change = readChange(run, id);
   expectStatus(change, "prepared");
-  const ok = response?.success === true && !response.conflict;
+  const failure = failureOf(response, "dry run");
+  const ok = failure === null;
   change.status = ok ? "dry-run-ok" : "dry-run-failed";
-  if (!ok) change.failures = [response?.error || (response?.conflict ? `conflict: ${response.conflictDetails?.reason || "the editable layer changed"}` : "the dry run did not succeed")];
+  if (!ok) change.failures = [failure];
   saveChange(run, change, at, "dry-run", ok, change.failures[0]);
   return ok ? { ok, change, next: { action: "update-page", args: updateArgsOf(run, change, { dryRun: false }) } } : { ok, change };
 }
@@ -199,10 +202,11 @@ export function recordDryRun(run, id, response, { at = nowIso() } = {}) {
 export function recordWrite(run, id, response, { at = nowIso() } = {}) {
   const change = readChange(run, id);
   expectStatus(change, "dry-run-ok");
-  const ok = response?.success === true && !response.conflict;
+  const failure = failureOf(response, "write");
+  const ok = failure === null;
   if (!ok) {
     change.status = "write-failed";
-    change.failures = [response?.error || (response?.conflict ? `conflict: ${response.conflictDetails?.reason || "the editable layer changed"}` : "the write did not succeed")];
+    change.failures = [failure];
     saveChange(run, change, at, "write", false, change.failures[0]);
     return { ok, change };
   }
@@ -217,9 +221,8 @@ export function recordWrite(run, id, response, { at = nowIso() } = {}) {
 export function recordReadback(run, id, { body, checksum = null }, { at = nowIso() } = {}) {
   const change = readChange(run, id);
   expectStatus(change, "written");
-  const candidate = fs.readFileSync(path.join(pathsOf(run).changesets, id, "candidate.body.js"), "utf8");
-  const same = body === candidate;
-  fs.writeFileSync(path.join(pathsOf(run).changesets, id, "readback.body.js"), String(body ?? ""));
+  const same = body === candidateOf(run, id);
+  fs.writeFileSync(changeSetPathsOf(run, id).readback, String(body ?? ""));
   if (!change.checkpoint.checksum && checksum) change.checkpoint.checksum = checksum;
   const checksumOk = !change.checkpoint.checksum || !checksum || change.checkpoint.checksum === checksum;
   const ok = same && checksumOk;
@@ -229,25 +232,16 @@ export function recordReadback(run, id, { body, checksum = null }, { at = nowIso
   return { ok, change };
 }
 
-// The toolkit's page findings of severity medium or higher in `body` that `original` does not have.
-function addedFindings(run, original, body) {
-  const { input } = pageInput(pathsOf(run).original, {});
-  const options = { includeAgentCodes: Boolean(readJson(pathsOf(run).findings).options?.includeAgentCodes), clio: false };
-  const mine = (text) => analyse({ ...input, body: text }, options).doc.findings.filter((f) => f.origin === "toolkit" && f.artifact.startsWith("page:"));
-  const before = new Set(mine(original).map((f) => f.id));
-  return mine(body).filter((f) => !before.has(f.id) && rankOfSeverity(f.severity) <= rankOfSeverity("medium"));
-}
-
 // The checks after the write: validate-page on the candidate, the toolkit's lint, the runtime. All hold: the proposals are applied.
 // Otherwise the change set must be rolled back and `next` says how.
 export function recordVerification(run, id, { validate, runtimeAfter }, { at = nowIso() } = {}) {
   const change = readChange(run, id);
   expectStatus(change, "readback-ok");
-  const { original, proposals } = loadRun(run);
-  const candidate = fs.readFileSync(path.join(pathsOf(run).changesets, id, "candidate.body.js"), "utf8");
+  const { proposals } = loadRun(run);
   const failures = [];
   failures.push(...validationErrors(validate).map((e) => `validate-page: ${e}`));
-  failures.push(...addedFindings(run, original, candidate).map((f) => `new finding ${f.rule}: ${f.message.slice(0, 80)}`));
+  const analysis = analyseSnapshot(run);
+  failures.push(...introducedFindings(analysis.doc.findings, candidateFindings(analysis, candidateOf(run, id))).map((f) => `new finding ${f.rule}: ${f.message.slice(0, 80)}`));
   const runtime = compareRuntime(change.facts.runtimeBaseline, runtimeAfter);
   if (!runtime.ok) failures.push(`runtime: ${runtime.reason}`);
   if (failures.length) {
@@ -256,10 +250,10 @@ export function recordVerification(run, id, { validate, runtimeAfter }, { at = n
     saveChange(run, change, at, "verify", false, failures[0]);
     return { ok: false, change, next: change.checkpoint?.checksum ? { action: "update-page", args: updateArgsOf(run, change, { dryRun: false, rollback: true }) } : null };
   }
-  const guided = proposals.proposals.some((x) => change.proposalIds.includes(x.id) && x.tier === "guided");
-  change.status = guided ? "applied-check-pending" : "applied";
-  for (const proposal of proposals.proposals.filter((x) => change.proposalIds.includes(x.id))) proposal.status = proposal.tier === "guided" ? "applied-check-pending" : "applied";
-  writeJson(pathsOf(run).proposals, proposals);
+  const owned = ownedBy(change, proposals);
+  change.status = owned.some((x) => x.tier === "guided") ? "applied-check-pending" : "applied";
+  for (const proposal of owned) proposal.status = proposal.tier === "guided" ? "applied-check-pending" : "applied";
+  saveProposals(run, proposals);
   saveChange(run, change, at, "verify", true);
   return { ok: true, change };
 }
@@ -269,12 +263,13 @@ export function recordRollback(run, id, { response, body }, { at = nowIso() } = 
   const change = readChange(run, id);
   expectStatus(change, "rollback-required");
   const { original, proposals } = loadRun(run);
-  const written = response?.success === true && !response.conflict;
+  const rollbackFailure = failureOf(response, "rollback write");
+  const written = rollbackFailure === null;
   const ok = written && body === original;
   change.status = ok ? "rolled-back" : "rollback-failed";
-  change.failures = ok ? change.failures : [...change.failures, written ? "the page read back after the rollback is not the original" : (response?.error || "the rollback write did not succeed")];
-  for (const proposal of proposals.proposals.filter((x) => change.proposalIds.includes(x.id))) proposal.status = "failed";
-  writeJson(pathsOf(run).proposals, proposals);
+  change.failures = ok ? change.failures : [...change.failures, written ? "the page read back after the rollback is not the original" : rollbackFailure];
+  for (const proposal of ownedBy(change, proposals)) proposal.status = "failed";
+  saveProposals(run, proposals);
   saveChange(run, change, at, "rollback", ok, ok ? null : change.failures.at(-1));
   return { ok, change };
 }
@@ -290,7 +285,7 @@ export function confirmChecks(run, ids, { at = nowIso() } = {}) {
     else proposal.status = "applied";
   }
   if (failures.length) return { ok: false, failures };
-  writeJson(p.proposals, proposals);
+  saveProposals(run, proposals);
   worklog(run, `checks confirmed for ${ids.join(", ")}`, at);
   return { ok: true, failures: [] };
 }
@@ -315,7 +310,7 @@ export async function applyChangeSet({ run, adapter, options = {}, now = nowIso 
   const prepared = prepare(run, { facts, at: now() });
   if (!prepared.ok) return { ok: false, status: "refused", failures: prepared.failures };
   const id = prepared.change.id;
-  const candidate = fs.readFileSync(path.join(pathsOf(run).changesets, id, "candidate.body.js"), "utf8");
+  const candidate = candidateOf(run, id);
   const candidateValidation = await adapter.validatePage({ schemaName, body: candidate });
   if (validationErrors(candidateValidation).length) {
     const change = readChange(run, id);

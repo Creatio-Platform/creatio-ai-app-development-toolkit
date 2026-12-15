@@ -10,10 +10,11 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { analyse, analyseAll } from "./analyse.mjs";
-import { EXIT, validateDocument } from "./contracts.mjs";
+import { CONTRACT_VERSION, EXIT, validateDocument } from "./contracts.mjs";
 import { pageInput, readModuleDir, readPageFolder } from "./inputs.mjs";
-import { buildProposals, refreshProposals, renderProposals } from "./proposals.mjs";
+import { buildProposals, refreshProposals, saveProposals } from "./proposals.mjs";
 import { renderFindings } from "./report.mjs";
+import { pathsOf, readJson, writeJson } from "./runfolder.mjs";
 import { splitBody } from "./sections.mjs";
 
 const USAGE = "usage: page-quality.mjs (--input <page folder|body.js> | --scope <folder>) [--modules <dir>] [--layers <file>] [--out <dir>] [--include-agent-codes] [--no-clio] [--propose]";
@@ -41,20 +42,15 @@ export function writeRunFolder(out, folder, doc, analysis = null) {
     const from = path.join(folder.dir, name);
     if (fs.existsSync(from)) fs.copyFileSync(from, path.join(out, "original", name));
   }
-  fs.writeFileSync(path.join(out, "findings.json"), `${JSON.stringify(doc, null, 2)}\n`);
-  fs.writeFileSync(path.join(out, "findings.md"), renderFindings(doc));
+  writeJson(pathsOf(out).findings, doc);
+  fs.writeFileSync(pathsOf(out).findingsMd, renderFindings(doc));
   if (analysis) writeProposals(out, analysis);
 }
 
 // `proposals.json` and `proposals.md`, with the status a previous run of the same folder recorded kept where the proposal is the same.
 export function writeProposals(out, analysis) {
-  const file = path.join(out, "proposals.json");
-  const previous = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : null;
-  const doc = refreshProposals(previous, buildProposals(analysis));
-  const check = validateDocument("proposals", doc);
-  if (!check.ok) throw new Error(`proposals.json does not match the contract: ${check.errors.slice(0, 3).join("; ")}`);
-  fs.writeFileSync(file, `${JSON.stringify(doc, null, 2)}\n`);
-  fs.writeFileSync(path.join(out, "proposals.md"), renderProposals(doc, analysis.doc.findings));
+  const doc = refreshProposals(readJson(pathsOf(out).proposals, null), buildProposals(analysis));
+  saveProposals(out, doc, analysis.doc.findings);
 }
 
 function runOptions(args) {
@@ -85,8 +81,7 @@ function runScope(args) {
     writeRunFolder(out, inputs[i].folder, r.doc, args.flags.has("--propose") ? r : null);
     return { schemaName: r.doc.page.schemaName, out, summary: r.doc.summary };
   });
-  fs.mkdirSync(base, { recursive: true });
-  fs.writeFileSync(path.join(base, "scope.json"), `${JSON.stringify({ contract: 1, kind: "scope", pages: rows }, null, 2)}\n`);
+  writeJson(path.join(base, "scope.json"), { contract: CONTRACT_VERSION, kind: "scope", pages: rows });
   const exit = rows.some((r) => r.summary.exit === EXIT.unreadable) ? EXIT.unreadable : (rows.some((r) => r.summary.exit === EXIT.findings) ? EXIT.findings : EXIT.clean);
   return { out: base, exit, rows };
 }

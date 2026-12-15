@@ -5,12 +5,13 @@
 //   structural   the change moves code between artifacts (a module, another layer) and is not written by this skill's page apply,
 //   report-only  the finding is for the developer to read.
 // A mechanical recipe that finds its preconditions unmet gives up its edit and is offered as guided: it never guesses.
-import { parseJsExpression, walkAstBounded } from "../../classic-to-freedom-migration/engine/ast.mjs";
+import { parseJsExpression, staticPropKey, walkAstBounded } from "../../classic-to-freedom-migration/engine/ast.mjs";
 import { QUALITY_RULES as Q } from "../../classic-to-freedom-migration/engine/quality.mjs";
 import { CLIO_RULES as C, UNKNOWN_CLIO_RULE } from "../../classic-to-freedom-migration/engine/clio-lint.mjs";
+import { GUID_RE } from "../../classic-to-freedom-migration/engine/bundle.mjs";
+import { reEsc } from "../../classic-to-freedom-migration/engine/sourcetext.mjs";
 import { CODE_SECTIONS } from "./sections.mjs";
 
-const GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // ---- locating nodes in the body's code sections ----
 
@@ -68,8 +69,7 @@ function removePlanCodes(body, split, finding) {
   if (!codes.length || !/^(\/\/|\/\*)/.test(comment)) return { reason: "the comment's text is not the one the finding was made from" };
   let text = comment;
   for (const code of codes) {
-    const escaped = code.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    text = text.replace(new RegExp(`\\s*[(\\[]?${escaped}[)\\]]?(?:\\s*[:,;—–-]+)?`, "g"), " ");
+    text = text.replace(new RegExp(`\\s*[(\\[]?${reEsc(code)}[)\\]]?(?:\\s*[:,;—–-]+)?`, "g"), " ");
   }
   const block = comment.startsWith("/*");
   const inner = text.replace(/^(\/\/|\/\*)/, "").replace(/\*\/$/, "");
@@ -93,7 +93,7 @@ function removePlanCodes(body, split, finding) {
 function useDeclaredConstant(body, split, finding) {
   const span = finding.spans[0];
   const guid = finding.data?.recordId || null;
-  const literals = nodesOf(body, split, (n) => n.type === "Literal" && typeof n.value === "string" && GUID.test(n.value));
+  const literals = nodesOf(body, split, (n) => n.type === "Literal" && typeof n.value === "string" && GUID_RE.test(n.value));
   const keys = new Set();
   for (const name of CODE_SECTIONS) {
     const section = split.sections[name];
@@ -114,16 +114,19 @@ function useDeclaredConstant(body, split, finding) {
 function suggestNext(body, split, finding) {
   const offset = finding.spans[0]?.[0];
   if (offset == null) return { reason: "the finding has no position" };
-  const isEntry = (n) => n.type === "ObjectExpression" && n.properties.some((p) => p.type === "Property" && p.key?.name === "handler");
+  const isEntry = (n) => n.type === "ObjectExpression" && n.properties.some((p) => staticPropKey(p) === "handler");
   const nodes = nodesOf(body, split, (n) => n.type === "ArrowFunctionExpression" || n.type === "FunctionExpression" || isEntry(n));
   const fns = nodes.filter((n) => n.node.type !== "ObjectExpression");
   const entry = smallest(nodes.filter((n) => n.node.type === "ObjectExpression"), offset);
-  const handlerProp = entry?.node.properties.find((p) => p.key?.name === "handler");
+  const handlerProp = entry?.node.properties.find((p) => staticPropKey(p) === "handler");
   const fn = handlerProp && fns.find((f) => f.node === handlerProp.value);
   if (!fn || fn.node.body.type !== "BlockStatement") return { reason: "the handler is not a function with a block body" };
   const [request, next] = [nameOfParam(fn.node.params[0]), nameOfParam(fn.node.params[1])];
   if (!request || !next) return { reason: "the handler does not name both its request and next parameters" };
-  if (JSON.stringify(fn.node.body).includes(`"name":"${next}"`)) return { reason: `the handler mentions \`${next}\`, so where to call it is the developer's decision` };
+  let mentionsNext = false;
+  const walk = walkAstBounded(fn.node.body, (n) => { if (n.type === "Identifier" && n.name === next) mentionsNext = true; });
+  if (walk.truncated) return { reason: "the handler is too large to check whether it already mentions next" };
+  if (mentionsNext) return { reason: `the handler mentions \`${next}\`, so where to call it is the developer's decision` };
   const block = { node: fn.node.body, start: fn.start + (fn.node.body.start - fn.node.start), end: fn.end };
   if (endsTheBlock(fn.node.body)) return { reason: "the handler ends in a return or throw, so a call placed after it would never run" };
   const call = fn.node.async ? `await ${next}?.handle(${request});` : `return ${next}?.handle(${request});`;

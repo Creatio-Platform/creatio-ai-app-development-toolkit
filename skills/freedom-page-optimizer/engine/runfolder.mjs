@@ -8,12 +8,20 @@ export const pathsOf = (run) => ({
   original: path.join(run, "original"),
   originalBody: path.join(run, "original", "body.js"),
   findings: path.join(run, "findings.json"),
+  findingsMd: path.join(run, "findings.md"),
   proposals: path.join(run, "proposals.json"),
+  proposalsMd: path.join(run, "proposals.md"),
   approvals: path.join(run, "approvals.json"),
   changesets: path.join(run, "changesets"),
   worklog: path.join(run, "worklog.md"),
   report: path.join(run, "report.md"),
 });
+
+// The files of one change set.
+export const changeSetPathsOf = (run, id) => {
+  const dir = path.join(pathsOf(run).changesets, id);
+  return { dir, change: path.join(dir, "change.json"), candidate: path.join(dir, "candidate.body.js"), readback: path.join(dir, "readback.body.js") };
+};
 
 export const readJson = (file, fallback = undefined) => {
   if (!fs.existsSync(file)) {

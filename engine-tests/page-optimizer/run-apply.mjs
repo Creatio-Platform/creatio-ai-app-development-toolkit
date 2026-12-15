@@ -101,6 +101,9 @@ const statusesOf = (dir) => Object.fromEntries(runfolder.readJson(path.join(dir,
   check("runtime: a handler of an open-time request that saves is a write on open", () => writes.writesOnOpen && writes.evidence[0].request === "crt.HandleViewModelInitRequest" && writes.evidence[0].call === "save", () => writes);
   check("runtime: a page whose open-time handlers only pass the request on writes nothing on open", () => { const c = runtime.classifyOpenEffects(DEMO); return !c.writesOnOpen && !c.unknown; }, () => runtime.classifyOpenEffects(DEMO));
   check("runtime: a save in a handler of another request is not a write on open", () => !runtime.classifyOpenEffects(DEMO).writesOnOpen);
+  const writing = DEMO.replace("await next?.handle(request);", "await request.$context.save(); await next?.handle(request);");
+  check("runtime: a quoted `handler` key is read like a bare one", () => runtime.classifyOpenEffects(writing.replace(/\bhandler:/, '"handler":')).writesOnOpen);
+  check("runtime: a handler that is not written in place may write on open, so the developer must say", () => runtime.classifyOpenEffects(DEMO.replace(/handler: async \(request, next\) => \{[\s\S]*?\n\t\t\t\t\}/, "handler: someHandler")).unknown, () => runtime.classifyOpenEffects(DEMO));
   check("runtime: a handler whose request is not a literal may write on open, so the developer must say", () => runtime.classifyOpenEffects(DEMO.replace('request: "usr.Go"', "request: someRequest")).unknown);
   check("runtime: a write on open needs the developer's authorization and a test record", () => {
     const c = { writesOnOpen: true, evidence: [{ request: "r", call: "save" }], unknown: false };
@@ -118,6 +121,7 @@ const statusesOf = (dir) => Object.fromEntries(runfolder.readJson(path.join(dir,
   const run = makeRun();
   check("approve: a mechanical proposal with a diff is approved, with the diff hash, the pin and who approved it",
     () => run.approved.ok && run.ids.length >= 1 && runfolder.readJson(path.join(run.dir, "approvals.json")).approvals.every((a) => a.pin.checksum === "sum-0" && a.diffHash && a.by === "dev"), () => run.approved);
+  check("approve: proposals.md shows the new status, so the two files never differ", () => /status approved/.test(fs.readFileSync(path.join(run.dir, "proposals.md"), "utf8")));
   check("approve: the approved document matches the contract", () => contracts.validateDocument("approvals", runfolder.readJson(path.join(run.dir, "approvals.json"))).ok);
   check("approve: an approved proposal cannot be approved again", () => !apply.approve(run.dir, run.ids).ok);
   const offline = makeRun({ live: false });
@@ -146,6 +150,7 @@ const statusesOf = (dir) => Object.fromEntries(runfolder.readJson(path.join(dir,
   check("apply: every write goes to the editable schema's UId, pinned to the checksum of the snapshot, replacing the body",
     () => stand.state.calls.length === 2 && stand.state.calls.every((c) => c["require-checksum"] === true && c.checksum === "sum-0" && c["target-schema-uid"] === SCHEMA_UID && c.mode === "replace" && c.validate === true) && stand.state.calls[0]["dry-run"] === true && stand.state.calls[1]["dry-run"] === false, () => stand.state.calls);
   check("apply: the worklog names each step", () => /prepare: ok/.test(fs.readFileSync(path.join(run.dir, "worklog.md"), "utf8")) && /verify: ok/.test(fs.readFileSync(path.join(run.dir, "worklog.md"), "utf8")));
+  check("apply: proposals.md shows the applied status", () => /status applied\b/.test(fs.readFileSync(path.join(run.dir, "proposals.md"), "utf8")));
   check("apply: the proposals file still matches the contract", () => contracts.validateDocument("proposals", runfolder.readJson(path.join(run.dir, "proposals.json"))).ok);
 }
 

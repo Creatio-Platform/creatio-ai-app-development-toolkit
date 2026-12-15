@@ -1,19 +1,42 @@
 // The proposals of a page: what the developer can approve, ranked, each with the diff it would make when the engine can make
 // it. A proposal is built from the findings of one analysis; `proposals.json` is what a resumed run reads back, so a proposal
 // applies only while the artifacts it was built from are the ones on disk and its diff is the one the developer approved.
+import fs from "node:fs";
 import { analyse } from "./analyse.mjs";
-import { PROPOSAL_STATUSES, diffHashOf, proposalKey } from "./contracts.mjs";
-import { RECIPES, editsFor, recipeOf } from "./recipes.mjs";
-import { rankOfSeverity } from "./severity.mjs";
+import { APPLICABLE_TIERS, CONTRACT_VERSION, PROPOSAL_STATUSES, TIERS, diffHashOf, proposalKey, validateDocument } from "./contracts.mjs";
+import { pageInput } from "./inputs.mjs";
+import { editsFor, recipeOf } from "./recipes.mjs";
+import { pathsOf, readJson, writeJson } from "./runfolder.mjs";
+import { blocks, rankOfSeverity } from "./severity.mjs";
 import { applyEdits, checkedEdits, structuralProblems, unifiedDiff } from "./transforms.mjs";
 
-const TIER_ORDER = ["mechanical", "guided", "structural", "report-only"];
 const FILE_NAME = "body.js";
 
-// The findings of the candidate body that the toolkit's lint reproduces (clio's cannot be recomputed here).
-function toolkitFindings(analysis, body) {
+// The findings of a candidate body that the toolkit's lint reproduces (clio's cannot be recomputed here).
+export function candidateFindings(analysis, body) {
   const { input, options } = analysis.ctx;
   return analyse({ ...input, body }, { ...options, clio: false }).doc.findings.filter((f) => f.origin === "toolkit");
+}
+
+// The toolkit findings of `after` that `before` does not have and that block: what a change must not add.
+export function introducedFindings(before, after) {
+  const known = new Set(before.filter((f) => f.origin === "toolkit").map((f) => f.id));
+  return after.filter((f) => f.origin === "toolkit" && !known.has(f.id) && blocks(f.severity));
+}
+
+// The analysis of a run folder's snapshot (`original/`) by the toolkit's lint, with the options the findings were made with.
+export function analyseSnapshot(run) {
+  const { input } = pageInput(pathsOf(run).original, {});
+  const options = readJson(pathsOf(run).findings).options || {};
+  return analyse(input, { includeAgentCodes: Boolean(options.includeAgentCodes), clio: false });
+}
+
+// Writes `proposals.json` after checking it against the contract, and `proposals.md` beside it, so the two never differ.
+export function saveProposals(run, doc, findings = readJson(pathsOf(run).findings).findings) {
+  const check = validateDocument("proposals", doc);
+  if (!check.ok) throw new Error(`proposals.json does not match the contract: ${check.errors.slice(0, 3).join("; ")}`);
+  writeJson(pathsOf(run).proposals, doc);
+  fs.writeFileSync(pathsOf(run).proposalsMd, renderProposals(doc, findings));
 }
 
 // Problems a candidate has that the page it was made from did not: it breaks the body's structure, it adds a toolkit finding of
@@ -24,10 +47,8 @@ export function candidateProblems(analysis, edits, targetFindingIds = []) {
   try { candidate = applyEdits(body, edits); } catch (e) { return [e.message]; }
   const problems = structuralProblems(body, candidate);
   if (problems.length) return problems;
-  const before = analysis.doc.findings.filter((f) => f.origin === "toolkit");
-  const baseIds = new Set(before.map((f) => f.id));
-  const after = toolkitFindings(analysis, candidate);
-  const added = after.filter((f) => !baseIds.has(f.id) && rankOfSeverity(f.severity) <= rankOfSeverity("medium"));
+  const after = candidateFindings(analysis, candidate);
+  const added = introducedFindings(analysis.doc.findings, after);
   const targets = new Set(targetFindingIds);
   const kept = after.filter((f) => targets.has(f.id));
   return [...added.map((f) => `the change adds a ${f.severity} finding: ${f.rule} (${f.message.slice(0, 80)})`),
@@ -59,9 +80,9 @@ export function buildProposals(analysis) {
   const writable = doc.mode === "live" && page.editable;
   const proposals = groupFindings(doc.findings).map((group) => proposalOf(group, analysis, writable));
   proposals.sort((a, b) => Math.min(...a.findingIds.map((id) => rankOf(doc, id))) - Math.min(...b.findingIds.map((id) => rankOf(doc, id)))
-    || TIER_ORDER.indexOf(a.tier) - TIER_ORDER.indexOf(b.tier) || a.id.localeCompare(b.id));
+    || TIERS.indexOf(a.tier) - TIERS.indexOf(b.tier) || a.id.localeCompare(b.id));
   proposals.forEach((p, i) => { p.rank = i + 1; });
-  return { contract: 1, kind: "proposals", mode: doc.mode, page: { schemaName: doc.page.schemaName }, proposals };
+  return { contract: CONTRACT_VERSION, kind: "proposals", mode: doc.mode, page: { schemaName: doc.page.schemaName }, proposals };
 }
 
 const rankOf = (doc, id) => rankOfSeverity(doc.findings.find((f) => f.id === id).severity);
@@ -112,7 +133,7 @@ function downgrade(proposal, reason) {
 // `{ ok: true, proposal }`, or `{ ok: false, problems }` and the proposal is unchanged.
 export function materialize(analysis, proposal, edits = "suggested") {
   const { doc, ctx } = analysis;
-  if (!["mechanical", "guided"].includes(proposal.tier)) return { ok: false, problems: [`a ${proposal.tier} proposal has no diff to make`] };
+  if (!APPLICABLE_TIERS.includes(proposal.tier)) return { ok: false, problems: [`a ${proposal.tier} proposal has no diff to make`] };
   if (doc.mode !== "live") return { ok: false, problems: ["the input is offline, so nothing derived from it can be written back"] };
   const chosen = edits === "suggested" ? proposal.suggested?.edits : edits;
   if (!Array.isArray(chosen) || !chosen.length) return { ok: false, problems: ["there is no suggested edit; give the edits"] };
@@ -166,4 +187,3 @@ export function renderProposals(doc, findings = null) {
   return `${L.join("\n").trimEnd()}\n`;
 }
 
-export const recipeRules = () => Object.keys(RECIPES);

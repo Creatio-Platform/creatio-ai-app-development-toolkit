@@ -9,10 +9,9 @@ import { fileURLToPath } from "node:url";
 export const CONTRACT_VERSION = 1;
 export const SEVERITIES = Object.freeze(["high", "medium", "low", "info"]);
 export const TIERS = Object.freeze(["mechanical", "guided", "structural", "report-only"]);
+// The tiers whose proposals carry an edit the developer can approve and this skill can write.
+export const APPLICABLE_TIERS = Object.freeze(["mechanical", "guided"]);
 export const PROPOSAL_STATUSES = Object.freeze(["proposed", "approved", "applied", "applied-check-pending", "skipped", "failed", "stale"]);
-export const ARTIFACT_KINDS = Object.freeze(["page", "layer", "module"]);
-export const READ_STATES = Object.freeze(["read", "missing", "unreadable", "unread"]);
-export const INPUT_MODES = Object.freeze(["live", "offline"]);
 // Exit codes of the analysis CLI: no finding of severity medium or higher, findings, unreadable input.
 export const EXIT = Object.freeze({ clean: 0, unreadable: 1, findings: 2 });
 

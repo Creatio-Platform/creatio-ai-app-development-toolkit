@@ -3,9 +3,9 @@
 // but nothing derived from it can be written back.
 import fs from "node:fs";
 import path from "node:path";
+import { readJson } from "./runfolder.mjs";
 import { splitBody } from "./sections.mjs";
 
-const readJson = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
 const exists = (file) => fs.existsSync(file) && fs.statSync(file).isFile();
 
 // The page's `.clio-pages/<Schema>/` folder, or one `body.js`: `{ body, bundle, meta }` (each null when absent).

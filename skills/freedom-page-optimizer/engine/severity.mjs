@@ -1,6 +1,7 @@
 // How serious a finding is for a developer who owns the page. The shared lint reports every rule the migration cares about;
 // the optimizer reports to a developer, so each rule has a severity here and the ones that only matter to an agent that
 // wrote the page against a plan are off by default.
+import { SEVERITIES } from "./contracts.mjs";
 import { QUALITY_RULES as Q } from "../../classic-to-freedom-migration/engine/quality.mjs";
 import { CLIO_RULES as C, UNKNOWN_CLIO_RULE } from "../../classic-to-freedom-migration/engine/clio-lint.mjs";
 
@@ -21,7 +22,7 @@ const TABLE = new Map([
   ...HIGH.map((r) => [r, "high"]), ...MEDIUM.map((r) => [r, "medium"]),
   ...LOW.map((r) => [r, "low"]), ...INFO.map((r) => [r, "info"]),
 ]);
-const ORDER = ["high", "medium", "low", "info"];
+const ORDER = SEVERITIES;
 // Sections whose code is configuration, not executable code: a GUID there is data the platform reads.
 const CONFIG_SECTIONS = new Set(["viewConfigDiff", "viewModelConfigDiff", "modelConfigDiff", "viewConfig", "viewModelConfig", "modelConfig", "resources"]);
 
@@ -37,3 +38,7 @@ export function severityOf(finding) {
 }
 
 export const rankOfSeverity = (severity) => ORDER.indexOf(severity);
+
+// The severity from which a finding makes a run exit 2 and a change that adds one is refused.
+export const BLOCKING_SEVERITY = "medium";
+export const blocks = (severity) => rankOfSeverity(severity) <= rankOfSeverity(BLOCKING_SEVERITY);

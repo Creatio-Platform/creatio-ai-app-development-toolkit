@@ -6,7 +6,7 @@ import { applyClioPolicy, clioGapOf, clioRunOf } from "../../classic-to-freedom-
 import { parseDefineModule, parseJsExpression } from "../../classic-to-freedom-migration/engine/ast.mjs";
 import { CONTRACT_VERSION, EXIT, artifactKey, findingId, normalizeSnippet, sha256 } from "./contracts.mjs";
 import { dependencyGraph, graphDocumentOf } from "./graph.mjs";
-import { CODE_SECTIONS, entryOf, lineSpanOf, sectionLineOffset, splitBody, textOfSpan } from "./sections.mjs";
+import { CODE_SECTIONS, entryOf, lineOfOffset, lineSpanOf, sectionLineOffset, splitBody, textOfSpan } from "./sections.mjs";
 import { rankOfSeverity, severityOf } from "./severity.mjs";
 
 const NOT_DATA = new Set(["rule", "section", "line", "text", "clio", "module", "advisory", "clioRule"]);
@@ -31,9 +31,9 @@ function commentSpanAt(text, line, isModule) {
 function locate(raw, ctx) {
   if (raw.module) {
     const text = ctx.modules.get(raw.module);
-    if (text == null) return { artifact: `module:${raw.module}`, span: null };
+    if (text == null) return { artifact: artifactKey({ kind: "module", name: raw.module }), span: null };
     const span = raw.rule === QUALITY_RULES.planCodeInComment ? commentSpanAt(text, raw.line, true) : lineSpanOf(text, raw.line);
-    return { artifact: `module:${raw.module}`, span, text };
+    return { artifact: artifactKey({ kind: "module", name: raw.module }), span, text };
   }
   if (raw.clio) return { artifact: ctx.pageKey, span: lineSpanOf(ctx.body, raw.line), text: ctx.body };
   const section = ctx.split.sections[raw.section];
@@ -43,15 +43,8 @@ function locate(raw, ctx) {
     return { artifact: ctx.pageKey, span: inner ? [section.start + inner[0], section.start + inner[1]] : null, text: ctx.body };
   }
   const start = sectionLineOffset(section, raw.line);
-  const span = lineSpanOf(ctx.body, bodyLineOf(ctx.body, start));
+  const span = lineSpanOf(ctx.body, lineOfOffset(ctx.body, start));
   return { artifact: ctx.pageKey, span, text: ctx.body };
-}
-
-// The 1-based line of `body` that holds offset `offset`.
-function bodyLineOf(body, offset) {
-  let line = 1;
-  for (let i = 0; i < offset && i < body.length; i++) if (body.charCodeAt(i) === 10) line += 1;
-  return line;
 }
 
 function documentFinding(raw, ctx) {
@@ -168,9 +161,9 @@ function artifactsOf(p, gaps) {
   for (const node of graph.nodes) {
     if (node.kind !== "module") continue;
     const text = graph.texts.get(node.name);
-    out.push({ key: `module:${node.name}`, kind: "module", name: node.name, schemaUid: null, packageUid: null, packageName: null,
+    out.push({ key: artifactKey({ kind: "module", name: node.name }), kind: "module", name: node.name, schemaUid: null, packageUid: null, packageName: null,
       hierarchyLevel: null, editable: false, sourceHash: text != null ? sha256(text) : null, readState: node.state });
-    if (node.state !== "read") gaps.push({ kind: "module-not-read", artifact: `module:${node.name}`, reason: `module ${node.name} is ${node.state}${node.reason ? `: ${node.reason}` : ""}` });
+    if (node.state !== "read") gaps.push({ kind: "module-not-read", artifact: artifactKey({ kind: "module", name: node.name }), reason: `module ${node.name} is ${node.state}${node.reason ? `: ${node.reason}` : ""}` });
   }
   return out;
 }

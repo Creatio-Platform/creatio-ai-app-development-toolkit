@@ -17,11 +17,26 @@ export const CODE_SECTIONS = Object.freeze(["handlers", "validators", "converter
 
 const MARKER = /\/\*\*(SCHEMA_[A-Z_]+)\*\//g;
 
-// Offsets of the first character of each line of `text`.
+// Offsets of the first character of each line of `text`. The last answer is kept: every finding of a page asks for the same body.
+let lastLines = { text: null, starts: null };
 export function lineStartsOf(text) {
+  if (lastLines.text === text) return lastLines.starts;
   const starts = [0];
   for (let i = 0; i < text.length; i++) if (text.charCodeAt(i) === 10) starts.push(i + 1);
+  lastLines = { text, starts };
   return starts;
+}
+
+// The 1-based line that holds `offset` of `text`.
+export function lineOfOffset(text, offset) {
+  const starts = lineStartsOf(text);
+  let lo = 0;
+  let hi = starts.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (starts[mid] <= offset) lo = mid; else hi = mid - 1;
+  }
+  return lo + 1;
 }
 
 // `{ sections: { name: { start, end, text } }, problems }`. A marker that does not appear exactly twice is a problem and

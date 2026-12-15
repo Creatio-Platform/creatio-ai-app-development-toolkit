@@ -17,20 +17,17 @@
 //
 // Exit codes: 0 done, 2 the step was refused or failed (the output says why), 1 the command line or the run folder is unusable.
 import fs from "node:fs";
-import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { analyse } from "./analyse.mjs";
 import { approve, confirmChecks, prepare, recordDryRun, recordReadback, recordRollback, recordVerification, recordWrite } from "./apply.mjs";
-import { EXIT, validateDocument } from "./contracts.mjs";
-import { pageInput } from "./inputs.mjs";
+import { EXIT } from "./contracts.mjs";
 import { classifyOpenEffects } from "./runtime.mjs";
-import { materialize, renderProposals } from "./proposals.mjs";
+import { analyseSnapshot, materialize, saveProposals } from "./proposals.mjs";
 import { renderReport } from "./report.mjs";
-import { changeSetsOf, pathsOf, readJson, writeJson } from "./runfolder.mjs";
+import { changeSetsOf, pathsOf, readJson } from "./runfolder.mjs";
 
 const MULTI = new Set(["--proposal"]);
 const VALUED = new Set(["--run", "--proposal", "--by", "--edits", "--facts", "--changeset", "--response", "--body-file", "--checksum", "--validate", "--runtime"]);
-const read = (file) => readJson(file);
+const read = readJson;
 const text = (file) => fs.readFileSync(file, "utf8");
 
 export function parseArgs(argv) {
@@ -50,13 +47,6 @@ export function parseArgs(argv) {
 
 const need = (args, ...names) => { for (const n of names) if (!args[n]) throw new Error(`--${n} is required`); };
 
-// The analysis of the run folder's snapshot, without clio: what `materialize` checks a candidate against.
-function analysisOf(run) {
-  const { input } = pageInput(pathsOf(run).original, {});
-  const options = readJson(pathsOf(run).findings).options || {};
-  return analyse(input, { includeAgentCodes: Boolean(options.includeAgentCodes), clio: false });
-}
-
 const commands = {
   approve: (a) => { need(a, "proposal"); return approve(a.run, a.proposal, { by: a.by || null }); },
   materialize: (a) => {
@@ -65,13 +55,10 @@ const commands = {
     const doc = read(p.proposals);
     const proposal = doc.proposals.find((x) => x.id === a.proposal[0]);
     if (!proposal) return { ok: false, failures: [`${a.proposal[0]}: there is no such proposal`] };
-    const made = materialize(analysisOf(a.run), proposal, a.edits ? read(a.edits) : "suggested");
+    const made = materialize(analyseSnapshot(a.run), proposal, a.edits ? read(a.edits) : "suggested");
     if (!made.ok) return { ok: false, failures: made.problems };
     doc.proposals[doc.proposals.indexOf(proposal)] = made.proposal;
-    const check = validateDocument("proposals", doc);
-    if (!check.ok) throw new Error(`proposals.json would not match the contract: ${check.errors[0]}`);
-    writeJson(p.proposals, doc);
-    fs.writeFileSync(path.join(a.run, "proposals.md"), renderProposals(doc, read(p.findings).findings));
+    saveProposals(a.run, doc);
     return { ok: true, diffHash: made.proposal.diffHash, diff: made.proposal.diffText };
   },
   "open-effects": (a) => {

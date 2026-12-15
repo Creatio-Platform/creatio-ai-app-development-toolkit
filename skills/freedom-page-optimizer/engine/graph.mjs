@@ -8,6 +8,7 @@
 //   platform    a package of the platform (`@creatio-devkit/common`), never a schema.
 import { MODULE_SCHEMA_NAME } from "../../classic-to-freedom-migration/engine/bundle.mjs";
 import { parseDefineModule, parseJsExpression, stringSlots } from "../../classic-to-freedom-migration/engine/ast.mjs";
+import { bundleDeps } from "../../classic-to-freedom-migration/engine/bundle.mjs";
 
 export const MAX_GRAPH_NODES = 200;
 
@@ -18,8 +19,7 @@ export function slotsOfDeps(source) {
   if (node?.type === "ArrayExpression") {
     return stringSlots(node).map((name) => (typeof name === "string" ? { kind: "static", name } : { kind: "dynamic", name: null }));
   }
-  const names = [...String(source).matchAll(/["']([^"']+)["']/g)].map((m) => m[1]);
-  return names.map((name) => ({ kind: "text", name }));
+  return (bundleDeps({ deps: source }) ?? []).map((name) => ({ kind: "text", name }));
 }
 
 // `readBody(name)` answers `{ state: "read", text }`, `{ state: "missing" }` or `{ state: "unreadable", reason }`.

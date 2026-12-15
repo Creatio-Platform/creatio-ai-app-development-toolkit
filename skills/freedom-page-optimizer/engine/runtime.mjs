@@ -1,7 +1,7 @@
 // The runtime check around a write: whether opening the page changes data, and whether the page opened after the write is as
 // healthy as it was before. The check itself is `page-smoke` (a no-click open in a browser); this module decides when it may run
 // and what its two answers mean.
-import { parseJsExpression, walkAstBounded } from "../../classic-to-freedom-migration/engine/ast.mjs";
+import { isFnNode, parseJsExpression, staticPropKey, walkAstBounded } from "../../classic-to-freedom-migration/engine/ast.mjs";
 import { splitBody } from "./sections.mjs";
 
 const WRITE_CALL = /^(save|create|update|delete|remove|insert|execute|executeRequest|saveAll)$/;
@@ -19,11 +19,14 @@ export function classifyOpenEffects(body) {
   let unknown = false;
   for (const entry of ast.elements) {
     if (entry?.type !== "ObjectExpression") { unknown = true; continue; }
-    const request = entry.properties.find((p) => p.key?.name === "request")?.value;
-    const handler = entry.properties.find((p) => p.key?.name === "handler")?.value;
+    if (entry.properties.some((p) => staticPropKey(p) === null)) unknown = true;
+    const valueOf = (name) => entry.properties.find((p) => staticPropKey(p) === name)?.value;
+    const request = valueOf("request");
+    const handler = valueOf("handler");
     if (!handler) continue;
     if (request?.type !== "Literal") { unknown = true; continue; }
     if (!OPEN_REQUESTS.has(request.value)) continue;
+    if (!isFnNode(handler)) { unknown = true; continue; }
     const walk = walkAstBounded(handler, (n) => {
       if (n.type !== "CallExpression") return;
       const callee = n.callee?.type === "MemberExpression" && !n.callee.computed ? n.callee.property?.name : null;
