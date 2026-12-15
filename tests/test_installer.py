@@ -1722,6 +1722,34 @@ class InstallCursorTests(unittest.TestCase):
             rule_body = (cursor_home / "rules" / "creatio-app-orchestrator.mdc").read_text(encoding="utf-8")
             self.assertNotIn(str(repo_root), rule_body)
 
+    def test_plugin_copy_drops_rca_servers_if_they_reappear_in_clio_config(self):
+        # mcp-clio.json ships only clio today, so drop_rca_servers is a guard: Cursor gets neither
+        # the per-host tool lists nor the Claude Code hook that keep rca-* servers read-only, so an
+        # rca-* entry added to mcp-clio.json later must still never reach Cursor's plugin copy.
+        installer = load_installer()
+        with tempfile.TemporaryDirectory() as temp:
+            repo_root = Path(temp) / "repo"
+            write_cursor_plugin_checkout(repo_root)
+            (repo_root / "mcp-clio.json").write_text(
+                '{"mcpServers":{"clio":{"command":"clio","args":["mcp-server"]},'
+                '"rca-creatio-http":{"command":"rca"}}}\n',
+                encoding="utf-8",
+            )
+
+            home = Path(temp) / "home"
+            cursor_home = home / ".cursor"
+            cursor_home.mkdir(parents=True)
+
+            installer.install_cursor(repo_root, home)
+
+            plugin_copy = (
+                cursor_home / "plugins" / "local" / "creatio-ai-app-development-toolkit" / "mcp-clio.json"
+            )
+            copied = json.loads(plugin_copy.read_text(encoding="utf-8"))
+            self.assertEqual(list(copied["mcpServers"]), ["clio"])
+            merged = json.loads((cursor_home / "mcp.json").read_text(encoding="utf-8"))
+            self.assertNotIn("rca-creatio-http", merged["mcpServers"])
+
 
 class McpConfigMergeTests(unittest.TestCase):
     def test_merge_cursor_telemetry_hook_keeps_unrelated_entries(self):
