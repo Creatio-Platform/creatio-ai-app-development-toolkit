@@ -33,8 +33,8 @@ const closureOf = (roots) => {
   return [...seen].sort();
 };
 
-const SHARED_ROOTS = ["quality.mjs", "nearcopy.mjs", "runtime-rules.mjs", "clio-lint.mjs", "bundle.mjs"];
-const SHARED_SET = ["ast.mjs", "bundle.mjs", "clio-lint.mjs", "diagnostics.mjs", "nearcopy.mjs", "quality.mjs", "runtime-rules.mjs", "verify-vendor.mjs"];
+const SHARED_ROOTS = ["quality.mjs", "nearcopy.mjs", "runtime-rules.mjs", "clio-lint.mjs", "bundle.mjs", "modulewalk.mjs"];
+const SHARED_SET = ["ast.mjs", "bundle.mjs", "clio-lint.mjs", "diagnostics.mjs", "modulewalk.mjs", "nearcopy.mjs", "quality.mjs", "runtime-rules.mjs", "sourcetext.mjs", "verify-vendor.mjs"];
 const MIGRATION_ONLY = ["engine.mjs", "conventions.mjs", "mapper.mjs", "designspec.mjs", "codemap.mjs", "migrate.mjs"];
 
 console.log("\n— the closure of the shared set");
@@ -53,6 +53,8 @@ const SURFACE = {
   "ast.mjs": ["getAcornParse", "parseDefineModule", "parseJsExpression", "walkAstBounded", "staticPropKey", "isFnNode", "isFunction", "childNodesOf", "lineOf", "endLineOf", "stringSlots"],
   "bundle.mjs": ["GUID_RE", "NAME_KINDS", "DEFAULT_REQUEST_PREFIX", "MODULE_SCHEMA_NAME", "normalizePrefix", "prefixesOf", "bundleDeps", "bundleArgs", "moduleAliases",
     "moduleShape", "handlerEntriesByRequest", "bundleCustomNames", "foreignNames", "memberKey", "importedModulesOf", "moduleSection"],
+  "modulewalk.mjs": ["moduleCallsIn", "walkModuleCalls"],
+  "sourcetext.mjs": ["reEsc", "codeOnly", "calledIn", "IDENT"],
   "nearcopy.mjs": ["nearCopies", "literalConstantsOf", "reimplementedExports", "bindingNames"],
   "runtime-rules.mjs": ["SDK_SURFACE_RULE", "undocumentedSdkFindings"],
   "quality.mjs": ["QUALITY_RULES", "lintPageQuality", "lintModuleQuality", "lintRunQuality"],
@@ -95,6 +97,24 @@ console.log("\n— the lint options a second consumer sets");
   }, () => lintPage({ viewConfig: {}, resources: { strings: { Unused: "text" } } }));
   check("lintPage lints a page with code the way lintPageQuality does", () => JSON.stringify(lintPage(entry).findings) === JSON.stringify(lintPageQuality(entry).findings));
   check("lintPage has no result for a value that is not an entry", () => lintPage(null) === null && lintPage("x") === null);
+}
+
+console.log("\n— the module walk");
+{
+  const { moduleCallsIn, walkModuleCalls } = await load("modulewalk.mjs");
+  const modules = new Map([
+    ["UsrA", 'define("UsrA", ["UsrB"], function (B) { function go() { return B.deep(); } return { go: go }; });'],
+    ["UsrB", 'define("UsrB", [], function () { return { deep: function () { return 1; }, other: function () { return 2; } }; });'],
+  ]);
+  const ctx = { modules, aliases: new Map([["UsrA", "A"]]) };
+  const starts = moduleCallsIn("A.go();", ctx.aliases);
+  check("moduleCallsIn names the module function a page calls through its alias", () => JSON.stringify(starts) === JSON.stringify([{ module: "UsrA", fn: "go", via: "A" }]), () => starts);
+  const hit = walkModuleCalls(ctx, starts, (m, fn) => m === "UsrB" && fn === "deep");
+  check("walkModuleCalls follows a module's call into the module it imports", () => hit.hit === true && hit.path.map((c) => `${c.module}.${c.fn}`).join(">") === "UsrA.go>UsrB.deep", () => hit);
+  const miss = walkModuleCalls(ctx, starts, (m, fn) => m === "UsrB" && fn === "other");
+  check("walkModuleCalls does not reach a function nothing calls", () => miss.hit === false && miss.missing.length === 0, () => miss);
+  const unfiled = walkModuleCalls({ modules: new Map(), aliases: ctx.aliases }, starts, () => false);
+  check("walkModuleCalls names a module whose source is not filed", () => unfiled.hit === false && unfiled.missing.join() === "UsrA", () => unfiled);
 }
 
 console.log(`\n=================\nPAGE-QUALITY GOLDEN: ${counts.pass} passed, ${counts.fail} failed`);
