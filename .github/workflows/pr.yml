@@ -166,6 +166,12 @@ jobs:
         if: always()
         working-directory: engine-tests/page-optimizer
         run: node run.mjs
+      # Recipes and proposals: the edits a recipe makes and the preconditions it keeps, the candidate checks, the diff and its
+      # hash, materializing a guided proposal, staleness and the proposal documents.
+      - name: Run page-optimizer proposals goldens
+        if: always()
+        working-directory: engine-tests/page-optimizer
+        run: node run-proposals.mjs
       # The benchmark package's client code (benchmark-workspace/): the Post button saves the page's edits first
       # and posts, logs and recalculates only after that save and the flag write succeed.
       - name: Run benchmark package goldens

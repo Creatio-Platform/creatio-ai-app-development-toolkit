@@ -2,7 +2,7 @@
 // `page-quality`: analyse an existing Freedom UI page and write `findings.json` and `findings.md` into a run folder.
 //
 //   node page-quality.mjs --input <.clio-pages/Schema | body.js> [--modules <dir>] [--layers <hierarchy.json>]
-//                         [--out <run folder>] [--include-agent-codes] [--no-clio]
+//                         [--out <run folder>] [--include-agent-codes] [--no-clio] [--propose]
 //   node page-quality.mjs --scope <folder of page folders> [--out <folder>] ...
 //
 // Exit codes: 0 no finding of severity medium or higher, 2 findings, 1 the input could not be read.
@@ -12,11 +12,12 @@ import { fileURLToPath } from "node:url";
 import { analyse, analyseAll } from "./analyse.mjs";
 import { EXIT, validateDocument } from "./contracts.mjs";
 import { pageInput, readModuleDir, readPageFolder } from "./inputs.mjs";
+import { buildProposals, refreshProposals, renderProposals } from "./proposals.mjs";
 import { renderFindings } from "./report.mjs";
 import { splitBody } from "./sections.mjs";
 
-const USAGE = "usage: page-quality.mjs (--input <page folder|body.js> | --scope <folder>) [--modules <dir>] [--layers <file>] [--out <dir>] [--include-agent-codes] [--no-clio]";
-const FLAGS = new Set(["--include-agent-codes", "--no-clio"]);
+const USAGE = "usage: page-quality.mjs (--input <page folder|body.js> | --scope <folder>) [--modules <dir>] [--layers <file>] [--out <dir>] [--include-agent-codes] [--no-clio] [--propose]";
+const FLAGS = new Set(["--include-agent-codes", "--no-clio", "--propose"]);
 const VALUED = new Set(["--input", "--scope", "--modules", "--layers", "--out", "--timestamp", "--environment"]);
 
 export function parseArgs(argv) {
@@ -34,7 +35,7 @@ export function parseArgs(argv) {
 const stamp = (override) => (override || new Date().toISOString().replace(/[-:]/g, "").replace(/\..*$/, "Z"));
 
 // The run folder: `original/` is a copy of the input files, so later steps never read the live `.clio-pages/` again.
-function writeRunFolder(out, folder, doc) {
+function writeRunFolder(out, folder, doc, analysis = null) {
   fs.mkdirSync(path.join(out, "original"), { recursive: true });
   for (const name of ["body.js", "bundle.json", "meta.json"]) {
     const from = path.join(folder.dir, name);
@@ -42,6 +43,18 @@ function writeRunFolder(out, folder, doc) {
   }
   fs.writeFileSync(path.join(out, "findings.json"), `${JSON.stringify(doc, null, 2)}\n`);
   fs.writeFileSync(path.join(out, "findings.md"), renderFindings(doc));
+  if (analysis) writeProposals(out, analysis);
+}
+
+// `proposals.json` and `proposals.md`, with the status a previous run of the same folder recorded kept where the proposal is the same.
+function writeProposals(out, analysis) {
+  const file = path.join(out, "proposals.json");
+  const previous = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : null;
+  const doc = refreshProposals(previous, buildProposals(analysis));
+  const check = validateDocument("proposals", doc);
+  if (!check.ok) throw new Error(`proposals.json does not match the contract: ${check.errors.slice(0, 3).join("; ")}`);
+  fs.writeFileSync(file, `${JSON.stringify(doc, null, 2)}\n`);
+  fs.writeFileSync(path.join(out, "proposals.md"), renderProposals(doc, analysis.doc.findings));
 }
 
 function runOptions(args) {
@@ -51,9 +64,10 @@ function runOptions(args) {
 function runInput(args) {
   const modules = args.modules ? readModuleDir(args.modules) : {};
   const { input, folder } = pageInput(args.input, { modules, layersFile: args.layers || null, environment: args.environment || null });
-  const { doc } = analyse(input, runOptions(args));
+  const analysis = analyse(input, runOptions(args));
+  const { doc } = analysis;
   const out = args.out || path.join(".freedom-page-optimizer", doc.page.schemaName, stamp(args.timestamp));
-  writeRunFolder(out, folder, doc);
+  writeRunFolder(out, folder, doc, args.flags.has("--propose") ? analysis : null);
   return { out, doc };
 }
 
@@ -68,7 +82,7 @@ function runScope(args) {
   const base = args.out || path.join(".freedom-page-optimizer", "scope", stamp(args.timestamp));
   const rows = results.map((r, i) => {
     const out = path.join(base, r.doc.page.schemaName);
-    writeRunFolder(out, inputs[i].folder, r.doc);
+    writeRunFolder(out, inputs[i].folder, r.doc, args.flags.has("--propose") ? r : null);
     return { schemaName: r.doc.page.schemaName, out, summary: r.doc.summary };
   });
   fs.mkdirSync(base, { recursive: true });

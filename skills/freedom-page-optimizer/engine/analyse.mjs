@@ -92,7 +92,7 @@ export function analyseAll(inputs, { includeAgentCodes = false, wholeRun = false
   const byPage = lintRunQuality(pages, Object.keys(modules).length ? modules : null, new Set(), wholeRun, new Set(), { planCodes: includeAgentCodes });
   const clioRun = clio ? clioRunOf({ pages: Object.fromEntries(prepared.map((p) => [p.schemaName, { ...p.entry, body: p.body, schemaName: p.schemaName }])), modules }) : new Map();
   const guids = new Set(constantsGuids.map((g) => String(g).toLowerCase()));
-  return prepared.map((p) => compose(p, byPage, clioRun, guids, clio));
+  return prepared.map((p) => compose(p, byPage, clioRun, guids, clio, { includeAgentCodes, constantsGuids }));
 }
 
 export function analyse(input, options = {}) {
@@ -109,9 +109,9 @@ function prepare(input) {
   return { input, body, schemaName, pageKey: artifactKey({ kind: "page", name: schemaName, schemaUid: input.editable?.schemaUid }), split, entry, graph };
 }
 
-function compose(p, byPage, clioRun, guids, clioWanted) {
+function compose(p, byPage, clioRun, guids, clioWanted, options) {
   const { input, body, schemaName, split, entry, graph } = p;
-  const ctx = { body, split, schemaName, pageKey: p.pageKey, modules: graph.texts, layerName: input.layerName || "", entry };
+  const ctx = { body, split, schemaName, pageKey: p.pageKey, modules: graph.texts, layerName: input.layerName || "", entry, input, options };
   const gaps = [];
   if (input.entry && !body) gaps.push({ kind: "no-body", artifact: p.pageKey, reason: "only a saved bundle was given, so findings carry no position in the editable body" });
   for (const problem of split.problems) gaps.push({ kind: "markers", artifact: p.pageKey, reason: `${problem.marker} ${problem.reason}` });

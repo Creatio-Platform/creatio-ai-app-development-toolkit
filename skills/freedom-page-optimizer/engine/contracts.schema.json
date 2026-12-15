@@ -99,6 +99,7 @@
         "findingIds": { "type": "array", "items": { "type": "string", "minLength": 1 } },
         "tier": { "enum": ["mechanical", "guided", "structural", "report-only"] },
         "status": { "enum": ["proposed", "approved", "applied", "applied-check-pending", "skipped", "failed", "stale"] },
+        "title": { "type": "string" },
         "rank": { "type": "integer", "minimum": 1 },
         "reason": { "type": ["string", "null"] },
         "group": { "type": ["string", "null"] },
@@ -120,6 +121,14 @@
         "diffText": { "type": ["string", "null"] },
         "brief": { "type": ["string", "null"] },
         "checks": { "type": "array", "items": { "type": "string" } },
+        "suggested": {
+          "type": ["object", "null"],
+          "properties": {
+            "edits": { "type": "array", "items": { "$ref": "#/$defs/edit" } },
+            "diffHash": { "type": "string" },
+            "diffText": { "type": "string" }
+          }
+        },
         "pin": { "type": ["object", "null"] }
       }
     },
