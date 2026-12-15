@@ -312,6 +312,8 @@ export function runSilentDropsChecks({ check, runMigration, CLEAN_SEED, FULL_SIG
       notes: "- Row 8 stays won't-do (D11); row 12 behaves the same as in Classic.\n" },
     { what: "joined drops about decided rows, one explained with an abbreviation", rows: tableOf(17, closedRows(3, 13)),
       notes: "- Rows 3–9 (tabs, e.g. the grid bar) stay won't-do (D11), and rows 10–13 were dropped (D12).\n" },
+    { what: "a drop joined without a comma to a clause about decided rows (an accepted gap)", rows: tableOf(17, closedRows(3, 13)),
+      notes: "- Rows 3-13 stay won't-do (D11) and the Classic print button was dropped.\n" },
     { what: "a clause that says a row is also built", rows: builtWithBoundary,
       notes: "- Row 8 stays won't-do (D11); row 12 is also built.\n" },
   ]) {
@@ -354,6 +356,9 @@ export function runSilentDropsChecks({ check, runMigration, CLEAN_SEED, FULL_SIG
       notes: "- Row 8 stays won't-do (D11); row 12 goes the same way.\n", open: "row 12" },
     { what: "a drop in lower case after `e.g.`", rows: tableOf(17, closedRows(3, 13)),
       notes: "- Rows 3-13 stay won't-do (D11), e.g. the Classic print button was dropped.\n" },
+    ...["but", "while"].map((join) => (
+      { what: `a drop naming no row, joined by \`, ${join}\` to a clause about decided rows`, rows: tableOf(17, closedRows(3, 13)),
+        notes: `- Rows 3-13 stay won't-do (D11), ${join} the Classic print button was dropped.\n` })),
     { what: "a list of built rows that continues the drop", rows: builtWithBoundary,
       notes: "- Row 8 stays won't-do (D11); rows 12 and 13 as well.\n", open: "rows 12, 13" },
     { what: "a drop naming no row, joined to a clause about decided rows", rows: tableOf(17, closedRows(3, 13)),
