@@ -69,8 +69,8 @@ function lcsOps(a, b) {
   return ops;
 }
 
-// Problems a candidate page body has that the original did not: a marker that no longer pairs, a section that was there and is
-// gone, and a code section that does not parse. An empty list means the candidate is structurally the page it was.
+// Problems a candidate page body has that the original does not: an unpaired marker, a section the original has and the
+// candidate lacks, and a code section that does not parse. An empty list means the candidate keeps the original's structure.
 export function structuralProblems(before, after) {
   const a = splitBody(before);
   const b = splitBody(after);

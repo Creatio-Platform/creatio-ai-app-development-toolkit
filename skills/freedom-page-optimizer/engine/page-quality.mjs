@@ -111,4 +111,6 @@ export function main(argv, io = { log: console.log, error: console.error }) {
   }
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) process.exitCode = main(process.argv.slice(2));
+// The entry point is compared by real path: a symlinked folder (the temporary folder of macOS) must still run the command.
+const isEntryPoint = () => { try { return fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url)); } catch { return false; } };
+if (process.argv[1] && isEntryPoint()) process.exitCode = main(process.argv.slice(2));

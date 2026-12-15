@@ -10,6 +10,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 INSTALLER_PATH = ROOT / "installer/install.py"
 ENGINE = "skills/classic-to-freedom-migration/engine"
+OPTIMIZER_ENGINE = "skills/freedom-page-optimizer/engine"
+FIXTURE = ROOT / "engine-tests/page-optimizer/fixtures/UsrDemo_FormPage.body.js"
 
 # What a second consumer of the shared page-quality set imports, by the relative path it uses.
 CONSUMER_SCRIPT = """
@@ -58,6 +60,31 @@ class SharedPageQualityInstallTests(unittest.TestCase):
             self.assertNotIn(report["planCodeRule"], report["findings"], "planCodes:false drops the plan-code check")
             self.assertEqual(report["deps"], ["UsrA"])
             self.assertEqual(report["types"], ["function", "function", "function"])
+
+    def test_optimizer_runs_from_the_installed_runtime_copy(self):
+        installer = load_installer()
+        with tempfile.TemporaryDirectory() as tmp:
+            installed = Path(tmp) / "plugin"
+            installer.copy_plugin_runtime_surface(ROOT, installed)
+            page = Path(tmp) / "page"
+            page.mkdir()
+            shutil.copy(FIXTURE, page / "body.js")
+            run = Path(tmp) / "run"
+            result = subprocess.run(
+                [
+                    "node", str(installed / OPTIMIZER_ENGINE / "page-quality.mjs"),
+                    "--input", str(page), "--out", str(run), "--no-clio", "--propose",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=120,
+                check=False,
+            )
+            self.assertIn(result.returncode, (0, 2), result.stderr)
+            findings = json.loads((run / "findings.json").read_text(encoding="utf-8"))
+            self.assertEqual(findings["page"]["schemaName"], "UsrDemo_FormPage")
+            self.assertTrue((run / "proposals.json").is_file())
+            self.assertTrue((installed / "skills/freedom-page-optimizer/SKILL.md").is_file())
 
 
 if __name__ == "__main__":

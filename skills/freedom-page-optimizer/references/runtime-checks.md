@@ -1,0 +1,30 @@
+# Runtime checks
+
+A write is only as safe as the check that follows it. The runtime check opens the page on the stand with `page-smoke` and compares what it reports before and after the write.
+
+## What is compared
+
+`page-smoke` answers `{ready, loadMs, title, buttons, fields, consoleErrors, …}`. The engine keeps `ready` and `consoleErrors`:
+
+- the page must be **ready** after the write, as it was before;
+- the console must hold **no error the baseline did not have**. Errors that were there before (noise from other components) are not blamed on the change.
+
+The check never clicks. `page-smoke` has a click option that performs a real action on the stand; this skill does not use it.
+
+## Opening a page can write
+
+Handlers of the requests the platform sends when a page opens (`crt.HandleViewModelInitRequest`, `crt.LoadDataRequest`, `crt.HandleViewModelResumeRequest`) can save, create or delete records. Opening such a page for a check would write to the stand.
+
+`node engine/optimize.mjs open-effects --run <run>` reads `original/body.js` and answers:
+
+| Answer | Meaning | What you do |
+|---|---|---|
+| `writesOnOpen: false`, `unknown: false` | No open-time handler calls a write method. | Open the page; no record is needed. |
+| `writesOnOpen: true` | An open-time handler calls a write method; `evidence` names the request and the call. | Ask the developer whether the check may open the page, and for a **designated test record**. Without both, nothing is opened and `prepare` refuses. |
+| `unknown: true` | An open-time handler's request is not a literal, so what it does cannot be told. | The same as above. |
+
+The authorization goes into `facts.runtimeAuthorization` as `{ "authorized": true, "testRecordId": "<Id>" }` and the check opens that record. The developer's word is the authorization; do not infer it.
+
+## When there is no runtime check
+
+A page for which no healthy baseline can be captured (the stand does not answer, the page is not ready before the write, the browser consent was declined) is not written. Report why, and keep the run as an analysis. A write without a check that can undo it is not offered.

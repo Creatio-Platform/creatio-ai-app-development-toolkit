@@ -67,10 +67,10 @@ function makeRun({ body = DEMO, schemaName = "UsrDemo_FormPage", live = true, gu
 
 // The stand: one page body with a checksum. Hooks inject what goes wrong.
 function makeStand({ body = DEMO, version = "8.1.0.170", hooks = {} } = {}) {
-  const state = { body, checksum: "sum-0", schemaUid: SCHEMA_UID, writes: 0, calls: [], baselineValid: true, ready: true, errors: [], afterErrors: [] };
+  const state = { locked: false, body, checksum: "sum-0", schemaUid: SCHEMA_UID, writes: 0, calls: [], baselineValid: true, ready: true, errors: [], afterErrors: [] };
   const adapter = {
     clioVersion: () => version,
-    readPage: () => { const body = hooks.readBody ? hooks.readBody(state) : state.body; return { exists: true, schemaUid: state.schemaUid, checksum: state.checksum, body }; },
+    readPage: () => { const body = hooks.readBody ? hooks.readBody(state) : state.body; return { exists: true, schemaUid: state.schemaUid, checksum: state.checksum, body, packageLocked: state.locked === true }; },
     validatePage: ({ body: b }) => (hooks.validate ? hooks.validate(b, state) : { valid: true, validation: { errors: [], warnings: [] } }),
     runtimeCheck: ({ phase: p }) => (hooks.runtime ? hooks.runtime(p, state) : { ready: true, consoleErrors: ["known noise"] }),
     updatePage: (args) => {
@@ -179,6 +179,7 @@ await refusedCase("refused: a page whose open-time handler writes, without the d
 await refusedCase("refused: no healthy runtime baseline", { standOptions: { hooks: { runtime: () => ({ ready: false, consoleErrors: [] }) } }, expect: (r) => r.failures.some((f) => /baseline/.test(f)) });
 await refusedCase("refused: a page with a chart widget", { runOptions: { body: DEMO.replace("viewConfigDiff: /**SCHEMA_VIEW_CONFIG_DIFF*/[]", 'viewConfigDiff: /**SCHEMA_VIEW_CONFIG_DIFF*/[{ "operation": "insert", "name": "C", "values": { "type": "crt.ChartWidget" } }]') },
   standOptions: { body: DEMO.replace("viewConfigDiff: /**SCHEMA_VIEW_CONFIG_DIFF*/[]", 'viewConfigDiff: /**SCHEMA_VIEW_CONFIG_DIFF*/[{ "operation": "insert", "name": "C", "values": { "type": "crt.ChartWidget" } }]') }, expect: (r) => r.failures.some((f) => /ChartWidget/.test(f)) });
+await refusedCase("refused: the package of the editable layer is locked", { standOptions: { hooks: { readBody: (s) => { s.locked = true; return s.body; } } }, expect: (r) => r.failures.some((f) => /locked/.test(f)) });
 await refusedCase("refused: the editable layer changed on the stand since the snapshot (checksum)", { standOptions: { hooks: { readBody: (s) => { s.checksum = "sum-other"; return s.body; } } }, expect: (r) => r.failures.some((f) => /checksum/.test(f)) });
 await refusedCase("refused: the editable body changed on the stand under the same checksum", { standOptions: { body: DEMO.replace("D12", "D99") }, expect: (r) => r.failures.some((f) => /body changed/.test(f)) });
 {
@@ -266,6 +267,14 @@ await refusedCase("refused: the editable body changed on the stand under the sam
   check("rollback: a rollback after another author edited the page is refused by its checksum pin and their change stays", () => !r.ok && r.status === "rollback-failed" && stand.state.body !== DEMO && stand.state.writes === 1, () => r);
 }
 
+{
+  const run = makeRun();
+  const stand = makeStand({ hooks: { afterWrite: (st) => { st.body = `${st.body}\n// changed after the write`; } } });
+  await apply1(run, stand);
+  const again = await apply1(run, makeStand());
+  check("refused: a second change set is not prepared while the first left the page unsettled", () => !again.ok && again.status === "refused" && again.failures.some((f) => /not settled/.test(f)), () => again);
+}
+
 // ---- the stepwise functions a resumed run uses ----
 
 {
@@ -298,6 +307,8 @@ await refusedCase("refused: the editable body changed on the stand under the sam
   const proposals = runfolder.readJson(path.join(run.dir, "proposals.json")).proposals;
   const mech = proposals.find((p) => p.tier === "mechanical" && p.edits);
   const guided = proposals.find((p) => p.rule === "handler-without-next");
+  const effects = optimize("open-effects");
+  check("command: open-effects says a page whose open-time handlers write nothing needs no authorization", () => effects.status === 0 && effects.out.needsAuthorization === false && /writes nothing/.test(effects.out.note), () => effects);
   const early = optimize("approve", "--proposal", guided.id);
   check("command: approving a guided proposal before it is materialized is refused with exit 2", () => early.status === 2 && early.out.failures.some((f) => /materialize/.test(f)), () => early);
   const made = optimize("materialize", "--proposal", guided.id);

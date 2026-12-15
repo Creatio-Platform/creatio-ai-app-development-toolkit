@@ -5,6 +5,7 @@
 //
 //   approve --run <dir> --proposal <id>... [--by <name>]
 //   materialize --run <dir> --proposal <id> [--edits <edits.json>]        (the suggested edit when no file is given)
+//   open-effects --run <dir>                                             (does opening the page write? what the runtime check needs)
 //   prepare --run <dir> --facts <facts.json>                             (every gate of the write; nothing is written)
 //   record-dry-run --run <dir> --changeset <id> --response <file>
 //   record-write --run <dir> --changeset <id> --response <file>
@@ -22,6 +23,7 @@ import { analyse } from "./analyse.mjs";
 import { approve, confirmChecks, prepare, recordDryRun, recordReadback, recordRollback, recordVerification, recordWrite } from "./apply.mjs";
 import { EXIT, validateDocument } from "./contracts.mjs";
 import { pageInput } from "./inputs.mjs";
+import { classifyOpenEffects } from "./runtime.mjs";
 import { materialize, renderProposals } from "./proposals.mjs";
 import { renderReport } from "./report.mjs";
 import { changeSetsOf, pathsOf, readJson, writeJson } from "./runfolder.mjs";
@@ -72,6 +74,13 @@ const commands = {
     fs.writeFileSync(path.join(a.run, "proposals.md"), renderProposals(doc, read(p.findings).findings));
     return { ok: true, diffHash: made.proposal.diffHash, diff: made.proposal.diffText };
   },
+  "open-effects": (a) => {
+    const c = classifyOpenEffects(text(pathsOf(a.run).originalBody));
+    const needsAuthorization = c.writesOnOpen || c.unknown;
+    return { ok: true, ...c, needsAuthorization, note: needsAuthorization
+      ? "opening this page may write: do not open it until the developer authorizes it and names a designated test record (facts.runtimeAuthorization = { authorized: true, testRecordId })"
+      : "opening this page writes nothing: the runtime check may open it without a record" };
+  },
   prepare: (a) => { need(a, "facts"); return prepare(a.run, { facts: read(a.facts) }); },
   "record-dry-run": (a) => { need(a, "changeset", "response"); return recordDryRun(a.run, a.changeset, read(a.response)); },
   "record-write": (a) => { need(a, "changeset", "response"); return recordWrite(a.run, a.changeset, read(a.response)); },
@@ -107,4 +116,6 @@ export function main(argv, io = { log: console.log, error: console.error }) {
   }
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === path.resolve(process.argv[1])) process.exitCode = main(process.argv.slice(2));
+// The entry point is compared by real path: a symlinked folder (the temporary folder of macOS) must still run the command.
+const isEntryPoint = () => { try { return fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url)); } catch { return false; } };
+if (process.argv[1] && isEntryPoint()) process.exitCode = main(process.argv.slice(2));

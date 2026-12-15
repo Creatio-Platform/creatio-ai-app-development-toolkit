@@ -42,13 +42,17 @@ PORTABLE_TODAY = frozenset({
 RETIRING_TODAY = frozenset({"creatio-ui-guidelines", "classic-ui-expert"})
 TOOLKIT_ONLY_TODAY = frozenset({
     "classic-to-freedom-migration",
+    "freedom-page-optimizer",
     "creatio-app-orchestrator",
     "rca-orchestration",
 })
 DRIVER_TODAY = frozenset({"_workflow-core"})
 
 # Engine and driver folders today, relative to the repository root.
-ENGINE_DIRS_TODAY = ("skills/classic-to-freedom-migration/engine",)
+ENGINE_DIRS_TODAY = (
+    "skills/classic-to-freedom-migration/engine",
+    "skills/freedom-page-optimizer/engine",
+)
 DRIVER_DIRS_TODAY = ("skills/_workflow-core",)
 
 CODE_SUFFIXES = frozenset({".mjs", ".js", ".cjs", ".ts", ".py", ".sh", ".ps1"})

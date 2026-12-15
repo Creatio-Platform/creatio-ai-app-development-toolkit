@@ -3,7 +3,7 @@
 // `recordRollback`), so a resumed run reads where it stopped. `applyChangeSet` drives them with an adapter:
 //
 //   adapter.clioVersion()                                  -> "8.1.0.165"
-//   adapter.readPage({ schemaName, schemaUid })            -> { exists, schemaUid, checksum, body }   (get-page, the editable layer)
+//   adapter.readPage({ schemaName, schemaUid })            -> { exists, schemaUid, checksum, body, packageLocked }   (get-page, the editable layer)
 //   adapter.validatePage({ schemaName, body })             -> { valid, validation: { errors, warnings } }   (validate-page)
 //   adapter.updatePage(args)                               -> { success, conflict, newChecksum, savedSchemaUId, error }   (update-page)
 //   adapter.runtimeCheck({ schemaName, recordId, phase })  -> { ready, consoleErrors }   (page-smoke, no click)
@@ -17,13 +17,15 @@ import { analyse } from "./analyse.mjs";
 import { diffHashOf, sha256 } from "./contracts.mjs";
 import { pageInput } from "./inputs.mjs";
 import { classifyOpenEffects, compareRuntime, openCheckAllowed } from "./runtime.mjs";
-import { nextChangeSetId, pathsOf, readJson, worklog, writeJson } from "./runfolder.mjs";
+import { changeSetsOf, nextChangeSetId, pathsOf, readJson, worklog, writeJson } from "./runfolder.mjs";
 import { rankOfSeverity } from "./severity.mjs";
 import { splitBody } from "./sections.mjs";
 import { applyEdits, checkedEdits, structuralProblems } from "./transforms.mjs";
 
 export const MIN_CLIO_VERSION = "8.1.0.165";
 const FORM_PAGE = /FormPage$/i;
+// A change set in one of these states left the page written or in doubt: nothing else is written until the developer settles it.
+const UNSETTLED = new Set(["written", "readback-ok", "readback-failed", "rollback-required", "rollback-failed"]);
 const nowIso = () => new Date().toISOString();
 
 export function versionAtLeast(version, min = MIN_CLIO_VERSION) {
@@ -113,6 +115,7 @@ export function preconditionFailures({ findings, original, facts }) {
   const cur = facts?.current;
   if (!cur || cur.exists !== true) fail.push("the editable layer was not found when the page was read again");
   else {
+    if (cur.packageLocked !== false) fail.push("the package of the editable layer is locked, or its lock state was not checked");
     if (cur.schemaUid !== findings.baseline?.schemaUid) fail.push("the editable layer is another schema than the snapshot's");
     if (cur.checksum !== findings.baseline?.checksum) fail.push("the editable layer changed since the snapshot (its checksum is different)");
     const text = cur.body ?? (cur.bodyFile ? fs.readFileSync(cur.bodyFile, "utf8") : null);
@@ -157,6 +160,9 @@ export function prepare(run, { facts, at = nowIso() }) {
     if (!approval) { failures.push(`${proposal.id}: there is no approval on record`); continue; }
     const recomputed = Array.isArray(proposal.edits) ? diffHashOf(proposal.edits) : null;
     if (!(approval.diffHash === proposal.diffHash && proposal.diffHash === recomputed)) failures.push(`${proposal.id}: its stored diff hash, the approved one and the recomputed one are not the same`);
+  }
+  for (const { change } of changeSetsOf(run)) {
+    if (UNSETTLED.has(change.status)) failures.push(`change set ${change.id} is ${change.status}: the page is not settled, so nothing else is written`);
   }
   failures.push(...preconditionFailures({ findings, original, facts }));
   const edits = selected.flatMap((x) => x.edits || []);

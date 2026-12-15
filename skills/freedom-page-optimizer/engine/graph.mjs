@@ -57,7 +57,7 @@ export function dependencyGraph(entry, readBody, { schemaName = null, maxNodes =
     const slots = Array.isArray(mod.depSlots) ? mod.depSlots.map((n) => (typeof n === "string" ? { kind: "static", name: n } : { kind: "dynamic", name: null })) : [];
     for (const slot of slots) link(name, slot);
   }
-  return { nodes: [...nodes.values()].map(({ text, ...node }) => node), edges, texts: new Map([...nodes.values()].filter((n) => n.text != null).map((n) => [n.name, n.text])) };
+  return { nodes: [...nodes.values()].map((n) => { const node = { ...n }; delete node.text; return node; }), edges, texts: new Map([...nodes.values()].filter((n) => n.text != null).map((n) => [n.name, n.text])) };
 }
 
 // The graph as the plain object `findings.json` carries (no module text).

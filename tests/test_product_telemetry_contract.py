@@ -111,6 +111,7 @@ SKILL_WORKFLOWS = {
     "classic-to-freedom-migration": "classic-to-freedom-migration",
     "creatio-mobile-page-conversion": "mobile-page-conversion",
     "creatio-branding-orchestrator": "branding",
+    "freedom-page-optimizer": "app-maintenance",
 }
 
 

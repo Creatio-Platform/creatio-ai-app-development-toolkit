@@ -44,6 +44,7 @@ actually running.
 | Freedom UI web→mobile page conversion | `mobile-page-conversion` | No — Gate M / Gate S instead |
 | Branding / theming | `branding` | No — single final confirmation instead |
 | A targeted, implementation-ready edit to an existing app | `app-maintenance` | No |
+| Freedom UI page optimization (`freedom-page-optimizer`) | `app-maintenance` | No — it approves each diff itself |
 
 **Being exempt from Gate P/R is not being exempt from telemetry.** That exemption is exactly why those
 flows would report nothing if the event names hung off the app-creation gates: a flow that
@@ -75,6 +76,7 @@ allow-list does not recognise.
 | `mobile-page-conversion` | the plain-language conversion plan | **Gate M** | per built mobile page; also on **Gate S** registration (`variant=section`) | `plan_blocked` with `variant=converter-unavailable` when clio does not ship `get-mobile-page-conversion-guide` |
 | `branding` | the single final summary | confirmation of that summary | per applied asset (`variant=theme` / `logo` / `background`) | palette confirmation is a `user_input_received` |
 | `app-maintenance` | — (skips planning) | — | per applied change | `plan_skipped` at the start makes the skip explicit |
+| `app-maintenance` via `freedom-page-optimizer` | the findings and the proposals | the developer approves the first diff | per applied change set (`variant=page`) | `build_started` at the first `prepare`; an analysis-only run sends no `plan_approved` |
 
 Two rules that decide *when*, and that this table depends on:
 
