@@ -336,6 +336,8 @@ export function runSilentDropsChecks({ check, runMigration, CLEAN_SEED, FULL_SIG
       notes: "- Rows 3-13 stay won't-do (D11), tabs, buttons, etc. **The Classic print button was dropped.**\n" },
     { what: "a sentence that drops a Classic feature after `e.g.`", rows: tableOf(17, closedRows(3, 13)),
       notes: "- Rows 3-13 stay won't-do (D11), e.g. The Classic print button was dropped.\n" },
+    { what: "a built row after `Same:`", rows: builtWithBoundary,
+      notes: "- Row 8 stays won't-do (D11). Same: row 12.\n", open: "row 12" },
     { what: "a list of built rows that continues the drop", rows: builtWithBoundary,
       notes: "- Row 8 stays won't-do (D11); rows 12 and 13 as well.\n", open: "rows 12, 13" },
     { what: "a range that runs past the decided rows", rows: builtWithRange,

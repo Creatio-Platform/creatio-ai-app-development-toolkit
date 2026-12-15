@@ -1245,11 +1245,13 @@ const SENTENCE_END = /[.;!?](?:\s+|$)/;
 // The same end with closing formatting after the mark: `… built.** Rows 3–13 …`. A closing bracket is no end: the
 // sentence goes on after `(tabs, buttons, etc.)`, and after the full stop of an abbreviation
 // unless a capital letter starts the next word.
-const CLAUSE_END = /(?:(?<!\b(?:e\.g|i\.e|etc|vs|cf))[.;!?]|\.(?=\s+[*_"“(]*[A-Z]))[*_`"”]*(?:\s+|$)/;
+const SENTENCE_STOP = String.raw`(?<!\b(?:e\.g|i\.e|etc|vs|cf))[.;!?]`;
+const STOP_BEFORE_CAPITAL = String.raw`\.(?=\s+[*_"“(]*[A-Z])`;
+const CLAUSE_END = new RegExp(String.raw`(?:${SENTENCE_STOP}|${STOP_BEFORE_CAPITAL})[*_\x60"”]*(?:\s+|$)`);
 // A clause that goes on with the drop before it: `row 8 stays won't-do; row 12 too`. One that says its rows are built does
 // not.
 const ENDS_AS_MORE = /\brows?\s\d[^.;]*\b(?:too|also|as well|likewise|ditto)\W*$/i;
-const STARTS_AS_MORE = /^\W*(?:and\s)?(?:the\s)?(?:same|likewise|ditto|also)\b(?:\s(?:goes|applies|holds))?(?:\s(?:for|to))?:?\srows?\s\d/i;
+const STARTS_AS_MORE = /^\W*(?:and\s|the\s)*(?:same|likewise|ditto|also):?\s(?:(?:goes|applies|holds|for|to)\s)*rows?\s\d/i;
 const CONTINUES_DROP = { test: (s) => (ENDS_AS_MORE.test(s) || STARTS_AS_MORE.test(s)) && !/\bbuilt\b/i.test(s) };
 // The clauses of an entry that drop something: each with a drop word, and each that continues one.
 function dropClauses(text) {
