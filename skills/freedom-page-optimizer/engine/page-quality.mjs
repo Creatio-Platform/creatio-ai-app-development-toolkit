@@ -86,8 +86,10 @@ function runScope(args) {
   const inputs = pages.map((f) => pageInput(f.dir, { modules, environment: args.environment || null }));
   const results = analyseAll(inputs.map((x) => x.input), { ...runOptions(args), wholeRun: true });
   const base = args.out || joinInside(RUN_ROOT, "scope", stamp(args.timestamp));
+  // Every name is checked before the first page is written, so a refused name leaves no part of the scope behind.
+  const outs = results.map((r) => joinInside(base, checkSchemaName(r.doc.page.schemaName)));
   const rows = results.map((r, i) => {
-    const out = joinInside(base, checkSchemaName(r.doc.page.schemaName));
+    const out = outs[i];
     writeRunFolder(out, inputs[i].folder, r.doc, args.flags.has("--propose") ? r : null);
     return { schemaName: r.doc.page.schemaName, out, summary: r.doc.summary };
   });

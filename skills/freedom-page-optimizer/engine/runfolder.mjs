@@ -2,6 +2,7 @@
 // `.clio-pages/` again once `original/` has its copy: `get-page` replaces that folder on every call.
 import fs from "node:fs";
 import path from "node:path";
+import { MODULE_SCHEMA_NAME } from "../../classic-to-freedom-migration/engine/bundle.mjs";
 
 export const pathsOf = (run) => ({
   run,
@@ -21,11 +22,10 @@ export const pathsOf = (run) => ({
 // page itself (its meta, bundle or `define(...)`), so it is checked before it becomes a folder: a name that is not an
 // identifier, or a path that leaves the root, is refused rather than written outside it.
 export const RUN_ROOT = ".freedom-page-optimizer";
-const SCHEMA_NAME = /^[A-Za-z_]\w*$/;
 const TIMESTAMP = /^\d{8}T\d{6}Z$/;
 
 export function checkSchemaName(name) {
-  if (typeof name !== "string" || !SCHEMA_NAME.test(name)) throw new Error(`the schema name ${JSON.stringify(name)} is not an identifier; it cannot name a run folder`);
+  if (typeof name !== "string" || !MODULE_SCHEMA_NAME.test(name)) throw new Error(`the schema name ${JSON.stringify(name)} is not an identifier; it cannot name a run folder`);
   return name;
 }
 

@@ -277,6 +277,14 @@ const NO_CLIO = { clio: false };
   const summary = fs.existsSync(path.join(tmp, "scope-out", "scope.json")) ? JSON.parse(fs.readFileSync(path.join(tmp, "scope-out", "scope.json"), "utf8")) : null;
   check("command: --scope analyses each page folder and leaves the module folders out of the pages",
     () => summary?.pages.map((p) => p.schemaName).join() === "UsrOne_FormPage,UsrTwo_FormPage" && fs.existsSync(path.join(tmp, "scope-out", "UsrOne_FormPage", "findings.json")), () => ({ summary, stderr: s.stderr }));
+  const badScope = path.join(tmp, "scope-escaping");
+  for (const [dir, name] of [["UsrOne_FormPage", "UsrOne_FormPage"], ["UsrZed_FormPage", "../escape-scope"]]) {
+    fs.mkdirSync(path.join(badScope, dir), { recursive: true });
+    fs.writeFileSync(path.join(badScope, dir, "body.js"), BODY.replaceAll("UsrDemo_FormPage", name));
+  }
+  const badScoped = run(["--scope", badScope, "--out", path.join(tmp, "scope-escaping-out"), "--no-clio"]);
+  check("command: --scope with a page whose schema name is not an identifier exits 1 and writes no page of the scope",
+    () => badScoped.status === 1 && /not an identifier/.test(badScoped.stderr) && !fs.existsSync(path.join(tmp, "scope-escaping-out")) && !fs.existsSync(path.join(tmp, "escape-scope")), () => badScoped);
   const scoped = JSON.parse(fs.readFileSync(path.join(tmp, "scope-out", "UsrTwo_FormPage", "findings.json"), "utf8"));
   const first = JSON.parse(fs.readFileSync(path.join(tmp, "scope-out", "UsrOne_FormPage", "findings.json"), "utf8"));
   check("command: a handler of the second page copied from the first is found on the second page only",
