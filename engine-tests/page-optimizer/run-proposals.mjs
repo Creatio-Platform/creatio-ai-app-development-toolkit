@@ -54,7 +54,7 @@ const proposalFor = (doc, rule, at = 0) => doc.proposals.filter((p) => p.rule ==
   const lost = transforms.structuralProblems(DEMO, DEMO.replace("/**SCHEMA_HANDLERS*/[", "["));
   check("candidate: an edit that unpairs a marker is a structural problem", () => lost.length >= 1 && lost.some((p) => p.includes("SCHEMA_HANDLERS")), () => lost);
   const broken = transforms.structuralProblems(DEMO, DEMO.replace("request: \"usr.Go\",", "request: \"usr.Go\" ,,"));
-  check("candidate: a code section that no longer parses is a structural problem", () => broken.some((p) => p.includes("does not parse")), () => broken);
+  check("candidate: a code section that does not parse is a structural problem", () => broken.some((p) => p.includes("does not parse")), () => broken);
   check("candidate: an unchanged body has no problem", () => transforms.structuralProblems(DEMO, DEMO).length === 0);
 }
 
