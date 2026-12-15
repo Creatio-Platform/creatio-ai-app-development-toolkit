@@ -78,6 +78,8 @@ Beyond the principles above, verify these page-design criteria. Each maps to a W
 - Tabs and Area backgrounds require manual validation because text/background combinations can fail contrast.
 - **Assign status colors from a consistent semantic scale, and always pair the color with text.** When you color a status, use one meaning-to-color scale across the app: green = on-track / ready / positive / done; amber = draft / paused / needs attention; red = stopped / overdue / at-risk / lost; neutral gray = inactive / not started. The same state uses the same color everywhere, the label states the status in words (color is never the only signal), and every pair meets the contrast minimums above.
 
+- **A rating or temperature scale reads in its own order, and each value is told apart.** Hot / Warm / Cold (or High / Medium / Low) use distinct hues in the scale's sense: the hot or high end warm and strong (red or orange), the cold or low end cool or neutral (blue or gray), never two values in near shades of one hue. The chip's text on its fill meets 4.5:1. Judge it from a picture of the rendered page: the schema or a text snapshot shows the color name, not how it reads.
+
 ## Recommended multi-series chart order
 
 For bars, stacked bars, lines, and stacked areas with multiple series, use this order to maximize distinction between adjacent series:
