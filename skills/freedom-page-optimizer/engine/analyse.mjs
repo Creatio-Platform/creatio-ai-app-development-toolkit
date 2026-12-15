@@ -1,0 +1,176 @@
+// The analysis of Freedom pages: the shared page-quality lint run over each page's editable body and the client modules it
+// imports, every finding given an identity, a severity and offset spans into the artifact it is in. Nothing here writes:
+// the result is the `findings` document of `contracts.schema.json` and the texts the recipes read.
+import { QUALITY_RULES, lintRunQuality } from "../../classic-to-freedom-migration/engine/quality.mjs";
+import { applyClioPolicy, clioGapOf, clioRunOf } from "../../classic-to-freedom-migration/engine/clio-lint.mjs";
+import { parseDefineModule, parseJsExpression } from "../../classic-to-freedom-migration/engine/ast.mjs";
+import { CONTRACT_VERSION, EXIT, artifactKey, findingId, normalizeSnippet, sha256 } from "./contracts.mjs";
+import { dependencyGraph, graphDocumentOf } from "./graph.mjs";
+import { CODE_SECTIONS, entryOf, lineSpanOf, sectionLineOffset, splitBody, textOfSpan } from "./sections.mjs";
+import { rankOfSeverity, severityOf } from "./severity.mjs";
+
+const NOT_DATA = new Set(["rule", "section", "line", "text", "clio", "module", "advisory", "clioRule"]);
+
+// A reader over a `{ name: source }` map, in the shape `dependencyGraph` takes.
+export const readerOfMap = (map) => (name) => (Object.hasOwn(map || {}, name)
+  ? { state: "read", text: map[name] }
+  : { state: "missing" });
+
+// The span of the comment that starts on `line` (1-based) of `text`, in the offsets of `text`; null when there is none.
+function commentSpanAt(text, line, isModule) {
+  const comments = [];
+  if (isModule) parseDefineModule(text, { locations: true, onComment: comments });
+  else parseJsExpression(text, { locations: true, onComment: comments });
+  const c = comments.find((x) => x.loc.start.line === line);
+  // A section is parsed inside a wrapping parenthesis, which shifts every offset by one.
+  const shift = isModule ? 0 : 1;
+  return c ? [c.start - shift, c.end - shift] : null;
+}
+
+// Where a raw finding sits: `{ artifact, span }` with the span in the offsets of the artifact's own text.
+function locate(raw, ctx) {
+  if (raw.module) {
+    const text = ctx.modules.get(raw.module);
+    if (text == null) return { artifact: `module:${raw.module}`, span: null };
+    const span = raw.rule === QUALITY_RULES.planCodeInComment ? commentSpanAt(text, raw.line, true) : lineSpanOf(text, raw.line);
+    return { artifact: `module:${raw.module}`, span, text };
+  }
+  if (raw.clio) return { artifact: ctx.pageKey, span: lineSpanOf(ctx.body, raw.line), text: ctx.body };
+  const section = ctx.split.sections[raw.section];
+  if (!section || !raw.line) return { artifact: ctx.pageKey, span: null, text: ctx.body };
+  if (raw.rule === QUALITY_RULES.planCodeInComment) {
+    const inner = commentSpanAt(section.text, raw.line, false);
+    return { artifact: ctx.pageKey, span: inner ? [section.start + inner[0], section.start + inner[1]] : null, text: ctx.body };
+  }
+  const start = sectionLineOffset(section, raw.line);
+  const span = lineSpanOf(ctx.body, bodyLineOf(ctx.body, start));
+  return { artifact: ctx.pageKey, span, text: ctx.body };
+}
+
+// The 1-based line of `body` that holds offset `offset`.
+function bodyLineOf(body, offset) {
+  let line = 1;
+  for (let i = 0; i < offset && i < body.length; i++) if (body.charCodeAt(i) === 10) line += 1;
+  return line;
+}
+
+function documentFinding(raw, ctx) {
+  const where = locate(raw, ctx);
+  const spans = where.span ? [where.span] : [];
+  const snippet = where.span ? textOfSpan(where.text, where.span) : raw.text;
+  const data = Object.fromEntries(Object.entries(raw).filter(([k]) => !NOT_DATA.has(k)));
+  return {
+    rule: raw.rule, severity: severityOf(raw), artifact: where.artifact, layer: ctx.layerName,
+    origin: raw.clio ? "clio" : "toolkit", section: raw.section || "", line: Number.isInteger(raw.line) ? raw.line : 0,
+    spans, snippet, message: raw.text, advisory: Boolean(raw.advisory), data,
+  };
+}
+
+// Ids need the occurrence index of a snippet within its artifact, so they are given once all findings of a page are known.
+function identify(findings) {
+  const counts = new Map();
+  const ordered = [...findings].sort((a, b) => (a.spans[0]?.[0] ?? a.line) - (b.spans[0]?.[0] ?? b.line));
+  for (const f of ordered) {
+    const key = `${f.rule}|${f.artifact}|${normalizeSnippet(f.snippet)}`;
+    f.occurrence = counts.get(key) || 0;
+    counts.set(key, f.occurrence + 1);
+    f.id = findingId({ rule: f.rule, artifact: f.artifact, snippet: f.snippet, occurrence: f.occurrence });
+  }
+  const seen = new Set();
+  return findings.filter((f) => (seen.has(f.id) ? false : (seen.add(f.id), true)));
+}
+
+const compareFindings = (a, b) => rankOfSeverity(a.severity) - rankOfSeverity(b.severity)
+  || a.artifact.localeCompare(b.artifact) || a.line - b.line || a.rule.localeCompare(b.rule) || a.id.localeCompare(b.id);
+
+// The findings of every page of `inputs`, as `[{ doc, ctx }]`. `wholeRun` says `inputs` are all the pages of the scope, which
+// is what makes an export nobody imports known to be unused.
+export function analyseAll(inputs, { includeAgentCodes = false, wholeRun = false, constantsGuids = [], clio = true } = {}) {
+  const prepared = inputs.map((input) => prepare(input));
+  const pages = Object.fromEntries(prepared.map((p) => [p.schemaName, p.entry]));
+  const modules = Object.fromEntries(prepared.flatMap((p) => [...p.graph.texts]));
+  const byPage = lintRunQuality(pages, Object.keys(modules).length ? modules : null, new Set(), wholeRun, new Set(), { planCodes: includeAgentCodes });
+  const clioRun = clio ? clioRunOf({ pages: Object.fromEntries(prepared.map((p) => [p.schemaName, { ...p.entry, body: p.body, schemaName: p.schemaName }])), modules }) : new Map();
+  const guids = new Set(constantsGuids.map((g) => String(g).toLowerCase()));
+  return prepared.map((p) => compose(p, byPage, clioRun, guids, clio));
+}
+
+export function analyse(input, options = {}) {
+  return analyseAll([input], { ...options, wholeRun: false })[0];
+}
+
+function prepare(input) {
+  const body = String(input.body ?? "");
+  const schemaName = input.schemaName;
+  const split = input.entry && !body ? { sections: {}, problems: [] } : splitBody(body);
+  const entry = input.entry && !body ? input.entry : entryOf(split, { resources: input.resources || null, schemaName });
+  const readBody = input.readBody || readerOfMap(input.modules);
+  const graph = dependencyGraph(entry, readBody, { schemaName });
+  return { input, body, schemaName, pageKey: artifactKey({ kind: "page", name: schemaName, schemaUid: input.editable?.schemaUid }), split, entry, graph };
+}
+
+function compose(p, byPage, clioRun, guids, clioWanted) {
+  const { input, body, schemaName, split, entry, graph } = p;
+  const ctx = { body, split, schemaName, pageKey: p.pageKey, modules: graph.texts, layerName: input.layerName || "", entry };
+  const gaps = [];
+  if (input.entry && !body) gaps.push({ kind: "no-body", artifact: p.pageKey, reason: "only a saved bundle was given, so findings carry no position in the editable body" });
+  for (const problem of split.problems) gaps.push({ kind: "markers", artifact: p.pageKey, reason: `${problem.marker} ${problem.reason}` });
+  const lint = byPage.get(schemaName);
+  const raws = [...(lint?.findings || [])];
+  for (const name of lint?.unreadable || []) gaps.push({ kind: "unparsed", artifact: p.pageKey, reason: `${name} did not parse` });
+  const runModules = byPage.modules?.get(schemaName);
+  if (runModules) raws.push(...runModules.findings);
+  if (!clioWanted) gaps.push({ kind: "clio-skipped", artifact: p.pageKey, reason: "clio's page lint was not requested, so only the toolkit's rules ran" });
+  if (clioWanted) {
+    const result = clioRun.get(schemaName);
+    if (result?.status === "ok") raws.push(...applyClioPolicy(result.findings, { constantsGuids: guids }));
+    else {
+      const gap = clioGapOf(result);
+      if (gap) gaps.push({ kind: `clio-${gap.kind}`, artifact: p.pageKey, reason: gap.text });
+    }
+  }
+  const findings = identify(raws.map((raw) => documentFinding(raw, ctx))).sort(compareFindings);
+  const artifacts = artifactsOf(p, gaps);
+  const unreadable = Object.keys(split.sections).length === 0 && !CODE_SECTIONS.some((name) => typeof entry[name] === "string");
+  if (unreadable) gaps.push({ kind: "unreadable", artifact: p.pageKey, reason: "the body has no marked section" });
+  const summary = { high: 0, medium: 0, low: 0, info: 0 };
+  for (const f of findings) summary[f.severity] += 1;
+  summary.exit = unreadable ? EXIT.unreadable : (summary.high + summary.medium > 0 ? EXIT.findings : EXIT.clean);
+  const editable = input.editable || null;
+  const partial = gaps.length > 0 || artifacts.some((a) => a.readState !== "read");
+  const doc = {
+    contract: CONTRACT_VERSION, kind: "findings", mode: editable?.checksum ? "live" : "offline", partial,
+    page: { schemaName, environment: input.environment ?? null },
+    artifacts, findings, graph: graphDocumentOf(graph),
+    baseline: editable?.checksum ? { checksum: editable.checksum, schemaUid: editable.schemaUid ?? null, packageUid: editable.packageUid ?? null,
+      packageName: editable.packageName ?? null, capturedAt: input.capturedAt ?? null } : null,
+    gaps, summary,
+  };
+  return { doc, ctx };
+}
+
+function artifactsOf(p, gaps) {
+  const { input, body, schemaName, graph } = p;
+  const editable = input.editable || null;
+  const out = [{
+    key: p.pageKey, kind: "page", name: schemaName, schemaUid: editable?.schemaUid ?? null, packageUid: editable?.packageUid ?? null,
+    packageName: editable?.packageName ?? null, hierarchyLevel: input.hierarchyLevel ?? null,
+    editable: Boolean(editable?.checksum && editable.exists !== false), sourceHash: sha256(body), readState: "read",
+  }];
+  for (const layer of input.layers || []) {
+    const read = typeof layer.body === "string";
+    const state = read ? "read" : (layer.state || "unread");
+    out.push({ key: artifactKey({ kind: "layer", name: layer.name, schemaUid: layer.schemaUid }), kind: "layer", name: layer.name,
+      schemaUid: layer.schemaUid ?? null, packageUid: layer.packageUid ?? null, packageName: layer.packageName ?? null,
+      hierarchyLevel: layer.hierarchyLevel ?? null, editable: false, sourceHash: read ? sha256(layer.body) : null, readState: state });
+    if (state !== "read") gaps.push({ kind: "layer-not-read", artifact: layer.name, reason: `the body of layer ${layer.name} was not read (${state})` });
+  }
+  for (const node of graph.nodes) {
+    if (node.kind !== "module") continue;
+    const text = graph.texts.get(node.name);
+    out.push({ key: `module:${node.name}`, kind: "module", name: node.name, schemaUid: null, packageUid: null, packageName: null,
+      hierarchyLevel: null, editable: false, sourceHash: text != null ? sha256(text) : null, readState: node.state });
+    if (node.state !== "read") gaps.push({ kind: "module-not-read", artifact: `module:${node.name}`, reason: `module ${node.name} is ${node.state}${node.reason ? `: ${node.reason}` : ""}` });
+  }
+  return out;
+}

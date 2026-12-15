@@ -1,0 +1,157 @@
+{
+  "contract": 1,
+  "kind": "findings",
+  "mode": "live",
+  "partial": true,
+  "page": {
+    "schemaName": "UsrDemo_FormPage",
+    "environment": null
+  },
+  "artifacts": [
+    {
+      "key": "page:UsrDemo_FormPage:11111111-1111-1111-1111-111111111111",
+      "kind": "page",
+      "name": "UsrDemo_FormPage",
+      "schemaUid": "11111111-1111-1111-1111-111111111111",
+      "packageUid": null,
+      "packageName": "UsrDemo",
+      "hierarchyLevel": null,
+      "editable": true,
+      "sourceHash": "4b3637a1b7593829d2366e3957ff6c04ff01bbc2a52342c2d7c770c295d76884",
+      "readState": "read"
+    },
+    {
+      "key": "module:UsrDemoHelpers",
+      "kind": "module",
+      "name": "UsrDemoHelpers",
+      "schemaUid": null,
+      "packageUid": null,
+      "packageName": null,
+      "hierarchyLevel": null,
+      "editable": false,
+      "sourceHash": "3789542b335f2f33b8b8c340ffd2797d22dd84db1edfe9c303af1d9214d5be69",
+      "readState": "read"
+    }
+  ],
+  "findings": [
+    {
+      "rule": "page-without-module",
+      "severity": "low",
+      "artifact": "page:UsrDemo_FormPage:11111111-1111-1111-1111-111111111111",
+      "layer": "",
+      "origin": "toolkit",
+      "section": "handlers",
+      "line": 0,
+      "spans": [],
+      "snippet": "2 handler(s) and no `UsrDemo_FormPageModule` among the page's imports (`@creatio-devkit/common`, `UsrDemoHelpers`)",
+      "message": "2 handler(s) and no `UsrDemo_FormPageModule` among the page's imports (`@creatio-devkit/common`, `UsrDemoHelpers`)",
+      "advisory": false,
+      "data": {},
+      "occurrence": 0,
+      "id": "d88c9ac2f41e76ba"
+    },
+    {
+      "rule": "plan-code-in-comment",
+      "severity": "info",
+      "artifact": "module:UsrDemoHelpers",
+      "layer": "",
+      "origin": "toolkit",
+      "section": "module UsrDemoHelpers",
+      "line": 2,
+      "spans": [
+        [
+          71,
+          111
+        ]
+      ],
+      "snippet": "// AC-3 helpers shared by the demo pages",
+      "message": "1 plan code(s) in a comment: `AC-3`",
+      "advisory": false,
+      "data": {
+        "value": 1
+      },
+      "occurrence": 0,
+      "id": "87d286fb871be22b"
+    },
+    {
+      "rule": "plan-code-in-comment",
+      "severity": "info",
+      "artifact": "page:UsrDemo_FormPage:11111111-1111-1111-1111-111111111111",
+      "layer": "",
+      "origin": "toolkit",
+      "section": "handlers",
+      "line": 5,
+      "spans": [
+        [
+          557,
+          586
+        ]
+      ],
+      "snippet": "// D12 keep the owner in sync",
+      "message": "1 plan code(s) in a comment: `D12`",
+      "advisory": false,
+      "data": {
+        "value": 1
+      },
+      "occurrence": 0,
+      "id": "a2a3b10f1546eddf"
+    }
+  ],
+  "graph": {
+    "nodes": [
+      {
+        "name": "UsrDemo_FormPage",
+        "kind": "page",
+        "state": "read"
+      },
+      {
+        "name": "@creatio-devkit/common",
+        "kind": "platform",
+        "state": "read"
+      },
+      {
+        "name": "UsrDemoHelpers",
+        "kind": "module",
+        "state": "read"
+      }
+    ],
+    "edges": [
+      {
+        "from": "UsrDemo_FormPage",
+        "to": "@creatio-devkit/common",
+        "kind": "platform"
+      },
+      {
+        "from": "UsrDemo_FormPage",
+        "to": "UsrDemoHelpers",
+        "kind": "static"
+      },
+      {
+        "from": "UsrDemoHelpers",
+        "to": "@creatio-devkit/common",
+        "kind": "platform"
+      }
+    ]
+  },
+  "baseline": {
+    "checksum": "c0ffee",
+    "schemaUid": "11111111-1111-1111-1111-111111111111",
+    "packageUid": null,
+    "packageName": "UsrDemo",
+    "capturedAt": null
+  },
+  "gaps": [
+    {
+      "kind": "clio-skipped",
+      "artifact": "page:UsrDemo_FormPage:11111111-1111-1111-1111-111111111111",
+      "reason": "clio's page lint was not requested, so only the toolkit's rules ran"
+    }
+  ],
+  "summary": {
+    "high": 0,
+    "medium": 0,
+    "low": 1,
+    "info": 2,
+    "exit": 0
+  }
+}
