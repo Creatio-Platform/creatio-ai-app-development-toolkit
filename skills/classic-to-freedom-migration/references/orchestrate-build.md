@@ -199,8 +199,9 @@ Classic feature blocks the same way unless the `D<N>` it cites is the user's own
 `- Approves: omit:<feature>`, the feature written as the note names it (`omit:print button` for "The Classic print
 button was dropped. See D30."); the entry's title, its question or other words of the answer approve no drop. A note
 that only restates rows already closed `wont-do`, `postponed` or `not-applicable` in its task's own row table ("52 rows
-built; row 8 stays won't-do (D44)") drops nothing; one that also names an open or built row blocks, and the result names
-that row. The result also lists every read-only
+built; row 8 stays won't-do (D44)") drops nothing; one that drops an open or built row blocks, and the result names
+that row. A note that Freedom has no equivalent needs a `Checked (row N)` line; when its task is closed, a later task
+writes `Checked (row N of <task id>): …` with the closed task's row number and id. The result also lists every read-only
 binding a Freedom Designer edit would replace (*Manual checks after a Designer edit*) and gives a recipe for every
 process step the run did not re-point (*Process steps to re-point by hand*).
 

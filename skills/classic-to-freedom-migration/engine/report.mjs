@@ -685,9 +685,10 @@ function rowCounts(rows, personKeys = new Set()) {
 
 // --- sections -------------------------------------------------------------------------------------------------
 // A no-equivalent claim another task's `Checked` line cleared: the claim and the check, so a reader finds both.
+const checkedRowRef = ({ task, n, of }) => (of === task ? `row ${n}` : `(row ${n} of ${esc(of.file)})`);
 function checkedElsewhereRow(checkedElsewhere) {
   if (!checkedElsewhere.length) return [];
-  const named = checkedElsewhere.map((c) => `${esc(c.task.file)} row ${c.n} → checked in ${esc(c.by.task.file)} row ${c.by.n}`);
+  const named = checkedElsewhere.map((c) => `${esc(c.task.file)} row ${c.n} → checked in ${esc(c.by.task.file)} ${checkedRowRef(c.by)}`);
   return [`| No-equivalent claims checked in another task | ${named.join(" · ")} |`];
 }
 function summaryTable({ tc, openNotBuilt, decidedNotBuilt, boundaries, declined = [], rc, repair, handLeft, checkedElsewhere = [] }) {
@@ -1160,7 +1161,8 @@ function gateReasons(result, gates) {
 // `not ported`) is an unanswered question the result must not pass over, unless it cites a decision ABOUT that
 // feature: one that resolves and whose title shares a word with the entry — citing an unrelated `D<N>` authorises
 // nothing. A claim that Freedom has no equivalent is the same unless the entry names its row and that row's plan item
-// has a `Checked (row N)` line saying what was checked, in this task or any other task of the run. An entry is a bullet with the lines wrapped under it. The question
+// has a `Checked (row N)` line saying what was checked, in this task or any other task of the run (another task may also
+// name the claim's own row: `Checked (row N of <task id>)`). An entry is a bullet with the lines wrapped under it. The question
 // and check entries themselves are not drops (a question names its options), and neither is a negated one
 // ("nothing was dropped"). A drop word counts only in an entry about the plan: one that names a row, opens with the
 // drop as its label (`Dropped:`, `Not ported here …`) or names Classic — "dropped the stale import" is not one.
@@ -1170,7 +1172,8 @@ function gateReasons(result, gates) {
 // METADATA OR TOOLING by name, as the subject of the drop ("designer metadata (className, key) was dropped", "debug
 // logging was dropped") — "the button was dropped due to tooling limitations" drops a button. The entry's list marker
 // (`-`, `*`, `>`, `1.`, `1)`) is formatting, so a label is read after it.
-export const CHECKED_MARKER = notesMarker("Checked");
+// `Checked (row N): …`, or `Checked (row N of <task id>): …` for a row of the task it names.
+const CHECKED_MARKER = /^[\s*>-]*Checked \(row (\d+)(?: of ([^()]+))?\)[\s:*]*[^\s:*]/i;
 const DROP_WORDS = /\b(?:dropped|won'?t[\s-]do|wont-do|not ported|will not (?:build|port))\b/i;
 const ENTRY_MARKER = /^[\s*>+-]*(?:\d+[.)]\s+)?[\s*]*/;
 const entryBody = (entry) => entry.replace(ENTRY_MARKER, "");
@@ -1239,6 +1242,8 @@ const LOOKUP_WORDS = new Set(["the", "a", "an", "and", "or", "of", "in", "for", 
   "application", "package", "packages", "name", "named", "that", "this", "match", "matches", "result", "results",
   "record", "records", "parent", "so", "nothing", "was", "were", "is", "it", "created", "duplicated", "twice", "again"]);
 const SENTENCE_END = /[.;!?](?:\s+|$)/;
+// The same end with closing formatting or a bracket after the mark: `… built.** Rows 3–13 …`.
+const CLAUSE_END = /[.;!?][*_`"”)\]]*(?:\s+|$)/;
 const lookupWordsOnly = (s) => (withoutNames(s).match(/[a-z][\w'-]*/gi) || []).every((w) => LOOKUP_WORDS.has(w.toLowerCase()));
 const CLAIM_NAME = /`([^`]*)`|\b([A-Z][\w*-]*)/g;
 const LOOKUP_TOOL = /^(?:get|list|find)-[a-z]+(?:-[a-z]+)*$/;
@@ -1321,38 +1326,52 @@ function approvesOmission(entry, features) {
 }
 // A `Checked (row N)` line is a fact of the run about a plan item: any task may hold the check of a claim another
 // task made, since a closed task cannot be edited to add it. `row N` is the writing task's own row number (a repair
-// task numbers its rows from 1), so each line is read through its task's row table and keyed by page + row label; a
-// number naming no row of its task clears nothing.
+// task numbers its rows from 1), `row N of <task id>` a row of the task it names. Each line is read through that task's
+// row table and keyed by page + row label; a number naming no row there, or a name that is no task of the run, clears
+// nothing.
+const taskFileName = (t) => String(t.file || "").replace(/\.md$/i, "");
+function namedTask(tasks, ref) {
+  const name = ref.replaceAll("`", "").trim().replace(/^task\s+/i, "").replace(/\.md$/i, "");
+  const found = tasks.filter((t) => t.id === name || taskFileName(t) === name);
+  return found.length === 1 ? found[0] : null;
+}
+function checkedLines(task, tasks) {
+  return String(task.notes || "").split(/\r?\n/).map((line) => CHECKED_MARKER.exec(line)).filter(Boolean)
+    .map(([, n, ref]) => ({ task, n: Number(n), of: ref ? namedTask(tasks, ref) : task }));
+}
 function checkedPlanItems(tasks) {
-  const index = new Map();
+  const items = new Map(), own = new Map();
   for (const t of tasks) {
-    for (const n of notesMarkers(t.notes, CHECKED_MARKER).keys()) {
-      const row = (t.rows || [])[n - 1];
+    const lines = checkedLines(t, tasks);
+    own.set(t, new Set(lines.filter((l) => l.of === t).map((l) => l.n)));
+    for (const line of lines) {
+      const row = line.of && rowAt(line.of, line.n);
       if (!row) continue;
-      const key = taskRowKey(t, row);
-      if (!index.has(key)) index.set(key, []);
-      index.get(key).push({ task: t, n });
+      const key = taskRowKey(line.of, row);
+      if (!items.has(key)) items.set(key, []);
+      items.get(key).push(line);
     }
   }
-  return index;
+  return { items, own };
 }
 // The task's own `Checked` line for the claimed row number clears the claim by number, row table or not; otherwise
 // another task's line on the same plan item does, and is returned so the result can name it.
 const rowAt = (task, n) => (task.rows || [])[n - 1];
-function checkOf(task, n, ownChecked, index) {
-  if (ownChecked.has(n)) return { task, n };
+function checkOf(task, n, checked) {
+  if (checked.own.get(task).has(n)) return { task, n, of: task };
   const row = rowAt(task, n);
-  return (row && index.get(taskRowKey(task, row))?.find((c) => c.task !== task)) || null;
+  return (row && checked.items.get(taskRowKey(task, row))?.find((c) => c.task !== task)) || null;
 }
-// A drop entry that only restates rows a person already closed is no drop: every row it names, read through the
-// writing task's own row table, is `wont-do`, `postponed` or `not-applicable`, and every clause that holds a drop
-// word names a row. `open` lists the named rows that are not closed when the entry also names a closed one, so the
-// result can say which row keeps it blocking.
+// A drop entry that only restates rows a person already closed is no drop: every clause that holds a drop word names
+// rows, and each of them, read through the writing task's own row table, is `wont-do`, `postponed` or
+// `not-applicable`. A clause with no drop word drops nothing, so the rows it names may be built. `open` lists the
+// dropped rows that are not closed when the entry also names another row, so the result can say which one blocks.
 function decidedRowsOf(task, text) {
-  const named = rowNumbers(text);
-  const open = named.filter((n) => !DECIDED_OUTCOMES.has(rowAt(task, n)?.outcomeKind));
-  const clausesNameRows = text.split(SENTENCE_END).filter((c) => DROP_WORDS.test(c)).every(namesRow);
-  return { cleared: named.length > 0 && !open.length && clausesNameRows, open: open.length < named.length ? open : [] };
+  const isOpen = (n) => !DECIDED_OUTCOMES.has(rowAt(task, n)?.outcomeKind);
+  const dropped = text.split(CLAUSE_END).filter((c) => DROP_WORDS.test(c)).map(rowNumbers);
+  const open = [...new Set(dropped.flat())].filter(isOpen);
+  const cleared = dropped.length > 0 && !open.length && dropped.every((rows) => rows.length > 0);
+  return { cleared, open: open.length < rowNumbers(text).length ? open : [] };
 }
 function openRowsNote(open) {
   if (!open.length) return "";
@@ -1367,15 +1386,13 @@ function dropWordsVerdict(task, text) {
   const decided = decidedRowsOf(task, text);
   return { blocks: !decided.cleared, open: decided.open };
 }
-function noteDrops(task, decisions, omissions, index) {
+function noteDrops(task, decisions, omissions, checked) {
   const drops = [], checkedElsewhere = [];
-  let ownChecked = null;
   for (const entry of noteEntries(task.notes)) {
     if (DECISION_MARKER.test(entry) || CHECKED_MARKER.test(entry)) continue;
     const text = afterExistenceClaim(entry) ?? entry;
     const rowRef = NO_EQUIVALENT.test(text) ? ROW_REF.exec(text) : null;
-    ownChecked ??= rowRef && notesMarkers(task.notes, CHECKED_MARKER);
-    const check = rowRef && checkOf(task, Number(rowRef[1]), ownChecked, index);
+    const check = rowRef && checkOf(task, Number(rowRef[1]), checked);
     const words = dropWordsVerdict(task, text);
     const dropped = words.blocks || (NO_EQUIVALENT.test(text) && !check);
     if (dropped && !decisionRefs(entry, decisions).resolved.some((d) => approvesOmission(entry, omissions.get(d.ref)))) drops.push({ entry, open: words.open });
@@ -1385,16 +1402,16 @@ function noteDrops(task, decisions, omissions, index) {
 }
 // The builders' note lines the result blocks on, and the no-equivalent claims another task's `Checked` line cleared.
 function builderDrops(tasks, decisions, omissions = new Map()) {
-  const index = checkedPlanItems(tasks);
+  const checked = checkedPlanItems(tasks);
   const found = [], checkedElsewhere = [];
   for (const t of tasks) {
-    const own = noteDrops(t, decisions, omissions, index);
+    const own = noteDrops(t, decisions, omissions, checked);
     found.push(...own.drops.map(({ entry, open }) => `${esc(t.file)}: “${brief(entry, 160)}”${openRowsNote(open)}`));
     checkedElsewhere.push(...own.checkedElsewhere);
   }
   const reasons = found.length
     ? [`${plural(found.length, "note line")} where a builder dropped a Classic feature, or said Freedom has no equivalent,`
-      + ` with no answer of the user's approving it (\`Approves: omit:<feature>\`) and no \`Checked (row N)\` line — leave the row \`not-built — needs-decision\` and ask the person: ${found.slice(0, 4).join(" · ")}${found.length > 4 ? " · …" : ""}`]
+      + ` with no answer of the user's approving it (\`Approves: omit:<feature>\`) and no \`Checked (row N)\` line (a later task writes \`Checked (row N of <task id>)\`) — leave the row \`not-built — needs-decision\` and ask the person: ${found.slice(0, 4).join(" · ")}${found.length > 4 ? " · …" : ""}`]
     : [];
   return { reasons, checkedElsewhere };
 }

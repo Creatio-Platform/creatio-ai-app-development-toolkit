@@ -1315,7 +1315,8 @@ function markersBlock() {
       + " decided.",
     "  - whenever you say Freedom has no equivalent of a Classic feature: `Checked (row N): <the component(s) or"
       + " `get-guidance` item(s) you checked, and what they offer>`. A claim of no equivalent that names nothing checked"
-      + " is not a reason, and the migration result names it.",
+      + " is not a reason, and the migration result names it. To answer such a claim of another task, name its row and"
+      + " its task: `Checked (row N of <task id>): …`.",
     "  - for every row `--verify` cannot read off the page (its `Closed by` cell says evidence + judge, or the plan"
       + " marks it confirm-on-stand): `Check on stand (row N): <what to open → what is expected>`, one line a person"
       + " can follow without reading the rest of your notes.",
