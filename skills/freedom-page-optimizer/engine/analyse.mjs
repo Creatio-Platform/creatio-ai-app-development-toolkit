@@ -141,7 +141,7 @@ function compose(p, byPage, clioRun, guids, clioWanted, options) {
   const doc = {
     contract: CONTRACT_VERSION, kind: "findings", mode: editable?.checksum ? "live" : "offline", partial,
     page: { schemaName, environment: input.environment ?? null },
-    artifacts, findings, graph: graphDocumentOf(graph),
+    options: { includeAgentCodes: Boolean(options.includeAgentCodes) }, artifacts, findings, graph: graphDocumentOf(graph),
     baseline: editable?.checksum ? { checksum: editable.checksum, schemaUid: editable.schemaUid ?? null, packageUid: editable.packageUid ?? null,
       packageName: editable.packageName ?? null, capturedAt: input.capturedAt ?? null } : null,
     gaps, summary,

@@ -7,6 +7,9 @@
     "schemaName": "UsrDemo_FormPage",
     "environment": null
   },
+  "options": {
+    "includeAgentCodes": true
+  },
   "artifacts": [
     {
       "key": "page:UsrDemo_FormPage:11111111-1111-1111-1111-111111111111",

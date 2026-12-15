@@ -27,3 +27,44 @@ export function renderFindings(doc) {
   }
   return `${L.join("\n").trimEnd()}\n`;
 }
+
+const STATUS_NOTE = {
+  applied: "applied and verified",
+  "applied-check-pending": "applied; the manual check below is still to do",
+  failed: "rolled back",
+  stale: "no longer applies",
+  approved: "approved, not applied",
+  proposed: "not applied",
+  skipped: "skipped",
+};
+
+// `report.md`: what the run changed, what it left, and what the developer still has to check.
+export function renderReport({ findings, proposals, changeSets }) {
+  const L = [`# Optimization report: ${findings.page.schemaName}`, ""];
+  const by = (status) => proposals.proposals.filter((p) => p.status === status);
+  L.push(`Mode: **${findings.mode}**. Findings: ${findings.summary.high} high, ${findings.summary.medium} medium, ${findings.summary.low} low, ${findings.summary.info} info.`, "");
+  const applied = proposals.proposals.filter((p) => p.status === "applied" || p.status === "applied-check-pending");
+  L.push(`## Changed (${applied.length})`, "");
+  if (!applied.length) L.push("Nothing was written.", "");
+  for (const p of applied) {
+    L.push(`### ${p.title} — \`${p.id}\` (${p.tier}, ${STATUS_NOTE[p.status]})`, "");
+    if (p.status === "applied-check-pending") L.push("Check by hand:", ...p.checks.map((c) => `- ${c}`), "");
+    if (p.diffText) L.push("```diff", p.diffText.trimEnd(), "```", "");
+  }
+  if (changeSets.length) {
+    L.push("## Change sets", "");
+    for (const cs of changeSets) L.push(`- \`${cs.change.id}\`: ${cs.change.status} (${cs.change.proposalIds.join(", ")})${cs.change.failures?.length ? ` — ${cs.change.failures[0]}` : ""}`);
+    L.push("");
+  }
+  const failed = [...by("failed"), ...by("stale")];
+  if (failed.length) {
+    L.push("## Not applied", "");
+    for (const p of failed) L.push(`- \`${p.id}\` ${p.title}: ${STATUS_NOTE[p.status]}${p.reason ? ` — ${p.reason}` : ""}`);
+    L.push("");
+  }
+  const open = proposals.proposals.filter((p) => ["proposed", "approved"].includes(p.status));
+  L.push(`## Left for the developer (${open.length})`, "");
+  for (const p of open) L.push(`- \`${p.id}\` **${p.tier}** ${p.title}${p.reason ? ` — ${p.reason}` : ""}`);
+  L.push("");
+  return `${L.join("\n").trimEnd()}\n`;
+}

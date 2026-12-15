@@ -63,6 +63,7 @@
         },
         "artifacts": { "type": "array", "items": { "$ref": "#/$defs/artifact" } },
         "findings": { "type": "array", "items": { "$ref": "#/$defs/finding" } },
+        "options": { "type": "object" },
         "graph": { "type": "object" },
         "baseline": { "type": ["object", "null"] },
         "gaps": { "type": "array", "items": { "$ref": "#/$defs/gap" } },

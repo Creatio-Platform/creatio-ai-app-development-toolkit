@@ -172,6 +172,12 @@ jobs:
         if: always()
         working-directory: engine-tests/page-optimizer
         run: node run-proposals.mjs
+      # The write protocol against a fake stand: approval of a diff, every precondition of a write, the dry run, the write pinned to
+      # a checksum, the byte-exact read-back, the checks after it, the rollback and the recorded stops.
+      - name: Run page-optimizer apply goldens
+        if: always()
+        working-directory: engine-tests/page-optimizer
+        run: node run-apply.mjs
       # The benchmark package's client code (benchmark-workspace/): the Post button saves the page's edits first
       # and posts, logs and recalculates only after that save and the flag write succeed.
       - name: Run benchmark package goldens

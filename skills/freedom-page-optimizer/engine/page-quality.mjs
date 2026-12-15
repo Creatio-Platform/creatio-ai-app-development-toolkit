@@ -35,7 +35,7 @@ export function parseArgs(argv) {
 const stamp = (override) => (override || new Date().toISOString().replace(/[-:]/g, "").replace(/\..*$/, "Z"));
 
 // The run folder: `original/` is a copy of the input files, so later steps never read the live `.clio-pages/` again.
-function writeRunFolder(out, folder, doc, analysis = null) {
+export function writeRunFolder(out, folder, doc, analysis = null) {
   fs.mkdirSync(path.join(out, "original"), { recursive: true });
   for (const name of ["body.js", "bundle.json", "meta.json"]) {
     const from = path.join(folder.dir, name);
@@ -47,7 +47,7 @@ function writeRunFolder(out, folder, doc, analysis = null) {
 }
 
 // `proposals.json` and `proposals.md`, with the status a previous run of the same folder recorded kept where the proposal is the same.
-function writeProposals(out, analysis) {
+export function writeProposals(out, analysis) {
   const file = path.join(out, "proposals.json");
   const previous = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : null;
   const doc = refreshProposals(previous, buildProposals(analysis));

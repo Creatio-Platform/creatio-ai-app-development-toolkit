@@ -1,0 +1,334 @@
+// Checks of the optimizer's write protocol against a fake stand: the approval of a diff, every precondition of a write, the dry
+// run, the write pinned to a checksum, the byte-exact read-back, the checks after it, the rollback and the recorded stops. The
+// fake stand keeps one page body and its checksum and answers the way the clio tools do. Zero dependencies.
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { checker } from "../classic-to-freedom/_testkit.mjs";
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.join(HERE, "..", "..");
+const ENGINE = path.join(ROOT, "skills", "freedom-page-optimizer", "engine");
+const SHARED = path.join(ROOT, "skills", "classic-to-freedom-migration", "engine");
+const { check, counts } = checker();
+const load = (dir, file) => import(pathToFileURL(path.join(dir, file)).href);
+
+const contracts = await load(ENGINE, "contracts.mjs");
+const analyseMod = await load(ENGINE, "analyse.mjs");
+const proposalsMod = await load(ENGINE, "proposals.mjs");
+const apply = await load(ENGINE, "apply.mjs");
+const runtime = await load(ENGINE, "runtime.mjs");
+const runfolder = await load(ENGINE, "runfolder.mjs");
+const transforms = await load(ENGINE, "transforms.mjs");
+const pageQuality = await load(ENGINE, "page-quality.mjs");
+const inputs = await load(ENGINE, "inputs.mjs");
+const clioLint = await load(SHARED, "clio-lint.mjs");
+
+const DEMO = fs.readFileSync(path.join(HERE, "fixtures", "UsrDemo_FormPage.body.js"), "utf8");
+const HELPERS = fs.readFileSync(path.join(HERE, "fixtures", "UsrDemoHelpers.js"), "utf8");
+const SCHEMA_UID = "11111111-1111-1111-1111-111111111111";
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "page-optimizer-apply-"));
+process.on("exit", () => fs.rmSync(tmp, { recursive: true, force: true }));
+const lineOf = (body, needle) => body.split("\n").findIndex((l) => l.includes(needle)) + 1;
+
+let runNo = 0;
+// A run folder for a page: the snapshot in `original/`, findings and proposals as the command writes them. `guided` also approves
+// the suggested edit of the handler that never calls next.
+function makeRun({ body = DEMO, schemaName = "UsrDemo_FormPage", live = true, guided = false, approveAll = true } = {}) {
+  const dir = path.join(tmp, `run-${++runNo}`);
+  const folder = path.join(tmp, `page-${runNo}`);
+  fs.mkdirSync(folder, { recursive: true });
+  fs.writeFileSync(path.join(folder, "body.js"), body);
+  fs.writeFileSync(path.join(folder, "meta.json"), JSON.stringify({ page: { schemaName, packageName: "UsrDemo", packageUId: "p1" },
+    ...(live ? { baseline: { schemaName, environmentName: "dev", editableSchemaExists: true, editableSchemaUId: SCHEMA_UID, checksum: "sum-0", capturedAt: "2026-01-01T00:00:00Z" } } : {}) }));
+  const previous = clioLint.setClioLintRunner(() => ({ status: "ok", report: { findings: [
+    { file: `${schemaName}.js`, rule: "handler-without-next", severity: "warning", section: "handlers", line: lineOf(body, 'request: "usr.Go"') + 1, column: 1, message: "the chain stops here", data: { request: "usr.Go" } },
+  ], skipped: [] } }));
+  let analysis;
+  try {
+    const { input, folder: f } = inputs.pageInput(folder, { modules: { UsrDemoHelpers: HELPERS } });
+    analysis = analyseMod.analyse(input, { includeAgentCodes: true });
+    pageQuality.writeRunFolder(dir, f, analysis.doc, analysis);
+  } finally { clioLint.setClioLintRunner(previous); }
+  const proposals = runfolder.readJson(path.join(dir, "proposals.json"));
+  if (guided) {
+    const g = proposals.proposals.find((p) => p.rule === "handler-without-next");
+    const made = proposalsMod.materialize(analysis, g, "suggested");
+    if (!made.ok) throw new Error(`materialize: ${made.problems.join("; ")}`);
+    proposals.proposals[proposals.proposals.indexOf(g)] = made.proposal;
+    runfolder.writeJson(path.join(dir, "proposals.json"), proposals);
+  }
+  const ids = proposals.proposals.filter((p) => (guided ? ["mechanical", "guided"] : ["mechanical"]).includes(p.tier) && (p.edits || guided && p.rule === "handler-without-next")).map((p) => p.id);
+  const approved = live && approveAll ? apply.approve(dir, ids, { at: "2026-01-02T00:00:00Z", by: "dev" }) : null;
+  return { dir, analysis, ids, approved, body };
+}
+
+// The stand: one page body with a checksum. Hooks inject what goes wrong.
+function makeStand({ body = DEMO, version = "8.1.0.170", hooks = {} } = {}) {
+  const state = { body, checksum: "sum-0", schemaUid: SCHEMA_UID, writes: 0, calls: [], baselineValid: true, ready: true, errors: [], afterErrors: [] };
+  const adapter = {
+    clioVersion: () => version,
+    readPage: () => { const body = hooks.readBody ? hooks.readBody(state) : state.body; return { exists: true, schemaUid: state.schemaUid, checksum: state.checksum, body }; },
+    validatePage: ({ body: b }) => (hooks.validate ? hooks.validate(b, state) : { valid: true, validation: { errors: [], warnings: [] } }),
+    runtimeCheck: ({ phase: p }) => (hooks.runtime ? hooks.runtime(p, state) : { ready: true, consoleErrors: ["known noise"] }),
+    updatePage: (args) => {
+      state.calls.push(args);
+      const pinned = args["require-checksum"] === true && args.checksum === state.checksum && args["target-schema-uid"] === state.schemaUid;
+      if (hooks.beforeUpdate) hooks.beforeUpdate(args, state);
+      if (!pinned || args.checksum !== state.checksum) return { success: false, conflict: true, conflictDetails: { reason: "checksum-mismatch", expectedChecksum: args.checksum, actualChecksum: state.checksum } };
+      if (args["dry-run"]) return { success: true, dryRun: true };
+      state.body = fs.readFileSync(args["body-file"], "utf8");
+      state.writes += 1;
+      state.checksum = `sum-${state.writes}`;
+      if (hooks.afterWrite) hooks.afterWrite(state);
+      return { success: true, newChecksum: state.checksum, savedSchemaUId: state.schemaUid };
+    },
+  };
+  return { state, adapter };
+}
+const OPTIONS = { exclusive: true };
+const apply1 = async (run, stand, options = OPTIONS) => apply.applyChangeSet({ run: run.dir, adapter: stand.adapter, options, now: () => "2026-01-03T00:00:00Z" });
+const statusesOf = (dir) => Object.fromEntries(runfolder.readJson(path.join(dir, "proposals.json")).proposals.map((p) => [p.id, p.status]));
+
+// ---- version and runtime helpers ----
+
+{
+  check("version: a clio at or above the one that can refuse an unpinned write passes", () => apply.versionAtLeast("8.1.0.165") && apply.versionAtLeast("8.1.0.170") && apply.versionAtLeast("8.2.0.1") && apply.versionAtLeast("9.0"));
+  check("version: an older or unreadable clio does not pass", () => !apply.versionAtLeast("8.1.0.164") && !apply.versionAtLeast("7.9.9.999") && !apply.versionAtLeast(undefined) && !apply.versionAtLeast("garbage"));
+  const writes = runtime.classifyOpenEffects(DEMO.replace("await next?.handle(request);", "await request.$context.save(); await next?.handle(request);"));
+  check("runtime: a handler of an open-time request that saves is a write on open", () => writes.writesOnOpen && writes.evidence[0].request === "crt.HandleViewModelInitRequest" && writes.evidence[0].call === "save", () => writes);
+  check("runtime: a page whose open-time handlers only pass the request on writes nothing on open", () => { const c = runtime.classifyOpenEffects(DEMO); return !c.writesOnOpen && !c.unknown; }, () => runtime.classifyOpenEffects(DEMO));
+  check("runtime: a save in a handler of another request is not a write on open", () => !runtime.classifyOpenEffects(DEMO).writesOnOpen);
+  check("runtime: a handler whose request is not a literal may write on open, so the developer must say", () => runtime.classifyOpenEffects(DEMO.replace('request: "usr.Go"', "request: someRequest")).unknown);
+  check("runtime: a write on open needs the developer's authorization and a test record", () => {
+    const c = { writesOnOpen: true, evidence: [{ request: "r", call: "save" }], unknown: false };
+    return !runtime.openCheckAllowed(c, null).allowed && !runtime.openCheckAllowed(c, { authorized: true }).allowed && runtime.openCheckAllowed(c, { authorized: true, testRecordId: "rec-1" }).recordId === "rec-1";
+  });
+  check("runtime: ready before and after with no new console error is ok, a new error or a page not ready is not",
+    () => runtime.compareRuntime({ ready: true, consoleErrors: ["a"] }, { ready: true, consoleErrors: ["a"] }).ok
+      && !runtime.compareRuntime({ ready: true, consoleErrors: [] }, { ready: true, consoleErrors: ["boom"] }).ok
+      && !runtime.compareRuntime({ ready: true }, { ready: false }).ok && !runtime.compareRuntime(null, { ready: true }).ok);
+}
+
+// ---- approval ----
+
+{
+  const run = makeRun();
+  check("approve: a mechanical proposal with a diff is approved, with the diff hash, the pin and who approved it",
+    () => run.approved.ok && run.ids.length >= 1 && runfolder.readJson(path.join(run.dir, "approvals.json")).approvals.every((a) => a.pin.checksum === "sum-0" && a.diffHash && a.by === "dev"), () => run.approved);
+  check("approve: the approved document matches the contract", () => contracts.validateDocument("approvals", runfolder.readJson(path.join(run.dir, "approvals.json"))).ok);
+  check("approve: an approved proposal cannot be approved again", () => !apply.approve(run.dir, run.ids).ok);
+  const offline = makeRun({ live: false });
+  check("approve: an offline run approves nothing", () => offline.approved === null && !apply.approve(offline.dir, offline.ids.length ? offline.ids : ["x"]).ok);
+  const guidedNoDiff = makeRun({ approveAll: false });
+  const g = runfolder.readJson(path.join(guidedNoDiff.dir, "proposals.json")).proposals.find((p) => p.rule === "handler-without-next");
+  const refused = apply.approve(guidedNoDiff.dir, [g.id]);
+  check("approve: a guided proposal that has no diff yet is refused until it is materialized", () => !refused.ok && refused.failures.some((f) => /materialize/.test(f)), () => refused);
+  const structural = runfolder.readJson(path.join(guidedNoDiff.dir, "proposals.json")).proposals.find((p) => p.tier === "structural");
+  check("approve: a structural proposal is refused", () => !apply.approve(guidedNoDiff.dir, [structural.id]).ok);
+}
+
+// ---- the happy path ----
+
+{
+  const run = makeRun();
+  const stand = makeStand();
+  const r = await apply1(run, stand);
+  const candidate = transforms.applyEdits(DEMO, runfolder.readJson(path.join(run.dir, "proposals.json")).proposals.flatMap((p) => p.status === "applied" ? p.edits : []));
+  check("apply: approved mechanical proposals are written and the change set is applied", () => r.ok && r.status === "applied" && stand.state.body === candidate && stand.state.writes === 1, () => r);
+  check("apply: the page on the stand is the candidate, which is the original with only the approved edits", () => stand.state.body !== DEMO && !stand.state.body.includes("D12"));
+  check("apply: the proposals are recorded as applied", () => Object.values(statusesOf(run.dir)).filter((s) => s === "applied").length === run.ids.length, () => statusesOf(run.dir));
+  const change = runfolder.readJson(path.join(run.dir, "changesets", "cs-1", "change.json"));
+  check("apply: the steps are recorded in order, each ok", () => change.steps.map((s) => s.step).join() === "prepare,dry-run,write,readback,verify" && change.steps.every((s) => s.ok), () => change.steps);
+  check("apply: the change set keeps the candidate, the read-back and the hashes", () => fs.existsSync(path.join(run.dir, "changesets", "cs-1", "candidate.body.js")) && fs.readFileSync(path.join(run.dir, "changesets", "cs-1", "readback.body.js"), "utf8") === candidate && change.candidateHash === contracts.sha256(candidate) && change.originalHash === contracts.sha256(DEMO));
+  check("apply: every write goes to the editable schema's UId, pinned to the checksum of the snapshot, replacing the body",
+    () => stand.state.calls.length === 2 && stand.state.calls.every((c) => c["require-checksum"] === true && c.checksum === "sum-0" && c["target-schema-uid"] === SCHEMA_UID && c.mode === "replace" && c.validate === true) && stand.state.calls[0]["dry-run"] === true && stand.state.calls[1]["dry-run"] === false, () => stand.state.calls);
+  check("apply: the worklog names each step", () => /prepare: ok/.test(fs.readFileSync(path.join(run.dir, "worklog.md"), "utf8")) && /verify: ok/.test(fs.readFileSync(path.join(run.dir, "worklog.md"), "utf8")));
+  check("apply: the proposals file still matches the contract", () => contracts.validateDocument("proposals", runfolder.readJson(path.join(run.dir, "proposals.json"))).ok);
+}
+
+// ---- a guided proposal ----
+
+{
+  const run = makeRun({ guided: true });
+  const stand = makeStand();
+  const r = await apply1(run, stand);
+  const guidedId = runfolder.readJson(path.join(run.dir, "proposals.json")).proposals.find((p) => p.rule === "handler-without-next").id;
+  check("guided apply: a change set with a guided proposal is applied with its check pending", () => r.ok && r.status === "applied-check-pending" && statusesOf(run.dir)[guidedId] === "applied-check-pending", () => [r, statusesOf(run.dir)]);
+  check("guided apply: the guided diff is on the stand", () => stand.state.body.includes("await next?.handle(request);\n\t\t\t\t}\n\t\t\t}\n\t\t]"));
+  check("guided apply: confirming the check turns the status to applied, and only for a proposal that waits", () => apply.confirmChecks(run.dir, [guidedId]).ok && statusesOf(run.dir)[guidedId] === "applied" && !apply.confirmChecks(run.dir, [guidedId]).ok);
+}
+
+// ---- refused before any write ----
+
+const refusedCase = async (name, { runOptions, standOptions, options = OPTIONS, expect }) => {
+  const run = makeRun(runOptions);
+  const stand = makeStand(standOptions);
+  const r = await apply1(run, stand, options);
+  check(name, () => !r.ok && r.status === "refused" && stand.state.calls.length === 0 && stand.state.writes === 0 && expect(r), () => r);
+};
+
+await refusedCase("refused: the developer has not declared the target exclusive", { options: {}, expect: (r) => r.failures.some((f) => /exclusive/.test(f)) });
+await refusedCase("refused: a clio that cannot refuse an unpinned write", { standOptions: { version: "8.1.0.160" }, expect: (r) => r.failures.some((f) => /8\.1\.0\.165/.test(f)) });
+await refusedCase("refused: validation errors in the unchanged body", { standOptions: { hooks: { validate: (b) => (b === DEMO ? { valid: false, validation: { errors: ["marker lost"] } } : { valid: true, validation: { errors: [] } }) } }, expect: (r) => r.failures.some((f) => /marker lost/.test(f)) });
+await refusedCase("refused: a page that is not a form page is analysis-only", { runOptions: { body: DEMO.replaceAll("UsrDemo_FormPage", "UsrDemo_ListPage"), schemaName: "UsrDemo_ListPage" }, expect: (r) => r.failures.some((f) => /list page/.test(f)) });
+await refusedCase("refused: a page whose open-time handler writes, without the developer's authorization and a test record",
+  { runOptions: { body: DEMO.replace("await next?.handle(request);", "await request.$context.save(); await next?.handle(request);") }, standOptions: { body: DEMO.replace("await next?.handle(request);", "await request.$context.save(); await next?.handle(request);") }, expect: (r) => r.failures.some((f) => /authorize/.test(f)) });
+await refusedCase("refused: no healthy runtime baseline", { standOptions: { hooks: { runtime: () => ({ ready: false, consoleErrors: [] }) } }, expect: (r) => r.failures.some((f) => /baseline/.test(f)) });
+await refusedCase("refused: a page with a chart widget", { runOptions: { body: DEMO.replace("viewConfigDiff: /**SCHEMA_VIEW_CONFIG_DIFF*/[]", 'viewConfigDiff: /**SCHEMA_VIEW_CONFIG_DIFF*/[{ "operation": "insert", "name": "C", "values": { "type": "crt.ChartWidget" } }]') },
+  standOptions: { body: DEMO.replace("viewConfigDiff: /**SCHEMA_VIEW_CONFIG_DIFF*/[]", 'viewConfigDiff: /**SCHEMA_VIEW_CONFIG_DIFF*/[{ "operation": "insert", "name": "C", "values": { "type": "crt.ChartWidget" } }]') }, expect: (r) => r.failures.some((f) => /ChartWidget/.test(f)) });
+await refusedCase("refused: the editable layer changed on the stand since the snapshot (checksum)", { standOptions: { hooks: { readBody: (s) => { s.checksum = "sum-other"; return s.body; } } }, expect: (r) => r.failures.some((f) => /checksum/.test(f)) });
+await refusedCase("refused: the editable body changed on the stand under the same checksum", { standOptions: { body: DEMO.replace("D12", "D99") }, expect: (r) => r.failures.some((f) => /body changed/.test(f)) });
+{
+  const run = makeRun({ approveAll: false });
+  const stand = makeStand();
+  const r = await apply1(run, stand);
+  check("refused: nothing approved, nothing is written", () => !r.ok && r.status === "refused" && r.failures.some((f) => /no proposal is approved/.test(f)) && stand.state.calls.length === 0);
+}
+{
+  const run = makeRun();
+  const file = path.join(run.dir, "proposals.json");
+  const doc = runfolder.readJson(file);
+  const p = doc.proposals.find((x) => x.status === "approved");
+  p.edits = [{ ...p.edits[0], text: "// tampered" }];
+  runfolder.writeJson(file, doc);
+  const stand = makeStand();
+  const r = await apply1(run, stand);
+  check("refused: a diff changed after it was approved is not written (stored, approved and recomputed hashes must agree)", () => !r.ok && r.status === "refused" && r.failures.some((f) => /diff hash/.test(f)) && stand.state.calls.length === 0, () => r);
+}
+{
+  const run = makeRun();
+  const approvalsFile = path.join(run.dir, "approvals.json");
+  const doc = runfolder.readJson(approvalsFile);
+  doc.approvals[0].diffHash = "0000000000000000";
+  runfolder.writeJson(approvalsFile, doc);
+  const stand = makeStand();
+  const r = await apply1(run, stand);
+  check("refused: an approval for another diff than the proposal holds is not written", () => !r.ok && r.status === "refused" && stand.state.calls.length === 0);
+}
+{
+  const run = makeRun();
+  fs.writeFileSync(path.join(run.dir, "original", "body.js"), `${DEMO}\n// edited by hand`);
+  const stand = makeStand();
+  const r = await apply1(run, stand);
+  check("refused: an original/ copy that is not the body the findings were made from is not written", () => !r.ok && r.failures.some((f) => /original\/body\.js|snapshot/.test(f)) && stand.state.calls.length === 0, () => r);
+}
+{
+  const run = makeRun();
+  const stand = makeStand({ hooks: { validate: (b) => (b === DEMO ? { valid: true, validation: { errors: [] } } : { valid: false, validation: { errors: ["syntax error"] } }) } });
+  const r = await apply1(run, stand);
+  check("candidate: a candidate that validate-page refuses is never sent to update-page", () => !r.ok && r.status === "candidate-invalid" && stand.state.calls.length === 0, () => r);
+}
+
+// ---- stops and rollbacks ----
+
+{
+  const run = makeRun();
+  const stand = makeStand({ hooks: { beforeUpdate: (args, s) => { if (args["dry-run"]) s.checksum = "sum-moved"; } } });
+  const r = await apply1(run, stand);
+  check("dry run: a conflict in the dry run stops with nothing written", () => !r.ok && r.status === "dry-run-failed" && stand.state.writes === 0 && stand.state.calls.length === 1 && /conflict/.test(r.failures[0]), () => r);
+}
+{
+  const run = makeRun();
+  const stand = makeStand({ hooks: { beforeUpdate: (args, s) => { if (args["dry-run"] === false) s.checksum = "sum-someone-else"; } } });
+  const r = await apply1(run, stand);
+  check("write: a change by another author between the dry run and the write is a conflict, never an overwrite", () => !r.ok && r.status === "write-failed" && stand.state.writes === 0 && stand.state.body === DEMO, () => r);
+  check("write: the change set records the failed write and its proposals stay approved", () => runfolder.readJson(path.join(run.dir, "changesets", "cs-1", "change.json")).status === "write-failed" && Object.values(statusesOf(run.dir)).includes("approved"));
+}
+{
+  const run = makeRun();
+  const stand = makeStand({ hooks: { afterWrite: (s) => { s.body = `${s.body}\n// changed after the write`; } } });
+  const r = await apply1(run, stand);
+  check("read-back: a page that is not the candidate byte for byte is a recorded stop and nothing is rolled back", () => !r.ok && r.status === "readback-failed" && stand.state.writes === 1 && stand.state.calls.length === 2 && stand.state.body.endsWith("// changed after the write"), () => r);
+  check("read-back: the stop is recorded with both hashes", () => /not the candidate/.test(runfolder.readJson(path.join(run.dir, "changesets", "cs-1", "change.json")).failures[0]));
+}
+{
+  const run = makeRun();
+  const stand = makeStand({ hooks: { runtime: (p) => ({ ready: true, consoleErrors: p === "after" ? ["known noise", "TypeError: x is undefined"] : ["known noise"] }) } });
+  const r = await apply1(run, stand);
+  check("rollback: a console error the page did not have before the write rolls the change set back to the original", () => !r.ok && r.status === "rolled-back" && stand.state.body === DEMO && stand.state.writes === 2, () => r);
+  const rollbackCall = stand.state.calls.at(-1);
+  check("rollback: the rollback is pinned to the checksum the write produced and replaces with the original body", () => rollbackCall.checksum === "sum-1" && rollbackCall["require-checksum"] === true && rollbackCall["dry-run"] === false && fs.readFileSync(rollbackCall["body-file"], "utf8") === DEMO, () => rollbackCall);
+  check("rollback: the proposals are recorded as failed and the change set as rolled back", () => Object.values(statusesOf(run.dir)).every((s) => s === "failed" || s === "proposed" || s === "approved") && Object.values(statusesOf(run.dir)).includes("failed") && runfolder.readJson(path.join(run.dir, "changesets", "cs-1", "change.json")).status === "rolled-back");
+}
+{
+  const run = makeRun();
+  const stand = makeStand({ hooks: { validate: (b, s) => (s.writes >= 1 ? { valid: false, validation: { errors: ["content check failed"] } } : { valid: true, validation: { errors: [] } }) } });
+  const r = await apply1(run, stand);
+  check("rollback: a validate-page error on the page read back after the write rolls the change set back", () => !r.ok && r.status === "rolled-back" && stand.state.body === DEMO && /content check failed/.test(r.failures[0]), () => r);
+}
+{
+  const run = makeRun();
+  const stand = makeStand({ hooks: { runtime: (p, s) => { if (p === "after") s.checksum = "sum-edited-by-someone"; return { ready: p === "baseline", consoleErrors: [] }; } } });
+  const r = await apply1(run, stand);
+  check("rollback: a rollback after another author edited the page is refused by its checksum pin and their change stays", () => !r.ok && r.status === "rollback-failed" && stand.state.body !== DEMO && stand.state.writes === 1, () => r);
+}
+
+// ---- the stepwise functions a resumed run uses ----
+
+{
+  const run = makeRun();
+  const stand = makeStand();
+  const facts = { exclusive: true, clioVersion: "8.1.0.170", current: stand.adapter.readPage({}), baselineValidation: { valid: true, validation: { errors: [] } }, runtimeBaseline: { ready: true, consoleErrors: [] } };
+  const prep = apply.prepare(run.dir, { facts, at: "t" });
+  check("steps: prepare returns the update-page arguments of the dry run and writes nothing", () => prep.ok && prep.next.args["dry-run"] === true && prep.next.args.checksum === "sum-0" && prep.next.args["require-checksum"] === true && stand.state.writes === 0, () => prep);
+  check("steps: a step out of order is refused", () => { try { apply.recordWrite(run.dir, prep.change.id, { success: true }); return false; } catch (e) { return /dry-run-ok/.test(e.message); } });
+  const dry = apply.recordDryRun(run.dir, prep.change.id, { success: true, dryRun: true });
+  check("steps: after the dry run the next action is the real write, with the same pin", () => dry.ok && dry.next.args["dry-run"] === false && dry.next.args.checksum === "sum-0");
+  const wrote = apply.recordWrite(run.dir, prep.change.id, { success: true, newChecksum: "sum-1", savedSchemaUId: SCHEMA_UID });
+  check("steps: the write records the checkpoint the rollback is pinned to", () => wrote.ok && wrote.change.checkpoint.checksum === "sum-1" && wrote.change.status === "written");
+  const reread = apply.recordReadback(run.dir, prep.change.id, { body: "not the candidate", checksum: "sum-1" });
+  check("steps: a read-back that differs is a stop with no rollback offered", () => !reread.ok && reread.change.status === "readback-failed");
+  check("steps: after a stop no later step is accepted", () => { try { apply.recordVerification(run.dir, prep.change.id, { validate: { valid: true }, runtimeAfter: { ready: true } }); return false; } catch (e) { return /readback-ok/.test(e.message); } });
+}
+
+// ---- the command ----
+
+{
+  const run = makeRun({ approveAll: false });
+  const optimize = (...args) => {
+    const r = spawnSync(process.execPath, [path.join(ENGINE, "optimize.mjs"), ...args, "--run", run.dir], { encoding: "utf8" });
+    let out = null;
+    try { out = JSON.parse(r.stdout); } catch { /* not JSON */ }
+    return { status: r.status, out, stderr: r.stderr };
+  };
+  const save = (name, value) => { const f = path.join(tmp, `${run.dir.split(path.sep).pop()}-${name}`); fs.writeFileSync(f, typeof value === "string" ? value : JSON.stringify(value)); return f; };
+  const proposals = runfolder.readJson(path.join(run.dir, "proposals.json")).proposals;
+  const mech = proposals.find((p) => p.tier === "mechanical" && p.edits);
+  const guided = proposals.find((p) => p.rule === "handler-without-next");
+  const early = optimize("approve", "--proposal", guided.id);
+  check("command: approving a guided proposal before it is materialized is refused with exit 2", () => early.status === 2 && early.out.failures.some((f) => /materialize/.test(f)), () => early);
+  const made = optimize("materialize", "--proposal", guided.id);
+  check("command: materialize makes the suggested diff the proposal's own and prints it with its hash", () => made.status === 0 && made.out.ok && /await next\?\.handle\(request\)/.test(made.out.diff) && /^[0-9a-f]{16}$/.test(made.out.diffHash), () => made);
+  check("command: materialize rewrites proposals.md with the diff", () => fs.readFileSync(path.join(run.dir, "proposals.md"), "utf8").includes("Diff:"));
+  const approved = optimize("approve", "--proposal", mech.id, "--proposal", guided.id, "--by", "dev");
+  check("command: approve records both proposals", () => approved.status === 0 && approved.out.ok, () => approved);
+  const stand = makeStand();
+  const facts = { exclusive: true, clioVersion: "8.1.0.170", current: stand.adapter.readPage({}), baselineValidation: { valid: true, validation: { errors: [] } }, runtimeBaseline: { ready: true, consoleErrors: ["known noise"] } };
+  const refused = optimize("prepare", "--facts", save("facts-bad", { ...facts, exclusive: false }));
+  check("command: prepare refuses with exit 2 and the reasons when a gate fails, and writes no change set", () => refused.status === 2 && refused.out.failures.some((f) => /exclusive/.test(f)) && !fs.existsSync(path.join(run.dir, "changesets")), () => refused);
+  const prep = optimize("prepare", "--facts", save("facts", facts));
+  check("command: prepare names the dry run to ask the stand for", () => prep.status === 0 && prep.out.next.action === "update-page" && prep.out.next.args["dry-run"] === true && prep.out.next.args["require-checksum"] === true, () => prep);
+  const id = prep.out.change.id;
+  const wrongOrder = optimize("record-write", "--changeset", id, "--response", save("w0", { success: true }));
+  check("command: a step out of order exits 1 and says which status it needs", () => wrongOrder.status === 1 && /dry-run-ok/.test(wrongOrder.stderr), () => wrongOrder);
+  const dry = optimize("record-dry-run", "--changeset", id, "--response", save("dry", { success: true, dryRun: true }));
+  const wrote = optimize("record-write", "--changeset", id, "--response", save("write", { success: true, newChecksum: "sum-1", savedSchemaUId: SCHEMA_UID }));
+  check("command: the dry run and the write are recorded", () => dry.status === 0 && wrote.status === 0 && wrote.out.change.checkpoint.checksum === "sum-1", () => [dry, wrote]);
+  const candidateFile = path.join(run.dir, "changesets", id, "candidate.body.js");
+  const readback = optimize("record-readback", "--changeset", id, "--body-file", candidateFile, "--checksum", "sum-1");
+  const verified = optimize("record-verification", "--changeset", id, "--validate", save("validate", { valid: true, validation: { errors: [] } }), "--runtime", save("runtime", { ready: true, consoleErrors: ["known noise"] }));
+  check("command: the read-back and the checks are recorded and the change set is applied with the guided check pending", () => readback.status === 0 && verified.status === 0 && verified.out.change.status === "applied-check-pending", () => [readback, verified]);
+  const status = optimize("status");
+  check("command: status lists each proposal's status and the change sets", () => status.out.changeSets[0].status === "applied-check-pending" && status.out.proposals.some((p) => p.id === guided.id && p.status === "applied-check-pending"), () => status);
+  const confirmed = optimize("confirm-check", "--proposal", guided.id);
+  const rep = optimize("report");
+  const report = fs.readFileSync(path.join(run.dir, "report.md"), "utf8");
+  check("command: confirming the check and the report", () => confirmed.status === 0 && rep.status === 0 && report.includes("## Changed (2)") && report.includes("```diff") && report.includes("## Left for the developer"), () => report.slice(0, 500));
+  check("command: an unknown command and a missing --run exit 1", () => spawnSync(process.execPath, [path.join(ENGINE, "optimize.mjs"), "nope", "--run", run.dir], { encoding: "utf8" }).status === 1 && spawnSync(process.execPath, [path.join(ENGINE, "optimize.mjs"), "status"], { encoding: "utf8" }).status === 1);
+}
+
+console.log(`\n=================\nPAGE-OPTIMIZER APPLY GOLDEN: ${counts.pass} passed, ${counts.fail} failed`);
+process.exit(counts.fail ? 1 : 0);
