@@ -12,13 +12,9 @@ A related list per 1:M child, inline editing plus a page for adding and editing,
 
 ## Read-only detail
 
-What a read-only detail must not offer (the add button, inline editing, a row menu beyond Open, a bulk action that changes records): `page-modification-fields-and-lists`, *Read-only detail*. The row-menu recipe on `crt.DataGrid`, from the component contract:
+What a read-only detail must not offer (the add button, inline editing, a row menu beyond Open, a bulk action that changes records): `page-modification-fields-and-lists`, *Read-only detail*. How to set each on `crt.DataGrid` (`features`, `rowToolbarItems`, `bulkActions`): `get-component-info crt.DataGrid`.
 
-- **On a `crt.DataGrid`, a read-only detail takes three steps (pass/fail):**
-  1. Hide or remove the add (`+`) button.
-  2. Set `features.editable` to `{ enable: false, itemsCreation: false }`.
-  3. Set `rowToolbarItems` to exactly one `crt.MenuItem` that mirrors the platform's own Open item: a localized `caption` (a page resource string such as `#ResourceString(<List>_OpenMenuItem_caption)#`, never a hard-coded English `"Open"` literal), `icon: "edit-row-action"`, and `clicked` set to `{ request: "crt.UpdateRecordRequest", params: { itemsAttributeName: "<Items>", recordId: "$<Items>.<DS>_Id" }, useRelativeContext: true }` (`<Items>` is the list's items attribute, `<DS>` its data source; `get-request-info crt.UpdateRecordRequest` has the same shape). Keep the platform item's two guards: it is hidden when the list's entity has no edit page, so leave the item out then; and it is `disabled` while the parent record is still in create mode, bound as the platform binds its own item: `"$<Items>.PrimaryModelMode | crt.IsEqual : 'create'"`.
-  The trap: the platform adds its default row actions (Open, Copy, Delete) only while `rowToolbarItems` is unset, and any value replaces all three, so `rowToolbarItems: []` or `features.rows.toolbar: false` leaves the rows with no Open at all, and leaving it unset keeps Copy and Delete. Before building, confirm the shape on the target version with `get-component-info` for the list component, or copy it from an out-of-the-box page whose list rows offer Open alone.
+- **On a `crt.DataGrid`, a read-only detail takes three steps (pass/fail):** the add (`+`) button is gone, `features.editable` is off, and `rowToolbarItems` keeps Open alone. Read the shape of each from the component contract; confirm it on the target version before building.
 
 ## Traps
 

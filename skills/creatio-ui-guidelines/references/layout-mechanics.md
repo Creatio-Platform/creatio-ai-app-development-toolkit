@@ -10,7 +10,7 @@ This reference names components by UX concept: profile island, field group, deta
 - **Find** by concept: `search='tab' | 'lookup' | 'chart' | 'profile' | 'list'`.
 - **Scope** to the target version with `environment-name`. When the version cannot be resolved (`requiresVersionConfirmation`), tell the user and confirm before building.
 
-**A pre-built combination is a composite: build every part its recipe names (pass/fail).** Designer-listed combinations (Expanded list, Attachments, Next steps, Communication options, Approval list) assemble several components; approvals, for one, take the *Approval list* composite plus the approval widget `crt.Approval` above the profile island, which the composite's recipe does not include. Get the recipe with `get-component-info composite='<caption>'` and build each part. Never hand-build a composite from raw types or insert only the part you recognize. When a plan lists a composite's parts, each part is its own deliverable.
+**A pre-built combination is a composite: build every part its recipe names (pass/fail).** Designer-listed combinations (Expanded list, Attachments, Next steps, Communication options, Approval list) assemble several components. Get the recipe with `get-component-info composite='<caption>'` and build each part. Never hand-build a composite from raw types or insert only the part you recognize. When a plan lists a composite's parts, each part is its own deliverable.
 
 **Record the recipe of every `compositeOnly` type you insert (pass/fail).** When `get-component-info` reports a type as `compositeOnly`, write in your worklog or evidence, not only in your reasoning, the `composite='<caption>'` recipe you fetched and every part it named, so a reviewer can compare the build with the recipe and catch a partial composite.
 
@@ -51,8 +51,6 @@ The container of a field group (a `crt.ExpansionPanel` or the profile island, a 
 ### Spacing grid
 
 The scale (8, 12, 16, 24 or 32 px), the `gap` and `padding` keywords and what each renders, the 12 and 32 px pixel exception, the field grid, even spacing on one level and the native recipe of islands and template containers: `page-modification-layout`, *Spacing grid*. Measure it with `__vcSpacing()`: *The minimum check* and *Measure spacing* in `visual-check.md`.
-
-- The component types also list `extra-large`, `xxl` and `xxxl`; on 10.3.1281 they rendered no spacing class, and they are off the scale anyway: do not use them.
 
 ### New island / card container — standard settings
 

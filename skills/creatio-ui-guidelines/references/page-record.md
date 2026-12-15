@@ -49,20 +49,12 @@ Some fields imply a component beside them. A deadline's timer and a business con
 
 ### An amount field gets analytics when the page asks a question about it
 
-- **Applies to** any money or quantity field (total, amount, price, cost, budget, revenue, hours, quantity), entered or calculated, on a record or section page.
-- **First name the question (heuristic)** the user brings to the page about the value: within the limit? how much paid and how much remains? plan vs actual? Add a metric only to answer such a question, and name it in the plan. With no such question (a line amount on an add mini page, a price the user only reads), the field stays alone.
-- **The metric says something the field does not (heuristic):** a rollup across child records, paid vs remaining, plan vs actual, an average per unit or period, a share of a larger total, a count with its sum for a related list.
-- **Placement (default):** *Charts and metric tiles* in `block-widgets.md`. A calculated amount also gets the read-only tooltip (*Field guidance* in `block-fields.md`). An amount that belongs to a set of records also gets its aggregate on the section page's Dashboard component, where users compare records.
-- Anti-patterns: a page that exists to judge an amount (a budget, an invoice against its limit) with no rollup, comparison or trend; a metric repeating the field's value; a metric on a page that asks no question about the amount; a wall of icon-less amount widgets at zero spacing.
+- Whether the page asks a question about an amount, and the metric that answers it: name the question in the plan first. Which widget, where it goes and how it is sized: *Charts and metric tiles* in `block-widgets.md` and clio `get-guidance name=indicator-widget`. A calculated amount also gets the read-only tooltip (*Field guidance* in `block-fields.md`).
 
 ### A deadline field gets a timer beside it
 
-- **Applies to** a point in time the user must act before within the page's working horizon: due date, expiry, valid-until, SLA response or solution time, next inspection, expected close date. A far date months away (a project's planned end) is not one and gets no timer. When the page's question needs the time left to such a date and the target version has no native way to show it, the date stands alone, with no timer and no field kept current by a process, and the plan marks the time left as not implemented.
-- **Add a timer next to the date (default)**, in the same island or group on its own row under it, aligned per *Component alignment* in `layout-mechanics.md`, bound to the date column, so the user reads time left or overdue at a glance. Keep the date visible: the timer complements it.
-- **The timer says what it counts and shows its state in color (pass/fail):** a visible caption (*Time to inspection*), `positiveTextColor` green while there is time, `negativeTextColor` red when overdue, and a negative text that carries the `[#timer#]` template (plain text without it is ignored), so the state does not rest on color alone. Check that the caption renders. The reference for placement, format and copy is the `Cases_FormPage` example in `get-component-info crt.Timer`. If the target catalog has no timer (`get-component-info search='timer'`), say so and offer the closest native alternative, not a countdown field maintained by a process.
-- **A timer shows only a true state (pass/fail on the rendered page).** It is hidden while its date is empty (a visibility rule on the date): *0hr 0min left* on an empty date is false. Once the date has passed it shows the negative text in the negative colour: *Time is up* in green fails. Check both states on the rendered page.
+- A deadline gets a timer beside the date: when it applies, how it is captioned and coloured, and what it shows: `page-modification-fields-and-lists`, *Special and choice controls*; the properties and the `Cases_FormPage` example: `get-component-info crt.Timer`. When the target catalog has no timer (`get-component-info search='timer'`), say so and offer the closest native alternative, not a countdown field maintained by a process.
 - Where the deadline drives state (at risk, overdue), show it through the record's existing status or stage indicator, never color alone (`accessibility-and-colors.md`).
-- Anti-patterns: a bare `Due date` on a page whose purpose is to act before it; a "Days left" field kept current by a scheduled process; a timer without its date, or on another tab.
 
 ### A Contact or Account field gets that record's profile island
 
