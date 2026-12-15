@@ -1248,17 +1248,24 @@ const SENTENCE_END = /[.;!?](?:\s+|$)/;
 const SENTENCE_STOP = String.raw`(?<!\b(?:e\.g|i\.e|etc|vs|cf))[.;!?]`;
 const STOP_BEFORE_CAPITAL = String.raw`\.(?=\s+[*_"“(]*[A-Z])`;
 const CLAUSE_END = new RegExp(String.raw`(?:${SENTENCE_STOP}|${STOP_BEFORE_CAPITAL})[*_\x60"”]*(?:\s+|$)`);
-// A clause that goes on with the drop before it: `row 8 stays won't-do; row 12 too`. One that says its rows are built does
-// not.
-const ENDS_AS_MORE = /\brows?\s\d[^.;]*\b(?:too|also|as well|likewise|ditto)\W*$/i;
-const STARTS_AS_MORE = /^\W*(?:and\s|the\s)*(?:same|likewise|ditto|also):?\s(?:(?:goes|applies|holds|for|to)\s)*rows?\s\d/i;
-const CONTINUES_DROP = { test: (s) => (ENDS_AS_MORE.test(s) || STARTS_AS_MORE.test(s)) && !/\bbuilt\b/i.test(s) };
+// A clause that goes on with the drop before it: `row 8 stays won't-do; row 12 too`, `the print button goes the same way`.
+// One that says the work is done does not.
+const ENDS_AS_MORE = /\b(?:too|also|as well|likewise|ditto|same way)\W*$/i;
+const LEADING_WORDS = /^\W*(?:and\s|the\s)*/i;
+const STARTS_AS_MORE = /^(?:same|likewise|ditto|also):?\s(?:goes\s|applies\s|as\s)?(?:for|to|rows?)\b/i;
+const SAYS_DONE = /\b(?:built|added|ported|checked|verified|confirmed|works?)\b/i;
+const CONTINUES_DROP = {
+  test: (s) => (ENDS_AS_MORE.test(s) || STARTS_AS_MORE.test(s.replace(LEADING_WORDS, ""))) && !SAYS_DONE.test(s),
+};
 // Two drops joined in one clause (`rows 3–13 stay won't-do, and the print button was dropped`) are judged one by one.
+// So are two drops on either side of an abbreviation.
 const DROP_JOIN = /,\s+(?:and|but|while)\s+/i;
-function joinedDrops(clause) {
-  const parts = clause.split(DROP_JOIN);
+const ABBREVIATION = /\b(?:e\.g|i\.e|etc|vs|cf)\.\s+/i;
+function splitDrops(clause, at) {
+  const parts = clause.split(at);
   return parts.filter((p) => DROP_WORDS.test(p)).length > 1 ? parts : [clause];
 }
+const joinedDrops = (clause) => splitDrops(clause, DROP_JOIN).flatMap((part) => splitDrops(part, ABBREVIATION));
 // The clauses of an entry that drop something: each with a drop word, and each that continues one.
 function dropClauses(text) {
   const dropping = [];
@@ -1417,7 +1424,7 @@ function dropWordsVerdict(task, text) {
 }
 // The task whose row a claim names: null for a task reference (an id or a file name) that no task of the run has, the
 // writing task when the claim names none or goes on in words (`row 3 of the plan`).
-const TASK_REFERENCE = /(?:^task\s)|[\d-]|(?:\.md$)/i;
+const TASK_REFERENCE = /(?:^`?task[\s-])|(?:^`?[0-9a-f]{8}$)|(?:\.md$)/i;
 function claimedTask(task, ref, tasks) {
   if (!ref) return task;
   return namedTask(tasks, ref) || (TASK_REFERENCE.test(ref) ? null : task);
