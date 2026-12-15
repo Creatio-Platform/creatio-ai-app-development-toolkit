@@ -17,16 +17,19 @@
 // enters the Markdown — this alone kills all line-based injection (headings/quotes/fences/new table rows),
 // since an injected char cannot start a new line. Safe for engine-authored text too (single-line).
 import { RECONCILE_MODE_CLASSIC } from "./reconcile-modes.mjs";
-import { analyzePageCode, findingCount, findingPhrases, moduleGapText as moduleGapTextOf, pageCodeFindings, pageCodeGapOf, pageSentRequests } from "./codemap.mjs";
-import { HEADER_TOP_REGION, resourceKey } from "./engine.mjs";
-import { ATTACHMENTS_DATA_SOURCE, FEATURE_ATTACHMENTS, STANDARD_COMPONENTS_GUIDANCE_ID, analogsOf, cardActionSignals, featureGuidanceId, featureVerifyExtraTypes, featureVerifyType, knownCardActions, widgetGuidanceId } from "./mapping-table.mjs";
-import { ENTITY_RULES_DELIVERABLE, FEATURE_UNAVAILABLE, LIST_DECISION_KIND, LIST_FILTER_TYPE, LIST_GRID, SECRET_TYPE_LABELS, VISIBLE_BINDING, conditionsText, inheritedActionItem, withheldFeatureId, withheldIds } from "./mapper.mjs";
+import { analyzePageCode, findingCount, findingPhrases, moduleGapText as moduleGapTextOf, pageCodeFindings, pageCodeGapOf, pageSentRequests } from "./codemap.mjs"; // the `Page code` row measures what the writer's code map shows
+import { HEADER_TOP_REGION, resourceKey } from "./engine.mjs"; // canonical resource-key normalization + the shared "Header / top" region sentinel
+// The guidance item that OWNS the canonical settings for Feed / Attachments, the companion artifact an attachments
+// component is inert without, and the two resolvers that say which plan row is covered by that item. Both constants
+// are NAMES this file renders; neither is a property value.
+import { ATTACHMENTS_DATA_SOURCE, FEATURE_ATTACHMENTS, STANDARD_COMPONENTS_GUIDANCE_ID, analogsOf, cardActionSignals, featureGuidanceId, featureVerifyExtraTypes, featureVerifyType, knownCardActions, widgetGuidanceId } from "./mapping-table.mjs"; // the feature -> crt.* gate types, from the ONE shared table, and a feature's OTHER required halves
+import { ENTITY_RULES_DELIVERABLE, FEATURE_UNAVAILABLE, LIST_DECISION_KIND, LIST_FILTER_TYPE, LIST_GRID, SECRET_TYPE_LABELS, VISIBLE_BINDING, conditionsText, inheritedActionItem, withheldFeatureId, withheldIds } from "./mapper.mjs"; // the grid + filter control the ChangeSet targets — the gate must require the same
 import { NAME_KINDS, bundleCustomNames, foreignNames, handlerEntriesByRequest, isObj, moduleAliases, prefixesOf } from "./bundle.mjs";
 import { conventionsPlanLines } from "./conventions.mjs";
 import { CLIO_ROW_RULES, MODULE_BODY_RULES, QUALITY_ROW_RULES, QUALITY_RULES, qualityRunKey, runModuleLint, runQualityOf } from "./quality.mjs";
 import { clioGapOf, skippedReason } from "./clio-lint.mjs";
 import { CSHARP_ROW_RULES, CSHARP_RULES, isClioSchemaRule, lintServerSchemas } from "./csharp.mjs";
-import { normalize as normalizeDiagnostics, render as renderDiagnosticsBlock } from "./diagnostics.mjs";
+import { normalize as normalizeDiagnostics, render as renderDiagnosticsBlock } from "./diagnostics.mjs"; // the `### Run diagnostics` block, one format for chat, worklog and plan
 import { CARD_DASHBOARDS_PREFIX, DASHBOARD_RIGHTS_PREFIX, DATA_ON_OPEN_CHOICES, PLAN_QUESTION_KINDS, audienceOf, choiceLabel, dataOnOpenQuestion, sectionRecordOwner } from "./plan-questions.mjs";
 import { DIRECTIVE_FILED, DIRECTIVE_JUDGED, DIRECTIVE_REQUIRES, RUN_SCOPE, directiveCovers, directiveRowId, premiseId, userDecision } from "./directives.mjs";
 import { isFiledGateRow } from "./split.mjs";
@@ -37,11 +40,6 @@ import { moduleCallsIn, walkModuleCalls } from "./modulewalk.mjs";
 
 export { reEsc } from "./sourcetext.mjs";
 
- // the `Page code` row measures what the writer's code map shows
- // canonical resource-key normalization + the shared "Header / top" region sentinel
- // the feature -> crt.* gate types, from the ONE shared table, and a feature's OTHER required halves
- // the grid + filter control the ChangeSet targets — the gate must require the same
- // the `### Run diagnostics` block, one format for chat, worklog and plan
 const strip = (s) => (s == null ? "" : String(s)
   .replace(/^\$/, "")                        // drop the binding `$` sigil (display, not a value)
   .replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069\u061C\uFEFF]/g, "") // bidi/zero-width controls (Trojan-Source CVE-2021-42574) -> REMOVE (they reorder/hide rendered text)

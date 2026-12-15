@@ -75,7 +75,10 @@ console.log("\n— the lint options a second consumer sets");
 
   check("plan codes in page comments are reported by default", () => codes(lintPageQuality(entry)) === 1);
   check("planCodes:false drops the plan-code check on a page", () => codes(lintPageQuality(entry, { planCodes: false })) === 0);
-  check("planCodes:false keeps the page's other findings", () => lintPageQuality(entry, { planCodes: false }).unreadable.length === 0);
+  check("planCodes:false keeps the page's other findings", () => {
+    const withResource = { ...entry, resources: { strings: { Unused: "text" } } };
+    return lintPageQuality(withResource, { planCodes: false }).findings.some((f) => f.rule === QUALITY_RULES.unusedResourceString);
+  });
   check("plan codes in module comments are reported by default", () => codes(lintModuleQuality("Mod", moduleSrc)) === 1);
   check("planCodes:false drops the plan-code check on a module", () => codes(lintModuleQuality("Mod", moduleSrc, { planCodes: false })) === 0);
 

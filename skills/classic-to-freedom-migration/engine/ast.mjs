@@ -139,8 +139,8 @@ function pushChildren(node, depth, stack) {
   }
 }
 
-// The same bounded walk for any other untrusted body (a built Freedom page's handlers): `visit` sees every node once,
-// in no particular order, and the result says whether the node budget or the depth cap cut the walk short.
+// A bounded walk of an untrusted body (a method, a built Freedom page's handlers): `visit` sees every node once, in no
+// particular order, and the result says whether the node budget or the depth cap cut the walk short.
 export function walkAstBounded(root, visit) {
   let nodes = 0;
   const stack = [[root, 0]];
