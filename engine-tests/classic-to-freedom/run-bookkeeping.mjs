@@ -678,6 +678,13 @@ console.log("\n===== AC-6: a ledger through every bookkeeping move ends COMPLETE
   check("AC-6: with every plan item confirmed, the replayed ledger closes — the report is complete, with no reason left open",
     () => decided.status === 0 && report.complete === true && report.reasons.length === 0 && !/NOT COMPLETE/.test(report.markdown.split("\n")[2]),
     () => ({ decided: decided.status, complete: report.complete, verdict: report.markdown.split("\n")[2], reasons: report.reasons, statuses: set.tasks.map((t) => `${t.id}:${t.status}${t.drifted ? ":drifted" : ""}`) }));
+  const noted = (line) => renderFinalReport({ result: grownRun, verifyRes: green, dir,
+    set: { ...set, tasks: set.tasks.map((t) => (t.id === asked.id ? { ...t, notes: `${t.notes || ""}\n${line}\n` } : t)) } });
+  const restating = noted("- **Row 3 built.** Rows 1 and 2 stay won't-do (D6).");
+  const dropping = noted("- Row 3 was dropped.");
+  check("AC-6: a builder note that only restates the rows the person closed leaves the run complete; one that drops a built row does not",
+    () => restating.complete === true && restating.reasons.length === 0 && dropping.complete === false,
+    () => ({ restating: restating.reasons, dropping: dropping.reasons }));
   check("AC-6: every task of the queue is settled and none is flagged as changed under its record",
     () => set.tasks.every((t) => ["done", "not-applicable", "wont-do"].includes(t.status) && !t.drifted)
       && set.tasks.find((t) => t.id === grown.id)?.status === "done",
