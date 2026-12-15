@@ -1243,11 +1243,14 @@ const LOOKUP_WORDS = new Set(["the", "a", "an", "and", "or", "of", "in", "for", 
   "record", "records", "parent", "so", "nothing", "was", "were", "is", "it", "created", "duplicated", "twice", "again"]);
 const SENTENCE_END = /[.;!?](?:\s+|$)/;
 // The same end with closing formatting after the mark: `… built.** Rows 3–13 …`. A closing bracket is no end: the
-// sentence goes on after `(tabs, buttons, etc.)`, and after the full stop of an abbreviation.
-const CLAUSE_END = /(?<!\b(?:e\.g|i\.e|etc|vs|cf))[.;!?][*_`"”]*(?:\s+|$)/;
+// sentence goes on after `(tabs, buttons, etc.)`, and after the full stop of an abbreviation
+// unless a capital letter starts the next word.
+const CLAUSE_END = /(?:(?<!\b(?:e\.g|i\.e|etc|vs|cf))[.;!?]|\.(?=\s+[*_"“(]*[A-Z]))[*_`"”]*(?:\s+|$)/;
 // A clause that goes on with the drop before it: `row 8 stays won't-do; row 12 too`. One that says its rows are built does
 // not.
-const CONTINUES_DROP = { test: (s) => /\b(?:too|also|as well|likewise|same|ditto)\b/i.test(s) && !/\bbuilt\b/i.test(s) };
+const ENDS_AS_MORE = /\brows?\s\d[^.;]*\b(?:too|also|as well|likewise|ditto)\W*$/i;
+const STARTS_AS_MORE = /^\W*(?:and\s)?(?:the\s)?(?:same|likewise|ditto|also)\b(?:\s(?:goes|applies|holds))?(?:\s(?:for|to))?:?\srows?\s\d/i;
+const CONTINUES_DROP = { test: (s) => (ENDS_AS_MORE.test(s) || STARTS_AS_MORE.test(s)) && !/\bbuilt\b/i.test(s) };
 // The clauses of an entry that drop something: each with a drop word, and each that continues one.
 function dropClauses(text) {
   const dropping = [];
