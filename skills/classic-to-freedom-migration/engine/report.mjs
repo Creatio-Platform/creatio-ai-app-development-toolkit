@@ -1183,8 +1183,8 @@ const NEGATED_DROP =/\b(?:nothing|none|no)\b[^.;:]{0,40}\b(?:dropped|not ported|
 const NO_FREEDOM_EQUIVALENT = /\bno\s(?:[\w-]+\s){0,3}?freedom\s(?:[\w-]+\s){0,2}?(?:equivalent|analog(?:ue)?|counterpart)\b/i;
 const FREEDOM_HAS_NO = /\bfreedom\s(?:has|offers|provides)\sno\b/i;
 const NO_EQUIVALENT = { test: (s) => NO_FREEDOM_EQUIVALENT.test(s) || FREEDOM_HAS_NO.test(s) };
-// The one row a no-equivalent claim names, the row its `Checked (row N)` line must answer.
-const ROW_REF = /\brow\s(\d+)\b/i;
+// The one row a no-equivalent claim names, the row its `Checked (row N)` line must answer: `row N`, or `row N of <task id>`.
+const ROW_REF = /\brow\s(\d+)\b(?:\s+of\s+((?:task\s+)?`?[\w-]+(?:\.md)?))?/i;
 // Every row number an entry names: `row 8`, `rows 20-21` (or an en dash), `rows 3, 5 and 7`, `rows 1 and 3–5`. The
 // whole list is one reference, whatever mix of commas, `and` and ranges it holds, so a range after `and` is read too.
 // A range wider than any task's table is read as its two ends.
@@ -1242,8 +1242,9 @@ const LOOKUP_WORDS = new Set(["the", "a", "an", "and", "or", "of", "in", "for", 
   "application", "package", "packages", "name", "named", "that", "this", "match", "matches", "result", "results",
   "record", "records", "parent", "so", "nothing", "was", "were", "is", "it", "created", "duplicated", "twice", "again"]);
 const SENTENCE_END = /[.;!?](?:\s+|$)/;
-// The same end with closing formatting or a bracket after the mark: `… built.** Rows 3–13 …`.
-const CLAUSE_END = /[.;!?][*_`"”)\]]*(?:\s+|$)/;
+// The same end with closing formatting after the mark: `… built.** Rows 3–13 …`. A closing bracket is no end: the
+// sentence goes on after `(tabs, buttons, etc.)`.
+const CLAUSE_END = /[.;!?][*_`"”]*(?:\s+|$)/;
 const lookupWordsOnly = (s) => (withoutNames(s).match(/[a-z][\w'-]*/gi) || []).every((w) => LOOKUP_WORDS.has(w.toLowerCase()));
 const CLAIM_NAME = /`([^`]*)`|\b([A-Z][\w*-]*)/g;
 const LOOKUP_TOOL = /^(?:get|list|find)-[a-z]+(?:-[a-z]+)*$/;
@@ -1348,12 +1349,18 @@ function checkedPlanItems(tasks) {
       items.get(key).push(line);
     }
   }
-  return { items, own };
+  return { items, own, tasks };
 }
 // The task's own `Checked` line for the claimed row number clears the claim by number, row table or not; otherwise
-// another task's line on the same plan item does, and is returned so the result can name it.
+// another task's line on the same plan item does, and is returned so the result can name it. A claim on a row of a task
+// it names is answered by any line on that plan item, the writing task's own too.
 const rowAt = (task, n) => (task.rows || [])[n - 1];
-function checkOf(task, n, checked) {
+function checkOf(task, n, ref, checked) {
+  const named = ref && namedTask(checked.tasks, ref);
+  if (named && named !== task) {
+    const namedRow = rowAt(named, n);
+    return (namedRow && checked.items.get(taskRowKey(named, namedRow))?.[0]) || null;
+  }
   if (checked.own.get(task).has(n)) return { task, n, of: task };
   const row = rowAt(task, n);
   return (row && checked.items.get(taskRowKey(task, row))?.find((c) => c.task !== task)) || null;
@@ -1388,7 +1395,7 @@ function noteDrops(task, decisions, omissions, checked) {
     if (DECISION_MARKER.test(entry) || CHECKED_MARKER.test(entry)) continue;
     const text = afterExistenceClaim(entry) ?? entry;
     const rowRef = NO_EQUIVALENT.test(text) ? ROW_REF.exec(text) : null;
-    const check = rowRef && checkOf(task, Number(rowRef[1]), checked);
+    const check = rowRef && checkOf(task, Number(rowRef[1]), rowRef[2], checked);
     const words = dropWordsVerdict(task, text);
     const dropped = words.blocks || (NO_EQUIVALENT.test(text) && !check);
     if (dropped && !decisionRefs(entry, decisions).resolved.some((d) => approvesOmission(entry, omissions.get(d.ref)))) drops.push({ entry, open: words.open });
