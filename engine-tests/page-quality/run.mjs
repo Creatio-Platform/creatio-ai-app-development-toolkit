@@ -63,5 +63,39 @@ for (const [file, names] of Object.entries(SURFACE)) {
   for (const name of names) check(`${file} exports ${name}`, () => mod != null && name in mod);
 }
 
+console.log("\n— the lint options a second consumer sets");
+{
+  const { lintPageQuality, lintPage, lintModuleQuality, lintRunQuality, QUALITY_RULES } = await load("quality.mjs");
+  const handlers = "[{ request: 'usr.Go', handler: async (request, next) => { // D8 AC-3 see card C04\n return next?.handle(request); } }]";
+  const entry = { handlers };
+  const moduleSrc = 'define("Mod", [], function () { // D8 AC-3\n return { go: function () { return 1; } }; });';
+  const codes = (page) => page.findings.filter((f) => f.rule === QUALITY_RULES.planCodeInComment).length;
+
+  check("plan codes in page comments are reported by default", () => codes(lintPageQuality(entry)) === 1);
+  check("planCodes:false drops the plan-code check on a page", () => codes(lintPageQuality(entry, { planCodes: false })) === 0);
+  check("planCodes:false keeps the page's other findings", () => lintPageQuality(entry, { planCodes: false }).unreadable.length === 0);
+  check("plan codes in module comments are reported by default", () => codes(lintModuleQuality("Mod", moduleSrc)) === 1);
+  check("planCodes:false drops the plan-code check on a module", () => codes(lintModuleQuality("Mod", moduleSrc, { planCodes: false })) === 0);
+
+  const runCodes = (options) => {
+    const run = lintRunQuality({ P: { ...entry, deps: '["Mod"]' } }, { Mod: moduleSrc }, new Set(), true, new Set(), options);
+    return codes(run.get("P"));
+  };
+  check("a run reports the plan codes of its pages and modules by default", () => runCodes(undefined) === 2, () => runCodes(undefined));
+  check("planCodes:false reaches every page and module of a run", () => runCodes({ planCodes: false }) === 0, () => runCodes({ planCodes: false }));
+
+  check("lintPageQuality has no result for a page without code", () => lintPageQuality({ viewConfig: {} }) === null);
+  check("lintPage gives a page without code an empty result", () => {
+    const page = lintPage({ viewConfig: {} });
+    return page != null && page.findings.length === 0 && page.unreadable.length === 0;
+  });
+  check("lintPage reports an unused resource string of a page without code", () => {
+    const page = lintPage({ viewConfig: {}, resources: { strings: { Unused: "text" } } });
+    return page.findings.some((f) => f.rule === QUALITY_RULES.unusedResourceString);
+  }, () => lintPage({ viewConfig: {}, resources: { strings: { Unused: "text" } } }));
+  check("lintPage lints a page with code the way lintPageQuality does", () => JSON.stringify(lintPage(entry).findings) === JSON.stringify(lintPageQuality(entry).findings));
+  check("lintPage has no result for a value that is not an entry", () => lintPage(null) === null && lintPage("x") === null);
+}
+
 console.log(`\n=================\nPAGE-QUALITY GOLDEN: ${counts.pass} passed, ${counts.fail} failed`);
 process.exit(counts.fail ? 1 : 0);
