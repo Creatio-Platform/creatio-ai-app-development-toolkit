@@ -56,7 +56,7 @@ The scale (8, 12, 16, 24 or 32 px), the `gap` and `padding` keywords and what ea
 
 ### New island / card container — standard settings
 
-The island recipe with the properties the page code writes, the collapsible island (the recipe on the `crt.ExpansionPanel` itself, keywords only, no `color`) and the plain grid for inputs: `page-modification-layout`, *Islands*. How a panel renders each value: `get-component-info crt.ExpansionPanel`.
+The island recipe with the properties the page code writes, the collapsible island (the recipe on the `crt.ExpansionPanel` itself) and the plain grid for inputs: `page-modification-layout`, *Islands*. How a panel renders each `padding`, `borderRadius` and `color` value: `get-component-info crt.ExpansionPanel`.
 
 ## Placement
 
