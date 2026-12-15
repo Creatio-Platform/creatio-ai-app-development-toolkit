@@ -1406,7 +1406,7 @@ function dropWordsVerdict(task, text) {
 }
 // The task whose row a claim names: null for a task reference (an id or a file name) that no task of the run has, the
 // writing task when the claim names none or goes on in words (`row 3 of the plan`).
-const TASK_REFERENCE = /^task\s|[\d-]|\.md$/i;
+const TASK_REFERENCE = /(?:^task\s)|[\d-]|(?:\.md$)/i;
 function claimedTask(task, ref, tasks) {
   if (!ref) return task;
   return namedTask(tasks, ref) || (TASK_REFERENCE.test(ref) ? null : task);
