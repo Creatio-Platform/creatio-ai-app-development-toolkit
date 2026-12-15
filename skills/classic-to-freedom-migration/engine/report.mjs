@@ -1253,11 +1253,17 @@ const CLAUSE_END = new RegExp(String.raw`(?:${SENTENCE_STOP}|${STOP_BEFORE_CAPIT
 const ENDS_AS_MORE = /\brows?\s\d[^.;]*\b(?:too|also|as well|likewise|ditto)\W*$/i;
 const STARTS_AS_MORE = /^\W*(?:and\s|the\s)*(?:same|likewise|ditto|also):?\s(?:(?:goes|applies|holds|for|to)\s)*rows?\s\d/i;
 const CONTINUES_DROP = { test: (s) => (ENDS_AS_MORE.test(s) || STARTS_AS_MORE.test(s)) && !/\bbuilt\b/i.test(s) };
+// Two drops joined in one clause (`rows 3–13 stay won't-do, and the print button was dropped`) are judged one by one.
+const DROP_JOIN = /,\s+(?:and|but|while)\s+/i;
+function joinedDrops(clause) {
+  const parts = clause.split(DROP_JOIN);
+  return parts.filter((p) => DROP_WORDS.test(p)).length > 1 ? parts : [clause];
+}
 // The clauses of an entry that drop something: each with a drop word, and each that continues one.
 function dropClauses(text) {
   const dropping = [];
   let inDrop = false;
-  for (const clause of text.split(CLAUSE_END)) {
+  for (const clause of text.split(CLAUSE_END).flatMap(joinedDrops)) {
     inDrop = DROP_WORDS.test(clause) || (inDrop && CONTINUES_DROP.test(clause));
     if (inDrop) dropping.push(clause);
   }

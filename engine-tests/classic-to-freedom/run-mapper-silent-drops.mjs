@@ -302,6 +302,8 @@ export function runSilentDropsChecks({ check, runMigration, CLEAN_SEED, FULL_SIG
       notes: "- Row 8 stays won't-do (D11); row 12 reuses the same handler.\n" },
     { what: "a built row that also does something else", rows: builtWithBoundary,
       notes: "- Row 8 stays won't-do (D11); row 12 also covers the refresh.\n" },
+    { what: "two joined drops that both name decided rows", rows: tableOf(9, { 3: "wont-do", 5: "postponed" }),
+      notes: "- Row 3 stays won't-do (D11), and row 5 was dropped for now (D12).\n" },
     { what: "a clause that says a row is also built", rows: builtWithBoundary,
       notes: "- Row 8 stays won't-do (D11); row 12 is also built.\n" },
   ]) {
@@ -340,6 +342,8 @@ export function runSilentDropsChecks({ check, runMigration, CLEAN_SEED, FULL_SIG
       notes: "- Row 8 stays won't-do (D11). Same: row 12.\n", open: "row 12" },
     { what: "a list of built rows that continues the drop", rows: builtWithBoundary,
       notes: "- Row 8 stays won't-do (D11); rows 12 and 13 as well.\n", open: "rows 12, 13" },
+    { what: "a drop naming no row, joined to a clause about decided rows", rows: tableOf(17, closedRows(3, 13)),
+      notes: "- Rows 3–13 (tabs, buttons, e.g. the grid bar) stay won't-do (D11), and the Classic print button was dropped.\n" },
     { what: "a range that runs past the decided rows", rows: builtWithRange,
       notes: "- Rows 19-21 are won't-do (D12).\n", open: "row 19" },
     { what: "a list naming two built rows beside a decided one", rows: builtWithRange,
