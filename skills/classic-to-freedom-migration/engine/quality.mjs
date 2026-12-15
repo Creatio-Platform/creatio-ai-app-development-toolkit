@@ -19,8 +19,8 @@
 // A page's logic lives in the client modules it imports (`<Prefix><Page>Module`, shared ones beside it), so the rules
 // that hold outside a page section run over those too: the read-back files each module's source (`built.modules`),
 // and a page carries the findings of every module it imports, directly or through another module.
-import { parseJsExpression, parseDefineModule, staticPropKey, childNodesOf, isFunction, lineOf, walkAstBounded } from "./engine.mjs";
-import { GUID_RE, bundleDeps, importedModulesOf, moduleSection } from "./conventions.mjs";
+import { parseJsExpression, parseDefineModule, staticPropKey, childNodesOf, isFunction, lineOf, walkAstBounded } from "./ast.mjs";
+import { GUID_RE, bundleDeps, importedModulesOf, moduleSection } from "./bundle.mjs";
 import { nearCopies, literalConstantsOf, reimplementedExports, bindingNames } from "./nearcopy.mjs";
 import { SDK_SURFACE_RULE, undocumentedSdkFindings } from "./runtime-rules.mjs";
 import { CLIO_RULES, UNKNOWN_CLIO_RULE, clioRunOf, applyClioPolicy, unparsedFiles } from "./clio-lint.mjs";

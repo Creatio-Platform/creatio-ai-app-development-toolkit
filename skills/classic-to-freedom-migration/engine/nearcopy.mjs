@@ -17,7 +17,7 @@
 //   and `x > 0` are all `x`. `x !== 0` and `x != 0` are not: they are true for an unset value (`undefined`, `null`,
 //   `""`), where the others are false, so code using them behaves differently and is not the same code.
 // Nothing is evaluated; the walk is bounded by depth like the other AST walks.
-import { childNodesOf, staticPropKey, isFunction, lineOf, endLineOf } from "./engine.mjs";
+import { childNodesOf, staticPropKey, isFunction, lineOf, endLineOf } from "./ast.mjs";
 
 // A run of statements this large is code worth one function. Smaller runs (a guard, one plain call) repeat in any
 // two modules by nature.
