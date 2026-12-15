@@ -51,6 +51,7 @@ const commands = {
   approve: (a) => { need(a, "proposal"); return approve(a.run, a.proposal, { by: a.by || null }); },
   materialize: (a) => {
     need(a, "proposal");
+    if (a.proposal.length > 1) throw new Error("materialize takes one --proposal");
     const p = pathsOf(a.run);
     const doc = read(p.proposals);
     const proposal = doc.proposals.find((x) => x.id === a.proposal[0]);

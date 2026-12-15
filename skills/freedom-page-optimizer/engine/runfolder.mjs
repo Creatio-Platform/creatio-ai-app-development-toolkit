@@ -17,6 +17,31 @@ export const pathsOf = (run) => ({
   report: path.join(run, "report.md"),
 });
 
+// The root every default run folder is made under, and the shapes of the names joined into it. A schema name comes from the
+// page itself (its meta, bundle or `define(...)`), so it is checked before it becomes a folder: a name that is not an
+// identifier, or a path that leaves the root, is refused rather than written outside it.
+export const RUN_ROOT = ".freedom-page-optimizer";
+const SCHEMA_NAME = /^[A-Za-z_]\w*$/;
+const TIMESTAMP = /^\d{8}T\d{6}Z$/;
+
+export function checkSchemaName(name) {
+  if (typeof name !== "string" || !SCHEMA_NAME.test(name)) throw new Error(`the schema name ${JSON.stringify(name)} is not an identifier; it cannot name a run folder`);
+  return name;
+}
+
+export function checkTimestamp(value) {
+  if (typeof value !== "string" || !TIMESTAMP.test(value)) throw new Error(`the timestamp ${JSON.stringify(value)} is not of the form YYYYMMDDTHHMMSSZ`);
+  return value;
+}
+
+// `path.join(base, ...names)`, refused when the result is not inside `base`.
+export function joinInside(base, ...names) {
+  const joined = path.join(base, ...names);
+  const relative = path.relative(path.resolve(base), path.resolve(joined));
+  if (relative === "" || relative.startsWith("..") || path.isAbsolute(relative)) throw new Error(`${joined} is not inside ${base}`);
+  return joined;
+}
+
 // The files of one change set.
 export const changeSetPathsOf = (run, id) => {
   const dir = path.join(pathsOf(run).changesets, id);

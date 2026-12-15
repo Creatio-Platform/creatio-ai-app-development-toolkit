@@ -14,7 +14,7 @@ import { CONTRACT_VERSION, EXIT, validateDocument } from "./contracts.mjs";
 import { pageInput, readModuleDir, readPageFolder } from "./inputs.mjs";
 import { buildProposals, refreshProposals, saveProposals } from "./proposals.mjs";
 import { renderFindings } from "./report.mjs";
-import { pathsOf, readJson, writeJson } from "./runfolder.mjs";
+import { RUN_ROOT, checkSchemaName, checkTimestamp, joinInside, pathsOf, readJson, writeJson } from "./runfolder.mjs";
 import { splitBody } from "./sections.mjs";
 
 const USAGE = "usage: page-quality.mjs (--input <page folder|body.js> | --scope <folder>) [--modules <dir>] [--layers <file>] [--out <dir>] [--include-agent-codes] [--no-clio] [--propose]";
@@ -33,7 +33,8 @@ export function parseArgs(argv) {
   return out;
 }
 
-const stamp = (override) => (override || new Date().toISOString().replace(/[-:]/g, "").replace(/\..*$/, "Z"));
+// `20260101T120000Z`: the current time to the second, or the `--timestamp` given, which must have the same shape.
+const stamp = (override) => checkTimestamp(override || `${new Date().toISOString().slice(0, 19).replaceAll("-", "").replaceAll(":", "")}Z`);
 
 // The run folder: `original/` is a copy of the input files, so later steps never read the live `.clio-pages/` again.
 export function writeRunFolder(out, folder, doc, analysis = null) {
@@ -62,7 +63,7 @@ function runInput(args) {
   const { input, folder } = pageInput(args.input, { modules, layersFile: args.layers || null, environment: args.environment || null });
   const analysis = analyse(input, runOptions(args));
   const { doc } = analysis;
-  const out = args.out || path.join(".freedom-page-optimizer", doc.page.schemaName, stamp(args.timestamp));
+  const out = args.out || joinInside(RUN_ROOT, checkSchemaName(doc.page.schemaName), stamp(args.timestamp));
   writeRunFolder(out, folder, doc, args.flags.has("--propose") ? analysis : null);
   return { out, doc };
 }
@@ -75,9 +76,9 @@ function runScope(args) {
   const pages = dirs.map((dir) => readPageFolder(dir)).filter((f) => f.body != null && splitBody(f.body).sections.handlers);
   const inputs = pages.map((f) => pageInput(f.dir, { modules, environment: args.environment || null }));
   const results = analyseAll(inputs.map((x) => x.input), { ...runOptions(args), wholeRun: true });
-  const base = args.out || path.join(".freedom-page-optimizer", "scope", stamp(args.timestamp));
+  const base = args.out || joinInside(RUN_ROOT, "scope", stamp(args.timestamp));
   const rows = results.map((r, i) => {
-    const out = path.join(base, r.doc.page.schemaName);
+    const out = joinInside(base, checkSchemaName(r.doc.page.schemaName));
     writeRunFolder(out, inputs[i].folder, r.doc, args.flags.has("--propose") ? r : null);
     return { schemaName: r.doc.page.schemaName, out, summary: r.doc.summary };
   });

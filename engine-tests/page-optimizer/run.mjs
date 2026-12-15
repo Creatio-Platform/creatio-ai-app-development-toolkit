@@ -246,6 +246,20 @@ const NO_CLIO = { clio: false };
   check("command: running --propose again in the same run folder keeps the status of an unchanged proposal", () => again.proposals.find((x) => x.id === approvedFile.proposals.find((y) => y.edits).id).status === "approved");
   const none = run(["--input", path.join(tmp, "missing-folder"), "--out", path.join(tmp, "x"), "--no-clio"]);
   check("command: an input that cannot be read exits 1 and says why", () => none.status === 1 && /page-quality:/.test(none.stderr), () => none.stderr);
+  const work = path.join(tmp, "cwd");
+  fs.mkdirSync(work, { recursive: true });
+  const inWork = (args) => spawnSync(process.execPath, [path.join(OPT, "page-quality.mjs"), ...args], { encoding: "utf8", cwd: work });
+  const escaping = path.join(tmp, "page", "escaping");
+  fs.mkdirSync(escaping, { recursive: true });
+  fs.writeFileSync(path.join(escaping, "body.js"), BODY.replace('"UsrDemo_FormPage"', '"../../escape-probe"'));
+  const escaped = inWork(["--input", escaping, "--no-clio"]);
+  check("command: a schema name that is not an identifier names no run folder: exit 1 and nothing written",
+    () => escaped.status === 1 && /not an identifier/.test(escaped.stderr) && !fs.existsSync(path.join(tmp, "escape-probe")) && !fs.existsSync(path.join(work, ".freedom-page-optimizer")), () => escaped);
+  const badStamp = inWork(["--input", folder, "--no-clio", "--timestamp", "../x"]);
+  check("command: a --timestamp not of the form YYYYMMDDTHHMMSSZ is refused", () => badStamp.status === 1 && /timestamp/.test(badStamp.stderr) && !fs.existsSync(path.join(work, ".freedom-page-optimizer")), () => badStamp);
+  const stamped = inWork(["--input", folder, "--no-clio", "--timestamp", "20260101T000000Z"]);
+  check("command: with no --out the run folder is .freedom-page-optimizer/<Schema>/<timestamp>",
+    () => stamped.status !== 1 && fs.existsSync(path.join(work, ".freedom-page-optimizer", "UsrDemo_FormPage", "20260101T000000Z", "findings.json")), () => stamped);
   const both = run(["--input", folder, "--scope", tmp]);
   check("command: --input and --scope together are refused with the usage", () => both.status === 1 && /usage:/.test(both.stderr));
   check("command: an unknown argument is refused", () => run(["--input", folder, "--bogus"]).status === 1);

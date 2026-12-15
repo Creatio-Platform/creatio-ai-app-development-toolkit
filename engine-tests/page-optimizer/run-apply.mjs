@@ -334,6 +334,9 @@ await refusedCase("refused: the editable body changed on the stand under the sam
   check("command: open-effects says a page whose open-time handlers write nothing needs no authorization", () => effects.status === 0 && effects.out.needsAuthorization === false && /writes nothing/.test(effects.out.note), () => effects);
   const early = optimize("approve", "--proposal", guided.id);
   check("command: approving a guided proposal before it is materialized is refused with exit 2", () => early.status === 2 && early.out.failures.some((f) => /materialize/.test(f)), () => early);
+  const several = optimize("materialize", "--proposal", guided.id, "--proposal", mech.id);
+  check("command: materialize given more than one --proposal exits 1 and changes nothing", () => several.status === 1 && /one --proposal/.test(several.stderr)
+    && runfolder.readJson(path.join(run.dir, "proposals.json")).proposals.find((p) => p.id === guided.id).edits === guided.edits, () => several);
   const made = optimize("materialize", "--proposal", guided.id);
   check("command: materialize makes the suggested diff the proposal's own and prints it with its hash", () => made.status === 0 && made.out.ok && /await next\?\.handle\(request\)/.test(made.out.diff) && /^[0-9a-f]{16}$/.test(made.out.diffHash), () => made);
   check("command: materialize rewrites proposals.md with the diff", () => fs.readFileSync(path.join(run.dir, "proposals.md"), "utf8").includes("Diff:"));
