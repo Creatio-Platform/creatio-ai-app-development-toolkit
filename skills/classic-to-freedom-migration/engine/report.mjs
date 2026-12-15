@@ -31,7 +31,7 @@ import { esc, planGaps, dataWritingPages, pageTitleOf, adjustmentsSection, isFil
 import { designerBindingsSection, processRepointSection } from "./manual-handover.mjs";
 import { readStandChanges, standChangeReasons, standChangesSection, addOnTarget, userRefs, ADD_ON_ENTITY_RULES, isPageOnlyAddOn } from "./stand-changes.mjs";
 import { readDecisionLog, parseDecisionLog, orchestratorDecisions, questionsAfterApproval, PLAN_QUESTION_BUILD_ONLY, approvedObjectWide, approvedWrites, userAnswerIds, approvedOmissions, featureKey } from "./directives.mjs";
-import { unreadableLedger, notBuiltOpenItems, CHECK_MARKER, verifierGapLines, verifierGapHolds, assertedBoundaryRows, unreadableImports, statusMark, ARTIFACT_REFS, notesMarker, notesMarkers, writesPage, readWorklogBrowserAnswer, browserAnswerOf,
+import { unreadableLedger, notBuiltOpenItems, CHECK_MARKER, verifierGapLines, verifierGapHolds, assertedBoundaryRows, unreadableImports, statusMark, ARTIFACT_REFS, notesMarker, notesMarkers, findTaskByHandle, writesPage, readWorklogBrowserAnswer, browserAnswerOf,
   worklogFieldValues, addModeChecks, keptCounters, STAND_DATA_FIELD, STAND_DATA_MARKER,
   S_DONE, S_NOT_APPLICABLE, S_WONT_DO, S_POSTPONED, S_PARTIAL, S_IN_PROGRESS, S_TODO, S_BLOCKED, REFUSED_UNREADABLE,
   O_BUILT, O_NOT_BUILT, O_NOT_APPLICABLE, O_WONT_DO, O_POSTPONED } from "./tasks.mjs";
@@ -1329,12 +1329,7 @@ function approvesOmission(entry, features) {
 // task numbers its rows from 1), `row N of <task id>` a row of the task it names. Each line is read through that task's
 // row table and keyed by page + row label; a number naming no row there, or a name that is no task of the run, clears
 // nothing.
-const taskFileName = (t) => String(t.file || "").replace(/\.md$/i, "");
-function namedTask(tasks, ref) {
-  const name = ref.replaceAll("`", "").trim().replace(/^task\s+/i, "").replace(/\.md$/i, "");
-  const found = tasks.filter((t) => t.id === name || taskFileName(t) === name);
-  return found.length === 1 ? found[0] : null;
-}
+const namedTask = (tasks, ref) => findTaskByHandle(tasks, ref.replaceAll("`", "").trim().replace(/^task\s+/i, ""));
 function checkedLines(task, tasks) {
   return String(task.notes || "").split(/\r?\n/).map((line) => CHECKED_MARKER.exec(line)).filter(Boolean)
     .map(([, n, ref]) => ({ task, n: Number(n), of: ref ? namedTask(tasks, ref) : task }));
@@ -1343,7 +1338,8 @@ function checkedPlanItems(tasks) {
   const items = new Map(), own = new Map();
   for (const t of tasks) {
     const lines = checkedLines(t, tasks);
-    own.set(t, new Set(lines.filter((l) => l.of === t).map((l) => l.n)));
+    // A number the writing task has no row for can only be the named task's, also when the task repeats the claim.
+    own.set(t, new Set(lines.filter((l) => l.of === t || (l.of && !rowAt(t, l.n))).map((l) => l.n)));
     for (const line of lines) {
       const row = line.of && rowAt(line.of, line.n);
       if (!row) continue;

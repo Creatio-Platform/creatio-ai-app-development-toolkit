@@ -5017,7 +5017,7 @@ export function portedRowSymbols(set) {
 // destination (`--to`): an issue key or free text — the report renders a key as a link.
 
 // Find the task addressed by an id or a file basename (with or without `.md`).
-function findTaskByHandle(tasks, handle) {
+export function findTaskByHandle(tasks, handle) {
   const bare = String(handle || "").replace(/\.md$/, "").trim();
   return tasks.find((t) => t.id === bare || t.file === bare + ".md" || t.file === bare);
 }

@@ -217,7 +217,12 @@ export function runSilentDropsChecks({ check, runMigration, CLEAN_SEED, FULL_SIG
     const found = dropsOver(claimById, checkOf(ref));
     check(`silent drops (checked in another task): a \`Checked (row 11 of ${ref})\` line clears row 11 of the task it names`, () => found.length === 0, () => found);
   }
+  const restated = checkTask({ id: "b3c02010", notes: "- Checked (row 11 of 893bbdc7): `get-guidance` page-handlers — no post-save request.\n- Row 11: Freedom has no equivalent of the Classic onSaved hook, as checked above.\n" });
+  check("silent drops (checked in another task): the checking task may restate the claim under the row number of the task it names",
+    () => dropsOver(claimById, restated).length === 0, () => dropsOver(claimById, restated));
   for (const { what, tasks } of [
+    { what: "a checking task's own claim on a row it has, under the number of the row it checked elsewhere", tasks: [claimById, { ...checkOf("893bbdc7"),
+      rows: claimRows.map((row, i) => (i === 10 ? { label: "Archive tab" } : row)), notes: restated.notes }] },
     { what: "a `Checked (row N of <task>)` naming no task of the run", tasks: [claimById, checkOf("0f29a720")] },
     { what: "a `Checked (row N of <task>)` naming another task of the run", tasks: [claimById, checkOf("b3c02010")] },
     { what: "a `Checked (row N of <task>)` naming another row of the claiming task", tasks: [claimById, checkTask({ notes: "- Checked (row 3 of 893bbdc7): `get-guidance` page-handlers — no post-save request.\n" })] },
