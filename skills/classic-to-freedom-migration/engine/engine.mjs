@@ -1,7 +1,6 @@
 // Merge engine. Pure Node module, no Creatio/stand dependency.
 // Parses classic ClientUnitSchema schema bodies and merges N schemas (base->top)
 // into one effective page model + provenance.
-import path from "node:path";
 import { MAX_WALK_DEPTH, MAX_WALK_NODES, childNodesOf, getAcornParse, isFnNode, parseDefineModule, staticPropKey, walkAstBounded } from "./ast.mjs";
 export { __setVendorIntegrityForTest, childNodesOf, endLineOf, getAcornParse, isFnNode, isFunction, lineOf, parseDefineModule, parseJsExpression, staticPropKey, stringSlots, walkAstBounded } from "./ast.mjs";
 
@@ -741,6 +740,13 @@ function referencedUiModules(deps) {
     .filter(m => css.has(m) || css.has(m.replace(/CSS$/, "")) || UI_MODULE_RX.test(m)))].sort(byLocale);
 }
 
+// ---- Per-method BODY FACTS (read the AST, never execute it) ---------------------------------------------
+// The engine deliberately does not run schema bodies (see the SECURITY note on the parser). It does not have to:
+// acorn already built the AST for every method, so the facts below come from reading it — which framework calls the
+// method makes, which attributes it reads and writes, which sandbox messages it publishes/subscribes. They are what
+// `categorize()` classifies a method from, and the only thing it may classify from: the plan states a method's
+// behaviour from its body, never from its name. The walks are bounded (see `walkAstBounded`): a method that exceeds
+// the budget is reported `truncated: true`.
 
 // Render a callee as a readable dotted path (`this.callParent`, `this.sandbox.publish`, `Terrasoft.EntitySchemaQuery`).
 // Returns null for a callee no static reading can name (a computed index, an immediately-invoked expression).
@@ -1147,6 +1153,8 @@ function ownMethodFact(name, fn) {
   };
 }
 
+// `methods: { … }` facts for one schema body. Empty array when the block is absent or not statically readable —
+// the method NAMES still come from the evaluated object, so an unreadable body loses evidence, never members.
 function methodFactsFromAst(retArg, scope, ownership) {
   const obj = objectNodeOf(retArg, scope);
   if (!obj) return [];

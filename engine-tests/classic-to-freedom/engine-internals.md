@@ -3,7 +3,7 @@
 Deterministic merge engine: N layers of a Classic ClientUnitSchema (base→top) → one **effective page** + provenance. A pure Node module, **with no Creatio/stand dependency** — tested offline against golden fixtures.
 
 ## Files (runtime — everything shipped to the client)
-- `engine.mjs` — `parseSchema(src,pkg)` (**AST parsing** of the `define(...)` body via vendored `acorn`: reads the returned object literal statically, **without executing** the body — RCE-safe for stand-sourced input; anything not statically resolvable → `astDiagnostics`, fail-loud) and `mergeHierarchy(schemas)` (replay diff · merge businessRules/rules/details by key · method override stack · provenance).
+- `engine.mjs` — `parseSchema(src,pkg)` (**AST parsing** of the `define(...)` body via vendored `acorn`, loaded by `ast.mjs`: reads the returned object literal statically, **without executing** the body — RCE-safe for stand-sourced input; anything not statically resolvable → `astDiagnostics`, fail-loud) and `mergeHierarchy(schemas)` (replay diff · merge businessRules/rules/details by key · method override stack · provenance).
 - `mapper.mjs` / `designspec.mjs` / `migrate.mjs` — the mapper, the design-spec/plan renderer, and the CLI driver.
 
 There is **deliberately no test code here**: the golden runners (`run.mjs`, `run-mapper.mjs`), their `_testkit.mjs`, and `fixtures/` live **outside the skill** — at the repo root, `engine-tests/classic-to-freedom/` — so the client-facing skill folder holds runtime only. The runners import the engine from here by relative path.

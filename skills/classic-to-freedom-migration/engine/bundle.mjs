@@ -16,11 +16,11 @@ export const PREFIX_KEY = Object.freeze({ request: "requestPrefix", validator: "
 // A whole-string record id. The engine's one copy: assemble.mjs re-exports it.
 export const GUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-// Local, not imported: migrate.mjs and reads.mjs keep their own, and both sit above this module in the imports.
+// An object that is neither null nor an array.
 export const isObj = (v) => !!v && typeof v === "object" && !Array.isArray(v);
 
 // `ab`, `ab.`, ` Ab ` and `AB` are one namespace: recorded lower-case, as the reference tells the agent to write it
-// (a `SchemaNamePrefix` of `Usr` is the namespace `usr`), so the mapper emits and `--verify` reads the same spelling.
+// (a `SchemaNamePrefix` of `Usr` is the namespace `usr`), so every reader sees the same spelling.
 export const normalizePrefix = (v) => trimPrefix(v).toLowerCase();
 
 // A prefix without its spaces and trailing dots, in its own case: the stand's schema name prefix stays as the stand
@@ -33,7 +33,7 @@ function stripTrailingDots(s) {
   return s.slice(0, end);
 }
 
-// The prefix per kind of name, `{ request, validator, converter }` — the shape `--verify` checks against.
+// The prefix per kind of name, `{ request, validator, converter }`.
 export const prefixesOf = (c) => Object.fromEntries(NAME_KINDS.map((k) => [k, c[PREFIX_KEY[k]]]));
 
 // ---- the GUID index: every id a constants module holds, by its `Module.Path` ----
@@ -137,7 +137,7 @@ function childEntries(node) {
   return [];
 }
 
-// ---- reading a BUILT page (the `--built` entry: get-page's merged bundle) ----
+// ---- reading a BUILT page (get-page's merged bundle) ----
 //
 // A module the platform ships (`@creatio-devkit/common`, `css!...`, a path) is not the project's code.
 const isPlatformModule = (name) => /[@!/]/.test(name);

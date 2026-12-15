@@ -117,23 +117,18 @@ export function parseJsExpression(src, { locations = false, onComment } = {}) {
   } catch { return null; }
 }
 
-// ---- Per-method BODY FACTS (read the AST, never execute it) ---------------------------------------------
-// The engine deliberately does not run schema bodies (see the SECURITY note on the parser). It does not have to:
-// acorn already built the AST for every method, so the facts below come from reading it — which framework calls the
-// method makes, which attributes it reads and writes, which sandbox messages it publishes/subscribes. They are what
-// `categorize()` classifies a method from, and the only thing it may classify from: the plan states a method's
-// behaviour from its body, never from its name.
-//
-// Bounded on purpose: the body is UNTRUSTED, so the walk carries a node budget and a depth cap, and a method that
-// exceeds either is reported `truncated: true` (fail-loud) rather than silently half-analysed.
+// ---- Bounded walks (read the AST, never execute it) ----------------------------------------------------
+// A body is UNTRUSTED, so every walk carries a node budget and a depth cap, and one that exceeds either reports
+// `truncated: true` (fail-loud) rather than being silently half-read.
 export const MAX_WALK_NODES = 20000;
 
 export const MAX_WALK_DEPTH = 400;
 
-// push every child NODE of `node` onto the walk stack. Generic (every own value that is a node or array of
-// nodes) so the walker needs no per-node-type child list to stay complete as the AST shape grows.
+// The keys of a node that hold no child node.
 const WALK_SKIP_KEYS = new Set(["loc", "range", "start", "end", "type"]);
 
+// Push every child NODE of `node` onto the walk stack. Generic (every own value that is a node or array of nodes) so
+// the walker needs no per-node-type child list to stay complete as the AST shape grows.
 function pushChildren(node, depth, stack) {
   for (const key of Object.keys(node)) {
     if (WALK_SKIP_KEYS.has(key)) continue;
@@ -159,9 +154,7 @@ export function walkAstBounded(root, visit) {
   return { truncated: false };
 }
 
-// `methods: { … }` facts for one schema body. Empty array when the block is absent or not statically readable —
-// the method NAMES still come from the evaluated object, so an unreadable body loses evidence, never members.
-// an object-literal property's static key, or null when it is a spread / computed / unreadable key
+// An object-literal property's static key, or null when it is a spread / computed / unreadable key.
 export function staticPropKey(p) {
   if (p.type === "SpreadElement" || p.computed) return null;
   if (p.key?.type === "Identifier") return p.key.name;
