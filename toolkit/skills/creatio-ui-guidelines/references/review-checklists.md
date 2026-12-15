@@ -68,6 +68,11 @@ Answer these from the user's perspective before the detailed checks:
 - [ ] Spacing fits the content: inputs have no row spacing but do have column spacing; widgets/charts/metrics use proportional row + column spacing; gaps between siblings look even.
 - [ ] Reference context or tools (customer summary, connected accounts) use a closable contextual side panel, not inline in the page body or a blocking modal.
 - [ ] Long-form content pages use a full-width reading column + meta/byline row, not the field grid or side islands.
+- [ ] Captions and labels are whole at 1280, 1600 and 1920 pixels wide: no label, column header, tile caption or button text cut or ellipsized where the page has room.
+- [ ] A list on a record page shows as many rows as the free space allows; it is not held to a few rows with empty space below it.
+- [ ] Counters and totals on a page (tiles, badges, list counts) change after a record is added to or removed from the list they count, without a page reload. Where the change cannot be made in the session, the check is reported as not done, never as passed.
+- [ ] Chart axes of counts step in whole numbers, with no repeated label; numbers on tiles and metric widgets are readable at their size.
+- [ ] A number field with no value shows as empty, not as 0, in lists, tiles and pages.
 
 ### Fields and data entry
 
@@ -137,6 +142,7 @@ Answer these from the user's perspective before the detailed checks:
 - [ ] Font sizes/styles are minimized and based on Headline 1-4, Body, Caption.
 - [ ] Colors are minimized and based on predefined palette.
 - [ ] Color is not the only indication of status or meaning.
+- [ ] Rating and temperature chips (Hot / Warm / Cold) use distinct hues in the scale's order, with chip text at 4.5:1, judged from a picture of the rendered page.
 - [ ] Status colors follow one semantic scale (green = on-track/ready/done, amber = draft/paused, red = stopped/overdue/lost, gray = inactive); same state = same color everywhere, always paired with a text label and adequate contrast.
 - [ ] Custom global styles/themes have a clear business reason.
 - [ ] Components keep the default Creatio appearance — no global restyle (e.g. `crt.Input` switched to `appearance: "outline"`, custom borders/fonts) that makes the form look different from the base product; no restyle done just to satisfy another rule (e.g. label position).
