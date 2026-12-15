@@ -6,7 +6,8 @@
 //     without the run: the process and its active version, the step, the new page, the page ← process parameter
 //     mapping and the completing buttons.
 import { esc } from "./designspec.mjs";
-import { readonlyBindings, DESIGNER_READONLY_CHECK } from "./quality.mjs";
+import { DESIGNER_READONLY_CHECK, QUALITY_RULES } from "./quality.mjs";
+import { clioRunOf } from "./clio-lint.mjs";
 import { PROCESS_BEHAVIOUR } from "./process-page.mjs";
 
 const cell = (s) => esc(String(s ?? ""));
@@ -14,11 +15,11 @@ const cell = (s) => esc(String(s ?? ""));
 const codeSpan = (s) => "`" + String(s ?? "").replaceAll("`", "'").replaceAll(/\s+/g, " ") + "`";
 const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-// Every Designer-fragile binding of every built page, page by page; nothing when no built page has one.
+// Every Designer-fragile binding of every built page, page by page, as clio's page lint found them; nothing when no
+// built page has one.
 export function designerBindingsSection(built, pageName) {
-  const pages = Object.entries(built?.pages && typeof built.pages === "object" ? built.pages : {})
-    .map(([key, entry]) => ({ key, bindings: readonlyBindings(entry?.viewConfig) }))
-    .filter((p) => p.bindings.length);
+  const clio = built?.pages && typeof built.pages === "object" ? clioRunOf(built) : new Map();
+  const pages = [...clio].map(([key, res]) => ({ key, bindings: readonlyBindingsOf(res) })).filter((p) => p.bindings.length);
   const total = pages.reduce((n, p) => n + p.bindings.length, 0);
   if (!total) return [];
   const L = ["", `## Manual checks after a Designer edit (${total})`, "",
@@ -29,6 +30,11 @@ export function designerBindingsSection(built, pageName) {
   }
   return L;
 }
+
+// The read-only bindings clio reported on one page's own body.
+const readonlyBindingsOf = (res) => (res?.status === "ok" ? res.findings : [])
+  .filter((f) => f.rule === QUALITY_RULES.designerReadonlyBinding && !f.module && typeof f.element === "string")
+  .map((f) => ({ element: f.element, binding: String(f.binding ?? "") }));
 
 const COMPLETING = new Set([PROCESS_BEHAVIOUR.COMPLETE_SAVE, PROCESS_BEHAVIOUR.COMPLETE_NO_SAVE]);
 // Why a step needs the recipe, or null for a step the run re-pointed and verified.

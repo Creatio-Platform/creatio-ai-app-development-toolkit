@@ -1,0 +1,18 @@
+{
+  "findings": [
+    {
+      "file": "page.js",
+      "rule": "guid-literal-data-reference",
+      "severity": "warning",
+      "section": "handlers",
+      "line": 10,
+      "column": 44,
+      "message": "Record id `4f41bcc3-29ed-4bb8-b1a5-0c1b2c3d4e5f` is hard-coded in page code; read it from the project's constants module (declared in SCHEMA_DEPS) or a system setting, so the reference has a name and one place to change.",
+      "data": {
+        "recordId": "4f41bcc3-29ed-4bb8-b1a5-0c1b2c3d4e5f",
+        "count": 1
+      }
+    }
+  ],
+  "skipped": []
+}

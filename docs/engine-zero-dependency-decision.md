@@ -61,8 +61,9 @@ for any future vendored file too:
    loads it with `createRequire`, so a tampered file's top-level code never runs. A failed check throws
    on every parse, not just the first.
 
-A weekly OSV audit (`.github/workflows/vendor-audit.yml`) covers what vendoring gives up: automatic
-notice of a CVE against the pinned version.
+The weekly vendored dependency audit (`.github/workflows/vendor-audit.yml`) covers what vendoring gives
+up: automatic notice of a CVE against the pinned version (OSV) and of a newer upstream release than the
+pin (`scripts/check-vendor-freshness.mjs`).
 
 ## Where the rule stops
 

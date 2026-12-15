@@ -1,0 +1,25 @@
+{
+  "findings": [
+    {
+      "file": "page.js",
+      "rule": "classic-api-in-freedom-code",
+      "severity": "warning",
+      "section": "handlers",
+      "line": 10,
+      "column": 21,
+      "message": "Classic global `Terrasoft.workspaceBaseUrl` exists only in the Classic shell; use `@creatio-devkit/common` (`sdk`) instead (MCP guide: page-schema-handlers).",
+      "data": null
+    },
+    {
+      "file": "page.js",
+      "rule": "classic-api-in-freedom-code",
+      "severity": "warning",
+      "section": "handlers",
+      "line": 10,
+      "column": 50,
+      "message": "Raw DataService URL `/DataService/json/SyncReply/SelectQuery`: query through `sdk.Model` or send a platform request, which the platform signs and handles (MCP guide: page-schema-handlers).",
+      "data": null
+    }
+  ],
+  "skipped": []
+}
