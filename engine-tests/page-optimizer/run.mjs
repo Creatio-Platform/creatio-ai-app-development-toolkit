@@ -187,7 +187,7 @@ const NO_CLIO = { clio: false };
   const result = withRunner((j) => { job.push(j); return { status: "ok", report: reportFor("catch-log-only", "UsrDemo_FormPage.js", catchLine, "This catch block only logs the error.") }; },
     () => analyseMod.analyse(base, {}));
   const f = result.doc.findings.find((x) => x.rule === "catch-log-only");
-  check("analyse: a clio finding is filed with its line in the body and a span over that line", () => f && f.origin === "clio" && f.line === catchLine && BODY.slice(...f.spans[0]) === "console.log(e);", () => f);
+  check("analyse: a clio finding is filed with its line in the body and a span over that line", () => f?.origin === "clio" && f.line === catchLine && BODY.slice(...f.spans[0]) === "console.log(e);", () => f);
   check("analyse: clio is given the page's own body and the modules it imports", () => job.length === 1 && job[0].page.text === BODY && job[0].modules.map((m) => m.name).join() === "UsrDemoHelpers", () => job.map((j) => j.modules.map((m) => m.name)));
   check("analyse: clio's catch-log-only is medium, and a document with it exits 2", () => f.severity === "medium" && result.doc.summary.exit === 2 && result.doc.summary.medium === 1);
   const high = withRunner(() => ({ status: "ok", report: reportFor("handler-without-next", "UsrDemo_FormPage.js", catchLine, "The handler does not call next.", { request: "usr.Go" }) }), () => analyseMod.analyse(base, {}));
@@ -237,7 +237,7 @@ const NO_CLIO = { clio: false };
   const proposed = path.join(tmp, "run-propose");
   const p = run(["--input", folder, "--modules", modulesDir, "--out", proposed, "--no-clio", "--include-agent-codes", "--propose"]);
   const proposals = fs.existsSync(path.join(proposed, "proposals.json")) ? JSON.parse(fs.readFileSync(path.join(proposed, "proposals.json"), "utf8")) : null;
-  check("command: --propose writes proposals.json and proposals.md beside the findings", () => proposals && proposals.proposals.some((x) => x.tier === "mechanical" && x.edits) && fs.existsSync(path.join(proposed, "proposals.md")), () => p.stderr);
+  check("command: --propose writes proposals.json and proposals.md beside the findings", () => proposals?.proposals.some((x) => x.tier === "mechanical" && x.edits) && fs.existsSync(path.join(proposed, "proposals.md")), () => p.stderr);
   const approvedFile = JSON.parse(fs.readFileSync(path.join(proposed, "proposals.json"), "utf8"));
   approvedFile.proposals.find((x) => x.edits).status = "approved";
   fs.writeFileSync(path.join(proposed, "proposals.json"), JSON.stringify(approvedFile));
@@ -276,7 +276,7 @@ const NO_CLIO = { clio: false };
   const s = run(["--scope", scope, "--out", path.join(tmp, "scope-out"), "--no-clio"]);
   const summary = fs.existsSync(path.join(tmp, "scope-out", "scope.json")) ? JSON.parse(fs.readFileSync(path.join(tmp, "scope-out", "scope.json"), "utf8")) : null;
   check("command: --scope analyses each page folder and leaves the module folders out of the pages",
-    () => summary && summary.pages.map((p) => p.schemaName).join() === "UsrOne_FormPage,UsrTwo_FormPage" && fs.existsSync(path.join(tmp, "scope-out", "UsrOne_FormPage", "findings.json")), () => ({ summary, stderr: s.stderr }));
+    () => summary?.pages.map((p) => p.schemaName).join() === "UsrOne_FormPage,UsrTwo_FormPage" && fs.existsSync(path.join(tmp, "scope-out", "UsrOne_FormPage", "findings.json")), () => ({ summary, stderr: s.stderr }));
   const scoped = JSON.parse(fs.readFileSync(path.join(tmp, "scope-out", "UsrTwo_FormPage", "findings.json"), "utf8"));
   const first = JSON.parse(fs.readFileSync(path.join(tmp, "scope-out", "UsrOne_FormPage", "findings.json"), "utf8"));
   check("command: a handler of the second page copied from the first is found on the second page only",

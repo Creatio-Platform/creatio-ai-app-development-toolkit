@@ -20,7 +20,7 @@ export const shortHash = (...parts) => sha256(parts.join("\u0000")).slice(0, 16)
 
 // The identity of one artifact (a page layer or a client module): its kind, name and schema UId. An artifact whose UId is
 // not known (an offline input) is keyed by kind and name alone.
-export const artifactKey = ({ kind, name, schemaUid }) => `${kind}:${name}${schemaUid ? `:${schemaUid}` : ""}`;
+export const artifactKey = ({ kind, name, schemaUid }) => (schemaUid ? `${kind}:${name}:${schemaUid}` : `${kind}:${name}`);
 
 // The text a finding is identified by: its code with runs of white space collapsed, so reformatting does not change an id.
 export const normalizeSnippet = (text) => String(text ?? "").replace(/\s+/g, " ").trim();
@@ -31,8 +31,14 @@ export const findingId = ({ rule, artifact, snippet, occurrence }) => shortHash(
 // The hash of a proposal's concrete change: the edits in order, each as artifact, offsets and replacement text.
 export const diffHashOf = (edits) => shortHash(JSON.stringify((edits || []).map((e) => [e.artifact, e.start, e.end, e.text])));
 
+// Strings in code-unit order, the order `Array#sort` gives with no comparator, independent of the locale.
+export function byCodeUnit(a, b) {
+  if (a < b) return -1;
+  return a > b ? 1 : 0;
+}
+
 // The key of a proposal across recomputations: its rule, its findings and the artifacts it touches.
-export const proposalKey = ({ rule, findingIds, artifacts }) => shortHash(rule, [...findingIds].sort().join(","), (artifacts || []).map((a) => a.key).sort().join(","));
+export const proposalKey = ({ rule, findingIds, artifacts }) => shortHash(rule, [...findingIds].sort(byCodeUnit).join(","), (artifacts || []).map((a) => a.key).sort(byCodeUnit).join(","));
 
 const SCHEMA_PATH = path.join(path.dirname(fileURLToPath(import.meta.url)), "contracts.schema.json");
 let schemaCache = null;
@@ -40,27 +46,38 @@ export const contractSchema = () => (schemaCache ||= JSON.parse(fs.readFileSync(
 
 // ---- validation (the subset of JSON Schema the contracts use) ----
 
-const typeOf = (v) => (v === null ? "null" : Array.isArray(v) ? "array" : Number.isInteger(v) ? "integer" : typeof v);
+function typeOf(v) {
+  if (v === null) return "null";
+  if (Array.isArray(v)) return "array";
+  return Number.isInteger(v) ? "integer" : typeof v;
+}
 const typeMatches = (want, v) => want === typeOf(v) || (want === "number" && typeof v === "number") || (want === "integer" && Number.isInteger(v));
+
+function checkObject(schema, value, at, root, errors) {
+  const properties = schema.properties || {};
+  for (const key of schema.required || []) if (!(key in value)) errors.push(`${at}: missing \`${key}\``);
+  for (const [key, sub] of Object.entries(properties)) if (key in value) check(sub, value[key], `${at}.${key}`, root, errors);
+  if (schema.additionalProperties !== false) return;
+  for (const key of Object.keys(value)) if (!(key in properties)) errors.push(`${at}: unknown \`${key}\``);
+}
+
+function checkBounds(schema, value, at, errors) {
+  if (typeof value === "string" && schema.minLength && value.length < schema.minLength) errors.push(`${at}: shorter than ${schema.minLength}`);
+  if (typeof value === "number" && schema.minimum !== undefined && value < schema.minimum) errors.push(`${at}: below ${schema.minimum}`);
+}
 
 function check(schema, value, at, root, errors) {
   if (schema.$ref) return check(resolveRef(root, schema.$ref), value, at, root, errors);
   if (schema.enum && !schema.enum.includes(value)) errors.push(`${at}: ${JSON.stringify(value)} is not one of ${schema.enum.join(", ")}`);
   if (schema.const !== undefined && value !== schema.const) errors.push(`${at}: must be ${JSON.stringify(schema.const)}`);
   if (schema.type) {
-    const types = [].concat(schema.type);
+    const types = [schema.type].flat();
     if (!types.some((t) => typeMatches(t, value))) { errors.push(`${at}: expected ${types.join(" or ")}, got ${typeOf(value)}`); return; }
   }
-  if (typeOf(value) === "object") {
-    for (const key of schema.required || []) if (!(key in value)) errors.push(`${at}: missing \`${key}\``);
-    for (const [key, sub] of Object.entries(schema.properties || {})) if (key in value) check(sub, value[key], `${at}.${key}`, root, errors);
-    if (schema.additionalProperties === false) {
-      for (const key of Object.keys(value)) if (!(key in (schema.properties || {}))) errors.push(`${at}: unknown \`${key}\``);
-    }
-  }
-  if (typeOf(value) === "array" && schema.items) value.forEach((item, i) => check(schema.items, item, `${at}[${i}]`, root, errors));
-  if (typeof value === "string" && schema.minLength && value.length < schema.minLength) errors.push(`${at}: shorter than ${schema.minLength}`);
-  if (typeof value === "number" && schema.minimum !== undefined && value < schema.minimum) errors.push(`${at}: below ${schema.minimum}`);
+  const type = typeOf(value);
+  if (type === "object") checkObject(schema, value, at, root, errors);
+  if (type === "array" && schema.items) value.forEach((item, i) => check(schema.items, item, `${at}[${i}]`, root, errors));
+  checkBounds(schema, value, at, errors);
 }
 
 function resolveRef(root, ref) {

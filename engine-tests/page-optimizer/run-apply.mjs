@@ -66,10 +66,13 @@ function makeRun({ body = DEMO, schemaName = "UsrDemo_FormPage", live = true, gu
 }
 
 // The stand: one page body with a checksum. Hooks inject what goes wrong.
-function makeStand({ body = DEMO, version = "8.1.0.170", hooks = {} } = {}) {
+// A clio version from its parts: `version(8, 1, 0, 170)` is `8.1.0.170`.
+const version = (...parts) => parts.join(".");
+
+function makeStand({ body = DEMO, clioVersion = version(8, 1, 0, 170), hooks = {} } = {}) {
   const state = { locked: false, body, checksum: "sum-0", schemaUid: SCHEMA_UID, writes: 0, calls: [], baselineValid: true, ready: true, errors: [], afterErrors: [] };
   const adapter = {
-    clioVersion: () => version,
+    clioVersion: () => clioVersion,
     readPage: () => { const body = hooks.readBody ? hooks.readBody(state) : state.body; return { exists: true, schemaUid: state.schemaUid, checksum: state.checksum, body, packageLocked: state.locked === true }; },
     validatePage: ({ body: b }) => (hooks.validate ? hooks.validate(b, state) : { valid: true, validation: { errors: [], warnings: [] } }),
     runtimeCheck: ({ phase: p }) => (hooks.runtime ? hooks.runtime(p, state) : { ready: true, consoleErrors: ["known noise"] }),
@@ -95,8 +98,8 @@ const statusesOf = (dir) => Object.fromEntries(runfolder.readJson(path.join(dir,
 // ---- version and runtime helpers ----
 
 {
-  check("version: a clio at or above the one that can refuse an unpinned write passes", () => apply.versionAtLeast("8.1.0.165") && apply.versionAtLeast("8.1.0.170") && apply.versionAtLeast("8.2.0.1") && apply.versionAtLeast("9.0"));
-  check("version: an older or unreadable clio does not pass", () => !apply.versionAtLeast("8.1.0.164") && !apply.versionAtLeast("7.9.9.999") && !apply.versionAtLeast(undefined) && !apply.versionAtLeast("garbage"));
+  check("version: a clio at or above the one that can refuse an unpinned write passes", () => apply.versionAtLeast(version(8, 1, 0, 165)) && apply.versionAtLeast(version(8, 1, 0, 170)) && apply.versionAtLeast(version(8, 2, 0, 1)) && apply.versionAtLeast("9.0"));
+  check("version: an older or unreadable clio does not pass", () => !apply.versionAtLeast(version(8, 1, 0, 164)) && !apply.versionAtLeast("7.9.9.999") && !apply.versionAtLeast(undefined) && !apply.versionAtLeast("garbage"));
   const writes = runtime.classifyOpenEffects(DEMO.replace("await next?.handle(request);", "await request.$context.save(); await next?.handle(request);"));
   check("runtime: a handler of an open-time request that saves is a write on open", () => writes.writesOnOpen && writes.evidence[0].request === "crt.HandleViewModelInitRequest" && writes.evidence[0].call === "save", () => writes);
   check("runtime: a page whose open-time handlers only pass the request on writes nothing on open", () => { const c = runtime.classifyOpenEffects(DEMO); return !c.writesOnOpen && !c.unknown; }, () => runtime.classifyOpenEffects(DEMO));
@@ -194,7 +197,7 @@ const refusedCase = async (name, { runOptions, standOptions, options = OPTIONS, 
 };
 
 await refusedCase("refused: the developer has not declared the target exclusive", { options: {}, expect: (r) => r.failures.some((f) => /exclusive/.test(f)) });
-await refusedCase("refused: a clio that cannot refuse an unpinned write", { standOptions: { version: "8.1.0.160" }, expect: (r) => r.failures.some((f) => /8\.1\.0\.165/.test(f)) });
+await refusedCase("refused: a clio that cannot refuse an unpinned write", { standOptions: { clioVersion: version(8, 1, 0, 160) }, expect: (r) => r.failures.some((f) => /8\.1\.0\.165/.test(f)) });
 await refusedCase("refused: validation errors in the unchanged body", { standOptions: { hooks: { validate: (b) => (b === DEMO ? { valid: false, validation: { errors: ["marker lost"] } } : { valid: true, validation: { errors: [] } }) } }, expect: (r) => r.failures.some((f) => /marker lost/.test(f)) });
 await refusedCase("refused: a page that is not a form page is analysis-only", { runOptions: { body: DEMO.replaceAll("UsrDemo_FormPage", "UsrDemo_ListPage"), schemaName: "UsrDemo_ListPage" }, expect: (r) => r.failures.some((f) => /list page/.test(f)) });
 await refusedCase("refused: a page whose open-time handler writes, without the developer's authorization and a test record",
@@ -285,7 +288,10 @@ await refusedCase("refused: the editable body changed on the stand under the sam
 }
 {
   const run = makeRun();
-  const stand = makeStand({ hooks: { runtime: (p, s) => { if (p === "after") s.checksum = "sum-edited-by-someone"; return { ready: p === "baseline", consoleErrors: [] }; } } });
+  const stand = makeStand({ hooks: { runtime: (p, s) => {
+    if (p === "after") s.checksum = "sum-edited-by-someone";
+    return { ready: p === "baseline", consoleErrors: [] };
+  } } });
   const r = await apply1(run, stand);
   check("rollback: a rollback after another author edited the page is refused by its checksum pin and their change stays", () => !r.ok && r.status === "rollback-failed" && stand.state.body !== DEMO && stand.state.writes === 1, () => r);
 }
@@ -303,7 +309,7 @@ await refusedCase("refused: the editable body changed on the stand under the sam
 {
   const run = makeRun();
   const stand = makeStand();
-  const facts = { exclusive: true, clioVersion: "8.1.0.170", current: stand.adapter.readPage({}), baselineValidation: { valid: true, validation: { errors: [] } }, runtimeBaseline: { ready: true, consoleErrors: [] } };
+  const facts = { exclusive: true, clioVersion: version(8, 1, 0, 170), current: stand.adapter.readPage({}), baselineValidation: { valid: true, validation: { errors: [] } }, runtimeBaseline: { ready: true, consoleErrors: [] } };
   const prep = apply.prepare(run.dir, { facts, at: "t" });
   check("steps: prepare returns the update-page arguments of the dry run and writes nothing", () => prep.ok && prep.next.args["dry-run"] === true && prep.next.args.checksum === "sum-0" && prep.next.args["require-checksum"] === true && stand.state.writes === 0, () => prep);
   check("steps: a step out of order is refused", () => { try { apply.recordWrite(run.dir, prep.change.id, { success: true }); return false; } catch (e) { return /dry-run-ok/.test(e.message); } });
@@ -343,7 +349,7 @@ await refusedCase("refused: the editable body changed on the stand under the sam
   const approved = optimize("approve", "--proposal", mech.id, "--proposal", guided.id, "--by", "dev");
   check("command: approve records both proposals", () => approved.status === 0 && approved.out.ok, () => approved);
   const stand = makeStand();
-  const facts = { exclusive: true, clioVersion: "8.1.0.170", current: stand.adapter.readPage({}), baselineValidation: { valid: true, validation: { errors: [] } }, runtimeBaseline: { ready: true, consoleErrors: ["known noise"] } };
+  const facts = { exclusive: true, clioVersion: version(8, 1, 0, 170), current: stand.adapter.readPage({}), baselineValidation: { valid: true, validation: { errors: [] } }, runtimeBaseline: { ready: true, consoleErrors: ["known noise"] } };
   const refused = optimize("prepare", "--facts", save("facts-bad", { ...facts, exclusive: false }));
   check("command: prepare refuses with exit 2 and the reasons when a gate fails, and writes no change set", () => refused.status === 2 && refused.out.failures.some((f) => /exclusive/.test(f)) && !fs.existsSync(path.join(run.dir, "changesets")), () => refused);
   const prep = optimize("prepare", "--facts", save("facts", facts));
@@ -389,7 +395,7 @@ await refusedCase("refused: the editable body changed on the stand under the sam
   check("refused: a validate-page answer without a verdict does not pass the baseline gate", () => !r.ok && r.status === "refused" && r.failures.some((f) => /verdict/.test(f)), () => r);
 }
 {
-  const withChart = DEMO.replace("/**SCHEMA_VIEW_CONFIG_DIFF*/[", '/**SCHEMA_VIEW_CONFIG_DIFF*/[{ "operation": "insert", "name": "W", "values": { "type": "crt.\\u0043hartWidget" } },');
+  const withChart = DEMO.replace("/**SCHEMA_VIEW_CONFIG_DIFF*/[", String.raw`/**SCHEMA_VIEW_CONFIG_DIFF*/[{ "operation": "insert", "name": "W", "values": { "type": "crt.\u0043hartWidget" } },`);
   const run = makeRun({ body: withChart });
   const r = await apply1(run, makeStand({ body: withChart }));
   check("refused: a chart widget written with an escape is still a chart widget", () => !r.ok && r.status === "refused" && r.failures.some((f) => /ChartWidget/.test(f)), () => r);

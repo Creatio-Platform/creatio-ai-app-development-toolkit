@@ -1,30 +1,38 @@
 // `findings.md`: the findings document as a developer reads it, most serious first.
 import { SEVERITIES } from "./contracts.mjs";
 
-const where = (f) => `${f.artifact}${f.line ? `:${f.line}` : ""}`;
+const where = (f) => (f.line ? `${f.artifact}:${f.line}` : f.artifact);
+// ` — <text>` after a line, or nothing when there is no text.
+const dashed = (text) => (text ? ` — ${text}` : "");
 const oneLine = (text, max = 140) => {
   const t = String(text ?? "").replace(/\s+/g, " ").trim();
   return t.length > max ? `${t.slice(0, max - 1)}…` : t;
 };
 
+function findingLine(f) {
+  const origin = f.advisory ? `${f.origin}, advisory` : f.origin;
+  return `- \`${f.rule}\` at \`${where(f)}\` (${origin}): ${oneLine(f.message)} · id \`${f.id}\``;
+}
+
+function severityLines(severity, rows) {
+  if (!rows.length) return [];
+  return [`## ${severity[0].toUpperCase()}${severity.slice(1)} (${rows.length})`, "", ...rows.map(findingLine), ""];
+}
+
+function gapLine(g) {
+  const artifact = g.artifact ? ` (${g.artifact})` : "";
+  return `- ${g.kind}${artifact}: ${oneLine(g.reason, 220)}`;
+}
+
 export function renderFindings(doc) {
   const L = [`# Page analysis: ${doc.page.schemaName}`, ""];
   const s = doc.summary;
-  L.push(`Mode: **${doc.mode}**${doc.mode === "offline" ? " (nothing derived from this input can be written back)" : ""}${doc.partial ? " · **partial**" : ""}`);
-  L.push(`Findings: ${s.high} high, ${s.medium} medium, ${s.low} low, ${s.info} info.`, "");
-  for (const severity of SEVERITIES) {
-    const rows = doc.findings.filter((f) => f.severity === severity);
-    if (!rows.length) continue;
-    L.push(`## ${severity[0].toUpperCase()}${severity.slice(1)} (${rows.length})`, "");
-    for (const f of rows) L.push(`- \`${f.rule}\` at \`${where(f)}\` (${f.origin}${f.advisory ? ", advisory" : ""}): ${oneLine(f.message)} · id \`${f.id}\``);
-    L.push("");
-  }
+  const offline = doc.mode === "offline" ? " (nothing derived from this input can be written back)" : "";
+  const partial = doc.partial ? " · **partial**" : "";
+  L.push(`Mode: **${doc.mode}**${offline}${partial}`, `Findings: ${s.high} high, ${s.medium} medium, ${s.low} low, ${s.info} info.`, "");
+  for (const severity of SEVERITIES) L.push(...severityLines(severity, doc.findings.filter((f) => f.severity === severity)));
   if (!doc.findings.length) L.push("No findings.", "");
-  if (doc.gaps.length) {
-    L.push("## Not checked", "");
-    for (const g of doc.gaps) L.push(`- ${g.kind}${g.artifact ? ` (${g.artifact})` : ""}: ${oneLine(g.reason, 220)}`);
-    L.push("");
-  }
+  if (doc.gaps.length) L.push("## Not checked", "", ...doc.gaps.map(gapLine), "");
   return `${L.join("\n").trimEnd()}\n`;
 }
 
@@ -52,19 +60,11 @@ export function renderReport({ findings, proposals, changeSets }) {
     if (p.diffText) L.push("```diff", p.diffText.trimEnd(), "```", "");
   }
   if (changeSets.length) {
-    L.push("## Change sets", "");
-    for (const cs of changeSets) L.push(`- \`${cs.change.id}\`: ${cs.change.status} (${cs.change.proposalIds.join(", ")})${cs.change.failures?.length ? ` — ${cs.change.failures[0]}` : ""}`);
-    L.push("");
+    L.push("## Change sets", "", ...changeSets.map(({ change }) => `- \`${change.id}\`: ${change.status} (${change.proposalIds.join(", ")})${dashed(change.failures?.[0])}`), "");
   }
   const failed = [...by("failed"), ...by("stale")];
-  if (failed.length) {
-    L.push("## Not applied", "");
-    for (const p of failed) L.push(`- \`${p.id}\` ${p.title}: ${STATUS_NOTE[p.status]}${p.reason ? ` — ${p.reason}` : ""}`);
-    L.push("");
-  }
+  if (failed.length) L.push("## Not applied", "", ...failed.map((p) => `- \`${p.id}\` ${p.title}: ${STATUS_NOTE[p.status]}${dashed(p.reason)}`), "");
   const open = proposals.proposals.filter((p) => ["proposed", "approved"].includes(p.status));
-  L.push(`## Left for the developer (${open.length})`, "");
-  for (const p of open) L.push(`- \`${p.id}\` **${p.tier}** ${p.title}${p.reason ? ` — ${p.reason}` : ""}`);
-  L.push("");
+  L.push(`## Left for the developer (${open.length})`, "", ...open.map((p) => `- \`${p.id}\` **${p.tier}** ${p.title}${dashed(p.reason)}`), "");
   return `${L.join("\n").trimEnd()}\n`;
 }

@@ -26,10 +26,13 @@ export function parseArgs(argv) {
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (FLAGS.has(a)) out.flags.add(a);
-    else if (VALUED.has(a)) { if (i + 1 >= argv.length) throw new Error(`${a} needs a value`); out[a.slice(2)] = argv[++i]; }
-    else throw new Error(`unknown argument ${a}`);
+    else if (VALUED.has(a)) {
+      if (i + 1 >= argv.length) throw new Error(`${a} needs a value`);
+      i += 1;
+      out[a.slice(2)] = argv[i];
+    } else throw new Error(`unknown argument ${a}`);
   }
-  if (!out.input === !out.scope) throw new Error("give exactly one of --input and --scope");
+  if (Boolean(out.input) === Boolean(out.scope)) throw new Error("give exactly one of --input and --scope");
   return out;
 }
 
@@ -68,6 +71,12 @@ function runInput(args) {
   return { out, doc };
 }
 
+// The exit code of a scope: the worst exit of its pages.
+function scopeExit(rows) {
+  if (rows.some((r) => r.summary.exit === EXIT.unreadable)) return EXIT.unreadable;
+  return rows.some((r) => r.summary.exit === EXIT.findings) ? EXIT.findings : EXIT.clean;
+}
+
 // Every page folder under `--scope`, each analysed with the modules of the whole folder in reach.
 function runScope(args) {
   const root = args.scope;
@@ -83,11 +92,12 @@ function runScope(args) {
     return { schemaName: r.doc.page.schemaName, out, summary: r.doc.summary };
   });
   writeJson(path.join(base, "scope.json"), { contract: CONTRACT_VERSION, kind: "scope", pages: rows });
-  const exit = rows.some((r) => r.summary.exit === EXIT.unreadable) ? EXIT.unreadable : (rows.some((r) => r.summary.exit === EXIT.findings) ? EXIT.findings : EXIT.clean);
-  return { out: base, exit, rows };
+  return { out: base, exit: scopeExit(rows), rows };
 }
 
-export function main(argv, io = { log: console.log, error: console.error }) {
+const CONSOLE_IO = Object.freeze({ log: console.log, error: console.error });
+
+export function main(argv, io = CONSOLE_IO) {
   let args;
   try { args = parseArgs(argv); } catch (e) { io.error(`${e.message}\n${USAGE}`); return EXIT.unreadable; }
   try {

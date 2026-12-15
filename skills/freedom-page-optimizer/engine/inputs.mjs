@@ -53,6 +53,13 @@ export function readModuleDir(dir) {
   return out;
 }
 
+// A layer's body was read, the response left it out (unread), or the layer has none (missing).
+function layerState(schema, doc) {
+  if (typeof schema.body === "string") return "read";
+  if (doc.bodiesOmittedForSize) return "unread";
+  return schema.hasBody === false ? "missing" : "unread";
+}
+
 // The layers of a saved `get-page-hierarchy` response, root first. A layer whose body was left out (`bodiesOmittedForSize`, or a
 // metadata-only read) has no `body` and says why in `state`.
 export function readLayers(file) {
@@ -63,7 +70,7 @@ export function readLayers(file) {
       name: s.schemaName, schemaUid: s.schemaUId ?? null, packageUid: s.packageUId ?? null, packageName: s.packageName ?? null,
       hierarchyLevel: Number.isInteger(s.hierarchyLevel) ? s.hierarchyLevel : null,
       body: typeof s.body === "string" ? s.body : undefined,
-      state: typeof s.body === "string" ? "read" : (doc.bodiesOmittedForSize ? "unread" : (s.hasBody === false ? "missing" : "unread")),
+      state: layerState(s, doc),
     }));
 }
 

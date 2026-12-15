@@ -69,7 +69,7 @@ function removePlanCodes(body, split, finding) {
   if (!codes.length || !/^(\/\/|\/\*)/.test(comment)) return { reason: "the comment's text is not the one the finding was made from" };
   let text = comment;
   for (const code of codes) {
-    text = text.replace(new RegExp(`\\s*[(\\[]?${reEsc(code)}[)\\]]?(?:\\s*[:,;—–-]+)?`, "g"), " ");
+    text = text.replace(new RegExp(String.raw`\s*[(\[]?${reEsc(code)}[)\]]?(?:\s*[:,;—–-]+)?`, "g"), " ");
   }
   const block = comment.startsWith("/*");
   const inner = text.replace(/^(\/\/|\/\*)/, "").replace(/\*\/$/, "");
@@ -81,15 +81,18 @@ function removePlanCodes(body, split, finding) {
   // A comment that holds a line break reads as one for the statement around it (`return /* \n */ 1` returns nothing), so taking
   // the break out of a comment that shares its lines with code could change what the code does.
   if (/[\r\n]/.test(comment) && !alone && inner.replace(/\s+/g, " ") !== inner) return { reason: "the comment spans lines that hold code, so taking its line break out could change how the statement reads" };
-  if (!/[\p{L}\p{N}]/u.test(inner)) {
-    if (alone) return { edits: [{ start: lineStart, end: nl < 0 ? lineEnd : lineEnd + 1, text: "" }] };
-    let from = span[0];
-    while (from > lineStart && /[ \t]/.test(body[from - 1])) from -= 1;
-    return { edits: [{ start: from, end: span[1], text: "" }] };
-  }
-  const delimiter = block ? "/*" : "//";
-  const cleaned = `${delimiter} ${inner.replace(/\s+/g, " ").trim()}${block ? " */" : ""}`;
+  if (!/[\p{L}\p{N}]/u.test(inner)) return { edits: [commentRemoval(body, span, { lineStart, lineEnd, alone, lastLine: nl < 0 })] };
+  const cleaned = block ? `/* ${inner.replace(/\s+/g, " ").trim()} */` : `// ${inner.replace(/\s+/g, " ").trim()}`;
   return { edits: [{ start: span[0], end: span[1], text: cleaned }] };
+}
+
+// The edit that takes a comment with nothing readable left out: its whole line when the comment is alone on it, else the comment
+// and the blanks before it.
+function commentRemoval(body, span, { lineStart, lineEnd, alone, lastLine }) {
+  if (alone) return { start: lineStart, end: lastLine ? lineEnd : lineEnd + 1, text: "" };
+  let from = span[0];
+  while (from > lineStart && /[ \t]/.test(body[from - 1])) from -= 1;
+  return { start: from, end: span[1], text: "" };
 }
 
 // The names a pattern binds, added to `out`.
@@ -139,7 +142,7 @@ function useDeclaredConstant(body, split, finding) {
   if (onLine.length !== 1) return { reason: "the finding's line does not hold exactly one GUID literal that is not a key" };
   const value = onLine[0].node.value.toLowerCase();
   const inSection = (at) => Object.values(split.sections).some((sec) => sec.start <= at && at < sec.end);
-  const declared = [...body.matchAll(/\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(["'])([0-9a-f-]{36})\2\s*;/gi)]
+  const declared = [...body.matchAll(/\b(?:const|let|var)\s+([a-z_$][\w$]*)\s*=\s*(["'])([0-9a-f-]{36})\2\s*;/gi)]
     .filter((m) => !inSection(m.index) && m[3].toLowerCase() === value);
   if (declared.length !== 1) return { reason: "the page declares no single constant for this GUID outside its sections" };
   if (declaredInCode(split, declared[0][1])) return { reason: `the name ${declared[0][1]} is declared again inside the page's code, so the literal may not resolve to that constant` };
@@ -156,7 +159,7 @@ function suggestNext(body, split, finding) {
   const entry = smallest(nodes.filter((n) => n.node.type === "ObjectExpression"), offset);
   const handlerProp = entry?.node.properties.find((p) => staticPropKey(p) === "handler");
   const fn = handlerProp && fns.find((f) => f.node === handlerProp.value);
-  if (!fn || fn.node.body.type !== "BlockStatement") return { reason: "the handler is not a function with a block body" };
+  if (fn?.node.body.type !== "BlockStatement") return { reason: "the handler is not a function with a block body" };
   const [request, next] = [nameOfParam(fn.node.params[0]), nameOfParam(fn.node.params[1])];
   if (!request || !next) return { reason: "the handler does not name both its request and next parameters" };
   let mentionsNext = false;

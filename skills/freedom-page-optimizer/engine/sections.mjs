@@ -22,7 +22,7 @@ let lastLines = { text: null, starts: null };
 export function lineStartsOf(text) {
   if (lastLines.text === text) return lastLines.starts;
   const starts = [0];
-  for (let i = 0; i < text.length; i++) if (text.charCodeAt(i) === 10) starts.push(i + 1);
+  for (let i = 0; i < text.length; i++) if (text.codePointAt(i) === 10) starts.push(i + 1);
   lastLines = { text, starts };
   return starts;
 }
@@ -87,7 +87,7 @@ export function lineSpanOf(text, line, base = 0) {
   if (!Number.isInteger(line) || line < 1 || line > starts.length) return null;
   const from = starts[line - 1];
   let end = line < starts.length ? starts[line] - 1 : text.length;
-  if (end > from && text.charCodeAt(end - 1) === 13) end -= 1;
+  if (end > from && text.codePointAt(end - 1) === 13) end -= 1;
   let start = from;
   while (start < end && /[ \t]/.test(text[start])) start += 1;
   return start < end ? [base + start, base + end] : null;

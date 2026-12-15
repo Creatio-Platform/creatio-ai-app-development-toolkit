@@ -113,23 +113,13 @@ function compose(p, byPage, clioRun, guids, clioWanted, options) {
   for (const name of lint?.unreadable || []) gaps.push({ kind: "unparsed", artifact: p.pageKey, reason: `${name} did not parse` });
   const runModules = byPage.modules?.get(schemaName);
   if (runModules) raws.push(...runModules.findings);
-  if (!clioWanted) gaps.push({ kind: "clio-skipped", artifact: p.pageKey, reason: "clio's page lint was not requested, so only the toolkit's rules ran" });
-  if (clioWanted) {
-    const result = clioRun.get(schemaName);
-    if (result?.status === "ok") raws.push(...applyClioPolicy(result.findings, { constantsGuids: guids }));
-    else {
-      const gap = clioGapOf(result);
-      if (gap) gaps.push({ kind: `clio-${gap.kind}`, artifact: p.pageKey, reason: gap.text });
-    }
-  }
+  raws.push(...clioFindings(p, clioWanted ? clioRun.get(schemaName) : null, clioWanted, guids, gaps));
   const layered = layerFindings(input, options, gaps);
   const findings = identify([...raws.map((raw) => documentFinding(raw, ctx)), ...layered]).sort(compareFindings);
   const artifacts = artifactsOf(p, gaps);
   const unreadable = Object.keys(split.sections).length === 0 && !CODE_SECTIONS.some((name) => typeof entry[name] === "string");
   if (unreadable) gaps.push({ kind: "unreadable", artifact: p.pageKey, reason: "the body has no marked section" });
-  const summary = { high: 0, medium: 0, low: 0, info: 0 };
-  for (const f of findings) summary[f.severity] += 1;
-  summary.exit = unreadable ? EXIT.unreadable : (summary.high + summary.medium > 0 ? EXIT.findings : EXIT.clean);
+  const summary = summaryOf(findings, unreadable);
   const editable = input.editable || null;
   const partial = gaps.length > 0 || artifacts.some((a) => a.readState !== "read");
   const doc = {
@@ -141,6 +131,27 @@ function compose(p, byPage, clioRun, guids, clioWanted, options) {
     gaps, summary,
   };
   return { doc, ctx };
+}
+
+// clio's findings for the page under the toolkit's policy, or the gap that says why there are none.
+function clioFindings(p, result, clioWanted, guids, gaps) {
+  if (!clioWanted) {
+    gaps.push({ kind: "clio-skipped", artifact: p.pageKey, reason: "clio's page lint was not requested, so only the toolkit's rules ran" });
+    return [];
+  }
+  if (result?.status === "ok") return applyClioPolicy(result.findings, { constantsGuids: guids });
+  const gap = clioGapOf(result);
+  if (gap) gaps.push({ kind: `clio-${gap.kind}`, artifact: p.pageKey, reason: gap.text });
+  return [];
+}
+
+// The count of findings per severity and the exit code they make.
+function summaryOf(findings, unreadable) {
+  const summary = { high: 0, medium: 0, low: 0, info: 0 };
+  for (const f of findings) summary[f.severity] += 1;
+  if (unreadable) summary.exit = EXIT.unreadable;
+  else summary.exit = summary.high + summary.medium > 0 ? EXIT.findings : EXIT.clean;
+  return summary;
 }
 
 // The toolkit's findings in the bodies of the parent layers, each filed under its layer. Only the layer's own code is linted here:
@@ -158,6 +169,25 @@ function layerFindings(input, options, gaps) {
   return out;
 }
 
+function layerArtifact(layer, gaps) {
+  const read = typeof layer.body === "string";
+  const state = read ? "read" : (layer.state || "unread");
+  if (state !== "read") gaps.push({ kind: "layer-not-read", artifact: layer.name, reason: `the body of layer ${layer.name} was not read (${state})` });
+  return { key: artifactKey({ kind: "layer", name: layer.name, schemaUid: layer.schemaUid }), kind: "layer", name: layer.name,
+    schemaUid: layer.schemaUid ?? null, packageUid: layer.packageUid ?? null, packageName: layer.packageName ?? null,
+    hierarchyLevel: layer.hierarchyLevel ?? null, editable: false, sourceHash: read ? sha256(layer.body) : null, readState: state };
+}
+
+function moduleArtifact(node, text, gaps) {
+  const key = artifactKey({ kind: "module", name: node.name });
+  if (node.state !== "read") {
+    const why = node.reason ? `: ${node.reason}` : "";
+    gaps.push({ kind: "module-not-read", artifact: key, reason: `module ${node.name} is ${node.state}${why}` });
+  }
+  return { key, kind: "module", name: node.name, schemaUid: null, packageUid: null, packageName: null,
+    hierarchyLevel: null, editable: false, sourceHash: text == null ? null : sha256(text), readState: node.state };
+}
+
 function artifactsOf(p, gaps) {
   const { input, body, schemaName, graph } = p;
   const editable = input.editable || null;
@@ -166,20 +196,7 @@ function artifactsOf(p, gaps) {
     packageName: editable?.packageName ?? null, hierarchyLevel: input.hierarchyLevel ?? null,
     editable: Boolean(editable?.checksum && editable.exists !== false), sourceHash: sha256(body), readState: "read",
   }];
-  for (const layer of input.layers || []) {
-    const read = typeof layer.body === "string";
-    const state = read ? "read" : (layer.state || "unread");
-    out.push({ key: artifactKey({ kind: "layer", name: layer.name, schemaUid: layer.schemaUid }), kind: "layer", name: layer.name,
-      schemaUid: layer.schemaUid ?? null, packageUid: layer.packageUid ?? null, packageName: layer.packageName ?? null,
-      hierarchyLevel: layer.hierarchyLevel ?? null, editable: false, sourceHash: read ? sha256(layer.body) : null, readState: state });
-    if (state !== "read") gaps.push({ kind: "layer-not-read", artifact: layer.name, reason: `the body of layer ${layer.name} was not read (${state})` });
-  }
-  for (const node of graph.nodes) {
-    if (node.kind !== "module") continue;
-    const text = graph.texts.get(node.name);
-    out.push({ key: artifactKey({ kind: "module", name: node.name }), kind: "module", name: node.name, schemaUid: null, packageUid: null, packageName: null,
-      hierarchyLevel: null, editable: false, sourceHash: text != null ? sha256(text) : null, readState: node.state });
-    if (node.state !== "read") gaps.push({ kind: "module-not-read", artifact: artifactKey({ kind: "module", name: node.name }), reason: `module ${node.name} is ${node.state}${node.reason ? `: ${node.reason}` : ""}` });
-  }
+  for (const layer of input.layers || []) out.push(layerArtifact(layer, gaps));
+  for (const node of graph.nodes) if (node.kind === "module") out.push(moduleArtifact(node, graph.texts.get(node.name), gaps));
   return out;
 }

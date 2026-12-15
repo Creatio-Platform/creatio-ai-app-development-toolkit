@@ -8,18 +8,18 @@ const WRITE_CALL = /^(save|create|update|delete|remove|insert|execute|executeReq
 const OPEN_REQUESTS = new Set([
   "crt.HandleViewModelInitRequest", "crt.LoadDataRequest", "crt.HandleViewModelResumeRequest", "crt.HandleViewModelAttributeChangeRequest",
 ]);
-const PLATFORM_DEP = /^@creatio-devkit\//;
+const PLATFORM_DEP = "@creatio-devkit/";
 
 // The names the page's factory binds to modules whose code the page does not hold: a call through one of them can write and the
 // page alone cannot say. The platform's own module is read as the platform.
 function importedNames(sections) {
   const deps = sections.deps && parseJsExpression(sections.deps.text);
-  if (!deps || deps.type !== "ArrayExpression" || !sections.args) return null;
+  if (deps?.type !== "ArrayExpression" || !sections.args) return null;
   const names = sections.args.text.replace(/[()]/g, "").split(",").map((n) => n.trim());
   const out = new Set();
   deps.elements.forEach((el, i) => {
     if (el?.type !== "Literal" || typeof el.value !== "string") return;
-    if (!PLATFORM_DEP.test(el.value) && names[i]) out.add(names[i]);
+    if (!el.value.startsWith(PLATFORM_DEP) && names[i]) out.add(names[i]);
   });
   return out;
 }
@@ -37,6 +37,36 @@ const rootName = (callee) => {
   return node?.type === "Identifier" ? node.name : null;
 };
 
+// The writes one open-time handler makes, and whether it calls something that cannot be read or code the page does not hold.
+function handlerEffects(handler, request, imported) {
+  const evidence = [];
+  let unknown = false;
+  const walk = walkAstBounded(handler, (n) => {
+    if (n.type !== "CallExpression") return;
+    const member = calledMember(n.callee);
+    if (member === undefined) unknown = true;
+    else if (member && WRITE_CALL.test(member)) evidence.push({ request, call: member });
+    if (imported?.has(rootName(n.callee))) unknown = true;
+  });
+  return { evidence, unknown: unknown || walk.truncated === true };
+}
+
+// One entry of the handlers array: the writes its handler makes when it handles an open-time request.
+function entryEffects(entry, imported) {
+  const none = (unknown) => ({ evidence: [], unknown });
+  if (entry?.type !== "ObjectExpression") return none(true);
+  const unreadableKey = entry.properties.some((p) => staticPropKey(p) === null);
+  const valueOf = (name) => entry.properties.find((p) => staticPropKey(p) === name)?.value;
+  const request = valueOf("request");
+  const handler = valueOf("handler");
+  if (!handler) return none(unreadableKey);
+  if (request?.type !== "Literal") return none(true);
+  if (!OPEN_REQUESTS.has(request.value)) return none(unreadableKey);
+  if (!isFnNode(handler)) return none(true);
+  const effects = handlerEffects(handler, request.value, imported);
+  return { evidence: effects.evidence, unknown: unreadableKey || effects.unknown };
+}
+
 // Does opening the page run code that writes? A handler of an open-time request that calls something that saves, creates,
 // updates or deletes. `evidence` names each such call with its request; `unknown` is true when a handler could not be read, or
 // calls code the page does not hold, in which case the answer is not no.
@@ -45,28 +75,14 @@ export function classifyOpenEffects(body) {
   const section = sections.handlers;
   if (!section) return { writesOnOpen: false, evidence: [], unknown: false };
   const ast = parseJsExpression(section.text);
-  if (!ast || ast.type !== "ArrayExpression") return { writesOnOpen: false, evidence: [], unknown: true };
+  if (ast?.type !== "ArrayExpression") return { writesOnOpen: false, evidence: [], unknown: true };
   const imported = importedNames(sections);
   const evidence = [];
   let unknown = imported === null;
   for (const entry of ast.elements) {
-    if (entry?.type !== "ObjectExpression") { unknown = true; continue; }
-    if (entry.properties.some((p) => staticPropKey(p) === null)) unknown = true;
-    const valueOf = (name) => entry.properties.find((p) => staticPropKey(p) === name)?.value;
-    const request = valueOf("request");
-    const handler = valueOf("handler");
-    if (!handler) continue;
-    if (request?.type !== "Literal") { unknown = true; continue; }
-    if (!OPEN_REQUESTS.has(request.value)) continue;
-    if (!isFnNode(handler)) { unknown = true; continue; }
-    const walk = walkAstBounded(handler, (n) => {
-      if (n.type !== "CallExpression") return;
-      const member = calledMember(n.callee);
-      if (member === undefined) unknown = true;
-      else if (member && WRITE_CALL.test(member)) evidence.push({ request: request.value, call: member });
-      if (imported?.has(rootName(n.callee))) unknown = true;
-    });
-    if (walk.truncated) unknown = true;
+    const effects = entryEffects(entry, imported);
+    evidence.push(...effects.evidence);
+    if (effects.unknown) unknown = true;
   }
   return { writesOnOpen: evidence.length > 0, evidence, unknown };
 }
@@ -93,8 +109,8 @@ const errorText = (error) => (error !== null && typeof error === "object" ? Stri
 
 // Is the page after the write as healthy as it was before: ready, and no console error the baseline did not have?
 export function compareRuntime(baseline, after) {
-  if (!baseline || baseline.ready !== true) return { ok: false, reason: "there is no healthy baseline captured before the write" };
-  if (!after || after.ready !== true) return { ok: false, reason: "the page is not ready after the write" };
+  if (baseline?.ready !== true) return { ok: false, reason: "there is no healthy baseline captured before the write" };
+  if (after?.ready !== true) return { ok: false, reason: "the page is not ready after the write" };
   const known = new Set((baseline.consoleErrors || []).map(errorKey));
   const added = (after.consoleErrors || []).filter((e) => !known.has(errorKey(e)));
   return added.length ? { ok: false, reason: `the page logs ${added.length} console error(s) it did not log before: ${errorText(added[0]).slice(0, 120)}` } : { ok: true };

@@ -160,7 +160,8 @@ export function refreshProposals(previous, fresh) {
     const old = before.get(p.key);
     if (!old || old.status === "proposed") return p;
     if (old.diffHash === p.diffHash && sourcesOf(old) === sourcesOf(p)) return { ...p, status: old.status };
-    return { ...p, status: "proposed", reason: `${p.reason ? `${p.reason}; ` : ""}it was ${old.status} before the page changed, and its diff or the body it was made for is different now` };
+    const changed = `it was ${old.status} before the page changed, and its diff or the body it was made for is different now`;
+    return { ...p, status: "proposed", reason: p.reason ? `${p.reason}; ${changed}` : changed };
   });
   const stale = [...before.values()].filter((o) => o.status === "approved" && !proposals.some((p) => p.key === o.key)).map((o) => ({ ...o, status: "stale", reason: "the finding it was made for is no longer there" }));
   return { ...fresh, proposals: [...proposals, ...stale].map((p, i) => ({ ...p, rank: i + 1 })) };
@@ -172,19 +173,22 @@ export const knownStatus = (status) => PROPOSAL_STATUSES.includes(status);
 export function renderProposals(doc, findings = null) {
   const L = [`# Proposals: ${doc.page.schemaName}`, "", `Mode: **${doc.mode}**. Approve a proposal by its id; a proposal with a diff is approved for that diff only.`, ""];
   if (!doc.proposals.length) L.push("Nothing to propose.", "");
-  for (const p of doc.proposals) {
-    L.push(`## ${p.rank}. ${p.title} — \`${p.id}\``, "");
-    L.push(`- Tier: **${p.tier}** · rule \`${p.rule}\` · ${p.findingIds.length} finding(s) · status ${p.status}`);
-    if (findings) {
-      const f = findings.find((x) => x.id === p.findingIds[0]);
-      if (f) L.push(`- Where: \`${f.artifact}${f.line ? `:${f.line}` : ""}\` (${f.severity})`);
-    }
-    if (p.reason) L.push(`- Note: ${p.reason}`);
-    L.push("", p.brief, "");
-    if (p.checks.length) L.push("After it is applied, check:", ...p.checks.map((c) => `- ${c}`), "");
-    const diff = p.diffText || p.suggested?.diffText;
-    if (diff) L.push(p.diffText ? "Diff:" : "Suggested diff (approve to make it the proposal's diff):", "", "```diff", diff.trimEnd(), "```", "");
-  }
+  for (const p of doc.proposals) L.push(...proposalLines(p, findings));
   return `${L.join("\n").trimEnd()}\n`;
 }
+
+// The lines of one proposal in `proposals.md`.
+function proposalLines(p, findings) {
+  const L = [`## ${p.rank}. ${p.title} — \`${p.id}\``, "", `- Tier: **${p.tier}** · rule \`${p.rule}\` · ${p.findingIds.length} finding(s) · status ${p.status}`];
+  const f = findings?.find((x) => x.id === p.findingIds[0]);
+  if (f) L.push(`- Where: \`${locationOf(f)}\` (${f.severity})`);
+  if (p.reason) L.push(`- Note: ${p.reason}`);
+  L.push("", p.brief, "");
+  if (p.checks.length) L.push("After it is applied, check:", ...p.checks.map((c) => `- ${c}`), "");
+  const diff = p.diffText || p.suggested?.diffText;
+  if (diff) L.push(p.diffText ? "Diff:" : "Suggested diff (approve to make it the proposal's diff):", "", "```diff", diff.trimEnd(), "```", "");
+  return L;
+}
+
+const locationOf = (f) => (f.line ? `${f.artifact}:${f.line}` : f.artifact);
 

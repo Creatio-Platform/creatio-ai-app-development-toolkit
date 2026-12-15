@@ -22,7 +22,7 @@ import { changeSetPathsOf, changeSetsOf, nextChangeSetId, pathsOf, readJson, wor
 import { splitBody } from "./sections.mjs";
 import { applyEdits, checkedEdits, structuralProblems } from "./transforms.mjs";
 
-export const MIN_CLIO_VERSION = "8.1.0.165";
+export const MIN_CLIO_VERSION = [8, 1, 0, 165].join(".");
 const FORM_PAGE = /FormPage$/i;
 // A change set in one of these states left the page written or in doubt: nothing else is written until the developer settles it.
 // A write that was sent and not answered with a success is in doubt until the page is read back.
@@ -83,6 +83,18 @@ const pageArtifactOf = (findings) => findings.artifacts.find((a) => a.kind === "
 
 // ---- approval ----
 
+// Why one proposal cannot be approved as it stands.
+function approvalProblems(proposal, page, original) {
+  const id = proposal.id;
+  const out = [];
+  if (proposal.status !== "proposed") out.push(`${id}: its status is ${proposal.status}, not proposed`);
+  if (!APPLICABLE_TIERS.includes(proposal.tier)) out.push(`${id}: a ${proposal.tier} proposal is not applied by this skill`);
+  if (!Array.isArray(proposal.edits) || !proposal.edits.length) out.push(`${id}: it has no diff yet; materialize it first`);
+  else if (proposal.diffHash !== diffHashOf(proposal.edits)) out.push(`${id}: its diff hash does not match its edits`);
+  if (page && proposal.artifacts.some((a) => a.sourceHash !== sha256(original))) out.push(`${id}: it was made for a body other than the run's snapshot`);
+  return out;
+}
+
 // Records the developer's approval of each proposal in `ids`, for the diff it carries now. `{ ok, failures }`; nothing is recorded
 // unless every proposal can be approved.
 export function approve(run, ids, { at = nowIso(), by = null } = {}) {
@@ -94,11 +106,7 @@ export function approve(run, ids, { at = nowIso(), by = null } = {}) {
   for (const id of ids) {
     const proposal = proposals.proposals.find((x) => x.id === id);
     if (!proposal) { failures.push(`${id}: there is no such proposal`); continue; }
-    if (proposal.status !== "proposed") failures.push(`${id}: its status is ${proposal.status}, not proposed`);
-    if (!APPLICABLE_TIERS.includes(proposal.tier)) failures.push(`${id}: a ${proposal.tier} proposal is not applied by this skill`);
-    if (!Array.isArray(proposal.edits) || !proposal.edits.length) failures.push(`${id}: it has no diff yet; materialize it first`);
-    else if (proposal.diffHash !== diffHashOf(proposal.edits)) failures.push(`${id}: its diff hash does not match its edits`);
-    if (page && proposal.artifacts.some((a) => a.sourceHash !== sha256(original))) failures.push(`${id}: it was made for a body other than the run's snapshot`);
+    failures.push(...approvalProblems(proposal, page, original));
     chosen.push(proposal);
   }
   const edits = chosen.flatMap((x) => x.edits || []);
@@ -112,11 +120,32 @@ export function approve(run, ids, { at = nowIso(), by = null } = {}) {
   }
   writeJson(p.approvals, approvals);
   saveProposals(run, proposals, findings.findings);
-  worklog(run, `approved ${ids.join(", ")}${by ? ` (by ${by})` : ""}`, at);
+  const byNote = by ? ` (by ${by})` : "";
+  worklog(run, `approved ${ids.join(", ")}${byNote}`, at);
   return { ok: true, failures: [] };
 }
 
 // ---- the gate before a write ----
+
+function baselineValidationProblems(validation) {
+  if (!validation) return ["validate-page was not run on the unchanged body"];
+  const errors = validationErrors(validation);
+  return errors.length ? [`the unchanged body already has validation errors, so a write could not be told from them: ${errors[0]}`] : [];
+}
+
+// Why the editable layer read again just before the write is not the one the snapshot was made from.
+function currentLayerProblems(cur, findings, original) {
+  if (cur?.exists !== true) return ["the editable layer was not found when the page was read again"];
+  const out = [];
+  if (cur.packageLocked !== false) out.push("the package of the editable layer is locked, or its lock state was not checked");
+  if (cur.schemaUid !== findings.baseline?.schemaUid) out.push("the editable layer is another schema than the snapshot's");
+  if (cur.checksum !== findings.baseline?.checksum) out.push("the editable layer changed since the snapshot (its checksum is different)");
+  let text = null;
+  if (cur.body != null) text = cur.body;
+  else if (cur.bodyFile) text = fs.readFileSync(cur.bodyFile, "utf8");
+  if (text === null || sha256(text) !== sha256(original)) out.push("the editable body changed since the snapshot");
+  return out;
+}
 
 // Why the page may not be written yet; an empty list means it may. `facts` are the answers of the stand and the developer.
 export function preconditionFailures({ findings, original, facts }) {
@@ -125,25 +154,15 @@ export function preconditionFailures({ findings, original, facts }) {
   if (findings.mode !== "live" || !page?.editable) fail.push("the page has no editable layer in this run's snapshot (offline input, or the editable layer does not exist)");
   if (facts?.exclusive !== true) fail.push("the developer has not declared the target exclusive (nobody else edits this page while the run writes)");
   if (!versionAtLeast(facts?.clioVersion)) fail.push(`clio ${facts?.clioVersion || "(unknown)"} cannot refuse a write without a checksum; ${MIN_CLIO_VERSION} or newer is needed`);
-  const baseline = validationErrors(facts?.baselineValidation);
-  if (!facts?.baselineValidation) fail.push("validate-page was not run on the unchanged body");
-  else if (baseline.length) fail.push(`the unchanged body already has validation errors, so a write could not be told from them: ${baseline[0]}`);
+  fail.push(...baselineValidationProblems(facts?.baselineValidation));
   if (!FORM_PAGE.test(findings.page.schemaName)) fail.push("only a form page can be written: a list page has no runtime check yet, so it is analysis-only");
   const open = openCheckAllowed(classifyOpenEffects(original), facts?.runtimeAuthorization);
   if (!open.allowed) fail.push(open.reason);
-  if (!facts?.runtimeBaseline || facts.runtimeBaseline.ready !== true) fail.push("there is no healthy runtime baseline captured before the write");
+  if (facts?.runtimeBaseline?.ready !== true) fail.push("there is no healthy runtime baseline captured before the write");
   const chart = chartWidgetProblem(original);
   if (chart) fail.push(chart);
   if (!findings.page.environment) fail.push("the run does not name the environment the page was read from, so a write could go to another one");
-  const cur = facts?.current;
-  if (!cur || cur.exists !== true) fail.push("the editable layer was not found when the page was read again");
-  else {
-    if (cur.packageLocked !== false) fail.push("the package of the editable layer is locked, or its lock state was not checked");
-    if (cur.schemaUid !== findings.baseline?.schemaUid) fail.push("the editable layer is another schema than the snapshot's");
-    if (cur.checksum !== findings.baseline?.checksum) fail.push("the editable layer changed since the snapshot (its checksum is different)");
-    const text = cur.body ?? (cur.bodyFile ? fs.readFileSync(cur.bodyFile, "utf8") : null);
-    if (text === null || sha256(text) !== sha256(original)) fail.push("the editable body changed since the snapshot");
-  }
+  fail.push(...currentLayerProblems(facts?.current, findings, original));
   if (sha256(original) !== page?.sourceHash) fail.push("original/body.js is not the body the findings were made from");
   return fail;
 }
@@ -154,12 +173,17 @@ const readChange = (run, id) => readJson(changeSetPathsOf(run, id).change);
 const candidateOf = (run, id) => fs.readFileSync(changeSetPathsOf(run, id).candidate, "utf8");
 const ownedBy = (change, proposals) => proposals.proposals.filter((x) => change.proposalIds.includes(x.id));
 // Why an `update-page` answer is not a success, or null when it is one.
-const failureOf = (response, what) => (response?.success === true && !response.conflict ? null
-  : (response?.error || (response?.conflict ? `conflict: ${response.conflictDetails?.reason || "the editable layer changed"}` : `the ${what} did not succeed`)));
+function failureOf(response, what) {
+  if (response?.success === true && !response.conflict) return null;
+  if (response?.error) return response.error;
+  if (response?.conflict) return `conflict: ${response.conflictDetails?.reason || "the editable layer changed"}`;
+  return `the ${what} did not succeed`;
+}
 function saveChange(run, change, at, step, ok, detail) {
   change.steps.push({ step, ok, at, ...(detail ? { detail } : {}) });
   writeJson(changeSetPathsOf(run, change.id).change, change);
-  worklog(run, `${change.id} ${step}: ${ok ? "ok" : "failed"}${detail ? ` (${detail})` : ""}`, at);
+  const detailNote = detail ? ` (${detail})` : "";
+  worklog(run, `${change.id} ${step}: ${ok ? "ok" : "failed"}${detailNote}`, at);
 }
 function expectStatus(change, ...allowed) {
   if (!allowed.includes(change.status)) throw new Error(`change set ${change.id} is ${change.status}; this step needs ${allowed.join(" or ")}`);
@@ -181,7 +205,32 @@ function bodyFileProblem(run, change, { rollback = false } = {}) {
   const expected = rollback ? change.originalHash : change.candidateHash;
   let actual = null;
   try { actual = sha256(fs.readFileSync(file, "utf8")); } catch { /* a missing file is a mismatch */ }
-  return actual === expected ? null : `${rollback ? "original/body.js" : "the candidate body"} is not the body the change set was prepared with`;
+  const what = rollback ? "original/body.js" : "the candidate body";
+  return actual === expected ? null : `${what} is not the body the change set was prepared with`;
+}
+
+// Why an approved proposal's approval does not hold for this run: no record, another diff, or another snapshot.
+function approvalRecordProblems(proposal, approvals, findings, original) {
+  const approval = approvals.approvals.find((a) => a.proposalId === proposal.id);
+  if (!approval) return [`${proposal.id}: there is no approval on record`];
+  const out = [];
+  const recomputed = Array.isArray(proposal.edits) ? diffHashOf(proposal.edits) : null;
+  if (!(approval.diffHash === proposal.diffHash && proposal.diffHash === recomputed)) out.push(`${proposal.id}: its stored diff hash, the approved one and the recomputed one are not the same`);
+  const pin = approval.pin;
+  if (!pin || pin.checksum !== findings.baseline?.checksum || pin.schemaUid !== findings.baseline?.schemaUid || pin.sourceHash !== sha256(original)) {
+    out.push(`${proposal.id}: it was approved for another snapshot of the page than this run's; approve it again`);
+  }
+  return out;
+}
+
+// Why the candidate body may not be written: a structural break, an open check not authorized, a chart widget.
+function candidateProblems(original, candidate, facts) {
+  const out = [...structuralProblems(original, candidate)];
+  const after = openCheckAllowed(classifyOpenEffects(candidate), facts.runtimeAuthorization);
+  if (!after.allowed) out.push(`the changed page would need an open check the developer has not authorized: ${after.reason}`);
+  const chart = chartWidgetProblem(candidate);
+  if (chart) out.push(chart);
+  return out;
 }
 
 // The approved proposals as one change set: every gate of the write checked, the candidate body made and kept, nothing written.
@@ -191,16 +240,7 @@ export function prepare(run, { facts, at = nowIso() }) {
   const failures = [];
   const selected = proposals.proposals.filter((x) => x.status === "approved");
   if (!selected.length) failures.push("no proposal is approved");
-  for (const proposal of selected) {
-    const approval = approvals.approvals.find((a) => a.proposalId === proposal.id);
-    if (!approval) { failures.push(`${proposal.id}: there is no approval on record`); continue; }
-    const recomputed = Array.isArray(proposal.edits) ? diffHashOf(proposal.edits) : null;
-    if (!(approval.diffHash === proposal.diffHash && proposal.diffHash === recomputed)) failures.push(`${proposal.id}: its stored diff hash, the approved one and the recomputed one are not the same`);
-    const pin = approval.pin;
-    if (!pin || pin.checksum !== findings.baseline?.checksum || pin.schemaUid !== findings.baseline?.schemaUid || pin.sourceHash !== sha256(original)) {
-      failures.push(`${proposal.id}: it was approved for another snapshot of the page than this run's; approve it again`);
-    }
-  }
+  for (const proposal of selected) failures.push(...approvalRecordProblems(proposal, approvals, findings, original));
   for (const { change } of changeSetsOf(run)) {
     if (UNSETTLED.has(change.status)) failures.push(`change set ${change.id} is ${change.status}: the page is not settled, so nothing else is written`);
   }
@@ -210,13 +250,7 @@ export function prepare(run, { facts, at = nowIso() }) {
   if (!failures.length) {
     try { candidate = applyEdits(original, edits); } catch (e) { failures.push(e.message); }
   }
-  if (candidate !== null) {
-    failures.push(...structuralProblems(original, candidate));
-    const after = openCheckAllowed(classifyOpenEffects(candidate), facts.runtimeAuthorization);
-    if (!after.allowed) failures.push(`the changed page would need an open check the developer has not authorized: ${after.reason}`);
-    const chart = chartWidgetProblem(candidate);
-    if (chart) failures.push(chart);
-  }
+  if (candidate !== null) failures.push(...candidateProblems(original, candidate, facts));
   if (failures.length) { worklog(run, `prepare refused: ${failures[0]}`, at); return { ok: false, failures }; }
   const id = nextChangeSetId(run);
   const files = changeSetPathsOf(run, id);

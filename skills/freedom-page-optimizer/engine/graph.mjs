@@ -6,20 +6,33 @@
 //   text        the list is not an array literal, so its names were taken from the text,
 //   convention  `<PageSchema>Module`, which exists on the stand though the page does not import it,
 //   platform    a package of the platform (`@creatio-devkit/common`), never a schema.
-import { MODULE_SCHEMA_NAME } from "../../classic-to-freedom-migration/engine/bundle.mjs";
 import { parseDefineModule, parseJsExpression, stringSlots } from "../../classic-to-freedom-migration/engine/ast.mjs";
-import { bundleDeps } from "../../classic-to-freedom-migration/engine/bundle.mjs";
+import { MODULE_SCHEMA_NAME, bundleDeps } from "../../classic-to-freedom-migration/engine/bundle.mjs";
 
 export const MAX_GRAPH_NODES = 200;
+
+const slotOf = (name) => (typeof name === "string" ? { kind: "static", name } : { kind: "dynamic", name: null });
 
 // The slots of a `deps` source: `{ kind, name }` per slot, `static`, `dynamic` or `text`.
 export function slotsOfDeps(source) {
   if (source == null) return [];
   const node = parseJsExpression(String(source));
   if (node?.type === "ArrayExpression") {
-    return stringSlots(node).map((name) => (typeof name === "string" ? { kind: "static", name } : { kind: "dynamic", name: null }));
+    return stringSlots(node).map(slotOf);
   }
   return (bundleDeps({ deps: source }) ?? []).map((name) => ({ kind: "text", name }));
+}
+
+// Reads one queued module into its node: its state, its text and the slots of its own dependency list.
+function readNode(node, readBody) {
+  const got = readBody ? readBody(node.name) : { state: "unreadable", reason: "no reader" };
+  node.state = got?.state || "unreadable";
+  if (got?.reason) node.reason = got.reason;
+  if (node.state !== "read") return [];
+  node.text = got.text;
+  const mod = parseDefineModule(got.text);
+  if (mod.error) { node.state = "unreadable"; node.reason = String(mod.error); delete node.text; return []; }
+  return Array.isArray(mod.depSlots) ? mod.depSlots.map(slotOf) : [];
 }
 
 // `readBody(name)` answers `{ state: "read", text }`, `{ state: "missing" }` or `{ state: "unreadable", reason }`.
@@ -46,16 +59,7 @@ export function dependencyGraph(entry, readBody, { schemaName = null, maxNodes =
   }
   while (queue.length) {
     const name = queue.shift();
-    const node = nodes.get(name);
-    const got = readBody ? readBody(name) : { state: "unreadable", reason: "no reader" };
-    node.state = got?.state || "unreadable";
-    if (got?.reason) node.reason = got.reason;
-    if (node.state !== "read") continue;
-    node.text = got.text;
-    const mod = parseDefineModule(got.text);
-    if (mod.error) { node.state = "unreadable"; node.reason = String(mod.error); delete node.text; continue; }
-    const slots = Array.isArray(mod.depSlots) ? mod.depSlots.map((n) => (typeof n === "string" ? { kind: "static", name: n } : { kind: "dynamic", name: null })) : [];
-    for (const slot of slots) link(name, slot);
+    for (const slot of readNode(nodes.get(name), readBody)) link(name, slot);
   }
   return { nodes: [...nodes.values()].map((n) => { const node = { ...n }; delete node.text; return node; }), edges, texts: new Map([...nodes.values()].filter((n) => n.text != null).map((n) => [n.name, n.text])) };
 }

@@ -38,8 +38,11 @@ export function parseArgs(argv) {
     if (!VALUED.has(a)) throw new Error(`unknown argument ${a}`);
     if (i + 1 >= rest.length) throw new Error(`${a} needs a value`);
     const key = a.slice(2);
-    if (MULTI.has(a)) (out[key] ||= []).push(rest[++i]);
-    else out[key] = rest[++i];
+    i += 1;
+    if (MULTI.has(a)) {
+      out[key] ||= [];
+      out[key].push(rest[i]);
+    } else out[key] = rest[i];
   }
   if (!out.run) throw new Error("--run is required");
   return out;
@@ -88,7 +91,9 @@ const commands = {
   },
 };
 
-export function main(argv, io = { log: console.log, error: console.error }) {
+const CONSOLE_IO = Object.freeze({ log: console.log, error: console.error });
+
+export function main(argv, io = CONSOLE_IO) {
   let args;
   try {
     if (!commands[argv[0]]) throw new Error(`unknown command ${argv[0] ?? "(none)"}; one of ${Object.keys(commands).join(", ")}`);

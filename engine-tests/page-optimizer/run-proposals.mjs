@@ -38,7 +38,8 @@ const demoClio = () => [
   clioFinding("UsrDemo_FormPage", "handler-without-next", lineOf(DEMO, 'request: "usr.Go"') + 1, "the chain for `usr.Go` stops here", { request: "usr.Go" }),
   clioFinding("UsrDemo_FormPage", "catch-log-only", lineOf(DEMO, "console.log(e)") - 1, "This catch block only logs the error."),
 ];
-const analyseDemo = (extra = {}, options = { includeAgentCodes: true }) => withClio(demoClio, () => analyseMod.analyse({ ...demoInput, ...extra }, options));
+const AGENT_CODES = Object.freeze({ includeAgentCodes: true });
+const analyseDemo = (extra = {}, options = AGENT_CODES) => withClio(demoClio, () => analyseMod.analyse({ ...demoInput, ...extra }, options));
 const proposalFor = (doc, rule, at = 0) => doc.proposals.filter((p) => p.rule === rule)[at];
 
 // ---- transforms ----
@@ -72,7 +73,6 @@ const proposalFor = (doc, rule, at = 0) => doc.proposals.filter((p) => p.rule ==
 // ---- mechanical: plan codes ----
 
 {
-  const { doc, ctx } = { ...analyseDemo() };
   const analysis = analyseDemo();
   const props = proposalsMod.buildProposals(analysis);
   const plan = props.proposals.find((p) => p.rule === "plan-code-in-comment" && p.artifacts[0].key === "module:UsrDemoHelpers");
@@ -84,7 +84,7 @@ const proposalFor = (doc, rule, at = 0) => doc.proposals.filter((p) => p.rule ==
     () => !analyseMod.analyse({ ...demoInput, body: candidate }, { clio: false, includeAgentCodes: true }).doc.findings.some((f) => f.rule === "plan-code-in-comment" && f.artifact.startsWith("page:")) && transforms.structuralProblems(DEMO, candidate).length === 0);
   check("plan codes: the edit is idempotent — nothing is proposed for the page again",
     () => !proposalsMod.buildProposals(withClio(demoClio, () => analyseMod.analyse({ ...demoInput, body: candidate }, { includeAgentCodes: true }))).proposals.some((p) => p.rule === "plan-code-in-comment" && p.artifacts[0].key.startsWith("page:")));
-  check("plan codes: a code in a module has no edit — this run cannot write a module", () => plan && plan.edits === null && /module/.test(plan.reason), () => plan);
+  check("plan codes: a code in a module has no edit — this run cannot write a module", () => plan?.edits === null && /module/.test(plan.reason), () => plan);
   const alone = DEMO.replace("// D12 keep the owner in sync", "// D12");
   const aloneProps = proposalsMod.buildProposals(withClio(demoClio, () => analyseMod.analyse({ ...demoInput, body: alone }, { includeAgentCodes: true })));
   const aloneProp = aloneProps.proposals.find((p) => p.rule === "plan-code-in-comment" && p.artifacts[0].key.startsWith("page:"));
@@ -94,7 +94,6 @@ const proposalFor = (doc, rule, at = 0) => doc.proposals.filter((p) => p.rule ==
   const trailProps = proposalsMod.buildProposals(withClio(demoClio, () => analyseMod.analyse({ ...demoInput, body: trailing }, { includeAgentCodes: true })));
   const trailProp = trailProps.proposals.find((p) => p.rule === "plan-code-in-comment" && p.artifacts[0].key.startsWith("page:") && p.edits?.[0].text === "// trailing");
   check("plan codes: a code in a trailing comment keeps the statement and the rest of the comment", () => trailProp && transforms.applyEdits(trailing, trailProp.edits).includes("await next?.handle(request); // trailing\n"), () => trailProp?.diffText);
-  void doc; void ctx;
 }
 
 // ---- mechanical: a plan code in a comment that spans lines ----
@@ -193,16 +192,16 @@ const proposalFor = (doc, rule, at = 0) => doc.proposals.filter((p) => p.rule ==
   check("stale: a proposal is current while the artifacts it was built from are unchanged", () => proposalsMod.proposalIsCurrent(mech, analysis.doc));
   const moved = analyseDemo({ body: DEMO.replace("await next?.handle(request);\n", "await next?.handle(request);\n\t\t\t\t\t// more\n") });
   check("stale: a proposal is not current once the page body changed", () => !proposalsMod.proposalIsCurrent(mech, moved.doc));
-  const stored = JSON.parse(JSON.stringify(props));
+  const stored = structuredClone(props);
   stored.proposals.find((p) => p.id === mech.id).status = "applied";
   const same = proposalsMod.refreshProposals(stored, proposalsMod.buildProposals(analysis));
   check("resume: a proposal with the same key and diff keeps the status a previous run recorded", () => same.proposals.find((p) => p.id === mech.id).status === "applied");
-  const approvedOld = JSON.parse(JSON.stringify(props));
+  const approvedOld = structuredClone(props);
   approvedOld.proposals.find((p) => p.id === mech.id).status = "approved";
   approvedOld.proposals.find((p) => p.id === mech.id).diffHash = "00000000";
   const changed = proposalsMod.refreshProposals(approvedOld, proposalsMod.buildProposals(analysis));
   check("resume: an approved proposal whose diff changed is proposed again, with the reason", () => { const p = changed.proposals.find((x) => x.id === mech.id); return p.status === "proposed" && /different/.test(p.reason); });
-  const gone = JSON.parse(JSON.stringify(props));
+  const gone = structuredClone(props);
   gone.proposals.push({ ...mech, id: "P-gone", key: "gone", status: "approved" });
   check("resume: an approved proposal whose finding is gone is kept as stale", () => proposalsMod.refreshProposals(gone, proposalsMod.buildProposals(analysis)).proposals.some((p) => p.id === "P-gone" && p.status === "stale"));
   check("resume: every proposal status is a known one", () => props.proposals.every((p) => proposalsMod.knownStatus(p.status)) && !proposalsMod.knownStatus("done"));

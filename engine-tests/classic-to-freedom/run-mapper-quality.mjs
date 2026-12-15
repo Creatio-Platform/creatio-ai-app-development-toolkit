@@ -1087,11 +1087,11 @@ function spare() { return 1; }`, "{ CLOSED, spare }") });
   const engineSource = (file) => fs.readFileSync(new URL(`../../skills/classic-to-freedom-migration/engine/${file}`, import.meta.url), "utf8");
   const importsOf = (src) => [...src.matchAll(/\bfrom\s+["']([^"']+)["']/g)].map((m) => m[1]);
   const loadsNothingElse = (src) => !/\bimport\s*\(/.test(src) && !/\brequire\s*\(/.test(src);
-  const SHARED_SIBLINGS = ["./ast.mjs", "./bundle.mjs", "./clio-lint.mjs", "./nearcopy.mjs", "./runtime-rules.mjs"];
+  const SHARED_SIBLINGS = new Set(["./ast.mjs", "./bundle.mjs", "./clio-lint.mjs", "./nearcopy.mjs", "./runtime-rules.mjs"]);
   const quality = engineSource("quality.mjs");
   check("quality: quality.mjs imports only the shared lint modules (no migration module, no package)",
     () => { const from = importsOf(quality);
-      return from.length >= 2 && from.every((m) => SHARED_SIBLINGS.includes(m)) && loadsNothingElse(quality); },
+      return from.length >= 2 && from.every((m) => SHARED_SIBLINGS.has(m)) && loadsNothingElse(quality); },
     () => importsOf(quality));
   const runtimeRules = engineSource("runtime-rules.mjs");
   check("quality: runtime-rules.mjs imports only shared siblings and node built-ins (no package)",

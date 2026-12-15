@@ -43,7 +43,7 @@ const closureOf = (roots) => {
     for (const spec of specifiersOf(file)) if (spec.startsWith("./")) visit(spec.slice(2));
   };
   roots.forEach(visit);
-  return [...seen].sort();
+  return [...seen].sort((a, b) => (a < b ? -1 : Number(a > b)));
 };
 
 const SHARED_ROOTS = ["quality.mjs", "nearcopy.mjs", "runtime-rules.mjs", "clio-lint.mjs", "bundle.mjs", "modulewalk.mjs"];
@@ -105,7 +105,7 @@ console.log("\n— the lint options a second consumer sets");
   check("lintPageQuality has no result for a page without code", () => lintPageQuality({ viewConfig: {} }) === null);
   check("lintPage gives a page without code an empty result", () => {
     const page = lintPage({ viewConfig: {} });
-    return page != null && page.findings.length === 0 && page.unreadable.length === 0;
+    return page?.findings.length === 0 && page.unreadable.length === 0;
   });
   check("lintPage reports an unused resource string of a page without code", () => {
     const page = lintPage({ viewConfig: {}, resources: { strings: { Unused: "text" } } });
