@@ -37,11 +37,24 @@ process.on("exit", () => fs.rmSync(tmp, { recursive: true, force: true }));
   const files = fs.readdirSync(OPT).filter((f) => f.endsWith(".mjs"));
   const sharedSet = new Set(["quality.mjs", "nearcopy.mjs", "runtime-rules.mjs", "clio-lint.mjs", "diagnostics.mjs", "ast.mjs", "bundle.mjs", "modulewalk.mjs", "sourcetext.mjs", "verify-vendor.mjs"]);
   const bad = [];
+  const specifierOf = (arg) => (arg?.type === "Literal" && typeof arg.value === "string" ? arg.value : "<dynamic>");
   for (const file of files) {
     const ast = parse(fs.readFileSync(path.join(OPT, file), "utf8"), { ecmaVersion: "latest", sourceType: "module" });
-    for (const st of ast.body) {
-      const spec = (st.type === "ImportDeclaration" || ((st.type === "ExportNamedDeclaration" || st.type === "ExportAllDeclaration") && st.source)) ? st.source.value : null;
-      if (spec == null || spec.startsWith("node:")) continue;
+    const specs = ast.body
+      .filter((st) => st.type === "ImportDeclaration" || ((st.type === "ExportNamedDeclaration" || st.type === "ExportAllDeclaration") && st.source))
+      .map((st) => st.source.value);
+    const visit = (node) => {
+      if (!node || typeof node.type !== "string") return;
+      if (node.type === "ImportExpression") specs.push(specifierOf(node.source));
+      if (node.type === "CallExpression" && node.callee?.type === "Identifier" && node.callee.name === "require") specs.push(specifierOf(node.arguments[0]));
+      for (const value of Object.values(node)) {
+        if (Array.isArray(value)) value.forEach(visit);
+        else if (value && typeof value === "object") visit(value);
+      }
+    };
+    visit(ast);
+    for (const spec of specs) {
+      if (spec.startsWith("node:")) continue;
       const sibling = spec.startsWith("./") && files.includes(spec.slice(2));
       const shared = spec.startsWith("../../classic-to-freedom-migration/engine/") && sharedSet.has(spec.split("/").pop());
       if (!sibling && !shared) bad.push(`${file}: ${spec}`);

@@ -97,6 +97,29 @@ const proposalFor = (doc, rule, at = 0) => doc.proposals.filter((p) => p.rule ==
   void doc; void ctx;
 }
 
+// ---- mechanical: a plan code in a comment that spans lines ----
+
+{
+  const page = (handlerBody) => `define("UsrMini_FormPage", /**SCHEMA_DEPS*/[]/**SCHEMA_DEPS*/, function/**SCHEMA_ARGS*/()/**SCHEMA_ARGS*/ {
+\treturn {
+\t\tviewConfigDiff: /**SCHEMA_VIEW_CONFIG_DIFF*/[]/**SCHEMA_VIEW_CONFIG_DIFF*/,
+\t\tviewModelConfigDiff: /**SCHEMA_VIEW_MODEL_CONFIG_DIFF*/{}/**SCHEMA_VIEW_MODEL_CONFIG_DIFF*/,
+\t\tmodelConfigDiff: /**SCHEMA_MODEL_CONFIG_DIFF*/{}/**SCHEMA_MODEL_CONFIG_DIFF*/,
+\t\thandlers: /**SCHEMA_HANDLERS*/[${handlerBody}]/**SCHEMA_HANDLERS*/,
+\t\tconverters: /**SCHEMA_CONVERTERS*/{}/**SCHEMA_CONVERTERS*/,
+\t\tvalidators: /**SCHEMA_VALIDATORS*/{}/**SCHEMA_VALIDATORS*/
+\t};
+});`;
+  const planProposal = (body) => {
+    const a = analyseMod.analyse({ schemaName: "UsrMini_FormPage", body, editable: EDITABLE, modules: {} }, { includeAgentCodes: true, clio: false });
+    return { a, prop: proposalsMod.buildProposals(a).proposals.find((p) => p.rule === "plan-code-in-comment") };
+  };
+  const inline = planProposal(page('{ request: "usr.Go", handler: async (request, next) => {\n\t\t\tconst f = () => { return /* D12\nkeep this */ 42; };\n\t\t\tawait next?.handle(request);\n\t\t} }'));
+  check("plan code: a comment that spans lines of code is not rewritten, because its line break can end a statement", () => inline.prop.edits === null && /spans lines/.test(inline.prop.reason), () => inline.prop);
+  const alone = planProposal(page('{ request: "usr.Go", handler: async (request, next) => {\n\t\t\t/* D12\n\t\t\t   keeps the chain */\n\t\t\tawait next?.handle(request);\n\t\t} }'));
+  check("plan code: a comment that has its own lines is still rewritten", () => Array.isArray(alone.prop.edits) && !transforms.applyEdits(alone.a.ctx.body, alone.prop.edits).includes("D12"), () => alone.prop);
+}
+
 // ---- mechanical: guid literal ----
 
 {
@@ -108,6 +131,10 @@ const proposalFor = (doc, rule, at = 0) => doc.proposals.filter((p) => p.rule ==
   check("guid literal: a literal the page already declares a constant for is replaced by it", () => first.tier === "mechanical" && transforms.applyEdits(GUID, first.edits).includes("Owner = OWNER_ID;"), () => first);
   check("guid literal: a literal with no declared constant is offered as guided, with the reason, and no diff", () => second.tier === "guided" && second.edits === null && /constant/.test(second.reason), () => second);
   check("guid literal: the declaration of the constant itself is not touched", () => transforms.applyEdits(GUID, first.edits).includes('const OWNER_ID = "7f3a1c52-0d4e-4b9a-8c61-2e5f9a0b3d17";'));
+  const shadowed = GUID.replace('request.$context.Owner = "7f3a1c52-0d4e-4b9a-8c61-2e5f9a0b3d17";', 'const OWNER_ID = "other"; request.$context.Owner = "7f3a1c52-0d4e-4b9a-8c61-2e5f9a0b3d17";');
+  const shadowedAnalysis = withClio(guidClio, () => analyseMod.analyse({ schemaName: "UsrGuid_FormPage", body: shadowed, editable: EDITABLE, modules: {} }, {}));
+  const shadowedProp = proposalsMod.buildProposals(shadowedAnalysis).proposals.find((p) => p.rule === "guid-literal-data-reference" && shadowedAnalysis.doc.findings.find((f) => f.id === p.findingIds[0]).data.recordId.startsWith("7f3a"));
+  check("guid literal: a name the handler declares again is not used for the literal, so the page's constant is not assumed", () => shadowedProp.edits === null && /declared again/.test(shadowedProp.reason), () => shadowedProp);
 }
 
 // ---- guided ----
@@ -160,6 +187,9 @@ const proposalFor = (doc, rule, at = 0) => doc.proposals.filter((p) => p.rule ==
   const analysis = analyseDemo();
   const props = proposalsMod.buildProposals(analysis);
   const mech = props.proposals.find((p) => p.edits);
+  const approvedBefore = { proposals: [{ key: "k", id: "P-1", status: "approved", diffHash: "d", artifacts: [{ key: "page:A", sourceHash: "old" }] }] };
+  const freshAfter = (hash) => ({ proposals: [{ key: "k", id: "P-1", status: "proposed", diffHash: "d", artifacts: [{ key: "page:A", sourceHash: hash }] }] });
+  check("refresh: an approval is kept while the body it was made for is the same and dropped when the body moved on", () => proposalsMod.refreshProposals(approvedBefore, freshAfter("old")).proposals[0].status === "approved" && proposalsMod.refreshProposals(approvedBefore, freshAfter("new")).proposals[0].status === "proposed");
   check("stale: a proposal is current while the artifacts it was built from are unchanged", () => proposalsMod.proposalIsCurrent(mech, analysis.doc));
   const moved = analyseDemo({ body: DEMO.replace("await next?.handle(request);\n", "await next?.handle(request);\n\t\t\t\t\t// more\n") });
   check("stale: a proposal is not current once the page body changed", () => !proposalsMod.proposalIsCurrent(mech, moved.doc));

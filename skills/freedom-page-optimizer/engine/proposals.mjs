@@ -153,13 +153,14 @@ export function proposalIsCurrent(proposal, doc) {
 
 // The proposals of a new analysis with the state a previous run recorded: a proposal with the same key and the same diff keeps its
 // status; one whose diff changed (the page moved on under an approval) is proposed again with the reason.
+const sourcesOf = (proposal) => JSON.stringify((proposal.artifacts || []).map((a) => [a.key, a.sourceHash]));
 export function refreshProposals(previous, fresh) {
   const before = new Map((previous?.proposals || []).map((p) => [p.key, p]));
   const proposals = fresh.proposals.map((p) => {
     const old = before.get(p.key);
     if (!old || old.status === "proposed") return p;
-    if (old.diffHash === p.diffHash) return { ...p, status: old.status };
-    return { ...p, status: "proposed", reason: `${p.reason ? `${p.reason}; ` : ""}it was ${old.status} before the page changed, and its diff is different now` };
+    if (old.diffHash === p.diffHash && sourcesOf(old) === sourcesOf(p)) return { ...p, status: old.status };
+    return { ...p, status: "proposed", reason: `${p.reason ? `${p.reason}; ` : ""}it was ${old.status} before the page changed, and its diff or the body it was made for is different now` };
   });
   const stale = [...before.values()].filter((o) => o.status === "approved" && !proposals.some((p) => p.key === o.key)).map((o) => ({ ...o, status: "stale", reason: "the finding it was made for is no longer there" }));
   return { ...fresh, proposals: [...proposals, ...stale].map((p, i) => ({ ...p, rank: i + 1 })) };

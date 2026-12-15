@@ -19,7 +19,7 @@
 ## Tiers
 
 - **mechanical** — the engine computes the edit and behaviour does not change. A candidate body is built and checked before the proposal is offered: markers still pair up, every code section still parses, and the candidate has no new finding of severity medium or higher. A recipe that cannot make a safe edit offers no edit and says why.
-- **guided** — a behaviour change. The proposal carries a brief and checks; where the engine can, a suggested edit. The developer reads the diff and decides. After the write the proposal is `applied-check-pending` until `optimize confirm-check` records that the developer did the checks.
+- **guided** — a behaviour change. The proposal carries a brief and checks; where the engine can, a suggested edit. The developer reads the diff and decides. After the write the proposal is `applied-check-pending` until `optimize confirm-check` records that the developer did the checks. A finding that only clio's lint reports (for example `handler-without-next`) cannot be recomputed by the toolkit, so the candidate check cannot tell that an edit resolved it: the developer's check, and clio's lint of the saved page, do.
 - **structural** — code moves between artifacts. This skill does not write it; the proposal is a brief.
 - **report-only** — read by the developer; nothing to apply.
 

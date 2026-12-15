@@ -5,18 +5,50 @@ import { isFnNode, parseJsExpression, staticPropKey, walkAstBounded } from "../.
 import { splitBody } from "./sections.mjs";
 
 const WRITE_CALL = /^(save|create|update|delete|remove|insert|execute|executeRequest|saveAll)$/;
-const OPEN_REQUESTS = new Set(["crt.HandleViewModelInitRequest", "crt.LoadDataRequest", "crt.HandleViewModelResumeRequest"]);
+const OPEN_REQUESTS = new Set([
+  "crt.HandleViewModelInitRequest", "crt.LoadDataRequest", "crt.HandleViewModelResumeRequest", "crt.HandleViewModelAttributeChangeRequest",
+]);
+const PLATFORM_DEP = /^@creatio-devkit\//;
+
+// The names the page's factory binds to modules whose code the page does not hold: a call through one of them can write and the
+// page alone cannot say. The platform's own module is read as the platform.
+function importedNames(sections) {
+  const deps = sections.deps && parseJsExpression(sections.deps.text);
+  if (!deps || deps.type !== "ArrayExpression" || !sections.args) return null;
+  const names = sections.args.text.replace(/[()]/g, "").split(",").map((n) => n.trim());
+  const out = new Set();
+  deps.elements.forEach((el, i) => {
+    if (el?.type !== "Literal" || typeof el.value !== "string") return;
+    if (!PLATFORM_DEP.test(el.value) && names[i]) out.add(names[i]);
+  });
+  return out;
+}
+
+// The name a call goes by: `x.save()`, `x["save"]()`, or null for a bare function. `undefined` when it cannot be read.
+function calledMember(callee) {
+  if (callee?.type !== "MemberExpression") return null;
+  if (!callee.computed) return callee.property?.name ?? undefined;
+  return callee.property?.type === "Literal" && typeof callee.property.value === "string" ? callee.property.value : undefined;
+}
+
+const rootName = (callee) => {
+  let node = callee;
+  while (node?.type === "MemberExpression") node = node.object;
+  return node?.type === "Identifier" ? node.name : null;
+};
 
 // Does opening the page run code that writes? A handler of an open-time request that calls something that saves, creates,
-// updates or deletes. `evidence` names each such call with its request; `unknown` is true when a handler could not be read, in
-// which case the answer is not no.
+// updates or deletes. `evidence` names each such call with its request; `unknown` is true when a handler could not be read, or
+// calls code the page does not hold, in which case the answer is not no.
 export function classifyOpenEffects(body) {
-  const section = splitBody(body).sections.handlers;
+  const { sections } = splitBody(body);
+  const section = sections.handlers;
   if (!section) return { writesOnOpen: false, evidence: [], unknown: false };
   const ast = parseJsExpression(section.text);
   if (!ast || ast.type !== "ArrayExpression") return { writesOnOpen: false, evidence: [], unknown: true };
+  const imported = importedNames(sections);
   const evidence = [];
-  let unknown = false;
+  let unknown = imported === null;
   for (const entry of ast.elements) {
     if (entry?.type !== "ObjectExpression") { unknown = true; continue; }
     if (entry.properties.some((p) => staticPropKey(p) === null)) unknown = true;
@@ -29,8 +61,10 @@ export function classifyOpenEffects(body) {
     if (!isFnNode(handler)) { unknown = true; continue; }
     const walk = walkAstBounded(handler, (n) => {
       if (n.type !== "CallExpression") return;
-      const callee = n.callee?.type === "MemberExpression" && !n.callee.computed ? n.callee.property?.name : null;
-      if (callee && WRITE_CALL.test(callee)) evidence.push({ request: request.value, call: callee });
+      const member = calledMember(n.callee);
+      if (member === undefined) unknown = true;
+      else if (member && WRITE_CALL.test(member)) evidence.push({ request: request.value, call: member });
+      if (imported?.has(rootName(n.callee))) unknown = true;
     });
     if (walk.truncated) unknown = true;
   }
@@ -47,11 +81,21 @@ export function openCheckAllowed(classification, authorization) {
     : "a handler that runs on open could not be read, so opening the page may write; the developer must authorize it and name a record made for testing" };
 }
 
+// One console error as the comparison sees it: `page-smoke` reports `{ kind, text, url }` (and a count), so two errors are the
+// same when they say the same thing at the same address, however many times it was logged.
+export function errorKey(error) {
+  if (error === null || typeof error !== "object") return String(error);
+  const text = error.text ?? error.message ?? "";
+  return JSON.stringify([error.kind ?? null, String(text), error.url ?? null]);
+}
+
+const errorText = (error) => (error !== null && typeof error === "object" ? String(error.text ?? error.message ?? errorKey(error)) : String(error));
+
 // Is the page after the write as healthy as it was before: ready, and no console error the baseline did not have?
 export function compareRuntime(baseline, after) {
   if (!baseline || baseline.ready !== true) return { ok: false, reason: "there is no healthy baseline captured before the write" };
   if (!after || after.ready !== true) return { ok: false, reason: "the page is not ready after the write" };
-  const known = new Set((baseline.consoleErrors || []).map(String));
-  const added = (after.consoleErrors || []).map(String).filter((e) => !known.has(e));
-  return added.length ? { ok: false, reason: `the page logs ${added.length} console error(s) it did not log before: ${added[0].slice(0, 120)}` } : { ok: true };
+  const known = new Set((baseline.consoleErrors || []).map(errorKey));
+  const added = (after.consoleErrors || []).filter((e) => !known.has(errorKey(e)));
+  return added.length ? { ok: false, reason: `the page logs ${added.length} console error(s) it did not log before: ${errorText(added[0]).slice(0, 120)}` } : { ok: true };
 }

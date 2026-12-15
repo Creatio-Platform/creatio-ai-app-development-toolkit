@@ -122,7 +122,8 @@ function compose(p, byPage, clioRun, guids, clioWanted, options) {
       if (gap) gaps.push({ kind: `clio-${gap.kind}`, artifact: p.pageKey, reason: gap.text });
     }
   }
-  const findings = identify(raws.map((raw) => documentFinding(raw, ctx))).sort(compareFindings);
+  const layered = layerFindings(input, options, gaps);
+  const findings = identify([...raws.map((raw) => documentFinding(raw, ctx)), ...layered]).sort(compareFindings);
   const artifacts = artifactsOf(p, gaps);
   const unreadable = Object.keys(split.sections).length === 0 && !CODE_SECTIONS.some((name) => typeof entry[name] === "string");
   if (unreadable) gaps.push({ kind: "unreadable", artifact: p.pageKey, reason: "the body has no marked section" });
@@ -140,6 +141,21 @@ function compose(p, byPage, clioRun, guids, clioWanted, options) {
     gaps, summary,
   };
   return { doc, ctx };
+}
+
+// The toolkit's findings in the bodies of the parent layers, each filed under its layer. Only the layer's own code is linted here:
+// the modules it imports are the page's, and clio's lint runs on the editable layer alone.
+function layerFindings(input, options, gaps) {
+  const out = [];
+  for (const layer of input.layers || []) {
+    if (typeof layer.body !== "string") continue;
+    const key = artifactKey({ kind: "layer", name: layer.name, schemaUid: layer.schemaUid });
+    const result = analyse({ schemaName: layer.name, body: layer.body, modules: input.modules, layerName: layer.name },
+      { includeAgentCodes: options.includeAgentCodes, constantsGuids: options.constantsGuids, clio: false });
+    for (const gap of result.doc.gaps) if (["unparsed", "markers", "unreadable"].includes(gap.kind)) gaps.push({ ...gap, artifact: key });
+    for (const f of result.doc.findings) if (f.artifact === result.ctx.pageKey) out.push({ ...f, artifact: key });
+  }
+  return out;
 }
 
 function artifactsOf(p, gaps) {

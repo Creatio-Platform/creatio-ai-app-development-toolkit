@@ -74,11 +74,14 @@ function removePlanCodes(body, split, finding) {
   const block = comment.startsWith("/*");
   const inner = text.replace(/^(\/\/|\/\*)/, "").replace(/\*\/$/, "");
   if (codes.some((c) => text.includes(c))) return { reason: "a plan code could not be taken out of the comment" };
+  const lineStart = body.lastIndexOf("\n", span[0] - 1) + 1;
+  const nl = body.indexOf("\n", span[1]);
+  const lineEnd = nl < 0 ? body.length : nl;
+  const alone = !body.slice(lineStart, span[0]).trim() && !body.slice(span[1], lineEnd).trim();
+  // A comment that holds a line break reads as one for the statement around it (`return /* \n */ 1` returns nothing), so taking
+  // the break out of a comment that shares its lines with code could change what the code does.
+  if (/[\r\n]/.test(comment) && !alone && inner.replace(/\s+/g, " ") !== inner) return { reason: "the comment spans lines that hold code, so taking its line break out could change how the statement reads" };
   if (!/[\p{L}\p{N}]/u.test(inner)) {
-    const lineStart = body.lastIndexOf("\n", span[0] - 1) + 1;
-    const nl = body.indexOf("\n", span[1]);
-    const lineEnd = nl < 0 ? body.length : nl;
-    const alone = !body.slice(lineStart, span[0]).trim() && !body.slice(span[1], lineEnd).trim();
     if (alone) return { edits: [{ start: lineStart, end: nl < 0 ? lineEnd : lineEnd + 1, text: "" }] };
     let from = span[0];
     while (from > lineStart && /[ \t]/.test(body[from - 1])) from -= 1;
@@ -87,6 +90,38 @@ function removePlanCodes(body, split, finding) {
   const delimiter = block ? "/*" : "//";
   const cleaned = `${delimiter} ${inner.replace(/\s+/g, " ").trim()}${block ? " */" : ""}`;
   return { edits: [{ start: span[0], end: span[1], text: cleaned }] };
+}
+
+// The names a pattern binds, added to `out`.
+function bindNames(node, out) {
+  if (!node) return;
+  if (node.type === "Identifier") out.add(node.name);
+  else if (node.type === "ObjectPattern") for (const p of node.properties) bindNames(p.type === "RestElement" ? p.argument : p.value, out);
+  else if (node.type === "ArrayPattern") for (const e of node.elements) bindNames(e, out);
+  else if (node.type === "AssignmentPattern") bindNames(node.left, out);
+  else if (node.type === "RestElement") bindNames(node.argument, out);
+}
+
+// Is `name` bound anywhere in the page's code sections (a variable, a parameter, a function, a catch clause, a class)? Then a use of
+// the name there may not be the page's own constant. A section that is too large to read counts as binding it.
+function declaredInCode(split, name) {
+  const names = new Set();
+  let truncated = false;
+  for (const section of CODE_SECTIONS) {
+    const ast = split.sections[section] && parseJsExpression(split.sections[section].text);
+    if (!ast) continue;
+    const walk = walkAstBounded(ast, (n) => {
+      if (n.type === "VariableDeclarator") bindNames(n.id, names);
+      else if (n.type === "CatchClause") bindNames(n.param, names);
+      else if (n.type === "ClassDeclaration" || n.type === "ClassExpression") bindNames(n.id, names);
+      else if (n.type === "FunctionDeclaration" || n.type === "FunctionExpression" || n.type === "ArrowFunctionExpression") {
+        bindNames(n.id, names);
+        for (const param of n.params) bindNames(param, names);
+      }
+    });
+    if (walk.truncated) truncated = true;
+  }
+  return truncated || names.has(name);
 }
 
 // A GUID literal in executable code, replaced by the constant the page already declares for it above the sections.
@@ -107,6 +142,7 @@ function useDeclaredConstant(body, split, finding) {
   const declared = [...body.matchAll(/\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(["'])([0-9a-f-]{36})\2\s*;/gi)]
     .filter((m) => !inSection(m.index) && m[3].toLowerCase() === value);
   if (declared.length !== 1) return { reason: "the page declares no single constant for this GUID outside its sections" };
+  if (declaredInCode(split, declared[0][1])) return { reason: `the name ${declared[0][1]} is declared again inside the page's code, so the literal may not resolve to that constant` };
   return { edits: [{ start: onLine[0].start, end: onLine[0].end, text: declared[0][1] }] };
 }
 

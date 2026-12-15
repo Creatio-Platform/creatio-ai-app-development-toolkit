@@ -127,7 +127,8 @@ function statementLists(factoryBody) {
     if (node.type === "BlockStatement") lists.push({ fn: null, owner, fnName, statements: node.body });
     for (const child of childNodesOf(node)) visit(child, nameOfFunctionAt(node) ?? fnName, owner, depth + 1);
   };
-  for (const st of factoryBody.body) visit(st, null, null, 1);
+  if (Array.isArray(factoryBody?.body)) for (const st of factoryBody.body) visit(st, null, null, 1);
+  else if (factoryBody) visit(factoryBody, null, null, 1);
   return lists;
 }
 
@@ -226,6 +227,7 @@ function literalListOf(init) {
 // literals (`list`: its values).
 export function literalConstantsOf(factoryBody) {
   const out = [];
+  if (!Array.isArray(factoryBody?.body)) return out;
   for (const st of factoryBody.body) {
     if (st.type !== "VariableDeclaration" || st.kind !== "const") continue;
     for (const d of st.declarations) {

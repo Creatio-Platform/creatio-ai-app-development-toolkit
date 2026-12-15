@@ -115,6 +115,24 @@ const statusesOf = (dir) => Object.fromEntries(runfolder.readJson(path.join(dir,
       && !runtime.compareRuntime({ ready: true }, { ready: false }).ok && !runtime.compareRuntime(null, { ready: true }).ok);
 }
 
+
+// ---- what opening the page may do, and what the console says after the write ----
+
+{
+  const page = (handler) => `define("UsrMini_FormPage", /**SCHEMA_DEPS*/["@creatio-devkit/common", "UsrHelpers"]/**SCHEMA_DEPS*/, function/**SCHEMA_ARGS*/(sdk, helpers)/**SCHEMA_ARGS*/ { return { handlers: /**SCHEMA_HANDLERS*/[${handler}]/**SCHEMA_HANDLERS*/ }; });`;
+  const init = (inner) => page(`{ request: "crt.HandleViewModelInitRequest", handler: async (request, next) => { ${inner} } }`);
+  check("runtime: a save through a computed member is a write on open", () => runtime.classifyOpenEffects(init('await request.$context["save"]();')).writesOnOpen);
+  check("runtime: a member the call cannot be read from may write, so the developer must say", () => runtime.classifyOpenEffects(init("await request.$context[which]();")).unknown);
+  check("runtime: a call through a module the page does not hold may write, so the developer must say", () => { const c = runtime.classifyOpenEffects(init("await helpers.sync(request);")); return !c.writesOnOpen && c.unknown; });
+  check("runtime: a call through the platform's own module is read as the platform", () => { const c = runtime.classifyOpenEffects(init("await sdk.log(request);")); return !c.writesOnOpen && !c.unknown; });
+  check("runtime: a save in a handler of an attribute change is a write on open, because the first data load changes attributes",
+    () => runtime.classifyOpenEffects(page('{ request: "crt.HandleViewModelAttributeChangeRequest", handler: async (request, next) => { await request.$context.save(); } }')).writesOnOpen);
+  const noise = { kind: "console", text: "favicon 404", url: "/favicon.ico", count: 1 };
+  check("runtime: console errors are compared by what they say, so a new exception is not hidden behind a known object error",
+    () => runtime.compareRuntime({ ready: true, consoleErrors: [noise] }, { ready: true, consoleErrors: [{ ...noise, count: 3 }] }).ok
+      && /TypeError/.test(runtime.compareRuntime({ ready: true, consoleErrors: [noise] }, { ready: true, consoleErrors: [noise, { kind: "exception", text: "TypeError: x", url: "/a.js" }] }).reason));
+  check("validate: an answer with no verdict holds the body back like an error", () => apply.validationErrors({ error: "transport failed" }).length === 1 && apply.validationErrors({ valid: true, validation: { errors: [] } }).length === 0 && apply.validationErrors({ valid: false }).length === 1);
+}
 // ---- approval ----
 
 {
@@ -241,7 +259,7 @@ await refusedCase("refused: the editable body changed on the stand under the sam
   const stand = makeStand({ hooks: { beforeUpdate: (args, s) => { if (args["dry-run"] === false) s.checksum = "sum-someone-else"; } } });
   const r = await apply1(run, stand);
   check("write: a change by another author between the dry run and the write is a conflict, never an overwrite", () => !r.ok && r.status === "write-failed" && stand.state.writes === 0 && stand.state.body === DEMO, () => r);
-  check("write: the change set records the failed write and its proposals stay approved", () => runfolder.readJson(path.join(run.dir, "changesets", "cs-1", "change.json")).status === "write-failed" && Object.values(statusesOf(run.dir)).includes("approved"));
+  check("write: the change set records the refused write and its proposals stay approved", () => runfolder.readJson(path.join(run.dir, "changesets", "cs-1", "change.json")).status === "write-refused" && Object.values(statusesOf(run.dir)).includes("approved"));
 }
 {
   const run = makeRun();
@@ -344,6 +362,88 @@ await refusedCase("refused: the editable body changed on the stand under the sam
   const report = fs.readFileSync(path.join(run.dir, "report.md"), "utf8");
   check("command: confirming the check and the report", () => confirmed.status === 0 && rep.status === 0 && report.includes("## Changed (2)") && report.includes("```diff") && report.includes("## Left for the developer"), () => report.slice(0, 500));
   check("command: an unknown command and a missing --run exit 1", () => spawnSync(process.execPath, [path.join(ENGINE, "optimize.mjs"), "nope", "--run", run.dir], { encoding: "utf8" }).status === 1 && spawnSync(process.execPath, [path.join(ENGINE, "optimize.mjs"), "status"], { encoding: "utf8" }).status === 1);
+}
+
+// ---- the guards of the write path ----
+
+{
+  const run = makeRun();
+  const stand = makeStand();
+  const r = await apply1(run, stand);
+  check("write: every update-page call names the environment the page was read from", () => r.ok && stand.state.calls.length >= 2 && stand.state.calls.every((c) => c["environment-name"] === "dev"), () => stand.state.calls);
+}
+{
+  const run = makeRun();
+  const findings = runfolder.readJson(path.join(run.dir, "findings.json"));
+  findings.page.environment = null;
+  runfolder.writeJson(path.join(run.dir, "findings.json"), findings);
+  const r = await apply1(run, makeStand());
+  check("refused: a run that does not name its environment is not written", () => !r.ok && r.status === "refused" && r.failures.some((f) => /environment/.test(f)), () => r);
+}
+{
+  const run = makeRun();
+  const r = await apply1(run, makeStand({ hooks: { validate: () => ({ error: "transport failed" }) } }));
+  check("refused: a validate-page answer without a verdict does not pass the baseline gate", () => !r.ok && r.status === "refused" && r.failures.some((f) => /verdict/.test(f)), () => r);
+}
+{
+  const withChart = DEMO.replace("/**SCHEMA_VIEW_CONFIG_DIFF*/[", '/**SCHEMA_VIEW_CONFIG_DIFF*/[{ "operation": "insert", "name": "W", "values": { "type": "crt.\\u0043hartWidget" } },');
+  const run = makeRun({ body: withChart });
+  const r = await apply1(run, makeStand({ body: withChart }));
+  check("refused: a chart widget written with an escape is still a chart widget", () => !r.ok && r.status === "refused" && r.failures.some((f) => /ChartWidget/.test(f)), () => r);
+}
+{
+  const run = makeRun();
+  const approvals = runfolder.readJson(path.join(run.dir, "approvals.json"));
+  approvals.approvals[0].pin.sourceHash = "another-body";
+  runfolder.writeJson(path.join(run.dir, "approvals.json"), approvals);
+  const r = await apply1(run, makeStand());
+  check("refused: an approval made for another snapshot of the page is not honoured", () => !r.ok && r.status === "refused" && r.failures.some((f) => /another snapshot/.test(f)), () => r);
+}
+{
+  const run = makeRun();
+  const proposals = runfolder.readJson(path.join(run.dir, "proposals.json"));
+  const first = proposals.proposals.find((p) => p.status === "approved");
+  const at = DEMO.indexOf("await next?.handle(request);");
+  first.edits = [{ start: at, end: at, text: "await request.$context.save(); ", artifact: first.edits[0].artifact }];
+  first.diffHash = contracts.diffHashOf(first.edits);
+  runfolder.writeJson(path.join(run.dir, "proposals.json"), proposals);
+  const approvals = runfolder.readJson(path.join(run.dir, "approvals.json"));
+  approvals.approvals.find((a) => a.proposalId === first.id).diffHash = first.diffHash;
+  runfolder.writeJson(path.join(run.dir, "approvals.json"), approvals);
+  const r = await apply1(run, makeStand());
+  check("refused: a change that makes opening the page write is not checked by opening it without the developer's authorization", () => !r.ok && r.status === "refused" && r.failures.some((f) => /open check/.test(f)), () => r);
+}
+{
+  const run = makeRun();
+  const stand = makeStand({ hooks: { beforeUpdate: (args) => { if (args["dry-run"] === false) fs.appendFileSync(args["body-file"], "\n// not approved"); } } });
+  const r = await apply1(run, stand);
+  check("write: a candidate body changed after the dry run is never reported as applied", () => !r.ok && r.status === "readback-failed" && stand.state.writes === 1 && Object.values(statusesOf(run.dir)).every((s) => s !== "applied"), () => r);
+}
+{
+  const run = makeRun();
+  const stand = makeStand({ hooks: { afterWrite: () => { throw new Error("timeout"); } } });
+  const r = await apply1(run, stand);
+  check("write: a write whose answer was lost but that happened is read back and carried on to its checks", () => r.ok && r.status === "applied" && stand.state.writes === 1, () => r);
+}
+{
+  const run = makeRun();
+  const stand = makeStand({ hooks: { beforeUpdate: (args) => { if (args["dry-run"] === false) throw new Error("timeout"); } } });
+  const r = await apply1(run, stand);
+  check("write: a write whose answer was lost and that did not happen is settled by the read-back as refused", () => !r.ok && r.status === "write-failed" && stand.state.writes === 0 && runfolder.readJson(path.join(run.dir, "changesets", "cs-1", "change.json")).status === "write-refused", () => r);
+  const again = await apply1(run, stand);
+  check("write: after that the page is settled, so the run can try again", () => again.status !== "refused" || !again.failures.some((f) => /not settled/.test(f)), () => again);
+}
+
+{
+  const EDITABLE = { checksum: "sum-0", schemaUid: SCHEMA_UID, exists: true };
+  const arrow = analyseMod.analyse({ schemaName: "UsrDemo_FormPage", body: DEMO, editable: EDITABLE, modules: { UsrDemoHelpers: 'define("UsrDemoHelpers", [], () => ({ a: () => 1 }));' } }, { clio: false });
+  check("analysis: a module whose factory is an arrow function with an expression body is analysed, not a crash", () => arrow.doc.summary.exit === 0 || arrow.doc.summary.exit === 1, () => arrow.doc.summary);
+  const withLayer = analyseMod.analyse({ schemaName: "UsrDemo_FormPage", body: DEMO, editable: EDITABLE, modules: { UsrDemoHelpers: HELPERS },
+    layers: [{ name: "UsrBase_FormPage", schemaUid: "a", hierarchyLevel: 0, body: DEMO }] }, { includeAgentCodes: true, clio: false });
+  const inLayer = withLayer.doc.findings.filter((f) => f.layer === "UsrBase_FormPage");
+  check("analysis: the body of a parent layer is linted and its findings are filed under that layer", () => inLayer.length > 0 && inLayer.every((f) => f.artifact.startsWith("layer")) && contracts.validateDocument("findings", withLayer.doc).ok, () => withLayer.doc.findings.map((f) => [f.rule, f.artifact, f.layer]));
+  const layerProposals = proposalsMod.buildProposals(withLayer).proposals.filter((p) => p.artifacts.some((a) => a.key.startsWith("layer")));
+  check("analysis: a finding in a parent layer is reported and never given a diff", () => layerProposals.length > 0 && layerProposals.every((p) => !p.edits), () => layerProposals.map((p) => [p.rule, p.tier, !!p.edits]));
 }
 
 console.log(`\n=================\nPAGE-OPTIMIZER APPLY GOLDEN: ${counts.pass} passed, ${counts.fail} failed`);

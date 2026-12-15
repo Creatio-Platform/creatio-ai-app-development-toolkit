@@ -15,10 +15,11 @@ A change set is the approved proposals of a run, written to the page as one repl
 | Status | Meaning | Next |
 |---|---|---|
 | `prepared` | Every gate held; the candidate exists; nothing was sent. | Dry run. |
-| `dry-run-ok` / `dry-run-failed` | The dry run answered. A failure leaves the page untouched. | Write / stop and report. |
+| `dry-run-ok` / `dry-run-failed` | The dry run answered, and the candidate file is still the body that was prepared. A failure leaves the page untouched. | Write / stop and report. |
 | `candidate-invalid` | `validate-page` refused the candidate; nothing was sent. | Stop and report. |
 | `written` | The write succeeded; the checkpoint holds the checksum it returned. | Read back. |
-| `write-failed` | The write conflicted or failed; the page is untouched, the proposals stay `approved`. | Report; analyse again. |
+| `write-refused` | The stand refused the write (a conflict), or the page read back after a failed write is the original. The page is untouched, the proposals stay `approved`. | Report; analyse again. |
+| `write-failed` | The write did not answer with a success (an error, a timeout, no answer). **The page is in doubt**: the stand may have saved before the answer was lost. | Read the page back with `record-readback`: the candidate carries on as a write, the original is `write-refused`, anything else is `readback-failed`. |
 | `readback-ok` | The page read back equals the candidate byte for byte. | Verify. |
 | `readback-failed` | It does not. **A stop: nothing is rolled back.** | The developer decides. |
 | `applied` / `applied-check-pending` | The checks held. A change set with a guided proposal waits for the developer's checks. | `confirm-check`, then report. |
@@ -26,7 +27,7 @@ A change set is the approved proposals of a run, written to the page as one repl
 | `rolled-back` | The original body is back, byte for byte; the proposals are `failed`. | Report. |
 | `rollback-failed` | The rollback was refused (another author changed the page) or its read-back differs. | The developer decides; their change stays. |
 
-A change set in `written`, `readback-ok`, `readback-failed`, `rollback-required` or `rollback-failed` leaves the page unsettled: `prepare` writes nothing else until it is settled.
+A change set in `dry-run-ok`, `write-failed`, `written`, `readback-ok`, `readback-failed`, `rollback-required` or `rollback-failed` leaves the page unsettled: `prepare` writes nothing else until it is settled.
 
 ## After a change set
 

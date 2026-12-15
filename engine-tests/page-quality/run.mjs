@@ -14,13 +14,26 @@ const load = (file) => import(pathToFileURL(path.join(ENGINE, file)).href);
 const { getAcornParse } = await load("ast.mjs");
 const parse = getAcornParse();
 
-// Every module specifier a file imports or re-exports, read from its syntax tree.
+// Every module specifier a file imports or re-exports, read from its syntax tree: static declarations, `import("...")` anywhere
+// in the file and `require("...")` calls. A specifier that is not a string literal is listed as `<dynamic>`.
 const specifiersOf = (file) => {
   if (!fs.existsSync(path.join(ENGINE, file))) return [];
   const ast = parse(fs.readFileSync(path.join(ENGINE, file), "utf8"), { ecmaVersion: "latest", sourceType: "module" });
-  return ast.body
+  const out = ast.body
     .filter((s) => s.type === "ImportDeclaration" || ((s.type === "ExportNamedDeclaration" || s.type === "ExportAllDeclaration") && s.source))
     .map((s) => s.source.value);
+  const specifierOf = (arg) => (arg?.type === "Literal" && typeof arg.value === "string" ? arg.value : "<dynamic>");
+  const visit = (node) => {
+    if (!node || typeof node.type !== "string") return;
+    if (node.type === "ImportExpression") out.push(specifierOf(node.source));
+    if (node.type === "CallExpression" && node.callee?.type === "Identifier" && node.callee.name === "require") out.push(specifierOf(node.arguments[0]));
+    for (const value of Object.values(node)) {
+      if (Array.isArray(value)) value.forEach(visit);
+      else if (value && typeof value === "object") visit(value);
+    }
+  };
+  visit(ast);
+  return out;
 };
 const closureOf = (roots) => {
   const seen = new Set();

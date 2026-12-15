@@ -8,11 +8,13 @@
 //   adapter.updatePage(args)                               -> { success, conflict, newChecksum, savedSchemaUId, error }   (update-page)
 //   adapter.runtimeCheck({ schemaName, recordId, phase })  -> { ready, consoleErrors }   (page-smoke, no click)
 //
-// A write is made only to an editable layer that exists, with the checksum of the run's snapshot, so a change another author made
-// meanwhile is a conflict, never an overwrite. A failure before the write leaves the page as it was; a failed read-back after it is
-// a recorded stop with no rollback; a failed check after it rolls the change set back, pinned to the checksum the write produced.
+// A write is made only to an editable layer that exists, in the environment the run read it from, with the checksum of the run's
+// snapshot, so a change another author made meanwhile is a conflict, never an overwrite. A failure before the write leaves the page
+// as it was; a write whose answer was not a success is settled by reading the page back; a failed read-back after a write is a
+// recorded stop with no rollback; a failed check after it rolls the change set back, pinned to the checksum the write produced.
 import fs from "node:fs";
 import path from "node:path";
+import { parseJsExpression, walkAstBounded } from "../../classic-to-freedom-migration/engine/ast.mjs";
 import { APPLICABLE_TIERS, CONTRACT_VERSION, diffHashOf, sha256 } from "./contracts.mjs";
 import { analyseSnapshot, candidateFindings, introducedFindings, saveProposals } from "./proposals.mjs";
 import { classifyOpenEffects, compareRuntime, openCheckAllowed } from "./runtime.mjs";
@@ -23,7 +25,8 @@ import { applyEdits, checkedEdits, structuralProblems } from "./transforms.mjs";
 export const MIN_CLIO_VERSION = "8.1.0.165";
 const FORM_PAGE = /FormPage$/i;
 // A change set in one of these states left the page written or in doubt: nothing else is written until the developer settles it.
-const UNSETTLED = new Set(["written", "readback-ok", "readback-failed", "rollback-required", "rollback-failed"]);
+// A write that was sent and not answered with a success is in doubt until the page is read back.
+const UNSETTLED = new Set(["dry-run-ok", "write-failed", "written", "readback-ok", "readback-failed", "rollback-required", "rollback-failed"]);
 const nowIso = () => new Date().toISOString();
 
 export function versionAtLeast(version, min = MIN_CLIO_VERSION) {
@@ -39,11 +42,31 @@ export function versionAtLeast(version, min = MIN_CLIO_VERSION) {
   return true;
 }
 
+// What validate-page held against a body. An answer without its verdict (a tool failure, a transport error) holds the body back
+// the same way an error does.
 export const validationErrors = (response) => {
   const errors = response?.validation?.errors;
   if (Array.isArray(errors) && errors.length) return errors.map(String);
-  return response?.valid === false ? ["validate-page reported the body as not valid"] : [];
+  if (typeof response?.valid !== "boolean") return ["validate-page gave no verdict: its answer has no valid field"];
+  return response.valid ? [] : ["validate-page reported the body as not valid"];
 };
+
+// A widget whose configuration a replace write can damage. Read from the parsed section, so an escaped spelling counts too; a
+// section that cannot be read counts as holding one.
+function chartWidgetProblem(body) {
+  const section = splitBody(body).sections.viewConfigDiff;
+  if (!section) return null;
+  if (/ChartWidget/.test(section.text)) return "the page holds a crt.ChartWidget, whose configuration a replace write can damage";
+  const ast = parseJsExpression(section.text);
+  if (!ast) return "the view configuration could not be read, so a crt.ChartWidget in it cannot be ruled out";
+  let found = false;
+  const walk = walkAstBounded(ast, (n) => {
+    if (n.type === "Literal" && n.value === "crt.ChartWidget") found = true;
+    if (n.type === "TemplateLiteral" && n.quasis.length === 1 && n.quasis[0].value.cooked === "crt.ChartWidget") found = true;
+  });
+  if (found) return "the page holds a crt.ChartWidget, whose configuration a replace write can damage";
+  return walk.truncated ? "the view configuration is too large to rule out a crt.ChartWidget" : null;
+}
 
 function loadRun(run) {
   const p = pathsOf(run);
@@ -109,7 +132,9 @@ export function preconditionFailures({ findings, original, facts }) {
   const open = openCheckAllowed(classifyOpenEffects(original), facts?.runtimeAuthorization);
   if (!open.allowed) fail.push(open.reason);
   if (!facts?.runtimeBaseline || facts.runtimeBaseline.ready !== true) fail.push("there is no healthy runtime baseline captured before the write");
-  if (/\bcrt\.ChartWidget\b/.test(splitBody(original).sections.viewConfigDiff?.text || "")) fail.push("the page holds a crt.ChartWidget, whose configuration a replace write can damage");
+  const chart = chartWidgetProblem(original);
+  if (chart) fail.push(chart);
+  if (!findings.page.environment) fail.push("the run does not name the environment the page was read from, so a write could go to another one");
   const cur = facts?.current;
   if (!cur || cur.exists !== true) fail.push("the editable layer was not found when the page was read again");
   else {
@@ -145,9 +170,18 @@ export function updateArgsOf(run, change, { dryRun, rollback = false }) {
   const file = rollback ? pathsOf(run).originalBody : changeSetPathsOf(run, change.id).candidate;
   const pin = rollback ? change.checkpoint : change.pin;
   return {
-    "schema-name": change.schemaName, "body-file": path.resolve(file), mode: "replace", "dry-run": dryRun, validate: true,
-    "target-schema-uid": pin.schemaUid, checksum: pin.checksum, "require-checksum": true,
+    "schema-name": change.schemaName, "environment-name": change.environment, "body-file": path.resolve(file), mode: "replace", "dry-run": dryRun,
+    validate: true, "target-schema-uid": pin.schemaUid, checksum: pin.checksum, "require-checksum": true,
   };
+}
+
+// Why the file an `update-page` call would send is not the body the change set was prepared with, or null when it is.
+function bodyFileProblem(run, change, { rollback = false } = {}) {
+  const file = rollback ? pathsOf(run).originalBody : changeSetPathsOf(run, change.id).candidate;
+  const expected = rollback ? change.originalHash : change.candidateHash;
+  let actual = null;
+  try { actual = sha256(fs.readFileSync(file, "utf8")); } catch { /* a missing file is a mismatch */ }
+  return actual === expected ? null : `${rollback ? "original/body.js" : "the candidate body"} is not the body the change set was prepared with`;
 }
 
 // The approved proposals as one change set: every gate of the write checked, the candidate body made and kept, nothing written.
@@ -162,6 +196,10 @@ export function prepare(run, { facts, at = nowIso() }) {
     if (!approval) { failures.push(`${proposal.id}: there is no approval on record`); continue; }
     const recomputed = Array.isArray(proposal.edits) ? diffHashOf(proposal.edits) : null;
     if (!(approval.diffHash === proposal.diffHash && proposal.diffHash === recomputed)) failures.push(`${proposal.id}: its stored diff hash, the approved one and the recomputed one are not the same`);
+    const pin = approval.pin;
+    if (!pin || pin.checksum !== findings.baseline?.checksum || pin.schemaUid !== findings.baseline?.schemaUid || pin.sourceHash !== sha256(original)) {
+      failures.push(`${proposal.id}: it was approved for another snapshot of the page than this run's; approve it again`);
+    }
   }
   for (const { change } of changeSetsOf(run)) {
     if (UNSETTLED.has(change.status)) failures.push(`change set ${change.id} is ${change.status}: the page is not settled, so nothing else is written`);
@@ -172,14 +210,20 @@ export function prepare(run, { facts, at = nowIso() }) {
   if (!failures.length) {
     try { candidate = applyEdits(original, edits); } catch (e) { failures.push(e.message); }
   }
-  if (candidate !== null) failures.push(...structuralProblems(original, candidate));
+  if (candidate !== null) {
+    failures.push(...structuralProblems(original, candidate));
+    const after = openCheckAllowed(classifyOpenEffects(candidate), facts.runtimeAuthorization);
+    if (!after.allowed) failures.push(`the changed page would need an open check the developer has not authorized: ${after.reason}`);
+    const chart = chartWidgetProblem(candidate);
+    if (chart) failures.push(chart);
+  }
   if (failures.length) { worklog(run, `prepare refused: ${failures[0]}`, at); return { ok: false, failures }; }
   const id = nextChangeSetId(run);
   const files = changeSetPathsOf(run, id);
   fs.mkdirSync(files.dir, { recursive: true });
   fs.writeFileSync(files.candidate, candidate);
   const change = {
-    id, status: "prepared", schemaName: findings.page.schemaName, proposalIds: selected.map((x) => x.id), diffHash: diffHashOf(edits),
+    id, status: "prepared", schemaName: findings.page.schemaName, environment: findings.page.environment, proposalIds: selected.map((x) => x.id), diffHash: diffHashOf(edits),
     pin: { checksum: findings.baseline.checksum, schemaUid: findings.baseline.schemaUid, packageUid: findings.baseline.packageUid ?? null },
     originalHash: sha256(original), candidateHash: sha256(candidate), checkpoint: null, failures: [],
     facts: { clioVersion: facts.clioVersion, runtimeBaseline: facts.runtimeBaseline, recordId: facts.runtimeAuthorization?.testRecordId ?? null }, steps: [],
@@ -191,7 +235,7 @@ export function prepare(run, { facts, at = nowIso() }) {
 export function recordDryRun(run, id, response, { at = nowIso() } = {}) {
   const change = readChange(run, id);
   expectStatus(change, "prepared");
-  const failure = failureOf(response, "dry run");
+  const failure = failureOf(response, "dry run") || bodyFileProblem(run, change);
   const ok = failure === null;
   change.status = ok ? "dry-run-ok" : "dry-run-failed";
   if (!ok) change.failures = [failure];
@@ -202,13 +246,15 @@ export function recordDryRun(run, id, response, { at = nowIso() } = {}) {
 export function recordWrite(run, id, response, { at = nowIso() } = {}) {
   const change = readChange(run, id);
   expectStatus(change, "dry-run-ok");
-  const failure = failureOf(response, "write");
+  const failure = failureOf(response, "write") || bodyFileProblem(run, change);
   const ok = failure === null;
   if (!ok) {
-    change.status = "write-failed";
+    // A conflict is the stand's own refusal: nothing was written. Any other failure may have come after the stand saved.
+    const refused = response?.conflict === true;
+    change.status = refused ? "write-refused" : "write-failed";
     change.failures = [failure];
     saveChange(run, change, at, "write", false, change.failures[0]);
-    return { ok, change };
+    return refused ? { ok, change } : { ok, change, next: { action: "read-page", schemaUid: change.pin.schemaUid } };
   }
   change.status = "written";
   change.checkpoint = { checksum: response.newChecksum ?? null, schemaUid: response.savedSchemaUId ?? change.pin.schemaUid, packageUid: response.savedPackageUId ?? change.pin.packageUid };
@@ -217,17 +263,36 @@ export function recordWrite(run, id, response, { at = nowIso() } = {}) {
 }
 
 // The page read back after the write must be the candidate byte for byte. A difference is a recorded stop: the write happened, so
-// nothing is rolled back on a read that may itself be wrong; the developer decides.
+// nothing is rolled back on a read that may itself be wrong; the developer decides. A write whose answer was not a success (or
+// never came) is settled here too: the page read back is the candidate (the write happened), the original (it did not), or
+// neither (a stop).
 export function recordReadback(run, id, { body, checksum = null }, { at = nowIso() } = {}) {
   const change = readChange(run, id);
-  expectStatus(change, "written");
-  const same = body === candidateOf(run, id);
-  fs.writeFileSync(changeSetPathsOf(run, id).readback, String(body ?? ""));
+  expectStatus(change, "written", "write-failed", "dry-run-ok");
+  const unsure = change.status !== "written";
+  const text = String(body ?? "");
+  const hash = sha256(text);
+  fs.writeFileSync(changeSetPathsOf(run, id).readback, text);
+  if (unsure) {
+    if (hash === change.candidateHash) {
+      change.checkpoint = { checksum, schemaUid: change.pin.schemaUid, packageUid: change.pin.packageUid };
+      change.failures = [];
+    } else if (hash === change.originalHash && (!checksum || checksum === change.pin.checksum)) {
+      change.status = "write-refused";
+      saveChange(run, change, at, "readback", true, "the page is as it was: the write did not happen");
+      return { ok: false, change };
+    } else {
+      change.status = "readback-failed";
+      change.failures = [`the page read back after a write that was not confirmed is neither the candidate (${change.candidateHash}) nor the original (${change.originalHash})`];
+      saveChange(run, change, at, "readback", false, change.failures[0]);
+      return { ok: false, change };
+    }
+  }
   if (!change.checkpoint.checksum && checksum) change.checkpoint.checksum = checksum;
   const checksumOk = !change.checkpoint.checksum || !checksum || change.checkpoint.checksum === checksum;
-  const ok = same && checksumOk;
+  const ok = hash === change.candidateHash && checksumOk;
   change.status = ok ? "readback-ok" : "readback-failed";
-  if (!ok) change.failures = [same ? "the checksum read back is not the one the write returned" : `the body read back (${sha256(body)}) is not the candidate (${change.candidateHash})`];
+  if (!ok) change.failures = [hash === change.candidateHash ? "the checksum read back is not the one the write returned" : `the body read back (${hash}) is not the candidate (${change.candidateHash})`];
   saveChange(run, change, at, "readback", ok, change.failures[0]);
   return { ok, change };
 }
@@ -247,8 +312,10 @@ export function recordVerification(run, id, { validate, runtimeAfter }, { at = n
   if (failures.length) {
     change.status = "rollback-required";
     change.failures = failures;
+    const unsafe = bodyFileProblem(run, change, { rollback: true });
+    if (unsafe) change.failures = [...failures, `rollback not possible: ${unsafe}`];
     saveChange(run, change, at, "verify", false, failures[0]);
-    return { ok: false, change, next: change.checkpoint?.checksum ? { action: "update-page", args: updateArgsOf(run, change, { dryRun: false, rollback: true }) } : null };
+    return { ok: false, change, next: change.checkpoint?.checksum && !unsafe ? { action: "update-page", args: updateArgsOf(run, change, { dryRun: false, rollback: true }) } : null };
   }
   const owned = ownedBy(change, proposals);
   change.status = owned.some((x) => x.tier === "guided") ? "applied-check-pending" : "applied";
@@ -265,7 +332,7 @@ export function recordRollback(run, id, { response, body }, { at = nowIso() } = 
   const { original, proposals } = loadRun(run);
   const rollbackFailure = failureOf(response, "rollback write");
   const written = rollbackFailure === null;
-  const ok = written && body === original;
+  const ok = written && body === original && sha256(original) === change.originalHash;
   change.status = ok ? "rolled-back" : "rollback-failed";
   change.failures = ok ? change.failures : [...change.failures, written ? "the page read back after the rollback is not the original" : rollbackFailure];
   for (const proposal of ownedBy(change, proposals)) proposal.status = "failed";
@@ -321,10 +388,13 @@ export async function applyChangeSet({ run, adapter, options = {}, now = nowIso 
   }
   const dry = recordDryRun(run, id, await adapter.updatePage(prepared.next.args), { at: now() });
   if (!dry.ok) return failedWith("dry-run-failed", dry.change);
-  const wrote = recordWrite(run, id, await adapter.updatePage(dry.next.args), { at: now() });
-  if (!wrote.ok) return failedWith("write-failed", wrote.change);
-  const back = await adapter.readPage({ schemaName, schemaUid: wrote.change.checkpoint.schemaUid });
+  let writeResponse;
+  try { writeResponse = await adapter.updatePage(dry.next.args); } catch (e) { writeResponse = { success: false, error: `the write got no answer: ${e.message}` }; }
+  const wrote = recordWrite(run, id, writeResponse, { at: now() });
+  if (wrote.change.status === "write-refused") return failedWith("write-failed", wrote.change);
+  const back = await adapter.readPage({ schemaName, schemaUid: wrote.ok ? wrote.change.checkpoint.schemaUid : wrote.next.schemaUid });
   const readback = recordReadback(run, id, { body: back.body, checksum: back.checksum }, { at: now() });
+  if (readback.change.status === "write-refused") return failedWith("write-failed", readback.change, wrote.change.failures);
   if (!readback.ok) return failedWith("readback-failed", readback.change);
   const validate = await adapter.validatePage({ schemaName, body: back.body });
   const runtimeAfter = await adapter.runtimeCheck({ schemaName, recordId: allowed.recordId ?? null, phase: "after" });
