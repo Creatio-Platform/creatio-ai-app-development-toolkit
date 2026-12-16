@@ -4,7 +4,9 @@
 import { isFnNode, parseJsExpression, staticPropKey, walkAstBounded } from "../../classic-to-freedom-migration/engine/ast.mjs";
 import { splitBody } from "./sections.mjs";
 
-const WRITE_CALL = /^(save|create|update|delete|remove|insert|execute|executeRequest|saveAll)$/;
+const WRITE_CALL = /^(save|create|update|delete|remove|insert|execute|executeRequest|saveAll|executeProcess|post|put|patch)$/;
+// Requests that write when a handler sends them on through the handler chain (`HandlerChainService.instance.process(...)`).
+const WRITE_REQUESTS = /^crt\.(Save|Delete|RunBusinessProcess|CopyRecord|CreateRecord|UpdateRecord)\w*Request$/;
 const OPEN_REQUESTS = new Set([
   "crt.HandleViewModelInitRequest", "crt.LoadDataRequest", "crt.HandleViewModelResumeRequest", "crt.HandleViewModelAttributeChangeRequest",
 ]);
@@ -62,6 +64,13 @@ function bareCallReadable(callee, localFns) {
   return callee?.type === "Identifier" && (localFns.has(callee.name) || PURE_GLOBALS.has(callee.name));
 }
 
+// The request type a `process(...)` call sends: the `type` of an object written in place, or `undefined` when it cannot be read.
+function sentRequestType(arg) {
+  if (arg?.type !== "ObjectExpression") return undefined;
+  const type = arg.properties.find((p) => staticPropKey(p) === "type")?.value;
+  return type?.type === "Literal" && typeof type.value === "string" ? type.value : undefined;
+}
+
 // The writes one open-time handler makes, and whether it calls something that cannot be read or code the page does not hold.
 function handlerEffects(handler, request, imported) {
   const evidence = [];
@@ -73,6 +82,11 @@ function handlerEffects(handler, request, imported) {
     if (member === undefined) unknown = true;
     else if (member === null && !bareCallReadable(n.callee, localFns)) unknown = true;
     else if (member && WRITE_CALL.test(member)) evidence.push({ request, call: member });
+    else if (member === "process") {
+      const sent = sentRequestType(n.arguments[0]);
+      if (sent === undefined) unknown = true;
+      else if (WRITE_REQUESTS.test(sent)) evidence.push({ request, call: `process(${sent})` });
+    }
     if (imported?.has(rootName(n.callee))) unknown = true;
   });
   return { evidence, unknown: unknown || walk.truncated === true };

@@ -127,6 +127,12 @@ const statusesOf = (dir) => Object.fromEntries(runfolder.readJson(path.join(dir,
   check("runtime: a save through a computed member is a write on open", () => runtime.classifyOpenEffects(init('await request.$context["save"]();')).writesOnOpen);
   check("runtime: a member the call cannot be read from may write, so the developer must say", () => runtime.classifyOpenEffects(init("await request.$context[which]();")).unknown);
   check("runtime: a call through a module the page does not hold may write, so the developer must say", () => { const c = runtime.classifyOpenEffects(init("await helpers.sync(request);")); return !c.writesOnOpen && c.unknown; });
+  check("runtime: a save sent through the handler chain is a write on open", () => { const c = runtime.classifyOpenEffects(init('await sdk.HandlerChainService.instance.process({ type: "crt.SaveRecordRequest", $context: request.$context });')); return c.writesOnOpen && c.evidence[0].call === "process(crt.SaveRecordRequest)"; });
+  check("runtime: a delete sent through the handler chain is a write on open", () => runtime.classifyOpenEffects(init('await sdk.HandlerChainService.instance.process({ type: "crt.DeleteRecordRequest" });')).writesOnOpen);
+  check("runtime: a request sent through the handler chain whose type cannot be read may write, so the developer must say", () => runtime.classifyOpenEffects(init("await sdk.HandlerChainService.instance.process(req);")).unknown);
+  check("runtime: a read sent through the handler chain is not a write on open", () => { const c = runtime.classifyOpenEffects(init('await sdk.HandlerChainService.instance.process({ type: "crt.LoadDataRequest" });')); return !c.writesOnOpen && !c.unknown; });
+  check("runtime: a business process run on open is a write on open", () => runtime.classifyOpenEffects(init("await new sdk.ProcessEngineService().executeProcess({ processName: 'UsrSync' });")).writesOnOpen);
+  check("runtime: an HTTP post, put or patch on open is a write on open", () => ["post", "put", "patch"].every((m) => runtime.classifyOpenEffects(init(`await new sdk.HttpClientService().${m}("/rest/x", {});`)).writesOnOpen));
   check("runtime: a call through the platform's own module is read as the platform", () => { const c = runtime.classifyOpenEffects(init("await sdk.log(request);")); return !c.writesOnOpen && !c.unknown; });
   const withHelper = `define("UsrMini_FormPage", /**SCHEMA_DEPS*/["@creatio-devkit/common"]/**SCHEMA_DEPS*/, function/**SCHEMA_ARGS*/(sdk)/**SCHEMA_ARGS*/ { const persist = async (ctx) => { await ctx.save(); }; return { handlers: /**SCHEMA_HANDLERS*/[{ request: "crt.HandleViewModelInitRequest", handler: async (request, next) => { await persist(request.$context); return next?.handle(request); } }]/**SCHEMA_HANDLERS*/ }; });`;
   check("runtime: a call to a write helper the section defines outside the handler may write, so the open needs authorization and a test record", () => {
@@ -466,7 +472,8 @@ await refusedCase("refused: the editable body changed on the stand under the sam
 {
   const EDITABLE = { checksum: "sum-0", schemaUid: SCHEMA_UID, exists: true };
   const arrow = analyseMod.analyse({ schemaName: "UsrDemo_FormPage", body: DEMO, editable: EDITABLE, modules: { UsrDemoHelpers: 'define("UsrDemoHelpers", [], () => ({ a: () => 1 }));' } }, { clio: false });
-  check("analysis: a module whose factory is an arrow function with an expression body is analysed, not a crash", () => arrow.doc.summary.exit === 0 || arrow.doc.summary.exit === 1, () => arrow.doc.summary);
+  check("analysis: a module whose factory is an arrow function with an expression body is analysed, not a crash", () => arrow.doc.summary.exit === 0, () => arrow.doc.summary);
+  check("analysis: a module whose factory is an arrow function with an expression body is read, not reported as a gap", () => !(arrow.doc.gaps || []).some((g) => /UsrDemoHelpers/.test(JSON.stringify(g))), () => arrow.doc.gaps);
   const withLayer = analyseMod.analyse({ schemaName: "UsrDemo_FormPage", body: DEMO, editable: EDITABLE, modules: { UsrDemoHelpers: HELPERS },
     layers: [{ name: "UsrBase_FormPage", schemaUid: "a", hierarchyLevel: 0, body: DEMO }] }, { includeAgentCodes: true, clio: false });
   const inLayer = withLayer.doc.findings.filter((f) => f.layer === "UsrBase_FormPage");
