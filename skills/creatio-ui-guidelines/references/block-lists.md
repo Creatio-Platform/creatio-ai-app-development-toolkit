@@ -14,7 +14,7 @@ A related list per 1:M child, inline editing plus a page for adding and editing,
 
 What a read-only detail must not offer (the add button, inline editing, a row menu beyond Open, a bulk action that changes records): `page-modification-fields-and-lists`, *Read-only detail*. How to set each on `crt.DataGrid` (`features`, `rowToolbarItems`, `bulkActions`): `get-component-info crt.DataGrid`.
 
-- **On a `crt.DataGrid`, a read-only detail takes three steps (pass/fail):** the add (`+`) button is gone, `features.editable` is off, and `rowToolbarItems` keeps Open alone. Read the shape of each from the component contract; confirm it on the target version before building.
+- **On a `crt.DataGrid`, a read-only detail takes four steps (pass/fail):** the add (`+`) button and the import are gone, `features.editable` is off, `rowToolbarItems` keeps Open alone, and `bulkActions` holds nothing that changes records. Read the shape of each from the component contract; confirm it on the target version before building.
 
 ## Traps
 

@@ -64,10 +64,10 @@ Many defects show only on the render (an under-filled column, a heading that doe
 - [ ] Every insert's `index` counts the parent's existing children, the template's included (its node in `get-page`); grid order follows row, then column. **L-18** `[tool]` (*Layout coordinates and container nesting (avoiding gaps)* in `layout-mechanics.md`)
 - [ ] Expansion panels are full width and stacked vertically, never side by side or with a partial `colSpan`. **L-19** `[tool]` (*Containers for grouping inputs* in `layout-mechanics.md`)
 - [ ] A read-only detail changes no record from any control (clio `page-modification-fields-and-lists`, *Read-only detail*); on a `crt.DataGrid` its row menu keeps Open alone (`get-component-info crt.DataGrid`). **L-20** `[tool]` (*Read-only detail* in `block-lists.md`)
-- [ ] Side-column metrics are tiles with value text size S or XS (`get-component-info crt.IndicatorWidget`), two per row; a tile goes across the island only when the short format and XS still cut its value. **L-21** `[render]` (*Charts and metric tiles* in `block-widgets.md`)
+- [ ] Side-column metrics are tiles with value text size S or XS (`get-component-info crt.IndicatorWidget`), two per row; a value that is still cut after the short format and XS widens every tile in the row equally, or takes its own row across the island. **L-21** `[render]` (*Charts and metric tiles* in `block-widgets.md`)
 - [ ] The side-column metrics block takes at most a third of the first screen. **L-39** `[render]` (*Charts and metric tiles* in `block-widgets.md`)
 - [ ] A chart standing on a data tab sits above the data it sums up and is at most 6 rows high, so that data starts on the first screen. **L-22** `[render]` (*Charts and metric tiles* in `block-widgets.md`)
-- [ ] Several measures of one record are one series with no legend. **L-35** `[tool]` (*Charts and metric tiles* in `block-widgets.md`)
+- [ ] Each measure a comparison chart names is its own series with its own data, read against a legend. **L-35** `[tool]` (clio `page-modification-widgets`, *Charts on a data tab*)
 - [ ] A chart that needs its legend and more than 6 rows is in its own expansion panel on its data tab. **L-36** `[tool]` (*Charts and metric tiles* in `block-widgets.md`)
 - [ ] An Analytics tab exists only on a page with four or more charts, and then holds them all. **L-37** `[tool]` (*Charts and metric tiles* in `block-widgets.md`)
 - [ ] Every chart answers a named question: every measure has data, values differ, numbers are formatted, status colours follow meaning. **L-23** `[render]` (*Charts and metric tiles* in `block-widgets.md`; *Which chart* in `design-judgement.md`)
@@ -112,7 +112,7 @@ Many defects show only on the render (an under-filled column, a heading that doe
 - [ ] Every amount the page asks a question about has analytics named in the plan, not a repeat of its own value. **F-17** `[judgement]` (*Field-driven companions* in `page-record.md`)
 - [ ] Every deadline acted on within the page's working horizon has a timer beside it, as its rule sets it. **F-18** `[tool]` (*A deadline field gets a timer beside it* in `page-record.md`)
 - [ ] Every timer shows only a true state: hidden while its date is empty, the negative text and colour once the date has passed. **F-20** `[render]` (*Field-driven companions* in `page-record.md`)
-- [ ] Every business-relationship Contact or Account lookup has a profile island, captioned for the relationship, shown when filled, with three or more key fields of the linked record read-only under the profile. **F-19** `[tool]` (clio `page-modification-layout`, *Balance the page*)
+- [ ] Every business-relationship Contact or Account lookup has a profile island, captioned for the relationship, shown when filled, with three or more key fields of the linked record read-only under the profile (two only when the user is told why). **F-19** `[tool]` (clio `page-modification-layout`, *Balance the page*)
 
 ### Buttons, actions, and dialogs
 
@@ -131,7 +131,7 @@ Many defects show only on the render (an under-filled column, a heading that doe
 - [ ] Dialogs follow Creatio mini-page styling and place instructions before controls. **B-11** `[render]` (*Dialogs and modals* in `page-dialogs-and-mini.md`)
 - [ ] Every field on a mini page or modal sets `labelPosition` explicitly, by the page's size. **B-12** `[tool]` (*Label position* in `page-dialogs-and-mini.md`)
 - [ ] A text-heavy dialog uses real heading levels, consistent fonts and spaced blocks, not a wall of text. **B-13** `[render]` (*Text-heavy modals* in `page-dialogs-and-mini.md`)
-- [ ] In every dialog, message dialogs included, text longer than a line or two has a visible structure, not one paragraph. **B-21** `[render]` (*Text-heavy modals* in `page-dialogs-and-mini.md`)
+- [ ] In every dialog, message dialogs included, text longer than two lines has a visible structure, not one paragraph. **B-21** `[render]` (*Text-heavy modals* in `page-dialogs-and-mini.md`)
 - [ ] Long or conditional explanations sit in an `i` tooltip next to the control, not inline. **B-14** `[render]` (*Text-heavy modals* in `page-dialogs-and-mini.md`)
 - [ ] A profile island's action buttons follow their rule and are not repeated in the header. **B-15** `[tool]` (*Button placement* in `block-actions.md`)
 - [ ] Report printing uses the platform's Print button, placed as its rule says; no custom report button. **B-16** `[tool]` (*Button styles* in `block-actions.md`)

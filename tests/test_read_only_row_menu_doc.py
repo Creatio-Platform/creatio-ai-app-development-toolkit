@@ -30,17 +30,18 @@ def paragraph(path, opening):
 
 
 class ReadOnlyRowMenuRecipeTests(unittest.TestCase):
-    """The read-only list rule names the three steps and sends the row-menu shape to the
+    """The read-only list rule names the four steps and sends the row-menu shape to the
     component contract: the platform injects its default row actions (Open, Copy, Delete) only
     while `rowToolbarItems` is unset, so a value of its own replaces all three."""
 
     def rule(self):
-        return paragraph(LAYOUT, "- **On a `crt.DataGrid`, a read-only detail takes three steps")
+        return paragraph(LAYOUT, "- **On a `crt.DataGrid`, a read-only detail takes four steps")
 
-    def test_rule_names_the_three_steps_and_the_contract(self):
+    def test_rule_names_the_four_steps_and_the_contract(self):
         rule = self.rule()
         self.assertIn("`features.editable`", rule)
         self.assertIn("`rowToolbarItems`", rule)
+        self.assertIn("`bulkActions`", rule)
         self.assertIn("Open alone", rule)
         self.assertIn("component contract", rule)
         self.assertIn("`get-component-info crt.DataGrid`", prose(LAYOUT))

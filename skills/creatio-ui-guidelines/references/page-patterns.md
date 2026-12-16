@@ -58,7 +58,7 @@ Use this reference once the kind of page is known, to build or judge it as that 
 ## Chart over evidence (flow dashboard)
 
 - **Answers:** what moved, and which records moved it. The chart is the claim; the list under it is the evidence for the next question, "which ones".
-- **Structure in Creatio:** a chart widget above a list widget or expanded list, both on the same filtered set, with both ends of a comparison labelled by date and total. Any list, this one or one that is the whole page, may scroll horizontally with its values whole (*List columns* in `block-lists.md`).
+- **Structure in Creatio:** a chart widget above a list widget or expanded list, both on the same filtered set, with both ends of a comparison labelled by date and total. Any list, this one or one that is the whole page, scrolls horizontally only as the last resort, with its values whole, and the plan names the list that does (*List columns* in `block-lists.md`).
 - **Limit:** a flow (Sankey) chart is not in the standard chart catalog — check `get-component-info`; if absent, say so and use stacked bars of start vs end categories.
 
 ## Worklist
@@ -98,7 +98,7 @@ Use this reference once the kind of page is known, to build or judge it as that 
 - **Answers:** compare records of one kind row by row. List or cards: *Table, list or cards* in `design-judgement.md`.
 - **Structure in Creatio:** the section list, an expanded list on a record page (the "Expanded list" composite — *Related lists* in `block-lists.md`), or a list widget. The list's own actions: *Where an action goes* in `block-actions.md`.
 - **Columns:** `page-modification-fields-and-lists`, *List columns*; one status mark per row; on an overview, cap the rows and link to the full list.
-- **Row actions:** a row menu only where there is a real action; Open is the row click. A read-only list: *Read-only detail* in `block-lists.md`. Widths: *List columns*.
+- **Row actions:** a row menu keeps Open, and further items only for a real action. A read-only list: *Read-only detail* in `block-lists.md`. Widths: *List columns*.
 - **Traps:** every column the object has; horizontal scrolling before asking whether the columns are needed; hover-only actions keyboard users cannot reach; restyled headers or zebra rows instead of the native list.
 
 ## Filters, search, folders and quick filters

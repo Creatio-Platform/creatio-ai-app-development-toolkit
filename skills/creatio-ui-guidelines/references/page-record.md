@@ -25,7 +25,7 @@ The template decides which slots exist and where. It is fixed at `create-page` a
 
 The side-column test, more islands rather than extra fields, the subtract check, a Contact or Account profile island, collapsing islands under the profile, their order and the flex column with the template's gap, the empty side column: `page-modification-layout`, *Balance the page*. Measure it on the rendered page in the check window (*The minimum check* in `visual-check.md`). One option the article does not name:
 
-- **Small single-value status islands may stack in the left column**: one metric or status per island, with an icon and, where relevant, a state badge, rather than one island of unlabeled numbers.
+- **Small single-value status tiles go in the metrics island of the left column**, each with an icon and, where relevant, a state badge, rather than a block of unlabeled numbers (`page-modification-widgets`, *Placement*).
 
 ### Contextual side panel
 
@@ -37,11 +37,11 @@ The side-column test, more islands rather than extra fields, the subtract check,
 
 ## Grouping and page flow
 
-Field groups nested at most two levels, related fields side by side, a stepper or business rules for a process with steps: clio `get-guidance name=page-modification-fields-and-lists`, *Field layout and order* and *Field groups*. A stepper: *Step-by-step page (stepper)* in `page-step-by-step.md`.
+Field group nesting, related fields side by side, a stepper or business rules for a process with steps: clio `get-guidance name=page-modification-fields-and-lists`, *Field layout and order* and *Field groups*. A stepper: *Step-by-step page (stepper)* in `page-step-by-step.md`.
 
 ### Field groups
 
-A group is a meaningful block (one field fails, two is a warning, the same for an island), a long group split by meaning, a caption that never repeats its tab, the main information block filled out: `page-modification-fields-and-lists`, *Field groups*.
+What makes a group a meaningful block, how a long group is split, its caption and the main information block: `page-modification-fields-and-lists`, *Field groups*.
 
 ## Field-driven companions
 

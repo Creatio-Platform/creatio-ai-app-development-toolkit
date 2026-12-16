@@ -199,7 +199,7 @@ Do people COMPARE records across the same attributes?
                     └─ more      → LIST anyway
 ```
 
-A grid of islands each holding one text-only record is a list chopped into pieces. For related lists, use the Expanded list composite (*Related lists* in `block-lists.md`).
+A grid of islands each holding one text-only record is a list chopped into pieces.
 
 ### Which chart
 
@@ -207,7 +207,7 @@ A grid of islands each holding one text-only record is a list chopped into piece
 What is the question?
 ├─ "how has this changed over time?"  → LINE
 ├─ "how do these compare right now?"  → BAR (horizontal when the labels are long)
-├─ "what is this made of?"            → two or three parts that sum to a meaningful whole?
+├─ "what is this made of?"            → a few parts (up to about six) that sum to a meaningful whole?
 │                                        ├─ yes → DOUGHNUT
 │                                        └─ no  → STACKED BAR, or a list
 ├─ "where does it drop off?"          → PIPELINE / FUNNEL widget
