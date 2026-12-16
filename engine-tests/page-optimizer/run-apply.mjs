@@ -82,7 +82,7 @@ function makeStand({ body = DEMO, clioVersion = version(8, 1, 0, 170), hooks = {
     readLayers: () => { state.layerReads = (state.layerReads || 0) + 1; return hooks.layers ? hooks.layers(state) : PARENT_NOW; },
     readPage: () => { const body = hooks.readBody ? hooks.readBody(state) : state.body; return { exists: true, schemaUid: state.schemaUid, checksum: state.checksum, body, packageLocked: state.locked === true }; },
     validatePage: ({ body: b }) => (hooks.validate ? hooks.validate(b, state) : { valid: true, validation: { errors: [], warnings: [] } }),
-    runtimeCheck: ({ phase: p, recordId }) => { state.opens = (state.opens || 0) + 1; (state.records ||= []).push([p, recordId]); return hooks.runtime ? hooks.runtime(p, state) : { ready: true, consoleErrors: ["known noise"] }; },
+    runtimeCheck: ({ phase: p, recordId }) => { state.opens = (state.opens || 0) + 1; state.records ||= []; state.records.push([p, recordId]); return hooks.runtime ? hooks.runtime(p, state) : { ready: true, consoleErrors: ["known noise"] }; },
     updatePage: (args) => {
       state.calls.push(args);
       const pinned = args["require-checksum"] === true && args.checksum === state.checksum && args["target-schema-uid"] === state.schemaUid;
@@ -354,7 +354,7 @@ await refusedCase("refused: the editable body changed on the stand under the sam
 {
   const run = makeRun({ guided: true });
   let afters = 0;
-  const stand = makeStand({ hooks: { runtime: (p) => { if (p === "after") afters += 1; return { ready: true, consoleErrors: p === "after" && afters === 2 ? ["TypeError: x is undefined"] : [] }; } } });
+  const stand = makeStand({ hooks: { runtime: (p) => { if (p === "after") { afters += 1; } return { ready: true, consoleErrors: p === "after" && afters === 2 ? ["TypeError: x is undefined"] : [] }; } } });
   const r = await apply1(run, stand);
   const statuses = statusesOf(run.dir);
   const [firstId, secondId] = r.changeSets.map((c) => c.proposalIds[0]);
@@ -368,7 +368,7 @@ await refusedCase("refused: the editable body changed on the stand under the sam
 {
   const run = makeRun({ guided: true });
   let afters = 0;
-  const stand = makeStand({ hooks: { runtime: (p) => { if (p === "after") afters += 1; return { ready: true, consoleErrors: p === "after" && afters === 1 ? ["TypeError: x is undefined"] : [] }; } } });
+  const stand = makeStand({ hooks: { runtime: (p) => { if (p === "after") { afters += 1; } return { ready: true, consoleErrors: p === "after" && afters === 1 ? ["TypeError: x is undefined"] : [] }; } } });
   const r = await apply1(run, stand);
   const second = runfolder.readJson(path.join(run.dir, "changesets", "cs-2", "change.json"));
   check("isolation: after a clean rollback of the first proposal the next one is still applied, pinned to the checksum the rollback left",
