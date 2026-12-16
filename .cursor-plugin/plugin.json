@@ -16,5 +16,5 @@
   ],
   "skills": "./skills/",
   "rules": "./rules/",
-  "mcpServers": "./.mcp.json"
+  "mcpServers": "./mcp-clio.json"
 }

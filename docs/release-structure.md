@@ -37,8 +37,9 @@ file for file. Until the first release that carries these folders, the domain pl
 
 `plugins/<domain>/` in the repository holds only the plugin's own files: its host manifests
 (`.claude-plugin/plugin.json`, `.codex-plugin/plugin.json`, `.github/plugin/plugin.json`) and its MCP configuration
-(`.mcp.json` with clio for app-dev and migration, `modules/rca/mcp/codex.json` in rca, the RCA servers without clio, which Codex loads and the RCA read-only guard
-reads its list of read tools from).
+(`.mcp.json` with clio for app-dev and migration; in rca, `modules/rca/mcp/claude.json`, `copilot.json` and `codex.json` with the
+RCA servers without clio, which replace the full plugin's files that also start clio; Codex loads `codex.json`, and the RCA read-only guard
+reads its list of read tools from it).
 `python3 installer/build_plugin.py --plugins --out dist/plugins` builds the plugins, one folder each, and
 `--release-branch` adds them to the `release` branch under `plugins/<domain>/`.
 
@@ -99,7 +100,11 @@ Included release files (full list lives in `.release-manifest.json`):
 - `.cursor-plugin/plugin.json` for Cursor plugin installation.
 - `.github/plugin/plugin.json` and `.github/plugin/marketplace.json` for GitHub Copilot CLI.
 - `.agents/plugins/marketplace.json` for the Codex CLI marketplace catalog (pins the plugin payload to the `release` branch).
-- `.mcp.json` for global clio MCP server configuration.
+- `mcp-clio.json` for Cursor and installer registration of clio.
+- `modules/rca/mcp/{claude,copilot,codex}.json` for clio and the read-only RCA servers.
+  Keep the full plugin's root free of `.mcp.json`. Copilot CLI 1.0.83 loads that file ahead of
+  the manifest configuration and then shows no RCA servers, and Claude Code rejects the Copilot-specific fields in it.
+  The app-dev and migration plugins carry no RCA servers, so their clio-only `.mcp.json` is safe.
 - `rules/creatio-app-orchestrator.mdc` for Cursor plugin rule support.
 - `skills/` and `runtime/` for the installed workflow and runtime. The app workflow lives under `skills/creatio-app-orchestrator/references/`, with its validator at `skills/creatio-app-orchestrator/engine/plan-validator.mjs`.
 - `AGENTS.md` for repository policy and `context/product-telemetry.md` for the telemetry reference.

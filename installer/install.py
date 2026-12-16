@@ -34,6 +34,7 @@ from agent_cli import (  # noqa: E402
     resolve_copilot_command,
 )
 
+CLIO_MCP_CONFIG = "mcp-clio.json"
 SKILL_NAME = "creatio-app-orchestrator"
 NAMED_WORKFLOW_DIR_NAME = "workflows"
 WORKFLOW_SCRIPT_SUFFIX = ".workflow.js"
@@ -334,7 +335,7 @@ def is_plugin_checkout(path: Path) -> bool:
     """True for a flat plugin tree (a release) or a layered source checkout."""
     return (
         (path / ".claude-plugin" / "plugin.json").exists()
-        and (path / ".mcp.json").exists()
+        and (path / CLIO_MCP_CONFIG).exists()
         and ((path / "skills").is_dir() or build_plugin.is_layered(path))
     )
 
@@ -383,7 +384,7 @@ def ensure_required_references(repo_root: Path) -> None:
 
 
 def load_mcp_servers(repo_root: Path) -> dict[str, Any]:
-    source = repo_root / ".mcp.json"
+    source = repo_root / CLIO_MCP_CONFIG
     if not source.exists():
         raise RuntimeError(f"MCP config not found: {source}")
     config = json.loads(source.read_text(encoding="utf-8"))
@@ -587,11 +588,11 @@ def drop_rca_servers(mcp_path: Path) -> None:
 
 
 def merge_mcp_config(repo_root: Path, target_path: Path) -> None:
-    """Merge mcpServers from the plugin's .mcp.json into a shared MCP config file.
+    """Merge mcpServers from the plugin's clio config into a shared MCP config file.
 
     The RCA agent's servers are left out (see ``is_rca_server``).
     """
-    source = repo_root / ".mcp.json"
+    source = repo_root / CLIO_MCP_CONFIG
     if not source.exists():
         raise RuntimeError(f"MCP config not found: {source}")
 
@@ -1095,7 +1096,7 @@ def install_cursor(repo_root: Path, home: Path) -> None:
     local_plugin_dir = cursor_home / "plugins" / "local" / PLUGIN_NAME
     remove_tree_if_exists(local_plugin_dir, "Cursor")
     copy_plugin_runtime_surface(repo_root, local_plugin_dir)
-    drop_rca_servers(local_plugin_dir / ".mcp.json")
+    drop_rca_servers(local_plugin_dir / CLIO_MCP_CONFIG)
     mcp_config_path = cursor_home / "mcp.json"
     merge_mcp_config(repo_root, mcp_config_path)
     rules_dir = cursor_home / "rules"

@@ -91,7 +91,7 @@ class ScaffoldingPlaybookDocTests(unittest.TestCase):
         self.assertIn(f"{INSTALLED_REFERENCES}/environment-setup.md", load_order)
         self.assertIn(f"{INSTALLED_REFERENCES}/requirements-gathering.md", load_order)
         self.assertIn(f"{INSTALLED_REFERENCES}/app-implementation.md", load_order)
-        cursor_rule = installer.render_cursor_rule(ROOT, ROOT / ".mcp.json")
+        cursor_rule = installer.render_cursor_rule(ROOT, ROOT / "mcp-clio.json")
         self.assertIn(f"{INSTALLED_REFERENCES}/app-implementation.md", cursor_rule)
 
     def test_installer_copies_the_runbook_on_install(self):

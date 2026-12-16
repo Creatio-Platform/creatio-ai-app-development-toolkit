@@ -131,7 +131,7 @@ class ReleaseStructureTests(unittest.TestCase):
         cursor = read_json(".cursor-plugin/plugin.json")
         self.assertEqual(cursor["displayName"], "Creatio AI App Development Toolkit")
         self.assertEqual(cursor["rules"], "./rules/")
-        self.assertEqual(cursor["mcpServers"], "./.mcp.json")
+        self.assertEqual(cursor["mcpServers"], "./mcp-clio.json")
 
     def test_public_trigger_text_uses_general_creatio_app_wording(self):
         public_text_paths = [
@@ -152,7 +152,7 @@ class ReleaseStructureTests(unittest.TestCase):
             self.assertNotIn("composable application", content, relative_path)
 
     def test_mcp_config_runs_global_clio_mcp_server(self):
-        config = read_json(".mcp.json")
+        config = read_json("mcp-clio.json")
         clio = config["mcpServers"]["clio"]
         self.assertEqual(clio["command"], "clio")
         self.assertEqual(clio["args"], ["mcp-server"])
@@ -228,7 +228,7 @@ class ReleaseStructureTests(unittest.TestCase):
         """Check that read paths resolve from the installed entry file's directory."""
         content = entry_path.read_text(encoding="utf-8")
         references = re.findall(r"`([^`]+)`", content)
-        root_read_files = {"AGENTS.md", ".mcp.json"}
+        root_read_files = {"AGENTS.md", "mcp-clio.json"}
 
         path_refs = [
             ref for ref in references

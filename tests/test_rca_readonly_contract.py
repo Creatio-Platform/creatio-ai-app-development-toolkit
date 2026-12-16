@@ -51,8 +51,8 @@ def _host(name: str) -> dict:
     return _servers(PLUGIN / "modules/rca/mcp" / name)
 
 
-def _root_mcp() -> dict:
-    return _servers(PLUGIN / ".mcp.json")
+def _clio_config() -> dict:
+    return _servers(PLUGIN / "mcp-clio.json")
 
 
 def _rca(servers: dict) -> dict:
@@ -86,7 +86,8 @@ class HostFilesTests(unittest.TestCase):
         for name, servers in _host_files().items():
             with self.subTest(file=name):
                 self.assertEqual(set(_rca(servers)), set(SERVERS))
-        self.assertEqual(set(_host("claude.json")), set(SERVERS), "claude.json declares a server the guard does not cover")
+        self.assertEqual(set(_host("claude.json")) - {"clio"}, set(SERVERS),
+                         "claude.json declares a server the guard does not cover")
 
     def test_tool_lists_equal_the_skill_allowed_list(self):
         allowed = _skill_allowed()
@@ -123,20 +124,24 @@ class HostFilesTests(unittest.TestCase):
     def test_copilot_gets_the_rca_servers_and_clio_from_its_own_file(self):
         manifest = _load(PLUGIN / ".github" / "plugin" / "plugin.json")
         self.assertEqual(manifest["mcpServers"], "./modules/rca/mcp/copilot.json")
-        self.assertEqual(_host("copilot.json")["clio"], _root_mcp()["clio"])
+        self.assertEqual(_host("copilot.json")["clio"], _clio_config()["clio"])
 
-    def test_root_mcp_json_holds_clio_only(self):
-        # Claude Code validates the root .mcp.json, which its RCA entries in Copilot's format fail.
-        self.assertEqual(set(_root_mcp()), {"clio"})
+    def test_root_config_does_not_override_copilot_manifest(self):
+        # Even a clio-only root .mcp.json hides both RCA servers in Copilot CLI 1.0.83.
+        self.assertFalse((PLUGIN / ".mcp.json").exists())
+        self.assertFalse((ROOT / ".mcp.json").exists())
+        self.assertNotIn(".mcp.json", _load(ROOT / ".release-manifest.json")["plugin_runtime"])
+        self.assertEqual(set(_clio_config()), {"clio"})
 
     def test_codex_gets_the_toolkit_clio(self):
         manifest = _load(PLUGIN / ".codex-plugin" / "plugin.json")
         self.assertEqual(manifest["mcpServers"], "./modules/rca/mcp/codex.json")
-        self.assertEqual(_host("codex.json")["clio"], _root_mcp()["clio"])
+        self.assertEqual(_host("codex.json")["clio"], _clio_config()["clio"])
 
-    def test_claude_code_gets_the_rca_servers(self):
+    def test_claude_code_gets_the_rca_servers_and_clio(self):
         manifest = _load(PLUGIN / ".claude-plugin" / "plugin.json")
         self.assertEqual(manifest["mcpServers"], "./modules/rca/mcp/claude.json")
+        self.assertEqual(_host("claude.json")["clio"], _clio_config()["clio"])
 
 
 def _guard_entries() -> list:
