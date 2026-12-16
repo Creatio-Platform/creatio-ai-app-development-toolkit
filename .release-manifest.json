@@ -4,7 +4,7 @@
     "LICENSE",
     "README.md",
     "SECURITY.md",
-    ".mcp.json",
+    "mcp-clio.json",
     ".agents",
     ".claude-plugin",
     ".codex-plugin",

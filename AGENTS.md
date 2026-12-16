@@ -382,7 +382,7 @@ clio MCP transport preference (native tool-calls):
 
 - Resident tools (`get-tool-contract` index: `resident=true`) are called natively; every other tool is invoked via `clio-run <command>`. Never wrap a resident tool in `clio-run`. (Canonical rule, mirrored verbatim from clio MCP's `core-rules` guidance.)
 - clio MCP is reached only through the host's native tool-calls. A long-tail (non-resident) tool is not callable by its own name: reach it through `clio-run`. Resolve tool arguments from `get-tool-contract`, never by trial and error.
-- Single clio context: the native host MCP started from `.mcp.json` and any local `clio` CLI call must resolve the same `clio` binary through PATH, so they share one clio config and one registered-environments list. Before the first environment resolution, confirm this single context; never let a native call report `environment not found` while the local CLI resolves the same environment (split-brain). If the two disagree on a known environment, stop and reconcile the clio resolution before continuing — do not register a duplicate environment to work around it.
+- Single clio context: the native host MCP started by the host plugin manifest and any local `clio` CLI call must resolve the same `clio` binary through PATH, so they share one clio config and one registered-environments list. Before the first environment resolution, confirm this single context; never let a native call report `environment not found` while the local CLI resolves the same environment (split-brain). If the two disagree on a known environment, stop and reconcile the clio resolution before continuing — do not register a duplicate environment to work around it.
 
 Canonical repository references:
 

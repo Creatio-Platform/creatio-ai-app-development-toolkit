@@ -149,7 +149,7 @@ class ReleaseStructureTests(unittest.TestCase):
         self.assertEqual(cursor["displayName"], "Creatio AI App Development Toolkit")
         self.assertEqual(cursor["skills"], "./skills/")
         self.assertEqual(cursor["rules"], "./rules/")
-        self.assertEqual(cursor["mcpServers"], "./.mcp.json")
+        self.assertEqual(cursor["mcpServers"], "./mcp-clio.json")
 
     def test_public_trigger_text_uses_general_creatio_app_wording(self):
         public_text_paths = [
@@ -170,7 +170,7 @@ class ReleaseStructureTests(unittest.TestCase):
             self.assertNotIn("composable application", content, relative_path)
 
     def test_mcp_config_runs_global_clio_mcp_server(self):
-        config = read_json(".mcp.json")
+        config = read_json("mcp-clio.json")
         clio = config["mcpServers"]["clio"]
         self.assertEqual(clio["command"], "clio")
         self.assertEqual(clio["args"], ["mcp-server"])
@@ -260,11 +260,11 @@ class ReleaseStructureTests(unittest.TestCase):
         #   - any token with a directory component (e.g. context/INDEX.md),
         #     excluding bare directory mentions like `skills/` / `rules/`;
         #   - the toolkit-root files that are read by bare name (AGENTS.md,
-        #     .mcp.json) — a bare `AGENTS.md` is the defect this guards against.
+        #     mcp-clio.json) — a bare `AGENTS.md` is the defect this guards against.
         # This deliberately ignores *referential* bare filenames such as
         # `plan-validator.mjs` (already anchored where it is actually read, in the
         # Load Order) and non-path tokens like `get-tool-contract`.
-        root_read_files = {"AGENTS.md", ".mcp.json"}
+        root_read_files = {"AGENTS.md", "mcp-clio.json"}
 
         def is_read_path(ref):
             if ref.endswith("/"):

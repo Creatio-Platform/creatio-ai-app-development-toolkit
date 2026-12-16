@@ -10,7 +10,10 @@ This repository is the root plugin package for the Creatio AI App Development To
 
 ## MCP
 
-The plugin includes `.mcp.json`, which starts the global clio MCP server:
+Each host manifest points to its own MCP configuration. Claude Code, Copilot CLI and Codex
+load clio and the two read-only RCA servers from `modules/rca/mcp/`. See the
+[RCA setup instructions](../modules/rca/docs/README.md) for credentials and regional URLs.
+Cursor and the installer use `mcp-clio.json`, which declares only the global clio MCP server.
 
 ```json
 {
@@ -63,7 +66,7 @@ hard, since the user asked for exactly that agent.
   `~/.codex/config.toml` — Codex loads plugin skills only when both exist. Supported Codex CLI: 0.130 or
   newer (verified on 0.130.0 and 0.153.4); Codex exposes no non-interactive install API the installer
   could call instead. Finally re-merges the `clio` MCP server block into `~/.codex/config.toml` — Codex CLI
-  does not auto-promote plugin-bundled `.mcp.json` entries to user-level `[mcp_servers.*]`, so the
+  does not auto-promote plugin MCP entries to user-level `[mcp_servers.*]`, so the
   installer keeps that registration.
 - **Cursor** (`~/.cursor/`) — copies the plugin into
   `~/.cursor/plugins/local/creatio-ai-app-development-toolkit/`, installs the `clio` MCP server into

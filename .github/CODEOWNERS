@@ -30,7 +30,7 @@
 /.github/plugin/            @Alexandr-Kravchuk @tetiana-moshon
 /.github/dependabot.yml     @Alexandr-Kravchuk @tetiana-moshon
 /.github/CODEOWNERS         @Alexandr-Kravchuk @tetiana-moshon
-/.mcp.json                  @Alexandr-Kravchuk @tetiana-moshon
+/mcp-clio.json              @Alexandr-Kravchuk @tetiana-moshon
 /.release-manifest.json     @Alexandr-Kravchuk @tetiana-moshon
 /.version-bump.json         @Alexandr-Kravchuk @tetiana-moshon
 /.agents/                   @Alexandr-Kravchuk @tetiana-moshon
