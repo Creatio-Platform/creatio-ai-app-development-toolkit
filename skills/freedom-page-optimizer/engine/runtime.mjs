@@ -128,6 +128,29 @@ export function classifyOpenEffects(body) {
   return { writesOnOpen: evidence.length > 0, evidence, unknown };
 }
 
+// What opening the page may do across its whole handler chain: the editable body and every parent layer, whose handlers run on
+// open too. A parent layer counts as read only when the analysis read its body and `currentLayers` (the hierarchy read again
+// before the page is opened: `[{ schemaUid, sourceHash }]`) still has it with the same hash; a chain that was not read, a layer
+// that was not read, changed or is missing now, makes the answer not no.
+export function chainOpenEffects(body, findings, currentLayers) {
+  const own = classifyOpenEffects(body);
+  const evidence = [...own.evidence];
+  const reasons = own.unknown ? ["a handler of the editable layer that runs on open could not be read"] : [];
+  const layers = (findings?.artifacts || []).filter((a) => a.kind === "layer");
+  if (findings?.page?.layersRead !== true) reasons.push("the parent layers of the page were not read, so their open-time handlers cannot be told");
+  else if (layers.length && !Array.isArray(currentLayers)) reasons.push("the parent layers were not read again before the page is opened, so they may have changed");
+  for (const layer of layers) {
+    const current = Array.isArray(currentLayers) ? currentLayers.find((x) => x.schemaUid === layer.schemaUid) : null;
+    if (layer.readState !== "read" || !layer.openEffects) reasons.push(`the body of parent layer ${layer.name} was not read`);
+    else if (Array.isArray(currentLayers) && current?.sourceHash !== layer.sourceHash) reasons.push(`parent layer ${layer.name} changed since the analysis, or is no longer in the chain`);
+    if (layer.openEffects) {
+      evidence.push(...layer.openEffects.evidence.map((e) => ({ ...e, layer: layer.name })));
+      if (layer.openEffects.unknown) reasons.push(`a handler of parent layer ${layer.name} that runs on open could not be read`);
+    }
+  }
+  return { writesOnOpen: evidence.length > 0, evidence, unknown: reasons.length > 0, reasons };
+}
+
 // May the page be opened for the check? An open that does not write needs nothing; one that writes (or may) needs the developer's
 // authorization and a record made for testing.
 export function openCheckAllowed(classification, authorization) {
@@ -135,7 +158,7 @@ export function openCheckAllowed(classification, authorization) {
   if (authorization?.authorized === true && typeof authorization.testRecordId === "string" && authorization.testRecordId) return { allowed: true, recordId: authorization.testRecordId };
   return { allowed: false, reason: classification.writesOnOpen
     ? "opening the page runs a write (" + classification.evidence.map((e) => `${e.call} in ${e.request}`).join(", ") + "); the developer must authorize it and name a record made for testing"
-    : "a handler that runs on open could not be read, so opening the page may write; the developer must authorize it and name a record made for testing" };
+    : `${classification.reasons?.[0] || "a handler that runs on open could not be read"}, so opening the page may write; the developer must authorize it and name a record made for testing` };
 }
 
 // One console error as the comparison sees it: `page-smoke` reports `{ kind, text, url }` (and a count), so two errors are the
@@ -151,7 +174,7 @@ const errorText = (error) => (error !== null && typeof error === "object" ? Stri
 // Is the page after the write as healthy as it was before: ready, and no console error the baseline did not have?
 export function compareRuntime(baseline, after) {
   if (baseline?.ready !== true) return { ok: false, reason: "there is no healthy baseline captured before the write" };
-  if (after?.ready !== true) return { ok: false, reason: "the page is not ready after the write" };
+  if (after?.ready !== true) return { ok: false, reason: after?.error ? String(after.error) : "the page is not ready after the write" };
   const known = new Set((baseline.consoleErrors || []).map(errorKey));
   const added = (after.consoleErrors || []).filter((e) => !known.has(errorKey(e)));
   return added.length ? { ok: false, reason: `the page logs ${added.length} console error(s) it did not log before: ${errorText(added[0]).slice(0, 120)}` } : { ok: true };

@@ -5,9 +5,11 @@
 //
 //   approve --run <dir> --proposal <id>... [--by <name>]
 //   materialize --run <dir> --proposal <id> [--edits <edits.json>]        (the suggested edit when no file is given)
-//   open-effects --run <dir>                                             (does opening the page write? what the runtime check needs)
+//   open-effects --run <dir> [--facts <facts.json>]                      (does opening the page write? what the runtime check needs)
+//   open-gate --run <dir> --facts <facts.json>                           (the gates that must hold before the page is opened)
 //   prepare --run <dir> --facts <facts.json>                             (every gate of the write; nothing is written)
 //   record-dry-run --run <dir> --changeset <id> --response <file>
+//   before-write --run <dir> --changeset <id>                            (the candidate is still the body that was dry-run)
 //   record-write --run <dir> --changeset <id> --response <file>
 //   record-readback --run <dir> --changeset <id> --body-file <file> [--checksum <value>]
 //   record-verification --run <dir> --changeset <id> --validate <file> --runtime <file>
@@ -18,9 +20,8 @@
 // Exit codes: 0 done, 2 the step was refused or failed (the output says why), 1 the command line or the run folder is unusable.
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
-import { approve, confirmChecks, prepare, recordDryRun, recordReadback, recordRollback, recordVerification, recordWrite } from "./apply.mjs";
+import { approve, checkBeforeWrite, confirmChecks, openEffectsOf, openGate, prepare, recordDryRun, recordReadback, recordRollback, recordVerification, recordWrite } from "./apply.mjs";
 import { EXIT } from "./contracts.mjs";
-import { classifyOpenEffects } from "./runtime.mjs";
 import { analyseSnapshot, materialize, saveProposals } from "./proposals.mjs";
 import { renderReport } from "./report.mjs";
 import { changeSetsOf, pathsOf, readJson } from "./runfolder.mjs";
@@ -66,12 +67,14 @@ const commands = {
     return { ok: true, diffHash: made.proposal.diffHash, diff: made.proposal.diffText };
   },
   "open-effects": (a) => {
-    const c = classifyOpenEffects(text(pathsOf(a.run).originalBody));
+    const c = openEffectsOf(a.run, a.facts ? read(a.facts).currentLayers : undefined);
     const needsAuthorization = c.writesOnOpen || c.unknown;
     return { ok: true, ...c, needsAuthorization, note: needsAuthorization
       ? "opening this page may write: do not open it until the developer authorizes it and names a designated test record (facts.runtimeAuthorization = { authorized: true, testRecordId })"
       : "opening this page writes nothing: the runtime check may open it without a record" };
   },
+  "open-gate": (a) => { need(a, "facts"); return openGate(a.run, read(a.facts)); },
+  "before-write": (a) => { need(a, "changeset"); return checkBeforeWrite(a.run, a.changeset); },
   prepare: (a) => { need(a, "facts"); return prepare(a.run, { facts: read(a.facts) }); },
   "record-dry-run": (a) => { need(a, "changeset", "response"); return recordDryRun(a.run, a.changeset, read(a.response)); },
   "record-write": (a) => { need(a, "changeset", "response"); return recordWrite(a.run, a.changeset, read(a.response)); },

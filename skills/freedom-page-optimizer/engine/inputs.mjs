@@ -80,7 +80,7 @@ export function pageInput(target, { modules = {}, layersFile = null, environment
   const schemaName = schemaNameOf(folder);
   const input = { schemaName, environment: environment ?? folder.meta?.baseline?.environmentName ?? null, modules,
     editable: editableOf(folder.meta), resources: folder.bundle?.resources ?? null, capturedAt: folder.meta?.baseline?.capturedAt ?? null,
-    layers: layersFile ? readLayers(layersFile) : [] };
+    layers: layersFile ? readLayers(layersFile) : [], layersRead: Boolean(layersFile) };
   if (folder.body != null) input.body = folder.body;
   else if (folder.bundle) input.entry = bundleEntryOf(folder.bundle, schemaName);
   else throw new Error(`no body.js or bundle.json in ${folder.dir}`);

@@ -7,6 +7,7 @@ import { parseDefineModule, parseJsExpression } from "../../classic-to-freedom-m
 import { CONTRACT_VERSION, EXIT, artifactKey, findingId, normalizeSnippet, sha256 } from "./contracts.mjs";
 import { dependencyGraph, graphDocumentOf } from "./graph.mjs";
 import { CODE_SECTIONS, entryOf, lineOfOffset, lineSpanOf, sectionLineOffset, splitBody, textOfSpan } from "./sections.mjs";
+import { classifyOpenEffects } from "./runtime.mjs";
 import { rankOfSeverity, severityOf } from "./severity.mjs";
 
 const NOT_DATA = new Set(["rule", "section", "line", "text", "clio", "module", "advisory", "clioRule"]);
@@ -138,7 +139,7 @@ function compose(p, byPage, clioRun, guids, clioWanted, options) {
   const partial = gaps.length > 0 || artifacts.some((a) => a.readState !== "read");
   const doc = {
     contract: CONTRACT_VERSION, kind: "findings", mode: editable?.checksum ? "live" : "offline", partial,
-    page: { schemaName, environment: input.environment ?? null },
+    page: { schemaName, environment: input.environment ?? null, layersRead: input.layersRead === true || (input.layers?.length ?? 0) > 0 },
     options: { includeAgentCodes: Boolean(options.includeAgentCodes) }, artifacts, findings, graph: graphDocumentOf(graph),
     baseline: editable?.checksum ? { checksum: editable.checksum, schemaUid: editable.schemaUid ?? null, packageUid: editable.packageUid ?? null,
       packageName: editable.packageName ?? null, capturedAt: input.capturedAt ?? null } : null,
@@ -189,7 +190,8 @@ function layerArtifact(layer, gaps) {
   if (state !== "read") gaps.push({ kind: "layer-not-read", artifact: layer.name, reason: `the body of layer ${layer.name} was not read (${state})` });
   return { key: artifactKey({ kind: "layer", name: layer.name, schemaUid: layer.schemaUid }), kind: "layer", name: layer.name,
     schemaUid: layer.schemaUid ?? null, packageUid: layer.packageUid ?? null, packageName: layer.packageName ?? null,
-    hierarchyLevel: layer.hierarchyLevel ?? null, editable: false, sourceHash: read ? sha256(layer.body) : null, readState: state };
+    hierarchyLevel: layer.hierarchyLevel ?? null, editable: false, sourceHash: read ? sha256(layer.body) : null, readState: state,
+    ...(read ? { openEffects: classifyOpenEffects(layer.body) } : {}) };
 }
 
 function moduleArtifact(node, text, gaps) {

@@ -29,6 +29,10 @@ const clioLint = await load(SHARED, "clio-lint.mjs");
 const DEMO = fs.readFileSync(path.join(HERE, "fixtures", "UsrDemo_FormPage.body.js"), "utf8");
 const HELPERS = fs.readFileSync(path.join(HERE, "fixtures", "UsrDemoHelpers.js"), "utf8");
 const SCHEMA_UID = "11111111-1111-1111-1111-111111111111";
+// The parent layer every run reads with the page: its handlers pass every request on, so opening the page through it writes nothing.
+const PARENT_UID = "22222222-2222-2222-2222-222222222222";
+const PARENT = `define("UsrBase_FormPage", /**SCHEMA_DEPS*/[]/**SCHEMA_DEPS*/, function/**SCHEMA_ARGS*/()/**SCHEMA_ARGS*/ { return { handlers: /**SCHEMA_HANDLERS*/[]/**SCHEMA_HANDLERS*/ }; });`;
+const PARENT_NOW = [{ schemaUid: PARENT_UID, sourceHash: contracts.sha256(PARENT) }];
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "page-optimizer-apply-"));
 process.on("exit", () => fs.rmSync(tmp, { recursive: true, force: true }));
 const lineOf = (body, needle) => body.split("\n").findIndex((l) => l.includes(needle)) + 1;
@@ -36,19 +40,21 @@ const lineOf = (body, needle) => body.split("\n").findIndex((l) => l.includes(ne
 let runNo = 0;
 // A run folder for a page: the snapshot in `original/`, findings and proposals as the command writes them. `guided` also approves
 // the suggested edit of the handler that never calls next.
-function makeRun({ body = DEMO, schemaName = "UsrDemo_FormPage", live = true, guided = false, approveAll = true, editableExists = true } = {}) {
+function makeRun({ body = DEMO, schemaName = "UsrDemo_FormPage", live = true, guided = false, approveAll = true, editableExists = true, parents = [{ schemaName: "UsrBase_FormPage", schemaUId: PARENT_UID, hierarchyLevel: 0, body: PARENT }] } = {}) {
   const dir = path.join(tmp, `run-${++runNo}`);
   const folder = path.join(tmp, `page-${runNo}`);
   fs.mkdirSync(folder, { recursive: true });
   fs.writeFileSync(path.join(folder, "body.js"), body);
   fs.writeFileSync(path.join(folder, "meta.json"), JSON.stringify({ page: { schemaName, packageName: "UsrDemo", packageUId: "p1" },
     ...(live ? { baseline: { schemaName, environmentName: "dev", editableSchemaExists: editableExists, editableSchemaUId: editableExists ? SCHEMA_UID : null, checksum: "sum-0", capturedAt: "2026-01-01T00:00:00Z" } } : {}) }));
+  const layersFile = parents ? path.join(folder, "hierarchy.json") : null;
+  if (layersFile) fs.writeFileSync(layersFile, JSON.stringify({ schemas: parents }));
   const previous = clioLint.setClioLintRunner(() => ({ status: "ok", report: { findings: [
     { file: `${schemaName}.js`, rule: "handler-without-next", severity: "warning", section: "handlers", line: lineOf(body, 'request: "usr.Go"') + 1, column: 1, message: "the chain stops here", data: { request: "usr.Go" } },
   ], skipped: [] } }));
   let analysis;
   try {
-    const { input, folder: f } = inputs.pageInput(folder, { modules: { UsrDemoHelpers: HELPERS } });
+    const { input, folder: f } = inputs.pageInput(folder, { modules: { UsrDemoHelpers: HELPERS }, layersFile });
     analysis = analyseMod.analyse(input, { includeAgentCodes: true });
     pageQuality.writeRunFolder(dir, f, analysis.doc, analysis);
   } finally { clioLint.setClioLintRunner(previous); }
@@ -73,9 +79,10 @@ function makeStand({ body = DEMO, clioVersion = version(8, 1, 0, 170), hooks = {
   const state = { locked: false, body, checksum: "sum-0", schemaUid: SCHEMA_UID, writes: 0, calls: [], baselineValid: true, ready: true, errors: [], afterErrors: [] };
   const adapter = {
     clioVersion: () => clioVersion,
+    readLayers: () => { state.layerReads = (state.layerReads || 0) + 1; return hooks.layers ? hooks.layers(state) : PARENT_NOW; },
     readPage: () => { const body = hooks.readBody ? hooks.readBody(state) : state.body; return { exists: true, schemaUid: state.schemaUid, checksum: state.checksum, body, packageLocked: state.locked === true }; },
     validatePage: ({ body: b }) => (hooks.validate ? hooks.validate(b, state) : { valid: true, validation: { errors: [], warnings: [] } }),
-    runtimeCheck: ({ phase: p }) => (hooks.runtime ? hooks.runtime(p, state) : { ready: true, consoleErrors: ["known noise"] }),
+    runtimeCheck: ({ phase: p }) => { state.opens = (state.opens || 0) + 1; return hooks.runtime ? hooks.runtime(p, state) : { ready: true, consoleErrors: ["known noise"] }; },
     updatePage: (args) => {
       state.calls.push(args);
       const pinned = args["require-checksum"] === true && args.checksum === state.checksum && args["target-schema-uid"] === state.schemaUid;
@@ -335,7 +342,7 @@ await refusedCase("refused: the editable body changed on the stand under the sam
 {
   const run = makeRun();
   const stand = makeStand();
-  const facts = { exclusive: true, clioVersion: version(8, 1, 0, 170), current: stand.adapter.readPage({}), baselineValidation: { valid: true, validation: { errors: [] } }, runtimeBaseline: { ready: true, consoleErrors: [] } };
+  const facts = { exclusive: true, clioVersion: version(8, 1, 0, 170), current: stand.adapter.readPage({}), currentLayers: PARENT_NOW, baselineValidation: { valid: true, validation: { errors: [] } }, runtimeBaseline: { ready: true, consoleErrors: [] } };
   const prep = apply.prepare(run.dir, { facts, at: "t" });
   check("steps: prepare returns the update-page arguments of the dry run and writes nothing", () => prep.ok && prep.next.args["dry-run"] === true && prep.next.args.checksum === "sum-0" && prep.next.args["require-checksum"] === true && stand.state.writes === 0, () => prep);
   check("steps: a step out of order is refused", () => { try { apply.recordWrite(run.dir, prep.change.id, { success: true }); return false; } catch (e) { return /dry-run-ok/.test(e.message); } });
@@ -362,8 +369,12 @@ await refusedCase("refused: the editable body changed on the stand under the sam
   const proposals = runfolder.readJson(path.join(run.dir, "proposals.json")).proposals;
   const mech = proposals.find((p) => p.tier === "mechanical" && p.edits);
   const guided = proposals.find((p) => p.rule === "handler-without-next");
-  const effects = optimize("open-effects");
+  const effects = optimize("open-effects", "--facts", save("layers-now", { currentLayers: PARENT_NOW }));
   check("command: open-effects says a page whose open-time handlers write nothing needs no authorization", () => effects.status === 0 && effects.out.needsAuthorization === false && /writes nothing/.test(effects.out.note), () => effects);
+  const unverified = optimize("open-effects");
+  check("command: open-effects without the parent layers read again cannot say the open writes nothing", () => unverified.status === 0 && unverified.out.needsAuthorization === true && unverified.out.reasons.some((r) => /read again/.test(r)), () => unverified);
+  const gate = optimize("open-gate", "--facts", save("gate-facts", { exclusive: true, clioVersion: version(8, 1, 0, 170), current: makeStand().adapter.readPage({}), currentLayers: PARENT_NOW, baselineValidation: { valid: true, validation: { errors: [] } } }));
+  check("command: open-gate lets the page be opened when every gate before the baseline holds", () => gate.status === 0 && gate.out.ok, () => gate);
   const early = optimize("approve", "--proposal", guided.id);
   check("command: approving a guided proposal before it is materialized is refused with exit 2", () => early.status === 2 && early.out.failures.some((f) => /materialize/.test(f)), () => early);
   const several = optimize("materialize", "--proposal", guided.id, "--proposal", mech.id);
@@ -375,7 +386,7 @@ await refusedCase("refused: the editable body changed on the stand under the sam
   const approved = optimize("approve", "--proposal", mech.id, "--proposal", guided.id, "--by", "dev");
   check("command: approve records both proposals", () => approved.status === 0 && approved.out.ok, () => approved);
   const stand = makeStand();
-  const facts = { exclusive: true, clioVersion: version(8, 1, 0, 170), current: stand.adapter.readPage({}), baselineValidation: { valid: true, validation: { errors: [] } }, runtimeBaseline: { ready: true, consoleErrors: ["known noise"] } };
+  const facts = { exclusive: true, clioVersion: version(8, 1, 0, 170), current: stand.adapter.readPage({}), currentLayers: PARENT_NOW, baselineValidation: { valid: true, validation: { errors: [] } }, runtimeBaseline: { ready: true, consoleErrors: ["known noise"] } };
   const refused = optimize("prepare", "--facts", save("facts-bad", { ...facts, exclusive: false }));
   check("command: prepare refuses with exit 2 and the reasons when a gate fails, and writes no change set", () => refused.status === 2 && refused.out.failures.some((f) => /exclusive/.test(f)) && !fs.existsSync(path.join(run.dir, "changesets")), () => refused);
   const prep = optimize("prepare", "--facts", save("facts", facts));
@@ -450,9 +461,75 @@ await refusedCase("refused: the editable body changed on the stand under the sam
 }
 {
   const run = makeRun();
-  const stand = makeStand({ hooks: { beforeUpdate: (args) => { if (args["dry-run"] === false) fs.appendFileSync(args["body-file"], "\n// not approved"); } } });
+  const stand = makeStand();
+  let calls = 0;
+  const now = () => {
+    calls += 1;
+    const cs = path.join(run.dir, "changesets", "cs-1");
+    if (fs.existsSync(path.join(cs, "change.json")) && runfolder.readJson(path.join(cs, "change.json")).status === "dry-run-ok") fs.appendFileSync(path.join(cs, "candidate.body.js"), "\n// not approved");
+    return `2026-01-03T00:00:${String(calls).padStart(2, "0")}Z`;
+  };
+  const r = await apply.applyChangeSet({ run: run.dir, adapter: stand.adapter, options: OPTIONS, now });
+  check("write: a candidate body changed after the dry run is never sent: zero real saves", () => !r.ok && r.status === "candidate-changed" && stand.state.writes === 0 && stand.state.calls.filter((c) => c["dry-run"] === false).length === 0 && stand.state.body === DEMO, () => r);
+  check("write: the change set of a candidate changed after the dry run is settled, so the run can try again", () => runfolder.readJson(path.join(run.dir, "changesets", "cs-1", "change.json")).status === "candidate-changed" && Object.values(statusesOf(run.dir)).every((s) => s !== "applied"));
+}
+
+// ---- the page is opened only after the gates that do not need it ----
+
+{
+  const run = makeRun();
+  const stand = makeStand({ hooks: { readBody: (st) => `${st.body}\n// edited on the stand` } });
   const r = await apply1(run, stand);
-  check("write: a candidate body changed after the dry run is never reported as applied", () => !r.ok && r.status === "readback-failed" && stand.state.writes === 1 && Object.values(statusesOf(run.dir)).every((s) => s !== "applied"), () => r);
+  check("open: a page whose live body is not the snapshot's is refused before it is opened", () => !r.ok && r.status === "refused" && !stand.state.opens && stand.state.calls.length === 0 && r.failures.some((f) => /editable body changed/.test(f)), () => r);
+}
+{
+  const run = makeRun();
+  const stand = makeStand({ hooks: { layers: () => [{ schemaUid: PARENT_UID, sourceHash: "another" }] } });
+  const r = await apply1(run, stand);
+  check("open: a parent layer that changed since the analysis is not opened without the developer's authorization", () => !r.ok && r.status === "refused" && !stand.state.opens && r.failures.some((f) => /UsrBase_FormPage changed/.test(f)), () => r);
+  const authorized = await apply1(run, makeStand({ hooks: { layers: () => [{ schemaUid: PARENT_UID, sourceHash: "another" }] } }), { exclusive: true, runtimeAuthorization: { authorized: true, testRecordId: "rec-1" } });
+  check("open: with the authorization and a test record the same page is opened and written", () => authorized.ok, () => authorized);
+}
+{
+  const run = makeRun({ parents: [{ schemaName: "UsrBase_FormPage", schemaUId: PARENT_UID, hierarchyLevel: 0, body: PARENT.replace("[]/**SCHEMA_HANDLERS*/", '[{ request: "crt.HandleViewModelInitRequest", handler: async (request, next) => { await request.$context.save(); return next?.handle(request); } }]/**SCHEMA_HANDLERS*/') }] });
+  const stand = makeStand({ hooks: { layers: () => [{ schemaUid: PARENT_UID, sourceHash: run.analysis.doc.artifacts.find((a) => a.kind === "layer").sourceHash }] } });
+  const r = await apply1(run, stand);
+  check("open: a parent layer whose open-time handler saves makes the open a write, so it is not opened unauthorized", () => !r.ok && r.status === "refused" && !stand.state.opens && r.failures.some((f) => /runs a write/.test(f)), () => r);
+}
+{
+  const run = makeRun({ parents: [{ schemaName: "UsrBase_FormPage", schemaUId: PARENT_UID, hierarchyLevel: 0 }] });
+  const stand = makeStand();
+  const r = await apply1(run, stand);
+  check("open: a parent layer whose body was not read is not opened without the developer's authorization", () => !r.ok && r.status === "refused" && !stand.state.opens && r.failures.some((f) => /was not read/.test(f)), () => r);
+}
+{
+  const run = makeRun({ parents: null });
+  const stand = makeStand();
+  const r = await apply1(run, stand);
+  check("open: a run that did not read the page's hierarchy is not opened without the developer's authorization", () => !r.ok && r.status === "refused" && !stand.state.opens && r.failures.some((f) => /parent layers of the page were not read/.test(f)), () => r);
+}
+
+// ---- a check after the write that gives no answer still reaches the rollback ----
+
+{
+  const run = makeRun();
+  const stand = makeStand({ hooks: { runtime: (p) => { if (p === "after") throw new Error("browser gone"); return { ready: true, consoleErrors: [] }; } } });
+  const r = await apply1(run, stand);
+  check("verify: a runtime check that throws after the write rolls the change set back", () => !r.ok && r.status === "rolled-back" && stand.state.body === DEMO && r.failures.some((f) => /page-smoke gave no answer/.test(f)), () => r);
+}
+{
+  const run = makeRun();
+  let n = 0;
+  const stand = makeStand({ hooks: { validate: () => { n += 1; if (n === 3) throw new Error("stand down"); return { valid: true, validation: { errors: [], warnings: [] } }; } } });
+  const r = await apply1(run, stand);
+  check("verify: a validate-page that throws after the write rolls the change set back", () => !r.ok && r.status === "rolled-back" && stand.state.body === DEMO && r.failures.some((f) => /validate-page gave no answer/.test(f)), () => r);
+}
+{
+  const run = makeRun();
+  const stand = makeStand({ hooks: { runtime: (p) => { if (p === "after") throw new Error("browser gone"); return { ready: true, consoleErrors: [] }; } } });
+  stand.adapter.updatePage = ((orig) => (args) => { if (args.checksum === "sum-1") throw new Error("stand down"); return orig(args); })(stand.adapter.updatePage);
+  const r = await apply1(run, stand);
+  check("verify: a rollback write that throws is recorded as rollback-failed, not left as readback-ok", () => !r.ok && r.status === "rollback-failed" && runfolder.readJson(path.join(run.dir, "changesets", "cs-1", "change.json")).status === "rollback-failed", () => r);
 }
 {
   const run = makeRun();

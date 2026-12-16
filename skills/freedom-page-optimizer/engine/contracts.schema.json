@@ -59,7 +59,7 @@
         "page": {
           "type": "object",
           "required": ["schemaName"],
-          "properties": { "schemaName": { "type": "string", "minLength": 1 }, "environment": { "type": ["string", "null"] } }
+          "properties": { "schemaName": { "type": "string", "minLength": 1 }, "environment": { "type": ["string", "null"] }, "layersRead": { "type": "boolean" } }
         },
         "artifacts": { "type": "array", "items": { "$ref": "#/$defs/artifact" } },
         "findings": { "type": "array", "items": { "$ref": "#/$defs/finding" } },

@@ -5,7 +5,7 @@ A Freedom UI page is a chain of schemas: the page the platform ships, the pages 
 ## What is analysed
 
 - **The page's own layer** is always analysed: handlers, validators, converters and the modules it imports.
-- **Parent layers** are analysed only when `--layers` is given (`get-page-hierarchy` saved as JSON). A finding in a parent layer is reported with that layer's package; it is never written, because the parent belongs to another package.
+- **Parent layers** are analysed only when `--layers` is given (`get-page-hierarchy` saved as JSON). A finding in a parent layer is reported with that layer's package; it is never written, because the parent belongs to another package. Their open-time handlers also decide whether the runtime check may open the page without a test record (`./runtime-checks.md`): a run without `--layers` cannot tell, so its write needs the developer's authorization.
 - **Modules** the page imports are read when `--modules` is given. A module owned by another package is read-only for this skill.
 
 ## What may be written

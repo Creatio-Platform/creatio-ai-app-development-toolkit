@@ -17,6 +17,7 @@ A change set is the approved proposals of a run, written to the page as one repl
 | `prepared` | Every gate held; the candidate exists; nothing was sent. | Dry run. |
 | `dry-run-ok` / `dry-run-failed` | The dry run answered, and the candidate file is still the body that was prepared. A failure leaves the page untouched. | Write / stop and report. |
 | `candidate-invalid` | `validate-page` refused the candidate; nothing was sent. | Stop and report. |
+| `candidate-changed` | `before-write` found the candidate file is no longer the body that was dry-run; the real write was not sent. | Stop and report; prepare again. |
 | `written` | The write succeeded; the checkpoint holds the checksum it returned. | Read back. |
 | `write-refused` | The stand refused the write (a conflict), or the page read back after a failed write is the original. The page is untouched, the proposals stay `approved`. | Report; analyse again. |
 | `write-failed` | The write did not answer with a success (an error, a timeout, no answer). **The page is in doubt**: the stand may have saved before the answer was lost. | Read the page back with `record-readback`: the candidate carries on as a write, the original is `write-refused`, anything else is `readback-failed`. |

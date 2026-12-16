@@ -15,7 +15,7 @@ The check never clicks. `page-smoke` has a click option that performs a real act
 
 Handlers of the requests the platform sends when a page opens (`crt.HandleViewModelInitRequest`, `crt.LoadDataRequest`, `crt.HandleViewModelResumeRequest`, and `crt.HandleViewModelAttributeChangeRequest`, which the first data load triggers) can save, create or delete records. Opening such a page for a check would write to the stand.
 
-`node engine/optimize.mjs open-effects --run <run>` reads `original/body.js` and answers:
+`node engine/optimize.mjs open-effects --run <run> --facts <facts.json>` reads `original/body.js` and the parent layers the analysis read, and answers. The parent layers' handlers run on open too, so the answer covers the whole chain: a run analysed without `--layers`, a parent layer whose body was not read, or one that `facts.currentLayers` (the hierarchy read again before the open) shows changed or missing makes the answer `unknown`, with the reason in `reasons`:
 
 | Answer | Meaning | What you do |
 |---|---|---|
