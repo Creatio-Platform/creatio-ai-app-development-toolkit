@@ -12,7 +12,7 @@ This repository is the root plugin package for the Creatio AI App Development To
 
 Each host manifest points to its own MCP configuration. Claude Code, Copilot CLI and Codex
 load clio and the two read-only RCA servers from `modules/rca/mcp/`. See the
-[RCA setup instructions](../modules/rca/docs/README.md) for credentials and regional URLs.
+[RCA setup instructions](https://github.com/Creatio-Platform/creatio-ai-app-development-toolkit/blob/main/toolkit/mcp/rca/docs/README.md) for credentials and regional URLs.
 Cursor and the installer use `mcp-clio.json`, which declares only the global clio MCP server.
 
 ```json

@@ -77,4 +77,4 @@ Telemetry is non-blocking: never let it gate or delay the user's task, and if cl
 - Keep the visible planning artifact in the BA-style Business Plan format defined by `../skills/creatio-app-orchestrator/references/orchestration-contract.md`.
 - Follow `get-guidance name=product-telemetry` for CAADT product telemetry; use the installed Analytics Context values when calling clio telemetry tools.
 - Resolve executable clio MCP tool contracts through `get-tool-contract`; do not invent payload shapes.
-- The clio MCP connection starts the global `clio mcp-server` process through the host coding agent. Cursor and the installer read it from `../mcp-clio.json`; Claude Code, Copilot CLI and Codex read it from `../modules/rca/mcp/` (`claude.json`, `copilot.json`, `codex.json`).
+- Treat the plugin's MCP configuration as the connection definition; it starts the global `clio mcp-server` process through the host coding agent.

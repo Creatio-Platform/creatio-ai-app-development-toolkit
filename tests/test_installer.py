@@ -2268,12 +2268,12 @@ class MainTests(unittest.TestCase):
         installer = load_installer()
         self.assertTrue(installer.build_plugin.is_layered(ROOT))
         built = []
+        install_for_targets = installer.install_for_targets
 
         def record(repo_root, targets, selected=None):
             built.append(repo_root)
-            return installer_install_for_targets(repo_root, targets, selected)
+            return install_for_targets(repo_root, targets, selected)
 
-        installer_install_for_targets = installer.install_for_targets
         with tempfile.TemporaryDirectory() as temp:
             cursor_home = Path(temp) / "home" / ".cursor"
             cursor_home.mkdir(parents=True)
