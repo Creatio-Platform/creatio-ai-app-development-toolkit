@@ -1254,16 +1254,21 @@ const CLAUSE_END = new RegExp(String.raw`(?:${SENTENCE_STOP}|${STOP_BEFORE_CAPIT
 // A clause that goes on with the drop before it: `row 8 stays won't-do; row 12 too`, `the print button goes the same way`.
 // One that says the work is done does not.
 const SAME_WAY = /\b(?:go|goes|went)\sthe\ssame\sway\b/i;
-// `… the same way as row 8`: row 8 is what the drop is compared with, not a dropped row.
+// `… the same way as row 8`: row 8 is what the drop is compared with. It has to be closed like a dropped row, but it does
+// not say what the clause drops.
 const SAME_WAY_AS_ROW = /\bsame\sway\sas\s(?:the\s)?rows?\b/i;
 const BEFORE_COMPARED_ROWS = /\bsame\sway\sas\s(?:the\s)?$/i;
 const withoutComparedRows = (s) => s.replace(ROW_REFS, (ref, _list, _task, at) => (BEFORE_COMPARED_ROWS.test(s.slice(0, at)) ? "" : ref));
 const ENDS_AS_MORE = /\b(?:too|also|as well|likewise|ditto|same way)\W*$/i;
 const LEADING_WORDS = /^\W*(?:and\s|the\s)*/i;
 const STARTS_AS_MORE = /^(?:same|likewise|ditto|also):?\s(?:goes\s|applies\s|as\s)?(?:for|to|rows?)\b/i;
-const SAYS_DONE = /\b(?:built|added|ported|checked|verified|confirmed|works?)\b/i;
+// The work is said to be done by the predicate of the clause: `row 12 is built`, `rows 3 and 4 checked`. A done word that
+// describes the feature (`the built-in button`, `the button that was added in 2019`, `was built in Classic`) says nothing.
+const DONE_PREDICATE = /\b(?:ROW|is|are|was|were)\s+(?:(?:also|now|already)\s+)?(?:built|added|ported|checked|verified|confirmed|works?)\b(?!-)/;
+const DESCRIBES_FEATURE = /\b(?:which|that|classic)\b/i;
+const saysDone = (s) => DONE_PREDICATE.test(s.replace(ROW_REFS, "ROW ")) && !DESCRIBES_FEATURE.test(s);
 const CONTINUES_DROP = {
-  test: (s) => (SAME_WAY.test(s) || SAME_WAY_AS_ROW.test(s) || ENDS_AS_MORE.test(s) || STARTS_AS_MORE.test(s.replace(LEADING_WORDS, ""))) && !SAYS_DONE.test(s),
+  test: (s) => (SAME_WAY.test(s) || SAME_WAY_AS_ROW.test(s) || ENDS_AS_MORE.test(s) || STARTS_AS_MORE.test(s.replace(LEADING_WORDS, ""))) && !saysDone(s),
 };
 // Two drops joined in one clause (`rows 3–13 stay won't-do, and the print button was dropped`) are judged one by one.
 // So are two drops on either side of an abbreviation.
@@ -1282,7 +1287,7 @@ function dropClauses(text) {
     const drops = DROP_WORDS.test(sentence);
     for (const clause of joinedDrops(sentence)) {
       inDrop = DROP_WORDS.test(clause) || ((inDrop || drops) && CONTINUES_DROP.test(clause));
-      if (inDrop) dropping.push(withoutComparedRows(clause));
+      if (inDrop) dropping.push(clause);
     }
   }
   return dropping;
@@ -1421,11 +1426,11 @@ function decidedRowsOf(task, text, tasks) {
     return row;
   });
   const named = new Set(rowsIn(text));
-  const dropped = dropClauses(text).map(rowsIn);
-  const droppedRows = new Set(dropped.flat());
+  const dropping = dropClauses(text);
+  const droppedRows = new Set(dropping.flatMap(rowsIn));
   const isOpen = (row) => !DECIDED_OUTCOMES.has(outcomes.get(row)) && (droppedRows.has(row) || outcomes.get(row) !== O_BUILT);
   const open = [...named].filter(isOpen);
-  const cleared = dropped.length > 0 && !open.length && dropped.every((rows) => rows.length > 0);
+  const cleared = !open.length && dropping.length > 0 && dropping.every((clause) => namesRow(withoutComparedRows(clause)));
   return { cleared, open: open.length < named.size ? open : [] };
 }
 function openRowsNote(open) {
