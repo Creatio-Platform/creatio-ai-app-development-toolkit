@@ -48,8 +48,9 @@ const PURE_GLOBALS = new Set([
 function localFunctionNames(handler) {
   const names = new Set();
   walkAstBounded(handler, (n) => {
-    if (n.type === "FunctionDeclaration" && n.id?.name) names.add(n.id.name);
-    else if (n.type === "VariableDeclarator" && n.id?.type === "Identifier" && isFnNode(n.init)) names.add(n.id.name);
+    const declaresFunction = n.type === "FunctionDeclaration" && n.id?.name;
+    const bindsFunction = n.type === "VariableDeclarator" && n.id?.type === "Identifier" && isFnNode(n.init);
+    if (declaresFunction || bindsFunction) names.add(n.id.name);
   });
   return names;
 }

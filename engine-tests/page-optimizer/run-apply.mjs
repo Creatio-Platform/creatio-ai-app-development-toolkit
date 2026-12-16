@@ -36,13 +36,13 @@ const lineOf = (body, needle) => body.split("\n").findIndex((l) => l.includes(ne
 let runNo = 0;
 // A run folder for a page: the snapshot in `original/`, findings and proposals as the command writes them. `guided` also approves
 // the suggested edit of the handler that never calls next.
-function makeRun({ body = DEMO, schemaName = "UsrDemo_FormPage", live = true, guided = false, approveAll = true } = {}) {
+function makeRun({ body = DEMO, schemaName = "UsrDemo_FormPage", live = true, guided = false, approveAll = true, editableExists = true } = {}) {
   const dir = path.join(tmp, `run-${++runNo}`);
   const folder = path.join(tmp, `page-${runNo}`);
   fs.mkdirSync(folder, { recursive: true });
   fs.writeFileSync(path.join(folder, "body.js"), body);
   fs.writeFileSync(path.join(folder, "meta.json"), JSON.stringify({ page: { schemaName, packageName: "UsrDemo", packageUId: "p1" },
-    ...(live ? { baseline: { schemaName, environmentName: "dev", editableSchemaExists: true, editableSchemaUId: SCHEMA_UID, checksum: "sum-0", capturedAt: "2026-01-01T00:00:00Z" } } : {}) }));
+    ...(live ? { baseline: { schemaName, environmentName: "dev", editableSchemaExists: editableExists, editableSchemaUId: editableExists ? SCHEMA_UID : null, checksum: "sum-0", capturedAt: "2026-01-01T00:00:00Z" } } : {}) }));
   const previous = clioLint.setClioLintRunner(() => ({ status: "ok", report: { findings: [
     { file: `${schemaName}.js`, rule: "handler-without-next", severity: "warning", section: "handlers", line: lineOf(body, 'request: "usr.Go"') + 1, column: 1, message: "the chain stops here", data: { request: "usr.Go" } },
   ], skipped: [] } }));
@@ -217,6 +217,14 @@ await refusedCase("refused: a page whose open-time handler writes, without the d
 await refusedCase("refused: no healthy runtime baseline", { standOptions: { hooks: { runtime: () => ({ ready: false, consoleErrors: [] }) } }, expect: (r) => r.failures.some((f) => /baseline/.test(f)) });
 await refusedCase("refused: a page with a chart widget", { runOptions: { body: DEMO.replace("viewConfigDiff: /**SCHEMA_VIEW_CONFIG_DIFF*/[]", 'viewConfigDiff: /**SCHEMA_VIEW_CONFIG_DIFF*/[{ "operation": "insert", "name": "C", "values": { "type": "crt.ChartWidget" } }]') },
   standOptions: { body: DEMO.replace("viewConfigDiff: /**SCHEMA_VIEW_CONFIG_DIFF*/[]", 'viewConfigDiff: /**SCHEMA_VIEW_CONFIG_DIFF*/[{ "operation": "insert", "name": "C", "values": { "type": "crt.ChartWidget" } }]') }, expect: (r) => r.failures.some((f) => /ChartWidget/.test(f)) });
+await refusedCase("refused: a page whose editable layer is not in the target package (a replacing schema) is analysis-only",
+  { runOptions: { editableExists: false }, expect: (r) => r.failures.some((f) => /no editable layer/.test(f)) });
+{
+  const run = makeRun({ editableExists: false });
+  const page = run.analysis.doc.artifacts.find((a) => a.kind === "page");
+  check("analysis-only: a page with no editable layer in the target package is analysed live but marked not editable",
+    () => run.analysis.doc.mode === "live" && page?.editable === false, () => [run.analysis.doc.mode, page]);
+}
 await refusedCase("refused: the package of the editable layer is locked", { standOptions: { hooks: { readBody: (s) => { s.locked = true; return s.body; } } }, expect: (r) => r.failures.some((f) => /locked/.test(f)) });
 await refusedCase("refused: the editable layer changed on the stand since the snapshot (checksum)", { standOptions: { hooks: { readBody: (s) => { s.checksum = "sum-other"; return s.body; } } }, expect: (r) => r.failures.some((f) => /checksum/.test(f)) });
 await refusedCase("refused: the editable body changed on the stand under the same checksum", { standOptions: { body: DEMO.replace("D12", "D99") }, expect: (r) => r.failures.some((f) => /body changed/.test(f)) });
