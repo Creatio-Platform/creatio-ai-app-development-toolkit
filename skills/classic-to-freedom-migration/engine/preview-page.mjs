@@ -130,7 +130,8 @@ export function buttonDecor(bodies) {
     const names = [...body.matchAll(/["']?name["']?\s*:\s*["'](\w+)["']/g)];
     names.forEach((m, k) => {
       const chunk = body.slice(m.index, names[k + 1]?.index ?? body.length);
-      const image = /imageConfig["']?\s*:\s*(?:\{\s*["']?bindTo["']?\s*:\s*["'])?[\w.]*?(?:localizableImages|Resources\.Images)\.(\w+)/.exec(chunk)?.[1];
+      const imageValue = /imageConfig["']?\s*:\s*(?:\{\s*["']?bindTo["']?\s*:\s*["'])?([\w.]+)/.exec(chunk)?.[1];
+      const image = imageValue && /(?:localizableImages|Resources\.Images)\.(\w+)/.exec(imageValue)?.[1];
       const menu = /extendedMenu["']?\s*:\s*\{\s*["']?Name["']?\s*:\s*["'](\w+)["']/.exec(chunk)?.[1];
       const menuColumn = /extendedMenu["']?\s*:\s*\{[^}]*?["']?PropertyName["']?\s*:\s*["'](\w+)["']/.exec(chunk)?.[1];
       if (!image && !menu) return;
