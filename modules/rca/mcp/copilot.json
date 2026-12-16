@@ -1,5 +1,11 @@
 {
   "mcpServers": {
+    "clio": {
+      "command": "clio",
+      "args": [
+        "mcp-server"
+      ]
+    },
     "rca-creatio-http": {
       "type": "http",
       "url": "https://your-region-mcp.creatio.com/mcp",
@@ -20,8 +26,12 @@
     "rca-files": {
       "type": "local",
       "command": "node",
-      "args": ["./modules/rca/scripts/rca-files-mcp.mjs"],
-      "tools": ["get_text_file_content"]
+      "args": [
+        "./modules/rca/scripts/rca-files-mcp.mjs"
+      ],
+      "tools": [
+        "get_text_file_content"
+      ]
     }
   }
 }
