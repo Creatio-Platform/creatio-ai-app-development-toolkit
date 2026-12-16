@@ -45,7 +45,7 @@ export function joinInside(base, ...names) {
 // The files of one change set.
 export const changeSetPathsOf = (run, id) => {
   const dir = path.join(pathsOf(run).changesets, id);
-  return { dir, change: path.join(dir, "change.json"), candidate: path.join(dir, "candidate.body.js"), readback: path.join(dir, "readback.body.js") };
+  return { dir, change: path.join(dir, "change.json"), base: path.join(dir, "base.body.js"), candidate: path.join(dir, "candidate.body.js"), readback: path.join(dir, "readback.body.js") };
 };
 
 export const readJson = (file, fallback = undefined) => {

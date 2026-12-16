@@ -4,7 +4,7 @@ What the optimizer does about each rule of the shared page lint. The catalog is 
 
 ## mechanical
 
-The engine computes the edit; it changes no behaviour. Offered as a diff the developer approves, and applied with the page's other approved changes as one change set. A mechanical recipe whose preconditions are not met is offered as guided with the reason; it never guesses.
+The engine computes the edit; it changes no behaviour. Offered as a diff the developer approves, and applied as its own change set, after the page's other approved changes before it. A mechanical recipe whose preconditions are not met is offered as guided with the reason; it never guesses.
 
 | Rule | Proposal | What it is about |
 |---|---|---|

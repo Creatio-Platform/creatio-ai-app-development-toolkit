@@ -7,20 +7,21 @@
 //   materialize --run <dir> --proposal <id> [--edits <edits.json>]        (the suggested edit when no file is given)
 //   open-effects --run <dir> [--facts <facts.json>]                      (does opening the page write? what the runtime check needs)
 //   open-gate --run <dir> --facts <facts.json>                           (the gates that must hold before the page is opened)
-//   prepare --run <dir> --facts <facts.json>                             (every gate of the write; nothing is written)
+//   prepare --run <dir> --facts <facts.json> [--proposal <id>]           (one approved proposal as a change set; every gate; nothing is written)
+//   checkpoint --run <dir>                                               (the checksum and body hash the next change set is pinned to)
 //   record-dry-run --run <dir> --changeset <id> --response <file>
 //   before-write --run <dir> --changeset <id>                            (the candidate is still the body that was dry-run)
 //   record-write --run <dir> --changeset <id> --response <file>
 //   record-readback --run <dir> --changeset <id> --body-file <file> [--checksum <value>]
 //   record-verification --run <dir> --changeset <id> --validate <file> --runtime <file>
-//   record-rollback --run <dir> --changeset <id> --response <file> --body-file <file>
+//   record-rollback --run <dir> --changeset <id> --response <file> --body-file <file> [--checksum <value>]
 //   confirm-check --run <dir> --proposal <id>...
 //   status --run <dir>      report --run <dir>
 //
 // Exit codes: 0 done, 2 the step was refused or failed (the output says why), 1 the command line or the run folder is unusable.
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
-import { approve, checkBeforeWrite, confirmChecks, openEffectsOf, openGate, prepare, recordDryRun, recordReadback, recordRollback, recordVerification, recordWrite } from "./apply.mjs";
+import { approve, checkBeforeWrite, confirmChecks, currentCheckpoint, openEffectsOf, openGate, prepare, recordDryRun, recordReadback, recordRollback, recordVerification, recordWrite } from "./apply.mjs";
 import { EXIT } from "./contracts.mjs";
 import { analyseSnapshot, materialize, saveProposals } from "./proposals.mjs";
 import { renderReport } from "./report.mjs";
@@ -69,18 +70,23 @@ const commands = {
   "open-effects": (a) => {
     const c = openEffectsOf(a.run, a.facts ? read(a.facts).currentLayers : undefined);
     const needsAuthorization = c.writesOnOpen || c.unknown;
-    return { ok: true, ...c, needsAuthorization, note: needsAuthorization
+    return { ok: true, ...c, needsAuthorization, needsTestRecord: true, note: needsAuthorization
       ? "opening this page may write: do not open it until the developer authorizes it and names a designated test record (facts.runtimeAuthorization = { authorized: true, testRecordId })"
-      : "opening this page writes nothing: the runtime check may open it without a record" };
+      : "opening this page writes nothing, but the runtime check still opens only a designated test record: the developer names it (facts.runtimeAuthorization = { testRecordId })" };
   },
   "open-gate": (a) => { need(a, "facts"); return openGate(a.run, read(a.facts)); },
   "before-write": (a) => { need(a, "changeset"); return checkBeforeWrite(a.run, a.changeset); },
-  prepare: (a) => { need(a, "facts"); return prepare(a.run, { facts: read(a.facts) }); },
+  prepare: (a) => {
+    need(a, "facts");
+    if (a.proposal?.length > 1) throw new Error("prepare takes one --proposal: each change set holds one proposal");
+    return prepare(a.run, { facts: read(a.facts), proposalId: a.proposal?.[0] ?? null });
+  },
+  checkpoint: (a) => ({ ok: true, ...currentCheckpoint(a.run) }),
   "record-dry-run": (a) => { need(a, "changeset", "response"); return recordDryRun(a.run, a.changeset, read(a.response)); },
   "record-write": (a) => { need(a, "changeset", "response"); return recordWrite(a.run, a.changeset, read(a.response)); },
   "record-readback": (a) => { need(a, "changeset", "body-file"); return recordReadback(a.run, a.changeset, { body: text(a["body-file"]), checksum: a.checksum || null }); },
   "record-verification": (a) => { need(a, "changeset", "validate", "runtime"); return recordVerification(a.run, a.changeset, { validate: read(a.validate), runtimeAfter: read(a.runtime) }); },
-  "record-rollback": (a) => { need(a, "changeset", "response", "body-file"); return recordRollback(a.run, a.changeset, { response: read(a.response), body: text(a["body-file"]) }); },
+  "record-rollback": (a) => { need(a, "changeset", "response", "body-file"); return recordRollback(a.run, a.changeset, { response: read(a.response), body: text(a["body-file"]), checksum: a.checksum || null }); },
   "confirm-check": (a) => { need(a, "proposal"); return confirmChecks(a.run, a.proposal); },
   status: (a) => {
     const p = pathsOf(a.run);

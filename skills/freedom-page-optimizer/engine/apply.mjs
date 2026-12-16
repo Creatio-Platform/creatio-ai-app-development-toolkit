@@ -1,4 +1,6 @@
-// Applying approved proposals to the page's editable body, in steps a run folder records. Each step is a function of the run
+// Applying approved proposals to the page's editable body, one proposal per change set, in steps a run folder records. Each change
+// set is pinned to the page as the change set before it left it (the current checkpoint), and a failed check rolls back only its own
+// proposal. Each step is a function of the run
 // folder and one answer from the stand (`prepare`, `recordDryRun`, `recordWrite`, `recordReadback`, `recordVerification`,
 // `recordRollback`), so a resumed run reads where it stopped. `applyChangeSet` drives them with an adapter:
 //
@@ -7,7 +9,7 @@
 //   adapter.readLayers({ schemaName })                     -> [{ schemaUid, sourceHash }]   (get-page-hierarchy, the parent layers; optional)
 //   adapter.validatePage({ schemaName, body })             -> { valid, validation: { errors, warnings } }   (validate-page)
 //   adapter.updatePage(args)                               -> { success, conflict, newChecksum, savedSchemaUId, error }   (update-page)
-//   adapter.runtimeCheck({ schemaName, recordId, phase })  -> { ready, consoleErrors }   (page-smoke, no click)
+//   adapter.runtimeCheck({ schemaName, recordId, phase })  -> { ready, consoleErrors }   (page-smoke, no click, on the designated test record)
 //
 // A write is made only to an editable layer that exists, in the environment the run read it from, with the checksum of the run's
 // snapshot, so a change another author made meanwhile is a conflict, never an overwrite. A failure before the write leaves the page
@@ -28,6 +30,7 @@ const FORM_PAGE = /FormPage$/i;
 // A change set in one of these states left the page written or in doubt: nothing else is written until the developer settles it.
 // A write that was sent and not answered with a success is in doubt until the page is read back.
 const UNSETTLED = new Set(["dry-run-ok", "write-failed", "written", "readback-ok", "readback-failed", "rollback-required", "rollback-failed"]);
+const APPLIED = new Set(["applied", "applied-check-pending"]);
 const nowIso = () => new Date().toISOString();
 
 export function versionAtLeast(version, min = MIN_CLIO_VERSION) {
@@ -82,6 +85,20 @@ function loadRun(run) {
 
 const pageArtifactOf = (findings) => findings.artifacts.find((a) => a.kind === "page");
 
+// The page as the run's change sets left it: the snapshot, then the candidate of each applied change set and the checksum its
+// write returned, and the checksum a clean rollback returned (the body is the one before that change set). The next change set is
+// built on this body and pinned to this checksum.
+function checkpointOf(run, original, findings) {
+  const at = { body: original, checksum: findings.baseline?.checksum ?? null, schemaUid: findings.baseline?.schemaUid ?? null, packageUid: findings.baseline?.packageUid ?? null, proposalIds: [], changeId: null };
+  for (const { change } of changeSetsOf(run)) {
+    if (APPLIED.has(change.status)) {
+      Object.assign(at, { body: fs.readFileSync(changeSetPathsOf(run, change.id).candidate, "utf8"), checksum: change.checkpoint?.checksum ?? null, schemaUid: change.checkpoint?.schemaUid ?? at.schemaUid, changeId: change.id });
+      at.proposalIds = [...at.proposalIds, ...change.proposalIds];
+    } else if (change.status === "rolled-back") at.checksum = change.restored?.checksum ?? null;
+  }
+  return at;
+}
+
 // ---- approval ----
 
 // Why one proposal cannot be approved as it stands.
@@ -134,23 +151,26 @@ function baselineValidationProblems(validation) {
   return errors.length ? [`the unchanged body already has validation errors, so a write could not be told from them: ${errors[0]}`] : [];
 }
 
-// Why the editable layer read again just before the write is not the one the snapshot was made from.
-function currentLayerProblems(cur, findings, original) {
+// Why the editable layer read again just before the write is not the one the run's checkpoint says it is (the snapshot, or the
+// page as the last change set left it).
+function currentLayerProblems(cur, checkpoint) {
   if (cur?.exists !== true) return ["the editable layer was not found when the page was read again"];
   const out = [];
+  const since = checkpoint.changeId ? `change set ${checkpoint.changeId}` : "the snapshot";
   if (cur.packageLocked !== false) out.push("the package of the editable layer is locked, or its lock state was not checked");
-  if (cur.schemaUid !== findings.baseline?.schemaUid) out.push("the editable layer is another schema than the snapshot's");
-  if (cur.checksum !== findings.baseline?.checksum) out.push("the editable layer changed since the snapshot (its checksum is different)");
+  if (cur.schemaUid !== checkpoint.schemaUid) out.push(`the editable layer is another schema than the one of ${since}`);
+  if (!checkpoint.checksum || cur.checksum !== checkpoint.checksum) out.push(`the editable layer changed since ${since} (its checksum is different)`);
   let text = null;
   if (cur.body != null) text = cur.body;
   else if (cur.bodyFile) text = fs.readFileSync(cur.bodyFile, "utf8");
-  if (text === null || sha256(text) !== sha256(original)) out.push("the editable body changed since the snapshot");
+  if (text === null || sha256(text) !== sha256(checkpoint.body)) out.push(`the editable body changed since ${since}`);
   return out;
 }
 
 // Why the page may not be written yet; an empty list means it may. `facts` are the answers of the stand and the developer.
 // `beforeOpen` leaves out the runtime baseline: these are the gates that must hold before the page is opened to capture it.
-export function preconditionFailures({ findings, original, facts, beforeOpen = false }) {
+export function preconditionFailures({ findings, original, facts, beforeOpen = false, checkpoint = null }) {
+  const at = checkpoint ?? { body: original, checksum: findings.baseline?.checksum, schemaUid: findings.baseline?.schemaUid, changeId: null };
   const fail = [];
   const page = pageArtifactOf(findings);
   if (findings.mode !== "live" || !page?.editable) fail.push("the page has no editable layer in this run's snapshot (offline input, or the editable layer does not exist)");
@@ -158,13 +178,13 @@ export function preconditionFailures({ findings, original, facts, beforeOpen = f
   if (!versionAtLeast(facts?.clioVersion)) fail.push(`clio ${facts?.clioVersion || "(unknown)"} cannot refuse a write without a checksum; ${MIN_CLIO_VERSION} or newer is needed`);
   fail.push(...baselineValidationProblems(facts?.baselineValidation));
   if (!FORM_PAGE.test(findings.page.schemaName)) fail.push("only a form page can be written: a list page has no runtime check yet, so it is analysis-only");
-  const open = openCheckAllowed(chainOpenEffects(original, findings, facts?.currentLayers), facts?.runtimeAuthorization);
+  const open = openCheckAllowed(chainOpenEffects(at.body, findings, facts?.currentLayers), facts?.runtimeAuthorization);
   if (!open.allowed) fail.push(open.reason);
   if (!beforeOpen && facts?.runtimeBaseline?.ready !== true) fail.push("there is no healthy runtime baseline captured before the write");
-  const chart = chartWidgetProblem(original);
+  const chart = chartWidgetProblem(at.body);
   if (chart) fail.push(chart);
   if (!findings.page.environment) fail.push("the run does not name the environment the page was read from, so a write could go to another one");
-  fail.push(...currentLayerProblems(facts?.current, findings, original));
+  fail.push(...currentLayerProblems(facts?.current, at));
   if (sha256(original) !== page?.sourceHash) fail.push("original/body.js is not the body the findings were made from");
   return fail;
 }
@@ -177,15 +197,23 @@ const unsettledProblems = (run) => changeSetsOf(run).filter(({ change }) => UNSE
 // chain is known, and the open is authorized. `{ ok, failures, recordId }`; the page may be opened only when `ok`.
 export function openGate(run, facts) {
   const { original, findings } = loadRun(run);
-  const failures = [...unsettledProblems(run), ...preconditionFailures({ findings, original, facts, beforeOpen: true })];
-  const open = openCheckAllowed(chainOpenEffects(original, findings, facts?.currentLayers), facts?.runtimeAuthorization);
+  const checkpoint = checkpointOf(run, original, findings);
+  const failures = [...unsettledProblems(run), ...preconditionFailures({ findings, original, facts, beforeOpen: true, checkpoint })];
+  const open = openCheckAllowed(chainOpenEffects(checkpoint.body, findings, facts?.currentLayers), facts?.runtimeAuthorization);
   return { ok: failures.length === 0, failures, recordId: open.recordId ?? null };
 }
 
 // The open-time effects of the run's page across its handler chain, and whether opening it needs the developer's authorization.
 export function openEffectsOf(run, currentLayers) {
   const { original, findings } = loadRun(run);
-  return chainOpenEffects(original, findings, currentLayers);
+  return chainOpenEffects(checkpointOf(run, original, findings).body, findings, currentLayers);
+}
+
+// The body the next change set is built on and its checksum, so the facts of a resumed run read the page it expects.
+export function currentCheckpoint(run) {
+  const { original, findings } = loadRun(run);
+  const { body, ...rest } = checkpointOf(run, original, findings);
+  return { ...rest, bodyHash: sha256(body) };
 }
 
 // ---- change sets ----
@@ -212,7 +240,8 @@ function expectStatus(change, ...allowed) {
 
 // The arguments of `update-page` for a change set's candidate body (or, for a rollback, the original).
 export function updateArgsOf(run, change, { dryRun, rollback = false }) {
-  const file = rollback ? pathsOf(run).originalBody : changeSetPathsOf(run, change.id).candidate;
+  const files = changeSetPathsOf(run, change.id);
+  const file = rollback ? files.base : files.candidate;
   const pin = rollback ? change.checkpoint : change.pin;
   return {
     "schema-name": change.schemaName, "environment-name": change.environment, "body-file": path.resolve(file), mode: "replace", "dry-run": dryRun,
@@ -222,11 +251,12 @@ export function updateArgsOf(run, change, { dryRun, rollback = false }) {
 
 // Why the file an `update-page` call would send is not the body the change set was prepared with, or null when it is.
 function bodyFileProblem(run, change, { rollback = false } = {}) {
-  const file = rollback ? pathsOf(run).originalBody : changeSetPathsOf(run, change.id).candidate;
-  const expected = rollback ? change.originalHash : change.candidateHash;
+  const files = changeSetPathsOf(run, change.id);
+  const file = rollback ? files.base : files.candidate;
+  const expected = rollback ? change.baseHash : change.candidateHash;
   let actual = null;
   try { actual = sha256(fs.readFileSync(file, "utf8")); } catch { /* a missing file is a mismatch */ }
-  const what = rollback ? "original/body.js" : "the candidate body";
+  const what = rollback ? "the body before the change set" : "the candidate body";
   return actual === expected ? null : `${what} is not the body the change set was prepared with`;
 }
 
@@ -245,8 +275,8 @@ function approvalRecordProblems(proposal, approvals, findings, original) {
 }
 
 // Why the candidate body may not be written: a structural break, an open check not authorized, a chart widget.
-function candidateProblems(original, candidate, facts, findings) {
-  const out = [...structuralProblems(original, candidate)];
+function candidateProblems(base, candidate, facts, findings) {
+  const out = [...structuralProblems(base, candidate)];
   const after = openCheckAllowed(chainOpenEffects(candidate, findings, facts.currentLayers), facts.runtimeAuthorization);
   if (!after.allowed) out.push(`the changed page would need an open check the developer has not authorized: ${after.reason}`);
   const chart = chartWidgetProblem(candidate);
@@ -254,30 +284,47 @@ function candidateProblems(original, candidate, facts, findings) {
   return out;
 }
 
-// The approved proposals as one change set: every gate of the write checked, the candidate body made and kept, nothing written.
+// The approved proposal to apply next: the one named, or the first approved one in the run's order.
+function nextProposal(proposals, proposalId) {
+  const approved = proposals.proposals.filter((x) => x.status === "approved");
+  if (!approved.length) return { failure: "no proposal is approved" };
+  const chosen = proposalId ? approved.find((x) => x.id === proposalId) : approved[0];
+  return chosen ? { proposal: chosen } : { failure: `${proposalId}: it is not an approved proposal waiting to be applied` };
+}
+
+// The body before the change set and the candidate: the snapshot with the edits of the applied proposals, then with this one's. The
+// edits are offsets in the snapshot, so the applied ones must rebuild the checkpoint's body exactly.
+function bodiesOf(original, checkpoint, proposals, proposal) {
+  const applied = proposals.proposals.filter((x) => checkpoint.proposalIds.includes(x.id)).flatMap((x) => x.edits || []);
+  const base = applyEdits(original, applied);
+  if (sha256(base) !== sha256(checkpoint.body)) throw new Error(`the applied change sets do not rebuild the page as change set ${checkpoint.changeId} left it`);
+  return { base, candidate: applyEdits(original, [...applied, ...proposal.edits]) };
+}
+
+// One approved proposal as a change set, built on the current checkpoint: every gate of the write checked, the body before it and
+// the candidate made and kept, nothing written. `proposalId` names the proposal; without it, the first approved one.
 // `{ ok: true, change, next }` where `next` is what to ask the stand, or `{ ok: false, failures }`.
-export function prepare(run, { facts, at = nowIso() }) {
+export function prepare(run, { facts, proposalId = null, at = nowIso() }) {
   const { original, findings, proposals, approvals } = loadRun(run);
-  const failures = [];
-  const selected = proposals.proposals.filter((x) => x.status === "approved");
-  if (!selected.length) failures.push("no proposal is approved");
-  for (const proposal of selected) failures.push(...approvalRecordProblems(proposal, approvals, findings, original));
-  failures.push(...unsettledProblems(run), ...preconditionFailures({ findings, original, facts }));
-  const edits = selected.flatMap((x) => x.edits || []);
-  let candidate = null;
+  const checkpoint = checkpointOf(run, original, findings);
+  const { proposal, failure } = nextProposal(proposals, proposalId);
+  const failures = failure ? [failure] : approvalRecordProblems(proposal, approvals, findings, original);
+  failures.push(...unsettledProblems(run), ...preconditionFailures({ findings, original, facts, checkpoint }));
+  let bodies = null;
   if (!failures.length) {
-    try { candidate = applyEdits(original, edits); } catch (e) { failures.push(e.message); }
+    try { bodies = bodiesOf(original, checkpoint, proposals, proposal); } catch (e) { failures.push(e.message); }
   }
-  if (candidate !== null) failures.push(...candidateProblems(original, candidate, facts, findings));
+  if (bodies) failures.push(...candidateProblems(bodies.base, bodies.candidate, facts, findings));
   if (failures.length) { worklog(run, `prepare refused: ${failures[0]}`, at); return { ok: false, failures }; }
   const id = nextChangeSetId(run);
   const files = changeSetPathsOf(run, id);
   fs.mkdirSync(files.dir, { recursive: true });
-  fs.writeFileSync(files.candidate, candidate);
+  fs.writeFileSync(files.base, bodies.base);
+  fs.writeFileSync(files.candidate, bodies.candidate);
   const change = {
-    id, status: "prepared", schemaName: findings.page.schemaName, environment: findings.page.environment, proposalIds: selected.map((x) => x.id), diffHash: diffHashOf(edits),
-    pin: { checksum: findings.baseline.checksum, schemaUid: findings.baseline.schemaUid, packageUid: findings.baseline.packageUid ?? null },
-    originalHash: sha256(original), candidateHash: sha256(candidate), checkpoint: null, failures: [],
+    id, status: "prepared", schemaName: findings.page.schemaName, environment: findings.page.environment, proposalIds: [proposal.id], diffHash: diffHashOf(proposal.edits),
+    after: checkpoint.changeId, pin: { checksum: checkpoint.checksum, schemaUid: checkpoint.schemaUid, packageUid: checkpoint.packageUid ?? null },
+    originalHash: sha256(original), baseHash: sha256(bodies.base), candidateHash: sha256(bodies.candidate), checkpoint: null, failures: [],
     facts: { clioVersion: facts.clioVersion, runtimeBaseline: facts.runtimeBaseline, recordId: facts.runtimeAuthorization?.testRecordId ?? null }, steps: [],
   };
   saveChange(run, change, at, "prepare", true);
@@ -342,13 +389,13 @@ export function recordReadback(run, id, { body, checksum = null }, { at = nowIso
     if (hash === change.candidateHash) {
       change.checkpoint = { checksum, schemaUid: change.pin.schemaUid, packageUid: change.pin.packageUid };
       change.failures = [];
-    } else if (hash === change.originalHash && (!checksum || checksum === change.pin.checksum)) {
+    } else if (hash === change.baseHash && (!checksum || checksum === change.pin.checksum)) {
       change.status = "write-refused";
       saveChange(run, change, at, "readback", true, "the page is as it was: the write did not happen");
       return { ok: false, change };
     } else {
       change.status = "readback-failed";
-      change.failures = [`the page read back after a write that was not confirmed is neither the candidate (${change.candidateHash}) nor the original (${change.originalHash})`];
+      change.failures = [`the page read back after a write that was not confirmed is neither the candidate (${change.candidateHash}) nor the body before it (${change.baseHash})`];
       saveChange(run, change, at, "readback", false, change.failures[0]);
       return { ok: false, change };
     }
@@ -390,16 +437,21 @@ export function recordVerification(run, id, { validate, runtimeAfter }, { at = n
   return { ok: true, change };
 }
 
-// The answer to the rollback write, and the page read back after it: it must be the original byte for byte.
-export function recordRollback(run, id, { response, body }, { at = nowIso() } = {}) {
+// The answer to the rollback write, and the page read back after it: it must be the body before the change set byte for byte (the
+// snapshot for the first change set, the page as the change set before it left it otherwise). The checksum the rollback returned
+// (or the one read back) is where the next change set is pinned.
+export function recordRollback(run, id, { response, body, checksum = null }, { at = nowIso() } = {}) {
   const change = readChange(run, id);
   expectStatus(change, "rollback-required");
-  const { original, proposals } = loadRun(run);
+  const { proposals } = loadRun(run);
   const rollbackFailure = failureOf(response, "rollback write");
   const written = rollbackFailure === null;
-  const ok = written && body === original && sha256(original) === change.originalHash;
+  let base = null;
+  try { base = fs.readFileSync(changeSetPathsOf(run, id).base, "utf8"); } catch { /* a missing file is a failed rollback */ }
+  const ok = written && base !== null && body === base && sha256(base) === change.baseHash;
   change.status = ok ? "rolled-back" : "rollback-failed";
-  change.failures = ok ? change.failures : [...change.failures, written ? "the page read back after the rollback is not the original" : rollbackFailure];
+  if (ok) change.restored = { checksum: response?.newChecksum ?? checksum ?? null };
+  change.failures = ok ? change.failures : [...change.failures, written ? "the page read back after the rollback is not the body before the change set" : rollbackFailure];
   for (const proposal of ownedBy(change, proposals)) proposal.status = "failed";
   saveProposals(run, proposals);
   saveChange(run, change, at, "rollback", ok, ok ? null : change.failures.at(-1));
@@ -436,18 +488,19 @@ const noRuntime = (msg) => ({ ready: false, consoleErrors: [], error: `page-smok
 const noWrite = (what) => (msg) => ({ success: false, error: `the ${what} got no answer: ${msg}` });
 const noRead = () => ({ body: null, checksum: null });
 
-// The facts known before the page is opened: the editable layer and the parent layers read again, the unchanged body validated.
-async function factsBeforeOpen(adapter, findings, original, options) {
+// The facts known before the page is opened: the editable layer and the parent layers read again, the page as the run's
+// checkpoint says it is (the snapshot, or the page as the last applied change set left it) validated.
+async function factsBeforeOpen(adapter, findings, checkpoint, options) {
   const schemaName = findings.page.schemaName;
   return {
     exclusive: options.exclusive === true, clioVersion: await adapter.clioVersion(), runtimeAuthorization: options.runtimeAuthorization || null,
-    current: await adapter.readPage({ schemaName, schemaUid: findings.baseline?.schemaUid ?? null }),
+    current: await adapter.readPage({ schemaName, schemaUid: checkpoint.schemaUid ?? null }),
     currentLayers: adapter.readLayers ? await adapter.readLayers({ schemaName }) : null,
-    baselineValidation: await adapter.validatePage({ schemaName, body: original }),
+    baselineValidation: await adapter.validatePage({ schemaName, body: checkpoint.body }),
   };
 }
 
-// After the read-back: validate-page and the runtime check, recorded; a failed check rolls the change set back.
+// After the read-back: validate-page and the runtime check, recorded; a failed check rolls the change set back to the body before it.
 async function verifyOrRollBack(run, id, adapter, schemaName, readbackBody, recordId, now) {
   const validate = await answered(() => adapter.validatePage({ schemaName, body: readbackBody }), noValidation);
   const runtimeAfter = await answered(() => adapter.runtimeCheck({ schemaName, recordId, phase: "after" }), noRuntime);
@@ -457,21 +510,15 @@ async function verifyOrRollBack(run, id, adapter, schemaName, readbackBody, reco
   const unsafe = bodyFileProblem(run, verified.change, { rollback: true });
   const rollbackResponse = unsafe ? { success: false, error: `rollback not sent: ${unsafe}` } : await answered(() => adapter.updatePage(verified.next.args), noWrite("rollback write"));
   const afterRollback = unsafe ? noRead() : await answered(() => adapter.readPage({ schemaName, schemaUid: verified.change.checkpoint.schemaUid }), noRead);
-  const rolled = recordRollback(run, id, { response: rollbackResponse, body: afterRollback.body }, { at: now() });
+  const rolled = recordRollback(run, id, { response: rollbackResponse, body: afterRollback.body, checksum: afterRollback.checksum }, { at: now() });
   return failedWith(rolled.ok ? "rolled-back" : "rollback-failed", rolled.change, verified.change.failures);
 }
 
-// Applies the approved proposals of a run folder through `adapter`: every gate, the dry run, the write, the read-back and the checks,
-// recording each step. `options`: `exclusive`, `runtimeAuthorization`. The page is opened for its baseline only after the gates
-// that do not need it hold, so a page that changed or whose handler chain is not known is never opened.
-export async function applyChangeSet({ run, adapter, options = {}, now = nowIso }) {
-  const { original, findings } = loadRun(run);
-  const schemaName = findings.page.schemaName;
-  const facts = await factsBeforeOpen(adapter, findings, original, options);
-  const gate = openGate(run, facts);
-  if (!gate.ok) { worklog(run, `refused before opening the page: ${gate.failures[0]}`, now()); return { ok: false, status: "refused", failures: gate.failures }; }
-  facts.runtimeBaseline = await answered(() => adapter.runtimeCheck({ schemaName, recordId: gate.recordId, phase: "baseline" }), noRuntime);
-  const prepared = prepare(run, { facts, at: now() });
+// One approved proposal through the whole protocol: prepare on the current checkpoint, validate the candidate, dry run, write,
+// read back, verify, and roll back on a failed check.
+async function applyOne(run, adapter, facts, proposalId, recordId, now) {
+  const schemaName = facts.schemaName;
+  const prepared = prepare(run, { facts, proposalId, at: now() });
   if (!prepared.ok) return { ok: false, status: "refused", failures: prepared.failures };
   const id = prepared.change.id;
   const candidateValidation = await adapter.validatePage({ schemaName, body: candidateOf(run, id) });
@@ -492,5 +539,40 @@ export async function applyChangeSet({ run, adapter, options = {}, now = nowIso 
   const readback = recordReadback(run, id, { body: back.body, checksum: back.checksum }, { at: now() });
   if (readback.change.status === "write-refused") return failedWith("write-failed", readback.change, wrote.change.failures);
   if (!readback.ok) return failedWith("readback-failed", readback.change);
-  return verifyOrRollBack(run, id, adapter, schemaName, back.body, gate.recordId, now);
+  return verifyOrRollBack(run, id, adapter, schemaName, back.body, recordId, now);
+}
+
+// The outcome of a run of change sets: applied when every one was; otherwise the first that was not, with its reasons.
+function outcomeOf(results) {
+  const stop = results.find((r) => !r.ok);
+  const pending = results.some((r) => r.status === "applied-check-pending");
+  const last = stop ?? results.at(-1);
+  return {
+    ok: !stop, status: stop?.status ?? (pending ? "applied-check-pending" : "applied"), change: last.change, failures: stop?.failures ?? [],
+    changeSets: results.map((r) => ({ id: r.change?.id ?? null, proposalIds: r.change?.proposalIds ?? [], status: r.status })),
+  };
+}
+
+// Applies the approved proposals of a run folder through `adapter`, one proposal per change set, in the run's order: every gate,
+// the dry run, the write, the read-back and the checks, recording each step. Each change set is pinned to the page as the one
+// before it left it, read again before it is prepared. A change set rolled back after a failed check leaves the page as it was, so
+// the next proposal is still tried; any other stop ends the run. `options`: `exclusive`, `runtimeAuthorization` (the designated
+// test record, and the authorization when the open may write). The page is opened for its baseline only after the gates that do
+// not need it hold, so a page that changed or whose handler chain is not known is never opened.
+export async function applyChangeSet({ run, adapter, options = {}, now = nowIso }) {
+  const { original, findings, proposals } = loadRun(run);
+  const schemaName = findings.page.schemaName;
+  const facts = { schemaName, ...await factsBeforeOpen(adapter, findings, checkpointOf(run, original, findings), options) };
+  const gate = openGate(run, facts);
+  if (!gate.ok) { worklog(run, `refused before opening the page: ${gate.failures[0]}`, now()); return { ok: false, status: "refused", failures: gate.failures }; }
+  facts.runtimeBaseline = await answered(() => adapter.runtimeCheck({ schemaName, recordId: gate.recordId, phase: "baseline" }), noRuntime);
+  const queue = proposals.proposals.filter((x) => x.status === "approved").map((x) => x.id);
+  const results = [];
+  for (const proposalId of queue.length ? queue : [null]) {
+    if (results.length) facts.current = await adapter.readPage({ schemaName, schemaUid: currentCheckpoint(run).schemaUid });
+    const result = await applyOne(run, adapter, facts, proposalId, gate.recordId, now);
+    results.push(result);
+    if (!result.ok && result.status !== "rolled-back") break;
+  }
+  return outcomeOf(results);
 }

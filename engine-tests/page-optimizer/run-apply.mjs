@@ -82,7 +82,7 @@ function makeStand({ body = DEMO, clioVersion = version(8, 1, 0, 170), hooks = {
     readLayers: () => { state.layerReads = (state.layerReads || 0) + 1; return hooks.layers ? hooks.layers(state) : PARENT_NOW; },
     readPage: () => { const body = hooks.readBody ? hooks.readBody(state) : state.body; return { exists: true, schemaUid: state.schemaUid, checksum: state.checksum, body, packageLocked: state.locked === true }; },
     validatePage: ({ body: b }) => (hooks.validate ? hooks.validate(b, state) : { valid: true, validation: { errors: [], warnings: [] } }),
-    runtimeCheck: ({ phase: p }) => { state.opens = (state.opens || 0) + 1; return hooks.runtime ? hooks.runtime(p, state) : { ready: true, consoleErrors: ["known noise"] }; },
+    runtimeCheck: ({ phase: p, recordId }) => { state.opens = (state.opens || 0) + 1; (state.records ||= []).push([p, recordId]); return hooks.runtime ? hooks.runtime(p, state) : { ready: true, consoleErrors: ["known noise"] }; },
     updatePage: (args) => {
       state.calls.push(args);
       const pinned = args["require-checksum"] === true && args.checksum === state.checksum && args["target-schema-uid"] === state.schemaUid;
@@ -98,7 +98,9 @@ function makeStand({ body = DEMO, clioVersion = version(8, 1, 0, 170), hooks = {
   };
   return { state, adapter };
 }
-const OPTIONS = { exclusive: true };
+// Every runtime check opens the developer's designated test record; a page whose open may write also needs `authorized: true`.
+const RECORD = { testRecordId: "rec-1" };
+const OPTIONS = { exclusive: true, runtimeAuthorization: RECORD };
 const apply1 = async (run, stand, options = OPTIONS) => apply.applyChangeSet({ run: run.dir, adapter: stand.adapter, options, now: () => "2026-01-03T00:00:00Z" });
 const statusesOf = (dir) => Object.fromEntries(runfolder.readJson(path.join(dir, "proposals.json")).proposals.map((p) => [p.id, p.status]));
 
@@ -118,6 +120,11 @@ const statusesOf = (dir) => Object.fromEntries(runfolder.readJson(path.join(dir,
   check("runtime: a write on open needs the developer's authorization and a test record", () => {
     const c = { writesOnOpen: true, evidence: [{ request: "r", call: "save" }], unknown: false };
     return !runtime.openCheckAllowed(c, null).allowed && !runtime.openCheckAllowed(c, { authorized: true }).allowed && runtime.openCheckAllowed(c, { authorized: true, testRecordId: "rec-1" }).recordId === "rec-1";
+  });
+  check("runtime: a page whose open writes nothing still needs a designated test record, and with one needs no further authorization", () => {
+    const c = { writesOnOpen: false, evidence: [], unknown: false };
+    const without = runtime.openCheckAllowed(c, null);
+    return !without.allowed && /designated test record/.test(without.reason) && !runtime.openCheckAllowed(c, { authorized: true }).allowed && runtime.openCheckAllowed(c, RECORD).recordId === "rec-1";
   });
   check("runtime: ready before and after with no new console error is ok, a new error or a page not ready is not",
     () => runtime.compareRuntime({ ready: true, consoleErrors: ["a"] }, { ready: true, consoleErrors: ["a"] }).ok
@@ -195,6 +202,7 @@ const statusesOf = (dir) => Object.fromEntries(runfolder.readJson(path.join(dir,
   check("apply: the change set keeps the candidate, the read-back and the hashes", () => fs.existsSync(path.join(run.dir, "changesets", "cs-1", "candidate.body.js")) && fs.readFileSync(path.join(run.dir, "changesets", "cs-1", "readback.body.js"), "utf8") === candidate && change.candidateHash === contracts.sha256(candidate) && change.originalHash === contracts.sha256(DEMO));
   check("apply: every write goes to the editable schema's UId, pinned to the checksum of the snapshot, replacing the body",
     () => stand.state.calls.length === 2 && stand.state.calls.every((c) => c["require-checksum"] === true && c.checksum === "sum-0" && c["target-schema-uid"] === SCHEMA_UID && c.mode === "replace" && c.validate === true) && stand.state.calls[0]["dry-run"] === true && stand.state.calls[1]["dry-run"] === false, () => stand.state.calls);
+  check("apply: both runtime checks open the designated test record", () => JSON.stringify(stand.state.records) === JSON.stringify([["baseline", "rec-1"], ["after", "rec-1"]]), () => stand.state.records);
   check("apply: the worklog names each step", () => /prepare: ok/.test(fs.readFileSync(path.join(run.dir, "worklog.md"), "utf8")) && /verify: ok/.test(fs.readFileSync(path.join(run.dir, "worklog.md"), "utf8")));
   check("apply: proposals.md shows the applied status", () => /status applied\b/.test(fs.readFileSync(path.join(run.dir, "proposals.md"), "utf8")));
   check("apply: the proposals file still matches the contract", () => contracts.validateDocument("proposals", runfolder.readJson(path.join(run.dir, "proposals.json"))).ok);
@@ -208,6 +216,9 @@ const statusesOf = (dir) => Object.fromEntries(runfolder.readJson(path.join(dir,
   const r = await apply1(run, stand);
   const guidedId = runfolder.readJson(path.join(run.dir, "proposals.json")).proposals.find((p) => p.rule === "handler-without-next").id;
   check("guided apply: a change set with a guided proposal is applied with its check pending", () => r.ok && r.status === "applied-check-pending" && statusesOf(run.dir)[guidedId] === "applied-check-pending", () => [r, statusesOf(run.dir)]);
+  check("guided apply: each approved proposal is its own change set, written and checked in turn, the second pinned to the first's checkpoint",
+    () => r.changeSets.length === 2 && r.changeSets.every((c) => c.proposalIds.length === 1) && stand.state.writes === 2
+      && stand.state.calls.map((c) => `${c["dry-run"]}:${c.checksum}`).join() === "true:sum-0,false:sum-0,true:sum-1,false:sum-1" && JSON.stringify(stand.state.records.map((x) => x[0])) === JSON.stringify(["baseline", "after", "after"]), () => [r, stand.state.calls]);
   check("guided apply: the guided diff is on the stand", () => stand.state.body.includes("await next?.handle(request);\n\t\t\t\t}\n\t\t\t}\n\t\t]"));
   check("guided apply: confirming the check turns the status to applied, and only for a proposal that waits", () => apply.confirmChecks(run.dir, [guidedId]).ok && statusesOf(run.dir)[guidedId] === "applied" && !apply.confirmChecks(run.dir, [guidedId]).ok);
 }
@@ -227,6 +238,7 @@ await refusedCase("refused: validation errors in the unchanged body", { standOpt
 await refusedCase("refused: a page that is not a form page is analysis-only", { runOptions: { body: DEMO.replaceAll("UsrDemo_FormPage", "UsrDemo_ListPage"), schemaName: "UsrDemo_ListPage" }, expect: (r) => r.failures.some((f) => /list page/.test(f)) });
 await refusedCase("refused: a page whose open-time handler writes, without the developer's authorization and a test record",
   { runOptions: { body: DEMO.replace("await next?.handle(request);", "await request.$context.save(); await next?.handle(request);") }, standOptions: { body: DEMO.replace("await next?.handle(request);", "await request.$context.save(); await next?.handle(request);") }, expect: (r) => r.failures.some((f) => /authorize/.test(f)) });
+await refusedCase("refused: a page whose open writes nothing is not opened without a designated test record", { options: { exclusive: true }, expect: (r) => r.failures.some((f) => /designated test record/.test(f)) });
 await refusedCase("refused: no healthy runtime baseline", { standOptions: { hooks: { runtime: () => ({ ready: false, consoleErrors: [] }) } }, expect: (r) => r.failures.some((f) => /baseline/.test(f)) });
 await refusedCase("refused: a page with a chart widget", { runOptions: { body: DEMO.replace("viewConfigDiff: /**SCHEMA_VIEW_CONFIG_DIFF*/[]", 'viewConfigDiff: /**SCHEMA_VIEW_CONFIG_DIFF*/[{ "operation": "insert", "name": "C", "values": { "type": "crt.ChartWidget" } }]') },
   standOptions: { body: DEMO.replace("viewConfigDiff: /**SCHEMA_VIEW_CONFIG_DIFF*/[]", 'viewConfigDiff: /**SCHEMA_VIEW_CONFIG_DIFF*/[{ "operation": "insert", "name": "C", "values": { "type": "crt.ChartWidget" } }]') }, expect: (r) => r.failures.some((f) => /ChartWidget/.test(f)) });
@@ -337,12 +349,46 @@ await refusedCase("refused: the editable body changed on the stand under the sam
   check("refused: a second change set is not prepared while the first left the page unsettled", () => !again.ok && again.status === "refused" && again.failures.some((f) => /not settled/.test(f)), () => again);
 }
 
+// ---- one proposal per change set: a failed check rolls back only its own proposal ----
+
+{
+  const run = makeRun({ guided: true });
+  let afters = 0;
+  const stand = makeStand({ hooks: { runtime: (p) => { if (p === "after") afters += 1; return { ready: true, consoleErrors: p === "after" && afters === 2 ? ["TypeError: x is undefined"] : [] }; } } });
+  const r = await apply1(run, stand);
+  const statuses = statusesOf(run.dir);
+  const [firstId, secondId] = r.changeSets.map((c) => c.proposalIds[0]);
+  const first = fs.readFileSync(path.join(run.dir, "changesets", "cs-1", "candidate.body.js"), "utf8");
+  const rollbackCall = stand.state.calls.at(-1);
+  check("isolation: a failed check of the second proposal rolls back only that proposal; the first stays applied on the stand",
+    () => !r.ok && r.status === "rolled-back" && stand.state.body === first && statuses[firstId] === "applied-check-pending" && statuses[secondId] === "failed" && r.changeSets.map((c) => c.status).join() === "applied-check-pending,rolled-back", () => [r.changeSets, statuses]);
+  check("isolation: the rollback restores the page as the first change set left it, pinned to the second write's checksum",
+    () => rollbackCall.checksum === "sum-2" && fs.readFileSync(rollbackCall["body-file"], "utf8") === first, () => rollbackCall);
+}
+{
+  const run = makeRun({ guided: true });
+  let afters = 0;
+  const stand = makeStand({ hooks: { runtime: (p) => { if (p === "after") afters += 1; return { ready: true, consoleErrors: p === "after" && afters === 1 ? ["TypeError: x is undefined"] : [] }; } } });
+  const r = await apply1(run, stand);
+  const second = runfolder.readJson(path.join(run.dir, "changesets", "cs-2", "change.json"));
+  check("isolation: after a clean rollback of the first proposal the next one is still applied, pinned to the checksum the rollback left",
+    () => !r.ok && r.status === "rolled-back" && r.changeSets.map((c) => c.status).join() === "rolled-back,applied" && second.pin.checksum === "sum-2" && stand.state.writes === 3, () => [r, second.pin]);
+  check("isolation: the second change set is built on the snapshot again, without the rolled-back proposal",
+    () => fs.readFileSync(path.join(run.dir, "changesets", "cs-2", "base.body.js"), "utf8") === DEMO && stand.state.body === fs.readFileSync(path.join(run.dir, "changesets", "cs-2", "candidate.body.js"), "utf8"));
+}
+{
+  const run = makeRun({ guided: true });
+  const stand = makeStand({ hooks: { beforeUpdate: (args, s) => { if (args["dry-run"] && args.checksum === "sum-1") s.checksum = "sum-moved"; } } });
+  const r = await apply1(run, stand);
+  check("isolation: a stop in the second change set ends the run and leaves the first applied", () => !r.ok && r.status === "dry-run-failed" && r.changeSets.map((c) => c.status).join() === "applied-check-pending,dry-run-failed" && stand.state.writes === 1, () => r);
+}
+
 // ---- the stepwise functions a resumed run uses ----
 
 {
   const run = makeRun();
   const stand = makeStand();
-  const facts = { exclusive: true, clioVersion: version(8, 1, 0, 170), current: stand.adapter.readPage({}), currentLayers: PARENT_NOW, baselineValidation: { valid: true, validation: { errors: [] } }, runtimeBaseline: { ready: true, consoleErrors: [] } };
+  const facts = { exclusive: true, clioVersion: version(8, 1, 0, 170), current: stand.adapter.readPage({}), currentLayers: PARENT_NOW, baselineValidation: { valid: true, validation: { errors: [] } }, runtimeBaseline: { ready: true, consoleErrors: [] }, runtimeAuthorization: RECORD };
   const prep = apply.prepare(run.dir, { facts, at: "t" });
   check("steps: prepare returns the update-page arguments of the dry run and writes nothing", () => prep.ok && prep.next.args["dry-run"] === true && prep.next.args.checksum === "sum-0" && prep.next.args["require-checksum"] === true && stand.state.writes === 0, () => prep);
   check("steps: a step out of order is refused", () => { try { apply.recordWrite(run.dir, prep.change.id, { success: true }); return false; } catch (e) { return /dry-run-ok/.test(e.message); } });
@@ -370,11 +416,14 @@ await refusedCase("refused: the editable body changed on the stand under the sam
   const mech = proposals.find((p) => p.tier === "mechanical" && p.edits);
   const guided = proposals.find((p) => p.rule === "handler-without-next");
   const effects = optimize("open-effects", "--facts", save("layers-now", { currentLayers: PARENT_NOW }));
-  check("command: open-effects says a page whose open-time handlers write nothing needs no authorization", () => effects.status === 0 && effects.out.needsAuthorization === false && /writes nothing/.test(effects.out.note), () => effects);
+  check("command: open-effects says a page whose open-time handlers write nothing needs no authorization, but still a designated test record", () => effects.status === 0 && effects.out.needsAuthorization === false && effects.out.needsTestRecord === true && /writes nothing/.test(effects.out.note) && /designated test record/.test(effects.out.note), () => effects);
   const unverified = optimize("open-effects");
   check("command: open-effects without the parent layers read again cannot say the open writes nothing", () => unverified.status === 0 && unverified.out.needsAuthorization === true && unverified.out.reasons.some((r) => /read again/.test(r)), () => unverified);
-  const gate = optimize("open-gate", "--facts", save("gate-facts", { exclusive: true, clioVersion: version(8, 1, 0, 170), current: makeStand().adapter.readPage({}), currentLayers: PARENT_NOW, baselineValidation: { valid: true, validation: { errors: [] } } }));
-  check("command: open-gate lets the page be opened when every gate before the baseline holds", () => gate.status === 0 && gate.out.ok, () => gate);
+  const gateFacts = { exclusive: true, clioVersion: version(8, 1, 0, 170), current: makeStand().adapter.readPage({}), currentLayers: PARENT_NOW, baselineValidation: { valid: true, validation: { errors: [] } } };
+  const noRecord = optimize("open-gate", "--facts", save("gate-facts-no-record", gateFacts));
+  check("command: open-gate refuses a page whose open writes nothing until the developer names a designated test record", () => noRecord.status === 2 && !noRecord.out.ok && noRecord.out.failures.some((f) => /designated test record/.test(f)), () => noRecord);
+  const gate = optimize("open-gate", "--facts", save("gate-facts", { ...gateFacts, runtimeAuthorization: RECORD }));
+  check("command: open-gate lets the page be opened when every gate before the baseline holds, and names the test record", () => gate.status === 0 && gate.out.ok && gate.out.recordId === "rec-1", () => gate);
   const early = optimize("approve", "--proposal", guided.id);
   check("command: approving a guided proposal before it is materialized is refused with exit 2", () => early.status === 2 && early.out.failures.some((f) => /materialize/.test(f)), () => early);
   const several = optimize("materialize", "--proposal", guided.id, "--proposal", mech.id);
@@ -386,23 +435,36 @@ await refusedCase("refused: the editable body changed on the stand under the sam
   const approved = optimize("approve", "--proposal", mech.id, "--proposal", guided.id, "--by", "dev");
   check("command: approve records both proposals", () => approved.status === 0 && approved.out.ok, () => approved);
   const stand = makeStand();
-  const facts = { exclusive: true, clioVersion: version(8, 1, 0, 170), current: stand.adapter.readPage({}), currentLayers: PARENT_NOW, baselineValidation: { valid: true, validation: { errors: [] } }, runtimeBaseline: { ready: true, consoleErrors: ["known noise"] } };
+  const facts = { exclusive: true, clioVersion: version(8, 1, 0, 170), current: stand.adapter.readPage({}), currentLayers: PARENT_NOW, baselineValidation: { valid: true, validation: { errors: [] } }, runtimeBaseline: { ready: true, consoleErrors: ["known noise"] }, runtimeAuthorization: RECORD };
   const refused = optimize("prepare", "--facts", save("facts-bad", { ...facts, exclusive: false }));
   check("command: prepare refuses with exit 2 and the reasons when a gate fails, and writes no change set", () => refused.status === 2 && refused.out.failures.some((f) => /exclusive/.test(f)) && !fs.existsSync(path.join(run.dir, "changesets")), () => refused);
-  const prep = optimize("prepare", "--facts", save("facts", facts));
-  check("command: prepare names the dry run to ask the stand for", () => prep.status === 0 && prep.out.next.action === "update-page" && prep.out.next.args["dry-run"] === true && prep.out.next.args["require-checksum"] === true, () => prep);
-  const id = prep.out.change.id;
-  const wrongOrder = optimize("record-write", "--changeset", id, "--response", save("w0", { success: true }));
-  check("command: a step out of order exits 1 and says which status it needs", () => wrongOrder.status === 1 && /dry-run-ok/.test(wrongOrder.stderr), () => wrongOrder);
-  const dry = optimize("record-dry-run", "--changeset", id, "--response", save("dry", { success: true, dryRun: true }));
-  const wrote = optimize("record-write", "--changeset", id, "--response", save("write", { success: true, newChecksum: "sum-1", savedSchemaUId: SCHEMA_UID }));
-  check("command: the dry run and the write are recorded", () => dry.status === 0 && wrote.status === 0 && wrote.out.change.checkpoint.checksum === "sum-1", () => [dry, wrote]);
-  const candidateFile = path.join(run.dir, "changesets", id, "candidate.body.js");
-  const readback = optimize("record-readback", "--changeset", id, "--body-file", candidateFile, "--checksum", "sum-1");
-  const verified = optimize("record-verification", "--changeset", id, "--validate", save("validate", { valid: true, validation: { errors: [] } }), "--runtime", save("runtime", { ready: true, consoleErrors: ["known noise"] }));
-  check("command: the read-back and the checks are recorded and the change set is applied with the guided check pending", () => readback.status === 0 && verified.status === 0 && verified.out.change.status === "applied-check-pending", () => [readback, verified]);
+  const both = optimize("prepare", "--facts", save("facts-both", facts), "--proposal", mech.id, "--proposal", guided.id);
+  check("command: prepare given more than one --proposal exits 1: a change set holds one proposal", () => both.status === 1 && /one --proposal/.test(both.stderr), () => both);
+  // One change set per approved proposal: each is dry-run, written, read back and checked before the next is prepared.
+  const oneChangeSet = (proposalId, factsFile, sum) => {
+    const prep = optimize("prepare", "--facts", factsFile, "--proposal", proposalId);
+    const id = prep.out?.change?.id;
+    const dry = optimize("record-dry-run", "--changeset", id, "--response", save(`dry-${id}`, { success: true, dryRun: true }));
+    const wrote = optimize("record-write", "--changeset", id, "--response", save(`write-${id}`, { success: true, newChecksum: sum, savedSchemaUId: SCHEMA_UID }));
+    const candidateFile = path.join(run.dir, "changesets", id, "candidate.body.js");
+    const readback = optimize("record-readback", "--changeset", id, "--body-file", candidateFile, "--checksum", sum);
+    const verified = optimize("record-verification", "--changeset", id, "--validate", save(`validate-${id}`, { valid: true, validation: { errors: [] } }), "--runtime", save(`runtime-${id}`, { ready: true, consoleErrors: ["known noise"] }));
+    return { prep, id, dry, wrote, readback, verified, candidate: fs.readFileSync(candidateFile, "utf8") };
+  };
+  const first = oneChangeSet(mech.id, save("facts", facts), "sum-1");
+  check("command: prepare names the dry run of one proposal, pinned to the snapshot", () => first.prep.status === 0 && first.prep.out.next.action === "update-page" && first.prep.out.next.args["dry-run"] === true && first.prep.out.next.args["require-checksum"] === true && first.prep.out.next.args.checksum === "sum-0" && first.prep.out.change.proposalIds.join() === mech.id, () => first.prep);
+  const wrongOrder = optimize("record-write", "--changeset", first.id, "--response", save("w0", { success: true }));
+  check("command: a step out of order exits 1 and says which status it needs", () => wrongOrder.status === 1 && /applied/.test(wrongOrder.stderr), () => wrongOrder);
+  check("command: the first change set is dry-run, written, read back and applied on its own", () => [first.dry, first.wrote, first.readback, first.verified].every((x) => x.status === 0) && first.wrote.out.change.checkpoint.checksum === "sum-1" && first.verified.out.change.status === "applied", () => first);
+  const stale = optimize("prepare", "--facts", save("facts-stale", facts), "--proposal", guided.id);
+  check("command: the next change set is refused on facts that still show the snapshot: it is pinned to the page the first one left", () => stale.status === 2 && stale.out.failures.some((f) => /since change set cs-1/.test(f)), () => stale);
+  const checkpoint = optimize("checkpoint");
+  check("command: checkpoint names the checksum and body the next change set is pinned to", () => checkpoint.status === 0 && checkpoint.out.checksum === "sum-1" && checkpoint.out.changeId === "cs-1" && checkpoint.out.bodyHash === contracts.sha256(first.candidate), () => checkpoint);
+  const second = oneChangeSet(guided.id, save("facts-2", { ...facts, current: { exists: true, schemaUid: SCHEMA_UID, checksum: "sum-1", body: first.candidate, packageLocked: false } }), "sum-2");
+  check("command: the second change set holds the guided proposal, is pinned to the checkpoint of the first, and waits for its check", () => second.prep.out.next.args.checksum === "sum-1" && second.prep.out.change.proposalIds.join() === guided.id && second.verified.out.change.status === "applied-check-pending"
+    && fs.readFileSync(path.join(run.dir, "changesets", second.id, "base.body.js"), "utf8") === first.candidate, () => second);
   const status = optimize("status");
-  check("command: status lists each proposal's status and the change sets", () => status.out.changeSets[0].status === "applied-check-pending" && status.out.proposals.some((p) => p.id === guided.id && p.status === "applied-check-pending"), () => status);
+  check("command: status lists each proposal's status and the change sets", () => status.out.changeSets.map((c) => c.status).join() === "applied,applied-check-pending" && status.out.proposals.some((p) => p.id === guided.id && p.status === "applied-check-pending"), () => status);
   const confirmed = optimize("confirm-check", "--proposal", guided.id);
   const rep = optimize("report");
   const report = fs.readFileSync(path.join(run.dir, "report.md"), "utf8");

@@ -157,11 +157,13 @@ function collectLayerEffects(layer, currentLayers, evidence, reasons) {
   if (layer.openEffects.unknown) reasons.push(`a handler of parent layer ${layer.name} that runs on open could not be read`);
 }
 
-// May the page be opened for the check? An open that does not write needs nothing; one that writes (or may) needs the developer's
-// authorization and a record made for testing.
+// May the page be opened for the check? Every check opens a record the developer designated for testing, whatever
+// the classifier says; an open that writes (or may) needs the developer's authorization as well.
 export function openCheckAllowed(classification, authorization) {
-  if (!classification.writesOnOpen && !classification.unknown) return { allowed: true };
-  if (authorization?.authorized === true && typeof authorization.testRecordId === "string" && authorization.testRecordId) return { allowed: true, recordId: authorization.testRecordId };
+  const recordId = typeof authorization?.testRecordId === "string" && authorization.testRecordId ? authorization.testRecordId : null;
+  const mayWrite = classification.writesOnOpen || classification.unknown;
+  if (recordId && (!mayWrite || authorization.authorized === true)) return { allowed: true, recordId };
+  if (!mayWrite) return { allowed: false, reason: "every runtime check opens a designated test record, and the developer has not named one (runtimeAuthorization.testRecordId)" };
   return { allowed: false, reason: classification.writesOnOpen
     ? "opening the page runs a write (" + classification.evidence.map((e) => `${e.call} in ${e.request}`).join(", ") + "); the developer must authorize it and name a record made for testing"
     : `${classification.reasons?.[0] || "a handler that runs on open could not be read"}, so opening the page may write; the developer must authorize it and name a record made for testing` };
