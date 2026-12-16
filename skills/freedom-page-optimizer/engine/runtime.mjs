@@ -37,14 +37,40 @@ const rootName = (callee) => {
   return node?.type === "Identifier" ? node.name : null;
 };
 
+// Built-in functions a bare call may name that only convert or build a value, so they cannot write.
+const PURE_GLOBALS = new Set([
+  "Number", "String", "Boolean", "BigInt", "Symbol", "Date", "parseInt", "parseFloat", "isNaN", "isFinite",
+  "encodeURIComponent", "decodeURIComponent", "encodeURI", "decodeURI", "structuredClone",
+]);
+
+// The names of the functions the handler itself defines (`function f() {}`, `const f = () => {}`): their bodies are inside the
+// handler, so the walk already reads every call they make.
+function localFunctionNames(handler) {
+  const names = new Set();
+  walkAstBounded(handler, (n) => {
+    if (n.type === "FunctionDeclaration" && n.id?.name) names.add(n.id.name);
+    else if (n.type === "VariableDeclarator" && n.id?.type === "Identifier" && isFnNode(n.init)) names.add(n.id.name);
+  });
+  return names;
+}
+
+// Can a call that is not a member call be read? A function written in place or one the handler defines is read by the walk, a
+// pure built-in cannot write; anything else (a helper of the section, a destructured or aliased name, a parameter) may.
+function bareCallReadable(callee, localFns) {
+  if (isFnNode(callee)) return true;
+  return callee?.type === "Identifier" && (localFns.has(callee.name) || PURE_GLOBALS.has(callee.name));
+}
+
 // The writes one open-time handler makes, and whether it calls something that cannot be read or code the page does not hold.
 function handlerEffects(handler, request, imported) {
   const evidence = [];
+  const localFns = localFunctionNames(handler);
   let unknown = false;
   const walk = walkAstBounded(handler, (n) => {
     if (n.type !== "CallExpression") return;
     const member = calledMember(n.callee);
     if (member === undefined) unknown = true;
+    else if (member === null && !bareCallReadable(n.callee, localFns)) unknown = true;
     else if (member && WRITE_CALL.test(member)) evidence.push({ request, call: member });
     if (imported?.has(rootName(n.callee))) unknown = true;
   });
@@ -68,8 +94,8 @@ function entryEffects(entry, imported) {
 }
 
 // Does opening the page run code that writes? A handler of an open-time request that calls something that saves, creates,
-// updates or deletes. `evidence` names each such call with its request; `unknown` is true when a handler could not be read, or
-// calls code the page does not hold, in which case the answer is not no.
+// updates or deletes. `evidence` names each such call with its request; `unknown` is true when a handler could not be read, calls
+// a function by a bare name it does not define itself, or calls code the page does not hold, in which case the answer is not no.
 export function classifyOpenEffects(body) {
   const { sections } = splitBody(body);
   const section = sections.handlers;

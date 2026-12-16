@@ -61,6 +61,14 @@ function nameOfParam(p) {
 
 // ---- the edits of the recipes that make one ----
 
+// One plan code where it stands whole: an edge that is a word character must not touch another one, so `D1` is not taken out of
+// `D12` (or `D1.js`, which the lint does not read as a code), with the brackets and the punctuation that follow it.
+function planCodePattern(code) {
+  const before = /^\w/.test(code) ? String.raw`(?<!\w)` : "";
+  const after = /\w$/.test(code) ? String.raw`(?!\.?\w)` : "";
+  return new RegExp(String.raw`\s*[(\[]?${before}${reEsc(code)}${after}[)\]]?(?:\s*[:,;—–-]+)?`, "g");
+}
+
 // The comment with its plan codes taken out; the whole comment (and its line) goes when nothing readable is left.
 function removePlanCodes(body, split, finding) {
   const span = finding.spans[0];
@@ -68,9 +76,7 @@ function removePlanCodes(body, split, finding) {
   const codes = [...String(finding.message).matchAll(/`([^`]+)`/g)].map((m) => m[1]);
   if (!codes.length || !/^(\/\/|\/\*)/.test(comment)) return { reason: "the comment's text is not the one the finding was made from" };
   let text = comment;
-  for (const code of codes) {
-    text = text.replace(new RegExp(String.raw`\s*[(\[]?${reEsc(code)}[)\]]?(?:\s*[:,;—–-]+)?`, "g"), " ");
-  }
+  for (const code of codes) text = text.replace(planCodePattern(code), " ");
   const block = comment.startsWith("/*");
   const inner = text.replace(/^(\/\/|\/\*)/, "").replace(/\*\/$/, "");
   if (codes.some((c) => text.includes(c))) return { reason: "a plan code could not be taken out of the comment" };

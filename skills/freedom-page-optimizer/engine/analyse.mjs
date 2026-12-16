@@ -1,7 +1,7 @@
 // The analysis of Freedom pages: the shared page-quality lint run over each page's editable body and the client modules it
 // imports, every finding given an identity, a severity and offset spans into the artifact it is in. Nothing here writes:
 // the result is the `findings` document of `contracts.schema.json` and the texts the recipes read.
-import { QUALITY_RULES, lintRunQuality } from "../../classic-to-freedom-migration/engine/quality.mjs";
+import { QUALITY_RULES, lintPage, lintRunQuality } from "../../classic-to-freedom-migration/engine/quality.mjs";
 import { applyClioPolicy, clioGapOf, clioRunOf } from "../../classic-to-freedom-migration/engine/clio-lint.mjs";
 import { parseDefineModule, parseJsExpression } from "../../classic-to-freedom-migration/engine/ast.mjs";
 import { CONTRACT_VERSION, EXIT, artifactKey, findingId, normalizeSnippet, sha256 } from "./contracts.mjs";
@@ -83,6 +83,8 @@ export function analyseAll(inputs, { includeAgentCodes = false, wholeRun = false
   const pages = Object.fromEntries(prepared.map((p) => [p.schemaName, p.entry]));
   const modules = Object.fromEntries(prepared.flatMap((p) => [...p.graph.texts]));
   const byPage = lintRunQuality(pages, Object.keys(modules).length ? modules : null, new Set(), wholeRun, new Set(), { planCodes: includeAgentCodes });
+  // The run lint has no result for a page without code sections; such a page still has resource strings to check.
+  for (const [name, entry] of Object.entries(pages)) if (byPage.get(name) === null) byPage.set(name, lintPage(entry, { planCodes: includeAgentCodes }));
   const clioRun = clio ? clioRunOf({ pages: Object.fromEntries(prepared.map((p) => [p.schemaName, { ...p.entry, body: p.body, schemaName: p.schemaName }])), modules }) : new Map();
   const guids = new Set(constantsGuids.map((g) => String(g).toLowerCase()));
   return prepared.map((p) => compose(p, byPage, clioRun, guids, clio, { includeAgentCodes, constantsGuids }));

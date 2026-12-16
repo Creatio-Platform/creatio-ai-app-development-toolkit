@@ -128,6 +128,18 @@ const statusesOf = (dir) => Object.fromEntries(runfolder.readJson(path.join(dir,
   check("runtime: a member the call cannot be read from may write, so the developer must say", () => runtime.classifyOpenEffects(init("await request.$context[which]();")).unknown);
   check("runtime: a call through a module the page does not hold may write, so the developer must say", () => { const c = runtime.classifyOpenEffects(init("await helpers.sync(request);")); return !c.writesOnOpen && c.unknown; });
   check("runtime: a call through the platform's own module is read as the platform", () => { const c = runtime.classifyOpenEffects(init("await sdk.log(request);")); return !c.writesOnOpen && !c.unknown; });
+  const withHelper = `define("UsrMini_FormPage", /**SCHEMA_DEPS*/["@creatio-devkit/common"]/**SCHEMA_DEPS*/, function/**SCHEMA_ARGS*/(sdk)/**SCHEMA_ARGS*/ { const persist = async (ctx) => { await ctx.save(); }; return { handlers: /**SCHEMA_HANDLERS*/[{ request: "crt.HandleViewModelInitRequest", handler: async (request, next) => { await persist(request.$context); return next?.handle(request); } }]/**SCHEMA_HANDLERS*/ }; });`;
+  check("runtime: a call to a write helper the section defines outside the handler may write, so the open needs authorization and a test record", () => {
+    const c = runtime.classifyOpenEffects(withHelper);
+    return c.unknown && !runtime.openCheckAllowed(c, null).allowed && !runtime.openCheckAllowed(c, { authorized: true }).allowed && runtime.openCheckAllowed(c, { authorized: true, testRecordId: "rec-1" }).allowed;
+  }, () => runtime.classifyOpenEffects(withHelper));
+  check("runtime: a call through a destructured or aliased name may write, so the developer must say",
+    () => runtime.classifyOpenEffects(init("const { save } = request.$context; await save();")).unknown && runtime.classifyOpenEffects(init("const persist = request.$context.save; await persist();")).unknown);
+  check("runtime: a function the handler defines is read through, and a pure built-in cannot write", () => {
+    const reads = runtime.classifyOpenEffects(init("const label = (v) => String(v); function count(x) { return Number(x); } label(count(1)); return next?.handle(request);"));
+    const writes = runtime.classifyOpenEffects(init("const persist = async () => { await request.$context.save(); }; await persist();"));
+    return !reads.unknown && !reads.writesOnOpen && writes.writesOnOpen && !writes.unknown;
+  });
   check("runtime: a save in a handler of an attribute change is a write on open, because the first data load changes attributes",
     () => runtime.classifyOpenEffects(page('{ request: "crt.HandleViewModelAttributeChangeRequest", handler: async (request, next) => { await request.$context.save(); } }')).writesOnOpen);
   const noise = { kind: "console", text: "favicon 404", url: "/favicon.ico", count: 1 };

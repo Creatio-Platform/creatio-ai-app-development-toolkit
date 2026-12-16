@@ -21,7 +21,7 @@ Handlers of the requests the platform sends when a page opens (`crt.HandleViewMo
 |---|---|---|
 | `writesOnOpen: false`, `unknown: false` | No open-time handler calls a write method. | Open the page; no record is needed. |
 | `writesOnOpen: true` | An open-time handler calls a write method; `evidence` names the request and the call. | Ask the developer whether the check may open the page, and for a **designated test record**. Without both, nothing is opened and `prepare` refuses. |
-| `unknown: true` | An open-time handler's request is not a literal, or it calls a member that cannot be read (`x[name]()`), or it calls through a module the page does not hold (anything its `SCHEMA_DEPS` bind other than the platform's `@creatio-devkit/*`), so what it does cannot be told. | The same as above. |
+| `unknown: true` | An open-time handler's request is not a literal, or it calls a member that cannot be read (`x[name]()`), or it calls a function by a bare name the handler does not define itself (a helper of the section, a destructured or aliased name such as `const { save } = ctx; save()`; pure built-ins like `String()` or `Number()` are read as safe), or it calls through a module the page does not hold (anything its `SCHEMA_DEPS` bind other than the platform's `@creatio-devkit/*`), so what it does cannot be told. | The same as above. |
 
 The authorization goes into `facts.runtimeAuthorization` as `{ "authorized": true, "testRecordId": "<Id>" }` and the check opens that record. The developer's word is the authorization; do not infer it.
 

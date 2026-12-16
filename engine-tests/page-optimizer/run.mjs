@@ -203,6 +203,10 @@ const NO_CLIO = { clio: false };
   check("analyse: a body with no marked section is unreadable and exits 1", () => broken.summary.exit === 1 && broken.gaps.some((g) => g.kind === "unreadable"));
   const clean = analyseMod.analyse({ schemaName: "Test1_FormPage", body: fs.readFileSync(path.join(ROOT, "tests", "fixtures", "test1_form_page_live.js"), "utf8"), editable: EDITABLE, modules: {} }, NO_CLIO).doc;
   check("analyse: a platform-made page with no code is clean and its document matches the contract", () => clean.summary.exit === 0 && clean.findings.length === 0 && contracts.validateDocument("findings", clean).ok);
+  const noCodeBody = `define("UsrNoCode_FormPage", /**SCHEMA_DEPS*/[]/**SCHEMA_DEPS*/, function/**SCHEMA_ARGS*/()/**SCHEMA_ARGS*/ { return { viewConfigDiff: /**SCHEMA_VIEW_CONFIG_DIFF*/[{ "operation": "insert", "name": "L", "values": { "caption": "#ResourceString(Used)#" } }]/**SCHEMA_VIEW_CONFIG_DIFF*/ }; });`;
+  const noCode = analyseMod.analyse({ schemaName: "UsrNoCode_FormPage", body: noCodeBody, resources: { strings: { Used: "a", Unused: "b" } }, editable: EDITABLE, modules: {} }, NO_CLIO).doc;
+  check("analyse: a page without code sections still reports its unused resource strings",
+    () => noCode.findings.filter((f) => f.rule === "unused-resource-string").map((f) => f.message).join() === "`Unused`", () => noCode.findings);
   const layered = analyseMod.analyse({ ...base, layers: [
     { name: "UsrBase_FormPage", schemaUid: "a", hierarchyLevel: 0, body: "define('b', [], function () {});" },
     { name: "UsrMid_FormPage", schemaUid: "b", hierarchyLevel: 1, state: "unread" },

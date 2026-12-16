@@ -90,6 +90,11 @@ const proposalFor = (doc, rule, at = 0) => doc.proposals.filter((p) => p.rule ==
   const aloneProp = aloneProps.proposals.find((p) => p.rule === "plan-code-in-comment" && p.artifacts[0].key.startsWith("page:"));
   const aloneOut = transforms.applyEdits(alone, aloneProp.edits);
   check("plan codes: a comment that is only a code goes with its line", () => aloneOut.split("\n").length === alone.split("\n").length - 1 && !aloneOut.includes("D12"), () => aloneProp.diffText);
+  const prefix = DEMO.replace("// D12 keep the owner in sync", "// D1 and D12 keep the owner in sync");
+  const prefixProp = proposalsMod.buildProposals(withClio(demoClio, () => analyseMod.analyse({ ...demoInput, body: prefix }, { includeAgentCodes: true })))
+    .proposals.find((p) => p.rule === "plan-code-in-comment" && p.artifacts[0].key.startsWith("page:"));
+  check("plan codes: a code that is the start of another (D1 and D12) is taken out whole, with no fragment left",
+    () => prefixProp?.edits?.length === 1 && transforms.applyEdits(prefix, prefixProp.edits).includes("// and keep the owner in sync\n"), () => prefixProp);
   const trailing = DEMO.replace("await next?.handle(request);", "await next?.handle(request); // D13 trailing");
   const trailProps = proposalsMod.buildProposals(withClio(demoClio, () => analyseMod.analyse({ ...demoInput, body: trailing }, { includeAgentCodes: true })));
   const trailProp = trailProps.proposals.find((p) => p.rule === "plan-code-in-comment" && p.artifacts[0].key.startsWith("page:") && p.edits?.[0].text === "// trailing");
