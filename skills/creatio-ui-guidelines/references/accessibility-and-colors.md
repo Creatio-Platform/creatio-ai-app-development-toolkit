@@ -28,7 +28,7 @@ Use this reference when creating or reviewing Creatio Freedom UI pages for WCAG/
 ### Understandable
 
 - Use clear, simple language.
-- Avoid unexplained jargon, abbreviations, and project-specific codes.
+- Avoid unexplained jargon, abbreviations, and project-specific codes (clio `page-modification-labels-and-text`, *Style basics*).
 - Ensure pages and dialogs behave predictably.
 - Provide labels, instructions, validation, and error messages that help users avoid and correct mistakes.
 
@@ -59,7 +59,7 @@ Beyond the principles above, verify these page-design criteria. Each maps to a W
 - **Consistent help (SC 3.2.6):** place inline help in the same region across pages (e.g. help icons always immediately right of the field label).
 
 ### Localization, links & status
-- **Language of page/parts (SC 3.1.1 / 3.1.2):** translate every element (titles, labels, button text) into all enabled languages; don't mix languages on a page unless intended (mark such inputs "Localizable text").
+- **Language of page/parts (SC 3.1.1 / 3.1.2):** translate every element (titles, labels, button text) into all enabled languages; don't mix languages on a page unless intended (mark such inputs "Localizable text"; how a string is bound: `page-schema-resources`).
 - **Link purpose in context (SC 2.4.4):** link text must convey its destination on its own or with adjacent text — avoid a bare "Click here"; prefer "View pricing table".
 - **Status messages (SC 4.1.3):** surface meaningful status messages where needed (e.g. a success message on the Save action); rely on Creatio's built-in notification/validation mechanisms.
 
