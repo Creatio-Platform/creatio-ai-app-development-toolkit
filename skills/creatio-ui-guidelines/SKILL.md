@@ -41,11 +41,11 @@ The references are split by what you arrive with:
 - **Contrast and WCAG** → look up `./references/accessibility-and-colors.md` by section: list its headings, then read the section for the element you are placing. Where each colour is set: `page-modification-layout-details`, *Creatio colours*.
 - **An audit** → read `./references/review-checklists.md` whole only for a full audit; for one check, look up its section by heading.
 
-**Read a large reference by section, never whole.** List its headings with their line numbers (`grep -n '^#'`), then read that one section's lines (the file-reading tool's offset and limit, or `sed -n '<from>,<to>p'`). A read with no offset or limit, a full-file shell `cat`, and a series of ranged passes that walks the whole file each cost a full read, and a truncated `cat` also hides the part it cut off. The `page-*.md` files are short and read whole.
+**Read a large reference by section, never whole.** List its headings with their line numbers (`grep -n '^#'`), then read that one section's lines (the file-reading tool's offset and limit, or `sed -n '<from>,<to>p'`). A read with no offset or limit, a full-file shell `cat`, and a series of ranged passes that walks the whole file each cost a full read, and a truncated `cat` also hides the part it cut off. The clio articles and `page-record.md` are read whole.
 
 | Task | Read, in this order |
 |---|---|
-| Any new page | clio `page-modification-design` → `design-judgement.md` *Before choosing a template*, *Which page shape* → `page-patterns.md` for the kind → the `page-*.md` file |
+| Any new page | clio `page-modification-design` → `design-judgement.md` *Before choosing a template*, *Which page shape* → `page-patterns.md` for the kind → the clio article for that kind |
 | Record page | clio `page-modification-design` → clio `page-modification-layout`, `page-modification-fields-and-lists`, `page-modification-actions` → `page-record.md` for field companions → `stand-and-components.md` |
 | Section list or worklist | `design-judgement.md` *Filter, search or both* → clio `page-modification-fields-and-lists-details`, `page-modification-containers` *List page slots*, `page-modification-actions` *Lists* (worklist: `page-patterns.md` *Worklist*) |
 | Related list | clio `page-modification-fields-and-lists` *Related lists*, *List columns*, *Read-only detail* → clio `get-guidance name=related-list` → `stand-and-components.md` *Read-only detail on a crt.DataGrid* |

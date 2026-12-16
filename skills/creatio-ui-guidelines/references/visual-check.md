@@ -161,7 +161,7 @@ If the helper answers `frame refused`, the site does not allow same-origin frami
 
 Say so in the report; the eye still matters.
 
-- **Whether the page is the right page.** Composition, balance, the order a user fills it in, the fit of the template — that is the checklist in `review-checklists.md`, `design-judgement.md` and the `page-*.md` and `block-*.md` references.
+- **Whether the page is the right page.** Composition, balance, the order a user fills it in, the fit of the template — that is the checklist in `review-checklists.md`, `design-judgement.md` and the clio `page-modification-*` articles.
 - **Relationships between parts.** Two radii nesting badly, two greys that are each native but wrong together, a colour role reused for an unrelated meaning.
 - **Choice of content.** The wrong icon or image, a label that is accurate but unclear, data that is technically valid but implausible.
 - **States not on screen.** Hover, focus, disabled, read-only, empty, error, loading — unless you put the page into that state and run the checks again.
