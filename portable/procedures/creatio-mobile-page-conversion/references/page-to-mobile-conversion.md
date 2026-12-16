@@ -78,8 +78,10 @@ This flow follows the steps below. Steps 1–6 are analysis and the developer's 
 NOTHING to Creatio. Persistence happens only after the developer approves at `approve-conversion-plan` (step 6).
 
 1. **Select the source page and resolve the environment.** Identify the Web page the developer wants
-   in the Creatio Mobile app and the target **registered environment name** (Runbook 01 rules:
-   registered environment name, never a raw URL). If not already loaded (SKILL Load order step 2), read
+   in the Creatio Mobile app and the target **registered environment name**, never a raw URL. Register
+   a `localhost` or `127.0.0.1` site without asking; register any other site only after the developer
+   confirms it and gives its credentials. Never guess credentials. If registration or sign-in fails,
+   stop and report the error; do not retry with other credentials. If not already loaded (SKILL Load order step 2), read
    `get-guidance freedom-page-web-to-mobile-conversion` ONCE here and reuse it for the rest of the run.
 2. **Analyze the source page:** run `get-mobile-page-conversion-guide` with the source `schema-name`.
    It reads the page and returns the conversion guide. It writes nothing.

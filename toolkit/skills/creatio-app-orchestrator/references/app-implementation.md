@@ -22,6 +22,9 @@ Read `references/orchestration-contract.md` for the orchestration contract, and 
 for the articles of the current task. Resolve the executable MCP contract — tool names, parameters, response shapes, and
 `in-progress` semantics — through `get-tool-contract`; do not hardcode payload shapes here.
 
+`install-sql-schema` runs a SQL script directly on the database and cannot be undone. Run it only for a
+script the approved plan names.
+
 ## Support Mode
 
 When support mode is on, follow `docs://mcp/guides/support-mode` for diagnostic-first behavior,
