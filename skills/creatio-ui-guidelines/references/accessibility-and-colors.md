@@ -102,7 +102,7 @@ Native components bring their own roles, names, and keyboard behaviour. A confor
 Where each colour is set (tabs, metrics and charts, chips, the stage bar), which chart types colour their segments themselves, and the rule that every colour behind text or a data mark is measured as a pair on the rendered component: clio `get-guidance name=page-modification-layout-details`, *Creatio colours*. Widget and chart colours: `get-guidance name=widget-color-and-icon`.
 
 - Which chart types colour their segments themselves and cannot be configured: clio `get-guidance name=chart-widget`.
-- **Assign status colors from the consistent semantic scale of clio `get-guidance name=lookup-colors`, and always pair the color with text.** The same state uses the same color everywhere, the label states the status in words (color is never the only signal), and every pair meets the contrast minimums above. A routine outcome such as *Lost* or *Rejected* must not look like a failure (`visual-judgement.md`).
+- **Assign status colors from the consistent semantic scale of clio `get-guidance name=lookup-colors`, and always pair the color with text.** The label states the status in words (color is never the only signal), and every pair meets the contrast minimums above.
 
 ## Tab and title colors
 
