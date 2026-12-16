@@ -118,6 +118,19 @@ def write_minimal_plugin_checkout(repo_root):
 
 
 class ConstantsTests(unittest.TestCase):
+    def test_repository_root_is_recognized_as_plugin_checkout(self):
+        installer = load_installer()
+        self.assertTrue(installer.is_plugin_checkout(ROOT))
+
+    def test_plugin_checkout_markers_ship_in_plugin_runtime(self):
+        installer = load_installer()
+        runtime = json.loads((ROOT / ".release-manifest.json").read_text(encoding="utf-8"))[
+            "plugin_runtime"
+        ]
+        for marker in (".claude-plugin", installer.CLIO_MCP_CONFIG, "skills"):
+            with self.subTest(marker=marker):
+                self.assertIn(str(marker), runtime)
+
     def test_marketplace_git_url_is_hardcoded(self):
         installer = load_installer()
         self.assertEqual(
