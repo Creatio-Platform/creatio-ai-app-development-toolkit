@@ -1,0 +1,66 @@
+#!/usr/bin/env node
+// Freshness check for vendored third-party code: does npm publish a newer release than the version pinned in
+// vendor/provenance.json? The other vendor checks answer different questions — verify-vendor.mjs (the bytes match
+// the pin), verify-vendor-upstream.mjs (the pin is what npm published), audit-vendored-acorn.mjs (no known CVE
+// against the pin) — and none of them notices a pin that has fallen behind. Vendored code sits outside
+// package.json, so no Dependabot npm updater sees it either; this scheduled check is the signal.
+//
+// Exit 1 when a pin is older than npm's `latest` (re-vendor it: download the release, update provenance.json).
+// An unreachable registry is a NOT CHECKED warning and exit 0: a network outage must not turn the weekly run red,
+// and must not read as a confirmed-current pin either.
+import { pathToFileURL } from "node:url";
+import { readVendorPins, isNewer, warnNotChecked } from "./lib/scheduled-check.mjs";
+
+// npm's `latest` dist-tag of a package, or a thrown error naming why it could not be read.
+export async function npmLatest(pkg, fetchFn = fetch) {
+  const res = await fetchFn(`https://registry.npmjs.org/${encodeURIComponent(pkg)}/latest`, { headers: { accept: "application/json" } });
+  if (!res.ok) throw new Error(`registry HTTP ${res.status}`);
+  const version = (await res.json())?.version;
+  if (!version) throw new Error("registry record has no version");
+  return version;
+}
+
+// One result per pin: `current`, `stale` (with npm's latest) or `unchecked` (with the reason).
+export function vendorFreshness(pins, latestOf = npmLatest) {
+  return Promise.all(pins.map(async ({ package: pkg, version }) => {
+    try {
+      const latest = await latestOf(pkg);
+      return { package: pkg, pinned: version, latest, status: isNewer(latest, version) ? "stale" : "current" };
+    } catch (e) {
+      return { package: pkg, pinned: version, status: "unchecked", reason: e.cause?.code || e.message };
+    }
+  }));
+}
+
+// Exit 1 when any pin is stale, else 0 — unchecked pins included, which get a warning instead.
+export function reportFreshness(results, log = console) {
+  for (const r of results) {
+    if (r.status === "stale") log.error(`  ✗ ${r.package}: pinned ${r.pinned}, npm latest is ${r.latest}`);
+    else if (r.status === "current") log.log(`  ✓ ${r.package}@${r.pinned} is npm latest (${r.latest})`);
+    else log.warn(`  ⚠ ${r.package}@${r.pinned}: NOT CHECKED (${r.reason})`);
+  }
+  const stale = results.filter((r) => r.status === "stale");
+  if (stale.length) {
+    log.error(`\ncheck-vendor-freshness: ${stale.length} vendored pin(s) behind npm — re-vendor and update vendor/provenance.json.`);
+    return 1;
+  }
+  const unchecked = results.filter((r) => r.status === "unchecked");
+  if (unchecked.length) {
+    warnNotChecked("Vendored code freshness NOT checked",
+      `${unchecked.length} of ${results.length} vendored pin(s) NOT CHECKED (registry unreachable) — this run did not confirm they are current; re-run.`, log);
+    return 0;
+  }
+  log.log(`check-vendor-freshness: OK — all ${results.length} vendored pin(s) are npm latest.`);
+  return 0;
+}
+
+async function main() {
+  const { pins, skip } = readVendorPins();
+  if (skip) {
+    console.log(`check-vendor-freshness: ${skip}; skip.`);
+    return 0;
+  }
+  return reportFreshness(await vendorFreshness(pins));
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] || "").href) process.exit(await main());

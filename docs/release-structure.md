@@ -16,7 +16,10 @@ Included release files (full list lives in `.release-manifest.json`):
 - `.cursor-plugin/plugin.json` for Cursor plugin installation.
 - `.github/plugin/plugin.json` and `.github/plugin/marketplace.json` for GitHub Copilot CLI.
 - `.agents/plugins/marketplace.json` for the Codex CLI marketplace catalog (pins the plugin payload to the `release` branch).
-- `.mcp.json` for global clio MCP server configuration.
+- `mcp-clio.json` for Cursor and installer registration of clio.
+- `modules/rca/mcp/{claude,copilot,codex}.json` for clio and the read-only RCA servers.
+  Keep the plugin root free of `.mcp.json`. Copilot CLI 1.0.83 loads that file ahead of
+  the manifest configuration, and Claude Code rejects the Copilot-specific fields in it.
 - `rules/creatio-app-orchestrator.mdc` for Cursor plugin rule support.
 - `AGENTS.md`, `context/`, `runbooks/`, `runtime/`, and `skills/` for the installed CAADT orchestration runtime.
 - `LICENSE`, `README.md`, and `SECURITY.md` for license compliance, in-zip product overview, and the vulnerability-reporting channel.

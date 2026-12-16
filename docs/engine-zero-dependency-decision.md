@@ -2,7 +2,6 @@
 
 **Status:** accepted · **Scope:** the code the release ships and runs on the developer's machine —
 `skills/`, `hooks/` and `runtime/` (`plugin_runtime`) plus `installer/` (`release_extras`) · **Raised in** the Technology Principles audit
-ENG-99929, recorded under ENG-100096
 
 ## The observation
 
@@ -62,8 +61,9 @@ for any future vendored file too:
    loads it with `createRequire`, so a tampered file's top-level code never runs. A failed check throws
    on every parse, not just the first.
 
-A weekly OSV audit (`.github/workflows/vendor-audit.yml`) covers what vendoring gives up: automatic
-notice of a CVE against the pinned version.
+The weekly vendored dependency audit (`.github/workflows/vendor-audit.yml`) covers what vendoring gives
+up: automatic notice of a CVE against the pinned version (OSV) and of a newer upstream release than the
+pin (`scripts/check-vendor-freshness.mjs`).
 
 ## Where the rule stops
 
@@ -78,7 +78,7 @@ ships in the release zip without being installed into the agent's home.
 | `installer/**` (`release_extras`; runs before anything else is installed) | `tests/` (the pytest suite) |
 
 The other `plugin_runtime` entries — `.github/plugin`, the `.claude-plugin` / `.codex-plugin` /
-`.cursor-plugin` / `.agents` manifests, `.mcp.json`, `context/`, `rules/`, `runbooks/` and the top-level
+`.cursor-plugin` / `.agents` manifests, `mcp-clio.json`, `context/`, `rules/`, `runbooks/` and the top-level
 Markdown files — ship but carry data only (JSON manifests, Markdown and `.mdc` rule files), so the rule has nothing to bind
 there. It applies the moment one of them gains code.
 

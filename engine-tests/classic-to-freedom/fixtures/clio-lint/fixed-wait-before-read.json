@@ -1,0 +1,17 @@
+{
+  "findings": [
+    {
+      "file": "page.js",
+      "rule": "fixed-wait-before-read",
+      "severity": "warning",
+      "section": "handlers",
+      "line": 10,
+      "column": 9,
+      "message": "The wait sleeps a fixed 1500 ms (`1500`) and then reads data another operation should have produced; on a slow site it is not there yet. Wait for the operation's own result or message.",
+      "data": {
+        "delayMs": 1500
+      }
+    }
+  ],
+  "skipped": []
+}

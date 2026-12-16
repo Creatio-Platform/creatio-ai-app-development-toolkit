@@ -1,9 +1,10 @@
 """The RCA agent's read-only contract: one list of read tools, applied on every host.
 
-The "Allowed" list in skills/rca-safety-and-access/SKILL.md names the tools the agent may call. Codex applies it as
-`enabled_tools` (modules/rca/mcp/codex.json), Copilot CLI as `tools` (modules/rca/mcp/copilot.json, which the toolkit's
-root .mcp.json carries, since Copilot reads only that file), and Claude Code through a PreToolUse hook of the plugin
-(hooks/hooks.json, running modules/rca/hooks/rca-readonly-guard.mjs), which reads codex.json's list. These tests keep
+The "Allowed" list in skills/rca-orchestration/references/safety-and-access.md names the tools the agent may call.
+Codex applies it as `enabled_tools` (modules/rca/mcp/codex.json), Copilot CLI as `tools` (modules/rca/mcp/copilot.json),
+and Claude Code through a PreToolUse hook
+(hooks/hooks.json, running modules/rca/hooks/rca-readonly-guard.mjs), which reads codex.json's list.
+These tests keep
 the host files equal where they must be, check that the hook is registered, run the hook on sample tool names, and
 check that the toolkit's installer keeps the RCA servers away from Cursor, which has no allow-list.
 """
@@ -20,14 +21,14 @@ from pathlib import Path
 
 def _root() -> Path:
     for parent in Path(__file__).resolve().parents:
-        if (parent / "modules" / "rca").is_dir() and (parent / "skills" / "rca-safety-and-access").is_dir():
+        if (parent / "modules" / "rca").is_dir() and (parent / "skills" / "rca-orchestration").is_dir():
             return parent
-    raise RuntimeError("no folder above this test holds both modules/rca and skills/rca-safety-and-access")
+    raise RuntimeError("no folder above this test holds both modules/rca and skills/rca-orchestration")
 
 
 ROOT = _root()
 RCA = ROOT / "modules" / "rca"
-SAFETY_SKILL = ROOT / "skills" / "rca-safety-and-access" / "SKILL.md"
+SAFETY_SKILL = ROOT / "skills" / "rca-orchestration" / "references" / "safety-and-access.md"
 GUARD = RCA / "hooks" / "rca-readonly-guard.mjs"
 INSTALLER = ROOT / "installer" / "install.py"
 SERVERS = ("rca-creatio-http", "rca-files")
@@ -49,14 +50,13 @@ def _host(name: str) -> dict:
     return _servers(RCA / "mcp" / name)
 
 
-def _root_mcp() -> dict:
-    path = ROOT / ".mcp.json"
-    return _servers(path) if path.is_file() else {}
+def _clio_config() -> dict:
+    return _servers(ROOT / "mcp-clio.json")
 
 
-# The toolkit: its root .mcp.json carries the RCA servers. This test also runs where the RCA agent is developed, whose
-# root .mcp.json does not; the cases about the toolkit's own files are skipped there.
-IN_TOOLKIT = HTTP in _root_mcp()
+# The toolkit: its root plugin manifest is here. This test also runs where the RCA agent is developed, which has none;
+# the cases about the toolkit's own files are skipped there.
+IN_TOOLKIT = (ROOT / ".claude-plugin" / "plugin.json").is_file()
 
 
 def _rca(servers: dict) -> dict:
@@ -78,10 +78,11 @@ def _variable(value: str) -> str:
 
 
 def _host_files() -> dict:
-    files = {"claude.json": _host("claude.json"), "codex.json": _host("codex.json"), "copilot.json": _host("copilot.json")}
-    if IN_TOOLKIT:
-        files[".mcp.json"] = _root_mcp()
-    return files
+    return {
+        "claude.json": _host("claude.json"),
+        "codex.json": _host("codex.json"),
+        "copilot.json": _host("copilot.json"),
+    }
 
 
 class HostFilesTests(unittest.TestCase):
@@ -89,21 +90,20 @@ class HostFilesTests(unittest.TestCase):
         for name, servers in _host_files().items():
             with self.subTest(file=name):
                 self.assertEqual(set(_rca(servers)), set(SERVERS))
-        self.assertEqual(set(_host("claude.json")), set(SERVERS), "claude.json declares a server the guard does not cover")
+        self.assertEqual(set(_host("claude.json")) - {"clio"}, set(SERVERS),
+                         "claude.json declares a server the guard does not cover")
 
     def test_tool_lists_equal_the_skill_allowed_list(self):
         allowed = _skill_allowed()
-        self.assertTrue(allowed, "the Allowed list of rca-safety-and-access is empty")
+        self.assertTrue(allowed, f"the Allowed list in {SAFETY_SKILL} is empty")
         codex = _host("codex.json")
         lists = {"copilot.json": _host("copilot.json")}
-        if IN_TOOLKIT:
-            lists[".mcp.json"] = _root_mcp()
         for server in SERVERS:
             for name, servers in lists.items():
                 with self.subTest(server=server, file=name):
                     self.assertEqual(set(servers[server]["tools"]), set(codex[server]["enabled_tools"]))
         listed = set().union(*(codex[server]["enabled_tools"] for server in SERVERS))
-        self.assertEqual(listed, allowed, "the hosts' tool lists and the skill's Allowed list differ")
+        self.assertEqual(listed, allowed, f"the hosts' tool lists and the Allowed list in {SAFETY_SKILL} differ")
 
     def test_headers_take_the_same_variables(self):
         expected = {name: _variable(value) for name, value in _host("codex.json")[HTTP]["env_http_headers"].items()}
@@ -124,22 +124,30 @@ class HostFilesTests(unittest.TestCase):
         self.assertLessEqual({"CREATIO_BASE_URL", "CREATIO_LOGIN", "CREATIO_PASSWORD"},
                              set(_host("codex.json")[FILES]["env_vars"]))
 
-    @unittest.skipUnless(IN_TOOLKIT, "the toolkit's root .mcp.json is not here")
-    def test_root_mcp_json_carries_the_copilot_servers_as_they_are(self):
-        self.assertEqual(_rca(_root_mcp()), _host("copilot.json"))
+    @unittest.skipUnless(IN_TOOLKIT, "the toolkit's plugin manifests are not here")
+    def test_copilot_gets_the_rca_servers_and_clio_from_its_own_file(self):
         manifest = _load(ROOT / ".github" / "plugin" / "plugin.json")
-        self.assertEqual(manifest["mcpServers"], "./.mcp.json")
+        self.assertEqual(manifest["mcpServers"], "./modules/rca/mcp/copilot.json")
+        self.assertEqual(_host("copilot.json")["clio"], _clio_config()["clio"])
+
+    @unittest.skipUnless(IN_TOOLKIT, "the toolkit's plugin manifests are not here")
+    def test_root_config_does_not_override_copilot_manifest(self):
+        # Even a clio-only root file hides both RCA servers in Copilot CLI 1.0.83.
+        self.assertFalse((ROOT / ".mcp.json").exists())
+        self.assertNotIn(".mcp.json", _load(ROOT / ".release-manifest.json")["plugin_runtime"])
+        self.assertEqual(set(_clio_config()), {"clio"})
 
     @unittest.skipUnless(IN_TOOLKIT, "the toolkit's plugin manifests are not here")
     def test_codex_gets_the_toolkit_clio(self):
         manifest = _load(ROOT / ".codex-plugin" / "plugin.json")
         self.assertEqual(manifest["mcpServers"], "./modules/rca/mcp/codex.json")
-        self.assertEqual(_host("codex.json")["clio"], _root_mcp()["clio"])
+        self.assertEqual(_host("codex.json")["clio"], _clio_config()["clio"])
 
     @unittest.skipUnless(IN_TOOLKIT, "the toolkit's plugin manifests are not here")
-    def test_claude_code_gets_the_rca_servers(self):
+    def test_claude_code_gets_the_rca_servers_and_clio(self):
         manifest = _load(ROOT / ".claude-plugin" / "plugin.json")
         self.assertEqual(manifest["mcpServers"], "./modules/rca/mcp/claude.json")
+        self.assertEqual(_host("claude.json")["clio"], _clio_config()["clio"])
 
 
 def _guard_entries() -> list:
@@ -227,6 +235,36 @@ class GuardBehaviourTests(unittest.TestCase):
         for name in ("mcp__clio__clio-run", f"{PLUGIN_PREFIX}clio__clio-run", "Bash"):
             with self.subTest(name=name):
                 self.assertIsNone(self._decide(name))
+
+
+class ServerSelfProtectionTests(unittest.TestCase):
+    """Read-only holds without the host: each RCA server gives only read tools or acts as a read-only user."""
+
+    def test_the_files_server_passes_on_only_its_allowed_tools(self):
+        script = (ROOT / SCRIPT).read_text(encoding="utf-8")
+        match = re.search(r"const TOOLS = Object\.freeze\(\[([^\]]*)\]\)", script)
+        self.assertIsNotNone(match, f"{SCRIPT} declares no frozen TOOLS list")
+        tools = set(re.findall(r"'([^']+)'", match.group(1)))
+        self.assertEqual(tools, set(_host("codex.json")[FILES]["enabled_tools"]))
+        self.assertLessEqual(tools, _skill_allowed())
+
+    def test_the_safety_reference_requires_a_read_only_account_for_both_servers(self):
+        text = SAFETY_SKILL.read_text(encoding="utf-8")
+        match = re.search(r"^- \*\*Read-only account \(required, on every host\)\.\*\*(.*?)(?=^\S|^- |\Z)",
+                          text, re.S | re.M)
+        self.assertIsNotNone(match, f"{SAFETY_SKILL} has no required read-only account item")
+        item = " ".join(match.group(1).split())
+        for needle in (f"`{HTTP}`", "`CREATIO_LOGIN` user", "read-only rights", "Never sign in as `Supervisor`"):
+            with self.subTest(needle=needle):
+                self.assertIn(needle, item)
+
+    def test_the_readme_lets_only_read_only_users_sign_in(self):
+        readme = (RCA / "docs" / "README.md").read_text(encoding="utf-8")
+        match = re.search(r"^- \*\*Permitted users:\*\*(.*?)(?=^- |^\s*$)", readme, re.S | re.M)
+        self.assertIsNotNone(match, "the README has no Permitted users item")
+        item = " ".join(match.group(1).split())
+        self.assertIn("read-only Creatio users", item)
+        self.assertIn("not `Supervisor`", item)
 
 
 @unittest.skipUnless(IN_TOOLKIT and INSTALLER.is_file(), "the toolkit's installer is not here")

@@ -8,8 +8,7 @@ ignores this produces pages that work and still do not belong to the project: `u
 plan's `#### Project conventions` block (in its closing `### Technical details` section), copies them into every build and fix task file and checks them in
 `--verify`.
 
-**They override the generic guidance.** Where a guide says custom requests "MUST" be `usr.`, the project's
-recorded prefix wins; `usr.` is the default only for a project that has no namespace of its own.
+`usr.` is the prefix only for a project that has no namespace of its own.
 
 ## 1. Detect the request prefix — read-only, first hit wins
 
@@ -43,6 +42,9 @@ Otherwise the conventions are approved with the plan (`confirmedBy: "plan"`).
   module that returns ids and literal values is a **constants module**; one that returns functions is a
   **helper module**. Platform and utility modules (`BusinessRuleModule`, `ConfigurationEnums`, `css!…`) are
   neither — leave them out.
+- **A platform constants module the Classic page imports** (a `*Constants` module the platform ships) is the
+  exception: the Freedom page needs the same ids, so record it under `helperModules` (its body is not needed).
+  `--plan` stays ⛔ while the Classic page imports a `*Constants` module that neither list holds.
 - Put every constants module's body under `manifest.constantsModules` (`{ "<Name>": { "body": "<source>" } }`).
   The engine reads them (nothing is executed), maps every record id the plan uses to its `Module.Path`, and
   lists all candidates when two modules hold the same id. A declared constants module without a body blocks
@@ -62,6 +64,7 @@ closing `### Technical details`; an older plan has it as a `###` section) and re
 "projectConventions": {
   "resolved": true,
   "requestPrefix": "ab",
+  "schemaNamePrefix": "Usr",
   "helperModules": ["AbClientHelperModule"],
   "constantsModules": ["AbConstants"],
   "source": "freedom-pages",
@@ -76,6 +79,11 @@ closing `### Technical details`; an older plan has it as a `###` section) and re
 
 `validatorPrefix`, `converterPrefix`, `conflict` and `previous` are optional. A prefix is a bare namespace
 (`ab`, not `ab.X`); `crt` is the platform's and is refused.
+
+`schemaNamePrefix` is the stand's `SchemaNamePrefix` system setting as it reads (`get-sys-setting
+SchemaNamePrefix`, `Usr`), not the request namespace: every schema the run creates carries it. Record it always,
+even when the request prefix came from another step; it is optional only in that without it the C# schema
+prefix row of `--verify` is a check by hand.
 
 ## What the engine does with it
 
@@ -95,4 +103,6 @@ closing `### Technical details`; an older plan has it as a `###` section) and re
   published list page): a custom name the page declares
   (a handler entry's `request`, a validator or converter key) outside the confirmed namespace keeps the page
   from COMPLETE until it is renamed or a decision accepts it. A request a handler only dispatches is not read.
+- `--verify` checks the name of every C# schema a build task created, and every type it declares, against
+  `schemaNamePrefix` — never against `requestPrefix`, which names requests, not schemas.
 - Record the block on the root manifest only: a child bundle's own block is ignored and blocks the plan.

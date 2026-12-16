@@ -31,6 +31,7 @@ from agent_cli import (  # noqa: E402
     resolve_copilot_command,
 )
 
+CLIO_MCP_CONFIG = "mcp-clio.json"
 SKILL_NAME = "creatio-app-orchestrator"
 NAMED_WORKFLOW_DIR_NAME = "workflows"
 WORKFLOW_SCRIPT_SUFFIX = ".workflow.js"
@@ -66,8 +67,7 @@ REQUIRED_REFERENCE_PATHS = (
     "runbooks/01-environment-setup.md",
     "runbooks/02-requirements-gathering.md",
     "runbooks/03-app-implementation.md",
-    "runtime/scripts/mcp_client.py",
-    "runtime/scripts/workflow_validators.py",
+    "runtime/scripts/plan-validator.mjs",
 )
 
 
@@ -330,7 +330,7 @@ def detect_targets(home: Path | None = None) -> list[dict[str, Any]]:
 def is_plugin_checkout(path: Path) -> bool:
     return (
         (path / ".claude-plugin" / "plugin.json").exists()
-        and (path / ".mcp.json").exists()
+        and (path / CLIO_MCP_CONFIG).exists()
         and (path / "skills").is_dir()
     )
 
@@ -364,7 +364,7 @@ def ensure_required_references(repo_root: Path) -> None:
 
 
 def load_mcp_servers(repo_root: Path) -> dict[str, Any]:
-    source = repo_root / ".mcp.json"
+    source = repo_root / CLIO_MCP_CONFIG
     if not source.exists():
         raise RuntimeError(f"MCP config not found: {source}")
     config = json.loads(source.read_text(encoding="utf-8"))
@@ -568,11 +568,11 @@ def drop_rca_servers(mcp_path: Path) -> None:
 
 
 def merge_mcp_config(repo_root: Path, target_path: Path) -> None:
-    """Merge mcpServers from the plugin's .mcp.json into a shared MCP config file.
+    """Merge mcpServers from the plugin's clio config into a shared MCP config file.
 
     The RCA agent's servers are left out (see ``is_rca_server``).
     """
-    source = repo_root / ".mcp.json"
+    source = repo_root / CLIO_MCP_CONFIG
     if not source.exists():
         raise RuntimeError(f"MCP config not found: {source}")
 
@@ -846,8 +846,9 @@ def render_load_order(repo_root: Path) -> str:
         f"5. For requirements gathering, read `{repo_file(repo_root, 'runbooks/02-requirements-gathering.md')}`.\n"
         f"6. For post-Gate-R implementation and scaffolding (including the transient section-creation "
         f"failure playbook), read `{repo_file(repo_root, 'runbooks/03-app-implementation.md')}`.\n"
-        f"7. For executable helper behavior, use `{repo_file(repo_root, 'runtime/scripts/mcp_client.py')}` "
-        f"and `{repo_file(repo_root, 'runtime/scripts/workflow_validators.py')}`.\n"
+        f"7. For executable helper behavior, validate the Business Plan with "
+        f"`{repo_file(repo_root, 'runtime/scripts/plan-validator.mjs')}` (command in "
+        f"`{repo_file(repo_root, 'runbooks/02-requirements-gathering.md')}`).\n"
     )
 
 
@@ -1069,7 +1070,7 @@ def install_cursor(repo_root: Path, home: Path) -> None:
     local_plugin_dir = cursor_home / "plugins" / "local" / PLUGIN_NAME
     remove_tree_if_exists(local_plugin_dir, "Cursor")
     copy_plugin_runtime_surface(repo_root, local_plugin_dir)
-    drop_rca_servers(local_plugin_dir / ".mcp.json")
+    drop_rca_servers(local_plugin_dir / CLIO_MCP_CONFIG)
     mcp_config_path = cursor_home / "mcp.json"
     merge_mcp_config(repo_root, mcp_config_path)
     rules_dir = cursor_home / "rules"

@@ -8,23 +8,11 @@
 // Reads the pins from vendor/provenance.json; skips cleanly when it is absent (forward-provisioned
 // before the engine PR lands). Network / OSV errors are a WARNING, not a failure — a compensating
 // control must not go flaky on a transient outage. Exit 1 ONLY on a positively-reported vulnerability.
-import { readFileSync, existsSync, appendFileSync } from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { readVendorPins, warnNotChecked } from "./lib/scheduled-check.mjs";
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const prov = path.join(root, "skills/classic-to-freedom-migration/engine/vendor/provenance.json");
-if (!existsSync(prov)) {
-  console.log("audit-vendored-acorn: no vendor/provenance.json present — nothing pinned yet; skip.");
-  process.exit(0);
-}
-
-const files = JSON.parse(readFileSync(prov, "utf8")).files || {};
-const pins = [...new Map(
-  Object.values(files).filter((p) => p?.package && p?.version).map((p) => [`${p.package}@${p.version}`, p]),
-).values()];
-if (!pins.length) {
-  console.log("audit-vendored-acorn: provenance.json pins no package@version; skip.");
+const { pins, skip } = readVendorPins();
+if (skip) {
+  console.log(`audit-vendored-acorn: ${skip}; skip.`);
   process.exit(0);
 }
 
@@ -60,10 +48,7 @@ if (vulns) {
 // Actions `::warning::` annotation + a step-summary line (both no-ops outside CI).
 if (queryFailures) {
   const msg = `audit-vendored-acorn: ${queryFailures} of ${pins.length} pin(s) NOT CHECKED (OSV query failed) — this run did NOT confirm the vendored parser is vuln-free; re-run.`;
-  console.warn(`::warning title=Vendored acorn NOT audited::${msg}`);
-  if (process.env.GITHUB_STEP_SUMMARY) {
-    try { appendFileSync(process.env.GITHUB_STEP_SUMMARY, `⚠️ ${msg}\n`); } catch { /* summary is best-effort */ }
-  }
+  warnNotChecked("Vendored acorn NOT audited", msg);
   console.warn(`\n${msg}`);
   process.exit(0);
 }

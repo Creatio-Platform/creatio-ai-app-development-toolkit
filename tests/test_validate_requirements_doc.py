@@ -1,12 +1,15 @@
+import os
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
+TESTS = Path(__file__).resolve().parent
+if str(TESTS) not in sys.path:
+    sys.path.insert(0, str(TESTS))
 
-from runtime.scripts.workflow_validators import validate_requirements_doc, WorkflowError
+from plan_validator_node import NODE, VALIDATOR, WorkflowError, run_cli, validate_requirements_doc  # noqa: E402
 
 
 VALID_DOC = """# TestApp - Requirements
@@ -983,6 +986,70 @@ class TestValidateRequirementsDocListLabels(unittest.TestCase):
             validate_requirements_doc(doc)
         self.assertIn("Section Reports", str(ctx.exception))
         self.assertIn("'external record scope: everyone'", str(ctx.exception))
+
+
+@unittest.skipIf(NODE is None, "node is not available")
+class TestPlanValidatorCli(unittest.TestCase):
+    """The command the requirements runbook tells the agent to run."""
+
+    def write_plan(self, text, newline="\n"):
+        handle = tempfile.NamedTemporaryFile("w", suffix=".md", delete=False, encoding="utf-8", newline=newline)
+        with handle:
+            handle.write(text)
+        self.addCleanup(Path(handle.name).unlink)
+        return handle.name
+
+    def test_valid_plan_from_a_file_passes(self):
+        result = run_cli(self.write_plan(VALID_DOC))
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual("Business Plan validation PASSED", result.stdout.decode().strip())
+
+    def test_valid_plan_from_stdin_passes(self):
+        result = run_cli(stdin=VALID_DOC)
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual("Business Plan validation PASSED", result.stdout.decode().strip())
+
+    def test_windows_line_endings_and_bom_are_accepted(self):
+        result = run_cli(self.write_plan("\ufeff" + VALID_DOC, newline="\r\n"))
+        self.assertEqual(0, result.returncode, result.stderr)
+
+    def test_utf16_plan_from_windows_powershell_is_accepted(self):
+        handle = tempfile.NamedTemporaryFile(suffix=".md", delete=False)
+        with handle:
+            handle.write(b"\xff\xfe" + VALID_DOC.replace("\n", "\r\n").encode("utf-16-le"))
+        self.addCleanup(Path(handle.name).unlink)
+        result = run_cli(handle.name)
+        self.assertEqual(0, result.returncode, result.stderr)
+
+    def test_a_symlinked_entry_point_still_validates(self):
+        link_dir = tempfile.mkdtemp()
+        link = Path(link_dir) / "plan-validator.mjs"
+        try:
+            os.symlink(VALIDATOR, link)
+        except (OSError, NotImplementedError):
+            self.skipTest("symlinks are not available")
+        self.addCleanup(lambda: (link.unlink(), os.rmdir(link_dir)))
+        result = subprocess.run([NODE, str(link), str(link.with_suffix(".absent"))],
+                                capture_output=True, check=False, timeout=60)
+        self.assertEqual(2, result.returncode, "the CLI ran and reported the missing file")
+
+    def test_invalid_plan_exits_1_with_the_reason_on_stderr(self):
+        broken = VALID_DOC.replace("## 1. Business Outcome", "## 1. Outcome")
+        with self.assertRaises(WorkflowError) as ctx:
+            validate_requirements_doc(broken)
+        result = run_cli(self.write_plan(broken))
+        self.assertEqual(1, result.returncode)
+        self.assertEqual(b"", result.stdout)
+        self.assertEqual(str(ctx.exception), result.stderr.decode("utf-8").strip())
+
+    def test_missing_file_exits_2(self):
+        result = run_cli(str(Path(self.write_plan("x")).with_suffix(".absent")))
+        self.assertEqual(2, result.returncode)
+
+    def test_more_than_one_argument_exits_2(self):
+        result = run_cli("a.md", "b.md")
+        self.assertEqual(2, result.returncode)
+
 
 if __name__ == "__main__":
     unittest.main()
