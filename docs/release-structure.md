@@ -109,6 +109,9 @@ Included release files (full list lives in `.release-manifest.json`):
 - `rules/creatio-app-orchestrator.mdc` for Cursor plugin rule support.
 - `skills/` and `runtime/` for the installed workflow and runtime. The app workflow lives under `skills/creatio-app-orchestrator/references/`, with its validator at `skills/creatio-app-orchestrator/engine/plan-validator.mjs`.
 - `AGENTS.md` for repository policy and `context/product-telemetry.md` for the telemetry reference.
+- `context/INDEX.md`, `runbooks/01-environment-setup.md` and `runbooks/02-requirements-gathering.md`: short pointers into
+  `skills/creatio-app-orchestrator/`, in the full plugin only. The Cursor rule that `clio install-toolkit` writes reads
+  these paths, so a rule written by a clio version from before the move keeps working.
 - `LICENSE`, `README.md`, and `SECURITY.md` for license compliance, in-zip product overview, and the vulnerability-reporting channel.
 - `installer/` so the extracted release zip can install itself.
 

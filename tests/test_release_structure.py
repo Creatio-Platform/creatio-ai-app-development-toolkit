@@ -473,16 +473,21 @@ class ReleaseStructureTests(unittest.TestCase):
             for stale_path in stale_paths:
                 self.assertIsNone(re.search(stale_path, content), f"{path}: {stale_path}")
 
+    # The Cursor rule `clio install-toolkit` writes (CursorRuleWriter in clio) reads these files of the installed
+    # plugin. They stay as short pointers into the orchestrator skill, so a rule an older clio wrote keeps working.
+    CLIO_CURSOR_RULE_POINTERS = {
+        "context/INDEX.md": "references/orchestration-contract.md",
+        "runbooks/01-environment-setup.md": "references/environment-setup.md",
+        "runbooks/02-requirements-gathering.md": "references/requirements-gathering.md",
+    }
+
     def test_removed_workflow_paths_stay_out_of_the_plugin(self):
         retired_paths = (
-            "context/INDEX.md",
             "context/business-checklist.md",
             "context/essentials.md",
             "context/naming-conventions.md",
             "context/clio-cli-reference.md",
             "context/model-discovery-evidence.md",
-            "runbooks/01-environment-setup.md",
-            "runbooks/02-requirements-gathering.md",
             "runbooks/03-app-implementation.md",
             "runtime/scripts/plan-validator.mjs",
         )
@@ -491,8 +496,21 @@ class ReleaseStructureTests(unittest.TestCase):
         for path in PLUGIN.rglob("*"):
             if path.is_file() and path.suffix in {".md", ".mdc", ".mjs", ".js", ".json", ".py"}:
                 content = path.read_text(encoding="utf-8")
-                for retired in retired_paths:
+                for retired in (*retired_paths, *self.CLIO_CURSOR_RULE_POINTERS):
                     self.assertNotIn(retired, content, str(path.relative_to(PLUGIN)))
+
+    def test_the_files_the_clio_cursor_rule_reads_point_into_the_orchestrator_skill(self):
+        skill = "../skills/creatio-app-orchestrator/"
+        for pointer, reference in self.CLIO_CURSOR_RULE_POINTERS.items():
+            with self.subTest(pointer=pointer):
+                path = PLUGIN / pointer
+                content = path.read_text(encoding="utf-8")
+                self.assertLessEqual(len(content.splitlines()), 10, "a pointer, not a copy of the workflow")
+                self.assertIn("Resolve the paths below from the folder that holds this file.", content)
+                refs = re.findall(r"`(\.\./[^`]+)`", content)
+                self.assertEqual(refs, [skill + "SKILL.md", skill + reference])
+                for ref in refs:
+                    self.assertTrue((path.parent / ref).resolve().is_file(), ref)
 
     def test_shipped_text_names_no_python_under_runtime(self):
         # `runtime/` ships to hosts that have Node but may have no Python, so nothing the
