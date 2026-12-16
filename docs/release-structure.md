@@ -86,8 +86,9 @@ with fewer than two options. The host decides how to ask; `index.json` carries t
 render them without reading the skill. The ids, questions and options are a contract of the portable skill (R19).
 The format is provisional until it is agreed with the Accelerator team (APD-19470). `node scripts/build-release.mjs --check-built <dir>` checks a built set, and
 `python3 tests/test_architecture_rules.py --built <dir>` holds it to the same architecture rules as its sources.
-The PR workflow builds the set against the latest clio-knowledge release and uploads it as the `portable-skills`
-artifact; publishing it with a release is not part of the release workflow yet.
+The PR workflow builds the set against the clio-knowledge release pinned in `.github/workflows/pr.yml` and uploads it
+as the `portable-skills` artifact. An article published after that release fails the build until the pin moves: bump the
+tag and its sha256 there together; publishing it with a release is not part of the release workflow yet.
 
 ## Release workflow
 

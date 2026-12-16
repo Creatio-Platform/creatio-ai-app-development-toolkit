@@ -39,6 +39,7 @@ import sys
 import tempfile
 import unittest
 import warnings
+from unittest import mock
 from collections import namedtuple
 from pathlib import Path
 
@@ -758,15 +759,16 @@ def plugin_findings(root=ROOT):
                     findings.append(Finding(RULE_PLUGIN, where + "skills/" + name, 0, "differs from the full plugin"))
                 if classes.get(name) != "toolkit-only":
                     continue
-                for rel in files_under(plugin / "skills" / name):
-                    for folder in sorted(set(SKILL_FOLDER_PATH.findall(read_text(plugin / "skills" / name, rel)))):
-                        if (full / "skills" / folder).is_dir() and not (plugin / "skills" / folder).is_dir():
-                            findings.append(Finding(RULE_PLUGIN, where + "skills/" + name + "/" + rel, 0,
-                                                    "names skills/{0}/, which the plugin lacks".format(folder)))
                 others = name_pattern([n for n in names if n != name and n not in skills])
                 for rel in files_under(plugin / "skills" / name):
                     text = read_text(plugin / "skills" / name, rel)
-                    if text is not None and others is not None:
+                    if text is None:
+                        continue
+                    for folder in sorted(set(SKILL_FOLDER_PATH.findall(text))):
+                        if (full / "skills" / folder).is_dir() and not (plugin / "skills" / folder).is_dir():
+                            findings.append(Finding(RULE_PLUGIN, where + "skills/" + name + "/" + rel, 0,
+                                                    "names skills/{0}/, which the plugin lacks".format(folder)))
+                    if others is not None:
                         findings.extend(f._replace(text="names a skill the plugin lacks: " + f.text) for f in
                                         lines_matching(where + "skills/" + name + "/" + rel, text, others, RULE_PLUGIN))
             if domain != RCA_PLUGIN:
@@ -1341,6 +1343,11 @@ class PluginRuleTests(unittest.TestCase):
             where(plugin_findings(root), RULE_PLUGIN),
         )
 
+    def test_a_file_that_is_not_utf8_in_a_toolkit_only_skill_is_no_finding(self):
+        root = plugin_repo(self)
+        (root / "toolkit/skills/builder/logo.png").write_bytes(b"\x89PNG\r\n\x1a\n\xff\xfe\x00")
+        self.assertEqual([], plugin_findings(root))
+
     def test_a_manifest_path_the_plugin_lacks_is_a_finding(self):
         root = plugin_repo(self)
         (root / "plugins/app/.codex-plugin/plugin.json").write_text(
@@ -1462,8 +1469,10 @@ class PluginRuleTests(unittest.TestCase):
         )
 
     def test_a_domain_not_released_yet_needs_no_marketplace_entry(self):
+        # Its own pending set, so the test does not depend on what the real release hold names.
         root = plugin_repo(self, marketplace_drop=(".agents/plugins/marketplace.json", "rca"))
-        self.assertEqual([], where(plugin_findings(root), RULE_MARKETPLACE))
+        with mock.patch.object(build_plugin_module(), "PLUGINS_PENDING_RELEASE", frozenset({"rca"})):
+            self.assertEqual([], where(plugin_findings(root), RULE_MARKETPLACE))
 
     def test_a_plugin_listed_twice_is_a_finding(self):
         extra = [(".claude-plugin/marketplace.json", {"name": "tk-app", "source": "./elsewhere"})]

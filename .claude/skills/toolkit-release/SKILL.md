@@ -148,8 +148,8 @@ commit>`; the banner URL answers 200.
 
 **Hold (2026-12-13).** The next release waits for the articles of APD-19471. Until that release, a single-domain
 install from the marketplace files does not work: the domain folders are not on the release branch yet. The version of
-that release is set when it is prepared. Open before that release: the install test on a layered checkout (PRs #368 and
-#378) and the test for the `get-guidance <id>` pattern (PR #369).
+that release is set when it is prepared. Open before that release: the test for the `get-guidance <id>` pattern
+(PR #369).
 
 If no `Release` run started on the merge, start it by hand with the same version:
 

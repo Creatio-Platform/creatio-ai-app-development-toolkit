@@ -278,8 +278,9 @@ class ReleaseStructureTests(unittest.TestCase):
             self.assertNotIn("## File resolution", content)
             self.assertNotIn("If you cannot read", content)
         for shipped_skill in PLUGIN.glob("skills/*/SKILL.md"):
-            self.assertNotIn("If you cannot read", shipped_skill.read_text(encoding="utf-8"), shipped_skill.parent.name)
-            self.assertNotIn("`../AGENTS.md`", content)
+            shipped = shipped_skill.read_text(encoding="utf-8")
+            self.assertNotIn("If you cannot read", shipped, shipped_skill.parent.name)
+            self.assertNotIn("`../AGENTS.md`", shipped, shipped_skill.parent.name)
 
     def test_every_skill_frontmatter_is_valid(self):
         """All shipped skills — not just the orchestrator — must start with a

@@ -87,5 +87,29 @@ class MobileDecisionPointDocTests(unittest.TestCase):
         skill = read(SKILL)
         self.assertIn("`create-related-page-addon` (this skill calls it only with `schema-type=mobile`)", skill)
 
+
+class MobileEnvironmentRuleTests(unittest.TestCase):
+    """The portable mobile skill ships without the orchestrator's environment setup, so it states the
+    site registration and credential rule itself (step 1 of the reference)."""
+
+    @staticmethod
+    def step_one():
+        text = read(REFERENCE)
+        start = text.index("1. **Select the source page and resolve the environment.**")
+        return text[start:text.index("2. **Analyze the source page", start)]
+
+    def test_only_a_loopback_site_registers_without_asking(self):
+        step = self.step_one()
+        self.assertIn("**registered environment name**, never a raw URL", step)
+        self.assertIn("Register a `localhost` or `127.0.0.1` site without asking", step)
+        self.assertIn("register any other site only after the developer confirms it and gives its credentials", step)
+
+    def test_credentials_are_never_guessed_or_retried(self):
+        step = self.step_one()
+        self.assertIn("Never guess credentials.", step)
+        self.assertIn("If registration or sign-in fails, stop and report the error", step)
+        self.assertIn("do not retry with other credentials", step)
+
+
 if __name__ == "__main__":
     unittest.main()

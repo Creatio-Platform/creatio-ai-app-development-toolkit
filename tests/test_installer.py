@@ -2261,6 +2261,52 @@ class SetupWizardManifestTests(unittest.TestCase):
 
 
 class MainTests(unittest.TestCase):
+    def test_installs_from_a_layered_checkout_with_nothing_left_pointing_at_the_build(self):
+        # A source checkout has portable/ and toolkit/ layers, so main() builds the flat plugin in a
+        # temporary directory and installs from it. Cursor installs by copying files, without a CLI,
+        # so it shows what an install leaves behind once that directory is gone.
+        installer = load_installer()
+        self.assertTrue(installer.build_plugin.is_layered(ROOT))
+        built = []
+
+        def record(repo_root, targets, selected=None):
+            built.append(repo_root)
+            return installer_install_for_targets(repo_root, targets, selected)
+
+        installer_install_for_targets = installer.install_for_targets
+        with tempfile.TemporaryDirectory() as temp:
+            cursor_home = Path(temp) / "home" / ".cursor"
+            cursor_home.mkdir(parents=True)
+            with (
+                patch.object(installer, "preflight_clio"),
+                patch.object(installer, "resolve_repo_root", return_value=ROOT),
+                patch.object(installer, "detect_targets",
+                             return_value=[{"id": "cursor", "name": "Cursor", "home": cursor_home}]),
+                patch.object(installer, "install_for_targets", side_effect=record),
+                patch.object(installer, "should_write_setup_wizard_manifest", return_value=False),
+            ):
+                result = installer.main([])
+
+            self.assertEqual(result, 0)
+            self.assertEqual(len(built), 1)
+            self.assertNotEqual(built[0], ROOT)
+            self.assertFalse(built[0].exists(), "the temporary plugin build outlived the install")
+            plugin_dir = cursor_home / "plugins" / "local" / "creatio-ai-app-development-toolkit"
+            for installed in ("skills/creatio-app-orchestrator/SKILL.md", "rules/creatio-app-orchestrator.mdc",
+                              installer.CLIO_MCP_CONFIG, ".cursor-plugin/plugin.json"):
+                with self.subTest(installed=installed):
+                    self.assertTrue((plugin_dir / installed).is_file(), installed)
+            self.assertTrue((cursor_home / "rules" / "creatio-app-orchestrator.mdc").is_file())
+            build_parent = str(built[0].parent)
+            for path in cursor_home.rglob("*"):
+                if not path.is_file():
+                    continue
+                try:
+                    text = path.read_text(encoding="utf-8")
+                except UnicodeDecodeError:
+                    continue
+                self.assertNotIn(build_parent, text, path.relative_to(cursor_home))
+
     def test_does_not_write_setup_wizard_manifest_by_default(self):
         installer = load_installer()
         with tempfile.TemporaryDirectory() as temp:
