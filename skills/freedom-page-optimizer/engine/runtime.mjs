@@ -131,24 +131,30 @@ export function classifyOpenEffects(body) {
 // What opening the page may do across its whole handler chain: the editable body and every parent layer, whose handlers run on
 // open too. A parent layer counts as read only when the analysis read its body and `currentLayers` (the hierarchy read again
 // before the page is opened: `[{ schemaUid, sourceHash }]`) still has it with the same hash; a chain that was not read, a layer
-// that was not read, changed or is missing now, makes the answer not no.
+// that was not read, changed or is missing now, or a layer in `currentLayers` the analysis did not have, makes the answer not no.
 export function chainOpenEffects(body, findings, currentLayers) {
   const own = classifyOpenEffects(body);
   const evidence = [...own.evidence];
   const reasons = own.unknown ? ["a handler of the editable layer that runs on open could not be read"] : [];
   const layers = (findings?.artifacts || []).filter((a) => a.kind === "layer");
+  const reread = Array.isArray(currentLayers);
   if (findings?.page?.layersRead !== true) reasons.push("the parent layers of the page were not read, so their open-time handlers cannot be told");
-  else if (layers.length && !Array.isArray(currentLayers)) reasons.push("the parent layers were not read again before the page is opened, so they may have changed");
-  for (const layer of layers) {
-    const current = Array.isArray(currentLayers) ? currentLayers.find((x) => x.schemaUid === layer.schemaUid) : null;
-    if (layer.readState !== "read" || !layer.openEffects) reasons.push(`the body of parent layer ${layer.name} was not read`);
-    else if (Array.isArray(currentLayers) && current?.sourceHash !== layer.sourceHash) reasons.push(`parent layer ${layer.name} changed since the analysis, or is no longer in the chain`);
-    if (layer.openEffects) {
-      evidence.push(...layer.openEffects.evidence.map((e) => ({ ...e, layer: layer.name })));
-      if (layer.openEffects.unknown) reasons.push(`a handler of parent layer ${layer.name} that runs on open could not be read`);
-    }
+  else if (layers.length && !reread) reasons.push("the parent layers were not read again before the page is opened, so they may have changed");
+  for (const layer of layers) collectLayerEffects(layer, reread ? currentLayers : null, evidence, reasons);
+  if (reread) {
+    const known = new Set(layers.map((l) => l.schemaUid));
+    for (const extra of currentLayers.filter((x) => !known.has(x.schemaUid))) reasons.push(`parent layer ${extra.name || extra.schemaUid} joined the chain after the analysis, so its open-time handlers were not read`);
   }
   return { writesOnOpen: evidence.length > 0, evidence, unknown: reasons.length > 0, reasons };
+}
+
+function collectLayerEffects(layer, currentLayers, evidence, reasons) {
+  const current = currentLayers ? currentLayers.find((x) => x.schemaUid === layer.schemaUid) : null;
+  if (layer.readState !== "read" || !layer.openEffects) reasons.push(`the body of parent layer ${layer.name} was not read`);
+  else if (currentLayers && current?.sourceHash !== layer.sourceHash) reasons.push(`parent layer ${layer.name} changed since the analysis, or is no longer in the chain`);
+  if (!layer.openEffects) return;
+  evidence.push(...layer.openEffects.evidence.map((e) => ({ ...e, layer: layer.name })));
+  if (layer.openEffects.unknown) reasons.push(`a handler of parent layer ${layer.name} that runs on open could not be read`);
 }
 
 // May the page be opened for the check? An open that does not write needs nothing; one that writes (or may) needs the developer's

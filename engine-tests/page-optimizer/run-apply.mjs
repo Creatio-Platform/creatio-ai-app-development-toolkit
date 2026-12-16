@@ -484,6 +484,12 @@ await refusedCase("refused: the editable body changed on the stand under the sam
 }
 {
   const run = makeRun();
+  const stand = makeStand({ hooks: { layers: () => [...PARENT_NOW, { schemaUid: "new-layer-uid", name: "UsrExtra_FormPage", sourceHash: "x" }] } });
+  const r = await apply1(run, stand);
+  check("open: a parent layer that joined the chain after the analysis is not opened without the developer's authorization", () => !r.ok && r.status === "refused" && !stand.state.opens && r.failures.some((f) => /UsrExtra_FormPage joined the chain/.test(f)), () => r);
+}
+{
+  const run = makeRun();
   const stand = makeStand({ hooks: { layers: () => [{ schemaUid: PARENT_UID, sourceHash: "another" }] } });
   const r = await apply1(run, stand);
   check("open: a parent layer that changed since the analysis is not opened without the developer's authorization", () => !r.ok && r.status === "refused" && !stand.state.opens && r.failures.some((f) => /UsrBase_FormPage changed/.test(f)), () => r);
@@ -513,21 +519,21 @@ await refusedCase("refused: the editable body changed on the stand under the sam
 
 {
   const run = makeRun();
-  const stand = makeStand({ hooks: { runtime: (p) => { if (p === "after") throw new Error("browser gone"); return { ready: true, consoleErrors: [] }; } } });
+  const stand = makeStand({ hooks: { runtime: (p) => { if (p === "after") { throw new Error("browser gone"); } return { ready: true, consoleErrors: [] }; } } });
   const r = await apply1(run, stand);
   check("verify: a runtime check that throws after the write rolls the change set back", () => !r.ok && r.status === "rolled-back" && stand.state.body === DEMO && r.failures.some((f) => /page-smoke gave no answer/.test(f)), () => r);
 }
 {
   const run = makeRun();
   let n = 0;
-  const stand = makeStand({ hooks: { validate: () => { n += 1; if (n === 3) throw new Error("stand down"); return { valid: true, validation: { errors: [], warnings: [] } }; } } });
+  const stand = makeStand({ hooks: { validate: () => { n += 1; if (n === 3) { throw new Error("stand down"); } return { valid: true, validation: { errors: [], warnings: [] } }; } } });
   const r = await apply1(run, stand);
   check("verify: a validate-page that throws after the write rolls the change set back", () => !r.ok && r.status === "rolled-back" && stand.state.body === DEMO && r.failures.some((f) => /validate-page gave no answer/.test(f)), () => r);
 }
 {
   const run = makeRun();
-  const stand = makeStand({ hooks: { runtime: (p) => { if (p === "after") throw new Error("browser gone"); return { ready: true, consoleErrors: [] }; } } });
-  stand.adapter.updatePage = ((orig) => (args) => { if (args.checksum === "sum-1") throw new Error("stand down"); return orig(args); })(stand.adapter.updatePage);
+  const stand = makeStand({ hooks: { runtime: (p) => { if (p === "after") { throw new Error("browser gone"); } return { ready: true, consoleErrors: [] }; } } });
+  stand.adapter.updatePage = ((orig) => (args) => { if (args.checksum === "sum-1") { throw new Error("stand down"); } return orig(args); })(stand.adapter.updatePage);
   const r = await apply1(run, stand);
   check("verify: a rollback write that throws is recorded as rollback-failed, not left as readback-ok", () => !r.ok && r.status === "rollback-failed" && runfolder.readJson(path.join(run.dir, "changesets", "cs-1", "change.json")).status === "rollback-failed", () => r);
 }
