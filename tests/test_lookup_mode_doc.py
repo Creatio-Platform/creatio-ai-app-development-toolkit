@@ -36,7 +36,7 @@ class LookupModeRuleTests(unittest.TestCase):
               "page-modification-field-contract", "*Lookup: dropdown or selection window*")
 
     def test_reference_routes_to_both_guides(self):
-        rule = paragraph(FIELDS, "- **A lookup to a small fixed catalog opens as a dropdown")
+        rule = paragraph(FIELDS, "- A lookup's form, its filter")
         for phrase in self.GUIDES:
             self.assertIn(phrase, rule)
 

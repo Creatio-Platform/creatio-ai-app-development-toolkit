@@ -6,7 +6,7 @@ Use this reference when creating or reviewing Creatio Freedom UI pages for WCAG/
 
 - Creatio provides built-in accessibility features for Freedom UI. Since Creatio 8.2.2 Energy, Creatio states compatibility with WCAG 2.0-2.2 AA, Revised Section 508, EN 301 549, and ISO/IEC 40500.
 
-- **Checked on every page you build, not only in an audit**: colour is never the only signal, text contrast is at least 4.5:1 (large text 3:1) and every component has a real accessible name, measured from the rendered colours (clio `get-guidance name=page-modification-design`, principles 6 and 7). The criteria behind them: *Contrast rules*, *Inputs, forms & validation*.
+- **Checked on every page you build, not only in an audit**: colour is never the only signal, text contrast and accessible names are measured from the rendered colours (clio `get-guidance name=page-modification-design`, principles 6 and 7). The criteria behind them: *Contrast rules*, *Inputs, forms & validation*.
 
 ## WCAG principles to apply
 
@@ -76,7 +76,7 @@ Native components bring their own roles, names, and keyboard behaviour. A confor
 
 ### Screen-level decisions: hover, drag, zoom, and text spacing
 
-- **Nothing is revealed only on hover.** Tooltips, `i` help icons, row actions, and any hover-revealed content must also appear on keyboard focus, stay while the pointer is over them, and be dismissible without moving focus (SC 1.4.13). Information the user must see every time does not go into a tooltip at all — see the guidance-channel rule in block-fields.md, *Field guidance*.
+- **Nothing is revealed only on hover.** Tooltips, `i` help icons, row actions, and any hover-revealed content must also appear on keyboard focus, stay while the pointer is over them, and be dismissible without moving focus (SC 1.4.13). Information the user must see every time does not go into a tooltip at all — see the guidance-channel rule in clio `page-modification-fields-and-lists`, *Field guidance*.
 - **Every drag has a non-drag path (SC 2.5.7).** Wherever the page lets a user drag — reorder items, move a card between stage columns, drop a file, resize a panel — confirm on the rendered page that the same result is reachable without dragging: a button, a menu action, or an editable field (for example the record's stage field or progress bar instead of dragging its card). If a native component offers only the drag path, report it; do not hand-build a replacement.
 - **The page works at 200% zoom and reflows (SC 1.4.4, 1.4.10).** At 200%, nothing is clipped, overlapping, or unreachable — with the side panel open and inside every dialog. At 400% (equivalent to a 320 CSS px wide viewport) content reflows into one column without scrolling in two directions; data lists are the allowed exception. Fixed widths or heights set through custom CSS are the usual cause of a failure.
 - **Overriding text spacing loses nothing (SC 1.4.12).** With line height at 1.5 times the font size, paragraph spacing at 2 times, letter spacing at 0.12 times, and word spacing at 0.16 times, no caption, button, tooltip, or helper line is clipped or overlaps. Custom-styled labels and long translated captions fail this first.
@@ -84,7 +84,7 @@ Native components bring their own roles, names, and keyboard behaviour. A confor
 
 ## Contrast rules
 
-- Minimum contrast: 4.5:1 for standard and small text, 3:1 for large text (`page-modification-design` principle 7).
+- Minimum contrast for text and for large text: `page-modification-design` principle 7.
 - Validate custom color pairs with a contrast checker before applying.
 - Pay special attention to widgets, tabs, Area backgrounds, chart values, glassmorphism effects, and desktop wallpapers.
 - Prefer dark solid desktop backgrounds. Light wallpapers can reduce contrast for overlay text and widget values.
@@ -92,17 +92,17 @@ Native components bring their own roles, names, and keyboard behaviour. A confor
 
 ### Non-text contrast, placeholders, and disabled controls
 
-- **Non-text elements need 3:1 against what is next to them (SC 1.4.11):** input and control boundaries, focus indicators, icons that carry meaning, checkbox and switch states, chart marks and lines, and progress-bar segments. Native components on the default theme are built for this; check every custom colour, every Area background placed behind inputs, and every custom icon.
-- **Placeholder text is content.** Where it sits on a non-default background or has been restyled, it must still meet the text minimum above. A placeholder is never a field's only label: clio `page-modification-labels-and-text`, *Field labels and helper text*.
+- **Non-text elements need 3:1 against what is next to them (SC 1.4.11; the rule: clio `page-modification-layout-details`, *Creatio colours*):** input and control boundaries, focus indicators, icons that carry meaning, checkbox and switch states, chart marks and lines, and progress-bar segments. Native components on the default theme are built for this; check every custom colour, every Area background placed behind inputs, and every custom icon.
+- **Placeholder text is content.** Where it sits on a non-default background or has been restyled, it must still meet the text minimum above.
 - **Disabled and read-only content stays legible.** Disabled controls are exempt from the contrast minimums, but a user needs to read a disabled or read-only value to understand why it cannot change; do not grey custom-styled disabled content further than the platform does.
-- **A coloured status chip must pass as text.** The platform derives both parts of the chip from the one colour you set (clio `get-guidance name=lookup-colors`); validate the rendered text against the rendered background, and keep the status in words (see *Freedom UI color guidance*). A chip that fails is an accessibility finding: tell the user the measured ratio and a more contrasting option, and leave the change to the user, who decides whether to recolour the lookup (`page-modification-design` principle 7).
+- **A coloured status chip must pass as text.** Validate the rendered text against the rendered background, and keep the status in words (see *Freedom UI color guidance*): clio `page-modification-design` principle 7 and `lookup-colors`, *Chip contrast*.
 
 ## Freedom UI color guidance
 
 Where each colour is set (tabs, metrics and charts, chips, the stage bar), which chart types colour their segments themselves, and the rule that every colour behind text or a data mark is measured as a pair on the rendered component: clio `get-guidance name=page-modification-layout-details`, *Creatio colours*. Widget and chart colours: `get-guidance name=widget-color-and-icon`.
 
-- Pipeline, Sales pipeline, Full pipeline, Doughnut, and Progress bar widgets use preset accessible color sequences and are not user-configurable.
-- **Assign status colors from a consistent semantic scale, and always pair the color with text.** When you color a status, use one meaning-to-color scale across the app: green = on-track / ready / positive / done; amber = paused / waiting / needs attention; red = a problem that needs action — stopped / overdue / failed / at-risk; blue = in progress / active, not yet judged; neutral gray = draft / inactive / not started / closed, and a routine outcome of the process such as *Lost* or *Rejected*, which must not look like a failure (`visual-judgement.md`). A status such as *In progress* may be blue (active, not yet judged) or green (on track): both are positive, so either is right; keep the one you pick across the app. The same state uses the same color everywhere, the label states the status in words (color is never the only signal), and every pair meets the contrast minimums above.
+- Which chart types colour their segments themselves and cannot be configured: clio `get-guidance name=chart-widget`.
+- **Assign status colors from the consistent semantic scale of clio `get-guidance name=lookup-colors`, and always pair the color with text.** The same state uses the same color everywhere, the label states the status in words (color is never the only signal), and every pair meets the contrast minimums above. A routine outcome such as *Lost* or *Rejected* must not look like a failure (`visual-judgement.md`).
 
 ## Tab and title colors
 

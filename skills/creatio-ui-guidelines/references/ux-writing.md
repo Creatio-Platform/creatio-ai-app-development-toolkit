@@ -33,7 +33,7 @@ How to word a label, a placeholder, a tooltip or a description line, a checkbox 
 
 Error rules already in place: clio `page-modification-labels-and-text`, *Style basics* (admin and regular-user messages differ) and *Dialogs and modals* in `page-dialogs-and-mini.md` (dialog errors say what to do next); accessibility-and-colors.md, *Inputs, forms & validation* (errors identified, required marked at entry). This section is the wording and where each kind of message comes from.
 
-**The best error message is the one never shown.** Design the error out first with what Creatio already provides: a simple lookup with filtered values instead of free text, defaults and auto-substitution, a date-only column for a date, business rules that make a field required, read-only or hidden until it applies and that filter lookup values, and action buttons hidden or disabled while they cannot be used (block-actions.md, *Button placement*).
+**The best error message is the one never shown.** Design the error out first with what Creatio already provides: a simple lookup with filtered values instead of free text, defaults and auto-substitution, a date-only picker for a date, business rules that make a field required, read-only or hidden until it applies and that filter lookup values, and action buttons hidden while they do not apply (clio `page-modification-actions`, *Where an action goes*).
 
 When an error does happen, its text has three jobs:
 
@@ -91,7 +91,7 @@ Whether an action gets a confirmation, an undo or neither is decided in design-j
 - **The body states the consequence**, including what cannot be undone: *The invoices are deleted permanently. This can't be undone.*
 - **The buttons are the two outcomes:** *Delete* / *Cancel* — never *Yes* / *No* (the caption: clio `page-modification-labels-and-text`, *Buttons and actions*).
 - **The destructive button is not the default focus.**
-- **Say the count.** *Delete selected items?* is how people delete 240 rows believing they had 4. Write the count in a form that survives translation (section 10): *Selected: 12*.
+- **Say the count.** *Delete selected items?* is how people delete 240 rows believing they had 4. Show the count beside the text, not inside it (clio `page-modification-labels-and-text`, *Writing for localisation*).
 - **When the action cannot be undone and destroys a whole record set (a folder, an account with its history), ask the user to type the name** of what is being destroyed — only where the dialog or a modal page can carry an input; do not invent a component for it.
 
 Worked example — a bulk action that sends email to every contact of the selected accounts:
@@ -148,7 +148,7 @@ Business rules hide and show fields, panels and steps; templates move blocks; a 
 2. **Counts taken from something else.** *All three documents are required* on a step that now asks for two.
 3. **An answer without its question.** A helper line or a summary that explains a value that is not on the page.
 
-**Sweep for it rather than reading for it.** List the visible strings that contain *this record, the record, this list, the list, below, above, on the left, on the right, beside, here, shown, you opened*, then check each one on the rendered page in every state a business rule can produce — and again after any field, panel or step is removed. Most hits are fine; the few that are not would have shipped. Do not write counts that come from data into a string; bind them, or word the text so it holds for any count.
+**Sweep for it rather than reading for it.** List the visible strings that contain *this record, the record, this list, the list, below, above, on the left, on the right, beside, here, shown, you opened*, then check each one on the rendered page in every state a business rule can produce — and again after any field, panel or step is removed. Most hits are fine; the few that are not would have shipped.
 
 ## 10. Writing for localisation
 
@@ -163,7 +163,7 @@ Sentence case, no full stop, typical wording, a helper line under a non-obvious 
 What `get-page` shows is checked every time (clio `page-modification-labels-and-text`, *How the words are checked*). The rest needs the rendered page and follows the saved verification preference (`page-modification-design`, *How a check runs*): on automatic, do the checks below before calling the copy done; on manual, give the user this list and report each item as not checked.
 
 - **Read every string on the rendered page**, in each state the page can be in: a new record, a filled one, read-only, each business-rule branch, each stepper step, each dialog the page opens.
-- **Read every button and menu caption with only the page title or the dialog's question in view**: you can tell what a click does, and no word repeats the title (`page-modification-labels-and-text`, *Buttons and actions*).
+- **Run the caption test on every button and menu caption** (clio `page-modification-labels-and-text`, *Buttons and actions*).
 - **Run the pointing-word sweep** (section 9).
 - **Check that nothing shows a resource key, an untranslated string or a mixed language**, and, where the environment has a second culture enabled, look at the page in it for truncated captions.
 - **Check that every message you wrote appears where the user is looking** — validator messages under their field, errors in a place that stays, status without stealing focus.

@@ -54,7 +54,7 @@ Rules here are questions, not counts (*Design principles* in `design-judgement.m
 Two opposite failures with one root: no decision about relative importance was made.
 
 - **Fragmentation**: many small islands or expansion panels of two or three fields each. The page reads as a filing cabinet, every boundary costs attention, nothing dominates. It comes from turning the data model's column list into the page structure. The fix is regrouping, not styling: a dozen small panels are usually three real business blocks (see *Grouping and page flow* in `page-record.md`).
-- **Monotony**: identical blocks in a row, such as six metric widgets of one size or four islands of one height. Consistent, defensible, and silent. The fix is emphasis: the block that answers the page's question is set apart by colour, by place (first in the row, a row or an island of its own) or by size, and the rest recede. A block made larger stands first in its row, never in the middle. On a record page the tiles of one metric row stay one size (*Charts and metric tiles* in `block-widgets.md`).
+- **Monotony**: identical blocks in a row, such as four islands of one height. Consistent, defensible, and silent. The fix is emphasis: the block that answers the page's question is set apart by colour, by place (first in the row, a row or an island of its own) or by size, and the rest recede. On a record page the tiles of one metric row stay one size (clio `page-modification-widgets`, *Metric rows*), and a dashboard tile is never widened to fill a row (`dashboard-and-home-page-layout`).
 
 Keep spacing, typography presets, component behaviour, colour meanings and action placement consistent; set the main block apart by colour, place or size.
 
@@ -166,7 +166,7 @@ Every interactive element needs an answer for each state. Native components draw
 | empty | is it broken or just empty | says which of the four empty states it is |
 | error | what went wrong and what now | in words next to the problem, not only red |
 
-**Read-only is not disabled.** Native Creatio keeps a read-only field's value in full ink and marks it with a lock; a disabled field greys its value. Read-only means "this is information"; disabled means "you cannot do this now, for a reason". A read-only field styled as disabled sends users hunting for a permission problem that does not exist. Read-only and calculated fields also need the source tooltip (*Field guidance* in `block-fields.md`).
+**Read-only is not disabled.** Native Creatio keeps a read-only field's value in full ink and marks it with a lock; a disabled field greys its value. Read-only means "this is information"; disabled means "you cannot do this now, for a reason". A read-only field styled as disabled sends users hunting for a permission problem that does not exist. Read-only and calculated fields get the source tooltip (clio `page-modification-fields-and-lists`, *Field guidance*).
 
 **Empty and failed states** have their own words: the four empty states and partial failure are in *Empty states* and *Errors: prevention, then recovery* in `ux-writing.md`. A tab or related list empty on most records is a candidate for removal or conditional visibility, not for an empty state.
 
@@ -190,7 +190,7 @@ Observations measured on running Creatio pages (computed styles and geometry, no
 
 - A status or tag chip renders as a pale tint with dark text of the same hue, drawn from the colour stored on the value (clio `get-guidance name=lookup-colors`); a chip with white text on a solid fill is not native.
 - In a tab strip the active label is ink with an accent underline sitting on the strip's rule; inactive labels are in the link colour.
-- An expansion panel header carries a small chevron, the caption, and its tools as bare ink glyphs, not buttons or a search field.
+- An expansion panel header carries a small chevron, the caption, and its tools as the standard bare icons (search, more, add); a list's own action is a Plain button among them (clio `page-modification-actions`, *Actions in a panel header*).
 - The native tooltip is a dark ground with white text.
 
 **Stage bar and page kinds**

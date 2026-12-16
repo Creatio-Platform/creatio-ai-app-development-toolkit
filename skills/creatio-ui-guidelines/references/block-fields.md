@@ -14,7 +14,7 @@ Two columns, width by value length, labels, the fill order, checkboxes last, rel
 
 ### Lookups and status chips
 
-- **A lookup to a small fixed catalog opens as a dropdown; other lookups open the selection window**: which lookups, the filter to relevant values and the status-like chips: `page-modification-fields-and-lists`, *Lookups*; which setting wins and where it is written: clio `get-guidance name=page-modification-field-contract`, *Lookup: dropdown or selection window*; the chip colours: clio `get-guidance name=lookup-colors`.
+- A lookup's form, its filter to relevant values and the status-like chips: `page-modification-fields-and-lists`, *Lookups*; which setting wins and where it is written: clio `get-guidance name=page-modification-field-contract`, *Lookup: dropdown or selection window*; the chip colours: clio `get-guidance name=lookup-colors`.
 - After colouring a lookup, confirm the chips render on the page and in a list; the rendered contrast check: *Non-text contrast, placeholders, and disabled controls* in `accessibility-and-colors.md`.
 
 ### Field guidance
@@ -31,7 +31,7 @@ Switch or checkbox, a radio group or cards for a consequential choice: `page-mod
 
 ### Record connections
 
-**Record connections are one `crt.Connections` element, not a ComboBox per link (pass/fail)**: the Classic **Connected to** block, or several links of the record to other records shown together. Build it as clio says (`get-guidance name=page-modification-field-contract`, *CONNECTIONS ARE NOT INSERTED FIELDS*, then `get-component-info crt.Connections`); which connections exist is the object's list (`get-guidance name=process-activity-connections`). A column shown by `crt.Connections` gets no second ComboBox.
+**Record connections** (the Classic **Connected to** block, or several links of the record to other records shown together): clio `get-guidance name=page-modification-field-contract`, *CONNECTIONS ARE NOT INSERTED FIELDS*, then `get-component-info crt.Connections`; which connections exist is the object's list (`get-guidance name=process-activity-connections`).
 
 ## Traps
 
