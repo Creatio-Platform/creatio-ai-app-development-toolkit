@@ -368,6 +368,14 @@ export function runSilentDropsChecks({ check, runMigration, CLEAN_SEED, FULL_SIG
       notes: "- Row 8 stays won't-do (D11); row 12 likewise.\n", open: "row 12" },
     { what: "a built row joined to a drop by a comma in one sentence", rows: builtWithBoundary,
       notes: "- Row 8 stays won't-do (D11), and row 12 is built.\n", open: "row 12" },
+    { what: "a built row dropped after a same-way comparison in one clause", rows: tableOf(54, { 8: "wont-do", 12: "wont-do" }),
+      notes: "- Row 8 stays won't-do (D11); row 12 goes the same way as row 8, so row 13 was dropped.\n", open: "row 13" },
+    { what: "a built row dropped after a comparison with a row list", rows: tableOf(54, { 8: "wont-do", 9: "wont-do", 12: "wont-do" }),
+      notes: "- Row 8 stays won't-do (D11); row 12 goes the same way as rows 8 and 9 and row 13 was dropped.\n", open: "row 13" },
+    { what: "a Classic feature compared with a decided row, joined to a drop of a decided row", rows: tableOf(54, { 8: "wont-do", 12: "wont-do" }),
+      notes: "- Row 8 stays won't-do (D11); the Classic print button went the same way as row 8, and row 12 was dropped.\n" },
+    { what: "a built row that goes the same way, joined to the drop after it", rows: tableOf(54, { 12: "wont-do" }),
+      notes: "- Row 13 goes the same way, and row 12 was dropped (D11).\n", open: "row 13" },
     { what: "a drop in lower case after `e.g.`", rows: tableOf(17, closedRows(3, 13)),
       notes: "- Rows 3-13 stay won't-do (D11), e.g. the Classic print button was dropped.\n" },
     ...["but", "while"].map((join) => (
@@ -414,6 +422,11 @@ export function runSilentDropsChecks({ check, runMigration, CLEAN_SEED, FULL_SIG
   }
   check("silent drops (decided rows): a drop of a decided row of the task it names is no drop",
     () => dropsWithOther("- Rows 3 of task 893bbdc7 stays won't-do (D11).\n").length === 0, () => dropsWithOther("- Rows 3 of task 893bbdc7 stays won't-do (D11).\n"));
+  const selfCheck = (n) => builderDropReasons([{ ...summaryTask(tableOf(13), `- Checked (row ${n} of 893bbdc7): Reviewed the print tools.\n- Row ${n} of 893bbdc7: Freedom has no equivalent of the Classic print button.\n`), id: "893bbdc7" }], decidedRun, omissions);
+  check("silent drops (checked in the same task, anti-vacuity): a `Checked (row N of <task id>)` naming its own task and a row it does not have clears nothing",
+    () => selfCheck(14).length === 1, () => selfCheck(14));
+  check("silent drops (checked in the same task): a `Checked (row N of <task id>)` naming its own task and a row it has clears the claim",
+    () => selfCheck(13).length === 0, () => selfCheck(13));
   // A row reference is read in time linear in its length: a long run of digits and separators returns at once.
   const longRef = `- Row ${"1".repeat(20000)}${", 2".repeat(5000)}x was dropped.\n`;
   const started = performance.now();

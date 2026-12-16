@@ -1255,13 +1255,15 @@ const CLAUSE_END = new RegExp(String.raw`(?:${SENTENCE_STOP}|${STOP_BEFORE_CAPIT
 // One that says the work is done does not.
 const SAME_WAY = /\b(?:go|goes|went)\sthe\ssame\sway\b/i;
 // `… the same way as row 8`: row 8 is what the drop is compared with, not a dropped row.
-const COMPARED_ROWS = /\bsame\sway\sas\s(?:the\s)?rows?\b.*$/i;
+const SAME_WAY_AS_ROW = /\bsame\sway\sas\s(?:the\s)?rows?\b/i;
+const BEFORE_COMPARED_ROWS = /\bsame\sway\sas\s(?:the\s)?$/i;
+const withoutComparedRows = (s) => s.replace(ROW_REFS, (ref, _list, _task, at) => (BEFORE_COMPARED_ROWS.test(s.slice(0, at)) ? "" : ref));
 const ENDS_AS_MORE = /\b(?:too|also|as well|likewise|ditto|same way)\W*$/i;
 const LEADING_WORDS = /^\W*(?:and\s|the\s)*/i;
 const STARTS_AS_MORE = /^(?:same|likewise|ditto|also):?\s(?:goes\s|applies\s|as\s)?(?:for|to|rows?)\b/i;
 const SAYS_DONE = /\b(?:built|added|ported|checked|verified|confirmed|works?)\b/i;
 const CONTINUES_DROP = {
-  test: (s) => (SAME_WAY.test(s) || COMPARED_ROWS.test(s) || ENDS_AS_MORE.test(s) || STARTS_AS_MORE.test(s.replace(LEADING_WORDS, ""))) && !SAYS_DONE.test(s),
+  test: (s) => (SAME_WAY.test(s) || SAME_WAY_AS_ROW.test(s) || ENDS_AS_MORE.test(s) || STARTS_AS_MORE.test(s.replace(LEADING_WORDS, ""))) && !SAYS_DONE.test(s),
 };
 // Two drops joined in one clause (`rows 3–13 stay won't-do, and the print button was dropped`) are judged one by one.
 // So are two drops on either side of an abbreviation.
@@ -1269,16 +1271,19 @@ const DROP_JOIN = /,\s+(?:and|but|while)\s+/i;
 const ABBREVIATION = /\b(?:e\.g|i\.e|etc|vs|cf)\.\s+/i;
 function splitDrops(clause, at) {
   const parts = clause.split(at);
-  return parts.filter((p) => DROP_WORDS.test(p)).length > 1 ? parts : [clause];
+  return parts.filter((p) => DROP_WORDS.test(p) || CONTINUES_DROP.test(p)).length > 1 ? parts : [clause];
 }
 const joinedDrops = (clause) => splitDrops(clause, DROP_JOIN).flatMap((part) => splitDrops(part, ABBREVIATION));
 // The clauses of an entry that drop something: each with a drop word, and each that continues one.
 function dropClauses(text) {
   const dropping = [];
   let inDrop = false;
-  for (const clause of text.split(CLAUSE_END).flatMap(joinedDrops)) {
-    inDrop = DROP_WORDS.test(clause) || (inDrop && CONTINUES_DROP.test(clause));
-    if (inDrop) dropping.push(clause.replace(COMPARED_ROWS, ""));
+  for (const sentence of text.split(CLAUSE_END)) {
+    const drops = DROP_WORDS.test(sentence);
+    for (const clause of joinedDrops(sentence)) {
+      inDrop = DROP_WORDS.test(clause) || ((inDrop || drops) && CONTINUES_DROP.test(clause));
+      if (inDrop) dropping.push(withoutComparedRows(clause));
+    }
   }
   return dropping;
 }
@@ -1370,13 +1375,13 @@ function approvesOmission(entry, features) {
 const namedTask = (tasks, ref) => findTaskByHandle(tasks, ref.replaceAll("`", "").trim().replace(/^task\s+/i, ""));
 function checkedLines(task, tasks) {
   return String(task.notes || "").split(/\r?\n/).map((line) => CHECKED_MARKER.exec(line)).filter(Boolean)
-    .map(([, n, ref]) => ({ task, n: Number(n), of: ref ? namedTask(tasks, ref) : task }));
+    .map(([, n, ref]) => ({ task, n: Number(n), of: ref ? namedTask(tasks, ref) : task, namesTask: !!ref }));
 }
 function checkedPlanItems(tasks) {
   const items = new Map(), own = new Map();
   for (const t of tasks) {
     const lines = checkedLines(t, tasks);
-    own.set(t, new Set(lines.filter((l) => l.of === t).map((l) => l.n)));
+    own.set(t, new Set(lines.filter((l) => l.of === t && (!l.namesTask || rowAt(t, l.n))).map((l) => l.n)));
     for (const line of lines) {
       const row = line.of && rowAt(line.of, line.n);
       if (!row) continue;
@@ -1387,7 +1392,8 @@ function checkedPlanItems(tasks) {
   }
   return { items, own, tasks };
 }
-// The task's own `Checked` line for the claimed row number clears the claim by number, row table or not; otherwise
+// The task's own `Checked (row N)` line for the claimed row number clears the claim by number, row table or not (one that
+// names the task needs the row in its table); otherwise
 // another task's line on the same plan item does, and is returned so the result can name it. A claim on a row of a task
 // it names is answered by any line on that plan item, the writing task's own too.
 const rowAt = (task, n) => (task.rows || [])[n - 1];
@@ -1446,7 +1452,7 @@ function claimedTask(task, ref, tasks) {
 // and has the row; otherwise it is read as any other note.
 function isCheckedLine(task, entry, tasks) {
   const [line] = checkedLines({ ...task, notes: entry }, tasks);
-  return !!line && (!CHECKED_MARKER.exec(entry)[2] || (line.of && !!rowAt(line.of, line.n)));
+  return !!line && (!line.namesTask || (!!line.of && !!rowAt(line.of, line.n)));
 }
 function noteDrops(task, decisions, omissions, checked) {
   const drops = [], checkedElsewhere = [];
