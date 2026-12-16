@@ -143,7 +143,7 @@
 
 
   // The spacing grid: every gap and padding of a layout container is on one scale, and a card keeps the
-  // island recipe's padding (layout-mechanics.md, Spacing grid; New island / card container). Containers
+  // island recipe's padding (page-modification-layout, Spacing grid and Islands). Containers
   // only: a component's own inner spacing is the platform's. A crt.ExpansionPanel counts too, because a
   // collapsible island is the panel itself; it puts its padding, colour and radius classes on its first
   // inner div, not on the host (whose own 8px radius every panel has), so that div is what is read.

@@ -10,7 +10,7 @@
 | Style | Value | Source page |
 |---|---|---|
 | Panel chevron | ... | ... |
-[Or "none: skill defaults". Styles only; sizes and layout limits follow the skill (*Match existing styles* in ../../references/layout-mechanics.md).]
+[Or "none: skill defaults". Styles only; sizes and layout limits follow the skill (*Match existing styles* in ../../references/stand-and-components.md).]
 
 ## Options considered
 [Complex page only: two structurally different options, the criteria, the one rejected and why. Omit otherwise.]

@@ -1,47 +1,6 @@
-# Record page
+# Record page: field companions
 
-Use this reference for what a record page holds beyond its layout: the template, field groups and the companions some fields need. Read it whole when you build or review a record page. The layout itself (what the first screen carries, islands and their recipe, balance, the spacing grid, expansion panels, component alignment) is clio `get-guidance name=page-modification-layout`: read it before this file. Grid mechanics are in `layout-mechanics.md`, single elements in the `block-*.md` files. Where a rule's strength is not obvious, its lead sentence names it: **pass/fail**, **default** or **heuristic** (clio `get-guidance name=page-modification-design`, *Rule strength*).
-
-## What the page must do
-
-The template fits the composition, the header carries the decision, state is on the first screen, each tab answers its own question, and a long page is split into tabs and groups: `page-modification-layout`, *What the page must do*. The template is chosen before `create-page`: *Choosing the page template* below.
-
-## Page composition
-
-Ready templates, controls in proper containers (buttons: *Button placement* in `block-actions.md`): `page-modification-layout`, *Page composition*. A dense or overloaded layout is a fix or a question for the user: `page-modification-design` principle 4; the recheck also covers *Field groups* below. How dense the page should be: `design-judgement.md`, *How dense*.
-
-### Choosing the page template (before you create the page)
-
-The template decides which slots exist and where. It is fixed at `create-page` and cannot be swapped afterwards; changing it means a new page and a re-authored body. So derive the template from the intended composition before `create-page` (pass/fail).
-
-- **Which template for which composition, the template with the stage progress bar and its DCM case in the same run, the default template that `create-app-section` and `create-app` scaffold, and what to do with a page already on the wrong template:** clio `get-guidance name=page-creation`, *Choosing the page template before creation*. Names are version- and environment-specific: choose from `list-page-templates` on the target environment, never from memory.
-- The template also decides header above tabs vs a side profile (*Balance the page* in `page-modification-layout`).
-
-### Island structure
-
-`page-modification-layout`, *Islands* and *What the page must do*.
-
-### Balance the page
-
-The side-column test, more islands rather than extra fields, the subtract check, a Contact or Account profile island, collapsing islands under the profile, their order and the flex column with the template's gap, the empty side column: `page-modification-layout`, *Balance the page*. Measure it on the rendered page in the check window (*The minimum check* in `visual-check.md`). One option the article does not name:
-
-- **Small single-value status tiles go in the metrics island of the left column**, each with an icon and, where relevant, a state badge, rather than a block of unlabeled numbers (`page-modification-widgets`, *Placement*).
-
-### Contextual side panel
-
-`page-modification-layout`, *Contextual side panel*.
-
-### Article page
-
-`page-modification-layout`, *Article page*.
-
-## Grouping and page flow
-
-Field group nesting, related fields side by side, a stepper or business rules for a process with steps: clio `get-guidance name=page-modification-fields-and-lists`, *Field layout and order* and *Field groups*. A stepper: *Step-by-step page (stepper)* in `page-step-by-step.md`.
-
-### Field groups
-
-What makes a group a meaningful block, how a long group is split, its caption and the main information block: `page-modification-fields-and-lists`, *Field groups*.
+Use this reference when a record page has a deadline, a business Contact or Account, or an amount. The page itself (template, composition, islands, balance, field groups) is clio `get-guidance name=page-modification-layout` and `page-modification-fields-and-lists`: read them before this file. Where a rule's strength is not obvious, its lead sentence names it: **pass/fail**, **default** or **heuristic** (clio `get-guidance name=page-modification-design`, *Rule strength*).
 
 ## Field-driven companions
 
@@ -49,7 +8,8 @@ Some fields imply a component beside them. A deadline's timer and a business con
 
 ### An amount field gets analytics when the page asks a question about it
 
-- Whether the page asks a question about an amount, and the metric that answers it: name the question in the plan first. Which widget, where it goes and how it is sized: *Charts and metric tiles* in `block-widgets.md` and clio `get-guidance name=indicator-widget`. A calculated amount also gets the read-only tooltip (*Field guidance* in `block-fields.md`).
+- Whether the page asks a question about an amount, and the metric that answers it: name the question in the plan first. Which widget, where it goes and how it is sized: clio `page-modification-widgets`, *Charts on a data tab*, *Metric rows* and clio `get-guidance name=indicator-widget`. A calculated amount also gets the read-only tooltip (clio `page-modification-fields-and-lists`, *Field guidance*).
+- **Small single-value status tiles go in the metrics island of the left column**, each with an icon and, where relevant, a state badge, rather than a block of unlabeled numbers (clio `page-modification-widgets`, *Placement*).
 
 ### A deadline field gets a timer beside it
 
@@ -62,9 +22,3 @@ Some fields imply a component beside them. A deadline's timer and a business con
 - Audit lookups (Created by, Modified by) are out of scope: the rule is for lookups that name a business relationship (responsible, primary contact, customer, supplier, owner).
 - Two related profiles stack vertically as two standard islands, never side by side; they are the natural way to fill the left column (*Balance the page*).
 - Anti-patterns: a Contact lookup and nothing else; `Email` and `Phone` re-added as editable fields instead of read-only ones under the profile; a "related" profile built from the current record's own fields.
-
-## Traps
-
-- A new side island holds only `Name` → *Field groups*.
-- Fields in schema order instead of fill order → *Field layout and order* in `block-fields.md`.
-- A tab strip with one meaningful tab, two tabs showing the same fields, islands separated by drawn borders, shadows or backgrounds → `page-modification-layout`, *Typical mistakes*.

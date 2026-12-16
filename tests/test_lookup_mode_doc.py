@@ -6,7 +6,6 @@ ROOT = Path(__file__).resolve().parents[1]
 
 SKILLS = ROOT / "skills"
 GUIDELINES = ROOT / "skills/creatio-ui-guidelines/references"
-FIELDS = GUIDELINES / "block-fields.md"
 CHECKLISTS = GUIDELINES / "review-checklists.md"
 SKILL = ROOT / "skills/creatio-ui-guidelines/SKILL.md"
 VERDICT = ROOT / "skills/creatio-ui-guidelines/assets/templates/verdict.md"
@@ -34,11 +33,6 @@ class LookupModeRuleTests(unittest.TestCase):
 
     GUIDES = ("page-modification-fields-and-lists", "*Lookups*",
               "page-modification-field-contract", "*Lookup: dropdown or selection window*")
-
-    def test_reference_routes_to_both_guides(self):
-        rule = paragraph(FIELDS, "- A lookup's form, its filter")
-        for phrase in self.GUIDES:
-            self.assertIn(phrase, rule)
 
     def test_core_rule_routes_to_both_guides(self):
         core = paragraph(SKILL, "- **Fields.**")

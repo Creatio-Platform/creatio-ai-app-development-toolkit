@@ -1,6 +1,6 @@
 # Page patterns
 
-Use this reference once the kind of page is known, to build or judge it as that pattern: what question it answers, when to use it and when not, how it is built from Creatio pages, templates and components, and the traps that make a correct-looking page fail its user. Choosing the kind is in `design-judgement.md`; what goes where on a page kind in the `page-*.md` files, single elements in the `block-*.md` files and grid mechanics in `layout-mechanics.md`; native look and colour in `visual-judgement.md`; wording in `ux-writing.md` — this file links to them by section title instead of restating them. Resolve every component with `get-component-info`, every template with `list-page-templates`, and judge the result on the rendered page.
+Use this reference once the kind of page is known, to build or judge it as that pattern: what question it answers, when to use it and when not, how it is built from Creatio pages, templates and components, and the traps that make a correct-looking page fail its user. Choosing the kind is in `design-judgement.md`; what goes where on a page kind, a single element and grid mechanics are in the clio `page-modification-*` articles (`SKILL.md`, *Where to read*), component choice and the stand's conventions in `stand-and-components.md`; native look and colour in `visual-judgement.md`; wording in `ux-writing.md` — this file links to them by section title instead of restating them. Resolve every component with `get-component-info`, every template with `list-page-templates`, and judge the result on the rendered page.
 
 ## Contents
 
@@ -36,7 +36,7 @@ Use this reference once the kind of page is known, to build or judge it as that 
 
 - **Answers:** which of many records of one object need my attention, and lets me act on them.
 - **Use when** people find, compare and act on many records of one object. **Not when** one record is needed in depth (record page) or the content mixes object types (a feed).
-- **Build it** per `page-list.md`, read whole.
+- **Build it** per clio `page-modification-fields-and-lists-details`, *Section list page*, and `page-modification-containers`, *List page slots*, read whole.
 
 ## Record page
 
@@ -48,9 +48,9 @@ Use this reference once the kind of page is known, to build or judge it as that 
 
 - **Answers:** what is the state of this area now, and does anything need me. A dashboard is one screen used daily or weekly; if it needs scrolling or explaining, it is a report.
 - **Use when** someone checks a domain repeatedly and leaves when nothing is wrong. **Not when** the person always comes to do one thing — give them that thing (worklist).
-- **Structure in Creatio:** the list page's Dashboard component, a dashboard page, or a home page; a section home is titled groups ("Needs attention", "Performance"), each a metric row, a list in a titled block and charts. Sizes and placement: *Charts and metric tiles* in `block-widgets.md`; chart type: *Which chart* in `design-judgement.md`.
+- **Structure in Creatio:** the list page's Dashboard component, a dashboard page, or a home page; a section home is titled groups ("Needs attention", "Performance"), each a metric row, a list in a titled block and charts. Sizes and placement: clio `page-modification-widgets`, *Charts on a data tab*, *Metric rows*; chart type: *Which chart* in `design-judgement.md`.
 - **Measured observations:** a dashboard's title is a selector over the dashboards folder, not the page heading. Widgets span whole grid columns; metrics wrap rather than squeeze; charts switch to a smaller variant rather than shrink their text. Widget size and colour scheme are user settings, so the layout must survive a resize.
-- **Metric size and fill:** a metric tile's size and text size come from clio's `get-guidance name=dashboard-and-home-page-layout` ([dashboards/layout.md](https://github.com/Advance-Technologies-Foundation/clio-knowledge/blob/master/guidance/mcp/guides/dashboards/layout.md), *Metric tile size*); this skill sets no size of its own there. The one figure that is the screen's answer, if there is one, is set apart by colour, place or size; a wider tile stands first in its row, never in the middle (allowed on a dashboard or home page, not in a record page's metric row: *Charts and metric tiles* in `block-widgets.md`). Fills: *Analytics and metric widgets* in `block-widgets.md`. Colour roles: *The colour budget and colour roles* in `visual-judgement.md`.
+- **Metric size and fill:** a metric tile's size and text size come from clio's `get-guidance name=dashboard-and-home-page-layout` ([dashboards/layout.md](https://github.com/Advance-Technologies-Foundation/clio-knowledge/blob/master/guidance/mcp/guides/dashboards/layout.md), *Metric tile size*); this skill sets no size of its own there. The one figure that is the screen's answer, if there is one, is set apart by colour, place or size; a wider tile stands first in its row, never in the middle (allowed on a dashboard or home page, not in a record page's metric row: clio `page-modification-widgets`, *Charts on a data tab*, *Metric rows*). Fills: clio `page-modification-widgets`, *Placement*. Colour roles: *The colour budget and colour roles* in `visual-judgement.md`.
 - **Groups sit tight (pass/fail on the rendered page).** Each group caption sits directly above its own row with the standard small gap, the rows are separated by one gap size, and the content keeps the page's inner padding: no band of bare background under the title or between a caption and its widgets, and no caption closer to the row above than to its own. A group caption is optional; a page with one group needs none.
 - **Every widget title takes the same colour (pass/fail on the rendered page)**: a title in a different colour reads as a status or a link.
 - **Traps:** nothing set apart, so nothing leads; metrics included because they were available; a chart answering no question; a widget titled with a headline instead of a report name ("Cases by channel"); a zero or undefined change shown in a good/bad colour; colour meaning up/down instead of good/bad (rising days-in-stage is bad).
@@ -58,7 +58,7 @@ Use this reference once the kind of page is known, to build or judge it as that 
 ## Chart over evidence (flow dashboard)
 
 - **Answers:** what moved, and which records moved it. The chart is the claim; the list under it is the evidence for the next question, "which ones".
-- **Structure in Creatio:** a chart widget above a list widget or expanded list, both on the same filtered set, with both ends of a comparison labelled by date and total. Any list, this one or one that is the whole page, scrolls horizontally only as the last resort, with its values whole, and the plan names the list that does (*List columns* in `block-lists.md`).
+- **Structure in Creatio:** a chart widget above a list widget or expanded list, both on the same filtered set, with both ends of a comparison labelled by date and total. Any list, this one or one that is the whole page, scrolls horizontally only as the last resort, with its values whole, and the plan names the list that does (clio `page-modification-fields-and-lists`, *List columns*).
 - **Limit:** a flow (Sankey) chart is not in the standard chart catalog — check `get-component-info`; if absent, say so and use stacked bars of start vs end categories.
 
 ## Worklist
@@ -71,13 +71,13 @@ Use this reference once the kind of page is known, to build or judge it as that 
 
 ## Master–detail
 
-- **No Creatio page equivalent:** pages you author have no split list-plus-detail layout. Use a record page whose children show as an expanded list (*Related lists* in `block-lists.md`), or a list page that opens each record in its record page or mini page — never a split view faked with two islands.
+- **No Creatio page equivalent:** pages you author have no split list-plus-detail layout. Use a record page whose children show as an expanded list (clio `page-modification-fields-and-lists`, *Related lists*), or a list page that opens each record in its record page or mini page — never a split view faked with two islands.
 
 ## Step-by-step page (wizard)
 
 - **Answers:** how much of this task is left, and what do I do on this step.
 - **Use when** a task is sequential, rare and order-dependent. **Not when** people do it daily — a wizard taxes experts every time — or the steps are independent: then it is one form with groups.
-- **Build it** per `page-step-by-step.md`, read whole.
+- **Build it** per clio `page-modification-step-by-step`, read whole.
 
 ## Stage bar is not a stepper
 
@@ -90,15 +90,15 @@ Use this reference once the kind of page is known, to build or judge it as that 
 ## Workspace and multi-pane screens
 
 - **Answers:** handle live work (a call, a chat, a queue) while the record is the context.
-- **Creatio equivalent is the shell, not a page:** its right-docked panels (assistant, communication, notifications; one open at a time) and, where installed, a left-docked agent inbox. A page cannot add a shell panel; say so, and use a record page with a contextual side panel (*Page composition* in `page-record.md`).
+- **Creatio equivalent is the shell, not a page:** its right-docked panels (assistant, communication, notifications; one open at a time) and, where installed, a left-docked agent inbox. A page cannot add a shell panel; say so, and use a record page with a contextual side panel (clio `page-modification-layout`, *Page composition*).
 - **Inside a page,** islands form a narrow column beside the content when they are context, or full-width bands when they are the content — by meaning, not size.
 
 ## Lists and tables
 
 - **Answers:** compare records of one kind row by row. List or cards: *Table, list or cards* in `design-judgement.md`.
-- **Structure in Creatio:** the section list, an expanded list on a record page (the "Expanded list" composite — *Related lists* in `block-lists.md`), or a list widget. The list's own actions: *Where an action goes* in `block-actions.md`.
+- **Structure in Creatio:** the section list, an expanded list on a record page (the "Expanded list" composite — clio `page-modification-fields-and-lists`, *Related lists*), or a list widget. The list's own actions: clio `page-modification-actions`, *Where an action goes*.
 - **Columns:** `page-modification-fields-and-lists`, *List columns*; one status mark per row; on an overview, cap the rows and link to the full list.
-- **Row actions:** a row menu keeps Open, and further items only for a real action. A read-only list: *Read-only detail* in `block-lists.md`. Widths: *List columns*.
+- **Row actions:** a row menu keeps Open, and further items only for a real action. A read-only list: clio `page-modification-fields-and-lists`, *Read-only detail*; *Read-only detail on a crt.DataGrid* in `stand-and-components.md`. Widths: *List columns*.
 - **Traps:** every column the object has; horizontal scrolling before asking whether the columns are needed; hover-only actions keyboard users cannot reach; restyled headers or zebra rows instead of the native list.
 
 ## Filters, search, folders and quick filters
@@ -108,7 +108,7 @@ Use this reference once the kind of page is known, to build or judge it as that 
   - **Folders** are the saved views: static for a hand-picked set, dynamic for a saved filter. Offer one for every subset a role returns to.
   - **Quick filters** cover the two or three axes people narrow by most (owner, period, status); a section checkbox ("Show closed", "Only mine") covers one frequent yes/no.
   - **Search** finds a known record by name or code; **Filters** (the advanced filter) takes the rare complex cases.
-  - Placement and icons: *Filters and search* in `page-list.md`.
+  - Placement and icons: clio `page-modification-containers`, *List page slots*.
 - **On a dashboard** filters are configured per widget and in its data settings; there is no filter bar to draw.
 - **Traps:** a quick filter per column; a hand-built apply-filter mechanism beside the platform's own; an active filter that is not visible, so an empty result looks like lost records (*Empty states* in `ux-writing.md`).
 
@@ -121,7 +121,7 @@ Use this reference once the kind of page is known, to build or judge it as that 
 ## Forms and data entry
 
 - **Answers:** capture what this step of the process needs, in the order the user knows it.
-- **Structure in Creatio:** fields in expansion panels or profile islands per *Field layout and order*, *Field guidance* and *Required fields* in `block-fields.md` and *Field groups* in `page-record.md`; which fields lead: *Sort fields into critical, secondary and contextual* in `design-judgement.md`. A few starter fields make a mini page; a long sequential capture is a step-by-step page.
+- **Structure in Creatio:** fields in expansion panels or profile islands per clio `page-modification-fields-and-lists`, *Field layout and order*; `page-modification-fields-and-lists`, *Field guidance*; `page-modification-fields-and-lists`, *Required fields* and clio `page-modification-fields-and-lists`, *Field groups*; which fields lead: *Sort fields into critical, secondary and contextual* in `design-judgement.md`. A few starter fields make a mini page; a long sequential capture is a step-by-step page.
 - **Group by the user's task, not the schema.** A short sequential capture (mini page, dialog, one step) may run in one column where each answer depends on the previous one.
 - **Attachments** use the native "Attachments" composite, never a hand-built file field.
 - **Traps:** forty fields with no groups; asking at creation for data needed only later. Placeholders and required marks: `page-modification-fields-and-lists`, *Field guidance* and *Required fields*.
@@ -146,7 +146,7 @@ Use this reference once the kind of page is known, to build or judge it as that 
 | short explanation at a control | tooltip | no |
 | a background result, or a message the page itself shows (saved, process started, required fields highlighted) | snackbar: the platform notification | no |
 
-- **Choose by need:** eleven fields make a page, not a modal (*Which container* in `design-judgement.md`); a snackbar or a modal by how much the message must interrupt (*Dialogs and modals* in `page-dialogs-and-mini.md`). **Build it** per `page-dialogs-and-mini.md`, read whole.
+- **Choose by need:** eleven fields make a page, not a modal (*Which container* in `design-judgement.md`); a snackbar or a modal by how much the message must interrupt (clio `page-modification-dialogs`, *Dialogs and modals*). **Build it** per clio `page-modification-dialogs`, read whole.
 
 ## Feed and timeline
 
@@ -171,7 +171,7 @@ Use this reference once the kind of page is known, to build or judge it as that 
 ## Settings and administration
 
 - **Answers:** how does this behave, and what changes if I change it.
-- **Structure in Creatio:** system settings, lookups and permissions are product sections — use them. An app's own settings page is a form page of grouped expansion panels; switches for modes and checkboxes for attributes (*Choice controls* in `block-fields.md`); a standing description line under a setting (*Field guidance* in `block-fields.md`).
+- **Structure in Creatio:** system settings, lookups and permissions are product sections — use them. An app's own settings page is a form page of grouped expansion panels; switches for modes and checkboxes for attributes (clio `page-modification-fields-and-lists`, *Special and choice controls*); a standing description line under a setting (clio `page-modification-fields-and-lists`, *Field guidance*).
 - **Rules:** group by what the person wants to achieve, not by owning service; state each setting's effect next to it; show the effective value, including inherited or overridden; for permissions show what a role can actually do, not only the grant; keep dangerous settings apart and confirm them.
 - **Traps:** a page that transcribes database rows with add/edit/delete instead of supporting the admin's tasks; a consequential switch worded like an ordinary preference.
 

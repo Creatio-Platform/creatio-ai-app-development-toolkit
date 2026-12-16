@@ -1,6 +1,6 @@
 # Visual judgement
 
-A Freedom UI page can use only native components, sit on the right template, have every field placed without gaps, and still look wrong: assembled rather than designed, loud where it should be quiet, with no decision about what matters. This reference is the judgement layer for that gap: how to look at the RENDERED page and decide whether it is composed, how to spend colour, type, surface and space, what native Creatio looks like so that deviations read as defects, and which authority wins when judgement and the product disagree. Apply it after the structural rules in the `page-*.md`, `block-*.md` and `layout-mechanics.md` references and before calling a page done; use `review-checklists.md` for the audit format and severity model.
+A Freedom UI page can use only native components, sit on the right template, have every field placed without gaps, and still look wrong: assembled rather than designed, loud where it should be quiet, with no decision about what matters. This reference is the judgement layer for that gap: how to look at the RENDERED page and decide whether it is composed, how to spend colour, type, surface and space, what native Creatio looks like so that deviations read as defects, and which authority wins when judgement and the product disagree. Apply it after the structural rules in the clio `page-modification-*` articles and before calling a page done; use `review-checklists.md` for the audit format and severity model.
 
 ## Contents
 
@@ -23,7 +23,7 @@ A Freedom UI page can use only native components, sit on the right template, hav
 
 Judgement in this file ranks below what the native product renders, the component contract and this skill's layout rules (*When rules collide* in `SKILL.md`). Where the running product does something this file advises against, the product wins for looks, and the review says so.
 
-Judgement decides **what goes on the page**: which blocks exist, which one leads, what is grouped with what, what is left out. It never decides **how a component is drawn**. Once a judgement produces a number (a gap, a size, a colour value) it has left its lane: the theme and the component's native inputs answer that, and custom CSS is the last resort (*Custom CSS* in `layout-mechanics.md`). "This group needs more room" is judgement; how much room is a native spacing input on the container.
+Judgement decides **what goes on the page**: which blocks exist, which one leads, what is grouped with what, what is left out. It never decides **how a component is drawn**. Once a judgement produces a number (a gap, a size, a colour value) it has left its lane: the theme and the component's native inputs answer that, and custom CSS is the last resort (clio `page-modification-design` principle 3). "This group needs more room" is judgement; how much room is a native spacing input on the container.
 
 ## The five checks
 
@@ -53,7 +53,7 @@ Rules here are questions, not counts (*Design principles* in `design-judgement.m
 
 Two opposite failures with one root: no decision about relative importance was made.
 
-- **Fragmentation**: many small islands or expansion panels of two or three fields each. The page reads as a filing cabinet, every boundary costs attention, nothing dominates. It comes from turning the data model's column list into the page structure. The fix is regrouping, not styling: a dozen small panels are usually three real business blocks (see *Grouping and page flow* in `page-record.md`).
+- **Fragmentation**: many small islands or expansion panels of two or three fields each. The page reads as a filing cabinet, every boundary costs attention, nothing dominates. It comes from turning the data model's column list into the page structure. The fix is regrouping, not styling: a dozen small panels are usually three real business blocks (see clio `page-modification-fields-and-lists`, *Field layout and order*, *Field groups*).
 - **Monotony**: identical blocks in a row, such as four islands of one height. Consistent, defensible, and silent. The fix is emphasis: the block that answers the page's question is set apart by colour, by place (first in the row, a row or an island of its own) or by size, and the rest recede. On a record page the tiles of one metric row stay one size (clio `page-modification-widgets`, *Metric rows*), and a dashboard tile is never widened to fill a row (`dashboard-and-home-page-layout`).
 
 Keep spacing, typography presets, component behaviour, colour meanings and action placement consistent; set the main block apart by colour, place or size.
@@ -74,7 +74,7 @@ Build hierarchy from the quietest lever that works, in this order: position and 
 
 **Density follows the task** (*How dense* in `design-judgement.md`) and comes from structure, not compression: if the only route to density is smaller text or removed spacing, the composition is not found yet.
 
-**Grouping, in order of preference.** Space signals belonging more reliably than lines, and it is free, provided the space inside a group is smaller than the space around it (*Spacing grid* in `layout-mechanics.md`). Then:
+**Grouping, in order of preference.** Space signals belonging more reliably than lines, and it is free, provided the space inside a group is smaller than the space around it (clio `page-modification-layout`, *Spacing grid*). Then:
 
 1. **Proximity**: related fields adjacent in one grid.
 2. **A shared surface**: fields inside one island read as one block, with no border of their own.
@@ -92,7 +92,7 @@ Empty space is a decision or a hole, and conflating them produces opposite defec
 
 **The test:** can you say what the empty region is for? "Breathing room around the stage bar" is an answer; "that is where the column ran out" is a hole. Fixing a hole is rarely a matter of filler; usually the structure is wrong.
 
-The side column of a record page is the exception: "the empty region is deliberate" is never an answer for it, because its balance is a layout rule, not a judgement call (*Balance the page* in `page-record.md`). Elsewhere (beside a reading column, around a focal block, after a short list) the test above applies.
+The side column of a record page is the exception: "the empty region is deliberate" is never an answer for it, because its balance is a layout rule, not a judgement call (clio `page-modification-layout`, *Balance the page*). Elsewhere (beside a reading column, around a focal block, after a short list) the test above applies.
 
 ## Restraint: surfaces, borders and elevation
 
@@ -105,14 +105,14 @@ Enterprise software that reads as mature is visually quiet:
 - **Icons with jobs**: the platform's icon family, where the native component carries one or a glyph is faster than a word; not one per caption for decoration.
 - **No gradients** on islands, buttons, text or backgrounds unless the theme ships them.
 
-Island appearance comes from the template and *New island / card container — standard settings* (`layout-mechanics.md`); copy it from the stand's own page that sets the convention (*Match existing styles* in `layout-mechanics.md`), else a shipped page on the same template, rather than choosing it.
+Island appearance comes from the template and clio `page-modification-layout`, *Islands*; copy it from the stand's own page that sets the convention (*Match existing styles* in `stand-and-components.md`), else a shipped page on the same template, rather than choosing it.
 
 ## The colour budget and colour roles
 
 **Most of the page is neutral; colour sits on the data (default).** Native working pages carry only a few percent of coloured pixels. Spend colour on:
 
-- **the data components that carry colour natively:** the stage bar; status chips by meaning on every value (*Lookups and status chips* in `block-fields.md`); metric tiles, which may differ in colour, with colours from clio's `widget-color-and-icon` and the attention colour on a problem metric (*Analytics and metric widgets* in `block-widgets.md`); chart series; the text of a `crt.Label` that carries a status;
-- **the primary action, the one coloured second action of the same decision and interactive affordance** (links, selection; *Button styles* in `block-actions.md`).
+- **the data components that carry colour natively:** the stage bar; status chips by meaning on every value (clio `page-modification-fields-and-lists`, *Lookups*); metric tiles, which may differ in colour, with colours from clio's `widget-color-and-icon` and the attention colour on a problem metric (clio `page-modification-widgets`, *Placement*); chart series; the text of a `crt.Label` that carries a status;
+- **the primary action, the one coloured second action of the same decision and interactive affordance** (links, selection; clio `page-modification-actions`, *Primary and coloured buttons in any context*).
 
 The attention colours (red, amber) go only on what needs action; what is fine never borrows them. List rows and list headers are not coloured: native lists never colour them. Group captions, island headers, decorative icons and accent bars stay neutral. A background takes a colour only when that colour has a role you can name and the pair passes *Contrast rules* in `accessibility-and-colors.md`; a background coloured for variety or "to break things up" is a defect.
 
@@ -139,7 +139,7 @@ A business status stays quiet: the chip renders as a pale tint with dark text of
 
 ## Typography relationships
 
-The Freedom UI font is Montserrat. Typeface, sizes and weights come from the theme and the components' typography presets: Headline 1–4 for headings, Body for text, Caption for supporting text, few styles and colours. Before requesting a global font, theme or style override, ask why it is needed and how it affects consistency; a changed font is custom CSS (*Custom CSS* in `layout-mechanics.md`). Judgement owns the relationships:
+The Freedom UI font is Montserrat. Typeface, sizes and weights come from the theme and the components' typography presets: Headline 1–4 for headings, Body for text, Caption for supporting text, few styles and colours. Before requesting a global font, theme or style override, ask why it is needed and how it affects consistency; a changed font is custom CSS (clio `page-modification-design` principle 3). Judgement owns the relationships:
 
 - **Labels recede, values lead.** In a native field the label is grey and smaller, the value is darker ink. "Owner" above a person's name reads as the name with a small grey word above it, never as two equal lines.
 - **The page title is the largest text on the page, and it is not large.** A working page is not a landing page.
@@ -172,7 +172,7 @@ Every interactive element needs an answer for each state. Native components draw
 
 ## What native Creatio looks like
 
-Observations measured on running Creatio pages (computed styles and geometry, not screenshots). They are not values to type into a page; they describe native, so a deviation reads as a defect. Confirm against a shipped page of the same kind on the target environment before relying on one. Where the stand has a style convention of its own, that convention is the reference for the style (*Match existing styles* in `layout-mechanics.md`).
+Observations measured on running Creatio pages (computed styles and geometry, not screenshots). They are not values to type into a page; they describe native, so a deviation reads as a defect. Confirm against a shipped page of the same kind on the target environment before relying on one. Where the stand has a style convention of its own, that convention is the reference for the style (*Match existing styles* in `stand-and-components.md`).
 
 **Islands and the page ground**
 

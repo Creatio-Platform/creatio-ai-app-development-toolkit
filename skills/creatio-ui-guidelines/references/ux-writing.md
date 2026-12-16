@@ -31,7 +31,7 @@ How to word a label, a placeholder, a tooltip or a description line, a checkbox 
 
 ## 4. Errors: prevention, then recovery
 
-Error rules already in place: clio `page-modification-labels-and-text`, *Style basics* (admin and regular-user messages differ) and *Dialogs and modals* in `page-dialogs-and-mini.md` (dialog errors say what to do next); accessibility-and-colors.md, *Inputs, forms & validation* (errors identified, required marked at entry). This section is the wording and where each kind of message comes from.
+Error rules already in place: clio `page-modification-labels-and-text`, *Style basics* (admin and regular-user messages differ) and clio `page-modification-dialogs`, *Dialogs and modals* (dialog errors say what to do next); accessibility-and-colors.md, *Inputs, forms & validation* (errors identified, required marked at entry). This section is the wording and where each kind of message comes from.
 
 **The best error message is the one never shown.** Design the error out first with what Creatio already provides: a simple lookup with filtered values instead of free text, defaults and auto-substitution, a date-only picker for a date, business rules that make a field required, read-only or hidden until it applies and that filter lookup values, and action buttons hidden while they do not apply (clio `page-modification-actions`, *Where an action goes*).
 
@@ -78,7 +78,7 @@ Four situations that are routinely given one generic text:
 
 - **Check what the component lets you author.** Resolve the list, detail or widget with `get-component-info`; if it exposes an empty-state text input, write it per the table. If it does not, the component's own text stands — do not lay a hand-built message over it.
 - **Bind the empty state to the list's own data (pass/fail).** Its visibility follows the platform's no-items converter on the grid's collection (`crt.DataGridHasNoItems` on a recent build; resolve it on the stand), never a flag a handler sets: a handler flag goes stale when a row is added, and the empty text then covers the new row. Check it on the rendered page by adding a row.
-- **Keep the filtered case honest.** A filtered-to-nothing list that reads like an empty one sends people to support, believing their records vanished. When you add custom filters (page-list.md, *Filters and search*), make sure their active state stays visible on the rendered page, so an empty result reads as filtered.
+- **Keep the filtered case honest.** A filtered-to-nothing list that reads like an empty one sends people to support, believing their records vanished. When you add custom filters (clio `page-modification-containers`, *List page slots*), make sure their active state stays visible on the rendered page, so an empty result reads as filtered.
 - **Where only the surrounding copy is yours**, use the one-line helper under the heading (clio `page-modification-labels-and-text`, *Style basics*) to say what the area is for.
 - Keep it to a line or two: say what is missing and offer the next step; do not teach the whole page.
 
@@ -119,7 +119,7 @@ Worked example — a bulk action that sends email to every contact of the select
 - **Say where long work went**, so the user is free to leave the page.
 - **Do not duplicate the platform's own status.** The standard save already reports itself; add a message only for actions you add.
 - **Status is announced without taking focus.** Use the platform's notification and message mechanisms, which do this (accessibility-and-colors.md, *Localization, links & status*), rather than a hand-built overlay.
-- **A snackbar or a modal** is chosen by how much the message must interrupt: *Dialogs and modals* in `page-dialogs-and-mini.md`.
+- **A snackbar or a modal** is chosen by how much the message must interrupt: clio `page-modification-dialogs`, *Dialogs and modals*.
 
 ## 8. AI output, confidence and approval
 

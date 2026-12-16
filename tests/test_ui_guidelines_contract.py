@@ -84,11 +84,11 @@ def broken_references(paths):
 class CrossReferenceTests(unittest.TestCase):
     def test_every_section_reference_names_an_existing_heading(self):
         broken, count = broken_references(sources())
-        self.assertGreater(count, 200, "the reference pattern stopped matching the skill's references")
+        self.assertGreater(count, 100, "the reference pattern stopped matching the skill's references")
         self.assertEqual(broken, [], "\n".join(broken))
 
     def test_a_renamed_heading_is_caught(self):
-        text = "See *Where an action goes* and *A heading that does not exist* in `block-actions.md`."
+        text = "See *How dense* and *A heading that does not exist* in `design-judgement.md`."
         with tempfile.TemporaryDirectory() as folder:
             probe = Path(folder) / "probe.md"
             probe.write_text(text, encoding="utf-8")

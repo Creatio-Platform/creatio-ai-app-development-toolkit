@@ -41,7 +41,7 @@ Many defects show only on the render (an under-filled column, a heading that doe
 
 ### Layout and structure
 
-- [ ] The page uses the template its composition needs (`list-page-templates`); a record with stages uses the progress-bar template, not a hand-placed bar, and keeps it while its DCM case is not set up yet. **L-01** `[tool]` (*Choosing the page template (before you create the page)* in `page-record.md`)
+- [ ] The page uses the template its composition needs (`list-page-templates`); a record with stages uses the progress-bar template, not a hand-placed bar, and keeps it while its DCM case is not set up yet. **L-01** `[tool]` (clio `page-creation`, *Choosing the page template before creation*)
 - [ ] The header is not overloaded with fields; its buttons: B-19. **L-02** `[render]` (clio `page-modification-actions`, *The record page header*)
 - [ ] A page longer than about two screens is split into tabs, groups or steps; the tab row starts on the first screen. **L-03** `[render]` (clio `page-modification-layout`, *Islands*)
 - [ ] Every field group has a clear name and a logically related block: no lone-field container, no group titled like its only field; a tab's single group is named by the tab instead (L-42). **L-04** `[render]` (clio `page-modification-fields-and-lists`, *Field groups*)
@@ -56,12 +56,12 @@ Many defects show only on the render (an under-filled column, a heading that doe
 - [ ] Left and right columns are balanced. **L-11** `[render]` (clio `page-modification-layout`, *Balance the page*)
 - [ ] The side column's island order and collapsing follow their rules. **L-38** `[render]` (clio `page-modification-layout`, *Balance the page*; clio `page-modification-widgets`, *Charts on a data tab*, *Metric rows*)
 - [ ] Every field group, profile block and related list sits in a card island (white, rounded, padded), never on bare background. **L-12** `[render]` (clio `page-modification-layout`, *Islands*)
-- [ ] A stepper page has indicator and stepper in separate islands, indicator on top, one navigation button set, an instruction header per step. **L-13** `[render]` (*Step-by-step page (stepper)* in `page-step-by-step.md`)
+- [ ] A stepper page has indicator and stepper in separate islands, indicator on top, one navigation button set, an instruction header per step. **L-13** `[render]` (clio `page-modification-step-by-step`, *Step-by-step page*)
 - [ ] Standard record fields use two columns; one- and two-column mixes keep the reading flow. **L-14** `[render]` (clio `page-modification-fields-and-lists`, *Field layout and order*; clio `page-modification-layout`, *Islands*)
-- [ ] Each container's column count was read, not assumed to be 12; every `column` and `colSpan` fits it. **L-15** `[tool]` (*Layout coordinates and container nesting (avoiding gaps)* in `layout-mechanics.md`)
-- [ ] No layout gaps: no skipped row indices, no fixed `rows` count or oversized `rowSpan`. **L-16** `[tool]` (*Layout coordinates and container nesting (avoiding gaps)* in `layout-mechanics.md`)
-- [ ] Every field's `parentName` is its intended group, with coordinates local to that container. **L-17** `[tool]` (*Layout coordinates and container nesting (avoiding gaps)* in `layout-mechanics.md`)
-- [ ] Every insert's `index` counts the parent's existing children, the template's included (its node in `get-page`); grid order follows row, then column. **L-18** `[tool]` (*Layout coordinates and container nesting (avoiding gaps)* in `layout-mechanics.md`)
+- [ ] Each container's column count was read, not assumed to be 12; every `column` and `colSpan` fits it. **L-15** `[tool]` (clio `page-modification-containers`, *Grid coordinates*, *Insertion index*)
+- [ ] No layout gaps: no skipped row indices, no fixed `rows` count or oversized `rowSpan`. **L-16** `[tool]` (clio `page-modification-containers`, *Grid coordinates*, *Insertion index*)
+- [ ] Every field's `parentName` is its intended group, with coordinates local to that container. **L-17** `[tool]` (clio `page-modification-containers`, *Grid coordinates*, *Insertion index*)
+- [ ] Every insert's `index` counts the parent's existing children, the template's included (its node in `get-page`); grid order follows row, then column. **L-18** `[tool]` (clio `page-modification-containers`, *Grid coordinates*, *Insertion index*)
 - [ ] Expansion panels are full width and stacked vertically, never side by side or with a partial `colSpan`. **L-19** `[tool]` (clio `page-modification-containers`, *Containers for a field group*)
 - [ ] A read-only detail changes no record from any control (clio `page-modification-fields-and-lists`, *Read-only detail*); on a `crt.DataGrid` its row menu keeps Open alone (`get-component-info crt.DataGrid`). **L-20** `[tool]` (clio `page-modification-fields-and-lists`, *Read-only detail*)
 - [ ] Side-column metrics are tiles with value text size S or XS (`get-component-info crt.IndicatorWidget`), two per row; a value that is still cut after the short format and XS widens every tile in the row equally, or takes its own row across the island. **L-21** `[render]` (clio `page-modification-widgets`, *Charts on a data tab*, *Metric rows*)
@@ -76,7 +76,7 @@ Many defects show only on the render (an under-filled column, a heading that doe
 - [ ] At a window about 1470 px wide, every list shows its demo data whole (no cut value, header or title) and its columns fill its width (`__vcListFill`); a horizontal scroll only as the last resort, columns squeezed until values cut fail. **L-26** `[render]` (clio `page-modification-fields-and-lists`, *List columns*)
 - [ ] Every list shows the record's name and its status without a horizontal scroll; a list that scrolls has its hidden columns named in the report. **L-43** `[render]` (clio `page-modification-fields-and-lists`, *List columns*)
 - [ ] On a list page, custom filters sit before `SearchFilter` in `LeftFilterContainerInner`, actions in `ActionButtonsContainer`, analytics in the Dashboard component. **L-27** `[tool]` (clio `page-modification-containers`, *List page slots*)
-- [ ] **Style parity:** added components' props (colour, padding, radius, gap, `toggleType`, `labelPosition`, chart style) match the stand's existing pages, else the style values of `page-modification-layout` and this skill. **L-28** `[tool]` (*Match existing styles* in `layout-mechanics.md`)
+- [ ] **Style parity:** added components' props (colour, padding, radius, gap, `toggleType`, `labelPosition`, chart style) match the stand's existing pages, else the style values of `page-modification-layout` and this skill. **L-28** `[tool]` (*Match existing styles* in `stand-and-components.md`)
 - [ ] Spacing fits the content: inputs have column but no row spacing, widgets proportional spacing, never zero. **L-29** `[render]` (clio `page-modification-layout`, *Islands*)
 - [ ] Reference context (customer summary, connected accounts) opens in a closable contextual side panel, not inline or in a modal. **L-30** `[judgement]` (clio `page-modification-layout`, *Contextual side panel*)
 - [ ] A long-form content page uses a full-width reading column with a meta row, not the field grid. **L-31** `[render]` (clio `page-modification-layout`, *Article page*)
@@ -228,7 +228,7 @@ Answer these fourteen questions **in writing** before anyone else sees the page,
 10. **Are the labels and messages specific?** Any *Manage*, *Process*, an *OK* on a click that decides something, *An error occurred*? Any button caption of three words or more?
 11. **Does it hold at real data volume**: thousands of rows, long names, empty optional fields?
 12. **Does it look deliberate rather than assembled?** Could you explain why each block has its size and place?
-13. **Is every pre-built composite the brief calls for on the page?** An approval step in the brief means the *Approval list* composite built from its whole recipe (*Choosing the component* in `layout-mechanics.md`), not a hand-built island of approver fields. When a composite cannot be placed, say so and why in the report.
+13. **Is every pre-built composite the brief calls for on the page?** An approval step in the brief means the *Approval list* composite built from its whole recipe (*Choosing the component (source of truth)* in `stand-and-components.md`), not a hand-built island of approver fields. When a composite cannot be placed, say so and why in the report.
 14. **Would a domain expert find this page complete for daily work, or only for the fields the brief named?** What the work needs and the brief left out is on the page, or proposed in the plan when you may not add it (*Fill the page as a domain expert* in `design-judgement.md`).
 
 **If two or more answers are weak, revise before delivering.** A weakness you keep is a decision: name it under *Kept weaknesses* in *Report a delivered design*, with its reason.
@@ -295,6 +295,6 @@ When delivering a page design or a built page, state:
 3. **What you assumed** where you could not ask.
 4. **Not checked** — what you did not verify: "keyboard pass done, no screen reader; one window width, panels closed" is useful; "accessible" with no method is not.
 5. **Kept weaknesses** — what you saw was weak and left, and why (*Self-critique before delivering*).
-6. **Not built yet** — what the brief asked for that the page does not have yet, and why: a stage bar that fills once its DCM case is set up (*Choosing the page template (before you create the page)* in `page-record.md`), a composite that could not be placed (question 13 above). Actions moved out of the header are named in the plan's record of action places.
+6. **Not built yet** — what the brief asked for that the page does not have yet, and why: a stage bar that fills once its DCM case is set up (clio `page-creation`, *Choosing the page template before creation*), a composite that could not be placed (question 13 above). Actions moved out of the header are named in the plan's record of action places.
 
 A design delivered with its reasoning can be argued with; one delivered as a finished artefact can only be accepted or rejected.

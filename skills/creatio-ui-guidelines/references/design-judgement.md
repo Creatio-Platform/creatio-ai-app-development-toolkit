@@ -24,12 +24,12 @@ Use this reference to decide what a Freedom UI page is for, what goes on it firs
 ## Where this reference sits
 
 - **Design the real page, not a mock.** Its parts are the components `get-component-info` returns for the target environment, on a template `list-page-templates` returns.
-- **Write no numbers into design decisions** — no hex, pixel or type sizes. Colour and typography come from the theme and the components' native inputs, spacing from the template and *New island / card container — standard settings* in `layout-mechanics.md`; custom CSS follows *Custom CSS* there. Only WCAG minimums (*Contrast rules* in `accessibility-and-colors.md`), facts measured on native Creatio, stated as observations, and the values this skill names as configuration (chip colours, `titleWidth`, row caps), written as given, are allowed.
+- **Write no numbers into design decisions** — no hex, pixel or type sizes. Colour and typography come from the theme and the components' native inputs, spacing from the template and clio `page-modification-layout`, *Islands*; custom CSS follows *Custom CSS* there. Only WCAG minimums (*Contrast rules* in `accessibility-and-colors.md`), facts measured on native Creatio, stated as observations, and the values this skill names as configuration (chip colours, `titleWidth`, row caps), written as given, are allowed.
 - **A decision the target version cannot express is written down, not approximated.** A worklist's sort order may have no native setting: state it in the handoff or audit as not implemented, never stand in a component that means something else.
 
 ## Before choosing a template
 
-The template is fixed at `create-page` (*Choosing the page template (before you create the page)* in `page-record.md`), so answer these questions first; if you cannot, you are not ready to pick one.
+The template is fixed at `create-page` (clio `page-creation`, *Choosing the page template before creation*), so answer these questions first; if you cannot, you are not ready to pick one.
 
 ### State the page's one question
 
@@ -59,7 +59,7 @@ Rank every field before laying anything out; if everything is critical, nothing 
 - **Secondary** fields are needed often but not to decide: on the surface and quieter, in the first tab's groups below the critical block.
 - **Contextual** fields are needed occasionally, by some people: behind one gesture — a collapsed expansion panel, a later tab, a tooltip, or the related record's own page.
 
-Group by task, not by data model: fields read in the same moment share a group, a value sits with the action it provokes, things compared sit side by side (*Field groups* in `page-record.md`). A case page grouped *Case · Contact · Account · SLA · Activities* mirrors the schema; the same fields grouped *What happened · Who is affected and what they are entitled to · What we have done · What happens next* serve the person resolving it.
+Group by task, not by data model: fields read in the same moment share a group, a value sits with the action it provokes, things compared sit side by side (clio `page-modification-fields-and-lists`, *Field groups*). A case page grouped *Case · Contact · Account · SLA · Activities* mirrors the schema; the same fields grouped *What happened · Who is affected and what they are entitled to · What we have done · What happens next* serve the person resolving it.
 
 ### Name the kind: monitor, worklist or report
 
@@ -71,7 +71,7 @@ Not a page kind: it tells you which page kind to pick and how to fill it.
 | The user wants | To know nothing is wrong | The next thing to do | To understand why |
 | Attention colour goes | Only on news; often nowhere | On the item to work | On the comparison |
 | A good day looks like | Nothing stands out | A short list | A clear shape |
-| Usual Creatio form | Dashboard page or component, home page | Section list page with a starting view and default sort; a list widget | Analytics tab (four or more charts: *Charts and metric tiles* in `block-widgets.md`) or dashboard; a printable report |
+| Usual Creatio form | Dashboard page or component, home page | Section list page with a starting view and default sort; a list widget | Analytics tab (four or more charts: clio `page-modification-widgets`, *Charts on a data tab*, *Metric rows*) or dashboard; a printable report |
 
 The attention colour row is about red and amber only: they go only on what needs action. Other data keeps its own colours — status chips, metric tiles, chart series (*The colour budget and colour roles* in `visual-judgement.md`).
 
@@ -83,13 +83,13 @@ Ask when someone can answer. When nobody can, write the assumption in the propos
 
 ## Design principles
 
-These principles decide the content and emphasis of a page. They never license restyling it: the look of base Creatio stays as it is (*Match existing styles* in `layout-mechanics.md`).
+These principles decide the content and emphasis of a page. They never license restyling it: the look of base Creatio stays as it is (*Match existing styles* in `stand-and-components.md`).
 
 - **The most prominent block answers the question** — on a record page usually the profile island, the stage progress bar and the first tab's critical group; on a dashboard, the widget set apart by place, colour or size. If the most prominent block is decoration and the answer is a number in a corner, the hierarchy is wrong however correct the components are.
-- **Density is a decision.** Creatio users trade whitespace for information willingly, but filling space is not a goal either: decide from the task (*How dense* below). Whatever fills a region passes the subtract check — remove it; is anything lost? A side column padded with decorative widgets to look level fails it (*Balance the page* in `page-record.md`).
+- **Density is a decision.** Creatio users trade whitespace for information willingly, but filling space is not a goal either: decide from the task (*How dense* below). Whatever fills a region passes the subtract check — remove it; is anything lost? A side column padded with decorative widgets to look level fails it (clio `page-modification-layout`, *Balance the page*).
 - **Colour is meaning.** Colour goes on the data components that carry it natively — the stage progress bar, status chips, metric tiles, chart series, a label that carries a status — with the attention colour only on what needs action; chrome stays neutral (*The colour budget and colour roles* in `visual-judgement.md`, *Colour or not* below).
 - **Words are design.** An *OK* on a click that decides something, or a group titled *Other*, is a defect like a misaligned column; an *OK* that only acknowledges a message stays (clio `page-modification-labels-and-text`, *Buttons and actions*; `ux-writing.md`).
-- **Deliberate beats consistent.** Six identical metric widgets with nothing set apart are consistent and say nothing; set the block that answers the question apart by colour, place (first in the row, a row of its own) or size, and let the rest recede — emphasis within the platform's look, never a departure from it. A larger block stands first in its row; on a record page the tiles of one metric row stay one size (*Charts and metric tiles* in `block-widgets.md`).
+- **Deliberate beats consistent.** Six identical metric widgets with nothing set apart are consistent and say nothing; set the block that answers the question apart by colour, place (first in the row, a row of its own) or size, and let the rest recede — emphasis within the platform's look, never a departure from it. A larger block stands first in its row; on a record page the tiles of one metric row stay one size (clio `page-modification-widgets`, *Charts on a data tab*, *Metric rows*).
 - **Rules are not counts.** A rule shaped like a count breaks on the next page, because what varied was never the quantity but what the page was for: "one filled tile in four" fails on a page where nothing needs action today. Count to learn the vocabulary; ask what the page is for to learn the grammar. A page has as many tabs, metrics or columns as its task needs, sometimes none. Phrase a rule as the question it protects: "is the left column level with the right?" survives every page, "put three islands on the left" does not; an amount gets analytics only when they answer the page's question (*Field-driven companions* in `page-record.md`). Rules of thumb such as group sizes are signals to check against the page's question, not quotas to fill. The limits this skill states as pass/fail (6 grid rows for a chart on a data tab, an Analytics tab from four charts, 20 values for a dropdown lookup) are product decisions, not quotas: keep them, and phrase your own rules as questions.
 
 - **Native building blocks first.** Before creating a new pattern, find an analogous base Creatio implementation and mimic its interaction model, placement, labels, state behaviour and visual weight; build custom UI only when no standard pattern solves the use case.
@@ -106,7 +106,7 @@ When a page is complex — several roles, a staged lifecycle, many columns, more
 
 ## Decision trees
 
-Each tree is a quick call, and each answer maps to a Creatio construct. The component and placement rules live in the section named next to the answer, in the file named with it (the `page-*.md` file for the page kind, a `block-*.md` file for one element, `layout-mechanics.md` for placement); this file does not repeat them.
+Each tree is a quick call, and each answer maps to a Creatio construct. The component and placement rules live in the section named next to the answer, in the clio article named with it; this file does not repeat them.
 
 ### Which page shape
 
@@ -128,14 +128,14 @@ Is the person acting on MANY records of one type?
 
 | Shape | Creatio page kind and template | Read |
 |---|---|---|
-| Worklist | Section list page starting on a "mine" or "open" folder or quick filter, sorted by urgency (*Worklist* in `page-patterns.md`) | *List (section) page layout* in `page-list.md` |
-| List | Section list page | *List (section) page layout* in `page-list.md` |
-| Record | Record (form) page on the template its composition needs | *Choosing the page template (before you create the page)*, *Page composition* in `page-record.md` |
-| Master–detail | No native split page; say so and use a list page that opens record pages, or a record page with related lists | *Related lists* in `block-lists.md` |
-| Dashboard | Dashboard page, the section's Dashboard component, or a home or landing page | *Analytics and metric widgets* in `block-widgets.md`, *List (section) page layout* in `page-list.md` |
-| Step-by-step | Step-by-step page with a stepper, never the stage progress bar (*Stage bar is not a stepper* in `page-patterns.md`) | *Step-by-step page (stepper)* in `page-step-by-step.md` |
-| Workspace | No native multi-pane page; say so and use a record page with a contextual side panel opened from the header | *Page composition* in `page-record.md` |
-| Quick add or edit | Mini page | *Adding and editing data* in `page-dialogs-and-mini.md` |
+| Worklist | Section list page starting on a "mine" or "open" folder or quick filter, sorted by urgency (*Worklist* in `page-patterns.md`) | clio `page-modification-containers`, *List page slots* |
+| List | Section list page | clio `page-modification-containers`, *List page slots* |
+| Record | Record (form) page on the template its composition needs | clio `page-creation`, *Choosing the page template before creation*; `page-modification-layout`, *Page composition* |
+| Master–detail | No native split page; say so and use a list page that opens record pages, or a record page with related lists | clio `page-modification-fields-and-lists`, *Related lists* |
+| Dashboard | Dashboard page, the section's Dashboard component, or a home or landing page | clio `page-modification-widgets`, *Placement*, clio `page-modification-containers`, *List page slots* |
+| Step-by-step | Step-by-step page with a stepper, never the stage progress bar (*Stage bar is not a stepper* in `page-patterns.md`) | clio `page-modification-step-by-step`, *Step-by-step page* |
+| Workspace | No native multi-pane page; say so and use a record page with a contextual side panel opened from the header | clio `page-modification-layout`, *Page composition* |
+| Quick add or edit | Mini page | clio `page-modification-dialogs`, *Mini pages* |
 
 Sanity check: name the decision a dashboard supports; if people always click the same thing on it, build that thing instead.
 
@@ -150,7 +150,7 @@ How often does this person need it on a NORMAL visit?
 └─ never        → ask why it is on the page; leave it off (it stays on the object)
 ```
 
-Decide by frequency, not importance: importance is an argument, frequency is a fact. A panel opened on every visit was never secondary, so surface it; forty fields laid flat across a tab is not transparency, it is unsorted. Required fields go early and visible whatever this tree says (*Required fields* in `block-fields.md`).
+Decide by frequency, not importance: importance is an argument, frequency is a fact. A panel opened on every visit was never secondary, so surface it; forty fields laid flat across a tab is not transparency, it is unsorted. Required fields go early and visible whatever this tree says (clio `page-modification-fields-and-lists`, *Required fields*).
 
 ### Which container
 
@@ -166,15 +166,15 @@ Must it be finished before anything else can continue?
           └─ no  → what is it?
                     ├─ key stable identity or state of this record → PROFILE ISLAND (side column)
                     ├─ another record the user must reach          → RELATED-RECORD PROFILE ISLAND
-                    ├─ metrics about this record                   → a metrics island (*Charts and metric tiles* in `block-widgets.md`), or first in the tab
+                    ├─ metrics about this record                   → a metrics island (clio `page-modification-widgets`, *Charts on a data tab*, *Metric rows*), or first in the tab
                     ├─ related fields read or filled together      → FIELD GROUP in an EXPANSION PANEL (collapsed if only some visits)
                     ├─ a peer set consulted one at a time          → TAB
                     └─ a short explanation tied to one control     → TOOLTIP (Freedom UI has no general popover; do not build one)
 ```
 
-Read: dialog and mini page → `page-dialogs-and-mini.md`; side panel, profile and extra left islands, related profile, expansion panel and tab → `page-record.md` (*Page composition*, *Field-driven companions*, *Grouping and page flow*) and *New island / card container — standard settings* in `layout-mechanics.md`; widgets → `block-widgets.md`; tooltip → *Field guidance* in `block-fields.md`.
+Read: dialog and mini page → clio `page-modification-dialogs`; side panel, profile and extra left islands, related profile, expansion panel and tab → clio `page-modification-layout`, *Islands*, *Balance the page*, and `page-record.md`, *Field-driven companions*; widgets → clio `page-modification-widgets`; tooltip → clio `page-modification-fields-and-lists`, *Field guidance*.
 
-A dialog must earn blocking the page. An island is a card holding identity, key stable fields, metrics or a related profile; an expansion panel is a titled, collapsible group: full width inside a tab, or a whole collapsible island in the side column (*Balance the page* in `page-record.md`).
+A dialog must earn blocking the page. An island is a card holding identity, key stable fields, metrics or a related profile; an expansion panel is a titled, collapsible group: full width inside a tab, or a whole collapsible island in the side column (clio `page-modification-layout`, *Balance the page*).
 
 ### How dense
 
@@ -185,7 +185,7 @@ What is the person doing with this?
 └─ filling it in (a form, a mini page, a step)       → GENEROUS: errors are expensive, and crowding causes them
 ```
 
-In Creatio density is set through structure, not spacing: which columns a list shows, how many fields sit on the surface or behind a panel, the container's column count, how much one step holds. Spacing comes from the template, the standard island settings and *Spacing grid* in `layout-mechanics.md`, never from custom CSS; use a list's native density option where it has one, and do not build one where it has not. Long text goes in the reading column of *Page composition*, not across a wide grid.
+In Creatio density is set through structure, not spacing: which columns a list shows, how many fields sit on the surface or behind a panel, the container's column count, how much one step holds. Spacing comes from the template, the standard island settings and clio `page-modification-layout`, *Spacing grid*, never from custom CSS; use a list's native density option where it has one, and do not build one where it has not. Long text goes in the reading column of *Page composition*, not across a wide grid.
 
 ### Table, list or cards
 
@@ -215,7 +215,7 @@ What is the question?
 └─ "what is the single number?"       → an INDICATOR widget, not a chart
 ```
 
-Resolve the chart, indicator, gauge, list and pipeline widgets with `get-component-info` (`search='chart' | 'indicator' | 'gauge' | 'pipeline'`). Size and place them per *Charts and metric tiles* in `block-widgets.md`. Series colours: clio's `widget-color-and-icon` guide (`get-guidance`); a status split into series: *Charts and metric tiles* in `block-widgets.md`. Before adding any chart, ask whether a list widget would answer better — it is readable, sortable and accessible by default.
+Resolve the chart, indicator, gauge, list and pipeline widgets with `get-component-info` (`search='chart' | 'indicator' | 'gauge' | 'pipeline'`). Size and place them per clio `page-modification-widgets`, *Charts on a data tab*, *Metric rows*. Series colours: clio's `widget-color-and-icon` guide (`get-guidance`); a status split into series: clio `page-modification-widgets`, *Charts on a data tab*, *Metric rows*. Before adding any chart, ask whether a list widget would answer better — it is readable, sortable and accessible by default.
 
 ### Colour or not
 
@@ -228,7 +228,7 @@ Does the colour answer a question the reader is asking?
 └─ none of these                  → NO. Leave it neutral
 ```
 
-Then two checks. Would it still be coloured tomorrow? A signal that never changes is wallpaper. Is the colour on the data, not on headers, and does a coloured tab or area background have a role you can name? Status colours follow the scale in *Freedom UI color guidance*; tab and area colours need *Tab and title colors* and *Area backgrounds* (all in `accessibility-and-colors.md`); the primary button follows *Button styles* in `block-actions.md`.
+Then two checks. Would it still be coloured tomorrow? A signal that never changes is wallpaper. Is the colour on the data, not on headers, and does a coloured tab or area background have a role you can name? Status colours follow the scale in *Freedom UI color guidance*; tab and area colours need *Tab and title colors* and *Area backgrounds* (all in `accessibility-and-colors.md`); the primary button follows clio `page-modification-actions`, *Primary and coloured buttons in any context*.
 
 ### Confirm, undo or neither
 
@@ -240,7 +240,7 @@ Is it reversible?
           └─ no  → a lightweight confirmation dialog whose buttons name both outcomes
 ```
 
-A confirmation on a reversible action is a tax people learn to click through — and then they click through the one that mattered. A field the user can edit back is reversible; a sent email, a started bulk process, a deleted record or a call to an external system is not. Do not build a custom undo. Rules: *7. System status and progress* in `ux-writing.md` and *Dialogs and modals* in `page-dialogs-and-mini.md`; the dialog's wording: *Confirmations and destructive actions* in `ux-writing.md`.
+A confirmation on a reversible action is a tax people learn to click through — and then they click through the one that mattered. A field the user can edit back is reversible; a sent email, a started bulk process, a deleted record or a call to an external system is not. Do not build a custom undo. Rules: *7. System status and progress* in `ux-writing.md` and clio `page-modification-dialogs`, *Dialogs and modals*; the dialog's wording: *Confirmations and destructive actions* in `ux-writing.md`.
 
 ### Tabs, sections or separate pages
 
@@ -255,7 +255,7 @@ Is the content consulted ONE SET AT A TIME, not compared across?
                                                     reached from a related list
 ```
 
-Do not nest a tab strip inside a tab on a page you build; use expansion panels inside the tab (a nested strip that ships with the product is not a finding). A tab that is empty on most records is a candidate for removal, not for an empty state. **A tab that holds one related list and nothing else is a defect (default)**: the list goes as an expansion panel on the tab whose content it belongs with, so the user does not switch tabs for one list. Panel stacking: *Containers for grouping inputs* in `layout-mechanics.md`; tab placement: *Tabs* in `page-patterns.md`.
+Do not nest a tab strip inside a tab on a page you build; use expansion panels inside the tab (a nested strip that ships with the product is not a finding). A tab that is empty on most records is a candidate for removal, not for an empty state. **A tab that holds one related list and nothing else is a defect (default)**: the list goes as an expansion panel on the tab whose content it belongs with, so the user does not switch tabs for one list. Panel stacking: clio `page-modification-containers`, *Containers for a field group*; tab placement: *Tabs* in `page-patterns.md`.
 
 ### Filter, search or both
 
@@ -267,7 +267,7 @@ How many records, and do people arrive knowing which one they want?
 └─ hundreds and more          → BOTH, plus sorting, folders, and a starting view that is not all records
 ```
 
-Placement of custom and quick filters: *Filters and search* in `page-list.md`. Use only the platform's own filter behaviour; do not build a separate apply-filter mechanism.
+Placement of custom and quick filters: clio `page-modification-containers`, *List page slots*. Use only the platform's own filter behaviour; do not build a separate apply-filter mechanism.
 
 ## The consistency guard
 
@@ -286,6 +286,6 @@ Before changing anything, check the request against what is written. "Written" m
 
 Then wait for the user's choice — choosing for them is the failure this guard exists for, and "do both" is not an option. When the same exception comes up a second time, say so and recommend changing the rule: either the rule is wrong, or the exception is a pattern nobody has written down.
 
-Rules with their own confirmation flow keep it: custom CSS and restyling follow the warn-and-confirm sequence in *Custom CSS* (`layout-mechanics.md`); the template's irreversibility follows *Choosing the page template (before you create the page)*.
+Rules with their own confirmation flow keep it: custom CSS and restyling follow the warn-and-confirm sequence in clio `page-modification-design`, principle 3; the template's irreversibility follows clio `page-creation`, *Choosing the page template before creation*.
 
 Credit: the consistency guard is adapted from design-spec-framework (github.com/denysosadchyi/design-spec-framework, MIT).

@@ -6,7 +6,6 @@ ROOT = Path(__file__).resolve().parents[1]
 
 SKILL = ROOT / "skills/creatio-ui-guidelines/SKILL.md"
 GUIDELINES = ROOT / "skills/creatio-ui-guidelines/references"
-LAYOUT = GUIDELINES / "layout-mechanics.md"
 CHECKLISTS = GUIDELINES / "review-checklists.md"
 
 CHECKLIST_RULE = "- [ ] Every insert's `index` counts the parent's existing children"
@@ -45,14 +44,6 @@ class InsertIndexRuleTests(unittest.TestCase):
         self.assertIn("*Insertion index*", rule)
         self.assertIn("*Grid coordinates*", rule)
         self.assertIn("template", rule)
-
-    def test_reference_routes_to_the_containers_guide(self):
-        text = " ".join(LAYOUT.read_text(encoding="utf-8").split())
-        start = text.index("### Layout coordinates and container nesting")
-        section = text[start:text.index("###", start + 3)]
-        self.assertIn("page-modification-containers", section)
-        self.assertIn("*Insertion index*", section)
-        self.assertIn("*Grid coordinates*", section)
 
 
 if __name__ == "__main__":
