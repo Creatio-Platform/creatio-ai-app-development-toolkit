@@ -14,7 +14,7 @@ A Freedom UI page is a chain of schemas: the page the platform ships, the pages 
 |---|---|
 | Has an editable layer in the target package, unlocked | Yes, once the preconditions hold (`./apply.md`). |
 | Lives in a locked package, or in a package the developer does not own | No. The engine does not read package locks: check `packageLocked` (the hierarchy answer or the package list) and put it into `facts.current.packageLocked`; anything but `false` refuses the write. The page is analysis-only. |
-| Has no editable layer in the target package (it would need a replacing schema) | No. Analysis-only: a replacing schema needs clio to create it with a checksum guard. |
+| Has no editable layer in the target package (it would need a replacing schema) | No. Analysis-only: a new replacing layer starts empty, and its handlers can only wrap the parent's handlers, not change their code, so no recipe can be written there. |
 | Is a list page | No. Analysis-only: it has no runtime check. |
 | Is an offline input (a bare `body.js` or a saved bundle) | No. Nothing derived from it can be written back. |
 
