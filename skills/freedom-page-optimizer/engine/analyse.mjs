@@ -17,11 +17,23 @@ export const readerOfMap = (map) => (name) => (Object.hasOwn(map || {}, name)
   : { state: "missing" });
 
 // The span of the comment that starts on `line` (1-based) of `text`, in the offsets of `text`; null when there is none.
-function commentSpanAt(text, line, isModule) {
+// The comments of a section or module, parsed once per text: every plan-code finding of the same text asks for them, and parsing
+// the text again for each one makes an analysis cost findings times page size.
+const commentCache = new Map();
+const MAX_COMMENT_CACHE = 16;
+function commentsOf(text, isModule) {
+  const key = (isModule ? "m:" : "s:") + text;
+  if (commentCache.has(key)) return commentCache.get(key);
   const comments = [];
   if (isModule) parseDefineModule(text, { locations: true, onComment: comments });
   else parseJsExpression(text, { locations: true, onComment: comments });
-  const c = comments.find((x) => x.loc.start.line === line);
+  if (commentCache.size >= MAX_COMMENT_CACHE) commentCache.delete(commentCache.keys().next().value);
+  commentCache.set(key, comments);
+  return comments;
+}
+
+function commentSpanAt(text, line, isModule) {
+  const c = commentsOf(text, isModule).find((x) => x.loc.start.line === line);
   // A section is parsed inside a wrapping parenthesis, which shifts every offset by one.
   const shift = isModule ? 0 : 1;
   return c ? [c.start - shift, c.end - shift] : null;
