@@ -23,9 +23,17 @@ export function readPageFolder(target) {
   };
 }
 
+// A schema name read from a page body must be a plain identifier; anything else is refused without echoing the text.
+const IDENTIFIER = /^[A-Za-z_]\w*$/;
+function identifierOrNull(value) {
+  if (value == null) return null;
+  if (!IDENTIFIER.test(value)) throw new Error('the define("...") name in body.js is not an identifier');
+  return value;
+}
+
 // The schema name of a page folder: its meta, its bundle, the `define("Name"` of its body, then the folder's name.
 export function schemaNameOf({ meta, bundle, body, dir }) {
-  const fromBody = /define\(\s*["']([^"']+)["']/.exec(body || "")?.[1];
+  const fromBody = identifierOrNull(/define\(\s*["']([^"']+)["']/.exec(body || "")?.[1]);
   return meta?.page?.schemaName || bundle?.name || fromBody || path.basename(dir);
 }
 
