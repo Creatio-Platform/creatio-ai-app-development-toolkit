@@ -10,7 +10,7 @@ Each item is a yes/no check, then its ID, how it is checked and where its rule l
 - **`[render]`**: needs the rendered page: a screenshot, the DOM or accessibility tree, a measurement (`visual-check.md`).
 - **`[judgement]`**: needs reasoning about the user's task.
 
-### Audit the rendered page, not the schema
+### Review method
 
 - [ ] The review rests on the rendered page (screenshot, live DOM or accessibility tree), not only on the schema. **R-01** `[render]` (*Measure, do not eyeball* in `visual-check.md`)
 - [ ] The user's fill scenario was walked on the render before the schema was read. **R-02** `[render]`
@@ -39,9 +39,12 @@ Each item is a yes/no check, then its ID, how it is checked and where its rule l
 
 ### Layout and structure
 
+An item that cites clio `page-modification-widgets` with no section takes *Charts on a data tab* and *Metric rows*.
+
 - [ ] The page uses the template its composition needs (`list-page-templates`); a record with stages uses the progress-bar template, not a hand-placed bar, and keeps it while its DCM case is not set up yet. **L-01** `[tool]` (clio `page-creation`, *Choosing the page template before creation*)
 - [ ] The header is not overloaded with fields; its buttons: B-19. **L-02** `[render]` (clio `page-modification-actions`, *The record page header*)
-- [ ] A page longer than about two screens is split into tabs, groups or steps; the tab row starts on the first screen. **L-03** `[render]` (clio `page-modification-layout`, *Islands*)
+- [ ] A page longer than about two screens is split into tabs, groups or steps. **L-03** `[render]` (clio `page-modification-layout`, *Islands*)
+- [ ] The tab row starts on the first screen. **L-55** `[render]` (clio `page-modification-layout`, *Islands*)
 - [ ] Every field group has a clear name: no lone-field container, no group titled like its only field; a tab's single group is named by the tab instead (L-42). **L-04** `[render]` (clio `page-modification-fields-and-lists`, *Field groups*)
 - [ ] No group or panel caption repeats the name of the tab it sits on; a tab holding one group shows no group caption. **L-42** `[tool]` (clio `page-modification-fields-and-lists`, *Field groups*)
 - [ ] No tab holds one related list and nothing else; that list is a panel on the tab it belongs with. **L-49** `[tool]` (*Tabs, sections or separate pages* in `design-judgement.md`)
@@ -52,7 +55,7 @@ Each item is a yes/no check, then its ID, how it is checked and where its rule l
 - [ ] Every related list is the Expanded list composite, matching `get-component-info composite='Expanded list'` and `get-guidance name=related-list`. **L-09** `[tool]` (clio `page-modification-fields-and-lists`, *Related lists*)
 - [ ] Each list panel takes the stand's panel settings, else looks like the one the Designer drops. **L-10** `[render]` (clio `page-modification-fields-and-lists`, *Related lists*)
 - [ ] Left and right columns are balanced. **L-11** `[render]` (clio `page-modification-layout`, *Balance the page*)
-- [ ] The side column's island order and collapsing follow their rules. **L-38** `[render]` (clio `page-modification-layout`, *Balance the page*; clio `page-modification-widgets`, *Charts on a data tab*, *Metric rows*)
+- [ ] The side column's island order and collapsing follow their rules. **L-38** `[render]` (clio `page-modification-layout`, *Balance the page*; clio `page-modification-widgets`)
 - [ ] Every field group, profile block and related list sits in a card island (white, rounded, padded), never on bare background. **L-12** `[render]` (clio `page-modification-layout`, *Islands*)
 - [ ] A stepper page has indicator and stepper in separate islands, indicator on top, one navigation button set, an instruction header per step. **L-13** `[render]` (clio `page-modification-step-by-step`, *Step-by-step page*)
 - [ ] Standard record fields use two columns; one- and two-column mixes keep the reading flow. **L-14** `[render]` (clio `page-modification-fields-and-lists`, *Field layout and order*; clio `page-modification-layout`, *Islands*)
@@ -62,26 +65,28 @@ Each item is a yes/no check, then its ID, how it is checked and where its rule l
 - [ ] Every insert's `index` counts the parent's existing children, the template's included (its node in `get-page`); grid order follows row, then column. **L-18** `[tool]` (clio `page-modification-containers`, *Grid coordinates*, *Insertion index*)
 - [ ] Expansion panels are full width and stacked vertically, never side by side or with a partial `colSpan`. **L-19** `[tool]` (clio `page-modification-containers`, *Containers for a field group*)
 - [ ] A read-only detail changes no record from any control; on a `crt.DataGrid` its row menu keeps Open alone (`get-component-info crt.DataGrid`). **L-20** `[tool]` (clio `page-modification-fields-and-lists`, *Read-only detail*)
-- [ ] Side-column metrics are tiles with value text size S or XS, two per row. **L-21** `[render]` (clio `page-modification-widgets`, *Charts on a data tab*, *Metric rows*; `get-component-info crt.IndicatorWidget`)
-- [ ] The side-column metrics block takes at most a third of the first screen. **L-39** `[render]` (clio `page-modification-widgets`, *Charts on a data tab*, *Metric rows*)
-- [ ] A chart standing on a data tab sits above the data it sums up and is at most 6 rows high, so that data starts on the first screen. **L-22** `[render]` (clio `page-modification-widgets`, *Charts on a data tab*, *Metric rows*)
+- [ ] Side-column metrics are tiles with value text size S or XS, two per row. **L-21** `[render]` (clio `page-modification-widgets`; `get-component-info crt.IndicatorWidget`)
+- [ ] The side-column metrics block takes at most a third of the first screen. **L-39** `[render]` (clio `page-modification-widgets`)
+- [ ] A chart standing on a data tab sits above the data it sums up and is at most 6 rows high, so that data starts on the first screen. **L-22** `[render]` (clio `page-modification-widgets`)
 - [ ] Each measure a comparison chart names is its own series with its own data, read against a legend. **L-35** `[tool]` (clio `page-modification-widgets`, *Charts on a data tab*)
-- [ ] A chart that needs its legend and more than 6 rows is in its own expansion panel on its data tab. **L-36** `[tool]` (clio `page-modification-widgets`, *Charts on a data tab*, *Metric rows*)
-- [ ] An Analytics tab exists only on a page with four or more charts, and then holds them all. **L-37** `[tool]` (clio `page-modification-widgets`, *Charts on a data tab*, *Metric rows*)
-- [ ] Every chart answers a named question: every measure has data, values differ, numbers are formatted, status colours follow meaning. **L-23** `[render]` (clio `page-modification-widgets`, *Charts on a data tab*, *Metric rows*; *Which chart* in `design-judgement.md`)
+- [ ] A chart that needs its legend and more than 6 rows is in its own expansion panel on its data tab. **L-36** `[tool]` (clio `page-modification-widgets`)
+- [ ] An Analytics tab exists only on a page with four or more charts, and then holds them all. **L-37** `[tool]` (clio `page-modification-widgets`)
+- [ ] Every chart answers a named question: every measure has data, values differ, numbers are formatted, status colours follow meaning. **L-23** `[render]` (clio `page-modification-widgets`; *Which chart* in `design-judgement.md`)
 - [ ] A problem metric (overdue, failed) takes the negative or attention colour from clio's `widget-color-and-icon`; neutral metrics never take it. **L-24** `[tool]` (clio `page-modification-widgets`, *Placement*)
 - [ ] A timer, badge or button among fields aligns with them on both axes. **L-25** `[render]` (clio `page-modification-layout`, *Component alignment*)
-- [ ] At a window about 1470 px wide, every list shows its demo data whole (no cut value, header or title) and its columns fill its width (`__vcListFill`); a horizontal scroll only as the last resort, with its hidden columns named in the report and never the record's name or status; columns squeezed until values cut fail. **L-26** `[render]` (clio `page-modification-fields-and-lists`, *List columns*)
+- [ ] At a window about 1470 px wide, every list shows its demo data whole (no cut value, header or title) and its columns fill its width (`__vcListFill`); columns squeezed until values cut fail. **L-26** `[render]` (clio `page-modification-fields-and-lists`, *List columns*)
+- [ ] A list scrolls sideways only as the last resort, with its hidden columns named in the report and never the record's name or status. **L-56** `[render]` (clio `page-modification-fields-and-lists`, *List columns*)
 - [ ] On a list page, custom filters sit before `SearchFilter` in `LeftFilterContainerInner`, actions in `ActionButtonsContainer`, analytics in the Dashboard component. **L-27** `[tool]` (clio `page-modification-containers`, *List page slots*)
 - [ ] **Style parity:** added components' props (colour, padding, radius, gap, `toggleType`, `labelPosition`, chart style) match the stand's existing pages, else the style values of `page-modification-layout` and this skill. **L-28** `[tool]` (*Match existing styles* in `stand-and-components.md`)
 - [ ] Spacing fits the content: inputs have column but no row spacing, widgets proportional spacing, never zero. **L-29** `[render]` (clio `page-modification-layout`, *Islands*)
 - [ ] Reference context (customer summary, connected accounts) opens in a closable contextual side panel, not inline or in a modal. **L-30** `[judgement]` (clio `page-modification-layout`, *Contextual side panel*)
 - [ ] A long-form content page uses a full-width reading column with a meta row, not the field grid. **L-31** `[render]` (clio `page-modification-layout`, *Article page*)
-- [ ] Every `crt.ExpansionPanel` sets `toggleType`, and all panels on the page, side islands included, share one `toggleType` and `togglePosition` (the stand's, else `"default"`). **L-32** `[tool]` (clio `page-modification-layout`, *Expansion panels on a page*)
+- [ ] Every `crt.ExpansionPanel` sets `toggleType`. **L-32** `[tool]` (clio `page-modification-layout`, *Expansion panels on a page*)
+- [ ] All panels on the page, side islands included, share one `toggleType` and `togglePosition` (the stand's, else `"default"`). **L-57** `[tool]` (clio `page-modification-layout`, *Expansion panels on a page*)
 - [ ] No field group or panel title is cut by an ellipsis on the rendered page. **L-33** `[render]` (clio `page-modification-fields-and-lists`, *List columns*; clio `page-modification-fields-and-lists`, *Field groups*)
-- [ ] On a record page, tiles in one metric row have the same size, their titles fit one line at a window about 1470 px wide, and their values sit at one height. **L-34** `[render]` (clio `page-modification-widgets`, *Charts on a data tab*, *Metric rows*)
-- [ ] Every metric row is full: no row left half empty. **L-40** `[render]` (clio `page-modification-widgets`, *Charts on a data tab*, *Metric rows*)
-- [ ] No metric value is cut by an ellipsis (`__vcOverflow`). **L-41** `[render]` (clio `page-modification-widgets`, *Charts on a data tab*, *Metric rows*)
+- [ ] On a record page, tiles in one metric row have the same size, their titles fit one line at a window about 1470 px wide, and their values sit at one height. **L-34** `[render]` (clio `page-modification-widgets`)
+- [ ] Every metric row is full: no row left half empty. **L-40** `[render]` (clio `page-modification-widgets`)
+- [ ] No metric value is cut by an ellipsis (`__vcOverflow`). **L-41** `[render]` (clio `page-modification-widgets`)
 - [ ] On a home page or dashboard, each group caption sits right above its own row, with no band of bare background, and the content keeps the page's inner padding. **L-44** `[render]` (*Overview, dashboard and home page* in `page-patterns.md`)
 - [ ] Every widget title on a page takes the same colour. **L-45** `[render]` (*Overview, dashboard and home page* in `page-patterns.md`)
 - [ ] Containers you added space on the spacing grid, and islands you added keep their recipe's padding (`__vcSpacing`). **L-46** `[render]` (clio `page-modification-layout`, *Spacing grid*)
@@ -103,7 +108,8 @@ Each item is a yes/no check, then its ID, how it is checked and where its rule l
 - [ ] Date-only business fields have no time picker. **F-06** `[tool]` (clio `page-modification-fields-and-lists`, *Special and choice controls*)
 - [ ] Read-only fields have a tooltip saying why and how they are filled. **F-07** `[tool]` (clio `page-modification-fields-and-lists`, *Field guidance*)
 - [ ] Inputs in one group share one `labelPosition`, explicit where possible, without restyling components to force it. **F-08** `[tool]` (clio `page-modification-dialogs`, *Label position*)
-- [ ] Required fields are marked and on the first screen (header, top island, profile column, first tab), visible without scrolling at the check window (about 1470 × 830 px), or the plan says why not. **F-09** `[render]` (clio `page-modification-fields-and-lists`, *Required fields*)
+- [ ] Required fields are on the first screen (header, top island, profile column, first tab), visible without scrolling at the check window (about 1470 × 830 px), or the plan says why not. **F-09** `[render]` (clio `page-modification-fields-and-lists`, *Required fields*)
+- [ ] Required fields are marked. **F-22** `[render]` (clio `page-modification-fields-and-lists`, *Required fields*)
 - [ ] Only fields the record cannot be created without are required. **F-10** `[judgement]` (clio `page-modification-fields-and-lists`, *Required fields*)
 - [ ] Checkboxes and logical fields follow the fields they relate to. **F-11** `[tool]` (clio `page-modification-fields-and-lists`, *Field layout and order*)
 - [ ] Each field's guidance uses one fitting channel: placeholder for format, tooltip on demand, description line for must-see. **F-12** `[tool]` (clio `page-modification-fields-and-lists`, *Field guidance*)
@@ -173,7 +179,7 @@ Each item is a yes/no check, then its ID, how it is checked and where its rule l
 - [ ] Informative images have alt text; decorative images are hidden from screen readers. **A-07** `[tool]` (*Images, icons, and non-text content* in `accessibility-and-colors.md`)
 - [ ] Charts and diagrams have a text alternative or data table where needed. **A-08** `[judgement]` (*Images, icons, and non-text content* in `accessibility-and-colors.md`)
 - [ ] Status changes are announced; key actions such as Save give a status message (SC 4.1.3). **A-09** `[render]` (*Localization, links & status* in `accessibility-and-colors.md`)
-- [ ] Input errors are identified and say what the user can do next, without an apology (SC 3.3.1, 3.3.3); required fields: F-09. **A-10** `[render]` (*Inputs, forms & validation* in `accessibility-and-colors.md`; *4. Errors: prevention, then recovery* in `ux-writing.md`)
+- [ ] Input errors are identified and say what the user can do next, without an apology (SC 3.3.1, 3.3.3); required fields: F-09, F-22. **A-10** `[render]` (*Inputs, forms & validation* in `accessibility-and-colors.md`; *4. Errors: prevention, then recovery* in `ux-writing.md`)
 - [ ] Known or linked values are pre-filled, not asked for again (SC 3.3.7). **A-11** `[judgement]` (*Inputs, forms & validation* in `accessibility-and-colors.md`)
 - [ ] Interactive targets are at least 24×24 px or spaced by a gap of 8 px or more (SC 2.5.8). **A-12** `[render]` (*Element size & appearance* in `accessibility-and-colors.md`)
 - [ ] Navigation, inline help and repeated functions keep one icon, label and position across pages (SC 3.2.3, 3.2.4, 3.2.6). **A-13** `[render]` (*Element size & appearance* and *Page structure* in `accessibility-and-colors.md`)
@@ -210,7 +216,7 @@ Before building a page, write the proposal in the shape of `../assets/templates/
 
 ## Self-critique before delivering
 
-Answer these fourteen questions **in writing** before anyone else sees the page, looking at the rendered page; "yes, probably" is how a weak page survives.
+Answer these questions **in writing** before anyone else sees the page, looking at the rendered page; "yes, probably" is how a weak page survives.
 
 1. **Is the most important information immediately recognisable?** Squint: is what survives the answer to the page's question?
 2. **Is the space used deliberately?** No region is stretched to fill or left holed, and the columns are balanced (clio `page-modification-layout`, *Balance the page*).
@@ -231,7 +237,7 @@ Answer these fourteen questions **in writing** before anyone else sees the page,
 
 ## Quality rubric
 
-Score the rubric in every full audit, in the audit's *Quality rubric* section (`../assets/templates/audit.md`). Use it to find **which** dimension is weak, not to produce a total. Score each dimension 1–5, then write **one line for every dimension scoring 3 or below**, saying what specifically is wrong. That list is the revision plan; a score with no line is not a finding.
+Score the rubric in every full audit, in the audit's *Quality rubric* section (`../assets/templates/audit.md`). Use it to find **which** dimension is weak, not to produce a total. Score each dimension 1–5, then write **one line for every dimension scoring 3 or below**, saying what specifically is wrong. That list is the revision plan; a score with no line is not a finding. The 1, 3 and 5 anchors describe levels to judge by; they are not pass/fail.
 
 | Dimension | 1 — broken | 3 — acceptable | 5 — excellent |
 |---|---|---|---|

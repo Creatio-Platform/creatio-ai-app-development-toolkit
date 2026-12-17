@@ -31,7 +31,13 @@ How to word a label, a placeholder, a tooltip or a description line, a checkbox 
 
 ## 4. Errors: prevention, then recovery
 
-Error rules already in place: clio `page-modification-labels-and-text`, *Style basics* (admin and regular-user messages differ) and clio `page-modification-dialogs`, *Dialogs and modals* (dialog errors say what to do next); accessibility-and-colors.md, *Inputs, forms & validation* (errors identified, required marked at entry). This section is the wording and where each kind of message comes from.
+Error rules already in place:
+
+- clio `page-modification-labels-and-text`, *Style basics*: admin and regular-user messages differ.
+- clio `page-modification-dialogs`, *Dialogs and modals*: dialog errors say what to do next.
+- accessibility-and-colors.md, *Inputs, forms & validation*: errors identified, required marked at entry.
+
+This section is the wording and where each kind of message comes from.
 
 **The best error message is the one never shown.** Design the error out first with what Creatio already provides: a simple lookup with filtered values instead of free text, defaults and auto-substitution, a date-only picker for a date, business rules that make a field required, read-only or hidden until it applies and that filter lookup values, and action buttons hidden while they do not apply (clio `page-modification-actions`, *Where an action goes*).
 
@@ -87,7 +93,8 @@ Whether an action gets a confirmation, an undo or neither is decided in design-j
 - **The buttons are the two outcomes:** *Delete* / *Cancel* — never *Yes* / *No* (the caption: clio `page-modification-labels-and-text`, *Buttons and actions*).
 - **The destructive button is not the default focus.**
 - **Say the count.** *Delete selected items?* is how people delete 240 rows believing they had 4. Show the count beside the text, not inside it (clio `page-modification-labels-and-text`, *Writing for localisation*).
-- **When the action cannot be undone and destroys a whole record set (a folder, an account with its history), ask the user to type the name** of what is being destroyed — only where the dialog or a modal page can carry an input; do not invent a component for it.
+- **When the action cannot be undone and destroys a whole record set (a folder, an account with its history), ask the user to type the name** of what is being destroyed.
+- Ask for the typed name only where the dialog or a modal page can carry an input; do not invent a component for it.
 
 Worked example — a bulk action that sends email to every contact of the selected accounts:
 
@@ -99,7 +106,15 @@ Worked example — a bulk action that sends email to every contact of the select
 
 ## 7. System status and progress
 
-**The mechanism.** Warn before launching an action that can take long. Show execution status with a loading mask, a snack-bar, a countdown or a progress area. Over 30 seconds or of unknown duration, run asynchronously and notify the user on completion. When an operation can affect system performance, recommend scheduling it outside business hours. For long-running external updates, show when the data was last updated. The rest of this section is the wording.
+**The mechanism:**
+
+- Warn before launching an action that can take long.
+- Show execution status with a loading mask, a snack-bar, a countdown or a progress area.
+- Over 30 seconds or of unknown duration, run asynchronously and notify the user on completion.
+- When an operation can affect system performance, recommend scheduling it outside business hours.
+- For long-running external updates, show when the data was last updated.
+
+The rest of this section is the wording.
 
 | Moment | Before | After |
 |---|---|---|

@@ -2,27 +2,6 @@
 
 Use this reference to check a built or edited Freedom UI page in the browser for visual defects that no rule names: a border the native page does not draw, a padding one step off, a caption cut by its container, a tab marker a pixel off its rule. The checklists in `review-checklists.md` catch what is written down; this file catches what is not, by comparing the rendered page with a native Creatio page on the same template and by measuring instead of looking. The helpers in `../scripts/visual-check.js` read the page without changing it and run in the browser tool's JavaScript execution (for example `javascript_tool`); browser surfaces name their tools differently, so the tool names are examples.
 
-## Contents
-
-- Measure, do not eyeball
-- The minimum check (pass/fail, after every built page)
-- Choose the native reference
-- Read the DOM as the component map
-- Install the visual-check helpers
-- Compare computed styles with the reference
-- Inspect zoomed crops
-- Measure overflow and clipping
-- Confirm lookup chips
-- Measure spacing
-- Check button heights
-- Overlay the reference in difference mode
-- What these checks cannot see
-- Report what was checked
-- Optional: deep review (on request or for a hero block)
-  - Ask a blind critic
-  - Run the design loop for a hero block
-  - Review a whole app with a multi-seat board
-
 ## Measure, do not eyeball
 
 Three facts decide how a rendered page is checked:
@@ -36,7 +15,11 @@ Three facts decide how a rendered page is checked:
 Run these five on every page you build or change, before calling it done, as the saved verification preference says (*Core rules* in `SKILL.md`); each is a measurement or a look with a result to report. The criteria come from `get-guidance name=page-modification-layout` (balance, islands, spacing grid, alignment) and the files of this skill; this section is how to measure them.
 
 1. **Style census** against a native reference on the same template, and against the stand page a followed convention came from — *Choose the native reference*, *Compare computed styles with the reference*.
-2. **Overflow** at the check window, about 1470 × 830 px, the common laptop screen (`window.innerWidth` 1440–1600, never 1920 px; `window.innerHeight` 780–880, the height every first-screen rule is measured at), and again with a right panel open — *Measure overflow and clipping*. Every check of the rendered page runs at this width: cut values and headers, horizontal scroll, list fill, metric titles on one line, the first screen. A page that fits only a wider window fails: size list columns, tiles and titles so their values stay whole at this width; a horizontal scroll in a list is the last resort, with its values whole (clio `page-modification-fields-and-lists`, *List columns*). Get the width by resizing the browser window with the browser tool (`resize_window` or its equivalent) and confirm `window.innerWidth` is between 1440 and 1600 before measuring. CSS `zoom`, a page scale or a narrowed container are not this width: they change font metrics and layout, so their numbers do not count. When the window cannot be resized, write the width line as *Not checked* with the reason.
+2. **Overflow** at the check window, and again with a right panel open — *Measure overflow and clipping*. Every check of the rendered page runs at this width: cut values and headers, horizontal scroll, list fill, metric titles on one line, the first screen.
+   - **The window:** about 1470 × 830 px, the common laptop screen (`window.innerWidth` 1440–1600, never 1920 px; `window.innerHeight` 780–880, the height every first-screen rule is measured at).
+   - **The fit rule:** a page that fits only a wider window fails. Size list columns, tiles and titles so their values stay whole at this width; a horizontal scroll in a list is the last resort, with its values whole (clio `page-modification-fields-and-lists`, *List columns*).
+   - **How to get the width:** resize the browser window with the browser tool (`resize_window` or its equivalent) and confirm `window.innerWidth` is between 1440 and 1600 before measuring. CSS `zoom`, a page scale or a narrowed container are not this width: they change font metrics and layout, so their numbers do not count.
+   - **When the window cannot be resized,** write the width line as *Not checked* with the reason.
 3. **Zoomed crops of each island**, its header and its button row, next to the same crops of the reference — *Inspect zoomed crops*.
 4. **Holes and empty width**, looked for on the screenshot of each tab, in every state a rule changes. A defect your own screenshot shows is a defect, even when no measurement flags it.
    - **Every field or block a rule hides or shows:** put a record in each state and look again. A hidden field leaves no gap and no empty grid row (clio `page-modification-containers`, *Flex or grid*).
@@ -48,7 +31,9 @@ Run these five on every page you build or change, before calling it done, as the
 
 Run them on every tab of the page, not only the first one: lists and charts sit on the other tabs. Opening the page to see that its data loaded is not this check.
 
-The check ends with this block, and your answer for the page starts with it (pass/fail): copy it and fill every line, one line per tab, numbers measured, not estimated. Checking in your own way and describing it in prose does not replace the block. After the measurements on a tab, run `__vcReport('<tab>')`: it prints the block with the measured lines filled from what the helpers stored (window width, cuts, clipped containers, scrolling elements, list fill, spacing, census) and a warning when a measurement was taken at the wrong width, not at all, or is the one already reported for another tab; paste it and fill every `<look>` field from the screenshots.
+The check ends with this block, and your answer for the page starts with it (pass/fail): copy it and fill every line, one line per tab, numbers measured, not estimated. Checking in your own way and describing it in prose does not replace the block.
+
+After the measurements on a tab, run `__vcReport('<tab>')`: it prints the block with the measured lines filled from what the helpers stored (window width, cuts, clipped containers, scrolling elements, list fill, spacing, census) and a warning when a measurement was taken at the wrong width, not at all, or is the one already reported for another tab; paste it and fill every `<look>` field from the screenshots.
 
 ```text
 Minimum check — <page>, reference <schema name>, window.innerWidth <1440–1600>, height <780–880>; right panel open: <same | differences>
@@ -169,12 +154,12 @@ Look at the whole page at full resolution at least once, the way a user meets it
 
 ## Report what was checked
 
-A visual check reports its method, not a feeling. Include:
+A visual check reports its method, not a feeling. The filled block of *The minimum check* opens the report; add:
 
 - **The reference**: schema name, template, and how it was opened.
 - **Each instrument, ran or not**: style census (with or without inner elements), zoomed crops (which regions), overflow (at which widths and panel states), difference overlay (which components), and from the deep review the blind critic (verdict and the gap it named), design loop or board, if run. An instrument not run is listed with the reason.
 - **Findings** as numbered issues in the format of *Pixel review format* in `review-checklists.md`: a "Now — build" / "Should be — native" crop pair, the measured numbers in the labels, the `element-name` and page-body node to change, and a `Done when:` line.
-- **Not checked**: what was not verified, from the list above — for example "census and overflow at the default width with panels closed; not checked with the right panel open or in another language".
+- **Not checked**: the block's last line, from the list above — for example "census and overflow at the default width with panels closed; not checked with the right panel open or in another language".
 
 "Looks native" with no method behind it is not a result. **A verdict follows its own report (pass/fail):** a *pass* next to a line that names a cut value, a hole or a scroll the report does not justify is a fail, and *OK* without the measured lines is no check.
 
@@ -202,6 +187,8 @@ The checklist asks *is this right?* The loop asks *is this better than a named r
 2. **Preflight.** Confirm the bar opens, the page under review renders, and the components resolve with `get-component-info`. If any is missing, say which critic goes blind and do not run it.
 3. **Teardown.** Write 5–7 mechanisms of the bar to `bar.md`, each checkable by looking and read off the reference by measurement, as relationships and roles, never values to copy — for example "the header carries at most one primary action; the rest are quiet utilities", "the profile island and the content area share one gutter". Show `bar.md` to the user before continuing.
 4. **Loop.** Per round, a builder changes the block through `update-page`; then three critics, each in fresh context, judge the rendered result:
+
+The model tiers in the last column are heuristics, not requirements.
 
 | Critic | Given | Never sees | Model |
 |---|---|---|---|

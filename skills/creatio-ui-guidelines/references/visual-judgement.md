@@ -1,10 +1,12 @@
 # Visual judgement
 
-A Freedom UI page can use only native components, sit on the right template, have every field placed without gaps, and still look wrong: assembled rather than designed, loud where it should be quiet, with no decision about what matters. This reference is the judgement layer for that gap: how to look at the RENDERED page and decide whether it is composed, how to spend colour, type, surface and space, what native Creatio looks like so that deviations read as defects, and what judgement leaves to the product. Apply it after the structural rules in the clio `page-modification-*` articles and before calling a page done; use `review-checklists.md` for the audit format and severity model.
+A Freedom UI page can use only native components, sit on the right template, have every field placed without gaps, and still look wrong: assembled rather than designed, loud where it should be quiet, with no decision about what matters. This reference is the judgement layer for that gap. It covers how to look at the RENDERED page and decide whether it is composed, how to spend colour, type, surface and space, what native Creatio looks like so that deviations read as defects, and what judgement leaves to the product.
+
+Apply it after the structural rules in the clio `page-modification-*` articles and before calling a page done; use `review-checklists.md` for the audit format and severity model.
 
 ## Contents
 
-- Order of authority
+- What judgement decides
 - The five checks
 - Composed versus assembled
 - Fragmentation and monotony
@@ -19,7 +21,7 @@ A Freedom UI page can use only native components, sit on the right template, hav
 - The tells of generated work on a Freedom UI page
 - Seeing what is really on the page
 
-## Order of authority
+## What judgement decides
 
 Judgement decides **what goes on the page**: which blocks exist, which one leads, what is grouped with what, what is left out. It never decides **how a component is drawn**.
 
@@ -51,8 +53,10 @@ Run these on the rendered page in the browser before showing it or closing a rev
 
 Two opposite failures with one root: no decision about relative importance was made.
 
-- **Fragmentation**: many small islands or expansion panels of two or three fields each. The page reads as a filing cabinet, every boundary costs attention, nothing dominates. It comes from turning the data model's column list into the page structure. The fix is regrouping, not styling: a dozen small panels are usually three real business blocks (see clio `page-modification-fields-and-lists`, *Field layout and order*, *Field groups*).
-- **Monotony**: identical blocks in a row, such as four islands of one height. Consistent, defensible, and silent. The fix is emphasis: the block that answers the page's question is set apart by colour, by place (first in the row, a row or an island of its own) or by size, and the rest recede. On a record page the tiles of one metric row stay one size (clio `page-modification-widgets`, *Metric rows*), and a dashboard tile is never widened to fill a row (`dashboard-and-home-page-layout`).
+- **Fragmentation**: many small islands or expansion panels of two or three fields each. The page reads as a filing cabinet, every boundary costs attention, nothing dominates. It comes from turning the data model's column list into the page structure. The fix is regrouping, not styling: a dozen small panels are usually three real business blocks.
+- **Monotony**: identical blocks in a row, such as four islands of one height. Consistent, defensible, and silent. The fix is emphasis: the block that answers the page's question is set apart by colour, by place (first in the row, a row or an island of its own) or by size, and the rest recede. On a record page the tiles of one metric row stay one size, and a dashboard tile is never widened to fill a row.
+
+See clio `page-modification-fields-and-lists` (*Field layout and order*, *Field groups*), `page-modification-widgets` (*Metric rows*) and `dashboard-and-home-page-layout`.
 
 ## Hierarchy and the focal point
 
@@ -66,7 +70,9 @@ Build hierarchy from the quietest lever that works, in this order: position and 
 
 ## Proportion, density and grouping
 
-**Fixed plus fluid.** A native record page has one fixed-width side column and one content area that absorbs all remaining width; opening navigation or a right panel narrows the content area while the side column keeps its width. Exactly one area absorbs the slack, and the content area must still read at its narrowest, with a right panel open. Trouble signs: a form beside a chart at equal width (they are not peers), three equal columns of unrelated content, a content column so narrow that labels wrap.
+**Fixed plus fluid.** A native record page has one fixed-width side column and one content area that absorbs all remaining width; opening navigation or a right panel narrows the content area while the side column keeps its width. Exactly one area absorbs the slack, and the content area must still read at its narrowest, with a right panel open.
+
+Trouble signs: a form beside a chart at equal width (they are not peers), three equal columns of unrelated content, a content column so narrow that labels wrap.
 
 **Grouping, in order of preference.** Space signals belonging more reliably than lines, and it is free, provided the space inside a group is smaller than the space around it (clio `page-modification-layout`, *Spacing grid*). Then:
 
@@ -108,7 +114,13 @@ Island appearance comes from the template and clio `page-modification-layout`, *
 - **the data components that carry colour natively:** the stage bar; status chips by meaning on every value (clio `page-modification-fields-and-lists`, *Lookups*); metric tiles, which may differ in colour, with colours from clio's `widget-color-and-icon` and the attention colour on a problem metric (clio `page-modification-widgets`, *Placement*); chart series; the text of a `crt.Label` that carries a status;
 - **the primary action, the one coloured second action of the same decision and interactive affordance** (links, selection; clio `page-modification-actions`, *Primary and coloured buttons in any context*).
 
-The attention colours (red, amber) go only on what needs action; what is fine never borrows them. List rows and list headers are not coloured: native lists never colour them. Group captions, island headers, decorative icons and accent bars stay neutral. A background takes a colour only when that colour has a role you can name and the pair passes *Contrast rules* in `accessibility-and-colors.md`; a background coloured for variety or "to break things up" is a defect.
+The attention colours (red, amber) go only on what needs action; what is fine never borrows them.
+
+Never coloured:
+
+- List rows and list headers (native lists never colour them).
+- Group captions, island headers, decorative icons and accent bars.
+- A background, unless its colour has a role you can name and the pair passes *Contrast rules* in `accessibility-and-colors.md`. A background coloured for variety or "to break things up" is a defect.
 
 **Every colour has one nameable role**, the same on every page of the app. If you cannot say what a colour means here, the element needs none; if amber means "approaching the deadline" in one place and "unsaved" in another, it means neither. The status scale and contrast minimums are in *Freedom UI color guidance* and *Contrast rules* in `accessibility-and-colors.md`.
 
@@ -168,7 +180,8 @@ Observations measured on running Creatio pages (computed styles and geometry, no
 
 **Islands and the page ground**
 
-- The record body is white islands on the page ground, set apart mainly by the ground showing between them. Whether a given container also carries a hairline border is a property of the template, not a rule to remember: measure the native page on the same template (`visual-check.md`, *Compare computed styles with the reference*) instead of assuming either way. The channels between islands and at the page edge are equal, so the islands read as one system, and the header sits on the same plate.
+- The record body is white islands on the page ground, set apart mainly by the ground showing between them. Whether a given container also carries a hairline border is a property of the template, not a rule to remember: measure the native page on the same template instead of assuming either way (`visual-check.md`, *Compare computed styles with the reference*).
+- The channels between islands and at the page edge are equal, so the islands read as one system, and the header sits on the same plate.
 - The ground between islands is the page showing through, not a painted band, so it is never one flat colour; a custom container painting its own grey band reads as foreign.
 - Islands have a medium corner radius; buttons, inputs and navigation tiles a small one; chips are fully rounded. An island whose radius, border or shadow differs from the native island in the same place on the same template is a defect even if it looks acceptable alone.
 
@@ -176,7 +189,10 @@ Observations measured on running Creatio pages (computed styles and geometry, no
 
 - A resting input is underlined with a **dotted** rule. Hover, focus and validation turn it solid (focus in the link colour; validation in the error colour, with the message beneath).
 - The value line keeps its height when empty, so an empty field's underline sits where a filled one's does.
-- Labels are grey and quieter than values. A long text such as Description is one full-width field, not two half-width ones. Read-only fields keep the dotted rule and full-ink value and add a lock; placeholders are a lighter grey.
+- Labels are grey and quieter than values.
+- A long text such as Description is one full-width field, not two half-width ones.
+- Read-only fields keep the dotted rule and full-ink value and add a lock.
+- Placeholders are a lighter grey.
 
 **Chips, tabs, panels, tooltips**
 
@@ -192,19 +208,17 @@ Observations measured on running Creatio pages (computed styles and geometry, no
 
 ## The tells of generated work on a Freedom UI page
 
-What makes a page read as machine-made, roughly loudest first, and what a native page does instead:
+What makes a page read as machine-made, roughly loudest first, each with what a native page does instead:
 
-| tell | what a native page does |
-|---|---|
-| A welcome line or an explanatory sentence as the title | a noun title (the primary display value), and the work |
-| An indicator per field, each repeating the field's value | label and value in the field; analytics only where they answer the page's question |
-| Tile colours chosen by hand, or a tile in the attention colour when nothing needs action | tile colours from clio's `widget-color-and-icon`; the attention colour only on the one that needs action, if any |
-| A decorative icon on every caption and tile | icons where the native component carries one |
-| Islands with a border, a shadow or a radius the native ones lack | islands styled exactly like the native ones on the same template |
-| A side column half-empty, or filled with decorative widgets | a balanced column of needed fields, or a template without a side column |
-| A stepper showing a record's lifecycle, or a stage bar as a form wizard | the stage bar for lifecycle, the stepper for a user's position in an ordered task |
-| Demo records named "Test 1" with totals that do not add up | plausible data whose totals add up from their rows |
-| An illustration with "No data" on every empty list | the empty state that says which of the four it is, in one line (`ux-writing.md`) |
+- **A welcome line or an explanatory sentence as the title.** Native: a noun title (the primary display value), and the work.
+- **An indicator per field, each repeating the field's value.** Native: label and value in the field; analytics only where they answer the page's question.
+- **Tile colours chosen by hand, or a tile in the attention colour when nothing needs action.** Native: tile colours from clio's `widget-color-and-icon`; the attention colour only on the one that needs action, if any.
+- **A decorative icon on every caption and tile.** Native: icons where the native component carries one.
+- **Islands with a border, a shadow or a radius the native ones lack.** Native: islands styled exactly like the native ones on the same template.
+- **A side column half-empty, or filled with decorative widgets.** Native: a balanced column of needed fields, or a template without a side column.
+- **A stepper showing a record's lifecycle, or a stage bar as a form wizard.** Native: the stage bar for lifecycle, the stepper for a user's position in an ordered task.
+- **Demo records named "Test 1" with totals that do not add up.** Native: plausible data whose totals add up from their rows.
+- **An illustration with "No data" on every empty list.** Native: the empty state that says which of the four it is, in one line (`ux-writing.md`).
 
 ## Seeing what is really on the page
 

@@ -26,11 +26,12 @@ Use this reference when creating or reviewing Creatio Freedom UI pages for WCAG/
 
 ## Freedom UI page criteria (WCAG 2.2 AA — no-code guide)
 
-Beyond the principles above, verify these page-design criteria. Each maps to a WCAG Success Criterion (SC).
+Verify these page-design criteria. Each maps to a WCAG Success Criterion (SC).
 
 ### Inputs, forms & validation
-- **Meaningful element name (SC 4.1.2):** every element has a meaningful accessible name, even when its title is visually hidden; how an icon-only button gets it: clio `page-modification-labels-and-text`, *Buttons and actions*, and `page-modification-actions`, *Icons*.
-- **Error identification, suggestion & prevention (SC 3.3.1 / 3.3.3 / 3.3.4):** clearly identify input errors and offer correction hints (label/tooltip). Mark required fields at the point of entry (or via business rules), not at a later step. For critical/irreversible actions, add a confirmation step or Undo (e.g. a "Confirm order" step before submit).
+- **Meaningful element name (SC 4.1.2):** every element has a meaningful accessible name, even when its title is visually hidden; how an icon-only button gets it: `page-modification-actions`, *Icons*.
+- **Error identification and suggestion (SC 3.3.1 / 3.3.3):** clearly identify input errors and offer correction hints (label/tooltip). Mark required fields at the point of entry (or via business rules), not at a later step.
+- **Error prevention (SC 3.3.4):** for critical/irreversible actions, add a confirmation step or Undo (e.g. a "Confirm order" step before submit).
 - **Avoid redundant entry (SC 3.3.7):** never ask the user to re-enter data the system already knows — pre-populate connection lookups (e.g. Account on a Contact created from an account), default addresses, and values carried from process steps.
 
 ### Element size & appearance
@@ -71,9 +72,8 @@ Native components bring their own roles, names, and keyboard behaviour. A confor
 
 - Minimum contrast for text and for large text: `page-modification-design` principle 7.
 - Validate custom color pairs with a contrast checker before applying.
-- Pay special attention to widgets, tabs, Area backgrounds, chart values, glassmorphism effects, and desktop wallpapers.
-- Prefer dark solid desktop backgrounds. Light wallpapers can reduce contrast for overlay text and widget values.
-- Avoid glassmorphism when text or chart values become harder to read.
+- Pay special attention to widgets, tabs, Area backgrounds and chart values. Prefer dark solid desktop backgrounds: light wallpapers and glassmorphism effects can reduce contrast for overlay text and widget values; avoid glassmorphism when text or chart values become harder to read.
+- **A rating or temperature scale reads in its own order, and each value is told apart.** Hot / Warm / Cold (or High / Medium / Low) use distinct hues in the scale's sense: the hot or high end warm and strong (red or orange), the cold or low end cool or neutral (blue or gray), never two values in near shades of one hue. The chip's text on its fill meets 4.5:1. Judge it from a picture of the rendered page: the schema or a text snapshot shows the color name, not how it reads.
 
 ### Non-text contrast, placeholders, and disabled controls
 
@@ -86,7 +86,6 @@ Native components bring their own roles, names, and keyboard behaviour. A confor
 Where each colour is set (tabs, metrics and charts, chips, the stage bar), which chart types colour their segments themselves, and the rule that every colour behind text or a data mark is measured as a pair on the rendered component: clio `get-guidance name=page-modification-layout-details`, *Creatio colours*. Widget and chart colours: `get-guidance name=widget-color-and-icon`. Status chip colours: `get-guidance name=lookup-colors`.
 
 - Which chart types colour their segments themselves and cannot be configured: clio `get-guidance name=chart-widget`.
-- **A rating or temperature scale reads in its own order, and each value is told apart.** Hot / Warm / Cold (or High / Medium / Low) use distinct hues in the scale's sense: the hot or high end warm and strong (red or orange), the cold or low end cool or neutral (blue or gray), never two values in near shades of one hue. The chip's text on its fill meets 4.5:1. Judge it from a picture of the rendered page: the schema or a text snapshot shows the color name, not how it reads.
 
 ## Tab and title colors
 

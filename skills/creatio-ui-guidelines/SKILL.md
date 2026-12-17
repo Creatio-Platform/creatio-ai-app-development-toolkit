@@ -11,40 +11,44 @@ Use this skill to create or review Creatio Freedom UI pages that look native, ar
 
 **A thin brief is not a thin page.** Build every page as a domain expert would: what a real user of this record needs to work with it day to day — fields, related lists, statuses, actions, field companions — even when the brief names only a few of them. *Fill the page as a domain expert* in `./references/design-judgement.md`.
 
-**The native look wins.** When a general-purpose design skill (frontend-design, ui-ux-pro-max, taste and the like) is loaded too, this skill wins for Freedom UI pages: the base Creatio look over a distinctive one.
-
 ## When rules collide
 
-clio's rules come before all of these: what its `core-rules` and guides say to ask the user or confirm before a tool runs holds even where a rule below says to act in the same run or without asking. This skill does not restate them.
+clio's rules come before all of these. What its `core-rules` and guides say to ask the user or confirm before a tool runs holds even where a rule below says to act in the same run or without asking; this skill does not restate them.
 
 Apply the first that decides:
 
 1. **The user's decision in this task**, taken through *The consistency guard* in `./references/design-judgement.md` (state the conflict, offer the options, record the choice).
-2. **What the stand already renders** — for styles only (panel chevron, border, radius, spacing within the spacing grid, colours, label position, chart and tab style), measured, not remembered: this page, then the other pages of this app or environment, then a shipped page on the same template (*Match existing styles* in `./references/stand-and-components.md`). When none shows a convention, the style values of the `page-modification-*` guides and of this skill apply. One style stays this skill's whatever the stand does: the label position on S and M mini pages and modals (`above`; the rule's home: clio `page-modification-dialogs`, *Label position*). Sizes and layout limits are rules (rule 4), not styles.
+2. **What the stand already renders**, for styles only, measured, not remembered:
+   - Styles: panel chevron, border, radius, spacing within the spacing grid, colours, label position, chart and tab style.
+   - Order: this page, then the other pages of this app or environment, then a shipped page on the same template (*Match existing styles* in `./references/stand-and-components.md`). When none shows a convention, the style values of the `page-modification-*` guides and of this skill apply.
+   - Exception: the label position on S and M mini pages and modals stays this skill's whatever the stand does (`above`; the rule's home: clio `page-modification-dialogs`, *Label position*).
+   - Sizes and layout limits are rules (rule 4), not styles.
 3. **The component or template contract** — what `get-component-info` and `list-page-templates` return for the target environment.
 4. **The layout and behaviour rules** of the clio `page-modification-*` guides and of this skill — a native page that breaks one (an unbalanced column, a field cut by an ellipsis) does not overrule it.
 5. **Judgement** — `./references/design-judgement.md` and `./references/visual-judgement.md`.
 
 Rule strengths (pass/fail, default, heuristic), what a product decision is and when the user may override one: clio `get-guidance name=page-modification-design`, *Rule strength*.
 
+**The native look wins.** When a general-purpose design skill (frontend-design, ui-ux-pro-max, taste and the like) is loaded too, this skill wins for Freedom UI pages: the base Creatio look over a distinctive one.
+
 ## Where to read — by task
 
 **Before any page change or review, read clio's design guides first.** `get-guidance name=page-modification-design` owns the principles every page follows, the rule strengths, the first screen and the table of design guides; read the row of that table for your change (a review: every row whose element is on the page). The references of this skill add the method, the checks, the worked examples and the rules those guides do not carry yet.
 
+**Read a large reference by section, never whole.** List its headings with their line numbers (`grep -n '^#'`), then read that one section's lines (the file-reading tool's offset and limit, or `sed -n '<from>,<to>p'`). A read with no offset or limit, a full-file shell `cat`, and a series of ranged passes that walks the whole file each cost a full read, and a truncated `cat` also hides the part it cut off. The clio articles (the article of a kind of page, from the table below) and `page-record.md` are read whole.
+
 The references are split by what you arrive with:
 
-- **A kind of page** → its clio article, read whole, from the table below (record, list, step-by-step, mini page and modal). Kinds without an article of their own (dashboard, worklist, feed, settings, AI approval) are in `./references/page-patterns.md`; the companions a record page's fields need are in `./references/page-record.md`.
 - **One element** → the clio guide of the element first (the table below), then `./references/stand-and-components.md` for what the guides leave to the component contract (a button's size beside its neighbour, the read-only detail recipe) and `./references/visual-check.md` for how each result is measured on the rendered page.
-- **Before every `update-page`** → look up `./references/stand-and-components.md` by section: list its headings, then read the section for the element you are placing — start with *Choosing the component (source of truth)*, and resolve every component name through `get-component-info`, never from memory.
-- **Contrast and WCAG** → look up `./references/accessibility-and-colors.md` by section: list its headings, then read the section for the element you are placing. Where each colour is set: `page-modification-layout-details`, *Creatio colours*.
-
-**Read a large reference by section, never whole.** List its headings with their line numbers (`grep -n '^#'`), then read that one section's lines (the file-reading tool's offset and limit, or `sed -n '<from>,<to>p'`). A read with no offset or limit, a full-file shell `cat`, and a series of ranged passes that walks the whole file each cost a full read, and a truncated `cat` also hides the part it cut off. The clio articles and `page-record.md` are read whole.
+- **Before every `update-page`** → `./references/stand-and-components.md`: list its headings, then read the section for the element you are placing; start with *Choosing the component (source of truth)*, and resolve every component name through `get-component-info`, never from memory.
+- **Contrast and WCAG** → `./references/accessibility-and-colors.md`: list its headings, then read the section for the element you are placing. Where each colour is set: `page-modification-layout-details`, *Creatio colours*.
 
 | Task | Read, in this order |
 |---|---|
-| Any new page | clio `page-modification-design` → `design-judgement.md` *Before choosing a template*, *Which page shape* → `page-patterns.md` for the kind → the clio article for that kind |
-| Record page | clio `page-modification-design` → clio `page-modification-layout`, `page-modification-fields-and-lists`, `page-modification-actions` → `page-record.md` for field companions → `stand-and-components.md` |
-| Section list or worklist | `design-judgement.md` *Filter, search or both* → clio `page-modification-fields-and-lists-details`, `page-modification-containers` *List page slots*, `page-modification-actions` *Lists* (worklist: `page-patterns.md` *Worklist*) |
+| Any new page | `design-judgement.md` *Before choosing a template*, *Which page shape* → `page-patterns.md` for the kind → the clio article for that kind |
+| Record page | clio `page-modification-layout`, `page-modification-fields-and-lists`, `page-modification-actions` → `page-record.md` for field companions → `stand-and-components.md` |
+| Section list | `design-judgement.md` *Filter, search or both* → clio `page-modification-fields-and-lists-details`, `page-modification-containers` *List page slots*, `page-modification-actions` *Lists* |
+| Worklist | the Section list row, plus `page-patterns.md` *Worklist* |
 | Related list | clio `page-modification-fields-and-lists` *Related lists*, *List columns*, *Read-only detail* → clio `get-guidance name=related-list` → `stand-and-components.md` *Read-only detail on a crt.DataGrid* |
 | Mini page, modal, add or edit form | clio `page-modification-dialogs` → clio `page-modification-labels-and-text` *Field labels and helper text* |
 | Step-by-step page | clio `page-modification-step-by-step` → clio `page-modification-labels-and-text-details` |
@@ -71,21 +75,32 @@ Words this skill uses in its own sense; clio and the component docs name everyth
 
 ## Core rules
 
-Each line is the rule and its check; the full rule, its reasons and exceptions are in the named section.
+Each line is the rule and its check; the full rule, its reasons and exceptions are in the named section. A rule's strength (pass/fail, default, heuristic) is set in the guide it names: clio `page-modification-design`, *Rule strength*.
 
 - **Components come from the catalog, composites from their whole recipe.** Resolve every `crt.*` type with `get-component-info`; for a Designer combination (Expanded list, Attachments, Approval list…) fetch `get-component-info composite='<caption>'`, build every part it names, and name the recipe and its parts in your evidence. *Choosing the component (source of truth)* in `./references/stand-and-components.md`.
 - **Choose the template before `create-page`.** The template cannot be changed afterwards; a record with ordered stages takes the template with the progress bar and gets its DCM case in the same run, and the template stays when the case is set up later. Resolve names with `list-page-templates`; the rest is clio `get-guidance name=page-creation`, *Choosing the page template before creation*.
-- **Keep the stand's style.** Before building, read the style conventions of this page, the app's other pages and the environment's custom pages, then a shipped page on the same template, reuse them for every element and name them in the plan; sizes and layout limits are not styles. *Match existing styles* in `./references/stand-and-components.md`. Native inputs need no confirmation, custom CSS does: `page-modification-design` principles 2 and 3. One chevron style (`toggleType`) on every panel, set explicitly: `page-modification-layout`, *Expansion panels on a page*.
-- **Grid mechanics.** The column count, rows numbered per container with no gap, the insert `index` counting the template's children: clio `get-guidance name=page-modification-containers`, *Grid coordinates* and *Insertion index*. ExpansionPanels stack full width: `page-modification-layout`, *Expansion panels on a page*.
-- **Spacing grid and island recipe.** `page-modification-layout`, *Spacing grid* and *Islands*; measure with `__vcSpacing()` (*Measure spacing* in `./references/visual-check.md`); property names: `page-modification-layout`, *Islands*.
+- **Keep the stand's style.** Before building, read the style conventions of this page, the app's other pages and the environment's custom pages, then a shipped page on the same template; reuse them for every element and name them in the plan (*Match existing styles* in `./references/stand-and-components.md`).
+  - Native inputs need no confirmation, custom CSS does: `page-modification-design` principles 2 and 3.
+  - One chevron style (`toggleType`) on every panel, set explicitly: `page-modification-layout`, *Expansion panels on a page*.
+- **Grid mechanics.** The column count, rows numbered per container with no gap, the insert `index` counting the template's children: clio `get-guidance name=page-modification-containers`, *Grid coordinates* and *Insertion index*.
+  - ExpansionPanels stack full width: `page-modification-layout`, *Expansion panels on a page*.
+- **Spacing grid and island recipe.** `page-modification-layout`, *Spacing grid* and *Islands* (property names are in *Islands*).
+  - Measure with `__vcSpacing()`: *Measure spacing* in `./references/visual-check.md`.
 - **A balanced, aligned record page.** `page-modification-layout`, *Balance the page* and *Component alignment*, checked on the rendered page.
-- **Fields.** `page-modification-fields-and-lists`; required fields also `page-modification-design` principle 5; chip colours `lookup-colors`. A few-value lookup is a dropdown: `page-modification-fields-and-lists`, *Lookups*, and `page-modification-field-contract`, *Lookup: dropdown or selection window*.
-- **Lists.** Columns, related lists and their add flow, the list's panel, a read-only detail: `page-modification-fields-and-lists`; a section list page: `page-modification-fields-and-lists-details`; measure the fill with `__vcListFill()` (*Measure overflow and clipping* in `./references/visual-check.md`).
+- **Fields.** `page-modification-fields-and-lists`; chip colours `lookup-colors`.
+  - Required fields: `page-modification-design` principle 5.
+  - A few-value lookup is a dropdown: `page-modification-fields-and-lists`, *Lookups*, and `page-modification-field-contract`, *Lookup: dropdown or selection window*.
+- **Lists.** Columns, related lists and their add flow, the list's panel, a read-only detail: `page-modification-fields-and-lists`.
+  - A section list page: `page-modification-fields-and-lists-details`.
+  - Measure the fill with `__vcListFill()`: *Measure overflow and clipping* in `./references/visual-check.md`.
 - **Field companions.** A deadline the user acts on soon gets a timer, a business Contact or Account its profile island, and an amount a metric only when it answers the page's question. *Field-driven companions* in `./references/page-record.md`.
-- **Analytics is supporting information.** Metric tiles, gauges and charts follow clio `get-guidance name=page-modification-widgets` (placement, the side column, metric rows, chart size and series, the data tab against an Analytics tab). Measure a value that may be cut with `__vcOverflow` (*Measure overflow and clipping* in `./references/visual-check.md`).
+- **Analytics is supporting information.** Metric tiles, gauges and charts follow clio `get-guidance name=page-modification-widgets` (placement, the side column, metric rows, chart size and series, the data tab against an Analytics tab).
+  - Measure a value that may be cut with `__vcOverflow`: *Measure overflow and clipping* in `./references/visual-check.md`.
 - **Every action has one place, by what it belongs to.** `page-modification-actions`; the caption: `page-modification-labels-and-text`, *Buttons and actions*.
 - **Accessibility basics on every page.** `page-modification-design` principles 6 and 7; how to verify: *Verifying accessibility on the rendered page* in `./references/accessibility-and-colors.md`.
-- **Check the rendered page before calling it done, as the verification preference says** (clio `core-rules`, "Verification in browser preference"; `page-modification-design` principle 8). What the page code shows is checked with `get-page` every time (*How a check runs* in that card). Empty or unbalanced islands, missing group headers, cut values and spacing defects are invisible in the schema, so judge the rendered page, compared with a native page on the same template. On automatic, run the minimum check in `./references/visual-check.md` in a browser window resized to about 1470 × 830 px, the check window, on every tab against a native page on the same template and start your answer with its filled report block; then answer *Self-critique before delivering* in `./references/review-checklists.md` in writing; fix what is weak and check again. Seeing that the page opens with data is not this check. On manual, do not open the browser: give the user the list of what to compare, write those lines of the report block as *Not checked*, never as passed, and still answer the self-critique from the schema.
+- **Check the rendered page before calling it done.** The saved verification preference decides how (clio `core-rules`, "Verification in browser preference"; `page-modification-design` principle 8). Empty or unbalanced islands, missing group headers, cut values and spacing defects are invisible in the schema, so judge the rendered page against a native page on the same template. What the page code shows is checked with `get-page` every time (*How a check runs* in that card). Seeing that the page opens with data is not this check.
+  - **On automatic**: run the minimum check in `./references/visual-check.md` in the check window (*Terms*: a browser window resized to about 1470 × 830 px), on every tab against a native page on the same template, and start your answer with its filled report block; then answer *Self-critique before delivering* in `./references/review-checklists.md` in writing; fix what is weak and check again.
+  - **On manual**: do not open the browser. Give the user the list of what to compare, write those lines of the report block as *Not checked*, never as passed, and still answer the self-critique from the schema.
 
 ## Page creation workflow
 
@@ -95,16 +110,28 @@ Each line is the rule and its check; the full rule, its reasons and exceptions a
 4. **Actions**: header actions by the record's state, menu and row actions (clio `page-modification-actions`), confirmations, progress and undo.
 5. **Fields and copy**: order, labels, placeholders, tooltips, defaults, required marks, lookups (clio `page-modification-fields-and-lists` and `page-modification-labels-and-text`).
 
+After step 5, build the page, check it as *Check the rendered page before calling it done* in Core rules says, and hand over what *What to deliver* lists.
+
 ## What to deliver
 
 | Output | Template or section | Required |
 |---|---|---|
 | Page design proposal | `./assets/templates/page-design.md`, its *How it will be checked* section included | when you design a page before building it |
-| Built page | the filled minimum check report block first (*The minimum check* in `./references/visual-check.md`), before any summary of what was built; then your plan's record per list, companion and action place, the self-critique answers, and *Report a delivered design* in `./references/review-checklists.md` | after every built page; a page without the report block is not done, and what you could not measure, or left to the user on the manual verification preference, goes into its *Not checked* line |
+| Built page | the filled minimum check report block first (*The minimum check* in `./references/visual-check.md`), before any summary of what was built; then your plan's record per list, companion and action place, the self-critique answers, and *Report a delivered design* in `./references/review-checklists.md` | after every built page |
 | Audit | `./assets/templates/audit.md`, following *Audit output template*, *Citing the source of a finding* and *Severity model* in `./references/review-checklists.md`; for a full audit also the scored *Quality rubric* there | for every audit |
 | Verdict file | `./assets/templates/verdict.md`, per *Verdict file* in `./references/review-checklists.md` | for a full audit or acceptance run |
 | Pixel review | `./assets/templates/pixel-review.md` | on request |
 
+A built page without the report block is not done. What you could not measure, or left to the user on the manual verification preference, goes into the block's *Not checked* line.
+
 ## Product telemetry — this skill has no workflow of its own
 
-This is an **overlay**: the enclosing flow (app creation, migration, mobile conversion, branding) reports its own stages, and a second session from this skill would double-count, so emit none. The one exception is a **standalone** run: invoked directly, with no other flow of this toolkit (CAADT, the Creatio AI App Development Toolkit) active, a run that changes the environment is a targeted edit — emit the stages from `get-guidance name=product-telemetry` under `workflow: "app-maintenance"`: `workflow_started` and `plan_skipped` at the start, `work_item_completed` for each verified change, and `workflow_completed` / `workflow_failed` at the end. Telemetry is non-blocking and never gates the review or the edit.
+This is an **overlay**: the enclosing flow (app creation, migration, mobile conversion, branding) reports its own stages, and a second session from this skill would double-count, so emit none.
+
+The one exception is a **standalone** run: invoked directly, with no other flow of this toolkit (CAADT, the Creatio AI App Development Toolkit) active. A run that changes the environment is a targeted edit; emit the stages from `get-guidance name=product-telemetry` under `workflow: "app-maintenance"`:
+
+- `workflow_started` and `plan_skipped` at the start;
+- `work_item_completed` for each verified change;
+- `workflow_completed` / `workflow_failed` at the end.
+
+Telemetry is non-blocking and never gates the review or the edit.

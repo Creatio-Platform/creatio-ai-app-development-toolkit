@@ -1,34 +1,19 @@
 # Page patterns
 
-Use this reference once the kind of page is known, to build or judge it as that pattern: what question it answers, when to use it and when not, how it is built from Creatio pages, templates and components, and the traps that make a correct-looking page fail its user. Choosing the kind is in `design-judgement.md`; what goes where on a page kind, a single element and grid mechanics are in the clio `page-modification-*` articles (`SKILL.md`, *Where to read*), component choice and the stand's conventions in `stand-and-components.md`; native look and colour in `visual-judgement.md`; wording in `ux-writing.md` — this file links to them by section title instead of restating them. Resolve every component with `get-component-info`, every template with `list-page-templates`, and judge the result on the rendered page.
+Use this reference once the kind of page is known, to build or judge it as that pattern: what question it answers, when to use it and when not, how it is built from Creatio pages, templates and components, and the traps that make a correct-looking page fail its user. It links to the files below by section title instead of restating them.
 
-## Contents
+- Choosing the kind: `design-judgement.md`.
+- What goes where on a page kind, a single element, grid mechanics: the clio `page-modification-*` articles (`SKILL.md`, *Where to read*).
+- Component choice and the stand's conventions: `stand-and-components.md`.
+- Native look and colour: `visual-judgement.md`.
+- Wording: `ux-writing.md`.
 
-- Before you pick a pattern
-- Section list page (list report)
-- Record page
-- Overview, dashboard and home page
-- Chart over evidence (flow dashboard)
-- Worklist
-- Master–detail
-- Step-by-step page (wizard)
-- Stage bar is not a stepper
-- Workspace and multi-pane screens
-- Lists and tables
-- Filters, search, folders and quick filters
-- Bulk operations and selection
-- Forms and data entry
-- Tabs
-- Panels, dialogs and mini pages
-- Feed and timeline
-- Composing a message
-- AI agents and approvals
-- Settings and administration
-- Patterns with no Creatio page equivalent
+Resolve every component with `get-component-info`, every template with `list-page-templates`, and judge the result on the rendered page.
 
 ## Before you pick a pattern
 
 - **Know the page's one question, its user and the kind of screen first** (*Before choosing a template* in `design-judgement.md`); the pattern follows from them (*Which page shape*). The template is fixed at `create-page`, so decide the pattern before creating the page.
+- **Where a pattern has no Creatio equivalent,** say so in the output and offer the nearest native shape; never approximate with custom components. Example: a workflow or automation canvas has no node-graph component for pages (processes are built in the process designer); prefer a sequential list of steps where branching is not the point.
 - **Judge the result with questions, not counts** (*Design principles* in `design-judgement.md`): run *The five checks* in `visual-judgement.md` on the rendered page.
 
 ## Section list page (list report)
@@ -48,8 +33,10 @@ Use this reference once the kind of page is known, to build or judge it as that 
 - **Answers:** what is the state of this area now, and does anything need me. A dashboard is one screen used daily or weekly; if it needs scrolling or explaining, it is a report.
 - **Use when** someone checks a domain repeatedly and leaves when nothing is wrong. **Not when** the person always comes to do one thing — give them that thing (worklist).
 - **Structure in Creatio:** the list page's Dashboard component, a dashboard page, or a home page; a section home is titled groups ("Needs attention", "Performance"), each a metric row, a list in a titled block and charts. Sizes and placement: clio `page-modification-widgets`, *Charts on a data tab*, *Metric rows*; chart type: *Which chart* in `design-judgement.md`.
-- **Measured observations:** a dashboard's title is a selector over the dashboards folder, not the page heading. Widgets span whole grid columns; metrics wrap rather than squeeze; charts switch to a smaller variant rather than shrink their text. Widget size and colour scheme are user settings, so the layout must survive a resize.
-- **Metric size and fill:** a metric tile's size and text size come from clio's `get-guidance name=dashboard-and-home-page-layout` ([dashboards/layout.md](https://github.com/Advance-Technologies-Foundation/clio-knowledge/blob/master/guidance/mcp/guides/dashboards/layout.md), *Metric tile size*); this skill sets no size of its own there. The one figure that is the screen's answer, if there is one, is set apart by colour or by standing first in its row; a tile is never widened to fill a row (the same *Metric tile size*). Fills: clio `page-modification-widgets`, *Placement*. Colour roles: *The colour budget and colour roles* in `visual-judgement.md`.
+- **Widget behaviour:** a dashboard's title is a selector over the dashboards folder, not the page heading. Widgets span whole grid columns; metrics wrap rather than squeeze; charts switch to a smaller variant rather than shrink their text. Widget size and colour scheme are user settings, so the layout must survive a resize.
+- **Metric size and fill:** a metric tile's size and text size come from clio's `get-guidance name=dashboard-and-home-page-layout` ([dashboards/layout.md](https://github.com/Advance-Technologies-Foundation/clio-knowledge/blob/master/guidance/mcp/guides/dashboards/layout.md), *Metric tile size*); this skill sets no size of its own there.
+- **The screen's answer:** the one figure that is the screen's answer, if there is one, is set apart by colour or by standing first in its row; a tile is never widened to fill a row (the same *Metric tile size*).
+- **Fills and colour:** fills: clio `page-modification-widgets`, *Placement*. colour roles: *The colour budget and colour roles* in `visual-judgement.md`.
 - **Groups sit tight (pass/fail on the rendered page).** Each group caption sits directly above its own row with the standard small gap, the rows are separated by one gap size, and the content keeps the page's inner padding: no band of bare background under the title or between a caption and its widgets, and no caption closer to the row above than to its own. A group caption is optional; a page with one group needs none.
 - **Every widget title takes the same colour (pass/fail on the rendered page)**: a title in a different colour reads as a status or a link.
 - **Traps:** nothing set apart, so nothing leads; metrics included because they were available; a chart answering no question; a widget titled with a headline instead of a report name ("Cases by channel"); a zero or undefined change shown in a good/bad colour; colour meaning up/down instead of good/bad (rising days-in-stage is bad).
@@ -93,9 +80,10 @@ Use this reference once the kind of page is known, to build or judge it as that 
 ## Lists and tables
 
 - **Answers:** compare records of one kind row by row. List or cards: *Table, list or cards* in `design-judgement.md`.
-- **Structure in Creatio:** the section list, an expanded list on a record page (the "Expanded list" composite — clio `page-modification-fields-and-lists`, *Related lists*), or a list widget. The list's own actions: clio `page-modification-actions`, *Where an action goes*.
-- **Columns:** `page-modification-fields-and-lists`, *List columns*; one status mark per row; on an overview, cap the rows and link to the full list.
-- **Row actions:** a row menu keeps Open, and further items only for a real action. A read-only list: clio `page-modification-fields-and-lists`, *Read-only detail*; *Read-only detail on a crt.DataGrid* in `stand-and-components.md`. Widths: *List columns*.
+- **Structure in Creatio:** the section list, an expanded list on a record page (the "Expanded list" composite — clio `page-modification-fields-and-lists`, *Related lists*), or a list widget.
+- **List actions:** clio `page-modification-actions`, *Where an action goes*.
+- **Columns and widths:** `page-modification-fields-and-lists`, *List columns*; one status mark per row; on an overview, cap the rows and link to the full list.
+- **Row actions:** a row menu keeps Open, and further items only for a real action. A read-only list: clio `page-modification-fields-and-lists`, *Read-only detail*; *Read-only detail on a crt.DataGrid* in `stand-and-components.md`.
 - **Traps:** every column the object has; horizontal scrolling before asking whether the columns are needed; hover-only actions keyboard users cannot reach; restyled headers or zebra rows instead of the native list.
 
 ## Filters, search, folders and quick filters
@@ -118,31 +106,38 @@ Use this reference once the kind of page is known, to build or judge it as that 
 ## Forms and data entry
 
 - **Answers:** capture what this step of the process needs, in the order the user knows it.
-- **Structure in Creatio:** fields in expansion panels or profile islands per clio `page-modification-fields-and-lists`, *Field layout and order*; `page-modification-fields-and-lists`, *Field guidance*; `page-modification-fields-and-lists`, *Required fields* and clio `page-modification-fields-and-lists`, *Field groups*; which fields lead: *Sort fields into critical, secondary and contextual* in `design-judgement.md`. A few starter fields make a mini page; a long sequential capture is a step-by-step page.
-- A short sequential capture (mini page, dialog, one step) may run in one column where each answer depends on the previous one.
+- **Structure in Creatio:** fields in expansion panels or profile islands. A few starter fields make a mini page; a long sequential capture is a step-by-step page.
+- **Where the rules are:** clio `page-modification-fields-and-lists`:
+  - *Field layout and order*
+  - *Field guidance*
+  - *Required fields*
+  - *Field groups*
+- **Which fields lead:** *Sort fields into critical, secondary and contextual* in `design-judgement.md`.
+- **Short sequential capture:** a short sequential capture (mini page, dialog, one step) may run in one column where each answer depends on the previous one.
 - **Attachments** use the native "Attachments" composite, never a hand-built file field.
 - **Traps:** forty fields with no groups; asking at creation for data needed only later.
 
 ## Tabs
 
 - **Answers:** which related set do I need now — tabs disclose, they do not store. Tabs vs sections vs separate pages, nesting and empty tabs: *Tabs, sections or separate pages* in `design-judgement.md`.
-- **What a tab holds on shipped record pages:** a feed, a form (a stack of expansion panels), related lists, metrics with charts, or a scored assessment.
-- **Rules:** the first tab is the one most people need, with the required and frequently edited fields. Captions: *2. Terminology and consistency* in `ux-writing.md`. Colours: *Tab and title colors* in `accessibility-and-colors.md`.
+- **Structure in Creatio (shipped record pages):** a tab holds a feed, a form (a stack of expansion panels), related lists, metrics with charts, or a scored assessment.
+- **Rule:** the first tab is the one most people need, with the required and frequently edited fields.
+- **Captions:** *2. Terminology and consistency* in `ux-writing.md`.
+- **Colours:** *Tab and title colors* in `accessibility-and-colors.md`.
 
 ## Panels, dialogs and mini pages
 
 - **Answers:** show supporting context or collect a few inputs without leaving the page.
+- **Need → Creatio shape (blocks the page?):**
+  - reference context beside the record → contextual side panel opened from the header (no)
+  - assistant, communication, notifications → shell right panel, per environment, not authored (no)
+  - quick create or edit with starter fields → mini page (yes)
+  - a few parameters before an operation → modal dialog (yes)
+  - short explanation at a control → tooltip (no)
+  - a background result, or a message the page itself shows (saved, process started, required fields highlighted) → snackbar, the platform notification (no)
 
-| Need | Creatio shape | Blocks the page? |
-|---|---|---|
-| reference context beside the record | contextual side panel opened from the header | no |
-| assistant, communication, notifications | shell right panel (per environment, not authored) | no |
-| quick create or edit with starter fields | mini page | yes |
-| a few parameters before an operation | modal dialog | yes |
-| short explanation at a control | tooltip | no |
-| a background result, or a message the page itself shows (saved, process started, required fields highlighted) | snackbar: the platform notification | no |
-
-- **Choose by need:** eleven fields make a page, not a modal (*Which container* in `design-judgement.md`); a snackbar or a modal by how much the message must interrupt (clio `page-modification-dialogs`, *Dialogs and modals*). **Build it** per clio `page-modification-dialogs`, read whole.
+- **Choose by need:** eleven fields make a page, not a modal (*Which container* in `design-judgement.md`); a snackbar or a modal by how much the message must interrupt (clio `page-modification-dialogs`, *Dialogs and modals*).
+- **Build it** per clio `page-modification-dialogs`, read whole.
 
 ## Feed and timeline
 
@@ -162,17 +157,16 @@ Use this reference once the kind of page is known, to build or judge it as that 
 - **Answers:** what did the agent do, on what basis, and do I accept it.
 - **Structure in Creatio:** the assistant lives in the shell's AI panel and agent inbox — never a hand-built chat on a page. On a record page approvals are the "Approval list" composite; build every part the `get-component-info composite='Approval list'` recipe names. An AI configuration page is a settings page with live consequences (*Settings and administration*).
 - **Layout of a decision on agent output:** what the agent did in plain language, what it produced, what it based that on, then approve · edit · reject, with edit as a first-class path because most approvals are "yes, but". Wording, confidence and the safe default: *AI output, confidence and approval* in `ux-writing.md`.
-- **Group failures into patterns before showing them** — a list of patterns is a worklist, a list of incidents a log — and keep distinct causes distinct, since each has its own fix.
+- **Rule:** group failures into patterns before showing them — a list of patterns is a worklist, a list of incidents a log — and keep distinct causes distinct, since each has its own fix.
 
 ## Settings and administration
 
 - **Answers:** how does this behave, and what changes if I change it.
 - **Structure in Creatio:** system settings, lookups and permissions are product sections — use them. An app's own settings page is a form page of grouped expansion panels; switches for modes and checkboxes for attributes (clio `page-modification-fields-and-lists`, *Special and choice controls*); a standing description line under a setting (clio `page-modification-fields-and-lists`, *Field guidance*).
-- **Rules:** group by what the person wants to achieve, not by owning service; state each setting's effect next to it; show the effective value, including inherited or overridden; for permissions show what a role can actually do, not only the grant; keep dangerous settings apart and confirm them.
+- **Rules:**
+  - Group by what the person wants to achieve, not by owning service.
+  - State each setting's effect next to it.
+  - Show the effective value, including inherited or overridden.
+  - For permissions, show what a role can actually do, not only the grant.
+  - Keep dangerous settings apart and confirm them.
 - **Traps:** a page that transcribes database rows with add/edit/delete instead of supporting the admin's tasks; a consequential switch worded like an ordinary preference.
-
-## Patterns with no Creatio page equivalent
-
-Say so in the output and offer the nearest native shape; never approximate with custom components.
-
-- **Workflow or automation canvas** — no node-graph component for pages; processes are built in the process designer. Prefer a sequential list of steps where branching is not the point.
