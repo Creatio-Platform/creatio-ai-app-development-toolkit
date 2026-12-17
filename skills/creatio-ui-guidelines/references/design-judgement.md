@@ -1,30 +1,8 @@
 # Design judgement
 
-Use this reference to decide what a Freedom UI page is for, what goes on it first, how dense it is, and which Creatio page kind, template and container carry each part — before `list-page-templates`, `create-page` or `update-page` — and what to do when a request conflicts with a written rule. The other references say how to place a component correctly; this one says which, where and why. Every answer maps to a real Creatio construct (`get-component-info`, `list-page-templates`); where a pattern has no Creatio equivalent, this file says so — never invent a component to fill the gap.
+Use this reference to decide what a Freedom UI page is for, what goes on it first, how dense it is, and which page kind, template and container carry each part. Read it before `list-page-templates`, `create-page` or `update-page`, and when a request conflicts with a written rule. The other references say how to place a component correctly; this one says which, where and why.
 
-## Contents
-
-- Where this reference sits
-- Before choosing a template
-- Design principles
-- Two options for a complex page
-- Decision trees
-  - Which page shape
-  - Where information goes
-  - Which container
-  - How dense
-  - Table, list or cards
-  - Which chart
-  - Colour or not
-  - Confirm, undo or neither
-  - Tabs, sections or separate pages
-  - Filter, search or both
-- The consistency guard
-
-## Where this reference sits
-
-- **Design the real page, not a mock.** Its parts are the components `get-component-info` returns for the target environment, on a template `list-page-templates` returns.
-- **A decision the target version cannot express is written down, not approximated.** A worklist's sort order may have no native setting: state it in the handoff or audit as not implemented, never stand in a component that means something else.
+Every part is a real Creatio construct (`get-component-info`, `list-page-templates`), never a mock. Where a pattern has no Creatio equivalent, this file says so: do not invent a component to fill the gap. A decision the target version cannot express is written in the handoff or audit as not implemented, never approximated with a component that means something else (a worklist's sort order may have no native setting).
 
 ## Before choosing a template
 
@@ -78,17 +56,15 @@ The kind also changes a record page: one opened from a worklist needs its next a
 
 ## Design principles
 
-These principles decide the content and emphasis of a page. They never license restyling it: the look of base Creatio stays as it is (*Match existing styles* in `stand-and-components.md`).
+These principles decide the content and emphasis of a page. They never license restyling it: the look of base Creatio stays as it is (*Match existing styles* in `stand-and-components.md`). They are defaults, not pass/fail checks, except where a limit is named.
 
-- **The most prominent block answers the question** — on a record page usually the profile island, the stage progress bar and the first tab's critical group; on a dashboard, the widget set apart by place, colour or size. If the most prominent block is decoration and the answer is a number in a corner, the hierarchy is wrong however correct the components are.
-- **Density is a decision.** Creatio users trade whitespace for information willingly, but filling space is not a goal either: decide from the task (*How dense* below). Whatever fills a region passes the subtract check — remove it; is anything lost? A side column padded with decorative widgets to look level fails it (clio `page-modification-layout`, *Balance the page*).
-- **Colour is meaning.** Colour goes on the data components that carry it natively — the stage progress bar, status chips, metric tiles, chart series, a label that carries a status — with the attention colour only on what needs action; chrome stays neutral (*The colour budget and colour roles* in `visual-judgement.md`, *Colour or not* below).
-- **Words are design.** An *OK* on a click that decides something, or a group titled *Other*, is a defect like a misaligned column; an *OK* that only acknowledges a message stays (clio `page-modification-labels-and-text`, *Buttons and actions*; `ux-writing.md`).
-- **Deliberate beats consistent.** Six identical metric widgets with nothing set apart are consistent and say nothing; set the block that answers the question apart by colour, place (first in the row, a row of its own) or size, and let the rest recede — emphasis within the platform's look, never a departure from it. A larger block stands first in its row; on a record page the tiles of one metric row stay one size (clio `page-modification-widgets`, *Charts on a data tab*, *Metric rows*).
+- **The most prominent block answers the question.** On a record page it is usually the profile island, the stage progress bar and the first tab's critical group; on a dashboard, the widget set apart by place, colour or size. If the most prominent block is decoration and the answer is a number in a corner, the hierarchy is wrong however correct the components are.
+- **Density is a decision.** Decide it from the task (*How dense* below). Whatever fills a region passes the subtract check: remove it; is anything lost? A side column padded with decorative widgets to look level fails it (clio `page-modification-layout`, *Balance the page*).
+- **Colour is meaning.** It goes on the data components that carry it natively (stage progress bar, status chips, metric tiles, chart series), with the attention colour only on what needs action; chrome stays neutral. See *Colour or not* below and *The colour budget and colour roles* in `visual-judgement.md`.
+- **Words are design.** An *OK* on a click that decides something, or a group titled *Other*, is a defect like a misaligned column; an *OK* that only acknowledges a message stays. See clio `page-modification-labels-and-text`, *Buttons and actions*, and `ux-writing.md`.
+- **Deliberate beats consistent.** Six identical metric widgets say nothing: set the block that answers the question apart by colour, place or size and let the rest recede, within the platform's look. On a record page the tiles of one metric row stay one size (clio `page-modification-widgets`, *Charts on a data tab*, *Metric rows*).
 - **Rules are not counts.** A rule is the question a page must answer: "is the left column level with the right?" holds on every page, "put three islands on the left" does not. Rules of thumb such as group sizes are signals to check against the page's question, not quotas to fill. The limits this skill states as pass/fail (6 grid rows for a chart on a data tab, an Analytics tab from four charts, 20 values for a dropdown lookup) are product decisions: keep them.
-
-- **Native building blocks first.** Before creating a new pattern, find an analogous base Creatio implementation and mimic its interaction model, placement, labels, state behaviour and visual weight; build custom UI only when no standard pattern solves the use case.
-- **Reveal content progressively** with business rules and dynamic loading instead of showing every field at once.
+- **Native building blocks first.** Before creating a pattern, find the analogous base Creatio page and mimic its interaction model, placement, labels and states; build custom UI only when no standard pattern solves the use case.
 
 ## Two options for a complex page
 
@@ -167,7 +143,12 @@ Must it be finished before anything else can continue?
                     └─ a short explanation tied to one control     → TOOLTIP (Freedom UI has no general popover; do not build one)
 ```
 
-Read: dialog and mini page → clio `page-modification-dialogs`; side panel, profile and extra left islands, related profile, expansion panel and tab → clio `page-modification-layout`, *Islands*, *Balance the page*, and `page-record.md`, *Field-driven companions*; widgets → clio `page-modification-widgets`; tooltip → clio `page-modification-fields-and-lists`, *Field guidance*.
+Read, by element:
+
+- Dialog and mini page: clio `page-modification-dialogs`.
+- Side panel, profile and extra left islands, related profile, expansion panel, tab: clio `page-modification-layout`, *Islands*, *Balance the page*; `page-record.md`, *Field-driven companions*.
+- Widgets: clio `page-modification-widgets`.
+- Tooltip: clio `page-modification-fields-and-lists`, *Field guidance*.
 
 A dialog must earn blocking the page. An island is a card holding identity, key stable fields, metrics or a related profile; an expansion panel is a titled, collapsible group: full width inside a tab, or a whole collapsible island in the side column (clio `page-modification-layout`, *Balance the page*).
 
@@ -210,7 +191,7 @@ What is the question?
 └─ "what is the single number?"       → an INDICATOR widget, not a chart
 ```
 
-Resolve the chart, indicator, gauge, list and pipeline widgets with `get-component-info` (`search='chart' | 'indicator' | 'gauge' | 'pipeline'`). Size and place them per clio `page-modification-widgets`, *Charts on a data tab*, *Metric rows*. Series colours: clio's `widget-color-and-icon` guide (`get-guidance`); a status split into series: clio `page-modification-widgets`, *Charts on a data tab*, *Metric rows*. Before adding any chart, ask whether a list widget would answer better — it is readable, sortable and accessible by default.
+Resolve the chart, indicator, gauge, list and pipeline widgets with `get-component-info` (`search='chart' | 'indicator' | 'gauge' | 'pipeline'`). Size and place them, a status split into series included, per clio `page-modification-widgets`, *Charts on a data tab*, *Metric rows*. Series colours: clio's `widget-color-and-icon` guide (`get-guidance`). Before adding any chart, ask whether a list widget would answer better — it is readable, sortable and accessible by default.
 
 ### Colour or not
 
