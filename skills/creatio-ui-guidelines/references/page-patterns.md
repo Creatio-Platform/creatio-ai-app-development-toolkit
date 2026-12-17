@@ -67,9 +67,10 @@ Resolve every component with `get-component-info`, every template with `list-pag
 
 ## Workspace and multi-pane screens
 
-- **Answers:** handle live work (a call, a chat, a queue) while the record is the context.
-- **Creatio equivalent is the shell, not a page:** its right-docked panels (assistant, communication, notifications; one open at a time) and, where installed, a left-docked agent inbox. A page cannot add a shell panel; say so, and use a record page with a contextual side panel (clio `page-modification-layout`, *Page composition*).
-- **Inside a page,** islands form a narrow column beside the content when they are context, or full-width bands when they are the content — by meaning, not size.
+- **Answers:** handle live work (a queue, a call, a chat) with the record open beside it.
+- **Structure in Creatio:** one page whose work area is split into columns: the queue as a list, the selected record, and its context or actions. Column layout: clio `page-modification-layout`, *Page composition*.
+- **Context or content:** a block the user only reads goes in a narrow side column; the block the user works in takes the wide column.
+- **The shell stays as it is:** the app's own side panels (assistant, communication, notifications) are not part of the page; do not rebuild them on it.
 
 ## Lists and tables
 

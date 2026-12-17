@@ -105,7 +105,7 @@ Is the person acting on MANY records of one type?
 | Master–detail | No native split page; say so and use a list page that opens record pages, or a record page with related lists | clio `page-modification-fields-and-lists`, *Related lists* |
 | Dashboard | Dashboard page, the section's Dashboard component, or a home or landing page | clio `page-modification-widgets`, *Placement*, clio `page-modification-containers`, *List page slots* |
 | Step-by-step | Step-by-step page with a stepper, never the stage progress bar (*Stage bar is not a stepper* in `page-patterns.md`) | clio `page-modification-step-by-step`, *Step-by-step page* |
-| Workspace | No native multi-pane page; say so and use a record page with a contextual side panel opened from the header | clio `page-modification-layout`, *Page composition* |
+| Workspace | One page whose work area is split into columns: queue, selected record, context (*Workspace and multi-pane screens* in `page-patterns.md`) | clio `page-modification-layout`, *Page composition* |
 | Quick add or edit | Mini page | clio `page-modification-dialogs`, *Mini pages* |
 
 Sanity check: name the decision a dashboard supports; if people always click the same thing on it, build that thing instead.
