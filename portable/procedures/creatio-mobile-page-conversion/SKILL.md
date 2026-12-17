@@ -78,8 +78,8 @@ up-to-date user to update clio, every time they retry.
    call before editing ANY mobile page body, and the mechanical `values` paste does not exempt it.
    Then (b) **invoke the `creatio-ui-guidelines` skill** and apply its mobile-relevant rules (component
    choice, lookups, fields, captions, tooltips, accessibility), and run its review checklist before
-   treating the page as done. `create-page` / `update-page` on a mobile page are the same page-authoring
-   tool calls the toolkit's Core Rules gate behind `creatio-ui-guidelines`.
+   treating the page as done. The `values` paste is mechanical, but `create-page` / `update-page` on a
+   mobile page still author a Freedom UI page body, so the checklist applies as to any other page.
 5. Resolve every clio MCP tool contract through `get-tool-contract`; do not hardcode payloads.
 6. **One-schema rule:** capture the `schemaUId` returned by `create-page` and pass it as
    `target-schema-uid` on every subsequent `update-page`. Otherwise, when the chosen package is not the
