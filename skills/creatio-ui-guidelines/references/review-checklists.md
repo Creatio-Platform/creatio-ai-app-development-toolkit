@@ -145,7 +145,7 @@ An item that cites clio `page-modification-widgets` with no section takes *Chart
 - [ ] A focused set of operation parameters is gathered in a modal (needed fields, required marked, instructions above), not a page. **B-18** `[judgement]` (clio `page-modification-dialogs`, *Dialogs and modals*)
 - [ ] A panel header's own actions fit their place: in the side column icon buttons only, the title and icons on one line uncut; in the wide part set apart from the title. **B-22** `[render]` (clio `page-modification-actions`, *Actions in a panel header*)
 - [ ] An action that only changes one field is that field, editable in the states that allow it, not a button beside it. **B-24** `[judgement]` (clio `page-modification-actions`, *Where an action goes*)
-- [ ] A button the page adds beside an existing one has that neighbour's size (the same `size`, or none where the neighbour has none); the buttons of one row render at one height (`__vcButtons`). **B-25** `[tool]` (clio `page-modification-actions`, *Primary and coloured buttons in any context*)
+- [ ] A button the page adds beside an existing one has that neighbour's size (the same `size`, or none where the neighbour has none); the buttons of one row render at one height (`__vcButtons`). **B-25** `[tool]` (clio `page-modification-actions`, *How a button stands*)
 
 ### Copy and content
 

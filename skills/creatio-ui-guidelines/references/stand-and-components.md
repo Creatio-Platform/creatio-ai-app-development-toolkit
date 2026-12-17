@@ -1,6 +1,6 @@
-# Stand conventions and component recipes
+# Stand conventions and component choice
 
-Use this reference before every `update-page`: how a component is chosen, how the stand's conventions are read, and the two recipes the clio guides leave to the component contract.
+Use this reference before every `update-page`: how a component is chosen and how the stand's conventions are read.
 
 What other guides own:
 
@@ -38,18 +38,3 @@ This reference names components by UX concept: profile island, field group, deta
   - Chart and tile sizes: clio `page-modification-widgets`, *Charts on a data tab*, *Metric rows*.
   - Header buttons: clio `page-modification-actions`, *The record page header*.
   - Layout and behaviour (nothing cut, no gaps, balanced columns): the clio `page-modification-*` guides.
-
-## Component recipes the guides leave to the contract
-
-### A button beside an existing one
-
-- **A button you add beside an existing one takes that button's size (default)**, in the record page header, a panel toolbar or a dialog alike, whether the neighbour is native, from the template or the stand's own.
-- Before writing your button, read the neighbour's `size` in the page schema or the template bundle (`get-page` `bundle.json`). A neighbour without `size` renders the component default (`get-component-info crt.Button`), so give yours the same value or none.
-- Do not set a size of your own choosing: one row of buttons shares one height, and a filled button a step lower shows at once.
-- On a list panel's toolbar this means no `size` at all (clio `page-modification-fields-and-lists`, *Related lists*).
-
-### Read-only detail on a crt.DataGrid
-
-What a read-only detail must not offer: clio `page-modification-fields-and-lists`, *Read-only detail*. How each is set on the component: `get-component-info crt.DataGrid`.
-
-- **On a `crt.DataGrid`, a read-only detail takes four steps (pass/fail):** the add (`+`) button and the import are gone, `features.editable` is off, `rowToolbarItems` keeps Open alone, and `bulkActions` holds nothing that changes records. Read the shape of each from the component contract; confirm it on the target version before building.

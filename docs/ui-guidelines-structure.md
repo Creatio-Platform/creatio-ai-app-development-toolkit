@@ -6,7 +6,7 @@ The skill's references are split by what an agent arrives with: a kind of page, 
 |---|---|
 | What goes where on one kind of page, or on one element, and where a component goes | the clio `page-modification-*` articles |
 | Field companions of a record page (timer, profile island, amount metric) | `references/page-patterns.md`, *Record page* |
-| Choosing a component, reading the stand's conventions, the button-size and read-only detail recipes | `references/stand-and-components.md` |
+| Choosing a component, reading the stand's conventions | `references/stand-and-components.md` |
 | Kinds of page without a file of their own, and when each kind fits | `references/page-patterns.md` |
 | Whether to do something, which option, and why | `references/design-judgement.md` |
 | How the page looks: hierarchy, colour budget, typography, native shapes | `references/visual-judgement.md` |
@@ -21,4 +21,4 @@ A new pass/fail rule gets an item in `references/review-checklists.md` with the 
 
 `SKILL.md` holds only the precedence rules, the reading map and one-line core rules that point to their homes. A number owned by a clio guide (chart sizes, tiles per row) is not restated: point to `get-guidance name=<guide>`, unless the skill caps it for a record page; the cap then names the guide value it overrides.
 
-Paragraphs pinned by tests move verbatim: the insert `index` rule (`tests/test_insert_index_doc.py`, `review-checklists.md`) and the read-only detail rule (`tests/test_read_only_row_menu_doc.py`, `stand-and-components.md`).
+Paragraphs pinned by tests move verbatim: the insert `index` rule (`tests/test_insert_index_doc.py`, `review-checklists.md`).

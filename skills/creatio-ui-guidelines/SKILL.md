@@ -39,17 +39,17 @@ Rule strengths (pass/fail, default, heuristic), what a product decision is and w
 
 The references are split by what you arrive with:
 
-- **One element** → the clio guide of the element first (the table below), then `./references/stand-and-components.md` for what the guides leave to the component contract (a button's size beside its neighbour, the read-only detail recipe) and `./references/visual-check.md` for how each result is measured on the rendered page.
+- **One element** → the clio guide of the element first (the table below), then `get-component-info` for the component and `./references/visual-check.md` for how each result is measured on the rendered page.
 - **Before every `update-page`** → `./references/stand-and-components.md`: list its headings, then read the section for the element you are placing; start with *Choosing the component (source of truth)*, and resolve every component name through `get-component-info`, never from memory.
 - **Contrast and WCAG** → `./references/accessibility-and-colors.md`: list its headings, then read the section for the element you are placing. Where each colour is set: `page-modification-layout-details`, *Creatio colours*.
 
 | Task | Read, in this order |
 |---|---|
 | Any new page | `design-judgement.md` *Before choosing a template*, *Which page shape* → `page-patterns.md` for the kind → the clio article for that kind |
-| Record page | clio `page-modification-layout`, `page-modification-fields-and-lists`, `page-modification-actions` → `page-patterns.md`, *Record page*, for field companions → `stand-and-components.md` |
+| Record page | clio `page-modification-layout`, `page-modification-fields-and-lists`, `page-modification-actions` → `page-patterns.md`, *Record page*, for field companions |
 | Section list | `design-judgement.md` *Filter, search or both* → clio `page-modification-fields-and-lists-details`, `page-modification-containers` *List page slots*, `page-modification-actions` *Lists* |
 | Worklist | the Section list row, plus `page-patterns.md` *Worklist* |
-| Related list | clio `page-modification-fields-and-lists` *Related lists*, *List columns*, *Read-only detail* → clio `get-guidance name=related-list` → `stand-and-components.md` *Read-only detail on a crt.DataGrid* |
+| Related list | clio `page-modification-fields-and-lists` *Related lists*, *List columns*, *Read-only detail* → clio `get-guidance name=related-list` → `get-component-info crt.DataGrid` |
 | Mini page, modal, add or edit form | clio `page-modification-dialogs` → clio `page-modification-labels-and-text` *Field labels and helper text* |
 | Step-by-step page | clio `page-modification-step-by-step` → clio `page-modification-labels-and-text-details` |
 | Charts and metrics | `design-judgement.md` *Which chart* → clio `page-modification-widgets` → clio `get-guidance name=dashboard-and-home-page-layout` and `name=widget-color-and-icon` |

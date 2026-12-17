@@ -5,7 +5,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 GUIDELINES = ROOT / "skills/creatio-ui-guidelines/references"
-LAYOUT = GUIDELINES / "stand-and-components.md"
 CHECKLISTS = GUIDELINES / "review-checklists.md"
 BUILD_PAGE = ROOT / "skills/classic-to-freedom-migration/references/build-page.md"
 
@@ -30,21 +29,9 @@ def paragraph(path, opening):
 
 
 class ReadOnlyRowMenuRecipeTests(unittest.TestCase):
-    """The read-only list rule names the four steps and sends the row-menu shape to the
+    """The read-only list checks keep Open alone in the row menu and send its shape to the
     component contract: the platform injects its default row actions (Open, Copy, Delete) only
     while `rowToolbarItems` is unset, so a value of its own replaces all three."""
-
-    def rule(self):
-        return paragraph(LAYOUT, "- **On a `crt.DataGrid`, a read-only detail takes four steps")
-
-    def test_rule_names_the_four_steps_and_the_contract(self):
-        rule = self.rule()
-        self.assertIn("`features.editable`", rule)
-        self.assertIn("`rowToolbarItems`", rule)
-        self.assertIn("`bulkActions`", rule)
-        self.assertIn("Open alone", rule)
-        self.assertIn("component contract", rule)
-        self.assertIn("`get-component-info crt.DataGrid`", prose(LAYOUT))
 
     def test_checklist_item_checks_the_open_only_row_menu(self):
         item = paragraph(CHECKLISTS, "- [ ] A read-only detail changes no record from any control")
@@ -57,7 +44,7 @@ class ReadOnlyRowMenuRecipeTests(unittest.TestCase):
     def test_migration_row_actions_note_points_at_the_guideline_recipe(self):
         note = self.note()
         self.assertIn("`rowToolbarItems`", note)
-        self.assertIn("stand-and-components.md", note)
+        self.assertIn("*Read-only detail*", note)
         self.assertNotIn("the row-action property comes from `get-component-info`", note)
 
     def test_migration_row_actions_note_carries_the_short_recipe_inline(self):
