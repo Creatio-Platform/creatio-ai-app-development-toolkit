@@ -1,0 +1,14 @@
+{
+  "name": "creatio-ui-guidelines",
+  "kind": "wrapper",
+  "version": "1.18.0",
+  "minClioVersion": "8.1.0.119",
+  "articles": [
+    "page-modification-components",
+    "page-modification-field-contract",
+    "process-activity-connections",
+    "product-telemetry",
+    "related-list",
+    "related-page-binding"
+  ]
+}

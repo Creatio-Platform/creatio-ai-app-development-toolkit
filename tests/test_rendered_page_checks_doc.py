@@ -3,7 +3,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
-GUIDELINES = ROOT / "toolkit/skills/creatio-ui-guidelines/references"
+GUIDELINES = ROOT / "portable/wrappers/creatio-ui-guidelines/references"
 COLORS = GUIDELINES / "accessibility-and-colors.md"
 CHECKLISTS = GUIDELINES / "review-checklists.md"
 

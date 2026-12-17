@@ -536,7 +536,8 @@ class RealTreeTests(unittest.TestCase):
             build_plugin.assemble(ROOT, plugin, runtime_only=True)
             index = json.loads((portable / "index.json").read_text(encoding="utf-8"))
             self.assertEqual(
-                ["creatio-branding-orchestrator", "creatio-mobile-page-conversion", "creatio-schema-naming"],
+                ["creatio-branding-orchestrator", "creatio-mobile-page-conversion", "creatio-schema-naming",
+                 "creatio-ui-guidelines"],
                 [s["name"] for s in index["skills"]],
             )
             for entry in index["skills"]:

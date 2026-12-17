@@ -286,7 +286,7 @@ class UiGuidelinesPointerTests(unittest.TestCase):
     """creatio-ui-guidelines is shared with app creation, so its pointers carry the rule too."""
 
     def setUp(self):
-        self.text = flat(read(ROOT / "toolkit/skills/creatio-ui-guidelines/SKILL.md"))
+        self.text = flat(read(ROOT / "portable/wrappers/creatio-ui-guidelines/SKILL.md"))
 
     def test_pointers_read_a_section_not_the_file(self):
         for unqualified in (

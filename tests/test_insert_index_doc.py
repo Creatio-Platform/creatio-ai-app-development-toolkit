@@ -4,8 +4,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
-SKILL = ROOT / "toolkit/skills/creatio-ui-guidelines/SKILL.md"
-GUIDELINES = ROOT / "toolkit/skills/creatio-ui-guidelines/references"
+SKILL = ROOT / "portable/wrappers/creatio-ui-guidelines/SKILL.md"
+GUIDELINES = ROOT / "portable/wrappers/creatio-ui-guidelines/references"
 LAYOUT = GUIDELINES / "page-layout-and-controls.md"
 CHECKLISTS = GUIDELINES / "review-checklists.md"
 

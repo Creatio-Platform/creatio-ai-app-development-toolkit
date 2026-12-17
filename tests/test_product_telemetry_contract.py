@@ -116,7 +116,7 @@ SKILL_WORKFLOWS = {
 
 
 def read_skill(name):
-    if name == "creatio-schema-naming":
+    if name in {"creatio-schema-naming", "creatio-ui-guidelines"}:
         return read("portable/wrappers", name, "SKILL.md")
     if name in {"creatio-mobile-page-conversion", "creatio-branding-orchestrator"}:
         return read("portable/procedures", name, "SKILL.md")

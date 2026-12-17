@@ -59,7 +59,7 @@ SKILL_LAYERS = {
     "portable/procedures": "portable",
     "toolkit/skills": "toolkit-only",
 }
-RETIRING_TODAY = frozenset({"creatio-ui-guidelines", "classic-ui-expert"})
+RETIRING_TODAY = frozenset({"classic-ui-expert"})
 ENGINE_ROOT = "toolkit/engines"
 DRIVER_ROOT = "toolkit/drivers"
 # Folders of the Toolkit layer that hold no skills.

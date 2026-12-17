@@ -38,7 +38,7 @@
     "skills/classic-to-freedom-migration/classic-behaviour-analysis.workflow.js": "toolkit/drivers/generated/classic-behaviour-analysis.workflow.js",
     "skills/creatio-app-orchestrator": "toolkit/skills/creatio-app-orchestrator",
     "skills/rca-orchestration": "toolkit/skills/rca-orchestration",
-    "skills/creatio-ui-guidelines": "toolkit/skills/creatio-ui-guidelines",
+    "skills/creatio-ui-guidelines": "portable/wrappers/creatio-ui-guidelines",
     "skills/classic-ui-expert": "toolkit/skills/classic-ui-expert",
     "skills/_workflow-core": "toolkit/drivers/workflow-core",
     "hooks/hooks.json": "toolkit/hooks/hooks.json",

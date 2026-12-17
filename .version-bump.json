@@ -17,6 +17,7 @@
     { "path": "plugins/rca/.codex-plugin/plugin.json", "field": "version" },
     { "path": "plugins/rca/.github/plugin/plugin.json", "field": "version" },
     { "path": "portable/wrappers/creatio-schema-naming/skill.json", "field": "version" },
+    { "path": "portable/wrappers/creatio-ui-guidelines/skill.json", "field": "version" },
     { "path": "portable/procedures/creatio-mobile-page-conversion/skill.json", "field": "version" },
     { "path": "portable/procedures/creatio-branding-orchestrator/skill.json", "field": "version" }
   ],
