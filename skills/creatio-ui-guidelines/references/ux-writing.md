@@ -1,6 +1,6 @@
 # UX writing for Freedom UI pages
 
-Use this reference for the words that clio's `page-modification-labels-and-text` guide does not cover: validation and error messages, empty states, confirmation dialogs, status and progress messages, the wording around values an AI skill or a process filled in, copy that depends on what sits beside it, and the check of the words on the rendered page. Captions, labels, placeholders, tooltips, terminology, localisation and style are that guide's: read it first (§1–3, §10 and §11 below point to it).
+Use this reference for the words that clio's `page-modification-labels-and-text` guide does not cover: validation and error messages, empty states, confirmation dialogs, status and progress messages, copy that depends on what sits beside it, and the check of the words on the rendered page. Captions, labels, placeholders, tooltips, terminology, localisation and style are that guide's: read it first (§1–3, §9 and §10 below point to it).
 
 ## Contents
 
@@ -11,11 +11,10 @@ Use this reference for the words that clio's `page-modification-labels-and-text`
 5. Empty states
 6. Confirmations and destructive actions
 7. System status and progress
-8. AI output, confidence and approval
-9. Copy that depends on what sits beside it
-10. Writing for localisation
-11. Style basics
-12. Check the words on the rendered page
+8. Copy that depends on what sits beside it
+9. Writing for localisation
+10. Style basics
+11. Check the words on the rendered page
 
 ## 1. Buttons and actions
 
@@ -130,26 +129,7 @@ The rest of this section is the wording.
 - **Do not duplicate the platform's own status.** The standard save already reports itself; add a message only for actions you add.
 - **A snackbar or a modal** is chosen by how much the message must interrupt: clio `page-modification-dialogs`, *Dialogs and modals*.
 
-## 8. AI output, confidence and approval
-
-On a Freedom UI page this applies to anything a Creatio.ai skill, an AI action or an automated process wrote or proposed: a suggested priority, a drafted email, a summary, a matched record. This skill assumes no dedicated "AI suggestion" component; check the target catalog with `get-component-info`, and where there is none, carry the distinction in captions, tooltips and where the value is stored — do not hand-build one.
-
-- **Separate the voices.** The agent proposes, the system reports, the record states facts, and the three must read differently. A suggestion written straight into a regular field reads as a stored fact and will be believed as one. Keep a proposal in its own clearly captioned place (*Suggested priority*) until a person applies it, or name its source in the tooltip.
-- **Hedge honestly, not decoratively.** *Based on this account's orders over the last 24 months* is useful; *I think* is noise; *This is likely correct* with no basis is worse than nothing.
-- **Show confidence only where it changes what the user does.** If two scores lead to the same action, show neither. If a threshold routes an item to review, show the threshold and what it did.
-- **Name the basis** — which records, which period, which rule — so the user can inspect it and trust it as much as it deserves, sometimes less.
-- **State what approving does before the click, including scale:** *Approving applies this to 12 cases.*
-- **Never pre-select approve.** The default and the initial focus are always the safe outcome.
-- **Say plainly what cannot be undone** — sending email, moving money, changing records in an external system are the cases where this matters most and is most often left out.
-
-| Before | After |
-|---|---|
-| Confirm | Approve and post to the ledger |
-| Accept suggestion | Apply to all 12 matching cases |
-| Reject | Reject and add a reason |
-| AI-generated | Drafted by Creatio.ai, not reviewed yet |
-
-## 9. Copy that depends on what sits beside it
+## 8. Copy that depends on what sits beside it
 
 Business rules hide and show fields, panels and steps; templates move blocks; a later edit removes a panel. The text around them usually keeps pointing at what is gone. Three kinds of breakage, all of which read fine on their own:
 
@@ -159,21 +139,21 @@ Business rules hide and show fields, panels and steps; templates move blocks; a 
 
 **Sweep for it rather than reading for it.** List the visible strings that contain *this record, the record, this list, the list, below, above, on the left, on the right, beside, here, shown, you opened*, then check each one on the rendered page in every state a business rule can produce — and again after any field, panel or step is removed. Most hits are fine; the few that are not would have shipped.
 
-## 10. Writing for localisation
+## 9. Writing for localisation
 
 Every visible string localizable, no concatenation, room for longer translations, no idiom, short sentences, dates and numbers formatted by the platform: clio `get-guidance name=page-modification-labels-and-text`, *Writing for localisation*.
 
-## 11. Style basics
+## 10. Style basics
 
 Sentence case, no full stop, typical wording, a helper line under a non-obvious heading, active voice, second person, short words, contractions, no jargon, no emoji: clio `get-guidance name=page-modification-labels-and-text`, *Style basics*.
 
-## 12. Check the words on the rendered page
+## 11. Check the words on the rendered page
 
 What `get-page` shows is checked every time (clio `page-modification-labels-and-text`, *How the words are checked*). The rest needs the rendered page; whether it runs now or goes to the user follows the verification preference (SKILL.md, *Core rules*). Do the checks below before calling the copy done.
 
 - **Read every string on the rendered page**, in each state the page can be in: a new record, a filled one, read-only, each business-rule branch, each stepper step, each dialog the page opens.
 - **Run the caption test on every button and menu caption** (clio `page-modification-labels-and-text`, *Buttons and actions*).
-- **Run the pointing-word sweep** (section 9).
+- **Run the pointing-word sweep** (section 8).
 - **Check that nothing shows a resource key, an untranslated string or a mixed language**, and, where the environment has a second culture enabled, look at the page in it for truncated captions.
-- **Check that every message you wrote appears where the user is looking** — validator messages under their field, errors in a place that stays, status without stealing focus.
+- **Check that every message you wrote appears where the user is looking** — validator messages under their field, errors where §4 puts them, status without stealing focus.
 - **Report what you checked and what you did not** — for example, "copy read in all three rule states; second culture not enabled on this environment, translations not seen rendered".

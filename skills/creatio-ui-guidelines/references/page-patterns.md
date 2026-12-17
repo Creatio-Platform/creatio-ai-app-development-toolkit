@@ -100,7 +100,10 @@ The product judgement for each kind of page: the one question it answers, when t
 
 - **Answers:** what did the agent do, on what basis, and do I accept it.
 - **Reuse, never build:** the assistant lives in the shell's AI panel and agent inbox — never a hand-built chat on a page. On a record page approvals are the "Approval list" composite; build every part the `get-component-info composite='Approval list'` recipe names. An AI configuration page is a settings page with live consequences (*Settings and administration*).
-- **A decision on agent output** shows what the agent did in plain language, what it produced, what it based that on, then approve · edit · reject, with edit as a first-class path because most approvals are "yes, but". Wording, confidence and the safe default: *AI output, confidence and approval* in `ux-writing.md`.
+- **A decision on agent output** shows what the agent did in plain language, what it produced, what it based that on, then approve · edit · reject, with edit as a first-class path because most approvals are "yes, but". The default and the initial focus are the safe outcome; the consequence wording: *6. Confirmations and destructive actions* in `ux-writing.md`.
+- **Separate the voices.** An AI proposal never goes into a regular field, where it reads as a stored fact: it stays in its own captioned place (*Suggested priority*) until a person applies it, or its source is named in the tooltip.
+- **Name the basis** of an AI result: which records, which period, which rule (*Based on this account's orders over the last 24 months*). Never a hedge without a basis (*I think*, *This is likely correct*).
+- **Show confidence only where it changes what the user does**; where a threshold routes an item to review, show the threshold.
 - **Group failures into patterns before showing them** — a list of patterns is a worklist, a list of incidents a log — and keep distinct causes distinct, since each has its own fix.
 
 ## Settings and administration
