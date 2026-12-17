@@ -63,7 +63,7 @@ When an error does happen, its text has three jobs:
 - **A page validator on a field** (the page schema's `validators`, attached to the field's attribute). The message renders under its field, so it only needs to say *why* and *what to do* — the field already says what. Pass the message as a localizable string (`#ResourceString(<Key>)#`), never as an inline literal, and resolve the exact validator shape for the target version rather than writing it from memory.
 - **A server-side check that rejects the save** (an event listener, a process, a web service). Its text reaches the user as written. Write it for the end user, localize it, and keep the technical detail — exception type, stack, query — in the log.
 - **A problem with one field is shown at that field (pass/fail):** a page validator or a business rule, not a dialog that opens on save and names a field the user then has to find.
-- **An error about the whole record or a bulk action**, not one field: show it where it stays until the user acts on it — a dialog with the next step, or a message area on the page. A snack-bar that disappears while the user is still reading is for status, not for errors.
+- **An error about the whole record or a bulk action**, not one field: an error the user must deal with before going on is a dialog with the next step; one that need not block the page, and whose text fits, is a snackbar, so the user fixes it on the page without closing a modal first (clio `page-modification-dialogs`, *Dialogs and modals*).
 
 ## 5. Empty states
 
