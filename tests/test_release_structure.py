@@ -434,9 +434,14 @@ class ReleaseStructureTests(unittest.TestCase):
                 sibling = RCA_SIBLING_PATH.match(ref)
                 if sibling and sibling.group(1) in siblings:
                     folder = (skill_dir.parent / sibling.group(1)).resolve()
-                    resolved = (skill_dir / ref).resolve()
+                    target = skill_dir / ref
+                    if "<" in target.name:
+                        resolved = target.parent.resolve()
+                        shipped = resolved.is_dir()
+                    else:
+                        resolved = target.resolve()
+                        shipped = resolved.is_file()
                     self.assertTrue(resolved.is_relative_to(folder), f"{skill_dir.name}: `{ref}` leaves {folder}")
-                    shipped = resolved.parent.is_dir() if "<" in resolved.name else resolved.is_file()
                     self.assertTrue(shipped, f"{skill_dir.name}: `{ref}` -> {resolved}")
                     checked += 1
                     continue
