@@ -17,7 +17,8 @@
 //   node scripts/build-release.mjs --check [--json] [--knowledge <file>]               check the manifests only
 //   node scripts/build-release.mjs --check-built <dir> [--json] [--knowledge <file>]   check a built set
 //   --root <dir> reads another source tree (the tests use it).
-// The archive and its checksum are made by the release workflow, not here.
+// The release archive is packed from the built set by scripts/pack-portable-set.mjs; its SHA-512 is taken by the release
+// workflow.
 
 import { createHash } from "node:crypto";
 import fs from "node:fs";

@@ -8,7 +8,7 @@ on:
         required: true
         type: string
       dry_run:
-        description: 'Rehearsal: mint the App token, prove write access, build the zip — but DO NOT tag, publish, or move `release`. Skips release-content gates (2/5/6) and provenance. Safe to run from a feature branch before merge.'
+        description: 'Rehearsal: mint the App token, prove write access, build the zip and the portable skill set archive (uploaded as the portable-release-candidate artifact) — but DO NOT tag, publish, or move `release`. Skips release-content gates (2/5/6) and provenance. Safe to run from a feature branch before merge.'
         required: false
         default: false
         type: boolean
@@ -201,6 +201,90 @@ jobs:
           (cd /tmp && zip -r "creatio-ai-app-development-toolkit-${RELEASE_VERSION}.zip" "creatio-ai-app-development-toolkit-${RELEASE_VERSION}" >/dev/null)
           ls -la "/tmp/creatio-ai-app-development-toolkit-${RELEASE_VERSION}.zip"
 
+      # The portable skill set is the second asset: only the skills of portable/, for hosts that load skills without
+      # the Toolkit (the Accelerator pins it by version and SHA-512). It is built, checked and packed in a dry run
+      # too, so the rehearsal yields the candidate archive.
+      - name: Fetch the pinned clio-knowledge manifest
+        run: |
+          MANIFEST=$(bash scripts/fetch-knowledge-manifest.sh "$RUNNER_TEMP")
+          echo "CLIO_KNOWLEDGE_MANIFEST=$MANIFEST" >> "$GITHUB_ENV"
+
+      - name: Build and check the portable skill set
+        run: |
+          set -euo pipefail
+          rm -rf /tmp/portable-skills
+          node scripts/build-release.mjs --knowledge "$CLIO_KNOWLEDGE_MANIFEST" --out /tmp/portable-skills
+          python3 tests/test_architecture_rules.py --built /tmp/portable-skills --knowledge "$CLIO_KNOWLEDGE_MANIFEST"
+
+      - name: Pack the portable skill set archive and its SHA-512
+        # scripts/pack-portable-set.mjs writes the same bytes for the same files, so anyone can rebuild the archive
+        # from the tag and compare its SHA-512. The archive is unpacked and checked again: what ships is what passed.
+        #
+        # The set takes its version from plugin.json; Gate 5 ties that to the input, but a dry run skips Gate 5, so a
+        # rehearsal with another version would name a set it does not hold: it warns, a release fails.
+        env:
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          set -euo pipefail
+          PZIP="creatio-toolkit-portable-${RELEASE_VERSION}.zip"
+          SET_VERSION=$(jq -r .version /tmp/portable-skills/index.json)
+          if [ "$SET_VERSION" != "$RELEASE_VERSION" ]; then
+            if [ "$DRY_RUN" = "true" ]; then
+              echo "::warning::The portable set is version $SET_VERSION; the candidate is named $PZIP."
+            else
+              echo "ERROR: The portable set is version $SET_VERSION, not $RELEASE_VERSION."
+              exit 1
+            fi
+          fi
+          rm -rf "/tmp/$PZIP" "/tmp/$PZIP.sha512" /tmp/portable-unpacked
+          node scripts/pack-portable-set.mjs /tmp/portable-skills "/tmp/$PZIP"
+          mkdir /tmp/portable-unpacked
+          unzip -q "/tmp/$PZIP" -d /tmp/portable-unpacked
+          diff -r /tmp/portable-skills /tmp/portable-unpacked
+          node scripts/build-release.mjs --check-built /tmp/portable-unpacked --knowledge "$CLIO_KNOWLEDGE_MANIFEST"
+          (cd /tmp && sha512sum "$PZIP" > "$PZIP.sha512" && cat "$PZIP.sha512")
+
+      - name: Write the portable skill set's release notes
+        # Compared with the portable archive of the latest published release, when it has one; the block is appended
+        # to the GitHub Release body. A dry run writes it too, as a preview.
+        run: |
+          set -euo pipefail
+          export GH_HOST="${GITHUB_SERVER_URL#http://}"
+          export GH_HOST="${GH_HOST#https://}"
+          export GH_HOST="${GH_HOST%/}"
+          PZIP="creatio-toolkit-portable-${RELEASE_VERSION}.zip"
+          PREVIOUS_ARGS=()
+          PREV=$(gh release view --json tagName --jq .tagName)
+          PREV_ZIP="creatio-toolkit-portable-${PREV}.zip"
+          LISTED=$(gh release view "$PREV" --json assets --jq ".assets[].name | select(. == \"$PREV_ZIP\")")
+          if [ -n "$LISTED" ]; then
+            rm -rf /tmp/portable-previous
+            mkdir -p /tmp/portable-previous/set
+            gh release download "$PREV" -p "$PREV_ZIP" -p "$PREV_ZIP.sha512" -D /tmp/portable-previous
+            (cd /tmp/portable-previous && sha512sum -c "$PREV_ZIP.sha512")
+            unzip -q "/tmp/portable-previous/$PREV_ZIP" -d /tmp/portable-previous/set
+            PREVIOUS_ARGS=(--previous /tmp/portable-previous/set)
+          else
+            echo "The latest release ($PREV) has no portable archive: the notes call this the first release of the set."
+          fi
+          node scripts/portable-release-notes.mjs --set /tmp/portable-skills --archive "$PZIP" \
+            --sha512 "$(cut -d' ' -f1 "/tmp/$PZIP.sha512")" "${PREVIOUS_ARGS[@]}" > /tmp/portable_notes.md
+          cat /tmp/portable_notes.md
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Dry-run — upload the portable release candidate
+        if: ${{ inputs.dry_run }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: portable-release-candidate
+          path: |
+            /tmp/creatio-toolkit-portable-${{ env.RELEASE_VERSION }}.zip
+            /tmp/creatio-toolkit-portable-${{ env.RELEASE_VERSION }}.zip.sha512
+            /tmp/portable_notes.md
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Commit the built tree for the `release` branch
         # Hosts install the plugin from the `release` branch, so the branch carries the
         # built flat tree, not the layered `main` commit, plus `release_branch_extras`
@@ -272,6 +356,14 @@ jobs:
         with:
           subject-path: /tmp/creatio-ai-app-development-toolkit-${{ env.RELEASE_VERSION }}.zip
 
+      - name: Attest build provenance for the portable skill set archive
+        if: ${{ !inputs.dry_run }}
+        # Its own attestation, so the full zip's one, which the Accelerator harness verifies, stays as it was.
+        #   gh attestation verify creatio-toolkit-portable-<ver>.zip --repo <owner>/<repo>
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
+        with:
+          subject-path: /tmp/creatio-toolkit-portable-${{ env.RELEASE_VERSION }}.zip
+
       # ⚠️ INVARIANT: every step below this line performs an irreversible,
       # outward-facing action (tag push, GitHub Release, `release` branch move).
       # Each MUST carry `if: ${{ !inputs.dry_run }}`. If you add a new
@@ -311,11 +403,16 @@ jobs:
           HOOK="$(sed -n 's/^\*\*\([^*]*\)\*\*.*/\1/p' /tmp/release_notes.md | head -1)"
           HOOK="${HOOK%.}"   # trim one trailing period
           if [ -n "$HOOK" ]; then TITLE="$RELEASE_VERSION — $HOOK"; else TITLE="$RELEASE_VERSION"; fi
+          # The portable set's block goes after the section from RELEASE-NOTES.md, so the hook above stays its own.
+          printf '\n' >> /tmp/release_notes.md
+          cat /tmp/portable_notes.md >> /tmp/release_notes.md
           gh release create "$RELEASE_VERSION" \
             --title "$TITLE" \
             --notes-file /tmp/release_notes.md \
             "/tmp/creatio-ai-app-development-toolkit-${RELEASE_VERSION}.zip" \
-            "/tmp/creatio-ai-app-development-toolkit-${RELEASE_VERSION}.zip.sha256"
+            "/tmp/creatio-ai-app-development-toolkit-${RELEASE_VERSION}.zip.sha256" \
+            "/tmp/creatio-toolkit-portable-${RELEASE_VERSION}.zip" \
+            "/tmp/creatio-toolkit-portable-${RELEASE_VERSION}.zip.sha512"
         env:
           # Use the release-bot App token (not GITHUB_TOKEN) so the tag push
           # and release creation run as the same identity that holds the

@@ -43,15 +43,12 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.11'
-      # The article ids in the skill manifests are checked against one pinned clio-knowledge bundle: bump the tag
-      # and its checksum together. Only its manifest is read, as data: the list of item ids.
+      # The article ids in the skill manifests are checked against one pinned clio-knowledge bundle; the release
+      # workflow checks them against the same one. The tag and its checksum live in the script.
       - name: Fetch the pinned clio-knowledge manifest
         run: |
-          curl -fsSL --proto "=https" --proto-redir "=https" --retry 3 -o "$RUNNER_TEMP/clio-knowledge-bundle.zip" \
-            https://github.com/Advance-Technologies-Foundation/clio-knowledge/releases/download/1.15.341/clio-knowledge-bundle.zip
-          echo "3752097efa50aa9ff599ccc36077e7fbf88f7b32dd0c85f74c44d61081deacc7  $RUNNER_TEMP/clio-knowledge-bundle.zip" | sha256sum -c -
-          unzip -p "$RUNNER_TEMP/clio-knowledge-bundle.zip" manifest.json > "$RUNNER_TEMP/clio-knowledge-manifest.json"
-          echo "CLIO_KNOWLEDGE_MANIFEST=$RUNNER_TEMP/clio-knowledge-manifest.json" >> "$GITHUB_ENV"
+          MANIFEST=$(bash scripts/fetch-knowledge-manifest.sh "$RUNNER_TEMP")
+          echo "CLIO_KNOWLEDGE_MANIFEST=$MANIFEST" >> "$GITHUB_ENV"
       - name: Build the portable skill set
         run: node scripts/build-release.mjs --knowledge "$CLIO_KNOWLEDGE_MANIFEST" --out dist/portable-skills
       # The built set is held to the same architecture rules as its sources: a finding of a blocking rule fails here.
@@ -66,6 +63,20 @@ jobs:
           path: dist/portable-skills/
           if-no-files-found: error
           include-hidden-files: true
+          retention-days: 14
+      # The archive the release publishes, packed the same way, so a host can check this candidate by its SHA-512.
+      - name: Pack the portable skill set archive
+        run: |
+          set -euo pipefail
+          ZIP="creatio-toolkit-portable-$(jq -r .version dist/portable-skills/index.json).zip"
+          node scripts/pack-portable-set.mjs dist/portable-skills "dist/$ZIP"
+          (cd dist && sha512sum "$ZIP" > "$ZIP.sha512" && cat "$ZIP.sha512")
+      - name: Upload the portable skill set archive
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: portable-archive
+          path: dist/creatio-toolkit-portable-*
+          if-no-files-found: error
           retention-days: 14
 
   version-check:
