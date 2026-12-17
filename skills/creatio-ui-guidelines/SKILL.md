@@ -58,6 +58,7 @@ The references are split by what you arrive with:
 | Checking the built page | clio `page-modification-design` principles 4 and 8, `page-modification-layout` → `visual-check.md` (the minimum check) → `review-checklists.md` *Self-critique before delivering* |
 | Full audit | clio `page-modification-design`, its review row and every row for an element on the page → `review-checklists.md` whole → `accessibility-and-colors.md` *Verifying accessibility on the rendered page* → `visual-check.md` |
 | One check | its section in `review-checklists.md` by heading → the home section the item names |
+| Deep review on request (blind critic, design loop, multi-seat board) | `deep-review.md`, read only when the user asks or for a hero block |
 
 ## Terms
 

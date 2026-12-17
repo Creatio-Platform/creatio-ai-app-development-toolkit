@@ -15,18 +15,14 @@ Three facts decide how a rendered page is checked:
 Run these five on every page you build or change, before calling it done, as the saved verification preference says (*Core rules* in `SKILL.md`); each is a measurement or a look with a result to report. The criteria come from `get-guidance name=page-modification-layout` (balance, islands, spacing grid, alignment) and the files of this skill; this section is how to measure them.
 
 1. **Style census** against a native reference on the same template, and against the stand page a followed convention came from — *Choose the native reference*, *Compare computed styles with the reference*.
-2. **Overflow** at the check window, and again with a right panel open — *Measure overflow and clipping*. Every check of the rendered page runs at this width: cut values and headers, horizontal scroll, list fill, metric titles on one line, the first screen.
-   - **The window:** about 1470 × 830 px, the common laptop screen (`window.innerWidth` 1440–1600, never 1920 px; `window.innerHeight` 780–880, the height every first-screen rule is measured at).
-   - **The fit rule:** a page that fits only a wider window fails. Size list columns, tiles and titles so their values stay whole at this width; a horizontal scroll in a list is the last resort, with its values whole (clio `page-modification-fields-and-lists`, *List columns*).
-   - **How to get the width:** resize the browser window with the browser tool (`resize_window` or its equivalent) and confirm `window.innerWidth` is between 1440 and 1600 before measuring. CSS `zoom`, a page scale or a narrowed container are not this width: they change font metrics and layout, so their numbers do not count.
-   - **When the window cannot be resized,** write the width line as *Not checked* with the reason.
+2. **Overflow** at the check window (*Terms* in `SKILL.md`), and again with a right panel open — *Measure overflow and clipping*. Every check of the rendered page runs at this width (`window.innerWidth` 1440–1600, never 1920 px; `window.innerHeight` 780–880): cut values and headers, horizontal scroll, list fill, metric titles on one line, the first screen. A page that fits only a wider window fails; size columns, tiles and titles so values stay whole, and scroll a list sideways only as the last resort, values whole (clio `page-modification-fields-and-lists`, *List columns*).
+   - **Get the width** by resizing the browser window (`resize_window` or its equivalent) and confirming `window.innerWidth` before measuring; CSS `zoom`, a page scale or a narrowed container do not count. **Cannot resize** → the width line is *Not checked* with the reason.
 3. **Zoomed crops of each island**, its header and its button row, next to the same crops of the reference — *Inspect zoomed crops*.
-4. **Holes and empty width**, looked for on the screenshot of each tab, in every state a rule changes. A defect your own screenshot shows is a defect, even when no measurement flags it.
-   - **Every field or block a rule hides or shows:** put a record in each state and look again. A hidden field leaves no gap and no empty grid row (clio `page-modification-containers`, *Flex or grid*).
-   - **No hole in a field grid:** no empty cell with filled cells after it, and no conditional field left alone in its row while its partner sits elsewhere (clio `page-modification-fields-and-lists`, *Field layout and order*).
-   - **No empty part of the width:** a list whose columns stop short of its panel, or a record-page field group whose values use less than half of its row, fails (clio `page-modification-fields-and-lists`, *List columns*, clio `page-modification-fields-and-lists`, *Field layout and order*). Read a list's fill with `__vcListFill()` (*Measure overflow and clipping*), not by eye.
-   - **No wrapped label or value** where the column could hold it on one line: a field label, a timer, a chip.
-   - **No island, group or panel with one field** (clio `page-modification-fields-and-lists`, *Field groups*), and no timer on an empty date.
+4. **Holes and empty width**, looked for on the screenshot of each tab, in every state a rule changes; a defect your own screenshot shows is a defect, even when no measurement flags it. Look for:
+   - a gap or empty grid row left by a hidden field — put a record in each state a rule hides or shows (clio `page-modification-containers`, *Flex or grid*);
+   - an empty cell with filled cells after it, or a conditional field alone in its row while its partner sits elsewhere (clio `page-modification-fields-and-lists`, *Field layout and order*);
+   - a list whose columns stop short of its panel (read it with `__vcListFill()`, not by eye), or a record-page field group whose values use less than half of its row (clio `page-modification-fields-and-lists`, *List columns*, *Field layout and order*);
+   - a label or value wrapped where the column could hold it on one line (field label, timer, chip); an island, group or panel with one field (clio `page-modification-fields-and-lists`, *Field groups*); a timer on an empty date.
 5. **Spacing on the grid**, measured with `__vcSpacing()` (*Measure spacing*): every gap and padding of a container you added is a step of the scale, and every island you added has the padding of its recipe (clio `page-modification-layout`, *Spacing grid*; `page-modification-layout`, *Islands*). A line for a tab or template container you did not add or change is noted, not fixed.
 
 Run them on every tab of the page, not only the first one: lists and charts sit on the other tabs. Opening the page to see that its data loaded is not this check.
@@ -50,7 +46,9 @@ Crops compared: <islands>
 Not checked: <what and why>
 ```
 
-The difference overlay is the next step when a crop pair leaves a difference unclear. The blind critic, the design loop and the board cost several model calls each and run only on request or for a hero block (*Optional: deep review*). Inside a migration build task, the browser budget of that skill's build brief governs how often the browser opens; run the minimum check in the review pass, reusing the page that is already open.
+Then add to the report: the reference (schema name, template, how it was opened); each instrument, ran or not, with the reason when not (census with or without inner elements, crops and their regions, overflow widths and panel states, overlay components, any deep review); findings as numbered issues in *Pixel review format* in `review-checklists.md`. "Looks native" with no method behind it is not a result. **A verdict follows its own report (pass/fail):** a *pass* next to a line that names a cut value, a hole or a scroll the report does not justify is a fail, and *OK* without the measured lines is no check.
+
+The difference overlay is the next step when a crop pair leaves a difference unclear. Deep review (blind critic, design loop, multi-seat board) runs only on request or for a hero block → `deep-review.md`. Inside a migration build task, the browser budget of that skill's build brief governs how often the browser opens; run the minimum check in the review pass, reusing the page that is already open.
 
 ## Choose the native reference
 
@@ -111,10 +109,7 @@ A full-page screenshot is downscaled, and loses exactly what this check is for: 
 4. **Lists that do not fill their width.** Run `__vcListFill()`. A list whose columns stop short of its width renders a filler column between the last data column and the toolbar column; the helper prints its width per list and marks `EMPTY WIDTH` when it takes over 10% of the list. That is a finding under clio `page-modification-fields-and-lists`, *List columns*, which also says how to fix it.
 5. **A metric value that may be cut (pass/fail on the rendered page).** Check each metric value with `__vcOverflow` after every step of *A metric value is never cut* in clio `page-modification-widgets`; a value cut by an ellipsis where the native page shows it whole is a finding.
 6. Rerun after every width change, because overflow appears at a width, not on a page: with a right panel open and with the navigation panel expanded, each at the check width (step 2 of the minimum check; reload by in-app route, run again). Raise `MIN` (the second argument, in CSS pixels) only to silence sub-glyph noise, never to make a real cut disappear.
-
-## Confirm lookup chips
-
-After colouring a lookup (clio `lookup-colors`), confirm the chips render on the page and in a list, and run the rendered contrast check of *Non-text contrast, placeholders, and disabled controls* in `accessibility-and-colors.md`.
+7. **Lookup chips.** After colouring a lookup (clio `lookup-colors`), confirm the chips render on the page and in a list, and run the rendered contrast check of *Non-text contrast, placeholders, and disabled controls* in `accessibility-and-colors.md`.
 
 ## Measure spacing
 
@@ -123,10 +118,7 @@ Spacing one step off the grid does not show in a screenshot. Measure it.
 1. On the page under review run `__vcSpacing()`. It reads the computed padding and gaps of every named layout container (a tag ending in `-container`) and of every `crt-expansion-panel`, since a collapsible island is the panel itself; on a panel it reads the first inner element, which carries the panel's padding and colour, and it counts the panel as a card wherever the panel's own white differs from what it sits on (the grey side column, not a white tab). Components' own inner spacing is left to the platform.
 2. `OFF SCALE` lines name a container with a gap or padding that is not 0, 8, 12, 16, 24 or 32 px. `OFF RECIPE` lines name a card (a container or panel with a background, a border or a radius) whose padding is not the island recipe, 16 px top and bottom and 24 px left and right (clio `page-modification-layout`, *Islands*); pass another recipe as `__vcSpacing([top, right, bottom, left])` when the stand's convention measures otherwise.
 3. Fix a finding through the container's `gap` and `padding` keywords (clio `page-modification-layout`, *Spacing grid*), never by typing the measured pixels. Run it on every tab and again after every fix.
-
-## Check button heights
-
-Run `__vcButtons()` on every tab. It groups the named buttons by the row they sit in and prints `UNEVEN BUTTONS` with each button's rendered height where one row mixes heights: a button you added at a size other than its neighbours' (clio `page-modification-actions`, *Primary and coloured buttons in any context*). Fix it by giving your button the neighbour's `size`, or none where the neighbour has none, never a height in pixels.
+4. **Button heights.** Run `__vcButtons()` on every tab. It groups the named buttons by row and prints `UNEVEN BUTTONS` with each height where one row mixes heights: a button you added at another size than its neighbours (clio `page-modification-actions`, *Primary and coloured buttons in any context*). Give your button the neighbour's `size`, or none where the neighbour has none, never a height in pixels.
 
 ## Overlay the reference in difference mode
 
@@ -141,74 +133,9 @@ If the helper answers `frame refused`, the site does not allow same-origin frami
 
 ## What these checks cannot see
 
-Say so in the report; the eye still matters.
+Say so in the report under *Not checked*; the eye still matters:
 
-- **Whether the page is the right page.** Composition, balance, the order a user fills it in, the fit of the template — that is the checklist in `review-checklists.md`, `design-judgement.md` and the clio `page-modification-*` articles.
-- **Relationships between parts.** Two radii nesting badly, two greys that are each native but wrong together, a colour role reused for an unrelated meaning.
-- **Choice of content.** The wrong icon or image, a label that is accurate but unclear, data that is technically valid but implausible.
-- **States not on screen.** Hover, focus, disabled, read-only, empty, error, loading — unless you put the page into that state and run the checks again.
-- **Other contexts.** Other themes, other languages (longer captions overflow where English fits), other window widths and panel states not measured.
-- **Components outside the census.** Elements without an `element-name`, and inner styling unless the census ran with inner elements.
+- **Whether it is the right page** (composition, balance, fill order, template fit) → `review-checklists.md`, `design-judgement.md`, clio `page-modification-*`. **Relationships between parts** — radii nesting badly, two native greys wrong together, a colour role reused for another meaning. **Choice of content** — wrong icon or image, an accurate but unclear label, valid but implausible data.
+- **States not on screen** (hover, focus, disabled, read-only, empty, error, loading) unless you put the page in that state and rerun; **other contexts** (themes, languages with longer captions, widths and panel states not measured); **components outside the census** (no `element-name`, inner styling without the inner run).
 
 Look at the whole page at full resolution at least once, the way a user meets it, after the measurements.
-
-## Report what was checked
-
-A visual check reports its method, not a feeling. The filled block of *The minimum check* opens the report; add:
-
-- **The reference**: schema name, template, and how it was opened.
-- **Each instrument, ran or not**: style census (with or without inner elements), zoomed crops (which regions), overflow (at which widths and panel states), difference overlay (which components), and from the deep review the blind critic (verdict and the gap it named), design loop or board, if run. An instrument not run is listed with the reason.
-- **Findings** as numbered issues in the format of *Pixel review format* in `review-checklists.md`: a "Now — build" / "Should be — native" crop pair, the measured numbers in the labels, the `element-name` and page-body node to change, and a `Done when:` line.
-- **Not checked**: the block's last line, from the list above — for example "census and overflow at the default width with panels closed; not checked with the right panel open or in another language".
-
-"Looks native" with no method behind it is not a result. **A verdict follows its own report (pass/fail):** a *pass* next to a line that names a cut value, a hole or a scroll the report does not justify is a fail, and *OK* without the measured lines is no check.
-
-## Optional: deep review (on request or for a hero block)
-
-These checks put fresh-context critics or several reviewers on the rendered result. Each costs several model calls, so run them when the user asks for a deeper review, or for the one block that carries the page when a named reference exists. They come after the minimum check, never instead of it.
-
-### Ask a blind critic
-
-The builder cannot judge its own page: it knows what it meant. A fresh-context subagent sees only the result.
-
-- Give it exactly two images: a crop (or full page) of ours and the same crop of the native reference, at the same scale, **labels stripped and order randomised**. Record which is which yourself; do not tell it.
-- Ask one question: *which of the two looks like a native Creatio page, and what is the single biggest gap in the other one?* Binary verdict, one gap — not a score, not a list.
-- Never give it the page body, the code, the census, or which image is ours: reading the implementation makes a critic judge intent instead of result.
-- Run it on the strongest model available, passed explicitly on the subagent call; a weak craft critic approves everything.
-- If it picks the reference as native and names a gap, that gap is a finding: verify it on the page (critics hallucinate), then fix it or record why not. If it cannot tell them apart, record that as the result of this check.
-
-### Run the design loop for a hero block
-
-> Adapted from "The Design Loop: Free Guide", itself an adaptation of the Gauntlet Loop by Matt Shumer. The four phases, the three critics, the binary verdicts and the failure modes are the guide's; the binding to Creatio pages is this skill's.
-
-The checklist asks *is this right?* The loop asks *is this better than a named reference?* It runs on **one block that carries the page** — the side profile island, the page header and stage area, the key widget of a dashboard — and only when a named reference exists: a native Creatio page measured in the browser. Without one, the minimum check is what the page needs.
-
-1. **Name the bar.** A specific page or frame that can be opened, not "modern" or "clean"; with a vague bar the critic invents a comparison and approves round one.
-2. **Preflight.** Confirm the bar opens, the page under review renders, and the components resolve with `get-component-info`. If any is missing, say which critic goes blind and do not run it.
-3. **Teardown.** Write 5–7 mechanisms of the bar to `bar.md`, each checkable by looking and read off the reference by measurement, as relationships and roles, never values to copy — for example "the header carries at most one primary action; the rest are quiet utilities", "the profile island and the content area share one gutter". Show `bar.md` to the user before continuing.
-4. **Loop.** Per round, a builder changes the block through `update-page`; then three critics, each in fresh context, judge the rendered result:
-
-The model tiers in the last column are heuristics, not requirements.
-
-| Critic | Given | Never sees | Model |
-|---|---|---|---|
-| Brief | the rendered crop and the page's question in one sentence | the page body, the bar | a mid-tier model |
-| System | the rendered crop, the census difference, the `get-component-info` output for the block's components, and this skill's rules | the bar, the question | a fast model is enough |
-| Craft | the rendered crop and the reference crop, blind and unlabelled, plus `bar.md` | which one is ours | the strongest model available |
-
-Verdicts are binary and all three must pass; a fail goes back to the builder with the single biggest gap. There is no fixed round count: the exit is winning, or the user stopping the run. Write each round's verdicts as a verdict file (*Verdict file* in `review-checklists.md`) and keep `bar.md`, the round log and the verdicts in the task's working directory, never in this skill.
-
-What breaks it: a vague bar, the builder judging its own work, a soft critic, a fixed round count, a `bar.md` written from memory. It cannot see two radii that nest badly, the wrong image or icon, or anything outside the block, so run the checklist after the loop exits.
-
-### Review a whole app with a multi-seat board
-
-The loop judges one block repeatedly; a board judges a finished set of pages once, across dimensions, before handover. Run it on request after an app's pages are built: spawn the seats as parallel fresh-context subagents in one message, each with the page list (schema names and rendered screenshots), each page's question and user, and its own charter.
-
-1. **Domain** — every number, deadline, status and workflow is plausible for the business.
-2. **Data consistency** — the same figure shown twice matches; totals reconcile to their parts; dates and statuses agree with each other.
-3. **Writing and localization** — every label is the application's own word, one term per concept across pages, formats fit the market (see *Copy and content* in `review-checklists.md`).
-4. **UX** — each page answers its question; every control the copy promises is visible; no two actions share an icon; the largest block carries the page's main point.
-5. **Freedom UI** — only native components, resolved with `get-component-info`; the census difference, the overflow check and the zoomed crops above, run and not eyeballed.
-6. **Cross-page consistency** — the same function carries the same icon, label and position everywhere (WCAG SC 3.2.4); shared layout conventions hold across pages.
-
-Merge the findings into one verdict file. When seats disagree: domain correctness, then data consistency, then UX clarity, then writing, then visual polish — a true page beats a polished wrong one. Verify every finding on the page before acting on it, record dismissals with their reason, and after fixing rerun the measurable checks and report the count that passed.

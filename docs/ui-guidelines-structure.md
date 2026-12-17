@@ -13,6 +13,7 @@ The skill's references are split by what an agent arrives with: a kind of page, 
 | Words: captions, messages, errors, empty states | `references/ux-writing.md` |
 | Contrast, WCAG, status colour scale | `references/accessibility-and-colors.md` |
 | Checking the rendered page in the browser | `references/visual-check.md` |
+| Deep review of rendered pages on request (blind critic, design loop, multi-seat board) | `references/deep-review.md` |
 | A check for audits | `references/review-checklists.md`: one item with an ID, a tag and a pointer to the home, never the rule's text |
 
 A rule in its home is one bullet: the rule in bold with its strength in parentheses — **pass/fail** (a tool or a measurement decides), **default** (deviate only with a reason in the plan) or **heuristic** (a signal for judgement) — then why it matters, how to check it, and its exception if it has one. A pass/fail rule names a measurable check; a heuristic says it is judgement. An example in a rule (a field name, a template name, a caption, a value) illustrates it on one case and is not part of the rule: a grader or a checklist item checks the rule, never the example.
