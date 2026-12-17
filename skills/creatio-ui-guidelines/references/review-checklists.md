@@ -22,7 +22,7 @@ Each item is a yes/no check, then its ID, how it is checked and where its rule l
 - [ ] Field and section order follows how the user fills the page: required first, dependencies before dependents. **U-01** `[judgement]` (clio `page-modification-fields-and-lists`, *Field layout and order*; *Sort fields into critical, secondary and contextual* in `design-judgement.md`)
 - [ ] What the user needs on most visits is the most prominent: header, profile island, first tab. **U-02** `[judgement]` (*Where information goes* in `design-judgement.md`)
 - [ ] Nothing forces recall or avoidable effort: re-typing, hunting for a field, unexplained values. **U-03** `[judgement]`
-- [ ] Mistakes are prevented up front (hints, defaults, validation, constrained inputs), not only caught after save. **U-04** `[judgement]` (*4. Errors: prevention, then recovery* in `ux-writing.md`)
+- [ ] Mistakes are prevented up front (hints, defaults, validation, constrained inputs), not only caught after save. **U-04** `[judgement]` (*Errors: prevention, then recovery* in `ux-writing.md`)
 
 ### Scenario and consistency
 
@@ -133,7 +133,7 @@ An item that cites clio `page-modification-widgets` with no section takes *Chart
 - [ ] Destructive or irreversible actions ask for confirmation, offer undo, or can be cancelled (SC 3.3.4). **B-09** `[render]` (*Confirm, undo or neither* in `design-judgement.md`)
 - [ ] The record page header holds its two button groups within their limits (one primary, one coloured second action, three white buttons, one `⋯`); its second row holds only the toggle buttons that open side panels (Feed, Attachments). **B-19** `[tool]` (clio `page-modification-actions`, *The record page header*)
 - [ ] Every working action trimmed from the header has a new place named in the plan and the report; none was dropped as a side effect of the layout. **B-20** `[judgement]` (clio `page-modification-actions`, *Where an action goes*)
-- [ ] Long-running actions warn and show progress; over 30 seconds or of unknown duration they run asynchronously and notify. **B-10** `[judgement]` (*7. System status and progress* in `ux-writing.md`)
+- [ ] Long-running actions warn and show progress; over 30 seconds or of unknown duration they run asynchronously and notify. **B-10** `[judgement]` (*System status and progress* in `ux-writing.md`)
 - [ ] Dialogs follow Creatio mini-page styling and place instructions before controls. **B-11** `[render]` (clio `page-modification-dialogs`, *Dialogs and modals*)
 - [ ] Every field on a mini page or modal sets `labelPosition` explicitly, by the page's size. **B-12** `[tool]` (clio `page-modification-dialogs`, *Label position*)
 - [ ] A text-heavy dialog uses real heading levels, consistent fonts and spaced blocks, not a wall of text. **B-13** `[render]` (clio `page-modification-dialogs`, *Text-heavy modals*)
@@ -152,8 +152,8 @@ An item that cites clio `page-modification-widgets` with no section takes *Chart
 - [ ] Labels and headings are short, clear and in Sentence case, not Title Case or all caps. **C-01** `[tool]` (clio `page-modification-labels-and-text`, *Style basics*)
 - [ ] Button and dialog button labels are short, consistent and name the result. **C-02** `[tool]` (clio `page-modification-labels-and-text`, *Buttons and actions*)
 - [ ] Checkbox captions name the state (*Overdue*), not a question (*Is overdue*); tab captions name their content, never *Details* or *Other*. **C-03** `[tool]` (clio `page-modification-labels-and-text`, *Field labels and helper text*, *Terminology*)
-- [ ] A problem with one field is shown at that field (a page validator or a business rule), not in a dialog on save. **C-09** `[tool]` (*4. Errors: prevention, then recovery* in `ux-writing.md`)
-- [ ] A list's empty state is bound to the list's own data, not to a flag a handler sets. **C-10** `[tool]` (*5. Empty states* in `ux-writing.md`)
+- [ ] A problem with one field is shown at that field (a page validator or a business rule), not in a dialog on save. **C-09** `[tool]` (*Errors: prevention, then recovery* in `ux-writing.md`)
+- [ ] A list's empty state is bound to the list's own data, not to a flag a handler sets. **C-10** `[tool]` (*Empty states* in `ux-writing.md`)
 - [ ] Regular users see no admin technical details unless they need them. **C-05** `[judgement]`
 - [ ] All user-facing text is localized to every enabled language, with no unintended language mix (SC 3.1.1, 3.1.2). **C-06** `[render]` (clio `page-modification-labels-and-text`, *Writing for localisation*)
 - [ ] Tooltip, placeholder and description texts are localizable resource strings, not inline literals. **C-07** `[tool]` (clio `page-modification-fields-and-lists`, *Field guidance*)
@@ -178,7 +178,7 @@ An item that cites clio `page-modification-widgets` with no section takes *Chart
 - [ ] Informative images have alt text; decorative images are hidden from screen readers. **A-07** `[tool]` (*Images, icons, and non-text content* in `accessibility-and-colors.md`)
 - [ ] Charts and diagrams have a text alternative or data table where needed. **A-08** `[judgement]` (*Images, icons, and non-text content* in `accessibility-and-colors.md`)
 - [ ] Status changes are announced; key actions such as Save give a status message (SC 4.1.3). **A-09** `[render]` (*Localization, links & status* in `accessibility-and-colors.md`)
-- [ ] Input errors are identified and say what the user can do next, without an apology (SC 3.3.1, 3.3.3); required fields: F-09, F-22. **A-10** `[render]` (*Inputs, forms & validation* in `accessibility-and-colors.md`; *4. Errors: prevention, then recovery* in `ux-writing.md`)
+- [ ] Input errors are identified and say what the user can do next, without an apology (SC 3.3.1, 3.3.3); required fields: F-09, F-22. **A-10** `[render]` (*Inputs, forms & validation* in `accessibility-and-colors.md`; *Errors: prevention, then recovery* in `ux-writing.md`)
 - [ ] Known or linked values are pre-filled, not asked for again (SC 3.3.7). **A-11** `[judgement]` (*Inputs, forms & validation* in `accessibility-and-colors.md`)
 - [ ] Interactive targets are at least 24×24 px or spaced by a gap of 8 px or more (SC 2.5.8). **A-12** `[render]` (*Element size & appearance* in `accessibility-and-colors.md`)
 - [ ] Navigation, inline help and repeated functions keep one icon, label and position across pages (SC 3.2.3, 3.2.4, 3.2.6). **A-13** `[render]` (*Element size & appearance* and *Page structure* in `accessibility-and-colors.md`)

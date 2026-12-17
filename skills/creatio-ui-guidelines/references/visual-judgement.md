@@ -180,5 +180,5 @@ Seen on the page → native fix:
 Structure (`get-page`, page validation, the accessibility tree) finds structural defects. Craft defects (a radius a step off, a leftover border, a label a shade too dark) show only side by side with a shipped page of the same kind; compare before calling anything finished.
 
 - **A style name is not a colour.** "primary", "interaction" or "accent" can resolve to a near-white tint that hides text. Render and look; a variant named for a state may change the ground, a marker or the ink, so read which.
-- **Words too:** narrating labels and copy pointing at a moved block: *Terminology and consistency* and *Copy that depends on what sits beside it* in `ux-writing.md`.
+- **Words too:** copy pointing at a moved block: *Copy that depends on what sits beside it* in `ux-writing.md`. Labels that narrate: clio `page-modification-labels-and-text`, *Terminology*.
 - **One page kind passing says nothing about another.** Check each changed kind (record, section, mini page, stepper) on the stand that will be used.

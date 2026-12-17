@@ -1,34 +1,12 @@
 # UX writing for Freedom UI pages
 
-Use this reference for the words that clio's `page-modification-labels-and-text` guide does not cover: validation and error messages, empty states, confirmation dialogs, status and progress messages, copy that depends on what sits beside it, and the check of the words on the rendered page. Captions, labels, placeholders, tooltips, terminology, localisation and style are that guide's: read it first (§1–3, §9 and §10 below point to it).
+Use this reference for the words that clio's `page-modification-labels-and-text` guide does not cover: validation and error messages, empty states, confirmation dialogs, status and progress messages, copy that depends on what sits beside it, and the check of the words on the rendered page. Captions, labels, placeholders, tooltips, terminology, localisation and style are that guide's: read it first.
 
-## Contents
+## What clio owns
 
-1. Buttons and actions
-2. Terminology and consistency
-3. Field labels and helper text
-4. Errors: prevention, then recovery
-5. Empty states
-6. Confirmations and destructive actions
-7. System status and progress
-8. Copy that depends on what sits beside it
-9. Writing for localisation
-10. Style basics
-11. Check the words on the rendered page
+Button and menu captions, terminology, field labels and helper text, localisation and style basics: clio `get-guidance name=page-modification-labels-and-text` (*Buttons and actions*, *Terminology*, *Field labels and helper text*, *Writing for localisation*, *Style basics*). Where a button goes: `page-modification-actions`; when a field needs guidance: `page-modification-fields-and-lists`, *Field guidance*.
 
-## 1. Buttons and actions
-
-What a button or menu caption says (the test with only the page title or the dialog's question in view, one or two words that do not repeat the title, the platform's own captions, two acts with two captions, an icon-only button's tooltip): clio `get-guidance name=page-modification-labels-and-text`, *Buttons and actions*. Where the button goes: `page-modification-actions`.
-
-## 2. Terminology and consistency
-
-The business's words, the word set on the object, labels that name, tabs named by what they hold, one word per concept, *Delete* / *Remove* / *Archive* / *Cancel*, no invented terms, no configuration words: clio `get-guidance name=page-modification-labels-and-text`, *Terminology*.
-
-## 3. Field labels and helper text
-
-How to word a label, a placeholder, a tooltip or a description line, a checkbox caption and the required mark, with examples: clio `get-guidance name=page-modification-labels-and-text`, *Field labels and helper text*. When a field needs guidance and which channel carries it: `page-modification-fields-and-lists`, *Field guidance*.
-
-## 4. Errors: prevention, then recovery
+## Errors: prevention, then recovery
 
 Error rules already in place:
 
@@ -64,7 +42,7 @@ When an error does happen, its text has three jobs:
 - **A problem with one field is shown at that field (pass/fail):** a page validator or a business rule, not a dialog that opens on save and names a field the user then has to find.
 - **An error about the whole record or a bulk action**, not one field: an error the user must deal with before going on is a dialog with the next step; one that need not block the page, and whose text fits, is a snackbar, so the user fixes it on the page without closing a modal first (clio `page-modification-dialogs`, *Dialogs and modals*).
 
-## 5. Empty states
+## Empty states
 
 Placeholders: `page-modification-fields-and-lists`, *Field guidance*; a list's or detail's own *No data* text is rendered by the component. This section covers what to write where you control the words.
 
@@ -82,9 +60,9 @@ Four situations that are routinely given one generic text:
 - **Keep the filtered case honest.** A filtered-to-nothing list that reads like an empty one sends people to support, believing their records vanished. When you add custom filters (clio `page-modification-containers`, *List page slots*), make sure their active state stays visible on the rendered page, so an empty result reads as filtered.
 - **Where only the surrounding copy is yours**, use the one-line helper under the heading (clio `page-modification-labels-and-text`, *Style basics*) to say what the area is for.
 
-## 6. Confirmations and destructive actions
+## Confirmations and destructive actions
 
-Whether an action gets a confirmation, an undo or neither is decided in design-judgement.md, *Confirm, undo or neither*; the mechanics are in *7. System status and progress* below and in accessibility-and-colors.md, *Inputs, forms & validation* (SC 3.3.4). This section is how the confirmation reads.
+Whether an action gets a confirmation, an undo or neither is decided in design-judgement.md, *Confirm, undo or neither*; the mechanics are in *System status and progress* below and in accessibility-and-colors.md, *Inputs, forms & validation* (SC 3.3.4). This section is how the confirmation reads.
 
 - **Do not double the platform's confirmation.** The standard delete already asks; do not add a second dialog in front of it.
 - **The title asks the real question:** *Delete selected invoices?*
@@ -103,7 +81,7 @@ Worked example — a bulk action that sends email to every contact of the select
 | Body | This action will be performed | Each contact of the selected accounts gets the email now. Sent email can't be recalled. Accounts selected: 18 |
 | Buttons | Yes / No | Send / Cancel |
 
-## 7. System status and progress
+## System status and progress
 
 **The mechanism:**
 
@@ -129,7 +107,7 @@ The rest of this section is the wording.
 - **Do not duplicate the platform's own status.** The standard save already reports itself; add a message only for actions you add.
 - **A snackbar or a modal** is chosen by how much the message must interrupt: clio `page-modification-dialogs`, *Dialogs and modals*.
 
-## 8. Copy that depends on what sits beside it
+## Copy that depends on what sits beside it
 
 Business rules hide and show fields, panels and steps; templates move blocks; a later edit removes a panel. The text around them usually keeps pointing at what is gone. Three kinds of breakage, all of which read fine on their own:
 
@@ -139,21 +117,13 @@ Business rules hide and show fields, panels and steps; templates move blocks; a 
 
 **Sweep for it rather than reading for it.** List the visible strings that contain *this record, the record, this list, the list, below, above, on the left, on the right, beside, here, shown, you opened*, then check each one on the rendered page in every state a business rule can produce — and again after any field, panel or step is removed. Most hits are fine; the few that are not would have shipped.
 
-## 9. Writing for localisation
-
-Every visible string localizable, no concatenation, room for longer translations, no idiom, short sentences, dates and numbers formatted by the platform: clio `get-guidance name=page-modification-labels-and-text`, *Writing for localisation*.
-
-## 10. Style basics
-
-Sentence case, no full stop, typical wording, a helper line under a non-obvious heading, active voice, second person, short words, contractions, no jargon, no emoji: clio `get-guidance name=page-modification-labels-and-text`, *Style basics*.
-
-## 11. Check the words on the rendered page
+## Check the words on the rendered page
 
 What `get-page` shows is checked every time (clio `page-modification-labels-and-text`, *How the words are checked*). The rest needs the rendered page; whether it runs now or goes to the user follows the verification preference (SKILL.md, *Core rules*). Do the checks below before calling the copy done.
 
 - **Read every string on the rendered page**, in each state the page can be in: a new record, a filled one, read-only, each business-rule branch, each stepper step, each dialog the page opens.
 - **Run the caption test on every button and menu caption** (clio `page-modification-labels-and-text`, *Buttons and actions*).
-- **Run the pointing-word sweep** (section 8).
+- **Run the pointing-word sweep** (*Copy that depends on what sits beside it*).
 - **Check that nothing shows a resource key, an untranslated string or a mixed language**, and, where the environment has a second culture enabled, look at the page in it for truncated captions.
-- **Check that every message you wrote appears where the user is looking** — validator messages under their field, errors where §4 puts them, status without stealing focus.
+- **Check that every message you wrote appears where the user is looking** — validator messages under their field, errors where *Errors: prevention, then recovery* puts them, status without stealing focus.
 - **Report what you checked and what you did not** — for example, "copy read in all three rule states; second culture not enabled on this environment, translations not seen rendered".

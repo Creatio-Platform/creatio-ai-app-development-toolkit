@@ -216,7 +216,7 @@ Is it reversible?
           └─ no  → a lightweight confirmation dialog whose buttons name both outcomes
 ```
 
-A confirmation on a reversible action is a tax people learn to click through — and then they click through the one that mattered. A field the user can edit back is reversible; a sent email, a started bulk process, a deleted record or a call to an external system is not. Do not build a custom undo. Rules: *7. System status and progress* in `ux-writing.md` and clio `page-modification-dialogs`, *Dialogs and modals*; the dialog's wording: *Confirmations and destructive actions* in `ux-writing.md`.
+A confirmation on a reversible action is a tax people learn to click through — and then they click through the one that mattered. A field the user can edit back is reversible; a sent email, a started bulk process, a deleted record or a call to an external system is not. Do not build a custom undo. Rules: *System status and progress* in `ux-writing.md` and clio `page-modification-dialogs`, *Dialogs and modals*; the dialog's wording: *Confirmations and destructive actions* in `ux-writing.md`.
 
 ### Tabs, sections or separate pages
 
