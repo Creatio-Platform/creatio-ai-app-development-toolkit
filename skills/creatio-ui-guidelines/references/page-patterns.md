@@ -40,11 +40,11 @@ Resolve every component with `get-component-info`, every template with `list-pag
 - **Groups sit tight (pass/fail on the rendered page).** Each group caption sits directly above its own row with the standard small gap, the rows are separated by one gap size, and the content keeps the page's inner padding: no band of bare background under the title or between a caption and its widgets, and no caption closer to the row above than to its own. A group caption is optional; a page with one group needs none.
 - **Traps:** nothing set apart, so nothing leads; metrics included because they were available; a chart answering no question; a widget titled with a headline instead of a report name ("Cases by channel"); a zero or undefined change shown in a good/bad colour; colour meaning up/down instead of good/bad (rising days-in-stage is bad).
 
-## Chart over evidence (flow dashboard)
+## A change and the records behind it
 
-- **Answers:** what moved, and which records moved it. The chart is the claim; the list under it is the evidence for the next question, "which ones".
-- **Structure in Creatio:** a chart widget above a list widget or expanded list, both on the same filtered set, with both ends of a comparison labelled by date and total.
-- **Limit:** a flow (Sankey) chart is not in the standard chart catalog — check `get-component-info`; if absent, say so and use stacked bars of start vs end categories.
+- **Answers:** what changed over a period, and which records changed it. The chart shows the change; the list under it shows the records, for the user's next question "which ones?".
+- **Structure in Creatio:** a chart widget above a list widget or an expanded list, both on the same filter. The chart's start and end are labelled with their dates and totals, such as "1 Feb: 40" and "1 Mar: 52".
+- **Chart type:** only the types in clio `chart-widget`, *Chart type selection*. A flow between stages has no chart type of its own: show the start and the end as two stacked bars split by stage, and tell the user.
 
 ## Worklist
 
