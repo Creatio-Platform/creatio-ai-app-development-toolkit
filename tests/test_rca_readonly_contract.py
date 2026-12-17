@@ -232,6 +232,18 @@ class GuardBehaviourTests(unittest.TestCase):
                 self.assertIsNone(self._decide(name))
 
 
+class ServerSelfProtectionTests(unittest.TestCase):
+    """The files server stays read-only without the host: it passes on only its allowed tools."""
+
+    def test_the_files_server_passes_on_only_its_allowed_tools(self):
+        script = (ROOT / "toolkit/mcp/rca/server/rca-files-mcp.mjs").read_text(encoding="utf-8")
+        match = re.search(r"const TOOLS = Object\.freeze\(\[([^\]]*)\]\)", script)
+        self.assertIsNotNone(match, f"{SCRIPT} declares no frozen TOOLS list")
+        tools = set(re.findall(r"'([^']+)'", match.group(1)))
+        self.assertEqual(tools, set(_host("codex.json")[FILES]["enabled_tools"]))
+        self.assertLessEqual(tools, _skill_allowed())
+
+
 @unittest.skipUnless(INSTALLER.is_file(), "the toolkit's installer is not here")
 class CursorInstallTests(unittest.TestCase):
     def test_the_installer_gives_cursor_no_rca_server(self):
