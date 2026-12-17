@@ -25,7 +25,15 @@ The product judgement for each kind of page: the one question it answers, when t
 - **Use when** one record is worked in depth with its related records. **Not when** the task is changing many records (list page with bulk actions) or finding an unknown record (list page with search).
 - **Tabs disclose, they do not store:** each tab answers "which related set do I need now" — a feed, a form, related lists, metrics with charts, or a scored assessment. Tabs vs sections vs separate pages: *Tabs, sections or separate pages* in `design-judgement.md`.
 - **Traps:** forty fields with no groups; asking at creation for data needed only later.
-- **Build it** per `page-record.md`, read whole.
+- **Field companions:**
+  - A status tile shows a state badge where the state matters, and every number on it is labelled.
+  - When the catalog has no timer, say so; never a countdown field maintained by a process.
+  - A deadline's state (at risk, overdue) shows through the record's existing status or stage indicator, never colour alone.
+  - The profile island is for lookups that name a business relationship (customer, contact, supplier, owner, responsible); audit lookups (Created by, Modified by) are out of scope.
+  - Two related profiles stack vertically as two standard islands, never side by side.
+  - A "related" profile is never built from the current record's own fields.
+  - Email and Phone under a profile stay read-only; never re-added as editable fields.
+- **Build it** per clio: timer — `page-modification-fields-and-lists`, *Special and choice controls*; profile island — `page-modification-layout`, *Balance the page*; amount analytics — `page-modification-widgets`, only when the page asks a question about the amount (name the question and the metric in the plan). Component lookup: `get-component-info` (`search='timer' | 'profile' | 'indicator'`, `composite=`).
 
 ## Overview, dashboard and home page
 

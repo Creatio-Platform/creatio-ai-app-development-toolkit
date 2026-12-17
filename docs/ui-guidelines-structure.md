@@ -5,7 +5,7 @@ The skill's references are split by what an agent arrives with: a kind of page, 
 | The new rule is about | Home |
 |---|---|
 | What goes where on one kind of page, or on one element, and where a component goes | the clio `page-modification-*` articles |
-| Field companions of a record page (timer, profile island, amount metric) | `references/page-record.md` |
+| Field companions of a record page (timer, profile island, amount metric) | `references/page-patterns.md`, *Record page* |
 | Choosing a component, reading the stand's conventions, the button-size and read-only detail recipes | `references/stand-and-components.md` |
 | Kinds of page without a file of their own, and when each kind fits | `references/page-patterns.md` |
 | Whether to do something, which option, and why | `references/design-judgement.md` |

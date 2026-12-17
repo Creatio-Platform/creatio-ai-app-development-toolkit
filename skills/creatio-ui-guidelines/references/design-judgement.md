@@ -23,7 +23,7 @@ Write it in one sentence before choosing anything: "Which cases are about to bre
 
 **A thin brief is not a thin page (default).** A brief that names an object and a few fields describes what the requester remembered, not what the work needs. Build the page a domain expert would expect for daily work with this record:
 
-- **Fill the gaps from the domain.** Take what a record of this kind carries in a mature product and on comparable shipped Creatio pages: the fields its users fill in and read, its status and stages, the related lists of its children, the actions its states call for, the companions its fields need (*Field-driven companions* in `page-record.md`).
+- **Fill the gaps from the domain.** Take what a record of this kind carries in a mature product and on comparable shipped Creatio pages: the fields its users fill in and read, its status and stages, the related lists of its children, the actions its states call for, the companions its fields need (*Record page* in `page-patterns.md`).
 - **Every addition earns its place.** It passes the subtract check (*Design principles* below): a field nobody fills, a list nobody opens or a widget that repeats a field is not completeness but decoration.
 - **Stay within what you may change.** Where the brief or the user does not allow changes to the object, or clio's rules ask first (*When rules collide* in `SKILL.md`), propose the missing field or list in the plan instead of adding it.
 - **Name what you added.** The plan and the report list what was added beyond the brief and why, so the user can drop what does not fit.
@@ -52,7 +52,7 @@ Not a page kind: it tells you which page kind to pick and how to fill it.
 
 The attention colour row is about red and amber only: they go only on what needs action. Other data keeps its own colours — status chips, metric tiles, chart series (*The colour budget and colour roles* in `visual-judgement.md`).
 
-The kind also changes a record page: one opened from a worklist needs its next action and deadline (with the timer from *Field-driven companions* in `page-record.md`) above everything else; one opened to monitor needs its state readable without scrolling.
+The kind also changes a record page: one opened from a worklist needs its next action and deadline (with the timer from *Record page* in `page-patterns.md`) above everything else; one opened to monitor needs its state readable without scrolling.
 
 ## Design principles
 
@@ -146,7 +146,7 @@ Must it be finished before anything else can continue?
 Read, by element:
 
 - Dialog and mini page: clio `page-modification-dialogs`.
-- Side panel, profile and extra left islands, related profile, expansion panel, tab: clio `page-modification-layout`, *Islands*, *Balance the page*; `page-record.md`, *Field-driven companions*.
+- Side panel, profile and extra left islands, related profile, expansion panel, tab: clio `page-modification-layout`, *Islands*, *Balance the page*; `page-patterns.md`, *Record page*.
 - Widgets: clio `page-modification-widgets`.
 - Tooltip: clio `page-modification-fields-and-lists`, *Field guidance*.
 

@@ -34,10 +34,10 @@ This reference names components by UX concept: profile island, field group, deta
   - field `labelPosition`, column count, tab style;
   - button styles and icons inside components;
   - chart style (fully filled, say), widget colours, the chip colours of the stand's lookups, the theme.
-- **Sizes and layout limits are not styles; a stand's pages do not override them (pass/fail):**
-  - tile and chart sizes, at most 6 rows for a chart open on a data tab, one size per metric row on a record page (clio `page-modification-widgets`, *Charts on a data tab*, *Metric rows*);
-  - the header's button limits (clio `page-modification-actions`, *The record page header*);
-  - layout and behaviour rules (nothing cut, no gaps, balanced columns, an action in one place) hold too.
+- **Copy the stand's look, not its broken limits (pass/fail).** A size or a limit is a rule, not a style: when an existing page breaks one, do not repeat it. Example: a stand page has a 10-row chart on a data tab or eight header buttons; the new page still keeps the clio limit.
+  - Chart and tile sizes: clio `page-modification-widgets`, *Charts on a data tab*, *Metric rows*.
+  - Header buttons: clio `page-modification-actions`, *The record page header*.
+  - Layout and behaviour (nothing cut, no gaps, balanced columns): the clio `page-modification-*` guides.
 
 ## Component recipes the guides leave to the contract
 

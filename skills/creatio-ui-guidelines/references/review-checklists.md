@@ -116,9 +116,9 @@ An item that cites clio `page-modification-widgets` with no section takes *Chart
 - [ ] Switches serve settings and modes; checkboxes serve plain record booleans. **F-14** `[tool]` (clio `page-modification-fields-and-lists`, *Special and choice controls*)
 - [ ] A consequential two- or three-way choice shows every option at once, as a radio group or as cards by the page's context; ordinary value picks stay dropdowns. **F-15** `[judgement]` (clio `page-modification-fields-and-lists`, *Special and choice controls*)
 - [ ] A bounded numeric set by feel uses a slider; an exact value keeps a numeric input. **F-16** `[judgement]` (clio `page-modification-fields-and-lists`, *Special and choice controls*)
-- [ ] Every amount the page asks a question about has analytics named in the plan, not a repeat of its own value. **F-17** `[judgement]` (*Field-driven companions* in `page-record.md`)
+- [ ] Every amount the page asks a question about has analytics named in the plan, not a repeat of its own value. **F-17** `[judgement]` (*Record page* in `page-patterns.md`)
 - [ ] Every deadline acted on within the page's working horizon has a timer beside it, as its rule sets it. **F-18** `[tool]` (clio `page-modification-fields-and-lists`, *Special and choice controls*)
-- [ ] Every timer shows only a true state: hidden while its date is empty, the negative text and colour once the date has passed. **F-20** `[render]` (*Field-driven companions* in `page-record.md`)
+- [ ] Every timer shows only a true state: hidden while its date is empty, the negative text and colour once the date has passed. **F-20** `[render]` (*Record page* in `page-patterns.md`)
 - [ ] Every business-relationship Contact or Account lookup has a profile island, captioned for the relationship, shown when filled, with three or more key fields of the linked record read-only under the profile (two only when the user is told why). **F-19** `[tool]` (clio `page-modification-layout`, *Balance the page*)
 
 ### Buttons, actions, and dialogs

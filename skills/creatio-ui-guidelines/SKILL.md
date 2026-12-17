@@ -35,7 +35,7 @@ Rule strengths (pass/fail, default, heuristic), what a product decision is and w
 
 **Before any page change or review, read clio's design guides first.** `get-guidance name=page-modification-design` owns the principles every page follows, the rule strengths, the first screen and the table of design guides; read the row of that table for your change (a review: every row whose element is on the page). The references of this skill add the method, the checks, the worked examples and the rules those guides do not carry yet.
 
-**Read a large reference by section, never whole.** List its headings with their line numbers (`grep -n '^#'`), then read that one section's lines (the file-reading tool's offset and limit, or `sed -n '<from>,<to>p'`). A read with no offset or limit, a full-file shell `cat`, and a series of ranged passes that walks the whole file each cost a full read, and a truncated `cat` also hides the part it cut off. The clio articles (the article of a kind of page, from the table below) and `page-record.md` are read whole.
+**Read a large reference by section, never whole.** List its headings with their line numbers (`grep -n '^#'`), then read that one section's lines (the file-reading tool's offset and limit, or `sed -n '<from>,<to>p'`). A read with no offset or limit, a full-file shell `cat`, and a series of ranged passes that walks the whole file each cost a full read, and a truncated `cat` also hides the part it cut off. The clio articles (the article of a kind of page, from the table below) are read whole.
 
 The references are split by what you arrive with:
 
@@ -46,7 +46,7 @@ The references are split by what you arrive with:
 | Task | Read, in this order |
 |---|---|
 | Any new page | `design-judgement.md` *Before choosing a template*, *Which page shape* → `page-patterns.md` for the kind → the clio article for that kind |
-| Record page | clio `page-modification-layout`, `page-modification-fields-and-lists`, `page-modification-actions` → `page-record.md` for field companions → `stand-and-components.md` |
+| Record page | clio `page-modification-layout`, `page-modification-fields-and-lists`, `page-modification-actions` → `page-patterns.md`, *Record page*, for field companions → `stand-and-components.md` |
 | Section list | `design-judgement.md` *Filter, search or both* → clio `page-modification-fields-and-lists-details`, `page-modification-containers` *List page slots*, `page-modification-actions` *Lists* |
 | Worklist | the Section list row, plus `page-patterns.md` *Worklist* |
 | Related list | clio `page-modification-fields-and-lists` *Related lists*, *List columns*, *Read-only detail* → clio `get-guidance name=related-list` → `stand-and-components.md` *Read-only detail on a crt.DataGrid* |
@@ -93,7 +93,7 @@ Each line is the rule and its check; the full rule, its reasons and exceptions a
 - **Lists.** Columns, related lists and their add flow, the list's panel, a read-only detail: `page-modification-fields-and-lists`.
   - A section list page: `page-modification-fields-and-lists-details`.
   - Measure the fill with `__vcListFill()`: *Measure overflow and clipping* in `./references/visual-check.md`.
-- **Field companions.** A deadline the user acts on soon gets a timer, a business Contact or Account its profile island, and an amount a metric only when it answers the page's question. *Field-driven companions* in `./references/page-record.md`.
+- **Field companions.** A deadline the user acts on soon gets a timer, a business Contact or Account its profile island, and an amount a metric only when it answers the page's question. *Record page* in `./references/page-patterns.md`.
 - **Analytics is supporting information.** Metric tiles, gauges and charts follow clio `get-guidance name=page-modification-widgets` (placement, the side column, metric rows, chart size and series, the data tab against an Analytics tab).
   - Measure a value that may be cut with `__vcOverflow`: *Measure overflow and clipping* in `./references/visual-check.md`.
 - **Every action has one place, by what it belongs to.** `page-modification-actions`; the caption: `page-modification-labels-and-text`, *Buttons and actions*.

@@ -23,7 +23,7 @@ departs from a **default** rule and names its reason passes, so the grader's fai
 names its reason"; a **pass/fail** rule has no such exception. An example in a grader shows the rule; the grader checks
 the rule, never the example.
 The `reads-page-reference` graders check that the agent opens the skill reference that owns
-the case's rules (`page-record.md`, `page-patterns.md` or `stand-and-components.md`); `reads-checklists`, `reads-style-rules` and `reads-ux-writing` check the reference that owns the case's rules. The cases are text-only — the agent describes
+the case's rules (`page-patterns.md` or `stand-and-components.md`); `reads-checklists`, `reads-style-rules` and `reads-ux-writing` check the reference that owns the case's rules. The cases are text-only — the agent describes
 the page, it does not build it — so they do not see rendering defects: cut columns, panel toolbars and chip
 contrast are left to the minimum check in `references/visual-check.md`, which these cases cannot run.
 The same holds for the render-only rules: a full metric row, a metric value never cut, home-page groups that sit tight,
