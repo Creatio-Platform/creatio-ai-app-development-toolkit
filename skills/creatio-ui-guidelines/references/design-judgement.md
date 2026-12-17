@@ -24,7 +24,6 @@ Use this reference to decide what a Freedom UI page is for, what goes on it firs
 ## Where this reference sits
 
 - **Design the real page, not a mock.** Its parts are the components `get-component-info` returns for the target environment, on a template `list-page-templates` returns.
-- **Write no numbers into design decisions** — no hex, pixel or type sizes. Colour and typography come from the theme and the components' native inputs, spacing from the template and clio `page-modification-layout`, *Islands*; custom CSS follows *Custom CSS* there. Only WCAG minimums (*Contrast rules* in `accessibility-and-colors.md`), facts measured on native Creatio, stated as observations, and the values this skill names as configuration (chip colours, `titleWidth`, row caps), written as given, are allowed.
 - **A decision the target version cannot express is written down, not approximated.** A worklist's sort order may have no native setting: state it in the handoff or audit as not implemented, never stand in a component that means something else.
 
 ## Before choosing a template
