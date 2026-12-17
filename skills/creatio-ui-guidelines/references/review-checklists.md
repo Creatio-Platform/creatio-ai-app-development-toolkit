@@ -88,7 +88,6 @@ An item that cites clio `page-modification-widgets` with no section takes *Chart
 - [ ] Every metric row is full: no row left half empty. **L-40** `[render]` (clio `page-modification-widgets`)
 - [ ] No metric value is cut by an ellipsis (`__vcOverflow`). **L-41** `[render]` (clio `page-modification-widgets`)
 - [ ] On a home page or dashboard, each group caption sits right above its own row, with no band of bare background, and the content keeps the page's inner padding. **L-44** `[render]` (*Overview, dashboard and home page* in `page-patterns.md`)
-- [ ] Every widget title on a page takes the same colour. **L-45** `[render]` (*Overview, dashboard and home page* in `page-patterns.md`)
 - [ ] Containers you added space on the spacing grid, and islands you added keep their recipe's padding (`__vcSpacing`). **L-46** `[render]` (clio `page-modification-layout`, *Spacing grid*)
 - [ ] Fields a business rule hides or shows sit in a `crt.FlexContainer`, so hiding them leaves no gap. **L-47** `[render]` (clio `page-modification-containers`, *Flex or grid*)
 - [ ] A related list shows a count or total only where the user needs it on this page, with the reason in the plan. **L-48** `[judgement]` (clio `page-modification-fields-and-lists`, *Related lists*)
