@@ -76,10 +76,6 @@ The attention colour row is about red and amber only: they go only on what needs
 
 The kind also changes a record page: one opened from a worklist needs its next action and deadline (with the timer from *Field-driven companions* in `page-record.md`) above everything else; one opened to monitor needs its state readable without scrolling.
 
-### When you cannot ask
-
-Ask when someone can answer. When nobody can, write the assumption in the proposal or the handoff ("built for a service lead checking the queue twice a day, around two hundred open cases"), design for the realistic middle, and name what changes if it is wrong. An assumption written down is a decision; one left implicit is a defect waiting to be found.
-
 ## Design principles
 
 These principles decide the content and emphasis of a page. They never license restyling it: the look of base Creatio stays as it is (*Match existing styles* in `stand-and-components.md`).
