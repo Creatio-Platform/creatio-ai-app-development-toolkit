@@ -68,7 +68,7 @@ Resolve every component with `get-component-info`, every template with `list-pag
 
 - **Two components, two meanings.** The stage progress bar (`crt.EntityStageProgressBar`, DCM) is the record's lifecycle: record data, persistent, moved by the business process. The stepper indicator (`crt.StepperIndicator` with `crt.Stepper`) is the user's position in a task: it ends with the task and moves on Next. A reader asks the first "what stage is this deal at?" and the second "how much is left?". Look: *What native Creatio looks like* in `visual-judgement.md`.
 - **Never put both in one flow.** A stage bar atop a mini page or dialog whose body has Back and Next leaves the user unable to tell which one Next advances. In a step flow the bar on top is the stepper indicator; the record's stage stays on the record page behind the dialog.
-- **Where each comes from:** the stage bar from the progress-bar template (*Choosing the page template (before you create the page)*), the stepper per *Step-by-step page (stepper)*, stage colours per *Progress bars* in `accessibility-and-colors.md`.
+- **Where each comes from:** the stage bar from the progress-bar template (clio `page-creation`, *Choosing the page template before creation*), the stepper from clio `page-modification-step-by-step`, stage colours per *Progress bars* in `accessibility-and-colors.md`.
 
 ## Workspace and multi-pane screens
 
