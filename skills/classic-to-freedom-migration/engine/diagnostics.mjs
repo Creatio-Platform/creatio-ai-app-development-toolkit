@@ -25,7 +25,7 @@ const STAND_TIMEOUT_MS = 20000; // an unreachable stand must not stall the start
 const unknown = (reason) => `unknown (${reason})`;
 
 // A tool is spawned by the absolute path found on PATH, never by bare name (Sonar S4036): this is the same lookup the
-// shell does, so it finds the clio the plugin's `.mcp.json` starts as its MCP server.
+// shell does, so it finds the clio the plugin starts as its MCP server.
 export function findOnPath(name, env = process.env, platform = process.platform) {
   const exts = platform === "win32" ? (env.PATHEXT || ".EXE;.CMD").split(";").filter(Boolean) : [""];
   for (const dir of (env.PATH || env.Path || "").split(path.delimiter).filter(Boolean)) {
@@ -135,7 +135,7 @@ export function parseStandReport(text) {
   }
 }
 
-const firstErrorLine = (text) => (text || "").split(/\r?\n/).map((l) => l.replace(/^\s*\[\w+\]\s*-\s*/, "").trim()).find(Boolean) || "no output";
+export const firstErrorLine = (text) => (text || "").split(/\r?\n/).map((l) => l.replace(/^\s*\[\w+\]\s*-\s*/, "").trim()).find(Boolean) || "no output";
 
 export function readStand(environment, run) {
   const r = run("clio", ["get-info", "-e", environment], STAND_TIMEOUT_MS);

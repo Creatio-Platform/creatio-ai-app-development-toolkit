@@ -1,0 +1,24 @@
+{
+  "findings": [
+    {
+      "file": "module.js",
+      "rule": "repeated-block-in-module",
+      "severity": "warning",
+      "section": "module",
+      "line": 2,
+      "column": 3,
+      "message": "`readContacts` (line 2), `readOrders` (line 14) each write out the same block with other values. Extract one helper that takes those values as parameters and call it from each.",
+      "data": {
+        "functions": [
+          "readContacts",
+          "readOrders"
+        ],
+        "lines": [
+          2,
+          14
+        ]
+      }
+    }
+  ],
+  "skipped": []
+}

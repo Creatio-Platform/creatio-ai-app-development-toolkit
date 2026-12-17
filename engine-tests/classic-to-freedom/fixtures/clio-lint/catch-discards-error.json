@@ -1,0 +1,15 @@
+{
+  "findings": [
+    {
+      "file": "page.js",
+      "rule": "catch-discards-error",
+      "severity": "warning",
+      "section": "handlers",
+      "line": 12,
+      "column": 11,
+      "message": "This catch block drops the error: it is not rethrown, logged, shown to the user or passed on, so nobody can tell why the operation failed. Log it with the fallback value, show it, or rethrow it.",
+      "data": null
+    }
+  ],
+  "skipped": []
+}

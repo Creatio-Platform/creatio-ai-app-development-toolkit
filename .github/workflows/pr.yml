@@ -35,7 +35,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: '20'
+          node-version-file: .nvmrc
       - name: Check manifest sync
         run: node scripts/bump-version.js --check
 
@@ -46,7 +46,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: '20'
+          node-version-file: .nvmrc
       # supply-chain AUTHENTICITY anchor (the other half of verify-vendor.mjs): independently fetch the pinned
       # acorn from the npm registry, verify the tarball against the registry's own dist.integrity, and confirm
       # the vendored file's SHA-256 equals what npm publishes — so a pin bumped WITHOUT re-vendoring is caught
@@ -61,7 +61,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: '20'
+          node-version-file: .nvmrc
       # Dev-only tooling from the root package.json, installed exactly as locked. --ignore-scripts: no package
       # lifecycle script runs on the runner. None of it ships: the root package.json is outside the release manifest.
       - name: Install lint tooling
@@ -81,7 +81,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: '20'
+          node-version-file: .nvmrc
       # COVERAGE, ubuntu leg only. Node itself writes raw V8 coverage for every process started while
       # NODE_V8_COVERAGE is set — each golden runner and every child process it spawns — so no runner's command
       # line below changes and coverage cannot alter what the goldens gate. The windows leg never sets it and is the
@@ -140,6 +140,25 @@ jobs:
         if: always()
         working-directory: engine-tests/classic-to-freedom
         run: node run-tasks.mjs
+      # The ledger moves a confirmed run reaches only through the engine (`--decide`, `--tasks`, `--verify`, a plan
+      # change) close it rather than re-open it: one task set for every mode, per-row round caps, drift only on a
+      # recorded row that changed, every `--row` answered.
+      - name: Run bookkeeping goldens
+        if: always()
+        working-directory: engine-tests/classic-to-freedom
+        run: node run-bookkeeping.mjs
+      # The page code map a page writer reads before it writes, and the analysis behind the blocking `Page code`
+      # verify row: a helper defined in several handlers, a function over the length limit, a request nothing sends.
+      - name: Run page code-map goldens
+        if: always()
+        working-directory: engine-tests/classic-to-freedom
+        run: node run-codemap.mjs
+      # The benchmark package's client code (benchmark-workspace/): the Post button saves the page's edits first
+      # and posts, logs and recalculates only after that save and the flag write succeed.
+      - name: Run benchmark package goldens
+        if: always()
+        working-directory: engine-tests/classic-to-freedom
+        run: node run-benchmark-package.mjs
       # The coverage report for everything the steps above ran, ubuntu leg only. Informational: no threshold is
       # configured, so a low percentage can never fail this job, and `continue-on-error` keeps a broken report
       # (registry outage, c8 crash, artifact service) from failing it either — the failed step still shows in the

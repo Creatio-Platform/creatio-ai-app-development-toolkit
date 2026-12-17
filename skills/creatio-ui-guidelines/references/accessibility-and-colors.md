@@ -103,6 +103,7 @@ Where each colour is set (tabs, metrics and charts, chips, the stage bar), which
 
 - Which chart types colour their segments themselves and cannot be configured: clio `get-guidance name=chart-widget`.
 - **Assign status colors from the consistent semantic scale of clio `get-guidance name=lookup-colors`, and always pair the color with text.** The label states the status in words (color is never the only signal), and every pair meets the contrast minimums above.
+- **A rating or temperature scale reads in its own order, and each value is told apart.** Hot / Warm / Cold (or High / Medium / Low) use distinct hues in the scale's sense: the hot or high end warm and strong (red or orange), the cold or low end cool or neutral (blue or gray), never two values in near shades of one hue. The chip's text on its fill meets 4.5:1. Judge it from a picture of the rendered page: the schema or a text snapshot shows the color name, not how it reads.
 
 ## Tab and title colors
 

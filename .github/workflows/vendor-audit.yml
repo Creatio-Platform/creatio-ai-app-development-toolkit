@@ -1,9 +1,14 @@
 name: Vendored dependency audit
 
-# Compensating control for code excluded from SonarCloud + outside SCA (the vendored acorn parser):
-# weekly OSV check against the pinned vendored version so a CVE disclosed against it is surfaced even
-# though it is not tracked in package.json / Dependabot. See scripts/audit-vendored-acorn.mjs.
-# Scheduled workflows run only from the default branch, so this must live on `main`.
+# Weekly checks of the inputs the repository pins and that no package manager watches:
+# - osv: a CVE disclosed against the pinned vendored parser version (scripts/audit-vendored-acorn.mjs). The parser
+#   is excluded from SonarCloud and is not in package.json, so no SCA tool or Dependabot sees it.
+# - vendor-freshness: npm publishes a newer parser release than the pin (scripts/check-vendor-freshness.mjs).
+# - component-index-freshness: a CDN component registry the engine's index records changed, or a newer platform
+#   version is published (scripts/build-registry-index.mjs --check).
+# Each job fails only on a confirmed finding; an unreachable registry is a NOT CHECKED warning. The jobs are separate
+# so a stale pin never hides a CVE result. Scheduled workflows run only from the default branch, so this must live
+# on `main`; `workflow_dispatch` runs it on any branch.
 
 on:
   schedule:
@@ -21,6 +26,28 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: '20'
+          node-version-file: .nvmrc
       - name: OSV audit of vendored pins
         run: node scripts/audit-vendored-acorn.mjs
+
+  vendor-freshness:
+    name: Vendored parser is npm latest
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - name: Compare vendored pins with npm latest
+        run: node scripts/check-vendor-freshness.mjs
+
+  component-index-freshness:
+    name: Component index matches the CDN registries
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - name: Compare the component index with the CDN registries
+        run: node scripts/build-registry-index.mjs --check

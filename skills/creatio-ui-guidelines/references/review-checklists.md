@@ -90,6 +90,11 @@ Many defects show only on the render (an under-filled column, a heading that doe
 - [ ] Containers you added space on the spacing grid, and islands you added keep their recipe's padding (`__vcSpacing`). **L-46** `[render]` (clio `page-modification-layout`, *Spacing grid*)
 - [ ] Fields a business rule hides or shows sit in a `crt.FlexContainer`, so hiding them leaves no gap. **L-47** `[render]` (clio `page-modification-containers`, *Flex or grid*)
 - [ ] A related list shows a count or total only where the user needs it on this page, with the reason in the plan. **L-48** `[judgement]` (clio `page-modification-fields-and-lists`, *Related lists*)
+- [ ] Captions and labels are whole at 1280, 1600 and 1920 pixels wide: no label, column header, tile caption or button text cut or ellipsized where the page has room. **L-50** `[render]`
+- [ ] A list on a record page shows as many rows as the free space allows; it is not held to a few rows with empty space below it. **L-51** `[render]`
+- [ ] Counters and totals on a page (tiles, badges, list counts) change after a record is added to or removed from the list they count, without a page reload. Where the change cannot be made in the session, the check is reported as not done, never as passed. **L-52** `[render]`
+- [ ] Chart axes of counts step in whole numbers, with no repeated label; numbers on tiles and metric widgets are readable at their size. **L-53** `[render]`
+- [ ] A number field with no value shows as empty, not as 0, in lists, tiles and pages. **L-54** `[render]`
 
 ### Fields and data entry
 
@@ -160,6 +165,7 @@ Many defects show only on the render (an under-filled column, a heading that doe
 - [ ] Colours are few and come from the predefined palette. **T-02** `[render]` (*Freedom UI color guidance* in `accessibility-and-colors.md`)
 - [ ] Components keep the default Creatio appearance: no global restyle, and no restyle made only to satisfy another rule. **T-03** `[tool]` (clio `page-modification-layout`, *Expansion panels on a page*)
 - [ ] Any custom CSS, global style or theme has a business reason and the user's confirmation. **T-04** `[judgement]` (clio `page-modification-design` principle 3)
+- [ ] Rating and temperature chips (Hot / Warm / Cold) use distinct hues in the scale's order, with chip text at 4.5:1, judged from a picture of the rendered page. **T-05** `[render]` (*Freedom UI color guidance* in `accessibility-and-colors.md`)
 
 ### Accessibility
 

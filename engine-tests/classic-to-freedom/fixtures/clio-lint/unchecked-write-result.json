@@ -1,0 +1,27 @@
+{
+  "findings": [
+    {
+      "file": "module.js",
+      "rule": "catch-discards-error",
+      "severity": "warning",
+      "section": "module",
+      "line": 6,
+      "column": 7,
+      "message": "This catch block drops the error: it is not rethrown, logged, shown to the user or passed on, so nobody can tell why the operation failed. Log it with the fallback value, show it, or rethrow it.",
+      "data": null
+    },
+    {
+      "file": "module.js",
+      "rule": "unchecked-write-result",
+      "severity": "warning",
+      "section": "module",
+      "line": 12,
+      "column": 5,
+      "message": "`rename(…)` writes data and returns a failure value, but this call ignores it; check the result and tell the user when the write failed.",
+      "data": {
+        "function": "rename"
+      }
+    }
+  ],
+  "skipped": []
+}

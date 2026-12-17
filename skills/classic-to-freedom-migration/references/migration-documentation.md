@@ -70,7 +70,7 @@ migrations/<app-or-section-slug>/
     timings.json         # engine-written: the clock and the dispatch record `--start` opens per task
 ```
 
-**An answered ⚠ Confirm item is recorded in `decisions.md` like every other decision** — the question as the engine published it, the answer, who decided and when. Step 7 builds against that entry; an answer closes no `--verify` row on its own, the deliverable is still built and verified.
+**An answered ⚠ Confirm item is recorded in `decisions.md` like every other decision** — the question as the engine published it, the answer, who decided and when. Step 7 builds against that entry; an answer closes no `--verify` row on its own, the deliverable is still built and verified. A user's answer and a user's unprompted instruction carry provenance lines (`Kind:`, `Decided by:`, `Quote:` …), described under *Directives and answers* below.
 
 Use a stable slug, for example `gdpr-for-creatio`. Do not rename the folder mid-project.
 
@@ -124,7 +124,7 @@ Append-only. Every entry has a date.
 - plan approval, switch-over approval, package-placement decision, template choices that were not obvious, dropped artifacts with reason, and any re-approval after a scope change
 - one row/section per decision: date, decision, rationale, who approved, affected tasks
 - **the plan-approval entry names the plan VERSION** alongside the date and who approved. The build reads that entry as a precondition and refuses to run without a matching version — approving one plan does not authorise building another. At single-section scope this entry may be the file's only content.
-- **The version is the ENGINE's, and it is copied, never composed.** `migrate.mjs` computes a deterministic short hash over every manifest key except `runDiagnostics` (the machine the plan was made on) — see "The plan version" in `engine/README.md` — so re-running the planner is not a new version to re-approve, while a changed manifest input is; a scope change still needs its own `decisions.md` entry and re-approval whether or not the string moved. `--plan` prints it into `plan.md` as its first Overview line:
+- **The version is the ENGINE's, and it is copied, never composed.** `migrate.mjs` computes a deterministic short hash over every manifest key except `runDiagnostics` (the machine the plan was made on), plus the user directives in `decisions.md`, so adding or rewriting a directive after approval needs re-approval — see "The plan version" in `engine/README.md` — so re-running the planner is not a new version to re-approve, while a changed manifest input is; a scope change still needs its own `decisions.md` entry and re-approval whether or not the string moved. `--plan` prints it into `plan.md` as its first Overview line:
 
   ```
   **Plan version:** `plan-4f9c2ab17e03` — record THIS string in the `decisions.md` approval entry; …
@@ -265,6 +265,97 @@ Ordered by dependency. Status vocabulary: TODO / WIP / BLOCKED / DONE / VALIDATE
 On the plan-approval entry `Plan version:` is required, beside a non-empty `Approved by:` in the same `## `
 entry, and its value is the `plan-<hash>` string `plan.md` prints, alone on the line — the build and `--handoff`
 compare it to `plan.md` exactly, so nothing may follow it there.
+
+#### Directives and answers — who decided, in whose words
+
+A `## D<N> — <title>` entry may carry provenance lines. The engine reads them (`engine/directives.mjs`); an entry
+without them is a plain decision and reads exactly as before.
+
+```markdown
+## D1 — Product totals use the Summaries component
+- Kind: directive
+- Decided by: user
+- Quote: "use the Summaries component"
+- Scope: main
+- Expectation: the products detail shows its totals in a crt.Summaries component, not in labels
+
+## D2 — The amount stays a decimal field
+- Kind: answer
+- Decided by: user
+- Quote: "<the user's reply, verbatim, in their language>"
+- Asked: How should the multi-currency amount look on the record page?
+
+## D3 — No amount recalculation in the background
+- Decided by: orchestrator
+- Rationale: <why you chose it without asking>
+```
+
+- **`Kind: directive`** — an instruction the user gave without being asked, in the first message or later. It
+  needs `Quote:`, `Scope:` (`run`, or the page keys the plan prints — `main`, `list`, `child:<Entity>`,
+  `typed:<Schema>`, `mini:<Schema>`, comma-separated) and `Expectation:` — ONE statement a judge can check
+  on the built page. The engine puts a filed + judged evidence pair under `<pageKey>#directive:D<N>` on every
+  page in scope, shows the directive in the plan's `### User directives` table and in every task file of
+  those pages. A directive whose scope names no published page makes the plan incomplete: it would reach no
+  builder.
+- **`Kind: answer`** — the user's reply to a question you asked, an answer outside the offered options
+  included. It needs `Quote:` and `Asked:`. An answer to a plan question is named by its `D<N>` as the
+  question's `answer` in `manifest.planQuestions`.
+- **`Plan question:`** — on an answer given AFTER the plan's approval: `missed` when discovery could have asked
+  it before the approval, or `build-only — <what the build learned>` when only the build could raise it. Any
+  other value, or `build-only` without the reason, makes the plan incomplete. The migration result counts the
+  answers after the approval and how many were missed; one without the line counts as missed.
+
+  ```markdown
+  ## D17 — Usage limits open in their own page
+  - Kind: answer
+  - Decided by: user
+  - Asked: Keep editing limits in the list, or open each in its own page?
+  - Quote: "open them in a page"
+  - Plan question: missed
+  ```
+- **`Classic source:`** — the Classic read a question's statement about the Classic page comes from (the
+  `reads/` file, the schema member, the `customizations-*` section). A question that tells the user what Classic
+  does (*"these fields are not on the card, in Classic either"*) steers the answer, and a false one closes a
+  feature the user still had. So read the fact in the source BEFORE you ask, and record the line on the entry:
+  an `Asked:` that mentions Classic without it makes the plan and `--verify` incomplete. `--verify` lists each
+  such question under **Decision premises** (`premise:D<N>`) and closes it only on a judge's ruling that the
+  source bears the statement out (`./references/judge-brief.md`); a premise ruled false is asked again with the
+  fact corrected.
+- **`Re-asks: D<N>`** — on the user's answer to a question asked again with its Classic fact corrected: the earlier
+  entry it re-asks. The new `Asked:` states the corrected fact with its own `Classic source:`, and `--verify` then
+  reports `premise:D<N>` of the earlier entry as ✅ Superseded and holds the new premise to the judge instead. Without
+  the line the earlier premise stays ❌ MISSING; on any entry but the user's own answer it is a provenance issue.
+- **`Decided by: user`** always needs `Quote:` — the user's words, not your summary of them. A choice the user
+  did not state in words is yours: record it `Decided by: orchestrator`. Never fold your own addition into the
+  user's entry; it is a new question before the build, or its own orchestrator entry.
+- **`Decided by: proxy`** — a stand-in answered: an answer-book row, the orchestrator picking the recommended or
+  default option, any agent that answered for the user. Name it on a `Via:` line. A `Via:` line counts as the user's
+  only when it is, in full, `user session <id>` or `the user's answer, relayed from session <id>` — the user's
+  answer and the session it came from, nothing more. A relayed question an agent answered, a missing session id or
+  extra wording all read as proxy; any other `Via:` makes the entry proxy even under `Decided by: user` (and is reported). With no
+  `Via:` line the answer was given in the session, and its `Quote:` is the user's words. A proxy answer is never the user's own: it approves no
+  object-wide change (`Approves:`, an `Object-wide (row N)` line citing it), no stand change and no takeover of an
+  existing record, closes no rule (`Closes:`) and re-asks nothing (`Re-asks:`) — those wait for the user's words.
+- **`Decided by: orchestrator`** and **`proxy`** entries are listed in the final report under *Decided without you*.
+- **`Via:`** — on an answer that reached this run through someone else: another session relaying the user, or an
+  answer book of prepared replies. Write who relayed it; never drop the line to make the answer read as given here.
+  A re-point of an existing section record (`section-record:<id>` answered `choice: "reuse"`) refuses such an
+  answer, and also one whose `Asked:` and `Quote:` do not name the record: taking over a menu entry another package
+  may own needs the user's own words about that record.
+- **Access rights are never yours to decide**, also when the user delegated "the minor points": who may see or
+  change a dashboard, a list or a record is a question for the user (kind `access-rights`). An orchestrator entry
+  whose title or `Decision:` changes access rights makes the plan and `--verify` incomplete.
+- **An older entry** that carries only a free-text `Decided by:` (a person's name) and none of the other lines is
+  a plain decision and reads as before. Rewrite it in this format only when you add a quote or a kind to it.
+- **Record a directive when the user gives it.** The instructions in the first message go in before the first
+  `--plan --out`, so the plan the user approves already shows them. A directive kept only in your context
+  reaches no builder.
+- **Read the earlier folder first.** When an earlier migration folder exists for the same section, read its
+  `decisions.md` before planning: what the user decided there still holds unless they say otherwise, so ask
+  before departing from it.
+
+The plan is incomplete, and `--tasks` writes nothing, while any provenance line does not stand; the plan's
+banner names the entry and what is missing.
 
 ### worklog.md
 ```markdown

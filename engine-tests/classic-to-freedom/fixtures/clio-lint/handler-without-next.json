@@ -1,0 +1,15 @@
+{
+  "findings": [
+    {
+      "file": "page.js",
+      "rule": "handler-without-next",
+      "severity": "warning",
+      "section": "handlers",
+      "line": 9,
+      "column": 16,
+      "message": "This handler never calls `next.handle(request)`, so the rest of the chain for `crt.HandleViewModelInitRequest` (and the platform's own handling of a `crt.*` request) is skipped or its result lost, without an error. Take `next` as the second parameter and return `next?.handle(request)` (or a variable assigned from it), unless stopping the chain is the point.",
+      "data": null
+    }
+  ],
+  "skipped": []
+}

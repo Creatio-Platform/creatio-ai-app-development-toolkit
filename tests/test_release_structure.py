@@ -149,7 +149,7 @@ class ReleaseStructureTests(unittest.TestCase):
         self.assertEqual(cursor["displayName"], "Creatio AI App Development Toolkit")
         self.assertEqual(cursor["skills"], "./skills/")
         self.assertEqual(cursor["rules"], "./rules/")
-        self.assertEqual(cursor["mcpServers"], "./.mcp.json")
+        self.assertEqual(cursor["mcpServers"], "./mcp-clio.json")
 
     def test_public_trigger_text_uses_general_creatio_app_wording(self):
         public_text_paths = [
@@ -170,7 +170,7 @@ class ReleaseStructureTests(unittest.TestCase):
             self.assertNotIn("composable application", content, relative_path)
 
     def test_mcp_config_runs_global_clio_mcp_server(self):
-        config = read_json(".mcp.json")
+        config = read_json("mcp-clio.json")
         clio = config["mcpServers"]["clio"]
         self.assertEqual(clio["command"], "clio")
         self.assertEqual(clio["args"], ["mcp-server"])
@@ -260,11 +260,11 @@ class ReleaseStructureTests(unittest.TestCase):
         #   - any token with a directory component (e.g. context/INDEX.md),
         #     excluding bare directory mentions like `skills/` / `rules/`;
         #   - the toolkit-root files that are read by bare name (AGENTS.md,
-        #     .mcp.json) — a bare `AGENTS.md` is the defect this guards against.
+        #     mcp-clio.json) — a bare `AGENTS.md` is the defect this guards against.
         # This deliberately ignores *referential* bare filenames such as
-        # `mcp_client.py` (already anchored where it is actually read, in the
+        # `plan-validator.mjs` (already anchored where it is actually read, in the
         # Load Order) and non-path tokens like `get-tool-contract`.
-        root_read_files = {"AGENTS.md", ".mcp.json"}
+        root_read_files = {"AGENTS.md", "mcp-clio.json"}
 
         def is_read_path(ref):
             if ref.endswith("/"):
@@ -511,6 +511,25 @@ class ReleaseStructureTests(unittest.TestCase):
             content = path.read_text(encoding="utf-8")
             for stale_path in stale_paths:
                 self.assertIsNone(re.search(stale_path, content), f"{path}: {stale_path}")
+
+    def test_shipped_text_names_no_python_under_runtime(self):
+        # `runtime/` ships to hosts that have Node but may have no Python, so nothing the
+        # release delivers may point the agent at a Python script there.
+        shipped = [ROOT / "AGENTS.md", ROOT / "README.md", ROOT / "docs" / "install.md"]
+        for folder in ("context", "rules", "runbooks", "skills", "hooks", "installer", "runtime"):
+            shipped.extend(
+                path for path in (ROOT / folder).rglob("*")
+                if path.is_file() and path.suffix in {".md", ".mdc", ".mjs", ".js", ".py", ".json"}
+            )
+        python_under_runtime = re.compile(
+            r"\b(?:mcp_client|clio_mcp_preflight|workflow_validators|path_store)\.py\b"
+            r"|from runtime\.scripts|import (?:mcp_client|clio_mcp_preflight|workflow_validators)\b"
+        )
+        for path in shipped:
+            match = python_under_runtime.search(path.read_text(encoding="utf-8", errors="replace"))
+            self.assertIsNone(match, f"{path.relative_to(ROOT)}: {match and match.group(0)}")
+        self.assertEqual(sorted(p.name for p in (ROOT / "runtime").rglob("*.py")
+                                    if p.name != "version_check.py"), [])
 
     def test_install_docs_lead_with_local_install_command(self):
         install_doc = (ROOT / "docs/install.md").read_text(encoding="utf-8")
