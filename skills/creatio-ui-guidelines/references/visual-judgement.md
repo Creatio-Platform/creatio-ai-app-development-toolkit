@@ -227,5 +227,3 @@ Structural checks (`get-page`, page validation, the accessibility tree) find str
 - **A style name is not a colour.** A role or input value named "primary", "interaction" or "accent" can resolve to something unexpected, such as a near-white tint that makes text vanish against its own row. Render it and look before relying on it; a variant named for a state changes what it changes (the ground, a marker, the ink), so read which.
 - **Words are checked on the rendered page too:** labels that narrate and copy that points at a moved block are in *Terminology and consistency* and *Copy that depends on what sits beside it* in `ux-writing.md`.
 - **A pass on one page kind says nothing about another.** A passing record page does not vouch for the section page, mini page or stepper of the same app; look at each kind that changed, on the stand that will be used.
-
-Credit: parts of this reference draw on *Refactoring UI* (hierarchy by de-emphasis), Material's canonical layouts (fixed plus fluid), Carbon's density guidance and PatternFly's empty-state guidelines.
