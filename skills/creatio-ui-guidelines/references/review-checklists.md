@@ -33,7 +33,6 @@ Each item is a yes/no check, then its ID, how it is checked and where its rule l
 ### Navigation and object setup
 
 - [ ] The section has a unique icon that stays recognisable in collapsed navigation. **N-01** `[render]`
-- [ ] The section icon is filled, rounded, dark blue from the base palette, SVG where possible. **N-02** `[render]`
 - [ ] The primary display column is text, required, unique where possible, and auto-composed from key fields when derivable, still editable. **N-03** `[tool]` (a data-model rule, not a page rule: the `creatio-schema-naming` skill, *Primary display column*)
 - [ ] The primary display value reads well in the page title, lookups, lists and record links. **N-04** `[judgement]`
 
