@@ -1315,7 +1315,8 @@ function markersBlock() {
       + " decided.",
     "  - whenever you say Freedom has no equivalent of a Classic feature: `Checked (row N): <the component(s) or"
       + " `get-guidance` item(s) you checked, and what they offer>`. A claim of no equivalent that names nothing checked"
-      + " is not a reason, and the migration result names it.",
+      + " is not a reason, and the migration result names it. To answer such a claim of another task, name its row and"
+      + " its task: `Checked (row N of <task id>): …`; where you repeat the claim, write `row N of <task id>` too.",
     "  - for every row `--verify` cannot read off the page (its `Closed by` cell says evidence + judge, or the plan"
       + " marks it confirm-on-stand): `Check on stand (row N): <what to open → what is expected>`, one line a person"
       + " can follow without reading the rest of your notes.",
@@ -5016,7 +5017,7 @@ export function portedRowSymbols(set) {
 // destination (`--to`): an issue key or free text — the report renders a key as a link.
 
 // Find the task addressed by an id or a file basename (with or without `.md`).
-function findTaskByHandle(tasks, handle) {
+export function findTaskByHandle(tasks, handle) {
   const bare = String(handle || "").replace(/\.md$/, "").trim();
   return tasks.find((t) => t.id === bare || t.file === bare + ".md" || t.file === bare);
 }
