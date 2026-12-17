@@ -1,0 +1,29 @@
+{
+  "merged": [
+    "chart-widget",
+    "dashboard-and-home-page-layout",
+    "indicator-widget",
+    "lookup-colors",
+    "page-creation",
+    "page-modification-actions",
+    "page-modification-containers",
+    "page-modification-design",
+    "page-modification-field-contract",
+    "page-modification-fields-and-lists",
+    "page-modification-fields-and-lists-details",
+    "page-modification-labels-and-text",
+    "page-modification-labels-and-text-details",
+    "page-modification-layout",
+    "page-modification-layout-details",
+    "page-modification-widgets",
+    "page-schema-resources",
+    "process-dynamic-case",
+    "product-telemetry",
+    "related-list",
+    "widget-color-and-icon"
+  ],
+  "awaiting_merge": [
+    "page-modification-dialogs",
+    "page-modification-step-by-step"
+  ]
+}

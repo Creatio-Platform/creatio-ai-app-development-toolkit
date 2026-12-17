@@ -1,11 +1,14 @@
-"""Every clio guide the creatio-ui-guidelines skill names exists in the clio-knowledge bundle.
+"""Every clio guide the creatio-ui-guidelines skill names is a known clio-knowledge guide.
 
 The names are read from the skill's Markdown (`get-guidance name=<guide>` and the backticked
-`page-modification-*`, `page-creation` and `page-schema-*` names) and compared with every string of
-`bundle-source.json` on clio-knowledge `origin/master` and on the branches of the guides that are
-still in review. A guide that exists only on a review branch is reported separately, so the list of
-references that wait for a merge stays visible. The test is skipped when no clio-knowledge checkout
-is available.
+`page-modification-*`, `page-creation` and `page-schema-*` names) and compared with the snapshot in
+`tests/data/clio_guide_names.json`: the guides merged into clio-knowledge, and the ones still in
+review. That comparison needs no checkout, so it runs everywhere.
+
+When a clio-knowledge checkout is available, the snapshot is checked against its `bundle-source.json`
+on `origin/master` and on the review branches: a merged name must be on master, an awaiting name must
+be on a review branch and not yet on master (so a merge shows up as a snapshot to update). A review
+branch that is not fetched fails the check with the command that fetches it.
 """
 
 import json
@@ -19,7 +22,8 @@ ROOT = Path(__file__).resolve().parents[1]
 SKILL = ROOT / "skills/creatio-ui-guidelines"
 KNOWLEDGE = Path(os.environ.get("CLIO_KNOWLEDGE_REPO", Path.home() / "repos/clio-knowledge"))
 MERGED = "origin/master"
-IN_REVIEW = ("origin/pr/410", "origin/pr/424")
+IN_REVIEW = {"origin/pr/410": 410, "origin/pr/424": 424}
+SNAPSHOT = json.loads((ROOT / "tests/data/clio_guide_names.json").read_text(encoding="utf-8"))
 
 BY_NAME = re.compile(r"get-guidance\s+name=([a-z0-9][a-z0-9-]*)")
 BY_PREFIX = re.compile(r"`((?:page-modification|page-schema)-[a-z0-9-]+|page-creation)`")
@@ -60,28 +64,41 @@ def named_guides():
     return names
 
 
-@unittest.skipUnless((KNOWLEDGE / ".git").exists(), "no clio-knowledge checkout")
-class GuideNameTests(unittest.TestCase):
-    def test_every_named_guide_exists_on_master_or_a_review_branch(self):
-        merged = bundle_strings(MERGED)
-        self.assertIsNotNone(merged, f"{MERGED} has no bundle-source.json")
-        review = set()
-        for ref in IN_REVIEW:
-            review |= bundle_strings(ref) or set()
+class SnapshotTests(unittest.TestCase):
+    def test_every_named_guide_is_in_the_snapshot(self):
         names = named_guides()
         self.assertGreater(len(names), 10)
-        missing = sorted(n for n in names if n not in merged and n not in review)
+        known = set(SNAPSHOT["merged"]) | set(SNAPSHOT["awaiting_merge"])
+        unknown = sorted(n for n in names if n not in known)
         self.assertEqual(
-            missing, [], "\n".join(f"{n}: {sorted(names[n])}" for n in missing)
+            unknown, [],
+            "\n".join(f"{n}: {sorted(names[n])}" for n in unknown)
+            + "\nadd the guide to tests/data/clio_guide_names.json once it exists in clio-knowledge",
         )
 
-    def test_guides_that_wait_for_a_merge_are_known(self):
+
+@unittest.skipUnless((KNOWLEDGE / ".git").exists(), "no clio-knowledge checkout")
+class SnapshotMatchesClioKnowledgeTests(unittest.TestCase):
+    def test_merged_names_are_on_master(self):
+        merged = bundle_strings(MERGED)
+        self.assertIsNotNone(merged, f"{MERGED} has no bundle-source.json: fetch clio-knowledge")
+        missing = sorted(n for n in SNAPSHOT["merged"] if n not in merged)
+        self.assertEqual(missing, [], "listed as merged but not on master")
+
+    def test_awaiting_names_are_on_a_review_branch_and_not_yet_on_master(self):
         merged = bundle_strings(MERGED) or set()
-        waiting = sorted(n for n in named_guides() if n not in merged)
-        self.assertLessEqual(
-            set(waiting), {"page-modification-dialogs", "page-modification-step-by-step"},
-            f"a new reference waits for an unmerged guide: {waiting}",
-        )
+        review = set()
+        for ref, number in IN_REVIEW.items():
+            strings = bundle_strings(ref)
+            self.assertIsNotNone(
+                strings,
+                f"{ref} is not fetched: git -C {KNOWLEDGE} fetch origin "
+                f"refs/pull/{number}/head:refs/remotes/{ref}",
+            )
+            review |= strings
+        for name in SNAPSHOT["awaiting_merge"]:
+            self.assertIn(name, review, f"{name} is on no review branch")
+            self.assertNotIn(name, merged, f"{name} is merged: move it to \"merged\" in the snapshot")
 
 
 if __name__ == "__main__":
