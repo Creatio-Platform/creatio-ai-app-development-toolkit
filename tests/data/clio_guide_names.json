@@ -8,6 +8,7 @@
     "page-modification-actions",
     "page-modification-containers",
     "page-modification-design",
+    "page-modification-dialogs",
     "page-modification-field-contract",
     "page-modification-fields-and-lists",
     "page-modification-fields-and-lists-details",
@@ -23,7 +24,6 @@
     "widget-color-and-icon"
   ],
   "awaiting_merge": [
-    "page-modification-dialogs",
     "page-modification-step-by-step"
   ]
 }
