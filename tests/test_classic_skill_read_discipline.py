@@ -303,7 +303,8 @@ class UiGuidelinesPointerTests(unittest.TestCase):
         self.assertIn("the section for the element you are placing", self.text)
 
     def test_review_checklists_is_whole_only_for_a_full_audit(self):
-        self.assertIn("read `./references/review-checklists.md` whole only for a full audit", self.text)
+        self.assertIn("→ `review-checklists.md` whole →", self.text)
+        self.assertIn("its section in `review-checklists.md` by heading", self.text)
 
 
 def outside_block(name):

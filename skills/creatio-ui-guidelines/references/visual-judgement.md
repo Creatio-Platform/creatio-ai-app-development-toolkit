@@ -1,6 +1,6 @@
 # Visual judgement
 
-A Freedom UI page can use only native components, sit on the right template, have every field placed without gaps, and still look wrong: assembled rather than designed, loud where it should be quiet, with no decision about what matters. This reference is the judgement layer for that gap: how to look at the RENDERED page and decide whether it is composed, how to spend colour, type, surface and space, what native Creatio looks like so that deviations read as defects, and which authority wins when judgement and the product disagree. Apply it after the structural rules in the clio `page-modification-*` articles and before calling a page done; use `review-checklists.md` for the audit format and severity model.
+A Freedom UI page can use only native components, sit on the right template, have every field placed without gaps, and still look wrong: assembled rather than designed, loud where it should be quiet, with no decision about what matters. This reference is the judgement layer for that gap: how to look at the RENDERED page and decide whether it is composed, how to spend colour, type, surface and space, what native Creatio looks like so that deviations read as defects, and what judgement leaves to the product. Apply it after the structural rules in the clio `page-modification-*` articles and before calling a page done; use `review-checklists.md` for the audit format and severity model.
 
 ## Contents
 
@@ -21,18 +21,16 @@ A Freedom UI page can use only native components, sit on the right template, hav
 
 ## Order of authority
 
-Judgement in this file ranks below what the native product renders, the component contract and this skill's layout rules (*When rules collide* in `SKILL.md`). Where the running product does something this file advises against, the product wins for looks, and the review says so.
-
-Judgement decides **what goes on the page**: which blocks exist, which one leads, what is grouped with what, what is left out. It never decides **how a component is drawn**. Once a judgement produces a number (a gap, a size, a colour value) it has left its lane: the theme and the component's native inputs answer that, and custom CSS is the last resort (clio `page-modification-design` principle 3). "This group needs more room" is judgement; how much room is a native spacing input on the container.
+Judgement decides **what goes on the page**: which blocks exist, which one leads, what is grouped with what, what is left out. It never decides **how a component is drawn**.
 
 ## The five checks
 
-Rules here are questions, not counts (*Design principles* in `design-judgement.md`, "Rules are not counts"). Run these on the rendered page in the browser before showing it or closing a review. Each is a question with a pass or fail answer.
+Run these on the rendered page in the browser before showing it or closing a review. Each is a question with a pass or fail answer.
 
 1. **Say it.** In one sentence: what is this page for? ("The account manager reviews an order and approves or returns it.") If you cannot say it, that, not the spacing, is the defect. Every later decision is measured against this sentence.
 2. **Squint.** Blur the page (zoom the screenshot out until text is unreadable). What still stands out should be the answer to the sentence: the record's state, the amount to approve, the stage. More than one survivor is competition, not hierarchy; none means the user does the sorting every time.
 3. **Subtract.** Remove an element in your head. Is anything lost? If not, it was decoration, a cost paid daily on a page used daily. Applies to islands, widgets, icons, helper lines, colour fills and whole tabs.
-4. **Tomorrow.** Would it look the same tomorrow and on every record? A tile that is always red, an indicator that never changes, a chart with the same shape on every record is wallpaper. A signal that never varies has stopped being a signal.
+4. **Tomorrow.** Would it look the same tomorrow and on every record? A tile that is always red, an indicator that never changes, a chart with the same shape on every record is wallpaper.
 5. **Two readings.** Would two users read a colour or icon the same way? If one reads a red chip as "lost deal, normal outcome" and the other as "something broke", the colour is wrong for that meaning, whatever its palette name.
 
 ## Composed versus assembled
@@ -56,8 +54,6 @@ Two opposite failures with one root: no decision about relative importance was m
 - **Fragmentation**: many small islands or expansion panels of two or three fields each. The page reads as a filing cabinet, every boundary costs attention, nothing dominates. It comes from turning the data model's column list into the page structure. The fix is regrouping, not styling: a dozen small panels are usually three real business blocks (see clio `page-modification-fields-and-lists`, *Field layout and order*, *Field groups*).
 - **Monotony**: identical blocks in a row, such as four islands of one height. Consistent, defensible, and silent. The fix is emphasis: the block that answers the page's question is set apart by colour, by place (first in the row, a row or an island of its own) or by size, and the rest recede. On a record page the tiles of one metric row stay one size (clio `page-modification-widgets`, *Metric rows*), and a dashboard tile is never widened to fill a row (`dashboard-and-home-page-layout`).
 
-Keep spacing, typography presets, component behaviour, colour meanings and action placement consistent; set the main block apart by colour, place or size.
-
 ## Hierarchy and the focal point
 
 Build hierarchy from the quietest lever that works, in this order: position and space, weight, a darker or lighter neutral ink, size, a semantic colour, a filled ground. Most pages jump to colour or a filled tile when position and space would do, and then have nothing left for the genuine exception.
@@ -71,8 +67,6 @@ Build hierarchy from the quietest lever that works, in this order: position and 
 ## Proportion, density and grouping
 
 **Fixed plus fluid.** A native record page has one fixed-width side column and one content area that absorbs all remaining width; opening navigation or a right panel narrows the content area while the side column keeps its width. Exactly one area absorbs the slack, and the content area must still read at its narrowest, with a right panel open. Trouble signs: a form beside a chart at equal width (they are not peers), three equal columns of unrelated content, a content column so narrow that labels wrap.
-
-**Density follows the task** (*How dense* in `design-judgement.md`) and comes from structure, not compression: if the only route to density is smaller text or removed spacing, the composition is not found yet.
 
 **Grouping, in order of preference.** Space signals belonging more reliably than lines, and it is free, provided the space inside a group is smaller than the space around it (clio `page-modification-layout`, *Spacing grid*). Then:
 
@@ -127,7 +121,7 @@ The attention colours (red, amber) go only on what needs action; what is fine ne
 | shown as | a stage, a chip, a field value | a message, a notification, inline validation |
 | examples | Overdue, Approved, Lost | Saved, Could not connect, 3 records failed |
 
-A business status stays quiet: the chip renders as a pale tint with dark text of the same hue, drawn from the colour stored on the value (clio `get-guidance name=lookup-colors`). A "Lost" or "Rejected" that is a normal outcome of the process must not look like a system failure; styling routine states as errors teaches users to panic at them, then to ignore red. System feedback may be louder because it is transient.
+A business status stays quiet. A "Lost" or "Rejected" that is a normal outcome of the process must not look like a system failure; styling routine states as errors teaches users to panic at them, then to ignore red. System feedback may be louder because it is transient.
 
 **Emphasis is not severity.** Where a message component offers several emphasis levels of one hue (resolve them with `get-component-info`), hue and icon carry the severity and the level says how loudly this message must speak. The loudest level appears at most once per page; if two messages both seem to need it, one is less important than it feels.
 
@@ -135,11 +129,9 @@ A business status stays quiet: the chip renders as a pale tint with dark text of
 
 **Some colours are data.** Stage, priority and tag colours are stored on lookup records, so the stage bar and chips may show a colour in no theme palette. Check the lookup before calling it drift; stage colour choice is in *Progress bars* (`accessibility-and-colors.md`).
 
-**Everything colour says, something else says too**: the status word in the chip, the error text, the stage caption. If a greyscale screenshot still reads, colour is adding speed rather than carrying meaning alone.
-
 ## Typography relationships
 
-The Freedom UI font is Montserrat. Typeface, sizes and weights come from the theme and the components' typography presets: Headline 1–4 for headings, Body for text, Caption for supporting text, few styles and colours. Before requesting a global font, theme or style override, ask why it is needed and how it affects consistency; a changed font is custom CSS (clio `page-modification-design` principle 3). Judgement owns the relationships:
+The Freedom UI font is Montserrat. Typeface, sizes and weights come from the theme and the components' typography presets: Headline 1–4 for headings, Body for text, Caption for supporting text, few styles and colours. Judgement owns the relationships:
 
 - **Labels recede, values lead.** In a native field the label is grey and smaller, the value is darker ink. "Owner" above a person's name reads as the name with a small grey word above it, never as two equal lines.
 - **The page title is the largest text on the page, and it is not large.** A working page is not a landing page.
@@ -166,9 +158,9 @@ Every interactive element needs an answer for each state. Native components draw
 | empty | is it broken or just empty | says which of the four empty states it is |
 | error | what went wrong and what now | in words next to the problem, not only red |
 
-**Read-only is not disabled.** Native Creatio keeps a read-only field's value in full ink and marks it with a lock; a disabled field greys its value. Read-only means "this is information"; disabled means "you cannot do this now, for a reason". A read-only field styled as disabled sends users hunting for a permission problem that does not exist. Read-only and calculated fields get the source tooltip (clio `page-modification-fields-and-lists`, *Field guidance*).
+**Read-only is not disabled.** Native Creatio keeps a read-only field's value in full ink and marks it with a lock; a disabled field greys its value. Read-only means "this is information"; disabled means "you cannot do this now, for a reason". A read-only field styled as disabled sends users hunting for a permission problem that does not exist.
 
-**Empty and failed states** have their own words: the four empty states and partial failure are in *Empty states* and *Errors: prevention, then recovery* in `ux-writing.md`. A tab or related list empty on most records is a candidate for removal or conditional visibility, not for an empty state.
+**Empty and failed states** have their own words: the four empty states and partial failure are in *Empty states* and *Errors: prevention, then recovery* in `ux-writing.md`.
 
 ## What native Creatio looks like
 
@@ -205,25 +197,19 @@ What makes a page read as machine-made, roughly loudest first, and what a native
 | tell | what a native page does |
 |---|---|
 | A welcome line or an explanatory sentence as the title | a noun title (the primary display value), and the work |
-| Captions that narrate ("Where the time has gone", "What this card will do") | the application's own nouns ("Notes", "Card settings") |
 | An indicator per field, each repeating the field's value | label and value in the field; analytics only where they answer the page's question |
 | Tile colours chosen by hand, or a tile in the attention colour when nothing needs action | tile colours from clio's `widget-color-and-icon`; the attention colour only on the one that needs action, if any |
 | A decorative icon on every caption and tile | icons where the native component carries one |
 | Islands with a border, a shadow or a radius the native ones lack | islands styled exactly like the native ones on the same template |
-| Chips with white text on a solid fill; a routine "Lost" styled as an error | the native tint chip, drawn from the stored colour; a routine outcome styled as routine |
-| Solid field underlines, or every input restyled to outline | the native dotted rule and default appearance |
 | A side column half-empty, or filled with decorative widgets | a balanced column of needed fields, or a template without a side column |
 | A stepper showing a record's lifecycle, or a stage bar as a form wizard | the stage bar for lifecycle, the stepper for a user's position in an ordered task |
 | Demo records named "Test 1" with totals that do not add up | plausible data whose totals add up from their rows |
 | An illustration with "No data" on every empty list | the empty state that says which of the four it is, in one line (`ux-writing.md`) |
 
-A page with every tell removed is not yet good; it is tidy. What fills the space afterwards is the product: the record's real data at its real size, the page's question answered by its most prominent block, and totals that add up.
-
 ## Seeing what is really on the page
 
 Structural checks (`get-page`, page validation, the accessibility tree) find structural defects; craft defects (a radius a step off, a leftover border, a label a shade too dark) show only when the rendered page sits next to a native one. Use structure to decide what to work on, then compare side by side with a shipped page of the same kind before calling anything finished.
 
-- **The eye finds craft; the measurement settles numbers.** A screenshot confirms a story ("this island has a border the others lack"); a computed style, a bounding box or an overflow measurement confirms a number (*Measure, do not eyeball* in `visual-check.md`).
 - **A style name is not a colour.** A role or input value named "primary", "interaction" or "accent" can resolve to something unexpected, such as a near-white tint that makes text vanish against its own row. Render it and look before relying on it; a variant named for a state changes what it changes (the ground, a marker, the ink), so read which.
 - **Words are checked on the rendered page too:** labels that narrate and copy that points at a moved block are in *Terminology and consistency* and *Copy that depends on what sits beside it* in `ux-writing.md`.
 - **A pass on one page kind says nothing about another.** A passing record page does not vouch for the section page, mini page or stepper of the same app; look at each kind that changed, on the stand that will be used.

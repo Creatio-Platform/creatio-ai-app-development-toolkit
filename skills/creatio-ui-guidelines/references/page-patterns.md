@@ -30,7 +30,6 @@ Use this reference once the kind of page is known, to build or judge it as that 
 
 - **Know the page's one question, its user and the kind of screen first** (*Before choosing a template* in `design-judgement.md`); the pattern follows from them (*Which page shape*). The template is fixed at `create-page`, so decide the pattern before creating the page.
 - **Judge the result with questions, not counts** (*Design principles* in `design-judgement.md`): run *The five checks* in `visual-judgement.md` on the rendered page.
-- **Where a pattern has no Creatio equivalent, say so** in the proposal or audit and use the nearest native shape; never invent a component to fake it (see *Patterns with no Creatio page equivalent*).
 
 ## Section list page (list report)
 
@@ -58,7 +57,7 @@ Use this reference once the kind of page is known, to build or judge it as that 
 ## Chart over evidence (flow dashboard)
 
 - **Answers:** what moved, and which records moved it. The chart is the claim; the list under it is the evidence for the next question, "which ones".
-- **Structure in Creatio:** a chart widget above a list widget or expanded list, both on the same filtered set, with both ends of a comparison labelled by date and total. Any list, this one or one that is the whole page, scrolls horizontally only as the last resort, with its values whole, and the plan names the list that does (clio `page-modification-fields-and-lists`, *List columns*).
+- **Structure in Creatio:** a chart widget above a list widget or expanded list, both on the same filtered set, with both ends of a comparison labelled by date and total.
 - **Limit:** a flow (Sankey) chart is not in the standard chart catalog — check `get-component-info`; if absent, say so and use stacked bars of start vs end categories.
 
 ## Worklist
@@ -80,8 +79,6 @@ Use this reference once the kind of page is known, to build or judge it as that 
 - **Build it** per clio `page-modification-step-by-step`, read whole.
 
 ## Stage bar is not a stepper
-
-**The stage bar shows a record's lifecycle, the stepper a user's position in a task; neither stands in for the other (default).**
 
 - **Two components, two meanings.** The stage progress bar (`crt.EntityStageProgressBar`, DCM) is the record's lifecycle: record data, persistent, moved by the business process. The stepper indicator (`crt.StepperIndicator` with `crt.Stepper`) is the user's position in a task: it ends with the task and moves on Next. A reader asks the first "what stage is this deal at?" and the second "how much is left?". Look: *What native Creatio looks like* in `visual-judgement.md`.
 - **Never put both in one flow.** A stage bar atop a mini page or dialog whose body has Back and Next leaves the user unable to tell which one Next advances. In a step flow the bar on top is the stepper indicator; the record's stage stays on the record page behind the dialog.
@@ -110,7 +107,7 @@ Use this reference once the kind of page is known, to build or judge it as that 
   - **Search** finds a known record by name or code; **Filters** (the advanced filter) takes the rare complex cases.
   - Placement and icons: clio `page-modification-containers`, *List page slots*.
 - **On a dashboard** filters are configured per widget and in its data settings; there is no filter bar to draw.
-- **Traps:** a quick filter per column; a hand-built apply-filter mechanism beside the platform's own; an active filter that is not visible, so an empty result looks like lost records (*Empty states* in `ux-writing.md`).
+- **Traps:** a quick filter per column; an active filter that is not visible, so an empty result looks like lost records (*Empty states* in `ux-writing.md`).
 
 ## Bulk operations and selection
 
@@ -122,14 +119,13 @@ Use this reference once the kind of page is known, to build or judge it as that 
 
 - **Answers:** capture what this step of the process needs, in the order the user knows it.
 - **Structure in Creatio:** fields in expansion panels or profile islands per clio `page-modification-fields-and-lists`, *Field layout and order*; `page-modification-fields-and-lists`, *Field guidance*; `page-modification-fields-and-lists`, *Required fields* and clio `page-modification-fields-and-lists`, *Field groups*; which fields lead: *Sort fields into critical, secondary and contextual* in `design-judgement.md`. A few starter fields make a mini page; a long sequential capture is a step-by-step page.
-- **Group by the user's task, not the schema.** A short sequential capture (mini page, dialog, one step) may run in one column where each answer depends on the previous one.
+- A short sequential capture (mini page, dialog, one step) may run in one column where each answer depends on the previous one.
 - **Attachments** use the native "Attachments" composite, never a hand-built file field.
-- **Traps:** forty fields with no groups; asking at creation for data needed only later. Placeholders and required marks: `page-modification-fields-and-lists`, *Field guidance* and *Required fields*.
+- **Traps:** forty fields with no groups; asking at creation for data needed only later.
 
 ## Tabs
 
 - **Answers:** which related set do I need now — tabs disclose, they do not store. Tabs vs sections vs separate pages, nesting and empty tabs: *Tabs, sections or separate pages* in `design-judgement.md`.
-- **Use when / not when:** *Tabs, sections or separate pages* in `design-judgement.md`.
 - **What a tab holds on shipped record pages:** a feed, a form (a stack of expansion panels), related lists, metrics with charts, or a scored assessment.
 - **Rules:** the first tab is the one most people need, with the required and frequently edited fields. Captions: *2. Terminology and consistency* in `ux-writing.md`. Colours: *Tab and title colors* in `accessibility-and-colors.md`.
 
@@ -180,4 +176,3 @@ Use this reference once the kind of page is known, to build or judge it as that 
 Say so in the output and offer the nearest native shape; never approximate with custom components.
 
 - **Workflow or automation canvas** — no node-graph component for pages; processes are built in the process designer. Prefer a sequential list of steps where branching is not the point.
-- **Split master–detail, multi-pane workspace, floating assistant, flow (Sankey) chart** — see *Master–detail*, *Workspace and multi-pane screens*, *AI agents and approvals* and *Chart over evidence* above.

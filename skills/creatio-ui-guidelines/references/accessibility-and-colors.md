@@ -12,31 +12,17 @@ Use this reference when creating or reviewing Creatio Freedom UI pages for WCAG/
 
 ### Perceivable
 
-- Provide text alternatives for images, icons, audio, video, charts, and non-text content.
 - Avoid images of text. If unavoidable, provide the same text in an accessible format.
-- Preserve structure when content reflows or is displayed responsively.
-- Do not rely only on color, shape, position, sound, or icon shape to convey meaning.
-- Ensure contrast between text/icons/chart lines and background.
 
 ### Operable
 
-- All interactive functionality must be available through keyboard.
 - Give users enough time; provide options to disable or extend time limits when relevant.
 - Avoid flashing content. Nothing should flash more than 3 times per second.
-- Navigation and page titles must be clear and consistent.
-
-### Understandable
-
-- Use clear, simple language.
-- Avoid unexplained jargon, abbreviations, and project-specific codes (clio `page-modification-labels-and-text`, *Style basics*).
-- Ensure pages and dialogs behave predictably.
-- Provide labels, instructions, validation, and error messages that help users avoid and correct mistakes.
 
 ### Robust
 
 - Prefer native HTML semantics and built-in Creatio components.
 - For custom components, update programmatic names, roles, values, and states.
-- **Check every component for its accessibility parameters and that they are filled.** For each component on the page, verify it exposes the accessibility properties it should (accessible name / `aria-label`, label/caption, tooltip, alt text, title) AND that those properties are actually populated — not left empty or at their default. An empty accessibility property is as bad as a missing one; do not assume a component is accessible just because the property exists.
 
 ## Freedom UI page criteria (WCAG 2.2 AA — no-code guide)
 
@@ -53,7 +39,7 @@ Beyond the principles above, verify these page-design criteria. Each maps to a W
 
 ### Page structure
 - **Page title (SC 2.4.2):** keep the `PageTitle` label on every page — it drives the visible title and the browser-tab title, and on record pages auto-fills with the record's primary display value. Edit/move/restyle it, but never delete it.
-- **Heading hierarchy (SC 1.3.1):** use Label heading levels H1 → H2 → H3 top-to-bottom; exactly one H1 per page/modal; add a lower level only under a heading that has subsections of its own.
+- **Heading hierarchy (SC 1.3.1):** use Label heading levels H1 → H2 → H3 top-to-bottom; exactly one H1 per page/modal; add a lower level only under a heading that has subsections of its own; choose the level by its place in the page, never by how large it looks, never skip a level for a smaller look, and never fake a heading with bold body text.
 - **Bypass blocks / skip links (SC 2.4.1):** the Freedom UI shell already provides bypass mechanisms — keep customizations inside the main content area and do not alter `BaseShell`/`MainShell`, so skip-link behavior is preserved.
 - **Consistent navigation (SC 3.2.3):** repeated navigation and controls appear and behave the same across pages; if you build a custom layout, apply the same pattern across related pages.
 - **Consistent help (SC 3.2.6):** place inline help in the same region across pages (e.g. help icons always immediately right of the field label).
@@ -68,7 +54,6 @@ Beyond the principles above, verify these page-design criteria. Each maps to a W
 Native components bring their own roles, names, and keyboard behaviour. A conformant component is still not a conformant page: the decisions below are made when you compose the page, and they are where real audits fail. Check each on the rendered page, not in the schema.
 
 - **Reading order and focus order follow the visual order (SC 1.3.2, 2.4.3).** Screen readers and the Tab key follow the order of a container's `items`: in a grid container that order follows `layoutConfig` row, then column; in a flex container it is the order the children were inserted (`index`). A field that sits first visually but was inserted last is read and reached last. Make the order match the order a user fills the page in (how `index` counts: clio `page-modification-containers`, *Insertion index*).
-- **Heading levels describe the structure, not the look.** This complements *Heading hierarchy* above: choose a heading's level by its place in the page, never because its size looks right; never skip a level for a smaller look, and never fake a heading with bold body text.
 - **Every function works from the keyboard alone, with no trap (SC 2.1.1, 2.1.2).** This covers the buttons you add, inline-editable lists, custom components, and every dialog. Esc closes a dialog or mini page and focus returns to the control that opened it; while a modal is open, focus stays inside it.
 - **Focus stays visible (SC 2.4.7).** Native components draw their focus indicator; custom CSS that removes or recolours it fails (custom CSS is a last resort — see clio `page-modification-design`, principle 3).
 - **The focused element is never entirely hidden (SC 2.4.11).** Sticky page headers, a stepper's footer with its buttons, pinned list headers, and side panels can cover the element that has focus. Tab down a long page and a long list and confirm the focused element never disappears beneath them.
@@ -95,14 +80,12 @@ Native components bring their own roles, names, and keyboard behaviour. A confor
 - **Non-text elements need 3:1 against what is next to them (SC 1.4.11; the rule: clio `page-modification-layout-details`, *Creatio colours*):** input and control boundaries, focus indicators, icons that carry meaning, checkbox and switch states, chart marks and lines, and progress-bar segments. Native components on the default theme are built for this; check every custom colour, every Area background placed behind inputs, and every custom icon.
 - **Placeholder text is content.** Where it sits on a non-default background or has been restyled, it must still meet the text minimum above.
 - **Disabled and read-only content stays legible.** Disabled controls are exempt from the contrast minimums, but a user needs to read a disabled or read-only value to understand why it cannot change; do not grey custom-styled disabled content further than the platform does.
-- **A coloured status chip must pass as text.** Validate the rendered text against the rendered background, and keep the status in words (see *Freedom UI color guidance*): clio `page-modification-design` principle 7 and `lookup-colors`, *Chip contrast*.
 
 ## Freedom UI color guidance
 
-Where each colour is set (tabs, metrics and charts, chips, the stage bar), which chart types colour their segments themselves, and the rule that every colour behind text or a data mark is measured as a pair on the rendered component: clio `get-guidance name=page-modification-layout-details`, *Creatio colours*. Widget and chart colours: `get-guidance name=widget-color-and-icon`.
+Where each colour is set (tabs, metrics and charts, chips, the stage bar), which chart types colour their segments themselves, and the rule that every colour behind text or a data mark is measured as a pair on the rendered component: clio `get-guidance name=page-modification-layout-details`, *Creatio colours*. Widget and chart colours: `get-guidance name=widget-color-and-icon`. Status chip colours: `get-guidance name=lookup-colors`.
 
 - Which chart types colour their segments themselves and cannot be configured: clio `get-guidance name=chart-widget`.
-- **Assign status colors from the consistent semantic scale of clio `get-guidance name=lookup-colors`, and always pair the color with text.** The label states the status in words (color is never the only signal), and every pair meets the contrast minimums above.
 - **A rating or temperature scale reads in its own order, and each value is told apart.** Hot / Warm / Cold (or High / Medium / Low) use distinct hues in the scale's sense: the hot or high end warm and strong (red or orange), the cold or low end cool or neutral (blue or gray), never two values in near shades of one hue. The chip's text on its fill meets 4.5:1. Judge it from a picture of the rendered page: the schema or a text snapshot shows the color name, not how it reads.
 
 ## Tab and title colors
@@ -122,7 +105,6 @@ The stage bar has no colour input on the page: each stage brings its own colour 
 - Informative images must have descriptive alternative text.
 - Decorative images must have empty alt text, presentation role, or be implemented as decorative CSS background.
 - CSS images that convey information must have an accessible label on the containing element.
-- Icon buttons have a tooltip and an accessible name: `page-modification-actions`, *Icons*.
 - Charts and complex diagrams need a text alternative or data table when the information is not otherwise available.
 
 ## Verifying accessibility on the rendered page

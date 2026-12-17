@@ -25,16 +25,15 @@ Use this reference to check a built or edited Freedom UI page in the browser for
 
 ## Measure, do not eyeball
 
-Four facts decide how a rendered page is checked:
+Three facts decide how a rendered page is checked:
 
 - **A screenshot finds the big surfaces; a measurement and a difference overlay find the craft.** A full-page look catches a missing island or a page that reads as one flat sheet, not letter-spacing, a marker off its rule, a radius one step too large, or a hairline present on one page and absent on the other.
 - **Clipping hides overflow, and a screenshot confirms the lie.** Content wider than its container looks perfect when an ancestor clips it. Overflow is a measurement (`scrollWidth` against `clientWidth`), never a look.
-- **For looks, the measured native page beats any written description of it** (*When rules collide* in `SKILL.md`). When this skill, a design mock, or memory says how a native element looks and the native reference measures otherwise, report the contradiction instead of "fixing" the page toward the text. Looks only (border, radius, spacing, colour role): a native page that breaks a layout rule of this skill, such as the column balance, does not overrule it.
 - **A measurement is evidence, not a target.** Values the helpers print (pixels, `rgb()` colours) describe what the native page renders. Never type them into a page body: the fix is the component's native input or the removal of a custom style (clio `page-modification-design` principle 3).
 
 ## The minimum check (pass/fail, after every built page)
 
-Run these five on every page you build or change, before calling it done, when the saved verification preference (clio `core-rules`, "Verification in browser preference") is automatic; each is a measurement or a look with a result to report. On manual, do not open the browser: give the user the list of what to compare and write those lines as *Not checked*, never as passed; what the page code shows is checked with `get-page` either way (clio `get-guidance name=page-modification-design`, principle 8 and *How a check runs*). The criteria come from `get-guidance name=page-modification-layout` (balance, islands, spacing grid, alignment) and the files of this skill; this section is how to measure them.
+Run these five on every page you build or change, before calling it done, as the saved verification preference says (*Core rules* in `SKILL.md`); each is a measurement or a look with a result to report. The criteria come from `get-guidance name=page-modification-layout` (balance, islands, spacing grid, alignment) and the files of this skill; this section is how to measure them.
 
 1. **Style census** against a native reference on the same template, and against the stand page a followed convention came from — *Choose the native reference*, *Compare computed styles with the reference*.
 2. **Overflow** at the check window, about 1470 × 830 px, the common laptop screen (`window.innerWidth` 1440–1600, never 1920 px; `window.innerHeight` 780–880, the height every first-screen rule is measured at), and again with a right panel open — *Measure overflow and clipping*. Every check of the rendered page runs at this width: cut values and headers, horizontal scroll, list fill, metric titles on one line, the first screen. A page that fits only a wider window fails: size list columns, tiles and titles so their values stay whole at this width; a horizontal scroll in a list is the last resort, with its values whole (clio `page-modification-fields-and-lists`, *List columns*). Get the width by resizing the browser window with the browser tool (`resize_window` or its equivalent) and confirm `window.innerWidth` is between 1440 and 1600 before measuring. CSS `zoom`, a page scale or a narrowed container are not this width: they change font metrics and layout, so their numbers do not count. When the window cannot be resized, write the width line as *Not checked* with the reason.
@@ -121,14 +120,12 @@ A full-page screenshot is downscaled, and loses exactly what this check is for: 
 
 ## Measure overflow and clipping
 
-A clipped overflow looks fine in a screenshot. Measure it.
-
 1. On the reference run `__vcOverflow('reference')`; on the page under review run `__vcOverflow('ours')`.
 2. Native pages overflow in their own ways (a tab strip that clips vertically, a grid caption a few pixels wider than its cell), so for ours the helper lists **every ellipsis cut** and **other overflow kinds only where the reference has none** on that component type. `__vcReport` still names every element of ours that scrolls sideways, also where the reference scrolls the same way: each list that scrolls is named in the report.
-3. Each line names the component (`element-name`), the inner element, how much shows against how much exists, and the start of its text. Findings: a caption or value cut by an ellipsis where the native page shows it whole, a cut button label, a container that clips its children, a horizontal scrollbar inside an island or field group. In a related list or section list a cut value or header is a finding, and so is a last column cut by the panel edge without a scroll to reach it; a list that scrolls sideways with its values whole is not a cut, but the scroll is the last resort and the report names the list and its hidden columns (clio `page-modification-fields-and-lists`, *List columns*).
-4. **Lists that do not fill their width.** Run `__vcListFill()`. A list whose columns stop short of its width renders a filler column between the last data column and the toolbar column; the helper prints its width per list and marks `EMPTY WIDTH` when it takes over 10% of the list. That is a finding under clio `page-modification-fields-and-lists`, *List columns*: widen the columns that hold names and descriptions, or add a column the user needs. Run it at the check width, a window about 1470 px wide, not at the widest window you can get.
+3. Each line names the component (`element-name`), the inner element, how much shows against how much exists, and the start of its text. Findings: a caption or value cut by an ellipsis where the native page shows it whole, a cut button label, a container that clips its children, a horizontal scrollbar inside an island or field group. In a related list or section list a cut value or header is a finding, and so is a last column cut by the panel edge without a scroll to reach it; a list that scrolls sideways with its values whole is not a cut, and the report names it with its hidden columns (sizing: step 2 of the minimum check).
+4. **Lists that do not fill their width.** Run `__vcListFill()`. A list whose columns stop short of its width renders a filler column between the last data column and the toolbar column; the helper prints its width per list and marks `EMPTY WIDTH` when it takes over 10% of the list. That is a finding under clio `page-modification-fields-and-lists`, *List columns*, which also says how to fix it.
 5. **A metric value that may be cut (pass/fail on the rendered page).** Check each metric value with `__vcOverflow` after every step of *A metric value is never cut* in clio `page-modification-widgets`; a value cut by an ellipsis where the native page shows it whole is a finding.
-6. Rerun after every width change, because overflow appears at a width, not on a page: with a right panel open and with the navigation panel expanded, each at the window about 1470 px wide (resize the browser window, not the page zoom; reload by in-app route, run again). Raise `MIN` (the second argument, in CSS pixels) only to silence sub-glyph noise, never to make a real cut disappear.
+6. Rerun after every width change, because overflow appears at a width, not on a page: with a right panel open and with the navigation panel expanded, each at the check width (step 2 of the minimum check; reload by in-app route, run again). Raise `MIN` (the second argument, in CSS pixels) only to silence sub-glyph noise, never to make a real cut disappear.
 
 ## Confirm lookup chips
 
@@ -167,7 +164,6 @@ Say so in the report; the eye still matters.
 - **States not on screen.** Hover, focus, disabled, read-only, empty, error, loading — unless you put the page into that state and run the checks again.
 - **Other contexts.** Other themes, other languages (longer captions overflow where English fits), other window widths and panel states not measured.
 - **Components outside the census.** Elements without an `element-name`, and inner styling unless the census ran with inner elements.
-- **Comparison without a reference.** The census and the overlay compare; on a page kind with no shipped reference they have nothing to compare against.
 
 Look at the whole page at full resolution at least once, the way a user meets it, after the measurements.
 
@@ -175,7 +171,7 @@ Look at the whole page at full resolution at least once, the way a user meets it
 
 A visual check reports its method, not a feeling. Include:
 
-- **The reference**: schema name, template, and how it was opened; or that no reference existed and why.
+- **The reference**: schema name, template, and how it was opened.
 - **Each instrument, ran or not**: style census (with or without inner elements), zoomed crops (which regions), overflow (at which widths and panel states), difference overlay (which components), and from the deep review the blind critic (verdict and the gap it named), design loop or board, if run. An instrument not run is listed with the reason.
 - **Findings** as numbered issues in the format of *Pixel review format* in `review-checklists.md`: a "Now — build" / "Should be — native" crop pair, the measured numbers in the labels, the `element-name` and page-body node to change, and a `Done when:` line.
 - **Not checked**: what was not verified, from the list above — for example "census and overflow at the default width with panels closed; not checked with the right panel open or in another language".

@@ -9,9 +9,7 @@ Use this skill to create or review Creatio Freedom UI pages that look native, ar
 
 **Design for the person who uses the page.** Before placing anything, state the page's one question and walk through how a real user fills the page in and works with it: the order they enter data, what they look at most, what would slow them down. A page is done when it is easy to complete and use, not when every field exists.
 
-**A thin brief is not a thin page.** Build every page as a domain expert would: what a real user of this record needs to work with it day to day — fields, related lists, statuses, actions, field companions — even when the brief names only a few of them. Each addition passes the subtract check; the plan lists what you added beyond the brief and why. *Fill the page as a domain expert* in `./references/design-judgement.md`.
-
-**Judge the rendered page, not the schema.** Empty or unbalanced islands, missing group headers, cut values and spacing defects are invisible in the schema. Review and finish every page on its rendered form, compared with a native Creatio page on the same template: in the browser when the saved verification preference is automatic, through the user when it is manual (*Core rules*).
+**A thin brief is not a thin page.** Build every page as a domain expert would: what a real user of this record needs to work with it day to day — fields, related lists, statuses, actions, field companions — even when the brief names only a few of them. *Fill the page as a domain expert* in `./references/design-judgement.md`.
 
 **The native look wins.** When a general-purpose design skill (frontend-design, ui-ux-pro-max, taste and the like) is loaded too, this skill wins for Freedom UI pages: the base Creatio look over a distinctive one.
 
@@ -31,15 +29,14 @@ Rule strengths (pass/fail, default, heuristic), what a product decision is and w
 
 ## Where to read — by task
 
-**Before any page change or review, read clio's design guides first.** `get-guidance name=page-modification-design` owns the principles every page follows, the rule strengths, the first screen and the table of design guides; read the row of that table for your change (a review: every row whose element is on the page). The guides it names that this skill defers to: `page-modification-layout` (islands and their recipe, balance, the spacing grid, expansion panels, component alignment; colours in `page-modification-layout-details`), `page-modification-containers` (the container of a field group, flex or grid, grid coordinates, the insert `index`, list page slots), `page-modification-fields-and-lists` (fields, groups, required fields, lookups, field hints, list columns, related lists, a read-only detail; a section list page in `page-modification-fields-and-lists-details`), `page-modification-actions` (where each action goes, the record page header, panel-header and list actions, button colours, icons) and `page-modification-labels-and-text` (what every caption, label, placeholder, tooltip and step name says; step text in `page-modification-labels-and-text-details`). The references of this skill add the method, the checks, the worked examples and the rules those guides do not carry yet.
+**Before any page change or review, read clio's design guides first.** `get-guidance name=page-modification-design` owns the principles every page follows, the rule strengths, the first screen and the table of design guides; read the row of that table for your change (a review: every row whose element is on the page). The references of this skill add the method, the checks, the worked examples and the rules those guides do not carry yet.
 
 The references are split by what you arrive with:
 
 - **A kind of page** → its clio article, read whole, from the table below (record, list, step-by-step, mini page and modal). Kinds without an article of their own (dashboard, worklist, feed, settings, AI approval) are in `./references/page-patterns.md`; the companions a record page's fields need are in `./references/page-record.md`.
-- **One element** → its clio guide first (fields and lists: `page-modification-fields-and-lists`; buttons and menus: `page-modification-actions`; text: `page-modification-labels-and-text`), then `./references/stand-and-components.md` for what the guides leave to the component contract (a button's size beside its neighbour, the read-only detail recipe) and `./references/visual-check.md` for how each result is measured on the rendered page.
+- **One element** → the clio guide of the element first (the table below), then `./references/stand-and-components.md` for what the guides leave to the component contract (a button's size beside its neighbour, the read-only detail recipe) and `./references/visual-check.md` for how each result is measured on the rendered page.
 - **Before every `update-page`** → look up `./references/stand-and-components.md` by section: list its headings, then read the section for the element you are placing — start with *Choosing the component (source of truth)*, and resolve every component name through `get-component-info`, never from memory.
 - **Contrast and WCAG** → look up `./references/accessibility-and-colors.md` by section: list its headings, then read the section for the element you are placing. Where each colour is set: `page-modification-layout-details`, *Creatio colours*.
-- **An audit** → read `./references/review-checklists.md` whole only for a full audit; for one check, look up its section by heading.
 
 **Read a large reference by section, never whole.** List its headings with their line numbers (`grep -n '^#'`), then read that one section's lines (the file-reading tool's offset and limit, or `sed -n '<from>,<to>p'`). A read with no offset or limit, a full-file shell `cat`, and a series of ranged passes that walks the whole file each cost a full read, and a truncated `cat` also hides the part it cut off. The clio articles and `page-record.md` are read whole.
 
@@ -58,8 +55,6 @@ The references are split by what you arrive with:
 | Full audit | clio `page-modification-design`, its review row and every row for an element on the page → `review-checklists.md` whole → `accessibility-and-colors.md` *Verifying accessibility on the rendered page* → `visual-check.md` |
 | One check | its section in `review-checklists.md` by heading → the home section the item names |
 
-A page built or reviewed without the matching references is unfinished work, even if it happens to look right.
-
 ## Terms
 
 Words this skill uses in its own sense; clio and the component docs name everything else.
@@ -72,7 +67,7 @@ Words this skill uses in its own sense; clio and the component docs name everyth
 - **Content group, page group**: the two button groups of the record page header, actions on the record's content and actions on the page itself (clio `page-modification-actions`, *The record page header*).
 - **Data tab**: a tab of records or fields, as opposed to an Analytics tab of charts.
 - **Subtract check**: take a block away in your head; if the user loses nothing, it goes (*Design principles* in `./references/design-judgement.md`).
-- **Check window**: a browser window about 1470 × 830 px (`window.innerWidth` 1440–1600, `window.innerHeight` 780–880), where every rendered rule is measured; the *first screen* is what it shows before any scroll, the window `page-modification-design` defines (*The minimum check* in `./references/visual-check.md`).
+- **Check window**: a browser window about 1470 × 830 px, where every rendered rule is measured; the *first screen* is what it shows before any scroll, the window `page-modification-design` defines (*The minimum check* in `./references/visual-check.md`).
 
 ## Core rules
 
@@ -85,13 +80,12 @@ Each line is the rule and its check; the full rule, its reasons and exceptions a
 - **Spacing grid and island recipe.** `page-modification-layout`, *Spacing grid* and *Islands*; measure with `__vcSpacing()` (*Measure spacing* in `./references/visual-check.md`); property names: `page-modification-layout`, *Islands*.
 - **A balanced, aligned record page.** `page-modification-layout`, *Balance the page* and *Component alignment*, checked on the rendered page.
 - **Fields.** `page-modification-fields-and-lists`; required fields also `page-modification-design` principle 5; chip colours `lookup-colors`. A few-value lookup is a dropdown: `page-modification-fields-and-lists`, *Lookups*, and `page-modification-field-contract`, *Lookup: dropdown or selection window*.
-- **Every field on a mini page or a modal sets `labelPosition` explicitly, by the page's size.** clio `page-modification-dialogs`, *Label position*.
 - **Lists.** Columns, related lists and their add flow, the list's panel, a read-only detail: `page-modification-fields-and-lists`; a section list page: `page-modification-fields-and-lists-details`; measure the fill with `__vcListFill()` (*Measure overflow and clipping* in `./references/visual-check.md`).
 - **Field companions.** A deadline the user acts on soon gets a timer, a business Contact or Account its profile island, and an amount a metric only when it answers the page's question. *Field-driven companions* in `./references/page-record.md`.
 - **Analytics is supporting information.** Metric tiles, gauges and charts follow clio `get-guidance name=page-modification-widgets` (placement, the side column, metric rows, chart size and series, the data tab against an Analytics tab). Measure a value that may be cut with `__vcOverflow` (*Measure overflow and clipping* in `./references/visual-check.md`).
 - **Every action has one place, by what it belongs to.** `page-modification-actions`; the caption: `page-modification-labels-and-text`, *Buttons and actions*.
 - **Accessibility basics on every page.** `page-modification-design` principles 6 and 7; how to verify: *Verifying accessibility on the rendered page* in `./references/accessibility-and-colors.md`.
-- **Check the rendered page before calling it done, as the verification preference says** (clio `core-rules`, "Verification in browser preference"; `page-modification-design` principle 8). What the page code shows is checked with `get-page` every time (*How a check runs* in that card). On automatic, run the minimum check in `./references/visual-check.md` in a browser window resized to about 1470 × 830 px, the check window, on every tab against a native page on the same template and start your answer with its filled report block; then answer *Self-critique before delivering* in `./references/review-checklists.md` in writing; fix what is weak and check again. Seeing that the page opens with data is not this check. On manual, do not open the browser: give the user the list of what to compare, write those lines of the report block as *Not checked*, never as passed, and still answer the self-critique from the schema.
+- **Check the rendered page before calling it done, as the verification preference says** (clio `core-rules`, "Verification in browser preference"; `page-modification-design` principle 8). What the page code shows is checked with `get-page` every time (*How a check runs* in that card). Empty or unbalanced islands, missing group headers, cut values and spacing defects are invisible in the schema, so judge the rendered page, compared with a native page on the same template. On automatic, run the minimum check in `./references/visual-check.md` in a browser window resized to about 1470 × 830 px, the check window, on every tab against a native page on the same template and start your answer with its filled report block; then answer *Self-critique before delivering* in `./references/review-checklists.md` in writing; fix what is weak and check again. Seeing that the page opens with data is not this check. On manual, do not open the browser: give the user the list of what to compare, write those lines of the report block as *Not checked*, never as passed, and still answer the self-critique from the schema.
 
 ## Page creation workflow
 
@@ -100,8 +94,6 @@ Each line is the rule and its check; the full rule, its reasons and exceptions a
 3. **Structure**: header, primary display field, required fields, tabs, groups, islands, related lists, companions and metrics — the most prominent block answers the page's question.
 4. **Actions**: header actions by the record's state, menu and row actions (clio `page-modification-actions`), confirmations, progress and undo.
 5. **Fields and copy**: order, labels, placeholders, tooltips, defaults, required marks, lookups (clio `page-modification-fields-and-lists` and `page-modification-labels-and-text`).
-6. **Proposal**: `./assets/templates/page-design.md`, when you design before building.
-7. **Build, then check**: the minimum check and the self-critique, as *Check the rendered page before calling it done* in Core rules says; fix and check again.
 
 ## What to deliver
 

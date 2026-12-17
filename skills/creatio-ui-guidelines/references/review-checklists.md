@@ -12,8 +12,6 @@ Each item is a yes/no check, then its ID, how it is checked and where its rule l
 
 ### Audit the rendered page, not the schema
 
-Many defects show only on the render (an under-filled column, a heading that does not render, a junk placeholder), so a clean schema proves nothing.
-
 - [ ] The review rests on the rendered page (screenshot, live DOM or accessibility tree), not only on the schema. **R-01** `[render]` (*Measure, do not eyeball* in `visual-check.md`)
 - [ ] The user's fill scenario was walked on the render before the schema was read. **R-02** `[render]`
 - [ ] No finding was dropped for looking intentional or temporary, such as a demo placeholder. **R-03** `[judgement]`
@@ -44,7 +42,7 @@ Many defects show only on the render (an under-filled column, a heading that doe
 - [ ] The page uses the template its composition needs (`list-page-templates`); a record with stages uses the progress-bar template, not a hand-placed bar, and keeps it while its DCM case is not set up yet. **L-01** `[tool]` (clio `page-creation`, *Choosing the page template before creation*)
 - [ ] The header is not overloaded with fields; its buttons: B-19. **L-02** `[render]` (clio `page-modification-actions`, *The record page header*)
 - [ ] A page longer than about two screens is split into tabs, groups or steps; the tab row starts on the first screen. **L-03** `[render]` (clio `page-modification-layout`, *Islands*)
-- [ ] Every field group has a clear name and a logically related block: no lone-field container, no group titled like its only field; a tab's single group is named by the tab instead (L-42). **L-04** `[render]` (clio `page-modification-fields-and-lists`, *Field groups*)
+- [ ] Every field group has a clear name: no lone-field container, no group titled like its only field; a tab's single group is named by the tab instead (L-42). **L-04** `[render]` (clio `page-modification-fields-and-lists`, *Field groups*)
 - [ ] No group or panel caption repeats the name of the tab it sits on; a tab holding one group shows no group caption. **L-42** `[tool]` (clio `page-modification-fields-and-lists`, *Field groups*)
 - [ ] No tab holds one related list and nothing else; that list is a panel on the tab it belongs with. **L-49** `[tool]` (*Tabs, sections or separate pages* in `design-judgement.md`)
 - [ ] Fields are grouped by business meaning, related fields side by side. **L-05** `[judgement]` (clio `page-modification-fields-and-lists`, *Field groups*)
@@ -52,7 +50,7 @@ Many defects show only on the render (an under-filled column, a heading that doe
 - [ ] Every 1:M child object in the plan is a related list on the parent page; lookups are not related lists. **L-07** `[tool]` (clio `page-modification-fields-and-lists`, *Related lists*)
 - [ ] Each related list has inline adding and editing on, and + Add opens a registered page; exceptions are named in the plan. **L-08** `[tool]` (clio `page-modification-fields-and-lists`, *Related lists*)
 - [ ] Every related list is the Expanded list composite, matching `get-component-info composite='Expanded list'` and `get-guidance name=related-list`. **L-09** `[tool]` (clio `page-modification-fields-and-lists`, *Related lists*)
-- [ ] Each list panel takes the stand's panel settings, else looks like the one the Designer drops: the title whole, the page's one chevron style, the header toolbar icons spaced in one row. **L-10** `[render]` (clio `page-modification-fields-and-lists`, *Related lists*)
+- [ ] Each list panel takes the stand's panel settings, else looks like the one the Designer drops. **L-10** `[render]` (clio `page-modification-fields-and-lists`, *Related lists*)
 - [ ] Left and right columns are balanced. **L-11** `[render]` (clio `page-modification-layout`, *Balance the page*)
 - [ ] The side column's island order and collapsing follow their rules. **L-38** `[render]` (clio `page-modification-layout`, *Balance the page*; clio `page-modification-widgets`, *Charts on a data tab*, *Metric rows*)
 - [ ] Every field group, profile block and related list sits in a card island (white, rounded, padded), never on bare background. **L-12** `[render]` (clio `page-modification-layout`, *Islands*)
@@ -63,8 +61,8 @@ Many defects show only on the render (an under-filled column, a heading that doe
 - [ ] Every field's `parentName` is its intended group, with coordinates local to that container. **L-17** `[tool]` (clio `page-modification-containers`, *Grid coordinates*, *Insertion index*)
 - [ ] Every insert's `index` counts the parent's existing children, the template's included (its node in `get-page`); grid order follows row, then column. **L-18** `[tool]` (clio `page-modification-containers`, *Grid coordinates*, *Insertion index*)
 - [ ] Expansion panels are full width and stacked vertically, never side by side or with a partial `colSpan`. **L-19** `[tool]` (clio `page-modification-containers`, *Containers for a field group*)
-- [ ] A read-only detail changes no record from any control (clio `page-modification-fields-and-lists`, *Read-only detail*); on a `crt.DataGrid` its row menu keeps Open alone (`get-component-info crt.DataGrid`). **L-20** `[tool]` (clio `page-modification-fields-and-lists`, *Read-only detail*)
-- [ ] Side-column metrics are tiles with value text size S or XS (`get-component-info crt.IndicatorWidget`), two per row; a value that is still cut after the short format and XS widens every tile in the row equally, or takes its own row across the island. **L-21** `[render]` (clio `page-modification-widgets`, *Charts on a data tab*, *Metric rows*)
+- [ ] A read-only detail changes no record from any control; on a `crt.DataGrid` its row menu keeps Open alone (`get-component-info crt.DataGrid`). **L-20** `[tool]` (clio `page-modification-fields-and-lists`, *Read-only detail*)
+- [ ] Side-column metrics are tiles with value text size S or XS, two per row. **L-21** `[render]` (clio `page-modification-widgets`, *Charts on a data tab*, *Metric rows*; `get-component-info crt.IndicatorWidget`)
 - [ ] The side-column metrics block takes at most a third of the first screen. **L-39** `[render]` (clio `page-modification-widgets`, *Charts on a data tab*, *Metric rows*)
 - [ ] A chart standing on a data tab sits above the data it sums up and is at most 6 rows high, so that data starts on the first screen. **L-22** `[render]` (clio `page-modification-widgets`, *Charts on a data tab*, *Metric rows*)
 - [ ] Each measure a comparison chart names is its own series with its own data, read against a legend. **L-35** `[tool]` (clio `page-modification-widgets`, *Charts on a data tab*)
@@ -73,8 +71,7 @@ Many defects show only on the render (an under-filled column, a heading that doe
 - [ ] Every chart answers a named question: every measure has data, values differ, numbers are formatted, status colours follow meaning. **L-23** `[render]` (clio `page-modification-widgets`, *Charts on a data tab*, *Metric rows*; *Which chart* in `design-judgement.md`)
 - [ ] A problem metric (overdue, failed) takes the negative or attention colour from clio's `widget-color-and-icon`; neutral metrics never take it. **L-24** `[tool]` (clio `page-modification-widgets`, *Placement*)
 - [ ] A timer, badge or button among fields aligns with them on both axes. **L-25** `[render]` (clio `page-modification-layout`, *Component alignment*)
-- [ ] At a window about 1470 px wide, every list shows its demo data whole (no cut value, header or title) and its columns fill its width (`__vcListFill`); a horizontal scroll only as the last resort, columns squeezed until values cut fail. **L-26** `[render]` (clio `page-modification-fields-and-lists`, *List columns*)
-- [ ] Every list shows the record's name and its status without a horizontal scroll; a list that scrolls has its hidden columns named in the report. **L-43** `[render]` (clio `page-modification-fields-and-lists`, *List columns*)
+- [ ] At a window about 1470 px wide, every list shows its demo data whole (no cut value, header or title) and its columns fill its width (`__vcListFill`); a horizontal scroll only as the last resort, with its hidden columns named in the report and never the record's name or status; columns squeezed until values cut fail. **L-26** `[render]` (clio `page-modification-fields-and-lists`, *List columns*)
 - [ ] On a list page, custom filters sit before `SearchFilter` in `LeftFilterContainerInner`, actions in `ActionButtonsContainer`, analytics in the Dashboard component. **L-27** `[tool]` (clio `page-modification-containers`, *List page slots*)
 - [ ] **Style parity:** added components' props (colour, padding, radius, gap, `toggleType`, `labelPosition`, chart style) match the stand's existing pages, else the style values of `page-modification-layout` and this skill. **L-28** `[tool]` (*Match existing styles* in `stand-and-components.md`)
 - [ ] Spacing fits the content: inputs have column but no row spacing, widgets proportional spacing, never zero. **L-29** `[render]` (clio `page-modification-layout`, *Islands*)
@@ -127,7 +124,6 @@ Many defects show only on the render (an under-filled column, a heading that doe
 - [ ] Each action has one place: the state's header buttons, the header's *Actions* menu, its block, or its list; on a list page, only the second ways *Actions on the list* allows. **B-04** `[judgement]` (clio `page-modification-actions`, *Where an action goes*; clio `page-modification-actions`, *Lists*)
 - [ ] A mini page keeps the template caption (*New <object>*, no `caption` merged into `PageTitle`), holds the defining fields, suggests no duplicate number, and pairs only short fields. **B-05** `[tool]` (clio `page-modification-dialogs`, *Mini pages*)
 - [ ] Buttons, menu items and multiple filters have distinct, consistent icons where icons aid recognition. **B-06** `[render]` (clio `page-modification-actions`, *Icons*)
-- [ ] Buttons share one height and alignment. **B-07** `[render]` (clio `page-modification-actions`, *Where an action goes*)
 - [ ] Buttons are visible or active only when their action applies. **B-08** `[render]` (clio `page-modification-actions`, *Where an action goes*)
 - [ ] Destructive or irreversible actions ask for confirmation, offer undo, or can be cancelled (SC 3.3.4). **B-09** `[render]` (*Confirm, undo or neither* in `design-judgement.md`)
 - [ ] The record page header holds its two button groups within their limits (one primary, one coloured second action, three white buttons, one `⋯`); its second row holds only the toggle buttons that open side panels (Feed, Attachments). **B-19** `[tool]` (clio `page-modification-actions`, *The record page header*)
@@ -151,7 +147,6 @@ Many defects show only on the render (an under-filled column, a heading that doe
 - [ ] Labels and headings are short, clear and in Sentence case, not Title Case or all caps. **C-01** `[tool]` (clio `page-modification-labels-and-text`, *Style basics*)
 - [ ] Button and dialog button labels are short, consistent and name the result. **C-02** `[tool]` (clio `page-modification-labels-and-text`, *Buttons and actions*)
 - [ ] Checkbox captions name the state (*Overdue*), not a question (*Is overdue*); tab captions name their content, never *Details* or *Other*. **C-03** `[tool]` (clio `page-modification-labels-and-text`, *Field labels and helper text*, *Terminology*)
-- [ ] Error messages say what the user can do next, without an apology. **C-04** `[render]` (*4. Errors: prevention, then recovery* in `ux-writing.md`)
 - [ ] A problem with one field is shown at that field (a page validator or a business rule), not in a dialog on save. **C-09** `[tool]` (*4. Errors: prevention, then recovery* in `ux-writing.md`)
 - [ ] A list's empty state is bound to the list's own data, not to a flag a handler sets. **C-10** `[tool]` (*5. Empty states* in `ux-writing.md`)
 - [ ] Regular users see no admin technical details unless they need them. **C-05** `[judgement]`
@@ -169,8 +164,6 @@ Many defects show only on the render (an under-filled column, a heading that doe
 
 ### Accessibility
 
-Accessibility is part of every design and audit, not an optional last step.
-
 - [ ] `accessibility-and-colors.md` was opened and applied in this run, not recalled from memory. **A-01** `[judgement]`
 - [ ] Text contrast is at least 4.5:1, or 3:1 for large text (SC 1.4.3). **A-02** `[render]` (*Contrast rules* in `accessibility-and-colors.md`)
 - [ ] Custom tab, Area, chart, glass and wallpaper colour pairs were contrast-checked. **A-03** `[render]` (*Contrast rules* in `accessibility-and-colors.md`)
@@ -180,7 +173,7 @@ Accessibility is part of every design and audit, not an optional last step.
 - [ ] Informative images have alt text; decorative images are hidden from screen readers. **A-07** `[tool]` (*Images, icons, and non-text content* in `accessibility-and-colors.md`)
 - [ ] Charts and diagrams have a text alternative or data table where needed. **A-08** `[judgement]` (*Images, icons, and non-text content* in `accessibility-and-colors.md`)
 - [ ] Status changes are announced; key actions such as Save give a status message (SC 4.1.3). **A-09** `[render]` (*Localization, links & status* in `accessibility-and-colors.md`)
-- [ ] Input errors are identified with a correction hint (SC 3.3.1, 3.3.3); required fields: F-09. **A-10** `[render]` (*Inputs, forms & validation* in `accessibility-and-colors.md`)
+- [ ] Input errors are identified and say what the user can do next, without an apology (SC 3.3.1, 3.3.3); required fields: F-09. **A-10** `[render]` (*Inputs, forms & validation* in `accessibility-and-colors.md`; *4. Errors: prevention, then recovery* in `ux-writing.md`)
 - [ ] Known or linked values are pre-filled, not asked for again (SC 3.3.7). **A-11** `[judgement]` (*Inputs, forms & validation* in `accessibility-and-colors.md`)
 - [ ] Interactive targets are at least 24×24 px or spaced by a gap of 8 px or more (SC 2.5.8). **A-12** `[render]` (*Element size & appearance* in `accessibility-and-colors.md`)
 - [ ] Navigation, inline help and repeated functions keep one icon, label and position across pages (SC 3.2.3, 3.2.4, 3.2.6). **A-13** `[render]` (*Element size & appearance* and *Page structure* in `accessibility-and-colors.md`)
@@ -192,10 +185,7 @@ Accessibility is part of every design and audit, not an optional last step.
 
 Write the audit in the shape of `../assets/templates/audit.md`:
 
-- **One subsection per audited page**; a page with no issues says "No issues found."
 - **Category** is **Accessibility** (WCAG, contrast, keyboard, alt text, announcements) or **UX improvement** (layout, grouping, copy, components, flow); the rule behind each finding goes in its Issue cell (*Citing the source of a finding*), its level follows *Severity model*.
-- **Accessibility notes** says what was verified, by which method, and what was not (*Verifying accessibility on the rendered page* in `accessibility-and-colors.md`).
-- *Recommended structure* and *Cross-page notes* are omitted when empty.
 - A full audit or acceptance run also writes a verdict file (*Verdict file*).
 
 ## Citing the source of a finding
@@ -260,7 +250,7 @@ Score the rubric in every full audit, in the audit's *Quality rubric* section (`
 
 ## Verdict file
 
-A checklist run that lives only in the chat did not happen. **Every full audit or acceptance run writes one verdict file** in the shape of `../assets/templates/verdict.md`, in the task's working directory, never in this skill. A single check or a quick look reports findings without one.
+**Every full audit or acceptance run writes one verdict file** in the shape of `../assets/templates/verdict.md`, in the task's working directory, never in this skill. A single check or a quick look reports findings without one.
 
 | Verdict | Meaning |
 |---|---|
@@ -299,8 +289,6 @@ When delivering a page design or a built page, state:
 1. **The page's question**, and who it is for.
 2. **The layout decision and why**, with the rejected alternative and the criterion it lost on ("progress-bar template rejected: the record has no ordered stages").
 3. **What you assumed** where you could not ask.
-4. **Not checked** — what you did not verify: "keyboard pass done, no screen reader; one window width, panels closed" is useful; "accessible" with no method is not.
+4. **Not checked** — what you did not verify: "keyboard pass done, no screen reader; one window width, panels closed".
 5. **Kept weaknesses** — what you saw was weak and left, and why (*Self-critique before delivering*).
 6. **Not built yet** — what the brief asked for that the page does not have yet, and why: a stage bar that fills once its DCM case is set up (clio `page-creation`, *Choosing the page template before creation*), a composite that could not be placed (question 13 above). Actions moved out of the header are named in the plan's record of action places.
-
-A design delivered with its reasoning can be argued with; one delivered as a finished artefact can only be accepted or rejected.

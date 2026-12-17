@@ -1,6 +1,6 @@
 # Record page: field companions
 
-Use this reference when a record page has a deadline, a business Contact or Account, or an amount. The page itself (template, composition, islands, balance, field groups) is clio `get-guidance name=page-modification-layout` and `page-modification-fields-and-lists`: read them before this file. Where a rule's strength is not obvious, its lead sentence names it: **pass/fail**, **default** or **heuristic** (clio `get-guidance name=page-modification-design`, *Rule strength*).
+Use this reference when a record page has a deadline, a business Contact or Account, or an amount. The page itself (template, composition, islands, balance, field groups) is clio `get-guidance name=page-modification-layout` and `page-modification-fields-and-lists`: read them before this file.
 
 ## Field-driven companions
 
@@ -8,8 +8,8 @@ Some fields imply a component beside them. A deadline's timer and a business con
 
 ### An amount field gets analytics when the page asks a question about it
 
-- Whether the page asks a question about an amount, and the metric that answers it: name the question in the plan first. Which widget, where it goes and how it is sized: clio `page-modification-widgets`, *Charts on a data tab*, *Metric rows* and clio `get-guidance name=indicator-widget`. A calculated amount also gets the read-only tooltip (clio `page-modification-fields-and-lists`, *Field guidance*).
-- **Small single-value status tiles go in the metrics island of the left column**, each with an icon and, where relevant, a state badge, rather than a block of unlabeled numbers (clio `page-modification-widgets`, *Placement*).
+- Whether the page asks a question about an amount, and the metric that answers it: name the question in the plan first. Which widget, where it goes and how it is sized: clio `page-modification-widgets`, *Charts on a data tab*, *Metric rows* and clio `get-guidance name=indicator-widget`.
+- **A status tile shows a state badge where the state matters, and every number is labeled (default)**: a block of unlabeled numbers is the anti-pattern.
 
 ### A deadline field gets a timer beside it
 

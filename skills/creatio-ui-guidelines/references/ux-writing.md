@@ -1,6 +1,6 @@
 # UX writing for Freedom UI pages
 
-Use this reference for the words that clio's `page-modification-labels-and-text` guide does not cover: validation and error messages, empty states, confirmation dialogs, status and progress messages, the wording around values an AI skill or a process filled in, copy that depends on what sits beside it, and the check of the words on the rendered page. Captions, labels, placeholders, tooltips, terminology, localisation and style are that guide's: read it first (§1–3, §10 and §11 below point to it). The through-line: **say what will happen, in the words the business already uses.**
+Use this reference for the words that clio's `page-modification-labels-and-text` guide does not cover: validation and error messages, empty states, confirmation dialogs, status and progress messages, the wording around values an AI skill or a process filled in, copy that depends on what sits beside it, and the check of the words on the rendered page. Captions, labels, placeholders, tooltips, terminology, localisation and style are that guide's: read it first (§1–3, §10 and §11 below point to it).
 
 ## Contents
 
@@ -59,10 +59,6 @@ When an error does happen, its text has three jobs:
 - **A problem with one field is shown at that field (pass/fail):** a page validator or a business rule, not a dialog that opens on save and names a field the user then has to find.
 - **An error about the whole record or a bulk action**, not one field: show it where it stays until the user acts on it — a dialog with the next step, or a message area on the page. A snack-bar that disappears while the user is still reading is for status, not for errors.
 
-**Partial failure gets real words.** *12 selected, 3 failed* is a different message from *Done*, and it needs a way to reach the three.
-
-**Severity shows in tone as well as colour.** Red is for broken or blocked; a softer warning is for something that needs attention inside a normal flow. Use the semantic scale in accessibility-and-colors.md, *Freedom UI color guidance*; if everything is red, red means nothing.
-
 ## 5. Empty states
 
 Placeholders: `page-modification-fields-and-lists`, *Field guidance*; a list's or detail's own *No data* text is rendered by the component. This section covers what to write where you control the words.
@@ -80,7 +76,6 @@ Four situations that are routinely given one generic text:
 - **Bind the empty state to the list's own data (pass/fail).** Its visibility follows the platform's no-items converter on the grid's collection (`crt.DataGridHasNoItems` on a recent build; resolve it on the stand), never a flag a handler sets: a handler flag goes stale when a row is added, and the empty text then covers the new row. Check it on the rendered page by adding a row.
 - **Keep the filtered case honest.** A filtered-to-nothing list that reads like an empty one sends people to support, believing their records vanished. When you add custom filters (clio `page-modification-containers`, *List page slots*), make sure their active state stays visible on the rendered page, so an empty result reads as filtered.
 - **Where only the surrounding copy is yours**, use the one-line helper under the heading (clio `page-modification-labels-and-text`, *Style basics*) to say what the area is for.
-- Keep it to a line or two: say what is missing and offer the next step; do not teach the whole page.
 
 ## 6. Confirmations and destructive actions
 
@@ -118,12 +113,11 @@ Worked example — a bulk action that sends email to every contact of the select
 - **Name what finished and what it changed**, and keep the failures reachable.
 - **Say where long work went**, so the user is free to leave the page.
 - **Do not duplicate the platform's own status.** The standard save already reports itself; add a message only for actions you add.
-- **Status is announced without taking focus.** Use the platform's notification and message mechanisms, which do this (accessibility-and-colors.md, *Localization, links & status*), rather than a hand-built overlay.
 - **A snackbar or a modal** is chosen by how much the message must interrupt: clio `page-modification-dialogs`, *Dialogs and modals*.
 
 ## 8. AI output, confidence and approval
 
-This is where careless wording does the most damage, because the user has to decide how much to trust a value. On a Freedom UI page it applies to anything a Creatio.ai skill, an AI action or an automated process wrote or proposed: a suggested priority, a drafted email, a summary, a matched record. This skill assumes no dedicated "AI suggestion" component; check the target catalog with `get-component-info`, and where there is none, carry the distinction in captions, tooltips and where the value is stored — do not hand-build one.
+On a Freedom UI page this applies to anything a Creatio.ai skill, an AI action or an automated process wrote or proposed: a suggested priority, a drafted email, a summary, a matched record. This skill assumes no dedicated "AI suggestion" component; check the target catalog with `get-component-info`, and where there is none, carry the distinction in captions, tooltips and where the value is stored — do not hand-build one.
 
 - **Separate the voices.** The agent proposes, the system reports, the record states facts, and the three must read differently. A suggestion written straight into a regular field reads as a stored fact and will be believed as one. Keep a proposal in its own clearly captioned place (*Suggested priority*) until a person applies it, or name its source in the tooltip.
 - **Hedge honestly, not decoratively.** *Based on this account's orders over the last 24 months* is useful; *I think* is noise; *This is likely correct* with no basis is worse than nothing.
@@ -160,7 +154,7 @@ Sentence case, no full stop, typical wording, a helper line under a non-obvious 
 
 ## 12. Check the words on the rendered page
 
-What `get-page` shows is checked every time (clio `page-modification-labels-and-text`, *How the words are checked*). The rest needs the rendered page and follows the saved verification preference (`page-modification-design`, *How a check runs*): on automatic, do the checks below before calling the copy done; on manual, give the user this list and report each item as not checked.
+What `get-page` shows is checked every time (clio `page-modification-labels-and-text`, *How the words are checked*). The rest needs the rendered page; whether it runs now or goes to the user follows the verification preference (SKILL.md, *Core rules*). Do the checks below before calling the copy done.
 
 - **Read every string on the rendered page**, in each state the page can be in: a new record, a filled one, read-only, each business-rule branch, each stepper step, each dialog the page opens.
 - **Run the caption test on every button and menu caption** (clio `page-modification-labels-and-text`, *Buttons and actions*).
