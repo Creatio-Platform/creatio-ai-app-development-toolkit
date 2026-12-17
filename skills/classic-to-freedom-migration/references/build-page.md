@@ -447,7 +447,7 @@ rules.
   whose `clicked` fires `crt.UpdateRecordRequest` for the row's record. Never set it to `[]` and
   never set `features.rows.toolbar: false`: any value replaces all the platform's default row
   actions, so both leave the rows with no Open. The full recipe (the exact `clicked` params and
-  the Open item's guards) is the read-only detail rule in the `creatio-ui-guidelines` reference
+  the Open item's guards) is in the `creatio-ui-guidelines` reference
   `stand-and-components.md`, *Read-only detail on a crt.DataGrid*. A
   removed Classic Edit maps to nothing: Freedom has no separate Edit row action, so it never means
   "stop records opening". When the override is in a form the engine cannot read (a reference to
