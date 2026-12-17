@@ -232,7 +232,7 @@ jobs:
             if [ "$DRY_RUN" = "true" ]; then
               echo "::warning::The portable set is version $SET_VERSION; the candidate is named $PZIP."
             else
-              echo "ERROR: The portable set is version $SET_VERSION, not $RELEASE_VERSION."
+              echo "ERROR: The portable set is version $SET_VERSION, not $RELEASE_VERSION." >&2
               exit 1
             fi
           fi

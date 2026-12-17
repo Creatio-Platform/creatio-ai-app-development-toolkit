@@ -63,9 +63,10 @@ export function changedFiles(beforeDir, afterDir) {
   const before = new Set(filesUnder(beforeDir));
   const after = new Set(filesUnder(afterDir));
   const changed = [];
+  const read = (dir, rel) => fs.readFileSync(path.join(dir, ...rel.split("/")));
   for (const rel of new Set([...before, ...after])) {
-    if (!before.has(rel) || !after.has(rel)) changed.push(rel);
-    else if (!sameFile(rel, fs.readFileSync(path.join(beforeDir, ...rel.split("/"))), fs.readFileSync(path.join(afterDir, ...rel.split("/"))))) changed.push(rel);
+    const inBoth = before.has(rel) && after.has(rel);
+    if (!inBoth || !sameFile(rel, read(beforeDir, rel), read(afterDir, rel))) changed.push(rel);
   }
   return changed.sort(byText);
 }
@@ -90,13 +91,14 @@ function skillDir(setDir, name) {
 }
 
 function intro(index, archive, sha512) {
+  const checksumFile = `${archive}.sha512`;
   const knowledge = index.knowledge?.libraryVersion ? `; its article ids are checked against clio-knowledge ${index.knowledge.libraryVersion}` : "";
   return [
     "### 🧳 Portable skill set",
     "",
     `The archive ${code(archive)} holds the skills of \`portable/\` for hosts that load skills without the Toolkit, such as the AI Accelerator: \`index.json\` and \`skills/<name>/\` at its root. Set version ${index.version}${knowledge}.`,
     "",
-    `SHA-512 (also in ${code(`${archive}.sha512`)}):`,
+    `SHA-512 (also in ${code(checksumFile)}):`,
     "",
     "```",
     sha512,
