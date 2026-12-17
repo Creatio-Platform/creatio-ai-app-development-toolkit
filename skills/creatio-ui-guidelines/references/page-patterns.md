@@ -58,15 +58,10 @@ Resolve every component with `get-component-info`, every template with `list-pag
 
 - **No Creatio page equivalent:** pages you author have no split list-plus-detail layout. Use a record page whose children show as an expanded list (clio `page-modification-fields-and-lists`, *Related lists*), or a list page that opens each record in its record page or mini page — never a split view faked with two islands.
 
-## Step-by-step page (wizard)
-
-- **Answers:** how much of this task is left, and what do I do on this step.
-- **Use when** a task is sequential, rare and order-dependent. **Not when** people do it daily — a wizard taxes experts every time — or the steps are independent: then it is one form with groups.
-- **Build it** per clio `page-modification-step-by-step`, read whole.
-
 ## Stage bar is not a stepper
 
 - **Two components, two meanings.** The stage progress bar (`crt.EntityStageProgressBar`, DCM) is the record's lifecycle: record data, persistent, moved by the business process. The stepper indicator (`crt.StepperIndicator` with `crt.Stepper`) is the user's position in a task: it ends with the task and moves on Next. A reader asks the first "what stage is this deal at?" and the second "how much is left?". Look: *What native Creatio looks like* in `visual-judgement.md`.
+- **A stepper only for a rare task.** Not for a task people do daily, and not when the steps are independent: then it is one form with groups.
 - **Never put both in one flow.** A stage bar atop a mini page or dialog whose body has Back and Next leaves the user unable to tell which one Next advances. In a step flow the bar on top is the stepper indicator; the record's stage stays on the record page behind the dialog.
 - **Where each comes from:** the stage bar from the progress-bar template (clio `page-creation`, *Choosing the page template before creation*), the stepper from clio `page-modification-step-by-step`, stage colours per *Progress bars* in `accessibility-and-colors.md`.
 
