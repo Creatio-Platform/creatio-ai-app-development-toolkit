@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 
 from plugin_tree import assemble_for_module
+from test_architecture_rules import RCA_SIBLING_PATH, rca_skills, skill_folders
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -404,7 +405,9 @@ class ReleaseStructureTests(unittest.TestCase):
 
         The app orchestrator declares its own folder as the base and uses bare
         `references/` and `engine/` paths. Parent references are covered by the
-        architecture rules. Detection keys
+        architecture rules; the one they allow, an RCA skill's `../rca-<name>/`
+        path to a sibling RCA skill, must stay in that sibling's folder here and
+        name a file it ships, or a folder for a `<placeholder>`. Detection keys
         on the path shape (a slash + a file extension), NOT on a folder name, so
         a future `./guides/x.md` or `./helpers/x.md` is covered too and a bare
         `guides/x.md` is rejected.
@@ -414,7 +417,9 @@ class ReleaseStructureTests(unittest.TestCase):
         (`http(s)://…`, anchors, absolute `/…`) are out of scope and ignored.
         """
         checked = 0
+        rca = rca_skills(ROOT, skill_folders(ROOT))
         for skill_dir in skill_dirs():
+            siblings = rca if skill_dir.name in rca else frozenset()
             content = (skill_dir / "SKILL.md").read_text(encoding="utf-8")
             # Candidates from backtick code spans AND markdown link targets.
             # Both extractions use a single bounded character class (no ambiguous
@@ -426,6 +431,15 @@ class ReleaseStructureTests(unittest.TestCase):
                 if "://" not in r and not r.startswith(("#", "/")) and looks_like_path(r)
             ]
             for ref in refs:
+                sibling = RCA_SIBLING_PATH.match(ref)
+                if sibling and sibling.group(1) in siblings:
+                    folder = (skill_dir.parent / sibling.group(1)).resolve()
+                    resolved = (skill_dir / ref).resolve()
+                    self.assertTrue(resolved.is_relative_to(folder), f"{skill_dir.name}: `{ref}` leaves {folder}")
+                    shipped = resolved.parent.is_dir() if "<" in resolved.name else resolved.is_file()
+                    self.assertTrue(shipped, f"{skill_dir.name}: `{ref}` -> {resolved}")
+                    checked += 1
+                    continue
                 prefixes = ("./",)
                 if skill_dir.name == "creatio-app-orchestrator":
                     prefixes = ("./", "references/", "engine/")
