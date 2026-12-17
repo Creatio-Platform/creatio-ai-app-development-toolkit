@@ -85,7 +85,7 @@ Four situations that are routinely given one generic text:
 
 ## 6. Confirmations and destructive actions
 
-Whether an action gets a confirmation, an undo or neither is decided in design-judgement.md, *Confirm, undo or neither*; the mechanics are in ux-writing.md, *7. System status and progress*, and accessibility-and-colors.md, *Inputs, forms & validation* (SC 3.3.4). This section is how the confirmation reads.
+Whether an action gets a confirmation, an undo or neither is decided in design-judgement.md, *Confirm, undo or neither*; the mechanics are in *7. System status and progress* below and in accessibility-and-colors.md, *Inputs, forms & validation* (SC 3.3.4). This section is how the confirmation reads.
 
 - **Do not double the platform's confirmation.** The standard delete already asks; do not add a second dialog in front of it.
 - **The title asks the real question:** *Delete selected invoices?*
