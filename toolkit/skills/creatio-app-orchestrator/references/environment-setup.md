@@ -13,21 +13,17 @@ Configure clio CLI and establish connection to the target Creatio runtime for th
 
 ## Context
 
-Read `references/orchestration-contract.md` for the orchestration contract. For a local clio CLI command used during environment bootstrap, read its help (`clio <command> --help`, or `docs://help/command/<name>` from clio MCP).
+Read `references/orchestration-contract.md` for the orchestration contract and `get-guidance name=agent-execution` for how an agent reaches clio: availability and prerequisites, the transport rules and environment targeting. For a local clio CLI command used during environment bootstrap, read its help (`clio <command> --help`, or `docs://help/command/<name>` from clio MCP).
 
 ## clio MCP Availability Preflight (fail fast)
 
-- Before the first clio operation, run a clio MCP **availability preflight** — once, up front. clio MCP is reached only through the host's native tool-calls, and the STOP decision is a **deterministic gate**, not a judgement call:
-  - **Native clio MCP tools are surfaced to this host** (e.g. `get-tool-contract` is a resident tool-call): proceed. Check that the surfaced server is clio itself, not another Creatio MCP server.
-  - **No native clio tools surfaced, or the first clio call fails because the server is missing or not responding**: STOP and return the **prerequisites blocker** instead of degrading to another path. The blocker lists what the developer fixes once, up front: install .NET, install clio (`dotnet tool install clio -g`) — or add an existing install to PATH — register the environment (`clio reg-web-app`), and **connect native clio MCP** (a stdio server that runs `clio mcp-server`; per-host how-to lives in the Toolkit's README and install guide; do not hardcode agent-specific steps). Enabling a native MCP server usually needs a session reload, so the run continues in a new session — say so plainly.
-- Do NOT self-bootstrap: **do not install** or download the .NET SDK, do not change PowerShell `ExecutionPolicy`, do not edit the host's MCP configuration, and do not silently register environments. Report the missing prerequisites and let the developer fix them.
-- A registered-but-**unresponsive** server is unavailable: show the prerequisites blocker. Do not retry indefinitely, and do not start clio's MCP server yourself to work around a dead or missing native connection.
-- The full contract is in `references/orchestration-contract.md`, "clio MCP availability preflight". The prerequisite steps below cover the same prerequisites (.NET and clio in Step 1; environment registration via `reg-web-app` in Steps 2–4).
+- Before the first clio operation, run the clio MCP **availability preflight** — once, up front. The STOP decision is a **deterministic gate**, not a judgement call: when no native clio tools are surfaced, or the first clio call fails because the server is missing or not responding (a registered-but-**unresponsive** server included; do not retry indefinitely), STOP and return the **prerequisites blocker** instead of degrading to another path.
+- The blocker lists what the developer fixes once: install .NET, install clio (`dotnet tool install clio -g`) or put an existing install on PATH, register the environment (`clio reg-web-app`), and **connect native clio MCP** (a stdio server that runs `clio mcp-server`; enabling it usually needs a session reload). Do not self-bootstrap: **do not install** or download the .NET SDK, do not change PowerShell `ExecutionPolicy`, do not edit the host's MCP configuration, and do not silently register environments. This list stays here because `get-guidance name=agent-execution` is served by clio MCP and cannot be read while the gate fires; once clio MCP answers, `agent-execution` owns these rules.
+- The gate and the blocker's pointer to the Toolkit's install guide are in `references/orchestration-contract.md`, "clio MCP availability preflight". The prerequisite steps below check the same prerequisites (.NET and clio in Step 1; environment registration via `reg-web-app` in Steps 2–4).
 
 ## MCP Transport And Single clio Context
 
-- Resident tools (`get-tool-contract` index: `resident=true`) are called natively; every other tool is invoked via `clio-run <command>`. A long-tail tool is not callable by its own name (see `get-guidance name=core-rules`).
-- The native host MCP and any local `clio` CLI call must resolve the same `clio` binary (PATH) so they share one config and one registered-environments list. Confirm this single clio context before resolving the environment: if a native call reports `environment not found` while the local CLI lists the same environment (or vice versa), this is a split-brain — stop and reconcile the clio resolution before continuing; do not register a duplicate environment to work around it.
+- Resident tools versus `clio-run`: `get-guidance name=core-rules`. MCP before the CLI and one clio context for the native MCP and every local `clio` CLI call: `get-guidance name=agent-execution` ("MCP transport rules"). Confirm the single clio context before resolving the environment.
 
 ## Support Mode
 
@@ -120,20 +116,9 @@ dotnet C:\full\path\to\clio.dll ver
 ```
 The native clio MCP server starts from the host's MCP configuration, which runs `clio` from PATH. Pointing that server entry at the custom binary, or putting it on PATH, is a change the developer makes (see the Toolkit's install guide); until then native clio tools are not surfaced and the preflight stops with the prerequisites blocker. The telemetry hook takes its clio from `CAADT_TELEMETRY_CLIO`.
 
-### Environment Name Guardrail
+### Environment Name And Ambiguous Match Guardrails
 
-**CRITICAL:** Never use a URL (e.g., `http://localhost:5001`) as `environmentName`.
-The `environmentName` must be a registered clio environment name from `clio list-environments`.
-Always register through `clio reg-web-app` if the environment does not exist.
-
-### Ambiguous Match Guardrail
-
-If `clio list-environments` returns multiple registered environments whose normalized URL matches the current request URL:
-
-1. Treat the environment choice as ambiguous.
-2. Ask the developer to choose the exact `environmentName`.
-3. Do not auto-select based on prior runs, active-environment status, or an internal plan that mentions one of the matching aliases.
-4. Skip the question only when the current conversation explicitly names the environment key to use for the current URL.
+`environment-name` is a registered clio environment name, never a URL, and several registered names for the same normalized URL are an ambiguous choice: `get-guidance name=agent-execution` ("Environment targeting") owns both rules. Skip the question about an ambiguous match only when the current conversation explicitly names the environment key to use for the current URL.
 
 ### 2. List existing environments
 
@@ -210,7 +195,7 @@ This information stays in the conversation context — Agent 2 reads the environ
 
 ### 7. DataForge availability check
 
-Run the DataForge status check against the resolved environment. `dataforge-status` is a resident tool (`get-tool-contract` index: `resident=true`), so call it natively with this argument:
+Run the DataForge status check against the resolved environment. `dataforge-status` is a long-tail tool (`get-tool-contract` index: `resident=false`; `get-guidance name=dataforge-orchestration`), so call it through `clio-run` with this argument:
 
 ```json
 { "environment-name": "<env_name>" }

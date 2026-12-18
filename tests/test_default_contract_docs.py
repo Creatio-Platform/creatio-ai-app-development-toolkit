@@ -394,10 +394,11 @@ class DefaultContractDocsTests(unittest.TestCase):
     def test_docs_require_single_clio_context(self):
         # native MCP and the local clio CLI must resolve the same clio
         # (one config / one registered-environments list) — no split-brain.
+        # The rule itself is clio's (`agent-execution`, "MCP transport rules"); these docs point at it.
         for path in SINGLE_CLIO_CONTEXT_DOCS:
             content = read_text(path).lower()
-            self.assertIn("single clio context", content, str(path))
-            self.assertIn("split-brain", content, str(path))
+            self.assertTrue("single clio context" in content or "one clio context" in content, str(path))
+            self.assertIn("get-guidance name=agent-execution", content, str(path))
 
     def test_docs_require_writable_package_context_up_front(self):
         # a writable package context must be resolved before the first
@@ -508,19 +509,25 @@ class DefaultContractDocsTests(unittest.TestCase):
         # before the first clio operation, run an availability preflight;
         # when clio MCP is unavailable, stop with a prerequisites blocker (install
         # .NET, install clio, reg-web-app) and do NOT self-bootstrap the environment.
+        # The gate fires when clio MCP is down, so `agent-execution` cannot be read then:
+        # each doc keeps the short offline list and points at the article for the rest.
         for path in CLIO_MCP_PREFLIGHT_DOCS:
             content = read_text(path).lower()
             self.assertIn("availability preflight", content, str(path))
             self.assertIn("prerequisites blocker", content, str(path))
-            # blocker enumerates the three developer-owned prerequisites
+            # blocker enumerates the developer-owned prerequisites
             self.assertIn(".net", content, str(path))
             self.assertIn("reg-web-app", content, str(path))
-            # AC4: no self-bootstrapping when clio MCP is unavailable
+            # no self-bootstrapping when clio MCP is unavailable
             self.assertIn("do not install", content, str(path))
             self.assertIn("executionpolicy", content, str(path))
+            self.assertIn("do not edit the host's mcp configuration", content, str(path))
             self.assertIn("silently register", content, str(path))
-            # AC6: registered-but-unresponsive is treated as unavailable, no
-            # indefinite retry
+            self.assertIn("get-guidance name=agent-execution", content, str(path))
+        # the runbooks carry the gate in full; SKILL.md keeps the short list and points at them
+        for path in (CONTRACT, ENVIRONMENT):
+            content = read_text(path).lower()
+            # registered-but-unresponsive is treated as unavailable, no indefinite retry
             self.assertIn("unresponsive", content, str(path))
             self.assertIn("retry indefinitely", content, str(path))
 
@@ -533,9 +540,11 @@ class DefaultContractDocsTests(unittest.TestCase):
             self.assertIn("deterministic gate", content, str(path))
             self.assertIn("native clio mcp", content, str(path))
             self.assertIn("connect", content, str(path))
-            self.assertIn("clio mcp-server", content, str(path))
             self.assertIn("install guide", content, str(path))
             self.assertNotIn("docs/install.md", content, str(path))
+        for path in (CONTRACT, ENVIRONMENT):
+            content = read_text(path).lower()
+            self.assertIn("clio mcp-server", content, str(path))
             self.assertIn("session reload", content, str(path))
 
     def test_agents_preflight_section_has_no_hardcoded_per_agent_mcp_steps(self):
@@ -566,6 +575,17 @@ class DefaultContractDocsTests(unittest.TestCase):
         self.assertIn("self-bootstrap", section)
         self.assertIn("session reload", section)
         self.assertIn("do not edit the host's mcp configuration", section)
+
+    def test_environment_setup_calls_dataforge_status_through_clio_run(self):
+        # `dataforge-status` is a long-tail tool: it is reached through `clio-run`,
+        # never called natively as if it were resident.
+        content = read_text(ENVIRONMENT)
+        start = content.index("### 7. DataForge availability check")
+        section = content[start:content.index("\n### ", start + 1)]
+        self.assertIn("`dataforge-status`", section)
+        self.assertIn("clio-run", section)
+        self.assertIn("resident=false", section)
+        self.assertNotIn("resident=true", section)
 
     def test_workplace_analytics_flow_anchors_survive_in_impl_runbook(self):
         # §7.2 (workplace analytics) is prose in the implementation runbook. Pin the

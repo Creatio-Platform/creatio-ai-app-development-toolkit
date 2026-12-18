@@ -38,8 +38,10 @@ is also removed. State the mode your claim covers.
 
 ## Business rules
 
-**Looks like:** `BusinessRuleModule.enums.RuleType.BINDPARAMETER` (or FILTRATION / VISIBILITY),
-with `property: ENABLED|VISIBLE|REQUIRED`, `conditions[]` comparing an ATTRIBUTE to a CONSTANT.
+**Looks like:** `BusinessRuleModule.enums.RuleType.BINDPARAMETER` (or DISABLED, FILTRATION, AUTOCOMPLETE,
+POPULATE_ATTRIBUTE; there is no VISIBILITY rule type: visibility is BINDPARAMETER with
+`property: VISIBLE`), with `property: ENABLED|VISIBLE|REQUIRED|READONLY`, `conditions[]` comparing
+an ATTRIBUTE to a CONSTANT.
 
 **Means:** declarative field state driven by a view-model attribute — no imperative code runs.
 Field enabled/visible/required is the effect; the attribute is the trigger.
