@@ -265,6 +265,20 @@ class ReportTests(unittest.TestCase):
         self.assertIn("WARNING: spacing is the measurement already reported for General", out["stale"])
         self.assertNotIn("WARNING", out["fresh"])
 
+    def test_reporting_an_unmeasured_tab_again_still_rejects_the_old_measurements(self):
+        out = run(
+            {"dom": {"elements": [scrolling_list("OrdersList")]}, "call": "__vcOverflow('ours')"},
+            {"call": "__vcListFill()"}, {"call": "__vcSpacing()"},
+            {"call": "__vcReport('Overview')"},
+            {"call": "__vcReport('Analytics')", "as": "first"},
+            {"call": "__vcReport('Analytics')", "as": "second"},
+        )
+        for report in (out["first"], out["second"]):
+            for what in ("overflow", "list fill", "spacing"):
+                self.assertIn(f"WARNING: {what} is the measurement already reported for Overview", report)
+            self.assertNotIn("OrdersList", report)
+            self.assertIn("spacing <not measured>", report)
+
 
 def padding(top, right, bottom, left, **more):
     return {"padding-top": top, "padding-right": right, "padding-bottom": bottom, "padding-left": left, **more}

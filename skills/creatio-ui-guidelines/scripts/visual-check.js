@@ -203,16 +203,25 @@
   // measurement that is missing, taken at the wrong width or already reported for another tab; only an eye fills <look>.
   const NOT_MEASURED = '<not measured>';
   // The store keeps only the last run of each helper, so a tab whose measurements were skipped would
-  // otherwise print the previous tab's numbers under its own name.
-  const staleWarnings = TAB => {
-    const warn = [], last = store.reported;
-    if (last && last.tab !== TAB) {
-      if (store.overflow_ours_lines && last.overflow === store.overflow_ours_seq) warn.push(`overflow is the measurement already reported for ${last.tab}: run __vcOverflow('ours') on this tab`);
-      if (store.listFill && last.fill === store.listFill_seq) warn.push(`list fill is the measurement already reported for ${last.tab}: run __vcListFill() on this tab`);
-      if (store.spacing && last.spacing === store.spacing_seq) warn.push(`spacing is the measurement already reported for ${last.tab}: run __vcSpacing() on this tab`);
+  // otherwise print the previous tab's numbers under its own name. Each measurement run belongs to the
+  // first tab it was reported for until its helper runs again; on any other tab it is warned and left
+  // unmeasured, however many times that tab is reported.
+  const MEASURES = [
+    ['overflow', 'overflow_ours_lines', 'overflow_ours_seq', "__vcOverflow('ours')"],
+    ['list fill', 'listFill', 'listFill_seq', '__vcListFill()'],
+    ['spacing', 'spacing', 'spacing_seq', '__vcSpacing()'],
+  ];
+  const staleCheck = TAB => {
+    const owners = store.owners || (store.owners = {}), warn = [], stale = new Set();
+    for (const [what, key, seqKey, run] of MEASURES) {
+      if (!store[key]) continue;
+      const owner = owners[key], seq = store[seqKey];
+      if (owner && owner.seq === seq && owner.tab !== TAB) {
+        warn.push(`${what} is the measurement already reported for ${owner.tab}: run ${run} on this tab`);
+        stale.add(key);
+      } else owners[key] = { tab: TAB, seq };
     }
-    store.reported = { tab: TAB, overflow: store.overflow_ours_seq, fill: store.listFill_seq, spacing: store.spacing_seq };
-    return warn;
+    return { warn, stale };
   };
   // About 1470 px is the common laptop width; a little wider is fine, a 1920 px desktop is not the check.
   const offWidth = w => w < 1440 || w > 1600;
@@ -246,13 +255,15 @@
   };
   window.__vcReport = (TAB = '<tab>') => {
     const look = '<look>';
-    const cuts = store.overflow_ours_lines, census = store.census_diff;
-    const warn = [...staleWarnings(TAB), ...measureWarnings()];
+    const { warn: staleWarn, stale } = staleCheck(TAB);
+    const fresh = key => (stale.has(key) ? null : store[key]);
+    const cuts = fresh('overflow_ours_lines'), census = store.census_diff;
+    const warn = [...staleWarn, ...measureWarnings()];
     const cut = (cuts || []).filter(l => l.startsWith('text cut'));
     const clip = (cuts || []).filter(l => l.startsWith('clipped'));
     // Every element that scrolls sideways is named, also where the reference scrolls the same way:
     // each list that scrolls is named in the report, so the reference filter does not apply here.
-    const scroll = (store.overflow_ours || []).map(f => f.line).filter(l => l.startsWith('scrolls horizontally'));
+    const scroll = (cuts ? store.overflow_ours || [] : []).map(f => f.line).filter(l => l.startsWith('scrolls horizontally'));
     const scrolling = cuts ? (scroll.map(where).join(', ') || 'none') : NOT_MEASURED;
     const censusText = census ? census.length + ' differences from the reference' : '<not run>';
     return [
@@ -260,8 +271,8 @@
       `Minimum check — <page>, reference <schema name>, window.innerWidth ${store.overflow_ours_width ?? NOT_MEASURED}, height ${innerHeight}; right panel open: ${look}`,
       `${TAB}: cut values/headers ${counted(cuts, cut)}; clipped ${counted(cuts, clip)}; `
         + `lists that scroll sideways ${look} names and hidden columns (elements scrolling: ${scrolling});`,
-      `       list fill (innerWidth ${store.listFill_width ?? NOT_MEASURED}) ${fillText(store.listFill)}; panel toolbar buttons ${look};`,
-      `       spacing ${spacingText(store.spacing)};`,
+      `       list fill (innerWidth ${store.listFill_width ?? NOT_MEASURED}) ${fillText(fresh('listFill'))}; panel toolbar buttons ${look};`,
+      `       spacing ${spacingText(fresh('spacing'))};`,
       `       holes ${look}; rule-driven states looked at ${look}; wrapped labels/values ${look};`,
       `       chips ${look}; panel chevrons ${look};`,
       `       metric row ${look};`,
