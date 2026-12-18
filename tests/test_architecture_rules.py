@@ -166,6 +166,7 @@ NOT_CHECKED = (
     ("a change to a portable skill comes with a release note", "needs the release build"),
     ("engines run on Node without outside dependencies", "partly covered by the Python rule"),
     ("tool names without the server prefix", "not yet a script"),
+    ("every tool a decision point's `before` names exists in clio", "the build has no catalog of clio's tools"),
     ("articles describe the result and hold no steps", "waits for the clio-knowledge release that moves the mobile steps out"),
     ("a skill with its own server is read-only", "needs the server layout"),
 )

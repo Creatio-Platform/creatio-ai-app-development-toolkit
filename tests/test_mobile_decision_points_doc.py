@@ -44,7 +44,7 @@ class MobileDecisionPointDocTests(unittest.TestCase):
         section_row = re.search(r"\| decision point `approve-section-registration` \|[^|]*\|[^|]*\| ([^|]+) \|", skill)
         self.assertIsNotNone(plan_row)
         self.assertIsNotNone(section_row)
-        for tool in ("create-page", "update-page", "validate-page", "create-page-business-rule"):
+        for tool in ("create-page", "update-page", "validate-page", "create-page-business-rules"):
             self.assertIn("`%s`" % tool, plan_row.group(1))
         for tool in ("odata-update", "odata-create", "create-related-page-addon"):
             self.assertIn("`%s`" % tool, section_row.group(1))

@@ -52,7 +52,7 @@ The tools used in this flow:
 - `list-page-templates` (schema-type `mobile`), `create-page`, `update-page`, `validate-page` — persistence.
   Thread `create-page`'s returned `schemaUId` into `update-page` as `target-schema-uid` (see step 7) so the
   body lands in the created schema instead of a replacing schema in the design package.
-- `create-page-business-rule` — recreate the converted page-level business rules
+- `create-page-business-rules` — recreate the converted page-level business rules
   (`guide.pageBusinessRules.convertedRules[].rule`) on the mobile page. Only after `approve-conversion-plan`.
 - `get-component-info` (schema-type `mobile`) — full mobile component contract when the guide's
   inline `mobileContracts` entry is not enough.
@@ -164,7 +164,7 @@ NOTHING to Creatio. Persistence happens only after the developer approves at `ap
    below). No JSON, no page body, no per-property detail. Read-only; nothing is persisted yet.
 6. **Decision point `approve-conversion-plan`.** After the plan, the developer either views details /
    adjusts or approves (see the rules below). Do NOT run `create-page`, `update-page`, `validate-page`,
-   or `create-page-business-rule` until the developer approves.
+   or `create-page-business-rules` until the developer approves.
 7. **Create or update the Freedom UI Mobile page** (only after `approve-conversion-plan`):
    - **Before building the body:** first call clio `get-guidance mobile-page-modification` — the
      platform-mandated mobile authoring guidance (mobile component registry, body constraints, Scaffold
@@ -236,9 +236,10 @@ NOTHING to Creatio. Persistence happens only after the developer approves at `ap
      (must be editable) and REPLACES the object's mobile related-page configuration with that default page.
 7c. **Recreate page-level business rules** — only after `approve-conversion-plan`, and only if
    `guide.pageBusinessRules.convertedRules` is non-empty. The guide already applied the conversion logic
-   (how page rules convert is owned by the guidance article). For each `convertedRules[]` entry, pass its
-   `rule` VERBATIM to `create-page-business-rule` (`environment-name`, `package-name`,
-   `page-schema-name = <the new mobile page>`, `rule`). Report any `droppedRules[]` to the developer with
+   (how page rules convert is owned by the guidance article). Pass every `convertedRules[]` entry's
+   `rule` VERBATIM, in ONE `create-page-business-rules` call (`environment-name`, `package-name`,
+   `page-schema-name = <the new mobile page>`, `rules = [each convertedRules[].rule]`); the response
+   reports each rule's status, and a rule that fails does not stop the others. Report any `droppedRules[]` to the developer with
    their coded reason (not transferred). Every `reason` the guide returns — on a dropped element, a
    request binding, a business rule or a skipped normalization — is a LIST of `{code, params?}`, never a
    sentence: branch on `code` and get the wording from `get-guidance name=freedom-page-mobile-reason-codes`.
@@ -321,7 +322,7 @@ NOTHING to Creatio. Persistence happens only after the developer approves at `ap
 
 ### Decision point `approve-conversion-plan`
 
-Persistence to Creatio (`create-page`, `update-page`, `validate-page`, `create-page-business-rule`)
+Persistence to Creatio (`create-page`, `update-page`, `validate-page`, `create-page-business-rules`)
 does not run until the developer approves here. The decision is scoped to a single page.
 
 - **Two answers after the plan.** Once the plain-language plan (step 5) is shown, the developer has
@@ -465,7 +466,7 @@ one followed by a later summary):
   edit page was registered (`MobileRelatedPage` via `create-related-page-addon`) for a form page, or
   that registration was skipped/declined.
 - **Page-level business rules:** which `convertedRules` were recreated on the mobile page
-  (`create-page-business-rule`) and which `droppedRules` did not convert.
+  (`create-page-business-rules`) and which `droppedRules` did not convert.
 - **Requests (actions):** from `guide.requestConversions`, which has FIVE collections and you need all of
   them — `convertedRequests` (carried, remapped where the mobile name differs), `droppedRequests` (a binding
   lost — an unsupported request type — OR a `web-page` target's param blanked while the binding itself
@@ -525,7 +526,7 @@ live in the `freedom-page-web-to-mobile-conversion` guidance article — do not 
 - Mobile body is plain JSON: `viewConfigDiff` / `viewModelConfigDiff` / `modelConfigDiff` only — no
   `handlers`, no `validators`, no custom `converters`. Page `handlers` (web-only AMD) are NEVER transferred.
 - **Page-level business rules ARE converted** in `guide.pageBusinessRules`; recreate each
-  `convertedRules[].rule` verbatim with `create-page-business-rule` on the mobile page (step 7c).
+  `convertedRules[].rule` verbatim with one `create-page-business-rules` call on the mobile page (step 7c).
   **Object-/entity-level business rules are shared** across web and mobile — do NOT touch them.
 - **Requests, adaptive layout, tab bodies, and normalized properties are handled by the converter** and
   already in `guide.viewConfigDiff[].values`; the advisory summaries live on the guide

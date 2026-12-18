@@ -30,7 +30,7 @@
         { "id": "approve", "label": "Approve", "description": "Create and fill the mobile page as planned." },
         { "id": "adjust", "label": "View details / Adjust", "description": "Show more detail or change a decision; the plan is shown again." }
       ],
-      "before": ["create-page", "update-page", "validate-page", "create-page-business-rule"],
+      "before": ["create-page", "update-page", "validate-page", "create-page-business-rules"],
       "repeat": "per-page"
     },
     {
