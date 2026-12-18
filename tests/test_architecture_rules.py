@@ -187,6 +187,7 @@ BLOCKING_RULES = frozenset({
     RULE_RCA,
     RULE_MARKETPLACE,
     RULE_PREFIX,
+    RULE_INLINE,
 })
 
 PARENT_SEGMENT = re.compile(r"(?<![\w.-])(?:\.\./)+")
@@ -1137,9 +1138,9 @@ class FixtureTests(unittest.TestCase):
         root = make_repo(self, {
             "toolkit/skills/classic-to-freedom-migration/SKILL.md": skill(
                 "classic-to-freedom-migration",
-                "Naming follows creatio-schema-naming.\nColours follow creatio-ui-guidelines.\n"),
+                "Naming follows creatio-schema-naming.\nA failed run goes to rca-orchestration.\n"),
             "portable/wrappers/creatio-schema-naming/SKILL.md": skill("creatio-schema-naming"),
-            "toolkit/skills/creatio-ui-guidelines/SKILL.md": skill("creatio-ui-guidelines"),
+            "toolkit/skills/rca-orchestration/SKILL.md": skill("rca-orchestration"),
         })
         self.assertEqual(
             [("toolkit/skills/classic-to-freedom-migration/SKILL.md", 7)],
@@ -1152,7 +1153,7 @@ class FixtureTests(unittest.TestCase):
                 "export const hint = 'creatio-ui-guidelines';\n",
             "toolkit/engines/classic-to-freedom/tests/run.mjs":
                 "const s = 'creatio-ui-guidelines HARD GATE';\n",
-            "toolkit/skills/creatio-ui-guidelines/SKILL.md": skill("creatio-ui-guidelines"),
+            "portable/wrappers/creatio-ui-guidelines/SKILL.md": skill("creatio-ui-guidelines"),
         })
         findings = scan(root)
         self.assertEqual(

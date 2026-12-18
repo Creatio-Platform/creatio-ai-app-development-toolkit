@@ -248,8 +248,8 @@ def assemble_plugins(repo_root: Path, full: Path, out: Path) -> list[Path]:
     return built
 
 
-# Domain plugins whose marketplace entries wait for the first release that carries their folder (the release hold
-# of APD-19467). Until then no marketplace file lists them; an entry that is listed is still pointed at its folder.
+# Domain plugins whose marketplace entries wait for the first release that carries the plugins/ folder. Until then no
+# marketplace file lists them; an entry that is listed is still pointed at its folder.
 PLUGINS_PENDING_RELEASE = frozenset({"app-dev", "migration", "rca"})
 
 

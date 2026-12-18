@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 # Each entry is (kind, pattern). A line matching any of them carries review
 # history rather than a rule.
 MARKERS = (
-    ("ticket_key", re.compile(r"\bENG-\d+\b", re.IGNORECASE)),
+    ("ticket_key", re.compile(r"\b(?:ENG|APD)-\d+\b", re.IGNORECASE)),
     ("pr_number", re.compile(r"\bPR\s?#\d+|\(#\d{2,}\)", re.IGNORECASE)),
     # A bare "round N" is the engine's own repair round, a domain concept these
     # files are entitled to name, so only a round qualified as a REVIEW counts.
@@ -526,6 +526,9 @@ class CommentHygieneTests(unittest.TestCase):
         self.assertEqual([], markers_in('not merely "no longer blank"', shipped))
         self.assertEqual(
             ["ticket_key"], markers_in("Introduced by ENG-12345.", shipped)
+        )
+        self.assertEqual(
+            ["ticket_key"], markers_in("Held until the release of APD-12345.", shipped)
         )
 
     def test_an_app_slug_is_not_a_person_handle(self):
