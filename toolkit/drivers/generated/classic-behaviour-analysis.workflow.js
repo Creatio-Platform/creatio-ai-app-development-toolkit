@@ -1345,7 +1345,8 @@ const REQUIRED_INPUTS = ['manifest', 'digest', 'environment', 'outDir']
 // The roles whose contract a skill carries. Engine and driver text name no skill, so the caller says which skill
 // carries each one in `roleSkills`, and the prompts load that skill by the name given. The name must have a skill
 // name's shape: it is interpolated into prompts, so free text there would be an instruction to the agent.
-const ROLE_SKILL_INPUTS = ['classic-analysis']
+const CLASSIC_ANALYSIS_ROLE = 'classic-analysis'
+const ROLE_SKILL_INPUTS = [CLASSIC_ANALYSIS_ROLE]
 const SKILL_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
 
 // A bare string is taken as `manifest` so a caller can pass just that; every
@@ -1587,7 +1588,7 @@ function* run(rawInput, io = {}) {
   }
 
   const RULES = rules({ surface: SURFACE, environment: input.environment, outDir: input.outDir, digest: input.digest, manifest: input.manifest })
-  const analysisSkill = input.roleSkills['classic-analysis']
+  const analysisSkill = input.roleSkills[CLASSIC_ANALYSIS_ROLE]
   const sharedCoreDefault = `${input.outDir}/customizations-shared-core.md`
 
   phase('Context')
@@ -1692,7 +1693,7 @@ function* run(rawInput, io = {}) {
       // The role names the Classic analysis contract (member ledger, counted zeros, refusals,
       // acceptance criteria). A host that cannot supply that contract cannot satisfy the item,
       // and the role lets it say so.
-      role: 'classic-analysis',
+      role: CLASSIC_ANALYSIS_ROLE,
       prompt: describePrompt({ RULES, batch, sharedCardList, sharedCorePath, partPath, round, roundNote, analysisSkill }),
       inputFiles: [input.digest, sharedCorePath],
       responseSchema: DESCRIBE_SCHEMA,
