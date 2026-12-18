@@ -20,6 +20,6 @@ A rule in its home is one bullet: the rule in bold with its strength in parenthe
 
 A new pass/fail rule gets an item in `references/review-checklists.md` with the next free ID of its group, and a rule a text case can see gets a grader (`evals/README.md`). A cross-reference names a section by its heading in italics and then its file, as in clio `page-modification-actions`, *Where an action goes*, and the heading must exist; `tests/test_ui_guidelines_contract.py` checks them and the shape of the `evals/ui-*` cases.
 
-`SKILL.md` holds only the precedence rules, the reading map and one-line core rules that point to their homes. A number owned by a clio guide (chart sizes, tiles per row) is not restated: point to `get-guidance name=<guide>`, unless the skill caps it for a record page; the cap then names the guide value it overrides.
+`SKILL.md` holds the precedence rules, the reading map, *Terms*, one-line core rules, the page creation workflow, *What to deliver* and product telemetry; each core rule is one line that points to its home. A number owned by a clio guide (chart sizes, tiles per row) is not restated: point to `get-guidance name=<guide>`, unless the skill caps it for a record page; the cap then names the guide value it overrides.
 
-Paragraphs pinned by tests move verbatim: the insert `index` rule (`tests/test_insert_index_doc.py`, `review-checklists.md`).
+The insert `index` rule is clio `page-modification-containers`, *Insertion index*; `tests/test_insert_index_doc.py` checks that checklist item L-18 routes there.
