@@ -38,12 +38,10 @@ Each item is a yes/no check, then its ID, how it is checked and where its rule l
 
 ### Layout and structure
 
-An item that cites clio `page-modification-widgets` with no section takes *Charts on a data tab* and *Metric rows*.
-
 - [ ] The page uses the template its composition needs (`list-page-templates`); a record with stages uses the progress-bar template, not a hand-placed bar, and keeps it while its DCM case is not set up yet. **L-01** `[tool]` (clio `page-creation`, *Choosing the page template before creation*)
-- [ ] The header is not overloaded with fields; its buttons: B-19. **L-02** `[render]` (clio `page-modification-actions`, *The record page header*)
-- [ ] A page longer than about two screens is split into tabs, groups or steps. **L-03** `[render]` (clio `page-modification-layout`, *Islands*)
-- [ ] The tab row starts on the first screen. **L-55** `[render]` (clio `page-modification-layout`, *Islands*)
+- [ ] The header's first row holds the content buttons, then the page buttons; their limits: B-19. **L-02** `[render]` (clio `page-modification-actions`, *The record page header*)
+- [ ] A record page whose areas take more than about two screens of scrolling to reach is split into tabs and groups. **L-03** `[render]` (clio `page-modification-layout`, *What the page must do*)
+- [ ] The tab row starts on the first screen. **L-55** `[render]`
 - [ ] Every field group has a clear name: no lone-field container, no group titled like its only field; a tab's single group is named by the tab instead (L-42). **L-04** `[render]` (clio `page-modification-fields-and-lists`, *Field groups*)
 - [ ] No group or panel caption repeats the name of the tab it sits on; a tab holding one group shows no group caption. **L-42** `[tool]` (clio `page-modification-fields-and-lists`, *Field groups*)
 - [ ] No tab holds one related list and nothing else; that list is a panel on the tab it belongs with. **L-49** `[tool]` (*Tabs, sections or separate pages* in `design-judgement.md`)
@@ -54,7 +52,7 @@ An item that cites clio `page-modification-widgets` with no section takes *Chart
 - [ ] Every related list is the Expanded list composite, matching `get-component-info composite='Expanded list'` and `get-guidance name=related-list`. **L-09** `[tool]` (clio `page-modification-fields-and-lists`, *Related lists*)
 - [ ] Each list panel takes the stand's panel settings, else looks like the one the Designer drops. **L-10** `[render]` (clio `page-modification-fields-and-lists`, *Related lists*)
 - [ ] Left and right columns are balanced. **L-11** `[render]` (clio `page-modification-layout`, *Balance the page*)
-- [ ] The side column's island order and collapsing follow their rules. **L-38** `[render]` (clio `page-modification-layout`, *Balance the page*; clio `page-modification-widgets`)
+- [ ] The side column's island order and collapsing follow their rules. **L-38** `[render]` (clio `page-modification-layout`, *Balance the page*; clio `page-modification-widgets`, *Placement*)
 - [ ] Every field group, profile block and related list sits in a card island (white, rounded, padded), never on bare background. **L-12** `[render]` (clio `page-modification-layout`, *Islands*)
 - [ ] A stepper page has indicator and stepper in separate islands, indicator on top, one navigation button set, an instruction header per step. **L-13** `[render]` (clio `page-modification-step-by-step`, *Step-by-step page*)
 - [ ] Standard record fields use two columns; one- and two-column mixes keep the reading flow. **L-14** `[render]` (clio `page-modification-fields-and-lists`, *Field layout and order*; clio `page-modification-layout`, *Islands*)
@@ -62,36 +60,35 @@ An item that cites clio `page-modification-widgets` with no section takes *Chart
 - [ ] No layout gaps: no skipped row indices, no fixed `rows` count or oversized `rowSpan`. **L-16** `[tool]` (clio `page-modification-containers`, *Grid coordinates*, *Insertion index*)
 - [ ] Every field's `parentName` is its intended group, with coordinates local to that container. **L-17** `[tool]` (clio `page-modification-containers`, *Grid coordinates*, *Insertion index*)
 - [ ] Every insert's `index` counts the parent's existing children, the template's included (its node in `get-page`); grid order follows row, then column. **L-18** `[tool]` (clio `page-modification-containers`, *Grid coordinates*, *Insertion index*)
-- [ ] Expansion panels are full width and stacked vertically, never side by side or with a partial `colSpan`. **L-19** `[tool]` (clio `page-modification-containers`, *Containers for a field group*)
+- [ ] Expansion panels are full width and stacked vertically, never side by side or with a partial `colSpan`. **L-19** `[tool]` (clio `page-modification-layout`, *Expansion panels on a page*)
 - [ ] A read-only detail changes no record from any control; on a `crt.DataGrid` its row menu keeps Open alone (`get-component-info crt.DataGrid`). **L-20** `[tool]` (clio `page-modification-fields-and-lists`, *Read-only detail*)
-- [ ] Side-column metrics are tiles with value text size S or XS, two per row. **L-21** `[render]` (clio `page-modification-widgets`; `get-component-info crt.IndicatorWidget`)
-- [ ] The side-column metrics block takes at most a third of the first screen. **L-39** `[render]` (clio `page-modification-widgets`)
-- [ ] A chart standing on a data tab sits above the data it sums up and is at most 6 rows high, so that data starts on the first screen. **L-22** `[render]` (clio `page-modification-widgets`)
+- [ ] Side-column metrics are tiles with value text size S or XS, two per row. **L-21** `[render]` (clio `page-modification-widgets`, *Side column*; `get-component-info crt.IndicatorWidget`)
+- [ ] The side-column metrics block takes at most a third of the first screen. **L-39** `[render]` (clio `page-modification-widgets`, *Placement*)
+- [ ] A chart standing on a data tab sits above the data it sums up and is at most 6 rows high, so that data starts on the first screen. **L-22** `[render]` (clio `page-modification-widgets`, *Charts on a data tab*)
 - [ ] Each measure a comparison chart names is its own series with its own data, read against a legend. **L-35** `[tool]` (clio `page-modification-widgets`, *Charts on a data tab*)
-- [ ] A chart that needs its legend and more than 6 rows is in its own expansion panel on its data tab. **L-36** `[tool]` (clio `page-modification-widgets`)
-- [ ] An Analytics tab exists only on a page with four or more charts, and then holds them all. **L-37** `[tool]` (clio `page-modification-widgets`)
-- [ ] Every chart answers a named question: every measure has data, values differ, numbers are formatted, status colours follow meaning. **L-23** `[render]` (clio `page-modification-widgets`; *Which chart* in `design-judgement.md`)
-- [ ] A problem metric (overdue, failed) takes the negative or attention colour from clio's `widget-color-and-icon`; neutral metrics never take it. **L-24** `[tool]` (clio `page-modification-widgets`, *Placement*)
+- [ ] A chart that needs its legend and more than 6 rows is in its own expansion panel on its data tab. **L-36** `[tool]` (clio `page-modification-widgets`, *Charts on a data tab*)
+- [ ] An Analytics tab exists only on a page with four or more charts, and then holds them all. **L-37** `[tool]` (clio `page-modification-widgets`, *Charts on a data tab*)
+- [ ] Every chart answers a named question: every measure has data, values differ, numbers are formatted, status colours follow meaning. **L-23** `[render]` (clio `page-modification-widgets`, *Charts on a data tab*; clio `widget-color-and-icon`, *Color*; *Which chart* in `design-judgement.md`)
+- [ ] A problem metric (overdue, failed) takes the negative or attention colour from clio's `widget-color-and-icon`; neutral metrics never take it. **L-24** `[tool]` (clio `widget-color-and-icon`, *Color*)
 - [ ] A timer, badge or button among fields aligns with them on both axes. **L-25** `[render]` (clio `page-modification-layout`, *Component alignment*)
-- [ ] At a window about 1470 px wide, every list shows its demo data whole (no cut value, header or title) and its columns fill its width (`__vcListFill`); columns squeezed until values cut fail. **L-26** `[render]` (clio `page-modification-fields-and-lists`, *List columns*)
+- [ ] Every list's values, column headers and title are whole at the check window (about 1470 px wide) with its demo data, and its columns fill its width (`__vcListFill`); columns squeezed until values cut fail. **L-26** `[render]` (clio `page-modification-fields-and-lists`, *List columns*)
 - [ ] A list scrolls sideways only as the last resort, with its hidden columns named in the report and never the record's name or status. **L-56** `[render]` (clio `page-modification-fields-and-lists`, *List columns*)
 - [ ] On a list page, custom filters sit before `SearchFilter` in `LeftFilterContainerInner`, actions in `ActionButtonsContainer`, analytics in the Dashboard component. **L-27** `[tool]` (clio `page-modification-containers`, *List page slots*)
-- [ ] **Style parity:** added components' props (colour, padding, radius, gap, `toggleType`, `labelPosition`, chart style) match the stand's existing pages, else the style values of `page-modification-layout` and this skill. **L-28** `[tool]` (*Match existing styles* in `stand-and-components.md`)
+- [ ] **Style parity:** added components' props (colour, padding, radius, gap, `toggleType`, `labelPosition`, chart style) match the stand's existing pages, else the style values of `page-modification-layout` and this skill. **L-28** `[tool]` (clio `page-modification-layout`, *Precedence*)
 - [ ] Spacing fits the content: inputs have column but no row spacing, widgets proportional spacing, never zero. **L-29** `[render]` (clio `page-modification-layout`, *Islands*)
 - [ ] Reference context (customer summary, connected accounts) opens in a closable contextual side panel, not inline or in a modal. **L-30** `[judgement]` (clio `page-modification-layout`, *Contextual side panel*)
 - [ ] A long-form content page uses a full-width reading column with a meta row, not the field grid. **L-31** `[render]` (clio `page-modification-layout`, *Article page*)
 - [ ] Every `crt.ExpansionPanel` sets `toggleType`. **L-32** `[tool]` (clio `page-modification-layout`, *Expansion panels on a page*)
 - [ ] All panels on the page, side islands included, share one `toggleType` and `togglePosition` (the stand's, else `"default"`). **L-57** `[tool]` (clio `page-modification-layout`, *Expansion panels on a page*)
-- [ ] No field group or panel title is cut by an ellipsis on the rendered page. **L-33** `[render]` (clio `page-modification-fields-and-lists`, *List columns*; clio `page-modification-fields-and-lists`, *Field groups*)
-- [ ] On a record page, tiles in one metric row have the same size, their titles fit one line at a window about 1470 px wide, and their values sit at one height. **L-34** `[render]` (clio `page-modification-widgets`)
-- [ ] Every metric row is full: no row left half empty. **L-40** `[render]` (clio `page-modification-widgets`)
-- [ ] No metric value is cut by an ellipsis (`__vcOverflow`). **L-41** `[render]` (clio `page-modification-widgets`)
+- [ ] No list title or title of a list's panel is cut by an ellipsis on the rendered page. **L-33** `[render]` (clio `page-modification-fields-and-lists`, *List columns*)
+- [ ] On a record page, tiles in one metric row have the same size, their titles fit one line at a window about 1470 px wide, and their values sit at one height. **L-34** `[render]` (clio `page-modification-widgets`, *Metric rows*)
+- [ ] Every metric row is full: no row left half empty. **L-40** `[render]` (clio `page-modification-widgets`, *Metric rows*)
+- [ ] No metric value is cut by an ellipsis (`__vcOverflow`). **L-41** `[render]` (clio `page-modification-widgets`, *Metric rows*)
 - [ ] On a home page or dashboard, each group caption sits right above its own row, with no band of bare background, and the content keeps the page's inner padding. **L-44** `[render]` (*Overview, dashboard and home page* in `page-patterns.md`)
 - [ ] Containers you added space on the spacing grid, and islands you added keep their recipe's padding (`__vcSpacing`). **L-46** `[render]` (clio `page-modification-layout`, *Spacing grid*)
 - [ ] Fields a business rule hides or shows sit in a `crt.FlexContainer`, so hiding them leaves no gap. **L-47** `[render]` (clio `page-modification-containers`, *Flex or grid*)
 - [ ] A related list shows a count or total only where the user needs it on this page, with the reason in the plan. **L-48** `[judgement]` (clio `page-modification-fields-and-lists`, *Related lists*)
-- [ ] Captions and labels are whole at the check window (about 1470 px wide): no label, column header, tile caption or button text cut or ellipsized where the page has room. **L-50** `[render]`
-- [ ] A list on a record page shows as many rows as the free space allows; it is not held to a few rows with empty space below it. **L-51** `[render]`
+- [ ] A list on a record page shows as many rows as the free space allows; it is not held to a few rows with empty space below it. **L-51** `[render]` (clio `page-modification-fields-and-lists`, *List columns*)
 - [ ] Counters and totals on a page (tiles, badges, list counts) change after a record is added to or removed from the list they count, without a page reload. Where the change cannot be made in the session, the check is reported as not done, never as passed. **L-52** `[render]`
 - [ ] Chart axes of counts step in whole numbers, with no repeated label; numbers on tiles and metric widgets are readable at their size. **L-53** `[render]`
 - [ ] A number field with no value shows as empty, not as 0, in lists, tiles and pages. **L-54** `[render]`
@@ -115,9 +112,9 @@ An item that cites clio `page-modification-widgets` with no section takes *Chart
 - [ ] Switches serve settings and modes; checkboxes serve plain record booleans. **F-14** `[tool]` (clio `page-modification-fields-and-lists`, *Special and choice controls*)
 - [ ] A consequential two- or three-way choice shows every option at once, as a radio group or as cards by the page's context; ordinary value picks stay dropdowns. **F-15** `[judgement]` (clio `page-modification-fields-and-lists`, *Special and choice controls*)
 - [ ] A bounded numeric set by feel uses a slider; an exact value keeps a numeric input. **F-16** `[judgement]` (clio `page-modification-fields-and-lists`, *Special and choice controls*)
-- [ ] Every amount the page asks a question about has analytics named in the plan, not a repeat of its own value. **F-17** `[judgement]` (*Record page* in `page-patterns.md`)
+- [ ] Every amount the page asks a question about has analytics named in the plan, not a repeat of its own value. **F-17** `[judgement]` (clio `page-modification-widgets`, *Amount fields*; clio `page-modification-layout`, *Balance the page*)
 - [ ] Every deadline acted on within the page's working horizon has a timer beside it, as its rule sets it. **F-18** `[tool]` (clio `page-modification-fields-and-lists`, *Special and choice controls*)
-- [ ] Every timer shows only a true state: hidden while its date is empty, the negative text and colour once the date has passed. **F-20** `[render]` (*Record page* in `page-patterns.md`)
+- [ ] Every timer shows only a true state: hidden while its date is empty, the negative text and colour once the date has passed. **F-20** `[render]` (`get-component-info crt.Timer`)
 - [ ] Every business-relationship Contact or Account lookup has a profile island, captioned for the relationship, shown when filled, with three or more key fields of the linked record read-only under the profile (two only when the user is told why). **F-19** `[tool]` (clio `page-modification-layout`, *Balance the page*)
 
 ### Buttons, actions, and dialogs
@@ -131,15 +128,14 @@ An item that cites clio `page-modification-widgets` with no section takes *Chart
 - [ ] Buttons are visible or active only when their action applies. **B-08** `[render]` (clio `page-modification-actions`, *Where an action goes*)
 - [ ] Destructive or irreversible actions ask for confirmation, offer undo, or can be cancelled (SC 3.3.4). **B-09** `[render]` (*Confirm, undo or neither* in `design-judgement.md`)
 - [ ] The record page header holds its two button groups within their limits (one primary, one coloured second action, three white buttons, one `⋯`); its second row holds only the toggle buttons that open side panels (Feed, Attachments). **B-19** `[tool]` (clio `page-modification-actions`, *The record page header*)
-- [ ] Every working action trimmed from the header has a new place named in the plan and the report; none was dropped as a side effect of the layout. **B-20** `[judgement]` (clio `page-modification-actions`, *Where an action goes*)
+- [ ] Every working action trimmed from the header has a new place named in the plan and the report; none was dropped as a side effect of the layout. **B-20** `[judgement]` (clio `page-modification-actions`, *The record page header*)
 - [ ] Long-running actions warn and show progress; over 30 seconds or of unknown duration they run asynchronously and notify. **B-10** `[judgement]` (*System status and progress* in `ux-writing.md`)
 - [ ] Dialogs follow Creatio mini-page styling and place instructions before controls. **B-11** `[render]` (clio `page-modification-dialogs`, *Dialogs and modals*)
 - [ ] Every field on a mini page or modal sets `labelPosition` explicitly, by the page's size. **B-12** `[tool]` (clio `page-modification-dialogs`, *Label position*)
-- [ ] A text-heavy dialog uses real heading levels, consistent fonts and spaced blocks, not a wall of text. **B-13** `[render]` (clio `page-modification-dialogs`, *Text-heavy modals*)
-- [ ] In every dialog, message dialogs included, text longer than two lines has a visible structure, not one paragraph. **B-21** `[render]` (clio `page-modification-dialogs`, *Text-heavy modals*)
+- [ ] A text-heavy modal or dialog, message dialogs included, whose text is longer than two lines has visible structure (headings, spaced blocks), not one paragraph. **B-13** `[render]` (clio `page-modification-dialogs`, *Text-heavy modals*)
 - [ ] Long or conditional explanations sit in an `i` tooltip next to the control, not inline. **B-14** `[render]` (clio `page-modification-dialogs`, *Text-heavy modals*)
 - [ ] A profile island's action buttons follow their rule and are not repeated in the header. **B-15** `[tool]` (clio `page-modification-actions`, *Where an action goes*)
-- [ ] Report printing uses the platform's Print button, placed as its rule says; no custom report button. **B-16** `[tool]` (clio `page-modification-actions`, *Primary and coloured buttons in any context*)
+- [ ] Report printing uses the platform's Print button, placed as its rule says; no custom report button. **B-16** `[tool]` (clio `page-modification-actions`, *The record page header*)
 - [ ] Button colours follow their rule: Focus or Warning only where clio `page-modification-actions` (*The record page header*, *Primary and coloured buttons in any context*) allows them, with the label carrying the meaning. **B-17** `[tool]` (clio `page-modification-actions`, *Primary and coloured buttons in any context*)
 - [ ] A focused set of operation parameters is gathered in a modal (needed fields, required marked, instructions above), not a page. **B-18** `[judgement]` (clio `page-modification-dialogs`, *Dialogs and modals*)
 - [ ] A panel header's own actions fit their place: in the side column icon buttons only, the title and icons on one line uncut; in the wide part set apart from the title. **B-22** `[render]` (clio `page-modification-actions`, *Actions in a panel header*)
@@ -153,8 +149,8 @@ An item that cites clio `page-modification-widgets` with no section takes *Chart
 - [ ] Checkbox captions name the state (*Overdue*), not a question (*Is overdue*); tab captions name their content, never *Details* or *Other*. **C-03** `[tool]` (clio `page-modification-labels-and-text`, *Field labels and helper text*, *Terminology*)
 - [ ] A problem with one field is shown at that field (a page validator or a business rule), not in a dialog on save. **C-09** `[tool]` (*Errors: prevention, then recovery* in `ux-writing.md`)
 - [ ] A list's empty state is bound to the list's own data, not to a flag a handler sets. **C-10** `[tool]` (*Empty states* in `ux-writing.md`)
-- [ ] Regular users see no admin technical details unless they need them. **C-05** `[judgement]`
-- [ ] All user-facing text is localized to every enabled language, with no unintended language mix (SC 3.1.1, 3.1.2). **C-06** `[render]` (clio `page-modification-labels-and-text`, *Writing for localisation*)
+- [ ] Regular users see no admin technical details unless they need them. **C-05** `[judgement]` (clio `page-modification-labels-and-text`, *Style basics*)
+- [ ] All user-facing text is localized to every enabled language, with no unintended language mix (SC 3.1.1, 3.1.2). **C-06** `[render]` (clio `page-modification-labels-and-text`, *Writing for localisation*; *Localization, links & status* in `accessibility-and-colors.md`)
 - [ ] Tooltip, placeholder and description texts are localizable resource strings, not inline literals. **C-07** `[tool]` (clio `page-modification-fields-and-lists`, *Field guidance*)
 - [ ] A non-obvious section or tab has a one-line localizable intro under its heading. **C-08** `[judgement]` (clio `page-modification-labels-and-text`, *Style basics*)
 
@@ -162,16 +158,16 @@ An item that cites clio `page-modification-widgets` with no section takes *Chart
 
 - [ ] Text uses Montserrat and only the Freedom UI scale: Headline 1–4, Body, Caption. **T-01** `[render]` (*Typography relationships* in `visual-judgement.md`)
 - [ ] Colours are few and come from the predefined palette. **T-02** `[render]` (*Freedom UI color guidance* in `accessibility-and-colors.md`)
-- [ ] Components keep the default Creatio appearance: no global restyle, and no restyle made only to satisfy another rule. **T-03** `[tool]` (clio `page-modification-layout`, *Expansion panels on a page*)
+- [ ] Components keep the default Creatio appearance: no global restyle, and no restyle made only to satisfy another rule. **T-03** `[tool]` (clio `page-modification-design` principle 2)
 - [ ] Any custom CSS, global style or theme has a business reason and the user's confirmation. **T-04** `[judgement]` (clio `page-modification-design` principle 3)
-- [ ] Rating and temperature chips (Hot / Warm / Cold) use distinct hues in the scale's order, with chip text at 4.5:1, judged from a picture of the rendered page. **T-05** `[render]` (*Freedom UI color guidance* in `accessibility-and-colors.md`)
+- [ ] Rating and temperature chips (Hot / Warm / Cold) use distinct hues in the scale's order, judged from a picture of the rendered page. Chip text below 4.5:1 on its background is reported to the user with the ratio and the more contrasting option, and the user decides; it is not a fail. **T-05** `[render]` (clio `lookup-colors`, *Palette*; *Contrast rules* in `accessibility-and-colors.md`)
 
 ### Accessibility
 
 - [ ] `accessibility-and-colors.md` was opened and applied in this run, not recalled from memory. **A-01** `[judgement]`
 - [ ] Text contrast is at least 4.5:1, or 3:1 for large text (SC 1.4.3). **A-02** `[render]` (*Contrast rules* in `accessibility-and-colors.md`)
 - [ ] Custom tab, Area, chart, glass and wallpaper colour pairs were contrast-checked. **A-03** `[render]` (*Contrast rules* in `accessibility-and-colors.md`)
-- [ ] Colour is never the only carrier of a status or meaning (SC 1.4.1). **A-04** `[render]` (*Freedom UI color guidance* in `accessibility-and-colors.md`)
+- [ ] Colour is never the only carrier of a status or meaning (SC 1.4.1). **A-04** `[render]` (clio `page-modification-design` principle 6; *Freedom UI color guidance* in `accessibility-and-colors.md`)
 - [ ] Every interactive element is reachable and usable by keyboard. **A-05** `[render]` (*Screen-level decisions: order, focus, and keyboard* in `accessibility-and-colors.md`)
 - [ ] Every component's accessibility parameters (title, caption, `aria-label`, tooltip) hold meaningful text, icon-only actions included, never "Button 1" (SC 4.1.2). **A-06** `[tool]` (*Inputs, forms & validation* and *Robust* in `accessibility-and-colors.md`)
 - [ ] Informative images have alt text; decorative images are hidden from screen readers. **A-07** `[tool]` (*Images, icons, and non-text content* in `accessibility-and-colors.md`)
