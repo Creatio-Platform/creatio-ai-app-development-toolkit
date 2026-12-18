@@ -452,7 +452,10 @@ const happyAnswer = (item) => {
     contextAsked.includes("(invoke the `some-analysis-skill` skill and follow its card contract")
       && describeAsked.includes("Invoke the Skill tool with skill `some-analysis-skill` and follow it exactly")
       && !asked.some((i) => i.prompt.includes("classic-ui-expert")),
-    () => [contextAsked, describeAsked].map((t) => (t.match(/[^.]*skill `[^`]+`[^.]*/) || [""])[0]).join(" | "));
+    () => [contextAsked, describeAsked].map((t) => {
+      const at = Math.max(0, t.indexOf("skill `"));
+      return t.slice(Math.max(0, at - 80), at + 120);
+    }).join(" | "));
 }
 {
   // Every phase shares the rules() preamble, so the read rule rides on every prompt. The
