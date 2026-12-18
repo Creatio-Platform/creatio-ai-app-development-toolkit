@@ -298,6 +298,8 @@ class CiTests(unittest.TestCase):
     """CI checks the full Toolkit on every pull request, a change to the portable set included."""
 
     WORKFLOW = ROOT / ".github" / "workflows" / "pr.yml"
+    # A failed check shows its own message, not the whole workflow file.
+    longMessage = False
 
     def test_the_pull_request_trigger_filters_no_paths(self):
         trigger = pull_request_trigger(self.WORKFLOW.read_text(encoding="utf-8"))
@@ -311,7 +313,7 @@ class CiTests(unittest.TestCase):
                         "python3 installer/build_plugin.py --release-branch --out ",
                         "python3 tests/test_full_toolkit.py --built "):
             with self.subTest(command=command):
-                self.assertTrue(command in text, f"pr.yml runs no `{command.strip()}`")
+                self.assertIn(command, text, f"pr.yml runs no `{command.strip()}`")
 
 
 def main(argv=None):
