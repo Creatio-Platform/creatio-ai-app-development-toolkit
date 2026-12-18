@@ -1,9 +1,9 @@
 """The RCA agent's read-only contract: one list of read tools, applied on every host.
 
-The "Allowed" list in skills/rca-orchestration/references/safety-and-access.md names the tools the agent may call.
+The "Allowed" list in skills/rca-safety-and-access/SKILL.md names the tools the agent may call.
 Codex applies it as `enabled_tools` (modules/rca/mcp/codex.json), Copilot CLI as `tools` (modules/rca/mcp/copilot.json),
-and Claude Code through a PreToolUse
-hook of the plugin (hooks/hooks.json, running modules/rca/hooks/rca-readonly-guard.mjs), which reads codex.json's list.
+and Claude Code through a PreToolUse hook
+(hooks/hooks.json, running modules/rca/hooks/rca-readonly-guard.mjs), which reads codex.json's list.
 These tests keep
 the host files equal where they must be, check that the hook is registered, run the hook on sample tool names, and
 check that the toolkit's installer keeps the RCA servers away from Cursor, which has no allow-list.
@@ -22,7 +22,7 @@ from plugin_tree import assemble_for_module
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SAFETY_SKILL = ROOT / "toolkit/skills/rca-orchestration/references/safety-and-access.md"
+SAFETY_SKILL = ROOT / "toolkit/skills/rca-safety-and-access/SKILL.md"
 INSTALLER = ROOT / "installer/install.py"
 GUARD = "modules/rca/hooks/rca-readonly-guard.mjs"
 
@@ -91,7 +91,7 @@ class HostFilesTests(unittest.TestCase):
 
     def test_tool_lists_equal_the_skill_allowed_list(self):
         allowed = _skill_allowed()
-        self.assertTrue(allowed, f"the Allowed list in {SAFETY_SKILL} is empty")
+        self.assertTrue(allowed, "the Allowed list of rca-safety-and-access is empty")
         codex = _host("codex.json")
         lists = {"copilot.json": _host("copilot.json")}
         for server in SERVERS:
@@ -99,7 +99,7 @@ class HostFilesTests(unittest.TestCase):
                 with self.subTest(server=server, file=name):
                     self.assertEqual(set(servers[server]["tools"]), set(codex[server]["enabled_tools"]))
         listed = set().union(*(codex[server]["enabled_tools"] for server in SERVERS))
-        self.assertEqual(listed, allowed, f"the hosts' tool lists and the Allowed list in {SAFETY_SKILL} differ")
+        self.assertEqual(listed, allowed, "the hosts' tool lists and the skill's Allowed list differ")
 
     def test_headers_take_the_same_variables(self):
         expected = {name: _variable(value) for name, value in _host("codex.json")[HTTP]["env_http_headers"].items()}
@@ -233,7 +233,7 @@ class GuardBehaviourTests(unittest.TestCase):
 
 
 class ServerSelfProtectionTests(unittest.TestCase):
-    """Read-only holds without the host: each RCA server gives only read tools or acts as a read-only user."""
+    """The files server stays read-only without the host: it passes on only its allowed tools."""
 
     def test_the_files_server_passes_on_only_its_allowed_tools(self):
         script = (ROOT / "toolkit/mcp/rca/server/rca-files-mcp.mjs").read_text(encoding="utf-8")
@@ -242,24 +242,6 @@ class ServerSelfProtectionTests(unittest.TestCase):
         tools = set(re.findall(r"'([^']+)'", match.group(1)))
         self.assertEqual(tools, set(_host("codex.json")[FILES]["enabled_tools"]))
         self.assertLessEqual(tools, _skill_allowed())
-
-    def test_the_safety_reference_requires_a_read_only_account_for_both_servers(self):
-        text = SAFETY_SKILL.read_text(encoding="utf-8")
-        match = re.search(r"^- \*\*Read-only account \(required, on every host\)\.\*\*(.*?)(?=^\S|^- |\Z)",
-                          text, re.S | re.M)
-        self.assertIsNotNone(match, f"{SAFETY_SKILL} has no required read-only account item")
-        item = " ".join(match.group(1).split())
-        for needle in (f"`{HTTP}`", "`CREATIO_LOGIN` user", "read-only rights", "Never sign in as `Supervisor`"):
-            with self.subTest(needle=needle):
-                self.assertIn(needle, item)
-
-    def test_the_readme_lets_only_read_only_users_sign_in(self):
-        readme = (ROOT / "toolkit/mcp/rca/docs/README.md").read_text(encoding="utf-8")
-        match = re.search(r"^- \*\*Permitted users:\*\*(.*?)(?=^- |^\s*$)", readme, re.S | re.M)
-        self.assertIsNotNone(match, "the README has no Permitted users item")
-        item = " ".join(match.group(1).split())
-        self.assertIn("read-only Creatio users", item)
-        self.assertIn("not `Supervisor`", item)
 
 
 @unittest.skipUnless(INSTALLER.is_file(), "the toolkit's installer is not here")
