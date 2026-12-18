@@ -6,7 +6,9 @@
 // What makes the bytes repeatable: files only (no folder entries), in code-unit order of their paths; every entry
 // stored, not deflated, because deflate output differs between zlib builds; one fixed time (1980-01-01 00:00, the
 // earliest a zip can hold); Unix mode 0644, or 0755 for an executable file; no extra field and no comment. A link, a
-// name outside printable ASCII and anything needing ZIP64 are refused: the Accelerator's reader refuses them too.
+// name outside printable ASCII or one NTFS cannot hold, two names that differ only in letter case, and anything
+// needing ZIP64 are refused: the Accelerator's reader refuses them too, and a bad file should fail the release, not
+// the host.
 //
 // Usage: node scripts/pack-portable-set.mjs <set-dir> <archive.zip>
 // The archive must not exist yet. The release workflow publishes it with its SHA-512.
@@ -29,6 +31,9 @@ const TYPE_FILE = 0o100000;
 const MAX_ENTRIES = 0xffff;
 const MAX_OFFSET = 0xffffffff;
 const PRINTABLE_ASCII = /^[\x20-\x7e]+$/u;
+const NTFS_ILLEGAL = /[<>:"|?*\\]/u;
+const DOS_DEVICES = new Set(["CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$",
+  ...[..."123456789"].flatMap((digit) => [`COM${digit}`, `LPT${digit}`])]);
 
 // Code unit order, as build-release.mjs sorts paths for the folder hashes.
 function byText(a, b) {
@@ -47,6 +52,23 @@ function filesUnder(dir, prefix = "") {
     else throw new Error(`not a file or a folder: ${rel}`);
   }
   return found;
+}
+
+// Windows opens a device of that name in any folder, reading the part as Win32 trims it: trailing spaces and dots,
+// then the stem before the first dot (`CON .txt`, `nul.md`). String steps, not a pattern, so no name backtracks.
+function isDevice(part) {
+  let end = part.length;
+  while (end > 0 && (part[end - 1] === " " || part[end - 1] === ".")) end -= 1;
+  const trimmed = part.slice(0, end);
+  const dot = trimmed.indexOf(".");
+  return DOS_DEVICES.has((dot === -1 ? trimmed : trimmed.slice(0, dot)).trimEnd().toUpperCase());
+}
+
+// Why a relative path is not a name the Accelerator unpacks, or undefined when it is one.
+function nameProblem(rel) {
+  if (!PRINTABLE_ASCII.test(rel)) return "a name outside printable ASCII";
+  const part = rel.split("/").find((p) => NTFS_ILLEGAL.test(p) || p.endsWith(".") || p.endsWith(" ") || isDevice(p));
+  return part === undefined ? undefined : `${JSON.stringify(part)} is not a name NTFS holds`;
 }
 
 function localHeader(name, data, crc) {
@@ -106,12 +128,17 @@ function modeOf(file) {
 export function packSet(dir) {
   if (!fs.existsSync(path.join(dir, INDEX_FILE))) throw new Error(`${dir} has no ${INDEX_FILE}: not a built portable skill set`);
   const names = filesUnder(dir).sort(byText);
-  if (names.length > MAX_ENTRIES) throw new Error(`${names.length} files need ZIP64, which the archive does not use`);
+  if (names.length >= MAX_ENTRIES) throw new Error(`${names.length} files need ZIP64, which the archive does not use`);
   const parts = [];
   const entries = [];
+  const byFolded = new Map();
   let offset = 0;
   for (const rel of names) {
-    if (!PRINTABLE_ASCII.test(rel)) throw new Error(`a name outside printable ASCII: ${JSON.stringify(rel)}`);
+    const problem = nameProblem(rel);
+    if (problem) throw new Error(`${problem}: ${JSON.stringify(rel)}`);
+    const other = byFolded.get(rel.toLowerCase());
+    if (other !== undefined) throw new Error(`${JSON.stringify(rel)} differs from ${JSON.stringify(other)} only in letter case`);
+    byFolded.set(rel.toLowerCase(), rel);
     const file = path.join(dir, ...rel.split("/"));
     const data = fs.readFileSync(file);
     const name = Buffer.from(rel, "ascii");
@@ -120,10 +147,10 @@ export function packSet(dir) {
     parts.push(header, data);
     entries.push(entry);
     offset += header.length + data.length;
-    if (offset > MAX_OFFSET) throw new Error("the set needs ZIP64, which the archive does not use");
+    if (offset >= MAX_OFFSET) throw new Error("the set needs ZIP64, which the archive does not use");
   }
   const directory = Buffer.concat(entries.map(directoryEntry));
-  if (offset + directory.length > MAX_OFFSET) throw new Error("the set needs ZIP64, which the archive does not use");
+  if (offset + directory.length >= MAX_OFFSET) throw new Error("the set needs ZIP64, which the archive does not use");
   return Buffer.concat([...parts, directory, endOfDirectory(entries.length, directory.length, offset)]);
 }
 

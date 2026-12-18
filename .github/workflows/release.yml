@@ -254,9 +254,13 @@ jobs:
           export GH_HOST="${GH_HOST%/}"
           PZIP="creatio-toolkit-portable-${RELEASE_VERSION}.zip"
           PREVIOUS_ARGS=()
-          PREV=$(gh release view --json tagName --jq .tagName)
+          # Empty when the repository has no published release; an auth or network failure still fails the step.
+          PREV=$(gh release list --exclude-drafts --json tagName,isLatest --jq '.[] | select(.isLatest) | .tagName')
           PREV_ZIP="creatio-toolkit-portable-${PREV}.zip"
-          LISTED=$(gh release view "$PREV" --json assets --jq ".assets[].name | select(. == \"$PREV_ZIP\")")
+          LISTED=""
+          if [ -n "$PREV" ]; then
+            LISTED=$(gh release view "$PREV" --json assets --jq ".assets[].name | select(. == \"$PREV_ZIP\")")
+          fi
           if [ -n "$LISTED" ]; then
             rm -rf /tmp/portable-previous
             mkdir -p /tmp/portable-previous/set
@@ -265,7 +269,7 @@ jobs:
             unzip -q "/tmp/portable-previous/$PREV_ZIP" -d /tmp/portable-previous/set
             PREVIOUS_ARGS=(--previous /tmp/portable-previous/set)
           else
-            echo "The latest release ($PREV) has no portable archive: the notes call this the first release of the set."
+            echo "The latest release (${PREV:-none}) has no portable archive: the notes call this the first release of the set." >&2
           fi
           node scripts/portable-release-notes.mjs --set /tmp/portable-skills --archive "$PZIP" \
             --sha512 "$(cut -d' ' -f1 "/tmp/$PZIP.sha512")" "${PREVIOUS_ARGS[@]}" > /tmp/portable_notes.md

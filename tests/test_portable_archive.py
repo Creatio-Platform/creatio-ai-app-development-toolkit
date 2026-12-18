@@ -153,6 +153,40 @@ class PackTests(unittest.TestCase):
         self.assertIn("outside printable ASCII", result.stderr.decode("utf-8"))
         self.assertFalse(archive.exists())
 
+    @unittest.skipIf(os.name == "nt", "these names cannot be created on Windows")
+    def test_a_name_ntfs_cannot_hold_is_refused(self):
+        for bad in ("a\\b.md", "a:b.md", "con.md", "Nul .txt", "notes.", "notes "):
+            with self.subTest(name=bad):
+                set_dir = write_set(temp_dir(self) / "set", {"creatio-schema-naming": {"SKILL.md": "x\n", bad: "x\n"}})
+                result, archive = self.pack(set_dir)
+                self.assertEqual(1, result.returncode)
+                self.assertIn("is not a name NTFS holds", result.stderr.decode("utf-8"))
+                self.assertFalse(archive.exists())
+
+    def test_names_that_differ_only_in_letter_case_are_refused(self):
+        set_dir = write_set(temp_dir(self) / "set", {"creatio-schema-naming": {"SKILL.md": "x\n", "Notes.md": "a\n"}})
+        (set_dir / "skills" / "creatio-schema-naming" / "notes.md").write_bytes(b"b\n")
+        if len(list((set_dir / "skills" / "creatio-schema-naming").iterdir())) != 3:
+            self.skipTest("this file system folds letter case")
+        result, archive = self.pack(set_dir)
+        self.assertEqual(1, result.returncode)
+        self.assertIn("only in letter case", result.stderr.decode("utf-8"))
+        self.assertFalse(archive.exists())
+
+    def test_a_fixed_set_packs_to_a_known_sha512(self):
+        # Catches a change to the format itself (field, order, time, mode), which the determinism test cannot see.
+        set_dir = temp_dir(self) / "set"
+        (set_dir / "skills" / "x").mkdir(parents=True)
+        (set_dir / "index.json").write_bytes(b"{}\n")
+        (set_dir / "skills" / "x" / "SKILL.md").write_bytes(b"x\n")
+        result, archive = self.pack(set_dir)
+        self.assertEqual(0, result.returncode, result.stderr)
+        self.assertEqual(
+            "5a9b87d130bf56cf5bca8837ae11ff0f98c20425c25c2d1c821449688f3428de"
+            "3a17f5d4f5d7a00f7a138e74651420438b83ffb229bf0f19e56d45c480a2fbbd",
+            hashlib.sha512(archive.read_bytes()).hexdigest(),
+        )
+
     def test_a_folder_without_index_json_is_refused(self):
         folder = temp_dir(self) / "set"
         (folder / "skills").mkdir(parents=True)
@@ -338,6 +372,15 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("--previous /tmp/portable-previous/set", notes)
         self.assertIn("node scripts/portable-release-notes.mjs --set /tmp/portable-skills", notes)
         self.assertIn("> /tmp/portable_notes.md", notes)
+
+    def test_the_notes_need_no_earlier_release(self):
+        notes = step(self.release, "Write the portable skill set's release notes")
+        self.assertIn("gh release list --exclude-drafts --json tagName,isLatest", notes)
+        self.assertNotIn("|| true", notes)
+        self.assertIn('if [ -n "$PREV" ]; then', notes)
+
+    def test_the_knowledge_manifest_folder_is_created_when_missing(self):
+        self.assertIn('mkdir -p "$DIR"', FETCH.read_text(encoding="utf-8"))
 
     def test_pr_checks_upload_the_archive_the_release_would_publish(self):
         pack = step(self.pr, "Pack the portable skill set archive")

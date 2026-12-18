@@ -11,6 +11,7 @@ SHA256="3752097efa50aa9ff599ccc36077e7fbf88f7b32dd0c85f74c44d61081deacc7"
 URL="https://github.com/Advance-Technologies-Foundation/clio-knowledge/releases/download/${TAG}/clio-knowledge-bundle.zip"
 
 DIR="${1:?usage: fetch-knowledge-manifest.sh <dir>}"
+mkdir -p "$DIR"
 BUNDLE="$DIR/clio-knowledge-bundle.zip"
 MANIFEST="$DIR/clio-knowledge-manifest.json"
 

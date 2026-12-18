@@ -28,3 +28,8 @@
 # stop being the bytes the stand produced, with no failing test to notice it. `-text` opts them out of every EOL
 # conversion, which is also how they behaved before the rules above existed.
 toolkit/engines/classic-to-freedom/tests/fixtures/** -text
+
+# The portable skill set is packed byte for byte into the release archive, whose SHA-512 the Accelerator pins, so a
+# checkout must hold the committed bytes on every OS: no EOL conversion for any of its files (.svg and .yaml included,
+# which no rule above reaches). It is last so it wins over the *.md and *.json rules for these files.
+portable/** -text
