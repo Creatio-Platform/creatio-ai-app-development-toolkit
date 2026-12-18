@@ -425,7 +425,12 @@ await refusedCase("refused: the editable body changed on the stand under the sam
   const stand = makeStand();
   const facts = { exclusive: true, clioVersion: version(8, 1, 0, 170), current: stand.adapter.readPage({}), currentLayers: PARENT_NOW, baselineValidation: { valid: true, validation: { errors: [] } }, runtimeBaseline: { ready: true, consoleErrors: [] }, runtimeAuthorization: RECORD };
   const write = fs.writeFileSync;
-  fs.writeFileSync = (file, ...rest) => { if (String(file).endsWith("candidate.body.js")) throw new Error("the disk is full"); return write(file, ...rest); };
+  fs.writeFileSync = (file, ...rest) => {
+    if (String(file).endsWith("candidate.body.js")) {
+      throw new Error("the disk is full");
+    }
+    return write(file, ...rest);
+  };
   let stopped = null;
   try { apply.prepare(run.dir, { facts, at: "t" }); } catch (e) { stopped = e; } finally { fs.writeFileSync = write; }
   check("prepare: a prepare stopped half-way leaves no change set, so the run can still be read and resumed",
