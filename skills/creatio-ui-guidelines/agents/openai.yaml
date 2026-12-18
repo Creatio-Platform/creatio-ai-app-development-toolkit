@@ -1,5 +1,5 @@
 ---
 display_name: "Creatio UI Guidelines"
-short_description: "Design and review Creatio Freedom UI pages against UI/UX and WCAG guidelines."
-default_prompt: "Use $creatio-ui-guidelines to design or review Creatio Freedom UI pages, check accessibility/WCAG compliance, choose colors, write labels and error messages, or audit existing UI implementations."
+short_description: "Design, check and review Creatio Freedom UI pages: layout, metrics and charts, status colours, copy, WCAG."
+default_prompt: "Use $creatio-ui-guidelines to design or review Creatio Freedom UI pages: page layout and related lists, metrics, charts and timers, status chip colours, labels and messages, accessibility, and the check of a built page in the browser."
 ---
