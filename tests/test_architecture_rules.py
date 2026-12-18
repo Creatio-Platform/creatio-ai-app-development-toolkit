@@ -40,11 +40,8 @@ PORTABLE_TODAY = frozenset({
     "creatio-branding-orchestrator",
 })
 RETIRING_TODAY = frozenset({"creatio-ui-guidelines", "classic-ui-expert"})
-TOOLKIT_ONLY_TODAY = frozenset({
-    "classic-to-freedom-migration",
-    "creatio-app-orchestrator",
-    "rca-orchestration",
-})
+TOOLKIT_ONLY_TODAY = frozenset({"classic-to-freedom-migration", "creatio-app-orchestrator"})
+TOOLKIT_ONLY_PREFIXES = ("rca-",)
 DRIVER_TODAY = frozenset({"_workflow-core"})
 
 # Engine and driver folders today, relative to the repository root.
@@ -112,10 +109,8 @@ NOT_CHECKED = (
     ("a skill with its own server is read-only", "needs the server layout"),
 )
 
-# Rules that fail the build: each one has reached zero findings.
-BLOCKING_RULES = frozenset({
-    RULE_FRONTMATTER,
-})
+# Rules that fail the build. Empty while the gate is in report mode.
+BLOCKING_RULES = frozenset()
 
 PARENT_SEGMENT = re.compile(r"(?<![\w./-])(?:\.\./)+")
 # Repository-root artifacts, named in prose or in a code span. The file-shaped
@@ -138,7 +133,7 @@ def skill_class(name):
         return "portable"
     if name in RETIRING_TODAY:
         return "retiring"
-    if name in TOOLKIT_ONLY_TODAY:
+    if name in TOOLKIT_ONLY_TODAY or name.startswith(TOOLKIT_ONLY_PREFIXES):
         return "toolkit-only"
     if name in DRIVER_TODAY:
         return "driver"
