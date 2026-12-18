@@ -5024,26 +5024,27 @@ check("vendor-integrity: no engine source imports acorn by BARE specifier — `f
 check("vendor-integrity(guard): the bare-acorn detector catches `from \"acorn\"` AND side-effect `import \"acorn\"`",
   bareAcornRe.test('import { parse } from "acorn";') && bareAcornRe.test('import "acorn";')
   && !bareAcornRe.test('createRequire(import.meta.url)("./vendor/acorn.cjs")'));
-// Import-time RCE guard: engine.mjs must NOT STATICALLY import the vendored parser — a hoisted
+// Import-time RCE guard: no engine module may STATICALLY import the vendored parser — a hoisted
 // `import … from "./vendor/acorn…"` evaluates the (possibly tampered) module BEFORE the integrity check runs, so
 // a top-level payload would fire regardless of the gate. The parser is loaded LAZILY via createRequire inside
-// getAcornParse(), only AFTER ensureVendorIntegrity() passes — so a tampered bundle throws before its bytes run.
+// getAcornParse() in ast.mjs, only AFTER ensureVendorIntegrity() passes — so a tampered bundle throws before its bytes run.
 const engineSrc = fs.readFileSync(path.join(ENGINE_DIR, "engine.mjs"), "utf8");
+const gateSrc = fs.readFileSync(path.join(ENGINE_DIR, "ast.mjs"), "utf8");
 // line-by-line (not a single super-linear regex, S8786). A STATIC import line begins with `import`, is NOT a dynamic
 // `import(` call, and references the target — this catches BOTH `import … from "…/vendor/acorn…"` AND the side-effect
 // `import "…/vendor/acorn…"` (which would ALSO evaluate the module before the gate). deep #5: the old `&& /from/`
 // requirement missed the side-effect form. `createRequire(...)(...)` is not an `import` statement → not matched.
 const isStaticImportOf = (l, target) => /^\s*import\b/.test(l) && !/\bimport\s*\(/.test(l) && l.includes(target);
-const hasStaticAcornImport = engineSrc.split("\n").some((l) => isStaticImportOf(l, "vendor/acorn"));
+const hasStaticAcornImport = [engineSrc, gateSrc].some((src) => src.split("\n").some((l) => isStaticImportOf(l, "vendor/acorn")));
 // the detector must catch the side-effect form too (negative fixtures — deep #5).
 check("vendor-integrity(guard): the static-import detector catches side-effect `import \"./vendor/acorn.cjs\"` (no `from`), not just `import … from`",
   isStaticImportOf('import "./vendor/acorn.cjs";', "vendor/acorn")
   && isStaticImportOf('import { parse } from "./vendor/acorn.cjs";', "vendor/acorn")
   && !isStaticImportOf('const acorn = createRequire(import.meta.url)("./vendor/acorn.cjs");', "vendor/acorn"));
-check("vendor-integrity: engine.mjs loads the parser LAZILY (no static hoisted vendor import) — closes the import-time payload vector",
+check("vendor-integrity: the parser loads LAZILY (no static hoisted vendor import in engine.mjs or ast.mjs) — closes the import-time payload vector",
   !hasStaticAcornImport
-  && /createRequire\(import\.meta\.url\)\(\s*["']\.\/vendor\/acorn\.cjs["']\s*\)/.test(engineSrc)
-  && engineSrc.indexOf("ensureVendorIntegrity()") < engineSrc.indexOf('createRequire(import.meta.url)("./vendor/acorn.cjs")'),
+  && /createRequire\(import\.meta\.url\)\(\s*["']\.\/vendor\/acorn\.cjs["']\s*\)/.test(gateSrc)
+  && gateSrc.indexOf("ensureVendorIntegrity()") < gateSrc.indexOf('createRequire(import.meta.url)("./vendor/acorn.cjs")'),
   () => ({ hasStaticAcornImport }));
 // NEGATIVE paths — the gate's whole point is FAILING on a tampered/absent bundle. verify-vendor.mjs takes an
 // optional vendor-dir arg so we can point it at a temp fixture without touching the real bundle. Cover every

@@ -61,11 +61,18 @@ and the write protocol; this document summarises them.
 
 ## Shared engine extraction
 
-Location (open decision in the plan, step 1.0; recommendation **B**): **B** — the shared modules stay in the migration engine folder, made
-migration-agnostic, and the new skill imports them; or **A** — `skills/_shared/page-quality/`, which needs the whole
-vendor distribution moved and an installed-artifact check that `_`-prefixed folders ship at runtime. The
+Location (resolved in the plan, step 1.0): **B** — the shared modules stay in the migration engine folder, made
+migration-agnostic, and the new skill imports them by relative path. The alternative **A** — `skills/_shared/page-quality/` —
+would have needed the whole vendor distribution moved and proof that `_`-prefixed folders ship at runtime. The
 dependency/export map lives in one place, [freedom-page-optimizer-plan.md](freedom-page-optimizer-plan.md) §1.0;
 the extraction steps and the CI paths are in §1.1–1.8 there.
+
+Architecture gate: these relative imports name the migration skill's folder, so `tests/test_architecture_rules.py`
+records them as an explicit, temporary exemption of `engine-or-driver-names-a-skill` (`SHARED_ENGINE_IMPORTS`, with
+this reason). Only one-line imports from the optimizer engine into the migration engine folder are exempt; any other
+line that names a skill is still reported. The exemption ends with ENG-110681: the APD-19467 Toolkit layout moves
+the migration engine to `toolkit/engines/classic-to-freedom/`, the optimizer moves next to it, its imports then name
+an engine rather than a skill, and the entry is removed (a real-tree test fails once no import uses it).
 
 | Piece | Action |
 |---|---|

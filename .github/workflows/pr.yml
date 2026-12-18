@@ -161,6 +161,31 @@ jobs:
         if: always()
         working-directory: engine-tests/classic-to-freedom
         run: node run-codemap.mjs
+      # The page-quality engine as a second consumer reaches it: the lint modules and the readers they stand on
+      # import only each other (no migration module, no package), and the options and entry points a consumer
+      # other than the migration sets and calls behave as documented.
+      - name: Run page-quality goldens
+        if: always()
+        working-directory: engine-tests/page-quality
+        run: node run.mjs
+      # The page optimizer's analysis: the contracts, the body sections and their offsets, the severity profile, the
+      # dependency graph, the findings of a page and the `page-quality` command, over the shared lint.
+      - name: Run page-optimizer goldens
+        if: always()
+        working-directory: engine-tests/page-optimizer
+        run: node run.mjs
+      # Recipes and proposals: the edits a recipe makes and the preconditions it keeps, the candidate checks, the diff and its
+      # hash, materializing a guided proposal, staleness and the proposal documents.
+      - name: Run page-optimizer proposals goldens
+        if: always()
+        working-directory: engine-tests/page-optimizer
+        run: node run-proposals.mjs
+      # The write protocol against a fake stand: approval of a diff, every precondition of a write, the dry run, the write pinned to
+      # a checksum, the byte-exact read-back, the checks after it, the rollback and the recorded stops.
+      - name: Run page-optimizer apply goldens
+        if: always()
+        working-directory: engine-tests/page-optimizer
+        run: node run-apply.mjs
       # The benchmark package's client code (benchmark-workspace/): the Post button saves the page's edits first
       # and posts, logs and recalculates only after that save and the flag write succeed.
       - name: Run benchmark package goldens

@@ -19,8 +19,8 @@
 // A page's logic lives in the client modules it imports (`<Prefix><Page>Module`, shared ones beside it), so the rules
 // that hold outside a page section run over those too: the read-back files each module's source (`built.modules`),
 // and a page carries the findings of every module it imports, directly or through another module.
-import { parseJsExpression, parseDefineModule, staticPropKey, childNodesOf, isFunction, lineOf, walkAstBounded } from "./engine.mjs";
-import { GUID_RE, bundleDeps, importedModulesOf, moduleSection } from "./conventions.mjs";
+import { parseJsExpression, parseDefineModule, staticPropKey, childNodesOf, isFunction, lineOf, walkAstBounded } from "./ast.mjs";
+import { GUID_RE, bundleDeps, importedModulesOf, moduleSection } from "./bundle.mjs";
 import { nearCopies, literalConstantsOf, reimplementedExports, bindingNames } from "./nearcopy.mjs";
 import { SDK_SURFACE_RULE, undocumentedSdkFindings } from "./runtime-rules.mjs";
 import { CLIO_RULES, UNKNOWN_CLIO_RULE, clioRunOf, applyClioPolicy, unparsedFiles } from "./clio-lint.mjs";
@@ -117,33 +117,47 @@ const finding = (rule, section, line, text, extra = {}) => ({ rule, section, lin
 
 // ---- one page ----
 
+const codeSectionsOf = (entry) => SECTIONS.filter((s) => typeof entry[s] === "string");
+
 // Lint one built page with the rules this file holds. Returns null when the bundle carries none of the code sections;
-// otherwise the page's findings, and the helpers and handlers the run-wide checks compare.
-export function lintPageQuality(entry) {
+// otherwise the page's findings, and the helpers and handlers the run-wide checks compare. `planCodes: false` skips
+// the plan-code check, for code whose comments were not written against a plan.
+export function lintPageQuality(entry, { planCodes = true } = {}) {
   if (!entry || typeof entry !== "object") return null;
-  const sources = SECTIONS.filter((s) => typeof entry[s] === "string");
-  if (!sources.length) return null;
+  const sources = codeSectionsOf(entry);
+  return sources.length ? lintSources(entry, sources, planCodes) : null;
+}
+
+// The same lint for a page of any shape: a page whose bundle carries no code section is a page with no code findings,
+// not a page without a result, so its unused resource strings are still reported.
+export function lintPage(entry, { planCodes = true } = {}) {
+  if (!entry || typeof entry !== "object") return null;
+  return lintSources(entry, codeSectionsOf(entry), planCodes);
+}
+
+function lintSources(entry, sources, planCodes) {
   const page = emptyPageLint();
-  for (const section of sources) lintSection(entry[section], section, page);
+  for (const section of sources) lintSection(entry[section], section, page, planCodes);
   for (const key of unusedResourceStrings(entry, sources)) {
     page.findings.push(finding(QUALITY_RULES.unusedResourceString, "resources", 0, `\`${key}\``, { advisory: true }));
   }
   return page;
 }
 
-function lintSection(src, section, page) {
+function lintSection(src, section, page, planCodes) {
   const comments = [];
   const ast = parseJsExpression(src, { locations: true, onComment: comments });
   if (!ast) { page.unreadable.push(section); return; }
   page.asts.push(ast);
   if (section === "handlers" && ast.type === "ArrayExpression") lintHandlers(ast, page);
-  lintTree(ast, comments, section, page);
+  lintTree(ast, comments, section, page, planCodes);
 }
 
-// The rules every source gets: the SDK members outside the documented surface and the plan codes in comments.
-function lintTree(ast, comments, section, page) {
+// The rules every source gets: the SDK members outside the documented surface and, unless `planCodes` is off, the
+// plan codes in comments.
+function lintTree(ast, comments, section, page, planCodes) {
   page.findings.push(...undocumentedSdkFindings(ast, section));
-  for (const c of comments) checkComment(c, section, page);
+  if (planCodes) for (const c of comments) checkComment(c, section, page);
 }
 
 function checkComment(comment, section, page) {
@@ -280,24 +294,25 @@ function referencedNames(node, out = new Set(), depth = 0) {
 
 
 // Lint one client module (`define("Name", [deps], function (...) { ... })`) with the rules this file holds: plan codes
-// in comments and SDK members outside the documented surface. `deps` are the modules it imports in turn.
-export function lintModuleQuality(name, src) {
+// in comments (unless `planCodes` is off) and SDK members outside the documented surface. `deps` are the modules it
+// imports in turn.
+export function lintModuleQuality(name, src, { planCodes = true } = {}) {
   const section = moduleSection(name);
   const comments = [];
   const mod = parseDefineModule(src, { locations: true, onComment: comments });
   const page = { findings: [], helpers: [], unreadable: [], deps: mod.deps || [] };
   if (mod.error) { page.unreadable.push(section); return page; }
-  lintTree(mod.factory.body, comments, section, page);
+  lintTree(mod.factory.body, comments, section, page, planCodes);
   for (const f of page.findings) f.module = name;
   return page;
 }
 
 
 // The run's modules linted once each, and each page given the findings of the modules it imports.
-function addModuleFindings(byPage, pages, modules, external) {
+function addModuleFindings(byPage, pages, modules, external, options) {
   const linted = new Map();
   const lintOf = (name) => {
-    if (!linted.has(name)) linted.set(name, lintModuleQuality(name, modules[name]));
+    if (!linted.has(name)) linted.set(name, lintModuleQuality(name, modules[name], options));
     return linted.get(name);
   };
   for (const [key, page] of byPage) {
@@ -345,14 +360,14 @@ function groupBy(items, keyOf) {
 // Every built page of the run linted once, then the check that needs more than one page: a helper copied from another
 // page. `pages` is `{ pageKey: bundle entry }`; `modules` is `{ moduleName: source }`, the client modules the read-back
 // filed (null: none were read); `external` names the modules not followed (see `importedModulesOf`): the team's
-// declared helper and constants modules.
+// declared helper and constants modules. `options.planCodes` reaches every page and module lint of the run.
 // `wholeRun` says `pages` are ALL the run's pages (the verify payload): only then is an export nobody uses known to be
 // unused — one page alone cannot see what the others import. Even then only a run page's own `<PageSchema>Module` is
 // judged, never an external one. `created` names the modules the run's build tasks created (`Module created:`).
-export function lintRunQuality(pages, modules = null, external = new Set(), wholeRun = true, created = new Set()) {
+export function lintRunQuality(pages, modules = null, external = new Set(), wholeRun = true, created = new Set(), options = {}) {
   const byPage = new Map();
-  for (const [key, entry] of Object.entries(pages || {})) byPage.set(key, lintPageQuality(entry));
-  addModuleFindings(byPage, pages || {}, modules || {}, external);
+  for (const [key, entry] of Object.entries(pages || {})) byPage.set(key, lintPageQuality(entry, options));
+  addModuleFindings(byPage, pages || {}, modules || {}, external, options);
   const helperOwners = new Map();
   for (const [key, page] of byPage) {
     for (const h of page?.helpers || []) if (!helperOwners.has(h.shape)) helperOwners.set(h.shape, { key, helper: h });

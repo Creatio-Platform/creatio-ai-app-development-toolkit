@@ -1,0 +1,168 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Freedom page optimizer contracts",
+  "description": "The three documents a run writes: findings.json (analysis), proposals.json (what the developer can approve) and approvals.json (what the developer approved). A resumed run applies a proposal only when its stored diffHash, the approval's diffHash and a freshly recomputed diffHash all match.",
+  "$defs": {
+    "artifact": {
+      "type": "object",
+      "required": ["key", "kind", "name", "editable", "sourceHash", "readState"],
+      "properties": {
+        "key": { "type": "string", "minLength": 1 },
+        "kind": { "enum": ["page", "layer", "module"] },
+        "name": { "type": "string", "minLength": 1 },
+        "schemaUid": { "type": ["string", "null"] },
+        "packageUid": { "type": ["string", "null"] },
+        "packageName": { "type": ["string", "null"] },
+        "hierarchyLevel": { "type": ["integer", "null"] },
+        "editable": { "type": "boolean" },
+        "sourceHash": { "type": ["string", "null"] },
+        "readState": { "enum": ["read", "missing", "unreadable", "unread"] }
+      }
+    },
+    "finding": {
+      "type": "object",
+      "required": ["id", "rule", "severity", "artifact", "layer", "origin", "section", "line", "spans", "snippet", "occurrence", "message", "advisory"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "rule": { "type": "string", "minLength": 1 },
+        "severity": { "enum": ["high", "medium", "low", "info"] },
+        "artifact": { "type": "string", "minLength": 1 },
+        "layer": { "type": "string" },
+        "origin": { "enum": ["toolkit", "clio"] },
+        "section": { "type": "string" },
+        "line": { "type": "integer", "minimum": 0 },
+        "spans": { "type": "array", "items": { "type": "array", "items": { "type": "integer", "minimum": 0 } } },
+        "snippet": { "type": "string" },
+        "occurrence": { "type": "integer", "minimum": 0 },
+        "message": { "type": "string" },
+        "advisory": { "type": "boolean" },
+        "data": { "type": "object" }
+      }
+    },
+    "gap": {
+      "type": "object",
+      "required": ["kind", "reason"],
+      "properties": {
+        "kind": { "type": "string", "minLength": 1 },
+        "artifact": { "type": ["string", "null"] },
+        "reason": { "type": "string", "minLength": 1 }
+      }
+    },
+    "findings": {
+      "type": "object",
+      "required": ["contract", "kind", "mode", "partial", "page", "artifacts", "findings", "gaps", "summary"],
+      "properties": {
+        "contract": { "const": 1 },
+        "kind": { "const": "findings" },
+        "mode": { "enum": ["live", "offline"] },
+        "partial": { "type": "boolean" },
+        "page": {
+          "type": "object",
+          "required": ["schemaName"],
+          "properties": { "schemaName": { "type": "string", "minLength": 1 }, "environment": { "type": ["string", "null"] }, "layersRead": { "type": "boolean" } }
+        },
+        "artifacts": { "type": "array", "items": { "$ref": "#/$defs/artifact" } },
+        "findings": { "type": "array", "items": { "$ref": "#/$defs/finding" } },
+        "options": { "type": "object" },
+        "graph": { "type": "object" },
+        "baseline": { "type": ["object", "null"] },
+        "gaps": { "type": "array", "items": { "$ref": "#/$defs/gap" } },
+        "summary": {
+          "type": "object",
+          "required": ["high", "medium", "low", "info", "exit"],
+          "properties": {
+            "high": { "type": "integer", "minimum": 0 },
+            "medium": { "type": "integer", "minimum": 0 },
+            "low": { "type": "integer", "minimum": 0 },
+            "info": { "type": "integer", "minimum": 0 },
+            "exit": { "enum": [0, 1, 2] }
+          }
+        }
+      }
+    },
+    "edit": {
+      "type": "object",
+      "required": ["artifact", "start", "end", "text"],
+      "properties": {
+        "artifact": { "type": "string", "minLength": 1 },
+        "start": { "type": "integer", "minimum": 0 },
+        "end": { "type": "integer", "minimum": 0 },
+        "text": { "type": "string" }
+      }
+    },
+    "proposal": {
+      "type": "object",
+      "required": ["id", "key", "rule", "findingIds", "tier", "status", "rank", "artifacts", "edits", "diffHash", "brief", "checks"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "key": { "type": "string", "minLength": 1 },
+        "rule": { "type": "string", "minLength": 1 },
+        "findingIds": { "type": "array", "items": { "type": "string", "minLength": 1 } },
+        "tier": { "enum": ["mechanical", "guided", "structural", "report-only"] },
+        "status": { "enum": ["proposed", "approved", "applied", "applied-check-pending", "skipped", "failed", "stale"] },
+        "title": { "type": "string" },
+        "rank": { "type": "integer", "minimum": 1 },
+        "reason": { "type": ["string", "null"] },
+        "group": { "type": ["string", "null"] },
+        "artifacts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["key", "sourceHash"],
+            "properties": {
+              "key": { "type": "string", "minLength": 1 },
+              "sourceHash": { "type": ["string", "null"] },
+              "schemaUid": { "type": ["string", "null"] },
+              "packageUid": { "type": ["string", "null"] }
+            }
+          }
+        },
+        "edits": { "type": ["array", "null"], "items": { "$ref": "#/$defs/edit" } },
+        "diffHash": { "type": ["string", "null"] },
+        "diffText": { "type": ["string", "null"] },
+        "brief": { "type": ["string", "null"] },
+        "checks": { "type": "array", "items": { "type": "string" } },
+        "suggested": {
+          "type": ["object", "null"],
+          "properties": {
+            "edits": { "type": "array", "items": { "$ref": "#/$defs/edit" } },
+            "diffHash": { "type": "string" },
+            "diffText": { "type": "string" }
+          }
+        },
+        "pin": { "type": ["object", "null"] }
+      }
+    },
+    "proposals": {
+      "type": "object",
+      "required": ["contract", "kind", "mode", "page", "proposals"],
+      "properties": {
+        "contract": { "const": 1 },
+        "kind": { "const": "proposals" },
+        "mode": { "enum": ["live", "offline"] },
+        "page": { "type": "object", "required": ["schemaName"], "properties": { "schemaName": { "type": "string", "minLength": 1 } } },
+        "proposals": { "type": "array", "items": { "$ref": "#/$defs/proposal" } }
+      }
+    },
+    "approval": {
+      "type": "object",
+      "required": ["proposalId", "key", "diffHash", "approvedAt"],
+      "properties": {
+        "proposalId": { "type": "string", "minLength": 1 },
+        "key": { "type": "string", "minLength": 1 },
+        "diffHash": { "type": "string", "minLength": 1 },
+        "approvedAt": { "type": "string", "minLength": 1 },
+        "pin": { "type": ["object", "null"] }
+      }
+    },
+    "approvals": {
+      "type": "object",
+      "required": ["contract", "kind", "approvals"],
+      "properties": {
+        "contract": { "const": 1 },
+        "kind": { "const": "approvals" },
+        "approvals": { "type": "array", "items": { "$ref": "#/$defs/approval" } }
+      }
+    }
+  }
+}
