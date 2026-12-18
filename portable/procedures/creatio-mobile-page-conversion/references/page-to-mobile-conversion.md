@@ -78,11 +78,21 @@ This flow follows the steps below. Steps 1–6 are analysis and the developer's 
 NOTHING to Creatio. Persistence happens only after the developer approves at `approve-conversion-plan` (step 6).
 
 1. **Select the source page and resolve the environment.** Identify the Web page the developer wants
-   in the Creatio Mobile app and the target **registered environment name**, never a raw URL. Register
-   a `localhost` or `127.0.0.1` site without asking; register any other site only after the developer
-   confirms it and gives its credentials. Never guess credentials. If registration or sign-in fails,
-   stop and report the error; do not retry with other credentials. If not already loaded (SKILL Load order step 2), read
-   `get-guidance freedom-page-web-to-mobile-conversion` ONCE here and reuse it for the rest of the run.
+   in the Creatio Mobile app and the target **registered environment name**, never a raw URL. A URL
+   that matches no registered environment is registered with `reg-web-app`, and it is decided by its
+   host alone, taken after dropping any `user:pass@` prefix and `:port` suffix: the host of
+   `http://localhost@evil.example/` is `evil.example`, not `localhost`. A `localhost` or `127.0.0.1`
+   host is registered without asking, with the default `Supervisor` / `Supervisor` when the request
+   gives no credentials, and with the request's own when it gives both login and password; a
+   different login with no password, or any other partial set, means asking for the rest. Any other
+   host is registered only after the developer confirms it and gives its credentials, and you never
+   guess them. Name the new environment with a slug of the host (letters, digits and dashes only);
+   when that name is already registered for another URL, add a numeric suffix rather than reuse it,
+   since registering over it repoints the existing name. Keep the whole URL with its path, and pass
+   every `reg-web-app` argument as its own argument, never inside a shell string. If registration or
+   sign-in fails, stop and report the error; do not retry with other credentials. If not already
+   loaded (SKILL Load order step 2), read `get-guidance freedom-page-web-to-mobile-conversion` ONCE
+   here and reuse it for the rest of the run.
 2. **Analyze the source page:** run `get-mobile-page-conversion-guide` with the source `schema-name`.
    It reads the page and returns the conversion guide. It writes nothing.
 2a. **Check for an existing mobile equivalent.** Several signals, none alone complete — run all that

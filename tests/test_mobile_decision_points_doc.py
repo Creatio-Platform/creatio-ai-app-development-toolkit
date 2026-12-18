@@ -11,6 +11,7 @@ FOLDER = ROOT / "portable/procedures/creatio-mobile-page-conversion"
 SKILL = FOLDER / "SKILL.md"
 REFERENCE = FOLDER / "references/page-to-mobile-conversion.md"
 MANIFEST = FOLDER / "skill.json"
+BRANDING = ROOT / "portable/procedures/creatio-branding-orchestrator/SKILL.md"
 
 
 def read(path):
@@ -98,17 +99,49 @@ class MobileEnvironmentRuleTests(unittest.TestCase):
         start = text.index("1. **Select the source page and resolve the environment.**")
         return text[start:text.index("2. **Analyze the source page", start)]
 
-    def test_only_a_loopback_site_registers_without_asking(self):
+    def test_only_a_loopback_host_registers_without_asking(self):
         step = self.step_one()
         self.assertIn("**registered environment name**, never a raw URL", step)
-        self.assertIn("Register a `localhost` or `127.0.0.1` site without asking", step)
-        self.assertIn("register any other site only after the developer confirms it and gives its credentials", step)
+        self.assertIn("decided by its host alone", step)
+        self.assertIn("A `localhost` or `127.0.0.1` host is registered without asking", step)
+        self.assertIn("Any other host is registered only after the developer confirms it and gives its credentials", step)
+
+    def test_the_host_comes_from_the_url_authority_without_userinfo_or_port(self):
+        # A URL whose userinfo reads `localhost` points at another host and must not register as a loopback site.
+        step = self.step_one()
+        self.assertIn("taken after dropping any `user:pass@` prefix and `:port` suffix", step)
+        self.assertIn("the host of `http://localhost@evil.example/` is `evil.example`, not `localhost`", step)
+
+    def test_a_loopback_site_gets_the_default_credentials_only_when_the_request_gives_none(self):
+        step = self.step_one()
+        self.assertIn("with the default `Supervisor` / `Supervisor` when the request gives no credentials", step)
+        self.assertIn("with the request's own when it gives both login and password", step)
+        self.assertIn("any other partial set, means asking for the rest", step)
 
     def test_credentials_are_never_guessed_or_retried(self):
         step = self.step_one()
-        self.assertIn("Never guess credentials.", step)
+        self.assertIn("you never guess them", step)
         self.assertIn("If registration or sign-in fails, stop and report the error", step)
         self.assertIn("do not retry with other credentials", step)
+
+    def test_registration_names_a_new_environment_and_passes_each_argument_on_its_own(self):
+        step = self.step_one()
+        self.assertIn("slug of the host (letters, digits and dashes only)", step)
+        self.assertIn("add a numeric suffix rather than reuse it", step)
+        self.assertIn("Keep the whole URL with its path", step)
+        self.assertIn("pass every `reg-web-app` argument as its own argument, never inside a shell string", step)
+
+    def test_the_mobile_and_branding_copies_share_the_rule_tokens(self):
+        # Both portable skills register sites by the same rule; dropping a part from either copy fails here.
+        mobile = self.step_one().lower()
+        branding = read(BRANDING).lower()
+        for token in ("decided by its host alone", "`localhost` or `127.0.0.1`", "user:pass@", ":port",
+                      "`supervisor` / `supervisor` when the request gives no credentials",
+                      "any other partial set, means asking for the rest", "slug of the host",
+                      "add a numeric suffix rather than reuse it", "keep the whole url with its path",
+                      "pass every `reg-web-app` argument as its own argument"):
+            self.assertIn(token, mobile, token)
+            self.assertIn(token, branding, token)
 
 
 if __name__ == "__main__":
