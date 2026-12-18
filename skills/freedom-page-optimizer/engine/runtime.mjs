@@ -1,7 +1,8 @@
 // The runtime check around a write: whether opening the page changes data, and whether the page opened after the write is as
 // healthy as it was before. The check itself is `page-smoke` (a no-click open in a browser); this module decides when it may run
 // and what its two answers mean.
-import { isFnNode, parseJsExpression, staticPropKey, walkAstBounded } from "../../classic-to-freedom-migration/engine/ast.mjs";
+import { childNodesOf, isFnNode, isFunction, parseJsExpression, staticPropKey, walkAstBounded } from "../../classic-to-freedom-migration/engine/ast.mjs";
+import { bindingNames } from "../../classic-to-freedom-migration/engine/nearcopy.mjs";
 import { splitBody } from "./sections.mjs";
 
 const WRITE_CALL = /^(save|create|update|delete|remove|insert|execute|executeRequest|saveAll|executeProcess|post|put|patch)$/;
@@ -12,16 +13,15 @@ const OPEN_REQUESTS = new Set([
 ]);
 const PLATFORM_DEP = "@creatio-devkit/";
 
-// The names the page's factory binds to modules whose code the page does not hold: a call through one of them can write and the
-// page alone cannot say. The platform's own module is read as the platform.
-function importedNames(sections) {
+// The names the page's factory binds to the platform's own module (`@creatio-devkit/*`): a handler may call through them, and
+// what it calls is read by its name. Null when the factory's dependencies or arguments cannot be read.
+function platformNames(sections) {
   const deps = sections.deps && parseJsExpression(sections.deps.text);
   if (deps?.type !== "ArrayExpression" || !sections.args) return null;
   const names = sections.args.text.replace(/[()]/g, "").split(",").map((n) => n.trim());
   const out = new Set();
   deps.elements.forEach((el, i) => {
-    if (el?.type !== "Literal" || typeof el.value !== "string") return;
-    if (!el.value.startsWith(PLATFORM_DEP) && names[i]) out.add(names[i]);
+    if (el?.type === "Literal" && typeof el.value === "string" && el.value.startsWith(PLATFORM_DEP) && names[i]) out.add(names[i]);
   });
   return out;
 }
@@ -33,16 +33,15 @@ function calledMember(callee) {
   return callee.property?.type === "Literal" && typeof callee.property.value === "string" ? callee.property.value : undefined;
 }
 
-const rootName = (callee) => {
-  let node = callee;
-  while (node?.type === "MemberExpression") node = node.object;
-  return node?.type === "Identifier" ? node.name : null;
-};
-
 // Built-in functions a bare call may name that only convert or build a value, so they cannot write.
 const PURE_GLOBALS = new Set([
   "Number", "String", "Boolean", "BigInt", "Symbol", "Date", "parseInt", "parseFloat", "isNaN", "isFinite",
   "encodeURIComponent", "decodeURIComponent", "encodeURI", "decodeURI", "structuredClone",
+]);
+// The names a handler may use without binding them: the pure built-ins and the built-in objects that read, convert or build values.
+const SAFE_GLOBALS = new Set([
+  ...PURE_GLOBALS, "undefined", "NaN", "Infinity", "Math", "JSON", "Object", "Array", "Promise", "console",
+  "Map", "Set", "WeakMap", "WeakSet", "RegExp", "Error", "TypeError", "RangeError", "Intl",
 ]);
 
 // The names of the functions the handler itself defines (`function f() {}`, `const f = () => {}`): their bodies are inside the
@@ -58,7 +57,7 @@ function localFunctionNames(handler) {
 }
 
 // Can a call that is not a member call be read? A function written in place or one the handler defines is read by the walk, a
-// pure built-in cannot write; anything else (a helper of the section, a destructured or aliased name, a parameter) may.
+// pure built-in cannot write; anything else (a destructured or aliased name, a parameter) may.
 function bareCallReadable(callee, localFns) {
   if (isFnNode(callee)) return true;
   return callee?.type === "Identifier" && (localFns.has(callee.name) || PURE_GLOBALS.has(callee.name));
@@ -71,29 +70,88 @@ function sentRequestType(arg) {
   return type?.type === "Literal" && typeof type.value === "string" ? type.value : undefined;
 }
 
-// The writes one open-time handler makes, and whether it calls something that cannot be read or code the page does not hold.
-function handlerEffects(handler, request, imported) {
+// Calls that run another function under a name of their own (`ctx.save.call(ctx)`): what they run is not read by its name.
+const INDIRECT_CALLS = new Set(["call", "apply", "bind"]);
+
+// What one call does on open: `write` names a call that writes, `unknown` says it cannot be told. A request sent through the
+// handler chain that is not a platform request is answered by a handler this walk does not follow, so it may write.
+function callEffect(call, localFns) {
+  const member = calledMember(call.callee);
+  if (member === undefined) return { unknown: true };
+  if (member === null) return { unknown: !bareCallReadable(call.callee, localFns) };
+  if (WRITE_CALL.test(member)) return { write: member };
+  if (INDIRECT_CALLS.has(member)) return { unknown: true };
+  if (member !== "process") return {};
+  const sent = sentRequestType(call.arguments[0]);
+  if (sent === undefined) return { unknown: true };
+  if (WRITE_REQUESTS.test(sent)) return { write: `process(${sent})` };
+  return { unknown: !sent.startsWith("crt.") };
+}
+
+// The names a function binds for its own body: its parameters, its own name when it is an expression, and what its body declares
+// outside the functions it holds (whose names it binds, but not their insides).
+function boundNames(fn) {
+  const names = new Set();
+  if (fn.type !== "FunctionDeclaration" && fn.id?.name) names.add(fn.id.name);
+  fn.params.forEach((p) => bindingNames(p, names));
+  const stack = [fn.body];
+  while (stack.length) {
+    const n = stack.pop();
+    if (n.type === "VariableDeclarator") bindingNames(n.id, names);
+    else if (n.type === "CatchClause") bindingNames(n.param, names);
+    else if ((n.type === "FunctionDeclaration" || n.type === "ClassDeclaration") && n.id) names.add(n.id.name);
+    if (!isFunction(n)) for (const child of childNodesOf(n)) stack.push(child);
+  }
+  return names;
+}
+
+const KEYED_NODES = new Set(["Property", "MethodDefinition", "PropertyDefinition"]);
+const LABELLED_NODES = new Set(["LabeledStatement", "BreakStatement", "ContinueStatement"]);
+
+// The identifiers under `n` that name no variable: property and method keys, member names after a dot, labels.
+function markNotReferences(n, notReference) {
+  if (n.type === "MemberExpression" && !n.computed) notReference.add(n.property);
+  else if (KEYED_NODES.has(n.type) && !n.computed) notReference.add(n.key);
+  else if (LABELLED_NODES.has(n.type) && n.label) notReference.add(n.label);
+  else if (n.type === "MetaProperty") { notReference.add(n.meta); notReference.add(n.property); }
+}
+
+// The names a handler uses that it does not bind itself, each looked up through the functions around it: a value or helper of the
+// factory, a module the page imports, a global. `this` counts as one: it is not the handler's.
+function outsideNames(handler) {
+  const scopeOf = new Map([[handler, []]]);
+  const notReference = new WeakSet();
+  const outside = new Set();
+  const walk = walkAstBounded(handler, (n) => {
+    let scope = scopeOf.get(n) || [];
+    if (isFunction(n)) scope = [...scope, boundNames(n)];
+    markNotReferences(n, notReference);
+    if (n.type === "ThisExpression") outside.add("this");
+    else if (n.type === "Identifier" && !notReference.has(n) && !scope.some((names) => names.has(n.name))) outside.add(n.name);
+    for (const child of childNodesOf(n)) scopeOf.set(child, scope);
+  });
+  return { outside, truncated: walk.truncated === true };
+}
+
+// The writes one open-time handler makes, and whether it does something that cannot be read: a call it cannot follow, or a name
+// bound outside it other than the platform's module and a safe built-in (a factory-level helper, an alias of one, an import).
+function handlerEffects(handler, request, platform) {
   const evidence = [];
   const localFns = localFunctionNames(handler);
   let unknown = false;
   const walk = walkAstBounded(handler, (n) => {
     if (n.type !== "CallExpression") return;
-    const member = calledMember(n.callee);
-    if (member === undefined) unknown = true;
-    else if (member === null && !bareCallReadable(n.callee, localFns)) unknown = true;
-    else if (member && WRITE_CALL.test(member)) evidence.push({ request, call: member });
-    else if (member === "process") {
-      const sent = sentRequestType(n.arguments[0]);
-      if (sent === undefined) unknown = true;
-      else if (WRITE_REQUESTS.test(sent)) evidence.push({ request, call: `process(${sent})` });
-    }
-    if (imported?.has(rootName(n.callee))) unknown = true;
+    const effect = callEffect(n, localFns);
+    if (effect.write) evidence.push({ request, call: effect.write });
+    if (effect.unknown) unknown = true;
   });
-  return { evidence, unknown: unknown || walk.truncated === true };
+  const names = outsideNames(handler);
+  const foreign = [...names.outside].some((name) => !platform.has(name) && !SAFE_GLOBALS.has(name));
+  return { evidence, unknown: unknown || foreign || walk.truncated === true || names.truncated };
 }
 
 // One entry of the handlers array: the writes its handler makes when it handles an open-time request.
-function entryEffects(entry, imported) {
+function entryEffects(entry, platform) {
   const none = (unknown) => ({ evidence: [], unknown });
   if (entry?.type !== "ObjectExpression") return none(true);
   const unreadableKey = entry.properties.some((p) => staticPropKey(p) === null);
@@ -104,24 +162,25 @@ function entryEffects(entry, imported) {
   if (request?.type !== "Literal") return none(true);
   if (!OPEN_REQUESTS.has(request.value)) return none(unreadableKey);
   if (!isFnNode(handler)) return none(true);
-  const effects = handlerEffects(handler, request.value, imported);
+  const effects = handlerEffects(handler, request.value, platform);
   return { evidence: effects.evidence, unknown: unreadableKey || effects.unknown };
 }
 
 // Does opening the page run code that writes? A handler of an open-time request that calls something that saves, creates,
 // updates or deletes. `evidence` names each such call with its request; `unknown` is true when a handler could not be read, calls
-// a function by a bare name it does not define itself, or calls code the page does not hold, in which case the answer is not no.
+// a function by a bare name it does not define itself, sends a request of its own through the handler chain, or uses a name it
+// does not bind (other than the platform's module and safe built-ins), in which case the answer is not no.
 export function classifyOpenEffects(body) {
   const { sections } = splitBody(body);
   const section = sections.handlers;
   if (!section) return { writesOnOpen: false, evidence: [], unknown: false };
   const ast = parseJsExpression(section.text);
   if (ast?.type !== "ArrayExpression") return { writesOnOpen: false, evidence: [], unknown: true };
-  const imported = importedNames(sections);
+  const platform = platformNames(sections);
   const evidence = [];
-  let unknown = imported === null;
+  let unknown = platform === null;
   for (const entry of ast.elements) {
-    const effects = entryEffects(entry, imported);
+    const effects = entryEffects(entry, platform ?? new Set());
     evidence.push(...effects.evidence);
     if (effects.unknown) unknown = true;
   }

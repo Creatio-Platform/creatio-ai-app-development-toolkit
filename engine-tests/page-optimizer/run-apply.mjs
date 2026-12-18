@@ -140,6 +140,9 @@ const statusesOf = (dir) => Object.fromEntries(runfolder.readJson(path.join(dir,
   const init = (inner) => page(`{ request: "crt.HandleViewModelInitRequest", handler: async (request, next) => { ${inner} } }`);
   check("runtime: a save through a computed member is a write on open", () => runtime.classifyOpenEffects(init('await request.$context["save"]();')).writesOnOpen);
   check("runtime: a member the call cannot be read from may write, so the developer must say", () => runtime.classifyOpenEffects(init("await request.$context[which]();")).unknown);
+  check("runtime: a function run through call, apply or bind may write, so the developer must say",
+    () => ["await request.$context.save.call(request.$context);", "await request.$context.save.apply(request.$context, []);", "const run = request.$context.save.bind(request.$context); await run();"]
+      .every((code) => runtime.classifyOpenEffects(init(code)).unknown));
   check("runtime: a call through a module the page does not hold may write, so the developer must say", () => { const c = runtime.classifyOpenEffects(init("await helpers.sync(request);")); return !c.writesOnOpen && c.unknown; });
   check("runtime: a save sent through the handler chain is a write on open", () => { const c = runtime.classifyOpenEffects(init('await sdk.HandlerChainService.instance.process({ type: "crt.SaveRecordRequest", $context: request.$context });')); return c.writesOnOpen && c.evidence[0].call === "process(crt.SaveRecordRequest)"; });
   check("runtime: a delete sent through the handler chain is a write on open", () => runtime.classifyOpenEffects(init('await sdk.HandlerChainService.instance.process({ type: "crt.DeleteRecordRequest" });')).writesOnOpen);
@@ -148,11 +151,25 @@ const statusesOf = (dir) => Object.fromEntries(runfolder.readJson(path.join(dir,
   check("runtime: a business process run on open is a write on open", () => runtime.classifyOpenEffects(init("await new sdk.ProcessEngineService().executeProcess({ processName: 'UsrSync' });")).writesOnOpen);
   check("runtime: an HTTP post, put or patch on open is a write on open", () => ["post", "put", "patch"].every((m) => runtime.classifyOpenEffects(init(`await new sdk.HttpClientService().${m}("/rest/x", {});`)).writesOnOpen));
   check("runtime: a call through the platform's own module is read as the platform", () => { const c = runtime.classifyOpenEffects(init("await sdk.log(request);")); return !c.writesOnOpen && !c.unknown; });
+  check("runtime: a method of an object the factory holds outside the handler may write, so the developer must say",
+    () => { const c = runtime.classifyOpenEffects(init("await api.syncOwner(request.$context); return next?.handle(request);")); return !c.writesOnOpen && c.unknown; });
+  check("runtime: a request of the page's own sent through the handler chain may write, so the developer must say",
+    () => runtime.classifyOpenEffects(init('await sdk.HandlerChainService.instance.process({ type: "usr.SyncOwnerRequest", $context: request.$context }); return next?.handle(request);')).unknown);
+  check("runtime: a local bound to an outside object, an outside method passed as a callback, or `this` may write, so the developer must say",
+    () => ["const a = api; await a.syncOwner(request.$context);", "[request.$context].forEach(api.syncOwner);", "await this.sync(request);"]
+      .every((code) => runtime.classifyOpenEffects(init(code)).unknown));
+  check("runtime: a name a nested function binds does not cover the same name outside it",
+    () => runtime.classifyOpenEffects(init("const pick = (api) => api.id; pick(request); await api.syncOwner(request.$context);")).unknown);
+  check("runtime: names the handler binds, the platform's module and built-ins that only read or build values are read as safe", () => {
+    const c = runtime.classifyOpenEffects(init("const items = [1, 2]; items.forEach((x) => console.log(Math.max(x, 0))); const text = JSON.stringify({ items, at: Date.now() }); const service = new sdk.HttpClientService(); await service.get(`/rest/${text}`); return next?.handle(request);"));
+    return !c.writesOnOpen && !c.unknown;
+  }, () => runtime.classifyOpenEffects(init("")));
   const withHelper = `define("UsrMini_FormPage", /**SCHEMA_DEPS*/["@creatio-devkit/common"]/**SCHEMA_DEPS*/, function/**SCHEMA_ARGS*/(sdk)/**SCHEMA_ARGS*/ { const persist = async (ctx) => { await ctx.save(); }; return { handlers: /**SCHEMA_HANDLERS*/[{ request: "crt.HandleViewModelInitRequest", handler: async (request, next) => { await persist(request.$context); return next?.handle(request); } }]/**SCHEMA_HANDLERS*/ }; });`;
-  check("runtime: a call to a write helper the section defines outside the handler may write, so the open needs authorization and a test record", () => {
-    const c = runtime.classifyOpenEffects(withHelper);
+  const withHelperObject = withHelper.replace("const persist = async (ctx) => { await ctx.save(); };", "const api = { syncOwner: async (ctx) => { await ctx.save(); } };").replace("await persist(request.$context);", "await api.syncOwner(request.$context);");
+  check("runtime: a call to a write helper or helper object the section defines outside the handler may write, so the open needs authorization and a test record", () => [withHelper, withHelperObject].every((body) => {
+    const c = runtime.classifyOpenEffects(body);
     return c.unknown && !runtime.openCheckAllowed(c, null).allowed && !runtime.openCheckAllowed(c, { authorized: true }).allowed && runtime.openCheckAllowed(c, { authorized: true, testRecordId: "rec-1" }).allowed;
-  }, () => runtime.classifyOpenEffects(withHelper));
+  }), () => [withHelper, withHelperObject].map((body) => runtime.classifyOpenEffects(body)));
   check("runtime: a call through a destructured or aliased name may write, so the developer must say",
     () => runtime.classifyOpenEffects(init("const { save } = request.$context; await save();")).unknown && runtime.classifyOpenEffects(init("const persist = request.$context.save; await persist();")).unknown);
   check("runtime: a function the handler defines is read through, and a pure built-in cannot write", () => {
