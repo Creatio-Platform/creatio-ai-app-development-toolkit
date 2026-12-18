@@ -238,6 +238,31 @@ const statusesOf = (dir) => Object.fromEntries(runfolder.readJson(path.join(dir,
       && stand.state.calls.map((c) => `${c["dry-run"]}:${c.checksum}`).join() === "true:sum-0,false:sum-0,true:sum-1,false:sum-1" && JSON.stringify(stand.state.records.map((x) => x[0])) === JSON.stringify(["baseline", "after", "after"]), () => [r, stand.state.calls]);
   check("guided apply: the guided diff is on the stand", () => stand.state.body.includes("await next?.handle(request);\n\t\t\t\t}\n\t\t\t}\n\t\t]"));
   check("guided apply: confirming the check turns the status to applied, and only for a proposal that waits", () => apply.confirmChecks(run.dir, [guidedId]).ok && statusesOf(run.dir)[guidedId] === "applied" && !apply.confirmChecks(run.dir, [guidedId]).ok);
+  const owning = runfolder.changeSetsOf(run.dir).map((c) => c.change).find((c) => c.proposalIds.includes(guidedId));
+  check("guided apply: confirming the check also turns the change set that holds the proposal to applied, with the step recorded",
+    () => owning?.proposalIds.join() === guidedId && owning.status === "applied" && owning.steps.at(-1).step === "confirm-check" && owning.steps.filter((s) => s.step === "confirm-check").length === 1, () => owning);
+}
+
+// ---- a proposal past `proposed` takes no new diff ----
+
+{
+  const run = makeRun({ guided: true });
+  const file = path.join(run.dir, "proposals.json");
+  const before = fs.readFileSync(file, "utf8");
+  const guided = runfolder.readJson(file).proposals.find((p) => p.rule === "handler-without-next");
+  const own = [{ start: DEMO.indexOf("await request.$context.save();"), end: DEMO.indexOf("await request.$context.save();") + "await request.$context.save();".length, text: "await request.$context.save();\n\t\t\t\t\t\tawait next?.handle(request);" }];
+  const again = proposalsMod.materialize(run.analysis, guided, own);
+  check("materialize: an approved proposal takes no new diff, so its approval still matches it", () => guided.status === "approved" && !again.ok && again.problems.some((p) => /status is approved, not proposed/.test(p)), () => again);
+  const materializeCli = (id) => spawnSync(process.execPath, [path.join(ENGINE, "optimize.mjs"), "materialize", "--proposal", id, "--run", run.dir], { encoding: "utf8" });
+  const refused = materializeCli(guided.id);
+  check("materialize: the command refuses an approved proposal with exit 2 and leaves proposals.json as it was", () => refused.status === 2 && /not proposed/.test(refused.stdout) && fs.readFileSync(file, "utf8") === before, () => refused);
+  const r = await apply1(run, makeStand());
+  check("materialize: the proposal it refused is applied with the diff that was approved", () => r.ok && r.status === "applied-check-pending" && statusesOf(run.dir)[guided.id] === "applied-check-pending", () => r);
+  const appliedDoc = fs.readFileSync(file, "utf8");
+  const applied = JSON.parse(appliedDoc).proposals.find((p) => p.id === guided.id);
+  const late = materializeCli(guided.id);
+  check("materialize: an applied proposal takes no new diff, so the applied change sets still rebuild the page",
+    () => !proposalsMod.materialize(run.analysis, applied, own).ok && late.status === 2 && fs.readFileSync(file, "utf8") === appliedDoc && apply.currentCheckpoint(run.dir).changeId === "cs-2", () => late);
 }
 
 // ---- refused before any write ----
@@ -505,6 +530,8 @@ await refusedCase("refused: the editable body changed on the stand under the sam
   const status = optimize("status");
   check("command: status lists each proposal's status and the change sets", () => status.out.changeSets.map((c) => c.status).join() === "applied,applied-check-pending" && status.out.proposals.some((p) => p.id === guided.id && p.status === "applied-check-pending"), () => status);
   const confirmed = optimize("confirm-check", "--proposal", guided.id);
+  const settled = optimize("status");
+  check("command: after confirm-check the change set of the guided proposal is applied too", () => confirmed.status === 0 && settled.out.changeSets.map((c) => c.status).join() === "applied,applied" && settled.out.proposals.find((p) => p.id === guided.id).status === "applied", () => settled.out);
   const rep = optimize("report");
   const report = fs.readFileSync(path.join(run.dir, "report.md"), "utf8");
   check("command: confirming the check and the report", () => confirmed.status === 0 && rep.status === 0 && report.includes("## Changed (2)") && report.includes("```diff") && report.includes("## Left for the developer"), () => report.slice(0, 500));
@@ -670,11 +697,44 @@ await refusedCase("refused: the editable body changed on the stand under the sam
 }
 {
   const run = makeRun();
-  const stand = makeStand({ hooks: { beforeUpdate: (args) => { if (args["dry-run"] === false) throw new Error("timeout"); } } });
+  let lost = false;
+  const stand = makeStand({ hooks: { beforeUpdate: (args) => { if (args["dry-run"] === false && !lost) { lost = true; throw new Error("timeout"); } } } });
   const r = await apply1(run, stand);
   check("write: a write whose answer was lost and that did not happen is settled by the read-back as refused", () => !r.ok && r.status === "write-failed" && stand.state.writes === 0 && runfolder.readJson(path.join(run.dir, "changesets", "cs-1", "change.json")).status === "write-refused", () => r);
   const again = await apply1(run, stand);
-  check("write: after that the page is settled, so the run can try again", () => again.status !== "refused" || !again.failures.some((f) => /not settled/.test(f)), () => again);
+  const retry = runfolder.readJson(path.join(run.dir, "changesets", "cs-2", "change.json"));
+  check("write: after that the page is settled, so the run tries again and the next change set is written, pinned to the unchanged page",
+    () => again.ok && again.status === "applied" && stand.state.writes === 1 && retry.status === "applied" && retry.pin.checksum === "sum-0" && retry.after === null, () => ({ again, pin: retry.pin }));
+}
+
+// ---- a read-back that settles nothing after a lost write answer is a stop ----
+
+{
+  const realWriteSent = (st) => st.calls.some((c) => c["dry-run"] === false);
+  const lostWriteStops = async (name, hooks) => {
+    const run = makeRun();
+    const stand = makeStand({ hooks });
+    const r = await apply1(run, stand);
+    const change = runfolder.readJson(path.join(run.dir, "changesets", "cs-1", "change.json"));
+    check(`readback: ${name} stops the run as readback-failed, with no rollback and no second write`,
+      () => !r.ok && r.status === "readback-failed" && change.status === "readback-failed" && stand.state.calls.length === 2
+        && stand.state.calls.filter((c) => c["dry-run"] === false).length === 1 && !change.steps.some((s) => /rollback/.test(s.step)), () => ({ r, steps: change.steps, calls: stand.state.calls.length }));
+    const again = await apply1(run, stand);
+    check(`readback: after ${name} nothing else is prepared or sent until the change set is settled`,
+      () => !again.ok && again.status === "refused" && again.failures.some((f) => /cs-1 is readback-failed/.test(f)) && stand.state.calls.length === 2 && runfolder.changeSetsOf(run.dir).length === 1, () => again);
+  };
+  await lostWriteStops("another author's body read back after a lost write answer", {
+    afterWrite: () => { throw new Error("timeout"); },
+    readBody: (st) => (realWriteSent(st) ? `${st.body}\n// saved by another author` : st.body),
+  });
+  await lostWriteStops("the body before the change set read back with another checksum after a lost write answer", {
+    beforeUpdate: (args, st) => { if (args["dry-run"] === false) { st.checksum = "sum-other"; throw new Error("timeout"); } },
+  });
+  let readFailed = false;
+  await lostWriteStops("a read-back that fails after a lost write answer", {
+    afterWrite: () => { throw new Error("timeout"); },
+    readBody: (st) => { if (!readFailed && realWriteSent(st)) { readFailed = true; throw new Error("stand down"); } return st.body; },
+  });
 }
 
 {

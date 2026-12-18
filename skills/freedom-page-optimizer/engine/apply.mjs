@@ -482,7 +482,8 @@ export function recordRollback(run, id, { response, body, checksum = null }, { a
   return { ok, change };
 }
 
-// The manual checks of guided proposals done by the developer: their status goes from applied-check-pending to applied.
+// The manual checks of guided proposals done by the developer: their status goes from applied-check-pending to applied, and so
+// does the status of each change set none of whose proposals still waits for its check.
 export function confirmChecks(run, ids, { at = nowIso() } = {}) {
   const p = pathsOf(run);
   const proposals = readJson(p.proposals);
@@ -495,6 +496,11 @@ export function confirmChecks(run, ids, { at = nowIso() } = {}) {
   if (failures.length) return { ok: false, failures };
   saveProposals(run, proposals);
   worklog(run, `checks confirmed for ${ids.join(", ")}`, at);
+  for (const { change } of changeSetsOf(run)) {
+    if (change.status !== "applied-check-pending" || ownedBy(change, proposals).some((x) => x.status === "applied-check-pending")) continue;
+    change.status = "applied";
+    saveChange(run, change, at, "confirm-check", true);
+  }
   return { ok: true, failures: [] };
 }
 

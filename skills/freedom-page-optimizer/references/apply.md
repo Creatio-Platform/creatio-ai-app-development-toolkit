@@ -57,4 +57,4 @@ Never write a second change set while another is `written`, `readback-ok` or `ro
 
 ## Guided proposals
 
-The same protocol. Their status after step 10 is `applied-check-pending`; the report lists the checks to make by hand. `optimize confirm-check --proposal <id>` moves the proposal to `applied` on the developer's word.
+The same protocol. Their status after step 10 is `applied-check-pending`; the report lists the checks to make by hand. `optimize confirm-check --proposal <id>` moves the proposal to `applied` on the developer's word, and its change set too once none of the change set's proposals waits for its check.

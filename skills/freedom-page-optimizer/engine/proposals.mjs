@@ -130,9 +130,11 @@ function downgrade(proposal, reason) {
 }
 
 // The proposal with its diff made: its suggested edit (`edits === "suggested"`), or the edits the developer and agent wrote.
-// `{ ok: true, proposal }`, or `{ ok: false, problems }` and the proposal is unchanged.
+// `{ ok: true, proposal }`, or `{ ok: false, problems }` and the proposal is unchanged. Only a proposed proposal takes a diff: an
+// approval is bound to the diff it was given, and the edits of an applied proposal rebuild the page its change set left.
 export function materialize(analysis, proposal, edits = "suggested") {
   const { doc, ctx } = analysis;
+  if (proposal.status !== "proposed") return { ok: false, problems: [`${proposal.id}: its status is ${proposal.status}, not proposed; only a proposed proposal takes a new diff`] };
   if (!APPLICABLE_TIERS.includes(proposal.tier)) return { ok: false, problems: [`a ${proposal.tier} proposal has no diff to make`] };
   if (doc.mode !== "live") return { ok: false, problems: ["the input is offline, so nothing derived from it can be written back"] };
   const chosen = edits === "suggested" ? proposal.suggested?.edits : edits;
