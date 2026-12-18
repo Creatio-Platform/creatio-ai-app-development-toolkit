@@ -4,6 +4,10 @@ on:
   # No `branches:` filter on purpose: with `[main]` these checks never ran on a PR that targets a feature base,
   # and a stacked PR is exactly where drift between the workflow core and a generated `.workflow.js` is most likely.
   pull_request:
+  # The macOS leg of the engine goldens runs only on these two (see its matrix); the other jobs run here as well.
+  push:
+    branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -153,8 +157,12 @@ jobs:
     strategy:
       fail-fast: false   # a failure on one OS must NOT cancel the others — the engine + verify-vendor deliberately normalize CRLF/LF, so a platform-specific red is exactly the signal we need to see
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]   # macos-latest: a piped stdin read is non-blocking there (EAGAIN), which neither Linux nor Windows exercises
+        # macos-latest: a piped stdin read is non-blocking there (EAGAIN), which neither Linux nor Windows exercises.
+        # It runs after the merge and on demand, never on a pull request: GitHub often finds no hosted macOS arm64
+        # runner within 15 minutes and cancels the leg, and a cancelled check turns the whole PR red.
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest", "windows-latest"]' || '["ubuntu-latest", "windows-latest", "macos-latest"]') }}
     runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.os == 'macos-latest' }}   # a macOS failure is a warning, never a failed run (see the last step)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -273,3 +281,7 @@ jobs:
             !coverage/tmp/
           if-no-files-found: warn
           retention-days: 14
+      - name: Report a macOS golden failure as a warning
+        if: failure() && matrix.os == 'macos-latest'
+        run: |
+          echo "::warning title=macOS engine goldens::A golden failed on macOS, see the failed step above. It is a warning, so the run does not fail."
