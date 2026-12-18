@@ -24,6 +24,16 @@ python3 installer/build_plugin.py --out dist/plugin
 into a temporary directory and installs from it, so a checkout and a release install the same files. A host that
 loads a plugin from a folder (for example `claude --plugin-dir`) needs the built tree, not the checkout.
 
+The full Toolkit keeps its skills and its install path whatever changes in the portable set.
+[`tests/test_full_toolkit.py`](../tests/test_full_toolkit.py) holds the skills developers have (`FULL_TOOLKIT_SKILLS`),
+checks that the release asset, the `release` branch tree and an install carry all of them and that every marketplace
+file still names the full plugin at the `release` ref, and runs `installer/install.py` from the built tree and from a
+checkout for Codex, Claude Code, Cursor and GitHub Copilot CLI at once, with stand-ins that record what is asked of
+each agent's CLI. The pytest job runs it on every pull request. The `Full Toolkit (build + install)` job builds the
+release asset and the `release` branch tree with the commands of the release workflow, runs the same checks on them
+and uploads the asset as the `full-toolkit` artifact. The stand-ins accept any command, and Claude Code, Codex and
+Copilot fetch the plugin from the `release` branch, so a change in an agent's CLI shows up only in a real install.
+
 ## Plugins by domain
 
 Hosts and developers can install only the domain they need. Each plugin is a part of the full plugin, cut from it

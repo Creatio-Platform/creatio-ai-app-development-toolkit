@@ -79,6 +79,33 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  # The portable set and the full Toolkit are built from the same portable/ and toolkit/ layers, so every pull
+  # request, a portable-only one included, also builds the full Toolkit the way the release workflow does and checks
+  # it: its skills, the release branch tree the marketplaces install from, and installer/install.py run from the
+  # built tree for Codex, Claude Code, Cursor and GitHub Copilot CLI with recording stand-ins for their CLIs.
+  full-toolkit:
+    name: Full Toolkit (build + install)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.11'
+      - name: Build the release asset and the release branch tree
+        run: |
+          python3 installer/build_plugin.py --out "$RUNNER_TEMP/full-toolkit/creatio-ai-app-development-toolkit"
+          python3 installer/build_plugin.py --release-branch --out "$RUNNER_TEMP/release-branch"
+      - name: Check the skills and the install of the built full Toolkit
+        run: python3 tests/test_full_toolkit.py --built "$RUNNER_TEMP/full-toolkit/creatio-ai-app-development-toolkit" --release-branch "$RUNNER_TEMP/release-branch"
+      - name: Upload the full Toolkit
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: full-toolkit
+          path: ${{ runner.temp }}/full-toolkit/
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 14
+
   version-check:
     name: Manifest version sync
     runs-on: ubuntu-latest
