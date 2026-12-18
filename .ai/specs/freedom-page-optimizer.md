@@ -67,6 +67,13 @@ would have needed the whole vendor distribution moved and proof that `_`-prefixe
 dependency/export map lives in one place, [freedom-page-optimizer-plan.md](freedom-page-optimizer-plan.md) §1.0;
 the extraction steps and the CI paths are in §1.1–1.8 there.
 
+Architecture gate: these relative imports name the migration skill's folder, so `tests/test_architecture_rules.py`
+records them as an explicit, temporary exemption of `engine-or-driver-names-a-skill` (`SHARED_ENGINE_IMPORTS`, with
+this reason). Only one-line imports from the optimizer engine into the migration engine folder are exempt; any other
+line that names a skill is still reported. The exemption ends with ENG-110681: the APD-19467 Toolkit layout moves
+the migration engine to `toolkit/engines/classic-to-freedom/`, the optimizer moves next to it, its imports then name
+an engine rather than a skill, and the entry is removed (a real-tree test fails once no import uses it).
+
 | Piece | Action |
 |---|---|
 | AST helpers in `engine.mjs` (`getAcornParse`, `parseDefineModule`, `parseJsExpression`, `walkAstBounded`, `staticPropKey`, `isFnNode`, `childNodesOf`, …) | Split into `ast.mjs`; Classic schema parser stays in the migration engine. |

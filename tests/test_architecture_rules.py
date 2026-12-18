@@ -17,6 +17,7 @@ Run ``python3 tests/test_architecture_rules.py --report`` to print the findings.
 
 import json
 import os
+import posixpath
 import re
 import subprocess
 import sys
@@ -54,6 +55,22 @@ ENGINE_DIRS_TODAY = (
     "skills/freedom-page-optimizer/engine",
 )
 DRIVER_DIRS_TODAY = ("skills/_workflow-core",)
+
+# Recorded exemptions of ``engine-or-driver-names-a-skill``: (engine folder, the
+# engine folder it imports from, reason). Only a one-line ``import ... from``
+# of a file under the second folder, made from a file under the first, is left
+# out; any other line that names a skill is still reported. Temporary: the
+# move of the optimizer into the Toolkit layout drops the entry, and the reason
+# names the follow-up that does it.
+SHARED_ENGINE_IMPORTS = (
+    (
+        "skills/freedom-page-optimizer/engine",
+        "skills/classic-to-freedom-migration/engine",
+        "decision B (ENG-108326, .ai/specs/freedom-page-optimizer.md): the shared page-quality "
+        "modules stay in the migration engine folder, made migration-agnostic, and the optimizer "
+        "imports them by relative path until ENG-110681 moves it into toolkit/engines",
+    ),
+)
 
 CODE_SUFFIXES = frozenset({".mjs", ".js", ".cjs", ".ts", ".py", ".sh", ".ps1"})
 JS_SUFFIXES = frozenset({".mjs", ".js", ".cjs", ".ts"})
@@ -129,6 +146,7 @@ ROOT_ARTIFACT = re.compile(
 INLINE_COMMAND = re.compile(r"!`[^`\n]+`")
 TOOLKIT_PATH = re.compile(r"(?<![\w-])toolkit/")
 FRONTMATTER_KEY = re.compile(r"^([A-Za-z][\w-]*)\s*:")
+IMPORT_FROM = re.compile(r"""^import\b[^"'`]*\bfrom\s+(["'])([^"'`]+)\1\s*;?$""")
 STOP_WORD = re.compile(r"\bSTOP\b")
 HARD_GATE = re.compile("HARD GATE")
 PREFIX_PATTERN = re.compile(re.escape(PLUGIN_PREFIX))
@@ -203,6 +221,23 @@ def is_delivered(rel, roots):
 
 def in_engine_or_driver(rel):
     return any(rel.startswith(d + "/") for d in ENGINE_DIRS_TODAY + DRIVER_DIRS_TODAY)
+
+
+def is_recorded_import(finding):
+    """True for an import line that an entry of ``SHARED_ENGINE_IMPORTS`` records."""
+    match = IMPORT_FROM.match(finding.text)
+    if not match:
+        return False
+    target = posixpath.normpath(posixpath.join(posixpath.dirname(finding.path), match.group(2)))
+    return any(
+        finding.path.startswith(source + "/") and target.startswith(imported + "/")
+        for source, imported, _ in SHARED_ENGINE_IMPORTS
+    )
+
+
+def code_name_findings(rel, text, pattern):
+    """Lines of engine or driver code that name a skill, the recorded imports left out."""
+    return [f for f in lines_matching(rel, text, pattern, RULE_CODE_NAMES) if not is_recorded_import(f)]
 
 
 def read_text(root, rel):
@@ -341,7 +376,7 @@ def scan(root=ROOT):
 
         if Path(rel).suffix in CODE_SUFFIXES:
             findings.append(Finding(RULE_CODE, rel, 0, "code file inside a skill folder"))
-            findings.extend(lines_matching(rel, text, all_names, RULE_CODE_NAMES))
+            findings.extend(code_name_findings(rel, text, all_names))
             if in_engine_or_driver(rel) and Path(rel).suffix in JS_SUFFIXES:
                 findings.extend(gate_findings(rel, text))
             continue
@@ -377,6 +412,10 @@ def render_report(findings):
         for hit in hits:
             where = hit.path if hit.line == 0 else "{0}:{1}".format(hit.path, hit.line)
             lines.append("  {0}  {1}".format(where, hit.text[:160]))
+    lines.append("")
+    lines.append("Recorded exemptions of {0}:".format(RULE_CODE_NAMES))
+    for source, imported, reason in SHARED_ENGINE_IMPORTS:
+        lines.append("  imports from {0} into {1}: {2}".format(source, imported, reason))
     lines.append("")
     lines.append("Not checked by this gate:")
     for name, reason in NOT_CHECKED:
@@ -457,6 +496,34 @@ class FixtureTests(unittest.TestCase):
         self.assertEqual(
             [("skills/classic-to-freedom-migration/engine/mapper.mjs", 0)],
             where(findings, RULE_CODE),
+        )
+
+    def test_recorded_shared_engine_import_is_left_out_and_nothing_else(self):
+        source = "skills/freedom-page-optimizer/engine/"
+        root = make_repo(self, {
+            source + "apply.mjs": (
+                'import { lintPage } from "../../classic-to-freedom-migration/engine/quality.mjs";\n'
+                "import { x } from '../../classic-to-freedom-migration/engine/ast.mjs';\n"
+                'import { y } from "../../classic-to-freedom-migration/SKILL.md";\n'
+                'import { z } from "../../classic-to-freedom-migration/engine/a.mjs"; // creatio-ui-guidelines\n'
+                "const hint = 'classic-to-freedom-migration';\n"
+            ),
+            source + "nested/deep.mjs":
+                'import { q } from "../../../classic-to-freedom-migration/engine/quality.mjs";\n',
+            "skills/classic-to-freedom-migration/engine/mapper.mjs":
+                'import { w } from "../../classic-to-freedom-migration/engine/ast.mjs";\n',
+            "skills/classic-to-freedom-migration/SKILL.md": skill("classic-to-freedom-migration"),
+            "skills/freedom-page-optimizer/SKILL.md": skill("freedom-page-optimizer"),
+            "skills/creatio-ui-guidelines/SKILL.md": skill("creatio-ui-guidelines"),
+        })
+        self.assertEqual(
+            [
+                ("skills/classic-to-freedom-migration/engine/mapper.mjs", 1),
+                (source + "apply.mjs", 3),
+                (source + "apply.mjs", 4),
+                (source + "apply.mjs", 5),
+            ],
+            where(scan(root), RULE_CODE_NAMES),
         )
 
     def test_driver_hard_gate_and_string_stop_are_reported_but_not_identifiers(self):
@@ -612,6 +679,21 @@ class RealTreeTests(unittest.TestCase):
         for directory in ENGINE_DIRS_TODAY + DRIVER_DIRS_TODAY:
             with self.subTest(directory=directory):
                 self.assertTrue((ROOT / directory).is_dir(), directory)
+
+    def test_recorded_exemptions_are_live_and_still_used(self):
+        names = name_pattern([f for f in skill_folders(ROOT) if not f.startswith("_")])
+        files = repo_files(ROOT)
+        for source, imported, reason in SHARED_ENGINE_IMPORTS:
+            with self.subTest(source=source):
+                self.assertTrue(reason.strip())
+                self.assertTrue((ROOT / source).is_dir(), source)
+                self.assertTrue((ROOT / imported).is_dir(), imported)
+                used = [
+                    f for rel in files if rel.startswith(source + "/") and Path(rel).suffix in JS_SUFFIXES
+                    for f in lines_matching(rel, read_text(ROOT, rel) or "", names, RULE_CODE_NAMES)
+                    if is_recorded_import(f)
+                ]
+                self.assertTrue(used, "no import uses the exemption any more; remove the entry")
 
     def test_blocking_rules_are_described(self):
         self.assertLessEqual(BLOCKING_RULES, set(RULE_TEXT), BLOCKING_RULES - set(RULE_TEXT))
