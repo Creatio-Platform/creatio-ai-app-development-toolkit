@@ -91,16 +91,7 @@ FULL_TOOLKIT_SKILLS = frozenset({
 # Skills of the released full Toolkit that this source tree does not carry yet; the next release ships
 # them again. The check accepts their absence and fails once the build carries one of them, so the change
 # that brings a skill back also takes its name off this list.
-SKILLS_PENDING_RETURN = frozenset({
-    "rca-academy-lookup",
-    "rca-cal-file-read",
-    "rca-cal-read",
-    "rca-diagnosis-report",
-    "rca-env-readonly-query",
-    "rca-knowledge-base",
-    "rca-root-cause-vs-consequence",
-    "rca-safety-and-access",
-})
+SKILLS_PENDING_RETURN = frozenset()
 
 # Set from the command line when CI checks the trees it built with the release workflow's commands.
 BUILT_ASSET = None
