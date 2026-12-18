@@ -84,7 +84,7 @@ Red and amber go only on what needs action; what is fine never borrows them.
 
 Never coloured: list rows and headers; group captions, island headers, decorative icons, accent bars; a background without a nameable role and a pair that passes *Contrast rules* in `accessibility-and-colors.md`.
 
-**One nameable role per colour**, the same on every page of the app. Cannot name it → the element needs no colour. Amber means two things in two places → it means neither. Status scale and contrast: *Freedom UI color guidance* and *Contrast rules* in `accessibility-and-colors.md`.
+**One nameable role per colour**, the same on every page of the app. Cannot name it → the element needs no colour. Amber means two things in two places → it means neither. Status scale: clio `lookup-colors`; contrast: *Contrast rules* in `accessibility-and-colors.md`.
 
 **Business status is not system feedback.**
 

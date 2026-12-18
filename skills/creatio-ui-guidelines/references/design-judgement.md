@@ -63,7 +63,7 @@ These principles decide the content and emphasis of a page. They never license r
 - **Colour is meaning.** It goes on the data components that carry it natively (stage progress bar, status chips, metric tiles, chart series), with the attention colour only on what needs action; chrome stays neutral. See *Colour or not* below and *The colour budget and colour roles* in `visual-judgement.md`.
 - **Words are design.** An *OK* on a click that decides something, or a group titled *Other*, is a defect like a misaligned column; an *OK* that only acknowledges a message stays. See clio `page-modification-labels-and-text`, *Buttons and actions*, and `ux-writing.md`.
 - **Deliberate beats consistent.** Six identical metric widgets say nothing: set the block that answers the question apart by colour, place or size and let the rest recede, within the platform's look. On a record page the tiles of one metric row stay one size (clio `page-modification-widgets`, *Charts on a data tab*, *Metric rows*).
-- **Rules are not counts.** A rule is the question a page must answer: "is the left column level with the right?" holds on every page, "put three islands on the left" does not. Rules of thumb such as group sizes are signals to check against the page's question, not quotas to fill. The limits this skill states as pass/fail (6 grid rows for a chart on a data tab, an Analytics tab from four charts, 20 values for a dropdown lookup) are product decisions: keep them.
+- **Rules are not counts.** A rule is the question a page must answer: "is the left column level with the right?" holds on every page, "put three islands on the left" does not. Rules of thumb such as group sizes are signals to check against the page's question, not quotas to fill. The pass/fail limits the clio guides state are product decisions: keep them.
 - **Native building blocks first.** Before creating a pattern, find the analogous base Creatio page and mimic its interaction model, placement, labels and states; build custom UI only when no standard pattern solves the use case.
 
 ## Two options for a complex page
@@ -204,7 +204,7 @@ Does the colour answer a question the reader is asking?
 └─ none of these                  → NO. Leave it neutral
 ```
 
-Then two checks. Would it still be coloured tomorrow? A signal that never changes is wallpaper. Is the colour on the data, not on headers, and does a coloured tab or area background have a role you can name? Status colours follow the scale in *Freedom UI color guidance*; tab and area colours need *Tab and title colors* and *Area backgrounds* (all in `accessibility-and-colors.md`); the primary button follows clio `page-modification-actions`, *Primary and coloured buttons in any context*.
+Then two checks. Would it still be coloured tomorrow? A signal that never changes is wallpaper. Is the colour on the data, not on headers, and does a coloured tab or area background have a role you can name? Status colours follow clio `lookup-colors`; tab and area colours need *Tab and title colors* and *Area backgrounds* (all in `accessibility-and-colors.md`); the primary button follows clio `page-modification-actions`, *Primary and coloured buttons in any context*.
 
 ### Confirm, undo or neither
 

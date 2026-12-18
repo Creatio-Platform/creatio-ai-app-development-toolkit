@@ -1,7 +1,7 @@
 """Every clio guide the creatio-ui-guidelines skill names is a known clio-knowledge guide.
 
 The names are read from the skill's Markdown (`get-guidance name=<guide>` and the backticked
-`page-modification-*`, `page-creation` and `page-schema-*` names) and compared with the snapshot in
+`page-modification-*`, `page-creation` and `page-schema-*` names, and any backticked name after `clio`) and compared with the snapshot in
 `tests/data/clio_guide_names.json`: the guides merged into clio-knowledge, and the ones still in
 review. That comparison needs no checkout, so it runs everywhere.
 
@@ -22,11 +22,11 @@ ROOT = Path(__file__).resolve().parents[1]
 SKILL = ROOT / "skills/creatio-ui-guidelines"
 KNOWLEDGE = Path(os.environ.get("CLIO_KNOWLEDGE_REPO", Path.home() / "repos/clio-knowledge"))
 MERGED = "origin/master"
-IN_REVIEW = {"origin/pr/410": 410, "origin/pr/424": 424}
 SNAPSHOT = json.loads((ROOT / "tests/data/clio_guide_names.json").read_text(encoding="utf-8"))
 
 BY_NAME = re.compile(r"get-guidance\s+name=([a-z0-9][a-z0-9-]*)")
 BY_PREFIX = re.compile(r"`((?:page-modification|page-schema)-[a-z0-9-]+|page-creation)`")
+BY_CLIO = re.compile(r"clio\s+`([a-z0-9][a-z0-9-]*)`")
 NOT_GUIDES = {"list"}
 
 
@@ -57,7 +57,7 @@ def named_guides():
     names = {}
     for path in SKILL.rglob("*.md"):
         text = path.read_text(encoding="utf-8")
-        for pattern in (BY_NAME, BY_PREFIX):
+        for pattern in (BY_NAME, BY_PREFIX, BY_CLIO):
             for name in pattern.findall(text):
                 if name not in NOT_GUIDES:
                     names.setdefault(name, set()).add(str(path.relative_to(SKILL)))
@@ -86,9 +86,12 @@ class SnapshotMatchesClioKnowledgeTests(unittest.TestCase):
         self.assertEqual(missing, [], "listed as merged but not on master")
 
     def test_awaiting_names_are_on_a_review_branch_and_not_yet_on_master(self):
+        if not SNAPSHOT["awaiting_merge"]:
+            return
         merged = bundle_strings(MERGED) or set()
         review = set()
-        for ref, number in IN_REVIEW.items():
+        for number in SNAPSHOT["review_prs"]:
+            ref = f"origin/pr/{number}"
             strings = bundle_strings(ref)
             self.assertIsNotNone(
                 strings,

@@ -1,6 +1,7 @@
 {
   "merged": [
     "chart-widget",
+    "core-rules",
     "dashboard-and-home-page-layout",
     "indicator-widget",
     "lookup-colors",
@@ -23,5 +24,6 @@
     "related-list",
     "widget-color-and-icon"
   ],
-  "awaiting_merge": []
+  "awaiting_merge": [],
+  "review_prs": []
 }
