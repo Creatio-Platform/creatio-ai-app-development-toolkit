@@ -108,6 +108,14 @@ SINGLE_CLIO_CONTEXT_DOCS = [
     ENVIRONMENT,
 ]
 
+# where each doc states the single-clio-context rule: (start marker, end marker).
+# The docs name `agent-execution` in other places too (Load Order, Context), so the
+# pointer is asserted inside this slice, not anywhere in the file.
+SINGLE_CLIO_CONTEXT_SLICES = {
+    CONTRACT: ("- How an agent reaches clio is clio's rule", "\n"),
+    ENVIRONMENT: ("## MCP Transport And Single clio Context", "\n## "),
+}
+
 # a writable package context must be resolved before schema/page edits.
 WRITABLE_PACKAGE_CONTEXT_DOCS = [
     CONTRACT,
@@ -137,6 +145,14 @@ CLIO_MCP_PREFLIGHT_DOCS = [
     ENVIRONMENT,
 ]
 
+# where each doc carries the preflight gate: (start marker, end marker). In the contract
+# the gate starts at the Source Of Truth bullet that points at `agent-execution`.
+CLIO_MCP_PREFLIGHT_SLICES = {
+    CONTRACT: ("- How an agent reaches clio is clio's rule", "clio MCP transport preference"),
+    SKILL: ("- **Run a clio MCP availability preflight", "\n"),
+    ENVIRONMENT: ("## clio MCP Availability Preflight", "\n## "),
+}
+
 # every doc that describes how clio MCP is reached; none may route the agent to a
 # transport other than the host's native tool-calls.
 TRANSPORT_AWARE_DOCS = [
@@ -150,6 +166,12 @@ TRANSPORT_AWARE_DOCS = [
 
 def read_text(path):
     return path.read_text(encoding="utf-8")
+
+
+def slice_between(text, start_marker, end_marker):
+    # the text from start_marker up to the first end_marker after it
+    start = text.index(start_marker)
+    return text[start:text.index(end_marker, start + len(start_marker))]
 
 
 def contains_any(text, markers):
@@ -395,10 +417,11 @@ class DefaultContractDocsTests(unittest.TestCase):
         # native MCP and the local clio CLI must resolve the same clio
         # (one config / one registered-environments list) — no split-brain.
         # The rule itself is clio's (`agent-execution`, "MCP transport rules"); these docs point at it.
-        for path in SINGLE_CLIO_CONTEXT_DOCS:
-            content = read_text(path).lower()
-            self.assertTrue("single clio context" in content or "one clio context" in content, str(path))
-            self.assertIn("get-guidance name=agent-execution", content, str(path))
+        self.assertEqual(set(SINGLE_CLIO_CONTEXT_SLICES), set(SINGLE_CLIO_CONTEXT_DOCS))
+        for path, markers in SINGLE_CLIO_CONTEXT_SLICES.items():
+            rule = slice_between(read_text(path), *markers).lower()
+            self.assertTrue("single clio context" in rule or "one clio context" in rule, str(path))
+            self.assertIn("get-guidance name=agent-execution", rule, str(path))
 
     def test_docs_require_writable_package_context_up_front(self):
         # a writable package context must be resolved before the first
@@ -511,8 +534,10 @@ class DefaultContractDocsTests(unittest.TestCase):
         # .NET, install clio, reg-web-app) and do NOT self-bootstrap the environment.
         # The gate fires when clio MCP is down, so `agent-execution` cannot be read then:
         # each doc keeps the short offline list and points at the article for the rest.
-        for path in CLIO_MCP_PREFLIGHT_DOCS:
-            content = read_text(path).lower()
+        # Every check reads the gate's own slice: the docs repeat these words elsewhere.
+        self.assertEqual(set(CLIO_MCP_PREFLIGHT_SLICES), set(CLIO_MCP_PREFLIGHT_DOCS))
+        for path, markers in CLIO_MCP_PREFLIGHT_SLICES.items():
+            content = slice_between(read_text(path), *markers).lower()
             self.assertIn("availability preflight", content, str(path))
             self.assertIn("prerequisites blocker", content, str(path))
             # blocker enumerates the developer-owned prerequisites
@@ -526,7 +551,7 @@ class DefaultContractDocsTests(unittest.TestCase):
             self.assertIn("get-guidance name=agent-execution", content, str(path))
         # the runbooks carry the gate in full; SKILL.md keeps the short list and points at them
         for path in (CONTRACT, ENVIRONMENT):
-            content = read_text(path).lower()
+            content = slice_between(read_text(path), *CLIO_MCP_PREFLIGHT_SLICES[path]).lower()
             # registered-but-unresponsive is treated as unavailable, no indefinite retry
             self.assertIn("unresponsive", content, str(path))
             self.assertIn("retry indefinitely", content, str(path))
