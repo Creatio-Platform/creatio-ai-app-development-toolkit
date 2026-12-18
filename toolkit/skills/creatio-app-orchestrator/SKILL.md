@@ -15,7 +15,7 @@ holds this `SKILL.md`, not your current working directory.
 1. Read `references/orchestration-contract.md` for the active orchestration contract.
 2. Read `get-guidance name=product-telemetry` for telemetry consent and payload shape; the event checkpoints of this skill's flows are in "Product telemetry" below.
 3. Read `get-guidance name=core-rules` and `get-guidance name=routing`; routing names the clio articles of the current task.
-4. For environment setup, read `references/environment-setup.md`.
+4. For environment setup, read `get-guidance name=agent-execution` and `references/environment-setup.md`.
 5. For requirements gathering, read `references/requirements-gathering.md` together with `references/business-checklist.md`.
 6. For implementation after `approve-business-plan` and scaffolding (including the transient section-creation failure playbook), read `references/app-implementation.md`.
 7. For executable helper behavior: resident tools (`get-tool-contract` index: `resident=true`) are called natively; every other tool is invoked via `clio-run <command>`. Validate the Business Plan with the command in `references/requirements-gathering.md`.
