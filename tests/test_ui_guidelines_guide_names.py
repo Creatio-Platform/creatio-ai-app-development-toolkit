@@ -87,7 +87,7 @@ class SnapshotMatchesClioKnowledgeTests(unittest.TestCase):
 
     def test_awaiting_names_are_on_a_review_branch_and_not_yet_on_master(self):
         if not SNAPSHOT["awaiting_merge"]:
-            return
+            self.skipTest("no guide awaits merge")
         merged = bundle_strings(MERGED) or set()
         review = set()
         for number in SNAPSHOT["review_prs"]:
