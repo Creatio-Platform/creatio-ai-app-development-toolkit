@@ -76,7 +76,7 @@ The product judgement for each kind of page: the one question it answers, when t
 - **Two components, two meanings.** The stage progress bar (`crt.EntityStageProgressBar`, DCM) is the record's lifecycle: record data, persistent, moved by the business process. The stepper indicator (`crt.StepperIndicator` with `crt.Stepper`) is the user's position in a task: it ends with the task and moves on Next. A reader asks the first "what stage is this deal at?" and the second "how much is left?". Look: *What native Creatio looks like* in `visual-judgement.md`.
 - **A stepper only for a rare task.** Not for a task people do daily, and not when the steps are independent: then it is one form with groups.
 - **Never put both in one flow.** A stage bar atop a mini page or dialog whose body has Back and Next leaves the user unable to tell which one Next advances. In a step flow the bar on top is the stepper indicator; the record's stage stays on the record page behind the dialog.
-- **Build it** per clio `page-modification-step-by-step`; stage colours per *Progress bars* in `accessibility-and-colors.md`.
+- **Build it** on the step-by-step template (clio `page-creation`, *Choosing the page template before creation*), step header per clio `page-modification-labels-and-text-details`, *Step header and captions*; stage colours per *Progress bars* in `accessibility-and-colors.md`.
 
 ## Panels, dialogs and mini pages
 

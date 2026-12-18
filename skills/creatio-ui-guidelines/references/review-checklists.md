@@ -54,7 +54,7 @@ Each item is a yes/no check, then its ID, how it is checked and where its rule l
 - [ ] Left and right columns are balanced. **L-11** `[render]` (clio `page-modification-layout`, *Balance the page*)
 - [ ] The side column's island order and collapsing follow their rules. **L-38** `[render]` (clio `page-modification-layout`, *Balance the page*; clio `page-modification-widgets`, *Placement*)
 - [ ] Every field group, profile block and related list sits in a card island (white, rounded, padded), never on bare background. **L-12** `[render]` (clio `page-modification-layout`, *Islands*)
-- [ ] A stepper page has indicator and stepper in separate islands, indicator on top, one navigation button set, an instruction header per step. **L-13** `[render]` (clio `page-modification-step-by-step`, *Step-by-step page*)
+- [ ] A stepper page has indicator and stepper in separate islands, indicator on top, one navigation button set, an instruction header per step. **L-13** `[render]`
 - [ ] Standard record fields use two columns; one- and two-column mixes keep the reading flow. **L-14** `[render]` (clio `page-modification-fields-and-lists`, *Field layout and order*; clio `page-modification-layout`, *Islands*)
 - [ ] Each container's column count was read, not assumed to be 12; every `column` and `colSpan` fits it. **L-15** `[tool]` (clio `page-modification-containers`, *Grid coordinates*, *Insertion index*)
 - [ ] No layout gaps: no skipped row indices, no fixed `rows` count or oversized `rowSpan`. **L-16** `[tool]` (clio `page-modification-containers`, *Grid coordinates*, *Insertion index*)

@@ -51,7 +51,7 @@ The references are split by what you arrive with:
 | Worklist | the Section list row, plus `page-patterns.md` *Worklist* |
 | Related list | clio `page-modification-fields-and-lists` *Related lists*, *List columns*, *Read-only detail* → clio `get-guidance name=related-list` → `get-component-info crt.DataGrid` |
 | Mini page, modal, add or edit form | clio `page-modification-dialogs` → clio `page-modification-labels-and-text` *Field labels and helper text* |
-| Step-by-step page | clio `page-modification-step-by-step` → clio `page-modification-labels-and-text-details` |
+| Step-by-step page | clio `page-creation`, *Choosing the page template before creation* → clio `page-modification-labels-and-text-details` |
 | Charts and metrics | `design-judgement.md` *Which chart* → clio `page-modification-widgets` → clio `get-guidance name=dashboard-and-home-page-layout` and `name=widget-color-and-icon` |
 | Dashboard or home page | `page-patterns.md` *Overview, dashboard and home page* → clio `get-guidance name=dashboard-and-home-page-layout` |
 | Captions, messages, errors, empty states | clio `page-modification-labels-and-text` for captions, labels and hints; `ux-writing.md`, the section for errors, empty states, confirmations and status |
