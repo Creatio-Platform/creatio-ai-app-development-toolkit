@@ -7,7 +7,8 @@
 
 // The shared preamble is embedded so each phase has the common rules in context.
 // Every Describe agent also loads the Classic analysis contract (member ledger,
-// counted zeros, refusals, acceptance criteria).
+// counted zeros, refusals, acceptance criteria) from `analysisSkill`, the skill the
+// caller names for the `classic-analysis` role; the prompts name no skill of their own.
 export function rules({ surface, environment, outDir, digest, manifest }) {
   return `NON-NEGOTIABLE FOR EVERY PHASE OF THIS RUN:
 - READ-ONLY against the stand. Never write to Creatio, never open a browser. Use clio MCP through \`clio-run\` for non-resident tools, and read \`get-tool-contract\` before calling a tool whose argument shape you are unsure of.
@@ -20,7 +21,7 @@ export function rules({ surface, environment, outDir, digest, manifest }) {
 - Engine manifest (for reference only — do NOT re-run the migration engine): \`${manifest}\``
 }
 
-export function contextPrompt(RULES, sharedCorePath) {
+export function contextPrompt(RULES, sharedCorePath, analysisSkill) {
   return `You are the CONTEXT phase of a Classic-behaviour analysis run (migration step 5.1).
 
 ${RULES}
@@ -36,12 +37,12 @@ DO THREE THINGS, in order:
    - every \`mixin\` body the surface declares,
    - the referenced modules and constants its \`define()\` deps name,
    - the message publish/subscribe register: for EVERY message key on the surface, which schema publishes it and which subscribes. A message with no publisher found is a recorded zero WITH the search scope stated — that is the single hardest thing for a per-scope run to answer, which is why it is answered here.
-   Write these cards to \`${sharedCorePath}\` (invoke the \`classic-ui-expert\` skill and follow its card contract: trigger → effect, business purpose, verbatim source evidence, numbered acceptance criteria). Namespace their ids \`shared/C01\`, \`shared/C02\`, … and return the id + title of each in \`sharedCore.cards\`.
+   Write these cards to \`${sharedCorePath}\` (invoke the \`${analysisSkill}\` skill and follow its card contract: trigger → effect, business purpose, verbatim source evidence, numbered acceptance criteria). Namespace their ids \`shared/C01\`, \`shared/C02\`, … and return the id + title of each in \`sharedCore.cards\`.
 
 Return the schema. The cards live in the FILE; the return carries the inventory, the card index and the register.`
 }
 
-export function describePrompt({ RULES, batch, sharedCardList, sharedCorePath, partPath, roundNote, round = 1 }) {
+export function describePrompt({ RULES, batch, sharedCardList, sharedCorePath, partPath, roundNote, round = 1, analysisSkill }) {
   // the card id namespace carries the ROUND for the same reason `partFile` does. The prompt names
   // the collision hazard itself two clauses later ("bare `C01` ids collide across parts and the migration plan
   // would then point at two different cards"), and a repair round numbering from `C01` off the same scope label
@@ -55,7 +56,7 @@ export function describePrompt({ RULES, batch, sharedCardList, sharedCorePath, p
         `\n    members: ${s.memberKeys.join(', ') || '(none)'}`,
     )
     .join('\n')
-  return `You are a DESCRIBE agent of a Classic-behaviour analysis run (migration step 5.1). Invoke the Skill tool with skill \`classic-ui-expert\` and follow it exactly — read its "When the digest covers ONE scope, not the surface" section, which governs this run.
+  return `You are a DESCRIBE agent of a Classic-behaviour analysis run (migration step 5.1). Invoke the Skill tool with skill \`${analysisSkill}\` and follow it exactly — read its "When the digest covers ONE scope, not the surface" section, which governs this run.
 
 ${RULES}
 

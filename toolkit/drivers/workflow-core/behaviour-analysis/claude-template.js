@@ -34,6 +34,7 @@ export const meta = {
 //     digest:      string,   // REQUIRED: path written by `migrate.mjs <manifest> --stubs --out <file>`
 //     environment: string,   // REQUIRED: registered clio environment name (read-only against it)
 //     outDir:      string,   // REQUIRED: the migration folder — report + index land here
+//     roleSkills:  object,   // REQUIRED: { 'classic-analysis': <the skill that carries the Classic analysis contract> }
 //     sectionSchema?: string, // surface label for the prompts (e.g. 'OpportunitySectionV2')
 //     totals?: object,        // the digest's own `totals` — lets the run exit before spending any agent when the
 //                             //   surface has no imperative rows at all (measured: a real custom section reported 0)

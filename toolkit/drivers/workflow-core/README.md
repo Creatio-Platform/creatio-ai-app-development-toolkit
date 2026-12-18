@@ -85,7 +85,9 @@ Two consequences make the whole thing work:
 
 `role` names the *contract* the item must be performed under, not an agent type —
 `classic-analysis` means the Classic analysis contract (member ledger, counted zeros,
-refusals, numbered acceptance criteria). `access` is the per-item safety level:
+refusals, numbered acceptance criteria). Engine and driver text name no skill, so the
+caller names the skill that carries a role's contract in the run's `roleSkills` input
+(`{ "classic-analysis": "<skill>" }`), and the prompts load it by that name. `access` is the per-item safety level:
 an analysis phase says `stand-read-only` and a host that cannot honour that must
 not run it. **It is declarative today, not negotiated** — `capabilities.mjs` has
 no stand-access entry and reads only a step's `requires`, so no adapter enforces

@@ -243,6 +243,13 @@ const ALLOWED_FINGERPRINT_DIVERGENCES = {
       to: "NOTHING to fold in: the Merge phase died and wrote neither indexPath nor reportPath. Re-run this analysis — the coverage numbers above stand, but there is no deliverable.",
       why: "`next` is conditional on `mergeOk`: an unconditional instruction would tell the operator to fold in an index file a dead Merge never wrote",
     },
+    {
+      scenario: "missing required args — fails loudly before any agent",
+      field: "error",
+      from: "missing required args: digest, environment, outDir. Run `node engine/migrate.mjs <manifest> --stubs --out <file>` first, then pass { manifest, digest, environment, outDir }.",
+      to: "missing required args: digest, environment, outDir, roleSkills.classic-analysis. Run `node engine/migrate.mjs <manifest> --stubs --out <file>` first, then pass { manifest, digest, environment, outDir, roleSkills }, where roleSkills maps the `classic-analysis` role to the name of the skill that carries the Classic analysis contract.",
+      why: "engine and driver text name no skill, so the caller names the skill that carries the `classic-analysis` role's contract, and a run without it fails before any agent",
+    },
   ],
 }
 
@@ -315,7 +322,7 @@ const PAIRS = [
 // Behaviour-analysis scenarios.
 // ---------------------------------------------------------------------------
 function behaviourScenarios() {
-  const ARGS = { manifest: "m.json", digest: "d.json", environment: "env", outDir: "out", sectionSchema: "DealSection" };
+  const ARGS = { manifest: "m.json", digest: "d.json", environment: "env", outDir: "out", sectionSchema: "DealSection", roleSkills: { "classic-analysis": "classic-ui-expert" } };
   const CTX = {
     scopes: [
       { role: "main page", schema: null, methodKeys: ["onSaved", "reload"], memberKeys: ["mixin:LeadMixin"], unresolvedCount: 0 },
@@ -481,8 +488,9 @@ for (const pair of PAIRS) {
     const pd = promptDiff(a, b, pair.name, sc.name);
     check(`${sc.name} — every PROMPT is identical byte for byte, apart from the declared divergences`, pd === null, () => pd?.why);
     const expectedResult = rewriteBaseline(pair.name, sc.name, "result", fa.result);
-    check(`${sc.name} — the RETURN VALUE is identical`, expectedResult === fb.result && fa.error === fb.error,
-      () => firstJsonDiff(JSON.parse(expectedResult), b.result) + (fa.error !== fb.error ? `\n      error: baseline=${fa.error} shipped=${fb.error}` : ""));
+    const expectedError = fa.error === null ? null : rewriteBaseline(pair.name, sc.name, "error", fa.error);
+    check(`${sc.name} — the RETURN VALUE is identical`, expectedResult === fb.result && expectedError === fb.error,
+      () => firstJsonDiff(JSON.parse(expectedResult), b.result) + (expectedError !== fb.error ? `\n      error: baseline=${expectedError} shipped=${fb.error}` : ""));
     // NON-VACUITY. Every check above compares the two runs against EACH OTHER, so two scripts that both throw at
     // the same line agree perfectly and prove nothing — which is exactly what a half-applied port looks like from
     // here. A scenario that does not declare `expectError` must therefore have RUN to a return value on both sides.
