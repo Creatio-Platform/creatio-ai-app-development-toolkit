@@ -48,6 +48,20 @@ export const changeSetPathsOf = (run, id) => {
   return { dir, change: path.join(dir, "change.json"), base: path.join(dir, "base.body.js"), candidate: path.join(dir, "candidate.body.js"), readback: path.join(dir, "readback.body.js") };
 };
 
+// Makes the folder of a new change set whole or not at all: its body files and `change.json` are written into a fresh staging
+// folder that is then renamed into place, so an interrupted prepare leaves no `cs-N` folder without its `change.json`. A staging
+// folder left behind is not a change set: `changeSetsOf` does not list it.
+export function createChangeSet(run, id, { base, candidate, change }) {
+  const files = changeSetPathsOf(run, id);
+  fs.mkdirSync(path.dirname(files.dir), { recursive: true });
+  const staging = fs.mkdtempSync(`${files.dir}.staging-`);
+  fs.writeFileSync(path.join(staging, path.basename(files.base)), base);
+  fs.writeFileSync(path.join(staging, path.basename(files.candidate)), candidate);
+  writeJson(path.join(staging, path.basename(files.change)), change);
+  fs.renameSync(staging, files.dir);
+  return files;
+}
+
 export const readJson = (file, fallback = undefined) => {
   if (!fs.existsSync(file)) {
     if (fallback !== undefined) return fallback;

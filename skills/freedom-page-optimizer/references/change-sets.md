@@ -27,7 +27,7 @@ A change set is **one** approved proposal, written to the page as one replace of
 | `applied` / `applied-check-pending` | The checks held; the page as this change set left it is the new checkpoint. A change set with a guided proposal waits for the developer's checks. | The next approved proposal; `confirm-check`; report. |
 | `rollback-required` | A check failed after the write. | Roll back. |
 | `rolled-back` | The body before the change set is back, byte for byte; its proposal is `failed`, the change sets applied before it stay. The checkpoint keeps that body, pinned to the checksum the rollback returned. | The next approved proposal; report. |
-| `rollback-failed` | The rollback was refused (another author changed the page) or its read-back differs. | The developer decides; their change stays. |
+| `rollback-failed` | The rollback was refused (another author changed the page), its read-back differs, or no rollback could be sent (its `rollback-not-sent` step says why). | The developer decides; their change stays. |
 
 A change set in `dry-run-ok`, `write-failed`, `written`, `readback-ok`, `readback-failed`, `rollback-required` or `rollback-failed` leaves the page unsettled: `prepare` writes nothing else until it is settled.
 

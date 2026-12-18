@@ -418,6 +418,23 @@ await refusedCase("refused: the editable body changed on the stand under the sam
   check("steps: after a stop no later step is accepted", () => { try { apply.recordVerification(run.dir, prep.change.id, { validate: { valid: true }, runtimeAfter: { ready: true } }); return false; } catch (e) { return /readback-ok/.test(e.message); } });
 }
 
+// ---- an interrupted prepare ----
+
+{
+  const run = makeRun();
+  const stand = makeStand();
+  const facts = { exclusive: true, clioVersion: version(8, 1, 0, 170), current: stand.adapter.readPage({}), currentLayers: PARENT_NOW, baselineValidation: { valid: true, validation: { errors: [] } }, runtimeBaseline: { ready: true, consoleErrors: [] }, runtimeAuthorization: RECORD };
+  const write = fs.writeFileSync;
+  fs.writeFileSync = (file, ...rest) => { if (String(file).endsWith("candidate.body.js")) throw new Error("the disk is full"); return write(file, ...rest); };
+  let stopped = null;
+  try { apply.prepare(run.dir, { facts, at: "t" }); } catch (e) { stopped = e; } finally { fs.writeFileSync = write; }
+  check("prepare: a prepare stopped half-way leaves no change set, so the run can still be read and resumed",
+    () => stopped !== null && runfolder.changeSetsOf(run.dir).length === 0 && apply.currentCheckpoint(run.dir).checksum === "sum-0");
+  const again = apply.prepare(run.dir, { facts, at: "t2" });
+  check("prepare: the prepare after a stopped one makes the change set whole under the same id",
+    () => again.ok && again.change.id === "cs-1" && runfolder.changeSetsOf(run.dir).map((c) => c.id).join() === "cs-1" && fs.existsSync(path.join(run.dir, "changesets", "cs-1", "candidate.body.js")), () => again);
+}
+
 // ---- the command ----
 
 {
@@ -615,6 +632,30 @@ await refusedCase("refused: the editable body changed on the stand under the sam
   stand.adapter.updatePage = ((orig) => (args) => { if (args.checksum === "sum-1") { throw new Error("stand down"); } return orig(args); })(stand.adapter.updatePage);
   const r = await apply1(run, stand);
   check("verify: a rollback write that throws is recorded as rollback-failed, not left as readback-ok", () => !r.ok && r.status === "rollback-failed" && runfolder.readJson(path.join(run.dir, "changesets", "cs-1", "change.json")).status === "rollback-failed", () => r);
+}
+{
+  const run = makeRun();
+  const stand = makeStand({ hooks: { afterWrite: (st) => { st.checksum = null; }, runtime: (p) => ({ ready: p === "baseline", consoleErrors: [] }) } });
+  const r = await apply1(run, stand);
+  const change = runfolder.readJson(path.join(run.dir, "changesets", "cs-1", "change.json"));
+  const log = fs.readFileSync(path.join(run.dir, "worklog.md"), "utf8");
+  check("verify: a failed check after a write that left no checksum sends no rollback and records why, not a failed rollback write",
+    () => !r.ok && r.status === "rollback-failed" && stand.state.calls.length === 2 && change.steps.at(-1).step === "rollback-not-sent" && /no checksum/.test(change.steps.at(-1).detail)
+      && !/rollback write/.test(JSON.stringify(change)) && /cs-1 rollback-not-sent: failed \(the write returned no checksum/.test(log), () => ({ r, steps: change.steps, log }));
+}
+{
+  const run = makeRun();
+  const stand = makeStand();
+  const facts = { exclusive: true, clioVersion: version(8, 1, 0, 170), current: stand.adapter.readPage({}), currentLayers: PARENT_NOW, baselineValidation: { valid: true, validation: { errors: [] } }, runtimeBaseline: { ready: true, consoleErrors: [] }, runtimeAuthorization: RECORD };
+  const id = apply.prepare(run.dir, { facts, at: "t" }).change.id;
+  apply.recordDryRun(run.dir, id, { success: true, dryRun: true });
+  apply.recordWrite(run.dir, id, { success: true, newChecksum: "sum-1", savedSchemaUId: SCHEMA_UID });
+  apply.recordReadback(run.dir, id, { body: fs.readFileSync(path.join(run.dir, "changesets", id, "candidate.body.js"), "utf8"), checksum: "sum-1" });
+  fs.appendFileSync(path.join(run.dir, "changesets", id, "base.body.js"), "\n// edited on disk");
+  const v = apply.recordVerification(run.dir, id, { validate: { valid: true, validation: { errors: [] } }, runtimeAfter: { ready: false, error: "not ready" } });
+  check("steps: a failed check whose body before the change set changed on disk offers no rollback and settles the change set with the reason",
+    () => !v.ok && v.next === null && v.change.status === "rollback-failed" && v.change.steps.at(-1).step === "rollback-not-sent" && /body before the change set/.test(v.change.steps.at(-1).detail)
+      && Object.values(statusesOf(run.dir)).includes("failed"), () => v);
 }
 {
   const run = makeRun();

@@ -198,6 +198,20 @@ const NO_CLIO = { clio: false };
   check("analyse: an import the stand does not have is a gap and makes the result partial", () => noModule.doc.partial && noModule.doc.gaps.some((g) => g.kind === "module-not-read" && g.artifact === "module:UsrDemoHelpers"), () => noModule.doc.gaps);
 }
 
+// clio owns the page-local rules and the toolkit's lint owns the rest, so a rule id is reported by one of them only. The answer
+// clio gave for the demo page and its module (recorded in the fixture with the clio version) reaches the findings unchanged.
+{
+  const recorded = JSON.parse(fixture("UsrDemo_FormPage.clio-lint.json"));
+  const { doc } = withRunner(() => ({ status: "ok", report: recorded.report }), () => analyseMod.analyse(base, {}));
+  const key = (f) => `${f.rule}@${f.line}`;
+  const fromClio = doc.findings.filter((f) => f.origin === "clio").map(key).sort();
+  const expected = recorded.report.findings.map(key).sort();
+  check("analyse: each finding of a recorded clio answer is filed once, from clio, with none dropped or added", () => expected.length > 0 && JSON.stringify(fromClio) === JSON.stringify(expected), () => ({ fromClio, expected }));
+  const clioRules = new Set(Object.values(clioLint.CLIO_RULES));
+  const own = [doc, analyseMod.analyse(base, { ...NO_CLIO, includeAgentCodes: true }).doc].flatMap((d) => d.findings.filter((f) => f.origin !== "clio"));
+  check("analyse: no finding of the toolkit's own lint carries a rule id clio reports", () => own.length > 0 && own.every((f) => !clioRules.has(f.rule)), () => own.map((f) => f.rule));
+}
+
 {
   const broken = analyseMod.analyse({ schemaName: "UsrBroken_FormPage", body: "define('x', [], function () { return {}; });", editable: EDITABLE, modules: {} }, NO_CLIO).doc;
   check("analyse: a body with no marked section is unreadable and exits 1", () => broken.summary.exit === 1 && broken.gaps.some((g) => g.kind === "unreadable"));

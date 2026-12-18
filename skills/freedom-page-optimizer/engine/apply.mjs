@@ -21,7 +21,7 @@ import { parseJsExpression, walkAstBounded } from "../../classic-to-freedom-migr
 import { APPLICABLE_TIERS, CONTRACT_VERSION, diffHashOf, sha256 } from "./contracts.mjs";
 import { analyseSnapshot, candidateFindings, introducedFindings, saveProposals } from "./proposals.mjs";
 import { chainOpenEffects, compareRuntime, openCheckAllowed } from "./runtime.mjs";
-import { changeSetPathsOf, changeSetsOf, nextChangeSetId, pathsOf, readJson, worklog, writeJson } from "./runfolder.mjs";
+import { changeSetPathsOf, changeSetsOf, createChangeSet, nextChangeSetId, pathsOf, readJson, worklog, writeJson } from "./runfolder.mjs";
 import { splitBody } from "./sections.mjs";
 import { applyEdits, checkedEdits, structuralProblems } from "./transforms.mjs";
 
@@ -317,16 +317,13 @@ export function prepare(run, { facts, proposalId = null, at = nowIso() }) {
   if (bodies) failures.push(...candidateProblems(bodies.base, bodies.candidate, facts, findings));
   if (failures.length) { worklog(run, `prepare refused: ${failures[0]}`, at); return { ok: false, failures }; }
   const id = nextChangeSetId(run);
-  const files = changeSetPathsOf(run, id);
-  fs.mkdirSync(files.dir, { recursive: true });
-  fs.writeFileSync(files.base, bodies.base);
-  fs.writeFileSync(files.candidate, bodies.candidate);
   const change = {
     id, status: "prepared", schemaName: findings.page.schemaName, environment: findings.page.environment, proposalIds: [proposal.id], diffHash: diffHashOf(proposal.edits),
     after: checkpoint.changeId, pin: { checksum: checkpoint.checksum, schemaUid: checkpoint.schemaUid, packageUid: checkpoint.packageUid ?? null },
     originalHash: sha256(original), baseHash: sha256(bodies.base), candidateHash: sha256(bodies.candidate), checkpoint: null, failures: [],
     facts: { clioVersion: facts.clioVersion, runtimeBaseline: facts.runtimeBaseline, recordId: facts.runtimeAuthorization?.testRecordId ?? null }, steps: [],
   };
+  createChangeSet(run, id, { base: bodies.base, candidate: bodies.candidate, change });
   saveChange(run, change, at, "prepare", true);
   return { ok: true, change, next: { action: "update-page", args: updateArgsOf(run, change, { dryRun: true }) } };
 }
@@ -409,8 +406,35 @@ export function recordReadback(run, id, { body, checksum = null }, { at = nowIso
   return { ok, change };
 }
 
+// Why no rollback can be sent for a change set whose checks failed, or null when it can: the rollback is pinned to the checksum the
+// write left, and it sends the body the change set was prepared from.
+function rollbackBlocker(run, change) {
+  if (!change.checkpoint?.checksum) return "the write returned no checksum and none was read back, so a rollback cannot be pinned to the page the write left";
+  return bodyFileProblem(run, change, { rollback: true });
+}
+
+// A change set whose checks failed and for which no rollback is sent: the page stays as the write left it, its proposals fail,
+// and the step says why nothing was sent. The developer settles it.
+function settleWithoutRollback(run, change, reason, at) {
+  const { proposals } = loadRun(run);
+  change.status = "rollback-failed";
+  change.failures = [...change.failures, `no rollback was sent: ${reason}`];
+  for (const proposal of ownedBy(change, proposals)) proposal.status = "failed";
+  saveProposals(run, proposals);
+  saveChange(run, change, at, "rollback-not-sent", false, reason);
+  return { ok: false, change, next: null };
+}
+
+// The rollback of a change set that `recordVerification` offered, not sent because `reason` holds right before the call.
+export function recordRollbackNotSent(run, id, reason, { at = nowIso() } = {}) {
+  const change = readChange(run, id);
+  expectStatus(change, "rollback-required");
+  return settleWithoutRollback(run, change, reason, at);
+}
+
 // The checks after the write: validate-page on the candidate, the toolkit's lint, the runtime. All hold: the proposals are applied.
-// Otherwise the change set must be rolled back and `next` says how.
+// Otherwise the change set must be rolled back and `next` says how; when no rollback can be sent, it is settled as
+// `rollback-failed` with the reason, and `next` is null.
 export function recordVerification(run, id, { validate, runtimeAfter }, { at = nowIso() } = {}) {
   const change = readChange(run, id);
   expectStatus(change, "readback-ok");
@@ -424,10 +448,10 @@ export function recordVerification(run, id, { validate, runtimeAfter }, { at = n
   if (failures.length) {
     change.status = "rollback-required";
     change.failures = failures;
-    const unsafe = bodyFileProblem(run, change, { rollback: true });
-    if (unsafe) change.failures = [...failures, `rollback not possible: ${unsafe}`];
     saveChange(run, change, at, "verify", false, failures[0]);
-    return { ok: false, change, next: change.checkpoint?.checksum && !unsafe ? { action: "update-page", args: updateArgsOf(run, change, { dryRun: false, rollback: true }) } : null };
+    const blocker = rollbackBlocker(run, change);
+    if (blocker) return settleWithoutRollback(run, change, blocker, at);
+    return { ok: false, change, next: { action: "update-page", args: updateArgsOf(run, change, { dryRun: false, rollback: true }) } };
   }
   const owned = ownedBy(change, proposals);
   change.status = owned.some((x) => x.tier === "guided") ? "applied-check-pending" : "applied";
@@ -506,10 +530,11 @@ async function verifyOrRollBack(run, id, adapter, schemaName, readbackBody, reco
   const runtimeAfter = await answered(() => adapter.runtimeCheck({ schemaName, recordId, phase: "after" }), noRuntime);
   const verified = recordVerification(run, id, { validate, runtimeAfter }, { at: now() });
   if (verified.ok) return { ok: true, status: verified.change.status, change: verified.change, failures: [] };
-  if (!verified.next) return failedWith("rollback-failed", recordRollback(run, id, { response: null, body: null }, { at: now() }).change, verified.change.failures);
+  if (!verified.next) return failedWith("rollback-failed", verified.change);
   const unsafe = bodyFileProblem(run, verified.change, { rollback: true });
-  const rollbackResponse = unsafe ? { success: false, error: `rollback not sent: ${unsafe}` } : await answered(() => adapter.updatePage(verified.next.args), noWrite("rollback write"));
-  const afterRollback = unsafe ? noRead() : await answered(() => adapter.readPage({ schemaName, schemaUid: verified.change.checkpoint.schemaUid }), noRead);
+  if (unsafe) return failedWith("rollback-failed", recordRollbackNotSent(run, id, unsafe, { at: now() }).change);
+  const rollbackResponse = await answered(() => adapter.updatePage(verified.next.args), noWrite("rollback write"));
+  const afterRollback = await answered(() => adapter.readPage({ schemaName, schemaUid: verified.change.checkpoint.schemaUid }), noRead);
   const rolled = recordRollback(run, id, { response: rollbackResponse, body: afterRollback.body, checksum: afterRollback.checksum }, { at: now() });
   return failedWith(rolled.ok ? "rolled-back" : "rollback-failed", rolled.change, verified.change.failures);
 }
