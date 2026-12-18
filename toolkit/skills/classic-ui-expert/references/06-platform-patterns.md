@@ -38,7 +38,7 @@ is also removed. State the mode your claim covers.
 
 ## Business rules
 
-**Looks like:** `BusinessRuleModule.enums.RuleType.BINDPARAMETER` (or FILTRATION, AUTOCOMPLETE,
+**Looks like:** `BusinessRuleModule.enums.RuleType.BINDPARAMETER` (or DISABLED, FILTRATION, AUTOCOMPLETE,
 POPULATE_ATTRIBUTE; there is no VISIBILITY rule type: visibility is BINDPARAMETER with
 `property: VISIBLE`), with `property: ENABLED|VISIBLE|REQUIRED|READONLY`, `conditions[]` comparing
 an ATTRIBUTE to a CONSTANT.

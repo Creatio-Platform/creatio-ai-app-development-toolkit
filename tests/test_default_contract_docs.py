@@ -509,14 +509,27 @@ class DefaultContractDocsTests(unittest.TestCase):
         # before the first clio operation, run an availability preflight;
         # when clio MCP is unavailable, stop with a prerequisites blocker (install
         # .NET, install clio, reg-web-app) and do NOT self-bootstrap the environment.
-        # The prerequisites, the no-self-bootstrap list and the unresponsive-server stop are clio's rules
-        # (`agent-execution`, "Availability and prerequisites"), pinned in clio-knowledge; these docs point at
-        # that article and keep the Toolkit gate.
+        # The gate fires when clio MCP is down, so `agent-execution` cannot be read then:
+        # each doc keeps the short offline list and points at the article for the rest.
         for path in CLIO_MCP_PREFLIGHT_DOCS:
             content = read_text(path).lower()
             self.assertIn("availability preflight", content, str(path))
             self.assertIn("prerequisites blocker", content, str(path))
+            # blocker enumerates the developer-owned prerequisites
+            self.assertIn(".net", content, str(path))
+            self.assertIn("reg-web-app", content, str(path))
+            # no self-bootstrapping when clio MCP is unavailable
+            self.assertIn("do not install", content, str(path))
+            self.assertIn("executionpolicy", content, str(path))
+            self.assertIn("do not edit the host's mcp configuration", content, str(path))
+            self.assertIn("silently register", content, str(path))
             self.assertIn("get-guidance name=agent-execution", content, str(path))
+        # the runbooks carry the gate in full; SKILL.md keeps the short list and points at them
+        for path in (CONTRACT, ENVIRONMENT):
+            content = read_text(path).lower()
+            # registered-but-unresponsive is treated as unavailable, no indefinite retry
+            self.assertIn("unresponsive", content, str(path))
+            self.assertIn("retry indefinitely", content, str(path))
 
     def test_docs_make_the_preflight_a_deterministic_gate_with_a_connect_native_step(self):
         # The STOP decision is a gate, not prose the agent can reason past, and the
@@ -526,8 +539,13 @@ class DefaultContractDocsTests(unittest.TestCase):
             content = read_text(path).lower()
             self.assertIn("deterministic gate", content, str(path))
             self.assertIn("native clio mcp", content, str(path))
+            self.assertIn("connect", content, str(path))
             self.assertIn("install guide", content, str(path))
             self.assertNotIn("docs/install.md", content, str(path))
+        for path in (CONTRACT, ENVIRONMENT):
+            content = read_text(path).lower()
+            self.assertIn("clio mcp-server", content, str(path))
+            self.assertIn("session reload", content, str(path))
 
     def test_agents_preflight_section_has_no_hardcoded_per_agent_mcp_steps(self):
         # How you connect native MCP drifts per agent,
@@ -555,8 +573,19 @@ class DefaultContractDocsTests(unittest.TestCase):
         self.assertIn("config snippet", section)
         self.assertIn("the developer applies", section)
         self.assertIn("self-bootstrap", section)
-        # the reload caveat and the do-not-edit rule are clio's (`agent-execution`)
-        self.assertIn("get-guidance name=agent-execution", section)
+        self.assertIn("session reload", section)
+        self.assertIn("do not edit the host's mcp configuration", section)
+
+    def test_environment_setup_calls_dataforge_status_through_clio_run(self):
+        # `dataforge-status` is a long-tail tool: it is reached through `clio-run`,
+        # never called natively as if it were resident.
+        content = read_text(ENVIRONMENT)
+        start = content.index("### 7. DataForge availability check")
+        section = content[start:content.index("\n### ", start + 1)]
+        self.assertIn("`dataforge-status`", section)
+        self.assertIn("clio-run", section)
+        self.assertIn("resident=false", section)
+        self.assertNotIn("resident=true", section)
 
     def test_workplace_analytics_flow_anchors_survive_in_impl_runbook(self):
         # §7.2 (workplace analytics) is prose in the implementation runbook. Pin the

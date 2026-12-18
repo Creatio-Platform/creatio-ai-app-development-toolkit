@@ -36,19 +36,18 @@ completeness proof, so the migration side indexes cards against its rows *after*
 cards' acceptance criteria). Nothing about the output contract changed for it — cards + ledger +
 zeros + refusals in one file is exactly what a migration consumes.
 
-## clio-knowledge copies of the platform facts (2026-12-18)
+## clio-knowledge copies of the platform facts
 
-The platform facts of refs 01, 02, 06 and the factual part of 07 now also exist as clio-knowledge
+The platform facts of refs 01, 02, 06 and the factual part of 07 also exist as clio-knowledge
 articles: `classic-ui` (the surface, the two tools, the census, the three edge types),
 `classic-ui-page-layers` (the layer model, diff operations, name resolution order) and
 `classic-ui-patterns` (platform idioms, business-rule enums, hand-offs). This skill keeps its own
 refs unchanged for now: the skill reads them at fixed steps, while an agent reads articles on
 demand, so the refs are swapped for the articles only after a parity check shows that a standalone
 run and the migration's step 5.1 give the same cards, ledger, counted zeros and refusals by content.
-Until then a correction to one of these facts goes to both the ref and the article. The article
-fixed one fact the refs had wrong: there is no `VISIBILITY` rule type (`BusinessRuleModule`
-declares `DISABLED`, `BINDPARAMETER`, `FILTRATION`, `AUTOCOMPLETE`, `POPULATE_ATTRIBUTE`); 06 is
-corrected to match.
+Until then a correction to one of these facts goes to both the ref and the article. Both list the
+business-rule types as the `RuleType` values `BusinessRuleModule` declares: `DISABLED`,
+`BINDPARAMETER`, `FILTRATION`, `AUTOCOMPLETE`, `POPULATE_ATTRIBUTE`; there is no `VISIBILITY` type.
 
 ## Per-file verdicts
 
