@@ -43,7 +43,7 @@ file for file. Until the first release that carries these folders, the domain pl
 | --- | --- | --- |
 | `creatio-toolkit-app-dev` | `plugins/app-dev/` | the portable skills, `creatio-app-orchestrator` with its contract, stage playbooks, Business Plan checklist and validator, `AGENTS.md`, the Cursor rule, the telemetry reference and hook, and the clio MCP server |
 | `creatio-toolkit-migration` | `plugins/migration/` | the portable skills, `classic-to-freedom-migration` with its engine and the workflow core, `classic-ui-expert`, `AGENTS.md`, the telemetry reference and hook, and the clio MCP server |
-| `creatio-toolkit-rca` | `plugins/rca/` | `rca-orchestration`, the RCA hooks and the RCA MCP servers, which ship in no other plugin; no clio server, so the plugin stays read-only |
+| `creatio-toolkit-rca` | `plugins/rca/` | the nine `rca-*` skills with their entry skill `rca-orchestration`, the RCA hooks and the RCA MCP servers, which ship in no other plugin; no clio server, so the plugin stays read-only |
 
 `plugins/<domain>/` in the repository holds only the plugin's own files: its host manifests
 (`.claude-plugin/plugin.json`, `.codex-plugin/plugin.json`, `.github/plugin/plugin.json`) and its MCP configuration
@@ -96,13 +96,43 @@ with fewer than two options. The host decides how to ask; `index.json` carries t
 render them without reading the skill. The ids, questions and options are a contract of the portable skill (R19).
 The format is provisional until it is agreed with the Accelerator team (APD-19470). `node scripts/build-release.mjs --check-built <dir>` checks a built set, and
 `python3 tests/test_architecture_rules.py --built <dir>` holds it to the same architecture rules as its sources.
-The PR workflow builds the set against the clio-knowledge release pinned in `.github/workflows/pr.yml` and uploads it
-as the `portable-skills` artifact. An article published after that release fails the build until the pin moves: bump the
-tag and its sha256 there together; publishing it with a release is not part of the release workflow yet.
+The PR workflow and the release workflow build the set against one clio-knowledge release, pinned in
+[`scripts/fetch-knowledge-manifest.sh`](../scripts/fetch-knowledge-manifest.sh). An article published after that
+release fails the build until the pin moves: bump the tag and its sha256 there together. The PR workflow uploads the
+set as the `portable-skills` artifact, and its archive with the `.sha512` as `portable-archive`.
+
+### Portable archive
+
+Each release publishes the set as `creatio-toolkit-portable-<version>.zip` with `creatio-toolkit-portable-<version>.zip.sha512`
+(one `sha512sum` line), and a build provenance attestation of its own. The archive holds `index.json` and `skills/<name>/`
+at its root. [`scripts/pack-portable-set.mjs`](../scripts/pack-portable-set.mjs) packs it so that its bytes depend only on
+the files: files only, in code-unit order of their paths, stored rather than deflated, each dated 1980-01-01 00:00, with
+Unix mode 0644 (0755 for an executable file) and no extra field. The same commit, built on Linux, therefore gives the
+same archive and the same SHA-512, which is how a host that pins the set (the AI Accelerator, Contract 05) can rebuild
+it and compare:
+
+```bash
+node scripts/build-release.mjs --knowledge "$(bash scripts/fetch-knowledge-manifest.sh "$PWD/dist")" --out dist/portable-skills
+node scripts/pack-portable-set.mjs dist/portable-skills dist/creatio-toolkit-portable-X.Y.Z.zip
+(cd dist && sha512sum -c creatio-toolkit-portable-X.Y.Z.zip.sha512)   # the .sha512 downloaded from the release
+gh attestation verify dist/creatio-toolkit-portable-X.Y.Z.zip --repo Creatio-Platform/creatio-ai-app-development-toolkit
+```
+
+The files are the ones a Linux checkout gives: `.gitattributes` sets their line endings, and every file of `portable/`
+is LF today. Only the full zip carries a file checked out with CRLF (`runtime/scripts/find_python.ps1`).
+
+The release workflow appends a block to the GitHub Release notes: the archive, its SHA-512, the set version, the
+clio-knowledge release, each skill with its kind, version and minimum clio version, and what changed against the
+portable archive of the latest published release (a skill is new, unchanged, changed with the files that changed, or
+removed; its `skill.json` is compared without the version every release moves).
+[`scripts/portable-release-notes.mjs`](../scripts/portable-release-notes.mjs) writes it.
 
 ## Release workflow
 
-The release workflow (`.github/workflows/release.yml`) builds this tree, zips it as `creatio-ai-app-development-toolkit-<version>.zip` and attaches it to the GitHub Release in a single `gh release create` call (draft → upload → publish). The installation wizard downloads this asset. The tag `X.Y.Z` stays on the `main` commit; the `release` branch gets a build commit with the zip's tree plus `release_branch_extras` and the plugins by domain under `plugins/`, a child of the previous `release` commit, because hosts install from that branch.
+The release workflow (`.github/workflows/release.yml`) builds this tree, zips it as `creatio-ai-app-development-toolkit-<version>.zip` and attaches it to the GitHub Release in a single `gh release create` call (draft → upload → publish), together with the portable archive and its `.sha512` (see [Portable archive](#portable-archive)). `installer/update.py` picks the full zip by its name. The Creatio setup wizard takes the first `.zip` asset the GitHub API lists, and the API lists a release's assets by name, so the full zip's name must keep sorting before `creatio-toolkit-portable-` (a test holds this). The tag `X.Y.Z` stays on the `main` commit; the `release` branch gets a build commit with the zip's tree plus `release_branch_extras` and the plugins by domain under `plugins/`, a child of the previous `release` commit, because hosts install from that branch.
+
+A dry run (`dry_run: true`) builds, checks and packs the portable set as well, and uploads the archive, its `.sha512` and
+its notes block as the `portable-release-candidate` artifact; it attests and publishes nothing.
 
 Included release files (full list lives in `.release-manifest.json`):
 

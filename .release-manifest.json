@@ -37,7 +37,15 @@
     "skills/classic-to-freedom-migration/engine": "toolkit/engines/classic-to-freedom/engine",
     "skills/classic-to-freedom-migration/classic-behaviour-analysis.workflow.js": "toolkit/drivers/generated/classic-behaviour-analysis.workflow.js",
     "skills/creatio-app-orchestrator": "toolkit/skills/creatio-app-orchestrator",
+    "skills/rca-academy-lookup": "toolkit/skills/rca-academy-lookup",
+    "skills/rca-cal-file-read": "toolkit/skills/rca-cal-file-read",
+    "skills/rca-cal-read": "toolkit/skills/rca-cal-read",
+    "skills/rca-diagnosis-report": "toolkit/skills/rca-diagnosis-report",
+    "skills/rca-env-readonly-query": "toolkit/skills/rca-env-readonly-query",
+    "skills/rca-knowledge-base": "toolkit/skills/rca-knowledge-base",
     "skills/rca-orchestration": "toolkit/skills/rca-orchestration",
+    "skills/rca-root-cause-vs-consequence": "toolkit/skills/rca-root-cause-vs-consequence",
+    "skills/rca-safety-and-access": "toolkit/skills/rca-safety-and-access",
     "skills/creatio-ui-guidelines": "portable/wrappers/creatio-ui-guidelines",
     "skills/classic-ui-expert": "toolkit/skills/classic-ui-expert",
     "skills/_workflow-core": "toolkit/drivers/workflow-core",
@@ -94,7 +102,15 @@
       "modules/rca/mcp/claude.json",
       "modules/rca/mcp/copilot.json",
       "modules/rca/scripts",
-      "skills/rca-orchestration"
+      "skills/rca-academy-lookup",
+      "skills/rca-cal-file-read",
+      "skills/rca-cal-read",
+      "skills/rca-diagnosis-report",
+      "skills/rca-env-readonly-query",
+      "skills/rca-knowledge-base",
+      "skills/rca-orchestration",
+      "skills/rca-root-cause-vs-consequence",
+      "skills/rca-safety-and-access"
     ]
   }
 }

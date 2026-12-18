@@ -25,6 +25,12 @@ full plugin's folders, byte for byte, every skill its Toolkit-only skills name
 ships with it, the RCA hooks and servers ship only in the RCA plugin, and each
 marketplace file lists it.
 
+The RCA agent's skills are synced whole from the RCA team's repository and ship
+together in the RCA plugin. So the ``rca-*`` skills the manifest puts in that
+plugin may read each other's files by a single ``../rca-<name>/`` segment, name
+each other and keep the frontmatter keys in ``RCA_FRONTMATTER``. Every other rule
+holds for them, and no other skill shares the exception.
+
 Run ``python3 tests/test_architecture_rules.py --report [--knowledge <file>]`` to
 print the findings, and ``--built <dir>`` to check a portable set built before;
 ``--built`` exits non-zero on a finding of a blocking rule.
@@ -74,6 +80,9 @@ JS_SUFFIXES = frozenset({".mjs", ".js", ".cjs", ".ts"})
 # Frontmatter keys a skill may carry. The optional ones are allowed, but no
 # skill depends on them.
 ALLOWED_FRONTMATTER = frozenset({"name", "description", "allowed-tools", "model", "shell"})
+# Keys the RCA skills of the RCA plugin keep on top of those.
+RCA_FRONTMATTER = frozenset({"required_tools", "supported_modes", "user-invocable"})
+RCA_SKILL_PREFIX = "rca-"
 
 PLUGIN_PREFIX = "creatio-ai-app-development-toolkit:"
 
@@ -181,6 +190,8 @@ BLOCKING_RULES = frozenset({
 })
 
 PARENT_SEGMENT = re.compile(r"(?<![\w.-])(?:\.\./)+")
+# One parent segment into an ``rca-*`` folder: how an RCA skill reaches a sibling RCA skill.
+RCA_SIBLING_PATH = re.compile(r"(?<![\w.-])\.\./(rca-[A-Za-z0-9_-]+)/")
 # Repository-root artifacts, named in prose or in a code span. The file-shaped
 # forms only: a bare word such as "runtime" or "context" is not a path.
 ROOT_ARTIFACT = re.compile(
@@ -312,6 +323,29 @@ def name_pattern(names):
     return re.compile(r"(?<![\w-])(?:{0})(?![\w-])".format("|".join(re.escape(n) for n in names)))
 
 
+def parent_findings(rel, text, siblings=frozenset()):
+    """Lines that leave the skill folder by a parent segment; one ``../`` into a folder of ``siblings`` is left out."""
+    found = []
+    for number, line in enumerate(text.splitlines(), start=1):
+        rest = RCA_SIBLING_PATH.sub(lambda m: "" if m.group(1) in siblings else m.group(0), line)
+        if PARENT_SEGMENT.search(rest):
+            found.append(Finding(RULE_PARENT, rel, number, line.strip()))
+    return found
+
+
+def rca_skills(root, folders):
+    """The Toolkit-only ``rca-*`` skills of ``folders`` that the manifest ships in the RCA plugin."""
+    try:
+        listed = json.loads((root / ".release-manifest.json").read_text(encoding="utf-8"))["plugins"][RCA_PLUGIN]
+    except (OSError, ValueError, KeyError, TypeError):
+        return frozenset()
+    return frozenset(
+        name for layer, name in folders
+        if name.startswith(RCA_SKILL_PREFIX) and skill_class(layer, name) == "toolkit-only"
+        and "skills/" + name in listed
+    )
+
+
 def lines_matching(rel, text, pattern, rule):
     """One finding per line of ``text`` that the pattern matches."""
     if pattern is None:
@@ -323,7 +357,7 @@ def lines_matching(rel, text, pattern, rule):
     return found
 
 
-def frontmatter_findings(rel, text):
+def frontmatter_findings(rel, text, allowed=ALLOWED_FRONTMATTER):
     lines = text.splitlines()
     if not lines or lines[0].strip() != "---":
         return []
@@ -332,7 +366,7 @@ def frontmatter_findings(rel, text):
         if line.strip() == "---":
             break
         match = FRONTMATTER_KEY.match(line)
-        if match and match.group(1) not in ALLOWED_FRONTMATTER:
+        if match and match.group(1) not in allowed:
             found.append(Finding(RULE_FRONTMATTER, rel, number, line.strip()))
     return found
 
@@ -407,6 +441,7 @@ def scan(root=ROOT, knowledge=None):
     names = sorted({name for _, name in folders})
     portable_names = {name for (_, name), cls in classes.items() if cls == "portable"}
     all_names = name_pattern(names)
+    rca = rca_skills(root, folders)
     roots = delivered_roots(root)
     findings = []
 
@@ -436,7 +471,7 @@ def scan(root=ROOT, knowledge=None):
         layer, folder = location
         text = read_text(root, rel)
         cls = classes.get(location, "unclassified")
-        findings.extend(skill_file_findings(rel, rel, text, layer, folder, cls, names, portable_names))
+        findings.extend(skill_file_findings(rel, rel, text, layer, folder, cls, names, portable_names, rca))
 
     findings.extend(manifest_findings(root, knowledge))
     return ordered(findings)
@@ -448,12 +483,14 @@ def ordered(findings):
     return sorted(unique.values(), key=lambda f: (order[f.rule], f.path, f.line, f.text))
 
 
-def skill_file_findings(rel, shown, text, layer, folder, cls, names, portable_names):
+def skill_file_findings(rel, shown, text, layer, folder, cls, names, portable_names, rca=frozenset()):
     """The findings of one file inside a skill folder, reported under ``shown``.
 
     A code file is a finding by its suffix alone, so one that is not UTF-8 text is
-    still caught; ``text`` is ``None`` for such a file.
+    still caught; ``text`` is ``None`` for such a file. ``rca`` holds the RCA skills
+    of the RCA plugin, which reach and name each other.
     """
+    siblings = rca if folder in rca else frozenset()
     findings = []
     if Path(rel).suffix in CODE_SUFFIXES:
         findings.append(Finding(RULE_CODE, shown, 0, "code file inside a skill folder"))
@@ -462,18 +499,19 @@ def skill_file_findings(rel, shown, text, layer, folder, cls, names, portable_na
         return findings
     if text is None:
         return findings
-    findings.extend(lines_matching(shown, text, PARENT_SEGMENT, RULE_PARENT))
+    findings.extend(parent_findings(shown, text, siblings))
     findings.extend(lines_matching(shown, text, ROOT_ARTIFACT, RULE_PARENT))
     findings.extend(lines_matching(shown, text, SKILL_GATE, RULE_SKILL_GATE))
     if rel == layer + "/" + folder + "/SKILL.md":
-        findings.extend(frontmatter_findings(shown, text))
+        findings.extend(frontmatter_findings(
+            shown, text, ALLOWED_FRONTMATTER | RCA_FRONTMATTER if siblings else ALLOWED_FRONTMATTER))
     if cls in ("portable", "retiring"):
         others = name_pattern([name for name in names if name != folder])
         findings.extend(lines_matching(shown, text, others, RULE_PORTABLE_NAMES))
         findings.extend(lines_matching(shown, text, TOOLKIT_PATH, RULE_TOOLKIT_PATH))
         findings.extend(lines_matching(shown, text, INLINE_COMMAND, RULE_INLINE))
     if cls == "toolkit-only":
-        allowed = portable_names | {folder}
+        allowed = portable_names | {folder} | siblings
         findings.extend(lines_matching(
             shown, text, name_pattern([n for n in names if n not in allowed]), RULE_TOOLKIT_NAMES))
     return findings
@@ -1150,26 +1188,26 @@ class FixtureTests(unittest.TestCase):
 
     def test_frontmatter_key_outside_the_optional_set_is_reported(self):
         root = make_repo(self, {
-            "toolkit/skills/rca-cal-read/SKILL.md": (
-                "---\nname: rca-cal-read\ndescription: Reads CAL.\n"
+            "toolkit/skills/creatio-app-orchestrator/SKILL.md": (
+                "---\nname: creatio-app-orchestrator\ndescription: Builds apps.\n"
                 "required_tools: [x]\n---\n\nSteps.\n"
             ),
         })
         self.assertEqual(
-            [("toolkit/skills/rca-cal-read/SKILL.md", 4)],
+            [("toolkit/skills/creatio-app-orchestrator/SKILL.md", 4)],
             where(scan(root), RULE_FRONTMATTER),
         )
 
     def test_parent_segment_is_reported_and_own_folder_path_is_not(self):
         root = make_repo(self, {
-            "toolkit/skills/rca-orchestration/SKILL.md": skill(
-                "rca-orchestration",
-                "See [kb](../rca-knowledge-base/references/a.md).\n"
+            "toolkit/skills/classic-to-freedom-migration/SKILL.md": skill(
+                "classic-to-freedom-migration",
+                "See [plan](../creatio-app-orchestrator/references/a.md).\n"
                 "Own file: [b](references/b.md).\n"),
-            "toolkit/skills/rca-knowledge-base/SKILL.md": skill("rca-knowledge-base"),
+            "toolkit/skills/creatio-app-orchestrator/SKILL.md": skill("creatio-app-orchestrator"),
         })
         self.assertEqual(
-            [("toolkit/skills/rca-orchestration/SKILL.md", 6)],
+            [("toolkit/skills/classic-to-freedom-migration/SKILL.md", 6)],
             where(scan(root), RULE_PARENT),
         )
 
@@ -1264,6 +1302,95 @@ class FixtureTests(unittest.TestCase):
         self.assertIn("portable/wrappers/creatio-schema-naming/SKILL.md", files)
         self.assertEqual([], [name for name in files if "/vendor/" in name])
         self.assertEqual([], [f for f in scan(root) if "/vendor/" in f.path])
+
+
+RCA = "toolkit/skills/rca-orchestration/SKILL.md"
+RCA_UNLISTED = "toolkit/skills/rca-unlisted/SKILL.md"
+APP = "toolkit/skills/creatio-app-orchestrator/SKILL.md"
+
+
+def rca_repo(test, files):
+    """A tree whose RCA plugin ships rca-orchestration, rca-knowledge-base and, off the prefix, creatio-app-orchestrator.
+
+    rca-unlisted sits in the Toolkit layer and in no plugin.
+    """
+    tree = {
+        RCA: skill("rca-orchestration"),
+        "toolkit/skills/rca-knowledge-base/SKILL.md": skill("rca-knowledge-base"),
+        RCA_UNLISTED: skill("rca-unlisted"),
+        APP: skill("creatio-app-orchestrator"),
+        "toolkit/skills/classic-to-freedom-migration/SKILL.md": skill("classic-to-freedom-migration"),
+    }
+    tree.update(files)
+    return make_repo(test, tree, manifest={"plugins": {RCA_PLUGIN: [
+        "skills/rca-orchestration", "skills/rca-knowledge-base", "skills/creatio-app-orchestrator"]}})
+
+
+class RcaSkillTests(unittest.TestCase):
+    def test_rca_skills_are_the_rca_prefixed_toolkit_skills_of_the_rca_plugin(self):
+        root = rca_repo(self, {NAMING + "SKILL.md": skill("creatio-schema-naming")})
+        self.assertEqual({"rca-orchestration", "rca-knowledge-base"}, rca_skills(root, skill_folders(root)))
+        (root / ".release-manifest.json").write_text(json.dumps({"plugins": {"app": ["skills/rca-orchestration"]}}),
+                                                     encoding="utf-8")
+        self.assertEqual(frozenset(), rca_skills(root, skill_folders(root)))
+        (root / ".release-manifest.json").unlink()
+        self.assertEqual(frozenset(), rca_skills(root, skill_folders(root)))
+
+    def test_rca_skill_reaches_only_a_sibling_rca_skill_by_one_parent_segment(self):
+        root = rca_repo(self, {
+            RCA: skill("rca-orchestration", (
+                "Read `../rca-knowledge-base/references/NAVIGATION.md`.\n"
+                "Then [a](../rca-knowledge-base/references/a.md) and `../rca-knowledge-base/references/b.md`.\n"
+                "Not `../rca-unlisted/references/x.md`.\n"
+                "Not `../rca-missing/references/x.md`.\n"
+                "Not `../../rca-knowledge-base/references/x.md`.\n"
+                "Not `../rca-knowledge-base/../../outside.md`.\n"
+                "Not `../classic-to-freedom-migration/references/x.md`.\n"
+                "Not `../../AGENTS.md`.\n"
+            )),
+            "toolkit/skills/rca-orchestration/references/run.md": (
+                "Not `../../rca-knowledge-base/references/a.md`.\n"
+                "Not `references/../../outside.md`.\n"
+            ),
+        })
+        self.assertEqual(
+            [(RCA, line) for line in range(8, 14)]
+            + [("toolkit/skills/rca-orchestration/references/run.md", 1),
+               ("toolkit/skills/rca-orchestration/references/run.md", 2)],
+            where(scan(root), RULE_PARENT),
+        )
+
+    def test_a_sibling_path_outside_the_rca_skills_of_the_rca_plugin_is_reported(self):
+        body = "Read `../rca-knowledge-base/references/a.md`.\n"
+        root = rca_repo(self, {
+            RCA_UNLISTED: skill("rca-unlisted", body),
+            APP: skill("creatio-app-orchestrator", body),
+            NAMING + "SKILL.md": skill("creatio-schema-naming", body),
+        })
+        self.assertEqual(
+            [(NAMING + "SKILL.md", 6), (APP, 6), (RCA_UNLISTED, 6)],
+            where(scan(root), RULE_PARENT),
+        )
+
+    def test_rca_skill_keeps_only_its_own_frontmatter_keys(self):
+        keys = "required_tools: [x]\nsupported_modes: [Builder]\nuser-invocable: false\n"
+        root = rca_repo(self, {
+            RCA: "---\nname: rca-orchestration\ndescription: Runs RCA.\n" + keys + "tool_hint: x\n---\n\nSteps.\n",
+            RCA_UNLISTED: "---\nname: rca-unlisted\ndescription: Reads.\nsupported_modes: [Builder]\n---\n",
+            APP: "---\nname: creatio-app-orchestrator\ndescription: Builds.\nrequired_tools: [x]\n---\n",
+            NAMING + "SKILL.md": "---\nname: creatio-schema-naming\ndescription: Names.\nuser-invocable: false\n---\n",
+        })
+        self.assertEqual(
+            [(NAMING + "SKILL.md", 4), (APP, 4), (RCA, 7), (RCA_UNLISTED, 4)],
+            where(scan(root), RULE_FRONTMATTER),
+        )
+
+    def test_rca_skill_names_its_siblings_and_no_other_toolkit_skill(self):
+        root = rca_repo(self, {
+            RCA: skill("rca-orchestration", "Load rca-knowledge-base.\nThen classic-to-freedom-migration.\n"),
+            RCA_UNLISTED: skill("rca-unlisted", "Load rca-knowledge-base.\n"),
+        })
+        self.assertEqual([(RCA, 7), (RCA_UNLISTED, 6)], where(scan(root), RULE_TOOLKIT_NAMES))
 
 
 def plugin_repo(test, plugins=None, marketplace_drop=None, rca_mcp=False, catalog_extra=None, rca_servers=None):
@@ -1562,6 +1689,17 @@ class RealTreeTests(unittest.TestCase):
             if target.startswith("skills/") and target.count("/") == 1 and (ROOT / source / "SKILL.md").is_file()
         }
         self.assertEqual(layered, built)
+
+    def test_every_rca_skill_ships_in_the_rca_plugin_and_in_no_other(self):
+        manifest = json.loads((ROOT / ".release-manifest.json").read_text(encoding="utf-8"))
+        folders = skill_folders(ROOT)
+        rca = {name for _, name in folders if name.startswith(RCA_SKILL_PREFIX)}
+        self.assertTrue(rca)
+        self.assertEqual(rca, rca_skills(ROOT, folders))
+        for domain, entries in manifest["plugins"].items():
+            if domain != RCA_PLUGIN:
+                with self.subTest(plugin=domain):
+                    self.assertEqual([], [e for e in entries if e.startswith("skills/" + RCA_SKILL_PREFIX)])
 
     def test_blocking_rules_are_described(self):
         self.assertLessEqual(BLOCKING_RULES, set(RULE_TEXT), BLOCKING_RULES - set(RULE_TEXT))
