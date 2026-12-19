@@ -6,8 +6,8 @@
 # Usage: bash scripts/fetch-knowledge-manifest.sh <dir>
 set -euo pipefail
 
-TAG="1.15.341"
-SHA256="3752097efa50aa9ff599ccc36077e7fbf88f7b32dd0c85f74c44d61081deacc7"
+TAG="1.15.369"
+SHA256="333ef2b27f8ccce1dc8df662f4462896600cb9701e6953ac6f80516b5db94dec"
 URL="https://github.com/Advance-Technologies-Foundation/clio-knowledge/releases/download/${TAG}/clio-knowledge-bundle.zip"
 
 DIR="${1:?usage: fetch-knowledge-manifest.sh <dir>}"

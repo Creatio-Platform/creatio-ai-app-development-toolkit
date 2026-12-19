@@ -4,7 +4,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
-SKILLS = ROOT / "skills"
+SKILL_LAYERS = (ROOT / "portable", ROOT / "toolkit")
 GUIDELINES = ROOT / "portable/wrappers/creatio-ui-guidelines/references"
 CHECKLISTS = GUIDELINES / "review-checklists.md"
 SKILL = ROOT / "portable/wrappers/creatio-ui-guidelines/SKILL.md"
@@ -54,7 +54,9 @@ class LookupModeRuleTests(unittest.TestCase):
         forbidding = re.compile(r"not (?:by |on )?the page\b|page-body property", re.IGNORECASE)
         lookup = re.compile(r"lookup|IsSimpleLookup|simple-lookup|crt\.ComboBox", re.IGNORECASE)
         offenders = []
-        for path in SKILLS.rglob("*.md"):
+        paths = [path for layer in SKILL_LAYERS for path in layer.rglob("*.md")]
+        self.assertTrue(paths, "no skill text found under portable/ or toolkit/")
+        for path in paths:
             text = " ".join(path.read_text(encoding="utf-8").split())
             for sentence in re.split(r"(?<=[.!?])\s+", text):
                 if forbidding.search(sentence) and lookup.search(sentence):

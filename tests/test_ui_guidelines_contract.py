@@ -14,7 +14,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILL = ROOT / "portable/wrappers/creatio-ui-guidelines"
-MIGRATION = ROOT / "skills/classic-to-freedom-migration"
+MIGRATION = ROOT / "toolkit/skills/classic-to-freedom-migration"
 EVALS = ROOT / "evals"
 
 # A sentence often cites several sections of one file at once (*A*, *B* and *C* in `x.md`); each must resolve.
