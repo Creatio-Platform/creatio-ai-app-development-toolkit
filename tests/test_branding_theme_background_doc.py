@@ -4,19 +4,19 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
-SKILL = ROOT / "skills/creatio-branding-orchestrator/SKILL.md"
-ASSETS = ROOT / "skills/creatio-branding-orchestrator/references/branding-assets.md"
-OPENAI = ROOT / "skills/creatio-branding-orchestrator/agents/openai.yaml"
-AGENTS = ROOT / "AGENTS.md"
-SKILLS_README = ROOT / "skills/README.md"
+SKILL = ROOT / "portable/procedures/creatio-branding-orchestrator/SKILL.md"
+ASSETS = ROOT / "portable/procedures/creatio-branding-orchestrator/references/branding-assets.md"
+OPENAI = ROOT / "portable/procedures/creatio-branding-orchestrator/agents/openai.yaml"
+CONTRACT = ROOT / "toolkit/skills/creatio-app-orchestrator/references/orchestration-contract.md"
+SKILLS_README = ROOT / "toolkit/skills/README.md"
 TELEMETRY = ROOT / "context/product-telemetry.md"
 
-ROUTING_DOCS = (SKILL, OPENAI, AGENTS, SKILLS_README)
+ROUTING_DOCS = (SKILL, OPENAI, CONTRACT, SKILLS_README)
 
 ROUTING_PHRASES = {
     SKILL: "set or remove a background",
     OPENAI: "set or remove a background",
-    AGENTS: "setting or removing an app background",
+    CONTRACT: "setting or removing an app background",
     SKILLS_README: "and a background",
 }
 
@@ -65,12 +65,13 @@ SKILL_RULES = (
     "environment-wide side effect of setting any background.",
     "If the user declines, leave the logos, the favicon and a site background unchanged and say so; a theme confirmed "
     "in the summary is still written, and a declined side effect is handled per clio's `theming` guidance.",
-    "After the single final confirmation, and the environment-wide one when it applies, follow clio's theming "
-    "guidance",
+    "After `approve-branding-summary`, and `confirm-environment-wide-change` when it applies, follow clio's "
+    "theming guidance",
     "It covers a theme without a background, which is a per-user change;",
     "Close by naming the package or packages the recap named",
     "Before the first write that makes such a change — the theme write when the theme gets a "
-    "background, otherwise the first asset write — take one explicit confirmation, separate from the summary",
+    "background, otherwise the first asset write — the person decides at `confirm-environment-wide-change`, "
+    "separate from the summary",
     "include it, unless the request already settled the background.",
     "Unless the request already names the font, ask whether to change it",
     "one font named in the request is used for everything.",
@@ -98,7 +99,7 @@ def routing_text(path):
         return re.search(r"^description: (.+)$", text, re.M).group(1)
     if path == OPENAI:
         return " ".join(re.findall(r'^(?:short_description|default_prompt): "(.+)"$', text, re.M))
-    if path == AGENTS:
+    if path == CONTRACT:
         start = text.index("Use the branding flow when")
         return " ".join(text[start:text.index("Route branding requests", start)].split())
     return next(line for line in text.splitlines() if line.startswith("- **`creatio-branding-orchestrator/`**"))

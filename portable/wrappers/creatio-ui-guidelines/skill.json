@@ -1,0 +1,23 @@
+{
+  "name": "creatio-ui-guidelines",
+  "kind": "wrapper",
+  "version": "1.18.0",
+  "minClioVersion": "8.1.0.119",
+  "articles": [
+    "chart-widget",
+    "dashboard-and-home-page-layout",
+    "lookup-colors",
+    "page-creation",
+    "page-modification-containers",
+    "page-modification-design",
+    "page-modification-field-contract",
+    "page-modification-labels-and-text",
+    "page-modification-layout",
+    "page-modification-layout-details",
+    "page-modification-widgets",
+    "process-dynamic-case",
+    "product-telemetry",
+    "related-list",
+    "widget-color-and-icon"
+  ]
+}

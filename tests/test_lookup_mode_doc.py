@@ -5,10 +5,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 SKILLS = ROOT / "skills"
-GUIDELINES = ROOT / "skills/creatio-ui-guidelines/references"
+GUIDELINES = ROOT / "portable/wrappers/creatio-ui-guidelines/references"
 CHECKLISTS = GUIDELINES / "review-checklists.md"
-SKILL = ROOT / "skills/creatio-ui-guidelines/SKILL.md"
-VERDICT = ROOT / "skills/creatio-ui-guidelines/assets/templates/verdict.md"
+SKILL = ROOT / "portable/wrappers/creatio-ui-guidelines/SKILL.md"
+VERDICT = ROOT / "portable/wrappers/creatio-ui-guidelines/assets/templates/verdict.md"
 
 
 def paragraph(path, opening):

@@ -5,145 +5,173 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
+SKILL_DIR = ROOT / "toolkit/skills/creatio-app-orchestrator"
+SKILL = SKILL_DIR / "SKILL.md"
+REFERENCES = SKILL_DIR / "references"
+CONTRACT = REFERENCES / "orchestration-contract.md"
+CHECKLIST = REFERENCES / "business-checklist.md"
+ENVIRONMENT = REFERENCES / "environment-setup.md"
+REQUIREMENTS = REFERENCES / "requirements-gathering.md"
+IMPLEMENTATION = REFERENCES / "app-implementation.md"
+
 # The Business Plan literals the docs prescribe are bound to the validator's own constants.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import plan_validator_node  # noqa: E402  (path set above)
 
 
-def existing(paths):
-    return [path for path in paths if path.exists()]
-
-AUTHORITY_DOCS = existing([
-    ROOT / "AGENTS.md",
+AUTHORITY_DOCS = [
+    CONTRACT,
     ROOT / "README.md",
-    ROOT / "context/essentials.md",
-    ROOT / "context/INDEX.md",
-])
+    IMPLEMENTATION,
+    SKILL,
+]
 
-WORKFLOW_ONLY_SCHEMA_DOCS = existing([
-    ROOT / "context/INDEX.md",
-    ROOT / "context/essentials.md",
-])
+WORKFLOW_ONLY_SCHEMA_DOCS = {
+    SKILL: "get-guidance name=app-modeling",
+    IMPLEMENTATION: "docs://mcp/guides/app-modeling",
+}
 
-ACTIVE_CONTRACT_SURFACE_DOCS = existing([
+ACTIVE_CONTRACT_SURFACE_DOCS = [
     ROOT / "README.md",
-    ROOT / "context/INDEX.md",
-    ROOT / "context/essentials.md",
-])
+    SKILL,
+    REQUIREMENTS,
+]
 
 DOC_PATHS = [
-    ROOT / "AGENTS.md",
-    ROOT / "runbooks/02-requirements-gathering.md",
-    ROOT / "context/essentials.md",
+    CONTRACT,
+    REQUIREMENTS,
+    IMPLEMENTATION,
 ]
 
 CANONICAL_FLOW_DOCS = [
-    ROOT / "AGENTS.md",
+    CONTRACT,
     ROOT / "README.md",
-    ROOT / "context/essentials.md",
-    ROOT / "context/INDEX.md",
+    IMPLEMENTATION,
+    ENVIRONMENT,
 ]
 
 FALLBACK_DOCS = [
-    ROOT / "AGENTS.md",
-    ROOT / "context/essentials.md",
+    CONTRACT,
+    ENVIRONMENT,
 ]
 
 CHECKLIST_SOURCE_DOCS = [
-    ROOT / "AGENTS.md",
-    ROOT / "runbooks/02-requirements-gathering.md",
-    ROOT / "context/business-checklist.md",
+    CONTRACT,
+    REQUIREMENTS,
+    CHECKLIST,
     ROOT / "README.md",
 ]
 
 PRE_ANALYSIS_DOCS = [
-    ROOT / "runbooks/02-requirements-gathering.md",
-    ROOT / "context/business-checklist.md",
+    REQUIREMENTS,
+    CHECKLIST,
 ]
 
 FIRST_TURN_LATENCY_DOCS = [
-    ROOT / "AGENTS.md",
-    ROOT / "runbooks/02-requirements-gathering.md",
+    CONTRACT,
+    REQUIREMENTS,
 ]
 
 DOMAIN_EXPERTISE_DOCS = [
-    ROOT / "AGENTS.md",
-    ROOT / "runbooks/02-requirements-gathering.md",
-    ROOT / "context/business-checklist.md",
+    CONTRACT,
+    REQUIREMENTS,
+    CHECKLIST,
 ]
 
-STDIO_ONLY_DOCS = existing([
-    ROOT / "AGENTS.md",
-    ROOT / "runbooks/01-environment-setup.md",
-    ROOT / "runbooks/02-requirements-gathering.md",
+STDIO_ONLY_DOCS = [
+    CONTRACT,
+    ENVIRONMENT,
+    REQUIREMENTS,
     ROOT / "README.md",
-    ROOT / "skills/README.md",
-])
+    ROOT / "toolkit/skills/README.md",
+]
 
 DOT_STYLE_APPLICATION_TOOL_DOCS = [
-    ROOT / "AGENTS.md",
+    CONTRACT,
     ROOT / "README.md",
-    ROOT / "context/business-checklist.md",
-    ROOT / "context/essentials.md",
+    CHECKLIST,
+    REQUIREMENTS,
 ]
 
 # clio MCP is reached only through the host's native tool-calls.
 NATIVE_MCP_ONLY_DOCS = [
-    ROOT / "AGENTS.md",
-    ROOT / "context/INDEX.md",
-    ROOT / "context/essentials.md",
-    ROOT / "skills/creatio-app-orchestrator/SKILL.md",
-    ROOT / "runbooks/01-environment-setup.md",
+    CONTRACT,
+    ROOT / "rules/creatio-app-orchestrator.mdc",
+    ROOT / "installer/install.py",
+    SKILL,
+    ENVIRONMENT,
 ]
 
 # native MCP and the local clio CLI must share one clio config / environment list.
 SINGLE_CLIO_CONTEXT_DOCS = [
-    ROOT / "AGENTS.md",
-    ROOT / "runbooks/01-environment-setup.md",
+    CONTRACT,
+    ENVIRONMENT,
 ]
+
+# where each doc states the single-clio-context rule: (start marker, end marker).
+# The docs name `agent-execution` in other places too (Load Order, Context), so the
+# pointer is asserted inside this slice, not anywhere in the file.
+SINGLE_CLIO_CONTEXT_SLICES = {
+    CONTRACT: ("- How an agent reaches clio is clio's rule", "\n"),
+    ENVIRONMENT: ("## MCP Transport And Single clio Context", "\n## "),
+}
 
 # a writable package context must be resolved before schema/page edits.
 WRITABLE_PACKAGE_CONTEXT_DOCS = [
-    ROOT / "AGENTS.md",
-    ROOT / "runbooks/01-environment-setup.md",
-    ROOT / "skills/creatio-app-orchestrator/SKILL.md",
+    CONTRACT,
+    ENVIRONMENT,
+    SKILL,
 ]
 
 # a prompt URL with no matching environment is auto-registered with
 # default Supervisor/Supervisor credentials, no confirmation turn; auth failure stops.
 AUTO_REGISTER_PROMPT_URL_DOCS = [
-    ROOT / "AGENTS.md",
-    ROOT / "runbooks/01-environment-setup.md",
+    CONTRACT,
+    ENVIRONMENT,
 ]
 
 # adding a section for a named entity creates the app without an extra
 # confirmation turn when no custom app exists yet.
 DEFAULT_APP_CREATION_DOCS = [
-    ROOT / "AGENTS.md",
+    CONTRACT,
 ]
 
 # run a clio MCP availability preflight before the first clio operation
 # and fail fast with a prerequisites blocker when clio MCP is unavailable — never
 # self-bootstrap the environment or degrade to another transport.
 CLIO_MCP_PREFLIGHT_DOCS = [
-    ROOT / "AGENTS.md",
-    ROOT / "skills/creatio-app-orchestrator/SKILL.md",
-    ROOT / "runbooks/01-environment-setup.md",
+    CONTRACT,
+    SKILL,
+    ENVIRONMENT,
 ]
+
+# where each doc carries the preflight gate: (start marker, end marker). In the contract
+# the gate starts at the Source Of Truth bullet that points at `agent-execution`.
+CLIO_MCP_PREFLIGHT_SLICES = {
+    CONTRACT: ("- How an agent reaches clio is clio's rule", "clio MCP transport preference"),
+    SKILL: ("- **Run a clio MCP availability preflight", "\n"),
+    ENVIRONMENT: ("## clio MCP Availability Preflight", "\n## "),
+}
 
 # every doc that describes how clio MCP is reached; none may route the agent to a
 # transport other than the host's native tool-calls.
 TRANSPORT_AWARE_DOCS = [
-    ROOT / "AGENTS.md",
-    ROOT / "skills/creatio-app-orchestrator/SKILL.md",
-    ROOT / "runbooks/01-environment-setup.md",
-    ROOT / "context/essentials.md",
-    ROOT / "context/INDEX.md",
+    CONTRACT,
+    SKILL,
+    ENVIRONMENT,
+    ROOT / "rules/creatio-app-orchestrator.mdc",
+    REQUIREMENTS,
 ]
 
 
 def read_text(path):
     return path.read_text(encoding="utf-8")
+
+
+def slice_between(text, start_marker, end_marker):
+    # the text from start_marker up to the first end_marker after it
+    start = text.index(start_marker)
+    return text[start:text.index(end_marker, start + len(start_marker))]
 
 
 def contains_any(text, markers):
@@ -159,7 +187,7 @@ class DefaultContractDocsTests(unittest.TestCase):
         for path in AUTHORITY_DOCS:
             content = read_text(path)
             self.assertIn("get-tool-contract", content, str(path))
-        agents_doc = read_text(ROOT / "AGENTS.md")
+        agents_doc = read_text(CONTRACT)
         self.assertRegex(agents_doc, r"only authoritative source|single source of truth")
         self.assertRegex(agents_doc, r"must not define an independent MCP API contract|must not define an independent MCP contract")
 
@@ -174,7 +202,7 @@ class DefaultContractDocsTests(unittest.TestCase):
                 ]) or "default requirement" in content.lower(),
                 str(path),
             )
-        requirements_doc = read_text(ROOT / "runbooks/02-requirements-gathering.md")
+        requirements_doc = read_text(REQUIREMENTS)
         self.assertTrue(
             contains_all(requirements_doc, [
                 "`schema default`",
@@ -237,10 +265,10 @@ class DefaultContractDocsTests(unittest.TestCase):
             )
 
     def test_docs_define_fixed_business_plan_rendering_contract(self):
-        agents_doc = read_text(ROOT / "AGENTS.md")
+        agents_doc = read_text(CONTRACT)
         self.assertTrue(contains_all(agents_doc, ["exact", "BA-style Business Plan structure"]))
 
-        agent_doc = read_text(ROOT / "runbooks/02-requirements-gathering.md")
+        agent_doc = read_text(REQUIREMENTS)
         self.assertIn("Document Rendering Contract", agent_doc)
         self.assertIn("Hard Fail Conditions", agent_doc)
         self.assertTrue(contains_all(agent_doc, ["Use tables only", "## 3. Object Model"]))
@@ -255,15 +283,15 @@ class DefaultContractDocsTests(unittest.TestCase):
         self.assertTrue(contains_all(agent_doc, ["`schema default`", "`ui default`", "visible BA draft"]))
         self.assertNotIn("## 6. Implementation-shaping decisions and assumptions", agent_doc)
 
-        checklist_doc = read_text(ROOT / "context/business-checklist.md").lower()
+        checklist_doc = read_text(CHECKLIST).lower()
         self.assertIn("business logic quality bar", checklist_doc)
         self.assertIn("markdown tables outside the object model section", checklist_doc)
 
     def test_docs_keep_persistence_and_internal_mechanics_out_of_ba_dialogue(self):
-        agents_doc = read_text(ROOT / "AGENTS.md").lower()
+        agents_doc = read_text(CONTRACT).lower()
         self.assertIn("do not expose internal commands", agents_doc)
 
-        agent02_doc = read_text(ROOT / "runbooks/02-requirements-gathering.md").lower()
+        agent02_doc = read_text(REQUIREMENTS).lower()
         self.assertIn("do not expose internal commands", agent02_doc)
 
     def test_docs_define_stdio_only_mcp_contract(self):
@@ -304,7 +332,7 @@ class DefaultContractDocsTests(unittest.TestCase):
             self.assertIn("docs://mcp/guides/existing-app-maintenance", content, str(path))
 
     def test_repo_preserves_policy_surfaces(self):
-        agents_doc = read_text(ROOT / "AGENTS.md")
+        agents_doc = read_text(CONTRACT)
         self.assertTrue("Business context" in agents_doc or "Business Outcome" in agents_doc)
         self.assertTrue(
             "Users, access and ownership" in agents_doc
@@ -324,10 +352,10 @@ class DefaultContractDocsTests(unittest.TestCase):
             "reference-schema-name",
             "seed-rows",
         ]
-        for path in WORKFLOW_ONLY_SCHEMA_DOCS:
+        for path, guidance in WORKFLOW_ONLY_SCHEMA_DOCS.items():
             content = read_text(path)
             self.assertIn("get-tool-contract", content, str(path))
-            self.assertIn("docs://mcp/guides/app-modeling", content, str(path))
+            self.assertIn(guidance, content, str(path))
             for marker in disallowed_markers:
                 self.assertNotIn(marker, content, f"{path}: {marker}")
 
@@ -338,8 +366,8 @@ class DefaultContractDocsTests(unittest.TestCase):
         ]
         scoped_docs = [
             ROOT / "README.md",
-            ROOT / "context/INDEX.md",
-            ROOT / "context/essentials.md",
+            SKILL,
+            REQUIREMENTS,
         ]
         for path in scoped_docs:
             content = read_text(path)
@@ -355,16 +383,15 @@ class DefaultContractDocsTests(unittest.TestCase):
 
 
     def test_docs_route_page_edits_to_web_vs_mobile(self):
-        # Routing surfaces force reading essentials before a page edit (pointer, not nuance).
-        for path in [ROOT / "AGENTS.md", ROOT / "skills/creatio-app-orchestrator/SKILL.md"]:
+        # The entry surfaces route page edits to the clio guidance.
+        for path in [CONTRACT, SKILL]:
             content = read_text(path)
-            self.assertIn("essentials", content, str(path))
+            self.assertIn("get-guidance name=mobile-page-modification", content, str(path))
             self.assertRegex(content, r"(?i)web.{0,20}mobile|mobile.{0,20}web", str(path))
-        # The page-schema nuance lives in essentials, not in the routers.
-        essentials = read_text(ROOT / "context/essentials.md")
-        self.assertIn("_MobileFormPage", essentials)
-        self.assertRegex(essentials, r"(?i)web vs mobile")
-        self.assertRegex(essentials, r"(?i)default to web")
+        requirements = read_text(REQUIREMENTS)
+        self.assertIn("_MobileFormPage", requirements)
+        self.assertRegex(requirements, r"(?i)web and mobile are separate")
+        self.assertRegex(requirements, r"(?i)default to web")
 
     def test_docs_reach_clio_mcp_through_native_tool_calls_only(self):
         # every transport-aware doc routes clio MCP through native tool-calls and names
@@ -377,7 +404,7 @@ class DefaultContractDocsTests(unittest.TestCase):
             for retired in ("mcp_client", "clio_mcp_preflight", "stdio wrapper", "escape hatch", "state b",
                             "json-rpc"):
                 self.assertNotIn(retired, content, f"{path} names '{retired}'")
-        agents = read_text(ROOT / "AGENTS.md")
+        agents = read_text(CONTRACT)
         start = agents.index("clio MCP availability preflight")
         section = agents[start:agents.index("clio MCP transport preference", start)]
         no_native = section[section.index("**No native clio tools surfaced"):]
@@ -389,10 +416,12 @@ class DefaultContractDocsTests(unittest.TestCase):
     def test_docs_require_single_clio_context(self):
         # native MCP and the local clio CLI must resolve the same clio
         # (one config / one registered-environments list) — no split-brain.
-        for path in SINGLE_CLIO_CONTEXT_DOCS:
-            content = read_text(path).lower()
-            self.assertIn("single clio context", content, str(path))
-            self.assertIn("split-brain", content, str(path))
+        # The rule itself is clio's (`agent-execution`, "MCP transport rules"); these docs point at it.
+        self.assertEqual(set(SINGLE_CLIO_CONTEXT_SLICES), set(SINGLE_CLIO_CONTEXT_DOCS))
+        for path, markers in SINGLE_CLIO_CONTEXT_SLICES.items():
+            rule = slice_between(read_text(path), *markers).lower()
+            self.assertTrue("single clio context" in rule or "one clio context" in rule, str(path))
+            self.assertIn("get-guidance name=agent-execution", rule, str(path))
 
     def test_docs_require_writable_package_context_up_front(self):
         # a writable package context must be resolved before the first
@@ -458,24 +487,24 @@ class DefaultContractDocsTests(unittest.TestCase):
 
     def test_docs_host_pattern_enumeration_consistent_across_docs(self):
         # RC-23: the host-pattern trust boundary is stated in
-        # both AGENTS.md and the runbook; assert the pattern set is identical in
+        # both orchestration-contract.md and the runbook; assert the pattern set is identical in
         # both so a future edit to one copy cannot silently drift from the other.
-        agents = read_text(ROOT / "AGENTS.md").lower()
-        runbook = read_text(ROOT / "runbooks/01-environment-setup.md").lower()
+        agents = read_text(CONTRACT).lower()
+        runbook = read_text(ENVIRONMENT).lower()
         host_pattern_tokens = [
             "*.creatio.com", "localhost", "127.0.0.1",
             "zero-confirmation", ":port", "authority",
         ]
         for token in host_pattern_tokens:
-            self.assertIn(token, agents, f"AGENTS.md missing host-pattern token: {token}")
+            self.assertIn(token, agents, f"orchestration-contract.md missing host-pattern token: {token}")
             self.assertIn(token, runbook, f"runbook missing host-pattern token: {token}")
 
     def test_docs_require_env_name_slug_sanitization(self):
         # RC-12/RC-14: the URL-derived <env_name> must be
         # sanitized to a safe slug before reaching reg-web-app, and the canonical
-        # AGENTS.md contract must state it (not only the runbook).
-        agents = read_text(ROOT / "AGENTS.md").lower()
-        runbook = read_text(ROOT / "runbooks/01-environment-setup.md").lower()
+        # orchestration-contract.md contract must state it (not only the runbook).
+        agents = read_text(CONTRACT).lower()
+        runbook = read_text(ENVIRONMENT).lower()
         for content in (agents, runbook):
             self.assertIn("slug", content)
             self.assertIn("metacharacter", content)
@@ -483,7 +512,7 @@ class DefaultContractDocsTests(unittest.TestCase):
     def test_docs_remind_default_password_rotation_after_auto_register(self):
         # RC-8: the runbook must remind the developer to rotate
         # the default Supervisor password after auto-registering a non-local env.
-        content = read_text(ROOT / "runbooks/01-environment-setup.md").lower()
+        content = read_text(ENVIRONMENT).lower()
         self.assertIn("change the default", content)
         self.assertIn("supervisor", content)
         self.assertIn("password", content)
@@ -503,19 +532,27 @@ class DefaultContractDocsTests(unittest.TestCase):
         # before the first clio operation, run an availability preflight;
         # when clio MCP is unavailable, stop with a prerequisites blocker (install
         # .NET, install clio, reg-web-app) and do NOT self-bootstrap the environment.
-        for path in CLIO_MCP_PREFLIGHT_DOCS:
-            content = read_text(path).lower()
+        # The gate fires when clio MCP is down, so `agent-execution` cannot be read then:
+        # each doc keeps the short offline list and points at the article for the rest.
+        # Every check reads the gate's own slice: the docs repeat these words elsewhere.
+        self.assertEqual(set(CLIO_MCP_PREFLIGHT_SLICES), set(CLIO_MCP_PREFLIGHT_DOCS))
+        for path, markers in CLIO_MCP_PREFLIGHT_SLICES.items():
+            content = slice_between(read_text(path), *markers).lower()
             self.assertIn("availability preflight", content, str(path))
             self.assertIn("prerequisites blocker", content, str(path))
-            # blocker enumerates the three developer-owned prerequisites
+            # blocker enumerates the developer-owned prerequisites
             self.assertIn(".net", content, str(path))
             self.assertIn("reg-web-app", content, str(path))
-            # AC4: no self-bootstrapping when clio MCP is unavailable
+            # no self-bootstrapping when clio MCP is unavailable
             self.assertIn("do not install", content, str(path))
             self.assertIn("executionpolicy", content, str(path))
+            self.assertIn("do not edit the host's mcp configuration", content, str(path))
             self.assertIn("silently register", content, str(path))
-            # AC6: registered-but-unresponsive is treated as unavailable, no
-            # indefinite retry
+            self.assertIn("get-guidance name=agent-execution", content, str(path))
+        # the runbooks carry the gate in full; SKILL.md keeps the short list and points at them
+        for path in (CONTRACT, ENVIRONMENT):
+            content = slice_between(read_text(path), *CLIO_MCP_PREFLIGHT_SLICES[path]).lower()
+            # registered-but-unresponsive is treated as unavailable, no indefinite retry
             self.assertIn("unresponsive", content, str(path))
             self.assertIn("retry indefinitely", content, str(path))
 
@@ -528,8 +565,11 @@ class DefaultContractDocsTests(unittest.TestCase):
             self.assertIn("deterministic gate", content, str(path))
             self.assertIn("native clio mcp", content, str(path))
             self.assertIn("connect", content, str(path))
+            self.assertIn("install guide", content, str(path))
+            self.assertNotIn("docs/install.md", content, str(path))
+        for path in (CONTRACT, ENVIRONMENT):
+            content = read_text(path).lower()
             self.assertIn("clio mcp-server", content, str(path))
-            self.assertIn("docs/install.md", content, str(path))
             self.assertIn("session reload", content, str(path))
 
     def test_agents_preflight_section_has_no_hardcoded_per_agent_mcp_steps(self):
@@ -537,8 +577,8 @@ class DefaultContractDocsTests(unittest.TestCase):
         # so the behavioral contract must NOT hardcode agent-specific steps (config.toml
         # edits, installer commands) inside the preflight section — those belong in the
         # install docs. Scope the check to the preflight section so the unrelated
-        # installer mention elsewhere in AGENTS.md does not trip it.
-        agents = read_text(ROOT / "AGENTS.md")
+        # installer mention elsewhere in orchestration-contract.md does not trip it.
+        agents = read_text(CONTRACT)
         start = agents.index("clio MCP availability preflight")
         end = agents.index("clio MCP transport preference", start)
         section = agents[start:end].lower()
@@ -546,13 +586,13 @@ class DefaultContractDocsTests(unittest.TestCase):
         self.assertNotIn("installer/install.py", section)
         # the generic recommendation + docs pointer DO live in the section
         self.assertIn("native mcp server", section)
-        self.assertIn("docs/install.md", section)
+        self.assertIn("install guide", section)
 
     def test_agents_preflight_gives_actionable_how_to_and_reload_caveat(self):
         # The blocker is actionable and honest: it says WHERE the per-host connect steps
         # live, the developer applies any config snippet (applying it is self-bootstrap),
         # and enabling native MCP usually needs a session reload.
-        agents = read_text(ROOT / "AGENTS.md")
+        agents = read_text(CONTRACT)
         start = agents.index("clio MCP availability preflight")
         section = agents[start:agents.index("clio MCP transport preference", start)].lower()
         self.assertIn("config snippet", section)
@@ -561,18 +601,29 @@ class DefaultContractDocsTests(unittest.TestCase):
         self.assertIn("session reload", section)
         self.assertIn("do not edit the host's mcp configuration", section)
 
+    def test_environment_setup_calls_dataforge_status_through_clio_run(self):
+        # `dataforge-status` is a long-tail tool: it is reached through `clio-run`,
+        # never called natively as if it were resident.
+        content = read_text(ENVIRONMENT)
+        start = content.index("### 7. DataForge availability check")
+        section = content[start:content.index("\n### ", start + 1)]
+        self.assertIn("`dataforge-status`", section)
+        self.assertIn("clio-run", section)
+        self.assertIn("resident=false", section)
+        self.assertNotIn("resident=true", section)
+
     def test_workplace_analytics_flow_anchors_survive_in_impl_runbook(self):
         # §7.2 (workplace analytics) is prose in the implementation runbook. Pin the
         # load-bearing steps of the flow so a future rewrite cannot silently drop the
         # home-page-to-workplace binding and regress to the shared FreedomDashboards.
         # We anchor the FLOW (not exact clio tool call names, which are resolved at
         # runtime via get-tool-contract), plus the "do not use FreedomDashboards" guard.
-        impl = read_text(ROOT / "runbooks/03-app-implementation.md")
+        impl = read_text(IMPLEMENTATION)
         self.assertTrue(contains_all(impl, [
             "BaseHomePage",
             "SysWorkplace.HomePageUId",
             "SysModuleInWorkplace",
-        ]), "03-app-implementation.md must keep the §7.2 home-page-to-workplace binding flow")
+        ]), "app-implementation.md must keep the §7.2 home-page-to-workplace binding flow")
         # AC3's rule is NEGATIVE: app analytics must NOT be on FreedomDashboards. A
         # presence-only check would still pass if a rewrite flipped the guidance to
         # place analytics ON FreedomDashboards, so assert the prohibition phrasing.
@@ -605,9 +656,9 @@ class DefaultContractDocsTests(unittest.TestCase):
         # so a future add/remove of a section fails here until the prose is updated.
         n = len(plan_validator_node.constants()["REQUIRED_REQUIREMENTS_SECTIONS"])
         count_docs = [
-            ROOT / "AGENTS.md",
-            ROOT / "context/business-checklist.md",
-            ROOT / "runbooks/02-requirements-gathering.md",
+            CONTRACT,
+            CHECKLIST,
+            REQUIREMENTS,
         ]
         for path in count_docs:
             doc = read_text(path)
@@ -623,7 +674,7 @@ class DefaultContractDocsTests(unittest.TestCase):
 
     def test_portal_section_contract_is_in_lockstep(self):
         # The conditional `## 8. Portal section` contract is spread across the runbook (the spec), the
-        # orchestrator SKILL, AGENTS.md and the discovery checklist, and enforced by the validator. Bind
+        # orchestrator SKILL, orchestration-contract.md and the discovery checklist, and enforced by the validator. Bind
         # every doc's literals to the validator constants so a rename in one place fails here.
         wv = plan_validator_node.constants()
         matches = plan_validator_node.regex_matches
@@ -636,11 +687,11 @@ class DefaultContractDocsTests(unittest.TestCase):
             "external record scope:",
             wv["EXTERNAL_AUDIENCE_ROLE"],
         ]
-        for path in (ROOT / "runbooks/02-requirements-gathering.md", ROOT / "skills/creatio-app-orchestrator/SKILL.md"):
+        for path in (REQUIREMENTS, SKILL):
             doc = read_text(path)
             for literal in full_contract:
                 self.assertIn(literal, doc, f"{path} must carry the Portal section literal '{literal}'")
-        for path in (ROOT / "AGENTS.md", ROOT / "context/business-checklist.md"):
+        for path in (CONTRACT, CHECKLIST):
             doc = read_text(path)
             for literal in (wv["PORTAL_HEADING"], "external workplace:", "external record scope:"):
                 self.assertIn(literal, doc, f"{path} must carry the Portal section literal '{literal}'")
@@ -650,9 +701,9 @@ class DefaultContractDocsTests(unittest.TestCase):
         self.assertTrue(matches("EXTERNAL_WORKPLACE_LABEL_RE", "- external workplace: new Portal workplace Service portal"))
         self.assertTrue(matches("EXTERNAL_ACCESS_LABEL_RE", "  - external access: read"))
         for operation in wv["EXTERNAL_ACCESS_OPERATIONS"]:
-            self.assertIn(f"`{operation}`", read_text(ROOT / "runbooks/02-requirements-gathering.md"),
+            self.assertIn(f"`{operation}`", read_text(REQUIREMENTS),
                           f"the runbook must document the external access operation '{operation}'")
-        runbook = read_text(ROOT / "runbooks/02-requirements-gathering.md")
+        runbook = read_text(REQUIREMENTS)
         scope_start = runbook.index("- `external record scope:` per exposed section")
         scope_bullet = runbook[scope_start:runbook.index("\n\n", scope_start)]
         for value in wv["EXTERNAL_RECORD_SCOPE_VALUES"]:
@@ -663,7 +714,7 @@ class DefaultContractDocsTests(unittest.TestCase):
     def test_schema_naming_runs_before_the_object_model_is_drafted(self):
         # The plan's Object Model fixes the codes and titles the implementation creates, so the naming
         # skill has to shape them while the plan is drafted, not only when the schemas are written.
-        runbook = read_text(ROOT / "runbooks/02-requirements-gathering.md")
+        runbook = read_text(REQUIREMENTS)
         read_first = runbook[runbook.index("## Read First"):runbook.index("## Preconditions")]
         self.assertIn("`creatio-schema-naming` skill, before drafting `## 3. Object Model`", read_first,
                       "the BA stage must load the naming skill before the Object Model")
@@ -672,7 +723,7 @@ class DefaultContractDocsTests(unittest.TestCase):
         self.assertLess(object_model, rule, "the rule belongs to the Object Model contract")
         self.assertLess(rule, runbook.index("For each object block, include:", object_model),
                         "the rule comes before the object block contract it governs")
-        skill = read_text(ROOT / "skills/creatio-app-orchestrator/SKILL.md")
+        skill = read_text(SKILL)
         self.assertIn("invoke it **before drafting `## 3. Object Model`** of the Business Plan", skill,
                       "the orchestrator's naming rule must cover the planning stage")
 
@@ -680,7 +731,7 @@ class DefaultContractDocsTests(unittest.TestCase):
         # The plan's Portal section only decides WHAT is exposed; the writes that open a section to every
         # external user are sequenced and guarded by the clio guide, so the build must route there after the
         # navigation placement and the roles it relies on.
-        impl = read_text(ROOT / "runbooks/03-app-implementation.md")
+        impl = read_text(IMPLEMENTATION)
         portal = impl.index("#### Open the portal sections to external users")
         self.assertLess(impl.index("#### Place the app"), portal,
                         "the portal step runs after the navigation placement")
@@ -692,23 +743,23 @@ class DefaultContractDocsTests(unittest.TestCase):
                         "leave the section internal-only"):
             self.assertIn(literal, portal_step, f"the portal step must state '{literal}'")
         self.assertIn("get-guidance name=portal-sections",
-                      read_text(ROOT / "runbooks/02-requirements-gathering.md"),
+                      read_text(REQUIREMENTS),
                       "the plan handoff must name the guide the build applies §8 through")
 
     def test_role_and_user_provisioning_contract_is_in_lockstep(self):
         # The navigation placement grants the planned roles, so a runbook that provisions them later
         # would place the app for an audience that does not exist yet.
         planning_docs = (
-            ROOT / "runbooks/02-requirements-gathering.md",
-            ROOT / "context/business-checklist.md",
-            ROOT / "skills/creatio-app-orchestrator/SKILL.md",
+            REQUIREMENTS,
+            CHECKLIST,
+            SKILL,
         )
         for path in planning_docs:
             doc = read_text(path)
             for literal in ("roles to create:", "users to create:"):
                 self.assertIn(literal, doc, f"{path} must carry the provisioning literal '{literal}'")
 
-        impl = read_text(ROOT / "runbooks/03-app-implementation.md")
+        impl = read_text(IMPLEMENTATION)
         provision = impl.index("#### Provision the planned roles and users first")
         self.assertLess(provision, impl.index("#### Place the app"),
                         "roles must be provisioned before the navigation placement that grants them")
@@ -720,7 +771,7 @@ class DefaultContractDocsTests(unittest.TestCase):
         self.assertTrue(matches("ROLES_TO_CREATE_LABEL_RE", "- roles to create: none"))
         self.assertTrue(matches("USERS_TO_CREATE_LABEL_RE", "- users to create: none"))
         self.assertIn("Provision the planned roles and users first",
-                      read_text(ROOT / "skills/creatio-app-orchestrator/SKILL.md"))
+                      read_text(SKILL))
 
     def test_static_access_rights_literal_is_consistent(self):
         # The static dashboard access grant `access rights: All Employees` is stated
@@ -729,10 +780,10 @@ class DefaultContractDocsTests(unittest.TestCase):
         # as the section-count test above).
         literal = "access rights: All Employees"
         docs = [
-            ROOT / "runbooks/02-requirements-gathering.md",
-            ROOT / "runbooks/03-app-implementation.md",
-            ROOT / "context/business-checklist.md",
-            ROOT / "skills/creatio-app-orchestrator/SKILL.md",
+            REQUIREMENTS,
+            IMPLEMENTATION,
+            CHECKLIST,
+            SKILL,
         ]
         for path in docs:
             self.assertIn(literal, read_text(path), f"{path} must state '{literal}'")
