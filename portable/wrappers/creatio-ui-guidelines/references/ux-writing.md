@@ -1,0 +1,129 @@
+# UX writing for Freedom UI pages
+
+Use this reference for the words that clio's `page-modification-labels-and-text` guide does not cover: validation and error messages, empty states, confirmation dialogs, status and progress messages, copy that depends on what sits beside it, and the check of the words on the rendered page. Captions, labels, placeholders, tooltips, terminology, localisation and style are that guide's: read it first.
+
+## What clio owns
+
+Button and menu captions, terminology, field labels and helper text, localisation and style basics: clio `get-guidance name=page-modification-labels-and-text` (*Buttons and actions*, *Terminology*, *Field labels and helper text*, *Writing for localisation*, *Style basics*). Where a button goes: `page-modification-actions`; when a field needs guidance: `page-modification-fields-and-lists`, *Field guidance*.
+
+## Errors: prevention, then recovery
+
+Error rules already in place:
+
+- clio `page-modification-labels-and-text`, *Style basics*: admin and regular-user messages differ.
+- clio `page-modification-dialogs`, *Dialogs and modals*: dialog errors say what to do next.
+- accessibility-and-colors.md, *Inputs, forms & validation*: errors identified, required marked at entry.
+
+This section is the wording and where each kind of message comes from.
+
+**The best error message is the one never shown.** Design the error out first with what Creatio already provides: a simple lookup with filtered values instead of free text, defaults and auto-substitution, a date-only picker for a date, business rules that make a field required, read-only or hidden until it applies and that filter lookup values, and action buttons hidden while they do not apply (clio `page-modification-actions`, *Where an action goes*).
+
+When an error does happen, its text has three jobs:
+
+1. **Say what happened**, specifically.
+2. **Say what to do about it.**
+3. **Say it without blame or jargon.**
+
+**An error message does not apologise (pass/fail).** No *Sorry*, *Unfortunately* or *We apologise*: the words go to what happened and what to do.
+
+| Before | After |
+|---|---|
+| Invalid input | Enter a date in the future |
+| Discount can't be blank | Add a discount code |
+| An error occurred | Couldn't save — your session expired. Sign in to continue |
+| Error 4012 | This account number doesn't match any supplier. Check the digits or search suppliers |
+| Operation failed | 3 of 12 invoices couldn't be posted — the period is closed |
+| Value must be greater than StartDate | End date must be after the start date |
+
+**Where each message comes from, and how to write it:**
+- **Required by a business rule.** The platform shows its own required message under the field; the field's label already says *what*, so make the label specific instead of adding a custom validator that restates "required".
+- **A page validator on a field** (the page schema's `validators`, attached to the field's attribute). The message renders under its field, so it only needs to say *why* and *what to do* — the field already says what. Pass the message as a localizable string (`#ResourceString(<Key>)#`), never as an inline literal, and resolve the exact validator shape for the target version rather than writing it from memory.
+- **A server-side check that rejects the save** (an event listener, a process, a web service). Its text reaches the user as written. Write it for the end user, localize it, and keep the technical detail — exception type, stack, query — in the log.
+- **A problem with one field is shown at that field (pass/fail):** a page validator or a business rule, not a dialog that opens on save and names a field the user then has to find.
+- **An error about the whole record or a bulk action**, not one field: an error the user must deal with before going on is a dialog with the next step; one that need not block the page, and whose text fits, is a snackbar, so the user fixes it on the page without closing a modal first (clio `page-modification-dialogs`, *Dialogs and modals*).
+
+## Empty states
+
+Placeholders: `page-modification-fields-and-lists`, *Field guidance*; a list's or detail's own *No data* text is rendered by the component. This section covers what to write where you control the words.
+
+Four situations that are routinely given one generic text:
+
+| Situation | What it should say |
+|---|---|
+| **Nothing yet** (first use, a new record's detail) | what the area is for and the one action to begin: *No delivery addresses yet. Add the first address to ship this order* + *Add address* |
+| **Nothing matched** (filtered) | that the filters are the reason, and a way out: *No cases match these filters* + *Clear filters* |
+| **Nothing to do** (a worked queue, a zero metric) | a short good-news line: *No approvals waiting*. Nothing more — this is a good state |
+| **Could not load** (failure) | that it is a failure, not emptiness, and what to try: *Couldn't load cases. Retry* |
+
+- **Check what the component lets you author.** Resolve the list, detail or widget with `get-component-info`; if it exposes an empty-state text input, write it per the table. If it does not, the component's own text stands — do not lay a hand-built message over it.
+- **Bind the empty state to the list's own data (pass/fail).** Its visibility follows the platform's no-items converter on the grid's collection (`crt.DataGridHasNoItems` on a recent build; resolve it on the stand), never a flag a handler sets: a handler flag goes stale when a row is added, and the empty text then covers the new row. Check it on the rendered page by adding a row.
+- **Keep the filtered case honest.** A filtered-to-nothing list that reads like an empty one sends people to support, believing their records vanished. When you add custom filters (clio `page-modification-containers`, *List page slots*), make sure their active state stays visible on the rendered page, so an empty result reads as filtered.
+- **Where only the surrounding copy is yours**, use the one-line helper under the heading (clio `page-modification-labels-and-text`, *Style basics*) to say what the area is for.
+
+## Confirmations and destructive actions
+
+Whether an action gets a confirmation, an undo or neither is decided in design-judgement.md, *Confirm, undo or neither*; the mechanics are in *System status and progress* below and in accessibility-and-colors.md, *Inputs, forms & validation* (SC 3.3.4). This section is how the confirmation reads.
+
+- **Do not double the platform's confirmation.** The standard delete already asks; do not add a second dialog in front of it.
+- **The title asks the real question:** *Delete selected invoices?*
+- **The body states the consequence**, including what cannot be undone: *The invoices are deleted permanently. This can't be undone.*
+- **The buttons are the two outcomes:** *Delete* / *Cancel* — never *Yes* / *No* (the caption: clio `page-modification-labels-and-text`, *Buttons and actions*).
+- **The destructive button is not the default focus.**
+- **Say the count.** *Delete selected items?* is how people delete 240 rows believing they had 4. Show the count beside the text, not inside it (clio `page-modification-labels-and-text`, *Writing for localisation*).
+- **When the action cannot be undone and destroys a whole record set (a folder, an account with its history), ask the user to type the name** of what is being destroyed.
+- Ask for the typed name only where the dialog or a modal page can carry an input; do not invent a component for it.
+
+Worked example — a bulk action that sends email to every contact of the selected accounts:
+
+| Part | Before | After |
+|---|---|---|
+| Title | Are you sure? | Send the price update to selected accounts? |
+| Body | This action will be performed | Each contact of the selected accounts gets the email now. Sent email can't be recalled. Accounts selected: 18 |
+| Buttons | Yes / No | Send / Cancel |
+
+## System status and progress
+
+**The mechanism:**
+
+- Warn before launching an action that can take long.
+- Show execution status with a loading mask, a snack-bar, a countdown or a progress area.
+- Over 30 seconds or of unknown duration, run asynchronously and notify the user on completion.
+- When an operation can affect system performance, recommend scheduling it outside business hours.
+- For long-running external updates, show when the data was last updated.
+
+The rest of this section is the wording.
+
+| Moment | Before | After |
+|---|---|---|
+| While it runs | Processing… | Posting 240 invoices |
+| When it finishes | Done | 240 invoices posted. 3 failed — open the 3 |
+| Long work moved to the background | Please wait | The export runs in the background. You'll get a notification when the file is ready |
+| External data | Data may be outdated | Balance updated from the bank at the time shown |
+
+- **Say what is happening in the user's terms**, naming the object and, where known, the count.
+- **Give progress where you can**, especially for anything that takes longer than a moment; a determinate progress changes how long the wait feels.
+- **Name what finished and what it changed**, and keep the failures reachable.
+- **Say where long work went**, so the user is free to leave the page.
+- **Do not duplicate the platform's own status.** The standard save already reports itself; add a message only for actions you add.
+- **A snackbar or a modal** is chosen by how much the message must interrupt: clio `page-modification-dialogs`, *Dialogs and modals*.
+
+## Copy that depends on what sits beside it
+
+Business rules hide and show fields, panels and steps; templates move blocks; a later edit removes a panel. The text around them usually keeps pointing at what is gone. Three kinds of breakage, all of which read fine on their own:
+
+1. **Pointing words.** *Fill in the fields below*, *on the left*, *this list*, *as shown above* — pointing at a block that, in this rule state or after this edit, is not drawn.
+2. **Counts taken from something else.** *All three documents are required* on a step that now asks for two.
+3. **An answer without its question.** A helper line or a summary that explains a value that is not on the page.
+
+**Sweep for it rather than reading for it.** List the visible strings that contain *this record, the record, this list, the list, below, above, on the left, on the right, beside, here, shown, you opened*, then check each one on the rendered page in every state a business rule can produce — and again after any field, panel or step is removed. Most hits are fine; the few that are not would have shipped.
+
+## Check the words on the rendered page
+
+What `get-page` shows is checked every time (clio `page-modification-labels-and-text`, *How the words are checked*). The rest needs the rendered page; whether it runs now or goes to the user follows the verification preference (SKILL.md, *Core rules*). Do the checks below before calling the copy done.
+
+- **Read every string on the rendered page**, in each state the page can be in: a new record, a filled one, read-only, each business-rule branch, each stepper step, each dialog the page opens.
+- **Run the caption test on every button and menu caption** (clio `page-modification-labels-and-text`, *Buttons and actions*).
+- **Run the pointing-word sweep** (*Copy that depends on what sits beside it*).
+- **Check that nothing shows a resource key, an untranslated string or a mixed language**, and, where the environment has a second culture enabled, look at the page in it for truncated captions.
+- **Check that every message you wrote appears where the user is looking** — validator messages under their field, errors where *Errors: prevention, then recovery* puts them, status without stealing focus.
+- **Report what you checked and what you did not** — for example, "copy read in all three rule states; second culture not enabled on this environment, translations not seen rendered".

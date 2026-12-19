@@ -4,11 +4,20 @@
   "version": "1.18.0",
   "minClioVersion": "8.1.0.119",
   "articles": [
-    "page-modification-components",
+    "chart-widget",
+    "dashboard-and-home-page-layout",
+    "lookup-colors",
+    "page-creation",
+    "page-modification-containers",
+    "page-modification-design",
     "page-modification-field-contract",
-    "process-activity-connections",
+    "page-modification-labels-and-text",
+    "page-modification-layout",
+    "page-modification-layout-details",
+    "page-modification-widgets",
+    "process-dynamic-case",
     "product-telemetry",
     "related-list",
-    "related-page-binding"
+    "widget-color-and-icon"
   ]
 }
