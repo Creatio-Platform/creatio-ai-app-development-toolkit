@@ -1,139 +1,138 @@
 ---
 name: creatio-ui-guidelines
-description: 'Creatio Freedom UI page design, layout, and review guidance. Apply proactively whenever creating, editing, or reviewing Creatio Freedom UI pages or their parts, building pages via clio MCP (create-app, create-app-section, create-page, update-page, sync-pages), or auditing layout, components, lookups, accessibility, and copy. Keep layouts native, gap-free, and accessible (WCAG/contrast). Keywords: Creatio, Freedom UI, record page, form page, list page, detail, expanded list, expansion panel, datagrid, lookup, field group, tab, profile island, mini page, dialog, section, stepper, wizard, page layout, UI review, UX audit.'
+description: 'Creatio Freedom UI page design, layout, and review guidance. Apply proactively whenever creating, editing, or reviewing Creatio Freedom UI pages or their parts, placing metrics, charts, timers or status colours on a page, checking a built page in the browser, building pages via clio MCP (create-app, create-app-section, create-page, update-page, sync-pages), choosing a page template, comparing a built page with a native one, or auditing layout, components, lookups, accessibility, and copy (captions, error messages, empty states). Keywords: Creatio, Freedom UI, record page, form page, list page, detail, expanded list, expansion panel, datagrid, lookup, field group, tab, profile island, mini page, dialog, section, stepper, wizard, dashboard, home page, page layout, UI review, UX audit. Runs alongside the app-creation and migration skills, not instead of them.'
 ---
 
 # Creatio UI guidelines
 
-Use this skill to help agents create or review Creatio Freedom UI pages that look native, are understandable for end users, and meet accessibility expectations.
+Use this skill to create or review Creatio Freedom UI pages that look native, are easy for end users, and meet accessibility expectations.
 
-**Design as a UI/UX expert, not as a data-model dump.** Before composing or editing a page, mentally walk through how a real user will actually fill it in and use it: the order they enter data, what they need to understand at each step, what would confuse or slow them down, what they look at most often. Make deliberate design decisions and justify them with established UX heuristics and best practices — clarity, recognition over recall, error prevention, consistency, progressive disclosure, and minimal effort. A page is not "done" when the fields exist; it is done when it is genuinely easy and pleasant to complete and use.
+**Design for the person who uses the page.** Before placing anything, state the page's one question and walk through how a real user fills the page in and works with it: the order they enter data, what they look at most, what would slow them down. A page is done when it is easy to complete and use, not when every field exists.
 
-**Judge the rendered page, not the schema.** When reviewing or auditing an existing page, base your findings on the actual RENDERED page (screenshot + live accessibility tree), and walk the fill scenario first — only then reconcile with the schema/metadata. Many defects are visual-only and invisible in the schema or a11y tree: empty/unbalanced islands, group headers that don't render, weak placeholders, spacing/proportion issues. "Looks fine in the schema" is not evidence the page is fine.
+**A thin brief is not a thin page.** Build every page as a domain expert would: what a real user of this record needs to work with it day to day — fields, related lists, statuses, actions, field companions — even when the brief names only a few of them. *Fill the page as a domain expert* in `./references/design-judgement.md`.
 
-## Product telemetry — this skill has no workflow of its own
+## When rules collide
 
-This is an **overlay**: it supplies naming/design rules to whichever flow is running, and it never owns a
-run. Do **not** emit a separate telemetry session for it — the enclosing flow (app creation, migration,
-mobile conversion, branding) already reports its own stages, and a second session would double-count.
+clio's rules come before all of these. What its `core-rules` and guides say to ask the user or confirm before a tool runs holds even where a rule below says to act in the same run or without asking; this skill does not restate them.
 
-The one exception is running **standalone**: if the developer invoked this skill directly and no other
-CAADT flow is active, yet the run goes on to change the environment, that run is a targeted edit — emit
-the stages from `get-guidance name=product-telemetry` under `workflow: "app-maintenance"`:
-`workflow_started` and `plan_skipped` at the start, `work_item_completed` for each verified change, and
-`workflow_completed` / `workflow_failed` at the end, so the change is not invisible. Telemetry is non-blocking and never gates the review or the edit.
+Apply the first that decides:
 
-## Operating mode
+1. **The user's decision in this task**, taken through *The consistency guard* in `./references/design-judgement.md` (state the conflict, offer the options, record the choice).
+2. **What the stand already renders**, for styles only, measured, not remembered:
+   - Styles: panel chevron, border, radius, spacing within the spacing grid, colours, label position, chart and tab style.
+   - Order: this page, then the other pages of this app or environment, then a shipped page on the same template (*Match existing styles* in `./references/stand-and-components.md`). When none shows a convention, the style values of the `page-modification-*` guides and of this skill apply.
+   - Exception: the label position on S and M mini pages and modals stays this skill's whatever the stand does (`above`; the rule's home: clio `page-modification-dialogs`, *Label position*).
+   - Sizes and layout limits are rules (rule 4), not styles.
+3. **The component or template contract** — what `get-component-info` and `list-page-templates` return for the target environment.
+4. **The layout and behaviour rules** of the clio `page-modification-*` guides and of this skill — a native page that breaks one (an unbalanced column, a field cut by an ellipsis) does not overrule it.
+5. **Judgement** — `./references/design-judgement.md` and `./references/visual-judgement.md`.
 
-1. Clarify the page goal only when the task cannot proceed without it. Prefer best-effort recommendations over blocking.
-2. Identify user roles, main scenarios, data-entry frequency, and whether the page is for create, view, edit, approval, or analytics.
-3. Reuse Creatio/Freedom UI patterns before inventing custom controls. Search for analogous Creatio functionality in the target app and align layout, labels, actions, states, and behavior.
-4. Produce outputs in one of these forms depending on the user request:
-   - page structure proposal;
-   - implementation instructions for a Creatio builder/developer agent;
-   - UI/UX audit with issues, severity, and fix recommendations;
-   - accessibility/WCAG review;
-   - copy/label/error text rewrite;
-   - acceptance criteria/checklist.
-5. Always include an explicit review checklist before finalizing a design or audit.
+Rule strengths (pass/fail, default, heuristic), what a product decision is and when the user may override one: clio `get-guidance name=page-modification-design`, *Rule strength*.
 
-## References — read the matching one BEFORE you act (required, not optional)
+**The native look wins.** When a general-purpose design skill (frontend-design, ui-ux-pro-max, taste and the like) is loaded too, this skill wins for Freedom UI pages: the base Creatio look over a distinctive one.
 
-The rules above are only a reminder. The detailed specifics that agents get wrong — exact component names, the concept→component map, grid/column math, gap rules, contrast values, audit templates — live in the references. Do NOT rely on this summary or on memory. For the task at hand, open the matching reference and follow it before producing a design, an edit, or an audit:
+## Where to read — by task
 
-- **Creating, editing, laying out, or reviewing a page** — placing/ordering fields, groups, tabs, profile islands, details/child lists, lookups, buttons, layout/`layoutConfig` → **before you act, look up `./references/page-layout-and-controls.md` by section: list its headings (`grep -n '^#'`), then read the section for the element you are placing** (start with its "Choosing the component (source of truth)" — resolve component names via `get-component-info`, never from memory).
-- **Anything about accessibility, contrast, color, charts, tabs, or custom components** → **before you act, look up `./references/accessibility-and-colors.md` by section: list its headings, then read the section for the element you are placing**.
-- **Producing an audit, review, or acceptance checklist** → **read `./references/review-checklists.md` whole only for a full audit** and use its severity model and output templates; for one check, look up its section by heading.
+**Before any page change or review, read clio's design guides first.** `get-guidance name=page-modification-design` owns the principles every page follows, the rule strengths, the first screen and the table of design guides; read the row of that table for your change (a review: every row whose element is on the page). The references of this skill add the method, the checks, the worked examples and the rules those guides do not carry yet.
 
-When a task spans several of these, look up the matching section in each relevant reference. Skipping the matching reference is the main cause of the recurring defects (selection-window lookups, layout gaps, bare fields, non-native details). **Reading the matching reference is itself part of finishing the work, not a courtesy step** — a page built or reviewed without it is incomplete even if it happens to look right, exactly like any other gated deliverable this skill's caller checks for.
+**Read a large reference by section, never whole.** List its headings with their line numbers (`grep -n '^#'`), then read that one section's lines (the file-reading tool's offset and limit, or `sed -n '<from>,<to>p'`). A read with no offset or limit, a full-file shell `cat`, and a series of ranged passes that walks the whole file each cost a full read, and a truncated `cat` also hides the part it cut off. The clio articles (the article of a kind of page, from the table below) are read whole.
 
-**Read a reference by section, never whole.** List its headings with their line numbers, then read that one section's lines (the file-reading tool's offset and limit, or `sed -n '<from>,<to>p'`). A read with no offset or limit, a full-file shell `cat`, and a series of ranged passes that walks the whole file each cost a full read of `page-layout-and-controls.md`, and a truncated `cat` also hides the part it cut off.
+The references are split by what you arrive with:
 
-## Default page design principles
+- **One element** → the clio guide of the element first (the table below), then `get-component-info` for the component and `./references/visual-check.md` for how each result is measured on the rendered page.
+- **Before every `update-page`** → `./references/stand-and-components.md`: list its headings, then read the section for the element you are placing; start with *Choosing the component (source of truth)*, and resolve every component name through `get-component-info`, never from memory.
+- **Contrast and WCAG** → `./references/accessibility-and-colors.md`: list its headings, then read the section for the element you are placing. Where each colour is set: `page-modification-layout-details`, *Creatio colours*.
 
-Treat the following as non-negotiable unless the user explicitly overrides them:
+| Task | Read, in this order |
+|---|---|
+| Any new page | `design-judgement.md` *Before choosing a template*, *Which page shape* → `page-patterns.md` for the kind → the clio article for that kind |
+| Record page | clio `page-modification-layout`, `page-modification-fields-and-lists`, `page-modification-actions` → `page-patterns.md`, *Record page*, for field companions |
+| Section list | `design-judgement.md` *Filter, search or both* → clio `page-modification-fields-and-lists-details`, `page-modification-containers` *List page slots*, `page-modification-actions` *Lists* |
+| Worklist | the Section list row, plus `page-patterns.md` *Worklist* |
+| Related list | clio `page-modification-fields-and-lists` *Related lists*, *List columns*, *Read-only detail* → clio `get-guidance name=related-list` → `get-component-info crt.DataGrid` |
+| Mini page, modal, add or edit form | clio `page-modification-dialogs` → clio `page-modification-labels-and-text` *Field labels and helper text* |
+| Step-by-step page | clio `page-creation`, *Choosing the page template before creation* → clio `page-modification-labels-and-text-details` |
+| Charts and metrics | `design-judgement.md` *Which chart* → clio `page-modification-widgets` → clio `get-guidance name=dashboard-and-home-page-layout` and `name=widget-color-and-icon` |
+| Dashboard or home page | `page-patterns.md` *Overview, dashboard and home page* → clio `get-guidance name=dashboard-and-home-page-layout` |
+| Captions, messages, errors, empty states | clio `page-modification-labels-and-text` for captions, labels and hints; `ux-writing.md`, the section for errors, empty states, confirmations and status |
+| Checking the built page | clio `page-modification-design` principles 4 and 8, `page-modification-layout` → `visual-check.md` (the minimum check) → `review-checklists.md` *Self-critique before delivering* |
+| Full audit | clio `page-modification-design`, its review row and every row for an element on the page → `review-checklists.md` whole → `accessibility-and-colors.md` *Verifying accessibility on the rendered page* → `visual-check.md` |
+| One check | its section in `review-checklists.md` by heading → the home section the item names |
+| Deep review on request (blind critic, design loop, multi-seat board) | `deep-review.md`, read only when the user asks or for a hero block |
 
-- **Keep project customizations visually consistent with the base Creatio product — custom additions must not visually stand out.** Use the default component appearance, typography, colors, spacing, and borders of standard Creatio. A customization that makes the page look different from the base product (even if it seems "nicer" in isolation) is a defect, not an improvement. Deviate only when a real business priority requires it — and then as a deliberate, scoped decision, never as a side effect of another change.
-- Prefer no-code/Freedom UI components, predefined typography, predefined colors, templates, business rules, dynamic cases, mini pages, DCM (Dynamic Case Management) stage progress bars, widgets, and existing navigation patterns.
-- Make the page understandable without separate instructions where possible. Use structure, labels, placeholders, tooltips, FAQ/help, and validation to guide the user.
-- Avoid long, unstructured record pages. Group data into logical tabs, field groups, profile islands, metrics/widgets, related record profiles, progress bar and toggle panels.
-- Put required and frequently edited fields early: first tab, visible area, logical order, and with required indication.
-- Keep required fields to the real minimum needed to create the record. Mark a field required ONLY if the record is meaningless or cannot be created without it; everything else stays optional (guide it with hints/defaults instead). Over-requiring fields blocks quick creation and frustrates users.
-- Use color as a supporting cue, never as the only information channel.
-- Validate contrast and accessibility for every custom color, background, chart, tab, image, dialog, and custom component.
+## Terms
 
-## Mandatory implementation rules (most-missed — DO NOT SKIP)
+Words this skill uses in its own sense; clio and the component docs name everything else.
 
-These are the rules agents most often miss. Treat each as a hard requirement and verify it explicitly before finishing any page work.
+- **Island**: a white rounded container on the page background holding one block, such as the profile, a group of fields, metrics or a related profile. *Card* alone means the same surface (the island recipe: `page-modification-layout`, *Islands*); *card options* are a choice control, and a *card view* is a way to show a list.
+- **Profile island**: the template's profile container, `SideAreaProfileContainer` (or `TopAreaProfileContainer` on a template with a top profile).
+- **Side column** (also *left column*): the template's narrow column of islands. **Content area** (also *wide part*): the rest of the page, usually with tabs.
+- **Panel header**: the title row of an island, a field group or a related list, with the title, the chevron and the tools area (clio `page-modification-actions`, *Actions in a panel header*).
+- **Chevron, toggle, switch**: a panel's collapse control (`toggleType` of `crt.ExpansionPanel`, one per page: `page-modification-layout`, *Expansion panels on a page*); the toggle buttons that open side panels (`crt.ButtonToggleGroup`); the on/off field control (`crt.Switch`).
+- **Content group, page group**: the two button groups of the record page header, actions on the record's content and actions on the page itself (clio `page-modification-actions`, *The record page header*).
+- **Data tab**: a tab of records or fields, as opposed to an Analytics tab of charts.
+- **Subtract check**: take a block away in your head; if the user loses nothing, it goes (*Design principles* in `./references/design-judgement.md`).
+- **Check window**: a browser window about 1470 × 830 px, where every rendered rule is measured; the *first screen* is what it shows before any scroll, the window `page-modification-design` defines (*The minimum check* in `./references/visual-check.md`).
 
-- **A pre-built combination is a COMPOSITE, not a single type — never hand-build one from raw component types.** "Expanded list", "Attachments", "Next steps", "Communication options", "Approval list", and similar Designer-listed combinations assemble SEVERAL components together (e.g. Approvals = a module/widget above the profile island PLUS the approval list — two components, not one). Get the assembly recipe with `get-component-info composite='<caption>'` and build EVERY part it names — never insert only the part you recognize and treat the rest as optional. This rule was measured to reach the model and still get applied to only some of a plan's composites (not all) — if a spec enumerates a composite's parts, every part is its own required deliverable, not a single row that closes on partial work.
-  - **Record which recipe you fetched for every `compositeOnly` type you insert.** When `get-component-info` reports a type as `compositeOnly`, name — in your worklog/evidence, not only in your own reasoning — the exact `composite='<caption>'` recipe you fetched for it and every part that recipe named. A `compositeOnly` type with no recipe named in your evidence is not a machine-blocked stop today (there is no automated gate for this outside the Approvals module/list pair, which IS machine-checked — see the migration engine's `Quality gates` row), but it is a checkable claim: a person or a later run can compare what you recorded against the recipe and catch a partial build the same way this rule's own measurement did.
-- **Contrast and accessible-name basics are checked on every page, not only during a dedicated audit.** Standard/small text ≥ 4.5:1 contrast, large text ≥ 3:1 (custom tabs/areas/charts/backgrounds included); every component's accessible name (`Title`/`aria-label`/tooltip/alt) is filled with a real, meaningful value, never left empty or at a placeholder default. These are pass/fail checks, not a "nice to have" reserved for `./references/accessibility-and-colors.md` — apply them while building, then use that reference for anything beyond this baseline (charts, custom components, the full WCAG criteria list).
-- **A dense or overloaded layout is a required fix, or a decision to raise — never "refine if desired."** Reread the rendered page against *Default page design principles* above (balance, spacing, grouping) before calling a page done; a layout that only "technically" places every field is not finished work.
-- **Few-value lookups MUST be dropdowns, not selection windows.** Any lookup to a small/finite catalog (status, type, category, stage, priority, and similar enum-like sets) must render as an inline dropdown. In Creatio this is controlled at the entity-column level, not by the page: set `simple-lookup: true` on the column (clio `modify`/`add` column op). Standard (non-simple) lookups open the modal selection window — keep that ONLY for large or relationship lookups (Contact, Account, parent record). Never leave a 3–20-value lookup as a selection window.
-- **Add tooltips and placeholders to help users fill the form — do not ship bare fields.** Guidance is required where it adds value, not blanket on every field. A field that is not self-explanatory needs a `placeholder` showing the sample value or format, and/or a `tooltip` for longer explanations — what the field means, its units/scale, allowed values, or (for read-only/calculated fields) how and when it is filled. Always add a `tooltip` to read-only/calculated fields explaining their source.
-  - **Scope — placeholders are NOT mandatory on every field.** Add a `placeholder` to free-entry inputs where an explanation or format genuinely helps (text/number/date/email/phone/web — e.g. a code, phone, amount, or date format). Skip it for self-evident fields and for controls that don't use a free-text hint — lookups/ComboBox (the dropdown already shows the options) and checkboxes (the label says it). Do not pad obvious fields with filler just to "have" a placeholder — an unnecessary placeholder is as bad as a missing helpful one.
-  - **Write text that genuinely helps — specific to the field, not generic filler.** "Enter value" or repeating the label is useless. Use a placeholder OR a tooltip OR both, whichever the field needs: a placeholder when an example/format makes the field self-evident (a formatted field → show the format, e.g. a date as `dd.mm.yyyy`); a tooltip when there is extra meaning the example can't carry — units, source, or the rule behind a calculated/read-only value (a computed score → explain how it is derived). Add both only when format AND meaning both need explaining.
-  - Author all tooltip/placeholder text as localizable strings (resource keys), not inline literals. A form where non-obvious inputs are left without helpful guidance — or one padded with empty/generic/"e.g."-prefixed hints — is a defect, not a finished page.
-- **Check the container's column count BEFORE placing fields.** The grid column count is a property of each container (its `columns` / `columnsCount`). First read the actual column count `N` of the target container, then compute placement relative to `N`: full-width field `colSpan: N` at `column: 1`; a two-column row = `column: 1` + `column: N/2 + 1`, each `colSpan: N/2`. Do not hardcode `12`/`6`/`7`, and do not place a field at a `column`/`colSpan` beyond `N` (it wraps and leaves blanks).
-- **No empty layout gaps — number rows sequentially inside each container.** `layoutConfig` coordinates are LOCAL to the immediate parent container (a container you create restarts at 1). Within one container number `row` strictly `1,2,3…` with NO skipped index, counting the rows the container's existing children (the template's included) already take (a field at `row: 3` while `row: 2` is empty creates a blank gap). Never reuse global/absolute row numbers across groups, never give a field an oversized `rowSpan`, and put each field's `parentName` on its real group container.
-- **An insert's `index` counts the children the parent already has — the parent template's included**, not only the inserts you emit. Read the parent's node in the `get-page` bundle before you set it; in a grid container the order in `items` follows `layoutConfig` row, then column. Worked example and several inserts into one parent: *Layout coordinates and container nesting* in `./references/page-layout-and-controls.md`.
-- **Use a consistent `labelPosition` across a group — but never restyle a component to achieve it.** Use the SAME label position for all inputs within one group/panel so labels align; prefer a concrete value (`"above"`/`"left"`). However, **do NOT change a component's `appearance` (e.g. `crt.Input` `legacy`→`outline`) just to make a chosen label position render cleanly** — keeping the base Creatio look wins over the label position. If an explicit position would require an appearance change, keep the default appearance (`"auto"` is acceptable when it already renders consistently).
-- **Never restyle components to fix a minor nuance — no scope creep.** Do not change a component's default `appearance`/style across the form (e.g. switch every `crt.Input` to `appearance: "outline"`, or change fonts/borders/colors) to work around a small issue or to satisfy another rule. That makes the whole form deviate from base Creatio — a bigger problem than the nuance it fixes. Keep platform defaults; fix only the specific field if truly needed; if a real styling change is warranted, treat it as a deliberate, scoped decision (and confirm it), not a global repaint.
-- **Custom CSS is a LAST RESORT — native inputs first, then warn and confirm before applying it.** A visual-styling requirement (color, background, font/typeface, text size, spacing/padding/margin, border, width/height, alignment) is CUSTOM CSS the moment you express it as a `styles` object, a `classes`/CSS class, OR a component `extraStyles` hook (e.g. `extraStyles.toggle`, `extraStyles.label`) carrying raw CSS values such as `color`, `fill`, or `font-family` — all three carriers count equally; `extraStyles` is NOT "native" just because it is a component input. Custom CSS is not covered by the platform-upgrade compatibility guarantees that native component inputs have, so it can break or conflict on a future Creatio upgrade. The Freedom UI font is Montserrat and colors/typography come from theme tokens, so changing a font-family or hard-coding a color is custom CSS, never a native default. Mandatory order: **(1)** exhaust the component's NATIVE inputs first (resolve them with `get-component-info`; if a native property achieves the look, use it and do not mention CSS); **(2)** only if no native input can do it, tell the user plainly that no native solution exists, warn that custom CSS may break on a future platform upgrade, and ask for explicit confirmation before writing any `styles`/`classes`/`extraStyles`; **(3)** if the user declines, do not apply CSS — offer the closest native alternative or state the exact look is not achievable natively. Even a "don't ask / just apply" instruction waives the question, NOT the one-line upgrade-risk warning: never apply custom CSS silently.
-- **ExpansionPanels never sit side by side — they stack vertically, full width.** A `crt.ExpansionPanel` (whether it groups inputs or wraps a detail list) always spans the FULL width of its parent tab/container. Panels are placed one under another only. Do NOT put two panels in the same row, in two columns, or inside a 2-column grid. Two-column layout applies to *fields inside* a panel, not to the panels themselves. If you have several groups/details in a tab, stack the panels vertically with a gap.
-- **Match existing styles — from this page, or from a shipped reference page when this one is new.** Before adding anything, read the current page (`get-page`) and copy the conventions already in use — the ExpansionPanel style (spacing, padding, `borderRadius`, header/collapsed state), the input `labelPosition`, container spacing/padding/radius, widget sizes — so new components look identical to existing ones. Never drop a differently-styled component next to existing ones. **When the page is NEW / empty (e.g. a freshly created migration form page) so there is nothing on it to match, copy those same styles from a shipped reference page on the SAME template** (`get-page` a real Freedom page that already has ExpansionPanels / profile islands) — an ExpansionPanel or added container must look like Creatio's, not a bare default box.
-- **Mind spacing between components, and make it fit the content.** Inputs in a grid: NO row spacing (rows sit tight), but keep column spacing so the two columns don't touch. Widgets / charts / metrics: use proportional row AND column spacing so they have room to breathe and align evenly — never cram them with zero gaps.
-- **Keep the left and right areas proportional — the left column must not be half-empty.** The page must read as two balanced columns of comparable length, not a long content area beside a short left column. Filling the left island with just one or two fields is NOT enough when the right area is long: add a second (and if needed a third) left island with the same settings as the first and distribute key stable fields (and small metrics) into them until the left column reaches the length of the right — at least to the end of the page's content. Verify this against the RENDERED page height, not the schema. See *Page composition → Balance the page* in `./references/page-layout-and-controls.md`.
-- **Some fields are not finished alone — an amount needs metrics, a deadline needs a timer, a Contact/Account needs a profile island.** Placing the field satisfies the data model, not the user: each of these three brings an obligatory companion component onto the same page. Resolve every component/composite with `get-component-info` (never author `crt.*` names from memory) and follow *Field-driven companions* in `./references/page-layout-and-controls.md`:
-  - **A money/quantity field the user reasons about, typed OR calculated → analytics on that value.** Applies to amounts, totals, prices, hours and the like the user reasons about — not a bare line-item quantity (e.g. a qty on a mini page). Add at least one *useful* metric about it — rollup across related records, paid vs remaining, plan vs actual, average per unit/period, share of a larger total — as an XS/S indicator/gauge with an icon in the profile island, or a chart in the content area / a dedicated Analytics tab when there are several. A lone money field with no analytics anywhere is an unfinished page, and a "metric" that merely repeats the field's own value is not analytics.
-  - **Deadline / due date / SLA date → a timer next to it.** Put a timer component beside the date (same island/group), bound to that column, so the user sees time left / overdue instead of doing date math. Keep the date itself visible — the timer complements the field, it never replaces it. If the target version's catalog has no timer component, say so and offer the closest native alternative rather than hand-building a process-maintained countdown.
-  - **A business-relationship Contact / Account lookup → an island with that record's profile.** Applies to a person/organization the user needs to reach (responsible, primary contact, customer, supplier, owner) — not pure audit lookups (Created by / Modified by). Add a read-only related-record profile island — name, job title, company, phone, email, communication options — captioned for the relationship (`Primary contact`, `Customer`), so the user can reach the person without leaving the page. Bind its visibility to the lookup so an unfilled record shows no blank profile.
-- **Record connections are ONE `crt.Connections` element, not a ComboBox per link.** A request to show or add the record's connections ("Connected to", links to Contact/Account/Opportunity/… shown together) gets one `crt.Connections` in an expansion panel; the fields come from the object's Connections list, which is changed on the object (`update-entity-connections`), not on the page. It renders only with the `UseConnectionsComponent` feature ON — check it (a `get-entity-connections` warning naming the feature means off; without that tool in clio the state is unknown, never "on") and tell the user when it is off or could not be verified. See *Record connections* in `./references/page-layout-and-controls.md`.
-- **A step-by-step page puts the stepper indicator in its own island on top by default, and the stepper in a separate island below it.** Unless the user asks for another placement, a `crt.StepperIndicator` linked to the `crt.Stepper` sits alone in a full-width island directly under the page header, the `crt.Stepper` sits in a second full-width island under it, and the navigation buttons go in the stepper's `footer` (or the page header zone, when the user wants them on top). The indicator and the buttons are placed once for the whole stepper, never copied into each step. Resolve the components with `get-component-info` and follow *Step-by-step page (stepper)* in `./references/page-layout-and-controls.md`.
-- **Choose the page template BEFORE creating the page — a staged record needs the progress-bar template, not the default one.** The template is fixed at `create-page` and cannot be swapped afterwards (retrofitting means recreating the page and re-authoring its body), so derive it from the page's intended composition first. If the record is meant to show ordered process state (DCM / stage progress bar), create it from the template that already ships the progress bar instead of hand-placing a bar into the default form page. Template names are version- and environment-specific: resolve them with `list-page-templates` against the target environment and pick from what it returns — never from memory. This includes scaffolder-created section pages — `create-app-section` builds them on a default template, so create and register the record page on the right template up front rather than accepting the auto-generated one.
+## Core rules
+
+Each line is the rule and its check; the full rule, its reasons and exceptions are in the named section. A rule's strength (pass/fail, default, heuristic) is set in the guide it names: clio `page-modification-design`, *Rule strength*.
+
+- **Components come from the catalog, composites from their whole recipe.** Resolve every `crt.*` type with `get-component-info`; for a Designer combination (Expanded list, Attachments, Approval list…) fetch `get-component-info composite='<caption>'`, build every part it names, and name the recipe and its parts in your evidence. *Choosing the component (source of truth)* in `./references/stand-and-components.md`.
+- **Choose the template before `create-page`.** The template cannot be changed afterwards; a record with ordered stages takes the template with the progress bar and gets its DCM case in the same run, and the template stays when the case is set up later. Resolve names with `list-page-templates`; the rest is clio `get-guidance name=page-creation`, *Choosing the page template before creation*.
+- **Keep the stand's style.** Before building, read the style conventions of this page, the app's other pages and the environment's custom pages, then a shipped page on the same template; reuse them for every element and name them in the plan (*Match existing styles* in `./references/stand-and-components.md`).
+  - Native inputs need no confirmation, custom CSS does: `page-modification-design` principles 2 and 3.
+  - One chevron style (`toggleType`) on every panel, set explicitly: `page-modification-layout`, *Expansion panels on a page*.
+- **Grid mechanics.** The column count, rows numbered per container with no gap, the insert `index` counting the template's children: clio `get-guidance name=page-modification-containers`, *Grid coordinates* and *Insertion index*.
+  - ExpansionPanels stack full width: `page-modification-layout`, *Expansion panels on a page*.
+- **Spacing grid and island recipe.** `page-modification-layout`, *Spacing grid* and *Islands* (property names are in *Islands*).
+  - Measure with `__vcSpacing()`: *Measure spacing* in `./references/visual-check.md`.
+- **A balanced, aligned record page.** `page-modification-layout`, *Balance the page* and *Component alignment*, checked on the rendered page.
+- **Fields.** `page-modification-fields-and-lists`; chip colours `lookup-colors`.
+  - Required fields: `page-modification-design` principle 5.
+  - A few-value lookup is a dropdown: `page-modification-fields-and-lists`, *Lookups*, and `page-modification-field-contract`, *Lookup: dropdown or selection window*.
+- **Lists.** Columns, related lists and their add flow, the list's panel, a read-only detail: `page-modification-fields-and-lists`.
+  - A section list page: `page-modification-fields-and-lists-details`.
+  - Measure the fill with `__vcListFill()`: *Measure overflow and clipping* in `./references/visual-check.md`.
+- **Field companions.** A deadline the user acts on soon gets a timer, a business Contact or Account its profile island, and an amount a metric only when it answers the page's question. *Record page* in `./references/page-patterns.md`.
+- **Analytics is supporting information.** Metric tiles, gauges and charts follow clio `get-guidance name=page-modification-widgets` (placement, the side column, metric rows, chart size and series, the data tab against an Analytics tab).
+  - Measure a value that may be cut with `__vcOverflow`: *Measure overflow and clipping* in `./references/visual-check.md`.
+- **Every action has one place, by what it belongs to.** `page-modification-actions`; the caption: `page-modification-labels-and-text`, *Buttons and actions*.
+- **Accessibility basics on every page.** `page-modification-design` principles 6 and 7; how to verify: *Verifying accessibility on the rendered page* in `./references/accessibility-and-colors.md`.
+- **Check the rendered page before calling it done.** The saved verification preference decides how (clio `core-rules`, "Verification in browser preference"; `page-modification-design` principle 8). Empty or unbalanced islands, missing group headers, cut values and spacing defects are invisible in the schema, so judge the rendered page against a native page on the same template. What the page code shows is checked with `get-page` every time (clio `page-modification-design`, *How a check runs*). Seeing that the page opens with data is not this check.
+  - **On automatic**: run the minimum check in `./references/visual-check.md` in the check window (*Terms*: a browser window resized to about 1470 × 830 px), on every tab against a native page on the same template, and start your answer with its filled report block; then answer *Self-critique before delivering* in `./references/review-checklists.md` in writing; fix what is weak and check again.
+  - **On manual**: do not open the browser. Give the user the list of what to compare, write those lines of the report block as *Not checked*, never as passed, and still answer the self-critique from the schema.
 
 ## Page creation workflow
 
-When asked to create or redesign a page, follow this sequence:
+1. **Scenario**: the page's one question, its users, primary and secondary tasks, and whether it is a monitor, a worklist or a report (`./references/design-judgement.md`).
+2. **Pattern, template and the stand's conventions**: the page's pattern in `./references/page-patterns.md`, its template from `list-page-templates`, and the stand's style conventions (*Match existing styles* in `./references/stand-and-components.md`); for a complex page, two structurally different options chosen on written criteria.
+3. **Structure**: header, primary display field, required fields, tabs, groups, islands, related lists, companions and metrics — the most prominent block answers the page's question.
+4. **Actions**: header actions by the record's state, menu and row actions (clio `page-modification-actions`), confirmations, progress and undo.
+5. **Fields and copy**: order, labels, placeholders, tooltips, defaults, required marks, lookups (clio `page-modification-fields-and-lists` and `page-modification-labels-and-text`).
 
-1. **Scenario map**: state the primary users, primary task, secondary tasks, entry points, and completion signal.
-2. **Page pattern**: choose one of: record page with header and tabs, profile/island layout, mini page for add/edit, dashboard/analytics page, wizard/step-by-step page, dialog/modal, or custom component.
-3. **Information architecture**: define header, primary display field, required fields, tabs, groups, profile blocks, related records, metrics, and help areas. Before authoring the page body, apply *Field-driven companions* in `./references/page-layout-and-controls.md`: plan analytics for money/quantity fields the user reasons about, timers for deadline/SLA fields, and related-record profiles for business-relationship Contact/Account lookups, following that section's scope and fallback rules.
-4. **Actions**: list top-right buttons, menu actions, inline actions, action states, confirmations, loading/progress behavior, async notifications, and cancellation/undo strategy.
-5. **Fields and validation**: define field order, labels, placeholders, filters, default values, required markers, lookup/dropdown choices, read-only explanations, and copy rules.
-6. **Accessibility**: verify contrast, keyboard access, accessible names, alt text, semantic roles, and error/status announcements.
-7. **Acceptance checklist**: provide a concise checklist that an implementer can use before release.
+After step 5, build the page, check it as *Check the rendered page before calling it done* in Core rules says, and hand over what *What to deliver* lists.
 
-## Review output format
+## What to deliver
 
-For audits, use this compact format:
+| Output | Template or section | Required |
+|---|---|---|
+| Page design proposal | `./assets/templates/page-design.md`, its *How it will be checked* section included | when you design a page before building it |
+| Built page | the filled minimum check report block first (*The minimum check* in `./references/visual-check.md`), before any summary of what was built; then your plan's record per list, companion and action place, the self-critique answers, and *Report a delivered design* in `./references/review-checklists.md` | after every built page |
+| Audit | `./assets/templates/audit.md`, following *Audit output template*, *Citing the source of a finding* and *Severity model* in `./references/review-checklists.md`; for a full audit also the scored *Quality rubric* there | for every audit |
+| Verdict file | `./assets/templates/verdict.md`, per *Verdict file* in `./references/review-checklists.md` | for a full audit or acceptance run |
+| Pixel review | `./assets/templates/pixel-review.md` | on request |
 
-```markdown
-## Summary
-[1-3 sentences]
+A built page without the report block is not done. What you could not measure, or left to the user on the manual verification preference, goes into the block's *Not checked* line.
 
-## Audited pages
-- <Page title> (`<SchemaName>`)
+## Product telemetry — this skill has no workflow of its own
 
-## Findings by page (one subsection per page; "No issues found" if clean)
-### <Page title> (`<SchemaName>`)
-| Severity | Category | Area | Issue | Recommendation |
-|---|---|---|---|---|
-| High | Accessibility / UX improvement | ... | ... | ... |
+This is an **overlay**: the enclosing flow (app creation, migration, mobile conversion, branding) reports its own stages, and a second session from this skill would double-count, so emit none.
 
-## Recommended structure
-[Proposed layout/tabs/actions]
+The one exception is a **standalone** run: invoked directly, with no other flow of this toolkit (CAADT, the Creatio AI App Development Toolkit) active. A run that changes the environment is a targeted edit; emit the stages from `get-guidance name=product-telemetry` under `workflow: "app-maintenance"`:
 
-## Accessibility checks
-[Pass/risk/fix list]
+- `workflow_started` and `plan_skipped` at the start;
+- `work_item_completed` for each verified change;
+- `workflow_completed` / `workflow_failed` at the end.
 
-## Acceptance checklist
-- [ ] ...
-```
-
-Severity guidance:
-
-- **High**: blocks user completion, hides required information, breaks accessibility, or risks destructive/irreversible action without confirmation.
-- **Medium**: causes confusion, inconsistency, poor scanability, weak validation, excessive scrolling, or inefficient layout.
-- **Low**: polish, copy, spacing, icon, or consistency improvement.
+Telemetry is non-blocking and never gates the review or the edit.
