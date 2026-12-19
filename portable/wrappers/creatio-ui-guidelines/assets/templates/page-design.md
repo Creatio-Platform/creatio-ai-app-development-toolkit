@@ -1,4 +1,4 @@
-<!-- Page design proposal template: fill it before building a page. Checks it must pass: *Quick audit checklist* in ../../references/review-checklists.md. -->
+<!-- Page design proposal template: fill it before building a page. Checks it must pass: *Quick audit checklist* in references/review-checklists.md. -->
 
 ## Page goal
 [User role, task, completion signal: the page's one question]
@@ -10,7 +10,7 @@
 | Style | Value | Source page |
 |---|---|---|
 | Panel chevron | ... | ... |
-[Or "none: skill defaults". Styles only; sizes and layout limits follow the skill (*Match existing styles* in ../../references/stand-and-components.md).]
+[Or "none: skill defaults". Styles only; sizes and layout limits follow the skill (*Match existing styles* in references/stand-and-components.md).]
 
 ## Options considered
 [Complex page only: two structurally different options, the criteria, the one rejected and why. Omit otherwise.]
@@ -52,7 +52,7 @@
 [What the page needs but the target version cannot show natively. Omit if none.]
 
 ## How it will be checked
-[After the build: the minimum check on every tab (*The minimum check* in ../../references/visual-check.md). Name what the check will look at on this page:
+[After the build: the minimum check on every tab (*The minimum check* in references/visual-check.md). Name what the check will look at on this page:
 - cut values
 - lists that scroll sideways
 - list fill

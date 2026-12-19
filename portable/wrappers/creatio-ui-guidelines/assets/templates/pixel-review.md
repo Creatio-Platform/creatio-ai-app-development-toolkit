@@ -1,4 +1,4 @@
-<!-- Pixel review template: one block per visual finding, the page under review against the native reference. Rules: *Pixel review format* in ../../references/review-checklists.md; how to take the crops: ../../references/visual-check.md. -->
+<!-- Pixel review template: one block per visual finding, the page under review against the native reference. Rules: *Pixel review format* in references/review-checklists.md; how to take the crops: references/visual-check.md. -->
 
 # <page> · pixel review
 

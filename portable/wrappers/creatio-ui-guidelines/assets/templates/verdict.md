@@ -1,4 +1,4 @@
-<!-- Verdict file template: one per full audit or acceptance run, saved in the task's working directory. Rules: *Verdict file* in ../../references/review-checklists.md. Format from design-spec-framework (github.com/denysosadchyi/design-spec-framework, MIT). -->
+<!-- Verdict file template: one per full audit or acceptance run, saved in the task's working directory. Rules: *Verdict file* in references/review-checklists.md. Format from design-spec-framework (github.com/denysosadchyi/design-spec-framework, MIT). -->
 
 # <page or app> · review verdict
 

@@ -183,7 +183,7 @@ Each item is a yes/no check, then its ID, how it is checked and where its rule l
 
 ## Audit output template
 
-Write the audit in the shape of `../assets/templates/audit.md`:
+Write the audit in the shape of `assets/templates/audit.md`:
 
 - **Category** is **Accessibility** (WCAG, contrast, keyboard, alt text, announcements) or **UX improvement** (layout, grouping, copy, components, flow); the rule behind each finding goes in its Issue cell (*Citing the source of a finding*), its level follows *Severity model*.
 - A full audit or acceptance run also writes a verdict file (*Verdict file*).
@@ -206,7 +206,7 @@ Example: `| Medium | UX improvement | Lookups | Status opens a selection window 
 
 ## Page design output template
 
-Before building a page, write the proposal in the shape of `../assets/templates/page-design.md`; its acceptance checklist cites item IDs from *Quick audit checklist*.
+Before building a page, write the proposal in the shape of `assets/templates/page-design.md`; its acceptance checklist cites item IDs from *Quick audit checklist*.
 
 ## Self-critique before delivering
 
@@ -231,7 +231,7 @@ Answer these questions **in writing** before anyone else sees the page, looking 
 
 ## Quality rubric
 
-Score the rubric in every full audit, in the audit's *Quality rubric* section (`../assets/templates/audit.md`). Use it to find **which** dimension is weak, not to produce a total. Score each dimension 1–5, then write **one line for every dimension scoring 3 or below**, saying what specifically is wrong. That list is the revision plan; a score with no line is not a finding. The 1, 3 and 5 anchors describe levels to judge by; they are not pass/fail.
+Score the rubric in every full audit, in the audit's *Quality rubric* section (`assets/templates/audit.md`). Use it to find **which** dimension is weak, not to produce a total. Score each dimension 1–5, then write **one line for every dimension scoring 3 or below**, saying what specifically is wrong. That list is the revision plan; a score with no line is not a finding. The 1, 3 and 5 anchors describe levels to judge by; they are not pass/fail.
 
 | Dimension | 1 — broken | 3 — acceptable | 5 — excellent |
 |---|---|---|---|
@@ -250,7 +250,7 @@ Score the rubric in every full audit, in the audit's *Quality rubric* section (`
 
 ## Verdict file
 
-**Every full audit or acceptance run writes one verdict file** in the shape of `../assets/templates/verdict.md`, in the task's working directory, never in this skill. A single check or a quick look reports findings without one.
+**Every full audit or acceptance run writes one verdict file** in the shape of `assets/templates/verdict.md`, in the task's working directory, never in this skill. A single check or a quick look reports findings without one.
 
 | Verdict | Meaning |
 |---|---|
@@ -270,7 +270,7 @@ Score the rubric in every full audit, in the audit's *Quality rubric* section (`
 
 ## Pixel review format
 
-A pixel review reports visual findings as the page under review against its native reference (`visual-check.md`), in the shape of `../assets/templates/pixel-review.md`, instead of a comment thread.
+A pixel review reports visual findings as the page under review against its native reference (`visual-check.md`), in the shape of `assets/templates/pixel-review.md`, instead of a comment thread.
 
 - **Every finding has a stable id**, `<PAGE>-01`, `<PAGE>-02` …, so "`<PAGE>-07` is fixed" can be verified in the next check.
 - **Every finding is a labelled pair of crops**, *Now — build* beside *Should be — native*: the same region at the same scale.

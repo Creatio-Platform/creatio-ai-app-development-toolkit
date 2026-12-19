@@ -11,13 +11,26 @@ import json
 import re
 import shutil
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILL = ROOT / "portable/wrappers/creatio-ui-guidelines"
-SCRIPT = SKILL / "scripts/visual-check.js"
 GUIDE = SKILL / "references/visual-check.md"
+
+
+def guide_script():
+    # the helpers live as the one ```js block of the guide, the text the agent pastes
+    blocks = re.findall(r"^```js\n(.*?)^```$", GUIDE.read_text(encoding="utf-8"), re.S | re.M)
+    if len(blocks) != 1:
+        raise AssertionError(f"visual-check.md must hold exactly one ```js block, found {len(blocks)}")
+    script = Path(tempfile.mkdtemp()) / "visual-check.js"
+    script.write_text(blocks[0], encoding="utf-8")
+    return script
+
+
+SCRIPT = guide_script()
 
 HARNESS = r"""
 const fs = require('fs');
