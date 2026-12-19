@@ -12,7 +12,7 @@ Three facts decide how a rendered page is checked:
 
 ## The minimum check (pass/fail, after every built page)
 
-Run these five on every page you build or change, before calling it done, as the saved verification preference says (*Core rules* in `SKILL.md`); each is a measurement or a look with a result to report. The criteria come from `get-guidance name=page-modification-layout` (balance, islands, spacing grid, alignment) and the files of this skill; this section is how to measure them.
+Run these five on every page you build or change, before calling it done, on the automatic verification preference and whenever you open the page in the browser (*Core rules* in `SKILL.md`); each is a measurement or a look with a result to report. The criteria come from `get-guidance name=page-modification-layout` (balance, islands, spacing grid, alignment) and the files of this skill; this section is how to measure them.
 
 1. **Style census** against a native reference on the same template, and against the stand page a followed convention came from — *Choose the native reference*, *Compare computed styles with the reference*.
 2. **Overflow** at the check window (*Terms* in `SKILL.md`), and again with a right panel open — *Measure overflow and clipping*. Every check of the rendered page runs at this width (`window.innerWidth` 1440–1600, never 1920 px; `window.innerHeight` 780–880): cut values and headers, horizontal scroll, list fill, metric titles on one line, the first screen. A page that fits only a wider window fails; size columns, tiles and titles so values stay whole, and scroll a list sideways only as the last resort, values whole (clio `page-modification-fields-and-lists`, *List columns*).

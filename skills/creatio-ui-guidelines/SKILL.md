@@ -11,6 +11,17 @@ Use this skill to create or review Creatio Freedom UI pages that look native, ar
 
 **A thin brief is not a thin page.** Build every page as a domain expert would: what a real user of this record needs to work with it day to day — fields, related lists, statuses, actions, field companions — even when the brief names only a few of them. *Fill the page as a domain expert* in `./references/design-judgement.md`.
 
+## Build a page: the steps
+
+Every page you create or rework goes through these four steps, in this order, inside an app build as well as alone. Each step ends in something written in the conversation; a step with nothing written did not happen.
+
+1. **Brief.** Read the card of the page's kind whole — `./references/page-record.md`, `./references/page-list.md`, `./references/page-mini.md` or `./references/page-home.md`; another kind starts from the *Any new page* row of the table below. Answer the card's questions in the conversation in the shape of `./assets/templates/page-design.md`: the page's one question, its user, the order they fill it in, the pattern and template, every block with the reason it is there, every status-like lookup and its colours, every action and its place. Nobody to ask (a delegated or headless run, or decisions handed to you) is no reason to skip the brief: write it, mark what you assumed, and go on.
+2. **Build.** Call the clio guides the card lists with `get-guidance` right before the page's first `update-page`, even when you read them earlier: a context summary keeps tool contracts, not design rules. Build each block the brief names; a block you drop or change is noted against the brief.
+3. **Check.** On the rendered page, the minimum check (*The minimum check* in `./references/visual-check.md`), as *Check the rendered page before calling it done* under Core rules says, plus the lines the card adds for its kind. Your answer for the page starts with the filled report block.
+4. **Self-critique.** Answer *Self-critique before delivering* in `./references/review-checklists.md` in writing, fix what is weak, check again, and report as *Report a delivered design* in that file says.
+
+**No `create-page` or `update-page` for a page whose brief is not in the conversation.** A page built straight from the task text skips the method that makes it easy to use; the clio guides tell you how to build each element, the brief decides which elements the page needs and why.
+
 ## When rules collide
 
 clio's rules come before all of these. What its `core-rules` and guides say to ask the user or confirm before a tool runs holds even where a rule below says to act in the same run or without asking; this skill does not restate them.
@@ -33,9 +44,9 @@ Rule strengths (pass/fail, default, heuristic), what a product decision is and w
 
 ## Where to read — by task
 
-**Before any page change or review, read clio's design guides first.** `get-guidance name=page-modification-design` owns the principles every page follows, the rule strengths, the first screen and the table of design guides; read the row of that table for your change (a review: every row whose element is on the page). The references of this skill add the method, the checks, the worked examples and the rules those guides do not carry yet.
+**This skill owns how a page is designed; clio's guides own how each element is built.** The design method — the brief, the pattern, the checks and the self-critique — is *Build a page: the steps* above and the files it names. `get-guidance name=page-modification-design` owns the principles every page follows, the rule strengths, the first screen and the table of design guides; the card of your page's kind names the rows of that table to read (a review: every row whose element is on the page).
 
-**Read a large reference by section, never whole.** List its headings with their line numbers (`grep -n '^#'`), then read that one section's lines (the file-reading tool's offset and limit, or `sed -n '<from>,<to>p'`). A read with no offset or limit, a full-file shell `cat`, and a series of ranged passes that walks the whole file each cost a full read, and a truncated `cat` also hides the part it cut off. The clio articles (the article of a kind of page, from the table below) are read whole.
+**Read the page cards and clio articles whole; read a large reference by section.** The cards (`page-record.md`, `page-list.md`, `page-mini.md`, `page-home.md`) and the clio articles are short and read whole. For the other references, list the headings with their line numbers (`grep -n '^#'`), then read that one section's lines (the file-reading tool's offset and limit, or `sed -n '<from>,<to>p'`); a full-file read, a full-file shell `cat` or a series of ranged passes over the whole file each cost a full read, and a truncated `cat` hides the part it cut off.
 
 The references are split by what you arrive with:
 
@@ -46,14 +57,14 @@ The references are split by what you arrive with:
 | Task | Read, in this order |
 |---|---|
 | Any new page | `design-judgement.md` *Before choosing a template*, *Which page shape* → `page-patterns.md` for the kind → the clio article for that kind |
-| Record page | clio `page-modification-layout`, `page-modification-fields-and-lists`, `page-modification-actions` → `page-patterns.md`, *Record page*, for field companions |
-| Section list | `design-judgement.md` *Filter, search or both* → clio `page-modification-fields-and-lists-details`, `page-modification-containers` *List page slots*, `page-modification-actions` *Lists* |
+| Record page | `page-record.md`, whole: the brief questions, the clio guides to call and the check lines |
+| Section list | `page-list.md`, whole |
 | Worklist | the Section list row, plus `page-patterns.md` *Worklist* |
 | Related list | clio `page-modification-fields-and-lists` *Related lists*, *List columns*, *Read-only detail* → clio `get-guidance name=related-list` → `get-component-info crt.DataGrid` |
-| Mini page, modal, add or edit form | clio `page-modification-dialogs` → clio `page-modification-labels-and-text` *Field labels and helper text* |
+| Mini page, modal, add or edit form | `page-mini.md`, whole |
 | Step-by-step page | clio `page-creation`, *Choosing the page template before creation* → clio `page-modification-labels-and-text-details` |
 | Charts and metrics | `design-judgement.md` *Which chart* → clio `page-modification-widgets` → clio `get-guidance name=dashboard-and-home-page-layout` and `name=widget-color-and-icon` |
-| Dashboard or home page | `page-patterns.md` *Overview, dashboard and home page* → clio `get-guidance name=dashboard-and-home-page-layout` |
+| Dashboard or home page | `page-home.md`, whole |
 | Captions, messages, errors, empty states | clio `page-modification-labels-and-text` for captions, labels and hints; `ux-writing.md`, the section for errors, empty states, confirmations and status |
 | Checking the built page | clio `page-modification-design` principles 4 and 8, `page-modification-layout` → `visual-check.md` (the minimum check) → `review-checklists.md` *Self-critique before delivering* |
 | Full audit | clio `page-modification-design`, its review row and every row for an element on the page → `review-checklists.md` whole → `accessibility-and-colors.md` *Verifying accessibility on the rendered page* → `visual-check.md` |
@@ -100,10 +111,12 @@ Each line is the rule and its check; the full rule, its reasons and exceptions a
 - **Every action has one place, by what it belongs to.** `page-modification-actions`; the caption: `page-modification-labels-and-text`, *Buttons and actions*.
 - **Accessibility basics on every page.** `page-modification-design` principles 6 and 7; how to verify: *Verifying accessibility on the rendered page* in `./references/accessibility-and-colors.md`.
 - **Check the rendered page before calling it done.** The saved verification preference decides how (clio `core-rules`, "Verification in browser preference"; `page-modification-design` principle 8). Empty or unbalanced islands, missing group headers, cut values and spacing defects are invisible in the schema, so judge the rendered page against a native page on the same template. What the page code shows is checked with `get-page` every time (clio `page-modification-design`, *How a check runs*). Seeing that the page opens with data is not this check.
-  - **On automatic**: run the minimum check in `./references/visual-check.md` in the check window (*Terms*: a browser window resized to about 1470 × 830 px), on every tab against a native page on the same template, and start your answer with its filled report block; then answer *Self-critique before delivering* in `./references/review-checklists.md` in writing; fix what is weak and check again.
+  - **On automatic, and whenever you open the page in the browser** (the task asks you to see it, or no preference is saved and nobody can answer, so you check it yourself): run the minimum check in `./references/visual-check.md` in the check window (*Terms*: a browser window resized to about 1470 × 830 px), on every tab against a native page on the same template, and start your answer with its filled report block; then answer *Self-critique before delivering* in `./references/review-checklists.md` in writing; fix what is weak and check again. Opening the page only to see that its data loaded does not replace the check.
   - **On manual**: do not open the browser. Give the user the list of what to compare, write those lines of the report block as *Not checked*, never as passed, and still answer the self-critique from the schema.
 
-## Page creation workflow
+## What the brief decides
+
+The brief of step 1 of *Build a page: the steps* settles these, in this order; the page cards ask them for each kind.
 
 1. **Scenario**: the page's one question, its users, primary and secondary tasks, and whether it is a monitor, a worklist or a report (`./references/design-judgement.md`).
 2. **Pattern, template and the stand's conventions**: the page's pattern in `./references/page-patterns.md`, its template from `list-page-templates`, and the stand's style conventions (*Match existing styles* in `./references/stand-and-components.md`); for a complex page, two structurally different options chosen on written criteria.
@@ -111,19 +124,19 @@ Each line is the rule and its check; the full rule, its reasons and exceptions a
 4. **Actions**: header actions by the record's state, menu and row actions (clio `page-modification-actions`), confirmations, progress and undo.
 5. **Fields and copy**: order, labels, placeholders, tooltips, defaults, required marks, lookups (clio `page-modification-fields-and-lists` and `page-modification-labels-and-text`).
 
-After step 5, build the page, check it as *Check the rendered page before calling it done* in Core rules says, and hand over what *What to deliver* lists.
+Then build, check and critique the page as steps 2–4 of *Build a page: the steps* say, and hand over what *What to deliver* lists.
 
 ## What to deliver
 
 | Output | Template or section | Required |
 |---|---|---|
-| Page design proposal | `./assets/templates/page-design.md`, its *How it will be checked* section included | when you design a page before building it |
+| Page brief | `./assets/templates/page-design.md`, its *How it will be checked* section included, in the conversation | before the first `create-page` or `update-page` of every page you build or rework |
 | Built page | the filled minimum check report block first (*The minimum check* in `./references/visual-check.md`), before any summary of what was built; then your plan's record per list, companion and action place, the self-critique answers, and *Report a delivered design* in `./references/review-checklists.md` | after every built page |
 | Audit | `./assets/templates/audit.md`, following *Audit output template*, *Citing the source of a finding* and *Severity model* in `./references/review-checklists.md`; for a full audit also the scored *Quality rubric* there | for every audit |
 | Verdict file | `./assets/templates/verdict.md`, per *Verdict file* in `./references/review-checklists.md` | for a full audit or acceptance run |
 | Pixel review | `./assets/templates/pixel-review.md` | on request |
 
-A built page without the report block is not done. What you could not measure, or left to the user on the manual verification preference, goes into the block's *Not checked* line.
+A page built without its brief, or delivered without the report block and the self-critique answers, is not done. What you could not measure, or left to the user on the manual verification preference, goes into the block's *Not checked* line.
 
 ## Product telemetry — this skill has no workflow of its own
 

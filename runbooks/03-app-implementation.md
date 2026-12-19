@@ -54,6 +54,18 @@ Apply the remaining plan (entities, lookups, pages, bindings) through the tools 
 DB-first and immediately runtime-accessible — they do **not** require a separate compile or deploy
 step.
 
+Each page — record, list, mini page, home page — goes through the four steps of `creatio-ui-guidelines`,
+*Build a page: the steps*, before the next page starts:
+
+1. its brief in the conversation, from the skill's card for the page's kind, before its first
+   `create-page` or `update-page`;
+2. the build, with the clio guides the card names called right before it;
+3. the minimum check on the rendered page;
+4. the written self-critique.
+
+Build the data model first, then the pages one by one; a page whose brief is not in the conversation
+is not built yet.
+
 ### 4. Place the app in the navigation
 
 #### Provision the planned roles and users first
