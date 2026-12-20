@@ -43,6 +43,8 @@ def names_heading(section, names):
 
 
 def sources():
+    assert SKILL.is_dir(), SKILL
+    assert MIGRATION.is_dir(), MIGRATION
     files = list(SKILL.rglob("*.md")) + list(MIGRATION.rglob("*.md"))
     files += list(EVALS.glob("ui-*/**/*.md"))
     files += [EVALS / "README.md", ROOT / "docs/ui-guidelines-structure.md"]
