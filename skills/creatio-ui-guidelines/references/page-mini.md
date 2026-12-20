@@ -21,7 +21,7 @@ Read this card whole before the brief of a mini page, a modal or an add or edit 
 
 ## The check adds
 
-Open it from where the user opens it (the list's add button, the header button), besides the five steps of *The minimum check* in `visual-check.md`:
+Open it from where the user opens it (the list's add button, the header button), the page judge answers these besides its own questions (`page-judge.md`):
 
 - every required field is visible without scrolling and is either filled for the user or one the user can fill;
 - the labels are above the fields, and no label or value is cut;

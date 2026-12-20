@@ -12,7 +12,7 @@ Three facts decide how a rendered page is checked:
 
 ## The minimum check (pass/fail, after every built page)
 
-Run these five on every page you build or change, before calling it done, on the automatic verification preference and whenever you open the page in the browser (*Core rules* in `SKILL.md`); each is a measurement or a look with a result to report. The criteria come from `get-guidance name=page-modification-layout` (balance, islands, spacing grid, alignment) and the files of this skill; this section is how to measure them.
+These five are what the page judge measures with (`page-judge.md`) and what a full audit runs; each is a measurement or a look with a result to report. The criteria come from `get-guidance name=page-modification-layout` (balance, islands, spacing grid, alignment) and the files of this skill; this section is how to measure them.
 
 1. **Style census** against a native reference on the same template, and against the stand page a followed convention came from — *Choose the native reference*, *Compare computed styles with the reference*.
 2. **Overflow** at the check window (*Terms* in `SKILL.md`), and again with a right panel open — *Measure overflow and clipping*. Every check of the rendered page runs at this width (`window.innerWidth` 1440–1600, never 1920 px; `window.innerHeight` 780–880): cut values and headers, horizontal scroll, list fill, metric titles on one line, the first screen. A page that fits only a wider window fails; size columns, tiles and titles so values stay whole, and scroll a list sideways only as the last resort, values whole (clio `page-modification-fields-and-lists`, *List columns*).
@@ -27,7 +27,7 @@ Run these five on every page you build or change, before calling it done, on the
 
 Run them on every tab of the page, not only the first one: lists and charts sit on the other tabs. Opening the page to see that its data loaded is not this check.
 
-The check ends with this block, and your answer for the page starts with it (pass/fail): copy it and fill every line, one line per tab, numbers measured, not estimated. Checking in your own way and describing it in prose does not replace the block.
+An audit that runs these ends with this block (pass/fail): copy it and fill every line, one line per tab, numbers measured, not estimated. Checking in your own way and describing it in prose does not replace the block.
 
 After the measurements on a tab, run `__vcReport('<tab>')`: it prints the block with the measured lines filled from what the helpers stored (window width, cuts, clipped containers, scrolling elements, list fill, spacing, census) and a warning when a measurement was taken at the wrong width, not at all, or is the one already reported for another tab; paste it and fill every `<look>` field from the screenshots.
 

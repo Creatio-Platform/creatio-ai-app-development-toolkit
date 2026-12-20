@@ -60,11 +60,14 @@ Each page — record, list, mini page, home page — goes through the four steps
 1. its brief in the conversation, from the skill's card for the page's kind, before its first
    `create-page` or `update-page`;
 2. the build, with the clio guides the card names called right before it;
-3. the minimum check on the rendered page;
-4. the written self-critique.
+3. the page judge: a fresh-context subagent that opens the page in the browser and returns a table
+   of answers (`creatio-ui-guidelines`, `references/page-judge.md`);
+4. every failed line fixed and judged again, or kept with its reason, and the page's report written
+   from `get-page` and the judge's table.
 
 Build the data model first, then the pages one by one; a page whose brief is not in the conversation
-is not built yet.
+is not built yet, and the next page starts only after this page's judge verdict. A question to the
+developer that ends the turn goes after the verdicts of the pages built so far.
 
 ### 4. Place the app in the navigation
 
@@ -322,6 +325,8 @@ diagnostic — no change is required here when the clio-side wording lands.
    `SysWorkplace.HomePageUId` (confirmed by reading it back) — never placed on the shared
    `FreedomDashboards` page
 ✅ No section was created by varying its caption, and no `compile-creatio` was run speculatively
+✅ Every page built or reworked has its brief and its judge's table in the conversation, every failed
+   line closed by a fix and a new judge run or named under *Kept weaknesses*
 ✅ Execution, page, and acceptance evidence is reported inline in the conversation
 ✅ When support mode is on and the run returns a final response, include the canonical final support
 block sections; sections with no items must be emitted as `None`

@@ -210,7 +210,7 @@ Before building a page, write the proposal in the shape of `../assets/templates/
 
 ## Self-critique before delivering
 
-Answer these questions **in writing** before anyone else sees the page, looking at the rendered page; "yes, probably" is how a weak page survives.
+The page judge answers these **in writing** for every built page (`page-judge.md`), looking at the rendered page; an audit answers them too; "yes, probably" is how a weak page survives.
 
 1. **Is the most important information immediately recognisable?** Squint: is what survives the answer to the page's question?
 2. **Is the space used deliberately?** No region is stretched to fill or left holed, and the columns are balanced (clio `page-modification-layout`, *Balance the page*).

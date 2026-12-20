@@ -23,7 +23,7 @@ Read this card whole before the brief of a section list page (step 1 of *Build a
 
 ## The check adds
 
-In the check window, besides the five steps of *The minimum check* in `visual-check.md`:
+In the check window, the page judge answers these besides its own questions (`page-judge.md`):
 
 - no value or header is cut; the columns fill the list's width (`__vcListFill()`);
 - no horizontal scroll, or the report names the columns past the edge and why they stay;

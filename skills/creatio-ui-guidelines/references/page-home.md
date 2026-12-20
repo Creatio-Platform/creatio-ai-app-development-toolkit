@@ -22,7 +22,7 @@ Read this card whole before the brief of a home page, a dashboard or an overview
 
 ## The check adds
 
-In the check window, besides the five steps of *The minimum check* in `visual-check.md`:
+In the check window, the page judge answers these besides its own questions (`page-judge.md`):
 
 - no chart label, legend, tile title or value is cut (`__vcOverflow`, *Measure overflow and clipping* in `visual-check.md`);
 - the series of a status-like lookup match its chip colours: Red is not drawn in green;

@@ -13,12 +13,14 @@ Use this skill to create or review Creatio Freedom UI pages that look native, ar
 
 ## Build a page: the steps
 
-Every page you create or rework goes through these four steps, in this order, inside an app build as well as alone. Each step ends in something written in the conversation; a step with nothing written did not happen.
+Every page you create or rework goes through these four steps, in this order, inside an app build as well as alone, before the next page starts. Each step ends in something written in the conversation; a step with nothing written did not happen. Keep one task-list item per page: brief → build → judge → report.
 
-1. **Brief.** Read the card of the page's kind whole — `./references/page-record.md`, `./references/page-list.md`, `./references/page-mini.md` or `./references/page-home.md`; another kind starts from the *Any new page* row of the table below. Answer the card's questions in the conversation in the shape of `./assets/templates/page-design.md`: the page's one question, its user, the order they fill it in, the pattern and template, every block with the reason it is there, every status-like lookup and its colours, every action and its place. Nobody to ask (a delegated or headless run, or decisions handed to you) is no reason to skip the brief: write it, mark what you assumed, and go on.
+1. **Brief.** Read the card of the page's kind whole — `./references/page-record.md`, `./references/page-list.md`, `./references/page-mini.md` or `./references/page-home.md`; another kind starts from the *Any new page* row of the table below. Answer the card's questions in your reply in the conversation, not in a file or in your reasoning, in the shape of `./assets/templates/page-design.md`, its *How it will be checked* section included: the page's one question, its user, the order they fill it in, the pattern and template, every block with the reason it is there, every status-like lookup and its colours, every action and its place. Nobody to ask (a delegated or headless run, or decisions handed to you) is no reason to skip the brief: write it, mark what you assumed, and go on. A page another tool already created (the list page of `create-app`) and a set of mini pages built the same way each get their brief too; one brief may cover the set.
 2. **Build.** Call the clio guides the card lists with `get-guidance` right before the page's first `update-page`, even when you read them earlier: a context summary keeps tool contracts, not design rules. Build each block the brief names; a block you drop or change is noted against the brief.
-3. **Check.** On the rendered page, the minimum check (*The minimum check* in `./references/visual-check.md`), as *Check the rendered page before calling it done* under Core rules says, plus the lines the card adds for its kind. Your answer for the page starts with the filled report block.
-4. **Self-critique.** Answer *Self-critique before delivering* in `./references/review-checklists.md` in writing, fix what is weak, check again, and report as *Report a delivered design* in that file says.
+3. **Judge.** After the page's last `update-page`, start the page judge: a fresh-context subagent that opens the page in the browser itself and answers a fixed list of questions on every tab and state. Read `./references/page-judge.md` whole for what to give it and what it returns. Do not take its screenshots for it and do not judge the page yourself instead.
+4. **Fix and report.** Close every failed line of the judge's table: fix it with `update-page` and run the judge again, or name it under *Kept weaknesses* with its reason. Then re-read the brief and write *Report a delivered design* (`./references/review-checklists.md`) from `get-page` and the judge's table, not from memory; your answer for the page starts with the judge's table.
+
+**No next page, and no question that ends your turn, while a built page has no judge's verdict.** A question to the user mid-build (a missing package, a choice) is asked after the verdicts of the pages built so far, and the report of every built page goes with it.
 
 **No `create-page` or `update-page` for a page whose brief is not in the conversation.** A page built straight from the task text skips the method that makes it easy to use; the clio guides tell you how to build each element, the brief decides which elements the page needs and why.
 
@@ -44,7 +46,7 @@ Rule strengths (pass/fail, default, heuristic), what a product decision is and w
 
 ## Where to read — by task
 
-**This skill owns how a page is designed; clio's guides own how each element is built.** The design method — the brief, the pattern, the checks and the self-critique — is *Build a page: the steps* above and the files it names. `get-guidance name=page-modification-design` owns the principles every page follows, the rule strengths, the first screen and the table of design guides; the card of your page's kind names the rows of that table to read (a review: every row whose element is on the page).
+**This skill owns how a page is designed; clio's guides own how each element is built.** The design method — the brief, the pattern, the judge and the report — is *Build a page: the steps* above and the files it names. `get-guidance name=page-modification-design` owns the principles every page follows, the rule strengths, the first screen and the table of design guides; the card of your page's kind names the rows of that table to read (a review: every row whose element is on the page).
 
 **Read the page cards and clio articles whole; read a large reference by section.** The cards (`page-record.md`, `page-list.md`, `page-mini.md`, `page-home.md`) and the clio articles are short and read whole. For the other references, list the headings with their line numbers (`grep -n '^#'`), then read that one section's lines (the file-reading tool's offset and limit, or `sed -n '<from>,<to>p'`); a full-file read, a full-file shell `cat` or a series of ranged passes over the whole file each cost a full read, and a truncated `cat` hides the part it cut off.
 
@@ -66,7 +68,7 @@ The references are split by what you arrive with:
 | Charts and metrics | `design-judgement.md` *Which chart* → clio `page-modification-widgets` → clio `get-guidance name=dashboard-and-home-page-layout` and `name=widget-color-and-icon` |
 | Dashboard or home page | `page-home.md`, whole |
 | Captions, messages, errors, empty states | clio `page-modification-labels-and-text` for captions, labels and hints; `ux-writing.md`, the section for errors, empty states, confirmations and status |
-| Checking the built page | clio `page-modification-design` principles 4 and 8, `page-modification-layout` → `visual-check.md` (the minimum check) → `review-checklists.md` *Self-critique before delivering* |
+| Checking the built page | `page-judge.md`, whole → clio `page-modification-design` principles 4 and 8, `page-modification-layout` → `visual-check.md` for a measurement |
 | Full audit | clio `page-modification-design`, its review row and every row for an element on the page → `review-checklists.md` whole → `accessibility-and-colors.md` *Verifying accessibility on the rendered page* → `visual-check.md` |
 | One check | its section in `review-checklists.md` by heading → the home section the item names |
 | Deep review on request (blind critic, design loop, multi-seat board) | `deep-review.md`, read only when the user asks or for a hero block |
@@ -75,7 +77,7 @@ The references are split by what you arrive with:
 
 Words this skill uses in its own sense; clio and the component docs name everything else.
 
-- **Island**: a white rounded container on the page background holding one block, such as the profile, a group of fields, metrics or a related profile. *Card* alone means the same surface (the island recipe: `page-modification-layout`, *Islands*); *card options* are a choice control, and a *card view* is a way to show a list.
+- **Island**: a white rounded container on the page background holding one block, such as the profile, metrics or a related profile, in the side column or on the page background. A field group or related list on a tab is an expansion panel, not an island: it takes no `borderRadius` or island padding unless the native reference draws them. *Card* alone means the same surface (the island recipe: `page-modification-layout`, *Islands*); *card options* are a choice control, and a *card view* is a way to show a list.
 - **Profile island**: the template's profile container, `SideAreaProfileContainer` (or `TopAreaProfileContainer` on a template with a top profile).
 - **Side column** (also *left column*): the template's narrow column of islands. **Content area** (also *wide part*): the rest of the page, usually with tabs.
 - **Panel header**: the title row of an island, a field group or a related list, with the title, the chevron and the tools area (clio `page-modification-actions`, *Actions in a panel header*).
@@ -111,8 +113,8 @@ Each line is the rule and its check; the full rule, its reasons and exceptions a
 - **Every action has one place, by what it belongs to.** `page-modification-actions`; the caption: `page-modification-labels-and-text`, *Buttons and actions*.
 - **Accessibility basics on every page.** `page-modification-design` principles 6 and 7; how to verify: *Verifying accessibility on the rendered page* in `./references/accessibility-and-colors.md`.
 - **Check the rendered page before calling it done.** The saved verification preference decides how (clio `core-rules`, "Verification in browser preference"; `page-modification-design` principle 8). Empty or unbalanced islands, missing group headers, cut values and spacing defects are invisible in the schema, so judge the rendered page against a native page on the same template. What the page code shows is checked with `get-page` every time (clio `page-modification-design`, *How a check runs*). Seeing that the page opens with data is not this check.
-  - **On automatic, and whenever you open the page in the browser** (the task asks you to see it, or no preference is saved and nobody can answer, so you check it yourself): run the minimum check in `./references/visual-check.md` in the check window (*Terms*: a browser window resized to about 1470 × 830 px), on every tab against a native page on the same template, and start your answer with its filled report block; then answer *Self-critique before delivering* in `./references/review-checklists.md` in writing; fix what is weak and check again. Opening the page only to see that its data loaded does not replace the check.
-  - **On manual**: do not open the browser. Give the user the list of what to compare, write those lines of the report block as *Not checked*, never as passed, and still answer the self-critique from the schema.
+  - **On automatic, and whenever the page is opened in the browser** (the task asks to see it, or no preference is saved and nobody can answer): the page judge opens it in the check window (*Terms*), on every tab and state, against a native page on the same template (`./references/page-judge.md`). Opening the page only to see that its data loaded does not replace the judge.
+  - **On manual**: the judge does not open the browser. Give the user the list of what to compare; the judge writes those lines as *Not checked*, never as passed, and answers the rest from `get-page`.
 
 ## What the brief decides
 
@@ -124,19 +126,19 @@ The brief of step 1 of *Build a page: the steps* settles these, in this order; t
 4. **Actions**: header actions by the record's state, menu and row actions (clio `page-modification-actions`), confirmations, progress and undo.
 5. **Fields and copy**: order, labels, placeholders, tooltips, defaults, required marks, lookups (clio `page-modification-fields-and-lists` and `page-modification-labels-and-text`).
 
-Then build, check and critique the page as steps 2–4 of *Build a page: the steps* say, and hand over what *What to deliver* lists.
+Then build, judge and report the page as steps 2–4 of *Build a page: the steps* say, and hand over what *What to deliver* lists.
 
 ## What to deliver
 
 | Output | Template or section | Required |
 |---|---|---|
 | Page brief | `./assets/templates/page-design.md`, its *How it will be checked* section included, in the conversation | before the first `create-page` or `update-page` of every page you build or rework |
-| Built page | the filled minimum check report block first (*The minimum check* in `./references/visual-check.md`), before any summary of what was built; then your plan's record per list, companion and action place, the self-critique answers, and *Report a delivered design* in `./references/review-checklists.md` | after every built page |
+| Built page | the judge's table first (`./references/page-judge.md`), before any summary of what was built; then how each failed line closed, your plan's record per list, companion and action place, and *Report a delivered design* in `./references/review-checklists.md` | after every built page, before the next page starts |
 | Audit | `./assets/templates/audit.md`, following *Audit output template*, *Citing the source of a finding* and *Severity model* in `./references/review-checklists.md`; for a full audit also the scored *Quality rubric* there | for every audit |
 | Verdict file | `./assets/templates/verdict.md`, per *Verdict file* in `./references/review-checklists.md` | for a full audit or acceptance run |
 | Pixel review | `./assets/templates/pixel-review.md` | on request |
 
-A page built without its brief, or delivered without the report block and the self-critique answers, is not done. What you could not measure, or left to the user on the manual verification preference, goes into the block's *Not checked* line.
+A page built without its brief, or delivered without the judge's table, is not done. What the judge could not open or measure, or left to the user on the manual verification preference, goes into the report's *Not checked* line.
 
 ## Product telemetry — this skill has no workflow of its own
 
