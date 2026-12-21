@@ -31,6 +31,7 @@ Read this card whole before the brief of a record page (step 1 of *Build a page:
 
 On every tab, in the check window, the page judge answers these besides its own questions (`page-judge.md`):
 
+- every related list shows the `+` of the *Expanded list* recipe in its panel header, or the brief calls it read-only; an inline add row at the end of the list counts alone only for a list of three columns or fewer (clio `page-modification-fields-and-lists`, *Only a small list skips the pages*);
 - every related list shows at most six columns, fills its width and cuts no value (`__vcListFill()`, *Measure overflow and clipping* in `visual-check.md`);
 - metric tiles, timers and chart labels are not cut (`__vcOverflow`);
 - every value of a status-like lookup renders as a coloured chip, by its meaning;
