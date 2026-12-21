@@ -4,8 +4,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
-SKILL = ROOT / "skills/creatio-ui-guidelines/SKILL.md"
-GUIDELINES = ROOT / "skills/creatio-ui-guidelines/references"
+SKILL = ROOT / "portable/wrappers/creatio-ui-guidelines/SKILL.md"
+GUIDELINES = ROOT / "portable/wrappers/creatio-ui-guidelines/references"
 CHECKLISTS = GUIDELINES / "review-checklists.md"
 
 CHECKLIST_RULE = "- [ ] Every insert's `index` counts the parent's existing children"

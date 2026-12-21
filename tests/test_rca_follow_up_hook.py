@@ -14,16 +14,15 @@ import time
 import unittest
 from pathlib import Path
 
-
-def _root() -> Path:
-    for parent in Path(__file__).resolve().parents:
-        if (parent / "modules" / "rca" / "hooks" / "rca-follow-up.mjs").is_file():
-            return parent
-    raise RuntimeError("no folder above this test holds modules/rca/hooks/rca-follow-up.mjs")
+from plugin_tree import assemble_for_module
 
 
-ROOT = _root()
-HOOK = ROOT / "modules" / "rca" / "hooks" / "rca-follow-up.mjs"
+def setUpModule():
+    global PLUGIN
+    PLUGIN = assemble_for_module()
+
+
+HOOK_PATH = "modules/rca/hooks/rca-follow-up.mjs"
 NODE = shutil.which("node")
 HOOK_COMMAND = "${CLAUDE_PLUGIN_ROOT}/modules/rca/hooks/rca-follow-up.mjs"
 CHUNK = 1 << 20  # the hook reads the transcript in chunks of this size
@@ -70,7 +69,7 @@ class _Transcript:
 
 
 def _run(stdin):
-    return subprocess.run([NODE, str(HOOK)], input=stdin, capture_output=True, text=True, encoding="utf-8", timeout=30)
+    return subprocess.run([NODE, str(PLUGIN / HOOK_PATH)], input=stdin, capture_output=True, text=True, encoding="utf-8", timeout=30)
 
 
 def _context(transcript_path):
@@ -177,19 +176,10 @@ class FollowUpHookTests(unittest.TestCase):
             self.assertLess(time.monotonic() - started, 5.0, "every message of every conversation waits for this hook")
 
     def test_registered_for_every_message(self):
-        # The hook file Claude Code loads: the plugin's root hooks/hooks.json when there is one, else the manifest.
-        root_hooks = ROOT / "hooks" / "hooks.json"
-        if root_hooks.is_file():
-            loaded, hooks = root_hooks, json.loads(root_hooks.read_text(encoding="utf-8"))["hooks"]
-        else:
-            loaded = ROOT / ".claude-plugin" / "plugin.json"
-            hooks = json.loads(loaded.read_text(encoding="utf-8")).get("hooks", {})
-        self.assertTrue(any(HOOK_COMMAND in c for c in _hook_commands(hooks)), f"{loaded} does not run the follow-up hook")
-        # Where the RCA agent is developed, modules/rca/hooks/hooks.json is the source the toolkit's hook file is copied from.
-        source = ROOT / "modules" / "rca" / "hooks" / "hooks.json"
-        if source.is_file():
-            hooks = json.loads(source.read_text(encoding="utf-8"))["hooks"]
-            self.assertTrue(any(HOOK_COMMAND in c for c in _hook_commands(hooks)), f"{source} does not run the follow-up hook")
+        hook_file = PLUGIN / "hooks/hooks.json"
+        hooks = json.loads(hook_file.read_text(encoding="utf-8"))["hooks"]
+        self.assertTrue(any(HOOK_COMMAND in c for c in _hook_commands(hooks)), f"{hook_file} does not run the follow-up hook")
+        self.assertTrue((PLUGIN / HOOK_PATH).is_file())
 
 
 if __name__ == "__main__":
