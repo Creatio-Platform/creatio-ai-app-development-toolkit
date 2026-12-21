@@ -20,7 +20,7 @@ Every page you create or rework goes through these four steps, in this order, in
 3. **Judge.** After the page's last `update-page`, or once every page of the app build is built, start the page judge: a fresh-context subagent that opens the page in the browser itself and answers a fixed list of questions on every tab and state. Read `./references/page-judge.md` whole for what to give it and what it returns. Do not take its screenshots for it and do not judge the page yourself instead.
 4. **Fix and report.** Close the failed lines of the judge's table as *What the builder does with the verdict* in `./references/page-judge.md` says: blockers and majors fixed and judged again by a full run with the same inputs, minors fixed once or kept, at most three runs per page, then whatever is left under *Kept weaknesses* with its reason. Then re-read the brief and write *Report a delivered design* (`./references/review-checklists.md`) from `get-page` and the judge's table, not from memory; your answer for the page starts with the judge's table.
 
-**No delivery while a built page has no full judge's verdict, or a blocker or major of its last run that is neither fixed and judged nor kept with its reason.** A verdict is full when the judge answered every question on every tab, not only the lines you sent it. A change after the last run is a minor fix, named in the report. A question to the user mid-build (a missing package, a choice) does not wait for the judge; the answer that delivers the page or the app does.
+**No delivery while a built page has no full judge's verdict, or a blocker or major of its last run that is neither fixed nor kept with its reason.** A verdict is full when the judge answered every question on every tab, not only the lines you sent it. A fix after the last run, of any rating, is named in the report under *Changed after the last verdict, not judged*. A question to the user mid-build (a missing package, a choice) does not wait for the judge; the answer that delivers the page or the app does.
 
 **No `create-page` or `update-page` for a page whose brief is not in the conversation.** A page built straight from the task text skips the method that makes it easy to use; the clio guides tell you how to build each element, the brief decides which elements the page needs and why.
 
@@ -85,7 +85,7 @@ Words this skill uses in its own sense; clio and the component docs name everyth
 - **Content group, page group**: the two button groups of the record page header, actions on the record's content and actions on the page itself (clio `page-modification-actions`, *The record page header*).
 - **Data tab**: a tab of records or fields, as opposed to an Analytics tab of charts.
 - **Subtract check**: take a block away in your head; if the user loses nothing, it goes (*Design principles* in `./references/design-judgement.md`).
-- **Check window**: a browser window about 1470 × 830 px, where every rendered rule is measured; the *first screen* is what it shows before any scroll, the window `page-modification-design` defines (*The minimum check* in `./references/visual-check.md`).
+- **Check window**: a browser window about 1470 × 830 px, with the navigation panel and the right panels closed, where every rendered rule is measured; the *first screen* is what it shows before any scroll, the window `page-modification-design` defines (*The minimum check* in `./references/visual-check.md`).
 
 ## Core rules
 

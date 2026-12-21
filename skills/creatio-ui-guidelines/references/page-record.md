@@ -31,7 +31,7 @@ Read this card whole before the brief of a record page (step 1 of *Build a page:
 
 On every tab, in the check window, the page judge answers these besides its own questions (`page-judge.md`):
 
-- every related list fills its width and cuts no value (`__vcListFill()`, *Measure overflow and clipping* in `visual-check.md`);
+- every related list shows at most six columns, fills its width and cuts no value (`__vcListFill()`, *Measure overflow and clipping* in `visual-check.md`);
 - metric tiles, timers and chart labels are not cut (`__vcOverflow`);
 - every value of a status-like lookup renders as a coloured chip, by its meaning;
 - a chart with two or more series shows its legend;

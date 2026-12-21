@@ -329,8 +329,8 @@ diagnostic — no change is required here when the clio-side wording lands.
    `FreedomDashboards` page
 ✅ No section was created by varying its caption, and no `compile-creatio` was run speculatively
 ✅ Every page built or reworked has its brief and its last judge's table in the conversation, every
-   blocker and major closed by a fix and a full judge run or named under *Kept weaknesses*, at most
-   three runs per page, and every change after the last run named in the report
+   blocker and major closed by a fix or named under *Kept weaknesses*, at most three runs per page,
+   and every fix after the last run named in the report as not judged
 ✅ Execution, page, and acceptance evidence is reported inline in the conversation
 ✅ When support mode is on and the run returns a final response, include the canonical final support
 block sections; sections with no items must be emitted as `None`

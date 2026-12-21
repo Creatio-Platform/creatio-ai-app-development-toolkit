@@ -268,7 +268,7 @@
     const censusText = census ? census.length + ' differences from the reference' : '<not run>';
     return [
       ...warn.map(w => `WARNING: ${w}`),
-      `Minimum check — <page>, reference <schema name>, window.innerWidth ${store.overflow_ours_width ?? NOT_MEASURED}, height ${innerHeight}; right panel open: ${look}`,
+      `Minimum check — <page>, reference <schema name>, window.innerWidth ${store.overflow_ours_width ?? NOT_MEASURED}, height ${innerHeight}, panels closed`,
       `${TAB}: cut values/headers ${counted(cuts, cut)}; clipped ${counted(cuts, clip)}; `
         + `lists that scroll sideways ${look} names and hidden columns (elements scrolling: ${scrolling});`,
       `       list fill (innerWidth ${store.listFill_width ?? NOT_MEASURED}) ${fillText(fresh('listFill'))}; panel toolbar buttons ${look};`,

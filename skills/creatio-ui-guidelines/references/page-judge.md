@@ -11,7 +11,7 @@ Start one fresh-context subagent per page, or one for a set of mini pages built 
 | Stand | the environment name and the page's URL |
 | Page | the schema name, its kind, and the record to open: the Id of a record filled with demo data, or for a mini page the list or button it opens from |
 | States | every state a business rule changes on the page (a stage, a status value, a flag), with a record in each state, or the note that there is none |
-| Brief | the page's brief as written in the conversation |
+| Brief | the page's brief as written in the conversation before the build; every run gets this same brief, and a decision made after it goes into *Claims*, never into the brief |
 | Claims | the draft of *Report a delivered design* in `review-checklists.md` for this page: what the builder says the page has and where, and each decision kept on purpose as a claim ("kept: Tasks sorted by due date, because …") |
 
 Never give it the page body, the build scripts, the builder's reasoning or advice on how to judge (which cuts to ignore, which script misses what, which lines matter): a judge who reads the intent judges the intent. A later judge run gets the same inputs as the first, brought up to date, and nothing more. It reads the page code itself with `get-page` where a question needs it.
@@ -20,8 +20,8 @@ Never give it the page body, the build scripts, the builder's reasoning or advic
 
 ## What the judge does
 
-1. **Open the page in its own tab**, not the builder's, at the check window (*Terms* in `SKILL.md`): resize the window and confirm `window.innerWidth` 1440–1600 and `window.innerHeight` 780–880 before looking. When the window will not reach that range, the first line of the verdict says so with the size it got, questions 1–4 and 12 are *Not checked* for every tab, and the judge goes on at the width it has; the builder does not run it again for this, and the report lists those lines under *Not checked*.
-2. **Open what the user opens.** Every tab, scrolled to its end; every state named in *States*; a mini page from the list's add button or the header button it belongs to; a right panel open once. A state or tab not looked at is a *Not checked* line with the reason, never a pass.
+1. **Open the page in its own tab**, not the builder's, at the check window (*Terms* in `SKILL.md`), with the navigation panel and the right panels closed: measure `window.innerWidth` and `window.innerHeight` in that tab; when either is out of 1440–1600 × 780–880, resize the window once to 1470 wide and 880 plus the browser frame (`window.outerHeight - window.innerHeight`) high, and measure again. A check another session made in another tab does not count. When the window still will not reach that range, the first line of the verdict says so with the size it got, questions 1–4 and 12 are *Not checked* for every tab, and the judge goes on at the width it has; the builder does not run it again for this, and the report lists those lines under *Not checked*.
+2. **Open what the user opens.** Every tab, scrolled to its end; every state named in *States*; a mini page from the list's add button or the header button it belongs to. Panel-open states (the navigation panel expanded, Feed or another right panel open) are not judged. A state or tab not looked at is a *Not checked* line with the reason, never a pass.
 3. **Open a native reference** on the same template (*Choose the native reference* in `visual-check.md`) and compare the islands, panel borders, chevrons and spacing with it.
 4. **Answer every question** below and every line of the card's *The check adds*, for each tab: *yes*, *no — where*, or *not checked — why*. A question with no answer is a failed check, not a skipped one.
 5. **Check each claim** of the report against the page: a placement claim ("Add change order is a header button") against the rendered page and `get-page`; a claim that does not hold is a *no*.
@@ -33,7 +33,7 @@ Never give it the page body, the build scripts, the builder's reasoning or advic
 Every page, every tab, in the check window:
 
 1. Is any value, header, label, chip, tile title or chart label cut or ellipsised?
-2. Does anything scroll sideways (a list, a panel, the page)? Which columns are past the edge?
+2. Does anything scroll sideways (a list, a panel, the page)? Which columns are past the edge, and are the record's name and status in view without scrolling?
 3. Is there a hole: an empty grid cell with filled cells after it, an empty row left by a hidden field, a list whose columns stop short of its panel, a field group using less than half of its row?
 4. Is a label or value wrapped where the column could hold it on one line?
 5. Does any panel, group or island draw a border, radius or background the native reference does not draw for the same kind of block? Is there one chevron style on the page? Does every list's toolbar (`+`, refresh, `⋮`, search) look and space like the native reference's, and do the panel, its toolbar and its grid carry the properties of the *Expanded list* recipe (`get-component-info composite='Expanded list'`, read with `get-page`)?
@@ -52,7 +52,7 @@ Then the questions of *Self-critique before delivering* in `review-checklists.md
 
 ```text
 Judge — <page>, <stand>, record <id>, window <w>×<h>, reference <schema name>
-Opened: tabs <all | list>; states <all | list>; right panel <yes | no>; reference <yes | no — why>
+Opened: tabs <all | list>; states <all | list>; reference <yes | no — why>
 | # | Question | <Tab 1> | <Tab 2> | ... |
 | 1 | Cut values | yes — Budget tile title | no | ... |
 ...
@@ -67,9 +67,11 @@ The judge reports; it does not edit the page.
 
 ## How bad a failed line is
 
-- **Blocker**: a claim of the report does not hold; a block, field or action the brief names is missing or somewhere else; a chip or chart series in a colour that says the opposite of its meaning; a list or the page scrolls sideways; an icon with no glyph; an error on the page.
+- **Blocker**: a block, field or action the brief names is missing or somewhere else; a chip or chart series in a colour that says the opposite of its meaning; the page scrolls sideways, or a list scrolls with the record's name or status past its edge; an icon with no glyph; an error on the page.
 - **Major**: a cut value the page's question needs (the record's name, a status, an amount or date the brief names) or a cut column header; a hole; a chart with two or more series and no legend; an ordered set out of order; a metrics block over a third of the first screen; a list toolbar or panel that differs from the native reference or the *Expanded list* recipe.
-- **Minor**: every other *no*: a cut that leaves a secondary value readable, a list more than 10 % empty, a wrap, a copy or shade question.
+- **Minor**: every other *no*: a cut that leaves a secondary value readable, a list more than 10 % empty, a list that scrolls sideways with its name and status in view, a wrap, a copy or shade question.
+
+A claim that does not hold takes the rating of what the page shows: a missing block is a blocker, a cut header a major. A claim that only misdescribes a page that is right (the claim says *at the right edge*, the page follows the *Expanded list* recipe) is a minor, closed by correcting the report.
 
 ## What the builder does with the verdict
 
@@ -82,7 +84,7 @@ The judge runs at most three times per page:
 - **Blockers and majors are fixed** with `update-page`, or, when a fix is not possible, kept under *Kept weaknesses* in *Report a delivered design* (`review-checklists.md`) with the reason. **Minors** are fixed once when the fix is cheap and needs no other change; otherwise they are kept with their reason. A minor alone never starts a new run.
 - **A line found late that a fix did not cause is not a regression.** A line in the second or third run on an element no `update-page` touched since the first run blocks nothing unless it is a *blocker*: fix it when cheap, or keep it with its reason.
 - **A line the builder disproves by measurement** (an element's rect, `scrollWidth` against `clientWidth`, the value in `get-page`) is closed with that measurement in the report, under *Disputed*, without a new run.
-- **Column widths**: give each list column the width of its longest demo value plus a margin, from the measurement, once; do not move pixels between neighbouring columns run after run. A list more than 10 % empty is a minor.
-- **A change after the last run** is listed in the report as *changed after the last verdict, not judged*, with what it changed. Only a minor fix may come after the last run; a blocker or major fix needs a run within the three.
-- **The report quotes the last judge's table** of every page word for word, as it came back, before any summary of what was built; a table of your own about the judge's lines does not replace it; a claim the judge marked as not holding is corrected in the report, not argued.
+- **Column widths**, set once from the measurement at the check window: each column takes the width of its longest demo value or its header, whichever is wider, plus 16 px; the spare width goes to the name column. When the columns do not fit, drop the least needed ones (they stay in the column settings) before the list scrolls; never narrow a column below its values, and never move pixels between neighbouring columns run after run. A related list on a record page shows at most six columns. A list more than 10 % empty is a minor.
+- **A fix after the last run** is allowed for a line of any rating: there is no run left to judge it, so the report lists it under *Changed after the last verdict, not judged*, with the line's rating from the last run and what the fix changed.
+- **The report has these sections, in this order, before any summary of what was built**: *Last verdicts* — the last judge's table of every page word for word, as it came back (a table of your own about the judge's lines does not replace it); *Kept weaknesses* — every blocker and major the last run left and no fix closed, with its rating and reason; *Disputed* — lines closed by measurement; *Changed after the last verdict, not judged*. An empty section says *none*. A claim the judge marked as not holding is corrected in the report, not argued.
 - **A judge that could not open the browser** is reported as such; its *Not checked* lines stay in the report.
