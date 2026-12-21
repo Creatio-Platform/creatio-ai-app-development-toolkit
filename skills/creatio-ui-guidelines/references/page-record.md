@@ -35,4 +35,5 @@ On every tab, in the check window, the page judge answers these besides its own 
 - metric tiles, timers and chart labels are not cut (`__vcOverflow`);
 - every value of a status-like lookup renders as a coloured chip, by its meaning;
 - a chart with two or more series shows its legend;
-- the required fields of a new record are on its first screen.
+- the required fields of a new record are on its first screen;
+- the metrics block takes at most a third of the first screen's height (260 px of a 780 px window, measured even when the window is shorter), and the side column holds at most four tiles: two rows of two, or two or three stacked. More tiles go to a metric row at the top of the first tab or to the tab that holds their data (clio `page-modification-widgets`, *Metric rows*).

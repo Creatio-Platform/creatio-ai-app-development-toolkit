@@ -63,13 +63,14 @@ Each page — record, list, mini page, home page — goes through the four steps
 3. the page judge: a fresh-context subagent that opens the page in the browser and returns a table
    of answers (`creatio-ui-guidelines`, `references/page-judge.md`); it may run after each page or
    once every page is built, one judge per page in parallel;
-4. every failed line fixed and judged again by a new full judge run, or kept with its reason, and
-   the page's report written from `get-page` and the last judge's table.
+4. blockers and majors fixed and judged again by a full run, minors fixed once or kept, at most
+   three judge runs per page (`page-judge.md`, *What the builder does with the verdict*), and the
+   page's report written from `get-page` and the last judge's table.
 
 Build the data model first, then the pages one by one; a page whose brief is not in the conversation
 is not built yet. Keep one task-list item per page for its brief and build, and one item for judging
-every page, fixing and judging again. The app is not delivered while a page has no current, full
-verdict: no `update-page` after it, every question answered on every tab.
+every page, fixing and judging again. The app is not delivered while a page has no full verdict or
+an open blocker or major of its last run.
 
 ### 4. Place the app in the navigation
 
@@ -328,8 +329,8 @@ diagnostic — no change is required here when the clio-side wording lands.
    `FreedomDashboards` page
 ✅ No section was created by varying its caption, and no `compile-creatio` was run speculatively
 ✅ Every page built or reworked has its brief and its last judge's table in the conversation, every
-   failed line closed by a fix and a new full judge run or named under *Kept weaknesses*, and no
-   `update-page` after its last judge run
+   blocker and major closed by a fix and a full judge run or named under *Kept weaknesses*, at most
+   three runs per page, and every change after the last run named in the report
 ✅ Execution, page, and acceptance evidence is reported inline in the conversation
 ✅ When support mode is on and the run returns a final response, include the canonical final support
 block sections; sections with no items must be emitted as `None`
