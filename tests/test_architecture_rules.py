@@ -65,6 +65,17 @@ SKILL_LAYERS = {
     "portable/procedures": "portable",
     "toolkit/skills": "toolkit-only",
 }
+# A portable procedure may name a portable wrapper: both ship in the portable set.
+WRAPPER_LAYER = "portable/wrappers"
+PROCEDURE_LAYER = "portable/procedures"
+# The generated workflow manifest spells each shipped script by its path inside the
+# plugin, which runs through the skill folder the script ships in. The path is where
+# the file is, not an instruction to the agent, so that one field may name the skill.
+WORKFLOW_MANIFEST = "toolkit/drivers/workflow-core/workflows.json"
+WORKFLOW_SCRIPT_FIELD = re.compile(r'^\s*"script":\s*"skills/[\w-]+/[\w.-]+\.workflow\.js",?\s*$')
+# Python that never reaches a user: the local developer rebuild and a CI gate.
+# Named one by one, so any other Python outside the installer and the tests is a finding.
+PYTHON_TOOLING = frozenset({"scripts/build_dev_toolchain.py", "scripts/sonar_new_issues_gate.py"})
 RETIRING_TODAY = frozenset({"classic-ui-expert"})
 ENGINE_ROOT = "toolkit/engines"
 DRIVER_ROOT = "toolkit/drivers"
@@ -143,15 +154,15 @@ REPOSITORY_URL = "https://github.com/" + REPOSITORY + ".git"
 RULE_TEXT = {
     RULE_CODE: "A skill folder holds instructions only; code lives in an engine or a driver.",
     RULE_TOOLKIT_PATH: "A portable skill has no path into the Toolkit layer.",
-    RULE_PORTABLE_NAMES: "A portable skill names no other skill.",
+    RULE_PORTABLE_NAMES: "A portable skill names no other skill; a portable procedure may name a portable wrapper.",
     RULE_TOOLKIT_NAMES: "A Toolkit-only skill names only portable skills.",
-    RULE_CODE_NAMES: "Engine and driver code and text name no skill.",
+    RULE_CODE_NAMES: "Engine and driver code and text name no skill; the script path of the generated workflow manifest may.",
     RULE_PREFIX: "No delivered file carries the plugin-qualified skill name.",
     RULE_PARENT: "A skill folder refers to no file outside itself, by parent segment or by root artifact.",
     RULE_FRONTMATTER: "A skill's frontmatter holds name and description, plus the optional keys.",
     RULE_INLINE: "A portable skill runs no inline shell command.",
     RULE_GATE: "Engine and driver output carries no hard-gate or stop text.",
-    RULE_PYTHON: "Python appears only in the installer and the tests.",
+    RULE_PYTHON: "Python appears only in the installer and the tests, and in the named developer and CI scripts.",
     RULE_UNCLASSIFIED: "Every folder of the layers is one the path map knows.",
     RULE_MANIFEST: "A portable skill has a skill.json that matches the schema, its name and its folder.",
     RULE_ARTICLE: "A manifest lists exactly the articles the skill reads, and each one is in the current clio-knowledge bundle.",
@@ -197,6 +208,7 @@ BLOCKING_RULES = frozenset({
     RULE_MARKETPLACE,
     RULE_PREFIX,
     RULE_INLINE,
+    RULE_PYTHON,
 })
 
 PARENT_SEGMENT = re.compile(r"(?<![\w.-])(?:\.\./)+")
@@ -452,6 +464,7 @@ def scan(root=ROOT, knowledge=None):
     portable_names = {name for (_, name), cls in classes.items() if cls == "portable"}
     all_names = name_pattern(names)
     rca = rca_skills(root, folders)
+    wrappers = frozenset(name for layer, name in folders if layer == WRAPPER_LAYER)
     roots = delivered_roots(root)
     findings = []
 
@@ -459,7 +472,7 @@ def scan(root=ROOT, knowledge=None):
         findings.append(Finding(RULE_UNCLASSIFIED, layer, 0, "not in the path map"))
 
     for rel in files:
-        if rel.endswith(".py") and not rel.startswith(("installer/", "tests/")):
+        if rel.endswith(".py") and not rel.startswith(("installer/", "tests/")) and rel not in PYTHON_TOOLING:
             findings.append(Finding(RULE_PYTHON, rel, 0, "Python outside the installer and the tests"))
 
         if is_delivered(rel, roots):
@@ -470,7 +483,7 @@ def scan(root=ROOT, knowledge=None):
         if in_engine_or_driver(rel):
             text = read_text(root, rel)
             if text is not None:
-                findings.extend(lines_matching(rel, text, all_names, RULE_CODE_NAMES))
+                findings.extend(code_name_findings(rel, text, all_names))
                 if Path(rel).suffix in JS_SUFFIXES:
                     findings.extend(gate_findings(rel, text))
             continue
@@ -481,7 +494,9 @@ def scan(root=ROOT, knowledge=None):
         layer, folder = location
         text = read_text(root, rel)
         cls = classes.get(location, "unclassified")
-        findings.extend(skill_file_findings(rel, rel, text, layer, folder, cls, names, portable_names, rca))
+        may_name = wrappers if layer == PROCEDURE_LAYER else frozenset()
+        findings.extend(skill_file_findings(
+            rel, rel, text, layer, folder, cls, names, portable_names, rca, may_name))
 
     findings.extend(manifest_findings(root, knowledge))
     return ordered(findings)
@@ -493,12 +508,22 @@ def ordered(findings):
     return sorted(unique.values(), key=lambda f: (order[f.rule], f.path, f.line, f.text))
 
 
-def skill_file_findings(rel, shown, text, layer, folder, cls, names, portable_names, rca=frozenset()):
+def code_name_findings(rel, text, pattern):
+    """Engine and driver lines that name a skill; the workflow manifest's script paths are left out."""
+    found = lines_matching(rel, text, pattern, RULE_CODE_NAMES)
+    if rel != WORKFLOW_MANIFEST:
+        return found
+    return [f for f in found if not WORKFLOW_SCRIPT_FIELD.match(text.splitlines()[f.line - 1])]
+
+
+def skill_file_findings(rel, shown, text, layer, folder, cls, names, portable_names, rca=frozenset(),
+                        may_name=frozenset()):
     """The findings of one file inside a skill folder, reported under ``shown``.
 
     A code file is a finding by its suffix alone, so one that is not UTF-8 text is
     still caught; ``text`` is ``None`` for such a file. ``rca`` holds the RCA skills
-    of the RCA plugin, which reach and name each other.
+    of the RCA plugin, which reach and name each other. ``may_name`` holds the
+    portable wrappers a portable procedure may name.
     """
     siblings = rca if folder in rca else frozenset()
     findings = []
@@ -516,7 +541,7 @@ def skill_file_findings(rel, shown, text, layer, folder, cls, names, portable_na
         findings.extend(frontmatter_findings(
             shown, text, ALLOWED_FRONTMATTER | RCA_FRONTMATTER if siblings else ALLOWED_FRONTMATTER))
     if cls in ("portable", "retiring"):
-        others = name_pattern([name for name in names if name != folder])
+        others = name_pattern([name for name in names if name != folder and name not in may_name])
         findings.extend(lines_matching(shown, text, others, RULE_PORTABLE_NAMES))
         findings.extend(lines_matching(shown, text, TOOLKIT_PATH, RULE_TOOLKIT_PATH))
         findings.extend(lines_matching(shown, text, INLINE_COMMAND, RULE_INLINE))
@@ -621,12 +646,15 @@ def scan_built(out, source_root=ROOT, knowledge=None):
         findings.extend(copy_findings(Path(source_root) / layers[name] / name, skills_dir / name, name))
 
     classes = {}
+    kinds = {}
     for name in built:
         try:
             kind = json.loads((skills_dir / name / "skill.json").read_text(encoding="utf-8")).get("kind")
         except (OSError, ValueError, AttributeError):
             kind = None
+        kinds[name] = kind
         classes[name] = KIND_CLASS.get(kind, "unclassified")
+    wrappers = frozenset(name for name, kind in kinds.items() if kind == "wrapper")
 
     for base, directories, files in os.walk(out):
         directories.sort()
@@ -640,9 +668,10 @@ def scan_built(out, source_root=ROOT, knowledge=None):
                 findings.extend(lines_matching(shown, text, PREFIX_PATTERN, RULE_PREFIX))
             parts = rel.split("/")
             if len(parts) >= 3 and parts[0] == "skills":
+                may_name = wrappers if kinds.get(parts[1]) == "procedure" else frozenset()
                 findings.extend(skill_file_findings(
                     rel, shown, text, "skills", parts[1], classes.get(parts[1], "unclassified"),
-                    names, portable_names))
+                    names, portable_names, may_name=may_name))
     return ordered(findings)
 
 
@@ -1316,6 +1345,75 @@ class FixtureTests(unittest.TestCase):
             "tests/test_a.py": "x = 1\n",
         })
         self.assertEqual([("runtime/tool.py", 0)], where(scan(root), RULE_PYTHON))
+
+    def test_python_is_allowed_only_in_the_named_developer_and_ci_scripts(self):
+        root = make_repo(self, {
+            "scripts/build_dev_toolchain.py": "x = 1\n",
+            "scripts/sonar_new_issues_gate.py": "x = 1\n",
+            "scripts/other_tool.py": "x = 1\n",
+            "runtime/version_check.py": "x = 1\n",
+        })
+        self.assertEqual([("runtime/version_check.py", 0), ("scripts/other_tool.py", 0)],
+                         where(scan(root), RULE_PYTHON))
+
+    def test_python_outside_the_installer_and_the_tests_blocks(self):
+        self.assertIn(RULE_PYTHON, BLOCKING_RULES)
+
+    def test_portable_procedure_may_name_a_portable_wrapper(self):
+        root = make_repo(self, {
+            "portable/procedures/creatio-mobile-page-conversion/SKILL.md": skill(
+                "creatio-mobile-page-conversion",
+                "Invoke creatio-ui-guidelines.\nHand over to creatio-branding-orchestrator.\nRun classic-ui-expert.\n"),
+            "portable/procedures/creatio-branding-orchestrator/SKILL.md": skill("creatio-branding-orchestrator"),
+            "portable/wrappers/creatio-ui-guidelines/SKILL.md": skill(
+                "creatio-ui-guidelines", "Hand over to creatio-mobile-page-conversion.\n"),
+            "toolkit/skills/classic-ui-expert/SKILL.md": skill("classic-ui-expert"),
+        })
+        self.assertEqual(
+            [("portable/procedures/creatio-mobile-page-conversion/SKILL.md", 7),
+             ("portable/procedures/creatio-mobile-page-conversion/SKILL.md", 8),
+             ("portable/wrappers/creatio-ui-guidelines/SKILL.md", 6)],
+            where(scan(root), RULE_PORTABLE_NAMES),
+        )
+
+    def test_built_portable_procedure_may_name_a_portable_wrapper(self):
+        procedure = "portable/procedures/creatio-mobile-page-conversion/"
+        root = make_repo(self, dict(PLUGIN_JSON, **{
+            procedure + "SKILL.md": skill(
+                "creatio-mobile-page-conversion", "Invoke creatio-schema-naming.\nRun rca-orchestration.\n"),
+            procedure + "skill.json": skill_json("creatio-mobile-page-conversion", "procedure"),
+            NAMING + "SKILL.md": skill("creatio-schema-naming", "Then creatio-mobile-page-conversion.\n"),
+            NAMING + "skill.json": skill_json("creatio-schema-naming", "wrapper"),
+            "toolkit/skills/rca-orchestration/SKILL.md": skill("rca-orchestration"),
+        }))
+        self.assertEqual(
+            [("<built>/skills/creatio-mobile-page-conversion/SKILL.md", 7),
+             ("<built>/skills/creatio-schema-naming/SKILL.md", 6)],
+            where(scan_fresh_build(root), RULE_PORTABLE_NAMES),
+        )
+
+    def test_workflow_manifest_script_path_may_name_its_skill_folder(self):
+        root = make_repo(self, {
+            "toolkit/drivers/workflow-core/workflows.json": (
+                '{\n'
+                '  "workflows": [\n'
+                '    {\n'
+                '      "name": "classic-to-freedom-migration",\n'
+                '      "script": "skills/classic-to-freedom-migration/analysis.workflow.js",\n'
+                '      "note": "Invoke classic-to-freedom-migration."\n'
+                '    }\n'
+                '  ]\n'
+                '}\n'),
+            "toolkit/drivers/workflow-core/other.json": (
+                '{"script": "skills/classic-to-freedom-migration/analysis.workflow.js"}\n'),
+            "toolkit/skills/classic-to-freedom-migration/SKILL.md": skill("classic-to-freedom-migration"),
+        })
+        self.assertEqual(
+            [("toolkit/drivers/workflow-core/other.json", 1),
+             ("toolkit/drivers/workflow-core/workflows.json", 4),
+             ("toolkit/drivers/workflow-core/workflows.json", 6)],
+            where(scan(root), RULE_CODE_NAMES),
+        )
 
     def test_plugin_prefix_is_reported_only_in_delivered_files(self):
         root = make_repo(self, {
