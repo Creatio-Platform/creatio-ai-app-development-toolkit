@@ -1470,6 +1470,43 @@ class InstallCodexTests(unittest.TestCase):
                 os.environ["DOTNET_ROOT"] = temp
                 self.assertEqual(installer.detect_dotnet_root(home), Path(temp))
 
+    def test_codex_clio_mcp_config_omits_env_for_system_dotnet(self):
+        installer = load_installer()
+        with tempfile.TemporaryDirectory() as temp:
+            repo_root = Path(temp) / "repo"
+            repo_root.mkdir()
+            write_minimal_plugin_checkout(repo_root)
+            write_required_references(installer, repo_root)
+            write_release_manifest(repo_root)
+            home = Path(temp) / "home"
+            (home / ".codex").mkdir(parents=True)
+
+            with patch.dict(os.environ, {}, clear=False), patch.object(
+                installer.agent_cli, "preflight_codex", return_value="codex"
+            ), patch.object(installer, "run_checked"):
+                os.environ.pop("DOTNET_ROOT", None)
+                installer.install_codex(repo_root, home)
+
+            config_body = (home / ".codex" / "config.toml").read_text(encoding="utf-8")
+            self.assertIn("[mcp_servers.clio]", config_body)
+            self.assertNotIn("[mcp_servers.clio.env]", config_body)
+            self.assertNotIn("DOTNET_ROOT", config_body)
+
+    def test_codex_existing_clio_entry_kept_when_user_dotnet_found(self):
+        installer = load_installer()
+        with tempfile.TemporaryDirectory() as temp:
+            repo_root = Path(temp) / "repo"
+            repo_root.mkdir()
+            write_minimal_plugin_checkout(repo_root)
+            existing = '[mcp_servers.clio]\ncommand = "custom-clio"\nargs = ["custom"]\n'
+            target = Path(temp) / "config.toml"
+            target.write_text(existing, encoding="utf-8")
+
+            with patch("builtins.print"):
+                installer.merge_codex_mcp_config(repo_root, target, Path(temp) / ".dotnet")
+
+            self.assertEqual(target.read_text(encoding="utf-8"), existing)
+
     def test_strips_creatio_entry_from_personal_marketplace_and_deletes_when_empty(self):
         installer = load_installer()
         with tempfile.TemporaryDirectory() as temp:
