@@ -1437,6 +1437,39 @@ class InstallCodexTests(unittest.TestCase):
             self.assertIn("[mcp_servers.clio]", config_body)
             self.assertIn('command = "clio"', config_body)
 
+    def test_codex_clio_mcp_gets_user_dotnet_root(self):
+        installer = load_installer()
+        with tempfile.TemporaryDirectory() as temp:
+            repo_root = Path(temp) / "repo"
+            repo_root.mkdir()
+            write_minimal_plugin_checkout(repo_root)
+            write_required_references(installer, repo_root)
+            write_release_manifest(repo_root)
+            home = Path(temp) / "home"
+            (home / ".codex").mkdir(parents=True)
+            (home / ".dotnet").mkdir()
+            (home / ".dotnet" / "dotnet").write_text("", encoding="utf-8")
+
+            with patch.dict(os.environ, {}, clear=False), patch.object(
+                installer.agent_cli, "preflight_codex", return_value="codex"
+            ), patch.object(installer, "run_checked"):
+                os.environ.pop("DOTNET_ROOT", None)
+                installer.install_codex(repo_root, home)
+
+            config_body = (home / ".codex" / "config.toml").read_text(encoding="utf-8")
+            self.assertIn("[mcp_servers.clio.env]", config_body)
+            self.assertIn(f"DOTNET_ROOT = {installer.toml_quote(str(home / '.dotnet'))}", config_body)
+
+    def test_codex_clio_mcp_has_no_env_without_user_dotnet(self):
+        installer = load_installer()
+        with tempfile.TemporaryDirectory() as temp:
+            home = Path(temp)
+            with patch.dict(os.environ, {}, clear=False):
+                os.environ.pop("DOTNET_ROOT", None)
+                self.assertIsNone(installer.detect_dotnet_root(home))
+                os.environ["DOTNET_ROOT"] = temp
+                self.assertEqual(installer.detect_dotnet_root(home), Path(temp))
+
     def test_strips_creatio_entry_from_personal_marketplace_and_deletes_when_empty(self):
         installer = load_installer()
         with tempfile.TemporaryDirectory() as temp:
