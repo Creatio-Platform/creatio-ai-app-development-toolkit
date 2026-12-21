@@ -7,7 +7,7 @@ Result: **fail** — <n> pass · <n> fail · <n> human · <n> not applicable
 
 | ID | Item | Verdict | Evidence |
 |---|---|---|---|
-| L-12 | Islands read as cards on the render | human | zoom `SideAreaProfileContainer` and the first tab's groups; each must read as a card on the page background |
+| L-12 | Islands read as cards on the render | human | zoom `SideAreaProfileContainer` and the side-column islands; each must read as a card on the page background. The first tab's groups are plain panels: no inner border or radius of their own |
 | L-28 | Style parity | pass | `__vcCensus('ours')` → `0 only in ours (+), 0 only in the reference (-)` |
 | F-04 | Small enum-like lookups open as dropdowns | fail | the field has no `mode` and the `UsrStatus` column has no `simple-lookup`; the field opens a selection window |
 

@@ -365,6 +365,21 @@ class SpacingTests(unittest.TestCase):
         self.assertNotIn("OFF RECIPE", out["spacing"])
         self.assertIn("spacing PANEL BORDER TermsGroup (crt-expansion-panel)", out["report"])
 
+    def test_a_tinted_tab_panel_is_a_panel_border(self):
+        out = self.spacing(el("div", props={"background-color": "rgb(255, 255, 255)"}, children=[
+            el("crt-expansion-panel", "TermsGroup", props=self.HOST, children=[
+                el("div", props=padding("8px", "16px", "8px", "16px",
+                                        **{"background-color": "rgb(240, 244, 248)"}))])]))
+        self.assertIn("PANEL BORDER | TermsGroup (crt-expansion-panel) | background rgb(240, 244, 248) inside the "
+                      "host's card", out["spacing"])
+
+    def test_a_tab_panel_coloured_like_its_card_is_not_a_finding(self):
+        out = self.spacing(el("div", props={"background-color": "rgb(255, 255, 255)"}, children=[
+            el("crt-expansion-panel", "TermsGroup", props=self.HOST, children=[
+                el("div", props=padding("8px", "16px", "8px", "16px",
+                                        **{"background-color": "rgb(255, 255, 255)"}))])]))
+        self.assertIn("0 spacing findings", out["spacing"])
+
     def test_a_side_column_island_keeps_its_radius(self):
         out = self.spacing(el("div", props={"background-color": "color(srgb 1 1 1 / 0.9)"}, children=[
             el("crt-expansion-panel", "ApprovalPanel", props=self.HOST, children=[

@@ -179,9 +179,14 @@
       const island = panel && !blank(host) && host !== under(el);
       const radius = !/^(0px ?)+$/.test(g('border-radius') || '0px');
       const border = ['top', 'right', 'bottom', 'left'].some(side => g(`border-${side}-style`) !== 'none' && g(`border-${side}-width`) !== '0px');
-      if (panel && !island && (radius || border)) {
-        const drawn = [border && 'a border', radius && `radius ${g('border-radius')}`].filter(Boolean).join(' and ');
-        out.push(`PANEL BORDER | ${name} (${tag}) | ${drawn} inside the host's card; a panel on a tab is not an island: drop its borderRadius and island padding`);
+      // A colour equal to the card it sits on is invisible, so only a tint that shows is a finding.
+      const bg = g('background-color'), base = panel && (blank(host) ? under(el) : host);
+      const tint = panel && !blank(bg) && bg !== base;
+      if (panel && !island && (radius || border || tint)) {
+        const drawn = [border && 'a border', radius && `radius ${g('border-radius')}`, tint && `background ${bg}`]
+          .filter(Boolean).join(' and ');
+        out.push(`PANEL BORDER | ${name} (${tag}) | ${drawn} inside the host's card; a panel on a tab is not an island: `
+          + 'drop its borderRadius, color and island padding (a side-column island keeps them)');
       }
       const card = panel ? island : (!blank(g('background-color')) || radius || border);
       const ps = a => a.map(v => `${v}px`).join(' ');
