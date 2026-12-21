@@ -354,6 +354,23 @@ class SpacingTests(unittest.TestCase):
                 el("div", props=padding("8px", "16px", "8px", "16px"))])]))
         self.assertIn("0 spacing findings", out["spacing"])
 
+    def test_a_tab_panel_with_a_radius_is_a_panel_border_not_an_island_off_its_recipe(self):
+        # A borderRadius keyword on a tab panel adds a 1 px inner border inside the host's own card.
+        out = self.spacing(el("div", props={"background-color": "rgb(255, 255, 255)"}, children=[
+            el("crt-expansion-panel", "TermsGroup", props=self.HOST, children=[
+                el("div", props=padding("8px", "16px", "8px", "16px", **{
+                    "border-radius": "8px", "border-top-style": "solid", "border-top-width": "1px"}))])]))
+        self.assertIn("PANEL BORDER | TermsGroup (crt-expansion-panel) | a border and radius 8px inside the "
+                      "host's card", out["spacing"])
+        self.assertNotIn("OFF RECIPE", out["spacing"])
+        self.assertIn("spacing PANEL BORDER TermsGroup (crt-expansion-panel)", out["report"])
+
+    def test_a_side_column_island_keeps_its_radius(self):
+        out = self.spacing(el("div", props={"background-color": "color(srgb 1 1 1 / 0.9)"}, children=[
+            el("crt-expansion-panel", "ApprovalPanel", props=self.HOST, children=[
+                el("div", props=padding("16px", "24px", "16px", "24px", **{"border-radius": "8px"}))])]))
+        self.assertIn("0 spacing findings", out["spacing"])
+
     def test_components_that_are_not_containers_are_left_to_the_platform(self):
         out = self.spacing(el("crt-input", "Name", props=padding("6px", "10px", "6px", "10px")))
         self.assertIn("0 spacing findings", out["spacing"])

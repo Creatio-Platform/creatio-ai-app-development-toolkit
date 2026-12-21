@@ -145,8 +145,10 @@
   // The spacing grid: every gap and padding of a layout container is on one scale, and a card keeps the
   // island recipe's padding (page-modification-layout, Spacing grid and Islands). Containers
   // only: a component's own inner spacing is the platform's. A crt.ExpansionPanel counts too, because a
-  // collapsible island is the panel itself; it puts its padding, colour and radius classes on its first
-  // inner div, not on the host (whose own 8px radius every panel has), so that div is what is read.
+  // collapsible island in the side column is the panel itself; it puts its padding, colour and radius classes
+  // on its first inner div, not on the host (whose own 8px radius every panel has), so that div is what is read.
+  // A panel on a tab (a field group, a related list) is not an island: the host already draws its card, and a
+  // borderRadius keyword only adds a 1 px inner border there, so a radius or border on that div is a finding.
   const SCALE = [0, 8, 12, 16, 24, 32];
   window.__vcSpacing = (RECIPE = [16, 24, 16, 24]) => {
     const out = [];
@@ -174,9 +176,14 @@
         return '';
       };
       const host = panel ? getComputedStyle(el).getPropertyValue('background-color') : '';
-      const card = (panel && !blank(host) && host !== under(el))
-        || !blank(g('background-color')) || !/^(0px ?)+$/.test(g('border-radius') || '0px')
-        || ['top', 'right', 'bottom', 'left'].some(side => g(`border-${side}-style`) !== 'none' && g(`border-${side}-width`) !== '0px');
+      const island = panel && !blank(host) && host !== under(el);
+      const radius = !/^(0px ?)+$/.test(g('border-radius') || '0px');
+      const border = ['top', 'right', 'bottom', 'left'].some(side => g(`border-${side}-style`) !== 'none' && g(`border-${side}-width`) !== '0px');
+      if (panel && !island && (radius || border)) {
+        const drawn = [border && 'a border', radius && `radius ${g('border-radius')}`].filter(Boolean).join(' and ');
+        out.push(`PANEL BORDER | ${name} (${tag}) | ${drawn} inside the host's card; a panel on a tab is not an island: drop its borderRadius and island padding`);
+      }
+      const card = panel ? island : (!blank(g('background-color')) || radius || border);
       const ps = a => a.map(v => `${v}px`).join(' ');
       if (card && pad.some((v, i) => v !== RECIPE[i])) out.push(`OFF RECIPE | ${name} (${tag}) | padding ${ps(pad)}, recipe ${ps(RECIPE)} (top right bottom left)`);
     });
