@@ -4,7 +4,7 @@ Use this reference for step 3 of *Build a page: the steps* in `SKILL.md`: a fres
 
 ## Start the judge
 
-Start one fresh-context subagent per page, or one for a set of mini pages built the same way. Give it this file to read whole, the card of the page's kind (`page-record.md`, `page-list.md`, `page-mini.md` or `page-home.md`) and these inputs, nothing else from the build:
+Start one fresh-context subagent per page, or one for a set of mini pages built the same way; a section list's dashboards are judged with the list. In an app build start them once every page is built, in parallel. Give it this file to read whole, the card of the page's kind (`page-record.md`, `page-list.md`, `page-mini.md` or `page-home.md`) and these inputs, nothing else from the build:
 
 | Input | What |
 |---|---|
@@ -20,7 +20,7 @@ Never give it the page body, the build scripts or the builder's reasoning: a jud
 
 ## What the judge does
 
-1. **Open the page in its own tab**, not the builder's, at the check window (*Terms* in `SKILL.md`): resize the window and confirm `window.innerWidth` 1440–1600 and `window.innerHeight` 780–880 before looking.
+1. **Open the page in its own tab**, not the builder's, at the check window (*Terms* in `SKILL.md`): resize the window and confirm `window.innerWidth` 1440–1600 and `window.innerHeight` 780–880 before looking. When the window will not reach that range, the first line of the verdict says so with the size it got, and questions 1–4 and 12 are *Not checked* for every tab: the builder runs the judge again in a window that fits or keeps them under *Kept weaknesses*.
 2. **Open what the user opens.** Every tab, scrolled to its end; every state named in *States*; a mini page from the list's add button or the header button it belongs to; a right panel open once. A state or tab not looked at is a *Not checked* line with the reason, never a pass.
 3. **Open a native reference** on the same template (*Choose the native reference* in `visual-check.md`) and compare the islands, panel borders, chevrons and spacing with it.
 4. **Answer every question** below and every line of the card's *The check adds*, for each tab: *yes*, *no — where*, or *not checked — why*. A question with no answer is a failed check, not a skipped one.
@@ -66,5 +66,7 @@ The judge reports; it does not edit the page.
 ## What the builder does with the verdict
 
 - **Every failed line closes** in one of two ways: a new `update-page` and a new judge run for that page, or a line under *Kept weaknesses* in *Report a delivered design* (`review-checklists.md`) with its reason. A failed line with neither is an open defect, and the page is not done.
-- **The report quotes the judge's table** as it came back, before any summary of what was built; a claim the judge marked as not holding is corrected in the report, not argued.
+- **A new judge run is a full run.** Give the new judge the same inputs as the first, with the brief and claims brought up to date, never a list of lines to re-check: a fix can break what passed, and only a judge that answers every question sees it.
+- **A change after the last verdict needs a new verdict**, however small (a column 10 px wider). The last `update-page` of a page comes before its last judge run.
+- **The report quotes the last judge's table** of every page word for word, as it came back, before any summary of what was built; a table of your own about the judge's lines does not replace it; a claim the judge marked as not holding is corrected in the report, not argued.
 - **A judge that could not open the browser** is reported as such; its *Not checked* lines stay in the report.
