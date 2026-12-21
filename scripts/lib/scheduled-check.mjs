@@ -5,7 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-export const PROVENANCE = path.join(root, "skills/classic-to-freedom-migration/engine/vendor/provenance.json");
+export const PROVENANCE = path.join(root, "toolkit/engines/classic-to-freedom/engine/vendor/provenance.json");
 
 // The distinct `package@version` pins of vendor/provenance.json, or `{ skip }` with the reason there is nothing to
 // check (no manifest yet, or one that pins no package@version).

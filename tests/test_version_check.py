@@ -1,4 +1,4 @@
-"""Tests for runtime/version_check.py — installed-version reader and the
+"""Tests for installer/version_check.py — installed-version reader and the
 release-zip self-fetch helper used by installer/update.py.
 """
 from __future__ import annotations
@@ -12,12 +12,12 @@ from pathlib import Path
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
-RUNTIME_DIR = ROOT / "runtime"
+INSTALLER_DIR = ROOT / "installer"
 
 
 def load_version_check():
     spec = importlib.util.spec_from_file_location(
-        "version_check", RUNTIME_DIR / "version_check.py"
+        "version_check", INSTALLER_DIR / "version_check.py"
     )
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)

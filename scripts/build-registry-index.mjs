@@ -49,8 +49,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { bySemver, isSemver, warnNotChecked } from "./lib/scheduled-check.mjs";
 
-const OUT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "skills", "classic-to-freedom-migration",
-  "engine", "registry", "component-index.json");
+const OUT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "toolkit/engines/classic-to-freedom/engine/registry", "component-index.json");
 export const CDN_BASE = "https://academy.creatio.com/api/mcp/";
 // The taxonomy fields, carried verbatim when a component publishes them. Only a small minority of components do, which is
 // why a Tier-C ranking cannot rest on them alone — the index records what exists rather than implying coverage.

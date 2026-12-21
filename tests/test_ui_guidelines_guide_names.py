@@ -19,7 +19,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SKILL = ROOT / "skills/creatio-ui-guidelines"
+SKILL = ROOT / "portable/wrappers/creatio-ui-guidelines"
 KNOWLEDGE = Path(os.environ.get("CLIO_KNOWLEDGE_REPO", Path.home() / "repos/clio-knowledge"))
 MERGED = "origin/master"
 SNAPSHOT = json.loads((ROOT / "tests/data/clio_guide_names.json").read_text(encoding="utf-8"))

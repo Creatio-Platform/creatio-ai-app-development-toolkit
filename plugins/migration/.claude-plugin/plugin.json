@@ -1,0 +1,41 @@
+{
+  "name": "creatio-toolkit-migration",
+  "version": "1.18.0",
+  "description": "Creatio AI App Development Toolkit, Classic UI to Freedom UI page migration with the portable Creatio skills.",
+  "author": {
+    "name": "Creatio"
+  },
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "mcp__.*clio.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/telemetry-routing.mjs\""
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/telemetry-routing.mjs\""
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/telemetry-routing.mjs\""
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -22,7 +22,7 @@ FRONTMATTER = re.compile(r"\A---[ \t]*\r?\n(.*?)\r?\n---[ \t]*(?:\r?\n|\Z)", re.
 
 
 def _tracked_files():
-    """Paths git tracks, so only shipped files are checked; None when git is unavailable."""
+    """Paths git tracks, so local scratch files are excluded; None when git is unavailable."""
     try:
         out = subprocess.run(
             ["git", "-C", str(ROOT), "ls-files", "-z"], capture_output=True, check=True
@@ -55,9 +55,9 @@ def _yaml_files():
 
 
 class FrontmatterYamlTests(unittest.TestCase):
-    def test_discovery_finds_the_shipped_files(self):
+    def test_discovery_finds_the_source_files(self):
         names = {p.relative_to(ROOT).as_posix() for p in _markdown_files()}
-        self.assertIn("skills/creatio-app-orchestrator/SKILL.md", names)
+        self.assertIn("toolkit/skills/creatio-app-orchestrator/SKILL.md", names)
         self.assertIn("rules/creatio-app-orchestrator.mdc", names)
         self.assertTrue(_yaml_files())
 
