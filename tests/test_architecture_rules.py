@@ -119,8 +119,15 @@ KNOWLEDGE_ENV = "CLIO_KNOWLEDGE_MANIFEST"
 # The class of a built skill folder, from the kind in its skill.json.
 KIND_CLASS = {"wrapper": "portable", "procedure": "portable", "toolkit-only": "toolkit-only"}
 BUILT_PREFIX = "<built>/"
+FULL_PLUGIN_PREFIX = "<full plugin>/"
+RELEASE_BRANCH_PREFIX = "<release branch>/"
 # The domain plugins: their host manifests, the one that alone may ship the RCA runtime, and the marketplace files.
 PLUGIN_HOST_MANIFESTS = (".claude-plugin/plugin.json", ".codex-plugin/plugin.json", ".github/plugin/plugin.json")
+# The full plugin and the release branch tree also ship a Cursor manifest.
+FULL_PLUGIN_HOST_MANIFESTS = PLUGIN_HOST_MANIFESTS + (".cursor-plugin/plugin.json",)
+# Claude Code loads this hooks file of a plugin without a manifest naming it.
+PLUGIN_HOOKS_FILE = "hooks/hooks.json"
+PLUGIN_ROOT_PATH = re.compile(r"\$\{CLAUDE_PLUGIN_ROOT\}/([^\"'\s]+)")
 RCA_PLUGIN = "rca"
 RCA_SERVERS = frozenset({"rca-creatio-http", "rca-files"})
 RCA_RUNTIME = ("hooks/hooks.json", "modules/rca/hooks", "modules/rca/mcp", "modules/rca/scripts")
@@ -151,7 +158,8 @@ RULE_TEXT = {
     RULE_DECISION: "A manifest lists exactly the decision points the skill names, each with two options or more.",
     RULE_SKILL_GATE: "A skill names decision points; it sets no gate of its own and does not say how the host asks.",
     RULE_BUILT: "The portable skill set is built from portable/ alone, one folder per portable skill.",
-    RULE_PLUGIN: "Each Toolkit plugin is cut from the full plugin and carries every skill its Toolkit-only skills name.",
+    RULE_PLUGIN: "Each Toolkit plugin is cut from the full plugin and carries every skill its Toolkit-only skills name; "
+                 "every built tree holds each path its host manifests and hook commands name.",
     RULE_RCA: "The RCA hooks and MCP servers ship whole in the RCA plugin, without clio, and in no other plugin.",
     RULE_MARKETPLACE: "Every marketplace file lists each plugin once, by a release sub-folder on main and by relative path on the release branch.",
 }
@@ -713,15 +721,63 @@ def mcp_server_names(plugin):
     return set().union(*(host_server_names(plugin, host) for host in PLUGIN_HOST_MANIFESTS))
 
 
+def hook_command_paths(value):
+    """The plugin-relative paths the ``${CLAUDE_PLUGIN_ROOT}`` hook commands inside ``value`` run."""
+    if isinstance(value, dict):
+        found = []
+        for key, item in value.items():
+            if key == "command" and isinstance(item, str):
+                found.extend(PLUGIN_ROOT_PATH.findall(item))
+            else:
+                found.extend(hook_command_paths(item))
+        return found
+    if isinstance(value, list):
+        return [path for item in value for path in hook_command_paths(item)]
+    return []
+
+
 def manifest_paths(manifest):
-    """The relative paths a host manifest names for its skills, servers, hooks and rules."""
+    """The relative paths a host manifest names for its skills, servers, hooks and rules, and its hook commands run."""
     found = []
     for key in ("skills", "mcpServers", "hooks", "rules"):
         values = manifest.get(key)
         for value in values if isinstance(values, list) else [values]:
             if isinstance(value, str):
                 found.append(value)
+    found.extend(hook_command_paths(manifest.get("hooks")))
     return found
+
+
+def missing_path_findings(tree, where, hosts):
+    """A finding for each path a host manifest of the built ``tree`` names, or its hooks file runs, that the tree lacks.
+
+    A host manifest the tree does not ship is skipped: which hosts a tree ships is
+    checked elsewhere. Only built trees are checked, never the source checkout,
+    whose manifests name paths only the build puts in place.
+    """
+    findings = []
+    for host in hosts:
+        try:
+            manifest = json.loads((tree / host).read_text(encoding="utf-8"))
+        except OSError:
+            continue
+        except ValueError:
+            findings.append(Finding(RULE_PLUGIN, where + host, 0, "no readable host manifest"))
+            continue
+        for named in manifest_paths(manifest):
+            if not (tree / named).exists():
+                findings.append(Finding(RULE_PLUGIN, where + host, 0, "names a missing path " + named))
+    try:
+        hooks = json.loads((tree / PLUGIN_HOOKS_FILE).read_text(encoding="utf-8"))
+    except OSError:
+        hooks = None
+    except ValueError:
+        hooks = None
+        findings.append(Finding(RULE_PLUGIN, where + PLUGIN_HOOKS_FILE, 0, "not readable JSON"))
+    for named in hook_command_paths(hooks):
+        if not (tree / named).exists():
+            findings.append(Finding(RULE_PLUGIN, where + PLUGIN_HOOKS_FILE, 0, "runs a missing path " + named))
+    return findings
 
 
 def marketplace_sources(tree):
@@ -757,8 +813,10 @@ def plugin_findings(root=ROOT):
     A plugin's skills come from the full plugin unchanged, so the rules the sources
     are held to cover them. Here: the build succeeds, every skill is in some plugin,
     a Toolkit-only skill finds each skill it names in its own plugin, every host
-    manifest of a plugin has its name and the Toolkit version, the RCA runtime stays
-    in the RCA plugin, and the marketplace files list every plugin.
+    manifest of a plugin has its name and the Toolkit version, every path the host
+    manifests and hook commands of each built tree name (the domain plugins, the
+    full plugin, the release branch tree) is in that tree, the RCA runtime stays in
+    the RCA plugin, and the marketplace files list every plugin.
     """
     build_plugin = build_plugin_module()
     findings = []
@@ -826,9 +884,7 @@ def plugin_findings(root=ROOT):
                     findings.append(Finding(RULE_PLUGIN, where + host, 0, "name is not {0}".format(plugin_names[domain])))
                 if manifest.get("version") != version:
                     findings.append(Finding(RULE_PLUGIN, where + host, 0, "version is not {0}".format(version)))
-                for named in manifest_paths(manifest):
-                    if not (plugin / named).exists():
-                        findings.append(Finding(RULE_PLUGIN, where + host, 0, "names a missing path " + named))
+            findings.extend(missing_path_findings(plugin, where, PLUGIN_HOST_MANIFESTS))
 
             if domain == RCA_PLUGIN:
                 for rel in RCA_RUNTIME:
@@ -864,6 +920,11 @@ def plugin_findings(root=ROOT):
 
         for name in sorted(set(names) - shipped):
             findings.append(Finding(RULE_PLUGIN, ".release-manifest.json", 0, "skill {0} is in no plugin".format(name)))
+
+        # The root host manifests ship unchanged in the full plugin and at the root of the release branch.
+        findings.extend(missing_path_findings(full, FULL_PLUGIN_PREFIX, FULL_PLUGIN_HOST_MANIFESTS))
+        if branch:
+            findings.extend(missing_path_findings(branch, RELEASE_BRANCH_PREFIX, FULL_PLUGIN_HOST_MANIFESTS))
 
         on_main, twice = marketplace_sources(root)
         on_branch = marketplace_sources(branch)[0] if branch else {}
@@ -1482,6 +1543,50 @@ class PluginRuleTests(unittest.TestCase):
         (root / "plugins/app/.codex-plugin/plugin.json").write_text(
             json.dumps({"name": "tk-app", "version": "1.0.0", "skills": "./missing/", "mcpServers": "./.mcp.json"}), encoding="utf-8")
         self.assertEqual([("<plugin app>/.codex-plugin/plugin.json", 0)], where(plugin_findings(root), RULE_PLUGIN))
+
+    def test_a_root_manifest_path_the_built_trees_lack_is_a_finding(self):
+        root = plugin_repo(self)
+        (root / ".codex-plugin/plugin.json").write_text(json.dumps(
+            {"version": "1.0.0", "skills": "./missing/", "mcpServers": "./modules/rca/mcp/claude.json"}), encoding="utf-8")
+        self.assertEqual(
+            [("<full plugin>/.codex-plugin/plugin.json", "names a missing path ./missing/"),
+             ("<release branch>/.codex-plugin/plugin.json", "names a missing path ./missing/")],
+            [(f.path, f.text) for f in plugin_findings(root) if f.rule == RULE_PLUGIN],
+        )
+
+    def test_a_root_manifest_path_only_the_build_puts_in_place_is_no_finding(self):
+        root = plugin_repo(self)
+        self.assertFalse((root / "modules/rca/mcp/claude.json").exists())
+        self.assertEqual([], [f for f in plugin_findings(root) if f.rule == RULE_PLUGIN])
+
+    def test_a_hook_command_that_runs_a_missing_file_is_a_finding(self):
+        root = plugin_repo(self)
+        command = 'node "${{CLAUDE_PLUGIN_ROOT}}/{0}"'
+        (root / ".claude-plugin/plugin.json").write_text(json.dumps({
+            "version": "1.0.0", "mcpServers": "./modules/rca/mcp/claude.json",
+            "hooks": {"Stop": [{"hooks": [
+                {"type": "command", "command": command.format("hooks/missing.mjs")},
+                {"type": "command", "command": command.format("modules/rca/hooks/guard.mjs")},
+            ]}]},
+        }), encoding="utf-8")
+        self.assertEqual(
+            [("<full plugin>/.claude-plugin/plugin.json", "names a missing path hooks/missing.mjs"),
+             ("<release branch>/.claude-plugin/plugin.json", "names a missing path hooks/missing.mjs")],
+            [(f.path, f.text) for f in plugin_findings(root) if f.rule == RULE_PLUGIN],
+        )
+
+    def test_a_hooks_file_command_that_runs_a_missing_file_is_a_finding(self):
+        root = plugin_repo(self)
+        (root / "toolkit/hooks/hooks.json").write_text(json.dumps({"hooks": {"PreToolUse": [{"hooks": [
+            {"type": "command", "command": 'node "${CLAUDE_PLUGIN_ROOT}/modules/rca/hooks/gone.mjs" || exit 2'},
+            {"type": "command", "command": 'node "${CLAUDE_PLUGIN_ROOT}/modules/rca/hooks/guard.mjs"'},
+        ]}]}}), encoding="utf-8")
+        self.assertEqual(
+            [("<full plugin>/hooks/hooks.json", "runs a missing path modules/rca/hooks/gone.mjs"),
+             ("<plugin rca>/hooks/hooks.json", "runs a missing path modules/rca/hooks/gone.mjs"),
+             ("<release branch>/hooks/hooks.json", "runs a missing path modules/rca/hooks/gone.mjs")],
+            [(f.path, f.text) for f in plugin_findings(root) if f.rule == RULE_PLUGIN],
+        )
 
     def test_a_host_of_a_domain_plugin_without_clio_is_a_finding(self):
         root = plugin_repo(self)
