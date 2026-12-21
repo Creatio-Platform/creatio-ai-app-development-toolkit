@@ -15,7 +15,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SKILL_DIR = ROOT / "skills/classic-to-freedom-migration"
+SKILL_DIR = ROOT / "toolkit/skills/classic-to-freedom-migration"
 REFERENCES = SKILL_DIR / "references"
 ORCHESTRATE = REFERENCES / "orchestrate-build.md"
 

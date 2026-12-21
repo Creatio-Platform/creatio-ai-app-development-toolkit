@@ -174,7 +174,7 @@ def rewrite_appsettings(data, mode, *, git_url, ref, rel_owner, rel_repo, rel_as
 
 
 def build_marketplace(mp_name, plugin_name, leaf):
-    """The generated local dev marketplace manifest (plugin source descends into the junction/symlink leaf)."""
+    """The generated local dev marketplace manifest (plugin source is the built tree in the <leaf> folder)."""
     return {
         "name": mp_name,
         "version": "1.0.0",
@@ -595,44 +595,28 @@ def stage_b_plugin(cfg, plugin_name, run_tmp):
 
 
 def _prepare_marketplace(marketplace_name, plugin_name, run_tmp):
-    """Create the private marketplace dir + link + marketplace.json. Returns a context tuple, or the
+    """Build the plugin tree + marketplace.json in a private per-run dir. Returns a context tuple, or the
     string 'failed' (already logged + cleaned) when the marketplace could not be prepared."""
     leaf = REPO_ROOT.name
     # A PRIVATE per-run dir under run_tmp (from mkdtemp, mode 0700 on POSIX) -- not a fixed name in shared
     # /tmp -- so nothing can be pre-planted at a predictable path for us to write through.
     marketplace_dir = Path(run_tmp) / "marketplace"
     marketplace_dir.mkdir(parents=True, exist_ok=True)
-    mp_root = marketplace_dir
-    link_path = marketplace_dir / leaf
-    linked = make_dir_link(link_path, REPO_ROOT)
-    fallback_json = None
-    if not linked:
-        # No junction/symlink available -> use the repo's PARENT (user-owned, not shared /tmp) as the root,
-        # with the descending ./<leaf> resolving to the repo itself.
-        mp_root = REPO_ROOT.parent
-        fallback_json = mp_root / CLAUDE_PLUGIN_DIR / "marketplace.json"
-        # Never overwrite a pre-existing marketplace.json (a hand-maintained parent marketplace) and never
-        # write through a redirected parent dir.
-        if fallback_json.exists() or is_reparse_or_symlink(fallback_json.parent):
-            print(f"  [mp] refusing the parent-directory fallback: {fallback_json} already exists or is a "
-                  "redirect. Enable Developer Mode / a symlink-capable account, or a junction-capable TEMP, "
-                  "and re-run.")
-            return "failed"
-        print("  [mp] directory link unavailable -- using the repo's parent as the marketplace root:")
-        print(f"       {mp_root} (its {CLAUDE_PLUGIN_DIR}/marketplace.json is removed after install).")
-
-    print(f"- generating local dev marketplace (root: {mp_root}; plugin source: ./{leaf} -> {REPO_ROOT})")
+    # The repository keeps its skills in the portable/ and toolkit/ layers; Claude Code reads the flat plugin
+    # tree, so the marketplace's plugin source is that tree, built from the working copy for this run.
+    sys.path.insert(0, str(REPO_ROOT / "installer"))
+    import build_plugin
+    print(f"- building the plugin tree from {REPO_ROOT} (marketplace root: {marketplace_dir})")
     try:
-        mp_dir = mp_root / CLAUDE_PLUGIN_DIR
+        build_plugin.assemble(REPO_ROOT, marketplace_dir / leaf)
+        mp_dir = marketplace_dir / CLAUDE_PLUGIN_DIR
         mp_dir.mkdir(parents=True, exist_ok=True)
         (mp_dir / "marketplace.json").write_text(
             json.dumps(build_marketplace(marketplace_name, plugin_name, leaf), indent=2), encoding="utf-8")
-    except OSError as exc:
+    except (OSError, RuntimeError) as exc:
         print(f"\nMARKETPLACE GENERATION FAILED: {exc}")
-        _cleanup_stage_b(link_path if linked else None, None)
         return "failed"
-    fallback_written = fallback_json is not None
-    return link_path, linked, fallback_json, fallback_written, mp_root
+    return None, False, None, False, marketplace_dir
 
 
 def _install_plugin(plugin_source, marketplace_name, mp_root):

@@ -11,13 +11,26 @@ import json
 import re
 import shutil
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SKILL = ROOT / "skills/creatio-ui-guidelines"
-SCRIPT = SKILL / "scripts/visual-check.js"
+SKILL = ROOT / "portable/wrappers/creatio-ui-guidelines"
 GUIDE = SKILL / "references/visual-check.md"
+
+
+def guide_script():
+    # the helpers live as the one ```js block of the guide, the text the agent pastes
+    blocks = re.findall(r"^```js\n(.*?)^```$", GUIDE.read_text(encoding="utf-8"), re.S | re.M)
+    if len(blocks) != 1:
+        raise AssertionError(f"visual-check.md must hold exactly one ```js block, found {len(blocks)}")
+    script = Path(tempfile.mkdtemp()) / "visual-check.js"
+    script.write_text(blocks[0], encoding="utf-8")
+    return script
+
+
+SCRIPT = guide_script()
 
 HARNESS = r"""
 const fs = require('fs');
@@ -379,6 +392,19 @@ class SpacingTests(unittest.TestCase):
                 el("div", props=padding("8px", "16px", "8px", "16px",
                                         **{"background-color": "rgb(255, 255, 255)"}))])]))
         self.assertIn("0 spacing findings", out["spacing"])
+
+    def test_a_transparent_host_compares_the_tint_with_what_the_panel_sits_on(self):
+        clear = {"background-color": "rgba(0, 0, 0, 0)"}
+        tinted = self.spacing(el("div", props={"background-color": "rgb(255, 255, 255)"}, children=[
+            el("crt-expansion-panel", "TermsGroup", props=clear, children=[
+                el("div", props=padding("8px", "16px", "8px", "16px",
+                                        **{"background-color": "rgb(240, 244, 248)"}))])]))
+        self.assertIn("PANEL BORDER | TermsGroup (crt-expansion-panel) | background rgb(240, 244, 248)", tinted["spacing"])
+        same = self.spacing(el("div", props={"background-color": "rgb(255, 255, 255)"}, children=[
+            el("crt-expansion-panel", "TermsGroup", props=clear, children=[
+                el("div", props=padding("8px", "16px", "8px", "16px",
+                                        **{"background-color": "rgb(255, 255, 255)"}))])]))
+        self.assertIn("0 spacing findings", same["spacing"])
 
     def test_a_side_column_island_keeps_its_radius(self):
         out = self.spacing(el("div", props={"background-color": "color(srgb 1 1 1 / 0.9)"}, children=[

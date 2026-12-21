@@ -1,4 +1,4 @@
-"""Python access to `runtime/scripts/plan-validator.mjs` for the test suite.
+"""Python access to `toolkit/engines/plan-validator/plan-validator.mjs` for the test suite.
 
 The validator ships as a Node module. The tests drive it through `node`, so a
 check here exercises the exact code the agent runs. The module path travels in
@@ -12,7 +12,7 @@ import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-VALIDATOR = ROOT / "runtime" / "scripts" / "plan-validator.mjs"
+VALIDATOR = ROOT / "toolkit/engines/plan-validator/plan-validator.mjs"
 NODE = shutil.which("node")
 
 _CALL_FUNCTION = """
