@@ -193,6 +193,27 @@ What is the question?
 
 Resolve the chart, indicator, gauge, list and pipeline widgets with `get-component-info` (`search='chart' | 'indicator' | 'gauge' | 'pipeline'`). Size and place them, a status split into series included, per clio `page-modification-widgets`, *Charts on a data tab*, *Metric rows*. Series colours: clio's `widget-color-and-icon` guide (`get-guidance`). Before adding any chart, ask whether a list widget would answer better — it is readable, sortable and accessible by default.
 
+### Design the metrics first
+
+**The metric row carries the page (default).** On a well-designed Creatio page everything else is quiet — white islands, grey labels, neutral tabs — and the character comes from three or four metric tiles that each answer a question. Design them before the layout, one line per tile in the brief:
+
+| Field | Asks |
+|---|---|
+| Question | what the user decides from this number |
+| Value | the number, date or count with its noun, and where it comes from: this record, a related record, an aggregate |
+| Context line | one of five: a source (*As on the supplier invoice*), a breakdown (*Weighted $138,156*, *3 product lines*), a state (*In progress*), the related record's key facts (*Proposal · 63% · closes Jan 10, 2027*), a comparison (*+23 % ↑ vs last quarter*) |
+| Good direction | for a comparison: which change is good for this measure (a fall in overdue cases is good) |
+| Meaning | its colour and icon from the app's one map (*Colour or not*) |
+| Open | the related record the number comes from, opened from the tile, or none |
+| Build | the indicator widget when the computed number alone says it; a composed tile for anything else |
+
+- **A tile without a question goes.** A number shown because it could be counted is not a metric.
+- **Every tile has a context line, or none in its row has.** A bare number does not say what it is against; the line says where it comes from, what it is made of, what state it is in, or how it compares.
+- **A composed tile reads as one.** A tile that carries a context line, a date, a status, a comparison or an open action is one island of a small label, the value in its meaning colour, a small grey context line and an icon in a tinted circle of the same colour at its top right, spaced like the native metric tile. The value and its icon share one colour; the label and the context line stay neutral. Build it per clio `page-modification-widgets`, *Composed metric tile*.
+- **A comparison names its period and its good direction.** The change sits in a small tinted pill with its arrow, followed by the period in grey (*vs last year*). The pill's colour says good or bad for this measure, never up or down, and it never recolours the value.
+- **A tile about a related record opens it.** When the number comes from another record (the meeting's opportunity, the account's last activity), the context line gives that record's key facts and an icon-only open button at the tile's top right opens it. A tile about the page's own record has none.
+- **One row, one anatomy, different kinds of value.** Three or four tiles, the same height and padding, each a different question; mix kinds of value (an amount, a probability, a date, a count): four amounts in a row is a table cut into pieces.
+
 ### Colour or not
 
 ```
@@ -205,6 +226,10 @@ Does the colour answer a question the reader is asking?
 ```
 
 Then two checks. Would it still be coloured tomorrow? A signal that never changes is wallpaper. Is the colour on the data, not on headers, and does a coloured tab or area background have a role you can name? Status colours follow clio `lookup-colors`; tab and area colours need *Tab and title colors* and *Area backgrounds* (all in `accessibility-and-colors.md`); the primary button follows clio `page-modification-actions`, *Primary and coloured buttons in any context*.
+
+**Strong colour on small marks only (default).** A saturated colour goes on a value, an icon, a thin progress line, a chip's text, the active tab's underline. Large areas — chart bars, tile and area grounds — take a medium tone: no dark navy or full yellow blocks. A chart draws its series in one neutral blue and gives a second hue only to the series that warns (expiring, lost). A chart split by status draws the normal flow in shades of one hue and only the bad outcome in the accent, not a traffic light of four saturated hues; a chart that explains a warning metric takes that metric's colour.
+
+**One meaning, one colour and one icon, across the app (default).** Decide the map once in the app brief and keep it on every page: a neutral amount or count — blue, with its object's icon; a date or time left — violet, with a calendar; waiting or ageing — orange, with an hourglass; a good result — green, with a check or a gauge; overdue or a problem — red, with a flag. The same meaning never takes two colours in one app, and a warning colour never goes on a neutral number. Palette names and contrast: clio `widget-color-and-icon`.
 
 ### Confirm, undo or neither
 
@@ -231,7 +256,9 @@ Is the content consulted ONE SET AT A TIME, not compared across?
                                                     reached from a related list
 ```
 
-Do not nest a tab strip inside a tab on a page you build; use expansion panels inside the tab (a nested strip that ships with the product is not a finding). A tab that is empty on most records is a candidate for removal, not for an empty state. **A tab that holds one related list and nothing else is a defect (default)**: the list goes as an expansion panel on the tab whose content it belongs with, so the user does not switch tabs for one list. Panel stacking: clio `page-modification-containers`, *Containers for a field group*; tab placement: *Record page* in `page-patterns.md`.
+**Tabs follow the work (default).** The overview tab comes first, then the working tabs in the order the work uses them (a meeting: Brief, Prep, Recap), the timeline near the end, and a Details tab with the remaining fields last. Every tab caption has an icon that says its content; captions stay the neutral text colour, and only the active tab carries the accent underline.
+
+Do not nest a tab strip inside a tab on a record page you build (a home page's work tab may hold one strip of the lists behind its numbers: *Home page and dashboard card*); use expansion panels inside the tab (a nested strip that ships with the product is not a finding). A tab that is empty on most records is a candidate for removal, not for an empty state. **A tab that holds one related list and nothing else is a defect (default)**: the list goes as an expansion panel on the tab whose content it belongs with, so the user does not switch tabs for one list. Panel stacking: clio `page-modification-containers`, *Containers for a field group*; tab placement: *Record page* in `page-patterns.md`.
 
 ### Filter, search or both
 

@@ -9,11 +9,14 @@ Read this card whole before the brief of a record page (step 1 of *Build a page:
 3. **What a domain expert would put on it** beyond what the task names: fields, related lists, statuses, actions, companions (*Fill the page as a domain expert* in `design-judgement.md`).
 4. **The order the user fills it in**, and the field groups that follow that order; which fields are critical, secondary or contextual, and where each goes (*Sort fields into critical, secondary and contextual* and *Where information goes* in `design-judgement.md`).
 5. **The template**: a record with ordered stages takes the template with the progress bar, chosen before `create-page`.
-6. **Tabs**: one related set per tab, and why each exists (*Tabs, sections or separate pages* in `design-judgement.md`).
-7. **Companions**: a deadline the user acts on soon gets a timer, a business Account or Contact its profile island, an amount a metric only when it answers the page's question — name the question (*Record page* in `page-patterns.md`).
-8. **Charts**: the question each chart answers, its type, and whether it needs a legend (*Which chart* in `design-judgement.md`).
-9. **Status-like lookups** (status, stage, priority, health, risk, result) and the colour of each value by its meaning; they are coloured as part of the build.
-10. **Every action and its one place**: header by the record's state, a list's panel header, a row menu.
+6. **Tabs**: one related set per tab, and why each exists; their order follows the work, with Details last, and each has an icon (*Tabs, sections or separate pages* in `design-judgement.md`).
+7. **Companions**: a deadline the user acts on soon gets a timer, a business Account or Contact its profile island (*Record page* in `page-patterns.md`). The side column holds the record's own island and, under it, the profile of the one related record the user deals with (the partner contact of a partnership, the account of a meeting), with its picture, local time and country, phone and email.
+8. **Metrics**: one line per tile — question, value, context line, good direction, meaning, open, build (*Design the metrics first* in `design-judgement.md`). Three or four tiles; each answers a question the page asks.
+9. **Charts**: the question each chart answers, its type, and whether it needs a legend (*Which chart* in `design-judgement.md`).
+10. **Status-like lookups** (status, stage, priority, health, risk, result) and the colour of each value by its meaning; they are coloured as part of the build.
+11. **Every action and its one place**: header by the record's state, a list's panel header, a row menu.
+12. **Every list's default sort**: the column and direction, chosen by what the user handles first (newest submission, nearest due date, highest priority). A stage or status column whose values run in order shows its progress line under the value (clio `related-list`, *Default sort*; `page-modification-fields-and-lists`, *Stage progress in a list*).
+13. **Every lookup that opens a selection window**: the columns, besides the name, that tell two records apart — an account's city and type, a contact's account and job title, a product's code and price (clio `page-modification-lookup-selection-columns`).
 
 ## Call before the first `update-page`
 
@@ -32,8 +35,12 @@ Read this card whole before the brief of a record page (step 1 of *Build a page:
 On every tab, in the check window, the page judge answers these besides its own questions (`page-judge.md`):
 
 - every related list shows the `+` of the *Expanded list* recipe in its panel header, or the brief calls it read-only; an inline add row at the end of the list counts alone only for a list of three columns or fewer (clio `page-modification-fields-and-lists`, *Only a small list skips the pages*);
-- every related list shows at most six columns, fills its width and cuts no value (`__vcListFill()`, *Measure overflow and clipping* in `visual-check.md`);
+- every related list shows six to eight columns at most, fills its width and cuts no value (`__vcListFill()`, *Measure overflow and clipping* in `visual-check.md`);
 - metric tiles, timers and chart labels are not cut (`__vcOverflow`);
+- every metric tile of a row has the same anatomy: a context line on each or on none, the value and its icon in one colour, the colour the brief's meaning gives it; a tile about a related record opens it;
+- every list shows its sort arrow on the column the brief names;
+- the tabs run in the brief's order, Details last, each with an icon; only the active tab is coloured;
+- a lookup's selection window shows the columns the brief names;
 - every value of a status-like lookup renders as a coloured chip, by its meaning;
 - a chart with two or more series shows its legend;
 - the required fields of a new record are on its first screen;
