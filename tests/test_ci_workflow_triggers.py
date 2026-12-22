@@ -26,6 +26,7 @@ PR_GATING_WORKFLOWS = (
     "sonar-gate.yml",
     "sonar-config-check.yml",
     "security.yml",
+    "codeql.yml",
 )
 
 _ON_KEY = re.compile(r"""^(?:on|'on'|"on"):\s*(?:#.*)?$""")
