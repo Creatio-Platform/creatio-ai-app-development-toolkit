@@ -624,7 +624,25 @@ def codex_mcp_server_exists(config_text: str, server_name: str) -> bool:
     return any(table_name in config_text for table_name in table_names)
 
 
-def merge_codex_mcp_config(repo_root: Path, target_path: Path) -> None:
+def detect_dotnet_root(home: Path) -> Path | None:
+    """Return the .NET root clio's apphost needs when it is not a system install.
+
+    Codex starts MCP servers with a reduced environment, so a ``DOTNET_ROOT``
+    exported in the shell profile never reaches clio. When .NET lives in a
+    per-user folder (``~/.dotnet``, the dotnet-install script default), the
+    clio apphost then exits with "You must install .NET" and Codex reports the
+    MCP handshake as a broken pipe. System installs are found without it.
+    """
+    from_env = os.environ.get("DOTNET_ROOT")
+    if from_env and Path(from_env).is_dir():
+        return Path(from_env)
+    user_root = home / ".dotnet"
+    if (user_root / "dotnet").exists() or (user_root / "dotnet.exe").exists():
+        return user_root
+    return None
+
+
+def merge_codex_mcp_config(repo_root: Path, target_path: Path, dotnet_root: Path | None = None) -> None:
     servers = load_mcp_servers(repo_root)
     clio = servers.get("clio")
     if not isinstance(clio, dict):
@@ -650,6 +668,12 @@ def merge_codex_mcp_config(repo_root: Path, target_path: Path) -> None:
         f"args = {toml_string_array(args)}\n"
         "enabled = true\n"
     )
+    if dotnet_root is not None:
+        block += (
+            "\n"
+            "[mcp_servers.clio.env]\n"
+            f"DOTNET_ROOT = {toml_quote(str(dotnet_root))}\n"
+        )
     separator = "" if not existing or existing.endswith("\n") else "\n"
     target_path.write_text(existing + separator + block, encoding="utf-8")
 
@@ -1060,7 +1084,7 @@ def install_codex(repo_root: Path, home: Path) -> None:
     )
 
     materialize_codex_plugin(repo_root, codex_home)
-    merge_codex_mcp_config(repo_root, config_path)
+    merge_codex_mcp_config(repo_root, config_path, detect_dotnet_root(home))
 
 
 def install_claude(repo_root: Path, home: Path) -> None:
