@@ -2,7 +2,6 @@
 
 **Status:** accepted · **Scope:** the code the release ships and runs on the developer's machine —
 `skills/`, `hooks/` and `runtime/` (`plugin_runtime`) plus `installer/` (`release_extras`) · **Raised in** the Technology Principles audit
-ENG-99929, recorded under ENG-100096
 
 ## The observation
 
@@ -18,7 +17,7 @@ Three hand-written helpers show what the rule costs where it arguably does not a
 
 | Helper | Where | Replaceable by |
 | --- | --- | --- |
-| ustar reader `readTarEntry` | `skills/classic-to-freedom-migration/engine/verify-vendor-upstream.mjs` | `tar` / `tar-stream` |
+| ustar reader `readTarEntry` | `toolkit/engines/classic-to-freedom/engine/verify-vendor-upstream.mjs` | `tar` / `tar-stream` |
 | SRI checker `integrityOk` | same file | `ssri` |
 | Sonar glob matcher `toRegex` | `scripts/check-sonar-exclusions.mjs` | `picomatch` / `minimatch` |
 
@@ -62,8 +61,9 @@ for any future vendored file too:
    loads it with `createRequire`, so a tampered file's top-level code never runs. A failed check throws
    on every parse, not just the first.
 
-A weekly OSV audit (`.github/workflows/vendor-audit.yml`) covers what vendoring gives up: automatic
-notice of a CVE against the pinned version.
+The weekly vendored dependency audit (`.github/workflows/vendor-audit.yml`) covers what vendoring gives
+up: automatic notice of a CVE against the pinned version (OSV) and of a newer upstream release than the
+pin (`scripts/check-vendor-freshness.mjs`).
 
 ## Where the rule stops
 
@@ -72,13 +72,13 @@ ships in the release zip without being installed into the agent's home.
 
 | In scope — no runtime dependency | Out of scope — npm / pip dev dependencies allowed |
 | --- | --- |
-| `skills/**` (`plugin_runtime`; the migration engine and every other skill script) | `.github/workflows/` (workflow steps; never shipped) |
-| `hooks/**` (`plugin_runtime`) | `scripts/` (CI and maintenance scripts) |
-| `runtime/**` (`plugin_runtime`) | `engine-tests/` (goldens and their runners) |
+| `portable/**` and `toolkit/**` except engine tests (built into `skills/`, `hooks/`, `modules/rca/` and `runtime/` of `plugin_runtime`; the migration engine and every other skill script) | `.github/workflows/` (workflow steps; never shipped) |
+| `toolkit/hooks/**` (`hooks/` of `plugin_runtime`) | `scripts/` (CI and maintenance scripts) |
+| `runtime/**` (`plugin_runtime`) | `toolkit/engines/*/tests/` (goldens and their runners) |
 | `installer/**` (`release_extras`; runs before anything else is installed) | `tests/` (the pytest suite) |
 
 The other `plugin_runtime` entries — `.github/plugin`, the `.claude-plugin` / `.codex-plugin` /
-`.cursor-plugin` / `.agents` manifests, `.mcp.json`, `context/`, `rules/`, `runbooks/` and the top-level
+`.cursor-plugin` / `.agents` manifests, `mcp-clio.json`, `context/`, `rules/`, `runbooks/` and the top-level
 Markdown files — ship but carry data only (JSON manifests, Markdown and `.mdc` rule files), so the rule has nothing to bind
 there. It applies the moment one of them gains code.
 

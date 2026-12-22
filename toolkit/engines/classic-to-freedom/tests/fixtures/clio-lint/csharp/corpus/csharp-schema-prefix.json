@@ -1,0 +1,48 @@
+{
+  "prefix": "Usr",
+  "findings": [
+    {
+      "file": "OrderNumbers.cs",
+      "rule": "csharp-schema-prefix",
+      "severity": "warning",
+      "section": "schema",
+      "line": 0,
+      "column": 0,
+      "message": "schema `OrderNumbers` has no `Usr` prefix — an unprefixed schema collides with a product or customer schema of the same name, and Creatio refuses it on an environment with this prefix",
+      "data": {
+        "kind": "schema",
+        "name": "OrderNumbers",
+        "prefix": "Usr"
+      }
+    },
+    {
+      "file": "OrderNumbers.cs",
+      "rule": "csharp-schema-prefix",
+      "severity": "warning",
+      "section": "schema",
+      "line": 5,
+      "column": 9,
+      "message": "interface `IOrderNumbers` has no `Usr` prefix — an unprefixed type in `Terrasoft.Configuration` collides with a product or customer type of the same name and breaks the compilation of the whole configuration",
+      "data": {
+        "kind": "interface",
+        "name": "IOrderNumbers",
+        "prefix": "Usr"
+      }
+    },
+    {
+      "file": "OrderNumbers.cs",
+      "rule": "csharp-schema-prefix",
+      "severity": "warning",
+      "section": "schema",
+      "line": 12,
+      "column": 9,
+      "message": "class `OrderNumbers` has no `Usr` prefix — an unprefixed type in `Terrasoft.Configuration` collides with a product or customer type of the same name and breaks the compilation of the whole configuration",
+      "data": {
+        "kind": "class",
+        "name": "OrderNumbers",
+        "prefix": "Usr"
+      }
+    }
+  ],
+  "skipped": []
+}

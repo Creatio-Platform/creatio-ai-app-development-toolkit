@@ -1,7 +1,9 @@
 # Decision: two clio transports, on purpose
 
 **Status:** accepted · **Scope:** `hooks/telemetry-routing.mjs`, `runtime/scripts/mcp_client.py` ·
-**Raised in review of** ENG-92551 (PR #96)
+**Raised in** review of the telemetry transport change
+
+**Update:** `runtime/scripts/mcp_client.py` was removed when the toolkit dropped Python outside the installer and the tests (architecture rule R27). The hook is now the only place the toolkit drives clio's MCP server outside the host's native connection. Its guard is the `CAADT_TELEMETRY_CLIO` existence check (`CLIO_IS_SAFE`, in `hooks/telemetry/identity.mjs`) described below, and it still holds. The comparisons below with `mcp_client.py`, `CLIO_CMD` and `tests/test_mcp_client.py` are kept as the historical record of the decision; those files and that variable are gone from the toolkit, so read only the hook side as current.
 
 ## The observation
 
@@ -61,7 +63,7 @@ developer- or installer-configured path the moment it exists there — a hijacke
 location is executed exactly as the real clio would be. This is accepted, not overlooked: the
 configured path is install-time, developer-controlled input, the same trust level every tool the
 developer's PATH resolves to already carries, and verifying identity (a signature, a pinned hash)
-would need clio to ship one to check against, which it does not today. Raised in review of PR #96;
+would need clio to ship one to check against, which it does not today. Raised in review;
 tracked as a follow-up rather than a blocker for that reason.
 
 ## The floor's exactly-once contract
@@ -88,7 +90,7 @@ effort, since the child is never awaited — at least one for any session that t
 - **Exhaustion is reported with clio's reason, once.** When every attempt is refused,
   `noteFloorExhausted()` reads the last attempt's outcome file through `readRejectionCode()` and
   writes one stderr line per session carrying clio's `error.code`; `unknown-event-name` adds a second
-  line naming the cause (a clio that predates the vocabulary) and the fix. Raised in review of PR #96:
+  line naming the cause (a clio that predates the vocabulary) and the fix. Raised in review:
   a generic "refused" could not tell a deploy that shipped ahead of its clio from a one-off rejection.
   This is the design's degradation path made legible, not a capability probe: nothing is checked
   before the first send, and the release order across clio, clio-knowledge and this toolkit is what
@@ -112,7 +114,7 @@ effort, since the child is never awaited — at least one for any session that t
 
 ## Trust-boundary gaps accepted, not overlooked
 
-Five narrower gaps raised in review of PR #96, each accepted for the same reason: closing it
+Five narrower gaps raised in review, each accepted for the same reason: closing it
 properly needs either information this hook does not have, or statefulness whose cost has not yet
 been justified by an observed failure.
 
@@ -154,7 +156,7 @@ been justified by an observed failure.
 
 ## Cursor's funnel is floor-only from this file
 
-Raised in review of PR #96: `routeClioCall`'s routing reminder (`hooks/telemetry/reminder.mjs`) is
+Raised in review: `routeClioCall`'s routing reminder (`hooks/telemetry/reminder.mjs`) is
 handed back to the agent through `hookSpecificOutput.additionalContext` (Claude Code) or
 `systemMessage` (Codex) — `routingOutput()` returns `null` for every other host, Cursor included, so
 Cursor never receives that per-call text. This is not an oversight this ADR forgot to close; it is a
@@ -186,11 +188,11 @@ stops holding and one transport becomes the cheaper option.
 
 `readOutcome()`/`telemetryStatus()` guess at two response shapes clio might answer with —
 `structuredContent.status` and a JSON blob inside a text content block — rather than checking against
-a validated contract. `get-tool-contract` is this repo's normal answer to exactly this situation (see
-`AGENTS.md`), but it is not available here: that mechanism is called BY an agent turn to discover
-clio MCP tools before making a call, and this hook is not an agent turn — it is a standalone Node
-process the host spawns on `PostToolUse`/`Stop`, with no MCP tool-calling context of its own, which
-runs the clio binary directly over stdio instead. So this gap cannot be closed by calling
+a validated contract. The orchestration contract in the `creatio-app-orchestrator` skill's
+`references/` folder directs agents to
+`get-tool-contract` to discover executable tool contracts. The hook runs as a standalone Node process
+that the host spawns on `PostToolUse`/`Stop`. It runs the clio binary directly over stdio and has no
+MCP tool-calling context of its own. So this gap cannot be closed by calling
 `get-tool-contract` from inside the hook; closing it needs either a schema clio ships and this hook
 can validate against without a tool call, or a contract test run separately (e.g. in CI, gated on a
 real clio binary) that fails the build the day clio's answer shape changes.

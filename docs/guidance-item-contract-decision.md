@@ -1,8 +1,8 @@
 # Decision: CAADT holds the guidance-item ID, clio-knowledge owns the values
 
-**Status:** accepted · **Scope:** `skills/classic-to-freedom-migration/engine/mapping-table.mjs`,
-`skills/classic-to-freedom-migration/engine/designspec.mjs` ·
-**Raised in review of** ENG-94756 (PR #182)
+**Status:** accepted · **Scope:** `toolkit/engines/classic-to-freedom/engine/mapping-table.mjs`,
+`toolkit/engines/classic-to-freedom/engine/designspec.mjs` ·
+**Raised in** review of the feed-attachments migration change
 
 ## The contract
 
@@ -91,7 +91,7 @@ count is itself a claim that the template does not ship it.
 
 ### The acceptance criterion this contradicts, said plainly
 
-ENG-94756's fourth acceptance criterion reads *"When a basic template is used, existing migration
+The change's fourth acceptance criterion reads *"When a basic template is used, existing migration
 behavior is not affected"*, and the approved requirement derived from it (**R8**) says basic-template
 migrations behave exactly as before. **That is not what ships.** Basic-template plans gain the route
 and the on-stand-read instruction, deliberately, for the reasons above.
@@ -103,7 +103,7 @@ merged, and a merge is precisely the case that needs the property set it cannot 
 container. **The criterion should be amended to "the basic-template path gains the same route, and
 nothing else about it changes"** — which is what the tests assert.
 
-`engine-tests/classic-to-freedom/run-mapper.mjs` pins both halves: the route is present on the basic
+`toolkit/engines/classic-to-freedom/tests/run-mapper.mjs` pins both halves: the route is present on the basic
 template, and the basic-template plan is byte-identical to the top-area one once the template name is
 substituted, so nothing *else* varies by template family.
 

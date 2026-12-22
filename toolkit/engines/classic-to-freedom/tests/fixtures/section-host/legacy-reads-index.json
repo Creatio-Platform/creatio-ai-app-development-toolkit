@@ -1,0 +1,57 @@
+{
+  "version": 1,
+  "planVersion": "plan-d658b66aa0f8",
+  "reads": [
+    {
+      "kind": "pageMeta",
+      "file": "reads/01-meta-list.json",
+      "pageKey": "list",
+      "what": "`get-page` the section's list page, then copy `.clio-pages/<schema>/meta.json` here whole"
+    },
+    {
+      "kind": "pageBundle",
+      "file": "reads/02-bundle-list.json",
+      "pageKey": "list",
+      "what": "…and `.clio-pages/<schema>/bundle.json` from the SAME call here whole — the MERGED page, never the page's own body"
+    },
+    {
+      "kind": "pageMeta",
+      "file": "reads/03-meta-section.json",
+      "pageKey": "section",
+      "what": "`get-page` page key `section`, then copy `.clio-pages/<schema>/meta.json` here whole"
+    },
+    {
+      "kind": "pageBundle",
+      "file": "reads/04-bundle-section.json",
+      "pageKey": "section",
+      "what": "…and `.clio-pages/<schema>/bundle.json` from the SAME call here whole — the MERGED page, never the page's own body"
+    },
+    {
+      "kind": "reachability",
+      "file": "reads/05-reachability-sectionrecord.json",
+      "reachabilityKey": "sectionRecord",
+      "what": "read of the section record (SysModule: SectionSchemaUId, CardSchemaUId, Code) — the file holds the VALUE for `reachability.sectionRecord`"
+    },
+    {
+      "kind": "reachability",
+      "file": "reads/06-reachability-sectionbinding.json",
+      "reachabilityKey": "sectionBinding",
+      "what": "read of the target package's data bindings that carry the section record and its entity row, and of every other package's binding of the same rows — the file holds the VALUE for `reachability.sectionBinding` (the ROWS, not a flag: `{ \"rows\": [{ \"schema\": \"SysModule\" | \"SysModuleEntity\", \"id\": \"<row Id>\", \"alsoBoundBy\": [\"<other package>\", …] }] }`)"
+    },
+    {
+      "kind": "reachability",
+      "file": "reads/07-reachability-sectioncard.json",
+      "reachabilityKey": "sectionCard",
+      "what": "open the section, add a record and open an existing one — the file holds the VALUE for `reachability.sectionCard`"
+    }
+  ],
+  "builderRecorded": [],
+  "evidenceIds": [
+    "list#confirm:list-column-type:RenewalDate",
+    "list#confirm:list-command-bar:command-bar buttons: none declared through `getSectionActions()`",
+    "list#confirm:list-inherited-action:AcmeOverride · BaseDataView",
+    "list#confirm:list-inherited-action:Vendor.GroupEdit · BaseSectionV2",
+    "list#confirm:list-inherited-action:Vendor.Reload · BaseSectionV2",
+    "list#quality-gates"
+  ]
+}

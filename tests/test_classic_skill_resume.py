@@ -14,10 +14,10 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SKILL_DIR = ROOT / "skills/classic-to-freedom-migration"
+SKILL_DIR = ROOT / "toolkit/skills/classic-to-freedom-migration"
 SKILL = SKILL_DIR / "SKILL.md"
 ORCHESTRATE = SKILL_DIR / "references/orchestrate-build.md"
-ENGINE_README = SKILL_DIR / "engine/README.md"
+ENGINE_README = ROOT / "toolkit/engines/classic-to-freedom/engine/README.md"
 
 HANDOFF_CMD = "--tasks <migration-folder>/build-tasks --handoff"
 GATE_HEADING = "**7.1b The BUILD SESSION GATE"
@@ -280,7 +280,7 @@ class EngineReadmeTests(unittest.TestCase):
         entry = section(read(ENGINE_README), "- **`--handoff` moves the build loop", "- **`--start` enforces")
         self.assertIn("in stages", entry)
         self.assertNotIn("at once, no", entry)
-        for fragment in ("plan-level gaps", "stdin", "`Approved by:`", "`## ` entry",
+        for fragment in ("plan-level gaps", "stdin", "`Approved by:`", "no entry of",
                          "`Route: TBD` is no route", "cites", "`ledger` or `stuck`", "`resume-manifest.json`"):
             self.assertIn(fragment, entry)
 

@@ -1,12 +1,22 @@
 import json
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def build_plugin_module():
+    sys.path.insert(0, str(ROOT / "installer"))
+    try:
+        import build_plugin
+    finally:
+        sys.path.pop(0)
+    return build_plugin
 
 
 class VersionBumpTests(unittest.TestCase):
@@ -19,9 +29,16 @@ class VersionBumpTests(unittest.TestCase):
     def test_version_bump_config_covers_release_version_fields(self):
         config = json.loads((ROOT / ".version-bump.json").read_text(encoding="utf-8"))
         configured = {(entry["path"], entry["field"]) for entry in config["files"]}
+        domains = json.loads((ROOT / ".release-manifest.json").read_text(encoding="utf-8"))["plugins"]
+        listed = [d for d in domains if d not in build_plugin_module().PLUGINS_PENDING_RELEASE]
+        catalogs = (".agents/plugins/marketplace.json", ".claude-plugin/marketplace.json", ".github/plugin/marketplace.json")
+        hosts = (".claude-plugin/plugin.json", ".codex-plugin/plugin.json", ".github/plugin/plugin.json")
+        # The full plugin is entry 0 of each marketplace; one entry per listed domain plugin follows it.
+        domain_fields = {(catalog, f"plugins.{i}.version") for catalog in catalogs for i in range(1, len(listed) + 1)}
+        domain_fields |= {(f"plugins/{domain}/{host}", "version") for domain in domains for host in hosts}
 
         self.assertEqual(
-            configured,
+            configured - domain_fields,
             {
                 (".claude-plugin/plugin.json", "version"),
                 (".codex-plugin/plugin.json", "version"),
@@ -30,8 +47,13 @@ class VersionBumpTests(unittest.TestCase):
                 (".agents/plugins/marketplace.json", "plugins.0.version"),
                 (".claude-plugin/marketplace.json", "plugins.0.version"),
                 (".github/plugin/marketplace.json", "plugins.0.version"),
+                ("portable/wrappers/creatio-schema-naming/skill.json", "version"),
+                ("portable/wrappers/creatio-ui-guidelines/skill.json", "version"),
+                ("portable/procedures/creatio-mobile-page-conversion/skill.json", "version"),
+                ("portable/procedures/creatio-branding-orchestrator/skill.json", "version"),
             },
         )
+        self.assertLessEqual(domain_fields, configured, domain_fields - configured)
 
     def test_repo_versions_are_in_sync(self):
         node = self.require_node()

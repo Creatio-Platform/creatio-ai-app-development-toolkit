@@ -4,6 +4,7 @@ import unittest
 
 
 ROOT = Path(__file__).resolve().parents[1]
+ORCHESTRATION_CONTRACT = "toolkit/skills/creatio-app-orchestrator/references/orchestration-contract.md"
 
 
 # The canonical, flow-agnostic stage vocabulary. WHICH flow a run belongs to
@@ -74,7 +75,7 @@ DEPRECATED_EVENT_NAMES = [
 
 # snake_case backtick tokens across these surfaces that name something other than a stage —
 # Analytics Context fields this contract also documents, or blocker-report categories from
-# AGENTS.md's own vocabulary. Anything snake_case in backticks that is NOT one of these and NOT
+# the orchestration contract's own vocabulary. Anything snake_case in backticks that is NOT one of these and NOT
 # in STAGE_EVENTS is either a typo'd stage name or a new one this list has not caught up with.
 ALLOWED_NON_STAGE_IDENTIFIERS = {
     "coding_agent",
@@ -114,6 +115,14 @@ SKILL_WORKFLOWS = {
 }
 
 
+def read_skill(name):
+    if name in {"creatio-schema-naming", "creatio-ui-guidelines"}:
+        return read("portable/wrappers", name, "SKILL.md")
+    if name in {"creatio-mobile-page-conversion", "creatio-branding-orchestrator"}:
+        return read("portable/procedures", name, "SKILL.md")
+    return read("toolkit/skills", name, "SKILL.md")
+
+
 def read(*parts: str) -> str:
     return (ROOT.joinpath(*parts)).read_text(encoding="utf-8")
 
@@ -142,26 +151,31 @@ def table_events(body: str) -> set:
 
 
 class ProductTelemetryContractTests(unittest.TestCase):
-    def test_agents_references_product_telemetry_contract_file(self):
-        agents = read("AGENTS.md")
+    def test_orchestration_contract_delegates_telemetry_consent_and_emission(self):
+        agents = read(ORCHESTRATION_CONTRACT)
 
         self.assertIn("Product Telemetry", agents)
-        self.assertIn("context/product-telemetry.md", agents)
+        self.assertIn("get-guidance name=product-telemetry", agents)
+        self.assertIn('the "Product telemetry" section of `SKILL.md` for the exact per-event emission points', agents)
         self.assertIn("source of truth for consent handling", agents)
 
     def test_agents_states_the_rule_outside_the_gate_flow(self):
-        agents = read("AGENTS.md")
+        agents = read(ORCHESTRATION_CONTRACT)
 
-        # The defect was structural, not a wording problem: the app-creation
-        # checkpoints hang off Gate P/R and AGENTS.md exempts migration, mobile
-        # conversion and branding from those gates. The rule must say explicitly
-        # that a gate exemption is not a telemetry exemption.
+        # The app-creation checkpoints hang off `confirm-understanding` / `approve-business-plan`,
+        # and the orchestration contract exempts migration, mobile conversion and branding from
+        # those decision points. The rule must say explicitly that this exemption is not a
+        # telemetry exemption.
         self.assertIn("no skill is exempt", agents)
         self.assertIn("does **not** mean being exempt from telemetry", agents)
         # And the flow must be a field, not a name.
         self.assertIn("`workflow`", agents)
+        delegated_flow_labels = {
+            "classic-to-freedom-migration": "Classic→Freedom migration",
+            "mobile-page-conversion": "web→mobile conversion",
+        }
         for value in WORKFLOW_VALUES:
-            self.assertIn(value, agents)
+            self.assertIn(delegated_flow_labels.get(value, value), agents)
 
     def test_contract_delegates_the_vocabulary_and_consent_to_clio(self):
         telemetry = read("context", "product-telemetry.md")
@@ -216,8 +230,8 @@ class ProductTelemetryContractTests(unittest.TestCase):
         self.assertIn("`FLOOR_ATTEMPT_LIMIT`", telemetry)
         self.assertIn("upgrade clio", telemetry)
 
-    def test_agents_md_does_not_instruct_the_deprecated_event_names(self):
-        """AGENTS.md must not name the app-creation events the vocabulary replaced.
+    def test_orchestration_contract_does_not_instruct_the_deprecated_event_names(self):
+        """The orchestration contract must not name the app-creation events the vocabulary replaced.
 
         Enumerating them as mandatory emission points in the UX Contract and the
         Orchestration Checklist while the Product Telemetry section two headings above said
@@ -225,7 +239,7 @@ class ProductTelemetryContractTests(unittest.TestCase):
         top to bottom got both instructions, and a measured run reported its ENTIRE funnel
         under those names — invisible to every funnel built on the stages.
         """
-        agents = read("AGENTS.md")
+        agents = read(ORCHESTRATION_CONTRACT)
 
         for deprecated in DEPRECATED_EVENT_NAMES:
             self.assertNotIn(deprecated, agents)
@@ -261,14 +275,17 @@ class ProductTelemetryContractTests(unittest.TestCase):
         mapping = section(telemetry, "## Where each flow's stages land")
         for value in WORKFLOW_VALUES:
             self.assertIn(value, mapping)
-        self.assertIn("Gate M", mapping)
+        self.assertIn("`approve-conversion-plan`", mapping)
         self.assertIn("plan.md", mapping)
 
     def test_every_environment_changing_skill_maps_the_stages_to_its_gates(self):
         for skill_name, workflow in SKILL_WORKFLOWS.items():
             with self.subTest(skill=skill_name):
-                skill = read("skills", skill_name, "SKILL.md")
-                self.assertIn("context/product-telemetry.md", skill)
+                skill = read_skill(skill_name)
+                self.assertIn("get-guidance name=product-telemetry", skill)
+                self.assertNotIn(
+                    "context/product-telemetry.md", skill,
+                    "a skill must not reach outside its folder for telemetry guidance")
                 self.assertIn("send-telemetry", skill)
                 # Its own workflow value, and the shared stages — not per-flow names.
                 self.assertIn(f'`workflow: "{workflow}"`', skill)
@@ -277,12 +294,15 @@ class ProductTelemetryContractTests(unittest.TestCase):
 
     def test_orchestrator_surfaces_stage_model_and_targeted_changes(self):
         for path in (
-            ROOT / "skills" / "creatio-app-orchestrator" / "SKILL.md",
+            ROOT / "toolkit/skills" / "creatio-app-orchestrator" / "SKILL.md",
             ROOT / "rules" / "creatio-app-orchestrator.mdc",
         ):
             with self.subTest(surface=path.name):
                 text = path.read_text(encoding="utf-8")
-                self.assertIn("context/product-telemetry.md", text)
+                self.assertIn("get-guidance name=product-telemetry", text)
+                self.assertNotIn(
+                    "context/product-telemetry.md", text,
+                    "a skill must not reach outside its folder for telemetry guidance")
                 self.assertIn("Analytics Context", text)
                 self.assertIn("`coding_agent`", text)
                 self.assertIn("`plugin_version`", text)
@@ -303,7 +323,7 @@ class ProductTelemetryContractTests(unittest.TestCase):
         # Asserted as a NEGATIVE plus an agreement check, because the positive assertions in the
         # test above all passed while the surfaces disagreed.
         surfaces = {
-            "SKILL.md": read("skills", "creatio-app-orchestrator", "SKILL.md"),
+            "SKILL.md": read_skill("creatio-app-orchestrator"),
             "cursor-rule": read("rules", "creatio-app-orchestrator.mdc"),
         }
 
@@ -332,30 +352,27 @@ class ProductTelemetryContractTests(unittest.TestCase):
 
     def test_the_two_orchestrator_telemetry_sections_do_not_drift(self):
         # The whole section — the flow-to-stage mapping included — is hand-mirrored into the Cursor
-        # rule, and hand-mirrored copies drift the next time a flow's gates change. They are supposed
-        # to differ in exactly ONE way: the relative path to `context/product-telemetry.md`, because
-        # the rule sits one directory shallower than the skill. Everything else must be identical, so
-        # a change to one surface that is not made to the other fails here rather than in a session.
+        # rule, and hand-mirrored copies drift the next time a flow's gates change. The two surfaces
+        # carry the same section byte for byte, so a change to one surface that is not made to the
+        # other fails here rather than in a session.
         heading = "## Product telemetry"
         sections = {}
         for name, path in (
-            ("SKILL.md", ROOT / "skills" / "creatio-app-orchestrator" / "SKILL.md"),
+            ("SKILL.md", ROOT / "toolkit/skills" / "creatio-app-orchestrator" / "SKILL.md"),
             ("cursor-rule", ROOT / "rules" / "creatio-app-orchestrator.mdc"),
         ):
             text = path.read_text(encoding="utf-8")
             start = text.index(heading)
             end = text.find(chr(10) + "## ", start + len(heading))
-            section = text[start:end if end > 0 else len(text)]
-            # Normalise only the documented difference.
-            sections[name] = section.replace("../../context/", "../context/").strip()
+            sections[name] = text[start:end if end > 0 else len(text)]
 
         self.assertEqual(
             sections["SKILL.md"], sections["cursor-rule"],
             "the Claude and Cursor telemetry sections have drifted apart; change both or neither")
-        # Guard the normalisation itself: if both surfaces stop referencing the file, the comparison
-        # above would still pass while saying nothing.
         for name, section in sections.items():
-            self.assertIn("../context/product-telemetry.md", section, f"{name} must route to the file")
+            self.assertIn(
+                "get-guidance name=product-telemetry", section,
+                f"{name} must route to the guidance article")
 
     def test_every_stage_is_documented_at_a_point_of_use(self):
         # A stage that exists in the vocabulary but is named in no skill is a stage
@@ -363,7 +380,7 @@ class ProductTelemetryContractTests(unittest.TestCase):
         # when really nothing asked for it. This caught `changes_applied` and the
         # post-completion `changes_requested` being defined but never routed.
         surfaces = {
-            name: read("skills", name, "SKILL.md")
+            name: read_skill(name)
             for name in ("creatio-app-orchestrator", *SKILL_WORKFLOWS)
         }
         surfaces["cursor-rule"] = read("rules", "creatio-app-orchestrator.mdc")
@@ -383,12 +400,12 @@ class ProductTelemetryContractTests(unittest.TestCase):
         # The previous test catches a stage that exists but is never mentioned; this one catches
         # the opposite — a name that IS mentioned, in a place that reads as an emission point, but
         # is not in STAGE_EVENTS. Because the vocabulary is delegated rather than
-        # restated here, nothing before this test asserted that a name typo'd into AGENTS.md,
+        # restated here, nothing before this test asserted that a name typo'd into the orchestration contract,
         # this contract, a SKILL.md, or the Cursor rule would fail anywhere but at runtime against
         # a live clio — which rejects it silently into the hook's own `rejected`/retry path, not a
         # CI failure a reader would see.
         surfaces = {
-            "AGENTS.md": read("AGENTS.md"),
+            "orchestration-contract.md": read(ORCHESTRATION_CONTRACT),
             "product-telemetry.md": read("context", "product-telemetry.md"),
             "cursor-rule": read("rules", "creatio-app-orchestrator.mdc"),
             # The Cursor rule the installer writes to disk is a second copy of that same
@@ -405,7 +422,7 @@ class ProductTelemetryContractTests(unittest.TestCase):
             # scan entirely.
             "creatio-schema-naming", "creatio-ui-guidelines",
         ):
-            surfaces[name] = read("skills", name, "SKILL.md")
+            surfaces[name] = read_skill(name)
 
         # snake_case only: every WORKFLOW_VALUES entry is hyphenated, so this pattern already
         # excludes them without needing an explicit allowlist for that half of the vocabulary.
@@ -426,7 +443,7 @@ class ProductTelemetryContractTests(unittest.TestCase):
         # skipped build_started, "how many runs reached the writing phase" would
         # need a per-flow special case — the thing this design removes.
         for path in (
-            ROOT / "skills" / "creatio-app-orchestrator" / "SKILL.md",
+            ROOT / "toolkit/skills" / "creatio-app-orchestrator" / "SKILL.md",
             ROOT / "rules" / "creatio-app-orchestrator.mdc",
         ):
             with self.subTest(surface=path.name):
@@ -438,10 +455,18 @@ class ProductTelemetryContractTests(unittest.TestCase):
         # would double-count; but run standalone they must not be silent either.
         for name in ("creatio-ui-guidelines", "creatio-schema-naming"):
             with self.subTest(skill=name):
-                skill = read("skills", name, "SKILL.md")
+                skill = read_skill(name)
                 self.assertIn("no workflow of its own", skill)
                 self.assertIn("would double-count", skill)
-                self.assertIn("app-maintenance", skill)
+                self.assertIn('`workflow: "app-maintenance"`', skill)
+                # A standalone run still needs its emission points, and the skill carries them
+                # itself instead of reaching outside its folder.
+                self.assertIn("`plan_skipped` at the start", skill)
+                self.assertIn("`work_item_completed` for each verified change", skill)
+                self.assertIn("get-guidance name=product-telemetry", skill)
+                self.assertNotIn(
+                    "context/product-telemetry.md", skill,
+                    "a skill must not reach outside its folder for telemetry guidance")
 
     def test_cursor_gets_an_always_applied_telemetry_rule(self):
         # Cursor has no PreToolUse hook, so without an always-applied rule a

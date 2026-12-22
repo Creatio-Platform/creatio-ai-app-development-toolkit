@@ -13,7 +13,7 @@ Other MCP-capable agents can use the repository manually if they can read the sa
 Prerequisites:
 
 - An AI coding agent supported by the installer, or another MCP-capable coding agent for manual use.
-- [clio](https://github.com/Advance-Technologies-Foundation/clio) installed and available in `PATH`.
+- [clio](https://github.com/Advance-Technologies-Foundation/clio) installed and available in `PATH`. A Classic → Freedom migration needs clio 8.1.0.167 or later (`dotnet tool update clio -g`): its `--verify` runs `clio lint-page` on the built pages. A run that creates C# source-code schemas needs a clio release newer than 8.1.0.167, the first with `lint-page --schema`.
 - Access to a running Creatio instance for implementation after Business Plan approval.
 
 There are three ways to install — pick one.
@@ -85,8 +85,8 @@ claude plugin update creatio-ai-app-development-toolkit@creatio
 **Codex CLI**
 
 Codex has no native plugin update command — update it with the manual updater below (`--target codex`
-limits the run to Codex). It re-registers the marketplace and re-materializes the plugin from the latest
-release.
+limits the run to Codex). It re-registers the marketplace and re-materializes the full plugin from the latest
+release. After it, repeat a single-domain install: this update does not keep one.
 
 **GitHub Copilot CLI**
 
@@ -127,10 +127,10 @@ Business discovery tracks whether checklist inputs are `confirmed` or `assumed`;
 
 Use the repository docs by responsibility:
 
-- `AGENTS.md` defines orchestration policy, approvals, support mode, and business invariants.
-- `runbooks/` defines the stage-specific workflow for environment setup, requirements gathering, and post-Gate-R implementation (including the transient section-creation failure playbook).
-- `context/INDEX.md` is the navigation hub for the remaining context files (naming conventions, clio CLI reference, model discovery evidence). Start there to find the smallest supporting context file for the current task.
-- `context/business-checklist.md` defines the Business Plan checklist and `confirmed` / `assumed` source tracking.
+- `AGENTS.md` defines repository policy for clio coupling, versioning, releases, and AI change attribution.
+- The `creatio-app-orchestrator` skill (app-dev plugin) and its `references/orchestration-contract.md` define orchestration policy, approvals, support mode, and business invariants.
+- The skill's `references/` folder holds the playbooks for environment setup, requirements gathering, and implementation, including the transient section-creation failure playbook. Its `references/business-checklist.md` defines the Business Plan checklist and `confirmed` / `assumed` source tracking.
+- `get-guidance name=core-rules` provides platform rules, and `get-guidance name=routing` identifies the clio guidance for the current task.
 
 Executable MCP contract is authoritative only in `clio MCP` through `get-tool-contract`.
 Repository docs do not define clio tool parameter or response shapes.
@@ -139,7 +139,7 @@ Repository docs do not define clio tool parameter or response shapes.
 
 The toolkit also carries the RCA agent, which investigates Creatio configuration incidents read-only and reports
 the root cause with evidence and a recommendation. How to set it up and use it:
-[RCA AI Agent for Creatio](modules/rca/docs/README.md).
+[RCA AI Agent for Creatio](https://github.com/Creatio-Platform/creatio-ai-app-development-toolkit/blob/main/toolkit/mcp/rca/docs/README.md).
 
 ## More Documentation
 

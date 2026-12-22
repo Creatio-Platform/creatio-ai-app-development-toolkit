@@ -18,7 +18,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SKILL_DIR = ROOT / "skills/classic-to-freedom-migration"
+SKILL_DIR = ROOT / "toolkit/skills/classic-to-freedom-migration"
 SKILL = SKILL_DIR / "SKILL.md"
 REFERENCES = SKILL_DIR / "references"
 
@@ -286,15 +286,15 @@ class UiGuidelinesPointerTests(unittest.TestCase):
     """creatio-ui-guidelines is shared with app creation, so its pointers carry the rule too."""
 
     def setUp(self):
-        self.text = flat(read(ROOT / "skills/creatio-ui-guidelines/SKILL.md"))
+        self.text = flat(read(ROOT / "portable/wrappers/creatio-ui-guidelines/SKILL.md"))
 
     def test_pointers_read_a_section_not_the_file(self):
         for unqualified in (
-            "read `./references/page-layout-and-controls.md` first",
+            "read `./references/stand-and-components.md` first",
             "read `./references/accessibility-and-colors.md` first",
         ):
             self.assertNotIn(unqualified, self.text)
-        for reference in ("page-layout-and-controls.md", "accessibility-and-colors.md"):
+        for reference in ("stand-and-components.md", "accessibility-and-colors.md"):
             self.assertRegex(
                 self.text,
                 rf"`\./references/{re.escape(reference)}`[^.]*list its headings",
@@ -303,7 +303,8 @@ class UiGuidelinesPointerTests(unittest.TestCase):
         self.assertIn("the section for the element you are placing", self.text)
 
     def test_review_checklists_is_whole_only_for_a_full_audit(self):
-        self.assertIn("read `./references/review-checklists.md` whole only for a full audit", self.text)
+        self.assertIn("→ `review-checklists.md` whole →", self.text)
+        self.assertIn("its section in `review-checklists.md` by heading", self.text)
 
 
 def outside_block(name):

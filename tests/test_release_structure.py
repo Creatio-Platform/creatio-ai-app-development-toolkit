@@ -1,9 +1,10 @@
 import json
 import re
-import subprocess
 import unittest
-import warnings
 from pathlib import Path
+
+from plugin_tree import assemble_for_module
+from test_architecture_rules import RCA_SIBLING_PATH, rca_skills, skill_folders
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -48,39 +49,19 @@ LOAD_BEARING_DESCRIPTION_SUBSTRINGS = {
 }
 
 
+def setUpModule():
+    global PLUGIN
+    PLUGIN = assemble_for_module()
+
+
 def read_json(relative_path):
-    return json.loads((ROOT / relative_path).read_text(encoding="utf-8"))
-
-
-def _git_tracked_skill_md():
-    """SKILL.md paths git tracks under skills/, or None if git is unavailable.
-
-    Scopes the structural tests to SHIPPED skills only — an untracked
-    work-in-progress skill directory in the working tree is not part of any
-    release and must not turn the suite red.
-    """
-    try:
-        out = subprocess.run(
-            ["git", "-C", str(ROOT), "ls-files", "skills"],
-            capture_output=True, text=True, check=True,
-        ).stdout
-    except (OSError, subprocess.CalledProcessError) as exc:
-        warnings.warn(f"git ls-files unavailable; falling back to all on-disk skills: {exc}")
-        return None
-    return {line for line in out.splitlines() if line.endswith("/SKILL.md")}
+    return json.loads((PLUGIN / relative_path).read_text(encoding="utf-8"))
 
 
 def skill_dirs():
-    """Every shipped (git-tracked) skill directory (each holds a SKILL.md).
-
-    Falls back to all on-disk skills when git is unavailable (e.g. a released
-    tarball), which contains no untracked WIP dirs anyway.
-    """
-    dirs = sorted(p.parent for p in (ROOT / "skills").glob("*/SKILL.md"))
-    tracked = _git_tracked_skill_md()
-    if tracked is None:
-        return dirs
-    return [d for d in dirs if f"skills/{d.name}/SKILL.md" in tracked]
+    """Skill directories exposed to hosts by the assembled plugin."""
+    return sorted(p for p in (PLUGIN / "skills").iterdir()
+                  if p.is_dir() and not p.name.startswith("_"))
 
 
 def parse_fenced_flat_mapping(text):
@@ -143,13 +124,15 @@ class ReleaseStructureTests(unittest.TestCase):
             self.assertRegex(manifest["version"], r"^\d+\.\d+\.\d+$")
             self.assertIn("Creatio", manifest["description"])
 
-        self.assertEqual(read_json(".codex-plugin/plugin.json")["skills"], "./skills/")
+        for name in (".codex-plugin/plugin.json", ".cursor-plugin/plugin.json"):
+            skills_path = read_json(name)["skills"]
+            self.assertEqual(skills_path, "./skills/")
+            self.assertTrue((PLUGIN / skills_path).is_dir(), name)
 
         cursor = read_json(".cursor-plugin/plugin.json")
         self.assertEqual(cursor["displayName"], "Creatio AI App Development Toolkit")
-        self.assertEqual(cursor["skills"], "./skills/")
         self.assertEqual(cursor["rules"], "./rules/")
-        self.assertEqual(cursor["mcpServers"], "./.mcp.json")
+        self.assertEqual(cursor["mcpServers"], "./mcp-clio.json")
 
     def test_public_trigger_text_uses_general_creatio_app_wording(self):
         public_text_paths = [
@@ -159,7 +142,7 @@ class ReleaseStructureTests(unittest.TestCase):
             ".github/plugin/plugin.json",
             ".claude-plugin/marketplace.json",
             ".github/plugin/marketplace.json",
-            "skills/creatio-app-orchestrator/SKILL.md",
+            "toolkit/skills/creatio-app-orchestrator/SKILL.md",
             "rules/creatio-app-orchestrator.mdc",
         ]
 
@@ -170,25 +153,25 @@ class ReleaseStructureTests(unittest.TestCase):
             self.assertNotIn("composable application", content, relative_path)
 
     def test_mcp_config_runs_global_clio_mcp_server(self):
-        config = read_json(".mcp.json")
+        config = read_json("mcp-clio.json")
         clio = config["mcpServers"]["clio"]
         self.assertEqual(clio["command"], "clio")
         self.assertEqual(clio["args"], ["mcp-server"])
 
     def test_cursor_plugin_rule_is_valid(self):
         self.assertFalse((ROOT / ".cursor").exists())
-        rule_path = ROOT / "rules/creatio-app-orchestrator.mdc"
+        rule_path = PLUGIN / "rules/creatio-app-orchestrator.mdc"
         rule = rule_path.read_text(encoding="utf-8")
         self.assertTrue(rule.startswith("---\n"))
         self.assertIn("description:", rule)
         self.assertIn("alwaysApply: false", rule)
         self.assertIn("Creatio App Orchestrator", rule)
-        self.assertIn("runbooks/02-requirements-gathering.md", rule)
+        self.assertIn("../skills/creatio-app-orchestrator/references/requirements-gathering.md", rule)
         # The rule sits one level below the toolkit root, so every referenced
         # path must be anchored with `../` and resolve to a real file when
         # joined to the rule's own directory (how a host resolves it at
         # runtime), not when joined to the repo root.
-        self._assert_anchored_paths_resolve(rule_path, "../")
+        self._assert_anchored_paths_resolve(rule_path, ("../",))
 
     def test_marketplace_catalogs_point_to_plugin(self):
         claude = read_json(".claude-plugin/marketplace.json")
@@ -242,84 +225,63 @@ class ReleaseStructureTests(unittest.TestCase):
             },
         )
 
-    def _assert_anchored_paths_resolve(self, entry_path, anchor_prefix):
-        """Every backticked path reference in an entry file must be anchored
-        with ``anchor_prefix`` and resolve to a real file when joined to the
-        entry file's own directory.
-
-        Resolving against ``entry_path.parent`` (not ``ROOT``) mirrors how a
-        coding agent resolves the path at runtime: the skill/rule loads from
-        its installed directory, which is below the toolkit root that holds
-        ``AGENTS.md``. Resolving against ``ROOT`` would let a broken bare path
-        ship green — the files exist at ROOT, but never at the skill-relative
-        location the agent actually reads.
-        """
+    def _assert_anchored_paths_resolve(self, entry_path, anchor_prefixes):
+        """Check that read paths resolve from the installed entry file's directory."""
         content = entry_path.read_text(encoding="utf-8")
         references = re.findall(r"`([^`]+)`", content)
-        # Decide which backtick tokens are *read-paths* that must be anchored:
-        #   - any token with a directory component (e.g. context/INDEX.md),
-        #     excluding bare directory mentions like `skills/` / `rules/`;
-        #   - the toolkit-root files that are read by bare name (AGENTS.md,
-        #     .mcp.json) — a bare `AGENTS.md` is the defect this guards against.
-        # This deliberately ignores *referential* bare filenames such as
-        # `mcp_client.py` (already anchored where it is actually read, in the
-        # Load Order) and non-path tokens like `get-tool-contract`.
-        root_read_files = {"AGENTS.md", ".mcp.json"}
+        root_read_files = {"AGENTS.md", "mcp-clio.json"}
 
-        def is_read_path(ref):
-            if ref.endswith("/"):
-                return False
-            if ref in root_read_files:
-                return True
-            return "/" in ref
-
-        path_refs = [ref for ref in references if is_read_path(ref)]
+        path_refs = [
+            ref for ref in references
+            if ("/" in ref and not ref.endswith("/")) or ref in root_read_files
+        ]
         self.assertGreater(
             len(path_refs), 0, f"{entry_path.name}: no toolkit file references found"
         )
         for ref in path_refs:
-            # Every toolkit file reference must be anchored to the toolkit root.
-            # A BARE path (e.g. `AGENTS.md`) resolves against the skill's own
-            # directory at runtime, where the file does not exist. Reject it
-            # here even though it would "resolve" against the repo root.
             self.assertTrue(
-                ref.startswith(anchor_prefix),
-                f"{entry_path.name}: `{ref}` is not anchored with `{anchor_prefix}` "
-                f"(bare paths resolve to the wrong directory at runtime)",
+                ref.startswith(anchor_prefixes),
+                f"{entry_path.name}: `{ref}` has no allowed prefix {anchor_prefixes}",
             )
             resolved = (entry_path.parent / ref).resolve()
-            self.assertTrue(resolved.exists(), f"{entry_path.name}: `{ref}` -> {resolved}")
+            self.assertTrue(resolved.is_file(), f"{entry_path.name}: `{ref}` -> {resolved}")
+            self.assertTrue(resolved.is_relative_to(PLUGIN), ref)
+            if entry_path.name == "SKILL.md":
+                self.assertTrue(resolved.is_relative_to(entry_path.parent), ref)
 
     def test_main_skill_frontmatter_and_references_are_valid(self):
-        skill = ROOT / "skills/creatio-app-orchestrator/SKILL.md"
+        skill = PLUGIN / "skills/creatio-app-orchestrator/SKILL.md"
         content = skill.read_text(encoding="utf-8")
 
         self.assertTrue(content.startswith("---\n"))
         self.assertIn("name: creatio-app-orchestrator", content)
         self.assertIn("description:", content)
+        self._assert_anchored_paths_resolve(skill, ("references/", "engine/", "./"))
 
-        # The skill sits two levels below the toolkit root, so paths anchor
-        # with `../../` and must resolve from the skill's own directory.
-        self._assert_anchored_paths_resolve(skill, "../../")
+    def test_orchestrator_entry_files_share_the_skill_local_load_order(self):
+        skill = (PLUGIN / "skills/creatio-app-orchestrator/SKILL.md").read_text(encoding="utf-8")
+        rule = (PLUGIN / "rules/creatio-app-orchestrator.mdc").read_text(encoding="utf-8")
+        prefix = "../skills/creatio-app-orchestrator/"
+        validator = f" using `{prefix}engine/plan-validator.mjs`"
 
-    def test_orchestrator_entry_files_carry_root_anchor_and_fail_loud(self):
-        """Both entry files must tell the agent where the toolkit root is and
-        stop loudly (rather than silently planning from memory) when the
-        contract files are unreachable, instead of degrading to a free-form
-        plan when the skill loads from outside the repo.
-        """
-        entry_files = [
-            ROOT / "skills/creatio-app-orchestrator/SKILL.md",
-            ROOT / "rules/creatio-app-orchestrator.mdc",
-        ]
-        # Match on the load-bearing concepts (root anchor + a fail-loud
-        # directive that forbids fabricating a plan), not an exact sentence, so
-        # benign rewording does not break the guard.
-        for entry in entry_files:
-            content = entry.read_text(encoding="utf-8")
-            self.assertIn("toolkit root", content, entry.name)
-            self.assertIn("STOP", content, entry.name)
-            self.assertIn("from memory", content, entry.name)
+        def load_order(content):
+            start = content.index("1. Read", content.index("## Load Order"))
+            return content[start:content.index("## Analytics Context", start)].strip()
+
+        self.assertIn("holds this `SKILL.md`", skill)
+        self.assertIn("Resolve the paths below from the folder that holds this rule.", rule)
+        self.assertIn(validator, load_order(rule))
+        self.assertEqual(
+            load_order(skill),
+            load_order(rule).replace(validator, "").replace(prefix, ""),
+        )
+        for content in (skill, rule):
+            self.assertNotIn("## File resolution", content)
+            self.assertNotIn("If you cannot read", content)
+        for shipped_skill in PLUGIN.glob("skills/*/SKILL.md"):
+            shipped = shipped_skill.read_text(encoding="utf-8")
+            self.assertNotIn("If you cannot read", shipped, shipped_skill.parent.name)
+            self.assertNotIn("`../AGENTS.md`", shipped, shipped_skill.parent.name)
 
     def test_every_skill_frontmatter_is_valid(self):
         """All shipped skills — not just the orchestrator — must start with a
@@ -372,10 +334,10 @@ class ReleaseStructureTests(unittest.TestCase):
         This intentionally does NOT require every shipped skill to be wired:
         standalone skills are invoked directly and have no orchestrator handoff.
         """
-        orchestrator = (ROOT / "skills/creatio-app-orchestrator/SKILL.md").read_text(encoding="utf-8")
+        orchestrator = (ROOT / "toolkit/skills/creatio-app-orchestrator/SKILL.md").read_text(encoding="utf-8")
         for name in self.ORCHESTRATOR_HANDOFF_SKILLS:
             self.assertTrue(
-                (ROOT / "skills" / name / "SKILL.md").exists(),
+                (PLUGIN / "skills" / name / "SKILL.md").exists(),
                 f"{name}/SKILL.md is required by the orchestrator handoff",
             )
             self.assertIn(
@@ -423,7 +385,7 @@ class ReleaseStructureTests(unittest.TestCase):
         in an OpenAI manifest, which routes on `short_description` / `default_prompt`.
         """
         skill_name = "creatio-app-orchestrator"
-        manifest_path = ROOT / "skills" / skill_name / "agents" / "openai.yaml"
+        manifest_path = ROOT / "toolkit/skills" / skill_name / "agents" / "openai.yaml"
         data = parse_fenced_flat_mapping(manifest_path.read_text(encoding="utf-8"))
         manifest_text = " ".join(
             data.get(key, "") for key in ("short_description", "default_prompt"))
@@ -441,9 +403,11 @@ class ReleaseStructureTests(unittest.TestCase):
         ships (any folder, not just `references/`) must use an explicit `./`
         anchor and resolve against the skill's own directory at runtime.
 
-        Links that go UP to the toolkit root (`../…`, e.g. the orchestrator's
-        `../../context/…`) are a different contract verified by
-        ``_assert_anchored_paths_resolve`` and are skipped here. Detection keys
+        The app orchestrator declares its own folder as the base and uses bare
+        `references/` and `engine/` paths. Parent references are covered by the
+        architecture rules; the one they allow, an RCA skill's `../rca-<name>/`
+        path to a sibling RCA skill, must stay in that sibling's folder here and
+        name a file it ships, or a folder for a `<placeholder>`. Detection keys
         on the path shape (a slash + a file extension), NOT on a folder name, so
         a future `./guides/x.md` or `./helpers/x.md` is covered too and a bare
         `guides/x.md` is rejected.
@@ -453,7 +417,9 @@ class ReleaseStructureTests(unittest.TestCase):
         (`http(s)://…`, anchors, absolute `/…`) are out of scope and ignored.
         """
         checked = 0
+        rca = rca_skills(ROOT, skill_folders(ROOT))
         for skill_dir in skill_dirs():
+            siblings = rca if skill_dir.name in rca else frozenset()
             content = (skill_dir / "SKILL.md").read_text(encoding="utf-8")
             # Candidates from backtick code spans AND markdown link targets.
             # Both extractions use a single bounded character class (no ambiguous
@@ -465,23 +431,37 @@ class ReleaseStructureTests(unittest.TestCase):
                 if "://" not in r and not r.startswith(("#", "/")) and looks_like_path(r)
             ]
             for ref in refs:
-                if ref.startswith("../"):
-                    # toolkit-root link — covered by _assert_anchored_paths_resolve
+                sibling = RCA_SIBLING_PATH.match(ref)
+                if sibling and sibling.group(1) in siblings:
+                    folder = (skill_dir.parent / sibling.group(1)).resolve()
+                    target = skill_dir / ref
+                    if "<" in target.name:
+                        resolved = target.parent.resolve()
+                        shipped = resolved.is_dir()
+                    else:
+                        resolved = target.resolve()
+                        shipped = resolved.is_file()
+                    self.assertTrue(resolved.is_relative_to(folder), f"{skill_dir.name}: `{ref}` leaves {folder}")
+                    self.assertTrue(shipped, f"{skill_dir.name}: `{ref}` -> {resolved}")
+                    checked += 1
                     continue
+                prefixes = ("./",)
+                if skill_dir.name == "creatio-app-orchestrator":
+                    prefixes = ("./", "references/", "engine/")
                 self.assertTrue(
-                    ref.startswith("./"),
-                    f"{skill_dir.name}: `{ref}` must be anchored with `./` "
-                    f"(explicit skill-relative path) or `../` (toolkit-root path)",
+                    ref.startswith(prefixes),
+                    f"{skill_dir.name}: `{ref}` must use a skill-relative prefix {prefixes}",
                 )
                 resolved = (skill_dir / ref).resolve()
-                self.assertTrue(resolved.exists(), f"{skill_dir.name}: `{ref}` -> {resolved}")
+                self.assertTrue(resolved.is_file(), f"{skill_dir.name}: `{ref}` -> {resolved}")
+                self.assertTrue(resolved.is_relative_to(skill_dir), ref)
                 checked += 1
         # Non-vacuous guard (mirrors _assert_anchored_paths_resolve): at least one
-        # `./`-anchored skill-relative reference must actually have been checked,
+        # skill-relative reference must actually have been checked,
         # so a silently-empty extraction can't let this test pass proving nothing.
         self.assertGreater(
             checked, 0,
-            "no ./-anchored skill-relative references were checked — extraction may match nothing",
+            "no skill-relative references were checked — extraction may match nothing",
         )
 
     def test_no_mcp_registry_or_custom_mcp_package_in_v1(self):
@@ -491,7 +471,7 @@ class ReleaseStructureTests(unittest.TestCase):
     def test_docs_and_runbooks_do_not_reference_deleted_runtime_helper_paths(self):
         docs = [
             *Path(ROOT / "docs").glob("*.md"),
-            *Path(ROOT / "runbooks").glob("*.md"),
+            *(ROOT / "toolkit/skills/creatio-app-orchestrator/references").glob("*.md"),
             *Path(ROOT / "runtime" / "scripts").glob("find_python.*"),
             ROOT / "README.md",
         ]
@@ -511,6 +491,63 @@ class ReleaseStructureTests(unittest.TestCase):
             content = path.read_text(encoding="utf-8")
             for stale_path in stale_paths:
                 self.assertIsNone(re.search(stale_path, content), f"{path}: {stale_path}")
+
+    # The Cursor rule `clio install-toolkit` writes (CursorRuleWriter in clio) reads these files of the installed
+    # plugin. They stay as short pointers into the orchestrator skill, so a rule an older clio wrote keeps working.
+    CLIO_CURSOR_RULE_POINTERS = {
+        "context/INDEX.md": "references/orchestration-contract.md",
+        "runbooks/01-environment-setup.md": "references/environment-setup.md",
+        "runbooks/02-requirements-gathering.md": "references/requirements-gathering.md",
+    }
+
+    def test_removed_workflow_paths_stay_out_of_the_plugin(self):
+        retired_paths = (
+            "context/business-checklist.md",
+            "context/essentials.md",
+            "context/naming-conventions.md",
+            "context/clio-cli-reference.md",
+            "context/model-discovery-evidence.md",
+            "runbooks/03-app-implementation.md",
+            "runtime/scripts/plan-validator.mjs",
+        )
+        for retired in retired_paths:
+            self.assertFalse((PLUGIN / retired).exists(), retired)
+        for path in PLUGIN.rglob("*"):
+            if path.is_file() and path.suffix in {".md", ".mdc", ".mjs", ".js", ".json", ".py"}:
+                content = path.read_text(encoding="utf-8")
+                for retired in (*retired_paths, *self.CLIO_CURSOR_RULE_POINTERS):
+                    self.assertNotIn(retired, content, str(path.relative_to(PLUGIN)))
+
+    def test_the_files_the_clio_cursor_rule_reads_point_into_the_orchestrator_skill(self):
+        skill = "../skills/creatio-app-orchestrator/"
+        for pointer, reference in self.CLIO_CURSOR_RULE_POINTERS.items():
+            with self.subTest(pointer=pointer):
+                path = PLUGIN / pointer
+                content = path.read_text(encoding="utf-8")
+                self.assertLessEqual(len(content.splitlines()), 10, "a pointer, not a copy of the workflow")
+                self.assertIn("Resolve the paths below from the folder that holds this file.", content)
+                refs = re.findall(r"`(\.\./[^`]+)`", content)
+                self.assertEqual(refs, [skill + "SKILL.md", skill + reference])
+                for ref in refs:
+                    self.assertTrue((path.parent / ref).resolve().is_file(), ref)
+
+    def test_shipped_text_names_no_python_under_runtime(self):
+        # `runtime/` ships to hosts that have Node but may have no Python, so nothing the
+        # release delivers may point the agent at a Python script there.
+        shipped = [PLUGIN / "AGENTS.md", PLUGIN / "README.md", ROOT / "docs" / "install.md"]
+        for folder in ("context", "rules", "skills", "hooks", "installer", "runtime"):
+            shipped.extend(
+                path for path in (PLUGIN / folder).rglob("*")
+                if path.is_file() and path.suffix in {".md", ".mdc", ".mjs", ".js", ".py", ".json"}
+            )
+        python_under_runtime = re.compile(
+            r"\b(?:mcp_client|clio_mcp_preflight|workflow_validators|path_store)\.py\b"
+            r"|from runtime\.scripts|import (?:mcp_client|clio_mcp_preflight|workflow_validators)\b"
+        )
+        for path in shipped:
+            match = python_under_runtime.search(path.read_text(encoding="utf-8", errors="replace"))
+            self.assertIsNone(match, f"{path}: {match and match.group(0)}")
+        self.assertEqual(sorted(p.name for p in (PLUGIN / "runtime").rglob("*.py")), [])
 
     def test_install_docs_lead_with_local_install_command(self):
         install_doc = (ROOT / "docs/install.md").read_text(encoding="utf-8")
@@ -549,12 +586,12 @@ class ReleaseStructureTests(unittest.TestCase):
         # --force-with-lease degrades to plain --force when pushing a raw
         # SHA:refspec without a tracked local branch.
         self.assertIn(
-            'git push origin "$GITHUB_SHA:refs/heads/release" --force-with-lease="refs/heads/release:${EXPECTED}"',
+            'git push origin "$BUILD_SHA:refs/heads/release" --force-with-lease="refs/heads/release:${EXPECTED}"',
             workflow,
         )
-        self.assertIn("Verify `release` branch now points to released SHA", workflow)
+        self.assertIn("Verify `release` branch now points to the build commit", workflow)
         self.assertNotIn('node scripts/bump-version.js "$RELEASE_VERSION"', workflow)
-        self.assertNotIn("git commit", workflow)
+        self.assertNotRegex(workflow, r"\bgit commit(?:\s|$)")
         self.assertNotIn("git push origin main", workflow)
         self.assertIn('git push origin "refs/tags/$RELEASE_VERSION"', workflow)
 
@@ -576,7 +613,7 @@ class ReleaseStructureTests(unittest.TestCase):
         manifest = read_json(".release-manifest.json")
         for relative_path in [*manifest["plugin_runtime"], *manifest["release_extras"]]:
             self.assertTrue(
-                (ROOT / relative_path).exists(),
+                (PLUGIN / relative_path).exists(),
                 f"{relative_path} listed in .release-manifest.json but does not exist",
             )
 
@@ -615,6 +652,7 @@ class ReleaseStructureTests(unittest.TestCase):
     def test_release_workflow_builds_and_uploads_curated_asset(self):
         workflow = (ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
         self.assertIn(".release-manifest.json", workflow)
+        self.assertIn('python3 installer/build_plugin.py --out "$OUT"', workflow)
         self.assertIn("creatio-ai-app-development-toolkit-${RELEASE_VERSION}.zip", workflow)
         # Asset is attached via `gh release create` (draft → upload → publish in
         # one call) so a transient upload failure leaves a draft instead of a
@@ -623,7 +661,9 @@ class ReleaseStructureTests(unittest.TestCase):
         self.assertNotIn("gh release upload", workflow)
         self.assertRegex(
             workflow,
-            r'gh release create "\$RELEASE_VERSION"[^\n]*(?:\n[ \t]+[^\n]+)*\n[ \t]+"/tmp/creatio-ai-app-development-toolkit-\$\{RELEASE_VERSION\}\.zip"',
+            r'gh release create "\$RELEASE_VERSION"[^\n]*\\\n'
+            r'(?:[ \t]*--[^\n]*\\\n)*'
+            r'[ \t]*"/tmp/creatio-ai-app-development-toolkit-\$\{RELEASE_VERSION\}\.zip"',
         )
 
     def test_gh_steps_set_gh_host_for_custom_hosts(self):

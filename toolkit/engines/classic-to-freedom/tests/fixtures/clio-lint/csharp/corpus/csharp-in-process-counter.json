@@ -1,0 +1,19 @@
+{
+  "prefix": "Usr",
+  "findings": [
+    {
+      "file": "UsrOrderNumber.cs",
+      "rule": "csharp-in-process-counter",
+      "severity": "warning",
+      "section": "schema",
+      "line": 11,
+      "column": 4,
+      "message": "keeps the counter in a system setting unique with `lock` inside one process — on a web farm each server has its own, so two nodes can hand out the same number; use a database sequence (`SequenceMap`) or an atomic database update, or record a decision",
+      "data": {
+        "advisory": false,
+        "guard": "lock"
+      }
+    }
+  ],
+  "skipped": []
+}
