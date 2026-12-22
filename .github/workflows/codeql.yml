@@ -1,0 +1,38 @@
+name: CodeQL
+
+on:
+  # No `branches:` filter on purpose: a PR stacked on a feature base must be analysed too.
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    # Weekly scan of main (Mondays 06:00 UTC) to catch newly-published queries
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    name: CodeQL (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    permissions:
+      # Upload SARIF results to code scanning. Read-only on fork PRs, where the analysis still
+      # runs and needs no secrets.
+      security-events: write
+      contents: read
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [javascript-typescript, python, actions]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+      - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          category: /language:${{ matrix.language }}
