@@ -13,8 +13,8 @@ from collections import defaultdict
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SKILL = ROOT / "skills/creatio-ui-guidelines"
-MIGRATION = ROOT / "skills/classic-to-freedom-migration"
+SKILL = ROOT / "portable/wrappers/creatio-ui-guidelines"
+MIGRATION = ROOT / "toolkit/skills/classic-to-freedom-migration"
 EVALS = ROOT / "evals"
 
 # A sentence often cites several sections of one file at once (*A*, *B* and *C* in `x.md`); each must resolve.
@@ -43,6 +43,8 @@ def names_heading(section, names):
 
 
 def sources():
+    assert SKILL.is_dir(), SKILL
+    assert MIGRATION.is_dir(), MIGRATION
     files = list(SKILL.rglob("*.md")) + list(MIGRATION.rglob("*.md"))
     files += list(EVALS.glob("ui-*/**/*.md"))
     files += [EVALS / "README.md", ROOT / "docs/ui-guidelines-structure.md"]

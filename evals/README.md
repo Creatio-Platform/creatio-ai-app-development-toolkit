@@ -4,7 +4,7 @@ Cases for `claude plugin eval`: each folder holds a `prompt.md` (the request, wr
 developer would ask it, without naming a skill) and `graders/` (one criterion per file, each
 with `weight: 1`, judged pass/fail by an LLM; an important rule gets more graders, not a higher weight; plus a `tool_used` check that the expected skill fired).
 
-The `ui-*` cases measure the design judgement of `skills/creatio-ui-guidelines`: grouping by the
+The `ui-*` cases measure the design judgement of `portable/wrappers/creatio-ui-guidelines`: grouping by the
 user's task, record state and required fields on the first screen, column balance, metrics that
 answer a question, template choice for a thin object, label position on mini pages, filter
 placement on list pages, related lists editable inline and through pages, status chips

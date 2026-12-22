@@ -8,6 +8,7 @@ regex engine the driver runs at runtime.
 """
 
 import importlib.util
+import json
 import os
 import re
 import subprocess
@@ -313,24 +314,20 @@ class LauncherTests(unittest.TestCase):
 
 
 class OrchestrationTests(unittest.TestCase):
-    def test_prepare_marketplace_refuses_and_preserves_existing_fallback(self):
-        # When the link can't be made and a hand-maintained parent marketplace.json exists, _prepare_marketplace
-        # must refuse and leave that file untouched (overwriting then deleting it is the failure).
+    def test_prepare_marketplace_serves_the_built_plugin_tree(self):
+        # The plugin source is the flat tree built from the layers: a link to the layered repository
+        # would give Claude Code a plugin with no skills/ folder.
         with tempfile.TemporaryDirectory() as d:
-            root = Path(d)
-            repo = root / "repo"
-            repo.mkdir()
-            parent_plugin = root / bdt.CLAUDE_PLUGIN_DIR
-            parent_plugin.mkdir()
-            existing = parent_plugin / "marketplace.json"
-            existing.write_text("KEEP-ME", encoding="utf-8")
-            run_tmp = root / "run"
-            run_tmp.mkdir()
-            with mock.patch.object(bdt, "REPO_ROOT", repo), \
-                    mock.patch.object(bdt, "make_dir_link", return_value=False):
-                result = bdt._prepare_marketplace("creatio", "plugin", run_tmp)
-            self.assertEqual(result, "failed")
-            self.assertEqual(existing.read_text(encoding="utf-8"), "KEEP-ME", "existing file must be untouched")
+            result = bdt._prepare_marketplace("creatio", "plugin", Path(d))
+            self.assertNotEqual(result, "failed")
+            mp_root = result[4]
+            leaf = bdt.REPO_ROOT.name
+            manifest = json.loads((mp_root / bdt.CLAUDE_PLUGIN_DIR / "marketplace.json").read_text(encoding="utf-8"))
+            self.assertEqual(manifest["plugins"][0]["source"], "./" + leaf)
+            plugin = mp_root / leaf
+            self.assertTrue((plugin / "skills" / "creatio-app-orchestrator" / "SKILL.md").is_file())
+            self.assertTrue((plugin / ".claude-plugin" / "plugin.json").is_file())
+            self.assertFalse((plugin / "toolkit").exists())
 
     def test_build_and_pack_runs_dotnet_with_cwd_clio_src(self):
         calls = []

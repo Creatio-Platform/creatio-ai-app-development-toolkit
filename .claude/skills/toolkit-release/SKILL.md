@@ -9,6 +9,9 @@ A release is **one** preparation PR into `main`. It carries the notes section, t
 bump together. Merging it is what releases: a push to `main` that moves `.claude-plugin/plugin.json` to a
 version with no tag starts the `Release` workflow, which tags the merged commit, builds the zip, publishes
 the GitHub Release from the notes section and moves the `release` branch that installed plugins update from.
+The same run builds the portable skill set, publishes it as `creatio-toolkit-portable-X.Y.Z.zip` with its `.sha512`
+and an attestation, and appends a generated block about it to the release notes (`docs/release-structure.md`,
+"Portable archive").
 
 Nothing reaches `main` without a PR: `main protection` requires one approval, dismisses approvals on every
 push and has no bypass. Pushing fixes to the PR therefore costs another approval — get the content right
@@ -62,6 +65,9 @@ of that file and the most recent section:
   and links every PR it describes with a full URL:
   `([#NN](https://github.com/Creatio-Platform/creatio-ai-app-development-toolkit/pull/NN))`.
 - Every bullet has a PR link. A reviewer checks this first.
+- A change to a portable skill (`portable/`) is a user-facing change: the AI Accelerator and other hosts take that
+  skill from the portable archive. Say in its bullet that the portable set gets it. The workflow appends the set's
+  generated block (checksum, skills, what changed against the previous archive); do not write that block by hand.
 
 ## 5. Draw the banner
 
@@ -118,8 +124,9 @@ who actually reviewed recent merged PRs:
 gh pr list --state merged --limit 15 --json reviews --jq '[.[].reviews[].author.login] | group_by(.) | map("\(length) \(.[0])") | .[]'
 ```
 
-Optional rehearsal before merge — mints the release token, proves write access and builds the zip, with no
-tag and no publish:
+Optional rehearsal before merge — mints the release token, proves write access, builds the zip and the portable
+archive, and uploads the archive, its `.sha512` and its notes block as the `portable-release-candidate` artifact, with
+no tag and no publish:
 
 ```bash
 gh workflow run release.yml --ref release-prep/X.Y.Z -f version=X.Y.Z -f dry_run=true
@@ -142,8 +149,16 @@ git ls-remote origin refs/tags/X.Y.Z refs/heads/release
 ```
 
 The release is done when: the run is green; the release is not a draft and is titled `X.Y.Z — <hook>`;
-it carries `creatio-ai-app-development-toolkit-X.Y.Z.zip` and its `.sha256`; the tag and the `release`
-branch point at the merge commit; the banner URL answers 200.
+it carries `creatio-ai-app-development-toolkit-X.Y.Z.zip` and its `.sha256`, and
+`creatio-toolkit-portable-X.Y.Z.zip` and its `.sha512`, and its body ends with the "Portable skill set" block;
+`gh attestation verify <asset> --repo Creatio-Platform/creatio-ai-app-development-toolkit` passes for both zips; the tag points at the
+merge commit; the `release` branch points at the build commit whose message says `Built from <merge
+commit>`; the banner URL answers 200.
+
+**Hold (2026-12-13).** The next release waits for the articles of APD-19471. Until that release, a single-domain
+install from the marketplace files does not work: the domain folders are not on the release branch yet. The version of
+that release is set when it is prepared. Open before that release: the test for the `get-guidance <id>` pattern
+(PR #369).
 
 If no `Release` run started on the merge, start it by hand with the same version:
 
@@ -155,5 +170,8 @@ If the notes on `main` changed after the release was published, update the publi
 
 ```bash
 awk -v ver="X.Y.Z" '/^## /{if($0 ~ "^## " ver " \\("){f=1;next} else if(f){exit}} f{print}' RELEASE-NOTES.md > notes.md
+gh release view X.Y.Z --json body --jq .body | sed -n '/^### 🧳 Portable skill set$/,$p' | { printf '\n'; cat; } >> notes.md
 gh release edit X.Y.Z --notes-file notes.md
 ```
+
+The second line keeps the generated "Portable skill set" block, which is not in `RELEASE-NOTES.md`.
