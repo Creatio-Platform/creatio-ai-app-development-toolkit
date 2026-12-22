@@ -64,7 +64,7 @@ The references are split by what you arrive with:
 
 Words this skill uses in its own sense; clio and the component docs name everything else.
 
-- **Island**: a white rounded container on the page background holding one block, such as the profile, a group of fields, metrics or a related profile. *Card* alone means the same surface (the island recipe: `page-modification-layout`, *Islands*); *card options* are a choice control, and a *card view* is a way to show a list.
+- **Island**: a white rounded container on the page background holding one block, such as the profile, metrics or a related profile, in the side column or on the page background. A field group or related list on a tab is an expansion panel, not an island: it takes no `borderRadius` or island padding unless the native reference draws them. *Card* alone means the same surface (the island recipe: `page-modification-layout`, *Islands*); *card options* are a choice control, and a *card view* is a way to show a list.
 - **Profile island**: the template's profile container, `SideAreaProfileContainer` (or `TopAreaProfileContainer` on a template with a top profile).
 - **Side column** (also *left column*): the template's narrow column of islands. **Content area** (also *wide part*): the rest of the page, usually with tabs.
 - **Panel header**: the title row of an island, a field group or a related list, with the title, the chevron and the tools area (clio `page-modification-actions`, *Actions in a panel header*).
