@@ -1,9 +1,9 @@
 // The analysis of Freedom pages: the shared page-quality lint run over each page's editable body and the client modules it
 // imports, every finding given an identity, a severity and offset spans into the artifact it is in. Nothing here writes:
 // the result is the `findings` document of `contracts.schema.json` and the texts the recipes read.
-import { QUALITY_RULES, lintPage, lintRunQuality } from "../../classic-to-freedom/engine/quality.mjs";
-import { applyClioPolicy, clioGapOf, clioRunOf } from "../../classic-to-freedom/engine/clio-lint.mjs";
-import { parseDefineModule, parseJsExpression } from "../../classic-to-freedom/engine/ast.mjs";
+import { QUALITY_RULES, lintPage, lintRunQuality } from "../../_page-quality/engine/quality.mjs";
+import { applyClioPolicy, clioGapOf, clioRunOf } from "../../_page-quality/engine/clio-lint.mjs";
+import { parseDefineModule, parseJsExpression } from "../../_page-quality/engine/ast.mjs";
 import { CONTRACT_VERSION, EXIT, artifactKey, findingId, normalizeSnippet, sha256 } from "./contracts.mjs";
 import { dependencyGraph, graphDocumentOf } from "./graph.mjs";
 import { CODE_SECTIONS, entryOf, lineOfOffset, lineSpanOf, sectionLineOffset, splitBody, textOfSpan } from "./sections.mjs";

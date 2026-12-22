@@ -8,14 +8,14 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { lintPageQuality, lintRunQuality, lintModuleQuality, runModuleLint, QUALITY_RULES, QUALITY_ROW_RULES, MODULE_BODY_RULES, PAGE_CODE_RULES, CLIO_ROW_RULES }
-  from "../engine/quality.mjs";
+  from "../../_page-quality/engine/quality.mjs";
 import { setClioLintRunner, applyClioPolicy, readRunOutput, runClioLintPage, clioRunOf, clioGapOf, unparsedFiles, CLIO_RULES, UNKNOWN_CLIO_RULE }
-  from "../engine/clio-lint.mjs";
+  from "../../_page-quality/engine/clio-lint.mjs";
 import { verifyRowKey, checklistGroups } from "../engine/designspec.mjs";
 import { createdModuleNames, unreadableImports } from "../engine/tasks.mjs";
 import { assembleBuilt } from "../engine/assemble.mjs";
 import { runServerCodeChecks } from "./run-mapper-server-code.mjs";
-import { stepsOf, reimplementedExports } from "../engine/nearcopy.mjs";
+import { stepsOf, reimplementedExports } from "../../_page-quality/engine/nearcopy.mjs";
 import { parseJsExpression } from "../engine/engine.mjs";
 
 const R = QUALITY_RULES;
@@ -1084,7 +1084,7 @@ function spare() { return 1; }`, "{ CLOSED, spare }") });
 
   runServerCodeChecks({ check, renderVerify, result, opts, built });
 
-  const engineSource = (file) => fs.readFileSync(new URL(`../engine/${file}`, import.meta.url), "utf8");
+  const engineSource = (file) => fs.readFileSync(new URL(`../../_page-quality/engine/${file}`, import.meta.url), "utf8");
   const importsOf = (src) => [...src.matchAll(/\bfrom\s+["']([^"']+)["']/g)].map((m) => m[1]);
   const loadsNothingElse = (src) => !/\bimport\s*\(/.test(src) && !/\brequire\s*\(/.test(src);
   const SHARED_SIBLINGS = new Set(["./ast.mjs", "./bundle.mjs", "./clio-lint.mjs", "./nearcopy.mjs", "./runtime-rules.mjs"]);

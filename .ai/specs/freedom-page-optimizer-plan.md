@@ -87,7 +87,7 @@ measurements.
 - The migration `SKILL.md` does not grow (95 000-byte budget, 15 bytes headroom).
 - Zero npm dependencies in shipped code; acorn stays vendored with its integrity pins and licence.
 - `pytest tests/`, `npm test` (engine), eslint and the vendor audit green locally before every push; comment
-  hygiene applies to `skills/`, `runbooks/`, `context/` and `engine-tests/` (`tests/test_comment_hygiene.py`).
+  hygiene applies to the shipped folders and the golden runners (`tests/test_comment_hygiene.py`).
 - Lint findings are evidence for a proposal, never proof that a change preserves behaviour.
 - Each apply PR carries its own safety tests in its exit criteria; no PR writes to a stand on the strength of tests
   that land later.
@@ -111,6 +111,13 @@ Goal: one lint engine used by the migration skill and, later, the optimizer. ~4â
    copy (`copy_skill_directories`) has no caller. A relative import between skill folders therefore holds in every
    install path, and `tests/test_shared_page_quality_install.py` imports the shared set from the copy the Cursor path
    makes.
+   **Superseded by A** when the layered source tree (APD-19467) landed on `main`: an engine folder has one name in
+   `toolkit/engines/` and another in the plugin, so a relative import into the migration engine holds in only one of the
+   two trees. The shared modules, the vendored parser and `platform-surface.json` are in
+   `toolkit/engines/_page-quality/engine/` (installed as `skills/_page-quality/engine/`), and the install test runs both
+   consumers from the plugins `installer/build_plugin.py` builds. Paths in this plan that start with `skills/` or
+   `engine-tests/` name the layout of the time: the engines are now under `toolkit/engines/<engine>/engine/`, their
+   goldens under `toolkit/engines/<engine>/tests/`, and the skill under `toolkit/skills/freedom-page-optimizer/`.
 2. **Dependency/export map.** This section is the one place for the map: PR-A's first commit adds a script that
    lists, for every shared symbol, its private helpers and module-level state, and replaces the list below with the
    script's table. Known items:
@@ -129,8 +136,8 @@ Goal: one lint engine used by the migration skill and, later, the optimizer. ~4â
      next to it in either location;
    - `memberKey` (`conventions.mjs`, a pure AST helper) is shared: it moves to `bundle.mjs` with the bundle readers;
    - `quality.mjs` also imports `clio-lint.mjs`, which imports `diagnostics.mjs` (it spawns `clio` through
-     `node:child_process`): both belong to the shared closure, and `engine-tests/page-quality/run.mjs` pins the
-     closure's exact member list;
+     `node:child_process`): the shared closure takes only the two process helpers it needs (`processes.mjs`), and
+     `toolkit/engines/_page-quality/tests/run.mjs` pins the closure's exact member list;
    - `walkModuleCalls` (`designspec.mjs`) stands on the source-text helpers `reEsc`, `codeOnly`, `calledIn` and their
      patterns, which `designspec.mjs` uses elsewhere: they move to `sourcetext.mjs` so that `modulewalk.mjs` does not
      import `designspec.mjs`.

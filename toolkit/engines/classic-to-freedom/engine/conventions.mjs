@@ -28,9 +28,9 @@
 //
 // Pure: no I/O. migrate.mjs resolves the facts once per run (`conventionFacts`) and gates `--plan` on their issues;
 // designspec.mjs renders and verifies; tasks.mjs copies the block into every task file.
-import { parseDefineModule } from "./ast.mjs";
-import { DEFAULT_REQUEST_PREFIX, NAME_KINDS, PLATFORM_NAMESPACE, PREFIX_KEY, guidIndexOf, isObj, normalizePrefix, trimPrefix } from "./bundle.mjs";
-export { DEFAULT_REQUEST_PREFIX, GUID_RE, MODULE_SCHEMA_NAME, NAME_KINDS, bundleArgs, bundleCustomNames, bundleDeps, foreignNames, handlerEntriesByRequest, importedModulesOf, isObj, memberKey, moduleAliases, moduleSection, moduleShape, normalizePrefix, prefixesOf } from "./bundle.mjs";
+import { parseDefineModule } from "../../_page-quality/engine/ast.mjs";
+import { DEFAULT_REQUEST_PREFIX, NAME_KINDS, PLATFORM_NAMESPACE, PREFIX_KEY, guidIndexOf, isObj, normalizePrefix, trimPrefix } from "../../_page-quality/engine/bundle.mjs";
+export { DEFAULT_REQUEST_PREFIX, GUID_RE, MODULE_SCHEMA_NAME, NAME_KINDS, bundleArgs, bundleCustomNames, bundleDeps, foreignNames, handlerEntriesByRequest, importedModulesOf, isObj, memberKey, moduleAliases, moduleSection, moduleShape, normalizePrefix, prefixesOf } from "../../_page-quality/engine/bundle.mjs";
 
 const CONVENTION_SOURCES = Object.freeze(["freedom-pages", "schema-prefix", "sys-setting", "fallback"]);
 const CONFIRMED_BY = Object.freeze(["plan", "user"]);

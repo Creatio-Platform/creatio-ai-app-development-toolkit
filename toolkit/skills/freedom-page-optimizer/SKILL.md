@@ -41,7 +41,8 @@ An analysis-only run sends `workflow_started`, `plan_presented` and `workflow_co
 |---|---|
 | A report on a Freedom page or a package of pages, with severities | this skill, analysis only (`./references/analyse.md`) |
 | Fixes for what the report found | this skill, proposals then apply |
-| A new Freedom page, or a page built from a Classic one | `classic-to-freedom-migration` or `creatio-app-orchestrator` |
+| A new Freedom page | the app workflow |
+| A page built from a Classic one | the Classic→Freedom migration flow, when the installed plugin carries it |
 | Layout, field and control choices on a page | `creatio-ui-guidelines` |
 | A mobile version of a web page | `creatio-mobile-page-conversion` |
 

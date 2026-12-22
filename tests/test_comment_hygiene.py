@@ -165,10 +165,14 @@ CONFIG_FILES = (".gitattributes", ".sonarcloud.properties")
 SHIPPED_DOC_ROOTS = (
     "toolkit/skills", "portable", "runbooks", "context",
     "toolkit/drivers/workflow-core", "toolkit/engines/classic-to-freedom/engine",
+    "toolkit/engines/_page-quality/engine", "toolkit/engines/page-optimizer/engine",
     "toolkit/hooks", "toolkit/mcp",
 )
 RUNNER_DIR = "toolkit/engines/classic-to-freedom/tests"
-DOC_ROOTS = (*SHIPPED_DOC_ROOTS, RUNNER_DIR)
+RUNNER_DIRS = (
+    RUNNER_DIR, "toolkit/engines/_page-quality/tests", "toolkit/engines/page-optimizer/tests",
+)
+DOC_ROOTS = (*SHIPPED_DOC_ROOTS, *RUNNER_DIRS)
 
 # The golden runners state their checks as title strings rather than comments,
 # and a check title carries history just as a comment does, so these files are
@@ -406,7 +410,7 @@ def scanned_files():
             continue
         elif path.name in CONFIG_FILES:
             yield path, relative, "#"
-        elif path.parent.relative_to(ROOT).as_posix() == RUNNER_DIR and path.suffix == ".mjs":
+        elif path.parent.relative_to(ROOT).as_posix() in RUNNER_DIRS and path.suffix == ".mjs":
             yield path, relative, RUNNER
         elif path.suffix in CODE_SUFFIXES:
             yield path, relative, CODE_SUFFIXES[path.suffix]

@@ -7,7 +7,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { checker } from "../../classic-to-freedom/tests/_testkit.mjs";
 
-const ENGINE = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "classic-to-freedom", "engine");
+const ENGINE = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "engine");
 const { check, counts } = checker();
 const load = (file) => import(pathToFileURL(path.join(ENGINE, file)).href);
 
@@ -47,7 +47,7 @@ const closureOf = (roots) => {
 };
 
 const SHARED_ROOTS = ["quality.mjs", "nearcopy.mjs", "runtime-rules.mjs", "clio-lint.mjs", "bundle.mjs", "modulewalk.mjs"];
-const SHARED_SET = ["ast.mjs", "bundle.mjs", "clio-lint.mjs", "diagnostics.mjs", "modulewalk.mjs", "nearcopy.mjs", "quality.mjs", "runtime-rules.mjs", "sourcetext.mjs", "verify-vendor.mjs"];
+const SHARED_SET = ["ast.mjs", "bundle.mjs", "clio-lint.mjs", "modulewalk.mjs", "nearcopy.mjs", "processes.mjs", "quality.mjs", "runtime-rules.mjs", "sourcetext.mjs", "verify-vendor.mjs"];
 const MIGRATION_ONLY = ["engine.mjs", "conventions.mjs", "mapper.mjs", "designspec.mjs", "codemap.mjs", "migrate.mjs"];
 
 console.log("\n— the closure of the shared set");

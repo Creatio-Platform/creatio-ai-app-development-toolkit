@@ -1,0 +1,857 @@
+{
+ "reviews": [
+  {
+   "id": "PRR_kwDOSqZKXc8AAAABep-eeQ",
+   "state": "DISMISSED",
+   "submittedAt": "2026-12-15T13:43:14Z",
+   "updatedAt": "2026-12-15T13:44:58Z",
+   "body": "Review mode: full (five lenses).\n\n**Decision: approve (minor issues).** 2 non-blocking findings below.\n\nApprove with minor issues. Main risk is an unsanitized schema name or timestamp used in the output path, plus a missing end-to-end test for the test-record guard. Confidence is limited because the diff package is partial and no code was executed.\n\n<details>\n<summary>Non-blocking findings (2)</summary>\n\n- **Minor (medium confidence)** <code>skills/freedom-page-optimizer/engine/page-quality.mjs:65</code> \u2014 Schema name from page content used unsanitized in output path. schemaName comes from saved bundle metadata or the body's define() string, so a name like ../../x creates the run folder outside .freedom-page-optimizer. The scope path join and --timestamp are joined unchecked too. Fix: Validate schemaName against a strict identifier regex and the timestamp against a safe pattern before joining paths; reject on mismatch.\n- **Minor (medium confidence)** <code>engine-tests/page-optimizer/run-apply.mjs:110</code> \u2014 No end-to-end test that missing test record refuses apply. Only the openCheckAllowed classifier is called directly; no test drives applyChangeSet or optimize without a testRecordId to show the run refuses. Fix: Add a run-apply case with an unknown-open-effect page and no testRecordId, asserting precondition failure and zero update-page calls.\n</details>\n\n<details>\n<summary>Requirement coverage</summary>\n\nAC-1: covered \u2014 analysis modules present; layer reading not independently verified\nAC-2: unclear \u2014 proposals and recipes exist; brief rules not verified\nAC-3: unclear \u2014 approval flow covered; package-choice stop not evidently modelled\nAC-4: missing \u2014 replacing-schema writes deferred to clio 0.9 (ENG-109662)\nAC-5: covered \u2014 shared lint engine extracted; parity tests pinned\n</details>\n\n<!-- creatio-code-review:meta v=1 mode=full rereview=auto plugin=creatio-development/1.7.244 -->\n<!-- creatio-code-review -->\n\n\ud83e\udd16 Prepared by the PR agent (Claude Code) on my behalf. Reply here \u2014 I read every reply.",
+   "author": {
+    "login": "kamil-mikosz-creatio"
+   },
+   "commit": {
+    "oid": "605e6ade32363d30018060ee69767ed54f70ab35"
+   }
+  },
+  {
+   "id": "PRR_kwDOSqZKXc8AAAABeqUuBg",
+   "state": "CHANGES_REQUESTED",
+   "submittedAt": "2026-12-15T14:04:13Z",
+   "updatedAt": "2026-12-15T14:04:13Z",
+   "body": "Review mode: full (five lenses).\n\n**Decision: request changes.** 1 blocking finding as inline thread.\n\nRequest changes: the run-folder path is built from untrusted schema name and timestamp, allowing writes outside .freedom-page-optimizer. Only one merged finding remained. The review relied on lens findings and did not re-read the code, so other areas were not independently verified.\n\n**Blocking (each has an inline thread):**\n- <code>skills/freedom-page-optimizer/engine/page-quality.mjs:65</code> \u2014 Unsanitized schema name and timestamp build the run folder path\n\n<details>\n<summary>Requirement coverage</summary>\n\nAC-1: covered \u2014 analysis engine, layers and ranked findings present\nAC-2: covered \u2014 proposals carry rule, location, before/after, tier\nAC-3: covered \u2014 approval, dry-run, write, read-back; package-choice stop unconfirmed\nAC-4: unclear \u2014 replacing-schema writes deferred, documented as follow-up\nAC-5: covered \u2014 shared lint engine extracted; green status ci-gated\n</details>\n\n<!-- creatio-code-review:meta v=1 mode=full rereview=auto plugin=creatio-development/1.7.244 -->\n<!-- creatio-code-review -->\n\n\ud83e\udd16 Prepared by the PR agent (Claude Code) on my behalf. Reply here \u2014 I read every reply.",
+   "author": {
+    "login": "kamil-mikosz-creatio"
+   },
+   "commit": {
+    "oid": "e8b630712516da141a54e91d6bf06d69b0c7e6b3"
+   }
+  },
+  {
+   "id": "PRR_kwDOSqZKXc8AAAABetVCRg",
+   "state": "CHANGES_REQUESTED",
+   "submittedAt": "2026-12-15T16:44:50Z",
+   "updatedAt": "2026-12-15T16:44:50Z",
+   "body": "**Decision: request changes.** 1 Major (high confidence, reproduced) as an inline thread; 1 non-blocking finding below.\n\n**Major (high confidence, reproduced)** `skills/freedom-page-optimizer/engine/page-quality.mjs:65`: the run-folder path is built from the schema name, and nothing validates that name. `schemaNameOf` (`inputs.mjs:27-29`) takes it from `define('...')` in the page body, and `path.join('.freedom-page-optimizer', doc.page.schemaName, ...)` puts it into the output path; `runScope` does the same at line 80.\n\nReproduced at e8b630712516da141a54e91d6bf06d69b0c7e6b3: a body with `define('../../escape-probe', ...)` run without `--out` wrote `findings.json`, `findings.md` and `original/` outside `.freedom-page-optimizer`; a plain name landed inside it. No test covers a traversal name. Same defect as the open thread on that line.\n\nFix: validate the schema name against the platform identifier pattern and the `--timestamp` value against a fixed pattern before joining, or resolve the result and reject anything outside the run root; add a traversal case to `engine-tests/page-optimizer`.\n\n**Non-blocking (medium confidence)** `skills/freedom-page-optimizer/engine/optimize.mjs:56`: `materialize` reads only `a.proposal[0]`, so further `--proposal` ids are dropped without an error. Reject more than one id with a usage error, or loop over all of them.\n\nNot checked: CI, the apply path on a stand, and the test counts in the PR description.\n\n\ud83e\udd16 Prepared by the PR agent (Claude Code) on my behalf. Reply here \u2014 I read every reply.",
+   "author": {
+    "login": "tetiana-moshon"
+   },
+   "commit": {
+    "oid": "e8b630712516da141a54e91d6bf06d69b0c7e6b3"
+   }
+  },
+  {
+   "id": "PRR_kwDOSqZKXc8AAAABetv5xw",
+   "state": "COMMENTED",
+   "submittedAt": "2026-12-15T17:07:39Z",
+   "updatedAt": "2026-12-15T17:07:39Z",
+   "body": "",
+   "author": {
+    "login": "Alexandr-Kravchuk"
+   },
+   "commit": {
+    "oid": "d63ee32b6da428b84ff8f536cfb11942d6956f9a"
+   }
+  },
+  {
+   "id": "PRR_kwDOSqZKXc8AAAABetv8iA",
+   "state": "COMMENTED",
+   "submittedAt": "2026-12-15T17:07:42Z",
+   "updatedAt": "2026-12-15T17:07:42Z",
+   "body": "",
+   "author": {
+    "login": "Alexandr-Kravchuk"
+   },
+   "commit": {
+    "oid": "d63ee32b6da428b84ff8f536cfb11942d6956f9a"
+   }
+  },
+  {
+   "id": "PRR_kwDOSqZKXc8AAAABeuB8uQ",
+   "state": "DISMISSED",
+   "submittedAt": "2026-12-15T17:24:06Z",
+   "updatedAt": "2026-12-16T08:40:31Z",
+   "body": "Review mode: lenient re-review (verification of earlier threads and a Blocker hunt in the delta).\n\n**Decision: approve.** No finding.\n\nRe-review round: no open threads of mine needed verification, and the delta pass raised no candidate Blockers. Nothing still applies and nothing new was introduced.\n\n<details>\n<summary>Requirement coverage</summary>\n\nre-review round \u2014 coverage as per the first review\n</details>\n\n<details>\n<summary>Review notes</summary>\n\n- Proven light re-review: Jira and requirement mapping intentionally skipped; only objective Blockers may be raised.\n</details>\n\n<!-- creatio-code-review:meta v=1 mode=lenient rereview=auto plugin=creatio-development/1.7.244 -->\n<!-- creatio-code-review -->\n\n\ud83e\udd16 Prepared by the PR agent (Claude Code) on my behalf. Reply here \u2014 I read every reply.",
+   "author": {
+    "login": "kamil-mikosz-creatio"
+   },
+   "commit": {
+    "oid": "d63ee32b6da428b84ff8f536cfb11942d6956f9a"
+   }
+  },
+  {
+   "id": "PRR_kwDOSqZKXc8AAAABe3rHlA",
+   "state": "CHANGES_REQUESTED",
+   "submittedAt": "2026-12-16T07:31:22Z",
+   "updatedAt": "2026-12-16T07:31:22Z",
+   "body": "Review mode: full (five lenses).\n\n**Decision: request changes.** 1 Major (high confidence, verified against the code) as an inline thread; 3 non-blocking findings below.\n\n**Major:** `skills/freedom-page-optimizer/engine/runtime.mjs:48` \u2014 the open-effect classifier only flags member calls named like writes, so a bare call to a section-local, destructured or aliased write helper is neither evidence nor `unknown`. The page is then judged safe to open without authorization or a test record, and the baseline and after smoke runs can write real data (AC-3).\n\n<details>\n<summary>Non-blocking findings (3)</summary>\n\n- **Minor (medium confidence)** `skills/classic-to-freedom-migration/engine/quality.mjs:128` \u2014 A page without code sections loses its unused-resource findings: the optimizer calls `lintRunQuality`, which yields a null lint result there, and the new `lintPage` adapter has no caller. Fix: route the page lint in `analyse.mjs` through `lintPage` for such pages, or remove the unused export.\n- **Minor (medium confidence)** `skills/freedom-page-optimizer/engine/proposals.mjs:48` \u2014 `candidateProblems` re-runs the full analysis and re-parses every code section for each finding, so cost grows as findings times page size. Fix: parse once per analysis and cache the section ASTs, or lint only the touched section per candidate.\n- **Minor (low confidence)** `skills/freedom-page-optimizer/engine/recipes.mjs` \u2014 the plan-code removal regex has no word boundary, so `D1` inside `D12` leaves a stray fragment that the leftover check does not catch. Fix: anchor the code with non-word lookarounds and decline the recipe when it is adjacent to other word characters.\n</details>\n\n<details>\n<summary>Requirement coverage</summary>\n\nAC-1: covered\nAC-2: covered\nAC-3: unclear \u2014 approval, dry-run, re-lint and rollback present; no explicit package-choice stop, and the open-effect gap above\nAC-4: missing \u2014 replacing-schema write deferred to clio 0.9 (ENG-109662)\nAC-5: covered\n</details>\n\nNot verified: nothing was executed; the apply path on a stand and CI were not checked.",
+   "author": {
+    "login": "m-dymytrova"
+   },
+   "commit": {
+    "oid": "d63ee32b6da428b84ff8f536cfb11942d6956f9a"
+   }
+  },
+  {
+   "id": "PRR_kwDOSqZKXc8AAAABe4ekUQ",
+   "state": "COMMENTED",
+   "submittedAt": "2026-12-16T08:40:45Z",
+   "updatedAt": "2026-12-16T08:40:45Z",
+   "body": "",
+   "author": {
+    "login": "Alexandr-Kravchuk"
+   },
+   "commit": {
+    "oid": "cc6b6681f76bb36e334155fdbf9890be30cfab67"
+   }
+  },
+  {
+   "id": "PRR_kwDOSqZKXc8AAAABe5x-mQ",
+   "state": "CHANGES_REQUESTED",
+   "submittedAt": "2026-12-16T10:05:37Z",
+   "updatedAt": "2026-12-16T10:05:37Z",
+   "body": "Request changes: AC-4 is missing as written.\n\n**Blocking (high confidence, verified at cc6b6681f76bb36e334155fdbf9890be30cfab67):**\n- `skills/freedom-page-optimizer/SKILL.md:63` says a page whose editable layer is outside the target package is analysis-only. `engine/apply.mjs` `preconditionFailures()` refuses every write unless `findings.mode === \"live\"` and `page.editable` is set, and no code path creates a replacing schema. So the cross-package write that AC-4 asks for is absent. The deferral to [ENG-109662](https://creatio.atlassian.net/browse/ENG-109662) is recorded in `.ai/specs` and the plan, but SKILL.md does not link it.\n  Fix: either implement replacing-schema target selection in `prepare()` for the package the developer names, or record an explicit decision to split AC-4 to ENG-109662 and link that ticket from SKILL.md.\n\n**Non-blocking:**\n- No golden for the analysis-only refusal of pages whose editable layer is outside the target package. Add one `run-apply.mjs` case that asserts analysis-only output and no write.",
+   "author": {
+    "login": "tetiana-moshon"
+   },
+   "commit": {
+    "oid": "cc6b6681f76bb36e334155fdbf9890be30cfab67"
+   }
+  },
+  {
+   "id": "PRR_kwDOSqZKXc8AAAABe6y4cg",
+   "state": "COMMENTED",
+   "submittedAt": "2026-12-16T11:08:12Z",
+   "updatedAt": "2026-12-16T11:08:12Z",
+   "body": "",
+   "author": {
+    "login": "Alexandr-Kravchuk"
+   },
+   "commit": {
+    "oid": "d1310e1f8ad97804ecfd7fdfb8d9e0bec2bece72"
+   }
+  },
+  {
+   "id": "PRR_kwDOSqZKXc8AAAABe7OOHg",
+   "state": "COMMENTED",
+   "submittedAt": "2026-12-16T11:38:00Z",
+   "updatedAt": "2026-12-16T11:38:00Z",
+   "body": "Review mode: lenient re-review (verification of earlier threads and a Blocker hunt in the delta).\n\n**Decision: approve.** No finding.\n\nRe-review round: there were no open threads to verify and the delta pass raised no candidate Blockers. No findings remain.\n\n<details>\n<summary>Requirement coverage</summary>\n\nre-review round \u2014 coverage as per the first review\n</details>\n\n<details>\n<summary>Review notes</summary>\n\n- Proven light re-review: Jira and requirement mapping intentionally skipped; only objective Blockers may be raised.\n</details>\n\n<!-- creatio-code-review:meta v=1 mode=lenient rereview=auto plugin=creatio-development/1.7.246 -->\n<!-- creatio-code-review -->\n\n\ud83e\udd16 Prepared by the PR agent (Claude Code) on my behalf. Reply here \u2014 I read every reply.",
+   "author": {
+    "login": "kamil-mikosz-creatio"
+   },
+   "commit": {
+    "oid": "d1310e1f8ad97804ecfd7fdfb8d9e0bec2bece72"
+   }
+  },
+  {
+   "id": "PRR_kwDOSqZKXc8AAAABe7xjTw",
+   "state": "CHANGES_REQUESTED",
+   "submittedAt": "2026-12-16T12:15:51Z",
+   "updatedAt": "2026-12-16T12:15:51Z",
+   "body": "Review mode: full (five lenses).\n\n**Decision: request changes.** 1 blocking finding as inline thread, 2 non-blocking findings below.\n\nRequest changes: the open-time write classifier lets the no-click page check open pages whose init handlers save data, without a test record. Two lenses found this on their own. Confidence is limited: there was no stand run, and most of the new optimizer engine was reviewed from summarized hunks.\n\n**Blocking (each has an inline thread):**\n- <code>skills/freedom-page-optimizer/engine/runtime.mjs:6</code> \u2014 Open-effect classifier misses writes via HandlerChainService.process, executeProcess, HTTP post\n\n<details>\n<summary>Non-blocking findings (2)</summary>\n\n- **Minor (medium confidence)** <code>engine-tests/page-optimizer/run-apply.mjs:469</code> \u2014 Nearcopy expression-body factory test only proves the run does not crash. This is the only coverage of the new expression-body branches in nearcopy.mjs, and it accepts EXIT.unreadable (1). A change that drops the expression body from the walk or reports the module as unparsed would still pass. Fix: Assert exit is EXIT.clean and that arrow.doc.gaps has no unparsed/unreadable entry for UsrDemoHelpers. Add a page-quality engine case where nearCopies/literalConstantsOf get an expression-bodied factory and return their result without throwing.\n- **Minor (medium confidence)** <code>skills/freedom-page-optimizer/engine/apply.mjs:17</code> \u2014 Shared lint engine still lives inside the migration skill folder. The optimizer imports ast/bundle/quality/clio-lint from the migration skill's internal engine folder, so a refactor of the migration engine can break the optimizer. Only pinning tests hold the boundary, not where the code lives. Fix: Move the shared page-quality set into a neutral shared engine folder that both skills import, or have the ticket state that AC-5's shared place is the migration engine with pinned imports.\n</details>\n\n<details>\n<summary>Requirement coverage</summary>\n\nAC-1: covered \u2014 page, layers and modules analysed; ranked findings with goldens\nAC-2: covered \u2014 proposals carry rule, location, before/after, tier\nAC-3: unclear \u2014 package-choice stop not explicit; open-write classifier misses common writes\nAC-4: missing \u2014 replacing-schema write not implemented; narrowing awaits decision\nAC-5: covered \u2014 shared lint split out; it stays inside the migration skill folder\nAC-5 (migration engine tests green): ci-gated \u2014 merge-gate result only\nMerge gates (Sonar, checks): ci-gated \u2014 not findings\n</details>\n\n<!-- creatio-code-review:meta v=1 mode=full rereview=auto plugin=creatio-development/1.7.246 -->\n<!-- creatio-code-review -->",
+   "author": {
+    "login": "tetiana-moshon"
+   },
+   "commit": {
+    "oid": "d1310e1f8ad97804ecfd7fdfb8d9e0bec2bece72"
+   }
+  },
+  {
+   "id": "PRR_kwDOSqZKXc8AAAABe8q_xQ",
+   "state": "COMMENTED",
+   "submittedAt": "2026-12-16T13:11:25Z",
+   "updatedAt": "2026-12-16T13:11:25Z",
+   "body": "",
+   "author": {
+    "login": "Alexandr-Kravchuk"
+   },
+   "commit": {
+    "oid": "bd0f542aebd297efab6bacd209374bda45862b63"
+   }
+  },
+  {
+   "id": "PRR_kwDOSqZKXc8AAAABe9HPDA",
+   "state": "DISMISSED",
+   "submittedAt": "2026-12-16T13:39:53Z",
+   "updatedAt": "2026-12-16T15:25:44Z",
+   "body": "Review mode: lenient re-review (verification of earlier threads and a Blocker hunt in the delta).\n\n**Decision: approve.** No finding.\n\nRe-review round: no open threads needed verification and the delta pass found no objective Blockers. Nothing still applies and nothing new was introduced.\n\n<details>\n<summary>Requirement coverage</summary>\n\nre-review round \u2014 coverage as per the first review\n</details>\n\n<details>\n<summary>Review notes</summary>\n\n- Proven light re-review: Jira and requirement mapping intentionally skipped; only objective Blockers may be raised.\n</details>\n\n<!-- creatio-code-review:meta v=1 mode=lenient rereview=auto plugin=creatio-development/1.7.246 -->\n<!-- creatio-code-review -->\n\n\ud83e\udd16 Prepared by the PR agent (Claude Code) on my behalf. Reply here \u2014 I read every reply.",
+   "author": {
+    "login": "kamil-mikosz-creatio"
+   },
+   "commit": {
+    "oid": "bd0f542aebd297efab6bacd209374bda45862b63"
+   }
+  },
+  {
+   "id": "PRR_kwDOSqZKXc8AAAABe9QX8A",
+   "state": "DISMISSED",
+   "submittedAt": "2026-12-16T13:48:54Z",
+   "updatedAt": "2026-12-16T15:25:44Z",
+   "body": "Re-review of the changes since my last review (d63ee32 \u2192 bd0f542): my earlier findings are addressed and the delta has no blocking issues.\n\n**Decision: approve.**\n\n**My earlier findings**\n- **Major, open-effect classifier misses aliased or local callees** (`engine/runtime.mjs`): addressed. A bare call is now read only when it is a function written in place, one the handler defines, or a pure built-in; anything else (section helper, destructured or aliased name, parameter) is `unknown` and needs authorization plus a test record. Calls through names the page imports are also `unknown`.\n- **Minor, page without code sections loses unused-resource findings** (`analyse.mjs`): addressed. `lintPage` now covers pages where the run lint returns null.\n- **Minor, analysis cost grows with findings \u00d7 page size** (`analyse.mjs`): addressed. Comments are parsed once per text and cached.\n- **Minor, plan-code removal without word boundary** (`recipes.mjs`): addressed. `planCodePattern` anchors word-character edges, so `D1` is no longer taken out of `D12`.\n\n**Delta**: no Blocker found in the engine, recipe, SKILL.md, guideline and test changes.\n\n**Readiness note**: SonarCloud and the macOS goldens job are red; both are merge gates, not review findings. Ubuntu/Windows goldens, pytest, ESLint and gitleaks pass.\n\n<!-- creatio-code-review:meta v=1 mode=lenient rereview=auto -->\n<!-- creatio-code-review -->",
+   "author": {
+    "login": "m-dymytrova"
+   },
+   "commit": {
+    "oid": "bd0f542aebd297efab6bacd209374bda45862b63"
+   }
+  },
+  {
+   "id": "PRR_kwDOSqZKXc8AAAABe99Eeg",
+   "state": "CHANGES_REQUESTED",
+   "submittedAt": "2026-12-16T14:29:53Z",
+   "updatedAt": "2026-12-16T14:29:53Z",
+   "body": "## Findings\n\n1. **Major** \u2014 The baseline smoke check opens the page before checking that it still matches the approved snapshot. The driver classifies the saved body and calls the runtime check before `prepare` checks the current body and checksum. The documented CLI flow does the same, and the classification only sees the editable body even when parent handlers can run. A fake-stand test confirmed the baseline call happened on a page whose current body was already different. Verify the live target and effective handler chain before opening it. Treat unread or uncertain layers as requiring authorization and a designated test record. [apply.mjs:409](https://github.com/Creatio-Platform/creatio-ai-app-development-toolkit/blob/bd0f542aebd297efab6bacd209374bda45862b63/skills/freedom-page-optimizer/engine/apply.mjs#L399-L412)\n2. **Major** \u2014 The real save can send a modified candidate after the dry run. The candidate fingerprint is checked when recording the dry run and again only after the real save. The existing golden accepts one actual save followed by `readback-failed`, which leaves the new body on the stand. Bind the real save to the exact approved bytes, and assert zero real saves when the candidate no longer matches. [apply.mjs:426](https://github.com/Creatio-Platform/creatio-ai-app-development-toolkit/blob/bd0f542aebd297efab6bacd209374bda45862b63/skills/freedom-page-optimizer/engine/apply.mjs#L421-L432)\n3. **Major** \u2014 An unavailable post-write check can strand the saved page. A rejected validation or smoke call exits before `recordVerification` can mark the change for rollback. With the fake stand, a throwing smoke check left the changed body saved and the change set in `readback-ok`. Route rejected checks through the recorded verification-failure and checksum-pinned rollback path, including in the CLI runbook. [apply.mjs:434](https://github.com/Creatio-Platform/creatio-ai-app-development-toolkit/blob/bd0f542aebd297efab6bacd209374bda45862b63/skills/freedom-page-optimizer/engine/apply.mjs#L430-L441)\n\nFull Codex review of `bd0f542aebd297efab6bacd209374bda45862b63`. All four focused golden suites passed. The local migration infra suite had the same five failures on the PR base. No live Creatio write was tested.",
+   "author": {
+    "login": "tetiana-moshon"
+   },
+   "commit": {
+    "oid": "bd0f542aebd297efab6bacd209374bda45862b63"
+   }
+  },
+  {
+   "id": "PRR_kwDOSqZKXc8AAAABe_YdMw",
+   "state": "DISMISSED",
+   "submittedAt": "2026-12-16T15:42:59Z",
+   "updatedAt": "2026-12-16T20:31:37Z",
+   "body": "Review mode: lenient re-review (verification of earlier threads and a Blocker hunt in the delta).\n\n**Decision: approve.** No finding.\n\nRe-review round: no open threads of mine needed verification, and the delta pass raised no candidate Blockers. Nothing was introduced by the delta that clears the objective-Blocker bar.\n\n<details>\n<summary>Requirement coverage</summary>\n\nre-review round \u2014 coverage as per the first review\n</details>\n\n<details>\n<summary>Review notes</summary>\n\n- Proven light re-review: Jira and requirement mapping intentionally skipped; only objective Blockers may be raised.\n</details>\n\n<!-- creatio-code-review:meta v=1 mode=lenient rereview=auto plugin=creatio-development/1.7.246 -->\n<!-- creatio-code-review -->\n\n\ud83e\udd16 Prepared by the PR agent (Claude Code) on my behalf. Reply here \u2014 I read every reply.",
+   "author": {
+    "login": "kamil-mikosz-creatio"
+   },
+   "commit": {
+    "oid": "537a4583da6519baac8796ed894137a14755cb96"
+   }
+  },
+  {
+   "id": "PRR_kwDOSqZKXc8AAAABe_pspw",
+   "state": "CHANGES_REQUESTED",
+   "submittedAt": "2026-12-16T15:57:10Z",
+   "updatedAt": "2026-12-16T15:57:10Z",
+   "body": "**Decision: request changes.**\n\n1. Major (high confidence) \u2014 Require the designated test record before every runtime check. ENG-108326\u2019s Test record decision and TC-8 require a developer-designated record. `openCheckAllowed` returns success without a record whenever the heuristic reports no effects, and the CLI golden explicitly expects that behavior. Require the designated record at the gate and pass it to both smoke checks. Cover a page classified as read-only in the refusal test. [Runtime record gate](https://github.com/Creatio-Platform/creatio-ai-app-development-toolkit/blob/537a4583da6519baac8796ed894137a14755cb96/skills/freedom-page-optimizer/engine/runtime.mjs#L154-L161)\n2. Major (high confidence) \u2014 Treat newly discovered parent layers as unknown. `chainOpenEffects` only checks that each parent in the snapshot is still present with the same hash. A new layer in the current hierarchy is ignored even though its open-time handlers can run. Compare the complete current and captured hierarchies, and treat extra or unverifiable layers as unknown. Add a case where the known layers match and the current response contains an additional layer. [Parent-layer comparison](https://github.com/Creatio-Platform/creatio-ai-app-development-toolkit/blob/537a4583da6519baac8796ed894137a14755cb96/skills/freedom-page-optimizer/engine/runtime.mjs#L135-L151)\n3. Major (high confidence) \u2014 Apply and verify independently approved proposals separately. AC3 and the Jira scope call for a separate dry run, save, re-lint and no-click check per approved improvement. `prepare` combines every approved proposal into one candidate, so a failed check for one edit rolls back unrelated edits and only the combined result is verified. Select one proposal per change set, pin it to the current checkpoint and verify it before advancing. [Change-set preparation](https://github.com/Creatio-Platform/creatio-ai-app-development-toolkit/blob/537a4583da6519baac8796ed894137a14755cb96/skills/freedom-page-optimizer/engine/apply.mjs#L257-L274)\n\nAC1 and AC2 have analysis and proposal coverage. The Jira implementation comment records structural and replacing-schema writes as deferred, so the original AC4 remains outside this delivery. The shared lint has focused coverage (AC5). All four focused golden suites passed locally (303 assertions). No live stand write was tested. GitHub reports failures for Sonar and the macOS engine job. Copilot review was unverified. Reviewed through the Codex inline workflow.",
+   "author": {
+    "login": "tetiana-moshon"
+   },
+   "commit": {
+    "oid": "537a4583da6519baac8796ed894137a14755cb96"
+   }
+  },
+  {
+   "id": "PRR_kwDOSqZKXc8AAAABfERYFA",
+   "state": "COMMENTED",
+   "submittedAt": "2026-12-16T20:32:01Z",
+   "updatedAt": "2026-12-16T20:32:01Z",
+   "body": "",
+   "author": {
+    "login": "Alexandr-Kravchuk"
+   },
+   "commit": {
+    "oid": "ca824ee39f4fadd04424d26441b6823756207379"
+   }
+  },
+  {
+   "id": "PRR_kwDOSqZKXc8AAAABfKmBQQ",
+   "state": "DISMISSED",
+   "submittedAt": "2026-12-17T06:50:04Z",
+   "updatedAt": "2026-12-18T01:39:42Z",
+   "body": "Review mode: lenient re-review (verification of earlier threads and a Blocker hunt in the delta).\n\n**Decision: approve.** No finding.\n\nRe-review round: no open threads needed verification and the delta pass raised no candidate Blockers. Nothing still applies and the delta introduced no objective defects.\n\n<details>\n<summary>Requirement coverage</summary>\n\nre-review round \u2014 coverage as per the first review\n</details>\n\n<details>\n<summary>Review notes</summary>\n\n- Proven light re-review: Jira and requirement mapping intentionally skipped; only objective Blockers may be raised.\n</details>\n\n<!-- creatio-code-review:meta v=1 mode=lenient rereview=auto plugin=creatio-development/1.7.246 -->\n<!-- creatio-code-review -->\n\n\ud83e\udd16 Prepared by the PR agent (Claude Code) on my behalf. Reply here \u2014 I read every reply.",
+   "author": {
+    "login": "kamil-mikosz-creatio"
+   },
+   "commit": {
+    "oid": "56b0b77097ae5c568f7ebbf69a0154cd33885072"
+   }
+  },
+  {
+   "id": "PRR_kwDOSqZKXc8AAAABfQhMwA",
+   "state": "CHANGES_REQUESTED",
+   "submittedAt": "2026-12-17T13:55:21Z",
+   "updatedAt": "2026-12-17T13:55:21Z",
+   "body": "Review mode: full (five lenses).\n\n**Decision: request changes.** 1 blocking finding as inline thread, 4 non-blocking findings below. Merge conflict with the base branch: a merge blocker.\n\nRequest changes: the open-effect classifier can let page-smoke open a form whose init handler writes through factory-scope helpers or custom requests, bypassing the authorization AC-3 requires. Write-path behaviour is exercised only against a fake stand, and part of run-apply.mjs could not be read, so multi-change-set coverage stays unconfirmed.\n\n**Blocking (each has an inline thread):**\n- <code>skills/freedom-page-optimizer/engine/runtime.mjs:84</code> \u2014 Open-effect classifier misses writes through factory-scope helpers and custom requests\n\n<details>\n<summary>Non-blocking findings (4)</summary>\n\n- **Minor (medium confidence)** <code>skills/freedom-page-optimizer/engine/runfolder.mjs:76</code> \u2014 Change-set folder without change.json makes the whole run unreadable. prepare writes base/candidate before change.json; an interruption in between makes every later checkpointOf, unsettledProblems and nextChangeSetId call throw. The run then cannot resume or report, which is exactly the interruption the run folder is meant to survive. Fix: Write change.json before the body files in prepare, or have changeSetsOf report a cs-N folder without change.json instead of throwing.\n- **Minor (medium confidence)** <code>skills/freedom-page-optimizer/engine/apply.mjs:510</code> \u2014 Rollback logged as failed write when no rollback was sent. When the write returned no checksum or the base file no longer matches, nothing is sent, yet change.json and worklog.md say the rollback write did not succeed. A developer settling the change set by hand is misled about what happened on the stand. Fix: Record this case as its own step stating why no rollback was sent, instead of calling recordRollback with a null response.\n- **Minor (medium confidence)** <code>engine-tests/page-optimizer/run.mjs</code> \u2014 No clio parity fixture for rules shared with validate-page. TC-3 asks for parity with clio on shared rules, but no fixture compares the toolkit lint with clio's answer on the same body. Drift would surface as duplicated or missing findings in findings.md with no failing test. Fix: Add a fixture body with a recorded clio lint answer and assert analyse() merges shared rules without duplicates or drops, or record TC-3 as not covered in the PR description.\n- **Minor** <code>engine-tests/page-optimizer/run.mjs</code> \u2014 Precision triage and corpus smoke (TC-1, TC-2) not run. All analysis goldens use two small hand-written fixtures, so section splitting, marker handling and ranking have never met real PackageStore page bodies. Crashes or silently skipped sections on real pages would go unseen. Fix: Run the corpus smoke and the 50-finding precision triage before release and record the results on the issue, or open a follow-up ticket.\n</details>\n\n<details>\n<summary>Requirement coverage</summary>\n\nAC-1: covered \u2014 analysis, ranking and goldens; real-page corpus not run\nAC-2: covered \u2014 recipes, proposals, transforms with goldens\nAC-3: covered \u2014 fake-stand only; open-effect classifier gap found\nAC-4: covered \u2014 read-only part; replacing-schema write deferred to ENG-109662\nAC-5: covered \u2014 shared engine pinned; clio parity (TC-3) unclear\nTC-1/TC-2: missing \u2014 precision triage and corpus smoke not run\nMerge gates (Sonar, green CI, up to date with base): ci-gated\n</details>\n\n<details>\n<summary>Review notes</summary>\n\n- Suppressed by review policy: 1 low-confidence Major(s) dismissed by the verifier.\n</details>\n\n<!-- creatio-code-review:meta v=1 mode=full rereview=auto plugin=creatio-development/1.7.249 -->\n<!-- creatio-code-review -->",
+   "author": {
+    "login": "tetiana-moshon"
+   },
+   "commit": {
+    "oid": "56b0b77097ae5c568f7ebbf69a0154cd33885072"
+   }
+  },
+  {
+   "id": "PRR_kwDOSqZKXc8AAAABfarqkw",
+   "state": "COMMENTED",
+   "submittedAt": "2026-12-18T01:39:53Z",
+   "updatedAt": "2026-12-18T01:39:53Z",
+   "body": "",
+   "author": {
+    "login": "Alexandr-Kravchuk"
+   },
+   "commit": {
+    "oid": "ffcb1712124547287b053f32879c76557d7d0a0d"
+   }
+  },
+  {
+   "id": "PRR_kwDOSqZKXc8AAAABffaLnw",
+   "state": "COMMENTED",
+   "submittedAt": "2026-12-18T09:53:00Z",
+   "updatedAt": "2026-12-18T09:53:00Z",
+   "body": "Review mode: lenient re-review (verification of earlier threads and a Blocker hunt in the delta).\n\n**Decision: approve.** No finding.\n\nRe-review round: I had no open threads left to verify, and the delta pass found no objective Blockers. The concerns raised in earlier rounds (open-effect classification, run-folder path traversal, AC-4 scope) are resolved in the discussion. Nothing new needs action.\n\n<details>\n<summary>Requirement coverage</summary>\n\nre-review round \u2014 coverage as per the first review\n</details>\n\n<!-- creatio-code-review:meta v=1 mode=lenient rereview=auto plugin=creatio-development/1.7.249 -->\n<!-- creatio-code-review -->",
+   "author": {
+    "login": "m-dymytrova"
+   },
+   "commit": {
+    "oid": "eb664fe4fe04298ee68c885736941b76a9ade1af"
+   }
+  },
+  {
+   "id": "PRR_kwDOSqZKXc8AAAABfgjYrA",
+   "state": "CHANGES_REQUESTED",
+   "submittedAt": "2026-12-18T11:14:42Z",
+   "updatedAt": "2026-12-18T11:14:42Z",
+   "body": "Review mode: full (five lenses).\n\n**Decision: request changes.** 3 blocking findings as inline threads, 2 non-blocking findings below.\n\nRequest changes: materialize can rewrite approved or applied proposals and leave the run stuck, and the read-back stop path after a lost write answer has no test. The shared lint engine also stays inside the migration skill folder. No stand run was done, so real update-page and clio checksum behaviour is taken from the code and the PR text.\n\n**Blocking (each has an inline thread):**\n- <code>skills/freedom-page-optimizer/engine/proposals.mjs:136</code> \u2014 materialize replaces edits of approved/applied proposals without resetting status\n- <code>skills/freedom-page-optimizer/engine/apply.mjs:389</code> \u2014 Read-back stop branch after an unconfirmed write has no test\n- <code>skills/freedom-page-optimizer/engine/apply.mjs:20</code> \u2014 Optimizer engine imports modules from the migration skill's folder\n\n<details>\n<summary>Non-blocking findings (2)</summary>\n\n- **Minor (medium confidence)** <code>skills/freedom-page-optimizer/engine/apply.mjs:493</code> \u2014 confirm-check leaves the owning change set applied-check-pending. confirmChecks moves the proposal to applied but leaves its change set's change.json as applied-check-pending. The report then shows the proposal applied and its change set still waiting for a check. Fix: In confirmChecks, set each owning change set to applied once none of its proposals is applied-check-pending, and record the step. Otherwise derive the change-set status in report and status from its proposals.\n- **Minor (medium confidence)** <code>engine-tests/page-optimizer/run-apply.mjs:677</code> \u2014 Retry-after-settle check passes even when the retry is refused. The assertion passes whenever the second run is refused for any reason other than 'not settled'. It never shows that a run continues after a write settled as write-refused. Fix: Assert the outcome: again.ok && again.status === \"applied\" && stand.state.writes === 1. Also check that the new change set is built on the original checksum.\n</details>\n\n<details>\n<summary>Requirement coverage</summary>\n\nAC-1: covered \u2014 analyse of body, parent layers, client modules with ranking\nAC-2: covered \u2014 proposals with tier; report-only rules carry no diff\nAC-3: covered \u2014 approval-bound apply protocol; materialize status gap, read-back tests missing\nAC-4: covered \u2014 read-only enforced; replacing-schema write deferred to ENG-109662\nAC-5: unclear \u2014 shared engine not moved to a place both skills use\nMerge-gate items (checks, Sonar, approvals): ci-gated\n</details>\n\n<!-- creatio-code-review:meta v=1 mode=full rereview=auto plugin=creatio-development/1.7.249 -->\n<!-- creatio-code-review -->",
+   "author": {
+    "login": "tetiana-moshon"
+   },
+   "commit": {
+    "oid": "eb664fe4fe04298ee68c885736941b76a9ade1af"
+   }
+  },
+  {
+   "id": "PRR_kwDOSqZKXc8AAAABfivkvw",
+   "state": "COMMENTED",
+   "submittedAt": "2026-12-18T14:00:16Z",
+   "updatedAt": "2026-12-18T14:00:16Z",
+   "body": "",
+   "author": {
+    "login": "Alexandr-Kravchuk"
+   },
+   "commit": {
+    "oid": "c0027d8246e4616e9b24d9e54551c0a65480f04e"
+   }
+  },
+  {
+   "id": "PRR_kwDOSqZKXc8AAAABfivmYA",
+   "state": "COMMENTED",
+   "submittedAt": "2026-12-18T14:00:17Z",
+   "updatedAt": "2026-12-18T14:00:17Z",
+   "body": "",
+   "author": {
+    "login": "Alexandr-Kravchuk"
+   },
+   "commit": {
+    "oid": "c0027d8246e4616e9b24d9e54551c0a65480f04e"
+   }
+  },
+  {
+   "id": "PRR_kwDOSqZKXc8AAAABfivn2Q",
+   "state": "COMMENTED",
+   "submittedAt": "2026-12-18T14:00:19Z",
+   "updatedAt": "2026-12-18T14:00:19Z",
+   "body": "",
+   "author": {
+    "login": "Alexandr-Kravchuk"
+   },
+   "commit": {
+    "oid": "c0027d8246e4616e9b24d9e54551c0a65480f04e"
+   }
+  },
+  {
+   "id": "PRR_kwDOSqZKXc8AAAABfkkLuw",
+   "state": "COMMENTED",
+   "submittedAt": "2026-12-18T16:03:42Z",
+   "updatedAt": "2026-12-18T16:03:42Z",
+   "body": "Review mode: lenient re-review (verification of earlier threads and a Blocker hunt in the delta).\n\n**Decision: approve.** No finding.\n\nRe-review round: no open threads of mine needed verification and the delta produced no candidate Blockers. All previously discussed threads are resolved with fixes cited by the author, and there are no open threads from other reviewers.\n\n<details>\n<summary>Requirement coverage</summary>\n\nre-review round \u2014 coverage as per the first review\n</details>\n\n<details>\n<summary>Review notes</summary>\n\n- Proven light re-review: Jira and requirement mapping intentionally skipped; only objective Blockers may be raised.\n</details>\n\n<!-- creatio-code-review:meta v=1 mode=lenient rereview=auto plugin=creatio-development/1.7.250 -->\n<!-- creatio-code-review -->",
+   "author": {
+    "login": "m-dymytrova"
+   },
+   "commit": {
+    "oid": "c0027d8246e4616e9b24d9e54551c0a65480f04e"
+   }
+  },
+  {
+   "id": "PRR_kwDOSqZKXc8AAAABfkloVQ",
+   "state": "APPROVED",
+   "submittedAt": "2026-12-18T16:05:19Z",
+   "updatedAt": "2026-12-18T16:05:19Z",
+   "body": "Re-review at c0027d8: previous threads are resolved with fixes, and I found no new blocking issues. Approving.",
+   "author": {
+    "login": "m-dymytrova"
+   },
+   "commit": {
+    "oid": "c0027d8246e4616e9b24d9e54551c0a65480f04e"
+   }
+  }
+ ],
+ "threads": [
+  {
+   "id": "PRRT_kwDOSqZKXc7EbjbV",
+   "isResolved": true,
+   "isOutdated": true,
+   "path": "skills/freedom-page-optimizer/engine/page-quality.mjs",
+   "line": null,
+   "originalLine": 65,
+   "comments": {
+    "nodes": [
+     {
+      "id": "PRRC_kwDOSqZKXc8AAAABJeOZIw",
+      "databaseId": 4930640163,
+      "author": {
+       "login": "kamil-mikosz-creatio"
+      },
+      "body": "**Major (medium confidence)** \u2014 Unsanitized schema name and timestamp build the run folder path (<code>skills/freedom-page-optimizer/engine/page-quality.mjs:65</code>)\n\nschemaName comes from the page body, meta or bundle and --timestamp is free text, and both are joined into the output path. A value like '../../x' makes the engine write findings and copies of the original page outside .freedom-page-optimizer, in both the page and scope branches (line 80).\n\n**Fix:** Accept only identifier-shaped schema names (for example /^[A-Za-z_][\\w.]*$/) and timestamps (/^\\d{8}T\\d{6}Z$/) in one shared helper used by both branches. Also assert the resolved run path stays inside the .freedom-page-optimizer root.\n\n<details>\n<summary>Details</summary>\n\n- **Requirement:** AC-1: analysis writes a run folder derived from untrusted page input\n- **Found by:** security lens\n</details>",
+      "createdAt": "2026-12-15T14:04:13Z",
+      "pullRequestReview": {
+       "id": "PRR_kwDOSqZKXc8AAAABeqUuBg"
+      }
+     },
+     {
+      "id": "PRRC_kwDOSqZKXc8AAAABJg7Xbw",
+      "databaseId": 4933474159,
+      "author": {
+       "login": "Alexandr-Kravchuk"
+      },
+      "body": "Thanks, fixed in 4735c487 and d63ee32b. The schema name must match the shared schema-name pattern (`MODULE_SCHEMA_NAME`, `^[A-Za-z_]\\w*$`) and `--timestamp` must be `YYYYMMDDTHHMMSSZ`; the joined path is also checked to stay inside the run root (`joinInside`). Both the `--input` and the `--scope` branches use it, and `--scope` checks every page name before it writes any page. New goldens in `engine-tests/page-optimizer/run.mjs` cover a `define(\"../../escape-probe\", ...)` body, a bad `--timestamp` and a scope with one bad name: exit 1, nothing written.",
+      "createdAt": "2026-12-15T17:07:39Z",
+      "pullRequestReview": {
+       "id": "PRR_kwDOSqZKXc8AAAABetv5xw"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "PRRT_kwDOSqZKXc7EhTH8",
+   "isResolved": true,
+   "isOutdated": true,
+   "path": "skills/freedom-page-optimizer/engine/page-quality.mjs",
+   "line": null,
+   "originalLine": 65,
+   "comments": {
+    "nodes": [
+     {
+      "id": "PRRC_kwDOSqZKXc8AAAABJgmgWQ",
+      "databaseId": 4933132377,
+      "author": {
+       "login": "tetiana-moshon"
+      },
+      "body": "Schema name from the page body reaches the run-folder path unvalidated. A name like `../../x` writes outside `.freedom-page-optimizer` (reproduced at e8b630712516da141a54e91d6bf06d69b0c7e6b3). Validate the name against an identifier pattern and the `--timestamp` value before joining, and add a traversal regression case.",
+      "createdAt": "2026-12-15T16:44:50Z",
+      "pullRequestReview": {
+       "id": "PRR_kwDOSqZKXc8AAAABetVCRg"
+      }
+     },
+     {
+      "id": "PRRC_kwDOSqZKXc8AAAABJg7Zkg",
+      "databaseId": 4933474706,
+      "author": {
+       "login": "Alexandr-Kravchuk"
+      },
+      "body": "Thanks for reproducing it! Fixed in 4735c487 and d63ee32b: the schema name is validated against the shared identifier pattern and `--timestamp` against `YYYYMMDDTHHMMSSZ` before joining, the result must stay inside the run root, and `--scope` validates all names before the first write. Traversal cases (input, timestamp, scope) are in `engine-tests/page-optimizer/run.mjs`.",
+      "createdAt": "2026-12-15T17:07:42Z",
+      "pullRequestReview": {
+       "id": "PRR_kwDOSqZKXc8AAAABetv8iA"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "PRRT_kwDOSqZKXc7E2KGq",
+   "isResolved": true,
+   "isOutdated": true,
+   "path": "skills/freedom-page-optimizer/engine/runtime.mjs",
+   "line": null,
+   "originalLine": 48,
+   "comments": {
+    "nodes": [
+     {
+      "id": "PRRC_kwDOSqZKXc8AAAABJpR7Ug",
+      "databaseId": 4942232402,
+      "author": {
+       "login": "m-dymytrova"
+      },
+      "body": "**Major (high confidence):** open-effect classifier misses writes through aliased or local callees.\n\n`handlerEffects` flags only member calls whose name matches `WRITE_CALL`, and marks `unknown` only for names imported from non-devkit modules. A bare call such as `await persist(request)` (section-local helper, destructured name, or alias of a write) is neither evidence nor `unknown`, and `walkAstBounded` never follows the identifier to its definition. `classifyOpenEffects` then returns `{writesOnOpen:false, unknown:false}` and `openCheckAllowed` allows the check with no authorization and no test record, so the baseline and after page-smoke runs can write real data (AC-3: a page check without clicks must not consume data).\n\nFix: treat a bare-identifier call that does not resolve to a known pure local function as `unknown`, so authorization and a test record are required; add a test with a section-local write helper called from an open-time handler.\n\nNot executed; found by tracing the code at `d63ee32`.",
+      "createdAt": "2026-12-16T07:31:22Z",
+      "pullRequestReview": {
+       "id": "PRR_kwDOSqZKXc8AAAABe3rHlA"
+      }
+     },
+     {
+      "id": "PRRC_kwDOSqZKXc8AAAABJp7z5g",
+      "databaseId": 4942918630,
+      "author": {
+       "login": "Alexandr-Kravchuk"
+      },
+      "body": "Thanks, confirmed against the code: `calledMember` returned `null` for a bare call, so `persist(request)` was neither evidence nor `unknown`.\n\nFixed in 2bea0df1: in an open-time handler, a call by a bare name is now `unknown` unless it names a function the handler defines itself (`function f() {}` / `const f = () => {}` \u2014 its body is walked, so a save inside it is still evidence) or a pure built-in (`String`, `Number`, `parseInt`, \u2026). A section-local helper, a destructured `const { save } = ctx; save()` or an aliased `const persist = ctx.save; persist()` therefore requires the developer's authorization and a test record. New cases in `engine-tests/page-optimizer/run-apply.mjs` (a factory-level write helper called from `crt.HandleViewModelInitRequest`, destructured and aliased names, and the handler-local / built-in negatives); the first two fail on the old classifier. `references/runtime-checks.md` describes the new `unknown` case.\n\nScope note: a member call on a section-local object whose method name is not a write verb (e.g. `localHelpers.persist()`) is still read by its name, as before.\n",
+      "createdAt": "2026-12-16T08:40:45Z",
+      "pullRequestReview": {
+       "id": "PRR_kwDOSqZKXc8AAAABe4ekUQ"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "PRRT_kwDOSqZKXc7E6Osc",
+   "isResolved": true,
+   "isOutdated": true,
+   "path": "skills/freedom-page-optimizer/SKILL.md",
+   "line": null,
+   "originalLine": 63,
+   "comments": {
+    "nodes": [
+     {
+      "id": "PRRC_kwDOSqZKXc8AAAABJq96-w",
+      "databaseId": 4944001787,
+      "author": {
+       "login": "tetiana-moshon"
+      },
+      "body": "AC-4 is missing as written: this page is analysis-only, so the cross-package write is not implemented. Either implement it, or record the split to [ENG-109662](https://creatio.atlassian.net/browse/ENG-109662) and link that ticket here.",
+      "createdAt": "2026-12-16T10:05:37Z",
+      "pullRequestReview": {
+       "id": "PRR_kwDOSqZKXc8AAAABe5x-mQ"
+      }
+     },
+     {
+      "id": "PRRC_kwDOSqZKXc8AAAABJrviNw",
+      "databaseId": 4944814647,
+      "author": {
+       "login": "Alexandr-Kravchuk"
+      },
+      "body": "Thanks \u2014 I looked into implementing it now, and want to agree the scope with you first, because AC-4 as written has a platform limit.\n\nclio now ships what the write needs (guarded replacing-schema create and exact layer read, clio 8.1.0.175, ENG-109662; the target\u2192parent package dependency fix is merged but not released yet). The problem is what could be written into the new layer:\n\n- A new replacing layer starts as the empty scaffold (`get-page` returns that for a package without a layer).\n- The findings are in the **parent layer's handler code**. A handler in a replacing schema can only wrap the parent's handler for the same request (do something, then `next`, or answer instead of it); it cannot change the parent's code. A fixed copy plus `next` still runs the parent's original code; a copy without `next` cuts the whole chain, the platform's base handlers included.\n- So none of the current mechanical or guided recipes can be expressed in a replacing layer. Only configuration-level edits (`viewConfigDiff` merge/remove) could be, and the catalog has none yet. Building the 6c create protocol now would create a layer no proposal can use.\n\nWhat I changed in d1310e1f: `SKILL.md` and `references/layers-and-packages.md` now say why such a page stays analysis-only (instead of \"clio cannot create it yet\"); 5917fbb0 adds the golden you asked for \u2014 a page with no editable layer in the target package is analysed live, marked not editable, and refused with zero calls to the stand.\n\nHow would you like AC-4 to read: (a) parent-layer code findings stay briefs, and AC-4 is narrowed to that (with a follow-up for configuration-override recipes), or (b) something else you had in mind for \"cross-package write\"? I'm leaving this thread open until we agree.",
+      "createdAt": "2026-12-16T11:08:11Z",
+      "pullRequestReview": {
+       "id": "PRR_kwDOSqZKXc8AAAABe6y4cg"
+      }
+     },
+     {
+      "id": "PRRC_kwDOSqZKXc8AAAABJzVeag",
+      "databaseId": 4952776298,
+      "author": {
+       "login": "Alexandr-Kravchuk"
+      },
+      "body": "Closing this one on the basis of your 15:57Z review: as you noted there, the Jira implementation comment ([ENG-108326, \"Left out of this task\"](https://creatio.atlassian.net/browse/ENG-108326?focusedCommentId=625397)) records replacing-schema writes as deferred to [ENG-109662](https://creatio.atlassian.net/browse/ENG-109662), so the original AC-4 is outside this delivery. `SKILL.md` and `references/layers-and-packages.md` say why such a page stays analysis-only, and `run-apply.mjs` has the refusal golden. Thanks!",
+      "createdAt": "2026-12-16T20:32:00Z",
+      "pullRequestReview": {
+       "id": "PRR_kwDOSqZKXc8AAAABfERYFA"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "PRRT_kwDOSqZKXc7E-A9n",
+   "isResolved": true,
+   "isOutdated": false,
+   "path": "skills/freedom-page-optimizer/engine/runtime.mjs",
+   "line": 7,
+   "originalLine": 6,
+   "comments": {
+    "nodes": [
+     {
+      "id": "PRRC_kwDOSqZKXc8AAAABJsiSGg",
+      "databaseId": 4945646106,
+      "author": {
+       "login": "tetiana-moshon"
+      },
+      "body": "**Major** \u2014 Open-effect classifier misses writes via HandlerChainService.process, executeProcess, HTTP post (<code>skills/freedom-page-optimizer/engine/runtime.mjs:6</code>)\n\nOpen-time handlers that save through <code>sdk.HandlerChainService.instance.process({ type: \"crt.SaveRecordRequest\" })</code>, <code>ProcessEngineService().executeProcess(...)</code> or HttpClientService post/put come back as writesOnOpen:false, unknown:false,\n\n**Fix:** Mark any open-time call that is not known to be read-only as unknown, or at least add process/executeProcess/post/put/patch and flag request objects typed crt.SaveRecordRequest/crt.DeleteRecordRequest.\n\n<details>\n<summary>Details</summary>\n\n- **Scenario:** A form page whose crt.HandleViewModelInitRequest handler awaits <code>sdk.HandlerChainService.instance.process({ type: \"crt.SaveRecordRequest\", $context: request.$context })</code> gets classifyOpenEffects -> {writesOnOpen:false, unknown:false}; openCheckAllowed returns allowed:true and page-smoke opens the page for the baseline and after-write checks without a test record, saving a record on the stand each time.\n- **At the current head:** runtime.mjs handlerEffects: the anchored WRITE_CALL test is the only write evidence; importedNames drops '@creatio-devkit/' dependencies so sdk.* calls never set unknown; apply.mjs applyChangeSet calls adapter.runtimeCheck for 'baseline' and 'after' whenever openCheckAllowed allows; no fixture or golden for HandlerChainService/executeProcess/SaveRecordRequest under skills/freedom-page-optimizer. Two lenses reported this independently.\n- **Requirement:** AC-3: no-click page check must not change data; test-record rule (TC-8)\n- **Why (continued):** because @creatio-devkit calls count as platform calls and only whole method names in this list match. openCheckAllowed then lets page-smoke open the page on a real record, with no test record and no developer authorization.\n- **Fix (continued):** Add negative golden cases for these shapes in run-apply.mjs.\n- **Found by:** bug-risk, code-quality lens\n</details>",
+      "createdAt": "2026-12-16T12:15:51Z",
+      "pullRequestReview": {
+       "id": "PRR_kwDOSqZKXc8AAAABe7xjTw"
+      }
+     },
+     {
+      "id": "PRRC_kwDOSqZKXc8AAAABJtPdMA",
+      "databaseId": 4946386224,
+      "author": {
+       "login": "Alexandr-Kravchuk"
+      },
+      "body": "Good catch, thanks! Fixed in bd0f542a: `process()` of a write request (crt.SaveRecordRequest, crt.DeleteRecordRequest and similar) and `executeProcess` / HTTP `post` / `put` / `patch` now count as writes on open, and a `process()` whose request type cannot be read is unknown, so the open check needs the developer authorization and a test record. Negative goldens for each shape are in run-apply.mjs.",
+      "createdAt": "2026-12-16T13:11:25Z",
+      "pullRequestReview": {
+       "id": "PRR_kwDOSqZKXc8AAAABe8q_xQ"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "PRRT_kwDOSqZKXc7FmYei",
+   "isResolved": true,
+   "isOutdated": true,
+   "path": "skills/freedom-page-optimizer/engine/runtime.mjs",
+   "line": null,
+   "originalLine": 84,
+   "comments": {
+    "nodes": [
+     {
+      "id": "PRRC_kwDOSqZKXc8AAAABJ9TgpA",
+      "databaseId": 4963229860,
+      "author": {
+       "login": "tetiana-moshon"
+      },
+      "body": "**Major (verified against the code at this head)** \u2014 Open-effect classifier misses writes through factory-scope helpers and custom requests (<code>skills/freedom-page-optimizer/engine/runtime.mjs:84</code>)\n\nA member call on a factory-level object, such as helpers.saveOwner(request.$context), or process() with a custom usr.* request is classified as no write. The page is then opened for page-smoke without the authorization AC-3 requires when the open-time effect is unknown.\n\n**Fix:** Treat a member call as unknown unless it matches the write/read lists or its root is a handler parameter, a handler local or the platform dependency.\n\n<details>\n<summary>Details</summary>\n\n- **Scenario:** Init handler { request: \"crt.HandleViewModelInitRequest\", handler: async (r, n) => { await api.syncOwner(r.$context); return n?.handle(r); } } with factory-level const api = { syncOwner: async (c) => { c.Owner = x; await c.save(); } }. handlerEffects sees member \"syncOwner\": not in WRITE_CALL, not process, root api not imported, so writesOnOpen=false and unknown=false; openCheckAllowed allows the open with only testRecordId.\n- **At the current head:** runtime.mjs handlerEffects marks a member call unknown only when member is undefined (computed key) or its root is in imported, which comes only from the deps/args sections; factory-level objects and custom request types sent through process are never resolved.\n- **Requirement:** AC-3: write only with a runtime check; an unknown open effect requires the developer's authorization\n- **Fix (continued):** Treat process/executeRequest with a non-crt request type as unknown, or follow it to the handler that answers it.\n- **Found by:** bug-risk lens\n</details>",
+      "createdAt": "2026-12-17T13:55:21Z",
+      "pullRequestReview": {
+       "id": "PRR_kwDOSqZKXc8AAAABfQhMwA"
+      }
+     },
+     {
+      "id": "PRRC_kwDOSqZKXc8AAAABKFbAgQ",
+      "databaseId": 4971741313,
+      "author": {
+       "login": "Alexandr-Kravchuk"
+      },
+      "body": "Fixed in 5daa3799. The open-effect classifier is now deny-by-default instead of matching call shapes:\n\n- An open-time handler is `unknown` when it uses **any name it does not bind itself**, other than the platform's module (the args bound to `@creatio-devkit/*`) and built-ins that only read or build values (`Math`, `JSON`, `console`, `String`, \u2026). Names are looked up through the handler's own nested function scopes, so an inner arrow's parameter `api` does not cover an outside `api`. This catches your scenario (`api.syncOwner(r.$context)` with `const api = {\u2026}` at factory level), a local bound to such an object (`const a = api; a.syncOwner(\u2026)`), a method passed as a callback (`forEach(api.syncOwner)`), `this` and imported modules.\n- `process({ type: \"usr.\u2026\" })` (any request that is not `crt.*`) is `unknown`: the handler that answers it is not followed. `executeRequest` was already counted as a write.\n- A function run through `call` / `apply` / `bind` (`ctx.save.call(ctx)`) is `unknown` too.\n\nConsequence: more pages need `runtimeAuthorization.authorized: true` (plus the test record) before the runtime check opens them. Known limit: scopes are per function, not per block, so a `const` declared inside a nested block counts as bound for the whole function.\n\nGoldens in `run-apply.mjs` cover each case (the new ones fail on the previous classifier), including a full body with the factory-level `api` object; `references/runtime-checks.md` lists the new `unknown` cases.\n",
+      "createdAt": "2026-12-18T01:39:53Z",
+      "pullRequestReview": {
+       "id": "PRR_kwDOSqZKXc8AAAABfarqkw"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "PRRT_kwDOSqZKXc7GFKSc",
+   "isResolved": true,
+   "isOutdated": false,
+   "path": "skills/freedom-page-optimizer/engine/proposals.mjs",
+   "line": 138,
+   "originalLine": 136,
+   "comments": {
+    "nodes": [
+     {
+      "id": "PRRC_kwDOSqZKXc8AAAABKKEeuw",
+      "databaseId": 4976615099,
+      "author": {
+       "login": "tetiana-moshon"
+      },
+      "body": "**Major** \u2014 materialize replaces edits of approved/applied proposals without resetting status (<code>skills/freedom-page-optimizer/engine/proposals.mjs:136</code>)\n\nmaterialize accepts a proposal in any status and keeps that status while replacing its edits and diffHash. An approved proposal then can be neither prepared nor approved again, and an applied one breaks checkpoint rebuild so every later prepare in the run is refused.\n\n**Fix:** Refuse materialize unless the proposal status is proposed. Otherwise, when re-materializing an approved proposal, reset it to proposed and drop its approval record.\n\n<details>\n<summary>Details</summary>\n\n- **Scenario:** Approve guided proposal P, then run <code>optimize materialize --proposal P --edits adjusted.json</code>. P stays approved with a new diffHash: <code>prepare</code> refuses because the stored, approved and recomputed diff hashes differ, and <code>approve --proposal P</code> refuses because the status is approved, not proposed. The same materialize on an applied proposal makes every later prepare fail with \"the applied change sets do not rebuild the page\".\n- **At the current head:** proposals.mjs materialize returns { ...proposal, edits, ...diffOf } with no status check; optimize.mjs stores it via doc.proposals[idx] = made.proposal; apply.mjs approvalProblems refuses status !== \"proposed\"; approvalRecordProblems compares the approval diffHash with the recomputed one; bodiesOf rebuilds the checkpoint from the edits of applied proposals.\n- **Requirement:** AC-3: approval bound to the diff and apply of each approved proposal\n- **Found by:** bug-risk lens\n</details>",
+      "createdAt": "2026-12-18T11:14:41Z",
+      "pullRequestReview": {
+       "id": "PRR_kwDOSqZKXc8AAAABfgjYrA"
+      }
+     },
+     {
+      "id": "PRRC_kwDOSqZKXc8AAAABKLwOyw",
+      "databaseId": 4978380491,
+      "author": {
+       "login": "Alexandr-Kravchuk"
+      },
+      "body": "Fixed in [0ff06d2a](https://github.com/Creatio-Platform/creatio-ai-app-development-toolkit/commit/0ff06d2a5dc36ee783aa94506e7939cb34a00c3e): `materialize` now refuses any proposal whose status is not `proposed` (exit 2 on the CLI, `proposals.json` unchanged). New goldens cover an approved and an applied proposal through the driver and the CLI, and check that the approved one still applies afterwards. `propose.md` and SKILL.md step 6 updated. Thanks!",
+      "createdAt": "2026-12-18T14:00:16Z",
+      "pullRequestReview": {
+       "id": "PRR_kwDOSqZKXc8AAAABfivkvw"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "PRRT_kwDOSqZKXc7GFKSi",
+   "isResolved": true,
+   "isOutdated": false,
+   "path": "skills/freedom-page-optimizer/engine/apply.mjs",
+   "line": 389,
+   "originalLine": 389,
+   "comments": {
+    "nodes": [
+     {
+      "id": "PRRC_kwDOSqZKXc8AAAABKKEexg",
+      "databaseId": 4976615110,
+      "author": {
+       "login": "tetiana-moshon"
+      },
+      "body": "**Major** \u2014 Read-back stop branch after an unconfirmed write has no test (<code>skills/freedom-page-optimizer/engine/apply.mjs:389</code>)\n\nrun-apply.mjs covers a lost write answer only when the read-back is the candidate or the unchanged base. A read-back of a third-party body, the base body with a different checksum, or a failed read-back must stop the run with readback-failed, and no test pins that.\n\n**Fix:** Add fake-stand cases to run-apply.mjs for those three read-backs. Each must end in readback-failed with no rollback, no second write and no further prepare until the change is settled.\n\n<details>\n<summary>Details</summary>\n\n- **At the current head:** The only lost-write cases in run-apply.mjs are at lines 665-678 (afterWrite throw \u2192 applied; beforeUpdate throw \u2192 write-refused); none reaches the readback-failed branch at apply.mjs:393-397.\n- **Requirement:** AC-3: stop on save conflict; nothing written over another author's change\n- **Found by:** testing lens\n</details>",
+      "createdAt": "2026-12-18T11:14:42Z",
+      "pullRequestReview": {
+       "id": "PRR_kwDOSqZKXc8AAAABfgjYrA"
+      }
+     },
+     {
+      "id": "PRRC_kwDOSqZKXc8AAAABKLwP6Q",
+      "databaseId": 4978380777,
+      "author": {
+       "login": "Alexandr-Kravchuk"
+      },
+      "body": "Added in [0ff06d2a](https://github.com/Creatio-Platform/creatio-ai-app-development-toolkit/commit/0ff06d2a5dc36ee783aa94506e7939cb34a00c3e): three fake-stand cases in `run-apply.mjs` for a lost write answer followed by a read-back of another author's body, of the base body with another checksum, and a failed read-back. Each ends `readback-failed` with no rollback and no second write, and a second run is refused as \"not settled\" without a new change set. They pin behaviour the engine already had, so no engine change was needed. Thanks!",
+      "createdAt": "2026-12-18T14:00:17Z",
+      "pullRequestReview": {
+       "id": "PRR_kwDOSqZKXc8AAAABfivmYA"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "PRRT_kwDOSqZKXc7GFKSq",
+   "isResolved": true,
+   "isOutdated": false,
+   "path": "skills/freedom-page-optimizer/engine/apply.mjs",
+   "line": 20,
+   "originalLine": 20,
+   "comments": {
+    "nodes": [
+     {
+      "id": "PRRC_kwDOSqZKXc8AAAABKKEezw",
+      "databaseId": 4976615119,
+      "author": {
+       "login": "tetiana-moshon"
+      },
+      "body": "**Major (medium confidence)** \u2014 Optimizer engine imports modules from the migration skill's folder (<code>skills/freedom-page-optimizer/engine/apply.mjs:20</code>)\n\nTicket scope item 4 asks to move the shared lint engine into a place both skills use, but the modules stay in the migration skill folder.\n\n**Fix:** Move the shared page-quality set into its own engine folder that both skills import and register it in ENGINE_DIRS_TODAY. If decision B stays, exempt these imports explicitly in the gate with the recorded reason.\n\n<details>\n<summary>Details</summary>\n\n- **At the current head:** tests/test_architecture_rules.py adds skills/freedom-page-optimizer/engine to ENGINE_DIRS_TODAY and scans engine files for skill names; BLOCKING_RULES is empty and each rule blocks once its findings reach zero. .ai/specs/freedom-page-optimizer.md picks decision B without addressing this rule.\n- **Requirement:** AC-5: one shared lint engine in a shared place used by both skills (scope item 4)\n- **Why (continued):** The optimizer engine's imports also add findings to the repo's rule that engine code names no skill (tests/test_architecture_rules.py), which is being driven to zero before it blocks.\n- **Found by:** architecture-performance lens\n</details>",
+      "createdAt": "2026-12-18T11:14:42Z",
+      "pullRequestReview": {
+       "id": "PRR_kwDOSqZKXc8AAAABfgjYrA"
+      }
+     },
+     {
+      "id": "PRRC_kwDOSqZKXc8AAAABKLwRJQ",
+      "databaseId": 4978381093,
+      "author": {
+       "login": "Alexandr-Kravchuk"
+      },
+      "body": "Fair to raise it again. This PR keeps decision B and now records it explicitly in the gate ([c0027d82](https://github.com/Creatio-Platform/creatio-ai-app-development-toolkit/commit/c0027d8246e4616e9b24d9e54551c0a65480f04e)): `SHARED_ENGINE_IMPORTS` in `tests/test_architecture_rules.py` exempts only one-line imports from the optimizer engine into the migration engine folder, with the reason. Any other line that names a skill is still reported, the report lists the exemption, and a real-tree test fails once no import uses it. The spec notes it next to decision B.\n\nWhy not move the set in this PR: [#380](https://github.com/Creatio-Platform/creatio-ai-app-development-toolkit/pull/380) (APD-19467) already moves the migration engine to `toolkit/engines/classic-to-freedom/` and drops the top-level `skills/` root. A trial merge of the two heads leaves the optimizer under `skills/` with all 17 imports pointing at paths that no longer exist, so whichever PR merges second has to relocate it anyway, and a neutral folder here would rewrite the same files #380 renames. Once the optimizer sits in `toolkit/engines`, these imports name an engine rather than a skill and the finding goes away.\n\nTracked in [ENG-110681](https://creatio.atlassian.net/browse/ENG-110681): move the optimizer into the Toolkit layout and drop the exemption. Scope item 4 of [ENG-108326](https://creatio.atlassian.net/browse/ENG-108326) now points there.",
+      "createdAt": "2026-12-18T14:00:19Z",
+      "pullRequestReview": {
+       "id": "PRR_kwDOSqZKXc8AAAABfivn2Q"
+      }
+     }
+    ]
+   }
+  }
+ ],
+ "comments": [
+  {
+   "id": "IC_kwDOSqZKXc8AAAABzSkRtQ",
+   "author": {
+    "login": "kamil-mikosz-creatio"
+   },
+   "body": "### Diagrams of this change\n\nColours: orange = existing before this PR, green = new in this PR, blue = extended by this PR.\n\n#### Flow\n\n```mermaid\nsequenceDiagram\n    actor Dev as Developer\n    participant Skill as Optimizer skill (new)\n    participant Engine as Optimizer engine (new)\n    participant Clio as clio and stand\n\n    Dev->>Skill: analyse page or package\n    Skill->>Clio: get-page\n    Clio-->>Skill: body, bundle, meta\n    Skill->>Engine: page-quality --propose\n    Engine-->>Dev: findings and proposals\n    Dev->>Engine: materialize and approve diff\n    Engine->>Engine: check diff hash and candidate\n    Skill->>Clio: validate-page on unchanged body\n    Skill->>Clio: runtime baseline\n    Engine->>Clio: update-page dry run with checksum\n    Engine->>Clio: update-page write with checksum\n    Engine->>Clio: get-page read back\n    Engine->>Clio: validate-page and runtime check\n    alt checks fail\n        Engine->>Clio: update-page original body\n    else checks hold\n        Dev->>Engine: confirm-check for guided proposals\n    end\n    Engine-->>Dev: report\n```\n\n_Drawn from the diff by the PR agent; not a verdict on the code._\n\n\ud83e\udd16 Prepared by the PR agent (Claude Code) on my behalf. Reply here \u2014 I read every reply.",
+   "createdAt": "2026-12-15T13:43:15Z"
+  },
+  {
+   "id": "IC_kwDOSqZKXc8AAAABzYdEeQ",
+   "author": {
+    "login": "Alexandr-Kravchuk"
+   },
+   "body": "Pushed 4735c487..d63ee32b:\n\n- **Run-folder path (both review threads):** schema name and `--timestamp` are validated and the path must stay inside `.freedom-page-optimizer`, for `--input` and `--scope`; goldens added.\n- **`materialize` with several `--proposal` ids** (@tetiana-moshon's non-blocking point): it now exits 1 with a usage error (`materialize takes one --proposal`), matching the single-id form in `SKILL.md` and `references/propose.md`; golden added in `run-apply.mjs`.\n- **Sonar:** the code smells and bugs reported on e8b63071 are fixed (complexity split into named steps, nested ternaries/templates unfolded, version strings built from parts, code-unit sort comparator, optional chaining, `String.raw`, `structuredClone`, `Set#has`, `codePointAt`, `flat`). Behaviour is unchanged; all page-optimizer, page-quality and mapper goldens, ESLint and pytest pass locally.\n- **Not addressed:** the two `jssecurity:S8689` taint findings on the CLI log lines in `page-quality.mjs` `main()` (the flow starts at reading `body.js`). They will likely remain on the next analysis, and the security rating with them; that needs a decision on whether it is a false positive.\n\nCI and Sonar results for this push were not awaited.\n",
+   "createdAt": "2026-12-15T17:07:52Z"
+  },
+  {
+   "id": "IC_kwDOSqZKXc8AAAABzstLzw",
+   "author": {
+    "login": "Alexandr-Kravchuk"
+   },
+   "body": "Pushed d63ee32b..cc6b6681:\n\n- **Base:** merged `main` (b04befa5, #382: UI-guidelines docs and `tests/test_rendered_page_checks_doc.py`; no overlap with this PR).\n- **@m-dymytrova's Major (open-effect classifier, `runtime.mjs:48`):** fixed in 2bea0df1, details in the thread.\n- **Her non-blocking points:**\n  - `quality.mjs:128`, `lintPage` had no caller \u2014 fixed in 2bea0df1: `analyse.mjs` lints a page that has no code section through `lintPage`, so its unused resource strings are reported; new golden in `engine-tests/page-optimizer/run.mjs` (it fails without the change).\n  - `recipes.mjs`, plan code without word boundary \u2014 confirmed: `// D1 and D12 \u2026` became `// and 2 \u2026`. Fixed in 2bea0df1: each code is matched only where its word-character edges do not touch another word character (the same edges the lint uses), so `D1` no longer matches inside `D12`; new golden in `run-proposals.mjs` (red before the fix).\n  - `proposals.mjs:48`, re-analysis per finding \u2014 the per-candidate re-analysis stays on purpose: every candidate is a different body, and the check has to see findings the edit could add anywhere on the page (finding ids carry an occurrence index per artifact, unused resource strings and copied helpers span sections). Measuring it showed the real cost was inside one analysis: each plan-code finding re-parsed its section to locate the comment, so one analysis was already findings \u00d7 page size. cc6b6681 parses a section's comments once per analysis: a 30 KB page with 151 findings now analyses in ~7 ms instead of ~136 ms, so checking every candidate stays linear in the number of findings.\n- **@kamil-mikosz-creatio's re-approval:** thanks \u2014 nothing in it asks for a change.\n- **SonarCloud `jssecurity:S8689` x2 (`page-quality.mjs` `main()` log lines):** judged a false positive \u2014 the taint source is the page body (source code, not credentials) and the logged schema name is validated by `checkSchemaName` before it is used. No code change; they still need to be marked as False Positive in SonarCloud, so the security rating stays red until that is done.\n\nLocal checks on cc6b6681: page-optimizer (run, run-proposals, run-apply), page-quality and mapper goldens, ESLint and pytest pass. `run-codemap` has 4 failures locally that are identical on the commit before this change (the local clio binary does not start), so they are environment, not this push. CI and Sonar results for this push were not awaited.\n",
+   "createdAt": "2026-12-16T08:40:48Z"
+  },
+  {
+   "id": "IC_kwDOSqZKXc8AAAABzwoNQA",
+   "author": {
+    "login": "Alexandr-Kravchuk"
+   },
+   "body": "Pushed cc6b6681..d1310e1f:\n\n- **Sonar S1871** (`runtime.mjs`): the two identical branches collecting local function names are one condition (5917fbb0).\n- **@tetiana-moshon's non-blocking golden**: `run-apply.mjs` now covers a page whose editable layer is not in the target package \u2014 analysed live, marked not editable, refused before any call to the stand (red without the guard, green with it).\n- **AC-4**: docs say why such a page stays analysis-only; the scope question is in the `SKILL.md` thread.\n- **Sonar S8689 \u00d72** (`page-quality.mjs` log lines): unchanged, still judged a false positive; they need to be marked in SonarCloud, so the security rating stays red until then.\n\nLocal: page-optimizer goldens (66/50/100), ESLint and pytest (868 passed) green. CI and Sonar results for this push were not awaited.\n",
+   "createdAt": "2026-12-16T11:08:13Z"
+  },
+  {
+   "id": "IC_kwDOSqZKXc8AAAABzzx61Q",
+   "author": {
+    "login": "Alexandr-Kravchuk"
+   },
+   "body": "Pushed bd0f542a for the review of @tetiana-moshon:\n- **Major (runtime.mjs open-effect classifier)** \u2014 fixed, see the thread.\n- **Minor (expression-body factory test)** \u2014 the test now requires `EXIT.clean` and no gap for `UsrDemoHelpers`, so dropping the expression body from the walk fails it.\n- **Minor (shared lint engine inside the migration skill folder)** \u2014 kept as is in this PR: AC-5 asks for the shared lint to be split out and reused, and the imports are pinned by tests; moving the files into a neutral folder touches every migration-engine import and is better done as its own refactor.\n\nThe AC-4 thread stays open until we agree on the scope there.",
+   "createdAt": "2026-12-16T13:11:27Z"
+  },
+  {
+   "id": "IC_kwDOSqZKXc8AAAABz3zqCg",
+   "author": {
+    "login": "Alexandr-Kravchuk"
+   },
+   "body": "Pushed bd0f542a..537a4583 for the review of @tetiana-moshon (14:29Z), all three Majors fixed:\n\n1. **Page opened before the snapshot check / parent handlers not classified** \u2014 `applyChangeSet` now runs `openGate` first: the live editable layer must be the snapshot's (schema, checksum, body), no change set may be unsettled, and the open must be allowed \u2014 all before any `page-smoke`. Open-time effects now cover the whole chain (`chainOpenEffects`): a run analysed without the hierarchy, a parent layer whose body was not read, or one that is changed/missing when re-read (`adapter.readLayers` / `facts.currentLayers`) is `unknown`, so it needs authorization plus a test record. The CLI runbook has the same order (`optimize open-gate`, `open-effects --facts`). Consequence: a write without authorization now needs the page's hierarchy read with `--layers` and read again before the open.\n2. **Modified candidate after the dry run** \u2014 new `checkBeforeWrite` (`optimize before-write`) re-hashes the candidate right before the real `update-page`; a mismatch is `candidate-changed` and nothing is sent. The golden now asserts zero real saves. What stays unbound: `update-page` takes a `body-file` path, so the bytes are checked immediately before the call, not passed inline.\n3. **Post-write check that throws** \u2014 `validate-page`, `page-smoke`, the read-back and the rollback calls after the write turn a rejection into a recorded failed answer, so the change set reaches `rollback-required` \u2192 rollback (or `rollback-failed`), never stays `readback-ok`. The runbook says to record such a failure the same way.\n\nNew goldens for each case are red without the change. Local: page-optimizer goldens (66/50/119), ESLint and pytest (868 passed) green; CI and Sonar results for this push were not awaited.\n\nStill open: the AC-4 scope question in the `SKILL.md` thread (waiting for your answer), and the two Sonar S8689 log-line issues, which are false positives to be marked in SonarCloud.\n",
+   "createdAt": "2026-12-16T15:25:56Z"
+  },
+  {
+   "id": "IC_kwDOSqZKXc8AAAABz3ztsA",
+   "author": {
+    "login": "Alexandr-Kravchuk"
+   },
+   "body": "Thanks @kamil-mikosz-creatio for the re-review (13:39Z) \u2014 nothing to change from it. Note that 537a4583 has since landed for tetiana-moshon's later review (write-protocol safety fixes in `apply.mjs`).\n",
+   "createdAt": "2026-12-16T15:25:58Z"
+  },
+  {
+   "id": "IC_kwDOSqZKXc8AAAABz3zxYA",
+   "author": {
+    "login": "Alexandr-Kravchuk"
+   },
+   "body": "Thanks @m-dymytrova for re-checking all four findings (13:48Z). On the readiness note: the macOS goldens job was cancelled at the runner time limit (Ubuntu/Windows legs passed), and the push of 537a4583 re-runs it; the SonarCloud gate is held only by the two S8689 log-line false positives, which are being marked in SonarCloud.\n",
+   "createdAt": "2026-12-16T15:25:59Z"
+  },
+  {
+   "id": "IC_kwDOSqZKXc8AAAAB0AM9mg",
+   "author": {
+    "login": "Alexandr-Kravchuk"
+   },
+   "body": "Pushed 537a4583..ca824ee3 for the review of @tetiana-moshon (15:57Z), all three Majors fixed:\n\n1. **Designated test record before every runtime check** (ca824ee3) \u2014 `openCheckAllowed` now always requires `runtimeAuthorization.testRecordId`; a page whose open may write still needs `authorized: true` as well. The record is passed to both `page-smoke` calls (baseline and after). Goldens: a read-only page is refused without a record (driver and `open-gate` CLI), the fake stand asserts `rec-1` for both phases, and `open-effects` reports `needsTestRecord: true`.\n2. **New parent layer in the current hierarchy** (a022b759) \u2014 `chainOpenEffects` compares the full current hierarchy with the captured one; an added or unverifiable layer makes the open `unknown`. Golden: known layers match and the response carries an extra layer \u2192 refused, page not opened.\n3. **One proposal per change set (AC3)** (ca824ee3) \u2014 `prepare` takes one approved proposal (`--proposal <id>`, or the first in order), builds it on the **current checkpoint** (the snapshot, or the page as the last applied change set left it), and pins the dry run and write to that checksum. Each change set is dry-run, written, read back, re-linted and checked at runtime before the next one is prepared. A failed check rolls back only its own proposal, to the change set's own `base.body.js`; earlier applied change sets stay, and the next proposal is pinned to the checksum the rollback left. Any other stop ends the run. New goldens cover: two proposals as two pinned change sets, a failure in the second rolling back to the first's body, a rollback of the first followed by a successful second, and a stop mid-run. The CLI golden now runs two change sets and checks that stale facts are refused (`optimize checkpoint` prints what the next one expects). `references/apply.md`, `change-sets.md` and `runtime-checks.md` are updated.\n\nAlso: merged `main` (#379, no overlap); Sonar S2681 \u00d74 in `run-apply.mjs` and S3776 in `runtime.mjs` fixed (a022b759). The two `jssecurity:S8689` hits in `page-quality.mjs` are CLI output to the developer's own console and are to be marked as false positives in SonarCloud.\n\nChecked locally: page-optimizer goldens 66/50/133, page-quality 68, migration 180, `npm run lint` and `pytest tests/` green. No live stand write was run.\n",
+   "createdAt": "2026-12-16T20:32:03Z"
+  },
+  {
+   "id": "IC_kwDOSqZKXc8AAAAB0okXEg",
+   "author": {
+    "login": "Alexandr-Kravchuk"
+   },
+   "body": "Pushed 56b0b770..ffcb1712 for the review of @tetiana-moshon (2026-12-17 13:55Z):\n\n- **Base:** merged `main` (18230cdc). One conflict, in `tests/test_architecture_rules.py`: kept main's `TOOLKIT_ONLY_PREFIXES = (\"rca-\",)` and added `freedom-page-optimizer` to `TOOLKIT_ONLY_TODAY`.\n- **Major (open-effect classifier, `runtime.mjs`):** fixed in 5daa3799, details in the thread.\n- **Minor, `runfolder.mjs:76` (change-set folder without `change.json`):** fixed in ffcb1712. `prepare` writes the change set into a fresh staging folder and renames it into place, so an interrupted prepare leaves no `cs-N` without `change.json`, and the run stays readable and resumable. A golden stops a prepare half-way, then checks the run still reads and the next prepare makes `cs-1` whole.\n- **Minor, `apply.mjs:510` (rollback logged as a failed write):** fixed in ffcb1712. When no rollback can be sent (the write left no checksum, or `base.body.js` changed on disk), the change set is settled as `rollback-failed` with its own `rollback-not-sent` step and the reason; nothing says a rollback write failed. `record-verification` does the same on the CLI path and prints no rollback arguments. Two goldens; `references/apply.md` and `change-sets.md` updated.\n- **Minor, clio parity (TC-3):** ffcb1712 adds `fixtures/UsrDemo_FormPage.clio-lint.json`, the answer clio 8.1.0.174 `lint-page` gave for the demo page and its module. The golden replays it: `analyse()` must file each of its findings once, from clio, with none dropped or added, and no toolkit-lint finding may carry a clio rule id. clio owns the page-local rules and the toolkit the run-wide ones, so no rule id comes from both. This replays a recording; it is not a live comparison run in CI.\n- **Minor, precision triage and corpus smoke (TC-1, TC-2):** not run in this PR. They are the validation step of the plan (`.ai/specs/freedom-page-optimizer-plan.md`, \u00a78 and step 5 of the sequencing: after PR-D/E1, with the results reported on ENG-108326), and the PR description lists both under \"Not run\".\n\nLocal (Node 26): page-optimizer goldens 68/50/143, page-quality 68, the other engine goldens, ESLint and pytest (869 passed) green. The four fake-clio cases of the code-map golden cannot run on this machine (they copy a Homebrew node that cannot load `libnode`; they fail the same on `main`). CI and Sonar results for this push were not awaited.\n",
+   "createdAt": "2026-12-18T01:40:05Z"
+  },
+  {
+   "id": "IC_kwDOSqZKXc8AAAAB0wPNeA",
+   "author": {
+    "login": "Alexandr-Kravchuk"
+   },
+   "body": "Pushed eb664fe4: Sonar S2681 in `engine-tests/page-optimizer/run-apply.mjs:428` (the interrupted-prepare golden). The guarded `throw` and the `return` now sit in their own braced block. Test-only change; apply goldens 143/0 locally. CI and Sonar for this push were not awaited.",
+   "createdAt": "2026-12-18T08:39:33Z"
+  },
+  {
+   "id": "IC_kwDOSqZKXc8AAAAB0xLGSw",
+   "author": {
+    "login": "m-dymytrova"
+   },
+   "body": "\ud83d\ude80 Reviewing now \u2014 will post feedback shortly...\n\u2705 Done!\n\n<!-- creatio-code-review:status -->\n",
+   "createdAt": "2026-12-18T09:24:18Z"
+  },
+  {
+   "id": "IC_kwDOSqZKXc8AAAAB03RA5Q",
+   "author": {
+    "login": "Alexandr-Kravchuk"
+   },
+   "body": "Pushed [0ff06d2a](https://github.com/Creatio-Platform/creatio-ai-app-development-toolkit/commit/0ff06d2a5dc36ee783aa94506e7939cb34a00c3e) and [c0027d82](https://github.com/Creatio-Platform/creatio-ai-app-development-toolkit/commit/c0027d8246e4616e9b24d9e54551c0a65480f04e) for the review of 2026-12-18. The three threads are answered inline; the two non-blocking points:\n\n- **confirm-check** (`apply.mjs:493`): `confirmChecks` now moves the owning change set to `applied` and records a `confirm-check` step once none of its proposals is still `applied-check-pending`. Goldens cover the driver and the CLI `status` output; `apply.md` and `change-sets.md` updated.\n- **retry after settle** (`run-apply.mjs:677`): the lost-write hook now fires once, and the check asserts `again.ok`, status `applied`, `writes === 1`, and that the new change set is pinned to the original checksum.\n\nLocal checks: page-optimizer goldens 68 / 50 / 155, page-quality 68, ESLint clean, pytest 871 passed. CI has not run on this head yet.\n",
+   "createdAt": "2026-12-18T14:00:29Z"
+  },
+  {
+   "id": "IC_kwDOSqZKXc8AAAAB03TGPA",
+   "author": {
+    "login": "sonarqubecloud"
+   },
+   "body": "## [![Quality Gate Passed](https://sonarsource.github.io/sonarcloud-github-static-resources/v2/checks/QualityGateBadge/qg-passed-20px.png 'Quality Gate Passed')](https://sonarcloud.io/dashboard?id=Creatio-Platform_creatio-ai-app-development-toolkit&pullRequest=383) **Quality Gate passed**  \nIssues  \n![](https://sonarsource.github.io/sonarcloud-github-static-resources/v2/common/passed-16px.png '') [0 New issues](https://sonarcloud.io/project/issues?id=Creatio-Platform_creatio-ai-app-development-toolkit&pullRequest=383&issueStatuses=OPEN,CONFIRMED&sinceLeakPeriod=true)  \n![](https://sonarsource.github.io/sonarcloud-github-static-resources/v2/common/accepted-16px.png '') [0 Accepted issues](https://sonarcloud.io/project/issues?id=Creatio-Platform_creatio-ai-app-development-toolkit&pullRequest=383&issueStatuses=ACCEPTED)\n\nMeasures  \n![](https://sonarsource.github.io/sonarcloud-github-static-resources/v2/common/passed-16px.png '') [0 Security Hotspots](https://sonarcloud.io/project/security_hotspots?id=Creatio-Platform_creatio-ai-app-development-toolkit&pullRequest=383&issueStatuses=OPEN,CONFIRMED&sinceLeakPeriod=true)  \n![](https://sonarsource.github.io/sonarcloud-github-static-resources/v2/common/passed-16px.png '') [0.0% Coverage on New Code](https://sonarcloud.io/component_measures?id=Creatio-Platform_creatio-ai-app-development-toolkit&pullRequest=383&metric=new_coverage&view=list)  \n![](https://sonarsource.github.io/sonarcloud-github-static-resources/v2/common/passed-16px.png '') [0.0% Duplication on New Code](https://sonarcloud.io/component_measures?id=Creatio-Platform_creatio-ai-app-development-toolkit&pullRequest=383&metric=new_duplicated_lines_density&view=list)  \n  \n<!-- sqra-placement-anchor -->\n[See analysis details on SonarQube Cloud](https://sonarcloud.io/dashboard?id=Creatio-Platform_creatio-ai-app-development-toolkit&pullRequest=383)\n\n",
+   "createdAt": "2026-12-18T14:01:52Z"
+  },
+  {
+   "id": "IC_kwDOSqZKXc8AAAAB06ZgWg",
+   "author": {
+    "login": "m-dymytrova"
+   },
+   "body": "\ud83d\ude80 Reviewing now \u2014 will post feedback shortly...\n\u2705 Done!\n\n<!-- creatio-code-review:status -->\n",
+   "createdAt": "2026-12-18T16:02:42Z"
+  },
+  {
+   "id": "IC_kwDOSqZKXc8AAAAB07QI3A",
+   "author": {
+    "login": "Alexandr-Kravchuk"
+   },
+   "body": "Thanks for the re-review and the [approval at c0027d8](https://github.com/Creatio-Platform/creatio-ai-app-development-toolkit/pull/383#pullrequestreview-6413707349). It asks for no change, so nothing new was pushed for it.\n",
+   "createdAt": "2026-12-18T16:35:18Z"
+  },
+  {
+   "id": "IC_kwDOSqZKXc8AAAAB0_wV8Q",
+   "author": {
+    "login": "Alexandr-Kravchuk"
+   },
+   "body": "Wating for regression testing.",
+   "createdAt": "2026-12-18T19:43:54Z"
+  }
+ ]
+}

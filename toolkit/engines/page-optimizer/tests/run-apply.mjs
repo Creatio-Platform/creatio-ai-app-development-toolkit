@@ -10,7 +10,7 @@ import { checker } from "../../classic-to-freedom/tests/_testkit.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ENGINE = path.join(HERE, "..", "engine");
-const SHARED = path.join(HERE, "..", "..", "classic-to-freedom", "engine");
+const SHARED = path.join(HERE, "..", "..", "_page-quality", "engine");
 const { check, counts } = checker();
 const load = (dir, file) => import(pathToFileURL(path.join(dir, file)).href);
 

@@ -6,8 +6,8 @@
 //   text        the list is not an array literal, so its names were taken from the text,
 //   convention  `<PageSchema>Module`, which exists on the stand though the page does not import it,
 //   platform    a package of the platform (`@creatio-devkit/common`), never a schema.
-import { parseDefineModule, parseJsExpression, stringSlots } from "../../classic-to-freedom/engine/ast.mjs";
-import { MODULE_SCHEMA_NAME, bundleDeps } from "../../classic-to-freedom/engine/bundle.mjs";
+import { parseDefineModule, parseJsExpression, stringSlots } from "../../_page-quality/engine/ast.mjs";
+import { MODULE_SCHEMA_NAME, bundleDeps } from "../../_page-quality/engine/bundle.mjs";
 
 export const MAX_GRAPH_NODES = 200;
 

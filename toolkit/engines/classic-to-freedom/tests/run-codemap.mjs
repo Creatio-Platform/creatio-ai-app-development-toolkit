@@ -9,8 +9,8 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { analyzePageCode, pageCodeFindings, renderCodeMap, findingCount, findingPhrases, codeMapRoot, runModuleFindings, readModuleDir, pageSentRequests }
   from "../engine/codemap.mjs";
-import { QUALITY_RULES } from "../engine/quality.mjs";
-import { setClioLintRunner } from "../engine/clio-lint.mjs";
+import { QUALITY_RULES } from "../../_page-quality/engine/quality.mjs";
+import { setClioLintRunner } from "../../_page-quality/engine/clio-lint.mjs";
 
 const ofRule = (a, rule) => a.findings.filter((f) => f.rule === rule);
 import { renderVerify, esc, requestsSentElsewhere as requestsSentElsewhereOf } from "../engine/designspec.mjs";

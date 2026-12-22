@@ -1,8 +1,8 @@
 // The runtime check around a write: whether opening the page changes data, and whether the page opened after the write is as
 // healthy as it was before. The check itself is `page-smoke` (a no-click open in a browser); this module decides when it may run
 // and what its two answers mean.
-import { childNodesOf, isFnNode, isFunction, parseJsExpression, staticPropKey, walkAstBounded } from "../../classic-to-freedom/engine/ast.mjs";
-import { bindingNames } from "../../classic-to-freedom/engine/nearcopy.mjs";
+import { childNodesOf, isFnNode, isFunction, parseJsExpression, staticPropKey, walkAstBounded } from "../../_page-quality/engine/ast.mjs";
+import { bindingNames } from "../../_page-quality/engine/nearcopy.mjs";
 import { splitBody } from "./sections.mjs";
 
 const WRITE_CALL = /^(save|create|update|delete|remove|insert|execute|executeRequest|saveAll|executeProcess|post|put|patch)$/;

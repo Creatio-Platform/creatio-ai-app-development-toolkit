@@ -17,7 +17,7 @@ Three hand-written helpers show what the rule costs where it arguably does not a
 
 | Helper | Where | Replaceable by |
 | --- | --- | --- |
-| ustar reader `readTarEntry` | `toolkit/engines/classic-to-freedom/engine/verify-vendor-upstream.mjs` | `tar` / `tar-stream` |
+| ustar reader `readTarEntry` | `toolkit/engines/_page-quality/engine/verify-vendor-upstream.mjs` | `tar` / `tar-stream` |
 | SRI checker `integrityOk` | same file | `ssri` |
 | Sonar glob matcher `toRegex` | `scripts/check-sonar-exclusions.mjs` | `picomatch` / `minimatch` |
 

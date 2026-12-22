@@ -10,7 +10,7 @@ import { checker } from "../../classic-to-freedom/tests/_testkit.mjs";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(HERE, "..", "..", "..", "..");
 const OPT = path.join(HERE, "..", "engine");
-const SHARED = path.join(HERE, "..", "..", "classic-to-freedom", "engine");
+const SHARED = path.join(HERE, "..", "..", "_page-quality", "engine");
 const { check, counts } = checker();
 const load = (dir, file) => import(pathToFileURL(path.join(dir, file)).href);
 
@@ -35,7 +35,7 @@ process.on("exit", () => fs.rmSync(tmp, { recursive: true, force: true }));
   const { getAcornParse } = await load(SHARED, "ast.mjs");
   const parse = getAcornParse();
   const files = fs.readdirSync(OPT).filter((f) => f.endsWith(".mjs"));
-  const sharedSet = new Set(["quality.mjs", "nearcopy.mjs", "runtime-rules.mjs", "clio-lint.mjs", "diagnostics.mjs", "ast.mjs", "bundle.mjs", "modulewalk.mjs", "sourcetext.mjs", "verify-vendor.mjs"]);
+  const sharedSet = new Set(["quality.mjs", "nearcopy.mjs", "processes.mjs", "runtime-rules.mjs", "clio-lint.mjs", "ast.mjs", "bundle.mjs", "modulewalk.mjs", "sourcetext.mjs", "verify-vendor.mjs"]);
   const bad = [];
   const specifierOf = (arg) => (arg?.type === "Literal" && typeof arg.value === "string" ? arg.value : "<dynamic>");
   for (const file of files) {
@@ -56,7 +56,7 @@ process.on("exit", () => fs.rmSync(tmp, { recursive: true, force: true }));
     for (const spec of specs) {
       if (spec.startsWith("node:")) continue;
       const sibling = spec.startsWith("./") && files.includes(spec.slice(2));
-      const shared = spec.startsWith("../../classic-to-freedom/engine/") && sharedSet.has(spec.split("/").pop());
+      const shared = spec.startsWith("../../_page-quality/engine/") && sharedSet.has(spec.split("/").pop());
       if (!sibling && !shared) bad.push(`${file}: ${spec}`);
     }
   }

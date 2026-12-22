@@ -24,10 +24,10 @@ import { HEADER_TOP_REGION, resourceKey } from "./engine.mjs"; // canonical reso
 // are NAMES this file renders; neither is a property value.
 import { ATTACHMENTS_DATA_SOURCE, FEATURE_ATTACHMENTS, STANDARD_COMPONENTS_GUIDANCE_ID, analogsOf, cardActionSignals, featureGuidanceId, featureVerifyExtraTypes, featureVerifyType, knownCardActions, widgetGuidanceId } from "./mapping-table.mjs"; // the feature -> crt.* gate types, from the ONE shared table, and a feature's OTHER required halves
 import { ENTITY_RULES_DELIVERABLE, FEATURE_UNAVAILABLE, LIST_DECISION_KIND, LIST_FILTER_TYPE, LIST_GRID, SECRET_TYPE_LABELS, VISIBLE_BINDING, conditionsText, inheritedActionItem, withheldFeatureId, withheldIds } from "./mapper.mjs"; // the grid + filter control the ChangeSet targets — the gate must require the same
-import { NAME_KINDS, bundleCustomNames, foreignNames, handlerEntriesByRequest, isObj, moduleAliases, prefixesOf } from "./bundle.mjs";
+import { NAME_KINDS, bundleCustomNames, foreignNames, handlerEntriesByRequest, isObj, moduleAliases, prefixesOf } from "../../_page-quality/engine/bundle.mjs";
 import { conventionsPlanLines } from "./conventions.mjs";
-import { CLIO_ROW_RULES, MODULE_BODY_RULES, QUALITY_ROW_RULES, QUALITY_RULES, qualityRunKey, runModuleLint, runQualityOf } from "./quality.mjs";
-import { clioGapOf, skippedReason } from "./clio-lint.mjs";
+import { CLIO_ROW_RULES, MODULE_BODY_RULES, QUALITY_ROW_RULES, QUALITY_RULES, qualityRunKey, runModuleLint, runQualityOf } from "../../_page-quality/engine/quality.mjs";
+import { clioGapOf, skippedReason } from "../../_page-quality/engine/clio-lint.mjs";
 import { CSHARP_ROW_RULES, CSHARP_RULES, isClioSchemaRule, lintServerSchemas } from "./csharp.mjs";
 import { normalize as normalizeDiagnostics, render as renderDiagnosticsBlock } from "./diagnostics.mjs"; // the `### Run diagnostics` block, one format for chat, worklog and plan
 import { CARD_DASHBOARDS_PREFIX, DASHBOARD_RIGHTS_PREFIX, DATA_ON_OPEN_CHOICES, PLAN_QUESTION_KINDS, audienceOf, choiceLabel, dataOnOpenQuestion, sectionRecordOwner } from "./plan-questions.mjs";
@@ -35,10 +35,10 @@ import { DIRECTIVE_FILED, DIRECTIVE_JUDGED, DIRECTIVE_REQUIRES, RUN_SCOPE, direc
 import { isFiledGateRow } from "./split.mjs";
 import { PROCESS_VK_RESOLVERS, processPagePlanLines, processPageRows } from "./process-page.mjs";
 import { LAUNCHED_VK_RESOLVERS, launchedProcessNames, launchedProcessesPlanLines, launchedProcessesRows } from "./launched-processes.mjs";
-import { IDENT, calledIn, codeOnly, reEsc } from "./sourcetext.mjs";
-import { moduleCallsIn, walkModuleCalls } from "./modulewalk.mjs";
+import { IDENT, calledIn, codeOnly, reEsc } from "../../_page-quality/engine/sourcetext.mjs";
+import { moduleCallsIn, walkModuleCalls } from "../../_page-quality/engine/modulewalk.mjs";
 
-export { reEsc } from "./sourcetext.mjs";
+export { reEsc } from "../../_page-quality/engine/sourcetext.mjs";
 
 const strip = (s) => (s == null ? "" : String(s)
   .replace(/^\$/, "")                        // drop the binding `$` sigil (display, not a value)

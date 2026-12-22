@@ -5,11 +5,11 @@
 //   structural   the change moves code between artifacts (a module, another layer) and is not written by this skill's page apply,
 //   report-only  the finding is for the developer to read.
 // A mechanical recipe that finds its preconditions unmet gives up its edit and is offered as guided: it never guesses.
-import { parseJsExpression, staticPropKey, walkAstBounded } from "../../classic-to-freedom/engine/ast.mjs";
-import { QUALITY_RULES as Q } from "../../classic-to-freedom/engine/quality.mjs";
-import { CLIO_RULES as C, UNKNOWN_CLIO_RULE } from "../../classic-to-freedom/engine/clio-lint.mjs";
-import { GUID_RE } from "../../classic-to-freedom/engine/bundle.mjs";
-import { reEsc } from "../../classic-to-freedom/engine/sourcetext.mjs";
+import { parseJsExpression, staticPropKey, walkAstBounded } from "../../_page-quality/engine/ast.mjs";
+import { QUALITY_RULES as Q } from "../../_page-quality/engine/quality.mjs";
+import { CLIO_RULES as C, UNKNOWN_CLIO_RULE } from "../../_page-quality/engine/clio-lint.mjs";
+import { GUID_RE } from "../../_page-quality/engine/bundle.mjs";
+import { reEsc } from "../../_page-quality/engine/sourcetext.mjs";
 import { CODE_SECTIONS } from "./sections.mjs";
 
 

@@ -2,8 +2,8 @@
 // the optimizer reports to a developer, so each rule has a severity here and the ones that only matter to an agent that
 // wrote the page against a plan are off by default.
 import { SEVERITIES } from "./contracts.mjs";
-import { QUALITY_RULES as Q } from "../../classic-to-freedom/engine/quality.mjs";
-import { CLIO_RULES as C, UNKNOWN_CLIO_RULE } from "../../classic-to-freedom/engine/clio-lint.mjs";
+import { QUALITY_RULES as Q } from "../../_page-quality/engine/quality.mjs";
+import { CLIO_RULES as C, UNKNOWN_CLIO_RULE } from "../../_page-quality/engine/clio-lint.mjs";
 
 // A page that breaks at run time, or loses data, or hides a failure.
 const HIGH = [C.handlerWithoutNext, C.uncheckedWriteResult, C.classicApiInFreedomCode, C.fieldChangeSavesRecord];

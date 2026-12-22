@@ -134,7 +134,7 @@ jobs:
       # the vendored file's SHA-256 equals what npm publishes — so a pin bumped WITHOUT re-vendoring is caught
       # in the PR, not just tamper-evidenced against a same-commit pin.
       - name: Anchor vendored parser to upstream npm
-        run: node toolkit/engines/classic-to-freedom/engine/verify-vendor-upstream.mjs
+        run: node toolkit/engines/_page-quality/engine/verify-vendor-upstream.mjs
 
   lint:
     name: ESLint (skills, hooks, scripts)
@@ -178,7 +178,7 @@ jobs:
       # supply-chain gate: the vendored acorn parser (the one executable processing untrusted schema-body)
       # must match its pinned upstream SHA-256 — a swapped/drifted bundle fails the build here.
       - name: Verify vendored parser integrity
-        run: node toolkit/engines/classic-to-freedom/engine/verify-vendor.mjs
+        run: node toolkit/engines/_page-quality/engine/verify-vendor.mjs
       # zero-dependency pure-ESM goldens (live alongside the engine in its source tree); import the
       # engine from the sibling engine directory. Each runner exits 1 on any failed check.
       - name: Run merge goldens

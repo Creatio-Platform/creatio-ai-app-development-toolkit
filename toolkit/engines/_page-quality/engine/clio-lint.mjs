@@ -18,7 +18,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { findOnPath, firstErrorLine } from "./diagnostics.mjs";
+import { findOnPath, firstErrorLine } from "./processes.mjs";
 import { parseDefineModule } from "./ast.mjs";
 import { bundleDeps, importedModulesOf, moduleSection } from "./bundle.mjs";
 

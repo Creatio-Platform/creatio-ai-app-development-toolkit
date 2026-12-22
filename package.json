@@ -6,7 +6,7 @@
   "scripts": {
     "lint": "eslint .",
     "coverage:report": "c8 report",
-    "test:engine": "node toolkit/engines/classic-to-freedom/engine/verify-vendor.mjs && node toolkit/engines/classic-to-freedom/tests/run.mjs && node toolkit/engines/classic-to-freedom/tests/run-mapper.mjs && node toolkit/engines/classic-to-freedom/tests/run-infra.mjs && node scripts/build-workflows.mjs --check && node toolkit/engines/classic-to-freedom/tests/run-workflow-core.mjs && node toolkit/engines/classic-to-freedom/tests/run-workflow-parity.mjs && node toolkit/engines/classic-to-freedom/tests/run-tasks.mjs && node toolkit/engines/classic-to-freedom/tests/run-bookkeeping.mjs && node toolkit/engines/classic-to-freedom/tests/run-codemap.mjs && node toolkit/engines/_page-quality/tests/run.mjs && node toolkit/engines/page-optimizer/tests/run.mjs && node toolkit/engines/page-optimizer/tests/run-proposals.mjs && node toolkit/engines/page-optimizer/tests/run-apply.mjs && node toolkit/engines/classic-to-freedom/tests/run-benchmark-package.mjs"
+    "test:engine": "node toolkit/engines/_page-quality/engine/verify-vendor.mjs && node toolkit/engines/classic-to-freedom/tests/run.mjs && node toolkit/engines/classic-to-freedom/tests/run-mapper.mjs && node toolkit/engines/classic-to-freedom/tests/run-infra.mjs && node scripts/build-workflows.mjs --check && node toolkit/engines/classic-to-freedom/tests/run-workflow-core.mjs && node toolkit/engines/classic-to-freedom/tests/run-workflow-parity.mjs && node toolkit/engines/classic-to-freedom/tests/run-tasks.mjs && node toolkit/engines/classic-to-freedom/tests/run-bookkeeping.mjs && node toolkit/engines/classic-to-freedom/tests/run-codemap.mjs && node toolkit/engines/_page-quality/tests/run.mjs && node toolkit/engines/page-optimizer/tests/run.mjs && node toolkit/engines/page-optimizer/tests/run-proposals.mjs && node toolkit/engines/page-optimizer/tests/run-apply.mjs && node toolkit/engines/classic-to-freedom/tests/run-benchmark-package.mjs"
   },
   "c8": {
     "temp-directory": "coverage/tmp",
@@ -20,10 +20,12 @@
     "all": true,
     "include": [
       "toolkit/engines/classic-to-freedom/engine/**/*.mjs",
+      "toolkit/engines/_page-quality/engine/**/*.mjs",
+      "toolkit/engines/page-optimizer/engine/**/*.mjs",
       "toolkit/drivers/workflow-core/**/*.mjs"
     ],
     "exclude": [
-      "toolkit/engines/classic-to-freedom/engine/vendor/**",
+      "toolkit/engines/_page-quality/engine/vendor/**",
       "toolkit/engines/classic-to-freedom/engine/registry/**"
     ]
   },

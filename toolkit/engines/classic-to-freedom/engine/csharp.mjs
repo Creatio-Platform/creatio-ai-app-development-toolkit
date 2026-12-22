@@ -13,7 +13,7 @@
 // pass, not a parse (the engine takes no dependency: docs/engine-zero-dependency-decision.md): comments are dropped
 // and string literals are kept apart from the code.
 import { GUID_RE } from "./conventions.mjs";
-import { CLIO_SCHEMA_RULES, UNKNOWN_CLIO_RULE, clioSchemaGapOf, lintSchemasWithClio } from "./clio-lint.mjs";
+import { CLIO_SCHEMA_RULES, UNKNOWN_CLIO_RULE, clioSchemaGapOf, lintSchemasWithClio } from "../../_page-quality/engine/clio-lint.mjs";
 
 export const CSHARP_RULES = Object.freeze({
   ...CLIO_SCHEMA_RULES,

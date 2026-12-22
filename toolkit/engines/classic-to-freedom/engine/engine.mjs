@@ -1,8 +1,8 @@
 // Merge engine. Pure Node module, no Creatio/stand dependency.
 // Parses classic ClientUnitSchema schema bodies and merges N schemas (base->top)
 // into one effective page model + provenance.
-import { MAX_WALK_DEPTH, MAX_WALK_NODES, childNodesOf, getAcornParse, isFnNode, parseDefineModule, staticPropKey, walkAstBounded } from "./ast.mjs";
-export { __setVendorIntegrityForTest, childNodesOf, endLineOf, getAcornParse, isFnNode, isFunction, lineOf, parseDefineModule, parseJsExpression, staticPropKey, stringSlots, walkAstBounded } from "./ast.mjs";
+import { MAX_WALK_DEPTH, MAX_WALK_NODES, childNodesOf, getAcornParse, isFnNode, parseDefineModule, staticPropKey, walkAstBounded } from "../../_page-quality/engine/ast.mjs";
+export { __setVendorIntegrityForTest, childNodesOf, endLineOf, getAcornParse, isFnNode, isFunction, lineOf, parseDefineModule, parseJsExpression, staticPropKey, stringSlots, walkAstBounded } from "../../_page-quality/engine/ast.mjs";
 
 // A quoted single identifier named like a process schema. The two `[\w.]` runs are bounded so the scan stays linear on
 // a hostile body; a dotted match (`Resources.Strings.*Caption`) is a path, not a process name.

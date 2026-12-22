@@ -7,8 +7,8 @@ import { mkdirSync, mkdtempSync, writeFileSync, readFileSync, copyFileSync, rmSy
 import path from "node:path";
 import os from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { readTarEntry, integrityOk, assertTarballIntegrity, sha256Lf } from "../engine/verify-vendor-upstream.mjs";
-import { checkVendorIntegrity } from "../engine/verify-vendor.mjs";
+import { readTarEntry, integrityOk, assertTarballIntegrity, sha256Lf } from "../../_page-quality/engine/verify-vendor-upstream.mjs";
+import { checkVendorIntegrity } from "../../_page-quality/engine/verify-vendor.mjs";
 import { parseSchema } from "../engine/engine.mjs";
 import { LIST_DECISION_KINDS } from "../engine/mapper.mjs";
 import { TAB_TYPES, ACTION_CARRIER_TYPES, LAYOUT_WIDGETS } from "../engine/designspec.mjs";
@@ -140,7 +140,7 @@ console.log("\n===== vendor runtime integrity gate (offline) =====");
 // Fix A: parseSchema feeds UNTRUSTED bodies to the vendored acorn parser; it now verifies vendor/ integrity at
 // RUNTIME (not only in CI) via the PURE checkVendorIntegrity export. These goldens exercise that pure check
 // offline against copied/tampered fixtures under the OS temp dir — never touching the real vendor files.
-const VENDOR = fileURLToPath(new URL("../engine/vendor/", import.meta.url));
+const VENDOR = fileURLToPath(new URL("../../_page-quality/engine/vendor/", import.meta.url));
 check("vendor-gate: importing verify-vendor.mjs did NOT exit the process (CLI run is guarded by import.meta.url) — the pure export is a function",
   typeof checkVendorIntegrity === "function");
 check("vendor-gate: the REAL vendor dir passes (positive control — the check is not vacuously failing)",
@@ -988,7 +988,6 @@ check("build-workflows: a single-line DOUBLE-quoted import is dropped without ar
   // A CI step resolves from its working directory. npm resolves the test script from the repository root.
   // Tokenised rather than matched with one unanchored regex (super-linear on a long file, S8786): every test
   // below looks at one short whitespace-free token.
-  const ENGINE_REL = "toolkit/engines/classic-to-freedom/engine";
   const SAFE_PATH = /^[\w./-]+$/;
   const runnersOfCommand = (command, cwd) => {
     const tokens = command.trim().split(/\s+/);
@@ -1105,7 +1104,7 @@ check("build-workflows: a single-line DOUBLE-quoted import is dropped without ar
     missingRunners(real.scriptsTest).length === 0,
     () => missingRunners(real.scriptsTest));
   check("the sequence is the full gate, not a subset — the integrity check, EVERY golden runner (this list is the enumeration) and the drift check are all in it",
-    [`${ENGINE_REL}/verify-vendor.mjs`, "toolkit/engines/classic-to-freedom/tests/run.mjs", "toolkit/engines/classic-to-freedom/tests/run-mapper.mjs",
+    ["toolkit/engines/_page-quality/engine/verify-vendor.mjs", "toolkit/engines/classic-to-freedom/tests/run.mjs", "toolkit/engines/classic-to-freedom/tests/run-mapper.mjs",
       "toolkit/engines/classic-to-freedom/tests/run-infra.mjs", "scripts/build-workflows.mjs --check", "toolkit/engines/classic-to-freedom/tests/run-workflow-core.mjs",
       "toolkit/engines/classic-to-freedom/tests/run-workflow-parity.mjs", "toolkit/engines/classic-to-freedom/tests/run-tasks.mjs",
       "toolkit/engines/classic-to-freedom/tests/run-bookkeeping.mjs", "toolkit/engines/classic-to-freedom/tests/run-codemap.mjs", "toolkit/engines/_page-quality/tests/run.mjs",

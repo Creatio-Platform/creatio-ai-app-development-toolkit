@@ -10,10 +10,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { QUALITY_RULES, QUALITY_ROW_RULES } from "../engine/quality.mjs";
+import { QUALITY_RULES, QUALITY_ROW_RULES } from "../../_page-quality/engine/quality.mjs";
 import { CSHARP_RULES, CSHARP_ROW_RULES, csharpTokens, isClioSchemaRule, lintServerSchema, lintServerSchemas }
   from "../engine/csharp.mjs";
-import { CLIO_SCHEMA_RULES, UNKNOWN_CLIO_RULE, readRunOutput, setClioSchemaLintRunner } from "../engine/clio-lint.mjs";
+import { CLIO_SCHEMA_RULES, UNKNOWN_CLIO_RULE, readRunOutput, setClioSchemaLintRunner } from "../../_page-quality/engine/clio-lint.mjs";
 import { createdSchemaNames } from "../engine/tasks.mjs";
 import { assembleBuilt } from "../engine/assemble.mjs";
 import { runRuntimePatternChecks } from "./run-mapper-runtime-patterns.mjs";
@@ -280,8 +280,8 @@ export function runServerCodeChecks({ check, renderVerify, result, opts: pageOpt
   runRuntimePatternChecks(check);
 
   const src = fs.readFileSync(new URL("../engine/csharp.mjs", import.meta.url), "utf8");
-  check("csharp: csharp.mjs imports only engine siblings (no package)",
+  check("csharp: csharp.mjs imports only engine siblings and the shared page-quality folder (no package)",
     () => { const from = [...src.matchAll(/\bfrom\s+["']([^"']+)["']/g)].map((m) => m[1]);
-      return from.length >= 1 && from.every((m) => m.startsWith("./")) && !/\bimport\s*\(/.test(src) && !/\brequire\s*\(/.test(src); });
+      return from.length >= 1 && from.every((m) => m.startsWith("./") || m.startsWith("../../_page-quality/engine/")) && !/\bimport\s*\(/.test(src) && !/\brequire\s*\(/.test(src); });
   restoreRunner();
 }

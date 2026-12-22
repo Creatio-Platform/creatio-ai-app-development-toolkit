@@ -1,7 +1,7 @@
 // Edits to an artifact's text: applying a list of edits, the unified diff of the result, and the checks a candidate body must
 // pass before anyone is asked to approve it. An edit replaces `text.slice(start, end)` with `text`; offsets are into the
 // artifact as it was read.
-import { parseJsExpression } from "../../classic-to-freedom/engine/ast.mjs";
+import { parseJsExpression } from "../../_page-quality/engine/ast.mjs";
 import { CODE_SECTIONS, splitBody } from "./sections.mjs";
 
 // Edits that are in bounds and do not overlap, sorted by position; throws a message naming the first that is not.

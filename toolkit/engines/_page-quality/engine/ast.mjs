@@ -24,7 +24,7 @@ let __vendorCheck = null;
 
 function ensureVendorIntegrity() {
   if (__vendorCheck === null) __vendorCheck = checkVendorIntegrity(path.join(path.dirname(fileURLToPath(import.meta.url)), "vendor"));
-  if (!__vendorCheck.ok) throw new Error("classic-to-freedom engine: vendored parser integrity check FAILED — refusing to parse untrusted input:\n" + __vendorCheck.failures.join("\n"));
+  if (!__vendorCheck.ok) throw new Error("page-quality engine: vendored parser integrity check FAILED — refusing to parse untrusted input:\n" + __vendorCheck.failures.join("\n"));
   return true;
 }
 
@@ -53,9 +53,9 @@ export function getAcornParse() {
   // acorn.cjs entry would leave the gate green while an unverified parser loads. Require acorn.cjs to be a verified
   // ok-entry before require().
   if (!(__vendorCheck.results || []).some((r) => r.name === "acorn.cjs" && r.ok))
-    throw new Error("classic-to-freedom engine: `acorn.cjs` is not a verified entry in vendor/provenance.json — refusing to load an unpinned parser (provenance may be tampered).");
+    throw new Error("page-quality engine: `acorn.cjs` is not a verified entry in vendor/provenance.json — refusing to load an unpinned parser (provenance may be tampered).");
   const acorn = createRequire(import.meta.url)("./vendor/acorn.cjs");
-  if (typeof acorn.parse !== "function") throw new Error("classic-to-freedom engine: vendored acorn has no `parse` export");
+  if (typeof acorn.parse !== "function") throw new Error("page-quality engine: vendored acorn has no `parse` export");
   __acornParse = acorn.parse;
   return __acornParse;
 }

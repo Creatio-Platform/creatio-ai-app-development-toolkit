@@ -17,7 +17,7 @@
 // recorded stop with no rollback; a failed check after it rolls the change set back, pinned to the checksum the write produced.
 import fs from "node:fs";
 import path from "node:path";
-import { parseJsExpression, walkAstBounded } from "../../classic-to-freedom/engine/ast.mjs";
+import { parseJsExpression, walkAstBounded } from "../../_page-quality/engine/ast.mjs";
 import { APPLICABLE_TIERS, CONTRACT_VERSION, diffHashOf, sha256 } from "./contracts.mjs";
 import { analyseSnapshot, candidateFindings, introducedFindings, saveProposals } from "./proposals.mjs";
 import { chainOpenEffects, compareRuntime, openCheckAllowed } from "./runtime.mjs";

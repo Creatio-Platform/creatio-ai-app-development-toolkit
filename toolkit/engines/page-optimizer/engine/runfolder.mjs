@@ -1,8 +1,8 @@
-// The run folder `.freedom-page-optimizer/<Schema>/<timestamp>/` and the documents in it. A run never reads the live
+// The run folder `<RUN_ROOT>/<Schema>/<timestamp>/` and the documents in it. A run never reads the live
 // `.clio-pages/` again once `original/` has its copy: `get-page` replaces that folder on every call.
 import fs from "node:fs";
 import path from "node:path";
-import { MODULE_SCHEMA_NAME } from "../../classic-to-freedom/engine/bundle.mjs";
+import { MODULE_SCHEMA_NAME } from "../../_page-quality/engine/bundle.mjs";
 
 export const pathsOf = (run) => ({
   run,
