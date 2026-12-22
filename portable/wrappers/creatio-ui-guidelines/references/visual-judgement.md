@@ -49,7 +49,7 @@ Use the quietest lever that works, in this order: position and space, weight, a 
 1. **Proximity**: related fields adjacent in one grid.
 2. **A shared surface**: fields inside one island, no border of their own.
 3. **A titled expansion panel or divider**: when the block needs a caption, folding, or a clear edge.
-4. **A separate island**: when the block is a separate thing (a related record's profile, a metric, a related list).
+4. **A separate island**: when the block is a separate thing in the side column or on the page background (a related record's profile, a metric). A related list or field group on a tab takes step 3, a plain panel.
 
 Each step down adds noise; take the last one last. **Containers follow content**: an island with four fields is not stretched to match one with twelve; a related list ends where its rows end.
 

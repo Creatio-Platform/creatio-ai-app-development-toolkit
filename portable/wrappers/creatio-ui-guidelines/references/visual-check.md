@@ -227,9 +227,32 @@ Output is paged at twelve lines because browser tools cut long results; read the
   // The spacing grid: every gap and padding of a layout container is on one scale, and a card keeps the
   // island recipe's padding (page-modification-layout, Spacing grid and Islands). Containers
   // only: a component's own inner spacing is the platform's. A crt.ExpansionPanel counts too, because a
-  // collapsible island is the panel itself; it puts its padding, colour and radius classes on its first
-  // inner div, not on the host (whose own 8px radius every panel has), so that div is what is read.
+  // collapsible island in the side column is the panel itself; it puts its padding, colour and radius classes
+  // on its first inner div, not on the host (whose own 8px radius every panel has), so that div is what is read.
   const SCALE = [0, 8, 12, 16, 24, 32];
+  const underColour = node => {
+    for (let p = node.parentElement; p; p = p.parentElement) {
+      const b = getComputedStyle(p).getPropertyValue('background-color');
+      if (!blank(b)) return b;
+    }
+    return '';
+  };
+  const edges = g => ({
+    radius: !/^(0px ?)+$/.test(g('border-radius') || '0px'),
+    border: ['top', 'right', 'bottom', 'left'].some(side => g(`border-${side}-style`) !== 'none' && g(`border-${side}-width`) !== '0px'),
+  });
+  // Every panel's host paints the theme's base colour with an 8 px radius (10.3.1338), so a panel is an island
+  // wherever that colour differs from what it sits on: the grey side column, not a white tab. On a tab the host
+  // already draws the card: a borderRadius keyword only adds a 1 px inner border, and a colour equal to the card
+  // is invisible, so only an edge or a tint that shows is reported.
+  const panelLook = (el, g) => {
+    const host = getComputedStyle(el).getPropertyValue('background-color'), under = underColour(el);
+    if (!blank(host) && host !== under) return { island: true, drawn: '' };
+    const { radius, border } = edges(g), bg = g('background-color');
+    const tint = !blank(bg) && bg !== (blank(host) ? under : host);
+    const drawn = [border && 'a border', radius && `radius ${g('border-radius')}`, tint && `background ${bg}`];
+    return { island: false, drawn: drawn.filter(Boolean).join(' and ') };
+  };
   window.__vcSpacing = (RECIPE = [16, 24, 16, 24]) => {
     const out = [];
     for (const root of roots()) each(root, el => {
@@ -246,19 +269,11 @@ Output is paged at twelve lines because browser tools cut long results; read the
       const off = Object.entries(vals).filter(([, v]) => !SCALE.includes(Math.round(v))).map(([k, v]) => `${k} ${v}px`);
       const tag = el.tagName.toLowerCase();
       if (off.length) out.push(`OFF SCALE | ${name} (${tag}) | ${off.join(', ')}`);
-      // Every panel's host paints the theme's base colour with an 8 px radius (10.3.1338), so a panel is an island
-      // wherever that colour differs from what it sits on: the grey side column, not a white tab.
-      const under = node => {
-        for (let p = node.parentElement; p; p = p.parentElement) {
-          const b = getComputedStyle(p).getPropertyValue('background-color');
-          if (!blank(b)) return b;
-        }
-        return '';
-      };
-      const host = panel ? getComputedStyle(el).getPropertyValue('background-color') : '';
-      const card = (panel && !blank(host) && host !== under(el))
-        || !blank(g('background-color')) || !/^(0px ?)+$/.test(g('border-radius') || '0px')
-        || ['top', 'right', 'bottom', 'left'].some(side => g(`border-${side}-style`) !== 'none' && g(`border-${side}-width`) !== '0px');
+      const look = panel ? panelLook(el, g) : null;
+      if (look?.drawn) out.push(`PANEL BORDER | ${name} (${tag}) | ${look.drawn} inside the host's card; compare with `
+        + 'the native panel in the same place and drop what it does not draw (borderRadius, color, island padding)');
+      const { radius, border } = edges(g);
+      const card = panel ? look.island : (!blank(g('background-color')) || radius || border);
       const ps = a => a.map(v => `${v}px`).join(' ');
       if (card && pad.some((v, i) => v !== RECIPE[i])) out.push(`OFF RECIPE | ${name} (${tag}) | padding ${ps(pad)}, recipe ${ps(RECIPE)} (top right bottom left)`);
     });
@@ -419,7 +434,7 @@ The style census lists, for every component that carries an `element-name`, the 
 1. Install the helpers (previous section) on the reference page and run `__vcCensus('reference')`. Read the table once: it is the native vocabulary of this template — which containers are cards, which carry a hairline, which only space their children.
 2. Open the page under review by in-app route and run `__vcCensus('ours')`. It prints the difference:
    - **`+` lines — only in ours.** Each is a finding: a border, shadow, radius, background or spacing the native page never draws on that kind of component. Remove it (set the component's native input back, drop the `styles`/`classes`/`extraStyles` that carry it) or justify it as a deliberate, confirmed decision under clio `page-modification-design` principle 3. The names after `<-` are the page-body elements to fix; find them in `get-page`. A `+` line that matches a stand convention named in the plan (*Match existing styles* in `stand-and-components.md`) is expected, not a finding: list it as such, with the stand page it came from.
-   - **`-` lines — only in the reference.** Native styling ours lacks: typically a container holding content on the page background with no card (see the island item in `review-checklists.md` → *Layout and structure*), or a panel without the native radius. Check whether ours has a component of that kind at all before calling it a defect; a page without related lists legitimately lacks the panel lines.
+   - **`-` lines — only in the reference.** Native styling ours lacks: typically a side-column block holding content on the page background with no card (see the island item in `review-checklists.md` → *Layout and structure*). Every panel's host draws the base colour with its radius on its own, so a missing radius on a panel is never fixed with a `borderRadius` keyword: that adds a 1 px inner border, a `+` line. Check whether ours has a component of that kind at all before calling it a defect; a page without related lists legitimately lacks the panel lines.
 3. When a component's look comes from its inner parts (an expansion panel's header row, a data grid's header), rerun both sides with `__vcCensus('reference', true)` and `__vcCensus('ours', true)`; inner elements are then listed under `<tag> > <inner tag>`.
 4. Fix through the page body, never by copying a printed value: compare the offending node's properties in `get-page` with the reference node's properties and with `get-component-info`, and change the property that differs.
 
@@ -448,8 +463,8 @@ A full-page screenshot is downscaled, and loses exactly what this check is for: 
 
 Spacing one step off the grid does not show in a screenshot. Measure it.
 
-1. On the page under review run `__vcSpacing()`. It reads the computed padding and gaps of every named layout container (a tag ending in `-container`) and of every `crt-expansion-panel`, since a collapsible island is the panel itself; on a panel it reads the first inner element, which carries the panel's padding and colour, and it counts the panel as a card wherever the panel's own white differs from what it sits on (the grey side column, not a white tab). Components' own inner spacing is left to the platform.
-2. `OFF SCALE` lines name a container with a gap or padding that is not 0, 8, 12, 16, 24 or 32 px. `OFF RECIPE` lines name a card (a container or panel with a background, a border or a radius) whose padding is not the island recipe, 16 px top and bottom and 24 px left and right (clio `page-modification-layout`, *Islands*); pass another recipe as `__vcSpacing([top, right, bottom, left])` when the stand's convention measures otherwise.
+1. On the page under review run `__vcSpacing()`. It reads the computed padding and gaps of every named layout container (a tag ending in `-container`) and of every `crt-expansion-panel`, since a collapsible island in the side column is the panel itself; on a panel it reads the first inner element, which carries the panel's padding and colour, and it counts the panel as a card only where the panel's own white differs from what it sits on (the grey side column, not a white tab). A panel on a tab (a field group, a related list) is not an island: the host already draws its card. Components' own inner spacing is left to the platform.
+2. `OFF SCALE` lines name a container with a gap or padding that is not 0, 8, 12, 16, 24 or 32 px. `OFF RECIPE` lines name a card (a container or panel with a background, a border or a radius) whose padding is not the island recipe, 16 px top and bottom and 24 px left and right (clio `page-modification-layout`, *Islands*); pass another recipe as `__vcSpacing([top, right, bottom, left])` when the stand's convention measures otherwise. `PANEL BORDER` lines name a panel on a tab whose inner element draws a border, a radius or a background that shows against its card: a `borderRadius` keyword on it adds a 1 px border inside the host's card that native tab panels do not have. Drop the keyword, the `color` and the island padding unless the reference panel in the same place draws them; a side-column island keeps its recipe.
 3. Fix a finding through the container's `gap` and `padding` keywords (clio `page-modification-layout`, *Spacing grid*), never by typing the measured pixels. Run it on every tab and again after every fix.
 4. **Button heights.** Run `__vcButtons()` on every tab. It groups the named buttons by row and prints `UNEVEN BUTTONS` with each height where one row mixes heights: a button you added at another size than its neighbours (clio `page-modification-actions`, *How a button stands*). Give your button the neighbour's `size`, or none where the neighbour has none, never a height in pixels.
 
