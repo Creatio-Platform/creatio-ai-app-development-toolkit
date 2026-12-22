@@ -15,8 +15,8 @@ Read this card whole before the brief of a record page (step 1 of *Build a page:
 9. **Charts**: the question each chart answers, its type, and whether it needs a legend (*Which chart* in `design-judgement.md`).
 10. **Status-like lookups** (status, stage, priority, health, risk, result) and the colour of each value by its meaning; they are coloured as part of the build.
 11. **Every action and its one place**: header by the record's state, a list's panel header, a row menu.
-12. **Every list's default sort**: the column and direction, chosen by what the user handles first (newest submission, nearest due date, highest priority). A stage or status column whose values run in order shows its progress line under the value (clio `related-list`, *Default sort*; `page-modification-fields-and-lists`, *Stage progress in a list*).
-13. **Every lookup that opens a selection window**: the columns, besides the name, that tell two records apart — an account's city and type, a contact's account and job title, a product's code and price (clio `page-modification-lookup-selection-columns`).
+12. **Every list's default sort**: the column and direction, chosen by what the user handles first (newest submission, nearest due date, highest priority). A stage column of an object with a case shows its progress line by itself; do not build one for a status (clio `related-list`, *Default sort*; `page-modification-fields-and-lists-details`, *Stage progress in a list*).
+13. **Every lookup that opens a selection window**: the columns, besides the name, that tell two records apart — an account's city and type, a contact's account and job title, a product's code and price. Adding them replaces the field's own filter and the window's *New* button: copy the filter, and say in the brief whether the user loses *New* (clio `page-modification-fields-and-lists-details`, *Selection window columns*).
 
 ## Call before the first `update-page`
 

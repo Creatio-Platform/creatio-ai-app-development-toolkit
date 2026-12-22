@@ -25,6 +25,10 @@
     "related-list",
     "widget-color-and-icon"
   ],
-  "awaiting_merge": [],
-  "review_prs": []
+  "awaiting_merge": [
+    "page-modification-metric-tiles"
+  ],
+  "review_prs": [
+    459
+  ]
 }

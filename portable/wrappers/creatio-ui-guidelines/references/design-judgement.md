@@ -205,12 +205,12 @@ Resolve the chart, indicator, gauge, list and pipeline widgets with `get-compone
 | Good direction | for a comparison: which change is good for this measure (a fall in overdue cases is good) |
 | Meaning | its colour and icon from the app's one map (*Colour or not*) |
 | Open | the related record the number comes from, opened from the tile, or none |
-| Build | the indicator widget when the computed number alone says it; a composed tile for anything else |
+| Build | the indicator widget when a computed number says it, alone or with its comparison; a composed tile for anything else (a context line, a date, a status, an open action) |
 
 - **A tile without a question goes.** A number shown because it could be counted is not a metric.
 - **Every tile has a context line, or none in its row has.** A bare number does not say what it is against; the line says where it comes from, what it is made of, what state it is in, or how it compares.
-- **A composed tile reads as one.** A tile that carries a context line, a date, a status, a comparison or an open action is one island of a small label, the value in its meaning colour, a small grey context line and an icon in a tinted circle of the same colour at its top right, spaced like the native metric tile. The value and its icon share one colour; the label and the context line stay neutral. Build it per clio `page-modification-widgets`, *Composed metric tile*.
-- **A comparison names its period and its good direction.** The change sits in a small tinted pill with its arrow, followed by the period in grey (*vs last year*). The pill's colour says good or bad for this measure, never up or down, and it never recolours the value.
+- **A composed tile reads as one.** A tile that carries a context line, a date, a status, a comparison or an open action is one island of a small label, the value in its meaning colour, a small grey context line and an icon in a tinted circle of the same colour at its top right, spaced like the native metric tile. The value and its icon share one colour; the label and the context line stay neutral. Build it per clio `page-modification-metric-tiles`, *Composed metric tile*.
+- **A comparison names its period and its good direction.** It is the indicator widget's own comparison (a composed tile cannot compute it): the change sits in a small tinted pill with its arrow, followed by the period in grey (*vs last year*). The pill's colour says good or bad for this measure, never up or down, and it never recolours the value.
 - **A tile about a related record opens it.** When the number comes from another record (the meeting's opportunity, the account's last activity), the context line gives that record's key facts and an icon-only open button at the tile's top right opens it. A tile about the page's own record has none.
 - **One row, one anatomy, different kinds of value.** Three or four tiles, the same height and padding, each a different question; mix kinds of value (an amount, a probability, a date, a count): four amounts in a row is a table cut into pieces.
 
@@ -256,7 +256,7 @@ Is the content consulted ONE SET AT A TIME, not compared across?
                                                     reached from a related list
 ```
 
-**Tabs follow the work (default).** The overview tab comes first, then the working tabs in the order the work uses them (a meeting: Brief, Prep, Recap), the timeline near the end, and a Details tab with the remaining fields last. Every tab caption has an icon that says its content; captions stay the neutral text colour, and only the active tab carries the accent underline.
+**Tabs follow the work (default).** The overview tab comes first, then the working tabs in the order the work uses them (a meeting: Brief, Prep, Recap), the timeline near the end, and a Details tab with the remaining fields last. Every tab caption has an icon that says its content; captions stay the neutral text colour, and only the active tab carries the accent underline (clio `page-modification-layout-details`, the tabs' title colour).
 
 Do not nest a tab strip inside a tab on a record page you build (a home page's work tab may hold one strip of the lists behind its numbers: *Home page and dashboard card*); use expansion panels inside the tab (a nested strip that ships with the product is not a finding). A tab that is empty on most records is a candidate for removal, not for an empty state. **A tab that holds one related list and nothing else is a defect (default)**: the list goes as an expansion panel on the tab whose content it belongs with, so the user does not switch tabs for one list. Panel stacking: clio `page-modification-containers`, *Containers for a field group*; tab placement: *Record page* in `page-patterns.md`.
 

@@ -7,7 +7,7 @@ Read this card whole before the brief of a section list page (step 1 of *Build a
 1. **Which records need the user's attention** and how they act on them (*Section list page (list report)* in `page-patterns.md`).
 2. **How the user narrows the list** at its volume: the folders a role returns to, the two or three quick-filter axes, search, the advanced filter (*Filter, search or both* in `design-judgement.md`).
 3. **The columns the user decides by**, in reading order: the record's name and its status first, then the rest; each column with a width that fits its values. Six to eight columns; the columns that do not fit stay in the column settings.
-4. **The default sort**: the column and direction, chosen by what the user handles first; a stage or status column whose values run in order shows its progress line under the value.
+4. **The default sort**: the column and direction, chosen by what the user handles first; a stage column of an object with a case shows its progress line by itself (clio `page-modification-fields-and-lists-details`, *Stage progress in a list*).
 5. **Status-like lookups** among the columns and the colour of each value by its meaning.
 6. **Bulk actions**, only when people routinely do the same thing to many records.
 
