@@ -40,7 +40,7 @@ This repository is public and its content runs on developers' machines: skills a
 How it works:
 
 1. Fill in the security checklist in the pull request template. Tick an item only when you checked it; write `n/a` and a reason when it does not apply.
-2. A security reviewer who is not the pull request author approves the change. If the author is one of the listed security reviewers, the other one approves. If neither is available, a maintainer adds another person to the security section of `.github/CODEOWNERS` in a pull request that the remaining owner approves, rather than bypassing the review.
+2. A security reviewer who is not the pull request author approves the change. If the author is one of the listed security reviewers, another one approves. If no other reviewer is available, a maintainer adds another person to the security section of `.github/CODEOWNERS` in a pull request that one of the listed owners approves, rather than bypassing the review.
 3. A new push after the approval needs a new approval.
 4. Dependency updates in `package.json` and `package-lock.json` go to the default owners, not the security reviewers. Updates to GitHub Actions touch `.github/workflows/` and need the security review.
 
