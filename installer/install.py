@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import functools
 import json
 import os
@@ -12,6 +13,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -21,6 +23,7 @@ if str(_INSTALLER_DIR) not in sys.path:
     sys.path.insert(0, str(_INSTALLER_DIR))
 
 import agent_cli  # noqa: E402  (bound for test patch targets: installer.agent_cli.*)
+import build_plugin  # noqa: E402
 from agent_cli import (  # noqa: E402
     MARKETPLACE_GIT_URL,
     MARKETPLACE_NAME,
@@ -35,6 +38,9 @@ CLIO_MCP_CONFIG = "mcp-clio.json"
 SKILL_NAME = "creatio-app-orchestrator"
 NAMED_WORKFLOW_DIR_NAME = "workflows"
 WORKFLOW_SCRIPT_SUFFIX = ".workflow.js"
+# Paths below are paths in the installed plugin tree. A source checkout keeps the
+# skills in the portable/ and toolkit/ layers, and plugin_root() builds the flat
+# tree from it first (see build_plugin.py), so these paths hold in both cases.
 WORKFLOW_MANIFEST_RELATIVE = "skills/_workflow-core/workflows.json"
 # A provisioned name becomes a FILENAME under ~/.claude/workflows/, so it is validated as one rather
 # than trusted. `pathlib` does not sanitise the right-hand side of `/`: "../../evil" traverses out of
@@ -55,19 +61,17 @@ SETUP_WIZARD_AGENT_DISPLAY_NAMES = {
     "cursor": ("cursor", "Cursor"),
     "copilot": ("copilot", "GitHub Copilot CLI"),
 }
+ORCHESTRATOR_PATH = "skills/creatio-app-orchestrator"
+ORCHESTRATION_CONTRACT_PATH = f"{ORCHESTRATOR_PATH}/references/orchestration-contract.md"
 REQUIRED_REFERENCE_PATHS = (
     "AGENTS.md",
     "context/product-telemetry.md",
-    "context/INDEX.md",
-    "context/business-checklist.md",
-    "context/essentials.md",
-    "context/naming-conventions.md",
-    "context/clio-cli-reference.md",
-    "context/model-discovery-evidence.md",
-    "runbooks/01-environment-setup.md",
-    "runbooks/02-requirements-gathering.md",
-    "runbooks/03-app-implementation.md",
-    "runtime/scripts/plan-validator.mjs",
+    ORCHESTRATION_CONTRACT_PATH,
+    f"{ORCHESTRATOR_PATH}/references/business-checklist.md",
+    f"{ORCHESTRATOR_PATH}/references/environment-setup.md",
+    f"{ORCHESTRATOR_PATH}/references/requirements-gathering.md",
+    f"{ORCHESTRATOR_PATH}/references/app-implementation.md",
+    f"{ORCHESTRATOR_PATH}/engine/plan-validator.mjs",
 )
 
 
@@ -328,11 +332,27 @@ def detect_targets(home: Path | None = None) -> list[dict[str, Any]]:
 
 
 def is_plugin_checkout(path: Path) -> bool:
+    """True for a flat plugin tree (a release) or a layered source checkout."""
     return (
         (path / ".claude-plugin" / "plugin.json").exists()
         and (path / CLIO_MCP_CONFIG).exists()
-        and (path / "skills").is_dir()
+        and ((path / "skills").is_dir() or build_plugin.is_layered(path))
     )
+
+
+@contextlib.contextmanager
+def plugin_root(repo_root: Path):
+    """Yield the flat plugin tree to install from.
+
+    A release tree is already flat and is yielded as it is. A source checkout is
+    built into a temporary directory first, so every install step reads the same
+    tree the release ships.
+    """
+    if not build_plugin.is_layered(repo_root):
+        yield repo_root
+        return
+    with tempfile.TemporaryDirectory(prefix="caadt-plugin-") as staging:
+        yield build_plugin.assemble(repo_root, Path(staging) / "plugin")
 
 
 def current_checkout_root() -> Path | None:
@@ -408,7 +428,7 @@ def workflow_manifest_names(source_root: Path) -> dict[str, str]:
     or a quote, the regex-versus-division ambiguity. Its failures are quiet: a wrong name written
     to ``~/.claude/workflows/`` so ``Workflow({ name })`` resolves to nothing while the install
     reports success, or a hard abort on a language path the generator's own goldens never exercise.
-    It is also what AGENTS.md forbids twice over - a generated artifact is a verification tool, not
+    The orchestration contract also forbids this twice over - a generated artifact is a verification tool, not
     a source to reverse-engineer a format from, and parsing text is not a substitute for a source
     that returns the same data as fields.
 
@@ -604,7 +624,25 @@ def codex_mcp_server_exists(config_text: str, server_name: str) -> bool:
     return any(table_name in config_text for table_name in table_names)
 
 
-def merge_codex_mcp_config(repo_root: Path, target_path: Path) -> None:
+def detect_dotnet_root(home: Path) -> Path | None:
+    """Return the .NET root clio's apphost needs when it is not a system install.
+
+    Codex starts MCP servers with a reduced environment, so a ``DOTNET_ROOT``
+    exported in the shell profile never reaches clio. When .NET lives in a
+    per-user folder (``~/.dotnet``, the dotnet-install script default), the
+    clio apphost then exits with "You must install .NET" and Codex reports the
+    MCP handshake as a broken pipe. System installs are found without it.
+    """
+    from_env = os.environ.get("DOTNET_ROOT")
+    if from_env and Path(from_env).is_dir():
+        return Path(from_env)
+    user_root = home / ".dotnet"
+    if (user_root / "dotnet").exists() or (user_root / "dotnet.exe").exists():
+        return user_root
+    return None
+
+
+def merge_codex_mcp_config(repo_root: Path, target_path: Path, dotnet_root: Path | None = None) -> None:
     servers = load_mcp_servers(repo_root)
     clio = servers.get("clio")
     if not isinstance(clio, dict):
@@ -630,6 +668,12 @@ def merge_codex_mcp_config(repo_root: Path, target_path: Path) -> None:
         f"args = {toml_string_array(args)}\n"
         "enabled = true\n"
     )
+    if dotnet_root is not None:
+        block += (
+            "\n"
+            "[mcp_servers.clio.env]\n"
+            f"DOTNET_ROOT = {toml_quote(str(dotnet_root))}\n"
+        )
     separator = "" if not existing or existing.endswith("\n") else "\n"
     target_path.write_text(existing + separator + block, encoding="utf-8")
 
@@ -811,7 +855,7 @@ def repo_file(repo_root: Path, relative_path: str) -> str:
     # Render forward-slash paths so the agent load order stays consistent and
     # portable across hosts. Windows accepts forward slashes for reads, and the
     # rest of the toolkit references paths this way, so an absolute install path
-    # like `D:/…/runbooks/03-app-implementation.md` reads the same everywhere.
+    # like `D:/…/skills/creatio-app-orchestrator/references/app-implementation.md` reads the same everywhere.
     return (repo_root / relative_path).as_posix()
 
 
@@ -838,17 +882,23 @@ def render_analytics_context(repo_root: Path, coding_agent: str) -> str:
 
 
 def render_load_order(repo_root: Path) -> str:
+    references = f"{ORCHESTRATOR_PATH}/references"
+    requirements = repo_file(repo_root, f"{references}/requirements-gathering.md")
     return (
-        f"1. Read `{repo_file(repo_root, 'AGENTS.md')}` for the active orchestration contract.\n"
-        f"2. Read `{repo_file(repo_root, 'context/product-telemetry.md')}` for telemetry consent, event checkpoints, and payload shape.\n"
-        f"3. Read `{repo_file(repo_root, 'context/INDEX.md')}` to choose the smallest relevant reference set.\n"
-        f"4. For environment setup, read `{repo_file(repo_root, 'runbooks/01-environment-setup.md')}`.\n"
-        f"5. For requirements gathering, read `{repo_file(repo_root, 'runbooks/02-requirements-gathering.md')}`.\n"
-        f"6. For post-Gate-R implementation and scaffolding (including the transient section-creation "
-        f"failure playbook), read `{repo_file(repo_root, 'runbooks/03-app-implementation.md')}`.\n"
-        f"7. For executable helper behavior, validate the Business Plan with "
-        f"`{repo_file(repo_root, 'runtime/scripts/plan-validator.mjs')}` (command in "
-        f"`{repo_file(repo_root, 'runbooks/02-requirements-gathering.md')}`).\n"
+        f"1. Read `{repo_file(repo_root, ORCHESTRATION_CONTRACT_PATH)}` for the active orchestration contract.\n"
+        "2. Read `get-guidance name=product-telemetry` for telemetry consent and payload shape; the event checkpoints "
+        f"of the orchestrator's flows are in the \"Product telemetry\" section of `{repo_file(repo_root, f'{ORCHESTRATOR_PATH}/SKILL.md')}`.\n"
+        "3. Read `get-guidance name=core-rules` and `get-guidance name=routing`; routing names the clio articles of the current task.\n"
+        "4. For environment setup, read `get-guidance name=agent-execution` and "
+        f"`{repo_file(repo_root, f'{references}/environment-setup.md')}`.\n"
+        f"5. For requirements gathering, read `{requirements}` together with "
+        f"`{repo_file(repo_root, f'{references}/business-checklist.md')}`.\n"
+        f"6. For implementation and scaffolding (including the transient section-creation "
+        f"failure playbook), read `{repo_file(repo_root, f'{references}/app-implementation.md')}`.\n"
+        "7. For executable helper behavior: resident tools (`get-tool-contract` index: `resident=true`) "
+        "are called natively; every other tool is invoked via `clio-run <command>`. "
+        f"Validate the Business Plan with the command in `{requirements}` using "
+        f"`{repo_file(repo_root, f'{ORCHESTRATOR_PATH}/engine/plan-validator.mjs')}`.\n"
     )
 
 
@@ -874,9 +924,11 @@ def render_cursor_rule(repo_root: Path, mcp_config_path: Path) -> str:
         f"{render_analytics_context(repo_root, 'Cursor')}"
         "## Core Rules\n"
         "\n"
-        "- Pages are separate for web and mobile: before any page edit, read `context/essentials.md` (Freedom UI — Mobile Pages) and target web, mobile, or both as the requirement needs. Required even in autonomous/pre-approved runs.\n"
-        "- Keep the visible planning artifact in the BA-style Business Plan format defined by `AGENTS.md`.\n"
-        "- Follow `context/product-telemetry.md` for CAADT product telemetry; use the Analytics Context values when calling clio telemetry tools.\n"
+        "- Pages are separate for web and mobile: before any page edit, read `get-guidance name=mobile-page-modification` and target web, mobile, or both as the requirement needs. Required even in autonomous/pre-approved runs.\n"
+        "- Keep the visible planning artifact in the BA-style Business Plan format defined by "
+        f"`{repo_file(repo_root, ORCHESTRATION_CONTRACT_PATH)}`.\n"
+        "- Follow `get-guidance name=product-telemetry` and the \"Product telemetry\" section of "
+        f"`{repo_file(repo_root, f'{ORCHESTRATOR_PATH}/SKILL.md')}` for CAADT product telemetry; use the Analytics Context values when calling clio telemetry tools.\n"
         "- Resolve executable clio MCP tool contracts through `get-tool-contract`; do not invent payload shapes.\n"
         f"- The `clio` MCP server is registered in `{mcp_config_path}`.\n"
     )
@@ -914,9 +966,8 @@ Do not spell a stage from memory, and do not invent a per-flow name such as
 `migration_plan_approved`: clio validates `event_name` against a closed allow-list and rejects
 anything else.
 
-The migration, mobile-conversion and branding flows are exempt from Gate P/R. That does NOT
-exempt them from telemetry: their emission points are their own gates instead, listed in
-`{contract}`.
+The migration, mobile-conversion and branding flows have no business-plan decision points.
+They still report telemetry at the emission points listed for each flow in `{contract}`.
 
 Check `get-telemetry-consent` first; if it reports `telemetry_consent=unknown`, ask the developer
 once as a single-purpose question, and if there is nobody to ask, leave it unknown and emit
@@ -1033,7 +1084,7 @@ def install_codex(repo_root: Path, home: Path) -> None:
     )
 
     materialize_codex_plugin(repo_root, codex_home)
-    merge_codex_mcp_config(repo_root, config_path)
+    merge_codex_mcp_config(repo_root, config_path, detect_dotnet_root(home))
 
 
 def install_claude(repo_root: Path, home: Path) -> None:
@@ -1303,14 +1354,14 @@ def main(argv: list[str] | None = None) -> int:
     manifest_path: Path | None = None
     try:
         preflight_clio()
-        repo_root = resolve_repo_root()
-        targets = detect_targets()
-        installed, failed = install_for_targets(repo_root, targets, args.target)
-        manifest_path = (
-            write_setup_wizard_manifest(repo_root, installed)
-            if should_write_setup_wizard_manifest()
-            else None
-        )
+        with plugin_root(resolve_repo_root()) as repo_root:
+            targets = detect_targets()
+            installed, failed = install_for_targets(repo_root, targets, args.target)
+            manifest_path = (
+                write_setup_wizard_manifest(repo_root, installed)
+                if should_write_setup_wizard_manifest()
+                else None
+            )
     except RuntimeError as error:
         print(f"ERROR: {error}", file=sys.stderr)
         return 1

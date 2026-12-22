@@ -12,17 +12,15 @@ import subprocess
 import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
+from plugin_tree import assemble_for_module
 
 
-def _root() -> Path:
-    for parent in Path(__file__).resolve().parents:
-        if (parent / "modules" / "rca" / "scripts" / "rca-files-mcp.mjs").is_file():
-            return parent
-    raise RuntimeError("no folder above this test holds modules/rca/scripts/rca-files-mcp.mjs")
+def setUpModule():
+    global PLUGIN
+    PLUGIN = assemble_for_module()
 
 
-SCRIPT = _root() / "modules" / "rca" / "scripts" / "rca-files-mcp.mjs"
+SCRIPT = "modules/rca/scripts/rca-files-mcp.mjs"
 NODE = shutil.which("node")
 CLOSED_PORT_URL = "http://127.0.0.1:9"
 LOGIN_PATH = "/ServiceModel/AuthService.svc/Login"
@@ -36,7 +34,7 @@ def _run(lines, **env_overrides):
     env.update(env_overrides)
     env = {k: v for k, v in env.items() if v is not None}
     stdin = "".join((x if isinstance(x, str) else json.dumps(x)) + "\n" for x in lines)
-    run = subprocess.run([NODE, str(SCRIPT)], input=stdin, capture_output=True, text=True, timeout=60, env=env)
+    run = subprocess.run([NODE, str(PLUGIN / SCRIPT)], input=stdin, capture_output=True, text=True, timeout=60, env=env)
     answers = [json.loads(line) for line in run.stdout.splitlines() if line.strip()]
     return run, {a.get("id"): a for a in answers}
 

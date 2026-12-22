@@ -1,0 +1,7 @@
+{
+  "name": "creatio-toolkit-migration",
+  "version": "1.18.0",
+  "description": "Creatio AI App Development Toolkit, Classic UI to Freedom UI page migration with the portable Creatio skills.",
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json"
+}

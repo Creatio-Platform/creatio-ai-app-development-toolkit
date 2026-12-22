@@ -3,7 +3,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
-GUIDELINES = ROOT / "skills/creatio-ui-guidelines/references"
+GUIDELINES = ROOT / "portable/wrappers/creatio-ui-guidelines/references"
 COLORS = GUIDELINES / "accessibility-and-colors.md"
 CHECKLISTS = GUIDELINES / "review-checklists.md"
 
@@ -27,7 +27,7 @@ class RenderedPageChecksTests(unittest.TestCase):
     def test_the_checklist_covers_captions_list_height_counters_axes_and_empty_values(self):
         text = prose(CHECKLISTS)
         for words in [
-            "whole at 1280, 1600 and 1920 pixels wide",
+            "whole at the check window (about 1470 px wide)",
             "shows as many rows as the free space allows",
             "change after a record is added to or removed from the list they count",
             "reported as not done, never as passed",
