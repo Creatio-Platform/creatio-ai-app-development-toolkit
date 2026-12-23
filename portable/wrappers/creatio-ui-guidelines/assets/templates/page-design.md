@@ -31,8 +31,13 @@
 | List | Inline add and edit | Mini page | Full page |
 |---|---|---|---|
 
-## Metrics and charts
-| Question it answers | Component | Place | Height |
+## Metrics
+| Question | Value | Context line | Good direction | Meaning | Open | Build |
+|---|---|---|---|---|---|---|
+[Every cell filled; an empty *Context line* or *Open* cell says why (*Design the metrics first* in references/design-judgement.md).]
+
+## Charts
+| Question it answers | Component | Tab | Height |
 |---|---|---|---|
 
 ## Actions
@@ -58,7 +63,7 @@
 - list fill
 - holes and rule-driven states
 - panel chevrons
-- the metric row
+- the metric row and island fill (`__vcFill`)
 - chart heights
 - spacing (`__vcSpacing`)]
 

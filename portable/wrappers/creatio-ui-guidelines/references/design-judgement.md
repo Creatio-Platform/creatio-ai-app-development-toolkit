@@ -58,7 +58,7 @@ The kind also changes a record page: one opened from a worklist needs its next a
 
 These principles decide the content and emphasis of a page. They never license restyling it: the look of base Creatio stays as it is (*Match existing styles* in `stand-and-components.md`). They are defaults, not pass/fail checks, except where a limit is named.
 
-- **The most prominent block answers the question.** On a record page it is usually the profile island, the stage progress bar and the first tab's critical group; on a dashboard, the widget set apart by place, colour or size. If the most prominent block is decoration and the answer is a number in a corner, the hierarchy is wrong however correct the components are.
+- **The most prominent block answers the question.** On a record page it is usually the stage progress bar, the metric row above the tabs and the first tab's critical group, and it holds the number that answers the question (item 1 of *The brief answers* in `page-record.md`); on a dashboard, the widget set apart by place, colour or size. If the most prominent block is decoration and the answer is a number in a corner, the hierarchy is wrong however correct the components are.
 - **Density is a decision.** Decide it from the task (*How dense* below). Whatever fills a region passes the subtract check: remove it; is anything lost? A side column padded with decorative widgets to look level fails it (clio `page-modification-layout`, *Balance the page*).
 - **Colour is meaning.** It goes on the data components that carry it natively (stage progress bar, status chips, metric tiles, chart series), with the attention colour only on what needs action; chrome stays neutral. See *Colour or not* below and *The colour budget and colour roles* in `visual-judgement.md`.
 - **Words are design.** An *OK* on a click that decides something, or a group titled *Other*, is a defect like a misaligned column; an *OK* that only acknowledges a message stays. See clio `page-modification-labels-and-text`, *Buttons and actions*, and `ux-writing.md`.
@@ -137,7 +137,7 @@ Must it be finished before anything else can continue?
           └─ no  → what is it?
                     ├─ key stable identity or state of this record → PROFILE ISLAND (side column)
                     ├─ another record the user must reach          → RELATED-RECORD PROFILE ISLAND
-                    ├─ metrics about this record                   → a metrics island (clio `page-modification-widgets`, *Charts on a data tab*, *Metric rows*), or first in the tab
+                    ├─ metrics about this record                   → the metric row above the tabs, under the stage bar (*Design the metrics first*; clio `page-modification-widgets`, *Metric rows*)
                     ├─ related fields read or filled together      → FIELD GROUP in an EXPANSION PANEL (collapsed if only some visits)
                     ├─ a peer set consulted one at a time          → TAB
                     └─ a short explanation tied to one control     → TOOLTIP (Freedom UI has no general popover; do not build one)
@@ -191,6 +191,8 @@ What is the question?
 └─ "what is the single number?"       → an INDICATOR widget, not a chart
 ```
 
+**A chart is as high as its data needs (default).** Three to six categories take about 240–320 px, and six or fewer never more than 360 px. A breakdown of three numbers is a metric row or chips on the list, not a chart. No chart is wider than half the tab unless it has more than eight categories or a time axis. Each chart goes on the tab whose data it explains.
+
 Resolve the chart, indicator, gauge, list and pipeline widgets with `get-component-info` (`search='chart' | 'indicator' | 'gauge' | 'pipeline'`). Size and place them, a status split into series included, per clio `page-modification-widgets`, *Charts on a data tab*, *Metric rows*. Series colours: clio's `widget-color-and-icon` guide (`get-guidance`). Before adding any chart, ask whether a list widget would answer better — it is readable, sortable and accessible by default.
 
 ### Design the metrics first
@@ -207,10 +209,14 @@ Resolve the chart, indicator, gauge, list and pipeline widgets with `get-compone
 | Open | the related record the number comes from, opened from the tile, or none |
 | Build | the indicator widget when a computed number says it, alone or with its comparison; a composed tile for anything else (a context line, a date, a status, an open action) |
 
+Every cell is filled; an empty *Context line* or *Open* cell says why.
+
 - **A tile without a question goes.** A number shown because it could be counted is not a metric.
 - **Every tile has a context line, or none in its row has.** A bare number does not say what it is against; the line says where it comes from, what it is made of, what state it is in, or how it compares.
 - **A composed tile reads as one.** A tile that carries a context line, a date, a status, a comparison or an open action is one island of a small label, the value in its meaning colour, a small grey context line and an icon in a tinted circle of the same colour at its top right, spaced like the native metric tile. The value and its icon share one colour; the label and the context line stay neutral. Build it per clio `page-modification-metric-tiles`, *Composed metric tile*.
-- **A comparison names its period and its good direction.** It is the indicator widget's own comparison (a composed tile cannot compute it): the change sits in a small tinted pill with its arrow, followed by the period in grey (*vs last year*). The pill's colour says good or bad for this measure, never up or down, and it never recolours the value.
+- **A tile is as high as its content.** A label, a value and a context line make one grid row of about 64–80 px: never `rowSpan` 2 for one line of content. The value is `fontSizeMode: "medium"`; `large` is only for the one headline number the page sets apart. When tiles stand stacked beside a chart, the stack's compact height sets the chart's height, not the other way round.
+- **A number that accrues over time shows its comparison.** A tile whose value is an amount or count that grows over time (invoiced, paid, created, closed) shows its change against the previous period through the indicator widget's own `config.comparison` (clio `page-modification-metric-tiles`, *Comparison chip*), with the period and the good direction named in the brief. Each metric row whose data has dates has at least one such tile, and the demo data spans at least two periods, so the comparison shows a real change.
+- **A comparison names its period and its good direction.** It is the indicator widget's own comparison (a composed tile cannot compute it): the change sits in a small tinted pill with its arrow, followed by the period in grey (*vs last year*). The pill's colour says good or bad for this measure, never up or down, and it never recolours the value. The indicator with its comparison has another anatomy than a composed tile (a bigger title, no context line, the icon left of the number), so it goes in its own row, or every tile of that row is built as an indicator.
 - **A tile about a related record opens it.** When the number comes from another record (the meeting's opportunity, the account's last activity), the context line gives that record's key facts and an icon-only open button at the tile's top right opens it. A tile about the page's own record has none.
 - **One row, one anatomy, different kinds of value.** Three or four tiles, the same height and padding, each a different question; mix kinds of value (an amount, a probability, a date, a count): four amounts in a row is a table cut into pieces.
 
@@ -256,7 +262,7 @@ Is the content consulted ONE SET AT A TIME, not compared across?
                                                     reached from a related list
 ```
 
-**Tabs follow the work (default).** The overview tab comes first, then the working tabs in the order the work uses them (a meeting: Brief, Prep, Recap), the timeline near the end, and a Details tab with the remaining fields last. Every tab caption has an icon that says its content; captions stay the neutral text colour, and only the active tab carries the accent underline (clio `page-modification-layout-details`, the tabs' title colour).
+**Tabs follow the work (default).** The first tab holds the record's critical and secondary field groups, in the order the user fills them (*Where information goes*). It may carry one chart that answers the page's question, and it is never a chart page; name it after the work (*Project*, *Overview*), not *Analytics*. The working tabs follow in the order the work uses them (a meeting: Brief, Prep, Recap), and each chart goes on the tab whose data it explains (a project's tasks and hours on *Schedule*, its budget and invoices on *Procurement and billing*). The timeline comes near the end. *Details* comes last and holds only the contextual fields: location, physical data, description, audit. A field shown in the side column is not repeated on a tab. Every tab caption has an icon that says its content; captions stay the neutral text colour (`tabTitleColor: "label-500"`), and only the active tab carries the accent underline (clio `page-modification-layout-details`, the tabs' title colour). The tabs fit the check window; when they do not, fold or merge them.
 
 Do not nest a tab strip inside a tab on a record page you build (a home page's work tab may hold one strip of the lists behind its numbers: *Home page and dashboard card*); use expansion panels inside the tab (a nested strip that ships with the product is not a finding). A tab that is empty on most records is a candidate for removal, not for an empty state. **A tab that holds one related list and nothing else is a defect (default)**: the list goes as an expansion panel on the tab whose content it belongs with, so the user does not switch tabs for one list. Panel stacking: clio `page-modification-containers`, *Containers for a field group*; tab placement: *Record page* in `page-patterns.md`.
 
