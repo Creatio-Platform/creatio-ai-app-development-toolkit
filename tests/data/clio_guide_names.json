@@ -17,6 +17,7 @@
     "page-modification-labels-and-text-details",
     "page-modification-layout",
     "page-modification-layout-details",
+    "page-modification-overview",
     "page-modification-widgets",
     "page-schema-resources",
     "process-dynamic-case",
@@ -24,6 +25,10 @@
     "related-list",
     "widget-color-and-icon"
   ],
-  "awaiting_merge": [],
-  "review_prs": []
+  "awaiting_merge": [
+    "page-modification-metric-tiles"
+  ],
+  "review_prs": [
+    459
+  ]
 }

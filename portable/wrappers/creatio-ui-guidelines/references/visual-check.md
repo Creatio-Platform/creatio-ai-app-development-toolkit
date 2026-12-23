@@ -12,33 +12,34 @@ Three facts decide how a rendered page is checked:
 
 ## The minimum check (pass/fail, after every built page)
 
-Run these five on every page you build or change, before calling it done, as the saved verification preference says (*Core rules* in `SKILL.md`); each is a measurement or a look with a result to report. The criteria come from `get-guidance name=page-modification-layout` (balance, islands, spacing grid, alignment) and the files of this skill; this section is how to measure them.
+These five are what the page judge measures with (`page-judge.md`) and what a full audit runs; each is a measurement or a look with a result to report. The criteria come from `get-guidance name=page-modification-layout` (balance, islands, spacing grid, alignment) and the files of this skill; this section is how to measure them.
 
 1. **Style census** against a native reference on the same template, and against the stand page a followed convention came from — *Choose the native reference*, *Compare computed styles with the reference*.
-2. **Overflow** at the check window (*Terms* in `SKILL.md`), and again with a right panel open — *Measure overflow and clipping*. Every check of the rendered page runs at this width (`window.innerWidth` 1440–1600, never 1920 px; `window.innerHeight` 780–880): cut values and headers, horizontal scroll, list fill, metric titles on one line, the first screen. A page that fits only a wider window fails; size columns, tiles and titles so values stay whole, and scroll a list sideways only as the last resort, values whole (clio `page-modification-fields-and-lists`, *List columns*).
+2. **Overflow** at the check window (*Terms* in `SKILL.md`), with the navigation panel and the right panels closed — *Measure overflow and clipping*; of the panel-open states, only the navigation panel expanded is checked, for sideways scroll alone (`page-judge.md`). Every check of the rendered page runs at this width (`window.innerWidth` 1440–1600, never 1920 px; `window.innerHeight` 780–880): cut values and headers, horizontal scroll, list fill, metric titles on one line, the first screen. A page that fits only a wider window fails; size columns, tiles and titles so values stay whole, and scroll a list sideways only as the last resort, values whole (clio `page-modification-fields-and-lists`, *List columns*).
    - **Get the width** by resizing the browser window (`resize_window` or its equivalent) and confirming `window.innerWidth` before measuring; CSS `zoom`, a page scale or a narrowed container do not count. **Cannot resize** → the width line is *Not checked* with the reason.
 3. **Zoomed crops of each island**, its header and its button row, next to the same crops of the reference — *Inspect zoomed crops*.
 4. **Holes and empty width**, looked for on the screenshot of each tab, in every state a rule changes; a defect your own screenshot shows is a defect, even when no measurement flags it. Look for:
    - a gap or empty grid row left by a hidden field — put a record in each state a rule hides or shows (clio `page-modification-containers`, *Flex or grid*);
    - an empty cell with filled cells after it, or a conditional field alone in its row while its partner sits elsewhere (clio `page-modification-fields-and-lists`, *Field layout and order*);
    - a list whose columns stop short of its panel (read it with `__vcListFill()`, not by eye), or a record-page field group whose values use less than half of its row (clio `page-modification-fields-and-lists`, *List columns*, *Field layout and order*);
-   - a label or value wrapped where the column could hold it on one line (field label, timer, chip); an island, group or panel with one field (clio `page-modification-fields-and-lists`, *Field groups*); a timer on an empty date.
+   - a label or value wrapped where the column could hold it on one line (field label, timer, chip); an island, group or panel with one field (clio `page-modification-fields-and-lists`, *Field groups*); a timer on an empty date;
+   - an island or tile mostly empty: its content fills less than half of it (`__vcFill()`, *Measure spacing*).
 5. **Spacing on the grid**, measured with `__vcSpacing()` (*Measure spacing*): every gap and padding of a container you added is a step of the scale, and every island you added has the padding of its recipe (clio `page-modification-layout`, *Spacing grid*; `page-modification-layout`, *Islands*). A line for a tab or template container you did not add or change is noted, not fixed.
 
 Run them on every tab of the page, not only the first one: lists and charts sit on the other tabs. Opening the page to see that its data loaded is not this check.
 
-The check ends with this block, and your answer for the page starts with it (pass/fail): copy it and fill every line, one line per tab, numbers measured, not estimated. Checking in your own way and describing it in prose does not replace the block.
+An audit that runs these ends with this block (pass/fail): copy it and fill every line, one line per tab, numbers measured, not estimated. Checking in your own way and describing it in prose does not replace the block.
 
-After the measurements on a tab, run `__vcReport('<tab>')`: it prints the block with the measured lines filled from what the helpers stored (window width, cuts, clipped containers, scrolling elements, list fill, spacing, census) and a warning when a measurement was taken at the wrong width, not at all, or is the one already reported for another tab; paste it and fill every `<look>` field from the screenshots.
+After the measurements on a tab, run `__vcReport('<tab>')`: it prints the block with the measured lines filled from what the helpers stored (window width, cuts, clipped containers, scrolling elements, list fill, spacing, island fill, census) and a warning when a measurement was taken at the wrong width, not at all, or is the one already reported for another tab; paste it and fill every `<look>` field from the screenshots.
 
 ```text
-Minimum check — <page>, reference <schema name>, window.innerWidth <1440–1600>, height <780–880>; right panel open: <same | differences>
+Minimum check — <page>, reference <schema name>, window.innerWidth <1440–1600>, height <780–880>, panels closed
 <Tab>: cut values/headers <n> (<where>); clipped <n> (<where>); lists that scroll sideways <none | names and hidden columns>;
        list fill <all fill | names and empty px from __vcListFill>; panel toolbar buttons <width px each>;
        spacing <on the scale, islands on the recipe | containers off the scale or islands off the recipe, from __vcSpacing>;
        holes <none | where>; rule-driven states looked at <all | which not>; wrapped labels/values <none | which>;
        chips <every value coloured by meaning | values with no colour or off their meaning>; panel chevrons <one style | styles found>;
-       metric row <tiles equal width yes/no; titles on one line yes/no; values level yes/no>;
+       metric row <tiles equal width yes/no; titles on one line yes/no; values level yes/no>; island fill <every island at least half full | islands under 50 %, from __vcFill>;
        chart heights <px each; where: open on the tab | in a panel | Analytics tab>; legends <none | which>; components among fields aligned <yes | which and offset px>;
        first-screen: <what the first screen shows, left and right>
 Style census: <n> differences from the reference (<components>)
@@ -75,14 +76,14 @@ Freedom UI renders as custom elements whose tag is the component's name: `crt-fl
 
 ## Install the visual-check helpers
 
-Paste the script below into the browser's JavaScript tool (for example `javascript_tool`) once in the open Creatio tab. It defines `__vcCensus`, `__vcOverflow`, `__vcListFill`, `__vcSpacing`, `__vcButtons`, `__vcReport`, `__vcRects`, `__vcOverlay` and `__vcOverlayOff` on `window`, keeps full results in `window.__visualCheck`, and returns the list of installed helpers; it changes nothing on the page except the temporary frame `__vcOverlay` adds. The functions survive an in-app route change (clicking through, or setting `location.hash`), so open the reference and the page under review by route in the same tab; a reload or a typed URL discards them, and then the script is pasted again.
+Paste the script below into the browser's JavaScript tool (for example `javascript_tool`) once in the open Creatio tab. It defines `__vcCensus`, `__vcOverflow`, `__vcListFill`, `__vcSpacing`, `__vcButtons`, `__vcFill`, `__vcReport`, `__vcRects`, `__vcOverlay` and `__vcOverlayOff` on `window`, keeps full results in `window.__visualCheck`, and returns the list of installed helpers; it changes nothing on the page except the temporary frame `__vcOverlay` adds. The functions survive an in-app route change (clicking through, or setting `location.hash`), so open the reference and the page under review by route in the same tab; a reload or a typed URL discards them, and then the script is pasted again.
 
 Output is paged at twelve lines because browser tools cut long results; read the rest with the `slice(12)` expression the output prints.
 
 ```js
 // Visual-check helpers for a rendered Freedom UI page (see *Install the visual-check helpers* below).
 // Paste the whole file into the browser's JavaScript tool on an open Creatio tab. It defines
-// __vcCensus, __vcOverflow, __vcListFill, __vcSpacing, __vcButtons, __vcReport, __vcRects, __vcOverlay and __vcOverlayOff on window, keeps full results in
+// __vcCensus, __vcOverflow, __vcListFill, __vcSpacing, __vcButtons, __vcFill, __vcReport, __vcRects, __vcOverlay and __vcOverlayOff on window, keeps full results in
 // window.__visualCheck, and returns the list of installed helpers. It changes nothing on the page except
 // the temporary overlay frame that __vcOverlay adds and __vcOverlayOff removes.
 (() => {
@@ -296,6 +297,68 @@ Output is paged at twelve lines because browser tools cut long results; read the
     return page('buttons', `${out.length} button rows of uneven height`, out);
   };
 
+  // Island fill: an island or tile mostly empty is too big for what it holds. Its content is every visible leaf
+  // (text, icon, image, chart, input), text measured tight with a Range; the share is the height its content rows
+  // cover times the width from its leftmost to its rightmost content, both inside the island's padding.
+  const LEAF = /^(svg|img|canvas|input|textarea|mat-icon)$/i;
+  const tight = el => {
+    if (LEAF.test(el.tagName) || typeof document.createRange !== 'function') return el.getBoundingClientRect();
+    const r = document.createRange();
+    r.selectNodeContents(el);
+    return r.getBoundingClientRect();
+  };
+  const ownText = el => [...(el.childNodes || [])].some(n => n.nodeType === 3 && n.textContent.trim());
+  const leaves = (node, out = []) => {
+    for (const c of [...(node.children || []), ...(node.shadowRoot ? node.shadowRoot.children : [])]) {
+      if (!shown(c)) continue;
+      const nested = (c.children && c.children.length) || c.shadowRoot;
+      if (LEAF.test(c.tagName) || (!nested && (c.innerText || c.textContent || '').trim()) || (nested && ownText(c))) out.push(c);
+      if (nested && !LEAF.test(c.tagName)) leaves(c, out);
+    }
+    return out;
+  };
+  const surface = b => {
+    const cs = getComputedStyle(b), g = p => cs.getPropertyValue(p), bg = g('background-color');
+    return (!blank(bg) && bg !== underColour(b)) || edges(g).border;
+  };
+  const fillOf = (box, items) => {
+    const cs = getComputedStyle(box), px = p => Number.parseFloat(cs.getPropertyValue(p)) || 0;
+    const b = box.getBoundingClientRect();
+    const inner = { left: b.left + px('padding-left'), right: b.right - px('padding-right'),
+      top: b.top + px('padding-top'), bottom: b.bottom - px('padding-bottom') };
+    const w = inner.right - inner.left, h = inner.bottom - inner.top;
+    if (w <= 0 || h <= 0) return null;
+    const rs = items.map(tight).map(r => ({ left: Math.max(r.left, inner.left), right: Math.min(r.right, inner.right),
+      top: Math.max(r.top, inner.top), bottom: Math.min(r.bottom, inner.bottom) }))
+      .filter(r => r.right > r.left && r.bottom > r.top).sort((x, y) => x.top - y.top);
+    let rows = 0, top = null, bottom = null;
+    for (const r of rs) {
+      if (bottom !== null && r.top <= bottom) { bottom = Math.max(bottom, r.bottom); continue; }
+      if (bottom !== null) rows += bottom - top;
+      top = r.top; bottom = r.bottom;
+    }
+    if (bottom !== null) rows += bottom - top;
+    const width = rs.length ? Math.max(...rs.map(r => r.right)) - Math.min(...rs.map(r => r.left)) : 0;
+    return { share: (rows / h) * (width / w), rows, h, width, w, box: b };
+  };
+  window.__vcFill = (MIN_SHARE = 0.5) => {
+    const out = [];
+    let measured = 0;
+    for (const root of roots()) each(root, el => {
+      const name = el.getAttribute('element-name');
+      if (!name || !shown(el) || /^crt-tab-panel/i.test(el.tagName)) return;
+      const box = [el, el.firstElementChild].find(b => b && surface(b));
+      const f = box && fillOf(box, leaves(el));
+      if (!f) return;
+      measured += 1;
+      const r = Math.round;
+      if (f.share < MIN_SHARE) out.push(`MOSTLY EMPTY | ${name} (${el.tagName.toLowerCase()}) | island ${r(f.box.width)}x${r(f.box.height)} px, `
+        + `content fills ${r(f.share * 100)}% (rows ${r(f.rows)} of ${r(f.h)} px, width ${r(f.width)} of ${r(f.w)} px)`);
+    });
+    store.fill_seq = store.seq = (store.seq || 0) + 1;
+    return page('fill', `${measured} islands measured, ${out.length} under ${Math.round(MIN_SHARE * 100)}%`, out);
+  };
+
   // The measured part of the report block is printed from what the helpers stored, with a warning for a
   // measurement that is missing, taken at the wrong width or already reported for another tab; only an eye fills <look>.
   const NOT_MEASURED = '<not measured>';
@@ -307,6 +370,7 @@ Output is paged at twelve lines because browser tools cut long results; read the
     ['overflow', 'overflow_ours_lines', 'overflow_ours_seq', "__vcOverflow('ours')"],
     ['list fill', 'listFill', 'listFill_seq', '__vcListFill()'],
     ['spacing', 'spacing', 'spacing_seq', '__vcSpacing()'],
+    ['island fill', 'fill', 'fill_seq', '__vcFill()'],
   ];
   const staleCheck = TAB => {
     const owners = store.owners || (store.owners = {}), warn = [], stale = new Set();
@@ -350,6 +414,10 @@ Output is paged at twelve lines because browser tools cut long results; read the
     if (!spacing.length) return 'on the scale, islands on the recipe';
     return spacing.map(l => l.split(' | ').slice(0, 2).join(' ')).join('; ');
   };
+  const islandText = fill => {
+    if (!fill) return NOT_MEASURED;
+    return fill.length ? fill.map(l => l.split(' | ').slice(1).join(' ')).join('; ') : 'every island at least half full';
+  };
   window.__vcReport = (TAB = '<tab>') => {
     const look = '<look>';
     const { warn: staleWarn, stale } = staleCheck(TAB);
@@ -365,14 +433,14 @@ Output is paged at twelve lines because browser tools cut long results; read the
     const censusText = census ? census.length + ' differences from the reference' : '<not run>';
     return [
       ...warn.map(w => `WARNING: ${w}`),
-      `Minimum check — <page>, reference <schema name>, window.innerWidth ${store.overflow_ours_width ?? NOT_MEASURED}, height ${innerHeight}; right panel open: ${look}`,
+      `Minimum check — <page>, reference <schema name>, window.innerWidth ${store.overflow_ours_width ?? NOT_MEASURED}, height ${innerHeight}, panels closed`,
       `${TAB}: cut values/headers ${counted(cuts, cut)}; clipped ${counted(cuts, clip)}; `
         + `lists that scroll sideways ${look} names and hidden columns (elements scrolling: ${scrolling});`,
       `       list fill (innerWidth ${store.listFill_width ?? NOT_MEASURED}) ${fillText(fresh('listFill'))}; panel toolbar buttons ${look};`,
       `       spacing ${spacingText(fresh('spacing'))};`,
       `       holes ${look}; rule-driven states looked at ${look}; wrapped labels/values ${look};`,
       `       chips ${look}; panel chevrons ${look};`,
-      `       metric row ${look};`,
+      `       metric row ${look}; island fill ${islandText(fresh('fill'))};`,
       `       chart heights ${look}; legends ${look}; components among fields aligned ${look};`,
       `       first-screen: ${look}`,
       `Style census: ${censusText}`,
@@ -423,7 +491,7 @@ Output is paged at twelve lines because browser tools cut long results; read the
   };
   window.__vcOverlayOff = () => { document.getElementById('__vc_overlay')?.remove(); return 'overlay removed'; };
 
-  return 'installed: __vcCensus, __vcOverflow, __vcListFill, __vcSpacing, __vcButtons, __vcReport, __vcRects, __vcOverlay, __vcOverlayOff';
+  return 'installed: __vcCensus, __vcOverflow, __vcListFill, __vcSpacing, __vcButtons, __vcFill, __vcReport, __vcRects, __vcOverlay, __vcOverlayOff';
 })();
 ```
 
@@ -456,7 +524,7 @@ A full-page screenshot is downscaled, and loses exactly what this check is for: 
 3. Each line names the component (`element-name`), the inner element, how much shows against how much exists, and the start of its text. Findings: a caption or value cut by an ellipsis where the native page shows it whole, a cut button label, a container that clips its children, a horizontal scrollbar inside an island or field group. In a related list or section list a cut value or header is a finding, and so is a last column cut by the panel edge without a scroll to reach it; a list that scrolls sideways with its values whole is not a cut, and the report names it with its hidden columns (sizing: step 2 of the minimum check).
 4. **Lists that do not fill their width.** Run `__vcListFill()`. A list whose columns stop short of its width renders a filler column between the last data column and the toolbar column; the helper prints its width per list and marks `EMPTY WIDTH` when it takes over 10% of the list. That is a finding under clio `page-modification-fields-and-lists`, *List columns*, which also says how to fix it.
 5. **A metric value that may be cut (pass/fail on the rendered page).** Check each metric value with `__vcOverflow` after every step of *A metric value is never cut* in clio `page-modification-widgets`; a value cut by an ellipsis where the native page shows it whole is a finding.
-6. Rerun after every width change, because overflow appears at a width, not on a page: with a right panel open and with the navigation panel expanded, each at the check width (step 2 of the minimum check; reload by in-app route, run again). Raise `MIN` (the second argument, in CSS pixels) only to silence sub-glyph noise, never to make a real cut disappear.
+6. Rerun after every column width change, at the check window with the panels closed (step 2 of the minimum check; reload by in-app route, run again). Raise `MIN` (the second argument, in CSS pixels) only to silence sub-glyph noise, never to make a real cut disappear.
 7. **Lookup chips.** After colouring a lookup (clio `lookup-colors`), confirm the chips render on the page and in a list, and run the rendered contrast check of *Non-text contrast, placeholders, and disabled controls* in `accessibility-and-colors.md`.
 
 ## Measure spacing
@@ -467,6 +535,7 @@ Spacing one step off the grid does not show in a screenshot. Measure it.
 2. `OFF SCALE` lines name a container with a gap or padding that is not 0, 8, 12, 16, 24 or 32 px. `OFF RECIPE` lines name a card (a container or panel with a background, a border or a radius) whose padding is not the island recipe, 16 px top and bottom and 24 px left and right (clio `page-modification-layout`, *Islands*); pass another recipe as `__vcSpacing([top, right, bottom, left])` when the stand's convention measures otherwise. `PANEL BORDER` lines name a panel on a tab whose inner element draws a border, a radius or a background that shows against its card: a `borderRadius` keyword on it adds a 1 px border inside the host's card that native tab panels do not have. Drop the keyword, the `color` and the island padding unless the reference panel in the same place draws them; a side-column island keeps its recipe.
 3. Fix a finding through the container's `gap` and `padding` keywords (clio `page-modification-layout`, *Spacing grid*), never by typing the measured pixels. Run it on every tab and again after every fix.
 4. **Button heights.** Run `__vcButtons()` on every tab. It groups the named buttons by row and prints `UNEVEN BUTTONS` with each height where one row mixes heights: a button you added at another size than its neighbours (clio `page-modification-actions`, *How a button stands*). Give your button the neighbour's `size`, or none where the neighbour has none, never a height in pixels.
+5. **Island fill.** Run `__vcFill()` on every tab. For every island and tile (a named component, or its first inner element, that draws a background or a border on what it sits on), it measures how much of the box inside its padding the content fills: the height its content rows cover times the width from its leftmost to its rightmost content. `MOSTLY EMPTY` names each one under 50 %: a tile two rows high for one line of content, a queue island taller than its phrase. Fix it through the component's grid size (`rowSpan`, the grid's `rows`) or by moving content into it, never by padding.
 
 ## Overlay the reference in difference mode
 

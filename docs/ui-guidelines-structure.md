@@ -5,6 +5,7 @@ The skill's references are split by what an agent arrives with: a kind of page, 
 | The new rule is about | Home |
 |---|---|
 | What goes where on one kind of page, or on one element, and where a component goes | the clio `page-modification-*` articles |
+| The steps of building a page, and for one kind of page (record, section list, mini page, home page) the brief's questions, the clio guides to call before the build and the lines the check adds | `SKILL.md`, *Build a page: the steps*, and the card of the kind: `references/page-record.md`, `page-list.md`, `page-mini.md`, `page-home.md`. A card asks and points; the rule's text stays in its home |
 | Field companions of a record page (timer, profile island, amount metric) | `references/page-patterns.md`, *Record page* |
 | Choosing a component, reading the stand's conventions | `references/stand-and-components.md` |
 | Kinds of page without a file of their own, and when each kind fits | `references/page-patterns.md` |
