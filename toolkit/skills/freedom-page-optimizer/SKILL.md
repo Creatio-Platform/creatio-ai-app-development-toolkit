@@ -60,7 +60,7 @@ An analysis-only run sends `workflow_started`, `plan_presented` and `workflow_co
 
 ## What this skill does not write yet
 
-- **Structural proposals** (a function moved to a module, a duplicate shared between pages, a new module): they need clio to refuse creating a client module whose name exists in another package. They are briefs for the developer until then.
+- **Structural proposals** (a function moved to a module, a duplicate shared between pages, a new module): the apply step writes one artifact, the page's editable body. clio 8.1.0.176 and newer refuses a new client module whose name is already taken in any package, but this skill does not yet write a module and the page that imports it as one change set. They are briefs for the developer until it does.
 - **A page whose editable layer does not exist in the target package** (a replacing schema): analysis-only. A new replacing layer starts empty, and a handler in it can only wrap the parent layer's handler, never change its code, so no recipe of this skill can be written there. clio's guarded replacing-schema create is therefore not used yet.
 - **A list page**: no runtime check exists for it, so it is analysis-only.
 

@@ -14,8 +14,8 @@ node engine/page-quality.mjs --scope <folder of page folders> [--out <folder>] .
 |---|---|---|
 | Page folder | `get-page` writes `.clio-pages/<Schema>/` with `body.js`, `bundle.json` and `meta.json` | The page body and the checksum of its editable layer. A folder whose `meta.json` carries that checksum is a **live** input; a bare `body.js` or a saved bundle is **offline**: it is analysed, but nothing derived from it can be written back. |
 | `--modules <dir>` | The page's client modules, one `<ModuleName>.js` per module, read with `get-page` or the module tools of clio | The lint follows the page's imports into its modules. A module that is not in the folder is a gap, not a pass. |
-| `--layers <file>` | `get-page-hierarchy` for the page, saved as JSON | Findings that depend on the parent pages' handlers and view configuration. Without it the page is analysed on its own layer. |
-| `--scope <dir>` | A folder whose sub-folders are page folders | A package: every page is analysed, cross-page findings (a helper copied between pages, a handler two pages share) are found across the whole set. |
+| `--layers <file>` | `get-page-hierarchy` for the page, saved as JSON as clio answered it | Findings that depend on the parent pages' handlers and view configuration. Without it the page is analysed on its own layer. The answer holds the whole chain, the page included; the page's own editable layer is not analysed a second time as a parent. A failed or partial answer is a gap (`layers-not-read`). For a chain read in pages, save one answer with the `schemas` of all of them, `offset` 0 and `hasMore` false. |
+| `--scope <dir>` | A folder whose sub-folders are page folders | A package: every page is analysed (one with no handlers, or with a marker that is not paired, too), cross-page findings (a helper copied between pages, a handler two pages share) are found across the whole set. |
 | `--environment` | The environment name | Recorded in the findings; the apply step needs it. |
 | `--include-agent-codes` | — | Also reports plan codes (decision and card numbers of a plan the page was written against) left in comments. |
 | `--no-clio` | — | Runs only the toolkit's rules; clio's page lint is skipped and the report says so. |
@@ -53,5 +53,6 @@ A gap is something the run could not check, listed under "Not checked" in `findi
 | `unparsed` | A section is not valid JavaScript; its rules did not run. |
 | `no-body` | A saved bundle without a body: the page is not analysed as code. |
 | `module-not-read`, `layer-not-read` | The page imports a module (or has a parent layer) that was not supplied. |
+| `layers-not-read` | The `--layers` file is not the whole hierarchy: the read failed, the answer holds no layer, or it is one page of a longer chain. The layers it does hold are analysed, but the parent layers count as not read (`./runtime-checks.md`). |
 | `clio-skipped`, `clio-<kind>` | clio's lint did not run, or clio answered with an error of that kind. |
 | `unreadable` | An artifact could not be read. |

@@ -15,7 +15,7 @@ import { pageInput, readModuleDir, readPageFolder } from "./inputs.mjs";
 import { buildProposals, refreshProposals, saveProposals } from "./proposals.mjs";
 import { renderFindings } from "./report.mjs";
 import { RUN_ROOT, checkSchemaName, checkTimestamp, joinInside, pathsOf, readJson, writeJson } from "./runfolder.mjs";
-import { splitBody } from "./sections.mjs";
+import { isPageBody } from "./sections.mjs";
 
 const USAGE = "usage: page-quality.mjs (--input <page folder|body.js> | --scope <folder>) [--modules <dir>] [--layers <file>] [--out <dir>] [--include-agent-codes] [--no-clio] [--propose]";
 const FLAGS = new Set(["--include-agent-codes", "--no-clio", "--propose"]);
@@ -77,12 +77,15 @@ function scopeExit(rows) {
   return rows.some((r) => r.summary.exit === EXIT.findings) ? EXIT.findings : EXIT.clean;
 }
 
+// A folder of a scope that holds a page: its body has a page's marker, or only its saved bundle is there.
+const holdsPage = (folder) => (folder.body == null ? folder.bundle != null : isPageBody(folder.body));
+
 // Every page folder under `--scope`, each analysed with the modules of the whole folder in reach.
 function runScope(args) {
   const root = args.scope;
   const dirs = fs.readdirSync(root, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => path.join(root, e.name)).sort();
   const modules = readModuleDir(root);
-  const pages = dirs.map((dir) => readPageFolder(dir)).filter((f) => f.body != null && splitBody(f.body).sections.handlers);
+  const pages = dirs.map((dir) => readPageFolder(dir)).filter(holdsPage);
   const inputs = pages.map((f) => pageInput(f.dir, { modules, environment: args.environment || null }));
   const results = analyseAll(inputs.map((x) => x.input), { ...runOptions(args), wholeRun: true });
   const base = args.out || joinInside(RUN_ROOT, "scope", stamp(args.timestamp));

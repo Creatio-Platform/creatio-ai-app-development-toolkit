@@ -3,7 +3,7 @@
 // applies only while the artifacts it was built from are the ones on disk and its diff is the one the developer approved.
 import fs from "node:fs";
 import { analyse } from "./analyse.mjs";
-import { APPLICABLE_TIERS, CONTRACT_VERSION, PROPOSAL_STATUSES, TIERS, diffHashOf, proposalKey, validateDocument } from "./contracts.mjs";
+import { APPLICABLE_TIERS, APPLIED_STATUSES, CONTRACT_VERSION, PROPOSAL_STATUSES, TIERS, diffHashOf, proposalKey, validateDocument } from "./contracts.mjs";
 import { pageInput } from "./inputs.mjs";
 import { editsFor, recipeOf } from "./recipes.mjs";
 import { pathsOf, readJson, writeJson } from "./runfolder.mjs";
@@ -153,20 +153,42 @@ export function proposalIsCurrent(proposal, doc) {
   return proposal.artifacts.every((a) => doc.artifacts.find((x) => x.key === a.key)?.sourceHash === a.sourceHash);
 }
 
-// The proposals of a new analysis with the state a previous run recorded: a proposal with the same key and the same diff keeps its
-// status; one whose diff changed (the page moved on under an approval) is proposed again with the reason.
 const sourcesOf = (proposal) => JSON.stringify((proposal.artifacts || []).map((a) => [a.key, a.sourceHash]));
+
+// What a proposal made again keeps of the stored one, or null when it keeps nothing. Both must be made for the same text. The same
+// diff keeps its status. A diff made by `materialize` is not made again by an analysis, and the edits of an applied proposal
+// rebuild the page its change set left, so those keep the stored edits as well, as long as they are the ones the diff hash is of.
+function keptOf(old, fresh) {
+  if (sourcesOf(old) !== sourcesOf(fresh)) return null;
+  const status = old.status === "stale" ? "proposed" : old.status;
+  if (old.diffHash === fresh.diffHash) return { status };
+  const stored = old.tier === "guided" || APPLIED_STATUSES.includes(old.status);
+  if (!stored || !Array.isArray(old.edits) || old.diffHash !== diffHashOf(old.edits)) return null;
+  return { status, edits: old.edits, diffHash: old.diffHash, diffText: old.diffText };
+}
+
+// Why a stored proposal is proposed again.
+const movedOn = (old, fresh) => (sourcesOf(old) === sourcesOf(fresh)
+  ? `it was ${old.status}, and the diff made for it now is a different one`
+  : `it was ${old.status} before the page changed, and the body it was made for is different now`);
+
+// The proposals of a new analysis with the state a previous run recorded: see `keptOf`; any other proposal that was past `proposed`
+// is proposed again with the reason. When the finding of a stored proposal is not there any more, an approved one is kept as
+// stale and an applied one as it is.
 export function refreshProposals(previous, fresh) {
   const before = new Map((previous?.proposals || []).map((p) => [p.key, p]));
   const proposals = fresh.proposals.map((p) => {
     const old = before.get(p.key);
+    const kept = old && keptOf(old, p);
+    if (kept) return { ...p, ...kept };
     if (!old || old.status === "proposed") return p;
-    if (old.diffHash === p.diffHash && sourcesOf(old) === sourcesOf(p)) return { ...p, status: old.status };
-    const changed = `it was ${old.status} before the page changed, and its diff or the body it was made for is different now`;
-    return { ...p, status: "proposed", reason: p.reason ? `${p.reason}; ${changed}` : changed };
+    return { ...p, status: "proposed", reason: p.reason ? `${p.reason}; ${movedOn(old, p)}` : movedOn(old, p) };
   });
-  const stale = [...before.values()].filter((o) => o.status === "approved" && !proposals.some((p) => p.key === o.key)).map((o) => ({ ...o, status: "stale", reason: "the finding it was made for is no longer there" }));
-  return { ...fresh, proposals: [...proposals, ...stale].map((p, i) => ({ ...p, rank: i + 1 })) };
+  const known = new Set(fresh.proposals.map((p) => p.key));
+  const gone = [...before.values()].filter((o) => !known.has(o.key));
+  const applied = gone.filter((o) => APPLIED_STATUSES.includes(o.status));
+  const stale = gone.filter((o) => o.status === "approved").map((o) => ({ ...o, status: "stale", reason: "the finding it was made for is no longer there" }));
+  return { ...fresh, proposals: [...proposals, ...applied, ...stale].map((p, i) => ({ ...p, rank: i + 1 })) };
 }
 
 export const knownStatus = (status) => PROPOSAL_STATUSES.includes(status);

@@ -262,6 +262,11 @@ const NO_CLIO = { clio: false };
   run(["--input", folder, "--modules", modulesDir, "--out", proposed, "--no-clio", "--include-agent-codes", "--propose"]);
   const again = JSON.parse(fs.readFileSync(path.join(proposed, "proposals.json"), "utf8"));
   check("command: running --propose again in the same run folder keeps the status of an unchanged proposal", () => again.proposals.find((x) => x.id === approvedFile.proposals.find((y) => y.edits).id).status === "approved");
+  const failedChain = path.join(tmp, "failed-hierarchy.json");
+  fs.writeFileSync(failedChain, JSON.stringify({ success: false, error: "timeout" }));
+  const chainOut = path.join(tmp, "run-failed-hierarchy");
+  run(["--input", folder, "--modules", modulesDir, "--layers", failedChain, "--out", chainOut, "--no-clio"]);
+  check("command: a hierarchy answer that failed is listed under what was not checked, with clio's reason", () => /## Not checked[\s\S]*layers-not-read[^\n]*timeout/.test(fs.readFileSync(path.join(chainOut, "findings.md"), "utf8")));
   const none = run(["--input", path.join(tmp, "missing-folder"), "--out", path.join(tmp, "x"), "--no-clio"]);
   check("command: an input that cannot be read exits 1 and says why", () => none.status === 1 && /page-quality:/.test(none.stderr), () => none.stderr);
   const work = path.join(tmp, "cwd");
@@ -295,6 +300,25 @@ const NO_CLIO = { clio: false };
   const summary = fs.existsSync(path.join(tmp, "scope-out", "scope.json")) ? JSON.parse(fs.readFileSync(path.join(tmp, "scope-out", "scope.json"), "utf8")) : null;
   check("command: --scope analyses each page folder and leaves the module folders out of the pages",
     () => summary?.pages.map((p) => p.schemaName).join() === "UsrOne_FormPage,UsrTwo_FormPage" && fs.existsSync(path.join(tmp, "scope-out", "UsrOne_FormPage", "findings.json")), () => ({ summary, stderr: s.stderr }));
+  const mixed = path.join(tmp, "scope-mixed");
+  const inMixed = (name, files) => {
+    fs.mkdirSync(path.join(mixed, name), { recursive: true });
+    for (const [file, text] of Object.entries(files)) fs.writeFileSync(path.join(mixed, name, file), text);
+  };
+  const pageText = (name, edit = (t) => t) => edit(BODY.replaceAll("UsrDemo_FormPage", name));
+  inMixed("UsrOne_FormPage", { "body.js": pageText("UsrOne_FormPage") });
+  inMixed("UsrBroken_FormPage", { "body.js": pageText("UsrBroken_FormPage", (t) => t.replace("]/**SCHEMA_HANDLERS*/", "]")) });
+  inMixed("UsrNoHandlers_FormPage", { "body.js": pageText("UsrNoHandlers_FormPage", (t) => t.replace(/\t\thandlers: [\s\S]*\/\*\*SCHEMA_HANDLERS\*\/,\n/, "")) });
+  inMixed("UsrSaved_FormPage", { "bundle.json": JSON.stringify({ name: "UsrSaved_FormPage", handlers: "[]" }) });
+  inMixed("UsrDemoHelpers", { "body.js": HELPERS });
+  inMixed("UsrTemplate", { "body.js": 'define("UsrTemplate", /**SCHEMA_DEPS*/[]/**SCHEMA_DEPS*/, function/**SCHEMA_ARGS*/()/**SCHEMA_ARGS*/ { return {}; });' });
+  const mixedRun = run(["--scope", mixed, "--out", path.join(tmp, "scope-mixed-out"), "--no-clio"]);
+  const readMixed = (...names) => JSON.parse(fs.readFileSync(path.join(tmp, "scope-mixed-out", ...names), "utf8"));
+  check("command: --scope analyses a page with no handlers, a page whose handlers marker is unpaired and a saved bundle, and still leaves the modules out",
+    () => readMixed("scope.json").pages.map((x) => x.schemaName).join() === "UsrBroken_FormPage,UsrNoHandlers_FormPage,UsrOne_FormPage,UsrSaved_FormPage" && /4 page\(s\) analysed/.test(mixedRun.stdout), () => mixedRun);
+  check("command: the unpaired marker of a page in a scope is a gap of that page, and the page is not read as a module",
+    () => readMixed("UsrBroken_FormPage", "findings.json").gaps.some((g) => g.kind === "markers" && /SCHEMA_HANDLERS/.test(g.reason))
+      && !readMixed("UsrOne_FormPage", "findings.json").artifacts.some((x) => x.name === "UsrBroken_FormPage"), () => readMixed("UsrBroken_FormPage", "findings.json").gaps);
   const badScope = path.join(tmp, "scope-escaping");
   for (const [dir, name] of [["UsrOne_FormPage", "UsrOne_FormPage"], ["UsrZed_FormPage", "../escape-scope"]]) {
     fs.mkdirSync(path.join(badScope, dir), { recursive: true });

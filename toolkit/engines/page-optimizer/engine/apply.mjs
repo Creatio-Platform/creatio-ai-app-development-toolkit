@@ -6,7 +6,7 @@
 //
 //   adapter.clioVersion()                                  -> "8.1.0.165"
 //   adapter.readPage({ schemaName, schemaUid })            -> { exists, schemaUid, checksum, body, packageLocked }   (get-page, the editable layer)
-//   adapter.readLayers({ schemaName })                     -> [{ schemaUid, sourceHash }]   (get-page-hierarchy, the parent layers; optional)
+//   adapter.readLayers({ schemaName })                     -> [{ schemaUid, sourceHash }]   (get-page-hierarchy, the parent layers; the page's own layer may be among them; optional)
 //   adapter.validatePage({ schemaName, body })             -> { valid, validation: { errors, warnings } }   (validate-page)
 //   adapter.updatePage(args)                               -> { success, conflict, newChecksum, savedSchemaUId, error }   (update-page)
 //   adapter.runtimeCheck({ schemaName, recordId, phase })  -> { ready, consoleErrors }   (page-smoke, no click, on the designated test record)
@@ -18,7 +18,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { parseJsExpression, walkAstBounded } from "../../_page-quality/engine/ast.mjs";
-import { APPLICABLE_TIERS, CONTRACT_VERSION, diffHashOf, sha256 } from "./contracts.mjs";
+import { APPLICABLE_TIERS, APPLIED_STATUSES, CONTRACT_VERSION, diffHashOf, sha256 } from "./contracts.mjs";
 import { analyseSnapshot, candidateFindings, introducedFindings, saveProposals } from "./proposals.mjs";
 import { chainOpenEffects, compareRuntime, openCheckAllowed } from "./runtime.mjs";
 import { changeSetPathsOf, changeSetsOf, createChangeSet, nextChangeSetId, pathsOf, readJson, worklog, writeJson } from "./runfolder.mjs";
@@ -30,7 +30,7 @@ const FORM_PAGE = /FormPage$/i;
 // A change set in one of these states left the page written or in doubt: nothing else is written until the developer settles it.
 // A write that was sent and not answered with a success is in doubt until the page is read back.
 const UNSETTLED = new Set(["dry-run-ok", "write-failed", "written", "readback-ok", "readback-failed", "rollback-required", "rollback-failed"]);
-const APPLIED = new Set(["applied", "applied-check-pending"]);
+const APPLIED = new Set(APPLIED_STATUSES);
 const nowIso = () => new Date().toISOString();
 
 export function versionAtLeast(version, min = MIN_CLIO_VERSION) {

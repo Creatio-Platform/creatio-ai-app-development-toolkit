@@ -4,7 +4,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { readJson } from "./runfolder.mjs";
-import { splitBody } from "./sections.mjs";
+import { sameUid } from "./contracts.mjs";
+import { isPageBody } from "./sections.mjs";
 
 const exists = (file) => fs.existsSync(file) && fs.statSync(file).isFile();
 
@@ -45,8 +46,8 @@ export function editableOf(meta) {
     packageUid: meta.page?.packageUId ?? null, packageName: meta.page?.packageName ?? null, modifiedOn: b.modifiedOn ?? null };
 }
 
-// A `.clio-pages`-style folder of client modules: `<Module>.js` files, or `<Module>/body.js`. A body with a page's
-// handlers section is a page and is left out.
+// A `.clio-pages`-style folder of client modules: `<Module>.js` files, or `<Module>/body.js`. The body of a page
+// is left out, one with no handlers or with a marker that is not paired too.
 export function readModuleDir(dir) {
   const out = Object.create(null);
   for (const entry of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
@@ -56,7 +57,7 @@ export function readModuleDir(dir) {
     if (!isDir && !entry.name.endsWith(".js")) continue;
     if (!exists(file)) continue;
     const text = fs.readFileSync(file, "utf8");
-    if (!splitBody(text).sections.handlers) out[name] = text;
+    if (!isPageBody(text)) out[name] = text;
   }
   return out;
 }
@@ -68,27 +69,45 @@ function layerState(schema, doc) {
   return schema.hasBody === false ? "missing" : "unread";
 }
 
-// The layers of a saved `get-page-hierarchy` response, root first. A layer whose body was left out (`bodiesOmittedForSize`, or a
-// metadata-only read) has no `body` and says why in `state`.
+// Why a saved `get-page-hierarchy` response does not hold the page's whole chain, or null when it does: the read failed, or the
+// response is one page of a longer chain. The chain always holds the page itself, so an empty one is no answer either.
+function chainProblem(doc) {
+  if (doc?.success !== true) return `the hierarchy was not read: ${doc?.error || "the answer does not say it succeeded"}`;
+  const count = Array.isArray(doc.schemas) ? doc.schemas.length : 0;
+  if (!count) return "the hierarchy answer holds no layer";
+  const total = Number.isInteger(doc.totalCount) ? doc.totalCount : count;
+  if (doc.hasMore || doc.offset || total !== count) return `the hierarchy answer holds ${count} layer(s) of a longer chain (offset ${doc.offset || 0}, ${total} in all)`;
+  return null;
+}
+
+// A saved `get-page-hierarchy` response: `layers`, root first, and `problem`, why they are not the whole chain (null when they
+// are). A layer whose body was left out (`bodiesOmittedForSize`, or a metadata-only read) has no `body` and says why in `state`.
 export function readLayers(file) {
   const doc = readJson(file);
-  const schemas = Array.isArray(doc.schemas) ? doc.schemas : [];
-  return schemas
+  const schemas = Array.isArray(doc?.schemas) ? doc.schemas : [];
+  const layers = schemas
     .map((s) => ({
       name: s.schemaName, schemaUid: s.schemaUId ?? null, packageUid: s.packageUId ?? null, packageName: s.packageName ?? null,
       hierarchyLevel: Number.isInteger(s.hierarchyLevel) ? s.hierarchyLevel : null,
       body: typeof s.body === "string" ? s.body : undefined,
       state: layerState(s, doc),
     }));
+  return { layers, problem: chainProblem(doc) };
 }
+
+// Is a layer of the hierarchy the page itself? Its editable layer by its schema UId; an offline input, which has none, by its text.
+const isPageLayer = (layer, editable, body) => (editable ? sameUid(layer.schemaUid, editable.schemaUid) : layer.body === body);
 
 // The analysis input of one page folder.
 export function pageInput(target, { modules = {}, layersFile = null, environment = null } = {}) {
   const folder = readPageFolder(target);
   const schemaName = schemaNameOf(folder);
+  const editable = editableOf(folder.meta);
+  const chain = layersFile ? readLayers(layersFile) : { layers: [], problem: null };
   const input = { schemaName, environment: environment ?? folder.meta?.baseline?.environmentName ?? null, modules,
-    editable: editableOf(folder.meta), resources: folder.bundle?.resources ?? null, capturedAt: folder.meta?.baseline?.capturedAt ?? null,
-    layers: layersFile ? readLayers(layersFile) : [], layersRead: Boolean(layersFile) };
+    editable, resources: folder.bundle?.resources ?? null, capturedAt: folder.meta?.baseline?.capturedAt ?? null,
+    layers: chain.layers.filter((layer) => !isPageLayer(layer, editable, folder.body)),
+    layersRead: Boolean(layersFile) && chain.problem === null, layersProblem: chain.problem };
   if (folder.body != null) input.body = folder.body;
   else if (folder.bundle) input.entry = bundleEntryOf(folder.bundle, schemaName);
   else throw new Error(`no body.js or bundle.json in ${folder.dir}`);

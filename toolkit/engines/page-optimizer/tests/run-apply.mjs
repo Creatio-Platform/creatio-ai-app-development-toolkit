@@ -32,14 +32,17 @@ const SCHEMA_UID = "11111111-1111-1111-1111-111111111111";
 const PARENT_UID = "22222222-2222-2222-2222-222222222222";
 const PARENT = `define("UsrBase_FormPage", /**SCHEMA_DEPS*/[]/**SCHEMA_DEPS*/, function/**SCHEMA_ARGS*/()/**SCHEMA_ARGS*/ { return { handlers: /**SCHEMA_HANDLERS*/[]/**SCHEMA_HANDLERS*/ }; });`;
 const PARENT_NOW = [{ schemaUid: PARENT_UID, sourceHash: contracts.sha256(PARENT) }];
+const PARENT_LAYERS = Object.freeze([{ schemaName: "UsrBase_FormPage", schemaUId: PARENT_UID, hierarchyLevel: 0, body: PARENT }]);
+// The answer of get-page-hierarchy: the whole chain, root first, the page's own editable layer included.
+const hierarchyOf = (schemas) => ({ success: true, totalCount: schemas.length, offset: 0, returnedCount: schemas.length, hasMore: false, bodiesOmittedForSize: false, schemas });
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "page-optimizer-apply-"));
 process.on("exit", () => fs.rmSync(tmp, { recursive: true, force: true }));
 const lineOf = (body, needle) => body.split("\n").findIndex((l) => l.includes(needle)) + 1;
 
 let runNo = 0;
 // A run folder for a page: the snapshot in `original/`, findings and proposals as the command writes them. `guided` also approves
-// the suggested edit of the handler that never calls next.
-function makeRun({ body = DEMO, schemaName = "UsrDemo_FormPage", live = true, guided = false, approveAll = true, editableExists = true, parents = [{ schemaName: "UsrBase_FormPage", schemaUId: PARENT_UID, hierarchyLevel: 0, body: PARENT }] } = {}) {
+// the suggested edit of the handler that never calls next. `answer` changes the hierarchy answer the analysis reads.
+function makeRun({ body = DEMO, schemaName = "UsrDemo_FormPage", live = true, guided = false, approveAll = true, editableExists = true, parents = PARENT_LAYERS, answer = (full) => full } = {}) {
   const dir = path.join(tmp, `run-${++runNo}`);
   const folder = path.join(tmp, `page-${runNo}`);
   fs.mkdirSync(folder, { recursive: true });
@@ -47,15 +50,18 @@ function makeRun({ body = DEMO, schemaName = "UsrDemo_FormPage", live = true, gu
   fs.writeFileSync(path.join(folder, "meta.json"), JSON.stringify({ page: { schemaName, packageName: "UsrDemo", packageUId: "p1" },
     ...(live ? { baseline: { schemaName, environmentName: "dev", editableSchemaExists: editableExists, editableSchemaUId: editableExists ? SCHEMA_UID : null, checksum: "sum-0", capturedAt: "2026-01-01T00:00:00Z" } } : {}) }));
   const layersFile = parents ? path.join(folder, "hierarchy.json") : null;
-  if (layersFile) fs.writeFileSync(layersFile, JSON.stringify({ schemas: parents }));
+  const own = editableExists ? [{ schemaName, schemaUId: SCHEMA_UID, hierarchyLevel: 1, body }] : [];
+  if (layersFile) fs.writeFileSync(layersFile, JSON.stringify(answer(hierarchyOf([...parents, ...own]))));
   const previous = clioLint.setClioLintRunner(() => ({ status: "ok", report: { findings: [
     { file: `${schemaName}.js`, rule: "handler-without-next", severity: "warning", section: "handlers", line: lineOf(body, 'request: "usr.Go"') + 1, column: 1, message: "the chain stops here", data: { request: "usr.Go" } },
   ], skipped: [] } }));
   let analysis;
+  let writeAgain;
   try {
     const { input, folder: f } = inputs.pageInput(folder, { modules: { UsrDemoHelpers: HELPERS }, layersFile });
     analysis = analyseMod.analyse(input, { includeAgentCodes: true });
-    pageQuality.writeRunFolder(dir, f, analysis.doc, analysis);
+    writeAgain = () => pageQuality.writeRunFolder(dir, f, analysis.doc, analysis);
+    writeAgain();
   } finally { clioLint.setClioLintRunner(previous); }
   const proposals = runfolder.readJson(path.join(dir, "proposals.json"));
   if (guided) {
@@ -67,7 +73,7 @@ function makeRun({ body = DEMO, schemaName = "UsrDemo_FormPage", live = true, gu
   }
   const ids = proposals.proposals.filter((p) => (guided ? ["mechanical", "guided"] : ["mechanical"]).includes(p.tier) && (p.edits || guided && p.rule === "handler-without-next")).map((p) => p.id);
   const approved = live && approveAll ? apply.approve(dir, ids, { at: "2026-01-02T00:00:00Z", by: "dev" }) : null;
-  return { dir, analysis, ids, approved, body };
+  return { dir, analysis, ids, approved, body, writeAgain };
 }
 
 // The stand: one page body with a checksum. Hooks inject what goes wrong.
@@ -78,7 +84,7 @@ function makeStand({ body = DEMO, clioVersion = version(8, 1, 0, 170), hooks = {
   const state = { locked: false, body, checksum: "sum-0", schemaUid: SCHEMA_UID, writes: 0, calls: [], baselineValid: true, ready: true, errors: [], afterErrors: [] };
   const adapter = {
     clioVersion: () => clioVersion,
-    readLayers: () => { state.layerReads = (state.layerReads || 0) + 1; return hooks.layers ? hooks.layers(state) : PARENT_NOW; },
+    readLayers: () => { state.layerReads = (state.layerReads || 0) + 1; return hooks.layers ? hooks.layers(state) : [...PARENT_NOW, { schemaUid: SCHEMA_UID, name: "UsrDemo_FormPage", sourceHash: contracts.sha256(state.body) }]; },
     readPage: () => { const body = hooks.readBody ? hooks.readBody(state) : state.body; return { exists: true, schemaUid: state.schemaUid, checksum: state.checksum, body, packageLocked: state.locked === true }; },
     validatePage: ({ body: b }) => (hooks.validate ? hooks.validate(b, state) : { valid: true, validation: { errors: [], warnings: [] } }),
     runtimeCheck: ({ phase: p, recordId }) => { state.opens = (state.opens || 0) + 1; state.records ||= []; state.records.push([p, recordId]); return hooks.runtime ? hooks.runtime(p, state) : { ready: true, consoleErrors: ["known noise"] }; },
@@ -235,7 +241,7 @@ const statusesOf = (dir) => Object.fromEntries(runfolder.readJson(path.join(dir,
   check("guided apply: each approved proposal is its own change set, written and checked in turn, the second pinned to the first's checkpoint",
     () => r.changeSets.length === 2 && r.changeSets.every((c) => c.proposalIds.length === 1) && stand.state.writes === 2
       && stand.state.calls.map((c) => `${c["dry-run"]}:${c.checksum}`).join() === "true:sum-0,false:sum-0,true:sum-1,false:sum-1" && JSON.stringify(stand.state.records.map((x) => x[0])) === JSON.stringify(["baseline", "after", "after"]), () => [r, stand.state.calls]);
-  check("guided apply: the guided diff is on the stand", () => stand.state.body.includes("await next?.handle(request);\n\t\t\t\t}\n\t\t\t}\n\t\t]"));
+  check("guided apply: the guided diff is on the stand", () => stand.state.body.includes("return next?.handle(request);\n\t\t\t\t}\n\t\t\t}\n\t\t]"));
   check("guided apply: confirming the check turns the status to applied, and only for a proposal that waits", () => apply.confirmChecks(run.dir, [guidedId]).ok && statusesOf(run.dir)[guidedId] === "applied" && !apply.confirmChecks(run.dir, [guidedId]).ok);
   const owning = runfolder.changeSetsOf(run.dir).map((c) => c.change).find((c) => c.proposalIds.includes(guidedId));
   check("guided apply: confirming the check also turns the change set that holds the proposal to applied, with the step recorded",
@@ -493,7 +499,7 @@ await refusedCase("refused: the editable body changed on the stand under the sam
   check("command: materialize given more than one --proposal exits 1 and changes nothing", () => several.status === 1 && /one --proposal/.test(several.stderr)
     && runfolder.readJson(path.join(run.dir, "proposals.json")).proposals.find((p) => p.id === guided.id).edits === guided.edits, () => several);
   const made = optimize("materialize", "--proposal", guided.id);
-  check("command: materialize makes the suggested diff the proposal's own and prints it with its hash", () => made.status === 0 && made.out.ok && /await next\?\.handle\(request\)/.test(made.out.diff) && /^[0-9a-f]{16}$/.test(made.out.diffHash), () => made);
+  check("command: materialize makes the suggested diff the proposal's own and prints it with its hash", () => made.status === 0 && made.out.ok && /^\+\t+return next\?\.handle\(request\);$/m.test(made.out.diff) && /^[0-9a-f]{16}$/.test(made.out.diffHash), () => made);
   check("command: materialize rewrites proposals.md with the diff", () => fs.readFileSync(path.join(run.dir, "proposals.md"), "utf8").includes("Diff:"));
   const approved = optimize("approve", "--proposal", mech.id, "--proposal", guided.id, "--by", "dev");
   check("command: approve records both proposals", () => approved.status === 0 && approved.out.ok, () => approved);
@@ -523,7 +529,9 @@ await refusedCase("refused: the editable body changed on the stand under the sam
   check("command: the next change set is refused on facts that still show the snapshot: it is pinned to the page the first one left", () => stale.status === 2 && stale.out.failures.some((f) => /since change set cs-1/.test(f)), () => stale);
   const checkpoint = optimize("checkpoint");
   check("command: checkpoint names the checksum and body the next change set is pinned to", () => checkpoint.status === 0 && checkpoint.out.checksum === "sum-1" && checkpoint.out.changeId === "cs-1" && checkpoint.out.bodyHash === contracts.sha256(first.candidate), () => checkpoint);
-  const second = oneChangeSet(guided.id, save("facts-2", { ...facts, current: { exists: true, schemaUid: SCHEMA_UID, checksum: "sum-1", body: first.candidate, packageLocked: false } }), "sum-2");
+  const second = oneChangeSet(guided.id, save("facts-2", { ...facts, current: { exists: true, schemaUid: SCHEMA_UID, checksum: "sum-1", body: first.candidate, packageLocked: false },
+    currentLayers: [...PARENT_NOW, { schemaUid: SCHEMA_UID, sourceHash: contracts.sha256(first.candidate) }] }), "sum-2");
+  check("command: the hierarchy read again after the first change set, whose own layer is the page as it is now, needs no authorization for the second", () => second.prep.status === 0 && second.prep.out.ok, () => second.prep);
   check("command: the second change set holds the guided proposal, is pinned to the checkpoint of the first, and waits for its check", () => second.prep.out.next.args.checksum === "sum-1" && second.prep.out.change.proposalIds.join() === guided.id && second.verified.out.change.status === "applied-check-pending"
     && fs.readFileSync(path.join(run.dir, "changesets", second.id, "base.body.js"), "utf8") === first.candidate, () => second);
   const status = optimize("status");
@@ -640,6 +648,83 @@ await refusedCase("refused: the editable body changed on the stand under the sam
   const stand = makeStand();
   const r = await apply1(run, stand);
   check("open: a run that did not read the page's hierarchy is not opened without the developer's authorization", () => !r.ok && r.status === "refused" && !stand.state.opens && r.failures.some((f) => /parent layers of the page were not read/.test(f)), () => r);
+}
+
+// ---- the page's own layer in the hierarchy ----
+
+{
+  const run = makeRun({ guided: true });
+  const { artifacts, findings, page } = run.analysis.doc;
+  check("own layer: the page's editable layer in the hierarchy answer is not filed as a parent layer, so its findings are listed once",
+    () => page.layersRead === true && artifacts.filter((x) => x.kind === "layer").map((x) => x.name).join() === "UsrBase_FormPage" && findings.some((f) => f.rule === "plan-code-in-comment") && !findings.some((f) => f.artifact.startsWith("layer:")), () => [artifacts, findings.map((f) => f.artifact)]);
+  const stand = makeStand();
+  const r = await apply1(run, stand);
+  check("own layer: with the whole chain read again, two change sets are written with no further authorization, though the first changes the page's own layer",
+    () => r.ok && r.changeSets.length === 2 && stand.state.writes === 2, () => r);
+}
+{
+  const run = makeRun({ guided: true });
+  const stand = makeStand({ hooks: { layers: () => PARENT_NOW } });
+  const r = await apply1(run, stand);
+  check("own layer: with only the parent layers read again, the same two change sets are written", () => r.ok && r.changeSets.length === 2 && stand.state.writes === 2, () => r);
+}
+{
+  const { artifacts, findings } = makeRun({ live: false }).analysis.doc;
+  check("own layer: an offline input, whose schema UId is not known, is told from its parent layers by its text",
+    () => artifacts.filter((x) => x.kind === "layer").map((x) => x.name).join() === "UsrBase_FormPage" && !findings.some((f) => f.artifact.startsWith("layer:")), () => artifacts);
+}
+{
+  const run = makeRun({ parents: [] });
+  const effects = (currentLayers) => apply.openEffectsOf(run.dir, currentLayers);
+  check("own layer: a page with no parent layer opens as its own body says once the chain was read again, and not before",
+    () => run.analysis.doc.page.layersRead === true && !effects([]).unknown && effects(undefined).unknown && effects(PARENT_NOW).unknown, () => [effects([]), effects(undefined)]);
+}
+
+// ---- a hierarchy answer that is not the whole chain ----
+
+for (const [name, answer] of Object.entries({
+  "a failed read": () => ({ success: false, error: "timeout" }),
+  "an answer that does not say it succeeded": ({ schemas }) => ({ schemas }),
+  "an answer with no schemas": () => ({ success: true }),
+  "an answer with an empty chain": () => hierarchyOf([]),
+  "the first page of a longer chain": (full) => ({ ...full, totalCount: 9, hasMore: true }),
+  "a later page of the chain": (full) => ({ ...full, totalCount: 9, offset: 7 }),
+  "fewer layers than the chain has": (full) => ({ ...full, totalCount: 9 }),
+})) {
+  const run = makeRun({ answer });
+  const { doc } = run.analysis;
+  check(`hierarchy: ${name} is reported as a gap and the parent layers count as not read`,
+    () => doc.page.layersRead === false && doc.partial && doc.gaps.filter((g) => g.kind === "layers-not-read").length === 1 && contracts.validateDocument("findings", doc).ok, () => [doc.page, doc.gaps]);
+  const now = doc.artifacts.filter((x) => x.kind === "layer").map((x) => ({ schemaUid: x.schemaUid, sourceHash: x.sourceHash }));
+  const stand = makeStand({ hooks: { layers: () => now } });
+  const r = await apply1(run, stand);
+  check(`hierarchy: after ${name} the page is not opened without the developer's authorization`, () => !r.ok && r.status === "refused" && !stand.state.opens && r.failures.some((f) => /parent layers of the page were not read/.test(f)), () => r);
+}
+
+// ---- the same analysis written into the run folder again ----
+
+{
+  const run = makeRun({ guided: true });
+  const before = statusesOf(run.dir);
+  run.writeAgain();
+  check("re-run: the approved proposals of an unchanged page stay approved", () => Object.values(before).filter((s) => s === "approved").length === 2 && JSON.stringify(statusesOf(run.dir)) === JSON.stringify(before), () => [before, statusesOf(run.dir)]);
+  const stand = makeStand();
+  const r = await apply1(run, stand);
+  check("re-run: a guided proposal approved before it is applied with the diff that was approved", () => r.ok && r.changeSets.length === 2 && /\n\t+return next\?\.handle\(request\);\n/.test(stand.state.body), () => r);
+}
+{
+  const run = makeRun({ guided: true, approveAll: false });
+  const stored = () => runfolder.readJson(path.join(run.dir, "proposals.json")).proposals;
+  const guidedId = stored().find((p) => p.rule === "handler-without-next").id;
+  const mechanicalId = stored().find((p) => p.tier === "mechanical" && p.edits).id;
+  const stand = makeStand();
+  apply.approve(run.dir, [guidedId]);
+  await apply1(run, stand);
+  run.writeAgain();
+  check("re-run: an applied guided proposal keeps its status and the edits that rebuild the page", () => { const p = stored().find((x) => x.id === guidedId); return p.status === "applied-check-pending" && p.edits?.length === 1 && p.diffHash === contracts.diffHashOf(p.edits); }, () => stored());
+  apply.approve(run.dir, [mechanicalId]);
+  const r = await apply1(run, stand);
+  check("re-run: the next proposal is still prepared on the page the applied one left", () => r.ok && r.status === "applied" && stand.state.writes === 2 && !stand.state.body.includes("D12") && /\n\t+return next\?\.handle\(request\);\n/.test(stand.state.body), () => r);
 }
 
 // ---- a check after the write that gives no answer still reaches the rollback ----

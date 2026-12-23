@@ -15,6 +15,11 @@ export const SECTION_BY_MARKER = Object.freeze({
 });
 export const CODE_SECTIONS = Object.freeze(["handlers", "validators", "converters"]);
 
+// A marker only a page body has: a client module may carry those of its dependencies and arguments.
+const PAGE_MARKER = /\/\*\*SCHEMA_(?:VIEW_CONFIG|VIEW_MODEL_CONFIG|MODEL_CONFIG|HANDLERS|CONVERTERS|VALIDATORS)(?:_DIFF)?\*\//;
+// Is `text` the body of a page? One marker is enough: a page whose markers do not pair up is still a page.
+export const isPageBody = (text) => PAGE_MARKER.test(String(text ?? ""));
+
 const MARKER = /\/\*\*(SCHEMA_[A-Z_]+)\*\//g;
 
 // Offsets of the first character of each line of `text`. The last answer is kept: every finding of a page asks for the same body.

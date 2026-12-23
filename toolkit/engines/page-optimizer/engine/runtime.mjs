@@ -2,7 +2,8 @@
 // healthy as it was before. The check itself is `page-smoke` (a no-click open in a browser); this module decides when it may run
 // and what its two answers mean.
 import { childNodesOf, isFnNode, isFunction, parseJsExpression, staticPropKey, walkAstBounded } from "../../_page-quality/engine/ast.mjs";
-import { bindingNames } from "../../_page-quality/engine/nearcopy.mjs";
+import { sameUid } from "./contracts.mjs";
+import { declaredNames } from "./scopes.mjs";
 import { splitBody } from "./sections.mjs";
 
 const WRITE_CALL = /^(save|create|update|delete|remove|insert|execute|executeRequest|saveAll|executeProcess|post|put|patch)$/;
@@ -88,23 +89,6 @@ function callEffect(call, localFns) {
   return { unknown: !sent.startsWith("crt.") };
 }
 
-// The names a function binds for its own body: its parameters, its own name when it is an expression, and what its body declares
-// outside the functions it holds (whose names it binds, but not their insides).
-function boundNames(fn) {
-  const names = new Set();
-  if (fn.type !== "FunctionDeclaration" && fn.id?.name) names.add(fn.id.name);
-  fn.params.forEach((p) => bindingNames(p, names));
-  const stack = [fn.body];
-  while (stack.length) {
-    const n = stack.pop();
-    if (n.type === "VariableDeclarator") bindingNames(n.id, names);
-    else if (n.type === "CatchClause") bindingNames(n.param, names);
-    else if ((n.type === "FunctionDeclaration" || n.type === "ClassDeclaration") && n.id) names.add(n.id.name);
-    if (!isFunction(n)) for (const child of childNodesOf(n)) stack.push(child);
-  }
-  return names;
-}
-
 const KEYED_NODES = new Set(["Property", "MethodDefinition", "PropertyDefinition"]);
 const LABELLED_NODES = new Set(["LabeledStatement", "BreakStatement", "ContinueStatement"]);
 
@@ -124,7 +108,7 @@ function outsideNames(handler) {
   const outside = new Set();
   const walk = walkAstBounded(handler, (n) => {
     let scope = scopeOf.get(n) || [];
-    if (isFunction(n)) scope = [...scope, boundNames(n)];
+    if (isFunction(n)) scope = [...scope, new Set(declaredNames(n))];
     markNotReferences(n, notReference);
     if (n.type === "ThisExpression") outside.add("this");
     else if (n.type === "Identifier" && !notReference.has(n) && !scope.some((names) => names.has(n.name))) outside.add(n.name);
@@ -191,18 +175,21 @@ export function classifyOpenEffects(body) {
 // open too. A parent layer counts as read only when the analysis read its body and `currentLayers` (the hierarchy read again
 // before the page is opened: `[{ schemaUid, sourceHash }]`) still has it with the same hash; a chain that was not read, a layer
 // that was not read, changed or is missing now, or a layer in `currentLayers` the analysis did not have, makes the answer not no.
+// The hierarchy also holds the page's own editable layer: `body` is what that layer is now, so it is no parent.
 export function chainOpenEffects(body, findings, currentLayers) {
   const own = classifyOpenEffects(body);
   const evidence = [...own.evidence];
   const reasons = own.unknown ? ["a handler of the editable layer that runs on open could not be read"] : [];
   const layers = (findings?.artifacts || []).filter((a) => a.kind === "layer");
   const reread = Array.isArray(currentLayers);
+  const ownUid = findings?.artifacts?.find((a) => a.kind === "page")?.schemaUid;
+  const parentsNow = reread ? currentLayers.filter((x) => !sameUid(x.schemaUid, ownUid)) : null;
   if (findings?.page?.layersRead !== true) reasons.push("the parent layers of the page were not read, so their open-time handlers cannot be told");
-  else if (layers.length && !reread) reasons.push("the parent layers were not read again before the page is opened, so they may have changed");
-  for (const layer of layers) collectLayerEffects(layer, reread ? currentLayers : null, evidence, reasons);
+  else if (!reread) reasons.push("the parent layers were not read again before the page is opened, so they may have changed");
+  for (const layer of layers) collectLayerEffects(layer, parentsNow, evidence, reasons);
   if (reread) {
     const known = new Set(layers.map((l) => l.schemaUid));
-    for (const extra of currentLayers.filter((x) => !known.has(x.schemaUid))) reasons.push(`parent layer ${extra.name || extra.schemaUid} joined the chain after the analysis, so its open-time handlers were not read`);
+    for (const extra of parentsNow.filter((x) => !known.has(x.schemaUid))) reasons.push(`parent layer ${extra.name || extra.schemaUid} joined the chain after the analysis, so its open-time handlers were not read`);
   }
   return { writesOnOpen: evidence.length > 0, evidence, unknown: reasons.length > 0, reasons };
 }

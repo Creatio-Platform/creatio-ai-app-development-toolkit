@@ -5,11 +5,13 @@
 //   structural   the change moves code between artifacts (a module, another layer) and is not written by this skill's page apply,
 //   report-only  the finding is for the developer to read.
 // A mechanical recipe that finds its preconditions unmet gives up its edit and is offered as guided: it never guesses.
-import { parseJsExpression, staticPropKey, walkAstBounded } from "../../_page-quality/engine/ast.mjs";
+import { isFnNode, parseJsExpression, staticPropKey, walkAstBounded } from "../../_page-quality/engine/ast.mjs";
 import { QUALITY_RULES as Q } from "../../_page-quality/engine/quality.mjs";
 import { CLIO_RULES as C, UNKNOWN_CLIO_RULE } from "../../_page-quality/engine/clio-lint.mjs";
 import { GUID_RE } from "../../_page-quality/engine/bundle.mjs";
+import { literalConstantsOf } from "../../_page-quality/engine/nearcopy.mjs";
 import { reEsc } from "../../_page-quality/engine/sourcetext.mjs";
+import { declaredNames, programOf, scopesAt, statementsOf } from "./scopes.mjs";
 import { CODE_SECTIONS } from "./sections.mjs";
 
 
@@ -33,7 +35,6 @@ function nodesOf(body, split, wanted) {
 }
 
 const bySize = (a, b) => (a.end - a.start) - (b.end - b.start);
-const smallest = (nodes, offset) => nodes.filter((n) => n.start <= offset && offset < n.end).sort(bySize)[0] || null;
 // The smallest node that shares any character with a span (a finding is reported at a line, which may open in the middle of a node).
 const touching = (nodes, span) => nodes.filter((n) => n.start < span[1] && n.end > span[0]).sort(bySize)[0] || null;
 
@@ -69,26 +70,51 @@ function planCodePattern(code) {
   return new RegExp(String.raw`\s*[(\[]?${before}${reEsc(code)}${after}[)\]]?(?:\s*[:,;—–-]+)?`, "g");
 }
 
-// The comment with its plan codes taken out; the whole comment (and its line) goes when nothing readable is left.
+const READABLE = /[\p{L}\p{N}]/u;
+const COMMENT_MARK = /^[ \t]*(?:\/\/|\/\*+|\*(?!\/))?/;
+const blanksAt = (text) => /^[ \t]*/.exec(text)[0];
+
+// Where the closing mark of a block comment (`*/`, or `**/`) starts in a line of it; the line's length when it has none.
+function closingMarkAt(line, from) {
+  if (!line.endsWith("*/") || line.length - 2 < from) return line.length;
+  let at = line.length - 2;
+  while (at > from && line[at - 1] === "*") at -= 1;
+  return at;
+}
+
+// One line of a comment with its plan codes taken out. A line with no code is returned as it is; the marks of any other line and
+// its indentation stay. Null for a line between the marks that has nothing readable left.
+function lineWithoutCodes(line, codes) {
+  const mark = COMMENT_MARK.exec(line)[0];
+  const closeAt = closingMarkAt(line, mark.length);
+  const text = line.slice(mark.length, closeAt);
+  const close = line.slice(closeAt);
+  const ending = close ? ` ${close}` : "";
+  const left = codes.reduce((t, code) => t.replace(planCodePattern(code), " "), text);
+  if (left === text) return line;
+  if (READABLE.test(left)) return `${mark}${blanksAt(text)}${left.replace(/\s+/g, " ").trim()}${ending}`;
+  if (mark.includes("/")) return `${mark}${ending}`;
+  return close ? `${blanksAt(line)}${close}` : null;
+}
+
+// The comment with its plan codes taken out, its line breaks and the marks of its lines kept; the whole comment (and its line) goes
+// when nothing readable is left.
 function removePlanCodes(body, split, finding) {
   const span = finding.spans[0];
   const comment = body.slice(span[0], span[1]);
   const codes = [...String(finding.message).matchAll(/`([^`]+)`/g)].map((m) => m[1]);
   if (!codes.length || !/^(\/\/|\/\*)/.test(comment)) return { reason: "the comment's text is not the one the finding was made from" };
-  let text = comment;
-  for (const code of codes) text = text.replace(planCodePattern(code), " ");
-  const block = comment.startsWith("/*");
-  const inner = text.replace(/^(\/\/|\/\*)/, "").replace(/\*\/$/, "");
-  if (codes.some((c) => text.includes(c))) return { reason: "a plan code could not be taken out of the comment" };
+  const lineBreak = comment.includes("\r\n") ? "\r\n" : "\n";
+  const cleaned = comment.split(lineBreak).map((line) => lineWithoutCodes(line, codes)).filter((line) => line !== null).join(lineBreak);
+  if (codes.some((c) => cleaned.includes(c))) return { reason: "a plan code could not be taken out of the comment" };
   const lineStart = body.lastIndexOf("\n", span[0] - 1) + 1;
   const nl = body.indexOf("\n", span[1]);
   const lineEnd = nl < 0 ? body.length : nl;
   const alone = !body.slice(lineStart, span[0]).trim() && !body.slice(span[1], lineEnd).trim();
   // A comment that holds a line break reads as one for the statement around it (`return /* \n */ 1` returns nothing), so taking
   // the break out of a comment that shares its lines with code could change what the code does.
-  if (/[\r\n]/.test(comment) && !alone && inner.replace(/\s+/g, " ") !== inner) return { reason: "the comment spans lines that hold code, so taking its line break out could change how the statement reads" };
-  if (!/[\p{L}\p{N}]/u.test(inner)) return { edits: [commentRemoval(body, span, { lineStart, lineEnd, alone, lastLine: nl < 0 })] };
-  const cleaned = block ? `/* ${inner.replace(/\s+/g, " ").trim()} */` : `// ${inner.replace(/\s+/g, " ").trim()}`;
+  if (comment.includes("\n") && !alone) return { reason: "the comment spans lines that hold code, so taking its line break out could change how the statement reads" };
+  if (!READABLE.test(cleaned)) return { edits: [commentRemoval(body, span, { lineStart, lineEnd, alone, lastLine: nl < 0 })] };
   return { edits: [{ start: span[0], end: span[1], text: cleaned }] };
 }
 
@@ -101,39 +127,27 @@ function commentRemoval(body, span, { lineStart, lineEnd, alone, lastLine }) {
   return { start: from, end: span[1], text: "" };
 }
 
-// The names a pattern binds, added to `out`.
-function bindNames(node, out) {
-  if (!node) return;
-  if (node.type === "Identifier") out.add(node.name);
-  else if (node.type === "ObjectPattern") for (const p of node.properties) bindNames(p.type === "RestElement" ? p.argument : p.value, out);
-  else if (node.type === "ArrayPattern") for (const e of node.elements) bindNames(e, out);
-  else if (node.type === "AssignmentPattern") bindNames(node.left, out);
-  else if (node.type === "RestElement") bindNames(node.argument, out);
+// The constants whose value is `guid` declared directly in a scope, above `offset`: a `const` alone, because a `let` or a `var` may
+// be given another value, and a declaration further down may not have its value yet.
+function constantsFor(guid, scope, offset) {
+  const above = statementsOf(scope).filter((statement) => statement.end <= offset);
+  return literalConstantsOf({ body: above }).filter((c) => String(c.value).toLowerCase() === guid).map((c) => c.name);
 }
 
-// Is `name` bound anywhere in the page's code sections (a variable, a parameter, a function, a catch clause, a class)? Then a use of
-// the name there may not be the page's own constant. A section that is too large to read counts as binding it.
-function declaredInCode(split, name) {
-  const names = new Set();
-  let truncated = false;
-  for (const section of CODE_SECTIONS) {
-    const ast = split.sections[section] && parseJsExpression(split.sections[section].text);
-    if (!ast) continue;
-    const walk = walkAstBounded(ast, (n) => {
-      if (n.type === "VariableDeclarator") bindNames(n.id, names);
-      else if (n.type === "CatchClause") bindNames(n.param, names);
-      else if (n.type === "ClassDeclaration" || n.type === "ClassExpression") bindNames(n.id, names);
-      else if (n.type === "FunctionDeclaration" || n.type === "FunctionExpression" || n.type === "ArrowFunctionExpression") {
-        bindNames(n.id, names);
-        for (const param of n.params) bindNames(param, names);
-      }
-    });
-    if (walk.truncated) truncated = true;
-  }
-  return truncated || names.has(name);
+// The name of the page's own constant for `guid` where `offset` is: `{ name }`, or `{ reason }`. The constant is declared directly
+// in the page's factory or at the top level of the file, and nothing between it and `offset` binds its name again.
+function constantInScope(body, guid, offset) {
+  const program = programOf(body);
+  if (!program) return { reason: "the page body does not parse, so a constant for this GUID cannot be told" };
+  const scopes = scopesAt(program, offset);
+  const declared = scopes.slice(0, 2).flatMap((scope, depth) => constantsFor(guid, scope, offset).map((name) => ({ name, depth })));
+  if (declared.length !== 1) return { reason: "the page declares no single constant for this GUID directly in its factory, above its sections" };
+  const [{ name, depth }] = declared;
+  const bound = scopes.slice(depth).flatMap(declaredNames).filter((n) => n === name);
+  return bound.length === 1 ? { name } : { reason: `the name ${name} is declared again around the literal, so the literal may not resolve to that constant` };
 }
 
-// A GUID literal in executable code, replaced by the constant the page already declares for it above the sections.
+// A GUID literal in executable code, replaced by the constant the page already declares for it.
 function useDeclaredConstant(body, split, finding) {
   const span = finding.spans[0];
   const guid = finding.data?.recordId || null;
@@ -146,36 +160,34 @@ function useDeclaredConstant(body, split, finding) {
   }
   const onLine = literals.filter((l) => l.start >= span[0] && l.end <= span[1] && (!guid || l.node.value.toLowerCase() === String(guid).toLowerCase()) && !keys.has(`${l.start}`));
   if (onLine.length !== 1) return { reason: "the finding's line does not hold exactly one GUID literal that is not a key" };
-  const value = onLine[0].node.value.toLowerCase();
-  const inSection = (at) => Object.values(split.sections).some((sec) => sec.start <= at && at < sec.end);
-  const declared = [...body.matchAll(/\b(?:const|let|var)\s+([a-z_$][\w$]*)\s*=\s*(["'])([0-9a-f-]{36})\2\s*;/gi)]
-    .filter((m) => !inSection(m.index) && m[3].toLowerCase() === value);
-  if (declared.length !== 1) return { reason: "the page declares no single constant for this GUID outside its sections" };
-  if (declaredInCode(split, declared[0][1])) return { reason: `the name ${declared[0][1]} is declared again inside the page's code, so the literal may not resolve to that constant` };
-  return { edits: [{ start: onLine[0].start, end: onLine[0].end, text: declared[0][1] }] };
+  const [literal] = onLine;
+  const constant = constantInScope(body, literal.node.value.toLowerCase(), literal.start);
+  return constant.name ? { edits: [{ start: literal.start, end: literal.end, text: constant.name }] } : constant;
 }
 
-// A handler that never calls `next`, given the call as its last statement.
+// The handler functions that start in a span: clio reports a handler at the line its function starts on.
+function handlersStartingIn(body, split, span) {
+  return nodesOf(body, split, (n) => n.type === "Property" && staticPropKey(n) === "handler" && isFnNode(n.value))
+    .map(({ node, start }) => ({ node: node.value, start: start + node.value.start - node.start }))
+    .filter((fn) => span[0] <= fn.start && fn.start < span[1]);
+}
+
+// A handler that never calls `next`, given the call as its last statement. Its result is returned, because a handler that drops it
+// loses what the rest of the chain answered.
 function suggestNext(body, split, finding) {
-  const offset = finding.spans[0]?.[0];
-  if (offset == null) return { reason: "the finding has no position" };
-  const isEntry = (n) => n.type === "ObjectExpression" && n.properties.some((p) => staticPropKey(p) === "handler");
-  const nodes = nodesOf(body, split, (n) => n.type === "ArrowFunctionExpression" || n.type === "FunctionExpression" || isEntry(n));
-  const fns = nodes.filter((n) => n.node.type !== "ObjectExpression");
-  const entry = smallest(nodes.filter((n) => n.node.type === "ObjectExpression"), offset);
-  const handlerProp = entry?.node.properties.find((p) => staticPropKey(p) === "handler");
-  const fn = handlerProp && fns.find((f) => f.node === handlerProp.value);
-  if (fn?.node.body.type !== "BlockStatement") return { reason: "the handler is not a function with a block body" };
+  const handlers = handlersStartingIn(body, split, finding.spans[0]);
+  if (handlers.length !== 1) return { reason: "the finding's line is not the start of exactly one handler function" };
+  const [fn] = handlers;
+  if (fn.node.body.type !== "BlockStatement") return { reason: "the handler is not a function with a block body" };
   const [request, next] = [nameOfParam(fn.node.params[0]), nameOfParam(fn.node.params[1])];
   if (!request || !next) return { reason: "the handler does not name both its request and next parameters" };
   let mentionsNext = false;
   const walk = walkAstBounded(fn.node.body, (n) => { if (n.type === "Identifier" && n.name === next) mentionsNext = true; });
   if (walk.truncated) return { reason: "the handler is too large to check whether it already mentions next" };
   if (mentionsNext) return { reason: `the handler mentions \`${next}\`, so where to call it is the developer's decision` };
-  const block = { node: fn.node.body, start: fn.start + (fn.node.body.start - fn.node.start), end: fn.end };
+  const block = { node: fn.node.body, start: fn.start + (fn.node.body.start - fn.node.start) };
   if (endsTheBlock(fn.node.body)) return { reason: "the handler ends in a return or throw, so a call placed after it would never run" };
-  const call = fn.node.async ? `await ${next}?.handle(${request});` : `return ${next}?.handle(${request});`;
-  return { edits: [blockEdit(body, block, call)] };
+  return { edits: [blockEdit(body, block, `return ${next}?.handle(${request});`)] };
 }
 
 // A catch block that only logs, given a `throw` of the caught error as its last statement.

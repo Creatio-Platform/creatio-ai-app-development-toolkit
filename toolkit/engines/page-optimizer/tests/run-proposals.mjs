@@ -122,6 +122,22 @@ const proposalFor = (doc, rule, at = 0) => doc.proposals.filter((p) => p.rule ==
   check("plan code: a comment that spans lines of code is not rewritten, because its line break can end a statement", () => inline.prop.edits === null && /spans lines/.test(inline.prop.reason), () => inline.prop);
   const alone = planProposal(page('{ request: "usr.Go", handler: async (request, next) => {\n\t\t\t/* D12\n\t\t\t   keeps the chain */\n\t\t\tawait next?.handle(request);\n\t\t} }'));
   check("plan code: a comment that has its own lines is still rewritten", () => Array.isArray(alone.prop.edits) && !transforms.applyEdits(alone.a.ctx.body, alone.prop.edits).includes("D12"), () => alone.prop);
+  const T = "\n\t\t\t";
+  const rewritten = (comment) => {
+    const { a, prop } = planProposal(page(`{ request: "usr.Go", handler: async (request, next) => {${T}${comment}${T}return next?.handle(request);\n\t\t} }`));
+    return prop?.edits ? transforms.applyEdits(a.ctx.body, prop.edits).split("async (request, next) => {")[1].split(`${T}return next`)[0] : JSON.stringify(prop);
+  };
+  const shapes = [
+    ["a JSDoc comment keeps its opener, its line breaks and each leading star", `/**${T} * D12 keep the owner in sync.${T} * Second line.${T} */`, `/**${T} * keep the owner in sync.${T} * Second line.${T} */`],
+    ["a code on the opening line of a JSDoc comment leaves the lines after it as they were", `/** D12 keep the owner in sync.${T} *   Second   line. */`, `/** keep the owner in sync.${T} *   Second   line. */`],
+    ["a line that holds only a code goes, and the rest of the comment stays", `/**${T} * D12${T} * Second line.${T} */`, `/**${T} * Second line.${T} */`],
+    ["a code alone on the closing line leaves the closing mark", `/* First line.${T} * D12 */`, `/* First line.${T} */`],
+    ["a JSDoc comment on one line keeps its opener", "/** D12 keep the owner in sync. */", "/** keep the owner in sync. */"],
+    ["a block comment with line breaks of its own keeps them", `/* D12 first${T}   second */`, `/* first${T}   second */`],
+  ];
+  for (const [name, before, after] of shapes) check(`plan code: ${name}`, () => rewritten(before) === `${T}${after}`, () => [rewritten(before), after]);
+  check("plan code: a multi-line comment that holds only codes goes with its lines", () => rewritten(`/**${T} * D12${T} * D13${T} */`) === "", () => rewritten(`/**${T} * D12${T} * D13${T} */`));
+  check("plan code: a comment written with CRLF keeps its line ends", () => rewritten("/**\r\n\t\t\t * D12 keep it.\r\n\t\t\t * Second line.\r\n\t\t\t */") === `${T}/**\r\n\t\t\t * keep it.\r\n\t\t\t * Second line.\r\n\t\t\t */`);
 }
 
 // ---- mechanical: guid literal ----
@@ -139,6 +155,33 @@ const proposalFor = (doc, rule, at = 0) => doc.proposals.filter((p) => p.rule ==
   const shadowedAnalysis = withClio(guidClio, () => analyseMod.analyse({ schemaName: "UsrGuid_FormPage", body: shadowed, editable: EDITABLE, modules: {} }, {}));
   const shadowedProp = proposalsMod.buildProposals(shadowedAnalysis).proposals.find((p) => p.rule === "guid-literal-data-reference" && shadowedAnalysis.doc.findings.find((f) => f.id === p.findingIds[0]).data.recordId.startsWith("7f3a"));
   check("guid literal: a name the handler declares again is not used for the literal, so the page's constant is not assumed", () => shadowedProp.edits === null && /declared again/.test(shadowedProp.reason), () => shadowedProp);
+
+  const DECLARED = 'const OWNER_ID = "7f3a1c52-0d4e-4b9a-8c61-2e5f9a0b3d17";';
+  const ownerProposal = (body) => {
+    const finding = () => [clioFinding("UsrGuid_FormPage", "guid-literal-data-reference", lineOf(body, 'Owner = "7f3a'), "a record id in code", { recordId: "7f3a1c52-0d4e-4b9a-8c61-2e5f9a0b3d17" })];
+    return proposalsMod.buildProposals(withClio(finding, () => analyseMod.analyse({ schemaName: "UsrGuid_FormPage", body, editable: EDITABLE, modules: {} }, {}))).proposals.find((p) => p.rule === "guid-literal-data-reference");
+  };
+  const declaredAs = (text) => ownerProposal(GUID.replace(DECLARED, () => text));
+  const outOfReach = {
+    "inside another function": `function owner() { ${DECLARED} return OWNER_ID; }`,
+    "in a line that is commented out": `// ${DECLARED}`,
+    "in a block comment": `/* ${DECLARED} */`,
+    "in the text of a string": `const note = '${DECLARED}';`,
+    "inside a block of the factory": `if (sdk) { ${DECLARED} }`,
+    "as a variable that can be given another value": DECLARED.replace("const", "let"),
+  };
+  for (const [where, text] of Object.entries(outOfReach)) {
+    check(`guid literal: a constant declared ${where} is not one the handler can use, so there is no edit`, () => { const p = declaredAs(text); return p.tier === "guided" && p.edits === null && /no single constant/.test(p.reason); }, () => declaredAs(text));
+  }
+  const undeclared = GUID.replace(`\t${DECLARED}\n`, "");
+  const afterReturn = ownerProposal(undeclared.replace(/\n\t\};\n\}\);\s*$/, () => `\n\t};\n\t${DECLARED}\n});\n`));
+  check("guid literal: a constant declared after the factory returned has no value, so there is no edit", () => afterReturn.edits === null && /no single constant/.test(afterReturn.reason), () => afterReturn);
+  const topLevel = `${DECLARED}\n${undeclared}`;
+  check("guid literal: a constant at the top level of the file is used", () => { const p = ownerProposal(topLevel); return p.tier === "mechanical" && transforms.applyEdits(topLevel, p.edits).includes("Owner = OWNER_ID;"); }, () => ownerProposal(topLevel));
+  const hiddenBy = { "a parameter of the factory": topLevel.replace("(sdk)", "(OWNER_ID)"), "another constant of the factory": topLevel.replace("\treturn {\n\t\tviewConfigDiff", '\tconst OWNER_ID = "other";\n\treturn {\n\t\tviewConfigDiff') };
+  for (const [what, body] of Object.entries(hiddenBy)) check(`guid literal: a top-level constant hidden by ${what} is not used`, () => { const p = ownerProposal(body); return p.edits === null && /declared again/.test(p.reason); }, () => ownerProposal(body));
+  const sibling = GUID.replace('request.$context.Owner = "0b9d2c3e', 'const OWNER_ID = 1; request.$context.Owner = "0b9d2c3e');
+  check("guid literal: the same name declared in another handler does not hide the constant", () => ownerProposal(sibling).tier === "mechanical", () => ownerProposal(sibling));
 }
 
 // ---- guided ----
@@ -148,8 +191,21 @@ const proposalFor = (doc, rule, at = 0) => doc.proposals.filter((p) => p.rule ==
   const props = proposalsMod.buildProposals(analysis);
   const next = proposalFor(props, "handler-without-next");
   const rethrow = proposalFor(props, "catch-log-only");
-  check("guided: a handler that never calls next is a guided proposal with a suggested diff and no diff of its own", () => next.tier === "guided" && next.edits === null && next.suggested?.diffText.includes("+\t\t\t\t\tawait next?.handle(request);"), () => next);
-  check("guided: the suggested call is placed as the last statement, indented like the one before it", () => transforms.applyEdits(DEMO, next.suggested.edits).includes("\t\t\t\t\t\t}\n\t\t\t\t\tawait next?.handle(request);\n\t\t\t\t}") || /\}\n\t+await next\?\.handle\(request\);\n/.test(transforms.applyEdits(DEMO, next.suggested.edits)), () => next.suggested.diffText);
+  check("guided: a handler that never calls next is a guided proposal with a suggested diff and no diff of its own", () => next.tier === "guided" && next.edits === null && next.suggested?.diffText.includes("+\t\t\t\t\treturn next?.handle(request);"), () => next);
+  check("guided: the suggested call is placed as the last statement, indented like the one before it, and its result is returned", () => /\}\n\t{5}return next\?\.handle\(request\);\n\t{4}\}/.test(transforms.applyEdits(DEMO, next.suggested.edits)), () => next.suggested.diffText);
+  const nextFor = (body, line) => {
+    const finding = () => [clioFinding("UsrDemo_FormPage", "handler-without-next", line, "the chain stops here")];
+    return proposalFor(proposalsMod.buildProposals(withClio(finding, () => analyseMod.analyse({ ...demoInput, body }, {}))), "handler-without-next");
+  };
+  const plain = DEMO.replace('request: "usr.Go",\n\t\t\t\thandler: async (', 'request: "usr.Go",\n\t\t\t\thandler: (').replace("await request.$context.save();", "request.$context.save();");
+  check("guided: a handler that is not async is given the same call", () => transforms.applyEdits(plain, nextFor(plain, lineOf(plain, 'request: "usr.Go"') + 1).suggested.edits).includes("\n\t\t\t\t\treturn next?.handle(request);\n"));
+  const twoOnLines = DEMO.replace("await next?.handle(request);", "console.log(request);").replace('},\n\t\t\t{\n\t\t\t\trequest: "usr.Go",\n\t\t\t\thandler:', '}, { request: "usr.Go", handler:');
+  const second = nextFor(twoOnLines, lineOf(twoOnLines, 'request: "usr.Go"'));
+  check("guided: an entry that opens on the line the one before it closes on is given the call itself",
+    () => { const out = transforms.applyEdits(twoOnLines, second.suggested.edits); return out.indexOf("return next?.handle(request);") > out.indexOf('request: "usr.Go"') && out.split("return next?.handle(request);").length === 2; }, () => second.suggested?.diffText ?? second);
+  const oneLine = DEMO.replace(/\/\*\*SCHEMA_HANDLERS\*\/\[[\s\S]*?\]\/\*\*SCHEMA_HANDLERS\*\//, () => '/**SCHEMA_HANDLERS*/[{ request: "usr.A", handler: (request, next) => { request.a = 1; } }, { request: "usr.B", handler: (request, next) => { request.b = 1; } }]/**SCHEMA_HANDLERS*/');
+  const both = nextFor(oneLine, lineOf(oneLine, 'request: "usr.A"'));
+  check("guided: two handlers that start on the finding's line leave the choice to the developer", () => both.suggested === null && /exactly one handler/.test(both.reason), () => both);
   check("guided: a guided proposal carries what to check by hand afterwards", () => next.checks.length > 0 && rethrow.checks.length > 0);
   check("guided: a catch block that only logs is suggested a rethrow of the caught error", () => rethrow.suggested?.diffText.includes("+\t\t\t\t\t\tthrow e;"), () => rethrow);
   const made = proposalsMod.materialize(analysis, next, "suggested");
@@ -209,6 +265,24 @@ const proposalFor = (doc, rule, at = 0) => doc.proposals.filter((p) => p.rule ==
   const gone = structuredClone(props);
   gone.proposals.push({ ...mech, id: "P-gone", key: "gone", status: "approved" });
   check("resume: an approved proposal whose finding is gone is kept as stale", () => proposalsMod.refreshProposals(gone, proposalsMod.buildProposals(analysis)).proposals.some((p) => p.id === "P-gone" && p.status === "stale"));
+  const guided = proposalFor(props, "handler-without-next");
+  const made = proposalsMod.materialize(analysis, guided, "suggested").proposal;
+  const rerun = (proposal, after = analysis) => {
+    const before = structuredClone(props);
+    before.proposals[before.proposals.findIndex((p) => p.id === guided.id)] = proposal;
+    return proposalsMod.refreshProposals(before, proposalsMod.buildProposals(after)).proposals.find((p) => p.id === guided.id);
+  };
+  for (const status of ["proposed", "approved", "applied", "applied-check-pending"]) {
+    check(`resume: a materialized guided proposal that is ${status} keeps its edits, its diff and its status`,
+      () => { const p = rerun({ ...made, status }); return p.status === status && p.diffHash === made.diffHash && p.diffText === made.diffText && JSON.stringify(p.edits) === JSON.stringify(made.edits) && p.reason === null; }, () => rerun({ ...made, status }));
+  }
+  check("resume: a materialized proposal that went stale is proposed again when its finding is back", () => { const p = rerun({ ...made, status: "stale" }); return p.status === "proposed" && p.diffHash === made.diffHash; }, () => rerun({ ...made, status: "stale" }));
+  const edited = analyseDemo({ body: DEMO.replace("/**SCHEMA_CONVERTERS*/{}", "/**SCHEMA_CONVERTERS*/{ }") });
+  check("resume: an approved guided proposal is proposed again, with no diff, once the page body changed", () => { const p = rerun({ ...made, status: "approved" }, edited); return p.status === "proposed" && p.edits === null && /page changed/.test(p.reason); }, () => rerun({ ...made, status: "approved" }, edited));
+  check("resume: a stored diff whose hash is not the one of its edits is not kept", () => { const p = rerun({ ...made, status: "approved", diffHash: "00000000" }); return p.status === "proposed" && p.edits === null && !/page changed/.test(p.reason); }, () => rerun({ ...made, status: "approved", diffHash: "00000000" }));
+  const withoutFinding = { ...props, proposals: props.proposals.filter((p) => p.id !== guided.id) };
+  check("resume: an applied proposal whose finding is not reported this time is kept as it is, because its edits rebuild the page",
+    () => { const p = proposalsMod.refreshProposals({ proposals: [{ ...made, status: "applied" }] }, withoutFinding).proposals.find((x) => x.id === guided.id); return p?.status === "applied" && p.diffHash === made.diffHash; });
   check("resume: every proposal status is a known one", () => props.proposals.every((p) => proposalsMod.knownStatus(p.status)) && !proposalsMod.knownStatus("done"));
 }
 

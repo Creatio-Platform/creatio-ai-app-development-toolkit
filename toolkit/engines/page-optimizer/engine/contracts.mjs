@@ -12,6 +12,8 @@ export const TIERS = Object.freeze(["mechanical", "guided", "structural", "repor
 // The tiers whose proposals carry an edit the developer can approve and this skill can write.
 export const APPLICABLE_TIERS = Object.freeze(["mechanical", "guided"]);
 export const PROPOSAL_STATUSES = Object.freeze(["proposed", "approved", "applied", "applied-check-pending", "skipped", "failed", "stale"]);
+// The statuses of a proposal whose edits are in the page: the page is rebuilt from the snapshot with them.
+export const APPLIED_STATUSES = Object.freeze(["applied", "applied-check-pending"]);
 // Exit codes of the analysis CLI: no finding of severity medium or higher, findings, unreadable input.
 export const EXIT = Object.freeze({ clean: 0, unreadable: 1, findings: 2 });
 
@@ -21,6 +23,9 @@ export const shortHash = (...parts) => sha256(parts.join("\u0000")).slice(0, 16)
 // The identity of one artifact (a page layer or a client module): its kind, name and schema UId. An artifact whose UId is
 // not known (an offline input) is keyed by kind and name alone.
 export const artifactKey = ({ kind, name, schemaUid }) => (schemaUid ? `${kind}:${name}:${schemaUid}` : `${kind}:${name}`);
+
+// Are two schema UIds the same one? Their letters may be written in either case; a UId that is not known is no other's.
+export const sameUid = (a, b) => Boolean(a) && Boolean(b) && String(a).toLowerCase() === String(b).toLowerCase();
 
 // The text a finding is identified by: its code with runs of white space collapsed, so reformatting does not change an id.
 export const normalizeSnippet = (text) => String(text ?? "").replace(/\s+/g, " ").trim();

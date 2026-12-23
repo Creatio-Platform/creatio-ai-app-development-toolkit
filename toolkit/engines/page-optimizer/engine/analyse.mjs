@@ -139,7 +139,7 @@ function compose(p, byPage, clioRun, guids, clioWanted, options) {
   const partial = gaps.length > 0 || artifacts.some((a) => a.readState !== "read");
   const doc = {
     contract: CONTRACT_VERSION, kind: "findings", mode: editable?.checksum ? "live" : "offline", partial,
-    page: { schemaName, environment: input.environment ?? null, layersRead: input.layersRead === true || (input.layers?.length ?? 0) > 0 },
+    page: { schemaName, environment: input.environment ?? null, layersRead: input.layersRead ?? Boolean(input.layers?.length) },
     options: { includeAgentCodes: Boolean(options.includeAgentCodes) }, artifacts, findings, graph: graphDocumentOf(graph),
     baseline: editable?.checksum ? { checksum: editable.checksum, schemaUid: editable.schemaUid ?? null, packageUid: editable.packageUid ?? null,
       packageName: editable.packageName ?? null, capturedAt: input.capturedAt ?? null } : null,
@@ -212,6 +212,7 @@ function artifactsOf(p, gaps) {
     packageName: editable?.packageName ?? null, hierarchyLevel: input.hierarchyLevel ?? null,
     editable: Boolean(editable?.checksum && editable.exists !== false), sourceHash: sha256(body), readState: "read",
   }];
+  if (input.layersProblem) gaps.push({ kind: "layers-not-read", artifact: p.pageKey, reason: input.layersProblem });
   for (const layer of input.layers || []) out.push(layerArtifact(layer, gaps));
   for (const node of graph.nodes) if (node.kind === "module") out.push(moduleArtifact(node, graph.texts.get(node.name), gaps));
   return out;
