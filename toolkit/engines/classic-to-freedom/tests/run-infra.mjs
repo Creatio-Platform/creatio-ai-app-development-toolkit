@@ -377,7 +377,7 @@ check("tasks.mjs: base-field overrides build between the layout that creates the
   }
 
   // The symmetric guard for the OTHER side of `.gitattributes`: the `fixtures/** -text` carve-out. That one
-  // rule is all that stands between the CR CR LF fixtures and a renormalisation that halves 2401 lines — and
+  // rule is all that stands between the CR CR LF fixtures and a renormalisation that halves 1855 lines — and
   // because the engine normalizes line endings before parsing, such a rewrite leaves every golden GREEN, so
   // the corpus would quietly stop being the bytes the stand produced with no failing test to notice. A later
   // `*.js` or `*` rule, a reordering of the file, or a `git add --renormalize` defeats it, and until now
@@ -385,7 +385,7 @@ check("tasks.mjs: base-field overrides build between the layout that creates the
   {
     const crFixtures = [
       "ContractInInvoice", "ContractInOrder", "CoreContracts", "DocumentInContract",
-      "SalesContracts", "WorkCompliance", "WorkOverride",
+      "SalesContracts",
     ].map((stem) => path.join("toolkit/engines/classic-to-freedom/tests", "fixtures", "contract", `${stem}.js`));
 
     const gitExecutable = resolveGitExecutable();

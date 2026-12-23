@@ -1,7 +1,7 @@
 # `applicants-post-rename` — a recorded page whose elements are named for their columns
 
 Not synthesized. `built-main.json` is the `main` page entry of the `built.json` a later
-orchestrated Applicants migration recorded (run archive `session-artifacts-applicants-2026-09-22.zip`,
+orchestrated Applicants migration recorded (the run's archive,
 `01-migration-folder/built.json`). It is the same section and the same plan as
 [`applicants-recorded`](../applicants-recorded/), so it is checked against that fixture's
 `expected.json`: 19 field columns and 5 business-rule targets.

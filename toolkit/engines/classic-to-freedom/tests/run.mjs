@@ -69,11 +69,11 @@ check("method setName", su.methods.some(m => m.name === "setName"));
 /* ---- Contract (9 schemas) — sanity ----
    Schema order is the TRUE dependency order measured from SysPackage.HierarchyLevel on the stand
    (F1): 299 < 320 < 329 < 357 < 358 < 533 < 541 < 596 < 607. An earlier hand-guessed order here
-   (ContractInOrder before SalesContracts, WorkCompliance before WorkOverride) was wrong and is the
+   (ContractInOrder before SalesContracts, DemoCompliance before DemoOverride) was wrong and is the
    very defect F1 corrects — last-writer-wins depends on getting this order right. */
 const co = mergeHierarchy(load("contract", [
   "CoreContracts.js", "SalesContracts.js", "DocumentInContract.js", "ContractInInvoice.js",
-  "ContractInOrder.js", "WorkOverride.js", "WorkSalesBase.js", "WorkCompliance.js", "WorkContractsProcess.js",
+  "ContractInOrder.js", "DemoOverride.js", "DemoSalesBase.js", "DemoCompliance.js", "DemoContractsProcess.js",
 ]));
 report("ContractPageV2 (9 schemas)", co);
 console.log("assertions:");
@@ -98,16 +98,16 @@ check("F2: client tabs still present after seed", ["ScheduleTab","KpiTab","Histo
 
 const coSeeded = mergeHierarchy(load("contract", [
   "CoreContracts.js", "SalesContracts.js", "DocumentInContract.js", "ContractInInvoice.js",
-  "ContractInOrder.js", "WorkOverride.js", "WorkSalesBase.js", "WorkCompliance.js", "WorkContractsProcess.js",
+  "ContractInOrder.js", "DemoOverride.js", "DemoSalesBase.js", "DemoCompliance.js", "DemoContractsProcess.js",
 ]), { seedTemplate: seed });
 check("F2: Contract Header/Tabs resolved by seed (not unresolved)",
   !coSeeded.unresolvedParents.includes("Header") && !coSeeded.unresolvedParents.includes("Tabs"));
-// Real data: SalesContracts inserts ContractSumGroup and its child ContractSumBlock, and the higher WorkOverride removes
+// SalesContracts inserts ContractSumGroup and its child ContractSumBlock, and the higher DemoOverride removes
 // the group. Classic removes the whole subtree, so the child is gone with it — no unresolved parent — and, being a
 // client element, it is listed in removed[] under the group's remover.
-check("cascade (real Contract): a child a LOWER layer placed in ContractSumGroup goes with it when WorkOverride removes the group — no unresolved parent, listed in removed[]",
+check("cascade (Contract): a child a LOWER layer placed in ContractSumGroup goes with it when DemoOverride removes the group — no unresolved parent, listed in removed[]",
   !coSeeded.unresolvedParents.includes("ContractSumGroup") && !coSeeded.items.some((i) => i.name === "ContractSumBlock")
-  && coSeeded.removed.some((r) => r.name === "ContractSumBlock" && r.removedBy === "WorkOverride"),
+  && coSeeded.removed.some((r) => r.name === "ContractSumBlock" && r.removedBy === "DemoOverride"),
   () => ({ unresolvedParents: coSeeded.unresolvedParents, removed: coSeeded.removed }));
 check("F2: Contract entity survives seed (seed has no entitySchemaName)", coSeeded.entity === "Contract");
 

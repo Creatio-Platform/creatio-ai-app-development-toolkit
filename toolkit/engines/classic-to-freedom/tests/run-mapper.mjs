@@ -137,7 +137,7 @@ check("card widget is NOT double-reported as an unmapped component (accountedFor
 const seed = load("_base", ["BaseModulePageV2_skeleton.js"]);
 const coEff = mergeHierarchy(load("contract", [
   "CoreContracts.js", "SalesContracts.js", "DocumentInContract.js", "ContractInInvoice.js",
-  "ContractInOrder.js", "WorkOverride.js", "WorkSalesBase.js", "WorkCompliance.js", "WorkContractsProcess.js"]),
+  "ContractInOrder.js", "DemoOverride.js", "DemoSalesBase.js", "DemoCompliance.js", "DemoContractsProcess.js"]),
   { seedTemplate: seed });
 const co = mapToFreedom(coEff);
 console.log(`\n===== Contract sanity =====`);
@@ -166,11 +166,11 @@ check("F3: GeneralInfoTab emitted as a tab (crt.TabContainer into Tabs.items)",
 check("F3: GeneralInfoTabGrid container emitted under the tab", parentOf("GeneralInfoTabGrid") === "GeneralInfoTab");
 check("F3: GeneralInfoTab fields routed into their nested group grid (Account, CustomerBillingInfo)",
   parentOf("Account") === "group_gridLayout" && parentOf("CustomerBillingInfo") === "group_gridLayout");
-check("F3/C5: the classic CONTROL_GROUP is built as a crt.ExpansionPanel (the 'Delivery' group)",
-  vop("GeneralInfoTabGroupe00b109d")?.values.type === "crt.ExpansionPanel");
-check("F3/C5: the group's fields route inside its panel grid (ContractReturnDate, DeliveryType)",
-  parentOf("ContractReturnDate") === "GeneralInfoTabGridLayoutc608aa43"
-  && parentOf("DeliveryType") === "GeneralInfoTabGridLayoutc608aa43");
+check("F3/C5: the classic CONTROL_GROUP is built as a crt.ExpansionPanel (the added group)",
+  vop("GeneralInfoTabGroup0a1b2c3d")?.values.type === "crt.ExpansionPanel");
+check("F3/C5: the group's fields route inside its panel grid (DemoDueDate, DemoMethod)",
+  parentOf("DemoDueDate") === "GeneralInfoTabGridLayout4e5f6a7b"
+  && parentOf("DemoMethod") === "GeneralInfoTabGridLayout4e5f6a7b");
 check("F3/layout: WIDE Header → full-width header grid, not the narrow profile (Number, Owner)",
   parentOf("Number") === "HeaderContainer" && parentOf("Owner") === "HeaderContainer");
 check("F3/layout: wide-header flagged (layout-type) + HeaderContainer built",
@@ -2502,38 +2502,37 @@ check("cycle(mini): a cyclic mini renders its mini spec ('Mini page (quick-add)'
   /Mini page \(quick-add\)/.test(cycMiniRes.plan) && !/NOT folded/.test(cycMiniRes.plan),
   () => cycMiniRes.plan.split("\n").filter((l) => /mini|cycle|NOT folded/i.test(l)).join(" | "));
 
-/* ---- a REAL captured mini page folds through the mapper, not a hand-written toy body.
-   `ActivityMiniPage [WorkPRMBase]` captured from applicants_workbuild246_0817: its 5
-   real customer/product override layers (ConferenceRoom/IntegrationV2/SSP/WorkOverride/WorkPRMBase) on a compact
-   representative BaseMiniPage seed. The full 96KB platform seed is boilerplate (identical for every classic mini
-   page), so the fixture ships a small example seed that defines the containers + the base items the real layers
-   `merge` onto — the REAL part is the captured layer chain (real parentName containers, real field mix, real
-   merge/remove ops). This closes the "green toy body hides a real-world break" gap the toy mini goldens leave.
-   Provenance + how to re-capture: fixtures/activityminipage/README.md. ---- */
-const realMini = runMigration(JSON.parse(fs.readFileSync(path.join(FIX, "activityminipage", "manifest.json"), "utf8")), { baseDir: FIX });
-const realMiniFields = (realMini.changeSet?.viewConfigDiff || []).filter((o) => o?.values?.control).map((o) => o.name);
-check("real mini page (Activity): ActivityMiniPage's real captured layer chain folds gate-clean + structure-complete (not a toy body)",
-  realMini.gate?.blocked === false && realMini.structure?.complete === true,
-  () => ({ blocked: realMini.gate?.blocked, reasons: realMini.gate?.reasons, issues: realMini.structure?.issues }));
-check("real mini page (Activity): the real customer fields (ConferenceRoom, StartDate) survive the layer merge into the Freedom layout",
-  realMiniFields.includes("ConferenceRoom") && realMiniFields.includes("StartDate"),
-  () => realMiniFields);
+/* ---- a mini page of FIVE replacing layers folds through the mapper, not a single toy body.
+   `ActivityMiniPage`: two product layers (IntegrationV2/SSP) and three synthetic customization layers
+   (DemoRooms/DemoOverride/DemoSales) on a compact representative BaseMiniPage seed. The full 96KB platform seed is
+   boilerplate (identical for every classic mini page), so the fixture ships a small example seed that defines the
+   containers + the base items the layers `merge` onto. The chain has the shape a site has: nested parentName
+   containers, one column shown by two fields, merges onto base items, a rule. A toy body has none of that and
+   would stay green over a break in any of it.
+   Provenance: fixtures/activityminipage/README.md. ---- */
+const layeredMini = runMigration(JSON.parse(fs.readFileSync(path.join(FIX, "activityminipage", "manifest.json"), "utf8")), { baseDir: FIX });
+const layeredMiniFields = (layeredMini.changeSet?.viewConfigDiff || []).filter((o) => o?.values?.control).map((o) => o.name);
+check("layered mini page (Activity): ActivityMiniPage's five-layer chain folds gate-clean + structure-complete (not a toy body)",
+  layeredMini.gate?.blocked === false && layeredMini.structure?.complete === true,
+  () => ({ blocked: layeredMini.gate?.blocked, reasons: layeredMini.gate?.reasons, issues: layeredMini.structure?.issues }));
+check("layered mini page (Activity): the customization-layer fields (DemoRoom, StartDate) survive the layer merge into the Freedom layout",
+  layeredMiniFields.includes("DemoRoom") && layeredMiniFields.includes("StartDate"),
+  () => layeredMiniFields);
 
-/* ---- a SECOND real captured mini page, widening the AC3 net beyond one fixture. It
-   exercises a DIFFERENT fold path than ActivityMiniPage: there the real fields come from CUSTOMER layers that
+/* ---- a SECOND layered mini page, widening the AC3 net beyond one fixture. It
+   exercises a DIFFERENT fold path than ActivityMiniPage: there the fields come from CUSTOMIZATION layers that
    `insert` them; here `ContactMiniPage`'s fields live in the BASE layout layer (`CrtUIv2` — 19 inserts / 3 merges)
-   and a customer/product layer (`WorkLeadBase` — 1 insert / 11 merges) merges onto them. Captured from
-   applicants_workbuild246_0817; the two empty passthrough layers are dropped, the ~96KB platform seed is replaced
-   by a compact representative BaseMiniPage that supplies the containers/base-items the kept layers target.
-   Provenance + how to re-capture: fixtures/contactminipage/README.md. ---- */
-const realMini2 = runMigration(JSON.parse(fs.readFileSync(path.join(FIX, "contactminipage", "manifest.json"), "utf8")), { baseDir: FIX });
-const realMini2Fields = (realMini2.changeSet?.viewConfigDiff || []).filter((o) => o?.values?.control).map((o) => o.name);
-check("real mini page (Contact): ContactMiniPage's base-layer + customer-merge chain folds gate-clean + structure-complete (a different fold path than Activity)",
-  realMini2.gate?.blocked === false && realMini2.structure?.complete === true,
-  () => ({ blocked: realMini2.gate?.blocked, reasons: realMini2.gate?.reasons, issues: realMini2.structure?.issues }));
-check("real mini page (Contact): the real base-layout contact fields (Name, Account) survive the layer merge into the Freedom layout",
-  realMini2Fields.includes("Name") && realMini2Fields.includes("Account"),
-  () => realMini2Fields);
+   and a synthetic customization layer (`DemoLeads` — 1 insert / 11 merges) merges onto them. The ~96KB platform
+   seed is replaced by a compact representative BaseMiniPage that supplies the containers/base-items the layers
+   target. Provenance: fixtures/contactminipage/README.md. ---- */
+const baseMini = runMigration(JSON.parse(fs.readFileSync(path.join(FIX, "contactminipage", "manifest.json"), "utf8")), { baseDir: FIX });
+const baseMiniFields = (baseMini.changeSet?.viewConfigDiff || []).filter((o) => o?.values?.control).map((o) => o.name);
+check("layered mini page (Contact): ContactMiniPage's base-layer + customization-merge chain folds gate-clean + structure-complete (a different fold path than Activity)",
+  baseMini.gate?.blocked === false && baseMini.structure?.complete === true,
+  () => ({ blocked: baseMini.gate?.blocked, reasons: baseMini.gate?.reasons, issues: baseMini.structure?.issues }));
+check("layered mini page (Contact): the base-layout contact fields (Name, Account) survive the layer merge into the Freedom layout",
+  baseMiniFields.includes("Name") && baseMiniFields.includes("Account"),
+  () => baseMiniFields);
 
 /* ---- #6: a SECTION body whose `diff` is built via a dynamic construct must NOT hard-block the form-page plan.
    The section `diff` is never merged into the effective page (only its regex-derived list signals are used), so
@@ -3039,9 +3038,9 @@ check("plan banner: a blocked 'existing-section' plan lists only `targetPackageE
 // Smell #2 — planMeta fills the plan's Overview/Main-scope so the engine renders a COMPLETE plan (no hand-editing).
 const pmRun = runMigration({ entity: "Applicant",
   schemas: [{ pkg: "P", body: `define("P",[],function(){return{entitySchemaName:"Applicant",diff:[{operation:"insert",name:"F",parentName:"Header",propertyName:"items",values:{bindTo:"Name"}}]};});` }],
-  planMeta: { scope: "single-section", environment: "workbuild103", package: "HR (locked) → UsrApplicantPoC", approach: "Parallel rebuild", whatItDoes: "Candidate register.", sectionSchema: "Applicant1Section", listTemplate: "ListPageV3", formTemplate: "PageWithTabsFreedomTemplate" } }, { baseDir: FIX });
+  planMeta: { scope: "single-section", environment: "demo-stand", package: "HR (locked) → UsrApplicantPoC", approach: "Parallel rebuild", whatItDoes: "Candidate register.", sectionSchema: "Applicant1Section", listTemplate: "ListPageV3", formTemplate: "PageWithTabsFreedomTemplate" } }, { baseDir: FIX });
 check("Smell#2 planMeta: Overview + Main-scope are filled from planMeta (placeholders resolved)",
-  /\*\*Scope:\*\* single-section ·/.test(pmRun.plan) && /\*\*Environment:\*\* workbuild103 ·/.test(pmRun.plan)
+  /\*\*Scope:\*\* single-section ·/.test(pmRun.plan) && /\*\*Environment:\*\* demo-stand ·/.test(pmRun.plan)
   && /Applicant1Section \(list page\) \| ListPageV3 \|/.test(pmRun.plan) && /Applicant form page \| PageWithTabsFreedomTemplate \|/.test(pmRun.plan)
   && !/<FILL: single-section/.test(pmRun.plan) && !/<FILL: environment/.test(pmRun.plan));
 // the agent does not supply `listTemplate`: Freedom has ONE list-page template, so the
@@ -5656,7 +5655,7 @@ check("a healthy section leaves the list gate open — the gate exists to report
   () => svRun.listGate?.blocked === false, () => svRun.listGate);
 // A section run with NO `section.seed` reports the missing base chain through its merges onto base elements: those
 // stay correctness (the section gate has no no-seed reason of its own), so the list gate stays blocked.
-const svNoSeed = runMigration({ ...svManifest(), section: { schemas: [{ pkg: "WorkSalesBase", body: `define("XSection",[],function(){return{entitySchemaName:"X",methods:{},diff:${JSON.stringify([
+const svNoSeed = runMigration({ ...svManifest(), section: { schemas: [{ pkg: "DemoSalesBase", body: `define("XSection",[],function(){return{entitySchemaName:"X",methods:{},diff:${JSON.stringify([
   { operation: "merge", parentName: "DataGridContainer", propertyName: "items", name: "DataGrid", values: { type: "tiled" } }])}};});` }],
   listColumns: { success: true, source: "schema-default", sectionSchema: "XSection", entity: "X", columns: ["Name"] } } },
   { baseDir: FIX });
@@ -5667,7 +5666,7 @@ check("a section with NO `section.seed` whose layer merges a base element keeps 
 // A section layer that merges a button no section schema defines — the record page's `PrintButton`, copied into the
 // section with the parent it has on the card. Classic ignores the merge, so the list gate stays open: the note is
 // fidelity, and the stub's `parentName` is no unresolved parent.
-const svStrayMerge = [{ pkg: "WorkSalesBase", body: `define("XSection",[],function(){return{entitySchemaName:"X",methods:{},diff:${JSON.stringify([
+const svStrayMerge = [{ pkg: "DemoSalesBase", body: `define("XSection",[],function(){return{entitySchemaName:"X",methods:{},diff:${JSON.stringify([
   { operation: "merge", parentName: "RightContainer", propertyName: "items", name: "PrintButton", values: { caption: "Print" } }])}};});` }];
 const svStrayRun = runMigration({ ...svManifest(), section: { schemas: svStrayMerge, seed: svSeed,
   listColumns: { success: true, source: "schema-default", sectionSchema: "XSection", entity: "X", columns: ["Name"] } } },
@@ -5681,7 +5680,7 @@ check("a section merge of an element no section schema defines leaves the list g
    A button's package is the layer that declares it, not a later layer that only hides it. `activeRowActions` is the
    slot the row actions sit in, so it is not unmodelled grid config. The command-bar count line is split by source.
    A parse failure names only the layers that failed, and the others are still read. --- */
-const svHideLayer = { pkg: "WorkSalesBase", body: `define("XSection",[],function(){return{entitySchemaName:"X",methods:{},diff:[`
+const svHideLayer = { pkg: "DemoSalesBase", body: `define("XSection",[],function(){return{entitySchemaName:"X",methods:{},diff:[`
   + `{"operation":"merge","name":"CreateOrderFromOpportunityButton","values":{"visible":false}},`
   + `{"operation":"merge","name":"DataGrid","values":{"activeRowActions":[],"showPrimaryDisplayColumn":true}}`
   + `]};});` };
@@ -5704,10 +5703,10 @@ check("the command-bar count line splits the actions by SOURCE and does not say 
     return /1 found — 0 via `getSectionActions\(\)`, 1 declared in the section's view `diff`/.test(line) && !/not captured/.test(line); },
   () => renderPlan(svRun, {}).split(String.fromCodePoint(10)).filter((l) => l.includes("Command-bar actions")));
 const svPartialRun = runMigration({ ...svManifest(), section: { ...svManifest().section,
-  schemas: [...svSection, { pkg: "WorkSalesBase", body: svBadSection[0].body }] } }, { baseDir: FIX });
+  schemas: [...svSection, { pkg: "DemoSalesBase", body: svBadSection[0].body }] } }, { baseDir: FIX });
 check("with ONE broken layer the list gate names that layer and says the others are still read — the other layer's button really is still in the plan",
   () => { const r = (svPartialRun.listGate?.reasons || []).join(" ");
-    return svPartialRun.listGate?.blocked === true && /1 of 2 section layer/.test(r) && /WorkSalesBase/.test(r)
+    return svPartialRun.listGate?.blocked === true && /1 of 2 section layer/.test(r) && /DemoSalesBase/.test(r)
       && !/every element/.test(r) && !/method-body signals alone/.test(r)
       && (svPartialRun.listChangeSet?.commandBarActions || []).some((a) => a.name === "CreateOrderFromOpportunityButton"); },
   () => ({ gate: svPartialRun.listGate, actions: svPartialRun.listChangeSet?.commandBarActions?.map((a) => a.name) }));
@@ -7651,10 +7650,10 @@ const REQ_PROFILE_SCHEMA = `define("RequesterProfilePage",[],function(){return{e
   {operation:"insert",name:"ProfileJob",parentName:"ProfileContentContainer",propertyName:"items",values:{bindTo:"JobTitle"}},
   {operation:"insert",name:"ProfilePhone",parentName:"ProfileContentContainer",propertyName:"items",values:{bindTo:"MobilePhone"}}]};});`;
 const profileMani = (extra = {}) => ({ entity: "InternalRequest", seed: PROFILE_SEED,
-  schemas: [{ pkg: "WorkHrBase", body: PROFILE_BODY }], planMeta: FULL_PLANMETA, signals: FULL_SIGNALS, ...extra });
+  schemas: [{ pkg: "DemoHrBase", body: PROFILE_BODY }], planMeta: FULL_PLANMETA, signals: FULL_SIGNALS, ...extra });
 
 // (1) the PARSER must keep the config the mapper recognises the pattern by — dropping it was the defect.
-const pcParsed = parseSchema(PROFILE_BODY, "WorkHrBase").modules.find((m) => m.key === "RequesterProfile");
+const pcParsed = parseSchema(PROFILE_BODY, "DemoHrBase").modules.find((m) => m.key === "RequesterProfile");
 check("parse: the module config survives — schemaName + masterColumnName + profileColumnName + display flags",
   pcParsed?.schemaName === "RequesterProfilePage" && pcParsed?.masterColumnName === "Requester"
   && pcParsed?.profileColumnName === "Contact" && pcParsed?.displayFlags?.IsPhoneVisible === true,
@@ -7726,7 +7725,7 @@ check("structure gate: `profileSchemas[name]: false` (verified none) resolves th
 // the gate would name a key the agent cannot supply and the page could never become approvable (Contract rule 3).
 const NO_SCHEMA_BODY = PROFILE_BODY.replace('"schemaName":"RequesterProfilePage",', "");
 const noSchemaMani = (extra = {}) => ({ entity: "InternalRequest", seed: PROFILE_SEED,
-  schemas: [{ pkg: "WorkHrBase", body: NO_SCHEMA_BODY }], planMeta: FULL_PLANMETA, signals: FULL_SIGNALS, ...extra });
+  schemas: [{ pkg: "DemoHrBase", body: NO_SCHEMA_BODY }], planMeta: FULL_PLANMETA, signals: FULL_SIGNALS, ...extra });
 const pcNoSchemaName = runMigration(noSchemaMani());
 check("structure gate: a card with no schemaName is still recognised and names the MODULE key to supply",
   (pcNoSchemaName.changeSet.profileCards || [])[0]?.schemaName === null
@@ -7741,7 +7740,7 @@ check("structure gate: that card resolves via the module-keyed entry (no un-sati
 const pcSeedCard = runMigration({ entity: "InternalRequest", planMeta: FULL_PLANMETA, signals: FULL_SIGNALS,
   profileSchemas: { RequesterProfilePage: { body: REQ_PROFILE_SCHEMA } },
   seed: [{ pkg: "BaseModulePageV2", body: PROFILE_BODY.replace('"InternalRequestEmployeeTransferPage"', '"BaseModulePageV2"') }],
-  schemas: [{ pkg: "WorkHrBase", body: 'define("P",[],function(){return{entitySchemaName:"InternalRequest",diff:[]};});' }] });
+  schemas: [{ pkg: "DemoHrBase", body: 'define("P",[],function(){return{entitySchemaName:"InternalRequest",diff:[]};});' }] });
 check("a template-layer profile card is flagged `base` + told to confirm the Freedom template provides it",
   (pcSeedCard.changeSet.profileCards || [])[0]?.base === true
   && /parent-template layer/.test(pcSeedCard.changeSet.needsDecision.find((d) => d.kind === "profile-card")?.reason || ""),
@@ -7799,7 +7798,7 @@ check("parseErrors gate: a broken profileSchema body reaches parseErrors → gat
 // entity metadata, so `<Account|Contact>Profile` in the schema name is all there is. Untested it could silently
 // stop matching and every card would fall to the polymorphic branch.
 const pcByName = runMigration({ entity: "InternalRequest", seed: PROFILE_SEED, planMeta: FULL_PLANMETA, signals: FULL_SIGNALS,
-  schemas: [{ pkg: "WorkHrBase", body: PROFILE_BODY.replace('"RequesterProfilePage"', '"ContactProfileSchema"') }],
+  schemas: [{ pkg: "DemoHrBase", body: PROFILE_BODY.replace('"RequesterProfilePage"', '"ContactProfileSchema"') }],
   profileSchemas: { ContactProfileSchema: false } });
 check("entity resolution (tier 3): the schema NAME resolves the profiled entity when no body and no metadata exist",
   (pcByName.changeSet.profileCards || [])[0]?.entity === "Contact"
@@ -7820,7 +7819,7 @@ const TWO_CARD_BODY = PROFILE_BODY.replace(
     {operation:"insert",name:"OtherModuleBlock"`,
 );
 const pcTwo = runMigration({ entity: "InternalRequest", seed: PROFILE_SEED, planMeta: FULL_PLANMETA, signals: FULL_SIGNALS,
-  schemas: [{ pkg: "WorkHrBase", body: TWO_CARD_BODY }],
+  schemas: [{ pkg: "DemoHrBase", body: TWO_CARD_BODY }],
   profileSchemas: {
     RequesterProfilePage: { body: REQ_PROFILE_SCHEMA },
     ManagerProfilePage: { body: REQ_PROFILE_SCHEMA.replace('"RequesterProfilePage"', '"ManagerProfilePage"') },
@@ -8291,7 +8290,7 @@ check("detail add-mechanism: openCardByMode-only detail gets end-to-end custom a
   () => openCardOnlyRun.changeSet.needsDecision.find((n) => n.kind === "detail-add-mechanism")?.reason);
 // review (Applicant #12, verified on-stand): a system-maintained detail (stage history) is read-only via
 // `getAddRecordButtonVisible: return false` — declared in the BASE replacing layer (HRApplicant), NOT the client
-// top override (WorkHrBase). Supplying the detail's full replacing CHAIN (bodies:[base→top]) lets the engine scan
+// top override (DemoHrBase). Supplying the detail's full replacing CHAIN (bodies:[base→top]) lets the engine scan
 // the layer UNION and detect it; the top layer alone (Classic schemas are read per-layer, not merged) misses it.
 const roBaseLayer = `define("StageDetail",[],function(){return{entitySchemaName:"RecruitmentInStage",methods:{getAddRecordButtonVisible:function(){return false;},addRecordOperationsMenuItems:function(m){m.addItem(this.getEditRecordMenuItem());}}};});`;
 const roTopLayer = `define("StageDetail",[],function(){return{methods:{getGridDataColumns:function(){var c=this.callParent(arguments);delete c.StartDate;return c;}}};});`;
@@ -13358,7 +13357,7 @@ const n2TreeManifest = (titleA, titleB) => ({
 // `resourceStrings` writes: flat en-US page `resources` and no detail strings.
 {
   const CO_TEXT_FILES = ["CoreContracts.js", "SalesContracts.js", "DocumentInContract.js", "ContractInInvoice.js",
-    "ContractInOrder.js", "WorkOverride.js", "WorkSalesBase.js", "WorkCompliance.js", "WorkContractsProcess.js"];
+    "ContractInOrder.js", "DemoOverride.js", "DemoSalesBase.js", "DemoCompliance.js", "DemoContractsProcess.js"];
   const DOC_DETAIL_BODY = `define("DocumentDetailV2", [], function() {
   return {
     entitySchemaName: "Document",
@@ -15294,7 +15293,7 @@ check("RETRACTION (negative control): the pattern matches a derived junction nam
 // `--checklist` and `--verify` use — asserted across several different runs rather than one crafted
 // fixture, because the failure mode being closed is a page the checklist publishes that nobody was
 // told to read, and that only shows up on a run with more than one page key.
-const readPlanRuns = { lpRun, realMini, realMini2, secRun, cli };
+const readPlanRuns = { lpRun, layeredMini, baseMini, secRun, cli };
 for (const [rpName, rpRun] of Object.entries(readPlanRuns)) {
   const rpOpts = checklistOpts({});
   const rpGroups = checklistGroups(rpRun, rpOpts);
