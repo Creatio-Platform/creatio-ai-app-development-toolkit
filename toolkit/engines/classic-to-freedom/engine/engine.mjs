@@ -756,7 +756,7 @@ function chainBaseName(base) {
   return base?.type === "Identifier" ? base.name : null;
 }
 
-function calleePath(node) {
+export function calleePath(node) {
   if (node?.type === "Identifier") return node.name;
   const chain = memberChain(node);
   if (!chain) return null;
