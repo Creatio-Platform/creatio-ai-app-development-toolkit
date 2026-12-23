@@ -1,6 +1,6 @@
 # Decision: the RCA agent's skills and knowledge base stay in the public repository
 
-**Status:** proposed · **Scope:** `toolkit/skills/rca-*`, `toolkit/mcp/rca/`, `plugins/rca/`
+**Status:** accepted · **Scope:** `toolkit/skills/rca-*`, `toolkit/mcp/rca/`, `plugins/rca/`
 
 ## The question
 
@@ -8,9 +8,9 @@ The RCA agent investigates configuration incidents. Its knowledge base describes
 system settings and package installation fail in Creatio, and how to tell a cause from its consequence. Should
 that text be public, or live in a private repository?
 
-## Proposal
+## The decision
 
-Keep it public, under the same rules as the rest of the toolkit.
+It stays public, under the same rules as the rest of the toolkit.
 
 - **It has to reach the reader.** The plugin runs on the developer's machine, and the skills are plain Markdown
   there. A private source repository would not hide text that every installation receives.
