@@ -12,22 +12,45 @@ Start one fresh-context subagent per page, or one for a set of mini pages built 
 | Page | the schema name, its kind, and the record to open: the Id of a record filled with demo data, or for a mini page the list or button it opens from |
 | States | every state a business rule changes on the page (a stage, a status value, a flag), with a record in each state, or the note that there is none |
 | Brief | the page's brief word for word, as written in the conversation before the build, with no note added for the judge; every run gets this same brief, and a decision made after it goes into *Claims*, never into the brief |
-| Claims | the draft of *Report a delivered design* in `review-checklists.md` for this page: what the builder says the page has and where, and each decision kept on purpose as a claim ("kept: Tasks sorted by due date, because …") |
+| Claims | the draft of *Report a delivered design* in `review-checklists.md` for this page, one numbered claim per line, each with its status (*Claim statuses* below): what the builder says the page has and where (`placement`), and each departure from the brief or a rule — a brief opt-out, a block not built, a judge line kept after the last run — with the status the builder may give it ("C4 [open] kept: Tasks sorted by due date, because …") |
 
-Never give it the page body, the build scripts, the builder's reasoning or advice on how to judge (which cuts to ignore, which script misses what, which lines matter): a judge who reads the intent judges the intent. **No excuse goes into the inputs either**: words that tell the judge what to expect or not to fail ("expected to be hidden", "record, do not fail", "the stand cannot") are advice on how to judge. A block the brief or the task names that the page does not have goes into *Claims* as "not built: <block>, because <reason>". A later judge run gets the same inputs as the first, brought up to date, and nothing more. It reads the page code itself with `get-page` where a question needs it.
+Never give it the page body, the build scripts, the builder's reasoning or advice on how to judge (which cuts to ignore, which script misses what, which lines matter): a judge who reads the intent judges the intent. **No excuse goes into the inputs either**: words that tell the judge what to expect or not to fail ("expected to be hidden", "record, do not fail", "the stand cannot") are advice on how to judge. A block the brief or the task names that the page does not have goes into *Claims* as "C<n> [open | platform: <evidence> | decided: "<the user's words>"] not built: <block>, because <reason>". A later judge run gets the same inputs as the first, brought up to date, and nothing more. It reads the page code itself with `get-page` where a question needs it.
+
+### Claim statuses
+
+Every departure carries one status; a claim that only says where something is takes `placement`.
+
+| Status | Meaning | Who sets it |
+|---|---|---|
+| `decided` | the user accepted the departure; the claim quotes the user's words | the builder, only with the quote — never on its own judgement |
+| `platform` | Creatio cannot do it; the claim names the limit and its evidence: the same finding on the native reference (its schema name), or the limit quoted from `get-component-info` or a clio guide by name | the builder, with the evidence |
+| `conflict` | a line of the builder's own brief and a design rule disagree; the page follows the rule, and the claim names both: "brief line <X> conflicts with <rule, file>; the page follows the rule" | the judge, instead of rating a line against the rule; the builder, when it corrects a brief line |
+| `open` | nobody has decided | anyone; every departure without one of the three above |
+
+- **Demo data is never `platform`.** The builder creates it, so a block that reads poorly because of its data (a profile with a name only, six chart bars of 1) is rated as on any page; the builder fills the record and the chart data so the block reads as on the reference.
+- **A recipe that states a limit is evidence for the limit, not a licence for a control for show**: when the limit stops a control from doing what it says (a button that cannot open what its count counts), the control goes.
+- **A brief line that carries the user's words is not the builder's to correct.** When it contradicts a design rule, the user's decision comes first (*When rules collide*, rule 1, in `SKILL.md`): the claim is `open` and goes to the person.
 
 **The judge needs the browser tools of the session.** In Claude Code a general-purpose subagent has them; in a host with no subagents, or with a subagent that has no browser, the builder runs this file itself in a separate pass after the build, reading nothing it wrote about the page except the inputs above, and says so in the report. On the manual verification preference (clio `core-rules`, "Verification in browser preference") the judge does not open the browser: it answers from `get-page` and writes every line that needs the rendered page as *Not checked*.
 
 ## What the judge does
 
-1. **Read the brief against the rules first.** Does the block the brief calls most prominent hold the number that answers its question? A *no* is a **major**, found before anything is opened. A brief line that the design rules contradict (this skill's references, the clio guides) is never the ground for a blocker: the verdict names the conflict, and the rule wins.
-2. **Open the page in its own tab**, not the builder's, at the check window (*Terms* in `SKILL.md`), with the browser zoom at 100 % (a zoomed tab reports a smaller window) and the navigation panel and the right panels closed: measure `window.innerWidth` and `window.innerHeight` in that tab; when either is out of 1440–1600 × 780–880, resize the window once to 1470 wide and 880 plus the browser frame (`window.outerHeight - window.innerHeight`) high, and measure again. A check another session made in another tab does not count. When the window still will not reach that range, the first line of the verdict says so with the size it got, questions 1–4 are *Not checked* for every tab, and the judge goes on at the width it has; question 12 and the place of the answer are judged at any width, so the window is never a reason to leave them unchecked; the builder does not run it again for this, and the report lists those lines under *Not checked*.
+1. **Question 0: does the brief answer its question?** Read the brief against the rules and the card before anything is opened:
+   - the block the brief calls most prominent holds the number that answers the page's question, on the first screen (*Answer* in the brief);
+   - the brief says what makes the page this record's page (*Signature*);
+   - the metric table has all seven columns, each cell filled or saying why;
+   - no line of the brief matches a line of the card's *A brief that fails question 0*;
+   - every sentence of the task's business goal maps to a block (the brief's *Read back*).
+
+   A *fail* is a **major**, rated before the page and written as the `Question 0:` line of the verdict. A brief line that a design rule contradicts (this skill's references, the clio guides) is never the ground for a failed line against the page: the judge writes it as a `conflict` claim (*Claim statuses*), and the page is judged by the rule.
+2. **Open the page in its own tab**, not the builder's, at the check window (*Terms* in `SKILL.md`), with the browser zoom at 100 % and the navigation panel and the right panels closed. Measure in that tab: `({w: innerWidth, h: innerHeight, zoom: Math.round(outerWidth / innerWidth * 100)})`. A zoom other than 100 % (a zoomed tab reports a smaller window) is reset with Ctrl/Cmd+0 and measured again. When the width or height is out of 1440–1600 × 780–880, resize the window once to 1470 wide and 880 plus the browser frame (`window.outerHeight - window.innerHeight`) high, and measure again. A check another session made in another tab does not count. The last measurement is the verdict's `Window:` line, never a size the judge was told. When the window still will not reach that range, the judge answers every question at the window it has, questions 1–4 and 12 included: **the window is never a reason for *not checked***. A line found below the check window stands until the builder disproves it by measurement at the check window (*Disputed*).
 3. **Open what the user opens.** Every tab, scrolled to its end; every state named in *States*; a mini page from the list's add button or the header button it belongs to. Then expand the navigation panel once and check one thing on every tab: nothing scrolls sideways (Main's `scrollWidth` ≤ its `clientWidth`, and each island's too). Other panel-open states (Feed or another right panel open) are not judged. A state or tab not looked at is a *Not checked* line with the reason, never a pass.
 4. **Open a native reference** on the same template (*Choose the native reference* in `visual-check.md`) and compare the islands, panel borders, chevrons and spacing with it, and the density: count the blocks on the first screen of each page at the same window size.
-5. **Answer every question** below and every line of the card's *The check adds*, for each tab: *yes*, *no — where*, or *not checked — why*. A question with no answer is a failed check, not a skipped one.
-6. **Check each claim** of the report against the page: a placement claim ("Add change order is a header button") against the rendered page and `get-page`; a claim that does not hold is a *no*. **An excuse is not a pass**: when an input says a block is expected to be missing or hidden, is not to be failed, or cannot be built on this stand, answer the question by what the page shows and rate the line as for any other page; the reason given goes into the line, for the report. A "not built" claim is a *no* on question 10, rated as a missing block.
+5. **Answer every question** below and every line of the card's *The check adds*, for each tab: *pass*, *fail — where — F<n>* (the number of its line under *Failed*), *not checked — why*, or *n/a — why*. A question with no answer is a failed check, not a skipped one; *partly*, *mostly* and *weak* are a *fail*.
+6. **Check each claim** of the report against the page: a placement claim ("Add change order is a header button") against the rendered page and `get-page`; a claim that does not hold is a *fail*. Then check its status (*Claim statuses*). **An excuse is not a pass**: when an input says a block is expected to be missing or hidden, is not to be failed, or cannot be built on this stand, answer the question by what the page shows and rate the line as for any other page; the reason given goes into the line, for the report. An excuse is accepted only as `platform` with its evidence, which the judge checks: the same finding on the reference it opened, or the limit in `get-component-info` or the named guide. A `platform` claim without that evidence, or about demo data, keeps the rating of what the page shows, and the judge writes it as `open`. A "not built" claim is a *fail* on question 10, rated as a missing block, whatever its status.
 7. **Measure where the eye cannot decide.** When the helpers of *Install the visual-check helpers* in `visual-check.md` can be installed, use `__vcListFill()`, `__vcOverflow`, `__vcSpacing()` and `__vcFill()` for list fill, cut values, spacing and island fill; read a metric value's `font-size` with `getComputedStyle` and a chart's height with `getBoundingClientRect()`. Otherwise answer from the screenshot and mark the line *by eye*. Before calling a grid cell a hole, measure the field's rect against its grid: a short value in a full-width field is not a hole.
-8. **Rate every *no*** as *blocker*, *major* or *minor* (*How bad a failed line is* below).
+8. **Rate every *fail*** as *blocker*, *major* or *minor* (*How bad a failed line is* below).
+9. **Lint the verdict** as the last step: run `scripts/verdict-lint.js` of this skill on the verdict text (`node <skill>/scripts/verdict-lint.js <file>`, or paste the script into the browser tab and call `__vcLint(text)`). A *REJECTED* verdict is not returned: complete the lines it names, from the page, and lint again. Return the verdict with the linter's last line under it.
 
 ## The questions
 
@@ -48,22 +71,47 @@ Every page, every tab, in the check window:
 13. Does every icon draw its glyph? No `mat-icon` is empty (`[...document.querySelectorAll('mat-icon')].filter(i => !i.querySelector('svg') && !i.textContent.trim())`) and the console has no `Error retrieving icon`.
 14. Does everything in one row sit on one line? In every panel header the title, the icons and any button share one vertical centre: measure each element's `getBoundingClientRect()` centre, and a difference over 2 px is a *no* (clio `page-modification-layout`, *Component alignment*). The same for a timer, chip or button among fields.
 
-Then the questions of *Self-critique before delivering* in `review-checklists.md`, answered from the rendered page. Every *no* there becomes a line under *Failed* with its rating, or the verdict says why it is no defect; questions 2, 5, 8 and 12 rate **major** when the answer is no.
+Then the questions of *Self-critique before delivering* in `review-checklists.md`, answered from the rendered page with *yes* or *no*; anything short of *yes* is a *no*. Every *no* becomes a line under *Failed* with its rating, or the verdict says why it is no defect ("no defect, because …"). **Questions 2, 5, 8 and 12 never take "no defect, because"**: a *no* there is always a Failed line, rated **major**.
 
 ## What the judge returns
 
+The verdict follows this grammar line for line, so that `scripts/verdict-lint.js` can check it:
+
 ```text
-Judge — <page>, <stand>, record <id>, window <w>×<h>, reference <schema name>
+Judge — <page>, <stand>, record <id>, reference <schema name>
+Window: <innerWidth>×<innerHeight>, zoom <n> %
 Opened: tabs <all | list>; states <all | list>; navigation panel expanded <checked | no — why>; reference <yes | no — why>
+Question 0: <pass | fail — what the brief misses — F<n>>
 | # | Question | <Tab 1> | <Tab 2> | ... |
-| 1 | Cut values | yes — Budget tile title | no | ... |
-...
-Card lines: <one row per line of The check adds, same columns>
-Claims: <one row per claim: holds | does not hold — what the page shows>
-Self-critique: <one line per question of Self-critique before delivering: yes | no — Failed <n> | no — no defect, because …>
-Failed: <numbered list of every no, each starting with its rating — [blocker], [major] or [minor] — then where and a Done when: line>
-Not checked: <what and why>
+|---|---|---|---|---|
+| 1 | Cut values | fail — Budget tile title — F3 | pass | ... |
+... one row for each of questions 1–14
+Card lines:
+| # | Line | <Tab 1> | <Tab 2> | ... |
+|---|---|---|---|---|
+| L1 | Related list + in its panel header | pass | n/a — no list | ... |
+... one row per line of The check adds
+Claims:
+C1 [placement] holds
+C2 [platform: same cut on the reference Tasks_FormPage] holds
+C3 [open] does not hold — the island shows the name only — F5
+C4 [conflict: brief "KPI row in the first tab" vs page-record.md, The brief answers, 8] holds
+Self-critique:
+S1 yes
+S2 no — F4
+S3 no — no defect, because <reason>
+... one line for each of S1–S14
+Failed:
+1. [blocker | major | minor] <where> — <what>. Done when: <observable end state>
+Not checked: <none | what and why>
+verdict-lint: ACCEPTED — <b> blockers, <m> majors, <n> minors
 ```
+
+- **Every answer cell** is `pass`, `fail — <where> — F<n>`, `not checked — <why>` or `n/a — <why>`; every tab has a cell in every row.
+- **Every `F<n>`** names a line under *Failed*; a *fail*, a self-critique *no* without "no defect, because …" and a claim that does not hold each name one.
+- **Every claim** is one line `C<n> [<status>] holds | does not hold — …`, its status one of *Claim statuses*: `decided` with the user's words in quotes, `platform` with its evidence, `conflict` with the rule it follows, `open`, or `placement`.
+- **Every Failed line** starts with its rating and has a `Done when:` part.
+- **Section headings and the order of the lines are as above**; a section with nothing in it says `none`.
 
 The judge reports; it does not edit the page.
 
@@ -73,11 +121,13 @@ The judge reports; it does not edit the page.
 - **Major**: a cut value the page's question needs (the record's name, a status, an amount or date the brief names) or a cut column header; a hole; a chart with two or more series and no legend; an ordered set out of order; a metrics block over a third of the first screen; a list toolbar or panel that differs from the native reference or the *Expanded list* recipe; elements of one header row off a shared vertical centre; metric tiles of one row with different anatomy (a context line on some only, a value and its icon in different colours); a list with no sort arrow; a selection window that shows the name only where the brief names columns; a queue count that opens nothing; a queue button that opens an unfiltered list; chart bars in dark navy or full yellow, or a status chart in four saturated hues; one meaning in two colours in the app.
   - **Size and first screen**: an island or tile whose content fills less than half of it (`__vcFill`); a chart over 360 px high for six categories or fewer; a home page whose first screen does not show the header, the queue strip, the tab captions and the first row of the work tab in full; a first screen with less than about two thirds of the blocks of the native reference's; more than four tiles in a record's metric row, or tiles inside a tab while the area above the tabs is free; an overview tab whose first screen is mostly charts.
   - **Content**: a brief tile with an empty *Context line* or *Open* cell, unless the brief says why; a metric row with dated data and no comparison; a home page with numbers and no list; the number that answers the page's question below the first screen or in the side column, or missing from the block the brief calls most prominent; a field the brief ranks critical or secondary on the last tab; a first tab with no field group on a record with more than about 15 own fields; a related-record profile that shows only a name, demo data being no excuse; a *no* to self-critique question 2, 5, 8 or 12.
-- **Minor**: every other *no*: a cut that leaves a secondary value readable, a list more than 10 % empty, a list that scrolls sideways with its name and status in view, a wrap, a copy or shade question; a tab without its icon or coloured tab captions; tabs that do not fit the check window (fold or merge them); a metric value over 28 px, except on the one tile the brief sets apart; a side-column island taller than the first screen; a field shown twice on the page; a tile about a related record with no way to open it; a list of more than eight columns.
+- **Minor**: every other *fail*: a cut that leaves a secondary value readable, a list more than 10 % empty, a list that scrolls sideways with its name and status in view, a wrap, a copy or shade question; a tab without its icon or coloured tab captions; tabs that do not fit the check window (fold or merge them); a metric value over 28 px, except on the one tile the brief sets apart; a side-column island taller than the first screen; a field shown twice on the page; a tile about a related record with no way to open it; a list of more than eight columns.
 
-A claim that does not hold takes the rating of what the page shows: a missing block is a blocker, a cut header a major. A claim that only misdescribes a page that is right (the claim says *at the right edge*, the page follows the *Expanded list* recipe) is a minor, closed by correcting the report. A line that rests on a brief line the design rules contradict is rated by the rule, never as a blocker (step 1).
+A claim that does not hold takes the rating of what the page shows: a missing block is a blocker, a cut header a major. A claim that only misdescribes a page that is right (the claim says *at the right edge*, the page follows the *Expanded list* recipe) is a minor, closed by correcting the report. A line that rests on a brief line the design rules contradict is not rated against the page: it is a `conflict` claim, and the page is judged by the rule (step 1). A `platform` claim without its evidence, or about demo data, takes the rating of what the page shows.
 
 ## What the builder does with the verdict
+
+**Lint it first.** Run `scripts/verdict-lint.js` on the verdict as it came back, before fixing anything. A *REJECTED* verdict is not a verdict: send it back to the same judge with the linter's lines, or start a new judge run; it does not count as a run.
 
 The judge runs at most three times per page:
 
@@ -85,10 +135,11 @@ The judge runs at most three times per page:
 2. **Second run**, after fixing the first run's lines: the full judge again, with the same inputs brought up to date. A fix can break what passed, and only a full run sees it.
 3. **Third run**, only when the second run left a *blocker* or *major*: the full judge once more after those fixes. Whatever fails after it goes under *Kept weaknesses* with its reason; there is no fourth run.
 
-- **Blockers and majors are fixed** with `update-page`, or, when a fix is not possible, kept under *Kept weaknesses* in *Report a delivered design* (`review-checklists.md`) with the reason. **Minors** are fixed once when the fix is cheap and needs no other change; otherwise they are kept with their reason. A minor alone never starts a new run.
+- **Blockers and majors are fixed** with `update-page`, or, when a fix is not possible, kept under *Kept weaknesses* in *Report a delivered design* (`review-checklists.md`) with the reason and a status (*Claim statuses*). **A kept blocker or major is `open`** unless the user decided it (`decided`, their words quoted) or the platform cannot do it (`platform`, with its evidence); the builder never closes it alone. **An `open` deviation stops the work**: the builder asks the person or the orchestrator that runs the build (in a test round, the test orchestrator), and does not deliver the page until they decide. **Minors** are fixed once when the fix is cheap and needs no other change; otherwise they are kept with their reason. A minor alone never starts a new run.
+- **A `conflict` line is closed by the brief, never by the page.** The page stays as the rule says; the brief stays word for word as the judge's input, and the correction goes into *Claims*: "C<n> [conflict: brief line <X> vs <rule>] …; the page follows the rule". A later judge reads the claim and does not fail the page for it.
 - **A line found late that a fix did not cause is not a regression.** A line in the second or third run on an element no `update-page` touched since the first run blocks nothing unless it is a *blocker*: fix it when cheap, or keep it with its reason.
 - **A line the builder disproves by measurement** (an element's rect, `scrollWidth` against `clientWidth`, the value in `get-page`) is closed with that measurement in the report, under *Disputed*, without a new run.
 - **Column widths**, set once from the measurement at the check window: each column takes the width of its longest demo value or its header, whichever is wider, plus 16 px; the spare width goes to the name column. When the columns do not fit, drop the least needed ones (they stay in the column settings) before the list scrolls; never narrow a column below its values, and never move pixels between neighbouring columns run after run. A list shows six to eight columns; more than eight is a minor. A list more than 10 % empty is a minor.
 - **A fix after the last run** is allowed for a line of any rating: there is no run left to judge it, so the report lists it under *Changed after the last verdict, not judged*, with the line's rating from the last run and what the fix changed.
-- **The report has these sections, in this order, before any summary of what was built**: *Last verdicts* — the last judge's table of every page word for word, as it came back (a table of your own about the judge's lines does not replace it); *Kept weaknesses* — every blocker and major the last run left and no fix closed, with its rating and reason; *Disputed* — lines closed by measurement; *Changed after the last verdict, not judged*. An empty section says *none*. A claim the judge marked as not holding is corrected in the report, not argued.
+- **The report has these sections, in this order, before any summary of what was built**: *Last verdicts* — the last judge's table of every page word for word, as it came back (a table of your own about the judge's lines does not replace it); *Kept weaknesses* — every blocker and major the last run left and no fix closed, with its rating, reason and status, the `platform` lines apart with their evidence; *Disputed* — lines closed by measurement; *Changed after the last verdict, not judged*. An empty section says *none*. A claim the judge marked as not holding is corrected in the report, not argued.
 - **A judge that could not open the browser** is reported as such; its *Not checked* lines stay in the report.

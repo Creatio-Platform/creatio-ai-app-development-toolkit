@@ -16,6 +16,17 @@ Read this card whole before the brief of a home page, a dashboard or an overview
 7. **Chart sizes** by their data (*Which chart* in `design-judgement.md`), and whether each chart shows a legend or its values on the bars, so that both fit the chart's width; horizontal bars for long category names.
 8. **Each list's default sort** and the columns it shows, as on a section list (`page-list.md`).
 
+## A brief that fails question 0
+
+The judge rates a brief line like these a **major** before it opens the page (question 0 in `page-judge.md`); redo the line before the build.
+
+| The brief says | Why it fails | Redo |
+|---|---|---|
+| "kept: no list" on a home page with numbers | every count and warning metric needs its list one click away | the lists under the work tab's top row, one inner tab per queue or metric (item 3) |
+| a queue island whose button opens the whole list, not what its count counts | a control for show: the button does not do what it says | a button that opens the filtered records, or no button and the count is the click (item 2) |
+| a metric table without the *Context line* and *Open* columns, or with fewer than seven | the tiles get built with no context and open nothing | all seven columns, each cell filled or saying why (item 5) |
+| a most prominent block that does not hold the number the user checks the area for | the page does not answer its question | name that number under *Answer* and put it in the queue strip or the first metric row |
+
 ## Call before the first `update-page`
 
 `get-guidance` with these names, right before the build even when read earlier:

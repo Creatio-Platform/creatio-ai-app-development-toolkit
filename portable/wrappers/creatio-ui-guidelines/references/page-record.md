@@ -18,6 +18,17 @@ Read this card whole before the brief of a record page (step 1 of *Build a page:
 12. **Every list's default sort**: the column and direction, chosen by what the user handles first (newest submission, nearest due date, highest priority). A stage column of an object with a case shows its progress line by itself; do not build one for a status (clio `related-list`, *Default sort*; `page-modification-fields-and-lists-details`, *Stage progress in a list*).
 13. **Every lookup that opens a selection window**: the columns, besides the name, that tell two records apart — an account's city and type, a contact's account and job title, a product's code and price. Adding them replaces the field's own filter and the window's *New* button: copy the filter, and say in the brief whether the user loses *New* (clio `page-modification-fields-and-lists-details`, *Selection window columns*).
 
+## A brief that fails question 0
+
+The judge rates a brief line like these a **major** before it opens the page (question 0 in `page-judge.md`); redo the line before the build.
+
+| The brief says | Why it fails | Redo |
+|---|---|---|
+| a most prominent block that lists counts (open tasks, team members, open risks) but not the record's progress number | the block does not answer the page's question | put the number that answers it (*Completion 42 %*) in the first tile of the metric row, and name it under *Answer* |
+| a metric table without the *Context line* and *Open* columns, or with fewer than seven | the tiles get built with no context and open nothing | all seven columns, each cell filled or saying why (item 8) |
+| the critical or secondary fields on the last tab, while the task says the user sees and edits the record in one place | the read-back fails: the user edits on the first screen and the first tab | critical and secondary field groups on the first tab, *Details* last with contextual fields only (item 6) |
+| an opt-out the builder settled alone ("no selection-window columns") | an opt-out is a decision for the user | the line under *Assumptions* with status `open`, asked before the build, or the columns (item 13) |
+
 ## Call before the first `update-page`
 
 `get-guidance` with these names, in this order, right before the build even when read earlier:
