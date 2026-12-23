@@ -4080,8 +4080,7 @@ check("header (the guard it must not break): a table under `## Notes` is still N
 
 check("header: a table with NO `Outcome` column is still unreadable - the alias is on the label column alone, and without cells there is nothing to derive",
   () => {
-    const t = handRead(HANDWRITTEN.replace("| # | Row | Outcome |", "| # | Row | Closed by |")
-      .replace("| --- | --- | --- |", "| --- | --- | --- |"));
+    const t = handRead(HANDWRITTEN.replace("| # | Row | Outcome |", "| # | Row | Closed by |"));
     return t.rows.length === 0 && unreadableLedger([t]).length === 1;
   }, () => handRead(HANDWRITTEN.replace("| # | Row | Outcome |", "| # | Row | Closed by |")).rows.length);
 
