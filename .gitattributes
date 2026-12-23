@@ -18,11 +18,11 @@
 *.js text eol=lf
 
 # The captured Classic schema fixtures are EXEMPT. This is data integrity, not style.
-# Seven of them (contract/ContractInInvoice, ContractInOrder, CoreContracts, DocumentInContract, SalesContracts,
-# WorkCompliance, WorkOverride) are stored with DOUBLE-CR line endings (CR CR LF) — genuinely what the stand
+# Five of them (contract/ContractInInvoice, ContractInOrder, CoreContracts, DocumentInContract, SalesContracts)
+# are stored with DOUBLE-CR line endings (CR CR LF) — genuinely what the stand
 # emitted. Git classifies them `i/-text`, because the lone CRs defeat its text detection, so until the `*.js` rule
 # above they had never been reached by any attribute. Declaring them `text` OVERRIDES that detection and makes Git
-# want to halve every CR CR LF to CR LF: 2401 lines across the 7 files, which a plain `git add -A` is enough to
+# want to halve every CR CR LF to CR LF: 1855 lines across the 5 files, which a plain `git add -A` is enough to
 # stage. These fixtures are the input `run.mjs` feeds straight to `parseSchema` across 122 checks, and because the
 # engine normalizes line endings before parsing, that rewrite leaves the goldens GREEN — the corpus would quietly
 # stop being the bytes the stand produced, with no failing test to notice it. `-text` opts them out of every EOL

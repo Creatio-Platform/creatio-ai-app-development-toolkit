@@ -1,7 +1,7 @@
 # `applicants-recorded` — a recorded page whose element names drop their columns
 
 Not synthesized. `built-main.json` is the `main` page entry of the `built.json` an orchestrated
-Applicants migration recorded (run archive `14-sept-migration.zip`,
+Applicants migration recorded (the run's archive,
 `migration-applicants/built.json`), trimmed to what a `--verify` field or rule check reads:
 `viewConfig` and `businessRules` verbatim, the page's identity keys, and `modelConfig` cut down
 to its page-scope `PDS` data source. No node, name, binding or rule is edited.

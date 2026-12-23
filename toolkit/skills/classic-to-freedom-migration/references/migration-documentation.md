@@ -134,7 +134,7 @@ Append-only. Every entry has a date.
 - **An entry recorded before the engine published versions names none.** The build stops on it as `approval-unversioned` — an approval that names no plan authorises no plan. Clear it by presenting the current plan, obtaining approval for THAT version, and recording the string the plan file now shows. Recommended entry shape:
 
   ```
-  2026-08-07 — Plan approved (version `plan-4f9c2ab17e03`) by Alex Kravchuk. Scope: single section (Applicant).
+  2026-08-07 — Plan approved (version `plan-4f9c2ab17e03`) by Jane Doe. Scope: single section (Applicant).
   ```
 
 ### worklog.md — session log and evidence

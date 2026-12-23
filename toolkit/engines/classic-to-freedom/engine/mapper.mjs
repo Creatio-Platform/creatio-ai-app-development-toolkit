@@ -1921,7 +1921,7 @@ const chainIsComplete = (eff) => {
 // each becomes a plan row instead of silent context. A layer whose `pkg` is blank names no package, so its details
 // are reported as not checked.
 const PLATFORM_PACKAGE = /^(?:Crt\w*|Base|NUI|UIv2|Platform\w*|Core|Terrasoft\w*)$/i;
-// A layer's `pkg` is the package name itself (what `get-classic-page-sources` writes, e.g. `Samarasoft.Logging`), or
+// A layer's `pkg` is the package name itself (what `get-classic-page-sources` writes, e.g. `Vendor.Logging`), or
 // `Schema/Package` (the form the module contract documents); either way the package is the part after any `/`.
 const layerPackage = (pkg) => { const s = String(pkg || "").trim(); return s.slice(s.indexOf("/") + 1).trim() || null; };
 const nonPlatformLayer = (pkg) => { const p = layerPackage(pkg); return !!p && !PLATFORM_PACKAGE.test(p); };
@@ -3881,7 +3881,7 @@ function indexChildrenByParent(items) {
 // The package that DECLARES a section element: the first client layer that defined or touched it (the fold's
 // `declaringPackage`), not a later layer that only hides or restyles it — so it is not the tail of `provenance`.
 // Example: Opportunity's `CreateOrderFromOpportunityButton` is declared by `OrderInSales`, which inserts it and
-// owns its click handler, not by `WorkSalesBase`, which only hides it. The full chain stays on the item's
+// owns its click handler, not by `DemoSalesBase`, which only hides it. The full chain stays on the item's
 // `provenance` for a reader who needs every layer.
 function declaringPackageOf(item) {
   return item.declaringPackage || null;
