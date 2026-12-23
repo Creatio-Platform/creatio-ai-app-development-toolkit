@@ -123,8 +123,13 @@ const propertyNamed = (node, name) => node.type === "Property" && staticPropKey(
 // Every node below `root`, in source order. The walk is iterative and as long as the body the parser has already read,
 // so nothing is cut off and a deep body cannot blow the stack.
 function nodesOf(root) {
-  const nodes = [root];
-  for (let i = 0; i < nodes.length; i++) for (const child of childNodesOf(nodes[i])) nodes.push(child);
+  const nodes = [];
+  const pending = [root];
+  while (pending.length) {
+    const node = pending.pop();
+    nodes.push(node);
+    for (const child of childNodesOf(node)) pending.push(child);
+  }
   return nodes.sort((a, b) => a.start - b.start);
 }
 // One layer: its first `MiniPageModes` declaration, its menu initialisers and its diff operations, in source order.

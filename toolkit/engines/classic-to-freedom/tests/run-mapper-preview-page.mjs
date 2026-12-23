@@ -352,8 +352,11 @@ export function runPreviewPageChecks({ check, runMigration, checklistOpts, CLEAN
     () => denied.structure.complete === false && /`UsrMiniPage` could not be read to check it/.test(denied.plan) && !/no assembled mini page shows one/.test(denied.plan),
     () => denied.previewPage);
   const VIEW_CARD = layer(modesOf("VIEW"), insert("Account", "MiniPage", "isMiniPageModelItem:true"));
-  for (const [what, entry, why] of [["cannot be loaded", { pkg: "P" }, /neither an inline 'body'/], ["does not parse", { pkg: "P", body: `${VIEW_CARD} }` }, /P: acorn parse failed/],
-    ["builds its layout in a call", { pkg: "P", body: VIEW_CARD.replace(/diff:\[.*\]/, "diff:buildDiff()") }, /P: diff is not static/]]) {
+  for (const { what, entry, why } of [
+    { what: "cannot be loaded", entry: { pkg: "P" }, why: /neither an inline 'body'/ },
+    { what: "does not parse", entry: { pkg: "P", body: `${VIEW_CARD} }` }, why: /P: acorn parse failed/ },
+    { what: "builds its layout in a call", entry: { pkg: "P", body: VIEW_CARD.replace(/diff:\[.*\]/, "diff:buildDiff()") }, why: /P: diff is not static/ },
+  ]) {
     const r = unreadable([entry], { previewPage: { schema: "UsrMiniPage" } });
     check(`preview page: a declared mini page whose body ${what} is a structure issue that names the reason, not "nothing to build"`,
       () => r.structure.issues.some((x) => x.startsWith("preview mini page 'UsrMiniPage': bundle NOT read") && why.test(x))
