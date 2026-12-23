@@ -236,7 +236,7 @@ The page judge answers these **in writing** for every built page (`page-judge.md
 13. **Is every pre-built composite the brief calls for on the page?** An approval step in the brief means the *Approval list* composite built from its whole recipe (*Choosing the component (source of truth)* in `stand-and-components.md`), not a hand-built island of approver fields. When a composite cannot be placed, say so and why in the report.
 14. **Would a domain expert find this page complete for daily work, or only for the fields the brief named?** What the work needs and the brief left out is on the page, or proposed in the plan when you may not add it (*Fill the page as a domain expert* in `design-judgement.md`).
 
-A *no* is a weak answer. The page judge turns each *no* into a failed line with its rating, or says why it is no defect; a *no* to question 2, 5, 8 or 12 is a major (`page-judge.md`). **If two or more answers are weak, revise before delivering.** A weakness you keep is a decision: name it under *Kept weaknesses* in *Report a delivered design*, with its reason.
+A *no* is a weak answer, and so is *partly* or *mostly*. The page judge turns each *no* into a failed line with its rating, or says why it is no defect; questions 2, 5, 8 and 12 never take that explanation: a *no* there is always a failed line, rated major (`page-judge.md`). **If two or more answers are weak, revise before delivering.** A weakness you keep is a decision: name it under *Kept weaknesses* in *Report a delivered design*, with its reason.
 
 ## Quality rubric
 
@@ -297,7 +297,18 @@ When delivering a page design or a built page, state:
 
 1. **The page's question**, and who it is for.
 2. **The layout decision and why**, with the rejected alternative and the criterion it lost on ("progress-bar template rejected: the record has no ordered stages").
-3. **What you assumed** where you could not ask.
+3. **What you assumed** where you could not ask, each opt-out with its status.
 4. **Not checked** — what you did not verify: "keyboard pass done, no screen reader; one window width, panels closed".
-5. **Kept weaknesses** — what you saw was weak and left, and why (*Self-critique before delivering*).
-6. **Not built yet** — what the brief asked for that the page does not have yet, and why: a stage bar that fills once its DCM case is set up (clio `page-creation`, *Choosing the page template before creation*), a composite that could not be placed (question 13 above). Actions moved out of the header are named in the plan's record of action places.
+5. **Kept weaknesses** — what you saw was weak and left, and why (*Self-critique before delivering*), in two lists:
+   - **builder**: each line with its rating, reason and status — `open` unless the user decided it (`decided`, their words quoted);
+   - **platform (evidence)**: each line with the evidence that Creatio cannot do it — the same finding on the native reference (its schema name), or the limit quoted from `get-component-info` or a clio guide. A line without that evidence, or about demo data, belongs to the builder's list.
+6. **Not built yet** — what the brief asked for that the page does not have yet, why, and its status: a stage bar that fills once its DCM case is set up (clio `page-creation`, *Choosing the page template before creation*), a composite that could not be placed (question 13 above). Actions moved out of the header are named in the plan's record of action places.
+
+Every departure in items 3, 5 and 6 — a brief opt-out, a block not built, a judge line kept after the last run — carries one status, and this draft is the judge's *Claims* input, one numbered claim per line (*Claim statuses* in `page-judge.md`):
+
+| Status | When |
+|---|---|
+| `decided` | the user accepted it; quote their words |
+| `platform` | Creatio cannot; name the evidence. Demo data is never `platform`: the builder fills it |
+| `conflict` | a line of your own brief contradicts a design rule; the page follows the rule, and the claim names both |
+| `open` | nobody has decided. **An `open` deviation on a blocker or major stops the delivery**: ask the person or orchestrator that runs the build, and deliver once they decide |
