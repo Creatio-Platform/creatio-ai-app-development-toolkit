@@ -38,6 +38,7 @@
 //     "createdApp": { primaryPackage }, // optional; the package create-app made, recorded after scaffolding. `--verify` compares built pages and RelatedPage add-ons against it (`packageNameOf`); outside the plan version
 //     "decisionsWithoutDeliverable": ["D<N>", …] // optional; the decisions.md entries that close no deliverable (see noDeliverableIssues). Before the first dispatch every D<N> must be cited by a status, a task `decisions:` entry, a plan question's answer or this list
 //     "planQuestions": [{ id, kind, question, pages?, answer?: "D<N>" }, …] // optional; the questions only the user can answer that the build will need, asked before approval (see plan-questions.mjs). An open one is a plan gap in `--plan` and `--tasks`; the plan version reads the questions, not their answers
+//     "previewPage": { schema, modes? } | false, // optional; the Classic mini page whose VIEW mode (the hover card) is migrated to a Freedom UI PreviewPage, its bundle in miniPageSchemas (preview-page.mjs); `false` = verified no hover card
 //     "cardDashboards": { "<pageKey>": { items: [{ id, caption, rights }] } } // required for a page that loads a dashboards module (plan-detectors.mjs): which dashboards it shows and who may see each
 // CLI: `--plan`/`--spec`/`--checklist` print the artifact; add `--out <file>` to WRITE it (the agent presents the
 // file, not stdout). `--checklist` = the Plan-vs-Done control table, produced AFTER implementation (not in `--plan`).
@@ -73,6 +74,7 @@ import { renderDesignSpec, renderPlan, renderChecklist, renderVerify, countFormF
   freedomRowActionsToDrop, publishedPageKeys, reEsc, SUMMARIES_KIND, dataWritingPages, counterPages, counterTargets, subPageNodes, pageTree, isReusedChild, mixedNavigationDecisions,
   DETAIL_FEATURE_KIND, detailFeatureItem, detailFeatureQuestions, detailLabel, LIST_PAGE_KEY, detailFeatureBlocks, adjustmentsSection, planAdjustments, ADJUSTMENTS_HEADING, TECHNICAL_DETAILS_LINE } from "./designspec.mjs";
 import { planQuestionsOf, dataOnOpenQuestion, dashboardRightsQuestions, sectionRecordQuestion, SECTION_RECORD_PREFIX, planQuestionAnswers, withoutAnswers } from "./plan-questions.mjs";
+import { resolvePreviewPage, previewPageQuestion } from "./preview-page.mjs";
 import { detectorQuestions, detectorPages, cardDashboardsOf, dashboardAudienceIssues, listedDashboards } from "./plan-detectors.mjs";
 import { readEarlierRuns, earlierRunQuestions, unreadEarlierRunQuestions } from "./earlier-runs.mjs";
 import { blank, directivesOf, provenanceIssues, provenanceById, userDecision, directiveCovers, closedRuleAttributes, decisionRefProblem, approvedObjectWide, premisesOf } from "./directives.mjs";
@@ -467,7 +469,18 @@ function detailSchemaIssues(changeSet, suppliedDetailKeys) {
   return out;
 }
 
-function validateStructure({ manifest, changeSet, childPages, typedPages, section, miniPage, miniPageVerified, visited, listColumnIssue }) {
+// The preview page's own input gaps: a declared view-mode mini page whose bundle was not assembled, a bundle or its
+// modes that could not be read, and `previewPage: false` against an assembled bundle that shows a card — each leaves
+// "does it show a hover card" unanswered.
+function previewPageIssue(previewPage) {
+  if (previewPage?.contradictedBy) return `preview mini page '${previewPage.contradictedBy}': manifest.previewPage is false, but its view mode shows a hover card — declare it in manifest.previewPage and answer its question; when the object's registration does not list "view", record its modes there (manifest.previewPage: { schema, modes }); or correct the bundle`;
+  if (previewPage?.readIssue) return `preview mini page '${previewPage.schema}': bundle NOT read (${previewPage.readIssue}) — whether it shows a hover card is unknown; fix the bundle and re-run`;
+  if (previewPage?.modeIssue) return `preview mini page '${previewPage.schema}': modes NOT read — ${previewPage.modeIssue}`;
+  if (!previewPage?.unassembled) return null;
+  return `preview mini page '${previewPage.schema}': NOT assembled — put its bundle (\`get-classic-page-sources --schema-name ${previewPage.schema}\`) into manifest.miniPageSchemas so the engine reads its view mode (or record manifest.previewPage:false if the object has no hover card)`;
+}
+
+function validateStructure({ manifest, changeSet, childPages, typedPages, section, miniPage, miniPageVerified, visited, listColumnIssue, previewPage }) {
   const suppliedDetailKeys = new Set(Object.keys(manifest.detailSchemas || {}));
   const issues = [...detailSchemaIssues(changeSet, suppliedDetailKeys), ...profileSchemaIssues(manifest, changeSet)];
   // A recoverable list-column read failure (see `normalizeResolvedListColumns`) is INPUT incompleteness, not a
@@ -478,6 +491,8 @@ function validateStructure({ manifest, changeSet, childPages, typedPages, sectio
   for (const c of childPages) { const issue = childPageIssue(c); if (issue) issues.push(issue); }
   for (const t of typedPages) { const issue = typedPageIssue(t); if (issue) issues.push(issue); }
   if (section) { const issue = miniPageIssue(miniPage, miniPageVerified); if (issue) issues.push(issue); }
+  const previewIssue = previewPageIssue(previewPage);
+  if (previewIssue) issues.push(previewIssue);
   return { complete: issues.length === 0, issues };
 }
 
@@ -3696,7 +3711,36 @@ function derivedPlanQuestions(out, manifest, { dashboards, dashboardPages, earli
   const detected = detectorQuestions({ pages, counters, reused: subPageNodes(out).filter(isReusedChild),
     directives: out.directives, targetPackage: manifest.targetPackage });
   return [...writing.map(dataOnOpenQuestion), ...cardQuestions, ...dashboardRightsQuestions(dashboards, dashboardPages), ...earlier,
-    ...detected, ...sectionRecordQuestions(manifest)];
+    ...detected, ...sectionRecordQuestions(manifest), ...previewPageQuestions(out, manifest)];
+}
+// The hover-card question: raised once, by the root run, for the Classic mini page whose view mode shows a card.
+const previewPageQuestions = (out, manifest) => (out.previewPage?.shows ? [previewPageQuestion(out.previewPage, manifest.entity)] : []);
+// The Classic mini page view mode (the hover card) and its Freedom preview page — read by the ROOT run only: a
+// nested fold is a page of the object, not the object, and a process page has no record links to hover.
+function previewPageOf(manifest, { opts, processPage, miniPage, foldCtx }) {
+  if (isNestedFold(opts) || processPage) return null;
+  const bundles = manifest.miniPageSchemas || {};
+  const bundleOf = (schema) => {
+    const key = [schema, schema + "MiniPage"].find((k) => k && bundles[k] && typeof bundles[k] === "object");
+    return key ? previewBundle(bundles[key], foldCtx.baseDir) : null;
+  };
+  return resolvePreviewPage({ decl: manifest.previewPage, bundleOf, addMini: miniPage, entity: manifest.entity, planQuestions: manifest.planQuestions });
+}
+// One Classic mini page bundle for the preview reader: its raw layer bodies and their merge. `readIssue` says why the
+// bundle is not read whole — a layer that cannot be loaded, does not parse, or builds its layout dynamically — so an
+// empty layout is never taken for "no card".
+function layerProblems(layer) {
+  const dynamic = (layer.astDiagnostics || []).filter(isStructuralDiag).map((d) => `${d.path || "return"} is not static (${d.kind})`);
+  return [layer.error, ...dynamic].filter(Boolean).map((why) => `${layer.pkg}: ${why}`);
+}
+function previewBundle(bundle, baseDir) {
+  try {
+    const load = (list) => (Array.isArray(list) ? list : []).map((e) => ({ pkg: e?.pkg, body: readSchemaBody(e, baseDir) }));
+    const layers = load(bundle.schemas);
+    const [schemas, seedTemplate] = [layers, load(bundle.seed)].map((list) => list.map((l) => parseSchema(l.body, l.pkg)));
+    const eff = mergeHierarchy(schemas, { seedTemplate, noParentTemplate: bundle.noParentTemplate === true });
+    return { bodies: layers.map((l) => l.body), eff, readIssue: [...seedTemplate, ...schemas].flatMap(layerProblems).join("; ") || null };
+  } catch (e) { return { bodies: [], eff: null, readIssue: e.message }; }
 }
 
 export function runMigration(manifest, opts = {}) {
@@ -3894,6 +3938,7 @@ export function runMigration(manifest, opts = {}) {
   const mpName = miniPageNameOf(processPage, mpDecl, secMpName);
   const miniPageVerified = mpDecl !== undefined || secMpExists; // explicit {schema}/false, or the section body names one
   const miniPage = foldMiniPage(mpName, mpDecl, manifest.miniPageSchemas || {}, foldCtx);
+  const previewPage = previewPageOf(manifest, { opts, processPage, miniPage, foldCtx });
   // Each wired child whose Classic edit card stays registered is asked about on THIS page, which holds its list:
   // after the fold, because whether a child is wired is known only once it is.
   changeSet.needsDecision = [...(changeSet.needsDecision || []), ...mixedNavigationDecisions(childPages)];
@@ -3933,7 +3978,7 @@ export function runMigration(manifest, opts = {}) {
   // Unlike the SKILL rules this is enforced in code: the CLI turns `!complete` into a loud banner + non-zero
   // exit, and the renderer prints it into the plan — the agent literally can't present a clean plan without
   // supplying the schemas. This is INPUT completeness (distinct from the correctness `gate` above).
-  const structure = validateStructure({ manifest, changeSet, childPages, typedPages, section, miniPage, miniPageVerified, visited, listColumnIssue: sectionData.listColumnIssue });
+  const structure = validateStructure({ manifest, changeSet, childPages, typedPages, section, miniPage, miniPageVerified, visited, listColumnIssue: sectionData.listColumnIssue, previewPage });
   // ⛔ COVERAGE — the MEMBER LEDGER and its gate. Every other category in this engine is gated (seed,
   // detailSchemas, childPageSchemas, typedPages, addRecordMiniPage, signals, planMeta); imperative logic was the
   // one category with neither a gate nor a worklist entry, so a page could ship with its methods, its
@@ -4000,6 +4045,7 @@ export function runMigration(manifest, opts = {}) {
     miniPage,        // add-record mini page (quick-add form) folded from manifest.miniPageSchemas, or null
     miniPageVerified,// whether the mini page presence/absence was actually resolved (vs assumed)
     miniPageNone,    // agent verified on-stand there is NO add mini page (manifest.addRecordMiniPage:false)
+    previewPage,     // the Classic mini page view mode (hover card) and its Freedom preview page (preview-page.mjs), or null
     // The step-5.1 handoff, both legs. `stubIndex` is what goes OUT to the behaviour-analysis run (`--stubs`);
     // `behaviourIndex` records what came BACK and was folded in — including keys that matched no row.
     stubIndex,
@@ -4090,7 +4136,7 @@ export function runMigration(manifest, opts = {}) {
 // shape is REJECTED at exit 1, not silently degraded, and the message points at the checklist's page keys because that is where
 // the exact page keys come from. `false` = genuinely absent (a hard MISSING); an OMITTED key = not checked
 // (unverified) — so this only checks the entries that ARE present.
-const BUILT_SHAPE = '{ "pages": { "main": { "viewConfig": <get-page bundle.viewConfig>, "packageName": "…", "parentSchemaName": "…", "modelConfig": <get-page bundle.modelConfig — OPTIONAL, and the only way the gate can see a page that has no primary data source and therefore hangs the browser>, "businessRules": <read-page-business-rules result: { count, rules } — the page\'s persisted BusinessRule_* schemas, NOT a page-body grep>, "entityBusinessRules": <read-entity-business-rules result for the object the page shows: { count, rules } — the rules persisted on the OBJECT, which the entity-rules row is matched against>, "schemaName": "<page.name — the result report names the page by it>", "handlers": <get-page bundle.handlers — OPTIONAL; handler rows are matched against it>, "viewModelConfig": <get-page bundle.viewModelConfig — OPTIONAL; virtual-attribute rows are matched against its attributes>, "resources": <get-page bundle.resources — OPTIONAL; a built tab caption `#ResourceString(K)#` resolves through it> }, "list": { "viewConfig": <the LIST page, same shape>, "schemaUId": "…" }, "child:<Entity>": false }, "reachability": { "sectionRegistered": { "workplaces": <n counted on the stand>, "names": [...] } — a COUNT, not a flag: a workplace registration only ADDS, so the row closes at exactly 1, "miniPageWired": true, "relatedPage:<Entity>": <get-related-page-addon response, verbatim>, … }, "evidence": { "<id>": {…} }, "judge": { "<id>": { "convincing": true } } }';
+const BUILT_SHAPE = '{ "pages": { "main": { "viewConfig": <get-page bundle.viewConfig>, "packageName": "…", "parentSchemaName": "…", "modelConfig": <get-page bundle.modelConfig — OPTIONAL, and the only way the gate can see a page that has no primary data source and therefore hangs the browser>, "businessRules": <read-page-business-rules result: { count, rules } — the page\'s persisted BusinessRule_* schemas, NOT a page-body grep>, "entityBusinessRules": <read-entity-business-rules result for the object the page shows: { count, rules } — the rules persisted on the OBJECT, which the entity-rules row is matched against>, "schemaName": "<page.name — the result report names the page by it>", "handlers": <get-page bundle.handlers — OPTIONAL; handler rows are matched against it>, "viewModelConfig": <get-page bundle.viewModelConfig — OPTIONAL; virtual-attribute rows are matched against its attributes>, "resources": <get-page bundle.resources — OPTIONAL; a built tab caption `#ResourceString(K)#` resolves through it> }, "list": { "viewConfig": <the LIST page, same shape>, "schemaUId": "…" }, "child:<Entity>": false }, "reachability": { "sectionRegistered": { "workplaces": <n counted on the stand>, "names": [...] } — a COUNT, not a flag: a workplace registration only ADDS, so the row closes at exactly 1, "miniPageWired": true, "previewTemplatePresent" / "previewPageBuilt" / "previewPageWired": true (a preview page the plan builds), "relatedPage:<Entity>": <get-related-page-addon response, verbatim>, … }, "evidence": { "<id>": {…} }, "judge": { "<id>": { "convincing": true } } }';
 function validBuiltPageEntry(e) {
   if (e === false) return true; // genuinely absent — a hard MISSING, not a malformed entry
   return !!e && typeof e === "object" && !Array.isArray(e) && e.viewConfig != null;
