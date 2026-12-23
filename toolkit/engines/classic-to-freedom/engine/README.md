@@ -618,7 +618,9 @@ Its answer records `choice: "build" | "skip"`; on `build` the checklist carries 
 the `PreviewPage` schema and its `PreviewPageSchemaUId` binding as on-stand rows. Card fields map to `crt.FieldView`
 (provisional), and every header button to an icon-only button (`iconPosition: "only-icon"`, the Freedom UI icon
 matched to its Classic image, the caption as its tooltip). The card's header name, avatar, button actions, menu items
-and local time have no Freedom UI target yet and are listed as open rows.
+and local time have no Freedom UI target yet and are listed as open rows, and so is every shown element with no rule of
+its own. An element page code shows or fills is marked `page code`. A bundle that cannot be read whole is a structure
+issue, never "no card".
 In `--plan` and `--tasks` an open question is a plan gap (`N plan question(s) OPEN`, exit 2, stderr
 `⛔ PLAN QUESTIONS`), and so is an entry that cannot stand (`planQuestions INVALID`: a kind outside the four, no
 question, an id twice, an answer that is not a `D<N>`, that decisions.md does not hold, or that is not the user's

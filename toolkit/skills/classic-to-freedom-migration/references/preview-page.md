@@ -38,13 +38,15 @@ typed page's route, a reused child list) as one that drops a preview binding the
   the same map the add mini page uses. `modes` is the `miniPageModes` the object's registration declares
   (`list-entity-client-schemas`); it outranks the schema's own `MiniPageModes` attribute. Record `false` once you
   have verified the object has no hover card. The engine still reads the folded add mini page against it: when
-  that bundle shows a card, `false` is contradicted and the structure is incomplete.
+  that bundle shows a card, `false` is contradicted and the structure is incomplete. When the schema shows a card but
+  the object's registration does not list `view`, record `{ "schema", "modes" }` with the registration's modes instead.
 - Left out, the engine still reads the folded add mini page: when that schema shows a card, the plan raises the
   hover-card question for it.
 - A declared `schema` other than the folded add mini page wins; when the add mini page shows a card too, the plan
   names it in a ⚠ line and migrates only the declared one.
 - A declared `schema` whose bundle is missing makes the structure incomplete (`preview mini page '<Schema>': NOT
-  assembled`).
+  assembled`). So does a bundle with a body that cannot be loaded, does not parse or builds its `diff` in a call
+  (`bundle NOT read`): the engine never takes it for a mini page with no card.
 
 ## The gate
 
@@ -62,8 +64,8 @@ required. Unanswered, the plan is not approvable.
   parent is `BasePreviewPageTemplate`) and `page:preview-binding` (`previewPageWired`: the addon carries
   `PreviewPageSchemaUId` = the page's UId, `Pages` unchanged).
 - `page:preview-open` (no evidence key, `☐ confirm`) lists the card elements without a Freedom UI target and the
-  fields shown by page code, so the build report accounts for each one; a page with only its fields built does not
-  close it.
+  elements page code shows or fills, so the build report accounts for each one; a page with only its fields built does
+  not close it.
 - `skip` — nothing is built; the plan records that the Freedom app has no hover preview.
 
 A schema "shows a card" when its modes include `view` and an item is left for the view mode. When the modes come
@@ -73,24 +75,28 @@ itself counts, because the registration usually narrows a quick-add mini page to
 ## Which items belong to the card
 
 `MiniPageViewGenerator` builds a view control next to every edit control and switches them by `visible`
-bindings. An item takes the nearest `visible` method binding up its parent chain:
+bindings. A container hides everything below it, so an item answers to every `visible` binding up its parent chain:
+one that never shows in view mode keeps it off the card, and each page-code condition applies to it.
 
 | Binding | Shown |
 | --- | --- |
 | `isViewMode`, `getVisibility` | in the card only |
 | `isNotViewMode`, `isEditMode`, `isAddMode`, `getAdditionalColumnVisibility` | in add / edit only — never in the card |
 | none | in every mode the schema serves |
+| literal `visible: false` | never |
 | any other method (`isOwnerExist`, …) | when the page's own code says so — page code |
 
-Fields opt in with `isMiniPageModelItem: true`; an item with no `bindTo` binds the column of its own name. The
-base template's own items belong to `BasePreviewPageTemplate` and are not mapped.
+Fields opt in with `isMiniPageModelItem: true`; an item with no `bindTo` binds the column of its own name. A control a
+container declares inline in its own `items` is read by the same rules as an item of the `diff`. The base template's own
+items belong to `BasePreviewPageTemplate` and are not mapped.
 
 ## Mapping
 
 | Classic (view mode) | Freedom UI target | Status |
 | --- | --- | --- |
 | Field (`isMiniPageModelItem`, view-visible) — rendered as `Terrasoft.Label` or, for the primary column and lookups with a page, `Terrasoft.Hyperlink` | `crt.FieldView` bound to the column (shape below) in the page's main container | provisional |
-| Field shown by a page-code method, or by an attribute through a converter (`isNotEmptyColumnVisibleInViewMode`: show X, or Y when X is empty) | `crt.FieldView`; carry the condition through the behaviour analysis | page code |
+| Field bound to a virtual attribute (`type: VIRTUAL_COLUMN`, such as `JobViewValue`) | `crt.FieldView`; no column of the object holds the value, so port the method that sets it | page code |
+| Any element of this table shown by a page-code method, or by an attribute through a converter (`isNotEmptyColumnVisibleInViewMode`: show X, or Y when X is empty) | its own target; carry the condition through the behaviour analysis | page code (an open element stays open and names the condition) |
 | Web link (`HYPERLINK` item with `onExternalLinkClick`) | `crt.FieldView` bound to the column; the field view contract does not say whether a web value opens as a link | provisional |
 | Empty fields: the generator hides every card cell whose columns are all empty (`Ext.isEmpty`), in view mode only, live | `crt.FieldView` itself: an empty value hides, and a container whose field views are all empty hides | provisional |
 | Header: record name (`NameInHeader` / primary display column, a link to the record) | — | open |
@@ -99,11 +105,12 @@ base template's own items belong to `BasePreviewPageTemplate` and are not mapped
 | The record's Call / Email menu button (`extendedMenu` with a `Current<Entity>` `PropertyName`) | icon-only `crt.CommunicationMenuButton` in `ActionButtonsContainer`, `recordId: "$Id"` (`kind: "email"` for Email) | provisional |
 | The record's Linked records button (`extendedMenu` `LinkedEntities`) | icon-only `crt.Button` in `ActionButtonsContainer`, `clickMode: "menu"`; its menu items have no target | open |
 | A lookup's Call / Email button (`extendedMenu` with the lookup column as `PropertyName`) | icon-only button with `recordId: "$<Lookup>"`; where it sits next to the field has no target | open |
-| Extended menus Call / Email / LinkedEntities (`init…MenuButtonCollections`, with the columns whose contacts they offer) | — | open |
+| Extended menu Call / Email / LinkedEntities (`init…MenuButtonCollections`) for a column no declared menu button serves; the others belong to their buttons above | — | open |
 | Activity status actions Complete / Cancel (`onChangeStatusButtonClick`, tag `Done` / `Cancel`) | icon-only `crt.Button` in `ActionButtonsContainer`; its action has no target | open |
 | Any other header button | icon-only `crt.Button` in `ActionButtonsContainer`; its action has no target | open |
 | Local time (`TimezoneGenerator.generateTimeZone`, `TimezoneMixin`) | — | open |
-| Controls declared inline in a container's own `items` | each button among them is mapped as a button above; a container with no button | open |
+| Label, related list, module, a link with another click handler, any other control | — | open |
+| Controls declared inline in a container's own `items` | each one is mapped by its own row above; a list that cannot be read statically is named by its container | open |
 
 **Card fields are field views, not inputs.** Map each card field to one `crt.FieldView` element:
 

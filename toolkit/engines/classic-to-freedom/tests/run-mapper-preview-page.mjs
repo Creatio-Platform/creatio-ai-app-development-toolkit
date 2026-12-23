@@ -29,11 +29,18 @@ export function runPreviewPageChecks({ check, runMigration, checklistOpts, CLEAN
   const manifest = (extra = {}) => ({ entity: "Contact", seed: CLEAN_SEED, schemas: ROOT, section: SECTION,
     addRecordMiniPage: { schema: SCHEMA }, miniPageSchemas: { [SCHEMA]: bundle }, ...extra });
   const bodies = contact.schemas.map((s) => s.body);
+  // A synthetic layer: its `attributes` and its diff operations, as the source text of a Classic mini page body.
+  const layer = (attributes, diff = "") => `define("UsrMiniPage",["UsrMiniPageResources"],function(res){return{entitySchemaName:"Contact",attributes:{${attributes}},diff:[${diff}]};});`;
+  const modesOf = (...names) => `"MiniPageModes":{"value":[${names.map((n) => "Terrasoft.ConfigurationEnums.CardOperation." + n).join(",")}]}`;
+  const insert = (name, parentName, values) => `{operation:"insert",name:"${name}",parentName:"${parentName}",propertyName:"items",values:{${values}}}`;
+  const VIEW_ITEM = 'visible:{bindTo:"isViewMode"}';
+  const VIT = "itemType:Terrasoft.ViewItemType";
 
   // Reading the view mode from the raw layers.
   check("preview page: `MiniPageModes` is read from the top layer that declares it, and an undeclared one is null",
     () => declaredModes(bodies).join() === "view,add" && declaredModes(["define('X',[],function(){return{};});"]) === null
-      && declaredModes(['attributes:{"MiniPageModes":{"value":[Terrasoft.ConfigurationEnums.CardOperation.VIEW]}}', 'attributes:{"MiniPageModes":{"value":[Terrasoft.ConfigurationEnums.CardOperation.ADD]}}']).join() === "add",
+      && declaredModes([layer(modesOf("VIEW")), layer(modesOf("ADD"))]).join() === "add"
+      && declaredModes([layer(`/* ${modesOf("ADD")}, */ ${modesOf("VIEW")}`)]).join() === "view",
     () => declaredModes(bodies));
   check("preview page: the Call, Email and LinkedEntities menus are read with the columns whose contacts they offer",
     () => { const m = Object.fromEntries(extendedMenus(bodies).map((x) => [x.kind, x.columns.join()]));
@@ -52,8 +59,9 @@ export function runPreviewPageChecks({ check, runMigration, checklistOpts, CLEAN
     () => ["NameInHeader:header-name", "MiniPhoto:avatar", "JobInViewMode:field", "AccountInViewMode:field", "Owner:field", "TimezoneMiniContactPage:timezone"].every((k) => kinds.includes(k))
       && !["Name", "Type", "JobTitle", "Email", "MobilePhone", "OwnerEdit", "CloseMiniPageButton", "ContactSource"].some((n) => kinds.some((k) => k.startsWith(`${n}:`))),
     () => kinds);
-  check("preview page: a container that only groups parsed items is not a card element; one that declares its controls inline is",
-    () => !kinds.some((k) => /^(PhotoContainer|JobInfoContainer):/.test(k)) && kinds.includes("ContactButtonsContainer:inline-controls"),
+  check("preview page: a container is not a card element; the controls it declares inline are elements of their own",
+    () => !kinds.some((k) => /Container:/.test(k)) && ["CurrentContactCallButton", "CurrentContactEmailButton", "CurrentContactLinkedEntityButton", "OwnerCallButton", "OwnerEmailButton"]
+      .every((n) => kinds.includes(`${n}:menu-button`)),
     () => kinds);
   const q = (open.planQuestions?.questions || []).find((x) => x.id === QID);
   check("preview page: the engine raises the hover-card question, and unanswered it keeps the plan from approval",
@@ -70,13 +78,20 @@ export function runPreviewPageChecks({ check, runMigration, checklistOpts, CLEAN
   const rows = pp?.rows || [];
   const status = (re) => rows.find(([c]) => re.test(c))?.[2];
   const target = (re) => rows.find(([c]) => re.test(c))?.[1] || "";
-  check("preview page: fields and empty-field hiding map to field views provisionally, a field shown by page code is marked so, and the header, menus and local time stay open",
+  check("preview page: fields and empty-field hiding map to field views provisionally, a field shown by page code is marked so, and the header and local time stay open",
     () => status(/^Field `Account`/) === PREVIEW_PROVISIONAL && target(/^Field `Account`/).startsWith(`\`${FIELD_VIEW}\` bound to \`$Account\``)
       && status(/^Empty fields hidden/) === PREVIEW_PROVISIONAL && target(/^Empty fields hidden/).includes(FIELD_VIEW)
       && status(/^Header: record name `Name`/) === PREVIEW_OPEN
       && status(/^Field `Owner` shown when `isOwnerExist`/) === PREVIEW_PAGE_CODE
-      && [/^Header: avatar/, /^Local time/, /^Action menu Call/, /^Action menu Email/, /^Action menu Linked records/].every((re) => status(re) === PREVIEW_OPEN),
+      && [/^Header: avatar/, /^Local time/].every((re) => status(re) === PREVIEW_OPEN),
     () => rows);
+  check("preview page: a field bound to a virtual attribute is page code — no column of the object holds the value",
+    () => status(/^Field `JobViewValue` \(virtual attribute\)$/) === PREVIEW_PAGE_CODE && /page code fills the value/.test(target(/^Field `JobViewValue`/))
+      && !/virtual attribute/.test(rows.find(([c]) => c.startsWith("Field `Account`"))?.[0]),
+    () => rows);
+  check("preview page: a menu the card's own buttons serve is no second element, and the question counts each button once",
+    () => !rows.some(([c]) => c.startsWith("Action menu")) && pp.menus.length === 0 && /\(4 field\(s\), 7 other element\(s\);/.test(q.question),
+    () => ({ rows, question: q?.question }));
   check("preview page: no row names a converter Freedom UI does not have",
     () => !/IsNotEmpty/.test(open.plan) && !rows.some((r) => /IsNotEmpty/.test(r.join(" "))), () => rows);
   check("preview page: an unanswered question plans no preview deliverable",
@@ -113,10 +128,35 @@ export function runPreviewPageChecks({ check, runMigration, checklistOpts, CLEAN
     () => { const [c, t, st] = rowOf("OwnerCallButton"); return st === PREVIEW_OPEN && c.includes("of `Owner`") && t.includes('`recordId: "$Owner"`')
       && t.includes('`icon: "call-button-icon"`') && !t.includes("ActionButtonsContainer"); },
     () => rowOf("OwnerCallButton"));
+  // One run of a mini page named only in `previewPage`, built from the synthetic layers given.
+  const cardOf = (layers) => runMigration(manifest({ previewPage: { schema: "UsrMiniPage" },
+    miniPageSchemas: { [SCHEMA]: bundle, UsrMiniPage: { entity: "Contact", seed: contact.seed, schemas: layers.map((body, i) => ({ pkg: `P${i}`, body })) } } }));
+  const button = (name, rest) => `{name:"${name}",${VIT}.BUTTON,${rest}}`;
+  const buttons = cardOf([layer(modesOf("VIEW"), [
+    insert("OpenInView", "HeaderContainer", `${VIT}.BUTTON,imageConfig:{bindTo:"Resources.Images.OpenCurrentEntityPageImage"},click:{bindTo:"openCurrentEntityPage"}`),
+    insert("InlineBox", "HeaderContainer", `${VIT}.CONTAINER,${VIEW_ITEM},items:[${[
+      button("OpenInline", 'imageConfig:res.localizableImages.OpenCurrentEntityPageImage,click:{bindTo:"openCurrentEntityPage"}'),
+      button("DoneInline", 'click:{bindTo:"onChangeStatusButtonClick"},tag:"Done"'),
+      button("ApproveInline", 'caption:{bindTo:"Resources.Strings.Approve"},click:{bindTo:"onApprove"}'),
+      button("OwnerCall", 'imageConfig:res.localizableImages.CallButtonImage,extendedMenu:{Name:"Call",Click:{bindTo:"prepareCallButtonMenu"},PropertyName:"Owner"}'),
+      button("RemovedInline", 'click:{bindTo:"onRemoved"}'), button("HiddenInline", 'click:{bindTo:"onHidden"}'),
+      button("MergedInline", 'click:{bindTo:"onChangeStatusButtonClick"},tag:"Done"')].join(",")}]`)].join(",")),
+  layer("", '{operation:"remove",name:"RemovedInline"},{operation:"merge",name:"HiddenInline",values:{visible:false}},{operation:"merge",name:"MergedInline",values:{tag:"Cancel"}}')]).previewPage.rows;
   check("preview page: the open-record button is the template's own icon-only `OpenRecordButton`, never a second button",
-    () => { const [[c, t, st]] = previewMappingRows({ items: [{ name: "OpenCurrentEntityPage", kind: "open-page", image: "OpenCurrentEntityPageImage" }], menus: [] });
-      return c.startsWith("Open the full record page") && t.includes("`OpenRecordButton`") && t.includes("open-button-icon") && t.includes("add no button of your own") && st === PREVIEW_PROVISIONAL; },
-    () => previewMappingRows({ items: [{ name: "OpenCurrentEntityPage", kind: "open-page" }], menus: [] }));
+    () => { const [c, t, st] = buttons.find(([x]) => x.includes("`OpenInView`")) || [];
+      return c === "Open the full record page (`OpenInView`)" && t.includes("`OpenRecordButton`") && t.includes("open-button-icon") && t.includes("add no button of your own") && st === PREVIEW_PROVISIONAL; },
+    () => buttons);
+  check("preview page: a button a container declares inline is read by its click and tag as any other button, with or without an image",
+    () => { const of = (n) => buttons.find(([x]) => x.includes("`" + n + "`")) || [];
+      return of("OpenInline")[0] === "Open the full record page (`OpenInline`)" && of("OpenInline")[2] === PREVIEW_PROVISIONAL
+        && of("DoneInline")[0] === "Status action `DoneInline` (sets `Done`)" && of("ApproveInline")[0] === "Button `ApproveInline`"; },
+    () => buttons);
+  check("preview page: an extended menu's column is read whatever the order of its keys — a lookup's Call button is never bound to the record itself",
+    () => { const [c, t] = buttons.find(([x]) => x.includes("`OwnerCall`")) || []; return c?.includes("of `Owner`") && t.includes('`recordId: "$Owner"`'); },
+    () => buttons);
+  check("preview page: an inline button a higher layer removes or hides is not on the card, and one it merges keeps the rest of its settings",
+    () => !buttons.some(([x]) => /`(RemovedInline|HiddenInline)`/.test(x)) && buttons.some(([x]) => x === "Status action `MergedInline` (sets `Cancel`)"),
+    () => buttons);
   const STATUS = 'define("UsrActMiniPage",[],function(){return{entitySchemaName:"Activity",attributes:{"MiniPageModes":{"value":[Terrasoft.ConfigurationEnums.CardOperation.VIEW]}},diff:['
     + '{"operation":"insert","name":"HeaderContainer","parentName":"MiniPage","propertyName":"items","values":{"itemType":Terrasoft.ViewItemType.CONTAINER,"items":[]}},'
     + '{"operation":"insert","name":"CompleteButton","parentName":"HeaderContainer","propertyName":"items","values":{"itemType":Terrasoft.ViewItemType.BUTTON,"imageConfig":{"bindTo":"Resources.Images.CompleteResultButtonImage"},"click":{"bindTo":"onChangeStatusButtonClick"},"tag":"Done","visible":{"bindTo":"isViewMode"}}},'
@@ -138,10 +178,10 @@ export function runPreviewPageChecks({ check, runMigration, checklistOpts, CLEAN
       && machine.map((r) => `${r.vk.type}:${r.vk.evidence}`).join() === "onstand:previewTemplatePresent,onstand:previewPageBuilt,onstand:previewPageWired",
     () => previewPageRows(built.previewPage));
   const openRow = previewPageRows(built.previewPage).find((r) => r.deliverableId === "page:preview-open");
-  check("preview page: `build` adds one row with no evidence key that names every element without a target and every page-code field",
-    () => !!openRow && !openRow.vk && /9 element\(s\) without a Freedom UI target/.test(openRow.label)
+  check("preview page: `build` adds one row with no evidence key that names every element without a target and every page-code element",
+    () => !!openRow && !openRow.vk && /6 element\(s\) without a Freedom UI target/.test(openRow.label)
       && /Menu button `OwnerCallButton`/.test(openRow.label) && !/CurrentContactCallButton/.test(openRow.label) && /Header: avatar `MiniPhoto`/.test(openRow.label)
-      && /Action menu Call/.test(openRow.label) && /1 field\(s\) shown by page code \(Field `Owner` shown when `isOwnerExist`\)/.test(openRow.label)
+      && !/Action menu/.test(openRow.label) && /2 element\(s\) shown or filled by page code \(Field `JobViewValue` \(virtual attribute\); Field `Owner` shown when `isOwnerExist`\)/.test(openRow.label)
       && !/not folded/.test(openRow.label),
     () => openRow);
   const builtIds = JSON.stringify(checklistGroups(built, checklistOpts(manifest({ planQuestions: [{ id: QID, answer: "D1", choice: "build" }] }), { decisions, decisionRecords: records })));
@@ -192,7 +232,7 @@ export function runPreviewPageChecks({ check, runMigration, checklistOpts, CLEAN
   const contradicted = runMigration(manifest({ previewPage: false }));
   check("preview page: `previewPage: false` against an assembled add mini page that shows a card makes the structure incomplete",
     () => contradicted.previewPage?.contradictedBy === SCHEMA && contradicted.structure.complete === false
-      && contradicted.structure.issues.some((x) => x.includes(`preview mini page '${SCHEMA}': manifest.previewPage is false, but its view mode shows a hover card`))
+      && contradicted.structure.issues.some((x) => x.includes(`preview mini page '${SCHEMA}': manifest.previewPage is false, but its view mode shows a hover card`) && x.includes("record its modes there (manifest.previewPage: { schema, modes })"))
       && /`manifest.previewPage: false` is contradicted/.test(contradicted.plan) && !/none — the manifest records/.test(contradicted.plan),
     () => ({ pp: contradicted.previewPage, issues: contradicted.structure.issues }));
   const other = runMigration(manifest({ previewPage: { schema: "AddOnlyMiniPage" }, miniPageSchemas: { [SCHEMA]: bundle, AddOnlyMiniPage: addOnly.miniPageSchemas.AddOnlyMiniPage } }));
@@ -222,13 +262,14 @@ export function runPreviewPageChecks({ check, runMigration, checklistOpts, CLEAN
       && typo.structure.issues.some((x) => x.includes(`preview mini page '${SCHEMA}': modes NOT read`) && x.includes('"Veiw"'))
       && /modes of Classic mini page `ContactMiniPage` were NOT read/.test(typo.plan),
     () => ({ pp: typo.previewPage, issues: typo.structure.issues }));
-  const VIEW_LAYER = 'attributes:{"MiniPageModes":{"value":[Terrasoft.ConfigurationEnums.CardOperation.VIEW]}}';
-  const odd = readViewMode({ bodies: [VIEW_LAYER, 'attributes:{"MiniPageModes":{"value":this.getModes()}}'], eff: null });
-  const oddList = readViewMode({ bodies: [VIEW_LAYER, 'attributes:{"MiniPageModes":{"value":[modes.VIEW]}}'], eff: null });
-  const emptyList = readViewMode({ bodies: [VIEW_LAYER, 'attributes:{"MiniPageModes":{"value":[]}}'], eff: null });
+  const VIEW_LAYER = layer(modesOf("VIEW"));
+  const ODD_LIST = layer('"MiniPageModes":{"value":[modes.VIEW]}');
+  const odd = readViewMode({ bodies: [VIEW_LAYER, layer('"MiniPageModes":{"value":this.getModes()}')], eff: null });
+  const oddList = readViewMode({ bodies: [VIEW_LAYER, ODD_LIST], eff: null });
+  const emptyList = readViewMode({ bodies: [VIEW_LAYER, layer(modesOf())], eff: null });
   check("preview page: a top-layer `MiniPageModes` that cannot be read is a mode issue — an older layer never stands in for it",
     () => odd.modeIssue?.includes("could not be read") && odd.modesSource === "schema" && odd.shows === false
-      && oddList.modeIssue?.includes('"modes.VIEW"') && declaredModes([VIEW_LAYER, 'attributes:{"MiniPageModes":{"value":[modes.VIEW]}}']) === null
+      && oddList.modeIssue?.includes('"modes.VIEW"') && declaredModes([VIEW_LAYER, ODD_LIST]) === null
       && emptyList.modeIssue === null && emptyList.modes.length === 0 && emptyList.modesSource === "schema",
     () => ({ odd, oddList, emptyList }));
   const UNREAD = 'define("UnreadMiniPage",[],function(){return{entitySchemaName:"Contact",attributes:{"MiniPageModes":{"value":this.modes}},diff:[]};});';
@@ -261,6 +302,71 @@ export function runPreviewPageChecks({ check, runMigration, checklistOpts, CLEAN
     () => viewOnly.previewPage.declared === true && viewOnly.previewPage.folded === false && /not folded/.test(viewOpen?.label || ""),
     () => viewOpen);
 
+  // Which items the view mode shows, over the whole parent chain.
+  const names = (r) => (r.previewPage?.items || []).map((i) => i.name).join();
+  const hidden = cardOf([layer(modesOf("VIEW", "ADD"), [insert("Literal", "MiniPage", 'bindTo:"Account",visible:false'),
+    insert("HiddenBox", "MiniPage", `${VIT}.CONTAINER,visible:false,items:[]`), insert("InHidden", "HiddenBox", `bindTo:"Name",${VIEW_ITEM}`),
+    insert("AddBox", "MiniPage", `${VIT}.CONTAINER,visible:{bindTo:"isNotViewMode"},items:[]`), insert("InAdd", "AddBox", 'bindTo:"Budget",visible:{bindTo:"isBudgetAllowed"}')].join(","))]);
+  check("preview page: an item is not on the card when it or any container above it is hidden for good or shown in add/edit only, whatever its own binding",
+    () => names(hidden) === "" && hidden.previewPage.shows === false && !hidden.planQuestions.questions.some((x) => x.id.startsWith(PREVIEW_PAGE_PREFIX)),
+    () => hidden.previewPage);
+  const MERGED_HIDE = layer("", '{operation:"merge",name:"AccountInViewMode",values:{visible:false}}');
+  const hiddenByLayer = runMigration(manifest({ miniPageSchemas: { [SCHEMA]: { ...bundle, schemas: [...contact.schemas, { pkg: "Usr", body: MERGED_HIDE }] } } }));
+  check("preview page: a layer that hides one card field takes that field alone off the card",
+    () => names(hiddenByLayer) === names(open).replace(",AccountInViewMode", "") && names(open).includes(",AccountInViewMode"),
+    () => names(hiddenByLayer));
+  const nested = cardOf([layer(modesOf("VIEW"), [insert("Box", "MiniPage", `${VIT}.CONTAINER,visible:{bindTo:"isAllowed"},items:[{name:"Owner",isMiniPageModelItem:true}]`),
+    insert("Buttons", "Box", `${VIT}.CONTAINER,${VIEW_ITEM},items:[${button("OwnerCall", 'extendedMenu:{Name:"Call",PropertyName:"Owner"}')}]`),
+    insert("Web", "MiniPage", `${VIT}.HYPERLINK,caption:{bindTo:"Web"},click:{bindTo:"onExternalLinkClick"},visible:{bindTo:"isWebAllowed"}`)].join(","))]);
+  const nestedRow = (re) => (nested.previewPage?.rows || []).find(([c]) => re.test(c)) || [];
+  check("preview page: a page-code condition is named on every kind of element, a container's one on all it holds, and a mapped element with one is page code",
+    () => nestedRow(/^Web link `Web` shown when `isWebAllowed`$/)[2] === PREVIEW_PAGE_CODE && nestedRow(/^Field `Owner` shown when `isAllowed`$/)[2] === PREVIEW_PAGE_CODE
+      && nestedRow(/^Menu button `OwnerCall` \(Call of `Owner`\) shown when `isAllowed`$/)[2] === PREVIEW_OPEN,
+    () => nested.previewPage?.rows);
+
+  // An element no rule maps is an open row, and a card of nothing else still raises the question.
+  const TYPED = { L: "LABEL", D: "DETAIL", M: "MODULE", H: "HYPERLINK" };
+  const typed = cardOf([layer(modesOf("VIEW"), [...Object.entries(TYPED).map(([n, t]) => insert(n, "MiniPage", `${VIT}.${t},click:{bindTo:"onOther"}`)),
+    insert("Drawn", "MiniPage", "generator:function(){return{};}"), insert("Grid", "MiniPage", `${VIT}.GRID_LAYOUT,items:[]`), insert("Dynamic", "MiniPage", `${VIT}.CONTAINER,items:res.items`)].join(","))]);
+  check("preview page: a label, link, related list, module or self-drawn control is an open row; an empty grid is nothing, and inline controls that cannot be read are named by their container",
+    () => typed.previewPage.rows.slice(0, -1).map(([c, , st]) => `${c}|${st}`).join() === ["Label `L`", "Related list `D`", "Module `M`", "Link `H`", "Control `Drawn`", "Controls declared inline in `Dynamic`"].map((c) => `${c}|${PREVIEW_OPEN}`).join(),
+    () => typed.previewPage.rows);
+  const LABEL_ONLY = layer("", insert("Summary", "MiniPage", `${VIT}.LABEL,caption:{bindTo:"getSummary"},${VIEW_ITEM}`));
+  const byDefault = runMigration(manifest({ addRecordMiniPage: { schema: "UsrMiniPage" }, miniPageSchemas: { UsrMiniPage: { entity: "Contact", seed: contact.seed, schemas: [{ pkg: "P", body: LABEL_ONLY }] } } }));
+  check("preview page: a mini page on the default modes shows a card when an item is bound to the view mode, and the question is raised with no declaration",
+    () => byDefault.previewPage?.modesSource === "default" && byDefault.previewPage.shows === true && byDefault.planQuestions.open.includes(`${PREVIEW_PAGE_PREFIX}UsrMiniPage`),
+    () => byDefault.previewPage);
+  const unserved = cardOf([layer(modesOf("VIEW"), insert("Account", "MiniPage", "isMiniPageModelItem:true")).replace("diff:", 'methods:{init:function(){this.initCallExtendedMenuButtonCollections(["Account","Owner"],this.close);}},diff:')]);
+  check("preview page: a menu no declared button serves is an open row of its own",
+    () => unserved.previewPage.rows.some(([c, , st]) => c === "Action menu Call for `Account`, `Owner`" && st === PREVIEW_OPEN),
+    () => unserved.previewPage.rows);
+
+  // A bundle that cannot be read whole is a named input gap, never a crash and never "no card".
+  const unreadable = (schemas, extra) => runMigration(manifest({ miniPageSchemas: { [SCHEMA]: bundle, UsrMiniPage: { entity: "Contact", seed: contact.seed, schemas } }, ...extra }));
+  const lost = unreadable([{ pkg: "P", file: "missing.js" }], { addRecordMiniPage: { schema: "UsrMiniPage" } });
+  check("preview page: an add mini page whose body cannot be loaded stays one structure issue, and the run still renders a plan",
+    () => lost.previewPage === null && lost.plan.length > 0 && lost.structure.issues.filter((x) => /mini page 'UsrMiniPage'/.test(x)).length === 1,
+    () => lost.structure.issues);
+  const denied = unreadable([{ pkg: "P", file: "missing.js" }], { addRecordMiniPage: { schema: "UsrMiniPage" }, previewPage: false });
+  check("preview page: `previewPage: false` beside an add mini page that could not be read is not reported as checked",
+    () => denied.structure.complete === false && /`UsrMiniPage` could not be read to check it/.test(denied.plan) && !/no assembled mini page shows one/.test(denied.plan),
+    () => denied.previewPage);
+  const VIEW_CARD = layer(modesOf("VIEW"), insert("Account", "MiniPage", "isMiniPageModelItem:true"));
+  for (const [what, entry, why] of [["cannot be loaded", { pkg: "P" }, /neither an inline 'body'/], ["does not parse", { pkg: "P", body: `${VIEW_CARD} }` }, /P: acorn parse failed/],
+    ["builds its layout in a call", { pkg: "P", body: VIEW_CARD.replace(/diff:\[.*\]/, "diff:buildDiff()") }, /P: diff is not static/]]) {
+    const r = unreadable([entry], { previewPage: { schema: "UsrMiniPage" } });
+    check(`preview page: a declared mini page whose body ${what} is a structure issue that names the reason, not "nothing to build"`,
+      () => r.structure.issues.some((x) => x.startsWith("preview mini page 'UsrMiniPage': bundle NOT read") && why.test(x))
+        && /The bundle of Classic mini page `UsrMiniPage` was NOT read/.test(r.plan) && !/nothing to build/.test(r.plan),
+      () => ({ pp: r.previewPage, issues: r.structure.issues }));
+  }
+
+  // The block the user approves, whole: every row, in order, as the plan prints it.
+  const block = built.plan.slice(built.plan.indexOf("### Preview page (hover card)"));
+  check("preview page golden: the rendered block of the captured `ContactMiniPage`, answered `build`, matches the golden",
+    () => block.slice(0, block.indexOf("\n\n", block.indexOf("\n> Rows marked open"))) + "\n" === fs.readFileSync(path.join(FIX, "preview-page", "preview-page-plan.golden.md"), "utf8"),
+    () => block.slice(0, 6000));
+
   // Anti-vacuity: an add mini page with no view-mode binding and default modes raises nothing.
   const QUICK = 'define("QuickMiniPage",[],function(){return{entitySchemaName:"Contact",diff:[{operation:"insert",name:"Name",parentName:"MiniPage",propertyName:"items",values:{isMiniPageModelItem:true}}]};});';
   const plain = runMigration(manifest({ addRecordMiniPage: { schema: "QuickMiniPage" }, miniPageSchemas: { QuickMiniPage: { entity: "Contact", seed: contact.seed, schemas: [{ pkg: "P", body: QUICK }] } } }));
@@ -275,6 +381,10 @@ export function runPreviewPageChecks({ check, runMigration, checklistOpts, CLEAN
   check("preview page: a pipe in a mapping-table cell is escaped once by the plan's own `esc`",
     () => piped.includes(String.raw`Field A\|B`) && !piped.includes(String.raw`A\\|B`) && piped.split(/(?<!\\)\|/).length === 5,
     () => piped);
+  check("preview page: a row's code marks survive the plan's escaping, in the table and in the open row",
+    () => built.plan.includes("| Field `Account` | `crt.FieldView` bound to `$Account` in the page's main container |")
+      && /Field `JobViewValue` \(virtual attribute\)/.test(previewPageRows(built.previewPage, planEsc).find((r) => r.deliverableId === "page:preview-open").label),
+    () => block.slice(0, 2000));
   check("preview page: the plan block escapes the stand-derived text it prints",
     () => previewPagePlanLines({ unassembled: true, schema: "A|B" }, (s) => String(s).replaceAll("|", String.raw`\|`)).join("\n").includes(String.raw`A\|B`),
     () => previewPagePlanLines({ unassembled: true, schema: "A|B" }));

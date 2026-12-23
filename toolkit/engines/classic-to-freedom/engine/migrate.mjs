@@ -469,11 +469,12 @@ function detailSchemaIssues(changeSet, suppliedDetailKeys) {
   return out;
 }
 
-// The preview page's own input gaps: a declared view-mode mini page whose bundle was not assembled, a mini page
-// whose modes could not be read, and `previewPage: false` against an assembled bundle that shows a card — each
-// leaves "does it show a hover card" unanswered.
+// The preview page's own input gaps: a declared view-mode mini page whose bundle was not assembled, a bundle or its
+// modes that could not be read, and `previewPage: false` against an assembled bundle that shows a card — each leaves
+// "does it show a hover card" unanswered.
 function previewPageIssue(previewPage) {
-  if (previewPage?.contradictedBy) return `preview mini page '${previewPage.contradictedBy}': manifest.previewPage is false, but its view mode shows a hover card — declare it in manifest.previewPage and answer its question, or correct the bundle`;
+  if (previewPage?.contradictedBy) return `preview mini page '${previewPage.contradictedBy}': manifest.previewPage is false, but its view mode shows a hover card — declare it in manifest.previewPage and answer its question; when the object's registration does not list "view", record its modes there (manifest.previewPage: { schema, modes }); or correct the bundle`;
+  if (previewPage?.readIssue) return `preview mini page '${previewPage.schema}': bundle NOT read (${previewPage.readIssue}) — whether it shows a hover card is unknown; fix the bundle and re-run`;
   if (previewPage?.modeIssue) return `preview mini page '${previewPage.schema}': modes NOT read — ${previewPage.modeIssue}`;
   if (!previewPage?.unassembled) return null;
   return `preview mini page '${previewPage.schema}': NOT assembled — put its bundle (\`get-classic-page-sources --schema-name ${previewPage.schema}\`) into manifest.miniPageSchemas so the engine reads its view mode (or record manifest.previewPage:false if the object has no hover card)`;
@@ -3721,15 +3722,25 @@ function previewPageOf(manifest, { opts, processPage, miniPage, foldCtx }) {
   const bundles = manifest.miniPageSchemas || {};
   const bundleOf = (schema) => {
     const key = [schema, schema + "MiniPage"].find((k) => k && bundles[k] && typeof bundles[k] === "object");
-    if (!key) return null;
-    const b = bundles[key];
-    const read = (list) => (Array.isArray(list) ? list : []).map((e) => readSchemaBody(e, foldCtx.baseDir));
-    const bodies = read(b.schemas);
-    const parse = (list, srcs) => srcs.map((src, i) => parseSchema(src, list[i]?.pkg));
-    const eff = mergeHierarchy(parse(b.schemas || [], bodies), { seedTemplate: parse(b.seed || [], read(b.seed)), noParentTemplate: b.noParentTemplate === true });
-    return { bodies, eff };
+    return key ? previewBundle(bundles[key], foldCtx.baseDir) : null;
   };
   return resolvePreviewPage({ decl: manifest.previewPage, bundleOf, addMini: miniPage, entity: manifest.entity, planQuestions: manifest.planQuestions });
+}
+// One Classic mini page bundle for the preview reader: its raw layer bodies and their merge. `readIssue` says why the
+// bundle is not read whole — a layer that cannot be loaded, does not parse, or builds its layout dynamically — so an
+// empty layout is never taken for "no card".
+function layerProblems(layer) {
+  const dynamic = (layer.astDiagnostics || []).filter(isStructuralDiag).map((d) => `${d.path || "return"} is not static (${d.kind})`);
+  return [layer.error, ...dynamic].filter(Boolean).map((why) => `${layer.pkg}: ${why}`);
+}
+function previewBundle(bundle, baseDir) {
+  try {
+    const load = (list) => (Array.isArray(list) ? list : []).map((e) => ({ pkg: e?.pkg, body: readSchemaBody(e, baseDir) }));
+    const layers = load(bundle.schemas);
+    const [schemas, seedTemplate] = [layers, load(bundle.seed)].map((list) => list.map((l) => parseSchema(l.body, l.pkg)));
+    const eff = mergeHierarchy(schemas, { seedTemplate, noParentTemplate: bundle.noParentTemplate === true });
+    return { bodies: layers.map((l) => l.body), eff, readIssue: [...seedTemplate, ...schemas].flatMap(layerProblems).join("; ") || null };
+  } catch (e) { return { bodies: [], eff: null, readIssue: e.message }; }
 }
 
 export function runMigration(manifest, opts = {}) {

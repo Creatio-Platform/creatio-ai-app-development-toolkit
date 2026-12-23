@@ -7,7 +7,8 @@
 //   - `isNotViewMode` / `isEditMode` / `isAddMode` / `getAdditionalColumnVisibility` → add/edit only, never in the card;
 //   - `isViewMode` / `getVisibility` → the card only;
 //   - no binding → every mode the schema serves; any other method → a condition of the page's own code.
-// The binding may sit on a container: an item inherits the nearest one up its parent chain.
+// A container hides everything below it, so the whole parent chain decides: one add/edit-only binding or a literal
+// `visible: false` on any ancestor keeps an item out of the card, and every page-code condition on the way up counts.
 //
 // The Freedom target is a separate page, not a mode of the add mini page: a schema in group `PreviewPage` whose
 // parent is `BasePreviewPageTemplate`, bound to the object through the RelatedPage addon key `PreviewPageSchemaUId`.
@@ -29,7 +30,7 @@
 // defined by the Freedom UI preview contract yet: their rows say so (`PREVIEW_OPEN`) instead of naming a component.
 // Each open row carries the marker `preview-view-contract` and gets its target once the contract names it.
 
-import { VIEW_ITEM_TYPE as VIT } from "./engine.mjs";
+import { VIEW_ITEM_TYPE as VIT, calleePath, childNodesOf, parseDefineModule, staticPropKey } from "./engine.mjs";
 
 export const PREVIEW_TEMPLATE = Object.freeze({
   name: "BasePreviewPageTemplate",
@@ -64,6 +65,8 @@ const VIEW_ONLY = new Set(["isViewMode", "getVisibility"]);
 const NON_FIELD_TYPES = new Set([VIT.GRID_LAYOUT, VIT.TAB_PANEL, VIT.DETAIL, VIT.MODULE, VIT.BUTTON, VIT.LABEL,
   VIT.CONTAINER, VIT.CONTROL_GROUP, VIT.HYPERLINK]);
 const BUTTON_TYPES = new Set([VIT.BUTTON]);
+// The view item types that only group or separate the items below them: they are no card element of their own.
+const GROUPING_TYPES = new Set([VIT.CONTAINER, VIT.GRID_LAYOUT, VIT.CONTROL_GROUP, VIT.TAB_PANEL, VIT.IMAGE_TAB_PANEL, VIT.MENU_SEPARATOR]);
 const MODE_NAMES = Object.freeze({ VIEW: "view", EDIT: "edit", ADD: "add", COPY: "copy" });
 const KNOWN_MODES = new Set(Object.values(MODE_NAMES));
 // The Classic mini page's own default, `BaseMiniPage#MiniPageModes`.
@@ -76,101 +79,182 @@ export const PREVIEW_PROVISIONAL = "provisional";
 export const PREVIEW_OPEN = "open";
 export const PREVIEW_PAGE_CODE = "page code";
 
-// One `MiniPageModes` declaration: `{ modes, raw, unreadable }`. It is unreadable when its `value` list is not found
-// or holds anything but `CardOperation.<VIEW|EDIT|ADD|COPY>` members; an empty list is read as "no modes".
-function parseModesDeclaration(text) {
-  const value = /["']?value["']?\s*:\s*\[([^\]]*)\]/.exec(text);
-  if (!value) return { modes: null, raw: text.slice(0, 120).trim(), unreadable: true };
-  const raw = value[1].trim();
-  const modes = [];
-  for (const token of raw.split(",").map((t) => t.trim()).filter(Boolean)) {
-    const m = /CardOperation\.(VIEW|EDIT|ADD|COPY)$/.exec(token);
-    if (!m) return { modes: null, raw, unreadable: true };
-    modes.push(MODE_NAMES[m[1]]);
+// ---- What the layers declare and the parse does not keep ------------------------------------------------------------
+// The card needs four things `parseSchema` drops: the `MiniPageModes` value, the menus the page code initialises, a
+// button's image and extended menu, and the controls a container declares inline in its own `items`. They are read from
+// the AST of each layer, so neither the order of the keys nor a commented-out block changes what is read.
+const UNREAD = Symbol("unread"); // a value that is no literal, member path, array or object
+const isPlain = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
+const textOr = (v) => (typeof v === "string" ? v : null);
+function staticValue(node) {
+  switch (node?.type) {
+    case "Literal": return node.value;
+    case "MemberExpression": return { path: calleePath(node) };
+    case "ArrayExpression": return node.elements.map(staticValue);
+    case "ObjectExpression": return staticObject(node);
+    default: return UNREAD;
   }
-  return { modes, raw, unreadable: false };
 }
-// `MiniPageModes` of the TOP layer that declares the attribute, or null when no layer does. A top-layer declaration
-// that cannot be read stays the answer (`unreadable`): an older layer never stands in for it.
-export function readDeclaredModes(bodies) {
-  let out = null;
-  for (const body of bodies) {
-    const at = typeof body === "string" ? body.search(/["']?MiniPageModes["']?\s*:\s*\{/) : -1;
-    if (at >= 0) out = parseModesDeclaration(body.slice(at, at + 600));
+function staticObject(node) {
+  const out = Object.create(null);
+  for (const p of node.properties) {
+    const key = staticPropKey(p);
+    if (key != null) out[key] = staticValue(p.value);
   }
   return out;
 }
-// The declared modes, or null when no layer declares them or the top declaration cannot be read.
-export function declaredModes(bodies) {
-  const d = readDeclaredModes(bodies);
-  return d && !d.unreadable ? d.modes : null;
+// An item type as its number: a literal, or the last name of a `Terrasoft.ViewItemType.<NAME>` path.
+const ITEM_TYPES = new Map(Object.entries(VIT));
+const itemTypeOf = (v) => (typeof v === "number" ? v : ITEM_TYPES.get(textOr(v?.path)?.split(".").pop()) ?? null);
+
+// One `MiniPageModes` declaration: `{ modes, raw, unreadable }`. It is unreadable when its `value` is no list or holds
+// anything but `CardOperation.<VIEW|EDIT|ADD|COPY>` members; an empty list is read as "no modes".
+function modesDeclaration(node, src) {
+  const value = node.properties.find((p) => staticPropKey(p) === "value")?.value;
+  if (value?.type !== "ArrayExpression") return { modes: null, raw: src.slice(node.start, node.start + 120), unreadable: true };
+  const raw = src.slice(value.start + 1, value.end - 1).trim();
+  const paths = value.elements.map((el) => (el?.type === "MemberExpression" ? calleePath(el) : null));
+  const modes = paths.map((at) => MODE_NAMES[/(?:^|\.)CardOperation\.(VIEW|EDIT|ADD|COPY)$/.exec(at || "")?.[1]]);
+  return modes.every(Boolean) ? { modes, raw, unreadable: false } : { modes: null, raw, unreadable: true };
 }
+const MENU_INIT = /^init(Call|Email|LinkedEntities)(?:Extended)?MenuButtonCollections$/;
+const propertyNamed = (node, name) => node.type === "Property" && staticPropKey(node) === name;
+
+// Every node below `root`, in source order. The walk is iterative and as long as the body the parser has already read,
+// so nothing is cut off and a deep body cannot blow the stack.
+function nodesOf(root) {
+  const nodes = [root];
+  for (let i = 0; i < nodes.length; i++) for (const child of childNodesOf(nodes[i])) nodes.push(child);
+  return nodes.sort((a, b) => a.start - b.start);
+}
+// One layer: its first `MiniPageModes` declaration, its menu initialisers and its diff operations, in source order.
+// A body that does not parse declares nothing here: the bundle's own parse reports it.
+function readLayer(src) {
+  const layer = { modes: null, menus: [], ops: [] };
+  const mod = parseDefineModule(src);
+  if (mod.error) return layer;
+  for (const node of nodesOf(mod.factory)) {
+    if (propertyNamed(node, "MiniPageModes") && node.value.type === "ObjectExpression") layer.modes ??= modesDeclaration(node.value, src);
+    else if (node.type === "CallExpression") layer.menus.push(...menuInit(node));
+    else if (node.type === "ObjectExpression" && node.properties.some((p) => propertyNamed(p, "operation"))) layer.ops.push(staticObject(node));
+  }
+  return layer;
+}
+function menuInit(node) {
+  const kind = MENU_INIT.exec((calleePath(node.callee) || "").split(".").pop())?.[1];
+  if (!kind || node.arguments[0]?.type !== "ArrayExpression") return [];
+  return [{ kind, columns: staticValue(node.arguments[0]).filter((c) => typeof c === "string") }];
+}
+const readLayers = (bodies) => bodies.map((b) => readLayer(String(b ?? "")));
+
+// `MiniPageModes` of the TOP layer that declares the attribute, or null when no layer does. A top-layer declaration
+// that cannot be read stays the answer (`unreadable`): an older layer never stands in for it.
+const topModes = (layers) => layers.findLast((l) => l.modes)?.modes || null;
+// The declared modes, or null when no layer declares them or the top declaration cannot be read.
+export const declaredModes = (bodies) => topModes(readLayers(bodies))?.modes || null;
 
 // The extended menus the card initialises in its code: Call, Email and LinkedEntities, each with the columns whose
 // contacts it offers. The top layer that initialises a menu wins.
-export function extendedMenus(bodies) {
-  const menus = new Map();
-  const re = /\binit(Call|Email|LinkedEntities)(?:Extended)?MenuButtonCollections\s*\(\s*\[([^\]]*)\]/g;
-  for (const body of bodies) {
-    if (typeof body !== "string") continue;
-    for (const m of body.matchAll(re)) {
-      menus.set(m[1], [...m[2].matchAll(/["']([A-Za-z]\w*)["']/g)].map((c) => c[1]));
-    }
-  }
+function menusOf(layers) {
+  const menus = new Map(layers.flatMap((l) => l.menus).map((m) => [m.kind, m.columns]));
   return [...menus].map(([kind, columns]) => ({ kind, columns }));
 }
+export const extendedMenus = (bodies) => menusOf(readLayers(bodies));
 
-// The image, extended menu and the column that menu serves of every button the layers declare, by item name:
-// `{ image, menu, menuColumn }`. Read from the raw
-// bodies because the parse keeps neither; the top layer that declares a value wins.
-export function buttonDecor(bodies) {
+// The elements the layers declare, by name: `{ name, values, container, unreadItems }`. `container` names the container
+// that declares the element inline; `unreadItems` marks a container whose `items` hold something that is no named
+// object. Replayed as Classic does: within a layer merges and removes run before inserts, a merge overlays the values,
+// an insert replaces them, and a restated `items` list replaces the inline elements declared before it.
+const OP_ORDER = ["merge", "remove", "insert"];
+function declaredElements(layers) {
   const out = new Map();
-  for (const body of bodies) {
-    if (typeof body !== "string") continue;
-    const names = [...body.matchAll(/["']?name["']?\s*:\s*["'](\w+)["']/g)];
-    names.forEach((m, k) => {
-      const chunk = body.slice(m.index, names[k + 1]?.index ?? body.length);
-      const imageValue = /imageConfig["']?\s*:\s*(?:\{\s*["']?bindTo["']?\s*:\s*["'])?([\w.]+)/.exec(chunk)?.[1];
-      const image = imageValue && /(?:localizableImages|Resources\.Images)\.(\w+)/.exec(imageValue)?.[1];
-      const menu = /extendedMenu["']?\s*:\s*\{\s*["']?Name["']?\s*:\s*["'](\w+)["']/.exec(chunk)?.[1];
-      const menuColumn = /extendedMenu["']?\s*:\s*\{[^}]*?["']?PropertyName["']?\s*:\s*["'](\w+)["']/.exec(chunk)?.[1];
-      if (!image && !menu) return;
-      const prev = out.get(m[1]) || {};
-      out.set(m[1], { image: image || prev.image || null, menu: menu || prev.menu || null, menuColumn: menuColumn || prev.menuColumn || null });
-    });
-  }
-  return out;
-}
-
-// The buttons a container declares inline in its own `items`, by container name: the named entries after the
-// container's own name and before the next diff operation. The top layer that declares a container wins.
-export function inlineButtons(bodies) {
-  const out = new Map();
-  for (const body of bodies) {
-    if (typeof body !== "string") continue;
-    for (const op of body.split(/["']?operation["']?\s*:/).slice(1)) {
-      const names = [...op.matchAll(/["']?name["']?\s*:\s*["'](\w+)["']/g)].map((m) => m[1]);
-      if (names.length > 1) out.set(names[0], names.slice(1));
+  for (const { ops } of layers) {
+    for (const kind of OP_ORDER) {
+      for (const op of ops) if (op.operation === kind && typeof op.name === "string") replayDeclared(out, op);
     }
   }
   return out;
 }
-
-// The nearest `visible` binding up an item's parent chain — `{ bound, converter }`, or null. `bound` is a method, or an
-// attribute whose `bindConfig.converter` decides (`isNotEmptyColumnVisibleInViewMode`: show X, or Y when X is empty).
-function visibleBinding(item, byName) {
-  const seen = new Set();
-  for (let at = item; at && !seen.has(at.name); at = byName.get(at.parent)) {
-    seen.add(at.name);
-    const bound = at.handlers?.visible;
-    if (typeof bound === "string" && bound) return { bound, converter: at.handlerConverters?.visible || null };
-  }
-  return null;
+function replayDeclared(out, op) {
+  if (op.operation !== "remove") declareElement(out, op.name, isPlain(op.values) ? op.values : {}, { prev: op.operation === "merge" ? out.get(op.name) : null });
+  else if (!op.properties) out.delete(op.name);
 }
+function declareElement(out, name, values, { prev = null, container = null } = {}) {
+  const el = { name, container: prev?.container ?? container, unreadItems: prev?.unreadItems || false,
+    values: Object.assign(Object.create(null), prev?.values, values) };
+  out.set(name, el);
+  if (!Object.hasOwn(values, "items")) return;
+  for (const [key, other] of out) if (other.container === name) out.delete(key);
+  const entries = Array.isArray(values.items) ? values.items : [UNREAD];
+  const named = entries.filter((e) => isPlain(e) && typeof e.name === "string");
+  el.unreadItems = named.length < entries.length;
+  for (const e of named) declareElement(out, e.name, e, { container: name });
+}
+
+// A button's image, extended menu and the column that menu serves: `{ image, menu, menuColumn }`.
+function decorOf(values = {}) {
+  const image = values.imageConfig;
+  const path = textOr(image?.path) || textOr(image?.bindTo) || textOr(image) || "";
+  return { image: /(?:localizableImages|Resources\.Images)\.(\w+)/.exec(path)?.[1] || null,
+    menu: textOr(values.extendedMenu?.Name), menuColumn: textOr(values.extendedMenu?.PropertyName) };
+}
+export const buttonDecor = (bodies) => new Map([...declaredElements(readLayers(bodies))].map(([name, el]) => [name, decorOf(el.values)]));
+
+// An inline element as the merged layout would hold it, so it takes the same visibility and kind rules as a parsed one.
+const boundTo = (v) => textOr(v) || textOr(v?.bindTo);
+function converterOf(v) {
+  const converter = isPlain(v?.bindConfig) ? v.bindConfig.converter : null;
+  if (converter == null) return null;
+  return textOr(converter) || "(inline function)";
+}
+function inlineItem({ name, container, values, unreadItems }) {
+  return { name, parent: container, itemType: itemTypeOf(values.itemType), bindTo: textOr(values.bindTo), generator: textOr(values.generator), tag: textOr(values.tag),
+    visible: typeof values.visible === "boolean" ? values.visible : null,
+    handlers: { click: boundTo(values.click), visible: boundTo(values.visible) }, handlerConverters: { visible: converterOf(values.visible) },
+    unmodelledProps: Object.keys(values), unreadItems };
+}
+// The merged layout's items, each followed by the elements it declares inline. An inline element has no item of its own
+// in the merged layout, save for the stub a later merge onto it leaves, which it replaces.
+function layoutItems(eff, declared) {
+  const isInline = (it) => !!it.engineOnlyStub && !!declared.get(it.name)?.container;
+  const parsed = Object.values(eff?.items || {}).filter((it) => !isInline(it));
+  const known = new Set(parsed.map((it) => it.name));
+  const inline = [...declared.values()].filter((el) => el.container && !known.has(el.name)).map(inlineItem);
+  const withInline = (item) => [item, ...inline.filter((el) => el.parent === item.name).flatMap(withInline)];
+  return parsed.flatMap((it) => withInline({ ...it, unreadItems: declared.get(it.name)?.unreadItems || false }));
+}
+
 // How a binding reads in the plan.
 const bindingText = (b) => (b.converter ? `${b.bound} through ${b.converter}` : b.bound);
 // A converter named for the view mode shows its item in the card only.
 const viewConverter = (b) => (b.converter || "").endsWith("InViewMode");
+// What one `visible` statement does to the item and everything below it: `hidden` (never in the card), `view` (the card
+// only), `condition` (page code decides), or null when nothing is stated. A bound attribute may decide through its
+// `bindConfig.converter` (`isNotEmptyColumnVisibleInViewMode`: show X, or Y when X is empty).
+function visibleStatement(item) {
+  if (item.visible === false) return { effect: "hidden" };
+  const bound = item.handlers?.visible;
+  if (typeof bound !== "string" || !bound) return null;
+  const b = { bound, converter: item.handlerConverters?.visible || null };
+  if (!b.converter && EDIT_ONLY.has(bound)) return { effect: "hidden" };
+  if (!b.converter && VIEW_ONLY.has(bound)) return { effect: "view" };
+  return { effect: "condition", text: bindingText(b), viewBound: viewConverter(b) };
+}
+// The visibility of an item in the card, over its whole parent chain: null when it is never shown, else `viewBound` and
+// the page-code `conditions`, the item's own first.
+function cardVisibility(item, byName) {
+  const seen = new Set();
+  const conditions = new Set();
+  let viewBound = false;
+  for (let at = item; at && !seen.has(at.name); at = byName.get(at.parent)) {
+    seen.add(at.name);
+    const st = visibleStatement(at);
+    if (st?.effect === "hidden") return null;
+    if (st?.effect === "condition") conditions.add(st.text);
+    viewBound ||= st?.effect === "view" || !!st?.viewBound;
+  }
+  return { viewBound, conditions: [...conditions] };
+}
 const underHeader = (item, byName) => {
   const seen = new Set();
   for (let at = byName.get(item.parent); at && !seen.has(at.name); at = byName.get(at.parent)) {
@@ -179,53 +263,63 @@ const underHeader = (item, byName) => {
   }
   return false;
 };
+// The click handlers of the Classic mini page that name what an element does, whatever its item type.
+const CLICK_KINDS = new Map([["onChangeStatusButtonClick", "status-action"], ["onExternalLinkClick", "web-link"], ["openCurrentEntityPage", "open-page"]]);
 const modelItem = (item) => (item.unmodelledProps || []).includes("isMiniPageModelItem");
 const columnOf = (item) => item.bindTo || (modelItem(item) ? item.name : null);
-const inlineItems = (item) => (item.unmodelledProps || []).includes("items");
+// A grouping item only holds the items below it, which are read on their own: a container type, a tab, or an item with
+// no type and items below it.
+const isGrouping = (item, parents) => item.isTab || GROUPING_TYPES.has(item.itemType) || (item.itemType == null && parents.has(item.name));
+const TYPED_KINDS = new Map([[VIT.LABEL, "label"], [VIT.HYPERLINK, "link"], [VIT.DETAIL, "detail"], [VIT.MODULE, "module"]]);
 
-// What one view item is on the card. `null` for a plain container, which only groups the items below it: a
-// container counts only when it declares its controls inline (`items` in its own values), where the parse keeps none.
+// What one view item is on the card. `null` for an item that only groups the items below it, unless it declares controls
+// inline that cannot be read (`inline-controls`). Every other item is an element: one with no rule of its own is a
+// `control`, listed as open, never dropped.
 function kindOf(item, byName, parents) {
   const gen = item.generator || "";
   if (/RoundImage|ImageEdit/.test(gen)) return "avatar";
   if (/Timezone/i.test(gen)) return "timezone";
-  const click = item.handlers?.click || "";
-  if (click === "onChangeStatusButtonClick") return "status-action";
-  if (click === "onExternalLinkClick") return "web-link";
-  if (click === "openCurrentEntityPage") return "open-page";
+  const click = CLICK_KINDS.get(item.handlers?.click);
+  if (click) return click;
   if ((item.unmodelledProps || []).includes("extendedMenu")) return "menu-button";
   const column = columnOf(item);
   if (column && !NON_FIELD_TYPES.has(item.itemType)) return underHeader(item, byName) ? "header-name" : "field";
   if (BUTTON_TYPES.has(item.itemType)) return "button";
   if (gen) return "generated";
-  if (inlineItems(item) && !parents.has(item.name)) return "inline-controls";
-  return null;
+  if (item.unreadItems) return "inline-controls";
+  return isGrouping(item, parents) ? null : TYPED_KINDS.get(item.itemType) || "control";
 }
 
-// "all" (no binding), "view" (bound to the view mode itself) or "condition" (anything the page's own code decides).
-function visibleByOf(binding) {
-  if (!binding) return "all";
-  return !binding.converter && VIEW_ONLY.has(binding.bound) ? "view" : "condition";
-}
-// The card's items: every item of the mini page's merged layout that the view mode shows. `eff` is the merged
-// hierarchy (`mergeHierarchy`); the base template's own items are left out, they belong to the template.
-export function viewItems(eff, modes) {
+// The attributes a layer declares as virtual: page code fills them, no column of the object does.
+const VIRTUAL_COLUMN_TYPES = new Set(["VIRTUAL_COLUMN", 2]); // Terrasoft.ViewModelColumnType.VIRTUAL_COLUMN
+const virtualAttributes = (eff) => new Set((eff?.attributes || []).filter((a) => VIRTUAL_COLUMN_TYPES.has(a.columnType)).map((a) => a.name));
+
+// The card's items: every item of the mini page's merged layout, and every element a container declares inline, that the
+// view mode shows. `eff` is the merged hierarchy (`mergeHierarchy`), `declared` what the layers declare
+// (`declaredElements`); the base template's own items are left out, they belong to the template.
+function viewItems(eff, modes, declared) {
   if (!modes.includes("view")) return [];
-  const items = Object.values(eff?.items || {});
+  const items = layoutItems(eff, declared);
   const byName = new Map(items.map((it) => [it.name, it]));
   const parents = new Set(items.map((it) => it.parent).filter(Boolean));
+  const virtual = virtualAttributes(eff);
   const out = [];
   for (const item of items) {
     if (item.templateOwned || item.engineOnlyStub) continue;
-    const binding = visibleBinding(item, byName);
-    if (binding && !binding.converter && EDIT_ONLY.has(binding.bound)) continue;
-    const kind = kindOf(item, byName, parents);
+    const shown = cardVisibility(item, byName);
+    const kind = shown && kindOf(item, byName, parents);
     if (!kind) continue;
-    out.push({ name: item.name, kind, column: columnOf(item), visibleBy: visibleByOf(binding),
-      viewBound: !!binding && (viewConverter(binding) || (!binding.converter && VIEW_ONLY.has(binding.bound))),
-      binding: binding ? bindingText(binding) : null, tag: item.tag || null });
+    const column = columnOf(item);
+    out.push({ name: item.name, kind, column, ...shown, virtual: virtual.has(column), tag: item.tag || null, ...decorOf(declared.get(item.name)?.values) });
   }
   return out;
+}
+// The initialised menus no declared button serves: something else shows them, so they are elements of their own. A menu
+// a declared button serves is that button's, whether the card shows the button or a layer hid or removed it.
+function menusWithoutButton(layers) {
+  const buttons = layers.flatMap((l) => [...declaredElements([l]).values()]).map((el) => decorOf(el.values));
+  const served = (kind, column) => buttons.some((b) => b.menu === kind && b.menuColumn === column);
+  return menusOf(layers).map((m) => ({ ...m, columns: m.columns.filter((c) => !served(m.kind, c)) })).filter((m) => m.columns.length);
 }
 
 // Whether the schema shows a hover card. A schema whose modes are DECLARED (by the registration or the attribute)
@@ -249,8 +343,8 @@ function registrationReading(raw) {
     modeIssue: bad.length ? `manifest.previewPage.modes holds unknown mode(s) ${bad.map((t) => JSON.stringify(t)).join(", ")} — use view, edit, add or copy` : null,
   };
 }
-function schemaReading(bodies) {
-  const d = readDeclaredModes(bodies);
+function schemaReading(layers) {
+  const d = topModes(layers);
   if (!d) return { declared: null, modesSource: "default", modeIssue: null };
   return {
     declared: d.modes,
@@ -259,28 +353,18 @@ function schemaReading(bodies) {
   };
 }
 export function readViewMode({ bodies = [], eff = null, registrationModes = null } = {}) {
+  const layers = readLayers(bodies);
   const fromRegistration = Array.isArray(registrationModes) && registrationModes.length > 0;
-  const { declared, modesSource, modeIssue } = fromRegistration ? registrationReading(registrationModes) : schemaReading(bodies);
+  const { declared, modesSource, modeIssue } = fromRegistration ? registrationReading(registrationModes) : schemaReading(layers);
   const modes = declared || [...DEFAULT_MODES];
   // Modes that could not be read decide nothing: no items, no card, and the run names the gap.
-  const decor = buttonDecor(bodies);
-  const inline = inlineButtons(bodies);
-  const decorOf = (name) => {
-    const d = decor.get(name) || {};
-    return { image: d.image || null, menu: d.menu || null, menuColumn: d.menuColumn || null };
-  };
-  const items = (modeIssue ? [] : viewItems(eff, modes)).map((i) => {
-    const out = { ...i, ...decorOf(i.name) };
-    // The buttons of an inline container are rows of their own: the parse keeps none of them as items.
-    if (i.kind === "inline-controls") out.buttons = (inline.get(i.name) || []).filter((n) => decor.has(n)).map((n) => ({ name: n, ...decorOf(n) }));
-    return out;
-  });
+  const items = modeIssue ? [] : viewItems(eff, modes, declaredElements(layers));
   return {
     modes,
     modesSource,
     modeIssue,
     items,
-    menus: !modeIssue && modes.includes("view") ? extendedMenus(bodies) : [],
+    menus: !modeIssue && modes.includes("view") ? menusWithoutButton(layers) : [],
     shows: !modeIssue && showsCard(items, !!declared),
   };
 }
@@ -306,13 +390,15 @@ export function previewChoice(planQuestions, schema) {
   return Object.hasOwn(PREVIEW_PAGE_CHOICES, e.choice) ? e.choice : null;
 }
 
-const quote = (s) => "`" + String(s).replaceAll("`", "'") + "`";
+// Stand-derived text inside a row's code marks: it holds no backtick, nor the look-alike `esc` writes for one.
+const codeText = (s) => String(s).replaceAll(/[`\u02CB]/g, "'");
+const quote = (s) => "`" + codeText(s) + "`";
 // A visibility condition as the plan prints it: `Attr` through `converter`, or the bare method.
 const condition = (text) => String(text).split(" through ").map(quote).join(" through ");
 const menuName = { Call: "Call", Email: "Email", LinkedEntities: "Linked records" };
 const OPEN_TARGET = "target component not defined by the preview contract";
 // A card field is a `crt.FieldView` view element, not an input: it hides itself when its value is empty.
-const fieldView = (column) => "`" + FIELD_VIEW + "` bound to `$" + String(column).replaceAll("`", "'") + "`";
+const fieldView = (column) => "`" + FIELD_VIEW + "` bound to `$" + codeText(column) + "`";
 // An icon-only button: `crt.Button` (or `crt.CommunicationMenuButton` for Call / Email), with the icon matched to the
 // Classic image and the caption kept as its tooltip. A header button sits in the action buttons container.
 function iconOnly(i, type = "crt.Button", where = ` in \`${HEADER_BUTTONS.container}\``) {
@@ -331,18 +417,18 @@ function menuButtonRow(i) {
   const label = `Menu button ${quote(i.name)} (${menuName[i.menu] || "Call / Email / Linked records"}${of})`;
   if (!servesRecord(i)) {
     const type = i.menu in COMMUNICATION ? "crt.CommunicationMenuButton" : "crt.Button";
-    return [label, `${iconOnly(i, type, "")}, \`recordId: "$${i.menuColumn}"\`; where it sits next to the field: ${OPEN_TARGET}`, PREVIEW_OPEN];
+    return [label, `${iconOnly(i, type, "")}, \`recordId: "$${codeText(i.menuColumn)}"\`; where it sits next to the field: ${OPEN_TARGET}`, PREVIEW_OPEN];
   }
   if (i.menu in COMMUNICATION) return [label, `${iconOnly(i, "crt.CommunicationMenuButton")}${COMMUNICATION[i.menu]}, \`recordId: "$Id"\``, PREVIEW_PROVISIONAL];
   return [label, `${iconOnly(i)}, \`clickMode: "menu"\`; its menu items: ${OPEN_TARGET}`, PREVIEW_OPEN];
 }
-// One mapping row per card element: [Classic element, Freedom target, status].
-function itemRow(i) {
+// The elements no rule maps yet, by the word the plan names them with.
+const OPEN_KIND_LABELS = Object.freeze({ "inline-controls": "Controls declared inline in", label: "Label", link: "Link", detail: "Related list", module: "Module" });
+// The mapping row of one card element by its kind, before what page code adds to it.
+function kindRow(i) {
   switch (i.kind) {
     case "field":
-      return i.visibleBy === "condition"
-        ? [`Field ${quote(i.column)} shown when ${condition(i.binding)}`, `${fieldView(i.column)}; the condition is page code — carry it through the behaviour analysis`, PREVIEW_PAGE_CODE]
-        : [`Field ${quote(i.column)}`, `${fieldView(i.column)} in the page's main container`, PREVIEW_PROVISIONAL];
+      return [`Field ${quote(i.column)}`, `${fieldView(i.column)} in the page's main container`, PREVIEW_PROVISIONAL];
     case "header-name":
       return [`Header: record name ${quote(i.column)} (link to the record)`, OPEN_TARGET, PREVIEW_OPEN];
     case "open-page":
@@ -363,15 +449,27 @@ function itemRow(i) {
     case "button":
       return [`Button ${quote(i.name)}`, `${iconOnly(i)}; its action: ${OPEN_TARGET}`, PREVIEW_OPEN];
     default:
-      return [`${{ button: "Button", "inline-controls": "Controls declared inline in" }[i.kind] || "Control"} ${quote(i.name)}`, OPEN_TARGET, PREVIEW_OPEN];
+      return [`${OPEN_KIND_LABELS[i.kind] || "Control"} ${quote(i.name)}`, OPEN_TARGET, PREVIEW_OPEN];
   }
 }
+// One mapping row per card element: [Classic element, Freedom target, status]. An element whose visibility or value
+// page code decides says so whatever its kind, and is no plain mapping even when its target is known.
+function itemRow(i) {
+  const [element, target, status] = kindRow(i);
+  const conditions = i.conditions || [];
+  if (!conditions.length && !i.virtual) return [element, target, status];
+  const shownWhen = conditions.length ? ` shown when ${conditions.map(condition).join(" and ")}` : "";
+  return [
+    `${element}${i.virtual ? " (virtual attribute)" : ""}${shownWhen}`,
+    [target, ...(conditions.length ? ["the condition is page code — carry it through the behaviour analysis"] : []),
+      ...(i.virtual ? ["page code fills the value, no column of the object holds it — port the method that sets it"] : [])].join("; "),
+    status === PREVIEW_OPEN ? PREVIEW_OPEN : PREVIEW_PAGE_CODE,
+  ];
+}
 export function previewMappingRows(preview) {
-  const rows = preview.items.flatMap((i) => (i.buttons?.length
-    ? i.buttons.map((b) => itemRow({ ...b, kind: b.menu ? "menu-button" : "button" }))
-    : [itemRow(i)]));
+  const rows = preview.items.map(itemRow);
   for (const m of preview.menus) {
-    rows.push([`Action menu ${menuName[m.kind] || m.kind} for ${m.columns.map(quote).join(", ") || "the record"}`, OPEN_TARGET, PREVIEW_OPEN]);
+    rows.push([`Action menu ${menuName[m.kind] || m.kind} for ${m.columns.map(quote).join(", ")}`, OPEN_TARGET, PREVIEW_OPEN]);
   }
   // `MiniPageViewGenerator` hides every grid cell whose columns are all empty, in view mode, for the whole card.
   // `crt.FieldView` hides an empty value itself and a container whose field views are all empty hides too, so no
@@ -382,7 +480,8 @@ export function previewMappingRows(preview) {
 
 // The preview reading the plan renders, from the manifest's declaration and the folded add mini page.
 //   decl        manifest.previewPage
-//   bundleOf    (schema) → { bodies, eff } of that Classic mini page's bundle, or null when it is not assembled
+//   bundleOf    (schema) → { bodies, eff, readIssue } of that Classic mini page's bundle, or null when it is not
+//               assembled; `readIssue` says why the bundle could not be read whole
 //   addMini     the folded add mini page record (`{ schema }`) or null
 // Returns null when there is nothing to say: no declaration and no add mini page that shows a card.
 // The Classic mini page `manifest.previewPage` names (`{ schema }` or a bare name), or null.
@@ -390,25 +489,36 @@ function declaredSchema(decl) {
   const name = decl && typeof decl === "object" ? decl.schema : decl;
   return typeof name === "string" && name.trim() ? name.trim() : null;
 }
-// The folded add mini page's own card when the run has its bundle: its schema if its view mode shows a card, else null.
+// The Classic mini page's reading. A bundle that was not read whole says nothing about its card: `readIssue` alone.
+function readBundle(bundle, registrationModes) {
+  const reading = bundle.readIssue ? bundle : readViewMode({ ...bundle, registrationModes });
+  return reading.readIssue ? { readIssue: reading.readIssue } : reading;
+}
+// The folded add mini page's own card, when the run has its bundle: `{ card, unread }` — its schema when its view mode
+// shows a card, and its schema when the bundle could not be read (its own fold reports that).
 function addMiniCard(addMini, bundleOf) {
   const bundle = addMini?.schema ? bundleOf(addMini.schema) : null;
-  return bundle && readViewMode(bundle).shows ? addMini.schema : null;
+  const reading = bundle ? readBundle(bundle) : {};
+  return { card: reading.shows ? addMini.schema : null, unread: reading.readIssue ? addMini.schema : null };
 }
 export function resolvePreviewPage({ decl, bundleOf, addMini, entity, planQuestions }) {
   // `false` holds only while the assembled add mini page agrees: a bundle that shows a card contradicts it.
-  if (decl === false) return { none: true, contradictedBy: addMiniCard(addMini, bundleOf) };
+  if (decl === false) {
+    const { card, unread } = addMiniCard(addMini, bundleOf);
+    return { none: true, contradictedBy: card, unread };
+  }
   const declared = declaredSchema(decl);
   const schema = declared || addMini?.schema || null;
-  if (!schema) return null;
+  // The add mini page's own fold already reports a bundle it could not read.
+  if (!schema || (!declared && addMini.specError)) return null;
   const bundle = bundleOf(schema);
   if (!bundle) return declared ? { schema, declared: true, unassembled: true } : null;
-  const registrationModes = decl && typeof decl === "object" ? decl.modes : null;
-  const reading = readViewMode({ ...bundle, registrationModes });
+  const reading = readBundle(bundle, isPlain(decl) ? decl.modes : null);
+  if (reading.readIssue) return { schema, declared: !!declared, ...reading };
   if (!declared && !reading.shows && !reading.modeIssue) return null;
   const folded = addMini?.schema === schema && !addMini.unfolded && !addMini.specError;
   // A declaration of another schema wins, but the add mini page's own card stays visible in the plan.
-  const otherCard = declared && addMini?.schema && addMini.schema !== schema ? addMiniCard(addMini, bundleOf) : null;
+  const otherCard = declared && addMini?.schema && addMini.schema !== schema ? addMiniCard(addMini, bundleOf).card : null;
   const preview = { schema, declared: !!declared, folded, otherCard, entity: entity || null, target: previewSchemaName(entity), template: PREVIEW_TEMPLATE.name, ...reading };
   preview.choice = reading.shows ? previewChoice(planQuestions, schema) : null;
   preview.rows = reading.shows ? previewMappingRows(preview) : [];
@@ -422,18 +532,21 @@ const STATUS_TEXT = Object.freeze({
   [PREVIEW_PAGE_CODE]: "⚠ page code",
 });
 const MODE_SOURCE_TEXT = Object.freeze({ registration: "the object's registration", schema: "the schema's `MiniPageModes`", default: "the Classic default" });
-// `esc` already escapes the table pipe; a second escape would turn `\|` into `\\|` and split the cell.
-const cell = (s, esc) => esc(String(s));
+// `esc` already escapes the table pipe; a second escape would turn `\|` into `\\|` and split the cell. It also turns every
+// backtick into U+02CB. A row's backticks are its own code marks, never the stand's text (`codeText`), so they come back.
+const cell = (s, esc) => esc(String(s)).replaceAll("\u02CB", "`");
 
 // The plan's "Preview page (hover card)" block. `esc` is the plan's own escaping of stand-derived text.
 export function previewPagePlanLines(preview, esc = (s) => s) {
   if (!preview) return [];
   const head = "### Preview page (hover card)";
-  if (preview.none && preview.contradictedBy) return [head, `- ⚠ \`manifest.previewPage: false\` is contradicted: the add mini page \`${esc(preview.contradictedBy)}\` in this run shows a hover card — declare it in \`manifest.previewPage\` and answer its question, or correct the bundle`, ""];
+  if (preview.none && preview.contradictedBy) return [head, `- ⚠ \`manifest.previewPage: false\` is contradicted: the add mini page \`${esc(preview.contradictedBy)}\` in this run shows a hover card — declare it in \`manifest.previewPage\` and answer its question; when the object's registration does not list \`view\`, record its modes there (\`{ schema, modes }\`); or correct the bundle`, ""];
+  if (preview.none && preview.unread) return [head, `- ⚠ The manifest records that the object has no Classic hover card (\`manifest.previewPage: false\`), but the bundle of the add mini page \`${esc(preview.unread)}\` could not be read to check it`, ""];
   if (preview.none) return [head, "- none — the manifest records that the object has no Classic hover card (`manifest.previewPage: false`), and no assembled mini page shows one", ""];
   const src = `\`${esc(preview.schema)}\``;
   const other = preview.otherCard ? [`- ⚠ The add mini page \`${esc(preview.otherCard)}\` shows a hover card too; this plan migrates only the declared ${src}`] : [];
   if (preview.unassembled) return [head, `- ⚠ Classic mini page ${src} is NOT assembled — put its bundle into \`manifest.miniPageSchemas\` so its view mode is read here`, ""];
+  if (preview.readIssue) return [head, `- ⚠ The bundle of Classic mini page ${src} was NOT read: ${esc(preview.readIssue)}. Whether it shows a hover card is unknown until it is`, ""];
   if (preview.modeIssue) return [head, `- ⚠ The modes of Classic mini page ${src} were NOT read: ${esc(preview.modeIssue)}. Whether it shows a hover card is unknown until they are`, ""];
   if (!preview.shows) return [head, `- Classic mini page ${src} shows no view-mode item (modes: ${preview.modes.join(", ")}) — nothing to build`, ...other, ""];
   const decision = {
@@ -456,16 +569,16 @@ export function previewPagePlanLines(preview, esc = (s) => s) {
   ];
 }
 
-// The card elements the build cannot finish from the plan alone: the rows without a Freedom UI target and the fields
-// shown by page code. One row with no evidence key, so it reads "confirm" until the build report accounts for each,
+// The card elements the build cannot finish from the plan alone: the rows without a Freedom UI target and the elements
+// page code shows or fills. One row with no evidence key, so it reads "confirm" until the build report accounts for each,
 // and a page with only its fields built does not close the card.
 function openRow(preview, esc) {
   const open = preview.rows.filter(([, , st]) => st === PREVIEW_OPEN).map(([c]) => c);
   const code = preview.rows.filter(([, , st]) => st === PREVIEW_PAGE_CODE).map(([c]) => c);
   if (!open.length && !code.length) return [];
   const notFolded = preview.folded ? "" : " The mini page is not folded, so its methods are in no coverage ledger: read the conditions from its bundle.";
-  const parts = [open.length ? `${open.length} element(s) without a Freedom UI target (${open.map(esc).join("; ")}) — list each as not built` : "",
-    code.length ? `${code.length} field(s) shown by page code (${code.map(esc).join("; ")}) — port each condition or record why not` : ""].filter(Boolean);
+  const parts = [open.length ? `${open.length} element(s) without a Freedom UI target (${open.map((c) => cell(c, esc)).join("; ")}) — list each as not built` : "",
+    code.length ? `${code.length} element(s) shown or filled by page code (${code.map((c) => cell(c, esc)).join("; ")}) — port each condition and value, or record why not` : ""].filter(Boolean);
   return [{ deliverableId: "page:preview-open", label: `Preview card elements accounted for — ${parts.join("; ")}.${notFolded}` }];
 }
 // The checklist rows of a preview page the user chose to build: the template the page needs, the page, and its
