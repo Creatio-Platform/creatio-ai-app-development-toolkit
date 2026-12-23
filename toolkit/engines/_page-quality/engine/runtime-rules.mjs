@@ -5,8 +5,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { isFunction, lineOf, walkAstBounded } from "./engine.mjs";
-import { memberKey } from "./conventions.mjs";
+import { isFunction, lineOf, walkAstBounded } from "./ast.mjs";
+import { memberKey } from "./bundle.mjs";
 
 export const SDK_SURFACE_RULE = "undocumented-sdk-member";
 

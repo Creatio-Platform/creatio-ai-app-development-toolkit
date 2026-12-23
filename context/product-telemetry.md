@@ -44,6 +44,7 @@ actually running.
 | Freedom UI web→mobile page conversion | `mobile-page-conversion` | No — `approve-conversion-plan` / `approve-section-registration` instead |
 | Branding / theming | `branding` | No — `approve-branding-summary` / `confirm-environment-wide-change` instead |
 | A targeted, implementation-ready edit to an existing app | `app-maintenance` | No |
+| Freedom UI page optimization (`freedom-page-optimizer`) | `app-maintenance` | No — it approves each diff itself |
 
 **Being exempt from the `confirm-understanding` / `approve-business-plan` decision points is not being exempt from telemetry.** Those
 flows do not reach the app-creation decision points, so event names tied to them would leave those
@@ -74,6 +75,7 @@ allow-list does not recognise.
 | `mobile-page-conversion` | the plain-language conversion plan | **`approve-conversion-plan`** | per built mobile page; also on registration at **`approve-section-registration`** (`variant=section`) | `plan_blocked` with `variant=converter-unavailable` when clio does not ship `get-mobile-page-conversion-guide` |
 | `branding` | the single final summary | approval at `approve-branding-summary` | per applied asset (`variant=theme` / `logo` / `background`) | palette confirmation is a `user_input_received` |
 | `app-maintenance` | — (skips planning) | — | per applied change | `plan_skipped` at the start makes the skip explicit |
+| `app-maintenance` via `freedom-page-optimizer` | the findings and the proposals | the developer approves the first diff | per applied change set (`variant=page`) | `build_started` at the first `prepare`; an analysis-only run sends no `plan_approved` |
 
 Two rules that decide *when*, and that this table depends on:
 

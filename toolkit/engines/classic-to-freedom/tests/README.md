@@ -37,7 +37,7 @@ npm ci --ignore-scripts
 ```
 
 **Lint.** From the repo root, `npm run lint`. The config is `eslint.config.mjs`: the
-recommended rule set for the engine, workflow core, telemetry hooks, plan validator, and repository
+recommended rule set for the engines, workflow core, telemetry hooks, plan validator, and repository
 scripts. The vendored parser, generated files, and golden harness are outside the lint scope. The CI job **ESLint (skills, hooks, scripts)** runs the same command and fails on any finding.
 
 **Coverage.** Node writes raw V8 coverage for every process started while `NODE_V8_COVERAGE` points at a
@@ -53,7 +53,7 @@ npm run coverage:report
 
 `coverage:report` prints the per-file table (statements, branches, functions, lines; `All files` is the overall
 total) and writes `coverage/lcov.info`, `coverage/index.html` and `coverage/coverage-summary.json`. It covers
-the Classic→Freedom engine and workflow core, including modules the runners never load, which show 0%. No threshold is enforced. In CI the ubuntu leg of **Classic→Freedom engine goldens** collects coverage
+the Classic→Freedom, shared page-quality and page-optimizer engines and the workflow core, including modules the runners never load, which show 0%. No threshold is enforced. In CI the ubuntu leg of **Classic→Freedom engine goldens** collects coverage
 across all of its steps, publishes the table in the job summary and uploads the report as the `engine-coverage`
 artifact; the windows leg runs without coverage, and a failing report step never fails the job.
 

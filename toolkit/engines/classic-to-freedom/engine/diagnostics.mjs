@@ -10,10 +10,13 @@
 // read is printed as `unknown (<reason>)` and the command still exits 0 — diagnostics never stop a migration.
 // Only the four fields named below are taken from the stand report: it also carries the user, contact and account
 // of the session, and those do not belong in a log that is pasted into tickets.
-import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { findOnPath, firstErrorLine } from "../../_page-quality/engine/processes.mjs";
+
+export { findOnPath, firstErrorLine } from "../../_page-quality/engine/processes.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 // engine/ → the skill → skills/ → the plugin root that carries plugin.json and, for a git install, `.git`.
@@ -23,19 +26,6 @@ const MANIFESTS = [".claude-plugin", ".codex-plugin", ".cursor-plugin", path.joi
 const STAND_TIMEOUT_MS = 20000; // an unreachable stand must not stall the start of the run for clio's 100 s default
 
 const unknown = (reason) => `unknown (${reason})`;
-
-// A tool is spawned by the absolute path found on PATH, never by bare name (Sonar S4036): this is the same lookup the
-// shell does, so it finds the clio the plugin starts as its MCP server.
-export function findOnPath(name, env = process.env, platform = process.platform) {
-  const exts = platform === "win32" ? (env.PATHEXT || ".EXE;.CMD").split(";").filter(Boolean) : [""];
-  for (const dir of (env.PATH || env.Path || "").split(path.delimiter).filter(Boolean)) {
-    for (const ext of exts) {
-      const candidate = path.join(dir, name + ext.toLowerCase());
-      if (existsSync(candidate) && statSync(candidate).isFile()) return candidate;
-    }
-  }
-  return null;
-}
 
 export function defaultRun(cmd, args, timeout = 10000) {
   const exe = findOnPath(cmd);
@@ -134,8 +124,6 @@ export function parseStandReport(text) {
     return null;
   }
 }
-
-export const firstErrorLine = (text) => (text || "").split(/\r?\n/).map((l) => l.replace(/^\s*\[\w+\]\s*-\s*/, "").trim()).find(Boolean) || "no output";
 
 export function readStand(environment, run) {
   const r = run("clio", ["get-info", "-e", environment], STAND_TIMEOUT_MS);

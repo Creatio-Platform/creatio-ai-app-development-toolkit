@@ -3,12 +3,12 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Deterministic Classic→Freedom merge engine + mapper (runtime only). Golden runners + fixtures live in the toolkit/engines/classic-to-freedom/tests (outside the shipped skill). The vendored acorn parser is the CommonJS build (vendor/acorn.cjs), loaded via a plain synchronous require() after the integrity check. Node baseline: engines.node, the version every CI workflow runs (README > Runtime).",
+  "description": "Deterministic Classic→Freedom merge engine + mapper (runtime only). Golden runners + fixtures live in the toolkit/engines/classic-to-freedom/tests (outside the shipped skill). The vendored acorn parser is the CommonJS build (../../_page-quality/engine/vendor/acorn.cjs), loaded via a plain synchronous require() after the integrity check. Node baseline: engines.node, the version every CI workflow runs (README > Runtime).",
   "engines": {
     "node": ">=24"
   },
   "scripts": {
-    "test": "node verify-vendor.mjs",
-    "test:verify-vendor": "node verify-vendor.mjs"
+    "test": "node ../../_page-quality/engine/verify-vendor.mjs",
+    "test:verify-vendor": "node ../../_page-quality/engine/verify-vendor.mjs"
   }
 }

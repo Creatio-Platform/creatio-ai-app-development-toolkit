@@ -17,7 +17,7 @@
 //   and `x > 0` are all `x`. `x !== 0` and `x != 0` are not: they are true for an unset value (`undefined`, `null`,
 //   `""`), where the others are false, so code using them behaves differently and is not the same code.
 // Nothing is evaluated; the walk is bounded by depth like the other AST walks.
-import { childNodesOf, staticPropKey, isFunction, lineOf, endLineOf } from "./engine.mjs";
+import { childNodesOf, staticPropKey, isFunction, lineOf, endLineOf } from "./ast.mjs";
 
 // A run of statements this large is code worth one function. Smaller runs (a guard, one plain call) repeat in any
 // two modules by nature.
@@ -127,7 +127,8 @@ function statementLists(factoryBody) {
     if (node.type === "BlockStatement") lists.push({ fn: null, owner, fnName, statements: node.body });
     for (const child of childNodesOf(node)) visit(child, nameOfFunctionAt(node) ?? fnName, owner, depth + 1);
   };
-  for (const st of factoryBody.body) visit(st, null, null, 1);
+  if (Array.isArray(factoryBody?.body)) for (const st of factoryBody.body) visit(st, null, null, 1);
+  else if (factoryBody) visit(factoryBody, null, null, 1);
   return lists;
 }
 
@@ -226,6 +227,7 @@ function literalListOf(init) {
 // literals (`list`: its values).
 export function literalConstantsOf(factoryBody) {
   const out = [];
+  if (!Array.isArray(factoryBody?.body)) return out;
   for (const st of factoryBody.body) {
     if (st.type !== "VariableDeclaration" || st.kind !== "const") continue;
     for (const d of st.declarations) {

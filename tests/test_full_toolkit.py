@@ -77,6 +77,7 @@ FULL_TOOLKIT_SKILLS = frozenset({
     "creatio-mobile-page-conversion",
     "creatio-schema-naming",
     "creatio-ui-guidelines",
+    "freedom-page-optimizer",
     "rca-academy-lookup",
     "rca-cal-file-read",
     "rca-cal-read",

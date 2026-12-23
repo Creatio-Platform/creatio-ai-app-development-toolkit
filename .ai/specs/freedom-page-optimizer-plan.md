@@ -87,7 +87,7 @@ measurements.
 - The migration `SKILL.md` does not grow (95 000-byte budget, 15 bytes headroom).
 - Zero npm dependencies in shipped code; acorn stays vendored with its integrity pins and licence.
 - `pytest tests/`, `npm test` (engine), eslint and the vendor audit green locally before every push; comment
-  hygiene applies to `skills/`, `runbooks/`, `context/` and `engine-tests/` (`tests/test_comment_hygiene.py`).
+  hygiene applies to the shipped folders and the golden runners (`tests/test_comment_hygiene.py`).
 - Lint findings are evidence for a proposal, never proof that a change preserves behaviour.
 - Each apply PR carries its own safety tests in its exit criteria; no PR writes to a stand on the strength of tests
   that land later.
@@ -106,6 +106,18 @@ Goal: one lint engine used by the migration skill and, later, the optimizer. ~4â
    (`skills/_shared/page-quality/`) needs the full vendor move (1.7) and proof that `_`-prefixed folders ship at
    runtime. Either way an **installed-artifact check** (install through the release / installer path for Claude,
    Codex, Cursor, Copilot and import from the installed copy) decides; manifest inspection is not enough.
+   **Resolved: B.** The installer ships whole directories (`plugin_runtime` in `.release-manifest.json`): Claude and
+   Codex install the plugin through the marketplace and Cursor through `copy_plugin_runtime_surface`; the per-skill
+   copy (`copy_skill_directories`) has no caller. A relative import between skill folders therefore holds in every
+   install path, and `tests/test_shared_page_quality_install.py` imports the shared set from the copy the Cursor path
+   makes.
+   **Superseded by A** when the layered source tree (APD-19467) landed on `main`: an engine folder has one name in
+   `toolkit/engines/` and another in the plugin, so a relative import into the migration engine holds in only one of the
+   two trees. The shared modules, the vendored parser and `platform-surface.json` are in
+   `toolkit/engines/_page-quality/engine/` (installed as `skills/_page-quality/engine/`), and the install test runs both
+   consumers from the plugins `installer/build_plugin.py` builds. Paths in this plan that start with `skills/` or
+   `engine-tests/` name the layout of the time: the engines are now under `toolkit/engines/<engine>/engine/`, their
+   goldens under `toolkit/engines/<engine>/tests/`, and the skill under `toolkit/skills/freedom-page-optimizer/`.
 2. **Dependency/export map.** This section is the one place for the map: PR-A's first commit adds a script that
    lists, for every shared symbol, its private helpers and module-level state, and replaces the list below with the
    script's table. Known items:
@@ -122,7 +134,13 @@ Goal: one lint engine used by the migration skill and, later, the optimizer. ~4â
      `isFunction`, `lineOf`, `walkAstBounded`, `staticPropKey`), `./conventions.mjs` (`memberKey`) and `node:fs`,
      `node:path`, `node:url`; reads `registry/platform-surface.json` relative to its own path, so that file ships
      next to it in either location;
-   - `memberKey` (`conventions.mjs`, a pure AST helper) is shared: it moves to `bundle.mjs` with the bundle readers.
+   - `memberKey` (`conventions.mjs`, a pure AST helper) is shared: it moves to `bundle.mjs` with the bundle readers;
+   - `quality.mjs` also imports `clio-lint.mjs`, which imports `diagnostics.mjs` (it spawns `clio` through
+     `node:child_process`): the shared closure takes only the two process helpers it needs (`processes.mjs`), and
+     `toolkit/engines/_page-quality/tests/run.mjs` pins the closure's exact member list;
+   - `walkModuleCalls` (`designspec.mjs`) stands on the source-text helpers `reEsc`, `codeOnly`, `calledIn` and their
+     patterns, which `designspec.mjs` uses elsewhere: they move to `sourcetext.mjs` so that `modulewalk.mjs` does not
+     import `designspec.mjs`.
 3. **Consumer harness.** PR-A has no optimizer yet, so it adds a small consumer harness under
    `engine-tests/page-quality/` that imports every shared symbol through the path the optimizer will use; the
    import-smoke test runs it next to the migration entry points.
@@ -134,9 +152,9 @@ Goal: one lint engine used by the migration skill and, later, the optimizer. ~4â
 | 1.1 | AST slice of `engine.mjs` â†’ `ast.mjs`: `getAcornParse` + vendor gate state, `findDefineCall`, `findFactoryReturn`, `parseDefineModule`, `parseJsExpression`, `stringSlots`, `walkAstBounded` (+ `MAX_WALK_NODES`, `MAX_WALK_DEPTH`), `WALK_SKIP_KEYS`, `pushChildren`, `childNodesOf`, `staticPropKey`, `isFnNode`, `isFunction`, `lineOf`, `endLineOf`. `engine.mjs` re-exports them. **Even under B** the mapper golden that inspects `engine.mjs` for the gated parser load (`run-mapper.mjs`, the gated-load assertions) is retargeted to `ast.mjs`. | `engine.mjs`, `ast.mjs`, `run-mapper.mjs` |
 | 1.2 | `nearcopy.mjs` and `runtime-rules.mjs` re-pointed to `ast.mjs`; `runtime-rules.mjs` takes `memberKey` from `bundle.mjs` (1.3) and keeps `registry/platform-surface.json` beside it. Under A, the generator `scripts/build-platform-surface.mjs` (`DEFAULT_OUT`) and its test `run-mapper-runtime-patterns.mjs` move to the new path with it. | `nearcopy.mjs`, `runtime-rules.mjs`, `registry/platform-surface.json`, `scripts/build-platform-surface.mjs`, `run-mapper-runtime-patterns.mjs` |
 | 1.3 | `conventions.mjs` split: pure bundle readers (`GUID_RE`, `NAME_KINDS`, `DEFAULT_REQUEST_PREFIX`, `MODULE_SCHEMA_NAME`, `normalizePrefix`, `prefixesOf`, `bundleDeps`, `bundleArgs`, `moduleAliases`, `moduleShape`, `handlerEntriesByRequest`, `bundleCustomNames`, `foreignNames`, `memberKey`, GUID index over a plain `Map`) with their private helpers â†’ `bundle.mjs`; manifest-bound functions stay; `conventions.mjs` re-exports the moved names for its importers (`mapper.mjs`, `assemble.mjs`, `csharp.mjs`, `designspec.mjs`, `tasks.mjs`, `migrate.mjs`, `codemap.mjs`, `quality.mjs`, `runtime-rules.mjs`) and for the engine tests that import it (`run-mapper.mjs`, `run-mapper-conventions.mjs`, `run-mapper-module-deps.mjs`, `run-mapper-plan-layout.mjs`, `run-tasks-stand-changes.mjs`). | `conventions.mjs`, `bundle.mjs` |
-| 1.4 | `quality.mjs` keeps its positional API: `lintPageQuality(entry, thresholds, constantsGuids, { listPage, planCodes })` â€” `planCodes` joins the **existing** fourth options bag; `lintModuleQuality(name, src, thresholds, constantsGuids, { planCodes })` and `lintRunQuality(pages, thresholds, constantsGuids, modules, external, wholeRun, created, { planCodes })` take a trailing options bag, wired through both run-lint paths (the module-lint loop and the per-page loop). Default `planCodes: true` keeps migration output. Migration decisions stay in verify (`designspec.mjs` `codeQualityRows` / `resolveQualityVk`). A `lintPage(entry, options)` adapter also accepts **config-only** entries (today `lintPageQuality` returns `null` when no code section is present). | `quality.mjs` |
+| 1.4 | `quality.mjs` keeps its positional API and takes a trailing options object `{ planCodes }` on `lintPageQuality(entry, options)`, `lintModuleQuality(name, src, options)` and `lintRunQuality(pages, modules, external, wholeRun, created, options)`; the run lint passes it to both the per-page loop and the module-lint loop. (The `thresholds`, `constantsGuids` and `listPage` parameters this row named are not in `quality.mjs`.) Default `planCodes: true` keeps migration output. Migration decisions stay in verify (`designspec.mjs` `codeQualityRows` / `resolveQualityVk`). A `lintPage(entry, options)` adapter also accepts **config-only** entries (today `lintPageQuality` returns `null` when no code section is present). | `quality.mjs` |
 | 1.5 | `codemap.mjs` is **not shared**: the optimizer needs `quality.mjs`, `nearcopy.mjs`, the AST slice and the bundle readers, not the migration's `Page code` row. Sharing codemap would mean breaking both the direct `designspec.mjs` cycle and the indirect one through `reads.mjs`; out of scope. | â€” |
-| 1.6 | `importClosure` (`codemap.mjs`) stays **private** with today's migration behaviour. The optimizer gets its own `dependencyGraph(entry, readBody)` in PR-B (2.2). `walkModuleCalls` (defined in `designspec.mjs`) moves to `modulewalk.mjs`, and `designspec.mjs` imports it from there; it is extracted only as an advisory reachability helper behind `{ modules, aliases }`; never used to read modules or to argue behaviour is preserved. | `codemap.mjs`, `designspec.mjs`, `modulewalk.mjs` |
+| 1.6 | `importClosure` (`codemap.mjs`) stays **private** with today's migration behaviour. The optimizer gets its own `dependencyGraph(entry, readBody)` in PR-B (2.2). `walkModuleCalls` (defined in `designspec.mjs`) moves to `modulewalk.mjs`, with the source-text helpers it shares with `designspec.mjs` in `sourcetext.mjs`, and `designspec.mjs` imports both; it is extracted only as an advisory reachability helper behind `{ modules, aliases }`; never used to read modules or to argue behaviour is preserved. | `codemap.mjs`, `designspec.mjs`, `modulewalk.mjs`, `sourcetext.mjs` |
 | 1.7 | **Vendor and test consumers** â€” complete list, all updated in one commit when a path moves (location A), and checked for location B: `engine.mjs` (parser loader import and vendor path), `verify-vendor.mjs` and `verify-vendor-upstream.mjs` (default paths), engine `package.json` test scripts, `run-mapper.mjs` goldens, `run-infra.mjs` (`VENDOR`, the named exports it imports, the CLI it executes), `.github/workflows/pr.yml`, `scripts/audit-vendored-acorn.mjs`, `eslint.config.mjs`, root `package.json` (coverage exclusions), `.sonarcloud.properties` (comment + `sonar.exclusions`, including the `engine/registry/**` exclusion), and for `registry/platform-surface.json` its generator `scripts/build-platform-surface.mjs` (`DEFAULT_OUT`) and the generator test `run-mapper-runtime-patterns.mjs`. Under A: move `acorn.cjs`, `acorn-LICENSE.txt`, `provenance.json`, `verify-vendor*.mjs` together and keep CLI wrappers and named exports at the old paths. | vendor, CI, configs, tests |
 | 1.8 | New runner `engine-tests/page-quality/run.mjs` added to the engine `package.json` `test` script, to every CI invocation list (cross-platform jobs included) **and** to `run-infra.mjs`'s required-runner list. Update the `run-mapper-quality.mjs` source-layout assertion (`quality.mjs imports only engine siblings`) explicitly, and add the same assertion for `runtime-rules.mjs`, allowing its `node:` built-ins and no other package. | engine-tests, CI |
 

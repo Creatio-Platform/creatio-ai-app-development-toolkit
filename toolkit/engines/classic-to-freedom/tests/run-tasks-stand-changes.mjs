@@ -13,7 +13,7 @@ import { renderFinalReport } from "../engine/report.mjs";
 import { parseStandChange, readStandChanges, addOnTarget, STAND_CHANGE_MARKER } from "../engine/stand-changes.mjs";
 import { notesMarkers } from "../engine/tasks.mjs";
 import { conventionsTaskLines } from "../engine/conventions.mjs";
-import { setClioLintRunner } from "../engine/clio-lint.mjs";
+import { setClioLintRunner } from "../../_page-quality/engine/clio-lint.mjs";
 
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 const SKILL = path.join(DIR, "..", "..", "..", "skills", "classic-to-freedom-migration");
