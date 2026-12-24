@@ -8,7 +8,7 @@ To cut a release: open a release preparation PR that adds a new `## X.Y.Z (date)
 
 ---
 
-## 2.0.0 (2026-12-23)
+## 2.0.0 (2026-12-24)
 
 ![One repository with a portable layer and a Toolkit layer; two packages built from it, a portable set of four skills with a SHA-512 and the full Toolkit with all sixteen skills; and where each one goes: hosts that load skills on their own, and Claude Code, Codex, Cursor and GitHub Copilot CLI](https://raw.githubusercontent.com/Creatio-Platform/creatio-ai-app-development-toolkit/main/docs/assets/release-2.0.0-banner.png)
 
