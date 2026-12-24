@@ -1,0 +1,106 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="420" viewBox="0 0 1200 420" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0d1330"/><stop offset="0.55" stop-color="#152252"/><stop offset="1" stop-color="#1d2f6b"/>
+    </linearGradient>
+    <linearGradient id="freedom" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#4f7cff"/><stop offset="1" stop-color="#8b5cf6"/>
+    </linearGradient>
+    <linearGradient id="beam1" gradientUnits="userSpaceOnUse" x1="316" y1="210" x2="424" y2="210">
+      <stop offset="0" stop-color="#6ea8ff" stop-opacity="0.2"/><stop offset="1" stop-color="#8ab4ff" stop-opacity="1"/>
+    </linearGradient>
+    <linearGradient id="beam2" gradientUnits="userSpaceOnUse" x1="776" y1="210" x2="846" y2="210">
+      <stop offset="0" stop-color="#6ea8ff" stop-opacity="0.2"/><stop offset="1" stop-color="#a78bfa" stop-opacity="1"/>
+    </linearGradient>
+    <filter id="glow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="8" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+
+  <rect width="1200" height="420" fill="url(#bg)"/>
+  <g opacity="0.10" stroke="#9db4ff" stroke-width="1">
+    <path d="M0 60H1200M0 120H1200M0 180H1200M0 240H1200M0 300H1200M0 360H1200"/>
+    <path d="M60 0V420M180 0V420M300 0V420M420 0V420M540 0V420M660 0V420M780 0V420M900 0V420M1020 0V420M1140 0V420"/>
+  </g>
+
+  <!-- One repository, two source layers -->
+  <g>
+    <rect x="56" y="92" width="256" height="236" rx="12" fill="#0a1130" stroke="#6d81c4" stroke-width="1.6"/>
+    <g font-family="SFMono-Regular, Menlo, monospace">
+      <rect x="72" y="108" width="224" height="96" rx="10" fill="#101a3f" stroke="url(#freedom)" stroke-width="2"/>
+      <text x="88" y="132" fill="#c9d6ff" font-size="14">portable/</text>
+      <g font-size="11" fill="#9fe7c8">
+        <rect x="88" y="144" width="92" height="22" rx="6" fill="#1b2a5b"/><text x="134" y="159" text-anchor="middle">branding</text>
+        <rect x="188" y="144" width="92" height="22" rx="6" fill="#1b2a5b"/><text x="234" y="159" text-anchor="middle">mobile</text>
+        <rect x="88" y="172" width="92" height="22" rx="6" fill="#1b2a5b"/><text x="134" y="187" text-anchor="middle">naming</text>
+        <rect x="188" y="172" width="92" height="22" rx="6" fill="#1b2a5b"/><text x="234" y="187" text-anchor="middle">page design</text>
+      </g>
+      <rect x="72" y="216" width="224" height="96" rx="10" fill="#12203f" stroke="#2f4a7a" stroke-width="1.6"/>
+      <text x="88" y="240" fill="#c9d6ff" font-size="14">toolkit/</text>
+      <g font-size="11" fill="#8ea3d8">
+        <rect x="88" y="252" width="92" height="22" rx="6" fill="#1b2a5b"/><text x="134" y="267" text-anchor="middle">apps</text>
+        <rect x="188" y="252" width="92" height="22" rx="6" fill="#1b2a5b"/><text x="234" y="267" text-anchor="middle">migration</text>
+        <rect x="88" y="280" width="92" height="22" rx="6" fill="#1b2a5b"/><text x="134" y="295" text-anchor="middle">RCA</text>
+        <rect x="188" y="280" width="92" height="22" rx="6" fill="#1b2a5b"/><text x="234" y="295" text-anchor="middle">engines</text>
+      </g>
+    </g>
+  </g>
+  <text x="184" y="368" fill="#8ea3d8" font-size="17" letter-spacing="2.5" text-anchor="middle">ONE REPOSITORY</text>
+
+  <!-- The portable layer goes into both packages, the Toolkit layer into the full one -->
+  <g fill="none" stroke="url(#beam1)" stroke-width="3.5" stroke-linecap="round">
+    <path d="M318 144H412"/>
+    <path d="M318 164C366 164 360 250 412 250"/>
+    <path d="M318 278H412"/>
+  </g>
+  <g fill="#8ab4ff"><path d="M424 144l-14-7v14z"/><path d="M424 250l-14-7v14z"/><path d="M424 278l-14-7v14z"/></g>
+
+  <!-- Two packages -->
+  <g>
+    <g filter="url(#glow)">
+      <rect x="434" y="92" width="334" height="104" rx="14" fill="#17295a" stroke="#8ab4ff" stroke-width="2"/>
+    </g>
+    <text x="456" y="124" fill="#ffffff" font-size="19" font-weight="600">Portable set</text>
+    <text x="456" y="149" fill="#9fe7c8" font-size="13" font-family="SFMono-Regular, Menlo, monospace">4 skills</text>
+    <text x="456" y="174" fill="#8ea3d8" font-size="12" font-family="SFMono-Regular, Menlo, monospace">index.json · skill.json</text>
+    <rect x="664" y="108" width="86" height="24" rx="12" fill="#0f2a22" stroke="#34d399" stroke-width="1.5"/>
+    <text x="707" y="124" fill="#34d399" font-size="11" text-anchor="middle" font-family="SFMono-Regular, Menlo, monospace">SHA-512</text>
+  </g>
+  <g>
+    <rect x="434" y="216" width="334" height="112" rx="14" fill="#101a3f" stroke="url(#freedom)" stroke-width="2.5"/>
+    <text x="456" y="250" fill="#ffffff" font-size="19" font-weight="600">Full Toolkit</text>
+    <text x="456" y="275" fill="#9fe7c8" font-size="13" font-family="SFMono-Regular, Menlo, monospace">16 skills, the same names</text>
+    <text x="456" y="302" fill="#8ea3d8" font-size="12" font-family="SFMono-Regular, Menlo, monospace">apps · Classic to Freedom · RCA</text>
+    <rect x="678" y="232" width="72" height="24" rx="12" fill="url(#freedom)"/>
+    <text x="714" y="248" fill="#ffffff" font-size="12" text-anchor="middle" font-family="SFMono-Regular, Menlo, monospace">2.0.0</text>
+  </g>
+  <text x="601" y="368" fill="#8ea3d8" font-size="17" letter-spacing="2.5" text-anchor="middle">TWO PACKAGES</text>
+
+  <g fill="none" stroke="url(#beam2)" stroke-width="3.5" stroke-linecap="round">
+    <path d="M780 144H834"/><path d="M780 272H834"/>
+  </g>
+  <g fill="#a78bfa"><path d="M846 144l-14-7v14z"/><path d="M846 272l-14-7v14z"/></g>
+
+  <!-- Where each package goes -->
+  <g>
+    <rect x="858" y="92" width="286" height="104" rx="14" fill="#0d1636" stroke="#6d81c4" stroke-width="1.8"/>
+    <text x="878" y="120" fill="#c9d6ff" font-size="14">Hosts that load skills</text>
+    <text x="878" y="142" fill="#8ea3d8" font-size="12">Approve the plan?</text>
+    <rect x="878" y="154" width="96" height="26" rx="8" fill="url(#freedom)"/>
+    <text x="926" y="171" fill="#ffffff" font-size="12" text-anchor="middle">Approve</text>
+    <rect x="984" y="154" width="96" height="26" rx="8" fill="none" stroke="#6d81c4" stroke-width="1.5"/>
+    <text x="1032" y="171" fill="#c9d6ff" font-size="12" text-anchor="middle">Adjust</text>
+  </g>
+  <g>
+    <rect x="858" y="216" width="286" height="112" rx="14" fill="#0d1636" stroke="#6d81c4" stroke-width="1.8"/>
+    <g font-size="13" fill="#c9d6ff">
+      <text x="902" y="248">Claude Code</text><text x="1034" y="248">Codex</text>
+      <text x="902" y="276">Copilot CLI</text><text x="1034" y="276">Cursor</text>
+    </g>
+    <g fill="none" stroke="#34d399" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M880 244l4 4 8-9"/><path d="M1012 244l4 4 8-9"/><path d="M880 272l4 4 8-9"/><path d="M1012 272l4 4 8-9"/>
+    </g>
+    <text x="878" y="308" fill="#8ea3d8" font-size="12">installed and updated as before</text>
+  </g>
+  <text x="1001" y="368" fill="#c9d6ff" font-size="17" letter-spacing="2.5" text-anchor="middle">YOUR HOST</text>
+</svg>
