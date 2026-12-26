@@ -6,9 +6,21 @@ import { sameUid } from "./contracts.mjs";
 import { declaredNames } from "./scopes.mjs";
 import { splitBody } from "./sections.mjs";
 
-const WRITE_CALL = /^(save|create|update|delete|remove|insert|execute|executeRequest|saveAll|executeProcess|post|put|patch)$/;
+// The methods that write, by name: those of the platform's SDK (a view model, a model, a transaction, system settings, the process
+// engine, HTTP) and the names a wrapper of them usually has.
+const WRITE_CALLS = new Set([
+  "save", "saveAll", "create", "insert", "update", "updateMany", "delete", "remove",
+  "insertInTransaction", "updateInTransaction", "deleteInTransaction", "commit",
+  "execute", "executeRequest", "executeProcess", "executeProcessByName", "completeExecuting", "post", "put", "patch",
+]);
 // Requests that write when a handler sends them on through the handler chain (`HandlerChainService.instance.process(...)`).
 const WRITE_REQUESTS = /^crt\.(Save|Delete|RunBusinessProcess|CopyRecord|CreateRecord|UpdateRecord)\w*Request$/;
+// Platform requests that only read, open or show something. Any other one that is not in `WRITE_REQUESTS` may write.
+const READ_REQUESTS = new Set([
+  "crt.CancelRecordChangesRequest", "crt.ClosePageRequest", "crt.CloseSidebarRequest", "crt.CopyClipboardRequest", "crt.CopyInputToClipboardRequest",
+  "crt.GetSidebarStateRequest", "crt.HideSidebarNotificationMarkRequest", "crt.LoadDataRequest", "crt.OpenLookupPageRequest", "crt.OpenPageRequest",
+  "crt.OpenSelectionWindowRequest", "crt.OpenSidebarRequest", "crt.ShowDialogRequest", "crt.ShowSidebarNotificationMarkRequest",
+]);
 const OPEN_REQUESTS = new Set([
   "crt.HandleViewModelInitRequest", "crt.LoadDataRequest", "crt.HandleViewModelResumeRequest", "crt.HandleViewModelAttributeChangeRequest",
 ]);
@@ -74,19 +86,26 @@ function sentRequestType(arg) {
 // Calls that run another function under a name of their own (`ctx.save.call(ctx)`): what they run is not read by its name.
 const INDIRECT_CALLS = new Set(["call", "apply", "bind"]);
 
+// Is a call the SDK's static `Model.create("Contact")`? It builds the model of an entity and writes nothing.
+function buildsModel(callee, platform) {
+  const owner = callee.object;
+  return calledMember(callee) === "create" && calledMember(owner) === "Model" && owner.object.type === "Identifier" && platform.has(owner.object.name);
+}
+
 // What one call does on open: `write` names a call that writes, `unknown` says it cannot be told. A request sent through the
-// handler chain that is not a platform request is answered by a handler this walk does not follow, so it may write.
-function callEffect(call, localFns) {
+// handler chain is answered by a handler this walk does not follow, so it may write unless it is known to only read.
+function callEffect(call, localFns, platform) {
   const member = calledMember(call.callee);
   if (member === undefined) return { unknown: true };
   if (member === null) return { unknown: !bareCallReadable(call.callee, localFns) };
-  if (WRITE_CALL.test(member)) return { write: member };
+  if (buildsModel(call.callee, platform)) return {};
+  if (WRITE_CALLS.has(member)) return { write: member };
   if (INDIRECT_CALLS.has(member)) return { unknown: true };
   if (member !== "process") return {};
   const sent = sentRequestType(call.arguments[0]);
   if (sent === undefined) return { unknown: true };
   if (WRITE_REQUESTS.test(sent)) return { write: `process(${sent})` };
-  return { unknown: !sent.startsWith("crt.") };
+  return { unknown: !READ_REQUESTS.has(sent) };
 }
 
 const KEYED_NODES = new Set(["Property", "MethodDefinition", "PropertyDefinition"]);
@@ -125,7 +144,7 @@ function handlerEffects(handler, request, platform) {
   let unknown = false;
   const walk = walkAstBounded(handler, (n) => {
     if (n.type !== "CallExpression") return;
-    const effect = callEffect(n, localFns);
+    const effect = callEffect(n, localFns, platform);
     if (effect.write) evidence.push({ request, call: effect.write });
     if (effect.unknown) unknown = true;
   });
@@ -152,8 +171,8 @@ function entryEffects(entry, platform) {
 
 // Does opening the page run code that writes? A handler of an open-time request that calls something that saves, creates,
 // updates or deletes. `evidence` names each such call with its request; `unknown` is true when a handler could not be read, calls
-// a function by a bare name it does not define itself, sends a request of its own through the handler chain, or uses a name it
-// does not bind (other than the platform's module and safe built-ins), in which case the answer is not no.
+// a function by a bare name it does not define itself, sends a request that is not known to only read through the handler chain,
+// or uses a name it does not bind (other than the platform's module and safe built-ins), in which case the answer is not no.
 export function classifyOpenEffects(body) {
   const { sections } = splitBody(body);
   const section = sections.handlers;

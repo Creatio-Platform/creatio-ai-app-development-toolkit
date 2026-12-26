@@ -157,10 +157,11 @@ const proposalFor = (doc, rule, at = 0) => doc.proposals.filter((p) => p.rule ==
   check("guid literal: a name the handler declares again is not used for the literal, so the page's constant is not assumed", () => shadowedProp.edits === null && /declared again/.test(shadowedProp.reason), () => shadowedProp);
 
   const DECLARED = 'const OWNER_ID = "7f3a1c52-0d4e-4b9a-8c61-2e5f9a0b3d17";';
-  const ownerProposal = (body) => {
-    const finding = () => [clioFinding("UsrGuid_FormPage", "guid-literal-data-reference", lineOf(body, 'Owner = "7f3a'), "a record id in code", { recordId: "7f3a1c52-0d4e-4b9a-8c61-2e5f9a0b3d17" })];
+  const proposalAt = (body, needle) => {
+    const finding = () => [clioFinding("UsrGuid_FormPage", "guid-literal-data-reference", lineOf(body, needle), "a record id in code", { recordId: "7f3a1c52-0d4e-4b9a-8c61-2e5f9a0b3d17" })];
     return proposalsMod.buildProposals(withClio(finding, () => analyseMod.analyse({ schemaName: "UsrGuid_FormPage", body, editable: EDITABLE, modules: {} }, {}))).proposals.find((p) => p.rule === "guid-literal-data-reference");
   };
+  const ownerProposal = (body) => proposalAt(body, 'Owner = "7f3a');
   const declaredAs = (text) => ownerProposal(GUID.replace(DECLARED, () => text));
   const outOfReach = {
     "inside another function": `function owner() { ${DECLARED} return OWNER_ID; }`,
@@ -180,6 +181,13 @@ const proposalFor = (doc, rule, at = 0) => doc.proposals.filter((p) => p.rule ==
   check("guid literal: a constant at the top level of the file is used", () => { const p = ownerProposal(topLevel); return p.tier === "mechanical" && transforms.applyEdits(topLevel, p.edits).includes("Owner = OWNER_ID;"); }, () => ownerProposal(topLevel));
   const hiddenBy = { "a parameter of the factory": topLevel.replace("(sdk)", "(OWNER_ID)"), "another constant of the factory": topLevel.replace("\treturn {\n\t\tviewConfigDiff", '\tconst OWNER_ID = "other";\n\treturn {\n\t\tviewConfigDiff') };
   for (const [what, body] of Object.entries(hiddenBy)) check(`guid literal: a top-level constant hidden by ${what} is not used`, () => { const p = ownerProposal(body); return p.edits === null && /declared again/.test(p.reason); }, () => ownerProposal(body));
+  const upper = ownerProposal(GUID.replace(DECLARED, () => DECLARED.replace("7f3a1c52", "7F3A1C52")));
+  check("guid literal: a constant that spells the GUID in another letter case is not used, because a comparison would change", () => upper.tier === "guided" && upper.edits === null && /no single constant/.test(upper.reason), () => upper);
+  const touching = GUID.replace('Owner = "7f3a1c52-0d4e-4b9a-8c61-2e5f9a0b3d17";', 'Owner = "7f3a1c52-0d4e-4b9a-8c61-2e5f9a0b3d17"in request ? 1 : 2;');
+  check("guid literal: the name is kept apart from a word the literal touches", () => {
+    const returned = GUID.replace('request.$context.Owner = "7f3a', 'if (request.Owner = 1) return"7f3a');
+    return transforms.applyEdits(touching, ownerProposal(touching).edits).includes("Owner = OWNER_ID in request") && transforms.applyEdits(returned, proposalAt(returned, 'return"7f3a').edits).includes("return OWNER_ID;");
+  });
   const sibling = GUID.replace('request.$context.Owner = "0b9d2c3e', 'const OWNER_ID = 1; request.$context.Owner = "0b9d2c3e');
   check("guid literal: the same name declared in another handler does not hide the constant", () => ownerProposal(sibling).tier === "mechanical", () => ownerProposal(sibling));
 }

@@ -127,11 +127,12 @@ function commentRemoval(body, span, { lineStart, lineEnd, alone, lastLine }) {
   return { start: from, end: span[1], text: "" };
 }
 
-// The constants whose value is `guid` declared directly in a scope, above `offset`: a `const` alone, because a `let` or a `var` may
-// be given another value, and a declaration further down may not have its value yet.
+// The constants whose value is exactly `guid`, letter case included (a comparison of strings tells the cases apart), declared
+// directly in a scope, above `offset`: a `const` alone, because a `let` or a `var` may be given another value, and a declaration
+// further down may not have its value yet.
 function constantsFor(guid, scope, offset) {
   const above = statementsOf(scope).filter((statement) => statement.end <= offset);
-  return literalConstantsOf({ body: above }).filter((c) => String(c.value).toLowerCase() === guid).map((c) => c.name);
+  return literalConstantsOf({ body: above }).filter((c) => c.value === guid).map((c) => c.name);
 }
 
 // The name of the page's own constant for `guid` where `offset` is: `{ name }`, or `{ reason }`. The constant is declared directly
@@ -145,6 +146,13 @@ function constantInScope(body, guid, offset) {
   const [{ name, depth }] = declared;
   const bound = scopes.slice(depth).flatMap(declaredNames).filter((n) => n === name);
   return bound.length === 1 ? { name } : { reason: `the name ${name} is declared again around the literal, so the literal may not resolve to that constant` };
+}
+
+// A name put in place of a literal, with a space where the literal touches a word: `return"..."` is valid code, `returnNAME` is
+// another name.
+function apartFromWords(body, { start, end }, name) {
+  const isWord = (char) => /[\w$]/.test(char ?? "");
+  return `${isWord(body[start - 1]) ? " " : ""}${name}${isWord(body[end]) ? " " : ""}`;
 }
 
 // A GUID literal in executable code, replaced by the constant the page already declares for it.
@@ -161,8 +169,8 @@ function useDeclaredConstant(body, split, finding) {
   const onLine = literals.filter((l) => l.start >= span[0] && l.end <= span[1] && (!guid || l.node.value.toLowerCase() === String(guid).toLowerCase()) && !keys.has(`${l.start}`));
   if (onLine.length !== 1) return { reason: "the finding's line does not hold exactly one GUID literal that is not a key" };
   const [literal] = onLine;
-  const constant = constantInScope(body, literal.node.value.toLowerCase(), literal.start);
-  return constant.name ? { edits: [{ start: literal.start, end: literal.end, text: constant.name }] } : constant;
+  const constant = constantInScope(body, literal.node.value, literal.start);
+  return constant.name ? { edits: [{ start: literal.start, end: literal.end, text: apartFromWords(body, literal, constant.name) }] } : constant;
 }
 
 // The handler functions that start in a span: clio reports a handler at the line its function starts on.

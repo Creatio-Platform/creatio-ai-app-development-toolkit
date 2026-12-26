@@ -153,7 +153,17 @@ const statusesOf = (dir) => Object.fromEntries(runfolder.readJson(path.join(dir,
   check("runtime: a delete sent through the handler chain is a write on open", () => runtime.classifyOpenEffects(init('await sdk.HandlerChainService.instance.process({ type: "crt.DeleteRecordRequest" });')).writesOnOpen);
   check("runtime: a request sent through the handler chain whose type cannot be read may write, so the developer must say", () => runtime.classifyOpenEffects(init("await sdk.HandlerChainService.instance.process(req);")).unknown);
   check("runtime: a read sent through the handler chain is not a write on open", () => { const c = runtime.classifyOpenEffects(init('await sdk.HandlerChainService.instance.process({ type: "crt.LoadDataRequest" });')); return !c.writesOnOpen && !c.unknown; });
-  check("runtime: a business process run on open is a write on open", () => runtime.classifyOpenEffects(init("await new sdk.ProcessEngineService().executeProcess({ processName: 'UsrSync' });")).writesOnOpen);
+  check("runtime: a business process started or continued on open is a write on open",
+    () => ['executeProcessByName("UsrSync", {})', "completeExecuting(request.elementUId, {})"].every((call) => runtime.classifyOpenEffects(init(`await new sdk.ProcessEngineService().${call};`)).writesOnOpen));
+  check("runtime: a write of several system settings or in a transaction is a write on open",
+    () => ["await new sdk.SysSettingsService().updateMany([]);", ...["insert", "update", "delete"].map((m) => `const model = await sdk.Model.create("Contact"); model.${m}InTransaction(request.transaction, {});`), "await request.transaction.commit();"]
+      .every((code) => runtime.classifyOpenEffects(init(code)).writesOnOpen));
+  check("runtime: a platform request that is not known to only read may write, so the developer must say",
+    () => ["crt.CompleteProcessElementRequest", "crt.ImportDataRequest", "crt.UploadFileRequest"].every((type) => runtime.classifyOpenEffects(init(`await sdk.HandlerChainService.instance.process({ type: "${type}" });`)).unknown));
+  check("runtime: building a model with the SDK and loading its data is not a write on open, a create on anything else is", () => {
+    const reads = runtime.classifyOpenEffects(init('const model = await sdk.Model.create("Contact"); await model.load({}); return next?.handle(request);'));
+    return !reads.writesOnOpen && !reads.unknown && ["await request.Model.create({});", 'const model = await sdk.Model.create("Contact"); await model.create({});'].every((code) => runtime.classifyOpenEffects(init(code)).writesOnOpen);
+  });
   check("runtime: an HTTP post, put or patch on open is a write on open", () => ["post", "put", "patch"].every((m) => runtime.classifyOpenEffects(init(`await new sdk.HttpClientService().${m}("/rest/x", {});`)).writesOnOpen));
   check("runtime: a call through the platform's own module is read as the platform", () => { const c = runtime.classifyOpenEffects(init("await sdk.log(request);")); return !c.writesOnOpen && !c.unknown; });
   check("runtime: a method of an object the factory holds outside the handler may write, so the developer must say",
