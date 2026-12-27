@@ -11,7 +11,7 @@ Read this card whole before the brief of a home page, a dashboard or an overview
    - **the work area**: a tab container that takes the rest of the page, the work first (*Action center*), the analytics second (*Channel performance*), each tab with an icon.
 3. **The work tab**: the metrics that warn (due or overdue, expiring, to review) stacked in a column a quarter wide, each tile one grid row high; beside them the one or two charts that explain the queues, ending level with the stack, so the stack's compact height sets the charts' height; under that row, the lists the user acts on, one per inner tab with its icon, one tab per queue or metric above, so every number on the page has its list one click away.
 4. **The analytics tab**: a metric row across the top, then chart rows (clio `dashboard-and-home-page-layout`).
-5. **The metrics**: one line per tile with all seven columns, as on a record page (*Design the metrics first* in `design-judgement.md`); a metric included only because it was available goes. A row over dated data (*Design the metrics first*, *Dated data*) has a comparison, in its own row or in a row built all of indicators.
+5. **The metrics**: one line per tile with all seven columns, as on a record page (*Design the metrics first* in `design-judgement.md`); a metric included only because it was available goes. A row over dated data (defined in *Design the metrics first*) has a comparison, in its own row or in a row built all of indicators.
 6. **The colour of each widget by its meaning** from the app's one map: a problem metric takes a negative or attention colour, a neutral count never does; a chart that explains a warning metric takes its colour; chart bars stay a medium tone (*Colour or not* in `design-judgement.md`).
 7. **Chart sizes** by their data (*Which chart* in `design-judgement.md`), and whether each chart shows a legend or its values on the bars, so that both fit the chart's width; horizontal bars for long category names.
 8. **Each list's default sort** and the columns it shows, as on a section list (`page-list.md`).
@@ -37,7 +37,7 @@ In the check window, the page judge answers these besides its own questions (`pa
 - the header shows one filled button; each queue island has its count, its verb phrase and its button on one line, the caption naming its queue; the count opens its filtered list, and the button opens exactly what the count counts or is not there;
 - the first screen shows the header, the queue strip, the tab captions and the first row of the work tab in full;
 - every tile is one grid row high and its content fills at least half of its island (`__vcFill()`); no metric value is over 28 px, except on the one tile the brief sets apart; no chart is over 360 px high for six categories or fewer;
-- a metric row over dated data shows a comparison; *n/a* names the object that has no date column (*Dated data* in `design-judgement.md`);
+- a metric row over dated data shows a comparison; *n/a* names the object that has no date column (dated data: *Design the metrics first* in `design-judgement.md`);
 - no chart is wider than half its tab for eight categories or fewer without a time axis, or drawn for three numbers or fewer; a count axis shows whole numbers, each once;
 - every count and warning metric on the page has its list on the page;
 - no chart is drawn in dark navy or full yellow blocks;
