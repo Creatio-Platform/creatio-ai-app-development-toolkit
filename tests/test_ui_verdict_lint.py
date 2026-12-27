@@ -17,8 +17,19 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILL = ROOT / "portable/wrappers/creatio-ui-guidelines"
-SCRIPT = SKILL / "scripts/verdict-lint.js"
+GUIDE = SKILL / "references/verdict-lint.md"
 JUDGE = SKILL / "references/page-judge.md"
+
+
+def save_script():
+    # run the guide's own command, so that a command that stops working fails here and not in a build
+    command = re.search(r'^node -e "(.*)" "<this file>"', GUIDE.read_text(encoding="utf-8"), re.M)
+    script = Path(tempfile.mkdtemp()) / "verdict-lint.js"
+    subprocess.run([shutil.which("node"), "-e", command[1], str(GUIDE), str(script)], check=True, timeout=30)
+    return script
+
+
+SCRIPT = save_script() if shutil.which("node") else None
 
 TABS = ["Overview", "Schedule"]
 
@@ -90,7 +101,7 @@ class VerdictLintTest(unittest.TestCase):
 
     def test_the_grammar_example_of_page_judge_names_the_linter(self):
         text = JUDGE.read_text(encoding="utf-8")
-        self.assertIn("scripts/verdict-lint.js", text)
+        self.assertIn("`verdict-lint.md`", text)
         self.assertIn("Window: <innerWidth>×<innerHeight>, zoom <n> %", text)
 
     def test_no_measured_window(self):
@@ -121,7 +132,7 @@ class VerdictLintTest(unittest.TestCase):
     def test_a_hedged_self_critique_answer(self):
         code, out = lint(good_verdict().replace("S12 yes", "12. Looks deliberate: mostly. The fixed tab height looks assembled."))
         self.assertEqual(code, 1, out)
-        self.assertTrue({"self-critique", "self-critique-no"} <= rules(out), out)
+        self.assertLessEqual({"self-critique", "self-critique-no"}, rules(out), out)
 
     def test_a_failed_line_without_rating_or_done_when(self):
         self.assertRejectedFor(good_verdict().replace("1. [major] Overview", "1. Overview"), "failed-rating")

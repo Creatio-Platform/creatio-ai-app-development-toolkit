@@ -1,13 +1,31 @@
-// Verdict linter of creatio-ui-guidelines: checks a page judge's verdict against the grammar of
-// *What the judge returns* in references/page-judge.md, without judging the page.
-//
-// The judge runs it as its last step and the builder runs it again on the verdict it got.
-//   node scripts/verdict-lint.js <verdict.txt | ->      exit 0 accepted, 1 rejected, 2 bad input
-//   node scripts/verdict-lint.js --runs <run1> [<run2> [<run3>]] [--closed 2,5]
-//       the runs of one page in order: exit 0 complete, 1 a run is owed or a verdict is rejected, 2 bad input;
-//       --closed names the lines of the last verdict kept or disputed instead of fixed
-//   in a browser tab: paste this file, then  __vcLint(`<verdict text>`)
-// A rejected verdict goes back to the judge to be completed; it is not a verdict.
+# Verdict linter
+
+A script that checks a page judge's verdict against the grammar of *What the judge returns* in `page-judge.md`. It reads the text only and does not judge the page. The judge runs it as its last step, and the builder runs it again on the verdict it got and on all the runs of a page before delivery.
+
+## Save the script
+
+Do not copy the script by hand: save it once per session to a temporary folder, outside the app's workspace, under the name `verdict-lint.js`. The command below does it in any shell; `<this file>` is the full path of `verdict-lint.md`:
+
+```text
+node -e "const fs=require('fs');fs.writeFileSync(process.argv[2],fs.readFileSync(process.argv[1],'utf8').split(/^\x60{3}.*\r?\n/m).find(b=>b.startsWith('// Verdict linter')))" "<this file>" "<temporary folder>/verdict-lint.js"
+```
+
+## Run the script
+
+| Call | What it checks | Exit code |
+|---|---|---|
+| `node verdict-lint.js <verdict.txt>`, or `-` to read standard input | one verdict | 0 accepted, 1 rejected, 2 bad input |
+| `node verdict-lint.js --runs <run 1> [<run 2> [<run 3>]] [--closed 2,5]` | the runs of one page in order; `--closed` names the Failed lines of the last verdict that were kept or disputed instead of fixed | 0 complete, 1 a run is owed or a verdict is rejected, 2 bad input |
+
+Without Node, paste the script into the browser's JavaScript tool and call `__vcLint(text)` with the verdict text. It checks one verdict only: compare the runs of a page yourself by *What the builder does with the verdict* in `page-judge.md`, and say in the report that the script did not check them.
+
+A rejected verdict goes back to the judge to be completed; it is not a verdict.
+
+## The script
+
+```js
+// Verdict linter: checks a page judge's verdict against the grammar of *What the judge returns*
+// in page-judge.md, without judging the page.
 
 (function (root) {
   'use strict';
@@ -338,3 +356,4 @@
     process.exit(result.accepted ? 0 : 1);
   }
 })(typeof globalThis !== 'undefined' ? globalThis : this);
+```

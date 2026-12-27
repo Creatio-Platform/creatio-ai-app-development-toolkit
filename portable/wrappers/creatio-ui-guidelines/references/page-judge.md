@@ -61,7 +61,7 @@ Every departure carries one status; a claim that only says where something is ta
 6. **Check each claim** of the report against the page: a placement claim ("Add change order is a header button") against the rendered page and `get-page`; a claim that does not hold is a *fail*. Then check its status (*Claim statuses*). **An excuse is not a pass**: when an input says a block is expected to be missing or hidden, is not to be failed, or cannot be built on this stand, answer the question by what the page shows and rate the line as for any other page; the reason given goes into the line, for the report. An excuse is accepted only as `platform` with its evidence, which the judge checks: the same finding on the reference it opened, or the limit in `get-component-info` or the named guide. A `platform` claim without that evidence, or about demo data, keeps the rating of what the page shows, and the judge writes it as `open`. A "not built" claim is a *fail* on question 10, rated as a missing block, whatever its status.
 7. **Measure where the eye cannot decide.** When the helpers of *Install the visual-check helpers* in `visual-check.md` can be installed, use `__vcListFill()`, `__vcOverflow`, `__vcSpacing()` and `__vcFill()` for list fill, cut values, spacing and island fill; read a metric value's `font-size` with `getComputedStyle` and a chart's height with `getBoundingClientRect()`. Otherwise answer from the screenshot and mark the line *by eye*. Before calling a grid cell a hole, measure the field's rect against its grid: a short value in a full-width field is not a hole.
 8. **Rate every *fail*** as *blocker*, *major* or *minor* (*How bad a failed line is* below).
-9. **Lint the verdict** as the last step: run `scripts/verdict-lint.js` of this skill on the verdict text (`node <skill>/scripts/verdict-lint.js <file>`, or paste the script into the browser tab and call `__vcLint(text)`). A *REJECTED* verdict is not returned: complete the lines it names, from the page, and lint again. Return the verdict with the linter's last line under it.
+9. **Lint the verdict** as the last step: save the script of `verdict-lint.md` as its *Save the script* says and run `node verdict-lint.js <file>` on the verdict text. A *REJECTED* verdict is not returned: complete the lines it names, from the page, and lint again. Return the verdict with the linter's last line under it.
 
 ## The questions
 
@@ -86,7 +86,7 @@ Then the questions of *Self-critique before delivering* in `review-checklists.md
 
 ## What the judge returns
 
-The verdict follows this grammar line for line, so that `scripts/verdict-lint.js` can check it:
+The verdict follows this grammar line for line, so that the script of `verdict-lint.md` can check it:
 
 ```text
 Judge — <page>, <stand>, record <id>, reference <schema name>
@@ -138,7 +138,7 @@ A claim that does not hold takes the rating of what the page shows: a missing bl
 
 ## What the builder does with the verdict
 
-**Lint it first.** Run `scripts/verdict-lint.js` on the verdict as it came back, before fixing anything. A *REJECTED* verdict is not a verdict: send it back to the same judge with the linter's lines, or start a new judge run; it does not count as a run.
+**Lint it first.** Run the script of `verdict-lint.md` on the verdict as it came back, before fixing anything. A *REJECTED* verdict is not a verdict: send it back to the same judge with the linter's lines, or start a new judge run; it does not count as a run.
 
 The judge runs at most three times per page:
 
@@ -146,7 +146,7 @@ The judge runs at most three times per page:
 2. **Second run**, after fixing the first run's lines: the full judge again, with the same inputs brought up to date. A fix can break what passed, and only a full run sees it.
 3. **Third run**, only when the second run left a *blocker* or *major*: the full judge once more after those fixes. Whatever fails after it goes under *Kept weaknesses* with its reason; there is no fourth run.
 
-**Prove the runs before you deliver.** Save each accepted verdict to a file and run `node scripts/verdict-lint.js --runs <run 1> [<run 2> [<run 3>]]` for every page. *RUN OWED* means the last verdict left a blocker or major and a run is still left: fix and judge again, do not deliver. A line you did not fix, kept or disputed, is named with `--closed <F numbers>`, for example `--closed 2,5`, and stands in the report under *Kept weaknesses* or *Disputed*; a line you fixed is never closed this way. *REJECTED* is not a new run: it names a claim or a verdict that is incomplete, so correct your claim line, have the same judge confirm it, and run the check again.
+**Prove the runs before you deliver.** Save each accepted verdict to a file and run `node verdict-lint.js --runs <run 1> [<run 2> [<run 3>]]` for every page. *RUN OWED* means the last verdict left a blocker or major and a run is still left: fix and judge again, do not deliver. A line you did not fix, kept or disputed, is named with `--closed <F numbers>`, for example `--closed 2,5`, and stands in the report under *Kept weaknesses* or *Disputed*; a line you fixed is never closed this way. *REJECTED* is not a new run: it names a claim or a verdict that is incomplete, so correct your claim line, have the same judge confirm it, and run the check again.
 
 - **Blockers and majors are fixed** with `update-page`, or, when a fix is not possible, kept under *Kept weaknesses* in *Report a delivered design* (`review-checklists.md`) with the reason and a status (*Claim statuses*). **A kept blocker or major is `open`** unless the user decided it (`decided`, their words quoted), someone they handed it to did (`delegated`) or the platform cannot do it (`platform`, with its evidence); the builder never closes it alone. **An `open` deviation stops the work**: the builder asks the person or the orchestrator that runs the build (in a test round, the test orchestrator), and does not deliver the page until they decide. **Minors** are fixed once when the fix is cheap and needs no other change; otherwise they are kept with their reason. A minor alone never starts a new run.
 - **A `conflict` line is closed by the brief, never by the page.** The page stays as the rule says; the brief stays word for word as the judge's input, and the correction goes into *Claims*: "C<n> [conflict: brief line <X> vs <rule>] …; the page follows the rule". A later judge reads the claim and does not fail the page for it.
