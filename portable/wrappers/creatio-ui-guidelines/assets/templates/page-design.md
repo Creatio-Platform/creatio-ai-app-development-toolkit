@@ -57,7 +57,7 @@
 [What the page needs but the target version cannot show natively. Omit if none.]
 
 ## How it will be checked
-[After the build: the minimum check on every tab (*The minimum check* in references/visual-check.md). Name what the check will look at on this page:
+[After the build the page judge answers its questions on every tab (references/page-judge.md); its table is the check, and no separate minimum-check block is filled. Name what the judge will look at on this page:
 - cut values
 - lists that scroll sideways
 - list fill

@@ -10,7 +10,7 @@ Three facts decide how a rendered page is checked:
 - **Clipping hides overflow, and a screenshot confirms the lie.** Content wider than its container looks perfect when an ancestor clips it. Overflow is a measurement (`scrollWidth` against `clientWidth`), never a look.
 - **A measurement is evidence, not a target.** Values the helpers print (pixels, `rgb()` colours) describe what the native page renders. Never type them into a page body: the fix is the component's native input or the removal of a custom style (clio `page-modification-design` principle 3).
 
-## The minimum check (pass/fail, after every built page)
+## The minimum check (the measurements of the judge and of an audit)
 
 These five are what the page judge measures with (`page-judge.md`) and what a full audit runs; each is a measurement or a look with a result to report. The criteria come from `get-guidance name=page-modification-layout` (balance, islands, spacing grid, alignment) and the files of this skill; this section is how to measure them.
 
