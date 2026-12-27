@@ -3,6 +3,9 @@
 //
 // The judge runs it as its last step and the builder runs it again on the verdict it got.
 //   node scripts/verdict-lint.js <verdict.txt | ->      exit 0 accepted, 1 rejected, 2 bad input
+//   node scripts/verdict-lint.js --runs <run1> [<run2> [<run3>]] [--closed 2,5]
+//       the runs of one page in order: exit 0 complete, 1 a run is owed or a verdict is rejected, 2 bad input;
+//       --closed names the lines of the last verdict kept or disputed instead of fixed
 //   in a browser tab: paste this file, then  __vcLint(`<verdict text>`)
 // A rejected verdict goes back to the judge to be completed; it is not a verdict.
 
@@ -11,6 +14,7 @@
 
   const QUESTIONS = 14;
   const SELF_CRITIQUE = 14;
+  const MAX_RUNS = 3;
   // Self-critique questions where a "no" is always a defect: no "no defect, because" (page-judge.md).
   const NO_EXCUSE = new Set([2, 5, 8, 12]);
   // Questions the window is never a reason to leave unchecked (page-judge.md, step 2).
@@ -216,6 +220,7 @@
     const failed = body('Failed');
     const ratings = { blocker: 0, major: 0, minor: 0 };
     const numbers = new Set();
+    const serious = [];
     if (!failed) add(1, 'failed', 'no "Failed:" section');
     else if (!isNone(failed)) {
       const items = [];
@@ -228,7 +233,10 @@
         numbers.add(it.n);
         const r = it.text.match(/^\[(blocker|major|minor)\]/);
         if (!r) add(it.line, 'failed-rating', `F${it.n} does not start with [blocker], [major] or [minor]`);
-        else ratings[r[1]]++;
+        else {
+          ratings[r[1]]++;
+          if (r[1] !== 'minor') serious.push({ n: it.n, rating: r[1] });
+        }
         if (!/Done when:\s*\S/.test(it.text)) add(it.line, 'failed-done-when', `F${it.n} has no "Done when:" line`);
       }
     }
@@ -238,7 +246,7 @@
     if (!notChecked || !notChecked.length) add(1, 'not-checked', 'no "Not checked: <none | what and why>" section');
 
     problems.sort((a, b) => a.line - b.line);
-    return { accepted: problems.length === 0, problems, ratings, open, window: windowSize };
+    return { accepted: problems.length === 0, problems, ratings, serious, numbers: [...numbers], open, window: windowSize };
   }
 
   function report(result) {
@@ -258,14 +266,54 @@
     return out.join('\n');
   }
 
-  const api = { lintVerdict, report };
+  // The runs of one page in order. A run is owed while the last verdict holds a blocker or major that was
+  // fixed and a run is left; a line in `closed` was kept or disputed, so no fix of it waits for a judge.
+  function lintRuns(texts, closed = []) {
+    const out = [];
+    if (texts.length > MAX_RUNS) return { complete: false, text: `REJECTED — ${texts.length} runs: the judge runs at most ${MAX_RUNS} times per page` };
+    const results = texts.map(lintVerdict);
+    results.forEach((r, i) => {
+      const { blocker, major, minor } = r.ratings;
+      out.push(`run ${i + 1}: ${r.accepted ? `${blocker} blockers, ${major} majors, ${minor} minors` : 'REJECTED, not a run'}`);
+    });
+    const copy = texts.findIndex((t, i) => texts.findIndex(u => u.trim() === t.trim()) < i);
+    if (copy >= 0) out.push(`run ${copy + 1} is the same text as an earlier run`);
+    const last = results[results.length - 1];
+    const unknown = closed.filter(n => !last.numbers.includes(n));
+    if (unknown.length) out.push(`--closed names ${unknown.map(n => `F${n}`).join(', ')}, not in the last verdict's Failed`);
+    const name = l => `F${l.n} [${l.rating}]`;
+    const kept = last.serious.filter(l => closed.includes(l.n));
+    const left = last.serious.filter(l => !closed.includes(l.n));
+    if (kept.length) out.push(`closed without a fix: ${kept.map(name).join(', ')}: each stands in the report under Kept weaknesses or Disputed`);
+    if (last.open.length) out.push(`STOP: open deviation ${last.open.join(', ')}: ask the person or orchestrator that runs the build before delivering`);
+    let status = 'COMPLETE';
+    if (copy >= 0 || unknown.length || results.some(r => !r.accepted)) status = 'REJECTED';
+    else if (left.length && texts.length < MAX_RUNS) {
+      status = 'RUN OWED';
+      out.push(`run ${texts.length + 1} is owed for ${left.map(name).join(', ')}: fix, then judge the whole page again`);
+    } else if (left.length) out.push(`no run is left for ${left.map(name).join(', ')}: keep each with its reason, or fix it and measure the changed block once`);
+    return { complete: status === 'COMPLETE', text: [`${status} — ${texts.length} of at most ${MAX_RUNS} judge runs`, ...out.map(l => '  ' + l)].join('\n') };
+  }
+
+  const api = { lintVerdict, lintRuns, report };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.__vcLint = text => { const r = report(lintVerdict(text)); console.log(r); return r; };
 
   if (typeof require !== 'undefined' && typeof module !== 'undefined' && require.main === module) {
     const fs = require('fs');
     const arg = process.argv[2];
-    if (!arg) { console.error('usage: node verdict-lint.js <verdict.txt | ->'); process.exit(2); }
+    const usage = () => { console.error('usage: node verdict-lint.js <verdict.txt | -> | --runs <run1> [<run2> [<run3>]] [--closed 2,5]'); process.exit(2); };
+    if (!arg) usage();
+    if (arg === '--runs') {
+      const rest = process.argv.slice(3);
+      const at = rest.indexOf('--closed');
+      const list = at < 0 ? '' : rest[at + 1] || '';
+      const files = at < 0 ? rest : rest.slice(0, at);
+      if (!files.length || (at >= 0 && (!/^F?\d+(,F?\d+)*$/.test(list) || rest.length > at + 2))) usage();
+      const runs = lintRuns(files.map(f => fs.readFileSync(f, 'utf8')), list ? list.split(',').map(n => Number(n.replace('F', ''))) : []);
+      console.log(runs.text);
+      process.exit(runs.complete ? 0 : 1);
+    }
     const result = lintVerdict(fs.readFileSync(arg === '-' ? 0 : arg, 'utf8'));
     console.log(report(result));
     process.exit(result.accepted ? 0 : 1);

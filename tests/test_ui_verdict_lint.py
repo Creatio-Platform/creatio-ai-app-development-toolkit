@@ -11,6 +11,7 @@ import json
 import re
 import shutil
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -146,6 +147,69 @@ class VerdictLintTest(unittest.TestCase):
     def test_question_0_is_required(self):
         self.assertRejectedFor(good_verdict().replace("Question 0: pass\n", ""), "question-0")
         self.assertRejectedFor(good_verdict().replace("Question 0: pass", "Question 0: fail — the prominent block lists counts"), "question-0")
+
+
+def lint_runs(*texts, closed=None):
+    node = shutil.which("node")
+    with tempfile.TemporaryDirectory() as folder:
+        files = []
+        for k, text in enumerate(texts, 1):
+            path = Path(folder) / f"run-{k}.txt"
+            path.write_text(text, encoding="utf-8")
+            files.append(str(path))
+        args = [node, str(SCRIPT), "--runs", *files, *(["--closed", closed] if closed else [])]
+        proc = subprocess.run(args, capture_output=True, text=True, encoding="utf-8", timeout=30)
+    return proc.returncode, proc.stdout
+
+
+def run_with(rating, record):
+    return good_verdict().replace("[major]", f"[{rating}]").replace("record 1f0e", f"record {record}")
+
+
+@unittest.skipUnless(shutil.which("node"), "node is not installed")
+class JudgeRunsTest(unittest.TestCase):
+    def assertRuns(self, result, code, status):
+        self.assertEqual(result[0], code, result[1])
+        self.assertTrue(result[1].startswith(status), result[1])
+
+    def test_a_blocker_or_major_owes_the_next_run(self):
+        for rating in ("blocker", "major"):
+            self.assertRuns(lint_runs(run_with(rating, "a")), 1, "RUN OWED — 1 of at most 3")
+            self.assertRuns(lint_runs(run_with(rating, "a"), run_with(rating, "b")), 1, "RUN OWED — 2 of at most 3")
+
+    def test_minors_alone_owe_no_run(self):
+        self.assertRuns(lint_runs(run_with("minor", "a")), 0, "COMPLETE")
+        self.assertRuns(lint_runs(run_with("major", "a"), run_with("minor", "b")), 0, "COMPLETE")
+
+    def test_the_third_run_is_the_last(self):
+        three = [run_with("blocker", r) for r in "abc"]
+        result = lint_runs(*three)
+        self.assertRuns(result, 0, "COMPLETE")
+        self.assertIn("no run is left for F1 [blocker]", result[1])
+        self.assertRuns(lint_runs(*three, run_with("minor", "d")), 1, "REJECTED")
+
+    def test_a_kept_or_disputed_line_owes_no_run_and_is_named(self):
+        result = lint_runs(run_with("major", "a"), closed="1")
+        self.assertRuns(result, 0, "COMPLETE")
+        self.assertIn("closed without a fix: F1 [major]", result[1])
+        self.assertRuns(lint_runs(run_with("major", "a"), closed="9"), 1, "REJECTED")
+
+    def test_a_rejected_or_repeated_verdict_is_not_a_run(self):
+        holes = run_with("minor", "b").replace("Question 0: pass\n", "")
+        self.assertRuns(lint_runs(run_with("major", "a"), holes), 1, "REJECTED")
+        same = run_with("minor", "a")
+        self.assertRuns(lint_runs(same, same), 1, "REJECTED")
+
+    def test_an_open_claim_is_still_named(self):
+        text = run_with("minor", "a").replace("C1 [placement] holds", "C1 [open] does not hold — name only — F1")
+        self.assertIn("STOP: open deviation C1", lint_runs(text)[1])
+
+    def test_the_rules_name_the_check(self):
+        judge = JUDGE.read_text(encoding="utf-8")
+        self.assertIn("verdict-lint.js --runs", judge)
+        self.assertIn("undo that fix", judge)
+        self.assertIn("there is no fourth run", judge)
+        self.assertIn("RUN OWED", (SKILL / "SKILL.md").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":
