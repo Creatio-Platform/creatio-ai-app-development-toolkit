@@ -64,7 +64,7 @@
 ## Assumptions
 | Assumption or opt-out | What changes if it is wrong | Status |
 |---|---|---|
-[What you assumed where you could not ask, and every opt-out from the card ("no list widgets", "no selection-window columns"). Status: `decided` with the user's words quoted, `platform` with its evidence, `open` otherwise (*Claim statuses* in references/page-judge.md). An `open` line is a question for the person or orchestrator that runs the build, asked before the build.]
+[What you assumed where you could not ask, and every opt-out from the card ("no list widgets", "no selection-window columns"). Status: `decided` with the user's words quoted, `delegated` with who decided and the user's words that hand it over, `platform` with its evidence, `open` otherwise (*Claim statuses* in references/page-judge.md). An `open` line is a question for the person or orchestrator that runs the build, asked before the build.]
 
 ## Not implemented
 | Block | Why | Status |
@@ -72,7 +72,7 @@
 [What the page needs but the target version cannot show natively. Status as for *Assumptions*; `platform` names the reference that shows the same limit, or the `get-component-info` or clio guide line that states it. Demo data is never `platform`. Omit if none.]
 
 ## How it will be checked
-[After the build: the minimum check on every tab (*The minimum check* in references/visual-check.md). Name what the check will look at on this page:
+[After the build the page judge answers its questions on every tab (references/page-judge.md); its table is the check, and no separate minimum-check block is filled. Name what the judge will look at on this page:
 - cut values
 - lists that scroll sideways
 - list fill

@@ -15,11 +15,13 @@
   const QUESTIONS = 14;
   const SELF_CRITIQUE = 14;
   const MAX_RUNS = 3;
+  const MIN_HEIGHT = 720;
+  const QUOTE = /["“][^"”]{3,}["”]/;
   // Self-critique questions where a "no" is always a defect: no "no defect, because" (page-judge.md).
   const NO_EXCUSE = new Set([2, 5, 8, 12]);
   // Questions the window is never a reason to leave unchecked (page-judge.md, step 2).
   const NEVER_FOR_WINDOW = new Set([1, 2, 3, 4, 12]);
-  const STATUSES = ['placement', 'decided', 'platform', 'conflict', 'open'];
+  const STATUSES = ['placement', 'decided', 'delegated', 'platform', 'conflict', 'open'];
   const WINDOW_REASON = /window|width|zoom|resiz|screen|viewport|\b\d{3,4}\s*[×x]\s*\d{3,4}\b/i;
   const SECTIONS = ['Card lines', 'Claims', 'Self-critique', 'Failed', 'Not checked'];
   const DASH = '\\s+[—–-]\\s+';
@@ -52,6 +54,7 @@
       if (!m) add(windowAt + 1, 'window', 'the Window line is not "Window: <innerWidth>×<innerHeight>, zoom <n> %"');
       else {
         windowSize = { w: +m[1], h: +m[2], zoom: +m[3] };
+        if (windowSize.h < MIN_HEIGHT) add(windowAt + 1, 'window-height', `window ${windowSize.h} px high, under ${MIN_HEIGHT}: take the browser out of full screen or set the viewport size, and judge again`);
         // outerWidth / innerWidth counts the window frame too (about 1 % on Windows); zoom steps are 10 %
         if (Math.abs(windowSize.zoom - 100) > 3) add(windowAt + 1, 'zoom', `browser zoom ${windowSize.zoom} %: reset it to 100 % (Ctrl/Cmd+0) and measure again`);
       }
@@ -165,6 +168,7 @@
 
     const claims = body('Claims', true);
     const open = [];
+    const claimed = new Map();
     if (!claims) add(1, 'claim-status', 'no "Claims:" section');
     else if (!isNone(claims)) {
       const re = new RegExp(`^C(\\d+)\\s+\\[(\\w+)(?::\\s*(.+?))?\\]\\s+(holds|does not hold)\\b(.*)$`);
@@ -176,7 +180,9 @@
           continue;
         }
         const [, n, status, detail = '', verdict, rest] = m;
-        if (status === 'decided' && !/["“][^"”]{3,}["”]/.test(detail)) add(line, 'decided-quote', `C${n} is decided without the user's words in quotes`);
+        claimed.set(Number(n), { status, detail, line });
+        if (status === 'decided' && !QUOTE.test(detail)) add(line, 'decided-quote', `C${n} is decided without the user's words in quotes`);
+        if (status === 'delegated' && !/^[^"“]*\p{L}{3,}[^"“]*["“][^"”]{3,}["”]/u.test(detail)) add(line, 'delegated-by', `C${n} is delegated without who decided and the user's quoted words that hand it over`);
         if (status === 'platform') {
           if (!/\breference\b|get-component-info|get-guidance|\bguide\b|\brecipe\b/i.test(detail)) add(line, 'platform-evidence', `C${n} is platform with no evidence: the same finding on the reference, or the limit quoted from get-component-info or a clio guide`);
           if (/\bdemo\b/i.test(detail + rest)) add(line, 'demo-data', `C${n}: demo data is never platform; the builder fills it`);
@@ -246,7 +252,7 @@
     if (!notChecked || !notChecked.length) add(1, 'not-checked', 'no "Not checked: <none | what and why>" section');
 
     problems.sort((a, b) => a.line - b.line);
-    return { accepted: problems.length === 0, problems, ratings, serious, numbers: [...numbers], open, window: windowSize };
+    return { accepted: problems.length === 0, problems, ratings, serious, numbers: [...numbers], open, claimed, window: windowSize };
   }
 
   function report(result) {
@@ -279,6 +285,19 @@
     const copy = texts.findIndex((t, i) => texts.findIndex(u => u.trim() === t.trim()) < i);
     if (copy >= 0) out.push(`run ${copy + 1} is the same text as an earlier run`);
     const last = results[results.length - 1];
+    const lost = [];
+    results.slice(1).forEach((r, i) => {
+      for (const [n, before] of results[i].claimed) {
+        if (before.status !== 'open') continue;
+        const now = r.claimed.get(n);
+        if (!now) lost.push(`C${n} was open in run ${i + 1} and is not in run ${i + 2}: a claim keeps its number until it is closed`);
+        else if (now.status === 'placement' && !(/fixed:\s*\S/.test(now.detail) || QUOTE.test(now.detail)))
+          lost.push(`C${n} was open in run ${i + 1} and is placement in run ${i + 2} with neither "fixed: <what changed>" nor a quoted line of the brief`);
+      }
+    });
+    out.push(...lost);
+    const delegated = [...last.claimed].filter(([, c]) => c.status === 'delegated').map(([n]) => `C${n}`);
+    if (delegated.length) out.push(`delegated ${delegated.join(', ')}: list under Decided for you, waiting for your word`);
     const unknown = closed.filter(n => !last.numbers.includes(n));
     if (unknown.length) out.push(`--closed names ${unknown.map(n => `F${n}`).join(', ')}, not in the last verdict's Failed`);
     const name = l => `F${l.n} [${l.rating}]`;
@@ -287,7 +306,7 @@
     if (kept.length) out.push(`closed without a fix: ${kept.map(name).join(', ')}: each stands in the report under Kept weaknesses or Disputed`);
     if (last.open.length) out.push(`STOP: open deviation ${last.open.join(', ')}: ask the person or orchestrator that runs the build before delivering`);
     let status = 'COMPLETE';
-    if (copy >= 0 || unknown.length || results.some(r => !r.accepted)) status = 'REJECTED';
+    if (copy >= 0 || lost.length || unknown.length || results.some(r => !r.accepted)) status = 'REJECTED';
     else if (left.length && texts.length < MAX_RUNS) {
       status = 'RUN OWED';
       out.push(`run ${texts.length + 1} is owed for ${left.map(name).join(', ')}: fix, then judge the whole page again`);

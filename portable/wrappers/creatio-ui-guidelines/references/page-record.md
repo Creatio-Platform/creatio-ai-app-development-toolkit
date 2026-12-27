@@ -4,7 +4,7 @@ Read this card whole before the brief of a record page (step 1 of *Build a page:
 
 ## The brief answers
 
-1. **The page's one question** and the block that answers it, the most prominent one on the first screen (*State the page's one question* in `design-judgement.md`). That block holds the number that answers the question: the record's main progress number (completion, a score, the share of steps done) is a tile of the metric row with a context line (*Completion 42 %*, *8 of 19 tasks done*), not a gauge at the end of the side column.
+1. **The page's one question** and the block that answers it, the most prominent one on the first screen (*State the page's one question* in `design-judgement.md`). That block holds the number that answers the question: the record's main progress number (completion, a score, the share of steps done) is a tile of the metric row with a context line (*Completion 42 %*, *8 of 19 tasks done*), not a gauge at the end of the side column. A record whose answer is one value (a points balance, an amount due) is no exception: that value is the first tile of the metric row, the other tiles explain it, and the side island does not carry it.
 2. **Who opens it, how often, at what volume**, and whether it is a monitor, a worklist or a report (*Who uses it, how often, at what data volume* and *Name the kind: monitor, worklist or report* in `design-judgement.md`).
 3. **What a domain expert would put on it** beyond what the task names: fields, related lists, statuses, actions, companions (*Fill the page as a domain expert* in `design-judgement.md`).
 4. **The order the user fills it in**, and the field groups that follow that order; which fields are critical, secondary or contextual, and where each goes (*Sort fields into critical, secondary and contextual* and *Where information goes* in `design-judgement.md`).
@@ -58,4 +58,4 @@ On every tab, in the check window, the page judge answers these besides its own 
 - the required fields of a new record are on its first screen;
 - the metric row is one row of three or four tiles above the tabs, under the stage bar, and holds the number that answers the page's question; it takes at most a third of the first screen's height (260 px of a 780 px window, measured even when the window is shorter); each tile is one grid row high, its content fills at least half of it (`__vcFill()`) and no value is over 28 px, except on the one tile the brief sets apart (clio `page-modification-widgets`, *Metric rows*);
 - the side column holds only the record's island and the related profile, neither taller than the first screen, and the profile shows more than a name;
-- no chart is over 360 px high for six categories or fewer.
+- no chart is over 360 px high for six categories or fewer, wider than half its tab for eight categories or fewer without a time axis, or drawn for three numbers or fewer; a count axis shows whole numbers, each once.

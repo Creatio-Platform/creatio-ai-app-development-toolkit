@@ -66,7 +66,7 @@ Each item is a yes/no check, then its ID, how it is checked and where its rule l
 - [ ] A read-only detail changes no record from any control; on a `crt.DataGrid` its row menu keeps Open alone (`get-component-info crt.DataGrid`). **L-20** `[tool]` (clio `page-modification-fields-and-lists`, *Read-only detail*)
 - [ ] Side-column metrics, on a page that has them, are tiles sized and arranged per the guide; a record page you build puts its metrics in the metric row (L-63). **L-21** `[render]` (clio `page-modification-widgets`, *Side column*; `get-component-info crt.IndicatorWidget`)
 - [ ] The side-column metrics block takes at most a third of the first screen. **L-39** `[render]` (clio `page-modification-widgets`, *Placement*)
-- [ ] A chart standing on a data tab sits above the data it sums up and within the guide's height, so that data starts on the first screen; a chart of six categories or fewer is at most 360 px high. **L-22** `[render]` (clio `page-modification-widgets`, *Charts on a data tab*)
+- [ ] A chart standing on a data tab sits above the data it sums up and within the guide's height, so that data starts on the first screen; a chart of six categories or fewer is at most 360 px high; one of eight or fewer without a time axis takes at most half the tab; a count axis shows whole numbers, each once. **L-22** `[render]` (clio `page-modification-widgets`, *Charts on a data tab*)
 - [ ] Each measure a comparison chart names is its own series with its own data, read against a legend. **L-35** `[tool]` (clio `page-modification-widgets`, *Charts on a data tab*)
 - [ ] A chart that needs its legend and more than 6 rows is in its own expansion panel on its data tab. **L-36** `[tool]` (clio `page-modification-widgets`, *Charts on a data tab*)
 - [ ] An Analytics tab exists only where the guide allows one, and then holds all the charts. **L-37** `[tool]` (clio `page-modification-widgets`, *Charts on a data tab*)
@@ -78,7 +78,7 @@ Each item is a yes/no check, then its ID, how it is checked and where its rule l
 - [ ] Every list has a default sort the brief names, and its header shows the sort arrow. **L-60** `[render]` (clio `related-list`, *Default sort*; `page-modification-overview`, the section list's `sortingConfig`)
 - [ ] The metric tiles of a row share one anatomy: a context line on each or on none, the value and its icon in one colour by meaning, a tile about a related record opens it. **L-61** `[render]` (`design-judgement.md`, *Design the metrics first*; clio `page-modification-metric-tiles`, *Composed metric tile*)
 - [ ] A record page's metric row is one row of three or four tiles above the tabs, under the stage bar, never inside a tab, and holds the number that answers the page's question. **L-63** `[render]` (item 8 of *The brief answers* in `page-record.md`)
-- [ ] A metric row whose data has dates shows a comparison, in its own row or in a row built all of indicators. **L-67** `[render]` (*Design the metrics first* in `design-judgement.md`; clio `page-modification-metric-tiles`, *Comparison chip*)
+- [ ] A metric row over dated data (dated data: *Design the metrics first* in `design-judgement.md`) shows a comparison, in its own row or in a row built all of indicators. **L-67** `[render]` (*Design the metrics first* in `design-judgement.md`; clio `page-modification-metric-tiles`, *Comparison chip*)
 - [ ] Strong colour sits on small marks only; chart bars are a medium tone; one meaning keeps one colour and icon across the app. **L-62** `[render]` (`design-judgement.md`, *Colour or not*; clio `widget-color-and-icon`)
 - [ ] On a list page, custom filters sit before `SearchFilter` in `LeftFilterContainerInner`, actions in `ActionButtonsContainer`, analytics in the Dashboard component. **L-27** `[tool]` (clio `page-modification-containers`, *List page slots*)
 - [ ] **Style parity:** added components' props (colour, padding, radius, gap, `toggleType`, `labelPosition`, chart style) match the stand's existing pages, else the style values of `page-modification-layout` and this skill. **L-28** `[tool]` (clio `page-modification-layout`, *Precedence*)
@@ -300,7 +300,7 @@ When delivering a page design or a built page, state:
 3. **What you assumed** where you could not ask, each opt-out with its status.
 4. **Not checked** — what you did not verify: "keyboard pass done, no screen reader; one window width, panels closed".
 5. **Kept weaknesses** — what you saw was weak and left, and why (*Self-critique before delivering*), in two lists:
-   - **builder**: each line with its rating, reason and status — `open` unless the user decided it (`decided`, their words quoted);
+   - **builder**: each line with its rating, reason and status — `open` unless the user decided it (`decided`, their words quoted) or someone they handed it to did (`delegated`);
    - **platform (evidence)**: each line with the evidence that Creatio cannot do it — the same finding on the native reference (its schema name), or the limit quoted from `get-component-info` or a clio guide. A line without that evidence, or about demo data, belongs to the builder's list.
 6. **Not built yet** — what the brief asked for that the page does not have yet, why, and its status: a stage bar that fills once its DCM case is set up (clio `page-creation`, *Choosing the page template before creation*), a composite that could not be placed (question 13 above). Actions moved out of the header are named in the plan's record of action places.
 
@@ -309,6 +309,7 @@ Every departure in items 3, 5 and 6 — a brief opt-out, a block not built, a ju
 | Status | When |
 |---|---|
 | `decided` | the user accepted it; quote their words |
+| `delegated` | someone the user handed the decision to made it; name who, and quote the user's words that hand it over. The report lists it under *Decided for you, waiting for your word* |
 | `platform` | Creatio cannot; name the evidence. Demo data is never `platform`: the builder fills it |
 | `conflict` | a line of your own brief contradicts a design rule; the page follows the rule, and the claim names both |
 | `open` | nobody has decided. **An `open` deviation on a blocker or major stops the delivery**: ask the person or orchestrator that runs the build, and deliver once they decide |

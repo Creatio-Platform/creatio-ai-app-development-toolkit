@@ -144,6 +144,20 @@ class VerdictLintTest(unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertIn("STOP: open deviation C1", out)
 
+    def test_a_delegated_claim_names_who_and_quotes_the_words(self):
+        for detail, ok in (('the orchestrator, on "decide yourself tonight"', True), ("the orchestrator", False), ('"decide yourself tonight"', False)):
+            text = good_verdict().replace("C1 [placement] holds", f"C1 [delegated: {detail}] holds")
+            if ok:
+                code, out = lint(text)
+                self.assertEqual(code, 0, out)
+                self.assertNotIn("STOP", out)
+            else:
+                self.assertRejectedFor(text, "delegated-by")
+
+    def test_the_window_floor(self):
+        self.assertRejectedFor(good_verdict().replace("1470×830", "1470×719"), "window-height")
+        self.assertEqual(lint(good_verdict().replace("1470×830", "1470×720"))[0], 0)
+
     def test_question_0_is_required(self):
         self.assertRejectedFor(good_verdict().replace("Question 0: pass\n", ""), "question-0")
         self.assertRejectedFor(good_verdict().replace("Question 0: pass", "Question 0: fail — the prominent block lists counts"), "question-0")
@@ -203,6 +217,20 @@ class JudgeRunsTest(unittest.TestCase):
     def test_an_open_claim_is_still_named(self):
         text = run_with("minor", "a").replace("C1 [placement] holds", "C1 [open] does not hold — name only — F1")
         self.assertIn("STOP: open deviation C1", lint_runs(text)[1])
+
+    def test_an_open_claim_is_closed_with_a_reason(self):
+        first = run_with("major", "a").replace("C1 [placement] holds", "C1 [open] holds")
+        second = run_with("minor", "b")
+        for line, ok in (("C1 [placement] holds", False), ("C7 [placement] holds", False),
+                         ("C1 [placement: was open, fixed: Import is in the header menu] holds", True),
+                         ('C1 [placement: was open, the brief says "import in the menu"] holds', True),
+                         ('C1 [decided: "leave it as it is"] holds', True)):
+            result = lint_runs(first, second.replace("C1 [placement] holds", line))
+            self.assertRuns(result, 0 if ok else 1, "COMPLETE" if ok else "REJECTED")
+
+    def test_a_delegated_claim_waits_for_the_user(self):
+        text = run_with("minor", "a").replace("C1 [placement] holds", 'C1 [delegated: the orchestrator, on "decide yourself"] holds')
+        self.assertIn("delegated C1", lint_runs(text)[1])
 
     def test_the_rules_name_the_check(self):
         judge = JUDGE.read_text(encoding="utf-8")

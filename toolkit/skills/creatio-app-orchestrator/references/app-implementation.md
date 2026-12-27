@@ -63,7 +63,8 @@ Each page — record, list, mini page, home page — goes through the four steps
 *Build a page: the steps*:
 
 1. its brief in the conversation, from the skill's card for the page's kind, before its first
-   `create-page` or `update-page`;
+   `create-page` or `update-page`, and question 0 answered on every brief by a fresh-context
+   subagent before anything is built (`page-judge.md`, *Question 0 before the build*);
 2. the build, with the clio guides the card names called right before it;
 3. the page judge: a fresh-context subagent that opens the page in the browser and returns a table
    of answers (`creatio-ui-guidelines`, `references/page-judge.md`); it may run after each page or
