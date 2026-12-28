@@ -13,8 +13,6 @@
 | Membership form page | `UsrMembership_FormPage` (existing — the section card) | Reuse (section card) |
 | Section registration | a NEW section record in `AcmeWork` | Register (own task) |
 > **Section host** (`placement.sectionHost.mode = section-host`): a new list page is built and registered as a Freedom section for this object. The record page `UsrMembership_FormPage` already exists and is the section's card for add and edit: its items are NOT planned again here (set `sectionHost.rebuildCard: true` to rebuild it). The section registration — the section record and its data binding in `AcmeWork` — is its own deliverable and task (see **Section registration**). The existing section record(s) `7d0c1b2e-4a35-4f6b-9a1e-2c3d4e5f6a7b` (package AcmeMembership) are not re-pointed or re-bound.
-
-
 #### Section actions from replacing layers
 > Packages that replace a section base schema change the Actions and View menus of every Classic list, this one included. The section does not declare these; each is decided on its own.
 
