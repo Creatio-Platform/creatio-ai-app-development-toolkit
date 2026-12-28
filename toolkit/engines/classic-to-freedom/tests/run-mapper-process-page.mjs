@@ -87,6 +87,10 @@ export function runProcessPageChecks({ check, runMigration, runMigrate, renderVe
   check("process page: with no element read, SaveData completes and every other tag only closes the page — marked as the template default",
     () => saveDefault.behaviour === PROCESS_BEHAVIOUR.COMPLETE_SAVE && closeDefault.behaviour === PROCESS_BEHAVIOUR.CLOSE_OPEN
       && closeDefault.source === "page-default" && saveDefault.source === "page-default");
+  const sourceOf = (steps) => processButtonsOf([actionItem("ClosePage")], steps)[0].source;
+  check("process page: a button the read elements do not name is a plain default; with one element not read the warning stays",
+    () => sourceOf([{ buttons: [{ tag: "Approve" }] }]) === "element-default" && sourceOf([{ buttons: [] }]) === "element-default"
+      && sourceOf([{ buttons: [] }, { buttons: null }]) === "page-default");
   check("process page: steps whose Buttons entries differ for a tag keep one behaviour per step",
     () => conflict.source === "element-per-step" && conflict.perStep.map((p) => p.behaviour).join() === "complete-no-save,close-open");
 

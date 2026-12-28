@@ -138,7 +138,7 @@ function valueReasons(step, planned) {
   const out = [];
   const byCode = step.conditions.filter((t) => /PressedButtonCode/.test(t));
   if (byCode.length)
-    out.push({ why: "a condition or formula compares `PressedButtonCode` with an old tag", todo: "compare it with `<Freedom button name>_clicked`: the old tag is never equal again" });
+    out.push({ why: "a condition or formula compares `PressedButtonCode` with an old tag", todo: "on a connector right after the step, or after its gateway, choose the Freedom button as the connector's result instead of a condition; in a condition or formula further on compare the code with `<Freedom button name>_clicked`: the old tag is never equal again" });
   // Read from the step's own buttons, and from the page's code, which the step does not describe.
   const stored = step.oldButtons.filter((b) => b.performClosePage === true && b.performSaveData !== true);
   const inCode = planned.filter((p) => p.noSave && !stored.some((b) => oldNames(b).some((n) => n === p.classic || n === p.tag)));

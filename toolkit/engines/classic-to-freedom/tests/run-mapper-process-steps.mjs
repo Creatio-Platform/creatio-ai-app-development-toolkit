@@ -173,6 +173,17 @@ export function runProcessStepsChecks({ check, runMigration, renderVerify, check
   check("process steps: the recipe lists every completing button with its validation, each pair, the button with no pair and the package to save to",
     () => /`ReviewButton_approve` completes the step, validate true/.test(partly) && /`ReviewButton_postpone` completes the step, validate false/.test(partly)
       && /old button `ReviewButton_approve` → Freedom button `ReviewButton_approve`/.test(partly) && /old button `Later` → \?/.test(partly) && /as a new version in the package `UsrClaimsCustom`/.test(partly), () => partly);
+  const mapped = (step) => recipeOf(plan({ consent: "declined", ...step })).split("\n").filter((l) => /←/.test(l)).map((l) => l.trim());
+  check("process steps: the recipe maps the record into the data source, not into the Classic page parameter that carried it",
+    () => { const both = mapped({ parameters: [{ page: "ClaimRecord", process: "Claim" }, { page: "UsrComment", process: "Comment" }] });
+      return both.length === 2 && /the parameter of the page's data source .* ← process parameter `Claim`$/.test(both[0]) && both[1] === "- page parameter `UsrComment` ← process parameter `Comment`"; },
+    () => mapped({ parameters: [{ page: "ClaimRecord", process: "Claim" }, { page: "UsrComment", process: "Comment" }] }));
+  check("process steps: a record from the step's connected record is named as such; a step that passes none gets no record line",
+    () => /data source .* ← the record the step is connected to$/.test(mapped({ recordFrom: undefined })[0]) && !mapped({ record: "none" }).some((l) => /data source/.test(l)),
+    () => [mapped({ recordFrom: undefined }), mapped({ record: "none" })]);
+  check("process steps: a condition on the pressed button right after the step becomes the connector's result, only a later one compares the code",
+    () => { const text = recipeOf(plan({ conditions: ['[#ReviewClaim.PressedButtonCode#] == "Later"'] }));
+      return /right after the step, or after its gateway, choose the Freedom button as the connector's result/.test(text) && /further on compare the code with/.test(text); });
   check("process steps: a name from the process is escaped in the recipe's heading",
     () => { const text = recipeOf(plan({ package: "<b>Usr</b>", writable: false })); return /### .*is locked and no editable package/.test(text) && !text.includes("<b>"); });
 }

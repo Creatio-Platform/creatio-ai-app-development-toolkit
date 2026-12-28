@@ -185,7 +185,8 @@ function behaviourOf(handler, tag, steps) {
   if (handler === "onSaveButtonClick") return { behaviour: PROCESS_BEHAVIOUR.COMPLETE_SAVE, source: "page", perStep: [] };
   if (handler === "onCancelProcessElementClick") return { behaviour: PROCESS_BEHAVIOUR.COMPLETE_NO_SAVE, source: "page", perStep: [] };
   const declared = steps.map((s) => ({ s, config: (s.buttons || []).find((b) => b.tag === tag) || null })).filter((x) => x.config);
-  if (!declared.length) return { behaviour: actionBehaviour(null, tag), source: "page-default", perStep: [] };
+  const read = steps.length > 0 && steps.every((s) => s.buttons);
+  if (!declared.length) return { behaviour: actionBehaviour(null, tag), source: read ? "element-default" : "page-default", perStep: [] };
   const perStep = steps.map((s) => ({ process: s.process, element: s.element,
     behaviour: actionBehaviour((s.buttons || []).find((b) => b.tag === tag) || null, tag) }));
   const differs = new Set(perStep.map((p) => p.behaviour)).size > 1;
@@ -541,6 +542,7 @@ const SOURCE_TEXT = {
   page: "page handler",
   element: "process element `Buttons`",
   "element-per-step": "⚠ process element `Buttons` — differs by step; each re-pointed step is checked against its own entry",
+  "element-default": "template default — the process element `Buttons` names no such button",
   "page-default": "⚠ template default — the process element was not read",
   "custom-handler": "⚠ a customer handler among the process buttons, or one that calls the template's process API",
   "custom-handler-decided": "the user's decision on a customer handler (`processPage.handlers`)",
