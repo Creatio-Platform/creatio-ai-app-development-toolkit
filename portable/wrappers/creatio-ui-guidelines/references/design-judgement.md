@@ -262,6 +262,6 @@ Before changing anything, check the request against what is written. "Written" m
 
 Then wait for the user's choice — choosing for them is the failure this guard exists for, and "do both" is not an option. When the same exception comes up a second time, say so and recommend changing the rule: either the rule is wrong, or the exception is a pattern nobody has written down.
 
-Rules with their own confirmation flow keep it: custom CSS and restyling follow the warn-and-confirm sequence in clio `page-modification-design`, principle 3; the template's irreversibility follows clio `page-creation`, *Choosing the page template before creation*.
+Rules with their own confirmation flow keep it: custom CSS and restyling follow clio `page-modification-design`, principles 2 and 3; the template's irreversibility follows clio `page-creation`, *Choosing the page template before creation*.
 
 Credit: the consistency guard is adapted from design-spec-framework (github.com/denysosadchyi/design-spec-framework, MIT).
