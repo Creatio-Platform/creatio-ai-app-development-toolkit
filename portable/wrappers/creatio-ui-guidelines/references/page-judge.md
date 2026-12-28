@@ -71,7 +71,7 @@ Every page, every tab, in the check window:
 
 1. Is any value, header, label, chip, tile title or chart label cut or ellipsised?
 2. Does anything scroll sideways (a list, a panel, the page)? Which columns are past the edge, and are the record's name and status in view without scrolling?
-3. Is there a hole: an empty grid cell with filled cells after it, an empty row left by a hidden field, a list whose columns stop short of its panel, a field group using less than half of its row, a row of tiles or islands that ends before the content does, a tile alone in half a row? Look in every state of the record.
+3. Is there a hole: an empty grid cell with filled cells after it, an empty row left by a hidden field, a list whose columns stop short of its panel, a field group using less than half of its row, a row of tiles or islands with nothing in its empty end, a tile alone in half a row? Look in every state of the record.
 4. Is a label or value wrapped where the column could hold it on one line?
 5. Does any panel, group or island draw a border, radius or background the native reference does not draw for the same kind of block? Is there one chevron style on the page? Does every list's toolbar (`+`, refresh, `⋮`, search) look and space like the native reference's, and do the panel, its toolbar and its grid carry the properties of the *Expanded list* recipe (`get-component-info composite='Expanded list'`, read with `get-page`)?
 6. Does every value of a status-like lookup render as a chip coloured by its meaning, and does every chart series of that lookup take the same colour?
