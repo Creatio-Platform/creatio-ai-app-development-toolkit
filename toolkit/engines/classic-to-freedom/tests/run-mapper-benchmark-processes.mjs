@@ -38,14 +38,19 @@ export function runBenchmarkProcessChecks({ check, runMigration, CLEAN_SEED, FIX
   const conditionsOf = (schema) => schema.BK4.map((e) => e.CI3).filter((text) => text && text !== "null");
   // A condition is stored by the ids of the element and its parameter; `describe-business-process` shows their names.
   const readable = (schema, text) => schema.BK4.flatMap((e) => [e, ...(e.BP2 || [])]).reduce((t, item) => t.replaceAll(item.UId, item.A2), text);
+  // Whether anything outside the step reads a parameter of its page; the pressed button is a condition of its own.
+  const readsParametersOf = (schema, step) => {
+    const outside = JSON.stringify(schema.BK4.filter((e) => e !== step));
+    return step.BP2.some((p) => p.A2 !== "PressedButtonCode" && outside.includes(p.UId));
+  };
   // The page loads the claim named by its `Claim` parameter; the step's connected record alone opens nothing.
   const recordOf = (step) => (valueOf(step, "Claim") ? { record: "passed", recordFrom: "ClaimId" } : { record: "none" });
   const factsOf = (name, over = {}) => {
     const schema = process(name), step = stepOf(schema, USER_TASK.page), buttons = buttonsOf(step), branches = branchesOf(schema, step, buttons);
     const conditions = conditionsOf(schema).map((text) => readable(schema, text));
-    return { process: name, element: step.A2, page: nameByUId.get(valueOf(step, "ClientUnitSchemaUId")), consent: "approved", versionState: "active",
+    return { process: name, element: step.A2, page: nameByUId.get(valueOf(step, "ClientUnitSchemaUId")), consent: "approved", versionState: "active", container: "process", timerStart: false,
       package: "MbMigrationBench", writable: false, saveTo: "MbMigrationWork", ...recordOf(step), buttons, resultBranches: branches.length > 0, branches,
-      ...(conditions.length ? { conditions } : {}), ...over };
+      conditions, readsParameters: readsParametersOf(schema, step), pageParameters: step.BP2.map((p) => p.A2), ...over };
   };
 
   const fixture = (f) => fs.readFileSync(path.join(FIX, "process-page", f), "utf8");
@@ -61,7 +66,7 @@ export function runBenchmarkProcessChecks({ check, runMigration, CLEAN_SEED, FIX
   // ---- a page with two buttons that lead to different steps ----
   const decide = factsOf("MbDecideClaimProcess");
   check("benchmark processes: the step of MbDecideClaimProcess passes the claim, and each of its two buttons has its own way out",
-    () => decide.page === "MbDecideClaimPage" && decide.record === "passed"
+    () => !decide.readsParameters && decide.page === "MbDecideClaimPage" && decide.record === "passed"
       && decide.branches.map((b) => `${b.target}:${b.results}`).join() === "ClaimAccepted:SaveData,ClaimCancelled:Cancel", () => decide);
   const decided = planOf(decide, TEMPLATE);
   check("benchmark processes: MbDecideClaimPage loads the claim itself, so the page keeps the object and its fields stay columns",
@@ -92,7 +97,7 @@ export function runBenchmarkProcessChecks({ check, runMigration, CLEAN_SEED, FIX
   const review = factsOf("MbReviewClaimProcess");
   const reviewed = planOf(review, CARD, { record: "record" });
   check("benchmark processes: MbReviewClaimPage is recognised by its mixin, and both buttons return the result the process reads next",
-    () => reviewed.processPage.kind === "mixin" && reviewed.processPage.object === "MbClaim" && /Result/.test(review.conditions.join())
+    () => reviewed.processPage.kind === "mixin" && reviewed.processPage.object === "MbClaim" && review.readsParameters && /Result/.test(review.conditions.join())
       && reviewed.processPage.buttons.map((b) => `${b.classic}:${b.behaviour}:${(b.sets || []).map((x) => x.name || x).join()}`).join(";")
         === "MbAcceptButton:complete-return:Result;MbReturnButton:complete-return-unchecked:Result",
     () => reviewed.processPage.buttons);
