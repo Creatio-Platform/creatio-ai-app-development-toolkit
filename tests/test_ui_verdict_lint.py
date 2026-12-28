@@ -79,7 +79,7 @@ def good_verdict():
 
 def lint(text):
     node = shutil.which("node")
-    proc = subprocess.run([node, str(SCRIPT), "-"], input=text, capture_output=True, text=True, timeout=30)
+    proc = subprocess.run([node, str(SCRIPT), "-"], input=text, capture_output=True, text=True, encoding="utf-8", timeout=30)
     return proc.returncode, proc.stdout
 
 
