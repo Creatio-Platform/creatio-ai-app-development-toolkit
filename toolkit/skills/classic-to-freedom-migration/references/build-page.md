@@ -177,10 +177,10 @@ clio-safety rules apply to every write.
 
 When the plan has a `### Process page` section, build each process button as its row says, always a `crt.Button`:
 a completing one declares no `clicked` (`SaveButton` stays for the Classic save unless the section removes it), an exit
-that keeps the step open uses `crt.ClosePageRequest`. Only a button whose row sets page parameters gets a handler: it
-sets each attribute bound to `PageParameters.<Name>` and calls `next`; the runtime ends the step. Keep
-`BackButton` / `CloseButton` visible — a hide rule never removes the page's only way out. Bind fields to the page
-parameters under their Classic names. The orchestrator re-points the process element after consent.
+that keeps the step open uses `crt.ClosePageRequest`. Only a button whose row sets values has a handler: it sets each
+attribute (`PageParameters.<Name>`, a column), sends the row's save, calls `next`; the runtime ends the step. Keep
+`BackButton` / `CloseButton` visible: a hide rule never removes the only way out. Bind fields to page parameters under
+their Classic names. The orchestrator re-points the process element after consent.
 
 ## Porting a step-5.1 behaviour card
 

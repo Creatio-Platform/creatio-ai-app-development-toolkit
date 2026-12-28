@@ -335,8 +335,27 @@ export function runProcessCompletionChecks({ check, runMigration, runMigrate, re
   check("process completion: a parameter's field a child layer removes does not count as one of that name",
     () => { const r = loaded([["Claim", "UsrClaim"]], { ...TWINS, child: "{ operation: 'remove', name: 'Owner' }" }); return ownerRows(r).length === 1 && /Lookup \(Contact\) \| PDS\.Owner/.test(ownerRows(r)[0])
       && r.changeSet.viewConfigDiff.some((o) => o.name === "Owner") && r.processPage.parameters.join() === "Note"; });
+  // A page parameter is filled on the page or by the process, so its field is never a read-only value of a related record.
+  const noteRow = (r) => r.plan.split("\n").find((l) => /^\|.*page parameter (?:Note|UsrRemark)/.test(l)) || "";
+  const pathOf = (r, name) => r.changeSet.viewModelConfigDiff[0].values[name]?.modelConfig?.path;
+  const untyped = loaded([["Claim", "UsrClaim"]]);
+  check("process completion: a parameter's field on a page with an object stays editable and reads the page parameters; its unknown type is asked",
+    () => /page parameter Note \| — \| — \|/.test(noteRow(untyped)) && pathOf(untyped, "Note") === "PageParameters.Note" && pathOf(untyped, "UsrName") === "PDS.UsrName"
+      && untyped.changeSet.needsDecision.some((d) => d.kind === "field-control" && /Note/.test(d.reason)), () => [noteRow(untyped), untyped.changeSet.viewModelConfigDiff]);
+  const remark = (steps) => run({ entity: "UsrClaim", methods: "go: function() { this.acceptProcessElement(); }", diff: [button("EndButton", "go"), field("Remark", "UsrRemark")] },
+    { entityColumns: { UsrName: "Text" }, processPage: processPage({ steps }) });
+  check("process completion: on a page with the mixin a name no step gives stays a value of a related record",
+    () => pathOf(remark([{ ...STEP, pageParameters: ["UsrRemark"] }]), "UsrRemark") === "PageParameters.UsrRemark" && /linked/.test(noteRow(remark([STEP]))),
+    () => [noteRow(remark([STEP])), noteRow(remark([{ ...STEP, pageParameters: ["UsrRemark"] }]))]);
   const templateButtons = (methods) => runMigration({ entity: "?", seed: [...seed, { pkg: "CrtWizards7x", body: body("BasePageProcessTemplate.js") }], processPage: processPage(),
     schemas: [{ pkg: "UsrClaims", body: page({ methods, mixin: false, diff: [button("UsrFinish", "go"), button("UsrNote", "note")] }) }] });
+  const readingRow = (methods) => runMigration({ entity: "?", seed: [...seed, { pkg: "CrtWizards7x", body: body("BasePageProcessTemplate.js") }], entityColumns: { UsrStatus: "Text", Note: "Text" },
+    processPage: processPage({ steps: [{ ...STEP, pageParameters: ["Result"] }] }), schemas: [{ pkg: "UsrClaims",
+      body: `define("UsrStepPage", [], function() { return { entitySchemaName: "", dataModels: { ${dataModel(["Claim", "UsrClaim"])} }, methods: { ${methods} }, diff: [${button("UsrFinish", "go")}] }; });` }] })
+    .plan.split("\n").find((l) => l.includes("(`UsrFinish`)")) || "";
+  check("process completion: on a template page only a name with its record is a stored column",
+    () => { const row = readingRow("go: function() { this.set('Claim.UsrStatus', 'Approved'); this.set('Note', 'x'); this.save(); this.acceptProcessElement(); }"); return /filling `Claim\.UsrStatus` = `Approved`\)/.test(row); },
+    () => readingRow("go: function() { this.set('Claim.UsrStatus', 'Approved'); this.set('Note', 'x'); this.save(); this.acceptProcessElement(); }"));
   const onTemplate = templateButtons("go: function() { this.finish(); }, finish: function() { this.validate(); this.acceptProcessElement(); }, note: function() { this.showNote(); }");
   check("process completion: on a template page a button that ends the step through other methods waits for the user, with what its code reads as",
     () => { const row = onTemplate.plan.split("\n").find((l) => l.includes("(`UsrFinish`)")) || ""; return /its code reads as `complete-return`/.test(row) && !/UsrNote/.test(only(onTemplate)) && plain(onTemplate, "UsrNote") === "note"; },

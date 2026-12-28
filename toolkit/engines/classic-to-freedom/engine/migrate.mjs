@@ -92,7 +92,7 @@ import { readPlan, renderReadPlan, writeReadIndex, ensureRecordFiles, recordFile
 import { assembleBuilt, writeBuilt, problemLines, problemBanner, BUILT_FILE, VERIFY_FILE, REPORT_FILE, GUID_RE } from "./assemble.mjs";
 import { renderFinalReport, readDecisionFolder, unexercisedNote, partialNote, ledgerBlocksExit, browserAnswerUnreadNote } from "./report.mjs";
 import { conventionFacts, recordIdsUsed, unlistedConstantsModules } from "./conventions.mjs";
-import { bindToPageRecord, byRecordAttribute, isProcessOnly, pageRecordsOf, processKindOf, processKindOfManifest, processTemplateOf, recordProcessPage, processPageInfo, processButtonMap, processStepsIssues, withEditableLists } from "./process-page.mjs";
+import { bindToPageRecord, boundParametersOf, byRecordAttribute, isProcessOnly, pageRecordsOf, processKindOf, processKindOfManifest, processTemplateOf, recordProcessPage, processPageInfo, processButtonMap, processStepsIssues, withEditableLists } from "./process-page.mjs";
 import { classicStepsOf } from "./process-steps.mjs";
 import { pageCodeOf } from "./process-completion.mjs";
 import { launchedProcessesInfo } from "./launched-processes.mjs";
@@ -3798,6 +3798,7 @@ export function runMigration(manifest, opts = {}) {
   const changeSet = mapToFreedom(eff, {
     entityColumns: byRecordAttribute(manifest.entityColumns || {}, recordColumns),
     recordColumns,                            // attribute → column of the record a process page loads
+    pageParameters: boundParametersOf(processPage), // the fields a process fills, not the page's object
     registry: runRegistry,                    // the run's component registry (inherited by folds) — picks a version-gated target (crt.RadioGroup)
     resources: pageStrings.resources,        // #5/#13 — localizable strings for tab/group/detail captions
     resourceStrings: pageStrings.resourceStrings, // the same strings in every Classic culture, or null
