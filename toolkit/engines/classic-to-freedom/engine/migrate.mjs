@@ -92,7 +92,8 @@ import { readPlan, renderReadPlan, writeReadIndex, ensureRecordFiles, recordFile
 import { assembleBuilt, writeBuilt, problemLines, problemBanner, BUILT_FILE, VERIFY_FILE, REPORT_FILE, GUID_RE } from "./assemble.mjs";
 import { renderFinalReport, readDecisionFolder, unexercisedNote, partialNote, ledgerBlocksExit, browserAnswerUnreadNote } from "./report.mjs";
 import { conventionFacts, recordIdsUsed, unlistedConstantsModules } from "./conventions.mjs";
-import { bindToPageRecord, isProcessOnly, pageRecordsOf, processKindOf, processKindOfManifest, processTemplateOf, recordProcessPage, processPageInfo, processButtonMap, withEditableLists } from "./process-page.mjs";
+import { bindToPageRecord, isProcessOnly, pageRecordsOf, processKindOf, processKindOfManifest, processTemplateOf, recordProcessPage, processPageInfo, processButtonMap, processStepsIssues, withEditableLists } from "./process-page.mjs";
+import { classicStepsOf } from "./process-steps.mjs";
 import { pageCodeOf } from "./process-completion.mjs";
 import { openEditPageInfo, STEPS_NOT_SEARCHED } from "./open-edit-page.mjs";
 import { launchedProcessesInfo } from "./launched-processes.mjs";
@@ -3641,13 +3642,13 @@ function collectParseDiagnostics(schemas, seedTemplate, detailSchemas, profileSc
 const directivesForRun = (opts) => (opts.scopeSchema ? opts.inheritedDirectives || [] : directivesOf(opts.decisionRecords || []));
 // A page a process step opens (process-page.mjs): read off the parsed chain, never on a nested fold, and
 // recorded on the manifest so `checklistOpts` gives the same answer. Null for any other page.
-function processPageOfRun(manifest, opts, { seedTemplate, schemas, eff, records }) {
+function processPageOfRun(manifest, opts, { seedTemplate, schemas, eff, records, recordColumns }) {
   if (isNestedFold(opts)) return null;
   const template = processTemplateOf(seedTemplate.map((l) => l.moduleName));
   const layers = [...seedTemplate, ...schemas];
   const kind = processKindOf({ template, layers, manifest });
   recordProcessPage(manifest, { template, kind });
-  return kind && processPageInfo({ template, kind, pageName: schemas.at(-1)?.moduleName, entity: resolveRunEntity(manifest, eff), records, items: eff.items, methods: eff.methods,
+  return kind && processPageInfo({ template, kind, pageName: schemas.at(-1)?.moduleName, entity: resolveRunEntity(manifest, eff), records, recordColumns, items: eff.items, methods: eff.methods,
     code: pageCodeOf(layers), manifest });
 }
 
@@ -3754,9 +3755,9 @@ function previewBundle(bundle, baseDir) {
 // The Open edit page steps of the object are the ROOT run's: a nested fold shows the same object again.
 const openEditPageOfRun = (manifest, opts, entity) => (isNestedFold(opts) ? null : openEditPageInfo(manifest, entity));
 // The placements that create a section for the object, which switches its Open edit page steps: a run in one of them has
-// to record the search, also when it found none.
+// to record the search, also when it found none. A page only a process step opens gets no section.
 const CREATES_SECTION = new Set(["existing-app", "new-app", SECTION_HOST_MODE]);
-const stepsNotSearched = (manifest, opts, processPage) => !isNestedFold(opts) && !processPage && !manifest.openEditPage
+const stepsNotSearched = (manifest, opts, processPage) => !isNestedFold(opts) && !isProcessOnly(processPage?.kind) && !manifest.openEditPage
   && CREATES_SECTION.has(manifest.placement?.sectionHost?.mode);
 const openEditPageBlockersOf = (info, manifest, opts, processPage) => (stepsNotSearched(manifest, opts, processPage) ? [STEPS_NOT_SEARCHED] : processPageBlockersOf(info));
 
@@ -3767,7 +3768,7 @@ export function runMigration(manifest, opts = {}) {
   const seedTemplate = parse(manifest.seed);
   const ownSchemas = parse(manifest.schemas);
   const pageRecords = pageRecordsOf([...seedTemplate, ...ownSchemas]);
-  const schemas = bindToPageRecord(ownSchemas, pageRecords);
+  const { schemas, columns: recordColumns } = bindToPageRecord(ownSchemas, pageRecords, manifest);
   // section-schema schemas (optional) — the *Section chain. Analyzed for list-page concerns the page
   // migration does not cover: add-record mini page, section actions (#8b), list columns (#2).
   // A NESTED fold (mini page, per-type typed form, child edit page — the three `foldSubPage` call
@@ -3787,7 +3788,7 @@ export function runMigration(manifest, opts = {}) {
   const sectionChangeSet = sectionChangeSetOf(manifest, opts, sectionEff);
   const sectionScopes = sectionStubScopes(manifest, opts, sectionChangeSet);
   const eff = mergeHierarchy(schemas, { seedTemplate, noParentTemplate: manifest.noParentTemplate === true }); // isMiniPage is consumed downstream (mapToFreedom / renderDesignSpec), NOT by mergeHierarchy — don't pass an inert arg here
-  const processPage = processPageOfRun(manifest, opts, { seedTemplate, schemas, eff, records: pageRecords });
+  const processPage = processPageOfRun(manifest, opts, { seedTemplate, schemas, eff, records: pageRecords, recordColumns });
   // #11(ii)/B2 — parse each supplied detail-schema body to recover its child entity + list columns + add mode.
   const detailSchemas = parseDetailSchemas(manifest, bodyOf);
   // the embedded profile schemas a profile card renders (profiled entity + displayed columns).
@@ -4092,7 +4093,10 @@ export function runMigration(manifest, opts = {}) {
   // grandchild's already sit in its child's. The root's plan is the one approved, so it lists the whole tree's.
   const folded = [...(out.childPages || []), ...(out.typedPages || []), out.miniPage].filter(Boolean);
   out.processPage = withEditableLists(processPage, changeSet.details, manifest);
-  out.processPageBlockers = processPageBlockersOf(processPage);
+  // What discovery recorded about the processes holds for a record page no step opens too.
+  const processRecord = isNestedFold(opts) ? null : manifest.processPage;
+  out.processPageBlockers = processPage || !processRecord ? processPageBlockersOf(processPage) : processStepsIssues(manifest);
+  out.classicProcessSteps = processRecord ? classicStepsOf(manifest) : [];
   out.processCompletionBlockers = processPage?.completionIssues || [];
   out.processListBlockers = out.processPage?.listIssues || [];
   out.processStarts = processStartsOf(schemas, eff, folded);

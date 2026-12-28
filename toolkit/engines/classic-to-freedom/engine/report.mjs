@@ -1682,7 +1682,7 @@ export function renderFinalReport({ result, verifyRes, set, dir, built = null, r
     ...(standData.length ? ["", ...standData] : []),
     ...standChangesSection(standChanges, { unread: worklogRead.unread }),
     ...processRepointSection(result?.processPage, verifyRes?.rows, pageName),
-    ...classicStepsSection(result?.processPage),
+    ...classicStepsSection(result?.classicProcessSteps),
     ...designerBindingsSection(built, pageName),
     ...(machineOpen.length ? ["", ...machineOpen] : []),
     "", ...tasksSection(tasks, perTask, pageName, machineOpen.length ? ++sec : sec),

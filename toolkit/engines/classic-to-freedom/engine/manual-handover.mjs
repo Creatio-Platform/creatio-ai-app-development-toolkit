@@ -8,7 +8,7 @@
 import { esc } from "./designspec.mjs";
 import { DESIGNER_READONLY_CHECK, QUALITY_RULES } from "../../_page-quality/engine/quality.mjs";
 import { clioRunOf } from "../../_page-quality/engine/clio-lint.mjs";
-import { completesStep, expectedValidate } from "./process-page.mjs";
+import { completesStep, expectedValidate, stepBehaviour } from "./process-page.mjs";
 
 const cell = (s) => esc(String(s ?? ""));
 // A value as a code span, verbatim: `esc` drops characters a binding needs (`$`), and a list item is no table cell.
@@ -41,7 +41,7 @@ const manualReasons = (step) => step.move?.manual || (step.resultBranches ? [{ w
 // Why a step needs the recipe, or null for a step the run re-pointed and verified.
 function repointGap(step, verifyRows) {
   const manual = manualReasons(step);
-  if (manual.length) return `${manual.map((m) => m.why).join("; ")}, so the run does not re-point it`;
+  if (manual.length) return `${manual.map((m) => cell(m.why)).join("; ")}, so the run does not re-point it`;
   if (step.consent === "declined") return "the user declined the re-point";
   if (step.consent !== "approved") return "the re-point was never approved";
   if (step.timerStart && step.timerConsent !== "approved") return "the process starts on a timer, and the user did not approve moving it";
@@ -55,15 +55,16 @@ function mappingLines(step, info) {
   const head = "     - ⚠ the mapping was not recorded: read it from the step with `describe-business-process` and map each page parameter from the process parameter the Classic page received";
   return [head, ...names.map((n) => `     - page parameter \`${cell(n)}\` ← ?`)];
 }
+// Every button that ends the step, then what each old button's connectors name from now on.
 function buttonLines(step, info) {
   const buttons = info.buttons || [];
-  const pairs = step.move?.pairs || [];
-  if (pairs.length) return pairs.map((p) => `     - old button \`${cell(p.result)}\` → Freedom button \`${cell(p.freedom)}\` — set the result of every connector that uses it`);
-  if (step.resultBranches) {
-    return buttons.filter((b) => b.tag).map((b) => `     - Classic tag \`${cell(b.tag)}\` → Freedom button \`${cell(b.freedom)}\` — change every condition on \`${cell(b.tag)}\` to it`);
-  }
-  return buttons.filter((b) => completesStep(b.behaviour))
+  const completing = buttons.map((b) => ({ freedom: b.freedom, behaviour: stepBehaviour(b, step) })).filter((b) => completesStep(b.behaviour))
     .map((b) => `     - \`${cell(b.freedom)}\` completes the step, validate ${expectedValidate(b.behaviour)}`);
+  const pairs = (step.move?.pairs || []).map((p) => `     - old button \`${cell(p.result)}\` → Freedom button \`${cell(p.freedom)}\` — set the result of every connector that uses it`);
+  const unpaired = (step.move?.unpaired || []).map((name) => `     - old button \`${cell(name)}\` → ? — ask which Freedom button stands for it`);
+  const tags = !pairs.length && step.resultBranches ? buttons.filter((b) => b.tag)
+    .map((b) => `     - Classic tag \`${cell(b.tag)}\` → Freedom button \`${cell(b.freedom)}\` — change every condition on \`${cell(b.tag)}\` to it`) : [];
+  return [...completing, ...pairs, ...unpaired, ...tags];
 }
 // One recipe per process step the run did not re-point; nothing when every step was re-pointed and verified.
 export function processRepointSection(info, verifyRows, pageName) {
@@ -75,13 +76,14 @@ export function processRepointSection(info, verifyRows, pageName) {
       + " Each recipe below is complete: do it in the Process Designer, or with clio's process tools.", ""];
   for (const { s, why } of steps) {
     const version = s.activeVersion ? `its active version (${cell(s.activeVersion)})` : "its ACTIVE version (read it with `describe-business-process`)";
+    const target = s.saveTo ? ` in the package \`${cell(s.saveTo)}\`` : "";
     const caption = s.caption ? " (" + cell(s.caption) + ")" : "";
     L.push(`### \`${cell(s.process)}\` / \`${cell(s.element)}\`${caption} — ${why}`, "",
       ...manualReasons(s).filter((m) => m.todo).map((m) => `- ${cell(m.why)}: ${cell(m.todo)}.`), "",
-      `1. Open the process \`${cell(s.process)}\` from ${version} and save it as a new version (\`modify-business-process-as-new-version\`).`,
+      `1. Open the process \`${cell(s.process)}\` from ${version} and save it as a new version${target} (\`modify-business-process-as-new-version\`).`,
       `2. In the step \`${cell(s.element)}\`, replace the Classic page with ${page}.`,
       "3. Map the parameters:", ...mappingLines(s, info),
-      s.resultBranches || s.move?.pairs?.length ? "4. Map the step's results:" : "4. Select the completing buttons:", ...buttonLines(s, info),
+      s.resultBranches || s.move?.pairs?.length ? "4. Select the completing buttons and map the step's results:" : "4. Select the completing buttons:", ...buttonLines(s, info),
       "5. Activate the new version (`set-active-business-process-version`). To undo, activate the previous version; running instances stay on the version they started in.", "");
   }
   return L;
@@ -93,9 +95,8 @@ const classicStepLine = (s) => {
   return `- \`${cell(s.process)}\`${element} — ${s.text}${note}`;
 };
 // The steps that keep a Classic screen whatever the run does; nothing when none was found.
-export function classicStepsSection(info) {
-  const steps = info?.classicSteps || [];
-  if (!steps.length) return [];
+export function classicStepsSection(steps) {
+  if (!steps?.length) return [];
   return ["", `## Process steps that stay Classic (${steps.length})`, "",
     "These steps were found in the processes the run read. They are not migrated: no Freedom page replaces them.", "",
     ...steps.map(classicStepLine)];
