@@ -161,6 +161,7 @@ Each item is a yes/no check, then its ID, how it is checked and where its rule l
 - [ ] Components keep the default Creatio appearance: no global restyle, and no restyle made only to satisfy another rule. **T-03** `[tool]` (clio `page-modification-design` principle 2)
 - [ ] Any custom CSS, global style or theme has a business reason and the user's confirmation. **T-04** `[judgement]` (clio `page-modification-design` principle 3)
 - [ ] Rating and temperature chips (Hot / Warm / Cold) use distinct hues in the scale's order, judged from a picture of the rendered page. Chip text below 4.5:1 on its background is reported to the user with the ratio and the more contrasting option, and the user decides; it is not a fail. **T-05** `[render]` (clio `lookup-colors`, *Palette*; *Contrast rules* in `accessibility-and-colors.md`)
+- [ ] Every change to a component that was on the page before the task was named or approved by the user, and a "no code" request held for the whole task. **T-06** `[judgement]` (clio `page-modification-design` principles 2 and 3)
 
 ### Accessibility
 
