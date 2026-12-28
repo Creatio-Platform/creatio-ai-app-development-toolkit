@@ -61,7 +61,7 @@ export function runProcessStepsChecks({ check, runMigration, renderVerify, check
     ["a no-save button whose edits the process would now read", { readsParameters: true, buttons: [OLD[0], { ...OLD[1], performSaveData: false }] }, /"Later" ended the step without keeping the edits/],
     ["ways out that were not recorded", { branches: undefined }, /the process branches on this step's result/],
   ];
-  for (const [title, step, re] of manual) check(`process steps: ${title} leaves the step to a person`, () => re.test(why(step)), () => why(step));
+  for (const [title, step, re] of manual) check("process steps: " + title + " leaves the step to a person", () => re.test(why(step)), () => why(step));
   check("process steps: a gateway whose only result comes from this step moves with it",
     () => why({ branches: WAYS.map((b) => ({ ...b, via: "Gateway1", soleResult: true })) }) === "", () => why({ branches: WAYS.map((b) => ({ ...b, via: "Gateway1", soleResult: true })) }));
   check("process steps: the user's answer lets a no-save button return its edits",
