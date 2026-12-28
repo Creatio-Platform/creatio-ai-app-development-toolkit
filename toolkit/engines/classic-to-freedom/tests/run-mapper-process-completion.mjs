@@ -263,6 +263,9 @@ export function runProcessCompletionChecks({ check, runMigration, runMigrate, re
   check("process completion: a column set before the save is kept for a completion that sends nothing back, and dropped when the record is not saved",
     () => finSets(STORED_FACTS, { ...STORING, methods: "go: function() { this.set('UsrStatus', 'Approved'); this.save(); }, onSaved: function() { this.completeExecution(); }" }) === "UsrStatus=Approved:column"
       && finSets(STORED_FACTS, { ...STORING, methods: "go: function() { this.set('UsrStatus', 'Approved'); this.acceptProcessElement(); }" }) === "");
+  check("process completion: a stored column that is a page parameter too stays a parameter where the step sends it, and a column where it sends nothing",
+    () => { const both = { ...STORED_FACTS, ...withParameters(["UsrStatus"]) }; const ends = (api) => finSets(both, { ...STORING, methods: `go: function() { this.set('UsrStatus', 'Approved'); this.save(); }, onSaved: function() { this.${api}(); }` });
+      return ends("acceptProcessElement") === "UsrStatus=Approved:undefined" && ends("completeExecution") === "UsrStatus=Approved:column"; });
   check("process completion: with the object's columns not recorded, what the save found filled is asked about",
     () => finSets(withParameters(["Result"])) === "UsrStatus=Approved:column,IsBusy=true:column" && /⚠ read whether `UsrStatus`, `IsBusy` is a column of the page's object/.test(run(STORING, withParameters(["Result"])).plan),
     () => finSets(withParameters(["Result"])));
