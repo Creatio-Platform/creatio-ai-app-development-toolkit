@@ -32,7 +32,7 @@ export const REQUIRED_REQUIREMENTS_SECTIONS = Object.freeze([
 ]);
 export const REQUIRED_REQUIREMENTS_MARKERS = Object.freeze(["Minimum to create:"]);
 export const DASHBOARD_MIN_WIDGETS = 5;
-export const HOME_PAGE_MIN_WIDGETS = 10;
+export const HOME_PAGE_KINDS = ["Decision center", "My day", "State of affairs", "Flow", "Start page"];
 
 const EXIT_INTERNAL_ERROR = 70;
 const SPACE_CHARS = String.raw`\p{White_Space}\x1c-\x1f`;
@@ -135,6 +135,7 @@ export const DASHBOARD_ACCESS_RIGHTS_RE = new RegExp(
 );
 export const ACCESS_RIGHTS_LABEL_RE = bulletLabel("access rights");
 export const HOME_PAGE_LABEL_RE = bulletLabel("home page", NONEMPTY_VALUE);
+export const HOME_PAGE_KIND_RE = bulletLabel("kind", `${HORIZONTAL_SPACE}*(?:${HOME_PAGE_KINDS.map(foldAscii).join("|")})(?!${WORD})`);
 export const SECTION_DASHBOARD_GROUP_RE = new RegExp(
   `${LINE_START}${SPACE}*#{3,6}${HORIZONTAL_SPACE}+${NONSPACE}${LINE_TEXT}*(?<!${WORD})${foldAscii("section dashboards")}(?!${WORD})`,
   "u",
@@ -519,8 +520,8 @@ function validateHomePage(workplaceText) {
   if (!DASHBOARD_WIDGETS_LABEL_RE.test(homePage)) {
     throw new WorkflowError("Requirements doc failed: the section 7.2 home page must list its 'widgets:'");
   }
-  if (countWidgets(homePage) < HOME_PAGE_MIN_WIDGETS) {
-    throw new WorkflowError(`Requirements doc failed: the section 7.2 home page must list at least ${HOME_PAGE_MIN_WIDGETS} widgets (it aggregates the whole app), separated by ';'`);
+  if (!HOME_PAGE_KIND_RE.test(homePage)) {
+    throw new WorkflowError(`Requirements doc failed: the section 7.2 home page must state its 'kind:', one of ${HOME_PAGE_KINDS.join(", ")} (the kind, not a number of widgets, says which blocks the page needs)`);
   }
 }
 
