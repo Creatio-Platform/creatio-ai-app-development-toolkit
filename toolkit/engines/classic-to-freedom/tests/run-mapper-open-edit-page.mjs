@@ -57,7 +57,8 @@ export function runOpenEditPageChecks({ check, runMigration, renderVerify, check
   const save = (clicked, name = "SaveButton", type = "crt.Button") => [{ name, type, clicked }];
   const SAVE = { request: "crt.SaveRecordRequest" };
   const opened = [{ mode: "edit", page: "UsrDamage_FormPage", completed: true }, { mode: "add", page: "UsrClaim_FormPage", completed: true }];
-  const verify = (viewConfig, state = { ...OBJECT, opened }, r = good, m = manifest(facts())) => renderVerify(r, checklistOpts(m),
+  const BUILT = { ...OBJECT, opened };
+  const verify = (viewConfig, state = BUILT, r = good, m = manifest(facts())) => renderVerify(r, checklistOpts(m),
     { pages: { main: { viewConfig } }, ...(state ? { openEditPage: state } : {}) }).markdown;
   const row = (md, label) => md.split("\n").find((l) => l.includes(label)) || "";
   const SAVE_ROW = "[open edit page] Save", OBJ = "opens the planned page in every process step", STAND = "[open edit page] Stand check";

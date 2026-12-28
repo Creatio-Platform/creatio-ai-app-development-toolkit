@@ -103,9 +103,12 @@ function opensRows(info, esc) {
   return ["| Record type | A step opens |", "| --- | --- |",
     ...info.opens.map((o) => `| ${esc(o.type)} | ${opensText(o.opens, esc)} |`), ""];
 }
+const RESTORE_TEXT = {
+  "with-default": ", or restore the page registrations saved before the change",
+  empty: ", or remove the page registrations: there were none before",
+};
 function rollbackLines(info) {
-  const restore = info.restorable === "with-default" ? ", or restore the page registrations saved before the change"
-    : info.restorable === "empty" ? ", or remove the page registrations: there were none before" : "";
+  const restore = RESTORE_TEXT[info.restorable] || "";
   return [`Rollback: set the object's UI type back to Classic (it works while its Classic pages are registered)${restore}. A step shows the other page after the browser page is reloaded. A change of the page registrations alone reaches the browser only after the site's configuration data changes as well, so check it with a new sign-in.`, ""];
 }
 export function openEditPagePlanLines(info, esc) {

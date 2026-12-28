@@ -3751,6 +3751,9 @@ function previewBundle(bundle, baseDir) {
   } catch (e) { return { bodies: [], eff: null, readIssue: e.message }; }
 }
 
+// The Open edit page steps of the object are the ROOT run's: a nested fold shows the same object again.
+const openEditPageOfRun = (manifest, opts, entity) => (isNestedFold(opts) ? null : openEditPageInfo(manifest, entity));
+
 export function runMigration(manifest, opts = {}) {
   const baseDir = opts.baseDir || ".";
   const bodyOf = (e) => readSchemaBody(e, baseDir);
@@ -4087,7 +4090,7 @@ export function runMigration(manifest, opts = {}) {
   out.processStarts = processStartsOf(schemas, eff, folded);
   out.launchedProcesses = launchedProcessesOfRun(manifest, opts, out.processStarts, section);
   out.launchedProcessesBlockers = processPageBlockersOf(out.launchedProcesses);
-  out.openEditPage = isNestedFold(opts) ? null : openEditPageInfo(manifest, out.entity);
+  out.openEditPage = openEditPageOfRun(manifest, opts, out.entity);
   out.openEditPageBlockers = processPageBlockersOf(out.openEditPage);
   out.conventionsBlockers = [...new Set([...specOpts.conventionsBlockers, ...ownConventionsBlockers(manifest, opts),
     ...unlistedConstantsModules(out.changeSet, specOpts.projectConventions), ...folded.flatMap((f) => f.conventionsBlockers || [])])];
