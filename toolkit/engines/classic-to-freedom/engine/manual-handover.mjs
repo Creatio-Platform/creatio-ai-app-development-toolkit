@@ -8,7 +8,7 @@
 import { esc } from "./designspec.mjs";
 import { DESIGNER_READONLY_CHECK, QUALITY_RULES } from "../../_page-quality/engine/quality.mjs";
 import { clioRunOf } from "../../_page-quality/engine/clio-lint.mjs";
-import { PROCESS_BEHAVIOUR } from "./process-page.mjs";
+import { completesStep, expectedValidate } from "./process-page.mjs";
 
 const cell = (s) => esc(String(s ?? ""));
 // A value as a code span, verbatim: `esc` drops characters a binding needs (`$`), and a list item is no table cell.
@@ -36,7 +36,6 @@ const readonlyBindingsOf = (res) => (res?.status === "ok" ? res.findings : [])
   .filter((f) => f.rule === QUALITY_RULES.designerReadonlyBinding && !f.module && typeof f.element === "string")
   .map((f) => ({ element: f.element, binding: String(f.binding ?? "") }));
 
-const COMPLETING = new Set([PROCESS_BEHAVIOUR.COMPLETE_SAVE, PROCESS_BEHAVIOUR.COMPLETE_NO_SAVE]);
 // Why a step needs the recipe, or null for a step the run re-pointed and verified.
 function repointGap(step, verifyRows) {
   if (step.resultBranches) return "the process branches on this step's result, so the run does not re-point it";
@@ -57,8 +56,8 @@ function buttonLines(step, info) {
   if (step.resultBranches) {
     return buttons.filter((b) => b.tag).map((b) => `     - Classic tag \`${cell(b.tag)}\` → Freedom button \`${cell(b.freedom)}\` — change every condition on \`${cell(b.tag)}\` to it`);
   }
-  return buttons.filter((b) => COMPLETING.has(b.behaviour))
-    .map((b) => `     - \`${cell(b.freedom)}\` completes the step, validate ${b.behaviour === PROCESS_BEHAVIOUR.COMPLETE_SAVE}`);
+  return buttons.filter((b) => completesStep(b.behaviour))
+    .map((b) => `     - \`${cell(b.freedom)}\` completes the step, validate ${expectedValidate(b.behaviour)}`);
 }
 // One recipe per process step the run did not re-point; nothing when every step was re-pointed and verified.
 export function processRepointSection(info, verifyRows, pageName) {

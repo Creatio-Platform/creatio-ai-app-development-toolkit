@@ -7,7 +7,7 @@ import { ROLE as ITEM_ROLE_VALUES, MATCH, OWNER, SOURCE, MAPPING_ROWS, rowForIte
   LIST_REGION, LIST_ROW_ACTIONS_PROPERTY, listRegionForContainer, listRowForItemType } from "./mapping-table.mjs";
 import { resolveRowTarget, runCarries } from "./mapping-registry.mjs";
 import { DEFAULT_REQUEST_PREFIX, normalizePrefix } from "./conventions.mjs";
-import { PROCESS_BEHAVIOUR, CLOSE_PAGE_REQUEST } from "./process-page.mjs";
+import { BUTTON_REQUEST, CLOSE_PAGE_REQUEST, SAVE_RECORD_REQUEST } from "./process-page.mjs";
 import { planSignalsOf } from "./plan-detectors.mjs";
 
 // ---- ITEM-KIND DISPATCH (generator-mirrored) ---------------------------------------------------------------
@@ -555,7 +555,7 @@ export function mapToFreedom(eff, opts = {}) {
     registry: opts.registry || null,
     // the namespace every custom request this page emits is named in (see `freedomRequest`)
     requestPrefix: normalizePrefix(opts.requestPrefix) || DEFAULT_REQUEST_PREFIX,
-    // a process page's buttons (process-page.mjs): Classic button name → what it does to the process step
+    // a process page's buttons (process-page.mjs `processButtonMap`): Classic element name → the Freedom buttons it becomes
     processButtons: opts.processButtons instanceof Map ? opts.processButtons : new Map() };
   // ---- fields (3-part binding) routed into a shared container builder (tabs/groups/islands, emitted once) ----
   const containers = createContainers(ctx);
@@ -1338,7 +1338,7 @@ function mapFields(ctx, containers) {
     const out = [];
     for (const child of orderedChildren(owner.name)) {
       if (child.itemType === VIEW_ITEM_TYPE.MENU) { sink.claimed.push(child.name); out.push(...menuEntriesOf(child, sink)); continue; }
-      if (child.itemType !== VIEW_ITEM_TYPE.MENU_ITEM) continue;
+      if (child.itemType !== VIEW_ITEM_TYPE.MENU_ITEM || accountedFor.has(child.name)) continue; // built as a process button of its own
       sink.claimed.push(child.name);
       const entry = { caption: elementCaption(child, sink) };
       // The classic per-item click, kept per item: `clicked` is an OUTPUT on `crt.MenuItem` in every checked
@@ -1387,7 +1387,7 @@ function mapFields(ctx, containers) {
   // (Sonar CC 15) — the same reason the placement helpers above are their own functions.
   const emitFromTable = () => {
     const candidates = allItems
-      .filter((it) => !it.templateOwned && !it.generator && !isPrimaryDisplayItem(it) && !isImageItem(it)
+      .filter((it) => (!it.templateOwned || replacesTemplateButton(it)) && !it.generator && !isPrimaryDisplayItem(it) && !isImageItem(it)
         && !KNOWN_ACTION_ITEMS.has(it.name))
       .map((it, n) => ({ it, n, row: rowForItem(it) }))
       .filter((x) => x.row?.ownedBy === OWNER.TABLE)
@@ -1396,6 +1396,7 @@ function mapFields(ctx, containers) {
       // A row with a version-gated `upgrade` (RADIO_GROUP -> crt.RadioGroup) emits it only where the run's registry
       // carries it and an emitter for that upgrade type exists; otherwise the row's own `target` is emitted.
       const sel = resolveRowTarget(row, ctx.registry);
+      if (emitProcessButtons(it, row)) continue;
       const emitUpgrade = sel.upgraded ? UPGRADE_EMITTERS[sel.target.componentType] : null;
       if (emitUpgrade) emitUpgrade(it, sel.target);
       else emitTableElement(it, row, sel);
@@ -1438,6 +1439,51 @@ function mapFields(ctx, containers) {
     nameCount[name] = (nameCount[name] || 0) + 1;
     return nameCount[name] === 1 ? name : `${name}_${nameCount[name]}`;
   };
+  // The Classic template's button that a button of the page's own stands for (see `processButtonMap`).
+  const replacesTemplateButton = (it) => (ctx.processButtons.get(it.name) || []).some((b) => !b.reuse && !b.unplaced && b.name !== it.name);
+  // A process button ends or keeps the process step, and the process element decides which: the runtime appends the
+  // completion to whatever a completing button sends. So it declares no request, the record save, or — when Classic
+  // filled page parameters first — a request of the page's own that sets them; an exit that keeps the step open closes
+  // the page.
+  const PROCESS_CLICK = {
+    [BUTTON_REQUEST.NONE]: () => null,
+    [BUTTON_REQUEST.CLOSE]: () => CLOSE_PAGE_REQUEST,
+    [BUTTON_REQUEST.SAVE]: () => SAVE_RECORD_REQUEST,
+    [BUTTON_REQUEST.OWN]: (b) => freedomRequest(b.name, ctx.requestPrefix),
+  };
+  const emitProcessButton = (it, row, b) => {
+    const sink = newSink();
+    const values = { type: row.target.componentType, caption: elementCaption({ caption: b.captionKey ?? it.caption, name: b.name }, sink) };
+    const parent = placeElement(it, values);
+    const request = PROCESS_CLICK[b.request](b);
+    if (request) values.clicked = { request };
+    if (b.request === BUTTON_REQUEST.OWN)
+      sink.handlers.push({ request, element: b.name, componentType: row.target.componentType, classicHandler: b.handler, tier: row.tier });
+    const elName = uniqueName(b.name);
+    needsDecision.push(...sink.decisions);
+    requestHandlers.push(...sink.handlers);
+    viewConfigDiff.push({ operation: "insert", name: elName, values, parentName: parent, propertyName: row.target.slot });
+    tableElements.push({ classic: b.classic, element: elName, componentType: row.target.componentType, classicKind: itemKindName(it),
+      parent, tier: row.tier, caption: values.caption, request, folded: null, process: b.behaviour });
+  };
+  // Every Freedom button one Classic element becomes. False when the element still has to be built as itself: no process
+  // button, or a menu some of whose items do something else.
+  const emitProcessButtons = (it, row) => {
+    const buttons = ctx.processButtons.get(it.name);
+    if (!buttons) return false;
+    buttons.filter((b) => !b.reuse && !b.unplaced).forEach((b) => emitProcessButton(it, row, b));
+    needsDecision.push(...buttons.filter((b) => b.unplaced).map((b) => ({ kind: "process-menu-item", item: b.classic,
+      reason: `the menu of '${it.name}' also holds '${b.caption || b.handler}' (classic handler ${b.handler}), which does not end the process step. The items that do became buttons of their own, so the menu is not built — decide whether this action gets a button of its own, or is not needed` })));
+    const menu = menuItemsUnder(it.name);
+    const taken = new Set(buttons.map((b) => b.classic));
+    menu.filter((m) => taken.has(m)).forEach((m) => accountedFor.add(m));
+    if (!taken.has(it.name) && menu.some((m) => !taken.has(m))) return false;
+    accountedFor.add(it.name);
+    menusUnder(it.name).forEach((m) => accountedFor.add(m));
+    return true;
+  };
+  const menusUnder = (name) => orderedChildren(name).filter((c) => c.itemType === VIEW_ITEM_TYPE.MENU).flatMap((c) => [c.name, ...menusUnder(c.name)]);
+  const menuItemsUnder = (name) => [name, ...menusUnder(name)].flatMap((n) => orderedChildren(n)).filter((c) => c.itemType === VIEW_ITEM_TYPE.MENU_ITEM).map((c) => c.name);
   const emitTableElement = (it, row, sel = null) => {
     const sink = newSink();                   // sub-items absorbed + decisions/handlers held until it really emits
     const { values, missing } = resolveProps(it, row.target, sink);
@@ -1452,12 +1498,7 @@ function mapFields(ctx, containers) {
     // Tier B: the view is automatic, the behaviour is not. The element gets its `clicked` request and the request
     // goes on the worklist — the classic method it came from is already a stub row of its own (the engine resolves
     // a control's click binding as that method's trigger), so this adds the WIRING, not a second copy of the method.
-    // A process button ends or keeps the process step, and the process element decides which: a completing button
-    // declares no request (the runtime appends the completion), an exit that keeps the step open closes the page.
-    const processBehaviour = ctx.processButtons.get(it.name);
-    if (processBehaviour) {
-      if (processBehaviour === PROCESS_BEHAVIOUR.CLOSE_OPEN) values.clicked = { request: CLOSE_PAGE_REQUEST };
-    } else if (row.target.events?.clicked && it.handlers?.click) {
+    if (row.target.events?.clicked && it.handlers?.click) {
       const request = freedomRequest(it.name, ctx.requestPrefix);
       values.clicked = { request };
       sink.handlers.push({ request, element: it.name, componentType: row.target.componentType, classicHandler: it.handlers.click, tier: row.tier });
@@ -1476,8 +1517,7 @@ function mapFields(ctx, containers) {
     if (values.control == null) {
       tableElements.push({ classic: it.name, element: elName, componentType: row.target.componentType, classicKind: itemKindName(it),
         parent, tier: row.tier, caption: values.caption ?? values.label ?? null,
-        request: values.clicked?.request || null, folded: sink.claimed.length ? [...sink.claimed] : null,
-        process: processBehaviour || null });
+        request: values.clicked?.request || null, folded: sink.claimed.length ? [...sink.claimed] : null, process: null });
     }
     accountedFor.add(it.name);
     sink.claimed.forEach((c) => accountedFor.add(c));

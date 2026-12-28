@@ -1169,6 +1169,23 @@ function methodFactsFromAst(retArg, scope, ownership) {
   return out;
 }
 
+// The AST nodes of one schema body a reader may need to follow in order: every `methods` entry (`name` → its value node)
+// and the `diff` array node. Null when the body does not parse or returns no static object. `buildSchemaResult` keeps
+// the facts of a method, not its order of calls; a reader that needs the order (process-completion.mjs) reads it here.
+export function schemaNodesOf(src) {
+  const mod = parseDefineModule(src);
+  if (mod.error || !mod.returned) return null;
+  const scope = buildAstScope(mod.factory, mod.deps);
+  const obj = objectNodeOf(mod.returned, scope);
+  if (!obj) return null;
+  const valueOf = (node, key) => node?.properties.find((p) => staticPropKey(p) === key)?.value ?? null;
+  const methods = new Map((objectNodeOf(valueOf(obj, "methods"), scope)?.properties || [])
+    .map((p) => [staticPropKey(p), p.value]).filter(([name, value]) => name && value));
+  const diff = valueOf(obj, "diff");
+  const aliased = diff?.type === "Identifier" ? scope.get(diff.name) : null;
+  return { methods, diff: aliased?.kind === "node" ? aliased.node : diff };
+}
+
 // Extract a named function/method BODY by brace-matching (a regex can't balance braces) — scopes
 // the getActions scan to that method only. Returns "" when the function isn't found (→ no hints, no noise).
 function extractFnBody(src, name) {

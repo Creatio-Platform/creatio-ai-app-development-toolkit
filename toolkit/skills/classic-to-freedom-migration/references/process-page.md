@@ -1,22 +1,31 @@
 # Pre-configured process pages
 
-A business process opens a pre-configured page as one of its steps and waits for the user. The page has no object
-of its own: its fields bind to page parameters the process element fills and reads back, and its buttons end the
-step or leave it open. The engine recognises such a page from its seed chain — a layer that defines
-`BasePageProcessTemplate`, `BasePageSimpleProcessTemplate`, `BasePageLeftContainerProcessTemplate` or
-`BasePageRightContainerProcessTemplate` — and plans it with the profile below. An empty `entitySchemaName` alone is
-not a process page.
+A business process opens a pre-configured page as one of its steps and waits for the user; the page's buttons end the
+step or leave it open. The engine recognises three kinds of such a page:
+
+| Kind | How it is recognised | Object | What a button does is read from |
+| --- | --- | --- | --- |
+| `template` | the seed chain defines `BasePageProcessTemplate`, `BasePageSimpleProcessTemplate`, `BasePageLeftContainerProcessTemplate` or `BasePageRightContainerProcessTemplate` | none: the fields bind to page parameters the process element fills and reads back | the template's handlers and the element's `Buttons` |
+| `mixin` | the page, or a page it extends, mixes in `Terrasoft.CustomProcessPageV2Utilities` | kept when the page names one | the page's own code |
+| `opened` | an ordinary record page listed in `manifest.processPage.steps` | kept; the whole record-page plan stays, and the process section is added to it | the page's own code |
+
+An empty `entitySchemaName` alone is not a process page. Pass the custom parent pages in `seed`: a parent may hold the
+mixin or the method that ends the step.
 
 ## What the profile changes
 
-- **No section, list page, add mini page or primary data source.** `planMeta.sectionSchema`, the section's on-stand
+- **No section, list page or add mini page** (`template` and `mixin`). `planMeta.sectionSchema`, the section's on-stand
   `signals` and the section host in `placement` do not apply; `placement.targetPackageEditable` still does. The page
   is named after its schema (`<Schema> (process page)`).
-- **No object, even when the Classic chain names one.** The Pages group's row is *Bound to the process
+- **`template`: no object, even when the Classic chain names one.** The Pages group's row is *Bound to the process
   parameters*, not *Bound to the EXISTING object*, and the build tasks are titled after the page, not the entity.
   `--verify` closes that row when the read page's `modelConfig` names no primary data source, fails it when it
   names one, and leaves it open while the page or its `modelConfig` was not read. The scaffolding steps are in
   `./build-scaffolding.md` → *A process page*.
+- **`mixin` with an object: the object and its data source stay**, and the step passes the record into the data
+  source's parameter. Record on each step whether it passes a record (`"record": "passed" | "none"`). When one passes
+  none, ask the user whether the Freedom page opens on a record (`processPage.record: "record"`) or works on its
+  parameters only (`"none"`, which plans the page with no object); until then the plan is incomplete.
 - **Page parameters keep their Classic names.** The process maps its parameters by name; a renamed parameter breaks
   every mapping into it. The Layout's Source column reads `page parameter <Name>`.
 - **Each process button is planned by what it does to the step** (the plan's `### Process page` table):
@@ -43,6 +52,25 @@ not a process page.
   handler keeps the way-out row at ⚠. Once recorded, the button is built and checked like a routed one; the
   handler itself does not run on the Freedom click, so the plan names it and any other work it does moves into the
   process or a page handler.
+- **`mixin` and `opened`: the button's code is followed** through the page's own methods and its overrides, to the
+  call that ends the step:
+
+  | Classic code on the way | Freedom |
+  | --- | --- |
+  | `completeProcessElementWithVerification`, or a save whose record save the page overrides to do nothing | completing button, `validate: true`, no `crt.SaveRecordRequest`. A Classic `SaveButton` becomes `CompleteStepButton`: the runtime shows a button named `SaveButton` on every page a step opens, and it writes the record |
+  | a save that writes the record and completes in `onSaved` | the template's `SaveButton`, `validate: true` |
+  | `acceptProcessElement`, or `completeExecution` after the page filled parameters | completing button that returns the parameters; `validate: true` only when the way to it runs `validate` / `asyncValidate` |
+  | `cancelProcessElement`, or `completeExecution` with nothing filled | completing button, `validate: false` |
+  | a page parameter (`Result`, `ResultCode`, …) set before completing | the same, with a page request of its own that sets the parameter. The process reads its next step from that value, so without the request the choice is lost |
+  | a menu item that ends the step | a `crt.Button` of its own: the runtime never ends a step from a `crt.MenuItem` |
+
+  Three findings make the plan incomplete (⛔ *what ends the process step is not settled*). Ask the user and record:
+  - the button ends the step in more than one way → `processPage.handlers` with one of `"complete-save"`,
+    `"complete-no-save"`, `"complete-return"`, `"complete-return-unchecked"`, `"close-open"`;
+  - a method ends the step and no button leads to it (a list row, a message, a menu the page builds in code) →
+    `processPage.completions: { "<method>": { "button": "<Freedom button>", "caption": "…", "behaviour": "…" } }`, or
+    `"none"` when the method is not used;
+  - nothing on the page ends the step → either of the two.
 - **A list edited in place keeps its edits.** A Classic inline-editable grid saved each row on its own; a Freedom
   one keeps its edits until a row Save panel or the page's save stores them (`process-preconfigured-page`). When no
   process button saves the page (its
@@ -78,7 +106,7 @@ the page. clio cannot search processes by page, so:
   "steps": [
     { "process": "UsrDeliveryProcess", "element": "CheckDelivery", "caption": "Check the delivery",
       "buttons": [{ "tag": "SaveData", "performClosePage": true, "performSaveData": true }],
-      "resultBranches": false, "consent": "pending", "activeVersion": "3",
+      "resultBranches": false, "record": "passed", "consent": "pending", "activeVersion": "3",
       "parameters": [{ "page": "UsrOrder", "process": "Order" }] }
   ],
   "handlers": { "UsrApproveButton": "complete-save" },
@@ -127,9 +155,9 @@ The `Process page` rows of `--verify` read, besides the page itself, two fields 
 
 | Row | ✅ when |
 | --- | --- |
-| `[process button] …` | the button is on the page with a request the plan allows, and every re-pointed step selects a completing button with the Classic `validate` and never selects an exit |
-| way out | a completing button exists and a visible `crt.ClosePageRequest` button no step selects |
-| `[process step] …` | the step is re-pointed to the Freedom page in the active version |
+| `[process button] …` | the button is on the page as a `crt.Button` (a `crt.MenuItem` fails) with a request the plan allows — its own request when Classic filled parameters, no `crt.SaveRecordRequest` when Classic never saved — and every re-pointed step selects a completing button with the Classic `validate` and never selects an exit |
+| way out | a completing button exists and a visible `crt.ClosePageRequest` button no step selects; on a `mixin` page the template's `SaveButton` is gone unless the plan uses it |
+| `[process step] …` | the step is re-pointed to the Freedom page in the active version and selects at least one button, each a `crt.Button` on the built page |
 | list edits | every list the built page edits in place has a row Save panel (`floatingEditPanel: true`) or a visible save (`SaveButton`, or a button with `crt.SaveRecordRequest`), and the user's decision on each list holds. Checked on every process page, so a list the build made editable is caught too |
 | stand check | every button was pressed from the process step with its Classic outcome, and, when the page has a list edited in place, one edited row kept its value |
 

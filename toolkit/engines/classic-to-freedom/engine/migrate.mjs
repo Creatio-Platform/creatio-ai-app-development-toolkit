@@ -92,7 +92,8 @@ import { readPlan, renderReadPlan, writeReadIndex, ensureRecordFiles, recordFile
 import { assembleBuilt, writeBuilt, problemLines, problemBanner, BUILT_FILE, VERIFY_FILE, REPORT_FILE, GUID_RE } from "./assemble.mjs";
 import { renderFinalReport, readDecisionFolder, unexercisedNote, partialNote, ledgerBlocksExit, browserAnswerUnreadNote } from "./report.mjs";
 import { conventionFacts, recordIdsUsed, unlistedConstantsModules } from "./conventions.mjs";
-import { processTemplateOf, processTemplateOfManifest, recordProcessTemplate, processPageInfo, processButtonMap, withEditableLists } from "./process-page.mjs";
+import { isProcessOnly, processKindOf, processKindOfManifest, processTemplateOf, recordProcessPage, processPageInfo, processButtonMap, withEditableLists } from "./process-page.mjs";
+import { pageCodeOf } from "./process-completion.mjs";
 import { launchedProcessesInfo } from "./launched-processes.mjs";
 
 // The structure issue (if any) a single child page contributes to the STRUCTURE VALIDATOR: a real Classic
@@ -1318,9 +1319,9 @@ export function checklistOpts(manifest, opts = {}) {
   // and `targetPackage`. So the RUN-level answers are inherited via `opts.inheritedSignals` and a sub-bundle's own
   // key still wins. Without this every fold saw `{}` and every signal-driven row silently vanished below the root.
   const signals = { ...plainObject(opts.inheritedSignals), ...plainObject(manifest.signals) };
-  // A process page (see process-page.mjs) has no section, list page or object: the section's plan values, the
+  // A page only a process step opens (see process-page.mjs) has no section or list page: the section's plan values, the
   // section-level on-stand signals and the section host do not apply to it.
-  const processPage = !isNestedFold(opts) && !!processTemplateOfManifest(manifest);
+  const processPage = !isNestedFold(opts) && isProcessOnly(processKindOfManifest(manifest));
   // The run's project conventions, read once: a fold inherits the root's, the root parses its constants modules.
   const conventions = runConventionsOf(manifest, opts);
   return {
@@ -3634,13 +3635,16 @@ function collectParseDiagnostics(schemas, seedTemplate, detailSchemas, profileSc
 
 // The directives a run applies: the root reads its decision records, a folded run inherits the root's.
 const directivesForRun = (opts) => (opts.scopeSchema ? opts.inheritedDirectives || [] : directivesOf(opts.decisionRecords || []));
-// A pre-configured process page (process-page.mjs): read off the parsed seed chain, never on a nested fold, and
+// A page a process step opens (process-page.mjs): read off the parsed chain, never on a nested fold, and
 // recorded on the manifest so `checklistOpts` gives the same answer. Null for any other page.
 function processPageOfRun(manifest, opts, { seedTemplate, schemas, eff }) {
   if (isNestedFold(opts)) return null;
   const template = processTemplateOf(seedTemplate.map((l) => l.moduleName));
-  recordProcessTemplate(manifest, template);
-  return processPageInfo({ template, pageName: schemas.at(-1)?.moduleName, items: eff.items, methods: eff.methods, manifest });
+  const layers = [...seedTemplate, ...schemas];
+  const kind = processKindOf({ template, layers, manifest });
+  recordProcessPage(manifest, { template, kind });
+  return kind && processPageInfo({ template, kind, pageName: schemas.at(-1)?.moduleName, entity: resolveRunEntity(manifest, eff), items: eff.items, methods: eff.methods,
+    code: pageCodeOf(layers), manifest });
 }
 
 // The open questions of a profile (process page, started processes) that keep the plan incomplete.
@@ -3661,7 +3665,7 @@ function launchedProcessesOfRun(manifest, opts, processStarts, section) {
   return launchedProcessesInfo({ sources: [...processStarts, sectionStart], manifest });
 }
 // A process page is opened by its process step: it has no section, so no add-record mini page is folded for it.
-const miniPageNameOf = (processPage, mpDecl, secMpName) => (processPage ? null : resolveMiniPageName(mpDecl, secMpName));
+const miniPageNameOf = (processPage, mpDecl, secMpName) => (isProcessOnly(processPage?.kind) ? null : resolveMiniPageName(mpDecl, secMpName));
 
 // The decisions the plan accounts for nowhere, by the rule the cut refuses on, so they are found before the approval
 // rather than after it. The plan's own rows stand in for the tasks: a directive is cited by its rows. Checked only
@@ -3718,7 +3722,7 @@ const previewPageQuestions = (out, manifest) => (out.previewPage?.shows ? [previ
 // The Classic mini page view mode (the hover card) and its Freedom preview page — read by the ROOT run only: a
 // nested fold is a page of the object, not the object, and a process page has no record links to hover.
 function previewPageOf(manifest, { opts, processPage, miniPage, foldCtx }) {
-  if (isNestedFold(opts) || processPage) return null;
+  if (isNestedFold(opts) || isProcessOnly(processPage?.kind)) return null;
   const bundles = manifest.miniPageSchemas || {};
   const bundleOf = (schema) => {
     const key = [schema, schema + "MiniPage"].find((k) => k && bundles[k] && typeof bundles[k] === "object");
@@ -4074,6 +4078,7 @@ export function runMigration(manifest, opts = {}) {
   const folded = [...(out.childPages || []), ...(out.typedPages || []), out.miniPage].filter(Boolean);
   out.processPage = withEditableLists(processPage, changeSet.details, manifest);
   out.processPageBlockers = processPageBlockersOf(processPage);
+  out.processCompletionBlockers = processPage?.completionIssues || [];
   out.processListBlockers = out.processPage?.listIssues || [];
   out.processStarts = processStartsOf(schemas, eff, folded);
   out.launchedProcesses = launchedProcessesOfRun(manifest, opts, out.processStarts, section);
@@ -5963,7 +5968,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   // finding 8 — an unfilled `--plan` (required planMeta still `<FILL: …>`) is not approvable. Only in --plan
   // mode: `--spec`/default runs legitimately need no planMeta.
   const planIncomplete = planMode && ((result.planMetaMissing?.length > 0) || (result.signalsMissing?.length > 0) || (result.placementBlockers?.length > 0)
-    || (result.conventionsBlockers?.length > 0) || (result.processPageBlockers?.length > 0) || (result.processListBlockers?.length > 0) || (result.launchedProcessesBlockers?.length > 0)
+    || (result.conventionsBlockers?.length > 0) || (result.processPageBlockers?.length > 0) || (result.processCompletionBlockers?.length > 0) || (result.processListBlockers?.length > 0) || (result.launchedProcessesBlockers?.length > 0)
     || (result.unaccountedDecisions?.length > 0));
   // ⛔ COVERAGE — a schema member with no artifact and no decision. Gated exactly like the other completeness
   // checks: an unaccounted member means the plan claims a coverage it does not have.
@@ -6114,6 +6119,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (planMode && result.placementBlockers?.length) process.stderr.write("migrate.mjs: ⛔ PLAN INCOMPLETE — placement not settled: " + result.placementBlockers.join(" | ") + "\n");
   if (planMode && result.conventionsBlockers?.length) process.stderr.write("migrate.mjs: ⛔ PLAN INCOMPLETE — project conventions not settled: " + result.conventionsBlockers.join(" | ") + "\n");
   if (planMode && result.processPageBlockers?.length) process.stderr.write("migrate.mjs: ⛔ PLAN INCOMPLETE — process steps not recorded: " + result.processPageBlockers.join(" | ") + "\n");
+  if (planMode && result.processCompletionBlockers?.length) process.stderr.write("migrate.mjs: ⛔ PLAN INCOMPLETE — what ends the process step is not settled: " + result.processCompletionBlockers.join(" | ") + "\n");
   if (planMode && result.processListBlockers?.length) process.stderr.write("migrate.mjs: ⛔ PLAN INCOMPLETE — list edits not saved: " + result.processListBlockers.join(" | ") + "\n");
   if (planMode && result.launchedProcessesBlockers?.length) process.stderr.write("migrate.mjs: ⛔ PLAN INCOMPLETE — started processes not followed: " + result.launchedProcessesBlockers.join(" | ") + "\n");
   if (planMode && result.unaccountedDecisions?.length) process.stderr.write("migrate.mjs: ⛔ UNACCOUNTED DECISIONS — "
