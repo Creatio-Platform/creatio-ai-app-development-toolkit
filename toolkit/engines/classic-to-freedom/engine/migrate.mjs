@@ -3758,6 +3758,7 @@ const openEditPageOfRun = (manifest, opts, entity) => (isNestedFold(opts) ? null
 const CREATES_SECTION = new Set(["existing-app", "new-app", SECTION_HOST_MODE]);
 const stepsNotSearched = (manifest, opts, processPage) => !isNestedFold(opts) && !processPage && !manifest.openEditPage
   && CREATES_SECTION.has(manifest.placement?.sectionHost?.mode);
+const openEditPageBlockersOf = (info, manifest, opts, processPage) => (stepsNotSearched(manifest, opts, processPage) ? [STEPS_NOT_SEARCHED] : processPageBlockersOf(info));
 
 export function runMigration(manifest, opts = {}) {
   const baseDir = opts.baseDir || ".";
@@ -4098,8 +4099,7 @@ export function runMigration(manifest, opts = {}) {
   out.launchedProcesses = launchedProcessesOfRun(manifest, opts, out.processStarts, section);
   out.launchedProcessesBlockers = processPageBlockersOf(out.launchedProcesses);
   out.openEditPage = openEditPageOfRun(manifest, opts, out.entity);
-  out.openEditPageBlockers = processPageBlockersOf(out.openEditPage);
-  if (stepsNotSearched(manifest, opts, out.processPage)) out.openEditPageBlockers = [STEPS_NOT_SEARCHED];
+  out.openEditPageBlockers = openEditPageBlockersOf(out.openEditPage, manifest, opts, out.processPage);
   out.conventionsBlockers = [...new Set([...specOpts.conventionsBlockers, ...ownConventionsBlockers(manifest, opts),
     ...unlistedConstantsModules(out.changeSet, specOpts.projectConventions), ...folded.flatMap((f) => f.conventionsBlockers || [])])];
   // The plan's record-id table: the ids the builders port from (mapped change sets, Classic bodies) that a declared

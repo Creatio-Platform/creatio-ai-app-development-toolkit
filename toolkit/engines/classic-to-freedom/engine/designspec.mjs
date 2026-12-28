@@ -4262,17 +4262,19 @@ export function checklistGroups(result, opts = {}) {
   // ROOT SPLICE — only the page that owns the key `main` folds the tree, so a sub-page's own groups stay its own
   // (its grandchildren are reached by the recursive walk, not by nesting rows inside rows).
   groups.push(...rootSubPageGroups(result, isMain));
-  if (isMain && isSectionHost(opts)) {
-    if (reusesCard(opts)) keepOnlySectionHostGroups(groups, listConfirmOnMain, ctx);
-    groups.push(pageGroup(SECTION_KEY, "Section registration", sectionRegistrationRows(opts, result), ctx));
-    // A reused card has no form task, and the new section still switches the object's steps.
-    if (reusesCard(opts)) groups.push(...openEditObjectGroups(result.openEditPage, SECTION_KEY, ctx));
-  }
+  if (isMain && isSectionHost(opts)) applySectionHost(groups, result, opts, listConfirmOnMain, ctx);
   // After the splice, so every page key of the tree is present for a directive's scope to name.
   if (isMain) spliceDirectiveRows(groups, result.directives, ctx);
   return groups;
 }
 
+function applySectionHost(groups, result, opts, listConfirmOnMain, ctx) {
+  const reused = reusesCard(opts);
+  if (reused) keepOnlySectionHostGroups(groups, listConfirmOnMain, ctx);
+  groups.push(pageGroup(SECTION_KEY, "Section registration", sectionRegistrationRows(opts, result), ctx));
+  // A reused card has no form task, and the new section still switches the object's steps.
+  if (reused) groups.push(...openEditObjectGroups(result.openEditPage, SECTION_KEY, ctx));
+}
 // A reused card publishes no deliverable: the record page and the pages it opens stay as they are, so every group of
 // theirs is removed and only the list page's own groups remain. List-page questions that rode on `main` because the
 // list key was withheld keep a `main` group of their own.
