@@ -46,22 +46,20 @@ export function runProcessStepsChecks({ check, runMigration, renderVerify, check
 
   // ---- a step left to a person ----
   const TWIN = [OLD[0], { tag: "Later", caption: "Approve" }];
-  const manual = [
-    ["an equal caption alone pairs no button", { buttonMap: undefined }, /no Freedom button is known for "Later"/],
-    ["a branch that names a caption two old buttons share", { buttons: TWIN, branches: [{ target: "End", results: ["Approve"] }] }, /"Approve", which two old buttons share/],
-    ["two old buttons with different next steps that became one", { buttonMap: { Later: "ReviewButton_approve" } }, /became one button \("ReviewButton_approve"\)/],
-    ["an old button that sends a signal", { buttons: [{ ...OLD[0], signal: "ClaimApproved" }, OLD[1]] }, /sends the signal "ClaimApproved"/],
-    ["a condition that compares PressedButtonCode", { conditions: ['[#ReviewClaim.PressedButtonCode#] == "Later"'] }, /compares `PressedButtonCode` with an old tag/],
-    ["two connectors to one element", { branches: [WAYS[0], { target: "EndApproved", results: ["Later"] }] }, /two connectors lead from the step to the same element/],
-    ["a gateway another result reaches too", { branches: [{ ...WAYS[0], via: "Gateway1" }, { ...WAYS[1], via: "Gateway1" }] }, /leaves the gateway "Gateway1"/],
-    ["an event sub-process", { container: "event-sub-process" }, /inside an event sub-process/],
-    ["a case stage", { container: "case-stage" }, /the step is in a case/],
-    ["a locked package with none above it", { writable: false }, /"UsrClaims" is locked and no editable package/],
-    ["a version clio could not tell is active", { versionState: "unknown" }, /could not tell which version of the process runs/],
-    ["a no-save button whose edits the process would now read", { readsParameters: true, buttons: [OLD[0], { ...OLD[1], performSaveData: false }] }, /"Later" ended the step without keeping the edits/],
-    ["ways out that were not recorded", { branches: undefined }, /the process branches on this step's result/],
-  ];
-  for (const [title, step, re] of manual) check("process steps: " + title + " leaves the step to a person", () => re.test(why(step)), () => why(step));
+  const staysManual = (title, step, re) => check(`process steps: ${title} leaves the step to a person`, () => re.test(why(step)), () => why(step));
+  staysManual("an equal caption alone pairs no button", { buttonMap: undefined }, /no Freedom button is known for "Later"/);
+  staysManual("a branch that names a caption two old buttons share", { buttons: TWIN, branches: [{ target: "End", results: ["Approve"] }] }, /"Approve", which two old buttons share/);
+  staysManual("two old buttons with different next steps that became one", { buttonMap: { Later: "ReviewButton_approve" } }, /became one button \("ReviewButton_approve"\)/);
+  staysManual("an old button that sends a signal", { buttons: [{ ...OLD[0], signal: "ClaimApproved" }, OLD[1]] }, /sends the signal "ClaimApproved"/);
+  staysManual("a condition that compares PressedButtonCode", { conditions: ['[#ReviewClaim.PressedButtonCode#] == "Later"'] }, /compares `PressedButtonCode` with an old tag/);
+  staysManual("two connectors to one element", { branches: [WAYS[0], { target: "EndApproved", results: ["Later"] }] }, /two connectors lead from the step to the same element/);
+  staysManual("a gateway another result reaches too", { branches: [{ ...WAYS[0], via: "Gateway1" }, { ...WAYS[1], via: "Gateway1" }] }, /leaves the gateway "Gateway1"/);
+  staysManual("an event sub-process", { container: "event-sub-process" }, /inside an event sub-process/);
+  staysManual("a case stage", { container: "case-stage" }, /the step is in a case/);
+  staysManual("a locked package with none above it", { writable: false }, /"UsrClaims" is locked and no editable package/);
+  staysManual("a version clio could not tell is active", { versionState: "unknown" }, /could not tell which version of the process runs/);
+  staysManual("a no-save button whose edits the process would now read", { readsParameters: true, buttons: [OLD[0], { ...OLD[1], performSaveData: false }] }, /"Later" ended the step without keeping the edits/);
+  staysManual("ways out that were not recorded", { branches: undefined }, /the process branches on this step's result/);
   check("process steps: a gateway whose only result comes from this step moves with it",
     () => why({ branches: WAYS.map((b) => ({ ...b, via: "Gateway1", soleResult: true })) }) === "", () => why({ branches: WAYS.map((b) => ({ ...b, via: "Gateway1", soleResult: true })) }));
   check("process steps: the user's answer lets a no-save button return its edits",
