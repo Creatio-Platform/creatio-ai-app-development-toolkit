@@ -733,6 +733,10 @@ what `describe-business-process` returns for each re-pointed step — its active
 every way out that depends on the pressed button — and the outcome of every button you pressed into
 `<migration-folder>/process.json`, as `./process-page.md` → *Verify* shows. Without it the process rows stay open.
 
+**An object whose records process steps open** (the plan has a *Process steps that open a record* section): create nothing
+for the object before the user agreed. After the pages are registered, read the object's settings again, open and save a
+step of each mode, and write both into `process.json` as `openEditPage` (`./open-edit-page.md`).
+
 **A page that starts a business process** (the plan has a `### Processes this page starts` section): each Classic
 user-task page the user chose to migrate is its own migration run with the process-page profile. When it is done,
 add it to `processPagesMigrated` in `process.json` (`./process-page.md` → *Processes a migrated page starts*).

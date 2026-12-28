@@ -1,0 +1,80 @@
+# Process steps that open a record of the migrated object
+
+An *Open edit page* step of a process or a case names an object and a record. Which page it shows is decided when the
+step opens, by the object's own page settings — its UI type, its Freedom page per record type and its default page. The
+page stored in the step does not choose it, so never change the step.
+
+**Creating the Freedom section already switches these steps**, the ones that wait included, after the next reload of the
+browser page. A tab that is already open stays Classic. So find the steps and ask BEFORE `create-app` or
+`create-app-section`.
+
+## Discovery
+
+1. Search with `find-process-page-usages` (`clio-run`, arguments from `get-tool-contract`): the object in `object-names`, `openEditPage` in
+   `element-types`, and `continue-from` until `complete: true`. When clio has no such command, ask the user which processes
+   and cases open a record of the object. Tasks, calls and e-mails are records of `Activity` and are not listed.
+2. Read the object's settings as they WILL be after the migration: the UI type (the object's own, or the system setting when
+   it has none), the column that tells the record types apart in Classic and in Freedom, the default Freedom page, and for each
+   type its Freedom page, who it is registered for, and its Classic page.
+3. Read the page registrations the object has now, and save them in the migration folder: the rollback needs them.
+4. Record it:
+
+```json
+"openEditPage": {
+  "resolved": true,
+  "evidence": "find-process-page-usages, complete",
+  "search": { "complete": true, "unreadable": 0 },
+  "steps": [
+    { "kind": "process", "name": "UsrClaimProcess", "element": "EditClaim", "mode": "edit" },
+    { "kind": "case", "name": "UsrClaimCase", "element": "AddClaim", "mode": "add" }
+  ],
+  "object": {
+    "uiType": "freedom", "newShell": false, "defaultPage": "UsrClaim_FormPage",
+    "typeColumn": { "classic": "UsrType", "freedom": "UsrType" },
+    "types": [
+      { "name": "Damage", "freedomPage": "UsrDamage_FormPage", "audience": "employees", "classicPage": "UsrDamagePage" },
+      { "name": "Loss", "freedomPage": null, "classicPage": "UsrLossPage" }
+    ]
+  },
+  "relatedPagesBefore": "empty",
+  "consent": "pending"
+}
+```
+
+`audience` is `employees`, `external` or `role`. `relatedPagesBefore` is `empty`, `with-default` or `without-default`: a
+set without an untyped default page cannot be written back, so the plan does not offer that rollback. With no step, record
+`"steps": []`; nothing is asked.
+
+## What the plan says
+
+| Settings after the migration | What a step opens for a record type |
+| --- | --- |
+| the type has a Freedom page for employees, the same type column as in Classic | that page |
+| no Freedom page for employees, the same type column | its Classic page |
+| another type column than in Classic | the default page, for every type: all Classic pages of the object go out of use |
+| no page of the above | nothing — ⛔ the plan is incomplete |
+
+The plan is also incomplete while the UI type is unread or stays Classic, the default page is missing, or the search did not finish.
+
+**Consent.** One question per object, with the plan: it lists the processes and cases and says that waiting steps switch
+too. Record `approved` or `declined`; the answer does not move the plan version. On `declined` nothing is created for the
+object.
+
+**Rollback** is printed with the plan: set the UI type back to Classic, which works while the Classic pages are registered.
+Restoring the page registrations alone reaches a browser only after the site's configuration data changes as well.
+
+## Build and verify
+
+A step ends only after ONE `crt.SaveRecordRequest`. `clicked` written as a list, even a list of one, saves the record and leaves the step
+waiting with no message. Put every other action of Save into a handler of `crt.SaveRecordRequest`. Keep the name `SaveButton`: the
+shell always shows a button of that name in a process step, and a rule can hide any other.
+
+Write the state after the change into `<migration-folder>/process.json` as `openEditPage`: the fields of `object` above,
+read again, plus `"opened": [{ "mode": "edit", "type": "Damage", "page": "UsrDamage_FormPage", "completed": true }]` — one opened and
+saved step for each mode the processes use.
+
+| Row | ✅ when |
+| --- | --- |
+| object settings | the UI type is Freedom, the user agreed, and every record type opens the planned page |
+| Save, on each form page | a `crt.Button` sends one `crt.SaveRecordRequest` |
+| stand check | a step of each mode was opened, saved, and ended |

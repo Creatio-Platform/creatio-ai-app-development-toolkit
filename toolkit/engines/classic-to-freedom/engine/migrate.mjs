@@ -94,6 +94,7 @@ import { renderFinalReport, readDecisionFolder, unexercisedNote, partialNote, le
 import { conventionFacts, recordIdsUsed, unlistedConstantsModules } from "./conventions.mjs";
 import { isProcessOnly, processKindOf, processKindOfManifest, processTemplateOf, recordProcessPage, processPageInfo, processButtonMap, withEditableLists } from "./process-page.mjs";
 import { pageCodeOf } from "./process-completion.mjs";
+import { openEditPageInfo } from "./open-edit-page.mjs";
 import { launchedProcessesInfo } from "./launched-processes.mjs";
 
 // The structure issue (if any) a single child page contributes to the STRUCTURE VALIDATOR: a real Classic
@@ -3384,16 +3385,18 @@ const LEGACY_PLAN_VERSION_EXCLUDED_KEYS = new Set(["runDiagnostics", "constantsM
 // An undefined value is left out, like an absent key.
 const plannedValue = (k, v) => {
   if (k === "processPage") return withoutStepConsent(v);
+  if (k === "openEditPage" && v && typeof v === "object") return withoutStepAnswers(v);
   return k === "planQuestions" ? withoutAnswers(v) : v;
 };
 // A process step's `consent` (and `timerConsent`) is the user's answer to the plan, given in the same answer as the approval and recorded
 // after it, so it stays out like the approval entry: recording it must not move the version it answers.
 const STEP_ANSWERS = new Set(["consent", "timerConsent"]);
+const withoutStepAnswers = (entry) => Object.fromEntries(Object.entries(entry).filter(([k]) => !STEP_ANSWERS.has(k)));
 function withoutStepConsent(processPage) {
   if (!processPage || typeof processPage !== "object" || !Array.isArray(processPage.steps)) return processPage;
   return { ...processPage, steps: processPage.steps.map((st) => {
     if (!st || typeof st !== "object") return st;
-    return Object.fromEntries(Object.entries(st).filter(([k]) => !STEP_ANSWERS.has(k)));
+    return withoutStepAnswers(st);
   }) };
 }
 // Code-unit order, as the key sort above: a hash input must not depend on the locale.
@@ -4084,6 +4087,8 @@ export function runMigration(manifest, opts = {}) {
   out.processStarts = processStartsOf(schemas, eff, folded);
   out.launchedProcesses = launchedProcessesOfRun(manifest, opts, out.processStarts, section);
   out.launchedProcessesBlockers = processPageBlockersOf(out.launchedProcesses);
+  out.openEditPage = isNestedFold(opts) ? null : openEditPageInfo(manifest, out.entity);
+  out.openEditPageBlockers = processPageBlockersOf(out.openEditPage);
   out.conventionsBlockers = [...new Set([...specOpts.conventionsBlockers, ...ownConventionsBlockers(manifest, opts),
     ...unlistedConstantsModules(out.changeSet, specOpts.projectConventions), ...folded.flatMap((f) => f.conventionsBlockers || [])])];
   // The plan's record-id table: the ids the builders port from (mapped change sets, Classic bodies) that a declared
@@ -5970,6 +5975,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   // mode: `--spec`/default runs legitimately need no planMeta.
   const planIncomplete = planMode && ((result.planMetaMissing?.length > 0) || (result.signalsMissing?.length > 0) || (result.placementBlockers?.length > 0)
     || (result.conventionsBlockers?.length > 0) || (result.processPageBlockers?.length > 0) || (result.processCompletionBlockers?.length > 0) || (result.processListBlockers?.length > 0) || (result.launchedProcessesBlockers?.length > 0)
+    || (result.openEditPageBlockers?.length > 0)
     || (result.unaccountedDecisions?.length > 0));
   // ⛔ COVERAGE — a schema member with no artifact and no decision. Gated exactly like the other completeness
   // checks: an unaccounted member means the plan claims a coverage it does not have.
@@ -6122,6 +6128,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (planMode && result.processPageBlockers?.length) process.stderr.write("migrate.mjs: ⛔ PLAN INCOMPLETE — process steps not recorded: " + result.processPageBlockers.join(" | ") + "\n");
   if (planMode && result.processCompletionBlockers?.length) process.stderr.write("migrate.mjs: ⛔ PLAN INCOMPLETE — what ends the process step is not settled: " + result.processCompletionBlockers.join(" | ") + "\n");
   if (planMode && result.processListBlockers?.length) process.stderr.write("migrate.mjs: ⛔ PLAN INCOMPLETE — list edits not saved: " + result.processListBlockers.join(" | ") + "\n");
+  if (planMode && result.openEditPageBlockers?.length) process.stderr.write("migrate.mjs: ⛔ PLAN INCOMPLETE — steps that open a record of this object not settled: " + result.openEditPageBlockers.join(" | ") + "\n");
   if (planMode && result.launchedProcessesBlockers?.length) process.stderr.write("migrate.mjs: ⛔ PLAN INCOMPLETE — started processes not followed: " + result.launchedProcessesBlockers.join(" | ") + "\n");
   if (planMode && result.unaccountedDecisions?.length) process.stderr.write("migrate.mjs: ⛔ UNACCOUNTED DECISIONS — "
     + result.unaccountedDecisions.map((d) => `${d.id} — ${d.title}`).join(" | ")
