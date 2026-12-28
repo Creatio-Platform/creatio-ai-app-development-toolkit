@@ -31,7 +31,11 @@ mixin or the method that ends the step.
   none, ask the user whether the Freedom page opens on a record (`processPage.record: "record"`) or works on its
   parameters only (`"none"`, which plans the page with no object); until then the plan is incomplete.
 - **Page parameters keep their Classic names.** The process maps its parameters by name; a renamed parameter breaks
-  every mapping into it. The Layout's Source column reads `page parameter <Name>`.
+  every mapping into it. The Layout's Source column reads `page parameter <Name>`. On a `template` page that loads a
+  record, a field bound without the record's name is a parameter, even when the object has a column of that name.
+- **Record every parameter of the page element in the step's `pageParameters`.** Classic sends back only those, so any
+  other attribute a handler sets is a flag of the view and needs no request. Without the list the plan marks such a name
+  with ⚠.
 - **Each process button is planned by what it does to the step** (the plan's `### Process page` table):
 
   | Classic | Classic behaviour | Freedom |
@@ -66,11 +70,16 @@ mixin or the method that ends the step.
   | `acceptProcessElement`, or `completeExecution` after the page filled parameters | completing button that returns the parameters; `validate: true` only when the way to it runs `validate` / `asyncValidate` |
   | `cancelProcessElement`, or `completeExecution` with nothing filled | completing button, `validate: false` |
   | a page parameter (`Result`, `ResultCode`, …) set before completing | the same, with a page request of its own that sets the parameter. The process reads its next step from that value, so without the request the choice is lost |
-  | a menu item that ends the step | a `crt.Button` of its own: the runtime never ends a step from a `crt.MenuItem` |
+  | a menu item that ends the step | a `crt.Button` of its own: the runtime never ends a step from a `crt.MenuItem`. Items that share a handler are told apart by their tag |
+  | a click that only closes the page | `crt.ClosePageRequest`. A click that also saves, sets or calls something is ported like any other handler |
+
+  The Classic handler does not run on the Freedom click. When it did other work too, the plan names the calls: move
+  each into the button's page request, the process or a page handler, or say that it is not needed.
 
   Three findings make the plan incomplete (⛔ *what ends the process step is not settled*). Ask the user and record:
-  - the button ends the step in more than one way → `processPage.handlers` with one of `"complete-save"`,
-    `"complete-no-save"`, `"complete-return"`, `"complete-return-unchecked"`, `"close-open"`;
+  - the button ends the step in more than one way (some paths save the record, some do not), or its code is too long to
+    follow → `processPage.handlers` with one of `"complete-save"`, `"complete-no-save"`, `"complete-return"`,
+    `"complete-return-unchecked"`, `"close-open"`, or `"none"` when it does nothing to the step;
   - a method ends the step and no button leads to it (a list row, a message, a menu the page builds in code) →
     `processPage.completions: { "<method>": { "button": "<Freedom button>", "caption": "…", "behaviour": "…" } }`, or
     `"none"` when the method is not used;
@@ -112,14 +121,18 @@ the page. Do this for every page the migration replaces, record pages included: 
 | --- | --- |
 | `process`, `element`, `caption`, `activeVersion`, `versionState` | the step, and the version that runs |
 | `container` | `process`, `event-sub-process` or `case-stage`, as the search reply says |
-| `package`, `writable`, `saveTo` | the package of the active version, whether it accepts edits, and for a locked one an editable package that **depends on it** |
+| `package`, `writable`, `saveTo` | the package of the active version, whether it accepts edits, and for a locked one an editable package that **depends on it**. When clio could not tell, leave `writable` out |
 | `record`, `recordFrom` | whether the step passes a record, and the process parameter it comes from |
 | `buttons` | the stored `Buttons`: `name`, `tag`, `caption`, `performClosePage`, `performSaveData`, and `signal` when the button sends one |
 | `resultBranches`, `branches` | `true` when a connector depends on the pressed button; then one entry per connector: `{ "target", "results": ["<old button name or tag>"] }`, with `via` for a gateway right after the step and `soleResult: true` when no other step with a result leads into it |
-| `conditions` | the text of every condition or formula that reads the step's results |
-| `readsParameters` | `true` when the process reads the page parameters after the step |
-| `timerStart` | `true` when the process starts on a timer |
+| `conditions` | the text of every condition or formula that reads the step's results; `[]` when none does |
+| `readsParameters` | whether the process reads the page parameters after the step |
+| `timerStart` | whether the process starts on a timer |
 | `parameters` | each page parameter and the process parameter mapped into it |
+| `pageParameters` | the names of ALL the element's page parameters |
+
+Record `false` and `[]` too: the run does not move a step while `container`, `versionState`, `writable` (or `saveTo`),
+`resultBranches`, `conditions` or `timerStart` is missing, and the plan names what is.
 
 `resultBranches` is about buttons only. The search reply's `has-result-branches` is also true when a formula reads a
 parameter of the step; such a connector stays as it is, because the page returns the parameter under the same name.
@@ -132,12 +145,14 @@ parameter of the step; such a connector stays as it is, because the page returns
   "steps": [
     { "process": "UsrDeliveryProcess", "element": "CheckDelivery", "caption": "Check the delivery",
       "activeVersion": "3", "versionState": "active", "package": "UsrDelivery", "writable": true,
+      "container": "process", "timerStart": false, "readsParameters": true, "conditions": [],
       "record": "passed", "recordFrom": "Order", "resultBranches": true,
       "buttons": [{ "tag": "Accept", "caption": "Accept", "performClosePage": true, "performSaveData": true },
                   { "tag": "Return", "caption": "Return", "performClosePage": true, "performSaveData": true }],
       "branches": [{ "target": "EndAccepted", "results": ["Accept"] }, { "target": "CreateReturn", "results": ["Return"] }],
       "buttonMap": { "Return": "ReturnButton" }, "consent": "pending",
-      "parameters": [{ "page": "UsrOrder", "process": "Order" }] }
+      "parameters": [{ "page": "UsrOrder", "process": "Order" }],
+      "pageParameters": ["UsrOrder", "Result"] }
   ],
   "classicSteps": [{ "process": "UsrDeliveryProcess", "element": "AskReason", "type": "userQuestion" }],
   "handlers": { "UsrApproveButton": "complete-save" },
@@ -187,9 +202,10 @@ process at a time:
 **A step stays manual** when the plan says so, with its reason and what to do: two old buttons with different next steps
 became one; an old button sends a signal; a condition compares `PressedButtonCode`; a branch names a caption two old
 buttons share; two connectors lead to one element; a branch leaves a gateway other results reach too; the step is in an
-event sub-process or a case; the package is locked and none ranks above it; the running version is unknown; an old button
-ended the step without keeping the edits and the process reads the page parameters after it (the user may accept that with
-`returnsEdits: "accepted"`); or its ways out were not recorded.
+event sub-process or a case; the package is locked and none ranks above it; the version read is not the running one, or
+nobody knows which runs; an old button ended the step without keeping the edits and the process reads the page parameters
+after it (the user may accept that with `returnsEdits: "accepted"`); or its ways out, or another fact of the table, were
+not recorded.
 The result's *Process steps to re-point by hand* section gives each such step, a declined step and a clio refusal a
 complete recipe, and its row stays open until a decision (`--decide D<N>`) records them.
 
