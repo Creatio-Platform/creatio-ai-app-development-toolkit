@@ -69,8 +69,8 @@
   <g>
     <rect x="434" y="216" width="334" height="112" rx="14" fill="#101a3f" stroke="url(#freedom)" stroke-width="2.5"/>
     <text x="456" y="250" fill="#ffffff" font-size="19" font-weight="600">Full Toolkit</text>
-    <text x="456" y="275" fill="#9fe7c8" font-size="13" font-family="SFMono-Regular, Menlo, monospace">16 skills, the same names</text>
-    <text x="456" y="302" fill="#8ea3d8" font-size="12" font-family="SFMono-Regular, Menlo, monospace">apps · Classic to Freedom · RCA</text>
+    <text x="456" y="275" fill="#9fe7c8" font-size="13" font-family="SFMono-Regular, Menlo, monospace">17 skills, one of them new</text>
+    <text x="456" y="302" fill="#8ea3d8" font-size="12" font-family="SFMono-Regular, Menlo, monospace">apps · migration · pages · RCA</text>
     <rect x="678" y="232" width="72" height="24" rx="12" fill="url(#freedom)"/>
     <text x="714" y="248" fill="#ffffff" font-size="12" text-anchor="middle" font-family="SFMono-Regular, Menlo, monospace">2.0.0</text>
   </g>

@@ -10,9 +10,9 @@ To cut a release: open a release preparation PR that adds a new `## X.Y.Z (date)
 
 ## 2.0.0 (2026-12-28)
 
-![One repository with a portable layer and a Toolkit layer; two packages built from it, a portable set of four skills with a SHA-512 and the full Toolkit with all sixteen skills; and where each one goes: hosts that load skills on their own, and Claude Code, Codex, Cursor and GitHub Copilot CLI](https://raw.githubusercontent.com/Creatio-Platform/creatio-ai-app-development-toolkit/main/docs/assets/release-2.0.0-banner.png)
+![One repository with a portable layer and a Toolkit layer; two packages built from it, a portable set of four skills with a SHA-512 and the full Toolkit with seventeen skills; and where each one goes: hosts that load skills on their own, and Claude Code, Codex, Cursor and GitHub Copilot CLI](https://raw.githubusercontent.com/Creatio-Platform/creatio-ai-app-development-toolkit/main/docs/assets/release-2.0.0-banner.png)
 
-**The Toolkit now comes in two packages: a portable set of four skills for hosts that load skills on their own, and the full Toolkit with every skill you have today.** Both are built from the same sources and published in the same release. The full Toolkit keeps its skill names and its install commands. The major version is there because files moved inside the package and the Python fallback for clio MCP is gone, so read "Upgrading from 1.18.0" at the end before you update.
+**The Toolkit now comes in two packages: a portable set of four skills for hosts that load skills on their own, and the full Toolkit with every skill you have today plus a new one that reviews and improves Freedom UI pages.** Both are built from the same sources and published in the same release. The full Toolkit keeps its skill names and its install commands. The major version is there because files moved inside the package and the Python fallback for clio MCP is gone, so read "Upgrading from 1.18.0" at the end before you update.
 
 ### 🧳 Portable skill set
 
@@ -35,6 +35,14 @@ These changes are in `creatio-ui-guidelines`, so the portable set gets them too.
 - **The review looks at the rendered page** ([#382](https://github.com/Creatio-Platform/creatio-ai-app-development-toolkit/pull/382)). The checklist covers defects that a page schema does not show: rating colors that read alike, a short list above empty space, counters that do not follow a change, repeated axis labels, and empty numbers shown as 0.
 - **One source for layout rules** ([#393](https://github.com/Creatio-Platform/creatio-ai-app-development-toolkit/pull/393), [#394](https://github.com/Creatio-Platform/creatio-ai-app-development-toolkit/pull/394)). Where clio's page design articles own a rule, the skill points to the article instead of keeping its own copy. It keeps the method, the checks and the rules clio does not cover.
 - **Tab panels follow the native look** ([#398](https://github.com/Creatio-Platform/creatio-ai-app-development-toolkit/pull/398)). A field group or a related list on a record page tab is a plain panel, without the border and padding of an island.
+
+### 🔎 Freedom UI page optimizer
+
+The new skill `freedom-page-optimizer` is in the full Toolkit only.
+
+- **Find out what is wrong with a page you already have** ([#383](https://github.com/Creatio-Platform/creatio-ai-app-development-toolkit/pull/383)). Ask to review one Freedom UI page or every page of a package. The skill reads the pages through clio and reports what it finds in handlers, validators, converters and modules, each with a severity and the lines it is about. The analysis changes nothing in Creatio.
+- **Approve each fix as a diff** ([#383](https://github.com/Creatio-Platform/creatio-ai-app-development-toolkit/pull/383)). Where it can, the skill offers the fix as a diff and writes only the diffs you approve. After a write it reads the page back and checks it, and it rolls the change back if a check fails. Writing needs clio 8.1.0.165 or later.
+- **Some findings are only reported for now** ([#383](https://github.com/Creatio-Platform/creatio-ai-app-development-toolkit/pull/383)). The skill does not write list pages, new client modules, or a page that has no editable layer in your package yet. For those you get the finding, or a brief to follow by hand.
 
 ### 🔁 Classic → Freedom migration
 
