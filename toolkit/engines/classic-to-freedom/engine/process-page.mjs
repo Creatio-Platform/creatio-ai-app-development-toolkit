@@ -221,8 +221,8 @@ function completionBehaviours(c) {
   if (c.record === RECORD.WRITTEN) return [PROCESS_BEHAVIOUR.COMPLETE_SAVE];
   return c.record === RECORD.MIXED ? [PROCESS_BEHAVIOUR.COMPLETE_SAVE, returningBehaviour(c)] : [returningBehaviour(c)];
 }
-// What the code fills before it completes, over every completing call (`fills` — the list of each). One filled differently on two of them
-// is filled with a value only the page knows (`value: null`).
+// What the code fills before it completes, over every completing call (`fills` — the list of each). One filled
+// differently on two of them is filled with a value only the page knows (`value: null`).
 function filledParameters(fills) {
   const out = new Map();
   const pushed = new Set(fills.flatMap((sets) => sets.filter((x) => x.pushed).map((x) => x.name)));
@@ -242,7 +242,7 @@ function fillFilterOf(steps, { object = null, records = [], entityColumns = {} }
   const allRecorded = steps.length > 0 && steps.every((s) => s.pageParameters);
   const columns = plainObject(entityColumns);
   const columnOf = ({ name, value }) => {
-    if (!object || known.has(name)) return [];
+    if (!object) return [];
     if (!Object.keys(columns).length) return [{ name, value, unconfirmed: "column" }];
     const own = recordColumnOf(name, records) ?? name;
     return Object.hasOwn(columns, own) ? [{ name, value, column: true }] : [];
@@ -254,7 +254,7 @@ function fillFilterOf(steps, { object = null, records = [], entityColumns = {} }
   return (sets, written) => {
     const stored = written.flatMap(columnOf);
     const isStored = (x) => stored.some((c) => c.column && c.name === x.name);
-    const parameters = sets.filter((x) => x.pushed || !isStored(x)).flatMap(parameterOf);
+    const parameters = sets.filter((x) => x.pushed || known.has(x.name) || !isStored(x)).flatMap(parameterOf);
     return [...parameters, ...stored.filter((c) => !parameters.some((p) => p.name === c.name))];
   };
 }
