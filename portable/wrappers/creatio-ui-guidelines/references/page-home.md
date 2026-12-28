@@ -20,7 +20,7 @@ A home page has no single structure. **The kind follows the work of the person w
 - **One role, one home page.** Roles that do different work get different home pages when each has its own workplace (clio `home-page`); on a shared one, choose for the role that opens it most and name the choice.
 - **Check that the data exists before you choose.** Late in a stage needs a date by which the record should leave it; average time in a stage needs a history of stages; a comparison needs a date the measure is counted by; *My day* needs a start time or a due date and an owner. When the data is missing and the brief does not let you add it, leave that block out, or choose another kind when it was the lead.
 - **An existing home page keeps its kind:** add to it by its own structure.
-- **A dashboard** follows *State of affairs* or *Flow*, without the header's actions.
+- **A dashboard** follows *State of affairs* or *Flow*, without the header's actions and without the limit of two charts.
 
 ## What every kind shares
 
