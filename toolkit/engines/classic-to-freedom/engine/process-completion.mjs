@@ -109,18 +109,19 @@ function ownCallName(node, env) {
 }
 // The page method an argument hands over uncalled: `this.onDone`, `this.onDone.bind(this)`.
 function handedMethod(node, env) {
-  if (node?.type === "CallExpression" && /\.bind$/.test(calleePath(node.callee) || "")) return handedMethod(node.callee.object, env);
+  if (node?.type === "CallExpression" && (calleePath(node.callee) || "").endsWith(".bind")) return handedMethod(node.callee.object, env);
   return node?.type === "MemberExpression" && !node.computed && isThis(node.object, env) ? node.property.name : null;
 }
 
 class Walk {
+  completions = [];
+  stack = [];
+  reached = new Set(); // the page's methods the walk entered
+  steps = 0;
+  truncated = false;
+
   constructor(code) {
     this.code = code;
-    this.completions = [];
-    this.stack = [];
-    this.reached = new Set(); // the page's methods the walk entered
-    this.steps = 0;
-    this.truncated = false;
   }
 
   // Follow the page's method `name` with the literal values of its arguments, from its body at `level` down the
