@@ -106,7 +106,7 @@ record and write its type as `savedType`.
 | --- | --- |
 | object settings | the UI type is Freedom, the user agreed, the default page and the page of every record type are the planned ones, and no other type has a page of its own. After a refusal: the UI type was read and is Classic |
 | Save, on each form page a step can open | a `crt.Button` sends one `crt.SaveRecordRequest` |
-| type of a new record, on each per-type page a step adds a record with | the page's code fills the type column, or a record a step added was saved with that type |
+| type of a new record, on each per-type page a step adds a record with | the page's code fills the type column, or a record a step added was saved with that type. For a page that is no form of the run only the saved record counts |
 | stand check | a step of each mode was opened, showed a planned page, was saved, and ended |
 
 When the section reuses an existing card, the settings and the stand check are rows of the section registration, and the card has no Save row: check its Save by hand.

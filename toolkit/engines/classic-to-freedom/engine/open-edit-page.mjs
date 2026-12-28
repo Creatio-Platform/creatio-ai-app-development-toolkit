@@ -166,8 +166,18 @@ export function openEditSaveRows(info) {
 export function openEditTypeRows(info, form, esc) {
   if (!live(info) || info.consent === "declined") return [];
   const { column, fills } = info.typeFills;
-  return fills.filter((f) => (f.classicPage ? f.classicPage === form.schema : f.type === form.typeName)).map((f) => ({ deliverableId: `open-edit-page:type:${f.type}`,
-    label: `[open edit page] A new record gets the type ${esc(f.type)} in ${code(esc(column))}: the page fills it, a process step does not`, vk: { type: "openedittype", column, recordType: f.type } }));
+  return fills.filter((f) => (f.classicPage ? f.classicPage === form.schema : f.type === form.typeName)).map((f) => typeRow(column, f, esc));
+}
+// The same rows for the pages that are none of the run's forms: only a record a step added can show the type was filled.
+export function openEditOtherTypeRows(info, placedTypes, esc) {
+  if (!live(info) || info.consent === "declined") return [];
+  const { column, fills } = info.typeFills;
+  return fills.filter((f) => !placedTypes.includes(f.type)).map((f) => typeRow(column, f, esc, { otherPage: f.page }));
+}
+function typeRow(column, fill, esc, over = {}) {
+  return { deliverableId: `open-edit-page:type:${fill.type}`,
+    label: `[open edit page] A new record gets the type ${esc(fill.type)} in ${code(esc(column))}: the page fills it, a process step does not`,
+    vk: { type: "openedittype", column, recordType: fill.type, ...over } };
 }
 // Whether a step can open a default page that is no type's own form.
 export const opensSharedDefault = (info) => !info?.opens.length
@@ -250,6 +260,7 @@ function resolveType(vk, ctx, { esc, pageCode }) {
   const saved = objects(builtState(ctx)?.opened).find((o) => modeOf(o) === "add" && o.type === vk.recordType && isStr(o.savedType));
   if (saved) return saved.savedType === vk.recordType ? [DONE, `the record a step added was saved with the type ${esc(vk.recordType)}`, "ok"]
     : [MISSING, `the record a step added was saved with the type ${esc(saved.savedType)}, not ${esc(vk.recordType)}`, "missing"];
+  if (vk.otherPage) return [VERIFY, `${code(esc(vk.otherPage))} is not a form of this run — add a record of type ${esc(vk.recordType)} from a step, save it, and pass the type it got as \`savedType\` in \`--built.openEditPage.opened\``, "unverified"];
   const source = pageCode(ctx);
   if (source === null) return [VERIFY, "the page's handlers were not read", "unverified"];
   if ([...source.matchAll(WRITTEN_ATTRIBUTE)].some((m) => namesColumn(m[1] || m[2] || m[3], vk.column))) return [DONE, `the page's code fills ${column}`, "ok"];

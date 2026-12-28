@@ -189,12 +189,17 @@ export function runOpenEditPageChecks({ check, runMigration, runMigrate, renderV
   const added = (savedType) => [{ mode: "add", type: "Loss", page: "UsrLoss_FormPage", completed: true, savedType }];
   check("open edit page: the type read from the record a step added decides over the code",
     () => /✅ Done.*saved with the type Loss/.test(typeRow(fills(""), added("Loss"))) && /❌ MISSING.*saved with the type Damage/.test(typeRow(fills('await $context.set("PDS_UsrType", v);'), added("Damage"))));
+  const outside = manifest(facts());
+  const outsideRow = (opened) => row(renderVerify(runMigration(outside), checklistOpts(outside), { pages: { main: { viewConfig: save(SAVE), handlers: '$context.set("PDS_UsrType", v)' } }, openEditPage: { ...BUILT, opened } }).markdown, "gets the type Damage");
+  check("open edit page: the type of a page that is no form of the run is never dropped: only a saved record settles it, not the code of another page",
+    () => /⚠ verify.*UsrDamage_FormPage.* is not a form of this run/.test(outsideRow([]))
+      && /✅ Done.*saved with the type Damage/.test(outsideRow([{ mode: "add", type: "Damage", page: "UsrDamage_FormPage", completed: true, savedType: "Damage" }])), () => outsideRow([]));
 
   // A section over a reused card: the card has no rows of its own, and the new section still switches the steps.
   const hosted = (sectionHost) => { const m = { ...manifest(facts()), placement: { sectionHost: { resolved: true, mode: "section-host", formPage: "UsrClaim_FormPage", listPage: "UsrClaim_ListPage", ...sectionHost } } };
     return checklistGroups(runMigration(m), checklistOpts(m)).flatMap((g) => g.rows.filter((x) => x.vk?.type?.startsWith("openedit")).map((x) => `${g.pageKey}:${x.vk.type}`)).join(); };
-  check("open edit page: a section over a reused card keeps the settings and stand rows; a rebuilt card keeps all three",
-    () => hosted({}) === "section:openeditobject,section:openeditstand" && hosted({ rebuildCard: true }) === "main:openeditobject,main:openeditstand,main:openeditsave", () => [hosted({}), hosted({ rebuildCard: true })]);
+  check("open edit page: a section over a reused card keeps the settings, stand and type rows; a rebuilt card has the Save row too",
+    () => hosted({}) === "section:openeditobject,section:openeditstand,section:openedittype" && hosted({ rebuildCard: true }) === "main:openeditobject,main:openeditstand,main:openedittype,main:openeditsave", () => [hosted({}), hosted({ rebuildCard: true })]);
   // `--verify --from` composes the payload from the migration folder: the settings read after the change come from process.json.
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), "open-edit-page-"));
   try {

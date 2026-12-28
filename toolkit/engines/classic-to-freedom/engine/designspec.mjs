@@ -35,7 +35,7 @@ import { DIRECTIVE_FILED, DIRECTIVE_JUDGED, DIRECTIVE_REQUIRES, RUN_SCOPE, direc
 import { isFiledGateRow } from "./split.mjs";
 import { PROCESS_KIND, PROCESS_VK_RESOLVERS, processPagePlanLines, processPageRows, recordColumnOf } from "./process-page.mjs";
 import { previewPagePlanLines, previewPageRows } from "./preview-page.mjs";
-import { OPEN_EDIT_VK_RESOLVERS, openEditPagePlanLines, openEditPageRows, openEditSaveRows, openEditTypeRows, opensSharedDefault } from "./open-edit-page.mjs";
+import { OPEN_EDIT_VK_RESOLVERS, openEditPagePlanLines, openEditPageRows, openEditSaveRows, openEditOtherTypeRows, openEditTypeRows, opensSharedDefault } from "./open-edit-page.mjs";
 import { LAUNCHED_VK_RESOLVERS, launchedProcessNames, launchedProcessesPlanLines, launchedProcessesRows } from "./launched-processes.mjs";
 import { IDENT, calledIn, codeOnly, reEsc } from "../../_page-quality/engine/sourcetext.mjs";
 import { moduleCallsIn, walkModuleCalls } from "../../_page-quality/engine/modulewalk.mjs";
@@ -4159,8 +4159,8 @@ function rulesBuiltElsewhere(pageKey, attrs, ctx) {
 // The Open edit page steps of the object (open-edit-page.mjs): the object's rows once, and the Save row on every form
 // page a step can open: each per-type form, and the main form when a type opens the default page or shares that form.
 const OPEN_EDIT_TITLE = "Open edit page steps";
-function openEditObjectGroups(info, pageKey, ctx) {
-  const rows = openEditPageRows(info, esc);
+function openEditObjectGroups(info, pageKey, ctx, placedTypes = []) {
+  const rows = [...openEditPageRows(info, esc), ...openEditOtherTypeRows(info, placedTypes, esc)];
   return rows.length ? [pageGroup(pageKey, OPEN_EDIT_TITLE, rows, ctx)] : [];
 }
 function openEditPageGroups(info, typed, pageKey, ctx) {
@@ -4168,8 +4168,10 @@ function openEditPageGroups(info, typed, pageKey, ctx) {
   const own = typed.map((t) => t.pageKey).filter(Boolean);
   const forms = new Set(typed.some((t) => t.bindOnly) || !own.length || opensSharedDefault(info) ? [pageKey, ...own] : own);
   const save = openEditSaveRows(info);
-  const typeRows = (key) => typed.filter((t) => (t.bindOnly || !t.pageKey ? pageKey : t.pageKey) === key).flatMap((t) => openEditTypeRows(info, t, esc));
-  return [...openEditObjectGroups(info, pageKey, ctx), ...(save.length ? [...forms].map((key) => pageGroup(key, title, [...save.map((r) => ({ ...r })), ...typeRows(key)], ctx)) : [])];
+  const formOf = (t) => (t.bindOnly || !t.pageKey ? pageKey : t.pageKey);
+  const typeRows = (key) => typed.filter((t) => formOf(t) === key).flatMap((t) => openEditTypeRows(info, t, esc));
+  const placed = [...forms].flatMap(typeRows).map((r) => r.vk.recordType);
+  return [...openEditObjectGroups(info, pageKey, ctx, placed), ...(save.length ? [...forms].map((key) => pageGroup(key, title, [...save.map((r) => ({ ...r })), ...typeRows(key)], ctx)) : [])];
 }
 export function checklistGroups(result, opts = {}) {
   const cs = result.changeSet || {};
