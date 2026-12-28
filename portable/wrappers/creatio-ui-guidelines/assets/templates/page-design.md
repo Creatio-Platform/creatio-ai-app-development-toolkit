@@ -45,7 +45,7 @@
 ## Metrics
 | Question | Value | Context line | Good direction | Meaning | Open | Build |
 |---|---|---|---|---|---|---|
-[All seven columns, none dropped; every cell filled, and an empty *Context line* or *Open* cell says why (*Design the metrics first* in references/design-judgement.md). A table with fewer columns fails question 0.]
+[One table per state of the record when its metrics differ by state (before and after a decision). All seven columns, none dropped; every cell filled, and an empty *Context line* or *Open* cell says why (*Design the metrics first* in references/design-judgement.md). A table with fewer columns fails question 0.]
 
 ## Charts
 | Question it answers | Component | Tab | Height |
