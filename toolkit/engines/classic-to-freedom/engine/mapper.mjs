@@ -546,7 +546,7 @@ export function mapToFreedom(eff, opts = {}) {
 
   const index = new Map((eff.items || []).map(i => [i.name, i])); // layout tree for F3 routing (never null)
   const profileAnchors = deriveProfileAnchors(eff.items);         // RV14 — structural side-profile anchors
-  const ctx = { eff, cols, resources, resolveText, caption, pageText, registerText, detailSchemas, profileSchemas, columnTitles, colMeta, labelFor, pageLabelFor,
+  const ctx = { eff, cols, resources, resolveText, caption, pageText, registerText, detailSchemas, profileSchemas, columnTitles, recordColumns: opts.recordColumns || {}, colMeta, labelFor, pageLabelFor,
     index, profileAnchors, payloadFields, payloadDetails, isMiniPage: !!opts.isMiniPage,
     componentAvailable: opts.componentAvailable || (() => false), registrySource: opts.registrySource || null,
     registryUnindexedVersion: opts.registryUnindexedVersion || null, featureStatus: opts.featureStatus || (() => null),
@@ -932,7 +932,7 @@ function mapFields(ctx, containers) {
   const { cols, colMeta, labelFor, pageLabelFor, registerText, index, profileAnchors, payloadFields } = ctx;
   const { ensureTab, ensureGroup, ensureProfileIsland } = containers;
   const needsDecision = [], viewConfigDiff = [], accountedFor = new Set();
-  const attributes = {}, pdsColumns = {};
+  const attributes = {}, pdsColumns = {}, { recordColumns } = ctx;
   let fieldsWithTitle = 0;
   // R9 — faithful per-container row assignment. An explicit classic row is authoritative and kept verbatim;
   // a field with NO explicit row takes the next row not already claimed in that container. The old code kept
@@ -1089,8 +1089,9 @@ function mapFields(ctx, containers) {
   // neither exists on the entity); anything else is read through the primary data source.
   const bindFieldAttribute = (col, pageAttr) => {
     if (pageAttr) { definePageAttribute(col, pageAttr); return; }
-    attributes[col] = { modelConfig: { path: "PDS." + col } };
-    pdsColumns[col] = { path: col };
+    const column = recordColumns[col] ?? col;
+    attributes[col] = { modelConfig: { path: "PDS." + column } };
+    pdsColumns[column] = { path: column };
   };
   // A declared attribute whose value a field cannot hold as a plain page attribute: a lookup or a record id needs a
   // values source the field pass does not build, an enum a value list, an image lookup a SysImage reference.

@@ -92,7 +92,7 @@ import { readPlan, renderReadPlan, writeReadIndex, ensureRecordFiles, recordFile
 import { assembleBuilt, writeBuilt, problemLines, problemBanner, BUILT_FILE, VERIFY_FILE, REPORT_FILE, GUID_RE } from "./assemble.mjs";
 import { renderFinalReport, readDecisionFolder, unexercisedNote, partialNote, ledgerBlocksExit, browserAnswerUnreadNote } from "./report.mjs";
 import { conventionFacts, recordIdsUsed, unlistedConstantsModules } from "./conventions.mjs";
-import { bindToPageRecord, isProcessOnly, pageRecordsOf, processKindOf, processKindOfManifest, processTemplateOf, recordProcessPage, processPageInfo, processButtonMap, processStepsIssues, withEditableLists } from "./process-page.mjs";
+import { bindToPageRecord, byRecordAttribute, isProcessOnly, pageRecordsOf, processKindOf, processKindOfManifest, processTemplateOf, recordProcessPage, processPageInfo, processButtonMap, processStepsIssues, withEditableLists } from "./process-page.mjs";
 import { classicStepsOf } from "./process-steps.mjs";
 import { pageCodeOf } from "./process-completion.mjs";
 import { openEditPageInfo, STEPS_NOT_SEARCHED } from "./open-edit-page.mjs";
@@ -3774,7 +3774,8 @@ export function runMigration(manifest, opts = {}) {
   const seedTemplate = parse(manifest.seed);
   const ownSchemas = parse(manifest.schemas);
   const pageRecords = pageRecordsOf([...seedTemplate, ...ownSchemas]);
-  const { schemas, columns: recordColumns } = bindToPageRecord(ownSchemas, pageRecords, manifest);
+  const { schemas, columns: recordColumns } = bindToPageRecord(ownSchemas, pageRecords, manifest,
+    () => mergeHierarchy(ownSchemas, { seedTemplate, noParentTemplate: manifest.noParentTemplate === true }).items.map((i) => i.bindTo).filter(Boolean));
   // section-schema schemas (optional) — the *Section chain. Analyzed for list-page concerns the page
   // migration does not cover: add-record mini page, section actions (#8b), list columns (#2).
   // A NESTED fold (mini page, per-type typed form, child edit page — the three `foldSubPage` call
@@ -3807,11 +3808,12 @@ export function runMigration(manifest, opts = {}) {
   const pageStrings = pageStringsOf(manifest);
   const runRegistry = runRegistryFor(manifest, baseDir, opts.inheritedRunRegistry);
   const changeSet = mapToFreedom(eff, {
-    entityColumns: manifest.entityColumns || {},
+    entityColumns: byRecordAttribute(manifest.entityColumns || {}, recordColumns),
+    recordColumns,                            // attribute → column of the record a process page loads
     registry: runRegistry,                    // the run's component registry (inherited by folds) — picks a version-gated target (crt.RadioGroup)
     resources: pageStrings.resources,        // #5/#13 — localizable strings for tab/group/detail captions
     resourceStrings: pageStrings.resourceStrings, // the same strings in every Classic culture, or null
-    columnTitles: manifest.columnTitles || {}, // #5/#13 — entity column titles for field LABELS
+    columnTitles: byRecordAttribute(manifest.columnTitles || {}, recordColumns), // #5/#13 — entity column titles for field LABELS
     detailSchemas,                            // #11(ii)/B2 — parsed detail bodies (entity + columns + title)
     profileSchemas,                           // parsed embedded-profile bodies (entity + displayed columns)
     isMiniPage: !!opts.isMiniPage,            // mini-page fold → suppress add-mode visibility-rule noise
