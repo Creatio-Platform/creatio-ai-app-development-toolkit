@@ -29,7 +29,7 @@ A home page has no single structure. **The kind follows the work of the person w
 - **Every count the user acts on has its records on the page**, in the way its kind shows them: a list per queue in *Decision center*, the tabs of *Flow*, the one list of what is off in *State of affairs*. Clicking a metric opens a list that shows only the record's name until someone adds columns (clio `indicator-widget`), so the click adds to the list on the page and never replaces it.
 - **The first screen** shows the header, the top row, and the leading block with at least its first rows.
 - **Islands end together:** blocks beside each other end on one line, and a list with few rows does not stretch into an empty island.
-- **All rows share the page's two outer edges:** tiles, a tab strip, a list and charts start on one vertical line at the left and end on one at the right (*A row spans the page* in `design-judgement.md`).
+- **All rows share the page's two outer edges:** tiles, a tab strip, a list and charts start on one vertical line at the left and end on one at the right (*Design the metrics first* in `design-judgement.md`).
 - **Tabs and their list are one white island** over the full width of their row. A strip of tabs with the list as a separate, narrower card under it is two blocks that do not line up.
 - **The top row is as high as its content.** A tile with a comparison needs more height than one without; let the rows of `Main` grow with their content (clio `dashboard-and-home-page-layout`, *Metric tile size*) instead of giving every tile a second row that stays empty.
 
