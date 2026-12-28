@@ -232,15 +232,16 @@ function filledParameters(fills) {
 // Keeps of what the code fills the page's own parameters. A pushed one is a parameter by definition. An attribute is one
 // when a step names it; where a step's parameters were not all recorded, it stays as `unconfirmed`. An attribute the
 // record save wrote (`written`) is kept too when it is a `column` of the page's object: the user's Save stored it. With
-// the object's columns not recorded, it is `unconfirmed: "column"`.
-function fillFilterOf(steps, { object = null, records = [], entityColumns = {} } = {}) {
-  const known = new Set(steps.flatMap((s) => [...(s.pageParameters || []), ...s.parameters.map((p) => p.page)]));
+// the object's columns not recorded, it is `unconfirmed: "column"`. On a page with a process template a column is named
+// with its record (`Claim.Name`); every other name there is a parameter.
+function fillFilterOf(steps, { kind, object, records, entityColumns }) {
+  const known = new Set(steps.flatMap(parameterNamesOf));
   const allRecorded = steps.length > 0 && steps.every((s) => s.pageParameters);
   const columns = plainObject(entityColumns);
   const columnOf = ({ name, value }) => {
-    if (!object) return [];
+    const own = kind === PROCESS_KIND.TEMPLATE ? recordColumnOf(name, records) : name;
+    if (!object || own === null) return [];
     if (!Object.keys(columns).length) return [{ name, value, unconfirmed: "column" }];
-    const own = recordColumnOf(name, records) ?? name;
     return Object.hasOwn(columns, own) ? [{ name, value, column: true }] : [];
   };
   const parameterOf = ({ name, value, pushed }) => {
@@ -426,8 +427,10 @@ export function bindToPageRecord(schemas, records, manifest, liveNames) {
     columns[bindTo] = column;
     return { ...op, bindTo };
   };
-  return { schemas: schemas.map((l) => ({ ...l, entitySchemaName: entity, diff: (l.diff || []).map(bind) })), columns };
+  return { schemas: schemas.map((l) => layerWith(l, { entitySchemaName: entity, diff: (l.diff || []).map(bind) })), columns };
 }
+// A copy of a parsed layer with its source, which is not enumerable: a spread drops it, and the page's code is then not read.
+const layerWith = (layer, over) => Object.assign(Object.defineProperties({}, Object.getOwnPropertyDescriptors(layer)), over);
 // What the mapper knows by column name (types, titles), known by the attribute of a record's field too.
 export const byRecordAttribute = (facts, recordColumns) => ({ ...facts,
   ...Object.fromEntries(Object.entries(recordColumns).filter(([, column]) => Object.hasOwn(facts, column)).map(([attribute, column]) => [attribute, facts[column]])) });
@@ -459,6 +462,15 @@ function parametersOf({ kind, bound, object, records, recordColumns, entityColum
   if (!object) return bound;
   return Object.keys(columns).length ? bound.filter((n) => !Object.hasOwn(columns, n)) : [];
 }
+// The fields' names that are page parameters for certain. On a page with an object and no process template a name that is
+// no column may be a value of a related record too, so there a step has to name the parameter.
+export function boundParametersOf(info) {
+  if (!info) return new Set();
+  if (!info.object || info.kind === PROCESS_KIND.TEMPLATE) return new Set(info.parameters);
+  const named = new Set(info.steps.flatMap(parameterNamesOf));
+  return new Set(info.parameters.filter((n) => named.has(n)));
+}
+const parameterNamesOf = (step) => [...(step.pageParameters || []), ...step.parameters.map((p) => p.page)];
 // The whole profile, or null for any other page. `code` is the page's code (process-completion.mjs `pageCodeOf`).
 export function processPageInfo({ template, kind = template ? PROCESS_KIND.TEMPLATE : null, pageName, entity = null, records = [], recordColumns = {}, items, methods, code = null, manifest }) {
   if (!kind) return null;
@@ -466,7 +478,7 @@ export function processPageInfo({ template, kind = template ? PROCESS_KIND.TEMPL
   const stepFacts = processStepsOf(manifest);
   const resources = plainObject(manifest?.resources);
   const object = objectOf(kind, entity, records, manifest);
-  const keepFills = fillFilterOf(stepFacts.steps, { object, records, entityColumns: manifest?.entityColumns });
+  const keepFills = fillFilterOf(stepFacts.steps, { kind, object, records, entityColumns: manifest?.entityColumns });
   const read = kind === PROCESS_KIND.TEMPLATE
     ? { buttons: processButtonsOf(live, stepFacts.steps, resources, methods, handlerDecisionsOf(manifest), code && { code, keepFills }), completionIssues: [] }
     : codeProfileOf({ items: live, code, captionOf: captionReader(resources), manifest, keepFills,

@@ -32,7 +32,8 @@ mixin or the method that ends the step.
   parameters only (`"none"`, which plans the page with no object); until then the plan is incomplete.
 - **Page parameters keep their Classic names.** The process maps its parameters by name; a renamed parameter breaks
   every mapping into it. The Layout's Source column reads `page parameter <Name>`. On a `template` page that loads a
-  record, a field bound without the record's name is a parameter, even when the object has a column of that name.
+  record, a field bound without the record's name is a parameter, even when the object has a column of that name. The
+  type of a parameter on such a page goes into `entityColumns` too; without it the plan asks for the control.
 - **Record every parameter of the page element in the step's `pageParameters`.** Classic sends back only those, so any
   other attribute a handler sets is a flag of the view and needs no request. Without the list the plan marks such a name
   with ⚠. The exception is a column of the page's object that a handler sets before it saves: the plan lists it under

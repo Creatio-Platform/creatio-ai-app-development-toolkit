@@ -546,7 +546,7 @@ export function mapToFreedom(eff, opts = {}) {
 
   const index = new Map((eff.items || []).map(i => [i.name, i])); // layout tree for F3 routing (never null)
   const profileAnchors = deriveProfileAnchors(eff.items);         // RV14 — structural side-profile anchors
-  const ctx = { eff, cols, resources, resolveText, caption, pageText, registerText, detailSchemas, profileSchemas, columnTitles, recordColumns: opts.recordColumns || {}, colMeta, labelFor, pageLabelFor,
+  const ctx = { eff, cols, resources, resolveText, caption, pageText, registerText, detailSchemas, profileSchemas, columnTitles, recordColumns: opts.recordColumns || {}, pageParameters: opts.pageParameters || new Set(), colMeta, labelFor, pageLabelFor,
     index, profileAnchors, payloadFields, payloadDetails, isMiniPage: !!opts.isMiniPage,
     componentAvailable: opts.componentAvailable || (() => false), registrySource: opts.registrySource || null,
     registryUnindexedVersion: opts.registryUnindexedVersion || null, featureStatus: opts.featureStatus || (() => null),
@@ -902,7 +902,7 @@ function foldFieldSummaries(acc) {
   if (fieldControlCols.length) {
     const shown = fieldControlCols.slice(0, 12).join(", ") + (fieldControlCols.length > 12 ? ` … (+${fieldControlCols.length - 12} more)` : "");
     out.push({ kind: "field-control", item: `(${fieldControlCols.length} fields)`,
-      reason: `${fieldControlCols.length} field(s): the entity column exists but its TYPE was not recognized (an unmapped/exotic DataValueType code that get-entity-schema-properties returned as a number), OR no \`manifest.entityColumns\` was supplied to resolve types — defaulted to \`crt.Input\`. Confirm the control on-stand: ${shown}` });
+      reason: `${fieldControlCols.length} field(s): the entity column exists but its TYPE was not recognized (an unmapped/exotic DataValueType code that get-entity-schema-properties returned as a number), OR no \`manifest.entityColumns\` was supplied to resolve types, OR the field shows a page parameter of unknown type — defaulted to \`crt.Input\`. Confirm the control on-stand: ${shown}` });
   }
   // the secret columns, named IN FULL and with an accurate reason. No 12-entry cap
   // here on purpose: the whole point is that the operator can see every column whose value the classic page put
@@ -932,7 +932,7 @@ function mapFields(ctx, containers) {
   const { cols, colMeta, labelFor, pageLabelFor, registerText, index, profileAnchors, payloadFields } = ctx;
   const { ensureTab, ensureGroup, ensureProfileIsland } = containers;
   const needsDecision = [], viewConfigDiff = [], accountedFor = new Set();
-  const attributes = {}, pdsColumns = {}, { recordColumns } = ctx;
+  const attributes = {}, pdsColumns = {}, { recordColumns, pageParameters } = ctx;
   let fieldsWithTitle = 0;
   // R9 — faithful per-container row assignment. An explicit classic row is authoritative and kept verbatim;
   // a field with NO explicit row takes the next row not already claimed in that container. The old code kept
@@ -1086,8 +1086,14 @@ function mapFields(ctx, containers) {
     accountedFor.add(attr);
   };
   // The attribute a field binds: a declared page attribute is the page's own state (no PDS path, no PDS column —
-  // neither exists on the entity); anything else is read through the primary data source.
+  // neither exists on the entity); a parameter of a process page is read from the page parameters, whatever the page
+  // declares under its name; anything else is read through the primary data source.
   const bindFieldAttribute = (col, pageAttr) => {
+    if (pageParameters.has(col)) {
+      attributes[col] = { modelConfig: { path: "PageParameters." + col } };
+      accountedFor.add(col);
+      return;
+    }
     if (pageAttr) { definePageAttribute(col, pageAttr); return; }
     const column = recordColumns[col] ?? col;
     attributes[col] = { modelConfig: { path: "PDS." + column } };
@@ -1189,6 +1195,8 @@ function mapFields(ctx, containers) {
     // Only when the entity columns were supplied and lack the name: without them a declared attribute may as well be
     // a column override (an `Owner` attribute carrying a lookupListConfig), which must keep its column binding.
     const declared = missingColumn ? declaredAttributeField(col, f) : null;
+    // A page parameter is no value of a related record: the user fills it, or the process does.
+    const linked = missingColumn && !pageParameters.has(col);
     if (declared) return { col, meta: declared.meta, missingColumn: false, nearMissing: [], c: declared.c, elName: fieldElementName(col), pageAttr: declared.a };
     // A bound column NOT on the entity is (almost always) a companion value shown FROM A RELATED DATA SOURCE
     // (e.g. Contact.Phone/Email/BirthDate on an Employee page via the Contact lookup). Freedom shows this
@@ -1196,7 +1204,7 @@ function mapFields(ctx, containers) {
     // So it is NOT a ⚠ assumption: it is mapped as a LINKED value on the field itself (values.linkedValue in
     // the loop below → the designspec renders the concrete cross-datasource recipe in the layout row). We keep
     // the nearest existing columns only as a secondary hint for the rarer renamed/typo case.
-    const nearMissing = missingColumn ? nearestColumns(col, cols) : [];
+    const nearMissing = linked ? nearestColumns(col, cols) : [];
     const ctl = control(meta.type, f.contentType, meta.ref);
     // a HASH_TEXT / SECURE_TEXT column is FAIL-CLOSED here. `scalarControl` withheld
     // the control deliberately, so the caller must not undo that one line later by defaulting to an editable
@@ -1205,11 +1213,11 @@ function mapFields(ctx, containers) {
     // than folded into the "type was not recognized" bucket, which was untrue for these two.
     // `controlConfig.protect` is read only for a field on a declared page attribute (`declaredAttributeField`); an
     // entity column keeps its own control whatever the field's masking.
-    const secretType = storedSecretType(ctl, missingColumn, meta);
-    if (!ctl && !missingColumn && !secretType) fieldControlCols.push(col);   // (a) only — a missing column is NOT double-flagged
+    const secretType = storedSecretType(ctl, linked, meta);
+    if (!ctl && !linked && !secretType) fieldControlCols.push(col);   // (a) only — a missing column is NOT double-flagged
     if (secretType) secretCols.push({ col, type: secretType });
     const c = ctl || (secretType ? READ_ONLY_INPUT : { type: "crt.Input" });
-    return { col, meta, missingColumn, nearMissing, c, elName: fieldElementName(col), pageAttr: null };
+    return { col, meta, missingColumn: linked, nearMissing, c, elName: fieldElementName(col), pageAttr: null };
   };
   // Convert the classic 24-col grid coords to the TARGET Freedom grid (profile 1-col / tab 2-col / wide header
   // 24-col), assign a collision-free (span-aware) cell, and return the layoutConfig. Own function for Sonar CC 15;
