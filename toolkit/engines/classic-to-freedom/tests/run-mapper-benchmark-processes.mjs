@@ -122,7 +122,7 @@ export function runBenchmarkProcessChecks({ check, runMigration, CLEAN_SEED, FIX
   const withQuestion = planOf(decide, TEMPLATE, { classicSteps: [{ process: "MbAskAboutReviewProcess", element: ask.A2, type: "userQuestion" }] });
   check("benchmark processes: the question of MbAskAboutReviewProcess stays a Classic screen in the run's result",
     () => withQuestion.classicProcessSteps.map((s) => `${s.process}:${s.element}`).join() === "MbAskAboutReviewProcess:AskAboutReview"
-      && /^User question: it opens a Classic screen/.test(withQuestion.classicProcessSteps[0].text), () => withQuestion.classicProcessSteps);
+      && withQuestion.classicProcessSteps[0].text.startsWith("User question: it opens a Classic screen"), () => withQuestion.classicProcessSteps);
 
   // The record type a step stores is the id of a row of the type lookup, named in the lookup's own data.
   const data = (...file) => JSON.parse(fs.readFileSync(path.join(schemas, "..", "Data", ...file), "utf8").replace(/^\uFEFF/, "")).PackageData.map((r) => r.Row.map((c) => c.Value));

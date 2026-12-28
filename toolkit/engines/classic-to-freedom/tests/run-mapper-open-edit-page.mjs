@@ -167,7 +167,7 @@ export function runOpenEditPageChecks({ check, runMigration, runMigrate, renderV
   const shared = info({ steps: adding("Loss") }, { types: [TYPES[0], { ...TYPES[1], freedomPage: "UsrDamage_FormPage" }] });
   const unlisted = info({ steps: adding("Theft") }, { types: BOTH });
   check("open edit page: a page that serves several types cannot fill one, so the plan keeps the field editable",
-    () => [[shared, "Loss"], [unlisted, "Theft"]].every(([i, type]) => fillsOf(i) === "" && i.warnings.some((w) => w.includes(`type "${type}" opens a page that serves several types and leaves "UsrType" empty`))), () => [shared.warnings, unlisted.warnings]);
+    () => [{ run: shared, type: "Loss" }, { run: unlisted, type: "Theft" }].every(({ run: i, type }) => fillsOf(i) === "" && i.warnings.some((w) => w.includes(`type "${type}" opens a page that serves several types and leaves "UsrType" empty`))), () => [shared.warnings, unlisted.warnings]);
   const typedAdd = typedRun({ types: BOTH });
   check("open edit page: the plan names the page and its type, and the type stored in the step",
     () => /does not fill `UsrType`, so each of these pages .*`UsrDamage_FormPage` — Damage; `UsrLoss_FormPage` — Loss/.test(typedAdd.plan) && /follows the type stored in the step/.test(typedAdd.plan)

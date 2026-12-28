@@ -252,7 +252,8 @@ function resolveSave(vk, ctx, { esc, opRequest, sendsRequestList }) {
   return [DONE, `${name} saves the record. Only a button named ${code(SAVE_BUTTON)} is always shown in a process step: check that no rule hides ${name} there`, "ok"];
 }
 // The attributes the page's code writes: `$context.set("X", …)`, `$context["X"] = …`, `$context.X = …`.
-const WRITTEN_ATTRIBUTE = /\.set\(\s*["'`]([^"'`]+)["'`]|\$context\[["'`]([^"'`]+)["'`]\]\s*=(?!=)|\$context\.([\w$]+)\s*=(?!=)/g;
+const ATTRIBUTE_WRITES = [/\.set\(\s*["'`]([^"'`]+)["'`]/g, /\$context\[["'`]([^"'`]+)["'`]\]\s*=(?!=)/g, /\$context\.([\w$]+)\s*=(?!=)/g];
+const writtenAttributes = (source) => ATTRIBUTE_WRITES.flatMap((write) => [...source.matchAll(write)].map((m) => m[1]));
 // An attribute of a column is named after it, with or without a data source prefix and a suffix: `PDS_UsrType_ab12cd3`.
 const namesColumn = (attribute, column) => `_${attribute}_`.includes(`_${column}_`);
 function resolveType(vk, ctx, { esc, pageCode }) {
@@ -263,7 +264,7 @@ function resolveType(vk, ctx, { esc, pageCode }) {
   if (vk.otherPage) return [VERIFY, `${code(esc(vk.otherPage))} is not a form of this run — add a record of type ${esc(vk.recordType)} from a step, save it, and pass the type it got as \`savedType\` in \`--built.openEditPage.opened\``, "unverified"];
   const source = pageCode(ctx);
   if (source === null) return [VERIFY, "the page's handlers were not read", "unverified"];
-  if ([...source.matchAll(WRITTEN_ATTRIBUTE)].some((m) => namesColumn(m[1] || m[2] || m[3], vk.column))) return [DONE, `the page's code fills ${column}`, "ok"];
+  if (writtenAttributes(source).some((attribute) => namesColumn(attribute, vk.column))) return [DONE, `the page's code fills ${column}`, "ok"];
   return [MISSING, `no code of the page fills ${column}: a process step that adds a record leaves it empty, and a required read-only field then blocks Save. Fill it when a new record opens; when a module does it, add a record from a step and pass its type as \`savedType\` in \`--built.openEditPage.opened\``, "missing"];
 }
 const modeOf = (o) => (o.mode === "add" ? "add" : "edit");
