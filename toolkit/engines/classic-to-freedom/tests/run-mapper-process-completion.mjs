@@ -82,7 +82,7 @@ export function runProcessCompletionChecks({ check, runMigration, runMigrate, re
     () => review.plan.split("\n").filter((l) => /ReviewButton/.test(l)));
   check("process completion: the menu's buttons are built as crt.Button with a page request on the worklist; the menu button is not",
     () => built(review, "ReviewButton_approve")?.request === "usr.ReviewButton_approveClicked" && built(review, "ReviewButton_postpone")?.componentType === "crt.Button"
-      && !built(review, "ReviewButton") && review.changeSet.requestHandlers.filter((h) => /^ReviewButton_/.test(h.element)).map((h) => h.classicHandler).join() === "approve,postpone",
+      && !built(review, "ReviewButton") && review.changeSet.requestHandlers.filter((h) => String(h.element).startsWith("ReviewButton_")).map((h) => h.classicHandler).join() === "approve,postpone",
     () => review.changeSet.tableElements);
   check("process completion: a page whose Save Classic hid drops the template's SaveButton",
     () => /Remove the Freedom template's `SaveButton`/.test(review.plan));

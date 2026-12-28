@@ -87,11 +87,16 @@ export function processRepointSection(info, verifyRows, pageName) {
   return L;
 }
 
+const classicStepLine = (s) => {
+  const element = s.element ? " / `" + cell(s.element) + "`" : "";
+  const note = s.note ? ` (${cell(s.note)})` : "";
+  return `- \`${cell(s.process)}\`${element} — ${s.text}${note}`;
+};
 // The steps that keep a Classic screen whatever the run does; nothing when none was found.
 export function classicStepsSection(info) {
   const steps = info?.classicSteps || [];
   if (!steps.length) return [];
   return ["", `## Process steps that stay Classic (${steps.length})`, "",
     "These steps were found in the processes the run read. They are not migrated: no Freedom page replaces them.", "",
-    ...steps.map((s) => `- \`${cell(s.process)}\`${s.element ? " / `" + cell(s.element) + "`" : ""} — ${s.text}${s.note ? ` (${cell(s.note)})` : ""}`)];
+    ...steps.map(classicStepLine)];
 }
