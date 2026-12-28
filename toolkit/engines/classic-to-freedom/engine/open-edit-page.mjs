@@ -1,7 +1,8 @@
 // OPEN EDIT PAGE STEPS OF THE MIGRATED OBJECT.
 //
 // An Open edit page step of a process or a case names an object and a record. The page it shows is chosen when the step
-// opens, by the object's own page settings: its UI type, its Freedom page per record type and its default page. So
+// opens, by the object's own page settings: its UI type, its Freedom page per record type and its default page. The
+// record type is the one stored in the step, whatever type the record has. So
 // creating a Freedom section for the object switches every such step — new ones and the ones already waiting — with no
 // change in any process. This module reads what the migration will make of those settings, says which page each record
 // type opens, asks for the consent before anything is created, and checks the Save button the step waits for.
@@ -10,7 +11,7 @@
 //
 // Pure functions: no I/O. The discovery step records its facts in `manifest.openEditPage`:
 //   { resolved: true, evidence?, search?: { complete, unreadable, unreadableAnswer? },
-//     steps: [{ kind: "process" | "case", name, element, mode: "edit" | "add" }],
+//     steps: [{ kind: "process" | "case", name, element, mode: "edit" | "add", type?: "<record type stored in the step>" }],
 //     object: { uiType: "freedom" | "classic", newShell?: bool, defaultPage: "<Freedom page>" | null,
 //       typeColumn?: { classic, freedom }, types?: [{ name, freedomPage, audience, classicPage }] },
 //     relatedPagesBefore?: "empty" | "with-default" | "without-default",
@@ -45,6 +46,21 @@ function opensFor(type, settings) {
   return settings.defaultPage ? { page: settings.defaultPage, ui: "default" } : null;
 }
 
+// ---- the type of a record a step adds -------------------------------------------------------------------------------
+// A step that adds a record uses its type only to choose the page: the type column of the new record stays empty, although
+// the list's New button fills it. So each per-type page such a step can open fills its own type. `fills` are those pages
+// with their type; `empty` are the types whose page serves several types and cannot know which one the step meant.
+function typeFillsOf(steps, settings) {
+  const adds = steps.filter((s) => s.mode === "add");
+  const column = settings.typeColumn.freedom;
+  if (!adds.length || !column || !settings.types.length) return { column, fills: [], empty: [] };
+  const names = adds.every((s) => s.type) ? [...new Set(adds.map((s) => s.type))] : settings.types.map((t) => t.name);
+  const opened = names.map((name) => { const t = settings.types.find((x) => x.name === name); return { type: name, classicPage: t?.classicPage || null, opens: opensFor(t || {}, settings) }; })
+    .filter((o) => o.opens && o.opens.ui !== "classic");
+  const own = (o) => o.opens.ui === "freedom" && settings.types.filter((t) => t.freedomPage === o.opens.page).length === 1;
+  return { column, fills: opened.filter(own).map((o) => ({ type: o.type, page: o.opens.page, classicPage: o.classicPage })), empty: opened.filter((o) => !own(o)).map((o) => o.type) };
+}
+
 export const STEPS_NOT_SEARCHED = "openEditPage.resolved not recorded — search for the Open edit page steps of this object, record them in openEditPage.steps (an empty list when there are none) with resolved: true";
 // ---- what the plan cannot be approved with ---------------------------------------------------------------------------
 function settingsIssues(settings) {
@@ -72,19 +88,23 @@ function warningsOf(settings, entity) {
   return out;
 }
 
+const emptyTypeWarnings = ({ column, empty }) => (empty.length
+  ? [`a step that adds a record of type ${empty.map((t) => JSON.stringify(t)).join(", ")} opens a page that serves several types and leaves ${JSON.stringify(column)} empty: keep that field editable for a new record`] : []);
+
 // The run's facts, or null when nothing was recorded.
 export function openEditPageInfo(manifest, entity) {
   const raw = manifest?.openEditPage;
   if (!raw || typeof raw !== "object") return null;
-  const steps = objects(raw.steps).map((s) => ({ kind: s.kind === "case" ? "case" : "process", name: nameOrNull(s.name), element: nameOrNull(s.element), mode: s.mode === "add" ? "add" : "edit" }));
+  const steps = objects(raw.steps).map((s) => ({ kind: s.kind === "case" ? "case" : "process", name: nameOrNull(s.name), element: nameOrNull(s.element), mode: s.mode === "add" ? "add" : "edit", type: nameOrNull(s.type) }));
   const settings = settingsOf(raw.object);
+  const typeFills = typeFillsOf(steps, settings);
   const consent = CONSENT.has(raw.consent) ? raw.consent : "pending";
   const applies = steps.length > 0 && consent !== "declined";
   return {
     entity: nameOrNull(entity), steps, settings, consent, evidence: nameOrNull(raw.evidence),
     opens: settings.types.map((t) => ({ type: t.name, opens: opensFor(t, settings) })),
     restorable: ["empty", "with-default"].includes(raw.relatedPagesBefore) ? raw.relatedPagesBefore : null,
-    warnings: applies ? warningsOf(settings, entity) : [],
+    typeFills, warnings: applies ? [...warningsOf(settings, entity), ...emptyTypeWarnings(typeFills)] : [],
     issues: [
       ...(raw.resolved === true ? [] : [STEPS_NOT_SEARCHED]),
       ...searchGaps(raw.search, "openEditPage.search", "opens a record of this object"), ...stepIssues(steps), ...(applies ? settingsIssues(settings) : []),
@@ -102,9 +122,15 @@ const UI_TEXT = { freedom: "Freedom page", classic: "Classic page, kept", defaul
 const opensText = (opens, esc) => (opens ? `${code(esc(opens.page))} (${UI_TEXT[opens.ui]})` : "⚠ nothing");
 function opensRows(info, esc) {
   if (!info.opens.length) return info.settings.defaultPage ? [`Every record opens ${code(esc(info.settings.defaultPage))}.`, ""] : [];
-  return ["| Record type | A step opens |", "| --- | --- |",
+  return ["The page follows the type stored in the step, not the type the record has now.", "", "| Record type | A step opens |", "| --- | --- |",
     ...info.opens.map((o) => `| ${esc(o.type)} | ${opensText(o.opens, esc)} |`), ""];
 }
+function typeFillLines({ column, fills }, esc) {
+  if (!fills.length) return [];
+  const pages = fills.map((f) => `${code(esc(f.page))} — ${esc(f.type)}`).join("; ");
+  return [`A step that adds a record does not fill ${code(esc(column))}, so each of these pages fills its own type on a new record: ${pages}.`, ""];
+}
+const stepText = (s, esc) => (s.mode === "add" ? "a new record" : "an existing record") + (s.type ? `, type ${esc(s.type)}` : "");
 const RESTORE_TEXT = {
   "with-default": ", or restore the page registrations saved before the change",
   empty: ", or remove the page registrations: there were none before",
@@ -121,19 +147,27 @@ export function openEditPagePlanLines(info, esc) {
   return [...L,
     "Each of these steps opens the page the object's settings name, so the new Freedom page replaces the Classic one in all of them at once: in new steps and in steps that already wait, after the next reload of the browser page. No process or case is changed.",
     "", "| Process or case | Step | Opens |", "| --- | --- | --- |",
-    ...info.steps.map((s) => `| ${code(esc(s.name || "?"))}${s.kind === "case" ? " (case)" : ""} | ${code(esc(s.element || "?"))} | ${s.mode === "add" ? "a new record" : "an existing record"} |`),
+    ...info.steps.map((s) => `| ${code(esc(s.name || "?"))}${s.kind === "case" ? " (case)" : ""} | ${code(esc(s.element || "?"))} | ${stepText(s, esc)} |`),
     "", CONSENT_TEXT[info.consent], "",
-    ...(info.consent === "declined" ? [] : [...opensRows(info, esc), ...info.warnings.map((w) => `- ⚠ ${esc(w)}`), ...(info.warnings.length ? [""] : []), ...rollbackLines(info)])];
+    ...(info.consent === "declined" ? [] : [...opensRows(info, esc), ...typeFillLines(info.typeFills, esc), ...info.warnings.map((w) => `- ⚠ ${esc(w)}`), ...(info.warnings.length ? [""] : []), ...rollbackLines(info)])];
 }
 
 // ---- the plan-vs-built rows -------------------------------------------------------------------------------------------
 // `--built.openEditPage` is the state read after the change, in the shape of `manifest.openEditPage.object`, with
-//   opened: [{ mode: "edit" | "add", type?, page, completed: bool }]   — the steps opened and saved on the stand.
+//   opened: [{ mode: "edit" | "add", type?, page, completed: bool, savedType? }]   — the steps opened and saved on the
+//   stand; `savedType` is the type read from the record an `add` step saved.
 const live = (info) => !!info && info.steps.length > 0;
 // The Save row of one form page: each page a step can open has to end the step.
 export function openEditSaveRows(info) {
   if (!live(info) || info.consent === "declined") return [];
   return [{ deliverableId: "open-edit-page:save", label: "[open edit page] Save ends the process step: one `crt.SaveRecordRequest`, not a list of requests", vk: { type: "openeditsave" } }];
+}
+// The type row of one per-type form: the pages of `info.typeFills`, matched by the form's Classic page or its type.
+export function openEditTypeRows(info, form, esc) {
+  if (!live(info) || info.consent === "declined") return [];
+  const { column, fills } = info.typeFills;
+  return fills.filter((f) => (f.classicPage ? f.classicPage === form.schema : f.type === form.typeName)).map((f) => ({ deliverableId: `open-edit-page:type:${f.type}`,
+    label: `[open edit page] A new record gets the type ${esc(f.type)} in ${code(esc(column))}: the page fills it, a process step does not`, vk: { type: "openedittype", column, recordType: f.type } }));
 }
 // Whether a step can open a default page that is no type's own form.
 export const opensSharedDefault = (info) => !info?.opens.length
@@ -207,6 +241,20 @@ function resolveSave(vk, ctx, { esc, opRequest, sendsRequestList }) {
   if (isHidden(save)) return [MISSING, `${name} is hidden, so a process step never ends from it — show it, or name the button ${code(SAVE_BUTTON)}`, "missing"];
   return [DONE, `${name} saves the record. Only a button named ${code(SAVE_BUTTON)} is always shown in a process step: check that no rule hides ${name} there`, "ok"];
 }
+// The attributes the page's code writes: `$context.set("X", …)`, `$context["X"] = …`, `$context.X = …`.
+const WRITTEN_ATTRIBUTE = /\.set\(\s*["'`]([^"'`]+)["'`]|\$context\[["'`]([^"'`]+)["'`]\]\s*=(?!=)|\$context\.([\w$]+)\s*=(?!=)/g;
+// An attribute of a column is named after it, with or without a data source prefix and a suffix: `PDS_UsrType_ab12cd3`.
+const namesColumn = (attribute, column) => `_${attribute}_`.includes(`_${column}_`);
+function resolveType(vk, ctx, { esc, pageCode }) {
+  const column = code(esc(vk.column));
+  const saved = objects(builtState(ctx)?.opened).find((o) => modeOf(o) === "add" && o.type === vk.recordType && isStr(o.savedType));
+  if (saved) return saved.savedType === vk.recordType ? [DONE, `the record a step added was saved with the type ${esc(vk.recordType)}`, "ok"]
+    : [MISSING, `the record a step added was saved with the type ${esc(saved.savedType)}, not ${esc(vk.recordType)}`, "missing"];
+  const source = pageCode(ctx);
+  if (source === null) return [VERIFY, "the page's handlers were not read", "unverified"];
+  if ([...source.matchAll(WRITTEN_ATTRIBUTE)].some((m) => namesColumn(m[1] || m[2] || m[3], vk.column))) return [DONE, `the page's code fills ${column}`, "ok"];
+  return [MISSING, `no code of the page fills ${column}: a process step that adds a record leaves it empty, and a required read-only field then blocks Save. Fill it when a new record opens; when a module does it, add a record from a step and pass its type as \`savedType\` in \`--built.openEditPage.opened\``, "missing"];
+}
 const modeOf = (o) => (o.mode === "add" ? "add" : "edit");
 // The pages one opened step may show: the planned page of its type, or any planned page when the type is not recorded.
 const plannedPages = (vk, o) => (isStr(o.type) ? [pageOfType(vk.opens, o.type, vk.defaultPage)] : [vk.defaultPage, ...vk.opens.map((x) => x.page)]);
@@ -220,4 +268,4 @@ function resolveStand(vk, ctx, { esc }) {
   if (missing.length) return [VERIFY, `built, not exercised — open ${missing.map((m) => (m === "add" ? "a step that adds a record" : "a step that edits a record")).join(" and ")}, save, and record it with the page it showed in \`--built.openEditPage.opened\``, "unverified"];
   return [DONE, "opened from a process step and saved: the step ended", "ok"];
 }
-export const OPEN_EDIT_VK_RESOLVERS = Object.freeze([["openeditobject", resolveObject], ["openeditsave", resolveSave], ["openeditstand", resolveStand]]);
+export const OPEN_EDIT_VK_RESOLVERS = Object.freeze([["openeditobject", resolveObject], ["openeditsave", resolveSave], ["openedittype", resolveType], ["openeditstand", resolveStand]]);
