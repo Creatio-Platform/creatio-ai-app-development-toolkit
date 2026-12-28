@@ -5,7 +5,7 @@ step or leave it open. The engine recognises three kinds of such a page:
 
 | Kind | How it is recognised | Object | What a button does is read from |
 | --- | --- | --- | --- |
-| `template` | the seed chain defines `BasePageProcessTemplate`, `BasePageSimpleProcessTemplate`, `BasePageLeftContainerProcessTemplate` or `BasePageRightContainerProcessTemplate` | none: the fields bind to page parameters the process element fills and reads back | the template's handlers and the element's `Buttons` |
+| `template` | the seed chain defines `BasePageProcessTemplate`, `BasePageSimpleProcessTemplate`, `BasePageLeftContainerProcessTemplate` or `BasePageRightContainerProcessTemplate` | none: the fields bind to page parameters the process element fills and reads back. The object of the record the page loads (`dataModels`), when it loads one | the template's handlers and the element's `Buttons` |
 | `mixin` | the page, or a page it extends, mixes in `Terrasoft.CustomProcessPageV2Utilities` | kept when the page names one | the page's own code |
 | `opened` | an ordinary record page listed in `manifest.processPage.steps` | kept; the whole record-page plan stays, and the process section is added to it | the page's own code |
 
@@ -17,7 +17,11 @@ mixin or the method that ends the step.
 - **No section, list page or add mini page** (`template` and `mixin`). `planMeta.sectionSchema`, the section's on-stand
   `signals` and the section host in `placement` do not apply; `placement.targetPackageEditable` still does. The page
   is named after its schema (`<Schema> (process page)`).
-- **`template`: no object, even when the Classic chain names one.** The Pages group's row is *Bound to the process
+- **`template` that loads a record.** `dataModels: { "Claim": { entitySchemaName, primaryColumnValue: { bindTo } } }`
+  loads the record whose id the step passes in a page parameter, and the fields are bound as `Claim.<Column>`. The page
+  keeps that object: `"record": "passed"` means the step fills that parameter. The step's connected record alone
+  opens nothing on a `template` page. A page that loads several records needs a data source for each.
+- **Any other `template`: no object, even when the Classic chain names one.** The Pages group's row is *Bound to the process
   parameters*, not *Bound to the EXISTING object*, and the build tasks are titled after the page, not the entity.
   `--verify` closes that row when the read page's `modelConfig` names no primary data source, fails it when it
   names one, and leaves it open while the page or its `modelConfig` was not read. The scaffolding steps are in
