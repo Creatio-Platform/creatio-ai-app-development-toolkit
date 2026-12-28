@@ -18,6 +18,7 @@
 // `object` is the state the migration creates; `audience` says who a type's Freedom page is registered for.
 
 import { isStr, plainObject, code, MISSING, VERIFY, DONE, SAVE_RECORD_REQUEST } from "./process-page.mjs";
+import { searchGaps } from "./process-steps.mjs";
 
 const AUDIENCE = new Set(["employees", "external", "role"]);
 const CONSENT = new Set(["approved", "declined"]);
@@ -46,12 +47,6 @@ function opensFor(type, settings) {
 
 export const STEPS_NOT_SEARCHED = "openEditPage.resolved not recorded — search for the Open edit page steps of this object, record them in openEditPage.steps (an empty list when there are none) with resolved: true";
 // ---- what the plan cannot be approved with ---------------------------------------------------------------------------
-function searchIssues(search) {
-  if (!search || typeof search !== "object") return [];
-  if (search.complete !== true) return ["openEditPage.search is not complete — call `find-process-page-usages` again with its `continue-from` until it answers `complete: true`"];
-  return search.unreadable > 0 && !isStr(search.unreadableAnswer)
-    ? [`openEditPage.search: ${Number(search.unreadable)} process schema(s) could not be read — name them to the user, ask whether any of them opens a record of this object, and record the answer in openEditPage.search.unreadableAnswer`] : [];
-}
 function settingsIssues(settings) {
   if (!settings.uiType) return ["openEditPage.object.uiType not recorded — read the UI type the object will have (its own setting, or the system setting when it has none)"];
   if (settings.uiType === "classic") return ["the object's UI type stays Classic, so its Open edit page steps keep opening the Classic page — set it to Freedom in the plan"];
@@ -92,7 +87,7 @@ export function openEditPageInfo(manifest, entity) {
     warnings: applies ? warningsOf(settings, entity) : [],
     issues: [
       ...(raw.resolved === true ? [] : [STEPS_NOT_SEARCHED]),
-      ...searchIssues(raw.search), ...stepIssues(steps), ...(applies ? settingsIssues(settings) : []),
+      ...searchGaps(raw.search, "openEditPage.search", "opens a record of this object"), ...stepIssues(steps), ...(applies ? settingsIssues(settings) : []),
     ],
   };
 }
@@ -175,7 +170,9 @@ function resolveObject(vk, ctx, { esc }) {
   if (!now.uiType) return UNREAD;
   if (vk.consent === "declined")
     return now.uiType === "freedom" ? [MISSING, "the user declined, and the object's UI type is Freedom — set it back to Classic", "missing"] : [DONE, "declined by the user: the steps keep the Classic page", "ok"];
-  if (vk.consent !== "approved") return [MISSING, "the object's page settings were changed without the user's consent — ask now, and roll back on a no", "missing"];
+  if (vk.consent !== "approved")
+    return now.uiType === "freedom" ? [MISSING, "the object's page settings were changed without the user's consent — ask now, and roll back on a no", "missing"]
+      : [VERIFY, "the object still opens its Classic page: the change waits for the user's consent", "unverified"];
   if (now.uiType !== "freedom") return [MISSING, "the object's UI type is not Freedom, so the steps still open the Classic page", "missing"];
   const wrong = pageDifferences(vk, now, (page, none) => code(esc(page || none)), esc);
   if (wrong.length) return [MISSING, wrong.join("; "), "missing"];

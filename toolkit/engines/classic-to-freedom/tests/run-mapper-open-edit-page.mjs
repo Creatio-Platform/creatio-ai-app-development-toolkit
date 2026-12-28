@@ -79,6 +79,16 @@ export function runOpenEditPageChecks({ check, runMigration, runMigrate, renderV
   check("open edit page (CLI): a run that creates a section and records no search exits 2",
     () => stops(skippedCli, /openEditPage\.resolved not recorded/), () => [skippedCli.status, skippedCli.stderr]);
 
+  // A record page a step opens keeps its section, so the search is asked of it too; a page only a step opens has none.
+  const placed = (extra) => runMigration({ ...manifest(null), placement: { sectionHost: { mode: "existing-app" } }, ...extra }).openEditPageBlockers;
+  const step = { stepsResolved: true, steps: [{ process: "UsrClaimProcess", element: "ReviewClaim" }] };
+  const seedOf = (name) => [...CLEAN_SEED, { pkg: "CrtWizards7x", body: `define("${name}", [], function() { return { methods: {}, diff: [] }; });` }];
+  check("open edit page: a record page a process step opens is asked for the search as well; a page only a step opens is not",
+    () => /openEditPage\.resolved not recorded/.test(placed({ processPage: step }).join()) && /openEditPage\.resolved not recorded/.test(placed({}).join())
+      && placed({ processPage: step, seed: seedOf("BasePageProcessTemplate") }).length === 0, () => [placed({ processPage: step }), placed({ processPage: step, seed: seedOf("BasePageProcessTemplate") })]);
+  check("open edit page: a search with no count of the unread processes is not settled",
+    () => /openEditPage\.search\.unreadable is not recorded/.test(info({ search: { complete: true } }).issues.join()));
+
   // ---- `--verify` ----
   const save = (clicked, name = "SaveButton", type = "crt.Button") => [{ name, type, clicked }];
   const SAVE = { request: "crt.SaveRecordRequest" };
@@ -105,6 +115,9 @@ export function runOpenEditPageChecks({ check, runMigration, runMigrate, renderV
     () => /❌ MISSING.*without the user's consent/.test(row(verify(save(SAVE), undefined, pending, manifest(facts({ consent: "pending" }))), OBJ))
       && /❌ MISSING.*declined/.test(row(verify(save(SAVE), undefined, run({ consent: "declined" }), manifest(facts({ consent: "declined" }))), OBJ))
       && /✅ Done/.test(row(verify(save(SAVE), { uiType: "classic" }, run({ consent: "declined" }), manifest(facts({ consent: "declined" }))), OBJ)));
+  check("open edit page: an object that waits for the consent and is still Classic is open work, not a change nobody agreed to",
+    () => /⚠ verify.*waits for the user's consent/.test(row(verify(save(SAVE), { uiType: "classic" }, pending, manifest(facts({ consent: "pending" }))), OBJ)),
+    () => row(verify(save(SAVE), { uiType: "classic" }, pending, manifest(facts({ consent: "pending" }))), OBJ));
   check("open edit page: a declined object whose settings or UI type nobody read stays open",
     () => [null, { defaultPage: "UsrClaim_FormPage" }].every((state) => /⚠ verify/.test(row(verify(save(SAVE), state, run({ consent: "declined" }), manifest(facts({ consent: "declined" }))), OBJ))));
   check("open edit page: a SaveButton that names no request is ❌",

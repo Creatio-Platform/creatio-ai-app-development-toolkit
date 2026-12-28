@@ -176,14 +176,15 @@ export function stepMoveOf(step, planned) {
 // `processPage.search: { complete, unreadable, unreadableAnswer? }` — what `find-process-page-usages` answered. Without
 // it the steps are the user's own list. A search that stopped early, or could not read some processes, proves nothing
 // about the ones it did not read.
-export function searchIssuesOf(manifest) {
-  const search = manifest?.processPage?.search;
+export const searchIssuesOf = (manifest) => searchGaps(manifest?.processPage?.search, "processPage.search", "opens this page");
+// `key` — where the manifest keeps the search; `opens` — what the unread processes may do.
+export function searchGaps(search, key, opens) {
   if (!search || typeof search !== "object") return [];
-  if (search.complete !== true) return ["processPage.search is not complete — call `find-process-page-usages` again with its `continue-from` until it answers `complete: true`"];
+  if (search.complete !== true) return [`${key} is not complete — call \`find-process-page-usages\` again with its \`continue-from\` until it answers \`complete: true\``];
   if (search.unreadable === 0 || isStr(search.unreadableAnswer)) return [];
   const count = Array.isArray(search.unreadable) ? search.unreadable.length : search.unreadable;
-  if (!Number.isInteger(count) || count < 1) return ["processPage.search.unreadable is not recorded — record the reply's `unreadable-count` (0 when every process was read)"];
-  return [`processPage.search: ${count} process schema(s) could not be read — name them to the user, ask whether any of them opens this page, and record the answer in processPage.search.unreadableAnswer`];
+  if (!Number.isInteger(count) || count < 1) return [`${key}.unreadable is not recorded — record the reply's \`unreadable-count\` (0 when every process was read)`];
+  return [`${key}: ${count} process schema(s) could not be read — name them to the user, ask whether any of them ${opens}, and record the answer in ${key}.unreadableAnswer`];
 }
 
 // ---- steps no run moves ---------------------------------------------------------------------------------------------
