@@ -69,6 +69,10 @@ A step ends only after ONE `crt.SaveRecordRequest`. `clicked` written as a list,
 waiting with no message. Put every other action of Save into a handler of `crt.SaveRecordRequest`. Keep the name `SaveButton`: the
 shell always shows a button of that name in a process step, and a rule can hide any other.
 
+Register the type pages before the stand check. A browser session that has already read the registrations keeps opening the
+default page for every type, also after a reload. When a step shows the default page although the type has its own, run the
+refresh call that `create-app` and `create-app-section` print in `next-step` in that tab, then open the site in a new tab.
+
 Write the state after the change into `<migration-folder>/process.json` as `openEditPage`: the fields of `object` above,
 read again, plus `"opened": [{ "mode": "edit", "type": "Damage", "page": "UsrDamage_FormPage", "completed": true }]` — one opened and
 saved step for each mode the processes use.
