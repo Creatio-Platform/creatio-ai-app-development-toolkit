@@ -161,8 +161,9 @@ export function runProcessCompletionChecks({ check, runMigration, runMigrate, re
   const noRecord = (extra) => run({ entity: "UsrClaim", methods: SKIPS }, { processPage: processPage({ steps: [{ ...STEP, record: "none" }], ...extra }) });
   // A page on a process template loads the record a page parameter names; its fields are bound as `<record>.<column>`.
   const field = (name, bindTo) => `{ operation: "insert", name: "${name}", parentName: "Header", propertyName: "items", values: { bindTo: "${bindTo}" } }`;
+  const dataModel = ([name, entity]) => `"${name}": { entitySchemaName: "${entity}", primaryColumnValue: { bindTo: "${name}Id" } }`;
   const loaded = (records, { entity = "", ...extra } = {}) => runMigration({ entity: "?", seed: [...seed, { pkg: "CrtWizards7x", body: body("BasePageProcessTemplate.js") }], processPage: processPage(),
-    schemas: [{ pkg: "UsrClaims", body: `define("UsrStepPage", [], function() { return { entitySchemaName: "${entity}", dataModels: { ${records.map(([n, e]) => `"${n}": { entitySchemaName: "${e}", primaryColumnValue: { bindTo: "${n}Id" } }`).join(", ")} },
+    schemas: [{ pkg: "UsrClaims", body: `define("UsrStepPage", [], function() { return { entitySchemaName: "${entity}", dataModels: { ${records.map(dataModel).join(", ")} },
       diff: [${field("ClaimName", "Claim.UsrName")}, ${field("Note", "Note")}] }; });` }], entityColumns: { UsrName: "Text" }, ...extra });
   check("process completion: a template page that loads one record keeps its object, binds the record's fields to columns and leaves the others parameters",
     () => { const r = loaded([["Claim", "UsrClaim"]]); return r.processPage.kind === PROCESS_KIND.TEMPLATE && r.processPage.object === "UsrClaim" && r.processPage.parameters.join() === "Note"
