@@ -65,6 +65,8 @@ function mergeRecord(a, b) {
 const mergeStates = (a, b) => ({ validated: a.validated && b.validated, sent: a.sent || b.sent, record: mergeRecord(a.record, b.record),
   attrs: mergeValues(a.attrs, b.attrs), pushed: mergeValues(a.pushed, b.pushed), values: mergeValues(a.values, b.values),
   closes: a.closes || b.closes, returned: false });
+// Every path of the list meeting in one place; the list is not empty.
+const joinAll = ([first, ...rest]) => rest.reduce((joined, s) => mergeStates(joined, s), first);
 // Two branches meeting again. A branch that returned does not reach what follows in its function; `Walk.body` keeps its
 // state for the caller.
 function joinInto(target, a, b) {
@@ -172,8 +174,10 @@ function handedMethod(node, env, state) {
 const localFn = (node, env) => (node?.type === "Identifier" ? env.fns.get(node.name) || null : null);
 
 // Calls that are no work of the handler: they read, or show that the page is busy.
-const NO_WORK = new Set(["Ext.callback", "Ext.isEmpty", "Ext.isDefined", "Ext.isFunction", "Terrasoft.isEmptyObject", "console.log",
+const NO_WORK = new Set(["Ext.callback", "Ext.isEmpty", "Ext.isDefined", "Ext.isFunction", "Terrasoft.isEmptyObject",
   "this.get", "this.callParent", "this.showBodyMask", "this.hideBodyMask", "this.log"]);
+const BUILT_IN = /^(?:Object|Array|JSON|Math|Number|String|Date|console)\./;
+const isWork = (path) => !NO_WORK.has(path) && !BUILT_IN.test(path);
 
 class Walk {
   completions = [];
@@ -225,7 +229,7 @@ class Walk {
     const left = state.returned ? this.exits : [...this.exits, cloneState(state)];
     this.exits = outer;
     // Every path threw: the caller does not go on either.
-    if (left.length) Object.assign(state, left.reduce(mergeStates), { returned: false });
+    if (left.length) Object.assign(state, joinAll(left), { returned: false });
   }
   block(statements, env, state) {
     for (const st of statements) {
@@ -313,7 +317,7 @@ class Walk {
     if (closesPage(path, values)) { state.closes = true; return; }
     const name = ownCallName(node, env) || valueOf(path, env, state).method;
     if (name) this.own(name, nodes, values, env, state);
-    else if (!NO_WORK.has(path) && !env.cells.has(path)) this.other.add(path);
+    else if (isWork(path) && !env.cells.has(path)) this.other.add(path);
   }
   // A call of the page's own method, or of one it inherits from the platform.
   own(name, nodes, values, env, state) {
@@ -335,7 +339,7 @@ class Walk {
   // A method the page does not declare itself: the platform's.
   platform(name, state) {
     if (PLATFORM[name]) PLATFORM[name](this, state);
-    else if (!NO_WORK.has(`this.${name}`)) this.other.add(`this.${name}`);
+    else if (isWork(`this.${name}`)) this.other.add(`this.${name}`);
   }
   // `sent` — the page parameters travel with the completion; `completeExecution` alone sends what was pushed.
   complete(api, state, sent) {
@@ -405,7 +409,7 @@ function switchCases(walk, st, env, state) {
   if (!st.cases.some((c) => !c.test)) ends.push(cloneState(state));
   const reached = ends.filter((s) => !s.returned);
   if (!reached.length) { state.returned = true; return; }
-  Object.assign(state, reached.reduce(mergeStates));
+  Object.assign(state, joinAll(reached));
 }
 // A body that runs again starts from what the round before it wrote, so what it writes is unknown from the start.
 const loop = (walk, st, env, state) => {

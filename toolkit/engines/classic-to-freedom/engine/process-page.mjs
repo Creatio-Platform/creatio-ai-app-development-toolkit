@@ -251,11 +251,12 @@ function behaviourWithoutCompletion(press) {
 // page. `decided` is the user's answer; the parameters are then those of the calls that behave that way.
 function readingOf(press, keepParameters, decided = null) {
   const behaviours = [...new Set(press.completions.flatMap(completionBehaviours))];
-  const read = behaviours.length ? PROCESS_BEHAVIOUR.UNKNOWN : behaviourWithoutCompletion(press);
-  const behaviour = decided || (behaviours.length === 1 && !press.truncated ? behaviours[0] : read);
+  const settled = behaviours.length === 1 && !press.truncated ? behaviours[0] : PROCESS_BEHAVIOUR.UNKNOWN;
+  const behaviour = decided || (behaviours.length ? settled : behaviourWithoutCompletion(press));
   if (!behaviour) return null;
   const chosen = press.completions.filter((c) => completionBehaviours(c).includes(behaviour));
-  const sets = behaviour === PROCESS_BEHAVIOUR.CLOSE_OPEN ? [] : keepParameters(filledParameters(chosen.length ? chosen : press.completions));
+  const filling = chosen.length ? chosen : press.completions;
+  const sets = behaviour === PROCESS_BEHAVIOUR.CLOSE_OPEN ? [] : keepParameters(filledParameters(filling));
   return { behaviour, behaviours, sets, recordSave: behaviour === PROCESS_BEHAVIOUR.COMPLETE_SAVE, other: press.other, truncated: press.truncated };
 }
 // Whether the menu item sits under the button, through the MENU elements between them.

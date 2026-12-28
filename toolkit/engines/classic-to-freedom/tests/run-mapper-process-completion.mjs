@@ -107,9 +107,11 @@ export function runProcessCompletionChecks({ check, runMigration, runMigrate, re
   const closing = (methods) => { const p = press(methods); return `${p.closes},${p.onlyCloses}`; };
   check("process completion: a click that saves, sets or calls something before it closes the page does more than close it",
     () => closing("go: function() { this.sandbox.publish('BackHistoryState'); }") === "true,true" && closing("go: function() { this.onCloseClick(); }") === "true,true"
+      && closing("go: function() { console.log(Object.keys(this.get('A'))); this.onCloseClick(); }") === "true,true"
       && closing("go: function() { this.save({ callback: function() { this.sandbox.publish('BackHistoryState'); } }); }") === "true,false"
       && closing("go: function() { this.callService({}); this.onCloseClick(); }") === "true,false" && closing("go: function() { this.set('A', 1); this.onCloseClick(); }") === "true,false");
-  const chain = (last) => `go: function() { this.m0(); }, ${Array.from({ length: 30 }, (_, i) => `m${i}: function() { this.m${i + 1}(); }`).join(", ")}, m30: function() { ${last} }`;
+  const links = Array.from({ length: 30 }, (_, i) => `m${i}: function() { this.m${i + 1}(); }`).join(", ");
+  const chain = (last) => `go: function() { this.m0(); }, ${links}, m30: function() { ${last} }`;
   const long = (last) => `go: function() { ${"this.a = 1; ".repeat(7000)} ${last} }`;
   check("process completion: a walk that stops at its limit says so when the code can end the step, and not otherwise",
     () => press(chain("this.acceptProcessElement();")).truncated && !press(chain("this.log('x');")).truncated && press(long("this.acceptProcessElement();")).truncated && !press(long("")).truncated);
