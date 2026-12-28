@@ -52,6 +52,13 @@ export function runProcessCompletionChecks({ check, runMigration, runMigrate, re
   check("process completion: the arguments an override received reach its parent through callParent(arguments)",
     () => one("end: function() { this.callParent(arguments); }, go: function() { this.end(true); }",
       ["end: function(v) { if (v) { this.validate(); } this.completeExecution(); }"]).validated === true);
+  const failing = "function(e) { throw new Error(e); }";
+  const handedOver = [`this.log(${failing});`, `var fail = ${failing}; this.log(fail);`, "this.log(this.fail, this);"];
+  check("process completion: a callback that only throws does not end the path of its caller; a method called directly does",
+    () => handedOver.every((call) => one(`go: function() { ${call} this.set('Result', 'Approve'); this.acceptProcessElement(); }, fail: ${failing}`)?.sets[0].value === "Approve")
+      && press(`go: function() { this.fail(); this.acceptProcessElement(); }, fail: ${failing}`).completions.length === 0);
+  check("process completion: what a callback sets before it throws is not a fact of its caller",
+    () => one("go: function() { this.log(function(e) { this.set('Result', 'Failed'); throw e; }); this.acceptProcessElement(); }").sets.length === 0);
   const sets = (methods) => one(methods).sets.map((x) => `${x.name}=${x.value}`).join();
   check("process completion: parameters set before the call are kept with a literal value, or as computed; a self-copy is dropped",
     () => sets("go: function() { this.set('Code', 'New'); this.$Note = this.get('Other'); this.set('Same', this.get('Same')); this.acceptProcessElement(); }") === "Code=New,Note=null");
@@ -244,6 +251,25 @@ export function runProcessCompletionChecks({ check, runMigration, runMigrate, re
     () => /❌ MISSING.*Classic fills/.test(buttonRow({ ...FLAG, diff: ["{ operation: 'remove', name: 'SaveButton' }", ...FLAG.diff] }, sends("EndButton"), withParameters(["Result"])))
       && /⚠ verify.*pageParameters/.test(buttonRow({ ...FLAG, diff: ["{ operation: 'remove', name: 'SaveButton' }", ...FLAG.diff] }, sends("EndButton"))));
 
+  // A column the handler sets before the save is stored with the record; one set after it is not.
+  const STORING = { entity: "UsrClaim", diff: ["{ operation: 'remove', name: 'SaveButton' }", button("FinButton", "go")],
+    methods: "go: function() { this.set('UsrStatus', 'Approved'); this.set('IsBusy', true); this.save(); }, onSaved: function() { this.set('UsrName', 'Late'); this.acceptProcessElement(); }" };
+  const STORED_FACTS = { ...withParameters(["Result"]), entityColumns: { UsrStatus: "Text", UsrName: "Text" } };
+  const finSets = (extra, parts = STORING) => run(parts, extra).processPage.buttons.find((b) => b.classic === "FinButton").sets.map((x) => `${x.name}=${x.value}:${x.column ? "column" : x.unconfirmed}`).join();
+  const storing = run(STORING, STORED_FACTS);
+  check("process completion: a column set before the record save is planned with the save; a flag and a column set after the save are not",
+    () => finSets(STORED_FACTS) === "UsrStatus=Approved:column" && /sets the record's columns `UsrStatus` = `Approved` and sends `crt\.SaveRecordRequest`/.test(storing.plan)
+      && storing.changeSet.requestHandlers.some((h) => h.element === "FinButton"), () => [finSets(STORED_FACTS), storing.changeSet.requestHandlers]);
+  check("process completion: a column set before the save is kept for a completion that sends nothing back, and dropped when the record is not saved",
+    () => finSets(STORED_FACTS, { ...STORING, methods: "go: function() { this.set('UsrStatus', 'Approved'); this.save(); }, onSaved: function() { this.completeExecution(); }" }) === "UsrStatus=Approved:column"
+      && finSets(STORED_FACTS, { ...STORING, methods: "go: function() { this.set('UsrStatus', 'Approved'); this.acceptProcessElement(); }" }) === "");
+  check("process completion: with the object's columns not recorded, what the save found filled is asked about",
+    () => finSets(withParameters(["Result"])) === "UsrStatus=Approved:column,IsBusy=true:column" && /⚠ read whether `UsrStatus`, `IsBusy` is a column of the page's object/.test(run(STORING, withParameters(["Result"])).plan),
+    () => finSets(withParameters(["Result"])));
+  check("process completion: verify fails a button that saves without the column Classic set",
+    () => /❌ MISSING.*the record would be saved without them/.test(buttonRow(STORING, sends("FinButton", "crt.SaveRecordRequest"), STORED_FACTS)) && !/❌/.test(buttonRow(STORING, sends("FinButton", "usr.FinButtonClicked"), STORED_FACTS)),
+    () => buttonRow(STORING, sends("FinButton", "crt.SaveRecordRequest"), STORED_FACTS));
+
   // ---- questions the plan cannot be approved without ----
   const message = { methods: "init: function() { this.sandbox.subscribe('Done', this.onDone, this); }, onDone: function() { this.acceptProcessElement(); }" };
   const asked = run(message);
@@ -281,9 +307,9 @@ export function runProcessCompletionChecks({ check, runMigration, runMigrate, re
   // A page on a process template loads the record a page parameter names; its fields are bound as `<record>.<column>`.
   const field = (name, bindTo) => `{ operation: "insert", name: "${name}", parentName: "Header", propertyName: "items", values: { bindTo: "${bindTo}" } }`;
   const dataModel = ([name, entity]) => `"${name}": { entitySchemaName: "${entity}", primaryColumnValue: { bindTo: "${name}Id" } }`;
-  const loaded = (records, { entity = "", fields = [], ...extra } = {}) => runMigration({ entity: "?", seed: [...seed, { pkg: "CrtWizards7x", body: body("BasePageProcessTemplate.js") }], processPage: processPage(),
+  const loaded = (records, { entity = "", fields = [], child = null, ...extra } = {}) => runMigration({ entity: "?", seed: [...seed, { pkg: "CrtWizards7x", body: body("BasePageProcessTemplate.js") }], processPage: processPage(),
     schemas: [{ pkg: "UsrClaims", body: `define("UsrStepPage", [], function() { return { entitySchemaName: "${entity}", dataModels: { ${records.map(dataModel).join(", ")} },
-      diff: [${field("ClaimName", "Claim.UsrName")}, ${field("Note", "Note")}${fields.map((f) => ", " + f).join("")}] }; });` }], entityColumns: { UsrName: "Text" }, ...extra });
+      diff: [${field("ClaimName", "Claim.UsrName")}, ${field("Note", "Note")}${fields.map((f) => ", " + f).join("")}] }; });` }, ...(child ? [{ pkg: "UsrClaimsAdd", body: `define("UsrStepPage", [], function() { return { diff: [${child}] }; });` }] : [])], entityColumns: { UsrName: "Text" }, ...extra });
   check("process completion: a template page that loads one record keeps its object, binds the record's fields to columns and leaves the others parameters",
     () => { const r = loaded([["Claim", "UsrClaim"]]); return r.processPage.kind === PROCESS_KIND.TEMPLATE && r.processPage.object === "UsrClaim" && r.processPage.parameters.join() === "Note"
       && /PDS\.UsrName/.test(r.plan) && /page parameter Note/.test(r.plan) && /It shows a record of `UsrClaim`.*in Classic the page parameter `ClaimId`/.test(r.plan); });
@@ -296,6 +322,15 @@ export function runProcessCompletionChecks({ check, runMigration, runMigrate, re
   check("process completion: a page parameter named like a column of the record stays a parameter",
     () => { const one = loaded([["Claim", "UsrClaim"]], { entityColumns: { UsrName: "Text", Note: "Text" } }), both = loaded([["Claim", "UsrClaim"]], { fields: [field("ClaimNote", "Claim.Note")] });
       return one.processPage.parameters.join() === "Note" && /page parameter Note/.test(one.plan) && both.processPage.parameters.join() === "Note" && /PDS\.Note/.test(both.plan) && /page parameter Note/.test(both.plan); });
+  const TWINS = { fields: [field("ClaimOwner", "Claim.Owner"), field("Owner", "Owner")], entityColumns: { UsrName: "Text", Owner: { type: "Lookup", ref: "Contact" } } };
+  const ownerRows = (r) => r.plan.split("\n").filter((l) => /^\|.*Owner/.test(l) && /PDS\.|page parameter/.test(l));
+  check("process completion: a record's field whose column has the name of a parameter keeps the column's type and stays editable",
+    () => { const r = loaded([["Claim", "UsrClaim"]], TWINS), [own, parameter] = ownerRows(r); const attributes = JSON.stringify(r.changeSet.viewModelConfigDiff);
+      return /Lookup \(Contact\) \| PDS\.Owner \| — \|/.test(own) && /page parameter Owner/.test(parameter) && !/linked/.test(own) && attributes.includes('"Claim_Owner":{"modelConfig":{"path":"PDS.Owner"}}'); },
+    () => ownerRows(loaded([["Claim", "UsrClaim"]], TWINS)));
+  check("process completion: a parameter's field a child layer removes does not count as one of that name",
+    () => { const r = loaded([["Claim", "UsrClaim"]], { ...TWINS, child: "{ operation: 'remove', name: 'Owner' }" }); return ownerRows(r).length === 1 && /Lookup \(Contact\) \| PDS\.Owner/.test(ownerRows(r)[0])
+      && r.changeSet.viewConfigDiff.some((o) => o.name === "Owner") && r.processPage.parameters.join() === "Note"; });
   const templateButtons = (methods) => runMigration({ entity: "?", seed: [...seed, { pkg: "CrtWizards7x", body: body("BasePageProcessTemplate.js") }], processPage: processPage(),
     schemas: [{ pkg: "UsrClaims", body: page({ methods, mixin: false, diff: [button("UsrFinish", "go"), button("UsrNote", "note")] }) }] });
   const onTemplate = templateButtons("go: function() { this.finish(); }, finish: function() { this.validate(); this.acceptProcessElement(); }, note: function() { this.showNote(); }");
