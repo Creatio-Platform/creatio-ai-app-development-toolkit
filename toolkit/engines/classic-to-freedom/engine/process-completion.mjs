@@ -174,8 +174,10 @@ function handedMethod(node, env, state) {
 const localFn = (node, env) => (node?.type === "Identifier" ? env.fns.get(node.name) || null : null);
 
 // Calls that are no work of the handler: they read, or show that the page is busy.
-const NO_WORK = new Set(["Ext.callback", "Ext.isEmpty", "Ext.isDefined", "Ext.isFunction", "Terrasoft.isEmptyObject", "console.log",
+const NO_WORK = new Set(["Ext.callback", "Ext.isEmpty", "Ext.isDefined", "Ext.isFunction", "Terrasoft.isEmptyObject",
   "this.get", "this.callParent", "this.showBodyMask", "this.hideBodyMask", "this.log"]);
+const BUILT_IN = /^(?:Object|Array|JSON|Math|Number|String|Date|console)\./;
+const isWork = (path) => !NO_WORK.has(path) && !BUILT_IN.test(path);
 
 class Walk {
   completions = [];
@@ -315,7 +317,7 @@ class Walk {
     if (closesPage(path, values)) { state.closes = true; return; }
     const name = ownCallName(node, env) || valueOf(path, env, state).method;
     if (name) this.own(name, nodes, values, env, state);
-    else if (!NO_WORK.has(path) && !env.cells.has(path)) this.other.add(path);
+    else if (isWork(path) && !env.cells.has(path)) this.other.add(path);
   }
   // A call of the page's own method, or of one it inherits from the platform.
   own(name, nodes, values, env, state) {
@@ -337,7 +339,7 @@ class Walk {
   // A method the page does not declare itself: the platform's.
   platform(name, state) {
     if (PLATFORM[name]) PLATFORM[name](this, state);
-    else if (!NO_WORK.has(`this.${name}`)) this.other.add(`this.${name}`);
+    else if (isWork(`this.${name}`)) this.other.add(`this.${name}`);
   }
   // `sent` — the page parameters travel with the completion; `completeExecution` alone sends what was pushed.
   complete(api, state, sent) {
