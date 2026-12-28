@@ -4,7 +4,7 @@
 [User role, task, completion signal: the page's one question]
 
 ## Recommended Freedom UI pattern
-[Record page / mini page / wizard / dashboard / dialog, and the template]
+[Record page / mini page / wizard / dashboard / dialog, and the template. Home page: its kind, the second kind considered and why it lost (*Choose the kind* in references/page-home.md)]
 
 ## Stand conventions
 | Style | Value | Source page |
