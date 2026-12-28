@@ -97,10 +97,11 @@ const CONSENT_TEXT = {
   pending: "⚠ **Ask before anything is created:** creating the section alone already switches these steps.",
 };
 const UI_TEXT = { freedom: "Freedom page", classic: "Classic page, kept", default: "the default page" };
+const opensText = (opens, esc) => (opens ? `${code(esc(opens.page))} (${UI_TEXT[opens.ui]})` : "⚠ nothing");
 function opensRows(info, esc) {
   if (!info.opens.length) return info.settings.defaultPage ? [`Every record opens ${code(esc(info.settings.defaultPage))}.`, ""] : [];
   return ["| Record type | A step opens |", "| --- | --- |",
-    ...info.opens.map((o) => `| ${esc(o.type)} | ${o.opens ? `${code(esc(o.opens.page))} (${UI_TEXT[o.opens.ui]})` : "⚠ nothing"} |`), ""];
+    ...info.opens.map((o) => `| ${esc(o.type)} | ${opensText(o.opens, esc)} |`), ""];
 }
 function rollbackLines(info) {
   const restore = info.restorable === "with-default" ? ", or restore the page registrations saved before the change"
@@ -110,7 +111,8 @@ function rollbackLines(info) {
 export function openEditPagePlanLines(info, esc) {
   if (!info) return [];
   const L = [`### Process steps that open a record of ${code(esc(info.entity || "?"))}`];
-  if (!info.steps.length) return [...L, `None found${info.evidence ? ` (${esc(info.evidence)})` : ""}.`, ""];
+  const evidence = info.evidence ? ` (${esc(info.evidence)})` : "";
+  if (!info.steps.length) return [...L, `None found${evidence}.`, ""];
   return [...L,
     "Each of these steps opens the page the object's settings name, so the new Freedom page replaces the Classic one in all of them at once: in new steps and in steps that already wait, after the next reload of the browser page. No process or case is changed.",
     "", "| Process or case | Step | Opens |", "| --- | --- | --- |",
