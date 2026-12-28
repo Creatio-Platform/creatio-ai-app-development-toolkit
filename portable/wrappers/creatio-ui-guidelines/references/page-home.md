@@ -98,11 +98,11 @@ The judge rates a brief line like these a **major** before it opens the page (qu
 
 | The brief says | Why it fails | Redo |
 |---|---|---|
-| "kept: no list" on a home page with numbers | every count the user acts on needs its list on the page | the list as the leading block, one tab per queue or state (*What every kind shares*) |
+| "kept: no list" on a home page with numbers | every count the user acts on needs its records on the page | the list as the leading block, built as the kind says: one tab per queue in *Decision center*, one list without tabs in *State of affairs* (*The kinds in detail*) |
 | a queue island whose button opens the whole list, not what its count counts | a control for show: the button does not do what it says | a button that opens the filtered records, or no button (*Decision center*) |
 | a metric table without the *Context line* and *Open* columns, or with fewer than seven | the tiles get built with no context and open nothing | all seven columns, each cell filled or saying why (item 4) |
 | a most prominent block that does not hold the number the user checks the area for | the page does not answer its question | name that number under *Answer* and put it in the top row or the leading block of the kind |
-| no kind, or a kind with no reason and no second one considered | every home page then comes out the same, whoever opens it | what the person does in the first minutes, the kind that answers it, and why the second one lost (item 1) |
+| no kind, a kind that is not one of the five, or a kind with no reason and no second one considered | every home page then comes out the same, whoever opens it | what the person does in the first minutes, the kind that answers it, and why the second one lost (item 1) |
 | a block the kind leaves out, or four blocks of equal size | nothing leads the page | one top row, one leading block, the rest smaller (*What every kind shares*) |
 
 ## Call before the first `update-page`

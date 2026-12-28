@@ -74,8 +74,9 @@ Each page — record, list, mini page, home page — goes through the four steps
    page's report written from `get-page` and the last judge's table.
 
 Build the data model first, then the pages one by one; a page whose brief is not in the conversation
-is not built yet. Keep one task-list item per page for its brief and build, and one item for judging
-every page, fixing and judging again. The app is not delivered while a page has no full verdict or
+is not built yet. Keep two task-list items per page: one for its brief and build, one for its judge,
+closed only by the output of `verdict-lint.js --runs` for that page. A look at the pages in the browser
+to see that they open is not the judge. The app is not delivered while a page has no full verdict or
 an open blocker or major of its last run.
 
 ### 4. Place the app in the navigation

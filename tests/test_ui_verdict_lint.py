@@ -36,12 +36,16 @@ TABS = ["Overview", "Schedule"]
 
 def question_rows():
     rows = []
-    for n in range(1, 16):
+    for n in range(1, 18):
         cells = ["pass", "pass"]
         if n == 1:
             cells = ["fail — Budget tile title — F2", "pass"]
         if n == 7:
             cells = ["pass", "n/a — one series"]
+        if n == 16:
+            cells = ["pass — tiles 73–1445, tabs 73–1445", "pass — tabs 73–1445, list 73–1445"]
+        if n == 17:
+            cells = ["pass — Budget 80 px, 12/12; Paid 80 px, 12/14", "n/a — no tile"]
         rows.append(f"| {n} | Question {n} | {' | '.join(cells)} |")
     return rows
 
@@ -168,6 +172,10 @@ class VerdictLintTest(unittest.TestCase):
     def test_verdict_without_the_composition_question_is_rejected(self):
         rows = [l for l in good_verdict().split("\n") if not l.startswith("| 15 |")]
         self.assertRejectedFor("\n".join(rows), "table")
+
+    def test_edges_and_tile_heights_are_measured(self):
+        self.assertRejectedFor(good_verdict().replace("pass — tiles 73–1445, tabs 73–1445", "pass"), "measured")
+        self.assertRejectedFor(good_verdict().replace("pass — Budget 80 px, 12/12; Paid 80 px, 12/14", "pass — compact"), "measured")
 
     def test_the_window_floor(self):
         self.assertRejectedFor(good_verdict().replace("1470×830", "1470×719"), "window-height")

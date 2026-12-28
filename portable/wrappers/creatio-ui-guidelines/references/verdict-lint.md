@@ -30,7 +30,7 @@ A rejected verdict goes back to the judge to be completed; it is not a verdict.
 (function (root) {
   'use strict';
 
-  const QUESTIONS = 15;
+  const QUESTIONS = 17;
   const SELF_CRITIQUE = 14;
   const MAX_RUNS = 3;
   const MIN_HEIGHT = 720;
@@ -39,6 +39,11 @@ A rejected verdict goes back to the judge to be completed; it is not a verdict.
   const NO_EXCUSE = new Set([2, 5, 8, 12]);
   // Questions the window is never a reason to leave unchecked (page-judge.md, step 2).
   const NEVER_FOR_WINDOW = new Set([1, 2, 3, 4, 12]);
+  // Questions answered by measurement: a pass carries its numbers (page-judge.md, questions 16 and 17).
+  const MEASURED = {
+    16: { re: /\d+\s*[–—-]\s*\d+/, what: 'the left and right edge of each row, such as "tiles 73–1445, list 73–1445"' },
+    17: { re: /\d+\s*px/, what: 'the height of each tile and the space above and under its content, such as "Overdue 80 px, 12/12"' },
+  };
   const STATUSES = ['placement', 'decided', 'delegated', 'platform', 'conflict', 'open'];
   const WINDOW_REASON = /window|width|zoom|resiz|screen|viewport|\b\d{3,4}\s*[×x]\s*\d{3,4}\b/i;
   const SECTIONS = ['Card lines', 'Claims', 'Self-critique', 'Failed', 'Not checked'];
@@ -110,7 +115,11 @@ A rejected verdict goes back to the judge to be completed; it is not a verdict.
 
     function checkCell(cell, at, where, question) {
       let m;
-      if (/^pass\b/.test(cell)) return;
+      if (/^pass\b/.test(cell)) {
+        const measured = MEASURED[question];
+        if (measured && !measured.re.test(cell)) add(at, 'measured', `${where}: "pass" without ${measured.what}`);
+        return;
+      }
       if ((m = cell.match(new RegExp(`^fail${DASH}(.+)$`)))) {
         if (!fRefs(m[1]).length) add(at, 'answer', `${where}: "fail" names no F<n> Failed line`);
         ref(at, m[1]);
