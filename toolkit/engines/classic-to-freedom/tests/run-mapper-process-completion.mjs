@@ -14,7 +14,8 @@ export function runProcessCompletionChecks({ check, runMigration, runMigrate, re
   FULL_CONVENTIONS, FIX }) {
   const body = (f) => fs.readFileSync(path.join(FIX, "process-page", f), "utf8");
   const seed = [...CLEAN_SEED, { pkg: "CrtUIPlatform7x", body: body("BasePageV2_card.js") }];
-  const STEP = { process: "UsrClaimProcess", element: "ReviewClaim", caption: "Review the claim", consent: "approved", record: "passed" };
+  const STEP = { process: "UsrClaimProcess", element: "ReviewClaim", caption: "Review the claim", consent: "approved", record: "passed",
+    container: "process", versionState: "active", writable: true, resultBranches: false, conditions: [], timerStart: false, readsParameters: false };
   const processPage = (extra = {}) => ({ stepsResolved: true, evidence: "the user named one process", steps: [STEP], ...extra });
   // A page with the process mixin (or none), its methods and its own diff operations.
   const button = (name, click, caption = name) => `{ operation: "insert", name: "${name}", parentName: "LeftContainer", propertyName: "items", values: { itemType: 5, caption: "${caption}", click: { bindTo: "${click}" } } }`;

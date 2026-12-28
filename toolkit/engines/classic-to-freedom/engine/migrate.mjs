@@ -92,7 +92,8 @@ import { readPlan, renderReadPlan, writeReadIndex, ensureRecordFiles, recordFile
 import { assembleBuilt, writeBuilt, problemLines, problemBanner, BUILT_FILE, VERIFY_FILE, REPORT_FILE, GUID_RE } from "./assemble.mjs";
 import { renderFinalReport, readDecisionFolder, unexercisedNote, partialNote, ledgerBlocksExit, browserAnswerUnreadNote } from "./report.mjs";
 import { conventionFacts, recordIdsUsed, unlistedConstantsModules } from "./conventions.mjs";
-import { bindToPageRecord, isProcessOnly, pageRecordsOf, processKindOf, processKindOfManifest, processTemplateOf, recordProcessPage, processPageInfo, processButtonMap, withEditableLists } from "./process-page.mjs";
+import { bindToPageRecord, isProcessOnly, pageRecordsOf, processKindOf, processKindOfManifest, processTemplateOf, recordProcessPage, processPageInfo, processButtonMap, processStepsIssues, withEditableLists } from "./process-page.mjs";
+import { classicStepsOf } from "./process-steps.mjs";
 import { pageCodeOf } from "./process-completion.mjs";
 import { launchedProcessesInfo } from "./launched-processes.mjs";
 
@@ -4080,7 +4081,10 @@ export function runMigration(manifest, opts = {}) {
   // grandchild's already sit in its child's. The root's plan is the one approved, so it lists the whole tree's.
   const folded = [...(out.childPages || []), ...(out.typedPages || []), out.miniPage].filter(Boolean);
   out.processPage = withEditableLists(processPage, changeSet.details, manifest);
-  out.processPageBlockers = processPageBlockersOf(processPage);
+  // What discovery recorded about the processes holds for a record page no step opens too.
+  const processRecord = isNestedFold(opts) ? null : manifest.processPage;
+  out.processPageBlockers = processPage || !processRecord ? processPageBlockersOf(processPage) : processStepsIssues(manifest);
+  out.classicProcessSteps = processRecord ? classicStepsOf(manifest) : [];
   out.processCompletionBlockers = processPage?.completionIssues || [];
   out.processListBlockers = out.processPage?.listIssues || [];
   out.processStarts = processStartsOf(schemas, eff, folded);
