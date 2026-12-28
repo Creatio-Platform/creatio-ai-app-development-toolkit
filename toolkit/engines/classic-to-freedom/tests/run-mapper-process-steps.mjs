@@ -75,8 +75,11 @@ export function runProcessStepsChecks({ check, runMigration, renderVerify, check
   staysManual("a locked package with none above it", { writable: false }, /"UsrClaims" is locked and no editable package/);
   staysManual("a version clio could not tell is active", { versionState: "unknown" }, /could not tell which version of the process runs/);
   staysManual("a no-save button whose edits the process would now read", { readsParameters: true, buttons: [OLD[0], { ...OLD[1], performSaveData: false }] }, /"Later" ended the step without keeping the edits/);
-  for (const [what, branches] of [["not recorded", undefined], ["recorded as an empty list", []], ["recorded with no button", [WAYS[0], { target: "EndPostponed", results: [] }]], ["recorded with no target", [{ results: ["Later"] }]]])
-    staysManual(`ways out ${what}`, { branches }, /the process branches on this step's result/);
+  const NO_WAYS = /the process branches on this step's result/;
+  staysManual("ways out that were not recorded", { branches: undefined }, NO_WAYS);
+  staysManual("ways out recorded as an empty list", { branches: [] }, NO_WAYS);
+  staysManual("a way out recorded with no button", { branches: [WAYS[0], { target: "EndPostponed", results: [] }] }, NO_WAYS);
+  staysManual("a way out recorded with no target", { branches: [{ results: ["Later"] }] }, NO_WAYS);
   staysManual("a version that does not run", { versionState: "inactive" }, /the version that was read does not run/);
   staysManual("a container the run does not know", { container: "ad-hoc" }, /inside "ad-hoc", which the run does not know/);
   for (const fact of ["container", "versionState", "writable", "resultBranches", "conditions", "timerStart"])

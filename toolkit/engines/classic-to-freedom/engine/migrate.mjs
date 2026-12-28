@@ -3651,6 +3651,12 @@ function processPageOfRun(manifest, opts, { seedTemplate, schemas, eff, records,
 
 // The open questions of a profile (process page, started processes) that keep the plan incomplete.
 const processPageBlockersOf = (profile) => profile?.issues || [];
+// What discovery recorded about the processes, on the root run: it holds for a record page no step opens too.
+function processRecordOf(manifest, opts, processPage) {
+  const recorded = !isNestedFold(opts) && !!manifest.processPage;
+  const processPageBlockers = recorded && !processPage ? processStepsIssues(manifest) : processPageBlockersOf(processPage);
+  return { processPageBlockers, classicProcessSteps: recorded ? classicStepsOf(manifest) : [] };
+}
 // The processes each page of the run starts: this page's own, then every folded sub-page's (child, typed, mini), so the
 // root run sees the whole tree.
 function processStartsOf(schemas, eff, folded) {
@@ -4081,10 +4087,7 @@ export function runMigration(manifest, opts = {}) {
   // grandchild's already sit in its child's. The root's plan is the one approved, so it lists the whole tree's.
   const folded = [...(out.childPages || []), ...(out.typedPages || []), out.miniPage].filter(Boolean);
   out.processPage = withEditableLists(processPage, changeSet.details, manifest);
-  // What discovery recorded about the processes holds for a record page no step opens too.
-  const processRecord = isNestedFold(opts) ? null : manifest.processPage;
-  out.processPageBlockers = processPage || !processRecord ? processPageBlockersOf(processPage) : processStepsIssues(manifest);
-  out.classicProcessSteps = processRecord ? classicStepsOf(manifest) : [];
+  Object.assign(out, processRecordOf(manifest, opts, processPage));
   out.processCompletionBlockers = processPage?.completionIssues || [];
   out.processListBlockers = out.processPage?.listIssues || [];
   out.processStarts = processStartsOf(schemas, eff, folded);
