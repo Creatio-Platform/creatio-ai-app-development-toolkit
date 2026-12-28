@@ -729,7 +729,8 @@ both are yours:
 
 **A process page** (the plan has a `### Process page` section): after its build task closes, re-point each step the
 user approved and run the stand check yourself — both act on the user's process, so no builder does them. Write
-what `describe-business-process` returns for each re-pointed step and the outcome of every button you pressed into
+what `describe-business-process` returns for each re-pointed step — its active version, read after the activation, with
+every way out that depends on the pressed button — and the outcome of every button you pressed into
 `<migration-folder>/process.json`, as `./process-page.md` → *Verify* shows. Without it the process rows stay open.
 
 **A page that starts a business process** (the plan has a `### Processes this page starts` section): each Classic

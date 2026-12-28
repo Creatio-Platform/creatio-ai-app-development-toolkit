@@ -3386,13 +3386,14 @@ const plannedValue = (k, v) => {
   if (k === "processPage") return withoutStepConsent(v);
   return k === "planQuestions" ? withoutAnswers(v) : v;
 };
-// A process step's `consent` is the user's answer to the plan, given in the same answer as the approval and recorded
+// A process step's `consent` (and `timerConsent`) is the user's answer to the plan, given in the same answer as the approval and recorded
 // after it, so it stays out like the approval entry: recording it must not move the version it answers.
+const STEP_ANSWERS = new Set(["consent", "timerConsent"]);
 function withoutStepConsent(processPage) {
   if (!processPage || typeof processPage !== "object" || !Array.isArray(processPage.steps)) return processPage;
   return { ...processPage, steps: processPage.steps.map((st) => {
     if (!st || typeof st !== "object") return st;
-    return Object.fromEntries(Object.entries(st).filter(([k]) => k !== "consent"));
+    return Object.fromEntries(Object.entries(st).filter(([k]) => !STEP_ANSWERS.has(k)));
   }) };
 }
 // Code-unit order, as the key sort above: a hash input must not depend on the locale.

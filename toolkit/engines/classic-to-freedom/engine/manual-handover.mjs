@@ -36,11 +36,15 @@ const readonlyBindingsOf = (res) => (res?.status === "ok" ? res.findings : [])
   .filter((f) => f.rule === QUALITY_RULES.designerReadonlyBinding && !f.module && typeof f.element === "string")
   .map((f) => ({ element: f.element, binding: String(f.binding ?? "") }));
 
+// The reasons the plan recorded for leaving a step to a person (process-steps.mjs).
+const manualReasons = (step) => step.move?.manual || (step.resultBranches ? [{ why: "the process branches on this step's result" }] : []);
 // Why a step needs the recipe, or null for a step the run re-pointed and verified.
 function repointGap(step, verifyRows) {
-  if (step.resultBranches) return "the process branches on this step's result, so the run does not re-point it";
+  const manual = manualReasons(step);
+  if (manual.length) return `${manual.map((m) => m.why).join("; ")}, so the run does not re-point it`;
   if (step.consent === "declined") return "the user declined the re-point";
   if (step.consent !== "approved") return "the re-point was never approved";
+  if (step.timerStart && step.timerConsent !== "approved") return "the process starts on a timer, and the user did not approve moving it";
   const row = verifyRows.find((r) => String(r.deliverable || "").startsWith("[process step]")
     && String(r.deliverable).includes(step.process) && String(r.deliverable).includes(step.element));
   return row && row.outcome !== "ok" ? "the re-point did not verify on the stand" : null;
@@ -53,6 +57,8 @@ function mappingLines(step, info) {
 }
 function buttonLines(step, info) {
   const buttons = info.buttons || [];
+  const pairs = step.move?.pairs || [];
+  if (pairs.length) return pairs.map((p) => `     - old button \`${cell(p.result)}\` → Freedom button \`${cell(p.freedom)}\` — set the result of every connector that uses it`);
   if (step.resultBranches) {
     return buttons.filter((b) => b.tag).map((b) => `     - Classic tag \`${cell(b.tag)}\` → Freedom button \`${cell(b.freedom)}\` — change every condition on \`${cell(b.tag)}\` to it`);
   }
@@ -71,11 +77,21 @@ export function processRepointSection(info, verifyRows, pageName) {
     const version = s.activeVersion ? `its active version (${cell(s.activeVersion)})` : "its ACTIVE version (read it with `describe-business-process`)";
     const caption = s.caption ? " (" + cell(s.caption) + ")" : "";
     L.push(`### \`${cell(s.process)}\` / \`${cell(s.element)}\`${caption} — ${why}`, "",
+      ...manualReasons(s).filter((m) => m.todo).map((m) => `- ${cell(m.why)}: ${cell(m.todo)}.`), "",
       `1. Open the process \`${cell(s.process)}\` from ${version} and save it as a new version (\`modify-business-process-as-new-version\`).`,
       `2. In the step \`${cell(s.element)}\`, replace the Classic page with ${page}.`,
       "3. Map the parameters:", ...mappingLines(s, info),
-      s.resultBranches ? "4. Map the step's results:" : "4. Select the completing buttons:", ...buttonLines(s, info),
+      s.resultBranches || s.move?.pairs?.length ? "4. Map the step's results:" : "4. Select the completing buttons:", ...buttonLines(s, info),
       "5. Activate the new version (`set-active-business-process-version`). To undo, activate the previous version; running instances stay on the version they started in.", "");
   }
   return L;
+}
+
+// The steps that keep a Classic screen whatever the run does; nothing when none was found.
+export function classicStepsSection(info) {
+  const steps = info?.classicSteps || [];
+  if (!steps.length) return [];
+  return ["", `## Process steps that stay Classic (${steps.length})`, "",
+    "These steps were found in the processes the run read. They are not migrated: no Freedom page replaces them.", "",
+    ...steps.map((s) => `- \`${cell(s.process)}\`${s.element ? " / `" + cell(s.element) + "`" : ""} — ${s.text}${s.note ? ` (${cell(s.note)})` : ""}`)];
 }

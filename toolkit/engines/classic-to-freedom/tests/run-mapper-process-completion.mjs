@@ -97,7 +97,7 @@ export function runProcessCompletionChecks({ check, runMigration, runMigrate, re
   const BACK = { name: "BackButton", type: "crt.Button", clicked: { request: "crt.ClosePageRequest" } };
   const selected = [{ name: "ReviewButton_approve", validate: true }, { name: "ReviewButton_postpone", validate: false }];
   const verify = (viewConfig, buttons = selected) => renderVerify(review, checklistOpts(reviewManifest), { pages: { main: { viewConfig } },
-    processSteps: [{ ...STEP, page: "UsrClaimReview_FormPage", active: true, buttons }] }).markdown;
+    processSteps: [{ ...STEP, page: "UsrClaimReview_FormPage", active: true, recordMapped: true, buttons }] }).markdown;
   const rowOf = (md, label) => md.split("\n").find((l) => l.includes(label)) || "";
   const APPROVE = "[process button] Resources.Strings.ApproveCaption", STEP_ROW = "[process step] `UsrClaimProcess`", EXIT = "keeps a completing button and an exit";
   const good = verify([...reviewButtons(), BACK]);
