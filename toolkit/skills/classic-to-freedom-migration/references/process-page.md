@@ -35,7 +35,8 @@ mixin or the method that ends the step.
   record, a field bound without the record's name is a parameter, even when the object has a column of that name.
 - **Record every parameter of the page element in the step's `pageParameters`.** Classic sends back only those, so any
   other attribute a handler sets is a flag of the view and needs no request. Without the list the plan marks such a name
-  with ⚠.
+  with ⚠. The exception is a column of the page's object that a handler sets before it saves: the plan lists it under
+  `the record's columns`, and the button's request sets it and then saves. Without `entityColumns` it carries ⚠ too.
 - **Each process button is planned by what it does to the step** (the plan's `### Process page` table):
 
   | Classic | Classic behaviour | Freedom |

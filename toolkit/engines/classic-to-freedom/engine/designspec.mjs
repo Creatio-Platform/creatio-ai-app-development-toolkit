@@ -201,7 +201,7 @@ function fieldSourceOf(processPage) {
   if (!processPage) return objectSource;
   const parameters = new Set(processPage.parameters);
   return (column) => {
-    const own = recordColumnOf(column, processPage.records);
+    const own = processPage.recordColumns[column] ?? recordColumnOf(column, processPage.records);
     if (own !== null) return processPage.object ? objectSource(own) : `record field ${column}`;
     return !processPage.object || parameters.has(column) ? `page parameter ${column}` : objectSource(column);
   };
