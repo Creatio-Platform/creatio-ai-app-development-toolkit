@@ -36,7 +36,7 @@ TABS = ["Overview", "Schedule"]
 
 def question_rows():
     rows = []
-    for n in range(1, 15):
+    for n in range(1, 16):
         cells = ["pass", "pass"]
         if n == 1:
             cells = ["fail — Budget tile title — F2", "pass"]
@@ -164,6 +164,10 @@ class VerdictLintTest(unittest.TestCase):
                 self.assertNotIn("STOP", out)
             else:
                 self.assertRejectedFor(text, "delegated-by")
+
+    def test_verdict_without_the_composition_question_is_rejected(self):
+        rows = [l for l in good_verdict().split("\n") if not l.startswith("| 15 |")]
+        self.assertRejectedFor("\n".join(rows), "table")
 
     def test_the_window_floor(self):
         self.assertRejectedFor(good_verdict().replace("1470×830", "1470×719"), "window-height")

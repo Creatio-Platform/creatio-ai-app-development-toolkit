@@ -30,7 +30,7 @@ A rejected verdict goes back to the judge to be completed; it is not a verdict.
 (function (root) {
   'use strict';
 
-  const QUESTIONS = 14;
+  const QUESTIONS = 15;
   const SELF_CRITIQUE = 14;
   const MAX_RUNS = 3;
   const MIN_HEIGHT = 720;
