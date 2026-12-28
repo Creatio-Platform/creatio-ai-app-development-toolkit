@@ -145,7 +145,7 @@ export function runOpenEditPageChecks({ check, runMigration, runMigrate, renderV
       && saveKeys(typedRun({ types: BOTH }, { UsrLossPage: { bindOnly: true } })).split(",").includes("main"), () => saveKeys(typedRun({ types: [TYPES[0], { name: "Loss" }] })));
   // A section over a reused card: the card has no rows of its own, and the new section still switches the steps.
   const hosted = (sectionHost) => { const m = { ...manifest(facts()), placement: { sectionHost: { resolved: true, mode: "section-host", formPage: "UsrClaim_FormPage", listPage: "UsrClaim_ListPage", ...sectionHost } } };
-    return checklistGroups(runMigration(m), checklistOpts(m)).flatMap((g) => g.rows.filter((x) => /^openedit/.test(x.vk?.type || "")).map((x) => `${g.pageKey}:${x.vk.type}`)).join(); };
+    return checklistGroups(runMigration(m), checklistOpts(m)).flatMap((g) => g.rows.filter((x) => x.vk?.type?.startsWith("openedit")).map((x) => `${g.pageKey}:${x.vk.type}`)).join(); };
   check("open edit page: a section over a reused card keeps the settings and stand rows; a rebuilt card keeps all three",
     () => hosted({}) === "section:openeditobject,section:openeditstand" && hosted({ rebuildCard: true }) === "main:openeditobject,main:openeditstand,main:openeditsave", () => [hosted({}), hosted({ rebuildCard: true })]);
   // `--verify --from` composes the payload from the migration folder: the settings read after the change come from process.json.
