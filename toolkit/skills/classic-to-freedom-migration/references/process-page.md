@@ -124,7 +124,7 @@ the page. Do this for every page the migration replaces, record pages included: 
 | `package`, `writable`, `saveTo` | the package of the active version, whether it accepts edits, and for a locked one an editable package that **depends on it**. When clio could not tell, leave `writable` out |
 | `record`, `recordFrom` | whether the step passes a record, and the process parameter it comes from |
 | `buttons` | the stored `Buttons`: `name`, `tag`, `caption`, `performClosePage`, `performSaveData`, and `signal` when the button sends one |
-| `resultBranches`, `branches` | `true` when a connector depends on the pressed button; then one entry per connector: `{ "target", "results": ["<old button name or tag>"] }`, with `via` for a gateway right after the step and `soleResult: true` when no other step with a result leads into it |
+| `resultBranches`, `branches` | `true` when a connector depends on the pressed button; then one entry per connector: `{ "target", "results": ["<old button name or tag>"] }`, with `via` for a gateway right after the step (leave it out for a connector straight from the step) and `soleResult: true` when no other step with a result leads into it |
 | `conditions` | the text of every condition or formula that reads the step's results; `[]` when none does |
 | `readsParameters` | whether the process reads the page parameters after the step |
 | `timerStart` | whether the process starts on a timer |
@@ -216,8 +216,9 @@ The `Process page` rows of `--verify` read, besides the page itself, two fields 
 
 - `--built.processSteps` — `describe-business-process` of each re-pointed step:
   `[{ "process", "element", "page", "active", "buttons": [{ "name", "validate" }], "branches": [{ "target", "results", "via" }], "recordMapped": true }]`
-  — `branches` holds every connector that depends on the pressed button, and `recordMapped` whether the data source's
-  parameter has a mapping. Read them from the version that is active after the activation;
+  — `branches` holds every connector that depends on the pressed button, `via` only for one that leaves a gateway (its
+  name; leave `via` out for a connector straight from the step), and `recordMapped` whether the data source's parameter
+  has a mapping. Read them from the version that is active after the activation;
 - `--built.processStandCheck` — the stand check: `{ "pressed": [{ "button": "<Freedom button>", "outcome": "completed" | "open", "process", "element" }], "listEdit": { "persisted": true | false } }`.
   `process` / `element` name the step the press ran in; they are required for a button whose behaviour differs by
   step, which is judged per press against that step's element.
