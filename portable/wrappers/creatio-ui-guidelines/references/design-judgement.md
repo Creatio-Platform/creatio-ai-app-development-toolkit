@@ -203,7 +203,7 @@ Resolve the chart, indicator, gauge, list and pipeline widgets with `get-compone
 
 1. **Read the container's grid** with `get-page` before placing anything in it: its `columns`, its `rows`, its gap. `Main`, each tab and each island are read apart. The brief notes the grid beside the blocks it holds.
 2. **Take the span from the content**: the fewest rows and columns in which the block shows whole — the title, the value, the icon, and the context line or comparison it carries. Never copy a span from another grid, another page or an example.
-3. **When the grid does not suit the content, change the container.** One row hides the value and two leave the tile mostly empty → put the row of tiles in a container whose rows grow with their content (clio `page-modification-containers`). Dropping the comparison or stretching the tile is not the answer.
+3. **When the grid does not suit the content, change that grid's rows.** One row hides the value and two leave the tile mostly empty → let the rows of the grid the tile sits in grow with their content (clio `dashboard-and-home-page-layout`, *Metric tile size*). A second container inside a row of fixed height does not help: the row clips it. Dropping the comparison or stretching the tile is not the answer.
 4. **Blocks side by side end together.** A chart ends level with the block beside it. Where no block sets its height it takes what its bars and labels need, and no more: if it would read as well with fewer rows, it has too many.
 5. **Then look at the rendered page** and compare the blocks with each other: the size of each says how much it matters.
 
