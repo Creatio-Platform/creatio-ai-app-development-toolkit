@@ -1473,7 +1473,7 @@ function mapFields(ctx, containers) {
     if (!buttons) return false;
     buttons.filter((b) => !b.reuse && !b.unplaced).forEach((b) => emitProcessButton(it, row, b));
     needsDecision.push(...buttons.filter((b) => b.unplaced).map((b) => ({ kind: "process-menu-item", item: b.classic,
-      reason: `the menu of '${it.name}' also holds '${b.caption || b.handler}' (classic handler ${b.handler}), which does not end the process step. The items that do became buttons of their own, so the menu is not built — decide whether this action gets a button of its own, or is not needed` })));
+      reason: `${b.own ? "a click on" : "the menu of"} '${it.name}' ${b.own ? "itself runs" : "also holds"} '${b.caption || b.handler}' (classic handler ${b.handler}), which does not end the process step. The menu items that do became buttons of their own, so the menu is not built — decide whether this action gets a button of its own, or is not needed` })));
     const menu = menuItemsUnder(it.name);
     const taken = new Set(buttons.map((b) => b.classic));
     menu.filter((m) => taken.has(m)).forEach((m) => accountedFor.add(m));

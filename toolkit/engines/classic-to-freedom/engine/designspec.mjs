@@ -33,7 +33,7 @@ import { normalize as normalizeDiagnostics, render as renderDiagnosticsBlock } f
 import { CARD_DASHBOARDS_PREFIX, DASHBOARD_RIGHTS_PREFIX, DATA_ON_OPEN_CHOICES, PLAN_QUESTION_KINDS, audienceOf, choiceLabel, dataOnOpenQuestion, sectionRecordOwner } from "./plan-questions.mjs";
 import { DIRECTIVE_FILED, DIRECTIVE_JUDGED, DIRECTIVE_REQUIRES, RUN_SCOPE, directiveCovers, directiveRowId, premiseId, userDecision } from "./directives.mjs";
 import { isFiledGateRow } from "./split.mjs";
-import { PROCESS_KIND, PROCESS_VK_RESOLVERS, processPagePlanLines, processPageRows } from "./process-page.mjs";
+import { PROCESS_KIND, PROCESS_VK_RESOLVERS, processPagePlanLines, processPageRows, recordColumnOf } from "./process-page.mjs";
 import { previewPagePlanLines, previewPageRows } from "./preview-page.mjs";
 import { LAUNCHED_VK_RESOLVERS, launchedProcessNames, launchedProcessesPlanLines, launchedProcessesRows } from "./launched-processes.mjs";
 import { IDENT, calledIn, codeOnly, reEsc } from "../../_page-quality/engine/sourcetext.mjs";
@@ -196,13 +196,17 @@ export const pageTitleOf = (result) => (result.processPage && result.processPage
 // The form page's own label: a process page's title already says what it is.
 const pageHeadingLabel = (entity, opts) => (opts.processPage ? entity : `${entity} form page`);
 // Where a field's value comes from: the page's object, or a page parameter the process fills.
-const PARAMETER_SOURCE = "page parameter ", OBJECT_SOURCE = "PDS.";
+const objectSource = (column) => `PDS.${column}`;
 function fieldSourceOf(processPage) {
-  if (!processPage) return () => OBJECT_SOURCE;
+  if (!processPage) return objectSource;
   const parameters = new Set(processPage.parameters);
-  return (column) => (!processPage.object || parameters.has(column) ? PARAMETER_SOURCE : OBJECT_SOURCE);
+  return (column) => {
+    const own = recordColumnOf(column, processPage.records);
+    if (own !== null) return processPage.object ? objectSource(own) : `record field ${column}`;
+    return !processPage.object || parameters.has(column) ? `page parameter ${column}` : objectSource(column);
+  };
 }
-function rowsForFields(fields, regionOf, sourceOf = () => OBJECT_SOURCE) {
+function rowsForFields(fields, regionOf, sourceOf = objectSource) {
   return fields.map((f) => {
     const col = strip(f.values.control);
     const v = f.values || {};
@@ -219,7 +223,7 @@ function rowsForFields(fields, regionOf, sourceOf = () => OBJECT_SOURCE) {
     const tip = v.tip?.content ? `tip: ${esc(v.tip.content)}` : null;
     const label = v.labelKey ? `label \`${esc(v.labelKey)}\` ← ${esc(v.labelSource || "?")}` : null;
     const additional = [linked, label, tip].filter(Boolean).join(" · ") || DASH;
-    return { region: regionOf(f.parentName), sort: 0, cells: [esc(dispLabel(f)), type, sourceOf(col) + esc(col), rule, additional], position: posCell(v) };
+    return { region: regionOf(f.parentName), sort: 0, cells: [esc(dispLabel(f)), type, esc(sourceOf(col)), rule, additional], position: posCell(v) };
   });
 }
 // The field's CONVERTED Freedom-grid position (`values.layoutConfig`, computed by the mapper from the

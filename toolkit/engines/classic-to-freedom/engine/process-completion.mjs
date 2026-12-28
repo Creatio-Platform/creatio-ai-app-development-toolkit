@@ -8,13 +8,15 @@
 //
 //   - `validated`  — every path to it ran `validate` / `asyncValidate`, so the Freedom button completes with `validate`;
 //   - `sent`       — the page parameters go back to the process with it;
-//   - `record`     — "written" when the path saved the record, "skipped" when the page overrides the record save to do
-//                    nothing (Classic never wrote the record, so the Freedom button must not send a save);
-//   - `sets`       — the parameters the code fills before it, with the value when it is a literal.
+//   - `record`     — "written" when every path to it saved the record, "skipped" when the page overrides the record save
+//                    to do nothing (Classic never wrote the record, so the Freedom button must not send a save), "mixed"
+//                    when only some paths saved it;
+//   - `sets`       — what the code fills before it, with the value when it is a literal: a parameter it pushes itself
+//                    (`pushed`), or a page attribute, which goes back only when it is a page parameter.
 //
-// The reading is static and bounded: nothing is executed. A branch on a parameter whose value the caller passes as a
-// literal is followed one way (`completeProcess(true)`); any other branch is followed both ways and a fact holds only
-// when it holds on both.
+// The reading is static and bounded: nothing is executed. A branch on a value that is a literal on the path that reaches
+// it (`completeProcess(true)`) is followed one way; any other branch is followed both ways and a fact holds only when it
+// holds on both.
 //
 // Pure functions: no I/O.
 
@@ -24,7 +26,7 @@ import { calleePath, childNodesOf, isFnNode, schemaNodesOf, staticPropKey } from
 // long asynchronous chains, and what matters of them is whether they validate, save the record or close the page.
 const PLATFORM_PAGES = new Set(["BasePageV2", "BaseEntityPage", "BaseModulePageV2", "BasePage", "BaseSchemaViewModel", "BaseViewModel"]);
 export const PROCESS_MIXIN = "CustomProcessPageV2Utilities";
-export const RECORD = Object.freeze({ WRITTEN: "written", SKIPPED: "skipped" });
+export const RECORD = Object.freeze({ WRITTEN: "written", SKIPPED: "skipped", MIXED: "mixed" });
 const MAX_CALL_DEPTH = 24;
 const MAX_STEPS = 20000;
 
@@ -43,87 +45,142 @@ export const mixesInProcessApi = (layers) => (layers || []).some((l) => (l?.mixi
   .some((m) => typeof m.module === "string" && m.module.split(".").pop() === PROCESS_MIXIN));
 
 // ---- the state of one path ------------------------------------------------------------------------------------------
-const newState = () => ({ validated: false, sent: false, record: null, attrs: new Map(), pushed: new Map(), closes: false, returned: false });
-const cloneState = (s) => ({ ...s, attrs: new Map(s.attrs), pushed: new Map(s.pushed) });
-const sameValue = (a, b) => a?.literal === b?.literal && !!a === !!b;
-// A parameter filled on one branch only, or with another value on each, is filled with a value only the page knows.
-function mergeSets(a, b) {
+// `values` holds what each local variable has on this path, by its cell (`newEnv`), so a variable written on one branch
+// only is unknown after the branches meet.
+const newState = () => ({ validated: false, sent: false, record: null, attrs: new Map(), pushed: new Map(), values: new Map(), closes: false, returned: false });
+const cloneState = (s) => ({ ...s, attrs: new Map(s.attrs), pushed: new Map(s.pushed), values: new Map(s.values) });
+const UNKNOWN_VALUE = Object.freeze({ literal: null, attr: null, method: null });
+const sameValue = (a, b) => !!a && !!b && a.literal === b.literal && a.attr === b.attr && a.method === b.method;
+// A parameter or a variable filled on one branch only, or with another value on each, has a value only the page knows.
+function mergeValues(a, b) {
   const out = new Map();
-  for (const name of new Set([...a.keys(), ...b.keys()])) out.set(name, sameValue(a.get(name), b.get(name)) ? a.get(name) : { literal: null });
+  for (const key of new Set([...a.keys(), ...b.keys()])) out.set(key, sameValue(a.get(key), b.get(key)) ? a.get(key) : UNKNOWN_VALUE);
   return out;
 }
-// Two branches meeting again. A branch that returned does not reach what follows.
+function mergeRecord(a, b) {
+  if (a === b) return a;
+  const writes = [a, b].some((r) => r === RECORD.WRITTEN || r === RECORD.MIXED);
+  return writes ? RECORD.MIXED : RECORD.SKIPPED;
+}
+const mergeStates = (a, b) => ({ validated: a.validated && b.validated, sent: a.sent || b.sent, record: mergeRecord(a.record, b.record),
+  attrs: mergeValues(a.attrs, b.attrs), pushed: mergeValues(a.pushed, b.pushed), values: mergeValues(a.values, b.values),
+  closes: a.closes || b.closes, returned: false });
+// Two branches meeting again. A branch that returned does not reach what follows in its function; `Walk.body` keeps its
+// state for the caller.
 function joinInto(target, a, b) {
   if (a.returned || b.returned) return void Object.assign(target, a.returned ? b : a);
-  Object.assign(target, { validated: a.validated && b.validated, sent: a.sent || b.sent, record: a.record || b.record,
-    attrs: mergeSets(a.attrs, b.attrs), pushed: mergeSets(a.pushed, b.pushed), closes: a.closes || b.closes, returned: false });
+  Object.assign(target, mergeStates(a, b));
 }
 
 // ---- the walk -------------------------------------------------------------------------------------------------------
-// `env` is what one function body can see: the literal arguments its caller passed (`params`), its local variables,
-// the names that stand for `this`, its local functions, and the frame (`name`, `level`, `args`) `callParent` continues
-// from.
-const newEnv = (frame, params = new Map()) => ({ frame, params, vars: new Map(), self: new Set(), fns: new Map() });
-const innerEnv = (env) => ({ ...env, params: new Map(env.params) });
+// `env` is what one function body can see: a cell per parameter and local variable (`cells`), the names that stand for
+// `this`, its local functions, and the frame (`name`, `level`, `args`) `callParent` continues from.
+const newEnv = (frame) => ({ frame, cells: new Map(), self: new Set(), fns: new Map() });
+const innerEnv = (env) => ({ frame: env.frame, cells: new Map(env.cells), self: new Set(env.self), fns: new Map(env.fns) });
+// A new variable of this body, hiding whatever the name stood for outside it.
+function declare(name, env) {
+  env.self.delete(name);
+  env.fns.delete(name);
+  env.cells.set(name, {});
+}
+const valueOf = (name, env, state) => state.values.get(env.cells.get(name)) || UNKNOWN_VALUE;
+function forget(names, env, state) {
+  for (const name of names) if (env.cells.has(name)) state.values.set(env.cells.get(name), UNKNOWN_VALUE);
+}
+// The names a piece of code writes, inside its functions too.
+function writtenNames(node, out = new Set()) {
+  if (node?.type === "AssignmentExpression" && node.left.type === "Identifier") out.add(node.left.name);
+  if (node?.type === "UpdateExpression" && node.argument.type === "Identifier") out.add(node.argument.name);
+  if (node) childNodesOf(node).forEach((c) => writtenNames(c, out));
+  return out;
+}
 
 const literalOf = (node) => (node?.type === "Literal" && ["string", "number", "boolean"].includes(typeof node.value) ? node.value : null);
 // The page attribute an expression reads: `this.get("X")`, `this.$X`, a local that holds it, or its `.value`.
-function attributeRead(node, env) {
-  if (node?.type === "Identifier") return env.vars.has(node.name) ? env.vars.get(node.name).attr ?? null : null;
-  if (node?.type === "LogicalExpression") return attributeRead(node.left, env);
+function attributeRead(node, env, state) {
+  if (node?.type === "Identifier") return valueOf(node.name, env, state).attr;
+  if (node?.type === "LogicalExpression") return attributeRead(node.left, env, state);
   if (node?.type === "ConditionalExpression") {
-    const [a, b] = [attributeRead(node.consequent, env), attributeRead(node.alternate, env)];
+    const [a, b] = [attributeRead(node.consequent, env, state), attributeRead(node.alternate, env, state)];
     return a === b ? a : null;
   }
-  if (node?.type === "MemberExpression" && !node.computed && node.property.name === "value") return attributeRead(node.object, env);
+  if (node?.type === "MemberExpression" && !node.computed && node.property.name === "value") return attributeRead(node.object, env, state);
   if (node?.type === "MemberExpression" && !node.computed && isThis(node.object, env) && node.property.name.startsWith("$")) return node.property.name.slice(1);
-  if (node?.type === "CallExpression" && ownCallName(node, env) === "get") return stringArg(node.arguments[0], env);
+  if (node?.type === "CallExpression" && ownCallName(node, env) === "get") return stringArg(node.arguments[0], env, state);
   return null;
 }
 const isThis = (node, env) => node?.type === "ThisExpression" || (node?.type === "Identifier" && env.self.has(node.name));
-// A string argument: a literal, or a parameter the caller passed as one.
-function stringArg(node, env) {
-  const value = constantOf(node, env);
+// A string argument: a literal, or a variable that holds one.
+function stringArg(node, env, state) {
+  const value = constantOf(node, env, state);
   return typeof value === "string" ? value : null;
 }
-function constantOf(node, env) {
-  if (node?.type === "Identifier") return env.params.has(node.name) ? env.params.get(node.name) : env.vars.get(node.name)?.literal ?? null;
+function constantOf(node, env, state) {
+  if (node?.type === "Identifier") return valueOf(node.name, env, state).literal;
   if (node?.type === "UnaryExpression" && node.operator === "!") {
-    const inner = constantOf(node.argument, env);
+    const inner = constantOf(node.argument, env, state);
     return typeof inner === "boolean" ? !inner : null;
   }
-  if (node?.type === "LogicalExpression" && decidesAlone(node, env)) return node.operator === "||";
+  if (node?.type === "LogicalExpression" && decidesAlone(node, env, state)) return node.operator === "||";
   return literalOf(node);
 }
 // Whether the left side of `&&` / `||` settles the whole expression, so its right side never runs; null when the left
-// side is not a constant the caller passed.
-function decidesAlone(node, env) {
-  const left = constantOf(node.left, env);
+// side is no constant on this path.
+function decidesAlone(node, env, state) {
+  const left = constantOf(node.left, env, state);
   return typeof left === "boolean" && node.operator !== "??" ? left === (node.operator === "||") : null;
 }
-// The callee as a dotted path whose root is `this` when a local stands for it. `.call` / `.apply` name the same method.
-function pathOf(node, env) {
+// `.call` / `.apply` name the same method as the plain call: the callee's dotted path, and which of the two was used.
+function calleeOf(node) {
   const path = calleePath(node);
   if (!path) return null;
-  const [root, ...rest] = path.split(".");
-  if (rest.length > 1 && ["call", "apply"].includes(rest.at(-1))) rest.pop();
+  const names = path.split(".");
+  const via = names.length > 1 && ["call", "apply"].includes(names.at(-1)) ? names.pop() : null;
+  return { names, via };
+}
+// The callee as a dotted path whose root is `this` when a local stands for it.
+function pathOf(node, env) {
+  const callee = calleeOf(node);
+  if (!callee) return null;
+  const [root, ...rest] = callee.names;
   return [env.self.has(root) ? "this" : root, ...rest].join(".");
+}
+// What a call hands over: the argument nodes, and the literal value of each (null for any other). `.call(scope, a)` and
+// `.apply(scope, [a])` hand over `a`; `arguments` stands for what this body received itself.
+function handedOver(node, env, state) {
+  const via = calleeOf(node.callee)?.via;
+  if (via !== "apply") return literalsOf(via === "call" ? node.arguments.slice(1) : node.arguments, env, state);
+  return listOf(node.arguments[1], env, state);
+}
+const literalsOf = (nodes, env, state) => ({ nodes, values: nodes.map((a) => constantOf(a, env, state)) });
+function listOf(node, env, state) {
+  if (node?.type === "ArrayExpression") return literalsOf(node.elements, env, state);
+  return { nodes: [], values: node?.type === "Identifier" && node.name === "arguments" ? env.frame.args : [] };
 }
 // The page method a call names (`this.<name>(…)`), or null.
 function ownCallName(node, env) {
   const m = /^this\.([\w$]+)$/.exec(pathOf(node.callee, env) || "");
   return m ? m[1] : null;
 }
-// The page method an argument hands over uncalled: `this.onDone`, `this.onDone.bind(this)`.
-function handedMethod(node, env) {
-  if (node?.type === "CallExpression" && (calleePath(node.callee) || "").endsWith(".bind")) return handedMethod(node.callee.object, env);
+// The page method an expression stands for uncalled: `this.onDone`, `this.onDone.bind(this)`, a local that holds one.
+function handedMethod(node, env, state) {
+  if (node?.type === "Identifier") return valueOf(node.name, env, state).method;
+  if (node?.type === "CallExpression" && (calleePath(node.callee) || "").endsWith(".bind")) return handedMethod(node.callee.object, env, state);
   return node?.type === "MemberExpression" && !node.computed && isThis(node.object, env) ? node.property.name : null;
 }
+// The local function an argument hands over uncalled.
+const localFn = (node, env) => (node?.type === "Identifier" ? env.fns.get(node.name) || null : null);
+
+// Calls that are no work of the handler: they read, or show that the page is busy.
+const NO_WORK = new Set(["Ext.callback", "Ext.isEmpty", "Ext.isDefined", "Ext.isFunction", "Terrasoft.isEmptyObject", "console.log",
+  "this.get", "this.callParent", "this.showBodyMask", "this.hideBodyMask", "this.log"]);
 
 class Walk {
   completions = [];
-  stack = [];
+  stack = []; // the bodies being walked, by method and level or by function node
+  exits = []; // the states of the paths that returned from the innermost body
   reached = new Set(); // the page's methods the walk entered
+  other = new Set(); // the calls the reading gives no meaning to
   steps = 0;
   truncated = false;
 
@@ -137,23 +194,38 @@ class Walk {
     const bodies = this.code.methods.get(name) || [];
     if (level >= bodies.length) return false;
     this.reached.add(name);
-    const key = `${name}@${level}`;
-    if (this.stack.includes(key)) return true;
-    if (this.stack.length >= MAX_CALL_DEPTH) { this.truncated = true; return true; }
     const fn = bodies[level];
-    if (!isFnNode(fn)) return true; // assigned from elsewhere (`Ext.emptyFn`): replaces the method and does nothing here
-    const params = new Map();
-    fn.params.forEach((p, i) => { if (p.type === "Identifier") params.set(p.name, args[i] ?? null); });
-    this.stack.push(key);
-    this.body(fn, newEnv({ name, level, args }, params), state);
-    this.stack.pop();
+    // assigned from elsewhere (`Ext.emptyFn`): replaces the method and does nothing here
+    if (isFnNode(fn)) this.run(`${name}@${level}`, fn, newEnv({ name, level, args }), args, state);
     return true;
   }
-  // A function's own body: its `return` ends the function, not the caller.
+  // One function body with the literal values of its arguments. A body that is being walked already is not entered again.
+  run(key, fn, env, args, state) {
+    if (this.stack.includes(key)) return;
+    if (this.stack.length >= MAX_CALL_DEPTH) { this.truncated = true; return; }
+    fn.params.forEach((p, i) => {
+      if (p.type !== "Identifier") return;
+      declare(p.name, env);
+      state.values.set(env.cells.get(p.name), { ...UNKNOWN_VALUE, literal: args[i] ?? null });
+    });
+    this.stack.push(key);
+    this.body(fn, env, state);
+    this.stack.pop();
+  }
+  inner(fn, args, env, state) {
+    this.run(fn, fn, innerEnv(env), args, state);
+  }
+  // A `return` ends the function, not its caller: the caller goes on from every path that left the body.
   body(fn, env, state) {
     if (fn.body.type !== "BlockStatement") return this.expr(fn.body, env, state);
+    const outer = this.exits;
+    this.exits = [];
+    for (const st of fn.body.body) if (st.type === "FunctionDeclaration") env.fns.set(st.id.name, st);
     this.block(fn.body.body, env, state);
-    state.returned = false;
+    const left = state.returned ? this.exits : [...this.exits, cloneState(state)];
+    this.exits = outer;
+    // Every path threw: the caller does not go on either.
+    if (left.length) Object.assign(state, left.reduce(mergeStates), { returned: false });
   }
   block(statements, env, state) {
     for (const st of statements) {
@@ -179,81 +251,103 @@ class Walk {
     if (node.type === "CallExpression" || node.type === "NewExpression") return this.call(node, env, state);
     if (node.type === "LogicalExpression") {
       this.expr(node.left, env, state);
-      const settled = decidesAlone(node, env);
+      const settled = decidesAlone(node, env, state);
       if (settled === null) return this.maybe((s) => this.expr(node.right, env, s), state);
       return settled ? undefined : this.expr(node.right, env, state);
     }
     if (node.type === "ConditionalExpression") return branch(this, node, env, state, (n, s) => this.expr(n, env, s));
     if (node.type === "AssignmentExpression") return this.assign(node, env, state);
+    if (node.type === "UpdateExpression") forget(writtenNames(node), env, state);
     for (const c of childNodesOf(node)) this.expr(c, env, state);
   }
   assign(node, env, state) {
     this.expr(node.right, env, state);
     const target = node.left;
-    if (target.type === "Identifier") remember(target.name, node.right, env);
-    else if (target.type === "MemberExpression" && isThis(target.object, env) && !target.computed && target.property.name.startsWith("$"))
-      this.fill(state.attrs, target.property.name.slice(1), node.right, env);
+    if (target.type === "Identifier") return this.remember(target.name, node.operator === "=" ? node.right : null, env, state);
+    if (target.type === "MemberExpression" && isThis(target.object, env) && !target.computed && target.property.name.startsWith("$"))
+      this.fill(state.attrs, target.property.name.slice(1), node.right, env, state);
+  }
+  // What a local variable holds from here on; a null `node` is a value the walk cannot tell.
+  remember(name, node, env, state) {
+    if (node?.type === "ThisExpression") return void env.self.add(name);
+    if (isFnNode(node)) return void env.fns.set(name, node);
+    if (!env.cells.has(name)) env.cells.set(name, {});
+    const value = node ? { literal: constantOf(node, env, state), attr: attributeRead(node, env, state), method: handedMethod(node, env, state) } : UNKNOWN_VALUE;
+    state.values.set(env.cells.get(name), value);
   }
   // A parameter filled with its own attribute returns what the user sees on the page: nothing to port.
-  fill(sets, name, valueNode, env) {
-    if (name == null || attributeRead(valueNode, env) === name) return;
-    sets.set(name, { literal: constantOf(valueNode, env) });
+  fill(sets, name, valueNode, env, state) {
+    if (name == null || attributeRead(valueNode, env, state) === name) return;
+    sets.set(name, { ...UNKNOWN_VALUE, literal: constantOf(valueNode, env, state) });
   }
   call(node, env, state) {
     this.expr(node.callee.type === "MemberExpression" ? node.callee.object : null, env, state);
     for (const a of node.arguments) this.expr(a, env, state);
-    this.effect(node, env, state);
+    if (isFnNode(node.callee)) this.inner(node.callee, literalsOf(node.arguments, env, state).values, env, state);
+    else this.effect(node, env, state);
     // A method handed to a subscription runs when the message comes, not on this path.
     const later = /\.(?:subscribe|on)$/.test(pathOf(node.callee, env) || "");
-    for (const fn of callbacksOf(node.arguments)) if (!later || isFnNode(fn)) this.callback(fn, env, state);
+    for (const fn of callbacksOf(node.arguments, env)) this.callback(fn, later, env, state);
   }
-  // A function handed to a call runs after it, with what the call established (`asyncValidate(function () {…})`).
-  callback(fn, env, state) {
-    if (isFnNode(fn)) return void this.body(fn, innerEnv(env), state);
-    const name = handedMethod(fn, env);
-    if (name) this.enter(name, [], state);
+  // A function handed to a call runs after it, with what the call established (`asyncValidate(function () {…})`). It may
+  // run several times or not at all, so a variable it writes is unknown inside it and after it.
+  callback(node, later, env, state) {
+    const fn = isFnNode(node) ? node : localFn(node, env);
+    if (fn) {
+      const written = writtenNames(fn);
+      forget(written, env, state);
+      this.inner(fn, [], env, state);
+      forget(written, env, state);
+      return;
+    }
+    const name = later ? null : handedMethod(node, env, state);
+    if (name && !this.enter(name, [], state)) PLATFORM[name]?.(this, state);
   }
   effect(node, env, state) {
     const path = pathOf(node.callee, env);
-    if (!path) return;
+    if (!path || node.type === "NewExpression") return;
+    const { nodes, values } = handedOver(node, env, state);
     const local = env.fns.get(path);
-    if (local) return void this.body(local, innerEnv(env), state);
-    if (/^this\.processParameters\.push$/.test(path)) return this.push(node, env, state);
-    if (CLOSES_PAGE(path, node, env)) { state.closes = true; return; }
-    const name = ownCallName(node, env);
-    if (!name) return;
-    if (name === "set") return this.fill(state.attrs, stringArg(node.arguments[0], env), node.arguments[1], env);
-    if (name === "callParent") return this.parent(node.arguments[0], env, state);
-    if (!this.enter(name, node.arguments.map((a) => constantOf(a, env)), state)) this.platform(name, state);
+    if (local) return this.inner(local, values, env, state);
+    if (path === "this.processParameters.push") return this.push(nodes, env, state);
+    if (closesPage(path, values)) { state.closes = true; return; }
+    const name = ownCallName(node, env) || valueOf(path, env, state).method;
+    if (name) this.own(name, nodes, values, env, state);
+    else if (!NO_WORK.has(path) && !env.cells.has(path)) this.other.add(path);
   }
-  push(node, env, state) {
-    for (const entry of node.arguments.filter((a) => a.type === "ObjectExpression")) {
+  // A call of the page's own method, or of one it inherits from the platform.
+  own(name, nodes, values, env, state) {
+    if (name === "set") return this.fill(state.attrs, values[0], nodes[1], env, state);
+    if (name === "callParent") return this.parent(nodes[0], env, state);
+    if (!this.enter(name, values, state)) this.platform(name, state);
+  }
+  push(nodes, env, state) {
+    for (const entry of nodes.filter((a) => a?.type === "ObjectExpression")) {
       const prop = (key) => entry.properties.find((p) => staticPropKey(p) === key)?.value;
-      this.fill(state.pushed, stringArg(prop("key"), env), prop("value"), env);
+      this.fill(state.pushed, stringArg(prop("key"), env, state), prop("value"), env, state);
     }
   }
   // `callParent(arguments)` hands on what this body received, `callParent([a, b])` its own list.
   parent(passed, env, state) {
-    const { name, level, args } = env.frame;
-    const own = passed?.type === "ArrayExpression" ? passed.elements.map((a) => constantOf(a, env)) : [];
-    const handed = passed?.type === "Identifier" && passed.name === "arguments" ? args : own;
-    if (!this.enter(name, handed, state, level + 1)) this.platform(name, state);
+    const { name, level } = env.frame;
+    if (!this.enter(name, listOf(passed, env, state).values, state, level + 1)) this.platform(name, state);
   }
   // A method the page does not declare itself: the platform's.
   platform(name, state) {
-    PLATFORM[name]?.(this, state);
+    if (PLATFORM[name]) PLATFORM[name](this, state);
+    else if (!NO_WORK.has(`this.${name}`)) this.other.add(`this.${name}`);
   }
   // `sent` — the page parameters travel with the completion; `completeExecution` alone sends what was pushed.
   complete(api, state, sent) {
-    const filled = new Map([...(sent === "attributes" || state.sent ? state.attrs : []), ...(sent === "attributes" ? [] : state.pushed)]);
+    const attrs = sent === "attributes" || state.sent ? [...state.attrs].map(([name, v]) => ({ name, value: v.literal })) : [];
+    const pushed = sent === "attributes" ? [] : [...state.pushed].map(([name, v]) => ({ name, value: v.literal, pushed: true }));
     this.completions.push({ api, validated: state.validated, sent: sent === "attributes" || state.sent || state.pushed.size > 0, record: state.record,
-      sets: [...filled].map(([param, v]) => ({ name: param, value: v.literal })) });
+      sets: [...attrs.filter((a) => !pushed.some((p) => p.name === a.name)), ...pushed] });
   }
 }
 
-const closingMessages = new Set(["BackHistoryState", "CloseCard"]);
-const CLOSES_PAGE = (path, node, env) => (path.endsWith("sandbox.publish") && closingMessages.has(stringArg(node.arguments[0], env)))
-  || path.endsWith("Router.back");
+const CLOSING_MESSAGES = new Set(["BackHistoryState", "CloseCard"]);
+const closesPage = (path, values) => (path.endsWith("sandbox.publish") && CLOSING_MESSAGES.has(values[0])) || path.endsWith("Router.back");
 
 // What the platform's own methods do to the path. The save runs the page's overrides of its parts, as the platform does.
 const PLATFORM = {
@@ -267,35 +361,32 @@ const PLATFORM = {
   completeExecution: (w, s) => w.complete("completeExecution", s, "pushed"),
   save: (w, s) => {
     s.validated = true;
-    s.record = RECORD.SKIPPED;
+    s.record ??= RECORD.SKIPPED;
     runOrPlatform(w, "saveEntityInChain", s);
     runOrPlatform(w, "onSaved", s);
   },
   saveEntityInChain: (w, s) => runOrPlatform(w, "saveEntity", s),
   saveEntity: (w, s) => { s.record = RECORD.WRITTEN; },
+  onSaved: () => {},
   onCloseClick: (w, s) => runOrPlatform(w, "onCloseCardButtonClick", s),
   onCloseCardButtonClick: (w, s) => { s.closes = true; },
 };
+const COMPLETING_API = new Set(["acceptProcessElement", "completeProcessElement", "completeProcessElementWithVerification", "cancelProcessElement", "completeExecution"]);
 function runOrPlatform(walk, name, state) {
   if (!walk.enter(name, [], state)) walk.platform(name, state);
 }
 
 // The functions a call receives, also inside an array (`callParent([function () {…}, this])`) or an options object.
-function callbacksOf(args) {
+function callbacksOf(args, env) {
   return args.flatMap((a) => {
-    if (a.type === "ArrayExpression") return callbacksOf(a.elements.filter(Boolean));
-    if (a.type === "ObjectExpression") return callbacksOf(a.properties.map((p) => p.value).filter(Boolean));
-    return isFnNode(a) || a.type === "MemberExpression" || a.type === "CallExpression" ? [a] : [];
+    if (a?.type === "ArrayExpression") return callbacksOf(a.elements, env);
+    if (a?.type === "ObjectExpression") return callbacksOf(a.properties.map((p) => p.value), env);
+    return isFnNode(a) || ["MemberExpression", "CallExpression", "Identifier"].includes(a?.type) ? [a] : [];
   });
 }
-function remember(name, init, env) {
-  if (init?.type === "ThisExpression") env.self.add(name);
-  else if (isFnNode(init)) env.fns.set(name, init);
-  else env.vars.set(name, { literal: literalOf(init), attr: attributeRead(init, env) });
-}
-// `if` / `?:`: one way when the test is a constant the caller passed, both ways otherwise.
+// `if` / `?:`: one way when the test is a constant on this path, both ways otherwise.
 function branch(walk, node, env, state, run) {
-  const known = constantOf(node.test, env);
+  const known = constantOf(node.test, env, state);
   if (typeof known === "boolean") return run(known ? node.consequent : node.alternate, state);
   walk.expr(node.test, env, state);
   const [yes, no] = [cloneState(state), cloneState(state)];
@@ -314,48 +405,89 @@ function switchCases(walk, st, env, state) {
   if (!st.cases.some((c) => !c.test)) ends.push(cloneState(state));
   const reached = ends.filter((s) => !s.returned);
   if (!reached.length) { state.returned = true; return; }
-  const joined = reached.reduce((a, b) => { const out = cloneState(a); joinInto(out, a, b); return out; });
-  Object.assign(state, joined);
+  Object.assign(state, reached.reduce(mergeStates));
 }
+// A body that runs again starts from what the round before it wrote, so what it writes is unknown from the start.
 const loop = (walk, st, env, state) => {
-  for (const part of [st.init, st.test, st.left, st.right]) if (part?.type === "VariableDeclaration") walk.statement(part, env, state); else walk.expr(part, env, state);
-  walk.maybe((s) => walk.statement(st.body, env, s), state);
+  for (const part of [st.init, st.left]) if (part?.type === "VariableDeclaration") walk.statement(part, env, state); else walk.expr(part, env, state);
+  forget(writtenNames(st), env, state);
+  for (const part of [st.right, st.test]) walk.expr(part, env, state);
+  const round = (s) => { walk.statement(st.body, env, s); walk.expr(st.update, env, s); };
+  if (st.type === "DoWhileStatement") round(state); else walk.maybe(round, state);
 };
+function tryStatement(walk, st, env, state) {
+  const before = cloneState(state);
+  walk.statement(st.block, env, state);
+  if (st.handler) {
+    // The error may come before the block returned, so the handler starts from what held before it.
+    const caught = cloneState(state.returned ? before : state);
+    walk.statement(st.handler.body, env, caught);
+    if (state.returned && caught.returned) state.returned = true;
+    else joinInto(state, cloneState(state), caught);
+  }
+  if (!st.finalizer) return;
+  const { returned } = state;
+  state.returned = false;
+  walk.statement(st.finalizer, env, state);
+  state.returned ||= returned;
+}
 const STATEMENTS = {
   BlockStatement: (w, st, env, s) => w.block(st.body, env, s),
   VariableDeclaration: (w, st, env, s) => {
     for (const d of st.declarations) {
       w.expr(d.init, env, s);
-      if (d.id.type === "Identifier") remember(d.id.name, d.init, env);
+      if (d.id.type !== "Identifier") continue;
+      if (d.init || !env.cells.has(d.id.name)) w.remember(d.id.name, d.init, env, s);
     }
   },
   FunctionDeclaration: (w, st, env) => { env.fns.set(st.id.name, st); },
   IfStatement: (w, st, env, s) => branch(w, st, env, s, (n, at) => { if (n) w.statement(n, env, at); }),
   SwitchStatement: switchCases,
-  ReturnStatement: (w, st, env, s) => { w.expr(st.argument, env, s); s.returned = true; },
+  ReturnStatement: (w, st, env, s) => { w.expr(st.argument, env, s); w.exits.push(cloneState(s)); s.returned = true; },
   ThrowStatement: (w, st, env, s) => { w.expr(st.argument, env, s); s.returned = true; },
-  TryStatement: (w, st, env, s) => {
-    w.statement(st.block, env, s);
-    if (st.handler) w.maybe((at) => w.statement(st.handler.body, env, at), s);
-    if (st.finalizer) w.statement(st.finalizer, env, s);
-  },
+  TryStatement: tryStatement,
   ForStatement: loop, ForInStatement: loop, ForOfStatement: loop, WhileStatement: loop, DoWhileStatement: loop,
 };
 
 // ---- what a caller asks -------------------------------------------------------------------------------------------
-// What pressing a control bound to `handler` does: `{ completions, closes, reached, truncated }`.
+// The names of the page's members a body mentions.
+function mentionsOf(node, out = new Set()) {
+  if (node.type === "MemberExpression" && !node.computed) out.add(node.property.name);
+  childNodesOf(node).forEach((c) => mentionsOf(c, out));
+  return out;
+}
+// The names the method can lead to at all, by what its code mentions: what a walk that stopped early may have missed.
+function namesFrom(code, handler) {
+  const seen = new Set();
+  const queue = [handler];
+  while (queue.length) {
+    const name = queue.pop();
+    if (seen.has(name)) continue;
+    seen.add(name);
+    if (name === "save") queue.push("saveEntityInChain", "onSaved");
+    for (const body of code.methods.get(name) || []) queue.push(...mentionsOf(body));
+  }
+  return seen;
+}
+// What pressing a control bound to `handler` does: `{ completions, closes, onlyCloses, other, reached, truncated }`.
+// `other` names the calls the reading gives no meaning to; `onlyCloses` — the press closes the page and does nothing else;
+// `truncated` — the walk stopped at its limit and may have missed a completing call.
 export function pressOf(code, handler) {
   const walk = new Walk(code);
   const state = newState();
   runOrPlatform(walk, handler, state);
-  return { completions: walk.completions, closes: state.closes, reached: walk.reached, truncated: walk.truncated };
+  const { closes, record, attrs, pushed } = state;
+  const wrote = record === RECORD.WRITTEN || record === RECORD.MIXED;
+  const missed = walk.truncated ? namesFrom(code, handler) : new Set();
+  return { completions: walk.completions, closes, onlyCloses: closes && !wrote && !walk.other.size && !attrs.size && !pushed.size,
+    other: [...walk.other], reached: new Set([...walk.reached, ...missed]), truncated: [...missed].some((name) => COMPLETING_API.has(name)) };
 }
-// The page's own methods that end the step and that no button in `reached` leads to: a list row, a message or a menu
-// the page builds in code calls them. A method another such method calls is not listed beside its caller, and one no
+// The page's own methods that end the step, or may, and that no button in `reached` leads to: a list row, a message or a
+// menu the page builds in code calls them. A method another such method calls is not listed beside its caller, and one no
 // other code names (`isReferenced`) runs for nobody.
 export function looseCompletions(code, reached, isReferenced) {
   const ending = [...code.methods.keys()].filter((m) => !reached.has(m)).map((name) => ({ name, press: pressOf(code, name) }))
-    .filter((x) => x.press.completions.length);
+    .filter((x) => x.press.completions.length || x.press.truncated);
   const called = new Set(ending.flatMap((x) => [...x.press.reached].filter((m) => m !== x.name)));
   return ending.filter((x) => !called.has(x.name) && isReferenced(x.name));
 }
