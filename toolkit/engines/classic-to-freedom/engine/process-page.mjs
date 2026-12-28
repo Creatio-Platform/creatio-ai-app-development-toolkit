@@ -252,7 +252,8 @@ function readingOf(press, keepParameters, decided = null) {
   const behaviour = decided || (behaviours.length ? settled : behaviourWithoutCompletion(press));
   if (!behaviour) return null;
   const chosen = press.completions.filter((c) => completionBehaviours(c).includes(behaviour));
-  const sets = behaviour === PROCESS_BEHAVIOUR.CLOSE_OPEN ? [] : keepParameters(filledParameters(chosen.length ? chosen : press.completions));
+  const filling = chosen.length ? chosen : press.completions;
+  const sets = behaviour === PROCESS_BEHAVIOUR.CLOSE_OPEN ? [] : keepParameters(filledParameters(filling));
   return { behaviour, behaviours, sets, recordSave: behaviour === PROCESS_BEHAVIOUR.COMPLETE_SAVE, other: press.other, truncated: press.truncated };
 }
 // Whether the menu item sits under the button, through the MENU elements between them.
