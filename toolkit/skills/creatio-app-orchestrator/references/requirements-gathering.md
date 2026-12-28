@@ -372,7 +372,7 @@ rather than copying the internal page.
 Organize `## 7. Analytics` into two required subsections:
 
 - `### 7.1 Section analytics` — **dashboards** surfaced on a section, immediately useful to the role that works with that section. There may be several per section (different data slices or different roles). Default to 2-3 dashboards per section, each sized to fit roughly one screen; if the developer asks for more, that limit does not apply. **Group the dashboards by section**: under `### 7.1` add one `#### <Section> section dashboards` heading per section that gets analytics (e.g. `#### Appointments section dashboards`), and list that section's dashboard blocks beneath it. The grouping makes it explicit which section each dashboard is added to.
-- `### 7.2 Workplace analytics` — the app's **single home page** (a `BaseHomePage` bound to the app's workplace): app-wide indicators describing how the whole app is working. It is **one page, not a set of dashboards**, so describe **exactly one** `home page:` block. Because it aggregates the whole app, it is richer than a section dashboard — list **at least 10 widgets** (`;`-separated). A home page has **no per-page access rights** — its audience is the workplace it is bound to — so do **not** add an `access rights:` line here.
+- `### 7.2 Workplace analytics` — the app's **single home page** (a `BaseHomePage` bound to the app's workplace): app-wide indicators describing how the whole app is working. It is **one page, not a set of dashboards**, so describe **exactly one** `home page:` block. Because it aggregates the whole app, it is richer than a section dashboard — list **at least 10 widgets** (`;`-separated). A home page has **no per-page access rights** — its audience is the workplace it is bound to — so do **not** add an `access rights:` line here. State its `kind:` as well: one of the five in `creatio-ui-guidelines`, `references/page-home.md`, *Choose the kind* (`Decision center`, `My day`, `State of affairs`, `Flow`, `Start page`), and what the person who opens it does first. Read that section before you list the widgets: the kind says which blocks lead the page and which it leaves out.
 
 Describe each **§7.1 dashboard** with these labels (colon included) — the validator checks `dashboard:`, `access rights:`, and `widgets:` verbatim:
 
@@ -394,6 +394,7 @@ The **§7.2 home page** uses a `home page:` block instead — **no** `access rig
 
 ```
 - home page: Agency overview
+  - kind: State of affairs — the director checks that nothing is wrong and leaves
   - scope: shows how the whole agency is performing right now
   - widgets: metric — open vacancies; metric — active candidates; metric — placements this month; metric — average time to fill; metric — revenue this month; chart — hiring funnel (submissions by stage); chart — vacancies opened vs closed per month (column); chart — placements by recruiter (bar); chart — candidates by source (donut); list — vacancies closing this week
 ```

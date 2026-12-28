@@ -201,7 +201,9 @@ For each dashboard in the plan:
 - **Workplace analytics (`### 7.2`)** — host app-level analytics on the app's **own home page**, per
   `home-page`. A home page holds its **widgets (metrics and charts) directly** — it is NOT a
   `crt.Dashboards` host, so there is no `DashboardDS` page-data filter to bind. Steps:
-  1. Create a `BaseHomePage` page and capture its `schemaUId`. Add the `### 7.2` charts/metrics and
+  1. Write the page's brief for the plan's `kind:` (`creatio-ui-guidelines`, `references/page-home.md`);
+     a plan without one gets it now, before the page exists. Then create a `BaseHomePage` page and
+     capture its `schemaUId`. Add the `### 7.2` charts/metrics and
      lay them out per `dashboard-and-home-page-layout`.
   2. **Find the app's workplace and bind the home page to it.** A newly created app always registers
      its sections into a workplace — for a composable/Studio app that is normally **"My applications"**

@@ -37,7 +37,9 @@ On every tab, in the check window, the page judge answers these besides its own 
 - every related list shows the `+` of the *Expanded list* recipe in its panel header, or the brief calls it read-only; an inline add row at the end of the list counts alone only for a list of three columns or fewer (clio `page-modification-fields-and-lists`, *Only a small list skips the pages*);
 - every related list shows six to eight columns at most, fills its width and cuts no value (`__vcListFill()`, *Measure overflow and clipping* in `visual-check.md`);
 - metric tiles, timers and chart labels are not cut (`__vcOverflow`);
-- every metric tile of a row has the same build and anatomy: the label in one colour, size and place, the value in one size and on one line, a context line on each or on none, the value and its icon in one colour, the colour the brief's meaning gives it; a tile about a related record opens it; each tile shows the context line and the open action the brief gives it;
+- every metric tile of a row has the same build and anatomy: the label in one colour, size and place, the value in one size and on one line, a context line on each or on none;
+- the value and its icon take one colour, the one the brief's meaning gives them, at zero too;
+- each tile shows the context line and the open action the brief gives it, and a tile about a related record opens it;
 - every list shows its sort arrow on the column the brief names;
 - the tabs run in the brief's order, each with an icon, the captions neutral (`tabTitleColor: "label-500"`) and only the active tab coloured; they fit the check window, or the line says to fold or merge them;
 - the first tab holds the critical and secondary field groups, at most one chart, and its first screen is not mostly charts; *Details*, last, holds only contextual fields; no field shows twice on the page;
@@ -47,6 +49,14 @@ On every tab, in the check window, the page judge answers these besides its own 
 - the required fields of a new record are on its first screen;
 - a person shows by name, not by a number, and the record's dates run in the order of the work;
 - on a settings page, no column of explanations stands beside the fields (*Settings and administration* in `page-patterns.md`);
-- the metric row is one row of three or four tiles above the tabs, under the stage bar, and holds the number that answers the page's question; it takes at most a third of the first screen's height; each tile takes the fewest rows of its grid that show it whole, its context line on one line, and no value is as large as the page title, except on the one tile the brief sets apart; the row spans the full width in every state of the record, with no island around it (clio `page-modification-widgets`, *Metric rows*);
+- the metric row is one row of three or four tiles above the tabs, under the stage bar (clio `page-modification-widgets`, *Metric rows*); on a page added to an existing app that keeps its metrics elsewhere, such as the side column, they stand where that app keeps them;
+- the metrics hold the number that answers the page's question;
+- the metric row starts and ends on the same two vertical lines as the stage bar above and the islands below it, in every state of the record, with no island around it;
+- the metric row takes at most a third of the first screen's height;
+- each tile takes the fewest rows of its grid that show it whole, its context line on one line;
+- no metric value is as large as the page title, except on the one tile the brief sets apart;
 - the side column holds only the record's island and the related profile, neither taller than the first screen, and the profile shows more than a name;
-- no chart is higher than its bars and labels need or ends off the line of the block beside it, wider than half its tab for eight categories or fewer without a time axis, or drawn for three numbers or fewer; a count axis shows whole numbers, each once.
+- no chart is higher than its bars and labels need;
+- a chart ends level with the block beside it;
+- no chart is wider than half its tab for eight categories or fewer without a time axis, or drawn for three numbers or fewer;
+- a count axis shows whole numbers, each once.
