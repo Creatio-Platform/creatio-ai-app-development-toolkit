@@ -31,7 +31,11 @@ mixin or the method that ends the step.
   none, ask the user whether the Freedom page opens on a record (`processPage.record: "record"`) or works on its
   parameters only (`"none"`, which plans the page with no object); until then the plan is incomplete.
 - **Page parameters keep their Classic names.** The process maps its parameters by name; a renamed parameter breaks
-  every mapping into it. The Layout's Source column reads `page parameter <Name>`.
+  every mapping into it. The Layout's Source column reads `page parameter <Name>`. On a `template` page that loads a
+  record, a field bound without the record's name is a parameter, even when the object has a column of that name.
+- **Record every parameter of the page element in the step's `pageParameters`.** Classic sends back only those, so any
+  other attribute a handler sets is a flag of the view and needs no request. Without the list the plan marks such a name
+  with ⚠.
 - **Each process button is planned by what it does to the step** (the plan's `### Process page` table):
 
   | Classic | Classic behaviour | Freedom |
@@ -66,11 +70,16 @@ mixin or the method that ends the step.
   | `acceptProcessElement`, or `completeExecution` after the page filled parameters | completing button that returns the parameters; `validate: true` only when the way to it runs `validate` / `asyncValidate` |
   | `cancelProcessElement`, or `completeExecution` with nothing filled | completing button, `validate: false` |
   | a page parameter (`Result`, `ResultCode`, …) set before completing | the same, with a page request of its own that sets the parameter. The process reads its next step from that value, so without the request the choice is lost |
-  | a menu item that ends the step | a `crt.Button` of its own: the runtime never ends a step from a `crt.MenuItem` |
+  | a menu item that ends the step | a `crt.Button` of its own: the runtime never ends a step from a `crt.MenuItem`. Items that share a handler are told apart by their tag |
+  | a click that only closes the page | `crt.ClosePageRequest`. A click that also saves, sets or calls something is ported like any other handler |
+
+  The Classic handler does not run on the Freedom click. When it did other work too, the plan names the calls: move
+  each into the button's page request, the process or a page handler, or say that it is not needed.
 
   Three findings make the plan incomplete (⛔ *what ends the process step is not settled*). Ask the user and record:
-  - the button ends the step in more than one way → `processPage.handlers` with one of `"complete-save"`,
-    `"complete-no-save"`, `"complete-return"`, `"complete-return-unchecked"`, `"close-open"`;
+  - the button ends the step in more than one way (some paths save the record, some do not), or its code is too long to
+    follow → `processPage.handlers` with one of `"complete-save"`, `"complete-no-save"`, `"complete-return"`,
+    `"complete-return-unchecked"`, `"close-open"`, or `"none"` when it does nothing to the step;
   - a method ends the step and no button leads to it (a list row, a message, a menu the page builds in code) →
     `processPage.completions: { "<method>": { "button": "<Freedom button>", "caption": "…", "behaviour": "…" } }`, or
     `"none"` when the method is not used;
@@ -99,8 +108,8 @@ the page. clio cannot search processes by page, so:
 
 1. **Ask the user** which business processes, and which steps in them, open this page. An answer of "none" is valid.
 2. For each step, read the process with `describe-business-process` and take from the Pre-configured page element:
-   its name, the `Buttons` entries (`Tag`, `PerformClosePage`, `PerformSaveData`), and whether a conditional flow
-   leaves the element on its result.
+   its name, the `Buttons` entries (`Tag`, `PerformClosePage`, `PerformSaveData`), the names of its page parameters, and
+   whether a conditional flow leaves the element on its result.
 3. Record it:
 
 ```json
@@ -111,7 +120,8 @@ the page. clio cannot search processes by page, so:
     { "process": "UsrDeliveryProcess", "element": "CheckDelivery", "caption": "Check the delivery",
       "buttons": [{ "tag": "SaveData", "performClosePage": true, "performSaveData": true }],
       "resultBranches": false, "record": "passed", "consent": "pending", "activeVersion": "3",
-      "parameters": [{ "page": "UsrOrder", "process": "Order" }] }
+      "parameters": [{ "page": "UsrOrder", "process": "Order" }],
+      "pageParameters": ["UsrOrder", "Result"] }
   ],
   "handlers": { "UsrApproveButton": "complete-save" },
   "editableLists": { "UsrDeliveryProducts": "row-save" }

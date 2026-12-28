@@ -111,13 +111,16 @@ export const isProcessOnly = (kind) => kind === PROCESS_KIND.TEMPLATE || kind ==
 // `manifest.processPage` — what the discovery step recorded about the process steps that open this page:
 //   { stepsResolved: true, evidence, steps: [{ process, element, caption?, buttons?: [{ tag, performClosePage,
 //     performSaveData }], resultBranches: bool, consent: "approved" | "declined" | "pending", activeVersion?,
-//     parameters?: [{ page, process }] }] }
+//     parameters?: [{ page, process }], pageParameters?: ["<name>"] }] }
 // `activeVersion` and `parameters` (each page parameter and the process parameter the element maps into it, read with
 // `describe-business-process`) feed the re-point recipe the result gives for a step the run does not re-point.
 // `stepsResolved: true` with `steps: []` is a valid answer ("the user named no process"); never asked is not.
 // `handlers: { <Classic button name>: "complete-save" | "complete-no-save" | "close-open" }` records what the user
 // decided a customer handler does to the step (the plan's ⚠ row); the button is then mapped and checked like a
-// routed one. On a `mixin` or `opened` page every live button of the page may be named there.
+// routed one. On a `mixin` or `opened` page every live button of the page may be named there. `"none"` records that the
+// button does nothing to the step: it is built and ported like any other button.
+// `steps[].pageParameters` names every parameter the page element has. The page sends back only these, so an attribute the
+// code sets that is not among them is a flag of the view.
 // `completions: { "<page method, or any label>": { button, caption?, behaviour } | "none" }` records which Freedom
 // button ends the step where no Classic button leads to the completing code (a list row, a message, a menu the page
 // builds itself), or that the method is not used.
@@ -129,8 +132,9 @@ function decisionsOf(manifest, key, allowed) {
   const recorded = plainObject(plainObject(manifest?.processPage)[key]);
   return Object.fromEntries(Object.entries(recorded).filter(([, v]) => allowed.has(v)));
 }
-const handlerDecisionsOf = (manifest) => decisionsOf(manifest, "handlers", DECIDABLE);
 const NOT_USED = "none";
+const HANDLER_ANSWERS = new Set([...DECIDABLE, NOT_USED]);
+const handlerDecisionsOf = (manifest) => decisionsOf(manifest, "handlers", HANDLER_ANSWERS);
 function completionDecisionsOf(manifest) {
   const recorded = Object.entries(plainObject(plainObject(manifest?.processPage).completions));
   return new Map(recorded.filter(([, v]) => v === NOT_USED || (isStr(plainObject(v).button) && DECIDABLE.has(v.behaviour))));
@@ -153,6 +157,7 @@ function processStepsOf(manifest) {
     activeVersion: isStr(s.activeVersion) || Number.isFinite(s.activeVersion) ? String(s.activeVersion) : null,
     parameters: Array.isArray(s.parameters) ? s.parameters.filter((m) => isStr(m?.page) && isStr(m?.process))
       .map((m) => ({ page: m.page, process: m.process })) : [],
+    pageParameters: Array.isArray(s.pageParameters) ? s.pageParameters.filter(isStr) : null,
   }));
   return { resolved: pp.stepsResolved === true, evidence: isStr(pp.evidence) ? pp.evidence : null, steps };
 }
@@ -202,31 +207,53 @@ function mayEndStep(item, methodCalls, reading) {
 }
 
 // ---- buttons whose effect is read from the page's code ----------------------------------------------------------
-// One completing call as a behaviour. Classic validates or not by its own code, so `validate` follows the path; a page
-// that sent nothing back only ends the step.
-function completionBehaviour(c) {
-  if (c.record === RECORD.WRITTEN) return PROCESS_BEHAVIOUR.COMPLETE_SAVE;
+// One completing call as the behaviours it has: two when only some paths to it saved the record. Classic validates or
+// not by its own code, so `validate` follows the path; a page that sent nothing back only ends the step.
+function returningBehaviour(c) {
   if (c.validated) return PROCESS_BEHAVIOUR.COMPLETE_RETURN;
   return c.sent ? PROCESS_BEHAVIOUR.COMPLETE_RETURN_UNCHECKED : PROCESS_BEHAVIOUR.COMPLETE_NO_SAVE;
+}
+function completionBehaviours(c) {
+  if (c.record === RECORD.WRITTEN) return [PROCESS_BEHAVIOUR.COMPLETE_SAVE];
+  return c.record === RECORD.MIXED ? [PROCESS_BEHAVIOUR.COMPLETE_SAVE, returningBehaviour(c)] : [returningBehaviour(c)];
 }
 // The parameters the code fills before it completes, over every completing call. One filled differently on two of them
 // is filled with a value only the page knows (`value: null`).
 function filledParameters(completions) {
   const out = new Map();
+  const pushed = new Set(completions.flatMap((c) => c.sets.filter((x) => x.pushed).map((x) => x.name)));
   completions.forEach((c, i) => {
     const here = new Map(c.sets.map((x) => [x.name, x.value]));
     for (const name of new Set([...out.keys(), ...here.keys()]))
       out.set(name, i === 0 || out.get(name) === here.get(name) ? here.get(name) ?? null : null);
   });
-  return [...out].map(([name, value]) => ({ name, value }));
+  return [...out].map(([name, value]) => ({ name, value, pushed: pushed.has(name) }));
 }
-// What the code does on a press, or null when it neither ends the step nor closes the page.
-function readingOf(press) {
-  if (!press.completions.length) return press.closes ? { behaviour: PROCESS_BEHAVIOUR.CLOSE_OPEN, sets: [], recordSave: false } : null;
-  const behaviours = [...new Set(press.completions.map(completionBehaviour))];
-  const single = behaviours.length === 1 && !press.truncated;
-  return { behaviour: single ? behaviours[0] : PROCESS_BEHAVIOUR.UNKNOWN, behaviours, sets: filledParameters(press.completions),
-    recordSave: single && behaviours[0] === PROCESS_BEHAVIOUR.COMPLETE_SAVE };
+// Keeps of what the code fills the page's own parameters. A pushed one is a parameter by definition. An attribute is one
+// when a step names it; where a step's parameters were not all recorded, it stays as `unconfirmed`.
+function parameterFilterOf(steps) {
+  const known = new Set(steps.flatMap((s) => [...(s.pageParameters || []), ...s.parameters.map((p) => p.page)]));
+  const allRecorded = steps.length > 0 && steps.every((s) => s.pageParameters);
+  return (sets) => sets.flatMap(({ name, value, pushed }) => {
+    if (pushed || known.has(name)) return [{ name, value }];
+    return allRecorded ? [] : [{ name, value, unconfirmed: true }];
+  });
+}
+// The behaviour a press reads as when the walk found no completing call, or null: nothing to do with the step.
+function behaviourWithoutCompletion(press) {
+  if (press.truncated) return PROCESS_BEHAVIOUR.UNKNOWN;
+  return press.onlyCloses ? PROCESS_BEHAVIOUR.CLOSE_OPEN : null;
+}
+// What the code does on a press, or null when it does not concern the step: it neither ends the step nor only closes the
+// page. `decided` is the user's answer; the parameters are then those of the calls that behave that way.
+function readingOf(press, keepParameters, decided = null) {
+  const behaviours = [...new Set(press.completions.flatMap(completionBehaviours))];
+  const read = behaviours.length ? PROCESS_BEHAVIOUR.UNKNOWN : behaviourWithoutCompletion(press);
+  const behaviour = decided || (behaviours.length === 1 && !press.truncated ? behaviours[0] : read);
+  if (!behaviour) return null;
+  const chosen = press.completions.filter((c) => completionBehaviours(c).includes(behaviour));
+  const sets = behaviour === PROCESS_BEHAVIOUR.CLOSE_OPEN ? [] : keepParameters(filledParameters(chosen.length ? chosen : press.completions));
+  return { behaviour, behaviours, sets, recordSave: behaviour === PROCESS_BEHAVIOUR.COMPLETE_SAVE, other: press.other, truncated: press.truncated };
 }
 // Whether the menu item sits under the button, through the MENU elements between them.
 function isUnder(item, ownerName, byName) {
@@ -237,13 +264,27 @@ function isUnder(item, ownerName, byName) {
   }
   return false;
 }
+// The names of the items a menu declares: the button and the handler, and the tag (or the place in the menu) of items
+// that share a handler.
+function menuItemNames(name, menu) {
+  const shared = (m) => menu.filter((x) => x.click === m.click).length > 1;
+  const taken = new Set();
+  return menu.map((m, i) => {
+    const tag = shared(m) ? `_${String(m.tag ?? i + 1).replace(/\W/g, "_")}` : "";
+    const own = `${name}_${m.click}${tag}`;
+    const free = taken.has(own) ? `${own}_${i + 1}` : own;
+    taken.add(free);
+    return free;
+  });
+}
 // The presses one button offers: its own click, or each item of its menu. The Freedom step can only be ended by a
 // `crt.Button`, so every menu item that ends it becomes a button of its own.
 function pressTargetsOf(button, items, byName, code) {
   const name = button.name;
   const menu = buttonMenuOf(code, name);
-  const declared = (Array.isArray(menu) ? menu : []).filter((m) => m.click)
-    .map((m) => ({ classic: `${name}_${m.click}`, handler: m.click, caption: m.caption, tag: m.tag, menuOf: name }));
+  const clickable = (Array.isArray(menu) ? menu : []).filter((m) => m.click);
+  const names = menuItemNames(name, clickable);
+  const declared = clickable.map((m, i) => ({ classic: names[i], handler: m.click, caption: m.caption, tag: m.tag, menuOf: name }));
   const children = items.filter((i) => i.itemType === VIEW_ITEM_TYPE.MENU_ITEM && i.handlers?.click && isUnder(i, name, byName))
     .map((i) => ({ classic: i.name, handler: i.handlers.click, caption: i.caption, tag: i.tag || null, menuOf: name }));
   const own = isStr(button.handlers?.click) ? [{ classic: name, handler: button.handlers.click, caption: button.caption, tag: button.tag || null }] : [];
@@ -257,7 +298,7 @@ function codeButtonName(target, reading) {
 }
 // The buttons of a `mixin` or `opened` page that end the step or only close the page, and the page's methods they
 // reach. The template's own Close and Cancel stay out: they are the Freedom template's buttons, checked as the way out.
-function codeButtonsOf(items, code, captionOf, decisions) {
+function codeButtonsOf(items, code, captionOf, decisions, keepParameters) {
   const byName = new Map(items.map((i) => [i.name, i]));
   const reached = new Set();
   const others = [];
@@ -266,45 +307,55 @@ function codeButtonsOf(items, code, captionOf, decisions) {
     const press = pressOf(code, target.handler);
     press.reached.forEach((m) => reached.add(m));
     const decided = decisions[target.classic];
-    const read = readingOf(press);
-    if (!decided && (!read || (item.templateOwned && read.behaviour === PROCESS_BEHAVIOUR.CLOSE_OPEN))) {
-      if (target.menuOf && !byName.has(target.classic)) others.push({ item: item.name, classic: target.classic, handler: target.handler, caption: captionOf(target.caption) });
+    const reading = decided === NOT_USED ? null : readingOf(press, keepParameters, decided);
+    if (!reading || (!decided && item.templateOwned && reading.behaviour === PROCESS_BEHAVIOUR.CLOSE_OPEN)) {
+      // A menu item the diff inserts itself is reported where it is dropped.
+      if (!target.menuOf || !byName.has(target.classic))
+        others.push({ item: item.name, classic: target.classic, handler: target.handler, caption: captionOf(target.caption), own: !target.menuOf });
       return [];
     }
-    const reading = decided ? { ...read, behaviour: decided, sets: read?.sets || [], recordSave: decided === PROCESS_BEHAVIOUR.COMPLETE_SAVE } : read;
     return [{ classic: target.classic, freedom: codeButtonName(target, reading), caption: captionOf(target.caption), captionKey: target.caption, tag: target.tag,
       handler: target.handler, behaviour: reading.behaviour, source: decided ? "code-decided" : "code", perStep: [], sets: reading.sets,
-      recordSave: reading.recordSave, item: item.name, ...(target.menuOf ? { menuOf: target.menuOf } : {}) }];
+      recordSave: reading.recordSave, other: reading.other, truncated: reading.truncated, item: item.name, ...(target.menuOf ? { menuOf: target.menuOf } : {}) }];
   }));
-  // A menu that lost items to buttons of their own is not built, so each item left in it is the user's to place.
+  // A menu that lost items to buttons of their own is not built, so each item left in it, and a click of the button
+  // itself, is the user's to place.
   const split = new Set(buttons.filter((b) => b.menuOf).map((b) => b.menuOf));
   return { buttons, reached, menuRest: others.filter((x) => split.has(x.item)) };
 }
 // The buttons the user named for completing code no Classic button leads to.
-function namedButtonsOf(loose, decisions) {
-  const readings = new Map(loose.map((x) => [x.name, readingOf(x.press)]));
-  return [...decisions].filter(([, v]) => v !== NOT_USED).map(([key, v]) => ({ classic: key, freedom: v.button, caption: isStr(v.caption) ? v.caption : null,
-    tag: null, handler: key, behaviour: v.behaviour, source: "user-button", perStep: [], sets: readings.get(key)?.sets || [],
-    recordSave: v.behaviour === PROCESS_BEHAVIOUR.COMPLETE_SAVE, added: true }));
+function namedButtonsOf(loose, decisions, keepParameters) {
+  const presses = new Map(loose.map((x) => [x.name, x.press]));
+  return [...decisions].filter(([, v]) => v !== NOT_USED).map(([key, v]) => {
+    const reading = presses.has(key) ? readingOf(presses.get(key), keepParameters, v.behaviour) : null;
+    return { classic: key, freedom: v.button, caption: isStr(v.caption) ? v.caption : null, tag: null, handler: key, behaviour: v.behaviour,
+      source: "user-button", perStep: [], sets: reading?.sets || [], recordSave: v.behaviour === PROCESS_BEHAVIOUR.COMPLETE_SAVE,
+      other: reading?.other || [], added: true };
+  });
 }
 const BEHAVIOUR_WORDS = [...DECIDABLE].map((b) => `"${b}"`).join(" | ");
+const TOO_LONG = "its code is too long to follow to the end";
+function unclearButtonIssue(b) {
+  const answer = (words) => `record it in processPage.handlers: { ${JSON.stringify(b.classic)}: ${words} }`;
+  if (b.truncated) return `the button ${JSON.stringify(b.classic)} may end the step, and ${TOO_LONG} (\`${b.handler}\`) — read the handler, ask the user, and ${answer(BEHAVIOUR_WORDS + ' | "none"')}`;
+  return `the button ${JSON.stringify(b.classic)} ends the step in more than one way (\`${b.handler}\`) — ask the user which one the Freedom button keeps and ${answer(BEHAVIOUR_WORDS)}`;
+}
 // The questions about what ends the step that the plan cannot be approved without.
 function completionIssuesOf(buttons, loose, decisions) {
   const open = loose.filter((x) => !decisions.has(x.name));
   const issues = [
-    ...buttons.filter((b) => b.behaviour === PROCESS_BEHAVIOUR.UNKNOWN).map((b) =>
-      `the button ${JSON.stringify(b.classic)} ends the step in more than one way (\`${b.handler}\`) — ask the user which one the Freedom button keeps and record it in processPage.handlers: { ${JSON.stringify(b.classic)}: ${BEHAVIOUR_WORDS} }`),
-    ...open.map((x) => `the page's method \`${x.name}\` ends the step and no button leads to it (a list row, a message, or a menu the page builds in code) — ask the user which Freedom button ends the step there and record it in processPage.completions: { ${JSON.stringify(x.name)}: { "button": "<Freedom button>", "caption": "…", "behaviour": ${BEHAVIOUR_WORDS} } }, or ${JSON.stringify(x.name)}: "none" when it is not used`),
+    ...buttons.filter((b) => b.behaviour === PROCESS_BEHAVIOUR.UNKNOWN).map(unclearButtonIssue),
+    ...open.map((x) => `the page's method \`${x.name}\` ${x.press.completions.length ? "ends the step" : "may end the step (" + TOO_LONG + ")"} and no button leads to it (a list row, a message, or a menu the page builds in code) — ask the user which Freedom button ends the step there and record it in processPage.completions: { ${JSON.stringify(x.name)}: { "button": "<Freedom button>", "caption": "…", "behaviour": ${BEHAVIOUR_WORDS} } }, or ${JSON.stringify(x.name)}: "none" when it is not used`),
   ];
   if (!issues.length && !buttons.some(isCompleting))
     issues.push(`nothing on the page ends the step — ask the user which button does, and record it in processPage.handlers (a Classic button) or processPage.completions (a new Freedom button); behaviours: ${BEHAVIOUR_WORDS}`);
   return issues;
 }
-function codeProfileOf({ items, code, isReferenced, captionOf, manifest }) {
-  const { buttons, reached, menuRest } = codeButtonsOf(items, code, captionOf, handlerDecisionsOf(manifest));
+function codeProfileOf({ items, code, isReferenced, captionOf, manifest, keepParameters }) {
+  const { buttons, reached, menuRest } = codeButtonsOf(items, code, captionOf, handlerDecisionsOf(manifest), keepParameters);
   const loose = looseCompletions(code, reached, isReferenced);
   const decisions = completionDecisionsOf(manifest);
-  const all = [...buttons, ...namedButtonsOf(loose, decisions)];
+  const all = [...buttons, ...namedButtonsOf(loose, decisions, keepParameters)];
   return { buttons: all, menuRest, completionIssues: completionIssuesOf(all, loose, decisions) };
 }
 
@@ -313,9 +364,10 @@ function codeProfileOf({ items, code, isReferenced, captionOf, manifest }) {
 const captionReader = (resources) => (raw) => (raw && typeof resources[resourceKey(raw)] === "string" && resources[resourceKey(raw)]) || raw || null;
 export function processButtonsOf(items, steps = [], resources = {}, methods = [], decisions = {}, code = null) {
   const captionOf = captionReader(resources);
+  const keepParameters = parameterFilterOf(processStepsOf({ processPage: { steps } }).steps);
   const readingFor = (handler) => {
     const press = code ? pressOf(code, handler) : null;
-    return press?.completions.length ? readingOf(press) : null;
+    return press?.completions.length || press?.truncated ? readingOf(press, keepParameters) : null;
   };
   const methodCalls = new Map((methods || []).map((m) => [m.name, m.facts?.calls || []]));
   const isButton = (i) => i?.itemType === 5 && !i.engineOnlyStub && typeof i.handlers?.click === "string";
@@ -323,8 +375,8 @@ export function processButtonsOf(items, steps = [], resources = {}, methods = []
     const base = { classic: i.name, freedom: freedomNameOf(i), caption: captionOf(i.caption), tag: i.tag || null, handler: i.handlers.click };
     if (PROCESS_HANDLERS.has(i.handlers.click)) return [{ ...base, ...behaviourOf(i.handlers.click, i.tag || null, steps) }];
     const reading = readingFor(i.handlers.click);
-    if (!mayEndStep(i, methodCalls, reading)) return [];
     const decided = decisions[i.name];
+    if (decided === NOT_USED || !mayEndStep(i, methodCalls, reading)) return [];
     return [{ ...base, behaviour: decided || PROCESS_BEHAVIOUR.UNKNOWN, source: decided ? "custom-handler-decided" : "custom-handler", perStep: [],
       ...(reading ? { reading } : {}) }];
   });
@@ -341,12 +393,20 @@ export function pageRecordsOf(layers) {
   return [...new Map(layers.toReversed().flatMap((l) => l.dataModels || []).map((m) => [m.name, m])).values()];
 }
 // The page's layers with the fields of its one record bound to plain columns (`Claim.Name` -> `Name`), as on a page
-// whose object it is. A page with several records keeps its names: the plan lists the records.
-export function bindToPageRecord(schemas, records) {
-  if (records.length !== 1) return schemas;
+// whose object it is, and the `columns` bound that way. A name a page parameter has too keeps its record. A page with
+// several records, or one that works without a record, keeps its names: the plan lists the records.
+export function bindToPageRecord(schemas, records, manifest) {
+  if (records.length !== 1 || recordAnswerOf(manifest) === "none") return { schemas, columns: [] };
   const [{ name, entity }] = records, prefix = `${name}.`;
-  const bind = (op) => (op.bindTo?.startsWith(prefix) ? { ...op, bindTo: op.bindTo.slice(prefix.length) } : op);
-  return schemas.map((l) => ({ ...l, entitySchemaName: entity, diff: (l.diff || []).map(bind) }));
+  const bound = schemas.flatMap((l) => (l.diff || []).map((op) => op.bindTo)).filter(Boolean);
+  const columns = new Set(bound.filter((b) => b.startsWith(prefix)).map((b) => b.slice(prefix.length)).filter((c) => !bound.includes(c)));
+  const bind = (op) => (op.bindTo?.startsWith(prefix) && columns.has(op.bindTo.slice(prefix.length)) ? { ...op, bindTo: op.bindTo.slice(prefix.length) } : op);
+  return { schemas: schemas.map((l) => ({ ...l, entitySchemaName: entity, diff: (l.diff || []).map(bind) })), columns: [...columns] };
+}
+// The column of a loaded record a field is bound to (`Claim.Name` -> `Name`), or null for any other name.
+export function recordColumnOf(bindTo, records) {
+  const record = records.find((r) => bindTo.startsWith(`${r.name}.`));
+  return record ? bindTo.slice(record.name.length + 1) : null;
 }
 // The object a process page keeps, or null. A `template` page has one only when it loads one record; the user may
 // answer that a page opened without a record works on its parameters only.
@@ -362,16 +422,17 @@ function recordIssuesOf(kind, object, steps, manifest) {
   return steps.filter((s) => s.record !== "passed").map((s) =>
     `the step ${JSON.stringify(s.element)} of ${JSON.stringify(s.process)} ${s.record === "none" ? "passes no record" : "does not say whether it passes a record"} and the page shows the object ${object} — read the step's connected record and record steps[].record: "passed" | "none"; when it passes none, ask the user whether the Freedom page opens on a record (processPage.record: "record", mapped into the step's data source parameter) or works on its parameters only ("none")`);
 }
-// The page parameters its fields bind to: every bound name of a page without an object; on a page with one, the names
-// that are not columns of the object.
-function parametersOf(items, object, entityColumns) {
-  const bound = [...new Set(items.filter((i) => i.bindTo && !i.templateOwned).map((i) => i.bindTo))];
+// The page parameters its fields bind to. A page on a process template names the record of every field that shows one, so
+// all its other names are parameters (`recordColumns` — the columns bound without that name). On any other page with an
+// object they are the names that are not columns of the object.
+function parametersOf({ kind, bound, object, records, recordColumns, entityColumns }) {
+  if (kind === PROCESS_KIND.TEMPLATE) return bound.filter((n) => !recordColumns.includes(n) && recordColumnOf(n, records) === null);
   const columns = plainObject(entityColumns);
   if (!object) return bound;
   return Object.keys(columns).length ? bound.filter((n) => !Object.hasOwn(columns, n)) : [];
 }
 // The whole profile, or null for any other page. `code` is the page's code (process-completion.mjs `pageCodeOf`).
-export function processPageInfo({ template, kind = template ? PROCESS_KIND.TEMPLATE : null, pageName, entity = null, records = [], items, methods, code = null, manifest }) {
+export function processPageInfo({ template, kind = template ? PROCESS_KIND.TEMPLATE : null, pageName, entity = null, records = [], recordColumns = [], items, methods, code = null, manifest }) {
   if (!kind) return null;
   const live = (items || []).filter(Boolean);
   const stepFacts = processStepsOf(manifest);
@@ -379,12 +440,14 @@ export function processPageInfo({ template, kind = template ? PROCESS_KIND.TEMPL
   const object = objectOf(kind, entity, records, manifest);
   const read = kind === PROCESS_KIND.TEMPLATE
     ? { buttons: processButtonsOf(live, stepFacts.steps, resources, methods, handlerDecisionsOf(manifest), code), completionIssues: [] }
-    : codeProfileOf({ items: live, code, captionOf: captionReader(resources), manifest,
+    : codeProfileOf({ items: live, code, captionOf: captionReader(resources), manifest, keepParameters: parameterFilterOf(stepFacts.steps),
       isReferenced: (name) => (methods || []).find((m) => m.name === name)?.referenced !== false });
   const { buttons } = read;
+  const bound = [...new Set(live.filter((i) => i.bindTo && !i.templateOwned).map((i) => i.bindTo))];
   return {
     kind, template: template || null, pageName: pageName || null, object, records,
-    parameters: parametersOf(live, object, manifest?.entityColumns),
+    parameters: parametersOf({ kind, bound, object, records, recordColumns, entityColumns: manifest?.entityColumns }),
+    recordFields: object ? [] : bound.filter((n) => recordColumnOf(n, records) !== null),
     buttons, menuRest: read.menuRest || [],
     completing: buttons.filter(isCompleting).length,
     // customer handlers that may end the step and are not decided yet
@@ -483,7 +546,7 @@ const SOURCE_TEXT = {
 };
 function behaviourText(b) {
   if (b.recordSave) return "validates, saves the record, completes the step";
-  if (b.behaviour === PROCESS_BEHAVIOUR.UNKNOWN && b.source === "code") return "⚠ ends the step in more than one way";
+  if (b.behaviour === PROCESS_BEHAVIOUR.UNKNOWN && b.source === "code") return b.truncated ? `⚠ may end the step; ${TOO_LONG}` : "⚠ ends the step in more than one way";
   return BEHAVIOUR_TEXT[b.behaviour] || b.behaviour;
 }
 const buttonSourceText = (s) => SOURCE_TEXT[s] || s;
@@ -496,7 +559,7 @@ function perStepMappingText(b, name) {
 }
 // What the code of an undecided customer handler reads as, for the user to confirm.
 function readingText(b, esc) {
-  if (!b.reading?.behaviours) return "";
+  if (!b.reading?.behaviours.length) return "";
   const read = b.reading.behaviours.map((x) => `\`${x}\``).join(" or ");
   return ` (its code reads as ${read}${b.reading.sets.length ? ", filling " + setsText(b.reading.sets, esc) : ""})`;
 }
@@ -513,12 +576,23 @@ function codeMappingText(b, name, esc) {
   if (b.recordSave) return `${added}${name}${place} with ${code(SAVE_RECORD_REQUEST)}; ${validate}`;
   return `${added}${name}${place} with no \`clicked\` request and no ${code(SAVE_RECORD_REQUEST)}; ${validate}`;
 }
+// The Classic handler does not run on the Freedom click, so whatever else it did has to be moved.
+function otherWorkText(b, esc) {
+  if (!b.other?.length) return "";
+  const target = b.sets.length ? "that page request" : "the process or a page handler";
+  return `; ⚠ ${code(esc(b.handler))} does not run on the Freedom click — move its other work (${codeList(b.other, esc)}) into ${target}, or say that it is not needed`;
+}
+function unconfirmedText(b, esc) {
+  const names = b.sets.filter((x) => x.unconfirmed).map((x) => x.name);
+  if (!names.length) return "";
+  return `; ⚠ read from the step whether ${codeList(names, esc)} is a page parameter and record all of them in the step's \`pageParameters\`: a flag of the view needs no request`;
+}
 const READ_FROM_CODE = new Set(["code", "code-decided", "user-button"]);
 function freedomMappingText(b, esc) {
   const name = code(esc(b.freedom));
   if (b.behaviour === PROCESS_BEHAVIOUR.UNKNOWN)
     return `decide from ${code(esc(b.handler))}'s body whether it completes the step (with or without saving) or only closes the page, and record it in \`processPage.handlers\`${readingText(b, esc)}`;
-  if (READ_FROM_CODE.has(b.source)) return codeMappingText(b, name, esc);
+  if (READ_FROM_CODE.has(b.source)) return codeMappingText(b, name, esc) + unconfirmedText(b, esc) + otherWorkText(b, esc);
   if (b.source === "element-per-step") return perStepMappingText(b, name);
   if (b.source === "custom-handler-decided") return `${routedMappingText(b, name)}; ⚠ ${code(esc(b.handler))} does not run on the Freedom click — move any other work it does (a process parameter, a message) into the process or a page handler`;
   return routedMappingText(b, name);
@@ -553,8 +627,10 @@ function stepsPlanLines(info, esc) {
 
 // The Classic page parameter the step passes the record's id in: the data source's parameter replaces it.
 const carrierNote = (info, esc) => (info.records[0]?.parameter ? ` (in Classic the page parameter ${code(esc(info.records[0].parameter))}, which the Freedom page does not need)` : "");
-function severalRecordsNote(info, esc) {
-  if (info.records.length < 2) return "";
+function loadedRecordsNote(info, esc) {
+  if (!info.records.length || (info.records.length === 1 && !info.recordFields.length)) return "";
+  if (info.records.length === 1)
+    return ` ⚠ In Classic ${codeList(info.recordFields, esc)} showed columns of the record ${code(esc(info.records[0].name))} of ${code(esc(info.records[0].entity))}, which this page does not load: pass each value in a page parameter, or leave the field out.`;
   const names = info.records.map((r) => `${code(esc(r.name))} of ${code(esc(r.entity))}`).join(", ");
   return ` ⚠ The page loads ${info.records.length} records (${names}): build a data source for each, and bind a field named ${code("<record>.<column>")} to that column of its data source.`;
 }
@@ -564,7 +640,7 @@ function processPageIntro(info, esc) {
   const params = info.parameters.length ? " (" + codeList(info.parameters, esc) + ")" : "";
   const opens = "a business process opens it as a step and waits.";
   if (info.kind === PROCESS_KIND.TEMPLATE && !info.object)
-    return `${page} extends ${code(esc(info.template))}: ${opens} It has no object, no list page and no add mini page; its fields bind to page parameters, kept under their Classic names because the process maps them${params}.${severalRecordsNote(info, esc)}`;
+    return `${page} extends ${code(esc(info.template))}: ${opens} It has no object, no list page and no add mini page; its fields bind to page parameters, kept under their Classic names because the process maps them${params}.${loadedRecordsNote(info, esc)}`;
   if (info.kind === PROCESS_KIND.OPENED)
     return `${page} is a record page a process step opens: ${opens} The rest of this plan migrates the record page; this section adds what the step needs.`;
   const keeps = `It has no list page and no add mini page; page parameters keep their Classic names because the process maps them${params}.`;
@@ -668,6 +744,8 @@ const RETURNS_ONLY = new Set([PROCESS_BEHAVIOUR.COMPLETE_RETURN, PROCESS_BEHAVIO
 function ownRequestVerdict(vk, request, name, esc) {
   if (request && !COMPLETING_REQUESTS.includes(request)) return null;
   const declared = request ? code(esc(request)) : "no request";
+  if (vk.sets.every((x) => x.unconfirmed))
+    return [VERIFY, `${name} declares ${declared}; Classic sets ${setsText(vk.sets, esc)} before it completes the step — read whether that is a page parameter, record the step's \`pageParameters\` and re-run \`--plan\``, "unverified"];
   return [MISSING, `${name} declares ${declared}; Classic fills ${setsText(vk.sets, esc)} before it completes the step, so the process would read an empty value — give the button a page request that sets them`, "missing"];
 }
 // One re-pointed step's selection of the button, against the behaviour that step holds it to.

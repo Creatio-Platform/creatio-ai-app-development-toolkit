@@ -59,6 +59,59 @@ export function runProcessCompletionChecks({ check, runMigration, runMigrate, re
     () => { const c = one("go: function() { this.set('Code', 'New'); this.cancelProcessElement(); }"); return !c.sent && c.sets.length === 0; });
   check("process completion: methods that call each other end the walk",
     () => press("go: function() { this.b(); }, b: function() { this.go(); }").completions.length === 0);
+  check("process completion: a local function that calls itself ends the walk, and what follows it is read",
+    () => one("go: function() { var next = function(i) { if (i < 3) { next(i + 1); } }; next(0); this.acceptProcessElement(); }")?.api === "acceptProcessElement"
+      && press("go: function() { function f() { f(); } f(); this.acceptProcessElement(); }").completions.length === 1);
+  // A path that leaves a helper early still reaches what its caller does next.
+  check("process completion: a helper that returns before it validates is no validation",
+    () => one("go: function() { this.check(); this.acceptProcessElement(); }, check: function() { if (this.get('Skip')) { return true; } return this.validate(); }").validated === false
+      && one("go: function() { if (this.check()) { this.acceptProcessElement(); } }, check: function() { if (!this.validate()) { return false; } return true; }").validated === true);
+  check("process completion: a parameter a helper sets before an early return differs by path",
+    () => sets("go: function() { this.decide(); this.acceptProcessElement(); }, decide: function() { if (this.get('A')) { this.set('Result', 'Approve'); return; } this.set('Result', 'Reject'); }") === "Result=null"
+      && sets("go: function() { this.decide(); this.acceptProcessElement(); }, decide: function() { if (this.get('A')) { this.set('Result', 'A'); return 1; } else { this.set('Result', 'A'); return 2; } }") === "Result=A");
+  const saveIf = (first, second) => one(`go: function() { this.save(); }, onSaved: function() { this.acceptProcessElement(); }, saveEntityInChain: function(cb, scope) { if (this.get('A')) { ${first} } else { ${second} } }`).record;
+  const SKIP = "Ext.callback(cb, scope);", WRITE = "this.callParent(arguments);";
+  check("process completion: a record saved on one branch only is `mixed`, whichever branch comes first",
+    () => saveIf(SKIP, WRITE) === "mixed" && saveIf(WRITE, SKIP) === "mixed" && saveIf(WRITE, WRITE) === "written" && saveIf(SKIP, SKIP) === "skipped"
+      && one("go: function() { if (this.get('A')) { this.saveEntity(); } this.acceptProcessElement(); }").record === "mixed");
+  // A variable written on one branch, in a callback or in a loop settles no later condition and no value.
+  const flag = (write) => press(`go: function() { var ok = true; ${write} if (ok) { this.acceptProcessElement(); } }`).completions.length;
+  check("process completion: a flag that may have changed leaves the condition open",
+    () => flag("if (!this.get('A')) { ok = false; }") === 1 && flag("this.each(function() { ok = false; });") === 1 && flag("for (var i = 0; i < 3; i++) { ok = false; }") === 1
+      && flag("ok = false;") === 0);
+  check("process completion: a value written on one branch is computed, not the last literal",
+    () => sets("go: function() { var r = 'Yes'; if (this.get('A')) { r = 'No'; } this.set('Result', r); this.acceptProcessElement(); }") === "Result=null"
+      && sets("go: function() { var r = 'Yes'; this.set('Result', r); this.acceptProcessElement(); }") === "Result=Yes");
+  check("process completion: a parameter the method writes, or a callback names again, is not the caller's literal",
+    () => press("go: function() { this.end(false); }, end: function(v) { v = this.get('A'); if (v) { this.acceptProcessElement(); } }").completions.length === 1
+      && press("go: function() { this.end(false); }, end: function(v) { this.ask(function(v) { if (v) { this.acceptProcessElement(); } }); }").completions.length === 1);
+  check("process completion: a method, or a local function, handed over by name is followed",
+    () => ["this.asyncValidate(this.acceptProcessElement, this);", "this.asyncValidate(this.acceptProcessElement.bind(this));", "var done = function() { this.acceptProcessElement(); }; this.asyncValidate(done, this);",
+      "function done() { this.acceptProcessElement(); } this.save({ callback: done, scope: this });", "var done = this.acceptProcessElement; this.asyncValidate(done, this);"]
+      .every((code) => one(`go: function() { ${code} }`)?.validated === true));
+  const END = "end: function(v) { if (v) { if (!this.validate()) { return; } } this.completeExecution(); }";
+  check("process completion: `.call` and `.apply` hand over the same arguments as the plain call",
+    () => ["this.end(true)", "this.end.call(this, true)", "this.end.apply(this, [true])"].every((call) => one(`go: function() { ${call}; }, ${END}`).validated === true)
+      && one(`go: function() { this.pass(true); }, pass: function() { this.end.apply(this, arguments); }, ${END}`).validated === true);
+  const platform = (call) => { const c = one(`go: function() { this.set('Code', 'New'); ${call} }`); return [c.api, c.validated, c.sent, c.sets.length].join(); };
+  check("process completion: each completing call of the platform has its own validation and parameters",
+    () => platform("this.completeProcessElementWithVerification();") === "completeProcessElementWithVerification,true,true,1"
+      && platform("this.completeProcessElement();") === "completeProcessElement,false,true,1"
+      && platform("this.saveProcessParameters(); this.completeExecution();") === "completeExecution,false,true,1"
+      && platform("this.completeExecution();") === "completeExecution,false,false,0");
+  check("process completion: a completing call in a switch, a loop, a try or its handler is found",
+    () => ["switch (this.get('A')) { case 1: this.acceptProcessElement(); break; default: break; }", "while (this.get('A')) { this.acceptProcessElement(); }",
+      "do { this.acceptProcessElement(); } while (this.get('A'));", "try { this.acceptProcessElement(); } catch (e) { this.log(e); }", "try { return this.load(); } catch (e) { this.acceptProcessElement(); }",
+      "try { return 1; } finally { this.acceptProcessElement(); }"].every((code) => press(`go: function() { ${code} }`).completions.length === 1));
+  const closing = (methods) => { const p = press(methods); return `${p.closes},${p.onlyCloses}`; };
+  check("process completion: a click that saves, sets or calls something before it closes the page does more than close it",
+    () => closing("go: function() { this.sandbox.publish('BackHistoryState'); }") === "true,true" && closing("go: function() { this.onCloseClick(); }") === "true,true"
+      && closing("go: function() { this.save({ callback: function() { this.sandbox.publish('BackHistoryState'); } }); }") === "true,false"
+      && closing("go: function() { this.callService({}); this.onCloseClick(); }") === "true,false" && closing("go: function() { this.set('A', 1); this.onCloseClick(); }") === "true,false");
+  const chain = (last) => `go: function() { this.m0(); }, ${Array.from({ length: 30 }, (_, i) => `m${i}: function() { this.m${i + 1}(); }`).join(", ")}, m30: function() { ${last} }`;
+  const long = (last) => `go: function() { ${"this.a = 1; ".repeat(7000)} ${last} }`;
+  check("process completion: a walk that stops at its limit says so when the code can end the step, and not otherwise",
+    () => press(chain("this.acceptProcessElement();")).truncated && !press(chain("this.log('x');")).truncated && press(long("this.acceptProcessElement();")).truncated && !press(long("")).truncated);
   check("process completion: a completing method only a message leads to is loose; one a button reaches is not",
     () => {
       const code = pageCodeOf([parseSchema(page({ methods: "init: function() { this.sandbox.subscribe('Done', this.onDone, this); }, onDone: function() { this.acceptProcessElement(); }, go: function() { this.acceptProcessElement(); }" }), "P")]);
@@ -96,6 +149,29 @@ export function runProcessCompletionChecks({ check, runMigration, runMigrate, re
   check("process completion: a menu item that does not end the step is put to the user when its menu is split into buttons",
     () => withHistory.changeSet.needsDecision.some((d) => d.kind === "process-menu-item" && /openHistory/.test(d.reason)) && only(withHistory) === only(review),
     () => withHistory.changeSet.needsDecision);
+
+  // The items of one menu may share a handler and differ by their tag.
+  const menuPage = (items, extra = "") => ({ entity: "UsrClaim", methods: `onResult: function(tag) { this.processParameters.push({ key: "Result", value: tag }); this.completeExecution(); }, note: function() { this.log("x"); }${extra}`,
+    diff: [`{ operation: "insert", name: "ReviewButton", parentName: "LeftContainer", propertyName: "items", values: { itemType: 5, caption: "Review", ${items} } }`] });
+  const tagged = run(menuPage(`controlConfig: { menu: { items: [{ caption: "Approve", click: { bindTo: "onResult" }, tag: "approve" }, { caption: "Reject", click: { bindTo: "onResult" }, tag: "reject" }] } }`));
+  check("process completion: menu items that share a handler are told apart by their tag in the plan, the build and the rows",
+    () => { const names = ["ReviewButton_onResult_approve", "ReviewButton_onResult_reject"]; return tagged.processPage.buttons.map((b) => b.freedom).join() === names.join()
+      && names.every((n) => built(tagged, n)?.request === `usr.${n}Clicked` && tagged.checklist.includes(n)); }, () => tagged.processPage.buttons);
+  const ownClick = run(menuPage(`click: { bindTo: "note" }, controlConfig: { menu: { items: [{ caption: "Approve", click: { bindTo: "onResult" } }] } }`));
+  check("process completion: the click of a button whose menu is split is put to the user",
+    () => ownClick.changeSet.needsDecision.some((d) => d.kind === "process-menu-item" && /a click on 'ReviewButton' itself runs/.test(d.reason)), () => ownClick.changeSet.needsDecision);
+  // A menu declared as elements of its own.
+  const element = (name, type, parentName, propertyName, rest = "") => `{ operation: "insert", name: "${name}", parentName: "${parentName}", propertyName: "${propertyName}", values: { itemType: ${type}, caption: "${name}"${rest} } }`;
+  const childMenu = (handlers) => { const parts = menuPage("menu: []"); return run({ ...parts, diff: [...parts.diff, element("MoreMenu", 8, "ReviewButton", "menu"),
+    ...handlers.map(([name, click], i) => element(name, 9, i ? "MoreMenu" : "ReviewButton", i ? "items" : "menu", `, click: { bindTo: "${click}" }`))] }); };
+  const allEnd = childMenu([["ApproveItem", "onResult"], ["RejectItem", "onResult"]]), oneEnds = childMenu([["ApproveItem", "onResult"], ["NoteItem", "note"]]);
+  const emitted = (r, name) => r.changeSet.viewConfigDiff.filter((o) => o.name === name).length;
+  check("process completion: menu items declared as elements become buttons once each, directly under the button and under a menu",
+    () => allEnd.processPage.buttons.map((b) => b.freedom).join() === "ApproveItem,RejectItem" && ["ApproveItem", "RejectItem"].every((n) => emitted(allEnd, n) === 1) && emitted(allEnd, "ReviewButton") === 0,
+    () => [allEnd.processPage.buttons, allEnd.changeSet.viewConfigDiff]);
+  check("process completion: a declared menu keeps the item that does not end the step",
+    () => emitted(oneEnds, "ApproveItem") === 1 && emitted(oneEnds, "ReviewButton") === 1 && /NoteItem/.test(JSON.stringify(oneEnds.changeSet.viewConfigDiff.find((o) => o.name === "ReviewButton"))),
+    () => oneEnds.changeSet.viewConfigDiff);
 
   // ---- `--verify` ----
   const reviewButtons = (type = "crt.Button") => ["approve", "postpone"].map((m) => ({ name: `ReviewButton_${m}`, type, clicked: { request: `usr.ReviewButton_${m}Clicked` } }));
@@ -138,6 +214,34 @@ export function runProcessCompletionChecks({ check, runMigration, runMigrate, re
   check("process completion: another button that saves the record sends crt.SaveRecordRequest",
     () => built(ownSave, "FinishButton")?.request === "crt.SaveRecordRequest", () => ownSave.changeSet.tableElements);
 
+  const buttonRow = (parts, viewConfig, extra) => { const m = manifest(page(parts), extra); return rowOf(renderVerify(runMigration(m), checklistOpts(m), { pages: { main: { viewConfig } } }).markdown, "[process button]"); };
+  const sends = (name, request) => [{ name, type: "crt.Button", ...(request ? { clicked: { request } } : {}) }, BACK];
+  const SKIPPING = { entity: "UsrClaim", methods: SKIPS };
+  const OWN_SAVE = { entity: "UsrClaim", methods: "onSaved: function() { this.acceptProcessElement(); }, finish: function() { this.save(); }", diff: ["{ operation: 'remove', name: 'SaveButton' }", button("FinishButton", "finish")] };
+  check("process completion: verify fails a save Classic never made and a missing save Classic made, and passes the right ones",
+    () => /❌ MISSING.*never saved it/.test(buttonRow(SKIPPING, sends("CompleteStepButton", "crt.SaveRecordRequest"))) && !/❌/.test(buttonRow(SKIPPING, sends("CompleteStepButton")))
+      && /❌ MISSING.*Classic saved the record/.test(buttonRow(OWN_SAVE, sends("FinishButton"))) && !/❌/.test(buttonRow(OWN_SAVE, sends("FinishButton", "crt.SaveRecordRequest"))),
+    () => [buttonRow(SKIPPING, sends("CompleteStepButton")), buttonRow(OWN_SAVE, sends("FinishButton"))]);
+
+  // ---- what else the handler did, and what it sets ----
+  const plain = (r, name) => r.changeSet.requestHandlers.find((h) => h.element === name)?.classicHandler;
+  const saveAndClose = run({ entity: "UsrClaim", mixin: false, diff: [button("UsrSaveAndClose", "go"), button("UsrEnd", "end")],
+    methods: "go: function() { this.save({ callback: function() { this.sandbox.publish('BackHistoryState'); }, scope: this }); }, end: function() { this.callService({}); this.acceptProcessElement(); }" });
+  check("process completion: a button that saves and closes keeps its handler; it is no close button",
+    () => !/UsrSaveAndClose/.test(only(saveAndClose)) && plain(saveAndClose, "UsrSaveAndClose") === "go", () => [only(saveAndClose), saveAndClose.changeSet.requestHandlers]);
+  check("process completion: the plan names the other work of a completing handler",
+    () => /`end` does not run on the Freedom click — move its other work \(`this\.callService`\)/.test(saveAndClose.plan) && !/does not run on the Freedom click/.test(ownSave.plan));
+  const FLAG = { entity: "UsrClaim", methods: "go: function() { this.set('IsBusy', true); this.set('Result', 'Done'); this.acceptProcessElement(); }", diff: [button("EndButton", "go")] };
+  const withParameters = (pageParameters) => ({ processPage: processPage({ steps: [{ ...STEP, pageParameters }] }) });
+  const endSets = (extra) => run(FLAG, extra).processPage.buttons.find((b) => b.classic === "EndButton").sets;
+  check("process completion: an attribute that is no parameter of the step is not planned as one; without the list it is unconfirmed",
+    () => endSets(withParameters(["Result"])).map((x) => x.name).join() === "Result" && endSets().every((x) => x.unconfirmed)
+      && endSets({ processPage: processPage({ steps: [{ ...STEP, parameters: [{ page: "Result", process: "R" }] }] }) }).map((x) => `${x.name}:${!!x.unconfirmed}`).join() === "IsBusy:true,Result:false"
+      && /`IsBusy`, `Result` is a page parameter and record all of them/.test(run(FLAG).plan), () => endSets());
+  check("process completion: verify fails a button with no request only for a confirmed parameter",
+    () => /❌ MISSING.*Classic fills/.test(buttonRow({ ...FLAG, diff: ["{ operation: 'remove', name: 'SaveButton' }", ...FLAG.diff] }, sends("EndButton"), withParameters(["Result"])))
+      && /⚠ verify.*pageParameters/.test(buttonRow({ ...FLAG, diff: ["{ operation: 'remove', name: 'SaveButton' }", ...FLAG.diff] }, sends("EndButton"))));
+
   // ---- questions the plan cannot be approved without ----
   const message = { methods: "init: function() { this.sandbox.subscribe('Done', this.onDone, this); }, onDone: function() { this.acceptProcessElement(); }" };
   const asked = run(message);
@@ -158,21 +262,46 @@ export function runProcessCompletionChecks({ check, runMigration, runMigrate, re
   const decided = run(TWO_WAYS, { processPage: processPage({ handlers: { EndButton: "complete-no-save" } }) });
   check("process completion: the recorded answer settles it",
     () => decided.processCompletionBlockers.length === 0 && /EndButton:complete-no-save/.test(only(decided)), () => [decided.processCompletionBlockers, only(decided)]);
+  const CHOICE = { methods: "go: function() { if (this.get('A')) { this.processParameters.push({ key: 'Result', value: 'X' }); this.completeExecution(); } else { this.processParameters.push({ key: 'Code', value: 'Y' }); this.validate(); this.completeExecution(); } }", diff: [button("EndButton", "go")] };
+  const chosen = (behaviour) => run(CHOICE, { processPage: processPage({ handlers: { EndButton: behaviour } }) }).processPage.buttons.find((b) => b.classic === "EndButton").sets.map((x) => `${x.name}=${x.value}`).join();
+  check("process completion: the answer keeps the parameters of the way the user chose, and all of them when none matches",
+    () => chosen("complete-return") === "Code=Y" && chosen("complete-return-unchecked") === "Result=X" && chosen("complete-save") === "Result=null,Code=null" && chosen("close-open") === "",
+    () => ["complete-return", "complete-return-unchecked", "complete-save", "close-open"].map(chosen));
+  const mixed = run({ entity: "UsrClaim", methods: "onSaved: function() { this.acceptProcessElement(); }, saveEntityInChain: function(cb, scope) { if (this.get('A')) { Ext.callback(cb, scope); } else { this.callParent(arguments); } }" });
+  check("process completion: a Save that writes the record on some paths only asks the user",
+    () => mixed.processCompletionBlockers.some((x) => /"SaveButton" ends the step in more than one way/.test(x)), () => mixed.processCompletionBlockers);
+  const LONG = { methods: `${chain("this.acceptProcessElement();")}, end: function() { this.acceptProcessElement(); }`, diff: [button("LongButton", "go"), button("EndButton", "end")] };
+  const tooLong = run(LONG), notStep = run(LONG, { processPage: processPage({ handlers: { LongButton: "none" } }) });
+  check("process completion: a button whose code is too long to follow asks, beside one that completes; `none` keeps its handler",
+    () => tooLong.processCompletionBlockers.some((x) => /"LongButton" may end the step, and its code is too long/.test(x)) && notStep.processCompletionBlockers.length === 0
+      && !/LongButton/.test(only(notStep)) && plain(notStep, "LongButton") === "go", () => [tooLong.processCompletionBlockers, notStep.processCompletionBlockers]);
   const noRecord = (extra) => run({ entity: "UsrClaim", methods: SKIPS }, { processPage: processPage({ steps: [{ ...STEP, record: "none" }], ...extra }) });
   // A page on a process template loads the record a page parameter names; its fields are bound as `<record>.<column>`.
   const field = (name, bindTo) => `{ operation: "insert", name: "${name}", parentName: "Header", propertyName: "items", values: { bindTo: "${bindTo}" } }`;
   const dataModel = ([name, entity]) => `"${name}": { entitySchemaName: "${entity}", primaryColumnValue: { bindTo: "${name}Id" } }`;
-  const loaded = (records, { entity = "", ...extra } = {}) => runMigration({ entity: "?", seed: [...seed, { pkg: "CrtWizards7x", body: body("BasePageProcessTemplate.js") }], processPage: processPage(),
+  const loaded = (records, { entity = "", fields = [], ...extra } = {}) => runMigration({ entity: "?", seed: [...seed, { pkg: "CrtWizards7x", body: body("BasePageProcessTemplate.js") }], processPage: processPage(),
     schemas: [{ pkg: "UsrClaims", body: `define("UsrStepPage", [], function() { return { entitySchemaName: "${entity}", dataModels: { ${records.map(dataModel).join(", ")} },
-      diff: [${field("ClaimName", "Claim.UsrName")}, ${field("Note", "Note")}] }; });` }], entityColumns: { UsrName: "Text" }, ...extra });
+      diff: [${field("ClaimName", "Claim.UsrName")}, ${field("Note", "Note")}${fields.map((f) => ", " + f).join("")}] }; });` }], entityColumns: { UsrName: "Text" }, ...extra });
   check("process completion: a template page that loads one record keeps its object, binds the record's fields to columns and leaves the others parameters",
     () => { const r = loaded([["Claim", "UsrClaim"]]); return r.processPage.kind === PROCESS_KIND.TEMPLATE && r.processPage.object === "UsrClaim" && r.processPage.parameters.join() === "Note"
       && /PDS\.UsrName/.test(r.plan) && /page parameter Note/.test(r.plan) && /It shows a record of `UsrClaim`.*in Classic the page parameter `ClaimId`/.test(r.plan); });
   check("process completion: a template page that loads a record asks for it when the step passes none; `none` makes it work on parameters",
     () => { const none = { stepsResolved: true, evidence: "x", steps: [{ ...STEP, record: "none" }] }; return /passes no record and the page shows the object UsrClaim/.test(loaded([["Claim", "UsrClaim"]], { processPage: none }).processPage.completionIssues.join())
       && loaded([["Claim", "UsrClaim"]], { processPage: { ...none, record: "none" } }).processPage.object === null; });
+  check("process completion: a template page that works on parameters names the record's fields as such, not as parameters",
+    () => { const r = loaded([["Claim", "UsrClaim"]], { processPage: processPage({ record: "none" }) }); return r.processPage.parameters.join() === "Note" && /record field Claim\.UsrName/.test(r.plan)
+      && /page parameter Note/.test(r.plan) && /`Claim\.UsrName` showed columns of the record `Claim` of `UsrClaim`/.test(r.plan); });
+  check("process completion: a page parameter named like a column of the record stays a parameter",
+    () => { const one = loaded([["Claim", "UsrClaim"]], { entityColumns: { UsrName: "Text", Note: "Text" } }), both = loaded([["Claim", "UsrClaim"]], { fields: [field("ClaimNote", "Claim.Note")] });
+      return one.processPage.parameters.join() === "Note" && /page parameter Note/.test(one.plan) && both.processPage.parameters.join() === "Note" && /PDS\.Note/.test(both.plan) && /page parameter Note/.test(both.plan); });
+  const templateButtons = (methods) => runMigration({ entity: "?", seed: [...seed, { pkg: "CrtWizards7x", body: body("BasePageProcessTemplate.js") }], processPage: processPage(),
+    schemas: [{ pkg: "UsrClaims", body: page({ methods, mixin: false, diff: [button("UsrFinish", "go"), button("UsrNote", "note")] }) }] });
+  const onTemplate = templateButtons("go: function() { this.finish(); }, finish: function() { this.validate(); this.acceptProcessElement(); }, note: function() { this.showNote(); }");
+  check("process completion: on a template page a button that ends the step through other methods waits for the user, with what its code reads as",
+    () => { const row = onTemplate.plan.split("\n").find((l) => l.includes("(`UsrFinish`)")) || ""; return /its code reads as `complete-return`/.test(row) && !/UsrNote/.test(only(onTemplate)) && plain(onTemplate, "UsrNote") === "note"; },
+    () => [only(onTemplate), onTemplate.changeSet.requestHandlers]);
   check("process completion: a template page that loads several records names each one, and its fields keep their record",
-    () => { const r = loaded([["Claim", "UsrClaim"], ["Owner", "Contact"]]); return r.processPage.object === null && r.processPage.parameters.join() === "Claim.UsrName,Note"
+    () => { const r = loaded([["Claim", "UsrClaim"], ["Owner", "Contact"]]); return r.processPage.object === null && r.processPage.parameters.join() === "Note" && /record field Claim\.UsrName/.test(r.plan)
       && /loads 2 records \(`Claim` of `UsrClaim`, `Owner` of `Contact`\)/.test(r.plan); });
   check("process completion: a template page that names an object itself loads no other record, as in Classic",
     () => { const r = loaded([["Claim", "UsrClaim"]], { entity: "UsrOther" }); return r.processPage.object === null && r.processPage.records.length === 0; });
