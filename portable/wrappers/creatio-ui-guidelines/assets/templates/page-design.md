@@ -15,7 +15,7 @@
 [Every sentence of the task's goal, word for word, and the block that serves it. A sentence with no block is a gap in the brief: add the block, or say why not as an `open` line under *Assumptions*.]
 
 ## Recommended Freedom UI pattern
-[Record page / mini page / wizard / dashboard / dialog, and the template]
+[Record page / mini page / wizard / dashboard / dialog, and the template. Home page: its kind, the second kind considered and why it lost (*Choose the kind* in references/page-home.md)]
 
 ## Stand conventions
 | Style | Value | Source page |
