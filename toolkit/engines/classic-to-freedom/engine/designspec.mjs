@@ -35,7 +35,7 @@ import { DIRECTIVE_FILED, DIRECTIVE_JUDGED, DIRECTIVE_REQUIRES, RUN_SCOPE, direc
 import { isFiledGateRow } from "./split.mjs";
 import { PROCESS_KIND, PROCESS_VK_RESOLVERS, processPagePlanLines, processPageRows } from "./process-page.mjs";
 import { previewPagePlanLines, previewPageRows } from "./preview-page.mjs";
-import { OPEN_EDIT_VK_RESOLVERS, openEditPagePlanLines, openEditPageRows, openEditSaveRows } from "./open-edit-page.mjs";
+import { OPEN_EDIT_VK_RESOLVERS, openEditPagePlanLines, openEditPageRows, openEditSaveRows, opensSharedDefault } from "./open-edit-page.mjs";
 import { LAUNCHED_VK_RESOLVERS, launchedProcessNames, launchedProcessesPlanLines, launchedProcessesRows } from "./launched-processes.mjs";
 import { IDENT, calledIn, codeOnly, reEsc } from "../../_page-quality/engine/sourcetext.mjs";
 import { moduleCallsIn, walkModuleCalls } from "../../_page-quality/engine/modulewalk.mjs";
@@ -4153,13 +4153,18 @@ function rulesBuiltElsewhere(pageKey, attrs, ctx) {
   return Object.keys(out).length ? out : null;
 }
 // The Open edit page steps of the object (open-edit-page.mjs): the object's rows once, and the Save row on every form
-// page a step can open — the one form, or each per-type form.
+// page a step can open: each per-type form, and the main form when a type opens the default page or shares that form.
+const OPEN_EDIT_TITLE = "Open edit page steps";
+function openEditObjectGroups(info, pageKey, ctx) {
+  const rows = openEditPageRows(info, esc);
+  return rows.length ? [pageGroup(pageKey, OPEN_EDIT_TITLE, rows, ctx)] : [];
+}
 function openEditPageGroups(info, typed, pageKey, ctx) {
-  const title = "Open edit page steps";
-  const forms = typed.length ? typed.map((t) => t.pageKey).filter(Boolean) : [pageKey];
-  const own = openEditPageRows(info, esc);
+  const title = OPEN_EDIT_TITLE;
+  const own = typed.map((t) => t.pageKey).filter(Boolean);
+  const forms = new Set(typed.some((t) => t.bindOnly) || !own.length || opensSharedDefault(info) ? [pageKey, ...own] : own);
   const save = openEditSaveRows(info);
-  return [...(own.length ? [pageGroup(pageKey, title, own, ctx)] : []), ...(save.length ? forms.map((key) => pageGroup(key, title, save.map((r) => ({ ...r })), ctx)) : [])];
+  return [...openEditObjectGroups(info, pageKey, ctx), ...(save.length ? [...forms].map((key) => pageGroup(key, title, save.map((r) => ({ ...r })), ctx)) : [])];
 }
 export function checklistGroups(result, opts = {}) {
   const cs = result.changeSet || {};
@@ -4260,6 +4265,8 @@ export function checklistGroups(result, opts = {}) {
   if (isMain && isSectionHost(opts)) {
     if (reusesCard(opts)) keepOnlySectionHostGroups(groups, listConfirmOnMain, ctx);
     groups.push(pageGroup(SECTION_KEY, "Section registration", sectionRegistrationRows(opts, result), ctx));
+    // A reused card has no form task, and the new section still switches the object's steps.
+    if (reusesCard(opts)) groups.push(...openEditObjectGroups(result.openEditPage, SECTION_KEY, ctx));
   }
   // After the splice, so every page key of the tree is present for a directive's scope to name.
   if (isMain) spliceDirectiveRows(groups, result.directives, ctx);
@@ -6694,7 +6701,7 @@ const VK_BY_TYPE = new Map([["detailfilter", (vk, ctx) => resolveQuickFilterVk(v
   ["handler", resolveHandlerVk], ["pagecode", resolvePageCodeVk], ["vmattr", resolveVmAttrVk], ["layout", resolveLayoutVk], ["cardnative", resolveCardNativeVk],
   ["relatedpage", resolveRelatedPageVk], ["namespace", resolveNamespaceVk], ["moduledep", resolveModuleDepVk], ["inheritedcondition", resolveInheritedConditionVk], ["quality", resolveQualityVk], ["servercode", resolveServerCodeVk],
   ["unrouted", resolveUnroutedVk], ["premise", resolvePremiseVk], ["adjustment", resolveAdjustmentVk],
-  ...[...PROCESS_VK_RESOLVERS, ...LAUNCHED_VK_RESOLVERS, ...OPEN_EDIT_VK_RESOLVERS].map(([t, fn]) => [t, (vk, ctx) => fn(vk, ctx, { absentEntry, esc })])]);
+  ...[...PROCESS_VK_RESOLVERS, ...LAUNCHED_VK_RESOLVERS, ...OPEN_EDIT_VK_RESOLVERS].map(([t, fn]) => [t, (vk, ctx) => fn(vk, ctx, { absentEntry, esc, opRequest, sendsRequestList })])]);
 export function resolveVk(vk, ctx) {
   if (!vk) return ["☐ confirm on-stand", "not derivable from get-page — confirm (render / on-stand query)", "skip"];
   if (VK_LIST.has(vk.type)) return vk.type === "listcolumns" ? resolveListColumnsVk(vk, ctx) : resolveQuickFilterVk(vk, ctx, "list");

@@ -2827,6 +2827,8 @@ const FULL_SIGNALS = { dcm: { resolved: true, present: false }, processes: { res
 // app that will host the section is decided. This shape is the `existing-app` happy path: the app's current and
 // primary package IS the target package and is editable, so Creatio puts the section `create-app-section` creates
 // exactly where the plan says.
+// The answered search for steps that open a record of the object: none found.
+const NO_OPEN_STEPS = { resolved: true, steps: [] };
 const FULL_PLACEMENT = {
   targetPackageEditable: { resolved: true, value: true, evidence: "InstallType 0" },
   application: { resolved: true, code: "UsrSUApp" },
@@ -2840,14 +2842,14 @@ const FULL_PLACEMENT = {
 const FULL_CONVENTIONS = { resolved: true, requestPrefix: "usr", helperModules: [], constantsModules: [],
   source: "fallback", evidence: "no custom requests in the target packages; SchemaNamePrefix = Usr", confirmedBy: "plan" };
 const planRun = runMigrate(["-", "--plan"], {
-  input: JSON.stringify({ entity: "SupportUnit", entityColumns: SU_COLS, schemas: SU_SCHEMAS, seed: CLEAN_SEED, detailSchemas: SU_DETAILS, targetPackage: "UsrSU", planMeta: FULL_PLANMETA, signals: FULL_SIGNALS, placement: FULL_PLACEMENT, projectConventions: FULL_CONVENTIONS }), encoding: "utf8" });
+  input: JSON.stringify({ entity: "SupportUnit", entityColumns: SU_COLS, schemas: SU_SCHEMAS, seed: CLEAN_SEED, detailSchemas: SU_DETAILS, targetPackage: "UsrSU", planMeta: FULL_PLANMETA, signals: FULL_SIGNALS, openEditPage: NO_OPEN_STEPS, placement: FULL_PLACEMENT, projectConventions: FULL_CONVENTIONS }), encoding: "utf8" });
 check("migrate.mjs --plan: gate-clean, planMeta-complete run prints the plan skeleton (## … Classic → Freedom UI), no JSON envelope, exit 0",
   planRun.status === 0 && /Classic → Freedom UI/.test(planRun.stdout || "") && !/"changeSet"/.test(planRun.stdout || "") && !/GATE BLOCKED/.test(planRun.stdout || "") && !/PLAN INCOMPLETE/.test(planRun.stdout || ""));
 // ⛔ PLACEMENT GATE — the app-hosting facts. A run once cleared every other gate, built five pages, and only then
 // found that `create-app-section` could not run at all: the owning app was an install-time wrapper with no primary
 // package, its one package was locked, and the editable target package was not in the app's composition. Each leg
 // below is one of those three, plus the "never checked" case the whole gate exists for.
-const placementBase = { entity: "SupportUnit", entityColumns: SU_COLS, schemas: SU_SCHEMAS, seed: CLEAN_SEED, detailSchemas: SU_DETAILS, targetPackage: "UsrSU", planMeta: FULL_PLANMETA, signals: FULL_SIGNALS, projectConventions: FULL_CONVENTIONS };
+const placementBase = { openEditPage: NO_OPEN_STEPS, entity: "SupportUnit", entityColumns: SU_COLS, schemas: SU_SCHEMAS, seed: CLEAN_SEED, detailSchemas: SU_DETAILS, targetPackage: "UsrSU", planMeta: FULL_PLANMETA, signals: FULL_SIGNALS, projectConventions: FULL_CONVENTIONS };
 const runWithPlacement = (placement, mode) => runMigrate(["-", mode], {
   input: JSON.stringify(placement === undefined ? placementBase : { ...placementBase, placement }), encoding: "utf8" });
 const planWithPlacement = (placement) => runWithPlacement(placement, "--plan");
@@ -3087,7 +3089,7 @@ const outPath = path.join(os.tmpdir(), `c2f_planout_test_${process.pid}.md`);
 try {
   fs.rmSync(outPath, { force: true });
   const outRun = runMigrate(["-", "--plan", "--out", outPath], {
-    input: JSON.stringify({ entity: "X", seed: CLEAN_SEED, targetPackage: "UsrSU", planMeta: FULL_PLANMETA, signals: FULL_SIGNALS, placement: FULL_PLACEMENT, projectConventions: FULL_CONVENTIONS, schemas: [{ pkg: "P", body: `define("P",[],function(){return{entitySchemaName:"X",diff:[{operation:"insert",name:"F",parentName:"ProfileContainer",propertyName:"items",values:{bindTo:"Name"}}]};});` }] }), encoding: "utf8" });
+    input: JSON.stringify({ entity: "X", seed: CLEAN_SEED, targetPackage: "UsrSU", planMeta: FULL_PLANMETA, signals: FULL_SIGNALS, openEditPage: NO_OPEN_STEPS, placement: FULL_PLACEMENT, projectConventions: FULL_CONVENTIONS, schemas: [{ pkg: "P", body: `define("P",[],function(){return{entitySchemaName:"X",diff:[{operation:"insert",name:"F",parentName:"ProfileContainer",propertyName:"items",values:{bindTo:"Name"}}]};});` }] }), encoding: "utf8" });
   const outWritten = fs.existsSync(outPath) ? fs.readFileSync(outPath, "utf8") : "";
   check("--out: engine WRITES the plan to the file; stdout is a confirmation, not the plan body",
     outRun.status === 0 && /Classic → Freedom UI/.test(outWritten)
@@ -6400,6 +6402,7 @@ const dashMani = (dashboards) => ({
   entity: "X", seed: CLEAN_SEED, planMeta: docPlanMeta, targetPackage: "P",
   schemas: [{ pkg: "P", body: `define("P",[],function(){return{entitySchemaName:"X",diff:[{operation:"insert",name:"F",parentName:"ProfileContainer",propertyName:"items",values:{bindTo:"Name"}}]};});` }],
   signals: dashboards === undefined ? OTHER_SIGNALS : { ...OTHER_SIGNALS, dashboards },
+  openEditPage: NO_OPEN_STEPS,
   placement: { ...FULL_PLACEMENT, currentPackage: { resolved: true, name: "P", editable: true }, primaryPackage: { resolved: true, name: "P", editable: true } },
   projectConventions: FULL_CONVENTIONS,
 });
@@ -10980,7 +10983,7 @@ runPlanLayoutChecks({ check, runMigration, runMigrate, CLEAN_SEED, FULL_PLANMETA
 runSilentDropsChecks({ check, runMigration, CLEAN_SEED, FULL_SIGNALS, docPlanMeta });
 runHonestVerdictChecks({ check, runMigration, CLEAN_SEED, FULL_SIGNALS, docPlanMeta });
 runProcessPageChecks({ check, runMigration, runMigrate, renderVerify, checklistOpts, CLEAN_SEED, FULL_PLANMETA, FULL_PLACEMENT, FULL_CONVENTIONS, FIX });
-runOpenEditPageChecks({ check, runMigration, renderVerify, checklistOpts, CLEAN_SEED });
+runOpenEditPageChecks({ check, runMigration, runMigrate, renderVerify, checklistOpts, CLEAN_SEED, FULL_PLANMETA, FULL_SIGNALS, FULL_PLACEMENT, FULL_CONVENTIONS });
 runProcessStepsChecks({ check, runMigration, renderVerify, checklistOpts, CLEAN_SEED, FIX });
 runProcessCompletionChecks({ check, runMigration, runMigrate, renderVerify, checklistOpts, CLEAN_SEED, FULL_PLANMETA, FULL_PLACEMENT, FULL_CONVENTIONS, FIX });
 runLaunchedProcessesChecks({ check, runMigration, runMigrate, renderVerify, checklistOpts, CLEAN_SEED, FULL_PLANMETA, FULL_SIGNALS, FULL_PLACEMENT, FULL_CONVENTIONS, FIX });

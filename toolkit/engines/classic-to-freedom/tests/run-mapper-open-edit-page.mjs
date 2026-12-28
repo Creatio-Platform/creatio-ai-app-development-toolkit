@@ -3,9 +3,14 @@
 // questions and the consent before anything is created, the rollback text, and the `--verify` rows for the settings, the
 // Save button and the stand check.
 // Imported and run by `run-mapper.mjs`, which hands it its `check` and the shared fixtures so the tally stays one number.
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { openEditPageInfo } from "../engine/open-edit-page.mjs";
+import { checklistGroups } from "../engine/designspec.mjs";
+import { assembleBuilt, PROCESS_FILE } from "../engine/assemble.mjs";
 
-export function runOpenEditPageChecks({ check, runMigration, renderVerify, checklistOpts, CLEAN_SEED }) {
+export function runOpenEditPageChecks({ check, runMigration, runMigrate, renderVerify, checklistOpts, CLEAN_SEED, FULL_PLANMETA, FULL_SIGNALS, FULL_PLACEMENT, FULL_CONVENTIONS }) {
   const PAGE = 'define("UsrClaimPage",[],function(){return{entitySchemaName:"UsrClaim",diff:[{operation:"insert",name:"UsrName",parentName:"ProfileContainer",propertyName:"items",values:{bindTo:"UsrName"}}]};});';
   const STEPS = [{ kind: "process", name: "UsrClaimProcess", element: "EditClaim", mode: "edit" }, { kind: "case", name: "UsrClaimCase", element: "AddClaim", mode: "add" }];
   const TYPES = [{ name: "Damage", freedomPage: "UsrDamage_FormPage", audience: "employees", classicPage: "UsrDamagePage" }, { name: "Loss", classicPage: "UsrLossPage" }];
@@ -25,6 +30,11 @@ export function runOpenEditPageChecks({ check, runMigration, renderVerify, check
   const other = info({}, { typeColumn: { classic: "UsrType", freedom: "UsrKind" } });
   check("open edit page: with another type column every type opens the default page, and the plan warns",
     () => opens(other) === "Damage:UsrClaim_FormPage,Loss:UsrClaim_FormPage" && /goes out of use/.test(other.warnings.join()), () => other);
+  const oneSided = info({}, { typeColumn: { classic: "UsrType", freedom: null } });
+  check("open edit page: a type column that Freedom does not have is another column, and the plan warns",
+    () => opens(oneSided) === "Damage:UsrClaim_FormPage,Loss:UsrClaim_FormPage" && /Freedom has no type column.*goes out of use/.test(oneSided.warnings.join()), () => oneSided);
+  check("open edit page: record types without a type column on either side block the plan",
+    () => /typeColumn not recorded/.test(info({}, { typeColumn: undefined }).issues.join()));
   const external = info({}, { types: [{ ...TYPES[0], audience: "external", classicPage: null }] });
   check("open edit page: a page registered for external users is not what an employee opens",
     () => opens(external) === "Damage:UsrClaim_FormPage" && /registered only for external users/.test(external.warnings.join()), () => external);
@@ -32,7 +42,9 @@ export function runOpenEditPageChecks({ check, runMigration, renderVerify, check
     () => /records of type "Loss" have no page at all/.test(info({}, { defaultPage: null, types: [{ name: "Loss" }] }).issues.join()));
   check("open edit page: a UI type that stays Classic, an unread one and a missing default page block the plan",
     () => /stays Classic/.test(info({}, { uiType: "classic" }).issues.join()) && /uiType not recorded/.test(info({}, { uiType: undefined }).issues.join())
-      && /names no default page/.test(info({}, { types: [], defaultPage: null }).issues.join()));
+      && /names no default page/.test(info({}, { types: [], defaultPage: null }).issues.join())
+      && /names no default page/.test(info({}, { defaultPage: null }).issues.join()));
+  check("open edit page: the advice for a Classic UI type never names the user's refusal", () => !/declined/.test(info({}, { uiType: "classic" }).issues.join()));
   check("open edit page: a search that stopped early or could not read a process blocks the plan",
     () => /continue-from/.test(info({ search: { complete: false } }).issues.join()) && /could not be read/.test(info({ search: { complete: true, unreadable: 1 } }).issues.join()));
   check("open edit page: tasks and the new shell are warned about",
@@ -52,6 +64,20 @@ export function runOpenEditPageChecks({ check, runMigration, renderVerify, check
     () => /Ask before anything is created/.test(pending.plan) && pending.planVersion === good.planVersion, () => [pending.planVersion, good.planVersion]);
   check("open edit page: an open question makes the plan incomplete",
     () => /PLAN INCOMPLETE — steps that open a record of this object not settled/.test(run({}, { uiType: "classic" }).plan));
+
+  const declinedRun = run({ consent: "declined" }, { uiType: "classic" });
+  check("open edit page: a declined object blocks nothing, and the plan says nothing is created for it",
+    () => declinedRun.openEditPageBlockers.length === 0 && /nothing is created for this object/.test(declinedRun.plan) && !/Rollback: set the object's UI type/.test(declinedRun.plan)
+      && !/\[open edit page\] (?:Save|Stand check)/.test(declinedRun.checklist), () => declinedRun.openEditPageBlockers);
+  // The CLI exit code: a run that creates the section has to record the search and settle what it found.
+  const cli = (extra) => runMigrate(["-", "--plan"], { encoding: "utf8", input: JSON.stringify({ ...manifest(null), targetPackage: "UsrSU", planMeta: FULL_PLANMETA, signals: FULL_SIGNALS,
+    placement: FULL_PLACEMENT, projectConventions: FULL_CONVENTIONS, ...extra }) });
+  const stops = (r, why) => r.status === 2 && /steps that open a record of this object not settled/.test(r.stderr) && why.test(r.stderr);
+  const [settledCli, openCli, skippedCli] = [cli({ openEditPage: facts() }), cli({ openEditPage: facts({}, { uiType: "classic" }) }), cli({})];
+  check("open edit page (CLI): --plan exits 2 and names the open point, and 0 once it is settled",
+    () => settledCli.status === 0 && stops(openCli, /stays Classic/), () => [settledCli.status, settledCli.stderr, openCli.status, openCli.stderr]);
+  check("open edit page (CLI): a run that creates a section and records no search exits 2",
+    () => stops(skippedCli, /openEditPage\.resolved not recorded/), () => [skippedCli.status, skippedCli.stderr]);
 
   // ---- `--verify` ----
   const save = (clicked, name = "SaveButton", type = "crt.Button") => [{ name, type, clicked }];
@@ -78,8 +104,58 @@ export function runOpenEditPageChecks({ check, runMigration, renderVerify, check
   check("open edit page: a change made without the consent is ❌; a declined one must leave the object Classic",
     () => /❌ MISSING.*without the user's consent/.test(row(verify(save(SAVE), undefined, pending, manifest(facts({ consent: "pending" }))), OBJ))
       && /❌ MISSING.*declined/.test(row(verify(save(SAVE), undefined, run({ consent: "declined" }), manifest(facts({ consent: "declined" }))), OBJ))
-      && /✅ Done/.test(row(verify(save(SAVE), null, run({ consent: "declined" }), manifest(facts({ consent: "declined" }))), OBJ)));
-  const typed = runMigration({ ...manifest(facts()), typedPages: [{ schema: "UsrDamagePage", typeName: "Damage" }], typedPageSchemas: { UsrDamagePage: { entity: "UsrClaim", schemas: [{ pkg: "UsrClaims", body: PAGE.replace("UsrClaimPage", "UsrDamagePage") }] } } });
-  check("open edit page: every per-type form carries its own Save row", () => (typed.checklist.match(/\[open edit page\] Save/g) || []).length === typed.typedPages.length && typed.typedPages.length === 1,
-    () => typed.checklist.split("\n").filter((l) => /open edit page/.test(l)));
+      && /✅ Done/.test(row(verify(save(SAVE), { uiType: "classic" }, run({ consent: "declined" }), manifest(facts({ consent: "declined" }))), OBJ)));
+  check("open edit page: a declined object whose settings or UI type nobody read stays open",
+    () => [null, { defaultPage: "UsrClaim_FormPage" }].every((state) => /⚠ verify/.test(row(verify(save(SAVE), state, run({ consent: "declined" }), manifest(facts({ consent: "declined" }))), OBJ))));
+  check("open edit page: a SaveButton that names no request is ❌",
+    () => /❌ MISSING.*names no request/.test(row(verify([{ name: "SaveButton", type: "crt.Button" }]), SAVE_ROW)));
+  const rawVerify = (ops) => row(renderVerify(good, checklistOpts(manifest(facts())), { pages: { main: { ops } }, openEditPage: BUILT }).markdown, SAVE_ROW);
+  const rawSave = (clicked) => [{ operation: "merge", name: "SaveButton", values: { type: "crt.Button", ...(clicked ? { clicked } : {}) } }];
+  check("open edit page: a page read as raw operations is judged by the same rules",
+    () => /✅ Done/.test(rawVerify(rawSave(SAVE))) && /❌ MISSING.*keeps waiting/.test(rawVerify(rawSave([SAVE]))) && /❌ MISSING.*names no request/.test(rawVerify(rawSave())));
+  check("open edit page: without a SaveButton a visible button is preferred, and a hidden one alone is ❌",
+    () => /✅ Done.*UsrSave/.test(row(verify([...save(SAVE, "SaveItem", "crt.MenuItem"), { ...save(SAVE, "UsrHidden")[0], visible: false }, ...save(SAVE, "UsrSave")]), SAVE_ROW))
+      && /❌ MISSING.*is hidden/.test(row(verify([{ ...save(SAVE, "UsrHidden")[0], visible: false }]), SAVE_ROW)));
+  check("open edit page: a record type the plan does not have, or another default page, is ❌",
+    () => /❌ MISSING.*type Theft opens .UsrTheft_FormPage./.test(row(verify(save(SAVE), { ...BUILT, types: [...TYPES, { name: "Theft", freedomPage: "UsrTheft_FormPage" }] }), OBJ))
+      && /❌ MISSING.*the default page is .UsrOther_FormPage./.test(row(verify(save(SAVE), { ...BUILT, defaultPage: "UsrOther_FormPage" }), OBJ)));
+  const untyped = facts({}, { types: [], typeColumn: undefined });
+  const untypedRow = (state) => row(verify(save(SAVE), { ...untyped.object, ...state }, runMigration(manifest(untyped)), manifest(untyped)), OBJ);
+  check("open edit page: an object planned with one page for every record is ❌ once a type has its own",
+    () => /✅ Done.*every record opens .UsrClaim_FormPage./.test(untypedRow({}))
+      && /❌ MISSING.*type Damage opens .UsrDamage_FormPage./.test(untypedRow({ typeColumn: OBJECT.typeColumn, types: [TYPES[0]] })), () => untypedRow({}));
+  const stand = (entries) => row(verify(save(SAVE), { ...BUILT, opened: entries }), STAND);
+  check("open edit page: a step that showed another page than planned is ❌, and an entry without a page proves nothing",
+    () => /❌ MISSING.*UsrDamagePage/.test(stand([{ ...opened[0], page: "UsrDamagePage" }, opened[1]]))
+      && /❌ MISSING.*UsrClaim_FormPage/.test(stand([{ ...opened[0], type: "Damage", page: "UsrClaim_FormPage" }, opened[1]]))
+      && /⚠ verify.*a step that edits a record/.test(stand([{ mode: "edit", completed: true }, opened[1]])));
+  // Which forms carry the Save row: every per-type form, and the main form once a type opens the default page.
+  const typedRun = (object, extra = {}) => {
+    const schemas = ["UsrDamagePage", "UsrLossPage"];
+    return runMigration({ ...manifest(facts({}, object)), typedPages: schemas.map((schema) => ({ schema, typeName: schema.slice(3, -4), ...extra[schema] })),
+      typedPageSchemas: Object.fromEntries(schemas.map((schema) => [schema, { entity: "UsrClaim", schemas: [{ pkg: "UsrClaims", body: PAGE.replace("UsrClaimPage", schema) }] }])) });
+  };
+  const saveKeys = (r) => checklistGroups(r, {}).filter((g) => g.rows.some((x) => x.vk?.type === "openeditsave")).map((g) => g.pageKey).sort((a, b) => a.localeCompare(b)).join();
+  const BOTH = [TYPES[0], { ...TYPES[1], freedomPage: "UsrLoss_FormPage" }];
+  const typed = typedRun({ types: BOTH });
+  check("open edit page: each per-type form carries its own Save row, and the main form none when no step opens it",
+    () => saveKeys(typed) === typed.typedPages.map((t) => t.pageKey).sort((a, b) => a.localeCompare(b)).join() && typed.typedPages.length === 2, () => saveKeys(typed));
+  check("open edit page: the main form carries the Save row once a type opens the default page or shares the main form",
+    () => saveKeys(typedRun({ types: [TYPES[0], { name: "Loss" }] })).split(",").includes("main")
+      && saveKeys(typedRun({ types: BOTH }, { UsrLossPage: { bindOnly: true } })).split(",").includes("main"), () => saveKeys(typedRun({ types: [TYPES[0], { name: "Loss" }] })));
+  // A section over a reused card: the card has no rows of its own, and the new section still switches the steps.
+  const hosted = (sectionHost) => { const m = { ...manifest(facts()), placement: { sectionHost: { resolved: true, mode: "section-host", formPage: "UsrClaim_FormPage", listPage: "UsrClaim_ListPage", ...sectionHost } } };
+    return checklistGroups(runMigration(m), checklistOpts(m)).flatMap((g) => g.rows.filter((x) => /^openedit/.test(x.vk?.type || "")).map((x) => `${g.pageKey}:${x.vk.type}`)).join(); };
+  check("open edit page: a section over a reused card keeps the settings and stand rows; a rebuilt card keeps all three",
+    () => hosted({}) === "section:openeditobject,section:openeditstand" && hosted({ rebuildCard: true }) === "main:openeditobject,main:openeditstand,main:openeditsave", () => [hosted({}), hosted({ rebuildCard: true })]);
+  // `--verify --from` composes the payload from the migration folder: the settings read after the change come from process.json.
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "open-edit-page-"));
+  try {
+    fs.mkdirSync(path.join(folder, "reads"));
+    fs.writeFileSync(path.join(folder, "reads", "index.json"), JSON.stringify({ reads: [] }));
+    fs.writeFileSync(path.join(folder, PROCESS_FILE), JSON.stringify({ openEditPage: BUILT }));
+    const composed = assembleBuilt(folder).built;
+    check("open edit page: the composed --from payload carries the settings and the opened steps from process.json",
+      () => composed.openEditPage?.uiType === "freedom" && composed.openEditPage.opened.length === 2, () => composed);
+  } finally { fs.rmSync(folder, { recursive: true, force: true }); }
 }

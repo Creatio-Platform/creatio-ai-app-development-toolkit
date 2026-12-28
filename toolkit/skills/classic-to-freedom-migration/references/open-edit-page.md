@@ -43,7 +43,8 @@ browser page. A tab that is already open stays Classic. So find the steps and as
 
 `audience` is `employees`, `external` or `role`. `relatedPagesBefore` is `empty`, `with-default` or `without-default`: a
 set without an untyped default page cannot be written back, so the plan does not offer that rollback. With no step, record
-`"steps": []`; nothing is asked.
+`"steps": []`; nothing is asked. A plan that creates a section is incomplete until this block is recorded.
+`typeColumn` keeps `null` on the side that has no type column.
 
 ## What the plan says
 
@@ -51,14 +52,15 @@ set without an untyped default page cannot be written back, so the plan does not
 | --- | --- |
 | the type has a Freedom page for employees, the same type column as in Classic | that page |
 | no Freedom page for employees, the same type column | its Classic page |
-| another type column than in Classic | the default page, for every type: all Classic pages of the object go out of use |
+| another type column than in Classic, or a type column on one side only | the default page, for every type: all Classic pages of the object go out of use |
 | no page of the above | nothing — ⛔ the plan is incomplete |
 
-The plan is also incomplete while the UI type is unread or stays Classic, the default page is missing, or the search did not finish.
+The plan is also incomplete while the UI type is unread or stays Classic, the default page is missing (a record with no
+type needs it, also when every type has a page), the type column is not recorded, or the search did not finish.
 
 **Consent.** One question per object, with the plan: it lists the processes and cases and says that waiting steps switch
-too. Record `approved` or `declined`; the answer does not move the plan version. On `declined` nothing is created for the
-object.
+too. Record `approved` or `declined`; the answer does not move the plan version. `declined` is the user's own refusal: nothing
+is created for the object.
 
 **Rollback** is printed with the plan: set the UI type back to Classic, which works while the Classic pages are registered.
 Restoring the page registrations alone reaches a browser only after the site's configuration data changes as well.
@@ -74,11 +76,13 @@ default page for every type, also after a reload. When a step shows the default 
 refresh call that `create-app` and `create-app-section` print in `next-step` in that tab, then open the site in a new tab.
 
 Write the state after the change into `<migration-folder>/process.json` as `openEditPage`: the fields of `object` above,
-read again, plus `"opened": [{ "mode": "edit", "type": "Damage", "page": "UsrDamage_FormPage", "completed": true }]` — one opened and
-saved step for each mode the processes use.
+read again (also after a refusal), plus `"opened": [{ "mode": "edit", "type": "Damage", "page": "UsrDamage_FormPage", "completed": true }]` — one opened and
+saved step for each mode the processes use, with the page it showed.
 
 | Row | ✅ when |
 | --- | --- |
-| object settings | the UI type is Freedom, the user agreed, and every record type opens the planned page |
-| Save, on each form page | a `crt.Button` sends one `crt.SaveRecordRequest` |
-| stand check | a step of each mode was opened, saved, and ended |
+| object settings | the UI type is Freedom, the user agreed, the default page and the page of every record type are the planned ones, and no other type has a page of its own. After a refusal: the UI type was read and is Classic |
+| Save, on each form page a step can open | a `crt.Button` sends one `crt.SaveRecordRequest` |
+| stand check | a step of each mode was opened, showed a planned page, was saved, and ended |
+
+When the section reuses an existing card, the settings and the stand check are rows of the section registration, and the card has no Save row: check its Save by hand.

@@ -13,4 +13,3 @@
 | Membership form page | `UsrMembership_FormPage` (existing — the section card) | Reuse (section card) |
 | Section registration | a NEW section record in `AcmeWork` | Register (own task) |
 > **Section host** (`placement.sectionHost.mode = section-host`): a new list page is built and registered as a Freedom section for this object. The record page `UsrMembership_FormPage` already exists and is the section's card for add and edit: its items are NOT planned again here (set `sectionHost.rebuildCard: true` to rebuild it). The section registration — the section record and its data binding in `AcmeWork` — is its own deliverable and task (see **Section registration**). The existing section record(s) `5a4b3c2d-1e0f-4a9b-8c7d-6e5f4a3b2c1d` (owner unknown — no data binding on this stand carries it) are not re-pointed or re-bound.
-

@@ -94,7 +94,7 @@ import { renderFinalReport, readDecisionFolder, unexercisedNote, partialNote, le
 import { conventionFacts, recordIdsUsed, unlistedConstantsModules } from "./conventions.mjs";
 import { bindToPageRecord, isProcessOnly, pageRecordsOf, processKindOf, processKindOfManifest, processTemplateOf, recordProcessPage, processPageInfo, processButtonMap, withEditableLists } from "./process-page.mjs";
 import { pageCodeOf } from "./process-completion.mjs";
-import { openEditPageInfo } from "./open-edit-page.mjs";
+import { openEditPageInfo, STEPS_NOT_SEARCHED } from "./open-edit-page.mjs";
 import { launchedProcessesInfo } from "./launched-processes.mjs";
 
 // The structure issue (if any) a single child page contributes to the STRUCTURE VALIDATOR: a real Classic
@@ -3753,6 +3753,11 @@ function previewBundle(bundle, baseDir) {
 
 // The Open edit page steps of the object are the ROOT run's: a nested fold shows the same object again.
 const openEditPageOfRun = (manifest, opts, entity) => (isNestedFold(opts) ? null : openEditPageInfo(manifest, entity));
+// The placements that create a section for the object, which switches its Open edit page steps: a run in one of them has
+// to record the search, also when it found none.
+const CREATES_SECTION = new Set(["existing-app", "new-app", SECTION_HOST_MODE]);
+const stepsNotSearched = (manifest, opts, processPage) => !isNestedFold(opts) && !processPage && !manifest.openEditPage
+  && CREATES_SECTION.has(manifest.placement?.sectionHost?.mode);
 
 export function runMigration(manifest, opts = {}) {
   const baseDir = opts.baseDir || ".";
@@ -4094,6 +4099,7 @@ export function runMigration(manifest, opts = {}) {
   out.launchedProcessesBlockers = processPageBlockersOf(out.launchedProcesses);
   out.openEditPage = openEditPageOfRun(manifest, opts, out.entity);
   out.openEditPageBlockers = processPageBlockersOf(out.openEditPage);
+  if (stepsNotSearched(manifest, opts, out.processPage)) out.openEditPageBlockers = [STEPS_NOT_SEARCHED];
   out.conventionsBlockers = [...new Set([...specOpts.conventionsBlockers, ...ownConventionsBlockers(manifest, opts),
     ...unlistedConstantsModules(out.changeSet, specOpts.projectConventions), ...folded.flatMap((f) => f.conventionsBlockers || [])])];
   // The plan's record-id table: the ids the builders port from (mapped change sets, Classic bodies) that a declared
