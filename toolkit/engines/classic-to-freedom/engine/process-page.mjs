@@ -553,8 +553,11 @@ function stepsPlanLines(info, esc) {
 
 // The Classic page parameter the step passes the record's id in: the data source's parameter replaces it.
 const carrierNote = (info, esc) => (info.records[0]?.parameter ? ` (in Classic the page parameter ${code(esc(info.records[0].parameter))}, which the Freedom page does not need)` : "");
-const severalRecordsNote = (info, esc) => (info.records.length > 1
-  ? ` ⚠ The page loads ${info.records.length} records (${info.records.map((r) => `${code(esc(r.name))} of ${code(esc(r.entity))}`).join(", ")}): build a data source for each, and bind a field named ${code("<record>.<column>")} to that column of its data source.` : "");
+function severalRecordsNote(info, esc) {
+  if (info.records.length < 2) return "";
+  const names = info.records.map((r) => `${code(esc(r.name))} of ${code(esc(r.entity))}`).join(", ");
+  return ` ⚠ The page loads ${info.records.length} records (${names}): build a data source for each, and bind a field named ${code("<record>.<column>")} to that column of its data source.`;
+}
 // What the page is, for the section's opening line.
 function processPageIntro(info, esc) {
   const page = code(esc(info.pageName || "?"));
