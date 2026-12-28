@@ -12,7 +12,8 @@
 //                    to do nothing (Classic never wrote the record, so the Freedom button must not send a save), "mixed"
 //                    when only some paths saved it;
 //   - `sets`       — what the code fills before it, with the value when it is a literal: a parameter it pushes itself
-//                    (`pushed`), or a page attribute, which goes back only when it is a page parameter.
+//                    (`pushed`), or a page attribute, which goes back only when it is a page parameter;
+//   - `written`    — the attributes the record save found filled: a column of the object among them was stored.
 //
 // The reading is static and bounded: nothing is executed. A branch on a value that is a literal on the path that reaches
 // it (`completeProcess(true)`) is followed one way; any other branch is followed both ways and a fact holds only when it
@@ -46,8 +47,8 @@ export const mixesInProcessApi = (layers) => (layers || []).some((l) => (l?.mixi
 
 // ---- the state of one path ------------------------------------------------------------------------------------------
 // `values` holds what each local variable has on this path, by its cell (`newEnv`), so a variable written on one branch
-// only is unknown after the branches meet.
-const newState = () => ({ validated: false, sent: false, record: null, attrs: new Map(), pushed: new Map(), values: new Map(), closes: false, returned: false });
+// only is unknown after the branches meet. `written` — the attributes as the record save found them.
+const newState = () => ({ validated: false, sent: false, record: null, attrs: new Map(), written: new Map(), pushed: new Map(), values: new Map(), closes: false, returned: false });
 const cloneState = (s) => ({ ...s, attrs: new Map(s.attrs), pushed: new Map(s.pushed), values: new Map(s.values) });
 const UNKNOWN_VALUE = Object.freeze({ literal: null, attr: null, method: null });
 const sameValue = (a, b) => !!a && !!b && a.literal === b.literal && a.attr === b.attr && a.method === b.method;
@@ -63,7 +64,7 @@ function mergeRecord(a, b) {
   return writes ? RECORD.MIXED : RECORD.SKIPPED;
 }
 const mergeStates = (a, b) => ({ validated: a.validated && b.validated, sent: a.sent || b.sent, record: mergeRecord(a.record, b.record),
-  attrs: mergeValues(a.attrs, b.attrs), pushed: mergeValues(a.pushed, b.pushed), values: mergeValues(a.values, b.values),
+  attrs: mergeValues(a.attrs, b.attrs), written: mergeValues(a.written, b.written), pushed: mergeValues(a.pushed, b.pushed), values: mergeValues(a.values, b.values),
   closes: a.closes || b.closes, returned: false });
 // Every path of the list meeting in one place; the list is not empty.
 const joinAll = ([first, ...rest]) => rest.reduce((joined, s) => mergeStates(joined, s), first);
@@ -294,8 +295,14 @@ class Walk {
     for (const fn of callbacksOf(node.arguments, env)) this.callback(fn, later, env, state);
   }
   // A function handed to a call runs after it, with what the call established (`asyncValidate(function () {…})`). It may
-  // run several times or not at all, so a variable it writes is unknown inside it and after it.
+  // run several times or not at all, so a variable it writes is unknown inside it and after it, and one that only throws
+  // does not end the path of its caller.
   callback(node, later, env, state) {
+    const ran = cloneState(state);
+    this.runCallback(node, later, env, ran);
+    if (!ran.returned) Object.assign(state, ran);
+  }
+  runCallback(node, later, env, state) {
     const fn = isFnNode(node) ? node : localFn(node, env);
     if (fn) {
       const written = writtenNames(fn);
@@ -343,10 +350,11 @@ class Walk {
   }
   // `sent` — the page parameters travel with the completion; `completeExecution` alone sends what was pushed.
   complete(api, state, sent) {
-    const attrs = sent === "attributes" || state.sent ? [...state.attrs].map(([name, v]) => ({ name, value: v.literal })) : [];
+    const literals = (values) => [...values].map(([name, v]) => ({ name, value: v.literal }));
+    const attrs = sent === "attributes" || state.sent ? literals(state.attrs) : [];
     const pushed = sent === "attributes" ? [] : [...state.pushed].map(([name, v]) => ({ name, value: v.literal, pushed: true }));
     this.completions.push({ api, validated: state.validated, sent: sent === "attributes" || state.sent || state.pushed.size > 0, record: state.record,
-      sets: [...attrs.filter((a) => !pushed.some((p) => p.name === a.name)), ...pushed] });
+      sets: [...attrs.filter((a) => !pushed.some((p) => p.name === a.name)), ...pushed], written: literals(state.written) });
   }
 }
 
@@ -370,7 +378,7 @@ const PLATFORM = {
     runOrPlatform(w, "onSaved", s);
   },
   saveEntityInChain: (w, s) => runOrPlatform(w, "saveEntity", s),
-  saveEntity: (w, s) => { s.record = RECORD.WRITTEN; },
+  saveEntity: (w, s) => { s.record = RECORD.WRITTEN; s.written = new Map(s.attrs); },
   onSaved: () => {},
   onCloseClick: (w, s) => runOrPlatform(w, "onCloseCardButtonClick", s),
   onCloseCardButtonClick: (w, s) => { s.closes = true; },
