@@ -49,9 +49,19 @@ function repointGap(step, verifyRows) {
     && String(r.deliverable).includes(step.process) && String(r.deliverable).includes(step.element));
   return row && row.outcome !== "ok" ? "the re-point did not verify on the stand" : null;
 }
+// The record a Freedom page opens on goes into its data source's parameter. The page parameter that carried the record's
+// id in Classic is not on the Freedom page, so no line maps it.
+const recordLine = (step) => "     - the parameter of the page's data source (`describe-business-process` names it in `preconfiguredPage.dataSources` once the step opens the new page) ← "
+  + (step.recordFrom ? `process parameter \`${cell(step.recordFrom)}\`` : "the record the step is connected to");
 function mappingLines(step, info) {
-  if (step.parameters.length) return step.parameters.map((m) => `     - page parameter \`${cell(m.page)}\` ← process parameter \`${cell(m.process)}\``);
-  const names = info.parameters || [];
+  const passesRecord = !!info.object && step.record === "passed";
+  const kept = info.parameters || [];
+  const carriesRecord = (m) => passesRecord && !kept.includes(m.page) && (m.process === step.recordFrom || m.page === info.records?.[0]?.parameter);
+  const record = passesRecord ? [recordLine(step)] : [];
+  if (step.parameters.length) return [...record, ...step.parameters.filter((m) => !carriesRecord(m)).map((m) => `     - page parameter \`${cell(m.page)}\` ← process parameter \`${cell(m.process)}\``)];
+  return [...record, ...(record.length && !kept.length ? [] : unrecordedMapping(kept))];
+}
+function unrecordedMapping(names) {
   const head = "     - ⚠ the mapping was not recorded: read it from the step with `describe-business-process` and map each page parameter from the process parameter the Classic page received";
   return [head, ...names.map((n) => `     - page parameter \`${cell(n)}\` ← ?`)];
 }
