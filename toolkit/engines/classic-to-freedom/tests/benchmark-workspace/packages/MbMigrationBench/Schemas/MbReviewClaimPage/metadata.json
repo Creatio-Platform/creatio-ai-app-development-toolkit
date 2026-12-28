@@ -1,0 +1,17 @@
+= MetaData.Schema.UId "d9836b2f-9640-5016-ae18-47e5d485ff92"
+= MetaData.Schema.A2 "MbReviewClaimPage"
+= MetaData.Schema.A5 "81c523ce-cdf5-58d7-9f9e-4aebbf47d0e1"
++ MetaData.Schema.B2 {
+  "UId": "e8bf0a20-5309-5216-bd64-9f5e69eceef5",
+  "A2": "MbAcceptButtonCaption",
+  "A3": "d9836b2f-9640-5016-ae18-47e5d485ff92",
+  "A4": "d9836b2f-9640-5016-ae18-47e5d485ff92",
+  "A5": "81c523ce-cdf5-58d7-9f9e-4aebbf47d0e1"
+}
++ MetaData.Schema.B2 {
+  "UId": "21206bce-6306-52e7-99d6-4a3e930fb918",
+  "A2": "MbReturnButtonCaption",
+  "A3": "d9836b2f-9640-5016-ae18-47e5d485ff92",
+  "A4": "d9836b2f-9640-5016-ae18-47e5d485ff92",
+  "A5": "81c523ce-cdf5-58d7-9f9e-4aebbf47d0e1"
+}

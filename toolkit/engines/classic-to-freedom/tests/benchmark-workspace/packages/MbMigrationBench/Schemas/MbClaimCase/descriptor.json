@@ -1,0 +1,10 @@
+﻿{
+  "Descriptor": {
+    "UId": "005bc14c-c012-59c6-84cd-e572aa60f4d1",
+    "Name": "MbClaimCase",
+    "ModifiedOnUtc": "\/Date(1798400000000)\/",
+    "ManagerName": "DcmSchemaManager",
+    "Caption": "Claim case",
+    "DependsOn": []
+  }
+}

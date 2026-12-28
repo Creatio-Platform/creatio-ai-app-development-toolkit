@@ -1,0 +1,69 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Resources Culture="en-US">
+	<Group Type="String">
+		<Items>
+			<Item Name="BaseElements.ClaimAccepted.Caption" Value="Claim accepted" />
+			<Item Name="BaseElements.ClaimCancelled.Caption" Value="Claim cancelled" />
+			<Item Name="BaseElements.ConditionalFlow_EscalateClaimPage_ClaimAccepted.Caption" Value="Save" />
+			<Item Name="BaseElements.ConditionalFlow_EscalateClaimPage_ClaimCancelled.Caption" Value="Cancel" />
+			<Item Name="BaseElements.EscalateClaimPage.Caption" Value="Escalate claim" />
+			<Item Name="BaseElements.EscalateClaimPage.Parameters.ActivityPriority.Caption" Value="Priority" />
+			<Item Name="BaseElements.EscalateClaimPage.Parameters.ActivityPriority.DisplayValue" Value="ab96fa02-7fe6-df11-971b-001d60e938c6" />
+			<Item Name="BaseElements.EscalateClaimPage.Parameters.ActivityResult.Caption" Value="Result of activity" />
+			<Item Name="BaseElements.EscalateClaimPage.Parameters.Buttons.Caption" Value="Buttons" />
+			<Item Name="BaseElements.EscalateClaimPage.Parameters.Buttons.Value.e1e1e506-44c8-5a92-9ee8-a4117deaf3a6.Caption" Value="Cancel" />
+			<Item Name="BaseElements.EscalateClaimPage.Parameters.Buttons.Value.f073e66a-36ec-47d7-9c6a-e5952dbf05a3.Caption" Value="Save" />
+			<Item Name="BaseElements.EscalateClaimPage.Parameters.Claim.Caption" Value="Claim" />
+			<Item Name="BaseElements.EscalateClaimPage.Parameters.Claim.DisplayValue" Value="[#Claim#]" />
+			<Item Name="BaseElements.EscalateClaimPage.Parameters.ClientUnitSchemaUId.Caption" Value="Module" />
+			<Item Name="BaseElements.EscalateClaimPage.Parameters.ClientUnitSchemaUId.DisplayValue" Value="MbDecideClaimPage" />
+			<Item Name="BaseElements.EscalateClaimPage.Parameters.CreateActivity.Caption" Value="Create activity" />
+			<Item Name="BaseElements.EscalateClaimPage.Parameters.CreateActivity.DisplayValue" Value="false" />
+			<Item Name="BaseElements.EscalateClaimPage.Parameters.CurrentActivityId.Caption" Value="Task Id" />
+			<Item Name="BaseElements.EscalateClaimPage.Parameters.Duration.Caption" Value="Duration" />
+			<Item Name="BaseElements.EscalateClaimPage.Parameters.Duration.DisplayValue" Value="5" />
+			<Item Name="BaseElements.EscalateClaimPage.Parameters.DurationPeriod.Caption" Value="Duration (period)" />
+			<Item Name="BaseElements.EscalateClaimPage.Parameters.DurationPeriod.DisplayValue" Value="0" />
+			<Item Name="BaseElements.EscalateClaimPage.Parameters.EntityId.Caption" Value="Object" />
+			<Item Name="BaseElements.EscalateClaimPage.Parameters.EntityId.DisplayValue" Value="[#Claim#]" />
+			<Item Name="BaseElements.EscalateClaimPage.Parameters.EntitySchemaUId.Caption" Value="Object schema" />
+			<Item Name="BaseElements.EscalateClaimPage.Parameters.EntitySchemaUId.DisplayValue" Value="Claim" />
+			<Item Name="BaseElements.EscalateClaimPage.Parameters.EntryPointId.Caption" Value="Entry point" />
+			<Item Name="BaseElements.EscalateClaimPage.Parameters.InformationOnStep.Caption" Value="Information on step" />
+			<Item Name="BaseElements.EscalateClaimPage.Parameters.IsActivityCompleted.Caption" Value="Activity completed" />
+			<Item Name="BaseElements.EscalateClaimPage.Parameters.IsActivityCompleted.DisplayValue" Value="false" />
+			<Item Name="BaseElements.EscalateClaimPage.Parameters.IsRunning.Caption" Value="Running" />
+			<Item Name="BaseElements.EscalateClaimPage.Parameters.Module.Caption" Value="Card module" />
+			<Item Name="BaseElements.EscalateClaimPage.Parameters.Module.DisplayValue" Value="[#Lookup.90fa6d02-3e93-45d6-a72b-58dcffa411ae.eb89c336-08b9-4951-bffd-3f5abc433174#]" />
+			<Item Name="BaseElements.EscalateClaimPage.Parameters.OwnerId.Caption" Value="Owner" />
+			<Item Name="BaseElements.EscalateClaimPage.Parameters.PressedButtonCode.Caption" Value="Code of the button that the user clicked" />
+			<Item Name="BaseElements.EscalateClaimPage.Parameters.Recommendation.Caption" Value="Recommendation" />
+			<Item Name="BaseElements.EscalateClaimPage.Parameters.Recommendation.Value" Value="Escalate claim" />
+			<Item Name="BaseElements.EscalateClaimPage.Parameters.RemindBefore.Caption" Value="Remind owner in advance" />
+			<Item Name="BaseElements.EscalateClaimPage.Parameters.RemindBefore.DisplayValue" Value="0" />
+			<Item Name="BaseElements.EscalateClaimPage.Parameters.RemindBeforePeriod.Caption" Value="Remind owner in advance (period)" />
+			<Item Name="BaseElements.EscalateClaimPage.Parameters.RemindBeforePeriod.DisplayValue" Value="0" />
+			<Item Name="BaseElements.EscalateClaimPage.Parameters.RoleId.Caption" Value="Role" />
+			<Item Name="BaseElements.EscalateClaimPage.Parameters.ShowExecutionPage.Caption" Value="Show execution page automatically" />
+			<Item Name="BaseElements.EscalateClaimPage.Parameters.ShowExecutionPage.DisplayValue" Value="true" />
+			<Item Name="BaseElements.EscalateClaimPage.Parameters.ShowInScheduler.Caption" Value="Show in calendar" />
+			<Item Name="BaseElements.EscalateClaimPage.Parameters.ShowInScheduler.DisplayValue" Value="false" />
+			<Item Name="BaseElements.EscalateClaimPage.Parameters.StartIn.Caption" Value="Start executing in" />
+			<Item Name="BaseElements.EscalateClaimPage.Parameters.StartIn.DisplayValue" Value="0" />
+			<Item Name="BaseElements.EscalateClaimPage.Parameters.StartInPeriod.Caption" Value="Start executing in (period)" />
+			<Item Name="BaseElements.EscalateClaimPage.Parameters.StartInPeriod.DisplayValue" Value="0" />
+			<Item Name="BaseElements.EscalateClaimPage.Parameters.Template.Caption" Value="Template" />
+			<Item Name="BaseElements.EscalateClaimPage.Parameters.Template.DisplayValue" Value="[#Lookup.90fa6d02-3e93-45d6-a72b-58dcffa411ae.21620f25-166f-42f1-8b4d-224a959040a3#]" />
+			<Item Name="BaseElements.EscalateClaimPage.Parameters.Title.Caption" Value="Title" />
+			<Item Name="BaseElements.EscalateClaimPage.Parameters.Title.DisplayValue" Value="Escalate claim" />
+			<Item Name="BaseElements.EscalateClaimPage.Parameters.Title.Value" Value="Escalate claim" />
+			<Item Name="BaseElements.EscalateClaimPage.Parameters.Url.Caption" Value="Url" />
+			<Item Name="BaseElements.EscalateClaimPage.Parameters.Url.DisplayValue" Value="&quot;[Module]/[Page]/add&quot;" />
+			<Item Name="BaseElements.EscalateClaimPage.Parameters.UseCardProcessModule.Caption" Value="Use standard page generator" />
+			<Item Name="BaseElements.EscalateClaimPage.Parameters.UseCardProcessModule.DisplayValue" Value="false" />
+			<Item Name="BaseElements.Start.Caption" Value="Start" />
+			<Item Name="Caption" Value="Escalate claim" />
+			<Item Name="Parameters.ClaimId.Caption" Value="Claim" />
+		</Items>
+	</Group>
+</Resources>

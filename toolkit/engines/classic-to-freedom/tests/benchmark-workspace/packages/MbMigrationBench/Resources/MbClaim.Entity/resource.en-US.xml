@@ -1,0 +1,15 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Resources Culture="en-US">
+	<Group Type="String">
+		<Items>
+			<Item Name="Caption" Value="Claim" />
+			<Item Name="Columns.MbClaimStatus.Caption" Value="Status" />
+			<Item Name="Columns.MbClaimType.Caption" Value="Type" />
+			<Item Name="Columns.MbContract.Caption" Value="Contract" />
+			<Item Name="Columns.MbDescription.Caption" Value="Description" />
+			<Item Name="Columns.MbLostItem.Caption" Value="Lost item" />
+			<Item Name="Columns.MbName.Caption" Value="Name" />
+			<Item Name="EventsProcessSchema.Caption" Value="Business process" />
+		</Items>
+	</Group>
+</Resources>

@@ -1,0 +1,63 @@
+﻿{
+  "Descriptor": {
+    "UId": "d7e98cf6-7d75-5093-b3ab-a4478831021e",
+    "Name": "MbClaim",
+    "ModifiedOnUtc": "\/Date(1798400000000)\/",
+    "InstallType": 0,
+    "Schema": {
+      "UId": "bd2c1381-ffde-5765-88fd-36dba7dffb77",
+      "Name": "MbClaim"
+    },
+    "Columns": [
+      {
+        "ColumnUId": "74c9a2f9-c049-507d-9423-ebfdded148d1",
+        "IsForceUpdate": false,
+        "IsKey": false,
+        "ColumnName": "MbClaimType",
+        "DataTypeValueUId": "b295071f-7ea9-4e62-8d1a-919bf3732ff2"
+      },
+      {
+        "ColumnUId": "76e4b3f5-4dd2-52cf-ba80-26315fc34554",
+        "IsForceUpdate": false,
+        "IsKey": false,
+        "ColumnName": "MbClaimStatus",
+        "DataTypeValueUId": "b295071f-7ea9-4e62-8d1a-919bf3732ff2"
+      },
+      {
+        "ColumnUId": "997da84d-f469-58c8-adca-3b5fdeb37d6a",
+        "IsForceUpdate": false,
+        "IsKey": false,
+        "ColumnName": "MbDescription",
+        "DataTypeValueUId": "ddb3a1ee-07e8-4d62-b7a9-d0e618b00fbd"
+      },
+      {
+        "ColumnUId": "9ae8647c-1498-5363-b804-6ad7a9c4d1a8",
+        "IsForceUpdate": false,
+        "IsKey": false,
+        "ColumnName": "MbLostItem",
+        "DataTypeValueUId": "ddb3a1ee-07e8-4d62-b7a9-d0e618b00fbd"
+      },
+      {
+        "ColumnUId": "ae0e45ca-c495-4fe7-a39d-3ab7278e1617",
+        "IsForceUpdate": false,
+        "IsKey": true,
+        "ColumnName": "Id",
+        "DataTypeValueUId": "23018567-a13c-4320-8687-fd6f9e3699bd"
+      },
+      {
+        "ColumnUId": "ca1f93eb-dccd-5971-998a-ead894951b47",
+        "IsForceUpdate": false,
+        "IsKey": false,
+        "ColumnName": "MbName",
+        "DataTypeValueUId": "ddb3a1ee-07e8-4d62-b7a9-d0e618b00fbd"
+      },
+      {
+        "ColumnUId": "fc4a332d-eb4d-5553-b6e3-64e46ec5acf7",
+        "IsForceUpdate": false,
+        "IsKey": false,
+        "ColumnName": "MbContract",
+        "DataTypeValueUId": "b295071f-7ea9-4e62-8d1a-919bf3732ff2"
+      }
+    ]
+  }
+}

@@ -1,0 +1,10 @@
+﻿{
+  "Descriptor": {
+    "UId": "b2599578-4f9d-5abb-9399-5772e21eca5d",
+    "Name": "MbDecideClaimProcess",
+    "ModifiedOnUtc": "\/Date(1798400000000)\/",
+    "ManagerName": "ProcessSchemaManager",
+    "Caption": "Decide on claim",
+    "DependsOn": []
+  }
+}
