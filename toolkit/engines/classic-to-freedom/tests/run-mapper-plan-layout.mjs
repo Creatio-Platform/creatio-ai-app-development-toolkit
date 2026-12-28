@@ -78,7 +78,7 @@ export function runPlanLayoutChecks({ check, runMigration, runMigrate, CLEAN_SEE
   // AC 3 — Won't do in plain words; the decisions that drop nothing are not listed.
   const wontDo = sectionOf(plan, "### Won't do");
   check("plan layout: a cross-section boundary reads as a sentence naming the card that stays Classic and why, its key last",
-    () => /^- `InternalRequest` card stays Classic — it belongs to the `Internal requests` section, and the related list "RequestDetail" keeps opening it \(`main#page:boundary`\)$/m.test(wontDo)
+    () => /^- `DemoRequest` card stays Classic — it belongs to the `Internal requests` section, and the related list "RequestDetail" keeps opening it \(`main#page:boundary`\)$/m.test(wontDo)
       && /^> What this migration leaves out, and why\./m.test(wontDo) && !/Cross-section boundaries \(/.test(wontDo)
       && /^- StageNote — no separate page \(read\/attach-only\) \(`child:Stage#child-page:StageNoteDetail`\)$/m.test(wontDo),
     () => wontDo);
@@ -148,7 +148,7 @@ export function runPlanLayoutChecks({ check, runMigration, runMigrate, CLEAN_SEE
     detailSchemas: { ...manifest.detailSchemas, RequestDetail: { ...manifest.detailSchemas.RequestDetail,
       body: manifest.detailSchemas.RequestDetail.body.replace("diff:[]", 'methods:{isMultiSelectVisible:function(){return false;}},diff:[]') } } }, { baseDir: FIX }).plan;
   const stageTwin = sectionOf(twin, '#### Child page: Stage — opened by detail "Lists"');
-  const requestTwin = sectionOf(twin, '#### Child page: InternalRequest — opened by detail "Lists"');
+  const requestTwin = sectionOf(twin, '#### Child page: DemoRequest — opened by detail "Lists"');
   check("plan layout: two lists with the same caption — each child block holds its own list's features, once, and no `Related list:` block is left over",
     () => /What users can do with this list/.test(stageTwin) && !/Multi-select/.test(stageTwin)
       && /\| Multi-select \| switched off/.test(requestTwin) && (twin.match(/\| Multi-select \| switched off/g) || []).length === 1
@@ -161,4 +161,4 @@ export function runPlanLayoutChecks({ check, runMigration, runMigrate, CLEAN_SEE
 }
 // The plan version of this manifest. It hashes the manifest, never the rendered layout, so a change to how the plan
 // is laid out leaves it as it is.
-const PINNED_PLAN_VERSION = "plan-765e9a78d601";
+const PINNED_PLAN_VERSION = "plan-99b549290a71";

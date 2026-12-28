@@ -819,7 +819,7 @@ const freedomRequest = (elementName, prefix) => `${prefix}.${elementName}Clicked
 // (16 against 15) while every one of its parts was already small. Nothing here reads `mapFields`'s locals: the two
 // facts it needs from the run — whether this is a mini page, and where to file a decision — come in as arguments.
 // #9b — the classic left area can group fields into MORE THAN ONE island container (e.g. ContactContainer
-// + InternalRequestContainer, both under LeftModulesContainer). The island = the OUTERMOST group between
+// + DemoRequestContainer, both under LeftModulesContainer). The island = the OUTERMOST group between
 // the field and the profile anchor (groups[0]). If there is >1 distinct island, rebuild each as its own
 // container in the side profile instead of flattening every field into one stack.
 //

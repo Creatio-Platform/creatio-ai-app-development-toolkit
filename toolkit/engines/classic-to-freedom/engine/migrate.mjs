@@ -21,7 +21,7 @@
 //        // + optional `"ownSection": "<Section>"` (the child entity owns ANOTHER SECTION: its Classic card stays
 //        // Classic, this related list keeps opening it, the page is NEVER folded and publishes no deliverable)
 //     "profileSchemas": { "AccountProfileSchema": "<define(...) body>" | { "body"|"file", "entity" }, … }, // REQUIRED once the page embeds a profile card: the embedded profile schema → profiled entity + the columns the card displayed. Fetch with `get-client-unit-schema --schema-name <SchemaName>`; the structure gate blocks until each recognised card's schema is supplied.
-//     "section": [ { "pkg": "HRApplicant/…", "body"|"file": … }, … ], // optional; the *Section chain → add-record mini page, section actions (#8b), list columns (#2)
+//     "section": [ { "pkg": "DemoApplicants/…", "body"|"file": … }, … ], // optional; the *Section chain → add-record mini page, section actions (#8b), list columns (#2)
 //     "childPageSchemas": { "<editPage or child entity>": { …a NESTED manifest (schemas/seed/…)… }, … }, // optional; each related list's child EDIT PAGE → the engine recursively maps it and nests its design spec in the plan
 //     "planMeta": { scope, environment, package, approach, whatItDoes, sectionSchema, formTemplate }, // optional; fills the plan's Overview/Main-scope so `--plan --out plan.md` writes a COMPLETE plan (no hand-paste). `listTemplate` is NOT supplied — the engine fixes it to ListPageV3Template (see checklistOpts); pass one only to override.
 //     "runDiagnostics": { skillVersion, git, clioVersion, gateVersion, environment, uri, stand }, // optional; the `diagnostics.mjs --json` object — `--plan` prints it as the plan's `### Run diagnostics` block (`unknown (not supplied)` when absent). Not part of the plan version.
@@ -2350,7 +2350,7 @@ function resolveDetailBody(name, e, bodyOf) {
   // A detail may be supplied as a SINGLE body (a string, or {body|file}) OR as its full Classic REPLACING CHAIN
   // ({bodies:[base…top]}, each a string or {body|file}). Classic replacing schemas are NOT merged server-side
   // (unlike Freedom's full-hierarchy fold), so a signal declared in a BASE layer — e.g. `getAddRecordButtonVisible:
-  // return false` in the HRApplicant base of a stage-history detail — is invisible in the top override the client
+  // return false` in the DemoApplicants base of a stage-history detail — is invisible in the top override the client
   // authored. Text-scans (view-only / add-mechanism) therefore run over the UNION of all layers; structure
   // (entity/columns/diff) parses the TOP (most-derived) layer.
   const layerText = (x) => {
@@ -3605,7 +3605,7 @@ function resolveRunEntity(manifest, eff) {
 // The design-spec options for a SUB-PAGE render (child / mini / typed per-type form): always `embedded` (it is only
 // ever nested into the parent plan), with `formOnly` propagated for the typed fold (checklistOpts carries
 // isChildPage/isMiniPage but NOT formOnly). A record page (none of these) renders with the plain specOpts. Module-
-// level so its branching does not count against runMigration's cognitive complexity (Sonar S3776 — review Rita).
+// level so its branching does not count against runMigration's cognitive complexity (Sonar S3776).
 function subPageSpecOpts(specOpts, opts) {
   if (!isNestedFold(opts)) return specOpts;
   return { ...specOpts, embedded: true, ...(opts.formOnly ? { formOnly: true } : {}), ...(opts.statusPageKey ? { statusPageKey: opts.statusPageKey } : {}),

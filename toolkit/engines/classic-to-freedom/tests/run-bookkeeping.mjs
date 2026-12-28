@@ -253,14 +253,14 @@ console.log("\n===== E5: a plan change keeps what it did not touch, and the roun
   // (`not-built:other`), which no round has covered.
   const open = (n, deliverable) => ({ n, deliverable, status: "❌ NOT BUILT", evidence: "recorded by the build agent", outcome: "not-built", owner: "builder" });
   const old = open(1, "User directive D1 — summaries as labels");
-  const fresh = open(2, "[module-dep] WorkConstants — project constants module");
+  const fresh = open(2, "[module-dep] DemoConstants — project constants module");
   const first = buildRepairTasks(RUN, { main: { openRows: [old] } }, OPTS, []).tasks[0];
   const prior = Array.from({ length: REPAIR_ROUND_CAP }, (_, i) => ({ file: `task-repair-round${i + 1}-main-x.md`, notes: "", malformed: null,
     meta: { id: `r${i + 1}`, status: "done", origin: "engine", pageKey: "main", kind: "repair", cause: first.cause,
       repairRound: String(i + 1), covers: first.covers.join(" ") } }));
   const { tasks, parked } = buildRepairTasks(RUN, { main: { openRows: [old, fresh] } }, OPTS, prior);
   check("rows no round has covered get a round of their own; only the rows three rounds already covered are parked",
-    () => tasks.length === 1 && tasks[0].rows.length === 1 && /WorkConstants/.test(tasks[0].rows[0].label)
+    () => tasks.length === 1 && tasks[0].rows.length === 1 && /DemoConstants/.test(tasks[0].rows[0].label)
       && tasks[0].repairRound === REPAIR_ROUND_CAP + 1 && parked.length === 1 && parked[0].rows === 1,
     () => ({ tasks: tasks.map((t) => `r${t.repairRound}:${t.rows.map((r) => r.label).join(",")}`), parked }));
   const legacy = prior.map((e) => ({ ...e, meta: { ...e.meta, covers: undefined } }));

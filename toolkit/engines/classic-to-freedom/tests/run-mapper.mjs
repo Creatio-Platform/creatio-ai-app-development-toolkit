@@ -443,7 +443,7 @@ const c3cs = mapToFreedom(mergeHierarchy([c3client], { seedTemplate: [c3seed] })
 check("removals: a client remove of a base element produces NO removal decision (out of scope, not a worklist item)",
   !c3cs.needsDecision.some(n => n.kind === "removal"));
 const rmSeed = L("Tpl", { diff: [di({ name: "R1", itemType: 15 }), di({ name: "R2", itemType: 15 }), di({ name: "R3", itemType: 15 })] });
-const rmClient = L("WorkCorrespondence", { entity: "X", diff: [di({ operation: "remove", name: "R1" }), di({ operation: "remove", name: "R2" }), di({ operation: "remove", name: "R3" })] });
+const rmClient = L("DemoCorrespondence", { entity: "X", diff: [di({ operation: "remove", name: "R1" }), di({ operation: "remove", name: "R2" }), di({ operation: "remove", name: "R3" })] });
 const rmSpec = renderDesignSpec({ entity: "X", changeSet: mapToFreedom(mergeHierarchy([rmClient], { seedTemplate: [rmSeed] })) });
 check("removals: N client removes produce NO '[removal]' rows and NO '[removals ×N]' collapse line — the plan just carries the final scope",
   !/\*\*\[removal\]\*\*/.test(rmSpec) && !/\[removals ×/.test(rmSpec),
@@ -1173,10 +1173,10 @@ check("#15: a resource-key detail caption → detail-caption decision (resolve, 
 const lmSeed = L("Tpl", { diff: [di({ name: "LeftModulesContainer", itemType: 15 }), di({ name: "Tabs", itemType: 15 })] });
 const lmClient = L("Client", { entity: "X", diff: [
   di({ name: "ContactContainer", parentName: "LeftModulesContainer", itemType: 0 }),         // client "island" wrapper
-  di({ name: "InternalRequestContainer", parentName: "LeftModulesContainer", itemType: 0 }), // second island
+  di({ name: "DemoRequestContainer", parentName: "LeftModulesContainer", itemType: 0 }), // second island
   di({ name: "Phone", parentName: "ContactContainer", propertyName: "items", bindTo: "Phone" }),
   di({ name: "Email", parentName: "ContactContainer", propertyName: "items", bindTo: "Email" }),
-  di({ name: "ReqNo", parentName: "InternalRequestContainer", propertyName: "items", bindTo: "ReqNo" })] });
+  di({ name: "ReqNo", parentName: "DemoRequestContainer", propertyName: "items", bindTo: "ReqNo" })] });
 const lmcs = mapToFreedom(mergeHierarchy([lmClient], { seedTemplate: [lmSeed] }));
 check("#18: island fields resolve to the side profile, NOT the fallback tab (+ no bogus container decision)",
   !lmcs.needsDecision.some(n => n.kind === "container")
@@ -1188,14 +1188,14 @@ check("#18: the island wrappers are NOT mis-flagged as unmapped-component (their
 check("#9b: with 2 islands, fields route into their own island container (split preserved)",
   lmcs.viewConfigDiff.find(o => o.name === "Phone")?.parentName === "ContactContainer"
   && lmcs.viewConfigDiff.find(o => o.name === "Email")?.parentName === "ContactContainer"
-  && lmcs.viewConfigDiff.find(o => o.name === "ReqNo")?.parentName === "InternalRequestContainer");
+  && lmcs.viewConfigDiff.find(o => o.name === "ReqNo")?.parentName === "DemoRequestContainer");
 check("#9b: each island built as a crt.GridContainer under SideAreaProfileContainer",
-  ["ContactContainer", "InternalRequestContainer"].every(n => {
+  ["ContactContainer", "DemoRequestContainer"].every(n => {
     const o = lmcs.viewConfigDiff.find(x => x.name === n);
     return o?.values?.type === "crt.GridContainer" && o.parentName === "SideAreaProfileContainer"; }));
 check("#9b: multi-island surfaced as ONE profile-island decision naming both islands",
   lmcs.needsDecision.some(n => n.kind === "profile-island"
-    && /ContactContainer/.test(n.item) && /InternalRequestContainer/.test(n.item)));
+    && /ContactContainer/.test(n.item) && /DemoRequestContainer/.test(n.item)));
 check("#9b: the profile-island decision says build EACH island + do NOT merge 'for simplicity' (the silent plan deviation)",
   lmcs.needsDecision.some(n => n.kind === "profile-island"
     && /build EACH/.test(n.reason) && /for simplicity/.test(n.reason) && /silent plan deviation/.test(n.reason)),
@@ -1327,9 +1327,9 @@ check("ContactCommunication → Communication-options: the plan/decision note is
 /* ---- virtual-field: a bound field whose column is NOT on the entity (auto-filled companion from a lookup)
    is flagged (build read-only + wire the handler), so it is NOT silently dropped → a lone-field island ---- */
 const vfCs = mapToFreedom(mergeHierarchy([L("Client", { entity: "X", diff: [
-  di({ name: "Request", parentName: "Header", propertyName: "items", bindTo: "InternalRequest" }),
+  di({ name: "Request", parentName: "Header", propertyName: "items", bindTo: "DemoRequest" }),
   di({ name: "Dept",    parentName: "Header", propertyName: "items", bindTo: "Department" }),   // not an X column → auto-filled
-] })]), { entityColumns: { InternalRequest: { type: "Lookup", ref: "InternalRequest" } } }); // Department NOT supplied
+] })]), { entityColumns: { DemoRequest: { type: "Lookup", ref: "DemoRequest" } } }); // Department NOT supplied
 // A field whose column is NOT on the entity is a LINKED cross-datasource value —
 // mapped as a read-only `linkedValue` on the field (Freedom shows a related data source's column via the lookup),
 // NOT a ⚠ virtual-field assumption. The real column stays a normal field.
@@ -1337,7 +1337,7 @@ check("linked cross-datasource: missing column → read-only linkedValue field (
   vfCs.viewConfigDiff.find(o => o.name === "Department")?.values.linkedValue === true
   && vfCs.viewConfigDiff.find(o => o.name === "Department")?.values.readOnly === true
   && !vfCs.needsDecision.some(n => n.kind === "virtual-field")
-  && !vfCs.viewConfigDiff.find(o => o.name === "InternalRequest")?.values.linkedValue,
+  && !vfCs.viewConfigDiff.find(o => o.name === "DemoRequest")?.values.linkedValue,
   () => JSON.stringify(vfCs.viewConfigDiff.map(o => ({ n: o.name, lv: o.values.linkedValue }))));
 check("virtual-field: NOT flagged when entityColumns is absent (no basis to judge)",
   !mapToFreedom(mergeHierarchy([L("Client", { entity: "X", diff: [di({ name: "Dept", parentName: "Header", propertyName: "items", bindTo: "Department" })] })])).needsDecision.some(n => n.kind === "virtual-field"));
@@ -1480,7 +1480,7 @@ check("detail-editpage: standard features (Approvals/Activities) do NOT get a ch
 /* ---- Section-schema analysis: add-record mini page + section actions (#8b) + list columns (#2) ---- */
 const secRun = runMigration({ entity: "Applicant",
   schemas: [{ pkg: "P", body: `define("P",[],function(){return{entitySchemaName:"Applicant",diff:[{operation:"insert",name:"F",parentName:"Header",propertyName:"items",values:{bindTo:"Name"}}]};});` }],
-  section: [{ pkg: "HRApplicant", body: `define("Applicant1Section",[],function(){return{entitySchemaName:"Applicant",methods:{getAddRecordMiniPage:function(){return "ApplicantMiniPage";},getSectionActions:function(){var a=this.callParent(arguments);a.addItem({"Tag":"runBulkAssign"});return a;},getGridDataColumns:function(){return {Name:{path:"Name"},Stage:{path:"Stage"}};}},diff:[]};});` }],
+  section: [{ pkg: "DemoApplicants", body: `define("Applicant1Section",[],function(){return{entitySchemaName:"Applicant",methods:{getAddRecordMiniPage:function(){return "ApplicantMiniPage";},getSectionActions:function(){var a=this.callParent(arguments);a.addItem({"Tag":"runBulkAssign"});return a;},getGridDataColumns:function(){return {Name:{path:"Name"},Stage:{path:"Stage"}};}},diff:[]};});` }],
 }, { baseDir: FIX });
 check("section: add-record mini page detected (name)", secRun.section?.addRecordMiniPage === "ApplicantMiniPage");
 check("section: getSectionActions hint captured (#8b)",
@@ -1490,7 +1490,7 @@ const resolvedColumnsRun = runMigration({ entity: "Applicant",
   planMeta: { sectionSchema: "Applicant1Section" },
   schemas: [{ pkg: "P", body: `define("P",[],function(){return{entitySchemaName:"Applicant",diff:[{operation:"insert",name:"F",parentName:"Header",propertyName:"items",values:{bindTo:"Name"}}]};});` }],
   section: {
-    schemas: [{ pkg: "HRApplicant", body: `define("Applicant1Section",[],function(){return{entitySchemaName:"Applicant",methods:{},diff:[]};});` }],
+    schemas: [{ pkg: "DemoApplicants", body: `define("Applicant1Section",[],function(){return{entitySchemaName:"Applicant",methods:{},diff:[]};});` }],
     listColumns: { success: true, sectionSchema: "Applicant1Section", entity: "Applicant", source: "entity-default",
       columns: [{ name: "Name", caption: "Name" }], notes: ["entity fallback"] },
   },
@@ -1508,7 +1508,7 @@ const resolvedSchemaDefaultRun = runMigration({ entity: "Applicant",
   planMeta: { sectionSchema: "Applicant1Section" },
   schemas: [{ pkg: "P", body: `define("P",[],function(){return{entitySchemaName:"Applicant",diff:[{operation:"insert",name:"F",parentName:"Header",propertyName:"items",values:{bindTo:"Name"}}]};});` }],
   section: {
-    schemas: [{ pkg: "HRApplicant", body: `define("Applicant1Section",[],function(){return{entitySchemaName:"Applicant",methods:{},diff:[]};});` }],
+    schemas: [{ pkg: "DemoApplicants", body: `define("Applicant1Section",[],function(){return{entitySchemaName:"Applicant",methods:{},diff:[]};});` }],
     listColumns: { success: true, sectionSchema: "applicant1section", entity: "Applicant", source: "schema-default",
       columns: [{ name: "Name" }, { name: "Stage.Name" }, { name: "Name" }], notes: [] },
   },
@@ -1526,7 +1526,7 @@ const resolvedNoneRun = runMigration({ entity: "Applicant",
   planMeta: { sectionSchema: "Applicant1Section" },
   schemas: [{ pkg: "P", body: `define("P",[],function(){return{entitySchemaName:"Applicant",diff:[{operation:"insert",name:"F",parentName:"Header",propertyName:"items",values:{bindTo:"Name"}}]};});` }],
   section: {
-    schemas: [{ pkg: "HRApplicant", body: `define("Applicant1Section",[],function(){return{entitySchemaName:"Applicant",methods:{},diff:[]};});` }],
+    schemas: [{ pkg: "DemoApplicants", body: `define("Applicant1Section",[],function(){return{entitySchemaName:"Applicant",methods:{},diff:[]};});` }],
     listColumns: { success: true, sectionSchema: "Applicant1Section", entity: "Applicant", source: "none",
       columns: [], notes: ["no default"] },
   },
@@ -1715,12 +1715,12 @@ check("the reported index is the RESPONSE's own index, unshifted by duplicates a
     source: "schema-default", columns: ["Name", "Name", "1Bad"] }).structure?.issues);
 check("a non-array section.schemas is coerced (the structure gate reports it) rather than thrown",
   () => { const r = listColumnGateRun({ success: true, sectionSchema: "Applicant1Section", entity: "Applicant",
-    source: "entity-default", columns: [{ name: "Name" }] }, { schemas: { pkg: "HRApplicant" } });
+    source: "entity-default", columns: [{ name: "Name" }] }, { schemas: { pkg: "DemoApplicants" } });
     return r.section?.schemaGathered === false && /Section schema not gathered/.test(r.designSpec); });
 check("a resolved 'none' does not discard a chain parse that found columns — both sides are reported",
   () => { const r = runMigration({ entity: "Applicant", planMeta: { sectionSchema: "Applicant1Section" },
     schemas: [{ pkg: "P", body: `define("P",[],function(){return{entitySchemaName:"Applicant",diff:[{operation:"insert",name:"F",parentName:"Header",propertyName:"items",values:{bindTo:"Name"}}]};});` }],
-    section: { schemas: [{ pkg: "HRApplicant", body: `define("Applicant1Section",[],function(){return{entitySchemaName:"Applicant",methods:{getGridDataColumns:function(){return {Name:{path:"Name"}};}},diff:[]};});` }],
+    section: { schemas: [{ pkg: "DemoApplicants", body: `define("Applicant1Section",[],function(){return{entitySchemaName:"Applicant",methods:{getGridDataColumns:function(){return {Name:{path:"Name"}};}},diff:[]};});` }],
       listColumns: { success: true, sectionSchema: "Applicant1Section", entity: "Applicant", source: "none", columns: [] } },
   }, { baseDir: FIX });
     return (r.section?.listColumns || []).join(",") === "Name"
@@ -1732,7 +1732,7 @@ check("a resolved 'none' does not discard a chain parse that found columns — b
 check("an entity-default fallback does not replace a chain parse that found columns — the chain wins and the disagreement is noted",
   () => { const r = runMigration({ entity: "Applicant", planMeta: { sectionSchema: "Applicant1Section" },
     schemas: [{ pkg: "P", body: `define("P",[],function(){return{entitySchemaName:"Applicant",diff:[{operation:"insert",name:"F",parentName:"Header",propertyName:"items",values:{bindTo:"Name"}}]};});` }],
-    section: { schemas: [{ pkg: "HRApplicant", body: `define("Applicant1Section",[],function(){return{entitySchemaName:"Applicant",methods:{getGridDataColumns:function(){return {Name:{path:"Name"},Stage:{path:"Stage"}};}},diff:[]};});` }],
+    section: { schemas: [{ pkg: "DemoApplicants", body: `define("Applicant1Section",[],function(){return{entitySchemaName:"Applicant",methods:{getGridDataColumns:function(){return {Name:{path:"Name"},Stage:{path:"Stage"}};}},diff:[]};});` }],
       listColumns: { success: true, sectionSchema: "Applicant1Section", entity: "Applicant", source: "entity-default",
         columns: [{ name: "Name" }],
         // A realistic entity-default response carries the resolver's own justification. Wording is illustrative;
@@ -1756,7 +1756,7 @@ check("an entity-default fallback does not replace a chain parse that found colu
 check("a schema-default on-stand read wins over a differing chain parse — the note names both sets and the on-stand set is rendered",
   () => { const r = runMigration({ entity: "Applicant", planMeta: { sectionSchema: "Applicant1Section" },
     schemas: [{ pkg: "P", body: `define("P",[],function(){return{entitySchemaName:"Applicant",diff:[{operation:"insert",name:"F",parentName:"Header",propertyName:"items",values:{bindTo:"Name"}}]};});` }],
-    section: { schemas: [{ pkg: "HRApplicant", body: `define("Applicant1Section",[],function(){return{entitySchemaName:"Applicant",methods:{getGridDataColumns:function(){return {Name:{path:"Name"},Stage:{path:"Stage"}};}},diff:[]};});` }],
+    section: { schemas: [{ pkg: "DemoApplicants", body: `define("Applicant1Section",[],function(){return{entitySchemaName:"Applicant",methods:{getGridDataColumns:function(){return {Name:{path:"Name"},Stage:{path:"Stage"}};}},diff:[]};});` }],
       listColumns: { success: true, sectionSchema: "Applicant1Section", entity: "Applicant", source: "schema-default",
         columns: ["Name", "Priority"], notes: ["Resolved from the section schema hierarchy."] } },
   }, { baseDir: FIX });
@@ -1774,7 +1774,7 @@ check("a schema-default on-stand read wins over a differing chain parse — the 
 check("the same column set in a different order still raises the disagreement note",
   () => { const r = runMigration({ entity: "Applicant", planMeta: { sectionSchema: "Applicant1Section" },
     schemas: [{ pkg: "P", body: `define("P",[],function(){return{entitySchemaName:"Applicant",diff:[{operation:"insert",name:"F",parentName:"Header",propertyName:"items",values:{bindTo:"Name"}}]};});` }],
-    section: { schemas: [{ pkg: "HRApplicant", body: `define("Applicant1Section",[],function(){return{entitySchemaName:"Applicant",methods:{getGridDataColumns:function(){return {Name:{path:"Name"},Stage:{path:"Stage"}};}},diff:[]};});` }],
+    section: { schemas: [{ pkg: "DemoApplicants", body: `define("Applicant1Section",[],function(){return{entitySchemaName:"Applicant",methods:{getGridDataColumns:function(){return {Name:{path:"Name"},Stage:{path:"Stage"}};}},diff:[]};});` }],
       listColumns: { success: true, sectionSchema: "Applicant1Section", entity: "Applicant", source: "schema-default",
         columns: ["Stage", "Name"] } },
   }, { baseDir: FIX });
@@ -1786,7 +1786,7 @@ check("the same column set in a different order still raises the disagreement no
 check("an unresolved column set (no resolver ran) renders its own cause + remedy, distinct from source=none",
   () => { const r = runMigration({ entity: "Applicant",
     schemas: [{ pkg: "P", body: `define("P",[],function(){return{entitySchemaName:"Applicant",diff:[{operation:"insert",name:"F",parentName:"Header",propertyName:"items",values:{bindTo:"Name"}}]};});` }],
-    section: [{ pkg: "HRApplicant", body: `define("Applicant1Section",[],function(){return{entitySchemaName:"Applicant",methods:{},diff:[]};});` }],
+    section: [{ pkg: "DemoApplicants", body: `define("Applicant1Section",[],function(){return{entitySchemaName:"Applicant",methods:{},diff:[]};});` }],
   }, { baseDir: FIX });
     return r.section?.listColumnSource == null
       && /\*\*List columns:\*\* ⚠ NOT resolved/.test(r.designSpec)
@@ -1832,7 +1832,7 @@ check("resolved columns do not mask a missing section schema chain",
 // all. Both arms are pinned here, with REAL array-shaped chain layers — a keyed-map `schemas` is coerced to `[]`
 // by `sectionInput` and would reproduce the same vacuous coverage.
 const rejectedChainNoColumns = listColumnGateRun({ success: false, error: "stand unreachable" },
-  { schemas: [{ pkg: "HRApplicant", body: `define("Applicant1Section",[],function(){return{entitySchemaName:"Applicant",methods:{},diff:[]};});` }] });
+  { schemas: [{ pkg: "DemoApplicants", body: `define("Applicant1Section",[],function(){return{entitySchemaName:"Applicant",methods:{},diff:[]};});` }] });
 check("a rejected read + a chain declaring no columns does NOT claim no read was supplied",
   () => rejectedChainNoColumns.section?.schemaGathered === true
     && rejectedChainNoColumns.section?.listColumnReadRejected === true
@@ -1844,7 +1844,7 @@ check("a rejected read + a chain declaring no columns does NOT claim no read was
     && gatedOn(rejectedChainNoColumns, /list-column read failed: stand unreachable/),
   () => rejectedChainNoColumns.designSpec.split("\n").filter((l) => /List columns/.test(l)).join(" | "));
 const rejectedChainWithColumns = listColumnGateRun({ success: false, error: "stand unreachable" },
-  { schemas: [{ pkg: "HRApplicant", body: `define("Applicant1Section",[],function(){return{entitySchemaName:"Applicant",methods:{getGridDataColumns:function(){return {Name:{path:"Name"},Stage:{path:"Stage"}};}},diff:[]};});` }] });
+  { schemas: [{ pkg: "DemoApplicants", body: `define("Applicant1Section",[],function(){return{entitySchemaName:"Applicant",methods:{getGridDataColumns:function(){return {Name:{path:"Name"},Stage:{path:"Stage"}};}},diff:[]};});` }] });
 check("a rejected read is disclosed, not silently discarded, when the chain parse did find columns",
   () => (rejectedChainWithColumns.section?.listColumns || []).join(",") === "Name,Stage"
     && (rejectedChainWithColumns.section?.listColumnNotes || []).some((n) => /an on-stand list-column read was supplied but could not be used/.test(n))
@@ -1873,7 +1873,7 @@ const LP_COLS = { Name: { type: "Text" }, Stage: { type: "Lookup", ref: "Opportu
 const LP_MANIFEST = { entity: "Applicant", entityColumns: LP_COLS,
   planMeta: { sectionSchema: "Applicant1Section", formTemplate: "FormPageTemplate", listTemplate: "ListFreedomTemplate" },
   schemas: [{ pkg: "P", body: `define("P",[],function(){return{entitySchemaName:"Applicant",diff:[{operation:"insert",name:"F",parentName:"Header",propertyName:"items",values:{bindTo:"Name"}}]};});` }],
-  section: [{ pkg: "HRApplicant", body: `define("Applicant1Section",[],function(){return{entitySchemaName:"Applicant",methods:{getAddRecordMiniPage:function(){return "ApplicantMiniPage";},getSectionActions:function(){var a=this.callParent(arguments);a.addItem({"Tag":"runBulkAssign"});return a;},getGridDataColumns:function(){return {Name:{path:"Name"},Stage:{path:"Stage.Name"},Flagged:{path:"Flagged"}};},initFixedFiltersConfig:function(){this.set("FixedFilterConfig",{filters:[{name:"PeriodFilter",dataValueType:this.Terrasoft.DataValueType.DATE,columnName:"DueDate"},{name:"StageFilter",dataValueType:this.Terrasoft.DataValueType.LOOKUP,columnName:"Stage"}]});}},diff:[]};});` }],
+  section: [{ pkg: "DemoApplicants", body: `define("Applicant1Section",[],function(){return{entitySchemaName:"Applicant",methods:{getAddRecordMiniPage:function(){return "ApplicantMiniPage";},getSectionActions:function(){var a=this.callParent(arguments);a.addItem({"Tag":"runBulkAssign"});return a;},getGridDataColumns:function(){return {Name:{path:"Name"},Stage:{path:"Stage.Name"},Flagged:{path:"Flagged"}};},initFixedFiltersConfig:function(){this.set("FixedFilterConfig",{filters:[{name:"PeriodFilter",dataValueType:this.Terrasoft.DataValueType.DATE,columnName:"DueDate"},{name:"StageFilter",dataValueType:this.Terrasoft.DataValueType.LOOKUP,columnName:"Stage"}]});}},diff:[]};});` }],
 };
 const lpRun = runMigration(LP_MANIFEST, { baseDir: FIX });
 const lpOpts = checklistOpts(LP_MANIFEST);
@@ -2217,7 +2217,7 @@ check("GATE: a correctly typed filter still closes, and the evidence says both h
 // derive the same \`QuickFilterBy<Column>\`. Without this the diff is unbuildable (two elements, one name), the
 // \`filterAttributes\` contribution doubles, and one built element closes two checklist rows.
 const twoFilterRun = runMigration({ ...LP_MANIFEST,
-  section: [{ pkg: "HRApplicant", body: `define("Applicant1Section",[],function(){return{entitySchemaName:"Applicant",methods:{getGridDataColumns:function(){return {Name:{path:"Name"}};},initFixedFiltersConfig:function(){this.set("FixedFilterConfig",{filters:[{name:"PeriodFilter",dataValueType:this.Terrasoft.DataValueType.DATE,columnName:"DueDate"},{name:"DueWeekFilter",dataValueType:this.Terrasoft.DataValueType.DATE,columnName:"DueDate"}]});}},diff:[]};});` }],
+  section: [{ pkg: "DemoApplicants", body: `define("Applicant1Section",[],function(){return{entitySchemaName:"Applicant",methods:{getGridDataColumns:function(){return {Name:{path:"Name"}};},initFixedFiltersConfig:function(){this.set("FixedFilterConfig",{filters:[{name:"PeriodFilter",dataValueType:this.Terrasoft.DataValueType.DATE,columnName:"DueDate"},{name:"DueWeekFilter",dataValueType:this.Terrasoft.DataValueType.DATE,columnName:"DueDate"}]});}},diff:[]};});` }],
 }, { baseDir: FIX });
 check("two classic filters on ONE column get DISTINCT Freedom elements — unique insert names, no doubled `filterAttributes` entry, and one expected name per classic filter",
   () => { const l = twoFilterRun.listChangeSet;
@@ -2243,7 +2243,7 @@ check("with two same-column filters, ONE built element does NOT close both rows"
 // section, the shape that publishes no \`list\` key — is exactly the run whose questions would otherwise be stranded in
 // prose, and it is the shape the always-on command-bar question exists for.
 const lpEmptySection = runMigration({ ...LP_MANIFEST, addRecordMiniPage: false,
-  section: [{ pkg: "HRApplicant", body: `define("Applicant1Section",[],function(){return{entitySchemaName:"Applicant",methods:{},diff:[]};});` }],
+  section: [{ pkg: "DemoApplicants", body: `define("Applicant1Section",[],function(){return{entitySchemaName:"Applicant",methods:{},diff:[]};});` }],
 }, { baseDir: FIX });
 check("guard: a plan with NOTHING else resolved for the list page (`lpEmptySection` — no columns/filters/actions) publishes NO list-template row and no gated `list` key, even though `planMeta.listTemplate` is set — a template value alone must never flip an otherwise-ungated list page into an unclosable key",
   () => { const groups = checklistGroups(lpEmptySection, lpOpts);
@@ -2272,7 +2272,7 @@ const KIND_LIST_COLUMNS = "list-columns";
    with a gated checklist row of its own. ---- */
 const LP_FALLBACK_MANIFEST = { ...LP_MANIFEST, addRecordMiniPage: false,
   section: {
-    schemas: [{ pkg: "HRApplicant", body: `define("Applicant1Section",[],function(){return{entitySchemaName:"Applicant",methods:{},diff:[]};});` }],
+    schemas: [{ pkg: "DemoApplicants", body: `define("Applicant1Section",[],function(){return{entitySchemaName:"Applicant",methods:{},diff:[]};});` }],
     listColumns: { success: true, sectionSchema: "Applicant1Section", entity: "Applicant", source: "entity-default",
       columns: [{ name: "Name", caption: "Name" }], notes: ["entity fallback"] },
   },
@@ -2441,21 +2441,21 @@ check("no section ⇒ NO list ChangeSet and NO `list` checklist key — a page t
 check("section: VERIFIED no add-record mini page (addRecordMiniPage:false) → 'full edit page' + unresolved list columns remain explicit",
   (() => { const r = runMigration({ entity: "Applicant", addRecordMiniPage: false,
     schemas: [{ pkg: "P", body: `define("P",[],function(){return{entitySchemaName:"Applicant",diff:[{operation:"insert",name:"F",parentName:"Header",propertyName:"items",values:{bindTo:"Name"}}]};});` }],
-    section: [{ pkg: "HRApplicant", body: `define("Applicant1Section",[],function(){return{entitySchemaName:"Applicant",methods:{},diff:[]};});` }] }, { baseDir: FIX });
+    section: [{ pkg: "DemoApplicants", body: `define("Applicant1Section",[],function(){return{entitySchemaName:"Applicant",methods:{},diff:[]};});` }] }, { baseDir: FIX });
     return r.section?.addRecordMiniPage === null && /full edit page/.test(r.designSpec)
       && /\*\*List columns:\*\* ⚠ NOT resolved/.test(r.designSpec) && r.structure.complete === true; })());
 // A section with NO mini-page answer supplied → the engine must NOT assume "none"; it FLAGS it (structure incomplete).
 check("section: UNVERIFIED add-record mini page → structure INCOMPLETE + 'NOT verified' (no false 'none')",
   (() => { const r = runMigration({ entity: "Applicant",
     schemas: [{ pkg: "P", body: `define("P",[],function(){return{entitySchemaName:"Applicant",diff:[{operation:"insert",name:"F",parentName:"Header",propertyName:"items",values:{bindTo:"Name"}}]};});` }],
-    section: [{ pkg: "HRApplicant", body: `define("Applicant1Section",[],function(){return{entitySchemaName:"Applicant",methods:{},diff:[]};});` }] }, { baseDir: FIX });
+    section: [{ pkg: "DemoApplicants", body: `define("Applicant1Section",[],function(){return{entitySchemaName:"Applicant",methods:{},diff:[]};});` }] }, { baseDir: FIX });
     return r.structure.complete === false && r.structure.issues.some((i) => /mini page NOT verified/.test(i)) && /NOT verified/.test(r.designSpec); })());
 // A named mini page FOLDED via manifest.miniPageSchemas → its full layout is embedded + structure complete.
 check("mini-page FOLD: manifest.addRecordMiniPage + miniPageSchemas → mini-page spec embedded + structure complete",
   (() => { const r = runMigration({ entity: "Applicant", addRecordMiniPage: { schema: "ApplicantMiniPage" },
     miniPageSchemas: { ApplicantMiniPage: { schemas: [{ pkg: "P", body: `define("ApplicantMiniPage",[],function(){return{entitySchemaName:"Applicant",diff:[{operation:"insert",name:"QF",parentName:"ProfileContainer",propertyName:"items",values:{bindTo:"QuickName"}}]};});` }], seed: CLEAN_SEED } },
     schemas: [{ pkg: "P", body: `define("P",[],function(){return{entitySchemaName:"Applicant",diff:[{operation:"insert",name:"F",parentName:"ProfileContainer",propertyName:"items",values:{bindTo:"Name"}}]};});` }],
-    section: [{ pkg: "HRApplicant", body: `define("Applicant1Section",[],function(){return{entitySchemaName:"Applicant",methods:{},diff:[]};});` }] }, { baseDir: FIX });
+    section: [{ pkg: "DemoApplicants", body: `define("Applicant1Section",[],function(){return{entitySchemaName:"Applicant",methods:{},diff:[]};});` }] }, { baseDir: FIX });
     return r.structure.complete === true && /### Add mini-page mapping/.test(r.plan) && /#### Mini page: ApplicantMiniPage/.test(r.plan) && r.plan.includes("QuickName") && /via mini page/.test(r.designSpec); })());
 // `get-classic-page-sources --schema-name OpportunityMiniPage` writes the module's `section` into the mini-page
 // bundle. Folding that key would make the mini page's own run fold a section and then demand an add-record mini
@@ -2464,9 +2464,9 @@ check("mini-page FOLD: manifest.addRecordMiniPage + miniPageSchemas → mini-pag
 check("a `section` key inside a miniPageSchemas bundle does NOT make the mini page's own structure incomplete",
   (() => { const r = runMigration({ entity: "Applicant", addRecordMiniPage: { schema: "ApplicantMiniPage" },
     miniPageSchemas: { ApplicantMiniPage: { schemas: [{ pkg: "P", body: `define("ApplicantMiniPage",[],function(){return{entitySchemaName:"Applicant",diff:[{operation:"insert",name:"QF",parentName:"ProfileContainer",propertyName:"items",values:{bindTo:"QuickName"}}]};});` }], seed: CLEAN_SEED,
-      section: { schemas: [{ pkg: "HRApplicant", body: `define("Applicant1Section",[],function(){return{entitySchemaName:"Applicant",methods:{},diff:[]};});` }], listColumns: null } } },
+      section: { schemas: [{ pkg: "DemoApplicants", body: `define("Applicant1Section",[],function(){return{entitySchemaName:"Applicant",methods:{},diff:[]};});` }], listColumns: null } } },
     schemas: [{ pkg: "P", body: `define("P",[],function(){return{entitySchemaName:"Applicant",diff:[{operation:"insert",name:"F",parentName:"ProfileContainer",propertyName:"items",values:{bindTo:"Name"}}]};});` }],
-    section: [{ pkg: "HRApplicant", body: `define("Applicant1Section",[],function(){return{entitySchemaName:"Applicant",methods:{},diff:[]};});` }] }, { baseDir: FIX });
+    section: [{ pkg: "DemoApplicants", body: `define("Applicant1Section",[],function(){return{entitySchemaName:"Applicant",methods:{},diff:[]};});` }] }, { baseDir: FIX });
     return r.structure.complete === true && !r.miniPage?.structIncomplete && /#### Mini page: ApplicantMiniPage/.test(r.plan); })(),
   () => "structure incomplete: the nested mini-page run still folded its `section`");
 // A named mini page NOT folded (no miniPageSchemas) → structure INCOMPLETE (must fold or record false).
@@ -2485,7 +2485,7 @@ check("a `section` key inside a typedPageSchemas bundle (no addRecordMiniPage th
 check("mini-page GATE: a named mini page without miniPageSchemas → structure INCOMPLETE ('NOT folded')",
   (() => { const r = runMigration({ entity: "Applicant", addRecordMiniPage: { schema: "ApplicantMiniPage" },
     schemas: [{ pkg: "P", body: `define("P",[],function(){return{entitySchemaName:"Applicant",diff:[]};});` }],
-    section: [{ pkg: "HRApplicant", body: `define("Applicant1Section",[],function(){return{entitySchemaName:"Applicant",methods:{},diff:[]};});` }] }, { baseDir: FIX });
+    section: [{ pkg: "DemoApplicants", body: `define("Applicant1Section",[],function(){return{entitySchemaName:"Applicant",methods:{},diff:[]};});` }] }, { baseDir: FIX });
     return r.structure.complete === false && r.structure.issues.some((i) => /NOT folded/.test(i)); })());
 // review (handoff Fix B): the CYCLIC mini-page fold branch (miniPage.cyclic) had no golden — the exact class of
 // bug that already regressed once for typed pages (a cycle rendered as a false-green "fold" while the gate
@@ -2739,15 +2739,15 @@ check("detail-only tab: the owning tab is emitted as crt.TabContainer (the relat
 
 /* ---- #11(ii)/B2: a supplied detail schema resolves the related-list columns + kills detail-unresolved ---- */
 const detCs = mapToFreedom(mergeHierarchy([L("Client", { entity: "X", details: {
-    Reqs: { schemaName: "Schema7Detail", entitySchemaName: "InternalRequest", detailColumn: "Emp", masterColumn: "Id" } },
+    Reqs: { schemaName: "Schema7Detail", entitySchemaName: "DemoRequest", detailColumn: "Emp", masterColumn: "Id" } },
   diff: [di({ name: "T", parentName: "Tabs", propertyName: "tabs", isTab: true, caption: "Resources.Strings.TCap" }),
          di({ name: "Reqs", parentName: "T", propertyName: "items", itemType: 2 })] })]),
-  { detailSchemas: { Schema7Detail: { entity: "InternalRequest", columns: ["Number", "Status", "Job"] } } });
+  { detailSchemas: { Schema7Detail: { entity: "DemoRequest", columns: ["Number", "Status", "Job"] } } });
 check("#11(ii): detail schema supplied → related-list columns resolved on the detail + no detail-unresolved flag",
   detCs.details.find(d => d.detailSchema === "Schema7Detail")?.columns?.join(",") === "Number,Status,Job"
   && !detCs.needsDecision.some(n => n.kind === "detail-unresolved"));
 check("detail-editpage: a custom related list flags the child entity's edit/mini page as a follow-on migration",
-  detCs.needsDecision.some(n => n.kind === "detail-editpage" && n.item === "InternalRequest"));
+  detCs.needsDecision.some(n => n.kind === "detail-editpage" && n.item === "DemoRequest"));
 
 /* ---- #8c: process-launch detected in a real body → RunProcess card action + process-launch decision ---- */
 const plRun = runMigration({ entity: "X", schemas: [{ pkg: "P", body:
@@ -3269,9 +3269,9 @@ check("Correctness check: result.gate.blocked + reasons are exposed on the JSON 
     return r.gate.blocked === true && r.gate.reasons.some(x => /unresolvedParents/.test(x)); })());
 check("child pages: detail schema editPage flows into the recursion target",
   runMigration({ entity: "X",
-    schemas: [{ pkg: "P", body: `define("P",[],function(){return{entitySchemaName:"X",details:{R:{schemaName:"ReqDetail",entitySchemaName:"InternalRequest",filter:{detailColumn:"M",masterColumn:"Id"}}},diff:[{operation:"insert",name:"T",parentName:"Tabs",values:{itemType:15,isTab:true}},{operation:"insert",name:"R",parentName:"T",values:{itemType:2}}]};});` }],
-    detailSchemas: { ReqDetail: { entity: "InternalRequest", columns: ["Number"], editPage: "InternalRequestPage" } } }, { baseDir: FIX })
-    .childPages.some(c => c.entity === "InternalRequest" && c.editPage === "InternalRequestPage"));
+    schemas: [{ pkg: "P", body: `define("P",[],function(){return{entitySchemaName:"X",details:{R:{schemaName:"ReqDetail",entitySchemaName:"DemoRequest",filter:{detailColumn:"M",masterColumn:"Id"}}},diff:[{operation:"insert",name:"T",parentName:"Tabs",values:{itemType:15,isTab:true}},{operation:"insert",name:"R",parentName:"T",values:{itemType:2}}]};});` }],
+    detailSchemas: { ReqDetail: { entity: "DemoRequest", columns: ["Number"], editPage: "DemoRequestPage" } } }, { baseDir: FIX })
+    .childPages.some(c => c.entity === "DemoRequest" && c.editPage === "DemoRequestPage"));
 
 /* ---- review-round refinements: Confirm dedup · lookup-no-ref · Logic fold · filter dedup · widget region ---- */
 // #1 — Confirm must NOT re-list kinds already shown in Layout/Logic/Child-pages
@@ -4333,65 +4333,65 @@ const DESIGNSPEC_SRC = fs.readFileSync(new URL("../engine/designspec.mjs", impor
 // --- THE SECTION BOUNDARY — the fourth child resolution ----------------------------------------------
 // Migrating "this section" means this section's own pages. A related list whose child entity owns ANOTHER SECTION is
 // that other section's work: on Freedom the list keeps opening the child's CLASSIC card, which the platform handles.
-// The measured cost of not being able to say that (2026-08-22/23 Applicant run): `InternalRequestHRPage` — another
+// The measured cost of not being able to say that (2026-08-22/23 Applicant run): `DemoRequestTypedPage` — another
 // section's card, ~18 typed pages of its own — was a MANDATORY fold, one of ITS own merge warnings ⛔'d the parent
 // plan 5 min 24 s before the user had answered anything, the gated executor could not run, and the final verdict
 // carried 6 MISSING rows for a page that was never a deliverable. The real Applicant manifest is not in this repo,
 // so this is its synthetic stand-in: a child page whose own fold BLOCKS, resolved two ways.
 // The child's body carries a `remove` of an item nothing declares → `eff.warnings` → the child's OWN gate blocks,
 // which is the exact shape that reached the parent as `nested child page(s) failed their own gate`.
-const XS_PARENT = `define("P",[],function(){return{entitySchemaName:"Applicant",details:{VacDetail:{schemaName:"VacDetail",entitySchemaName:"InternalRequest",filter:{detailColumn:"Applicant",masterColumn:"Id"}}},diff:[{operation:"insert",name:"Header",values:{itemType:0}},{operation:"insert",name:"CardContentContainer",values:{itemType:0}},{operation:"insert",name:"Tabs",parentName:"CardContentContainer",values:{itemType:15}},{operation:"insert",name:"Name",parentName:"Header",values:{itemType:4,bindTo:"Name"}},{operation:"insert",name:"T",parentName:"Tabs",values:{itemType:15,isTab:true}},{operation:"insert",name:"VacDetail",parentName:"T",values:{itemType:2}}]};});`;
-const XS_DETAIL = `define("VacDetail",[],function(){return{entitySchemaName:"InternalRequest",methods:{getEditPageName:function(){return "InternalRequestHRPage";}},diff:[]};});`;
-const XS_CHILD_BUNDLE = { schemas: [{ pkg: "IR", body: `define("IR",[],function(){return{entitySchemaName:"InternalRequest",diff:[{operation:"remove","name":"RequesterNobodyDeclared"},{operation:"insert",name:"Subject",parentName:"Header",values:{itemType:4,bindTo:"Subject"}}]};});` }], noParentTemplate: true };
+const XS_PARENT = `define("P",[],function(){return{entitySchemaName:"Applicant",details:{VacDetail:{schemaName:"VacDetail",entitySchemaName:"DemoRequest",filter:{detailColumn:"Applicant",masterColumn:"Id"}}},diff:[{operation:"insert",name:"Header",values:{itemType:0}},{operation:"insert",name:"CardContentContainer",values:{itemType:0}},{operation:"insert",name:"Tabs",parentName:"CardContentContainer",values:{itemType:15}},{operation:"insert",name:"Name",parentName:"Header",values:{itemType:4,bindTo:"Name"}},{operation:"insert",name:"T",parentName:"Tabs",values:{itemType:15,isTab:true}},{operation:"insert",name:"VacDetail",parentName:"T",values:{itemType:2}}]};});`;
+const XS_DETAIL = `define("VacDetail",[],function(){return{entitySchemaName:"DemoRequest",methods:{getEditPageName:function(){return "DemoRequestTypedPage";}},diff:[]};});`;
+const XS_CHILD_BUNDLE = { schemas: [{ pkg: "IR", body: `define("IR",[],function(){return{entitySchemaName:"DemoRequest",diff:[{operation:"remove","name":"RequesterNobodyDeclared"},{operation:"insert",name:"Subject",parentName:"Header",values:{itemType:4,bindTo:"Subject"}}]};});` }], noParentTemplate: true };
 // `noParentTemplate` on BOTH the parent and the child bundle: this block is about the CHILD disposition, so the
 // parent must not carry gate reasons of its own — a parent that also blocks proves nothing about the boundary.
 const xsManifest = (detailExtra) => ({ entity: "Applicant", noParentTemplate: true,
   schemas: [{ pkg: "P", body: XS_PARENT }],
-  detailSchemas: { VacDetail: { body: XS_DETAIL, entity: "InternalRequest", ...detailExtra } },
-  childPageSchemas: { InternalRequestHRPage: XS_CHILD_BUNDLE } });
+  detailSchemas: { VacDetail: { body: XS_DETAIL, entity: "DemoRequest", ...detailExtra } },
+  childPageSchemas: { DemoRequestTypedPage: XS_CHILD_BUNDLE } });
 
 // (0) THE BASELINE — without the boundary the child is folded and its own warning ⛔s the PARENT. If this ever stops
 //     being true the rest of this block proves nothing, so it is asserted rather than assumed.
 const xsFolded = runMigration(xsManifest({}), { baseDir: FIX });
 check("baseline: folding another section's card lets ITS OWN warning block the PARENT gate",
   xsFolded.gate.blocked && xsFolded.gate.reasons.some((r) => /nested child page\(s\) failed their own gate/.test(r))
-  && xsFolded.childPages.some((c) => c.entity === "InternalRequest" && c.childBlocked),
+  && xsFolded.childPages.some((c) => c.entity === "DemoRequest" && c.childBlocked),
   () => ({ blocked: xsFolded.gate.blocked, reasons: xsFolded.gate.reasons }));
 
 // (1) THE FIX — the same manifest with the boundary recorded. The child is NOT folded, so the child's gate never
 //     runs, so nothing of it can reach the parent. This is the single most valuable line of the ticket.
-const xsBoundary = runMigration(xsManifest({ opensClassicPage: "InternalRequestHRPage", ownSection: "Internal requests" }), { baseDir: FIX });
-const xsChild = xsBoundary.childPages.find((c) => c.entity === "InternalRequest");
+const xsBoundary = runMigration(xsManifest({ opensClassicPage: "DemoRequestTypedPage", ownSection: "Internal requests" }), { baseDir: FIX });
+const xsChild = xsBoundary.childPages.find((c) => c.entity === "DemoRequest");
 check("a boundary child is NOT folded — no spec, no child gate, no childBlocked (even with a bundle supplied)",
   !!xsChild && !xsChild.spec && !xsChild.childBlocked && !xsChild.resolvedFrom,
   () => xsChild && { spec: !!xsChild.spec, childBlocked: xsChild.childBlocked, resolvedFrom: xsChild.resolvedFrom });
 check("the parent gate is CLEAR — a warning inside a page nobody is migrating cannot ⛔ this plan",
   !xsBoundary.gate.blocked, () => xsBoundary.gate.reasons);
 check("the boundary RESOLVES the structure gate, exactly as the other three answers do",
-  xsBoundary.structure.complete && !xsBoundary.structure.issues.some((i) => /InternalRequest/.test(i)),
+  xsBoundary.structure.complete && !xsBoundary.structure.issues.some((i) => /DemoRequest/.test(i)),
   () => xsBoundary.structure.issues);
 check("the plan is APPROVABLE — no plan-level gap at all (gate + structure + coverage)",
   planGaps(xsBoundary).length === 0,
   () => planGaps(xsBoundary));
 
-// (2) ZERO DELIVERABLES. The 6 MISSING rows of the measured run were all `child:InternalRequest`; under the boundary
+// (2) ZERO DELIVERABLES. The 6 MISSING rows of the measured run were all `child:DemoRequest`; under the boundary
 //     that key does not exist, so there is nothing to report MISSING — in `--checklist` or `--verify`.
-const xsOpts = checklistOpts(xsManifest({ opensClassicPage: "InternalRequestHRPage", ownSection: "Internal requests" }));
+const xsOpts = checklistOpts(xsManifest({ opensClassicPage: "DemoRequestTypedPage", ownSection: "Internal requests" }));
 check("no page NODE is published for it either — `subPageNodes` does not carry it",
-  !subPageNodes(xsBoundary).some((nd) => /InternalRequest/.test(nd.pageKey || "")),
+  !subPageNodes(xsBoundary).some((nd) => /DemoRequest/.test(nd.pageKey || "")),
   () => subPageNodes(xsBoundary).map((nd) => nd.pageKey));
 // `--verify` against a build that contains NOTHING for the child: not one row may read ❌ MISSING or ⚠ for it.
 const xsVerify = renderVerify(xsBoundary, xsOpts, { pages: {} });
 const xsOpenRows = Object.values(xsVerify.pages).flatMap((p) => p.openRows || []);
 check("`--verify` opens NO row for the boundary child — nothing about it can be MISSING or unverified",
-  !xsOpenRows.some((r) => /InternalRequest|cross-section boundary/i.test(r.deliverable || "")),
-  () => xsOpenRows.filter((r) => /InternalRequest/.test(r.deliverable || "")).map((r) => r.status + " " + r.deliverable.slice(0, 70)));
+  !xsOpenRows.some((r) => /DemoRequest|cross-section boundary/i.test(r.deliverable || "")),
+  () => xsOpenRows.filter((r) => /DemoRequest/.test(r.deliverable || "")).map((r) => r.status + " " + r.deliverable.slice(0, 70)));
 
 // (3) …but "publishes nothing" must not mean "says nothing": the boundary is VISIBLE, as N/A, never as a `☐` that
 //     invites someone to close it. A row nobody can see is a boundary the next round re-litigates.
 const xsChecklist = renderChecklist(xsBoundary, xsOpts);
 check("the checklist carries the boundary as `N/A — cross-section boundary (approved)`, never `☐ pending`",
-  /\| Cross-section boundaries \(1\) — [^|]*InternalRequest[^|]*\| N\/A — cross-section boundary \(approved\) \|/.test(xsChecklist)
+  /\| Cross-section boundaries \(1\) — [^|]*DemoRequest[^|]*\| N\/A — cross-section boundary \(approved\) \|/.test(xsChecklist)
   && !/Cross-section boundaries[^|]*\| ☐ pending/.test(xsChecklist),
   () => (/^\| \d+ \| Cross-section boundaries.*$/m.exec(xsChecklist) || [])[0]);
 check("`--verify` renders that same row N/A too — and tallies it as neither missing nor unverified",
@@ -4401,8 +4401,8 @@ check("`--verify` renders that same row N/A too — and tallies it as neither mi
 
 // (4) THE PLAN STATES IT, in the user's terms, in both places a reader looks: the Main-scope row and the child section.
 check("the Main-scope row calls it `Reuse (Classic)`, names the page + the section it belongs to, and states it is not built here",
-  /\| InternalRequest — opened by detail "VacDetail" \| \*\*Won't do\*\* — Classic `InternalRequestHRPage` stays Classic — InternalRequest belongs to the `Internal requests` section \| Reuse \(Classic\) \|/.test(xsBoundary.plan),
-  () => (xsBoundary.plan.match(/^\| InternalRequest .*$/m) || [])[0]);
+  /\| DemoRequest — opened by detail "VacDetail" \| \*\*Won't do\*\* — Classic `DemoRequestTypedPage` stays Classic — DemoRequest belongs to the `Internal requests` section \| Reuse \(Classic\) \|/.test(xsBoundary.plan),
+  () => (xsBoundary.plan.match(/^\| DemoRequest .*$/m) || [])[0]);
 check("the child section states the boundary concisely — the page, the owning section, and that migrating it is out of scope",
   /Reuse \(Classic\) — cross-section boundary \(approved\)/.test(xsBoundary.plan)
   && /belongs to the `Internal requests` section/.test(xsBoundary.plan)
@@ -4415,7 +4415,7 @@ check("the verbose gate-mechanics and reversal recipe are GONE from the human pl
 check("the Main-scope LEGEND enumerates the fourth call (a 3-call legend under a 4-call table is a gap)",
   /\*\*`Reuse \(Classic\)`\*\* = a cross-section boundary the user approved/.test(xsBoundary.plan));
 check("the plan never claims the child page was mapped, and prints no `Rebuild (child)` for it",
-  !/\| InternalRequest[^|]*\| Rebuild \(child\) \|/.test(xsBoundary.plan));
+  !/\| DemoRequest[^|]*\| Rebuild \(child\) \|/.test(xsBoundary.plan));
 
 // (4b) THE BOUNDARY IS ABOUT THE CHILD'S EDIT PAGE, NOT THE RELATED LIST. The list itself is still built on the
 //      Freedom form — that is what keeps opening the Classic card — so the parent must still owe it. A boundary that
@@ -4435,13 +4435,13 @@ check("`opensClassicPage: true` alone resolves the child (the boundary is the an
 check("with no `ownSection` the plan says `another section` and invents none",
   /belongs to another section/.test(xsNoSection.plan) && !/belongs to the `/.test(xsNoSection.plan));
 check("`opensClassicPage: true` still names the page the detail's OWN body read (`getEditPageName`)",
-  /Classic `InternalRequestHRPage` stays Classic/.test(xsNoSection.plan));
+  /Classic `DemoRequestTypedPage` stays Classic/.test(xsNoSection.plan));
 // No `getEditPageName`, no name supplied → the plan must not derive `<Entity>Page`.
 const xsNameless = runMigration({ entity: "Applicant", noParentTemplate: true,
   schemas: [{ pkg: "P", body: XS_PARENT }],
-  detailSchemas: { VacDetail: { body: `define("VacDetail",[],function(){return{entitySchemaName:"InternalRequest",diff:[]};});`, entity: "InternalRequest", opensClassicPage: true } } }, { baseDir: FIX });
-check("a boundary with no page name anywhere does NOT derive `InternalRequestPage`",
-  /the Classic page the detail already opens/.test(xsNameless.plan) && !/InternalRequestPage/.test(xsNameless.plan),
+  detailSchemas: { VacDetail: { body: `define("VacDetail",[],function(){return{entitySchemaName:"DemoRequest",diff:[]};});`, entity: "DemoRequest", opensClassicPage: true } } }, { baseDir: FIX });
+check("a boundary with no page name anywhere does NOT derive `DemoRequestPage`",
+  /the Classic page the detail already opens/.test(xsNameless.plan) && !/DemoRequestPage/.test(xsNameless.plan),
   () => (xsNameless.plan.match(/^> \*\*Reuse \(Classic\).*$/m) || [])[0]);
 
 // (6) Normalization: only a non-empty string or `true` is a recorded boundary. `false` says "NO, not a boundary" and
@@ -4449,9 +4449,9 @@ check("a boundary with no page name anywhere does NOT derive `InternalRequestPag
 for (const [label, v] of [["false", false], ["empty string", '""'], ["a number", 0]]) {
   const run = runMigration({ entity: "Applicant", noParentTemplate: true,
     schemas: [{ pkg: "P", body: XS_PARENT }],
-    detailSchemas: { VacDetail: { body: `define("VacDetail",[],function(){return{entitySchemaName:"InternalRequest",diff:[]};});`, entity: "InternalRequest", opensClassicPage: v === '""' ? "" : v } } }, { baseDir: FIX });
+    detailSchemas: { VacDetail: { body: `define("VacDetail",[],function(){return{entitySchemaName:"DemoRequest",diff:[]};});`, entity: "DemoRequest", opensClassicPage: v === '""' ? "" : v } } }, { baseDir: FIX });
   check(`\`opensClassicPage: ${label}\` is NOT a boundary — the child stays unresolved and the gate blocks`,
-    !run.structure.complete && run.structure.issues.some((i) => /InternalRequest/.test(i)),
+    !run.structure.complete && run.structure.issues.some((i) => /DemoRequest/.test(i)),
     () => run.structure.issues);
 }
 
@@ -4459,12 +4459,12 @@ for (const [label, v] of [["false", false], ["empty string", '""'], ["a number",
 //     Freedom instead of staying on Classic, and reuse owes a binding row the boundary does not.
 const xsBoth = runMigration({ entity: "Applicant", noParentTemplate: true,
   schemas: [{ pkg: "P", body: XS_PARENT }],
-  detailSchemas: { VacDetail: { body: XS_DETAIL, entity: "InternalRequest", opensClassicPage: "InternalRequestHRPage", reuseFreedomPage: "InternalRequests_FormPage" } } }, { baseDir: FIX });
+  detailSchemas: { VacDetail: { body: XS_DETAIL, entity: "DemoRequest", opensClassicPage: "DemoRequestTypedPage", reuseFreedomPage: "DemoRequests_FormPage" } } }, { baseDir: FIX });
 check("`reuseFreedomPage` WINS over `opensClassicPage` — Freedom beats staying on Classic",
-  /\| InternalRequest[^|]*\| existing Freedom form `InternalRequests_FormPage` \| Reuse \(Freedom\) \|/.test(xsBoth.plan)
+  /\| DemoRequest[^|]*\| existing Freedom form `DemoRequests_FormPage` \| Reuse \(Freedom\) \|/.test(xsBoth.plan)
   // the negative reads the CHILD's own prose, not the plan-wide legend (which names every call unconditionally)
   && !/cross-section boundary \(approved\)/.test(xsBoth.plan),
-  () => (xsBoth.plan.match(/^\| InternalRequest .*$/m) || [])[0]);
+  () => (xsBoth.plan.match(/^\| DemoRequest .*$/m) || [])[0]);
 
 // (8) The shared answer list is what an agent actually follows, and the boundary must read as a scope DECISION there
 //     — the run this fixes had the agent argue the user out of the boundary because the list called it a skip.
@@ -4475,7 +4475,7 @@ check("CHILD_PAGE_ANSWERS names the boundary AND that it is the user's scope dec
 
 // --- a single `*Page` search cannot answer the child-page question for a TYPED entity. `list-pages`
 // finding no `<Entity>Page` is not the same as the entity having no Classic card — a typed entity registers a per-type
-// card in `SysModuleEdit` instead. A run that records `editPage: false` for a typed entity such as `InternalRequest`
+// card in `SysModuleEdit` instead. A run that records `editPage: false` for a typed entity such as `DemoRequest`
 // (~18 typed edit pages) would otherwise assert there was nothing to migrate.
 check("the recorded `editPage: false` sentence does NOT read as VERIFIED — it names the typed-entity check that has to confirm it",
   () => /Recorded: no separate child page/.test(DESIGNSPEC_SRC)
@@ -7627,50 +7627,50 @@ check("facts: an override's facts come from ITS OWN body (the base's service cal
   () => overriddenEff.facts);
 
 /* ---- embedded profile cards (linked-record blocks) → the Freedom side profile ---- */
-// The `modules` block is VERBATIM from the task (workenu · InternalRequestEmployeeTransferPage): the embedded
-// profile schema + the two wiring properties. Its host diff item (`RequesterProfile`, itemType MODULE — a value
-// the AST enum table does not resolve, exactly as on a real stand) is what would otherwise surface as an
-// "unknown embedded module" and lose the card. `OtherModuleBlock` is the CONTROL: an unrecognised client block
-// must STILL be flagged, so recognising the card is not a blanket suppression of unmapped components.
-const PROFILE_BODY = `define("InternalRequestEmployeeTransferPage",[],function(){return{
-  entitySchemaName:"InternalRequest",
+// Hand-written in the shape Classic uses: the embedded profile schema and the two wiring properties. Its host diff
+// item (`DemoPersonProfile`, itemType MODULE, a value the AST enum table does not resolve, exactly as on a real
+// stand) is what would otherwise surface as an "unknown embedded module" and lose the card. `OtherModuleBlock` is
+// the CONTROL: an unrecognised client block must STILL be flagged, so recognising the card is not a blanket
+// suppression of unmapped components.
+const PROFILE_BODY = `define("DemoTransferPage",[],function(){return{
+  entitySchemaName:"DemoRequest",
   modules:{
-    "RequesterProfile":{"config":{"schemaName":"RequesterProfilePage","parameters":{"viewModelConfig":{
-      masterColumnName:"Requester","profileColumnName":"Contact","IsPhoneVisible":true}}}},
+    "DemoPersonProfile":{"config":{"schemaName":"DemoPersonProfilePage","parameters":{"viewModelConfig":{
+      masterColumnName:"DemoPerson","profileColumnName":"Contact","IsPhoneVisible":true}}}},
     "ActionsDashboardModule":{"config":{"schemaName":"SectionActionsDashboard","parameters":{"viewModelConfig":{
-      "entitySchemaName":"InternalRequest","dashboardConfig":{"Activity":{"masterColumnName":"Id","referenceColumnName":"Request"}}}}}}
+      "entitySchemaName":"DemoRequest","dashboardConfig":{"Activity":{"masterColumnName":"Id","referenceColumnName":"Request"}}}}}}
   },
   diff:[
     // A real page that embeds a profile card also has its OWN fields. One is enough here and it is required: the
     // hollow-form gate blocks a fold that produced 0 fields, and a field-less fixture would trip it for a
     // reason that has nothing to do with profile cards.
     {operation:"insert",name:"Subject",parentName:"Header",propertyName:"items",values:{bindTo:"Subject"}},
-    {operation:"insert",name:"RequesterProfile",parentName:"LeftModulesContainer",propertyName:"items",values:{itemType:Terrasoft.ViewItemType.MODULE}},
+    {operation:"insert",name:"DemoPersonProfile",parentName:"LeftModulesContainer",propertyName:"items",values:{itemType:Terrasoft.ViewItemType.MODULE}},
     {operation:"insert",name:"OtherModuleBlock",parentName:"LeftModulesContainer",propertyName:"items",values:{itemType:Terrasoft.ViewItemType.MODULE}}
   ]};});`;
 const PROFILE_SEED = [{ pkg: "BaseModulePageV2", body: 'define("BaseModulePageV2",[],function(){return{diff:[{operation:"insert",name:"LeftModulesContainer",values:{itemType:15}},{operation:"insert",name:"Tabs",values:{itemType:15}},{operation:"insert",name:"ESNTab",parentName:"Tabs",propertyName:"tabs",values:{itemType:15}}],methods:{init:function(){}}};});' }];
 // the profile schema body the manifest must supply — its entitySchemaName IS the profiled entity, and its
 // bindTo items are the columns the classic card displayed.
-const REQ_PROFILE_SCHEMA = `define("RequesterProfilePage",[],function(){return{entitySchemaName:"Contact",diff:[
+const REQ_PROFILE_SCHEMA = `define("DemoPersonProfilePage",[],function(){return{entitySchemaName:"Contact",diff:[
   {operation:"insert",name:"ProfileJob",parentName:"ProfileContentContainer",propertyName:"items",values:{bindTo:"JobTitle"}},
   {operation:"insert",name:"ProfilePhone",parentName:"ProfileContentContainer",propertyName:"items",values:{bindTo:"MobilePhone"}}]};});`;
-const profileMani = (extra = {}) => ({ entity: "InternalRequest", seed: PROFILE_SEED,
+const profileMani = (extra = {}) => ({ entity: "DemoRequest", seed: PROFILE_SEED,
   schemas: [{ pkg: "DemoHrBase", body: PROFILE_BODY }], planMeta: FULL_PLANMETA, signals: FULL_SIGNALS, ...extra });
 
 // (1) the PARSER must keep the config the mapper recognises the pattern by — dropping it was the defect.
-const pcParsed = parseSchema(PROFILE_BODY, "DemoHrBase").modules.find((m) => m.key === "RequesterProfile");
+const pcParsed = parseSchema(PROFILE_BODY, "DemoHrBase").modules.find((m) => m.key === "DemoPersonProfile");
 check("parse: the module config survives — schemaName + masterColumnName + profileColumnName + display flags",
-  pcParsed?.schemaName === "RequesterProfilePage" && pcParsed?.masterColumnName === "Requester"
+  pcParsed?.schemaName === "DemoPersonProfilePage" && pcParsed?.masterColumnName === "DemoPerson"
   && pcParsed?.profileColumnName === "Contact" && pcParsed?.displayFlags?.IsPhoneVisible === true,
   () => pcParsed);
 
 // (2) recognition + Freedom wiring, with the profiled entity resolved from the SUPPLIED profile schema.
-const pcRun = runMigration(profileMani({ profileSchemas: { RequesterProfilePage: { body: REQ_PROFILE_SCHEMA } } }));
+const pcRun = runMigration(profileMani({ profileSchemas: { DemoPersonProfilePage: { body: REQ_PROFILE_SCHEMA } } }));
 const pcCard = (pcRun.changeSet.profileCards || [])[0];
 check("mapper: the embedded profile card maps to the native Freedom compact profile in the side profile",
-  (pcRun.changeSet.profileCards || []).length === 1 && pcCard.classic === "RequesterProfile"
+  (pcRun.changeSet.profileCards || []).length === 1 && pcCard.classic === "DemoPersonProfile"
   && pcCard.entity === "Contact" && pcCard.freedom === "crt.ContactCompactProfile"
-  && pcCard.masterColumn === "Requester" && pcCard.profileColumn === "Contact"
+  && pcCard.masterColumn === "DemoPerson" && pcCard.profileColumn === "Contact"
   && pcCard.region === "SideAreaProfileContainer" && pcCard.package === "CrtCustomer360App",
   () => pcRun.changeSet.profileCards);
 check("mapper: the profile schema resolves the columns the classic card displayed",
@@ -7678,20 +7678,20 @@ check("mapper: the profile schema resolves the columns the classic card displaye
   () => pcCard?.fields);
 const pcDecision = pcRun.changeSet.needsDecision.find((d) => d.kind === "profile-card");
 check("decision: names the component, the referenceColumn wiring, the package and the back-reference column",
-  pcDecision && /crt\.ContactCompactProfile/.test(pcDecision.reason) && /master lookup 'Requester' holds the profiled record's Id/.test(pcDecision.reason)
+  pcDecision && /crt\.ContactCompactProfile/.test(pcDecision.reason) && /master lookup 'DemoPerson' holds the profiled record's Id/.test(pcDecision.reason)
   && /CrtCustomer360App/.test(pcDecision.reason) && /pre-filling 'Contact'/.test(pcDecision.reason),
   () => pcDecision?.reason);
 
 // (3) the card is NOT reported as an unknown embedded module — while an unrecognised block still is.
 const pcUnmapped = pcRun.changeSet.needsDecision.filter((d) => d.kind === "unmapped-component").map((d) => d.item);
 check("no silent drop: the profile card's host module item is accounted for, the control block is STILL flagged",
-  !pcUnmapped.includes("RequesterProfile") && pcUnmapped.includes("OtherModuleBlock"),
+  !pcUnmapped.includes("DemoPersonProfile") && pcUnmapped.includes("OtherModuleBlock"),
   () => pcUnmapped);
 
 // (3b) and it is not double-reported as a generic chart/widget either — mapProfileCards already named a concrete
 // component, so a second "propose the closest component" line would read as if the target were still unknown.
 check("no duplicate worklist item: a mapped profile card raises no generic `component` decision",
-  !pcRun.changeSet.needsDecision.some((d) => d.kind === "component" && d.item === "RequesterProfile"),
+  !pcRun.changeSet.needsDecision.some((d) => d.kind === "component" && d.item === "DemoPersonProfile"),
   () => pcRun.changeSet.needsDecision.filter((d) => d.kind === "component"));
 
 // (4) the actions/DCM dashboard module ALSO carries masterColumnName (nested under dashboardConfig) — it must
@@ -7702,7 +7702,7 @@ check("precision: the actions-dashboard module (masterColumnName under dashboard
 
 // (5) the design spec must SHOW the card as page content in the side profile (not only as a Confirm line).
 check("design spec: a `Profile card` Layout row in the Side profile carries the component + referenceColumn",
-  /\| Side profile \| RequesterProfilePage \| Profile card \| crt\.ContactCompactProfile · referenceColumn/.test(pcRun.designSpec),
+  /\| Side profile \| DemoPersonProfilePage \| Profile card \| crt\.ContactCompactProfile · referenceColumn/.test(pcRun.designSpec),
   () => pcRun.designSpec.split("\n").filter((l) => /Profile card/.test(l)));
 
 // (6) STRUCTURE GATE: a recognised card whose profile schema is missing blocks the plan (its contents are
@@ -7710,14 +7710,14 @@ check("design spec: a `Profile card` Layout row in the Side profile carries the 
 const pcNoSchema = runMigration(profileMani());
 check("structure gate: a profile card with NO profile schema supplied blocks the plan",
   !pcNoSchema.structure.complete
-  && pcNoSchema.structure.issues.some((i) => /profile card 'RequesterProfile'/.test(i) && /manifest\.profileSchemas/.test(i)),
+  && pcNoSchema.structure.issues.some((i) => /profile card 'DemoPersonProfile'/.test(i) && /manifest\.profileSchemas/.test(i)),
   () => pcNoSchema.structure.issues);
 check("structure gate: supplying the profile schema clears the profile-card issue",
   !pcRun.structure.issues.some((i) => /profile card/i.test(i)), () => pcRun.structure.issues);
 
 // (6b) ESCAPE HATCH — `false` is a RESOLVED answer (verified: no separate profile schema to read), so the gate
 // clears without a body. Without this the gate had only "never checked" and a card could never be resolved.
-const pcNoneVerified = runMigration(profileMani({ profileSchemas: { RequesterProfilePage: false } }));
+const pcNoneVerified = runMigration(profileMani({ profileSchemas: { DemoPersonProfilePage: false } }));
 check("structure gate: `profileSchemas[name]: false` (verified none) resolves the card, like editPage:false",
   !pcNoneVerified.structure.issues.some((i) => /profile card/i.test(i))
   && pcNoneVerified.changeSet.needsDecision.some((d) => d.kind === "profile-card")
@@ -7728,24 +7728,24 @@ check("structure gate: `profileSchemas[name]: false` (verified none) resolves th
 
 // (6c) a card whose config names NO schemaName must still be resolvable — keyed by the MODULE name, otherwise
 // the gate would name a key the agent cannot supply and the page could never become approvable (Contract rule 3).
-const NO_SCHEMA_BODY = PROFILE_BODY.replace('"schemaName":"RequesterProfilePage",', "");
-const noSchemaMani = (extra = {}) => ({ entity: "InternalRequest", seed: PROFILE_SEED,
+const NO_SCHEMA_BODY = PROFILE_BODY.replace('"schemaName":"DemoPersonProfilePage",', "");
+const noSchemaMani = (extra = {}) => ({ entity: "DemoRequest", seed: PROFILE_SEED,
   schemas: [{ pkg: "DemoHrBase", body: NO_SCHEMA_BODY }], planMeta: FULL_PLANMETA, signals: FULL_SIGNALS, ...extra });
 const pcNoSchemaName = runMigration(noSchemaMani());
 check("structure gate: a card with no schemaName is still recognised and names the MODULE key to supply",
   (pcNoSchemaName.changeSet.profileCards || [])[0]?.schemaName === null
-  && pcNoSchemaName.structure.issues.some((i) => /profileSchemas\["RequesterProfile"\]/.test(i)),
+  && pcNoSchemaName.structure.issues.some((i) => /profileSchemas\["DemoPersonProfile"\]/.test(i)),
   () => pcNoSchemaName.structure.issues);
 check("structure gate: that card resolves via the module-keyed entry (no un-satisfiable gate)",
-  runMigration(noSchemaMani({ profileSchemas: { RequesterProfile: { body: REQ_PROFILE_SCHEMA } } })).structure.complete === true
-  && runMigration(noSchemaMani({ profileSchemas: { RequesterProfile: false } })).structure.complete === true);
+  runMigration(noSchemaMani({ profileSchemas: { DemoPersonProfile: { body: REQ_PROFILE_SCHEMA } } })).structure.complete === true
+  && runMigration(noSchemaMani({ profileSchemas: { DemoPersonProfile: false } })).structure.complete === true);
 
 // (6d) F9 — a card declared by the parent-template SEED is template context, not client payload: it is marked
 // `base` and the decision says to confirm the Freedom template does not already provide it (mirrors mapWidgets).
-const pcSeedCard = runMigration({ entity: "InternalRequest", planMeta: FULL_PLANMETA, signals: FULL_SIGNALS,
-  profileSchemas: { RequesterProfilePage: { body: REQ_PROFILE_SCHEMA } },
-  seed: [{ pkg: "BaseModulePageV2", body: PROFILE_BODY.replace('"InternalRequestEmployeeTransferPage"', '"BaseModulePageV2"') }],
-  schemas: [{ pkg: "DemoHrBase", body: 'define("P",[],function(){return{entitySchemaName:"InternalRequest",diff:[]};});' }] });
+const pcSeedCard = runMigration({ entity: "DemoRequest", planMeta: FULL_PLANMETA, signals: FULL_SIGNALS,
+  profileSchemas: { DemoPersonProfilePage: { body: REQ_PROFILE_SCHEMA } },
+  seed: [{ pkg: "BaseModulePageV2", body: PROFILE_BODY.replace('"DemoTransferPage"', '"BaseModulePageV2"') }],
+  schemas: [{ pkg: "DemoHrBase", body: 'define("P",[],function(){return{entitySchemaName:"DemoRequest",diff:[]};});' }] });
 check("a template-layer profile card is flagged `base` + told to confirm the Freedom template provides it",
   (pcSeedCard.changeSet.profileCards || [])[0]?.base === true
   && /parent-template layer/.test(pcSeedCard.changeSet.needsDecision.find((d) => d.kind === "profile-card")?.reason || ""),
@@ -7754,12 +7754,12 @@ check("a template-layer profile card is flagged `base` + told to confirm the Fre
 // (7) FALLBACK — a profiled entity with no native compact profile keeps the card as a read-only-fields island
 // in the side profile (never dropped), and says so in plain build steps.
 const pcCustom = runMigration(profileMani({
-  profileSchemas: { RequesterProfilePage: { body: REQ_PROFILE_SCHEMA.replace('entitySchemaName:"Contact"', 'entitySchemaName:"UsrPartner"') } } }));
+  profileSchemas: { DemoPersonProfilePage: { body: REQ_PROFILE_SCHEMA.replace('entitySchemaName:"Contact"', 'entitySchemaName:"UsrPartner"') } } }));
 const pcCustomCard = (pcCustom.changeSet.profileCards || [])[0];
 check("fallback: no native compact profile for the profiled entity → read-only-fields island, not a drop",
   pcCustomCard?.entity === "UsrPartner" && pcCustomCard.freedom === null
   && /crt\.GridContainer' island in 'SideAreaProfileContainer'/.test(pcCustom.changeSet.needsDecision.find((d) => d.kind === "profile-card")?.reason || "")
-  && /path: "Requester\.<column>", type: "ForwardReference"/.test(pcCustom.changeSet.needsDecision.find((d) => d.kind === "profile-card")?.reason || "")
+  && /path: "DemoPerson\.<column>", type: "ForwardReference"/.test(pcCustom.changeSet.needsDecision.find((d) => d.kind === "profile-card")?.reason || "")
   && /no native compact profile/.test(pcCustom.designSpec),
   () => ({ card: pcCustomCard, spec: pcCustom.designSpec.split("\n").filter((l) => /Profile card/.test(l)) }));
 
@@ -7768,7 +7768,7 @@ check("fallback: no native compact profile for the profiled entity → read-only
 // (as the OOTB Opportunities_FormPage does), so the unresolved-entity decision must say that rather than sending
 // the agent straight to hand-built fields.
 const pcPoly = runMigration(profileMani({
-  profileSchemas: { RequesterProfilePage: { body: 'define("RequesterProfilePage",[],function(){return{mixins:{},diff:[]};});' } } }));
+  profileSchemas: { DemoPersonProfilePage: { body: 'define("DemoPersonProfilePage",[],function(){return{mixins:{},diff:[]};});' } } }));
 check("polymorphic profile: an unresolved profiled entity points at BOTH native cards, not straight to hand-built fields",
   (pcPoly.changeSet.profileCards || [])[0]?.entity === null
   && /POLYMORPHIC/.test(pcPoly.changeSet.needsDecision.find((d) => d.kind === "profile-card")?.reason || "")
@@ -7778,13 +7778,13 @@ check("polymorphic profile: an unresolved profiled entity points at BOTH native 
 // (7c) the native wiring must be the PRODUCT-verified shape: an attribute over `PDS.<masterColumn>` that
 // referenceColumn points at (how Opportunities_FormPage wires its cards), not a bare `$<column>` guess.
 check("native wiring: the decision gives the attribute-over-PDS shape for referenceColumn",
-  /modelConfig: \{ path: "PDS\.Requester" \}/.test(pcDecision?.reason || "")
+  /modelConfig: \{ path: "PDS\.DemoPerson" \}/.test(pcDecision?.reason || "")
   && /'referenceColumn': '\$<thatAttribute>'/.test(pcDecision?.reason || ""),
   () => pcDecision?.reason);
 
 // (8) with NO profile schema, the profiled entity still resolves from the master lookup's referenced schema
 // (entity metadata) — so the card is wired correctly even before the schema body is fetched.
-const pcByRef = runMigration(profileMani({ entityColumns: { Requester: { type: "Lookup", ref: "Contact" } } }));
+const pcByRef = runMigration(profileMani({ entityColumns: { DemoPerson: { type: "Lookup", ref: "Contact" } } }));
 check("entity resolution: the master lookup's referenced schema resolves the profiled entity without the body",
   (pcByRef.changeSet.profileCards || [])[0]?.freedom === "crt.ContactCompactProfile",
   () => pcByRef.changeSet.profileCards);
@@ -7793,17 +7793,17 @@ check("entity resolution: the master lookup's referenced schema resolves the pro
 // detail schema ~line 1312, section schema ~line 706). Without this check, dropping `profileSchemas` out of the
 // parseErrors spread would leave every test above green while a broken body silently resolves to `entity: null`,
 // produces the no-native-component fallback, and the plan reads as gate-clean.
-const pcBroken = runMigration(profileMani({ profileSchemas: { RequesterProfilePage: { body: "define(" } } }));
+const pcBroken = runMigration(profileMani({ profileSchemas: { DemoPersonProfilePage: { body: "define(" } } }));
 check("parseErrors gate: a broken profileSchema body reaches parseErrors → gate blocks",
   pcBroken.gate.blocked === true
-  && (pcBroken.parseErrors || []).some((e) => /RequesterProfilePage/.test(e.pkg)),
+  && (pcBroken.parseErrors || []).some((e) => /DemoPersonProfilePage/.test(e.pkg)),
   () => ({ blocked: pcBroken.gate.blocked, parseErrors: pcBroken.parseErrors }));
 
 // (10) the schema-NAME heuristic is the third and weakest entity-resolution tier: no profile-schema body and no
 // entity metadata, so `<Account|Contact>Profile` in the schema name is all there is. Untested it could silently
 // stop matching and every card would fall to the polymorphic branch.
-const pcByName = runMigration({ entity: "InternalRequest", seed: PROFILE_SEED, planMeta: FULL_PLANMETA, signals: FULL_SIGNALS,
-  schemas: [{ pkg: "DemoHrBase", body: PROFILE_BODY.replace('"RequesterProfilePage"', '"ContactProfileSchema"') }],
+const pcByName = runMigration({ entity: "DemoRequest", seed: PROFILE_SEED, planMeta: FULL_PLANMETA, signals: FULL_SIGNALS,
+  schemas: [{ pkg: "DemoHrBase", body: PROFILE_BODY.replace('"DemoPersonProfilePage"', '"ContactProfileSchema"') }],
   profileSchemas: { ContactProfileSchema: false } });
 check("entity resolution (tier 3): the schema NAME resolves the profiled entity when no body and no metadata exist",
   (pcByName.changeSet.profileCards || [])[0]?.entity === "Contact"
@@ -7815,24 +7815,24 @@ check("entity resolution (tier 3): the schema NAME resolves the profiled entity 
 // decision reused for both.
 const TWO_CARD_BODY = PROFILE_BODY.replace(
   '"ActionsDashboardModule"',
-  `"ManagerProfile":{"config":{"schemaName":"ManagerProfilePage","parameters":{"viewModelConfig":{
+  `"DemoLeadProfile":{"config":{"schemaName":"DemoLeadProfilePage","parameters":{"viewModelConfig":{
       masterColumnName:"Owner","profileColumnName":"Contact"}}}},
     "ActionsDashboardModule"`,
 ).replace(
   '{operation:"insert",name:"OtherModuleBlock"',
-  `{operation:"insert",name:"ManagerProfile",parentName:"LeftModulesContainer",propertyName:"items",values:{itemType:Terrasoft.ViewItemType.MODULE}},
+  `{operation:"insert",name:"DemoLeadProfile",parentName:"LeftModulesContainer",propertyName:"items",values:{itemType:Terrasoft.ViewItemType.MODULE}},
     {operation:"insert",name:"OtherModuleBlock"`,
 );
-const pcTwo = runMigration({ entity: "InternalRequest", seed: PROFILE_SEED, planMeta: FULL_PLANMETA, signals: FULL_SIGNALS,
+const pcTwo = runMigration({ entity: "DemoRequest", seed: PROFILE_SEED, planMeta: FULL_PLANMETA, signals: FULL_SIGNALS,
   schemas: [{ pkg: "DemoHrBase", body: TWO_CARD_BODY }],
   profileSchemas: {
-    RequesterProfilePage: { body: REQ_PROFILE_SCHEMA },
-    ManagerProfilePage: { body: REQ_PROFILE_SCHEMA.replace('"RequesterProfilePage"', '"ManagerProfilePage"') },
+    DemoPersonProfilePage: { body: REQ_PROFILE_SCHEMA },
+    DemoLeadProfilePage: { body: REQ_PROFILE_SCHEMA.replace('"DemoPersonProfilePage"', '"DemoLeadProfilePage"') },
   } });
 const pcTwoCards = pcTwo.changeSet.profileCards || [];
 check("multi-card: two embedded profile cards on one page both map, each with its own master column and decision",
   pcTwoCards.length === 2
-  && pcTwoCards.map((c) => c.masterColumn).sort((a, b) => String(a).localeCompare(String(b))).join(",") === "Owner,Requester"
+  && pcTwoCards.map((c) => c.masterColumn).sort((a, b) => String(a).localeCompare(String(b))).join(",") === "DemoPerson,Owner"
   && pcTwo.changeSet.needsDecision.filter((d) => d.kind === "profile-card").length === 2
   && pcTwo.structure.complete === true,
   () => pcTwoCards);
@@ -8174,13 +8174,13 @@ check("non-typed, no DCM: the 'Template — DCM case present' note is NOT emitte
 // Layout table (they are separate crt.GridContainers), never collapsed into one flat 'Side profile'.
 const islCs = { viewConfigDiff: [
   { name: "ContactContainer", parentName: "SideAreaProfileContainer", values: { type: "crt.GridContainer" } },
-  { name: "InternalRequestContainer", parentName: "SideAreaProfileContainer", values: { type: "crt.GridContainer" } },
+  { name: "DemoRequestContainer", parentName: "SideAreaProfileContainer", values: { type: "crt.GridContainer" } },
   { name: "CF", parentName: "ContactContainer", values: { control: "Contact" } },
-  { name: "RF", parentName: "InternalRequestContainer", values: { control: "Request" } },
+  { name: "RF", parentName: "DemoRequestContainer", values: { control: "Request" } },
 ] };
 const islSpec = renderDesignSpec({ entity: "X", changeSet: islCs });
 check("profile islands (uncaptioned): each island's fields resolve to a DISTINCT 'Side profile › <island>' region (not one flat 'Side profile')",
-  /\| Side profile › Contact \|/.test(islSpec) && /\| Side profile › InternalRequest \|/.test(islSpec),
+  /\| Side profile › Contact \|/.test(islSpec) && /\| Side profile › DemoRequest \|/.test(islSpec),
   () => islSpec.split("\n").filter((l) => /Side profile/.test(l)));
 // a field DIRECTLY under the profile (no island wrapper) still reads as flat 'Side profile' (no bogus suffix).
 const flatCs = { viewConfigDiff: [{ name: "DF", parentName: "SideAreaProfileContainer", values: { control: "Direct" } }] };
@@ -8266,10 +8266,10 @@ check("detail add-mechanism: each raised as a decision + rendered in the plan (c
 // (ApplicantRequestDetail — removes AddTypedRecordButton + emptyFn addRecordOperationsMenuItems, adds a custom
 // "attach existing" grid button, fixes the list filters) is NOW detected. It was invisible to detectAddMode before
 // (no openLookup/service/editable-grid signal), so the agent had to hand-note it.
-const attachBody = `define("VacDetail",[],function(){return{entitySchemaName:"InternalRequest",diff:[{"operation":"remove","name":"AddTypedRecordButton"}],methods:{addRecordOperationsMenuItems:Terrasoft.emptyFn,getFilters:function(){this.Terrasoft.createColumnFilterWithParameter(this.Terrasoft.ComparisonType.EQUAL,"Category",C.HRService);this.Terrasoft.createColumnFilterWithParameter(this.Terrasoft.ComparisonType.EQUAL,"Type",C.Closing);this.Terrasoft.createColumnInFilterWithParameters("Status",[C.InProgress]);},addGridOperationsMenuItems:function(m){m.addItem(this.getAttachBtn());},getAttachBtn:function(){return this.getButtonMenuItem({Caption:{"bindTo":"Resources.Strings.AttachRequestToApplicant"},Click:{"bindTo":"attachRequestToApplicant"}});}}};});`;
+const attachBody = `define("VacDetail",[],function(){return{entitySchemaName:"DemoRequest",diff:[{"operation":"remove","name":"AddTypedRecordButton"}],methods:{addRecordOperationsMenuItems:Terrasoft.emptyFn,getFilters:function(){this.Terrasoft.createColumnFilterWithParameter(this.Terrasoft.ComparisonType.EQUAL,"Category",C.DemoService);this.Terrasoft.createColumnFilterWithParameter(this.Terrasoft.ComparisonType.EQUAL,"Type",C.Closing);this.Terrasoft.createColumnInFilterWithParameters("Status",[C.InProgress]);},addGridOperationsMenuItems:function(m){m.addItem(this.getAttachBtn());},getAttachBtn:function(){return this.getButtonMenuItem({Caption:{"bindTo":"Resources.Strings.AttachRequestToApplicant"},Click:{"bindTo":"attachRequestToApplicant"}});}}};});`;
 const attachRun = runMigration({
   entity: "X", seed: CLEAN_SEED,
-  schemas: [{ pkg: "P", body: `define("XPage",[],function(){return{entitySchemaName:"X",diff:[{operation:"insert",name:"T",parentName:"Tabs",values:{itemType:15,isTab:true}},{operation:"insert",name:"D",parentName:"T",values:{itemType:2}}],details:{D:{schemaName:"VacDetail",entitySchemaName:"InternalRequest",filter:{detailColumn:"X",masterColumn:"Id"}}}};});` }],
+  schemas: [{ pkg: "P", body: `define("XPage",[],function(){return{entitySchemaName:"X",diff:[{operation:"insert",name:"T",parentName:"Tabs",values:{itemType:15,isTab:true}},{operation:"insert",name:"D",parentName:"T",values:{itemType:2}}],details:{D:{schemaName:"VacDetail",entitySchemaName:"DemoRequest",filter:{detailColumn:"X",masterColumn:"Id"}}}};});` }],
   detailSchemas: { VacDetail: { body: attachBody, editPage: false } },
   planMeta: docPlanMeta, signals: FULL_SIGNALS,
 });
@@ -8294,7 +8294,7 @@ check("detail add-mechanism: openCardByMode-only detail gets end-to-end custom a
     && /overridden add-card flow/.test(openCardOnlyRun.plan),
   () => openCardOnlyRun.changeSet.needsDecision.find((n) => n.kind === "detail-add-mechanism")?.reason);
 // review (Applicant #12, verified on-stand): a system-maintained detail (stage history) is read-only via
-// `getAddRecordButtonVisible: return false` — declared in the BASE replacing layer (HRApplicant), NOT the client
+// `getAddRecordButtonVisible: return false` — declared in the BASE replacing layer (DemoApplicants), NOT the client
 // top override (DemoHrBase). Supplying the detail's full replacing CHAIN (bodies:[base→top]) lets the engine scan
 // the layer UNION and detect it; the top layer alone (Classic schemas are read per-layer, not merged) misses it.
 const roBaseLayer = `define("StageDetail",[],function(){return{entitySchemaName:"RecruitmentInStage",methods:{getAddRecordButtonVisible:function(){return false;},addRecordOperationsMenuItems:function(m){m.addItem(this.getEditRecordMenuItem());}}};});`;
@@ -13332,7 +13332,7 @@ try {
 // unanswered `editPage` is what keeps each child published as its own key.
 const n2TreeManifest = (titleA, titleB) => ({
   entity: "Applicant",
-  schemas: [{ pkg: "HRApplicant", body: `define("N2Page", [], function() {
+  schemas: [{ pkg: "DemoApplicants", body: `define("N2Page", [], function() {
   return {
     entitySchemaName: "Applicant",
     details: /**SCHEMA_DETAILS*/{
@@ -13860,9 +13860,9 @@ const n2TreeManifest = (titleA, titleB) => ({
 // field writes no label and auto-labels from the column title.
 {
   const labelCs = mapToFreedom(mergeHierarchy([L("Client", { entity: "X", diff: [
-    di({ name: "Request", parentName: "Header", propertyName: "items", bindTo: "InternalRequest" }),
+    di({ name: "Request", parentName: "Header", propertyName: "items", bindTo: "DemoRequest" }),
     di({ name: "Dept", parentName: "Header", propertyName: "items", bindTo: "Department" }),
-  ] })]), { entityColumns: { InternalRequest: { type: "Lookup", ref: "InternalRequest" } },
+  ] })]), { entityColumns: { DemoRequest: { type: "Lookup", ref: "DemoRequest" } },
     resources: { Department: "Department" },
     resourceStrings: { Department: { "en-US": "Department", "fr-FR": "Service" } } });
   const valuesOf = (name) => labelCs.viewConfigDiff.find((o) => o.name === name)?.values;
@@ -13873,12 +13873,12 @@ const n2TreeManifest = (titleA, titleB) => ({
     () => labelCs.resourceCultures?.Department?.["fr-FR"] === "Service",
     () => labelCs.resourceCultures);
   check("field label: a column-bound field writes no label",
-    () => valuesOf("InternalRequest") && valuesOf("InternalRequest").label === undefined,
-    () => valuesOf("InternalRequest"));
+    () => valuesOf("DemoRequest") && valuesOf("DemoRequest").label === undefined,
+    () => valuesOf("DemoRequest"));
   const captionCs = mapToFreedom(mergeHierarchy([L("Client", { entity: "X", diff: [
-    di({ name: "Request", parentName: "Header", propertyName: "items", bindTo: "InternalRequest" }),
+    di({ name: "Request", parentName: "Header", propertyName: "items", bindTo: "DemoRequest" }),
     di({ name: "Unit", parentName: "Header", propertyName: "items", bindTo: "StaffUnit", caption: "Resources.Strings.JobTitleCaption" }),
-  ] })]), { entityColumns: { InternalRequest: { type: "Lookup", ref: "InternalRequest" } },
+  ] })]), { entityColumns: { DemoRequest: { type: "Lookup", ref: "DemoRequest" } },
     resources: { JobTitleCaption: "Job title", StaffUnit: "Staff unit" },
     resourceStrings: { JobTitleCaption: { "en-US": "Job title", "fr-FR": "Poste" }, StaffUnit: { "en-US": "Staff unit" } } });
   const unit = captionCs.viewConfigDiff.find((o) => o.name === "StaffUnit")?.values;
@@ -13889,7 +13889,7 @@ const n2TreeManifest = (titleA, titleB) => ({
   const labelOnly = (opts) => mapToFreedom(mergeHierarchy([L("Client", { entity: "X", diff: [
     di({ name: "Dept", parentName: "Header", propertyName: "items", bindTo: "Department" }),
   ] })]), opts).viewConfigDiff.find((o) => o.name === "Department")?.values;
-  const suffixed = labelOnly({ entityColumns: { InternalRequest: { type: "Lookup" } },
+  const suffixed = labelOnly({ entityColumns: { DemoRequest: { type: "Lookup" } },
     resources: { DepartmentCaption: "Department" }, resourceStrings: { DepartmentCaption: { "en-US": "Department", "fr-FR": "Service" } } });
   check("field label: a field with no column and no page string of its name falls back to `<Field>Caption`",
     () => suffixed?.label === "$Resources.Strings.DepartmentCaption" && suffixed?.labelSource === "page · DepartmentCaption", () => suffixed);
@@ -16277,16 +16277,16 @@ check("every rendered read row is ONE table row — four cells, no embedded newl
   () => ({ bad: renderReadPlan(readPlan(lpRun, checklistOpts({})), "./mig").split("\n")
     .filter((l) => /^\| /.test(l) && !/^\| ---/.test(l) && l.split("|").length !== 6).slice(0, 2) }));
 
-/* ---- Field and rule identity, against pages real runs recorded ----------------------------------------------
-   Two recorded main-page payloads of the same section and plan, checked against one `expected.json` (19 field
-   columns, 5 rule targets). Provenance and what was trimmed: each fixture's README.
-     · `applicants-recorded`   — five elements whose NAME drops the column, every binding an unhashed `$PDS_<Col>`,
+/* ---- Field and rule identity, against two built pages -------------------------------------------------------
+   Two synthetic main-page payloads of the same object, checked against one `expected.json` (19 field
+   columns, 5 rule targets). What each one is shaped after: its README.
+     · `identity-by-binding`   — five elements whose NAME drops the column, every binding an unhashed `$PDS_<Col>`,
                                  so the binding is the only identity those five have;
-     · `applicants-post-rename` — every element named for its column, bindings kept, five bindings that DIFFER from
+     · `identity-by-name`      — every element named for its column, bindings kept, five bindings that DIFFER from
                                  the name (`MobilePhone` bound `$PDS_ContactMobilePhone`), so the name decides. */
-const REC_DIR = path.join(FIX, "applicants-recorded");
+const REC_DIR = path.join(FIX, "identity-by-binding");
 const recBuilt = JSON.parse(fs.readFileSync(path.join(REC_DIR, "built-main.json"), "utf8"));
-const postBuilt = JSON.parse(fs.readFileSync(path.join(FIX, "applicants-post-rename", "built-main.json"), "utf8"));
+const postBuilt = JSON.parse(fs.readFileSync(path.join(FIX, "identity-by-name", "built-main.json"), "utf8"));
 const recExp = JSON.parse(fs.readFileSync(path.join(REC_DIR, "expected.json"), "utf8"));
 const recCtxOf = (b) => verifyCtx({ pages: { main: b } }, "main");
 const recFieldsOf = (b) => resolveVk({ type: "fields", n: recExp.fields.length, names: recExp.fields }, recCtxOf(b));
@@ -16305,7 +16305,7 @@ const rawBindingOf = (n) => [n.control, n.value, n.checked].find((x) => typeof x
 // entries also carry `value: "$Id"`, and they are request parameters, not fields.
 const rawBindings = (b) => { const out = []; eachNode(b.viewConfig, (n) => { const v = rawBindingOf(n); if (v && (n.name != null || n.type != null)) out.push(v); }); return out; };
 const rulesOf = (b) => b.businessRules?.rules || b.businessRules;
-// The unbound post-rename shape: every bound element renamed to its bare column, its binding removed.
+// The unbound shape: every bound element renamed to its bare column, its binding removed.
 const recRenamedUnbound = () => {
   const b = clone(recBuilt);
   eachNode(b.viewConfig, (n) => {
@@ -16320,28 +16320,28 @@ const recWrongColumn = () => {
   eachNode(b.viewConfig, (n) => { if (n.name === "ContactField") { n.name = "SomethingElse"; n.control = "$PDS_NotAColumnWeExpect"; } });
   return b;
 };
-// Every rule that targeted `RejectReason` re-pointed at an element that is not on the page.
+// Every rule that targeted `CancelReason` re-pointed at an element that is not on the page.
 const recGhostRule = () => {
   const b = clone(recBuilt);
   const rules = rulesOf(b);
-  for (let i = 0; i < rules.length; i++) rules[i] = JSON.parse(JSON.stringify(rules[i]).replace(/RejectReason/g, "GhostElement"));
+  for (let i = 0; i < rules.length; i++) rules[i] = JSON.parse(JSON.stringify(rules[i]).replace(/CancelReason/g, "GhostElement"));
   return b;
 };
 
 // Fixture self-checks: if these drift, the goldens below stop meaning what they say.
-check("identity fixture: the first recorded payload carries no `viewModelConfig` — its bindings are resolved off the"
+check("identity fixture: the first payload carries no `viewModelConfig` — its bindings are resolved off the"
   + " node itself",
   () => recBuilt.viewModelConfig === undefined,
   () => ({ keys: Object.keys(recBuilt) }));
-// The predicate is the IMPLEMENTATION's hashed-unwrap shape, not a loose "ends in _word": `PDS_CurrentWageLevel` ends
-// in `_CurrentWageLevel` and would trip a naive test, while the real pattern needs a SECOND `_` before the hash.
+// The predicate is the IMPLEMENTATION's hashed-unwrap shape, not a loose "ends in _word": `PDS_DepositAmount` ends
+// in `_DepositAmount` and would trip a naive test, while the real pattern needs a SECOND `_` before the hash.
 check("identity fixture: the first payload's 19 bindings are exactly the gate's bound ops, and none of them is the"
   + " Designer's hashed `PDS_<Col>_<hash>` — the unhashed leg is the one that decides",
   () => rawBindings(recBuilt).length === 19
     && recCtxOf(recBuilt).ops.filter((o) => o.bound).length === 19
     && !rawBindings(recBuilt).some((x) => /^PDS_(.+)_[0-9a-z]{6,}$/i.test(x.slice(1))),
   () => ({ raw: rawBindings(recBuilt).length, ops: recCtxOf(recBuilt).ops.filter((o) => o.bound).length }));
-check("identity fixture: the post-rename payload names every bound element for its column and keeps its binding,"
+check("identity fixture: the by-name payload names every bound element for its column and keeps its binding,"
   + " with five bindings that differ from the name",
   () => {
     const pairs = recCtxOf(postBuilt).ops.filter((o) => o.name && o.bound);
@@ -16350,18 +16350,18 @@ check("identity fixture: the post-rename payload names every bound element for i
   },
   () => recCtxOf(postBuilt).ops.filter((o) => o.name && o.bound).map((o) => `${o.name}->${o.bound}`));
 
-// T1 / T1b — the recorded payload whose names drop the column, with nothing renamed.
-check("identity T1: the recorded payload reports 19/19 fields — `Job`, `Market`, `Segment`, `InternalRequest` and"
+// T1 / T1b — the payload whose names drop the column, with nothing renamed.
+check("identity T1: the by-binding payload reports 19/19 fields — `Room`, `Region`, `Tariff`, `Booking` and"
   + " `Owner` sit on elements whose name drops the column, and close through their unhashed `$PDS_<Col>` binding",
   () => recFieldsOf(recBuilt)[2] === "ok",
   () => recFieldsOf(recBuilt).slice(0, 2));
 check("identity T1b: the same payload reports 5/5 business rules — a rule targeting `RequestField` or"
-  + " `RoleInCompanyField` reaches `InternalRequest` / `Job` through that element's binding",
+  + " `SuiteField` reaches `Booking` / `Room` through that element's binding",
   () => recRulesOf(recBuilt)[2] === "ok",
   () => recRulesOf(recBuilt).slice(0, 2));
 
-// T2 — the post-rename shapes. The binding leg only ADDS a way to close a row; the name leg must stand unchanged.
-check("identity T2: the recorded POST-RENAME payload reports 19/19 fields and 5/5 rules — elements named for their"
+// T2 — the by-name shapes. The binding leg only ADDS a way to close a row; the name leg must stand unchanged.
+check("identity T2: the by-name payload reports 19/19 fields and 5/5 rules — elements named for their"
   + " column, bindings kept, five of them bound through a related record under a different attribute name",
   () => recFieldsOf(postBuilt)[2] === "ok" && recRulesOf(postBuilt)[2] === "ok",
   () => ({ fields: recFieldsOf(postBuilt).slice(0, 2), rules: recRulesOf(postBuilt).slice(0, 2) }));
@@ -16380,7 +16380,7 @@ check("identity T3: a field bound to the WRONG column is not counted and is name
   () => recFieldsOf(recWrongColumn()).slice(0, 2));
 check("identity T3b: a rule whose target element is not on the page leaves its expected column in the shortfall —"
   + " the element map cannot close a rule it cannot follow",
-  () => { const [, text, kind] = recRulesOf(recGhostRule()); return kind === "unverified" && /RejectReason/.test(text); },
+  () => { const [, text, kind] = recRulesOf(recGhostRule()); return kind === "unverified" && /CancelReason/.test(text); },
   () => recRulesOf(recGhostRule()).slice(0, 2));
 
 // T4 — `boundAttributeOf`, each leg pinned independently of any fixture.
@@ -16389,15 +16389,15 @@ check("identity T4: `boundAttributeOf` unwraps a Designer-minted `PDS_<Col>_<has
 check("identity T4: it unwraps a hash-less `PDS_<Col>` too — the shape an agent-built page carries",
   () => boundAttributeOf({ control: "$PDS_Job" }) === "Job");
 check("identity T4: a binding with no `PDS_` prefix is compared as written — the builder chose that name",
-  () => boundAttributeOf({ control: "$StaffUnit" }) === "StaffUnit");
+  () => boundAttributeOf({ control: "$Floor" }) === "Floor");
 check("identity T4: a node with no `$` binding resolves to null rather than to a spurious column",
   () => boundAttributeOf({ name: "SomeContainer" }) === null);
 
 // T5 — `elementColumnsOf`, the rules check's element -> column map, on hand-built ops.
 check("identity T5: each named, bound op maps its element to the column it binds",
   () => {
-    const m = elementColumnsOf([{ name: "RequestField", bound: "InternalRequest" }, { name: "Contact", bound: "Contact" }]);
-    return m.size === 2 && m.get("RequestField") === "InternalRequest" && m.get("Contact") === "Contact";
+    const m = elementColumnsOf([{ name: "RequestField", bound: "Booking" }, { name: "Contact", bound: "Contact" }]);
+    return m.size === 2 && m.get("RequestField") === "Booking" && m.get("Contact") === "Contact";
   });
 check("identity T5: an element name bound to two DIFFERENT columns maps to nothing — ambiguous is not evidence,"
   + " so neither column can be credited to a rule that names it",
@@ -16426,7 +16426,7 @@ check("identity T5b: through the resolver, a rule on an element whose name is bo
 check("identity T6: a single expected field closes on an element whose name drops the column, through a hash-less"
   + " `$PDS_<Col>` binding",
   () => {
-    const page = { viewConfig: { items: [{ name: "RoleInCompanyField", type: "crt.ComboBox", control: "$PDS_Job" }] } };
+    const page = { viewConfig: { items: [{ name: "SuiteField", type: "crt.ComboBox", control: "$PDS_Job" }] } };
     return resolveVk({ type: "fields", n: 1, names: ["Job"] }, recCtxOf(page))[2] === "ok";
   });
 check("identity T6b: the list-column verdict is untouched by the unwrap — a grid column is matched by its exact"

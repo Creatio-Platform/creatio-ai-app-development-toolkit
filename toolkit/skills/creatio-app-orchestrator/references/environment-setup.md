@@ -156,7 +156,7 @@ If `clio reg-web-app` fails to register or the login is rejected, **stop with a 
 
 The `<env_name>` should be a short, descriptive name derived from the URL (e.g., `dev-crm`, `prod-sales`). Sanitize it to a safe slug — letters, digits, and dashes only — stripping any other characters from the URL so it cannot inject shell metacharacters into the `reg-web-app` invocation.
 
-Pass `<url>` (and every argument) to `reg-web-app` as **discrete argv arguments**, never via shell string interpolation, so characters in the URL path or query cannot inject shell metacharacters. Keep the full instance URL **including its path** — the Creatio instance lives at that path (e.g. `/studioenu_15656231_0630`); host matching uses only the host, but registration needs the whole URL, so do not strip the path.
+Pass `<url>` (and every argument) to `reg-web-app` as **discrete argv arguments**, never via shell string interpolation, so characters in the URL path or query cannot inject shell metacharacters. Keep the full instance URL **including its path** — the Creatio instance lives at that path (e.g. `/mysite`); host matching uses only the host, but registration needs the whole URL, so do not strip the path.
 
 ### 4. Auto-detect runtime during registration
 

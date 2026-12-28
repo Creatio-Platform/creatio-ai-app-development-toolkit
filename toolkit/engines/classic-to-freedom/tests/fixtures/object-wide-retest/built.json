@@ -15,7 +15,7 @@
        "actions": [{ "type": "apply-filter", "target": "Product", "targetFilterPath": "ProductType", "source": "ProductType" }] },
      { "name": "BusinessRule_b1", "caption": "Internal request filter",
        "condition": {},
-       "actions": [{ "type": "apply-filter", "target": "InternalRequest", "targetFilterPath": "RequestType", "source": "RequestType" }] },
+       "actions": [{ "type": "apply-filter", "target": "DemoRequest", "targetFilterPath": "RequestType", "source": "RequestType" }] },
      { "name": "BusinessRule_b2", "caption": "Customer when filled",
        "condition": { "conditions": [{ "leftExpression": "Customer", "comparisonType": "is-filled" }] },
        "actions": [{ "type": "make-required", "items": ["Customer"] }] },

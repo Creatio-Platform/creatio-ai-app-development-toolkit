@@ -197,7 +197,7 @@ Reading order follows the plan's **Main scope** table: list page first, then the
 #### Command-bar actions
 | Action | Caption | Icon | Condition | Menu position | Source package | Source | Freedom target |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `runBulkAssign` | ⚠ none read — confirm on-stand | — | ⚠ none declared — confirm on-stand | group 0 | HRApplicant | `getSectionActions` | list-page command bar — ⚠ container NOT resolved here |
+| `runBulkAssign` | ⚠ none read — confirm on-stand | — | ⚠ none declared — confirm on-stand | group 0 | DemoApplicants | `getSectionActions` | list-page command bar — ⚠ container NOT resolved here |
 
 > **Build note — column ids:** each grid column also needs a GUID `id`. The engine does not mint one (it has no stable source), so the builder assigns it per column.
 
@@ -211,12 +211,12 @@ Reading order follows the plan's **Main scope** table: list page first, then the
 | Side profile › Contact | Contact | Lookup (Contact) | PDS.Contact | — | — |
 | Side profile › Contact | Mobile phone | Phone | PDS.MobilePhone | read-only | Value from linked Contact |
 | Side profile › Contact | Specialist expertise level | Lookup (ExpertiseLevel) | PDS.ExpertiseLevel | — | — |
-| Side profile › Request | Request | Lookup (InternalRequest) | PDS.InternalRequest | — | — |
+| Side profile › Request | Request | Lookup (DemoRequest) | PDS.DemoRequest | — | — |
 | Side profile › Request | Department | Lookup (OrgStructureUnit) | PDS.Department | read-only | Value from linked Request |
 | Tab · Basic information | Reject reason | Lookup (RejectReason) | PDS.RejectReason | — | — |
 | Tab · Basic information | Contact comms | Related list | ContactCommunication · by Contact | — | — |
 | Tab · Basic information | Attachments | Attachments | ⚠ resolve on-stand — read `PageWithTabsFreedomTemplate`'s merged bundle (`get-page`) before writing: present → MERGE onto it, never a second element of the same name; absent → INSERT · configure it from `get-guidance name=page-modification-standard-components` … | — | — |
-| Tab · Current vacancies | Applicant requests | Related list | InternalRequest · by EmployeeJob | — | cols: Number · Status · Job |
+| Tab · Current vacancies | Applicant requests | Related list | DemoRequest · by EmployeeJob | — | cols: Number · Status · Job |
 | Tab · History | Stage history | Related list | RecruitmentInStage · by RootEntity | — | — |
 | Tab · History | Activities | Related list | Activity · native | — | — |
 | Tab · Approvals | Visas | Approvals | native — confirm component on-stand | — | — |
@@ -239,7 +239,7 @@ Reading order follows the plan's **Main scope** table: list page first, then the
 | ↳ setContactInfo | L429-433 | Copies the chosen contact's email, phone and Skype onto the record. | After the contact loads, its communication details are filled in so the recruiter does not retype them. | port with `onContactChange` | Applicant1Page/C01 AC-5, AC-7 |
 
 #### ⚠ Confirm before I build
-- **[profile-island]** ContactContainer, InternalRequestContainer — two side-profile islands rebuilt as separate containers; confirm the left-area representation.
+- **[profile-island]** ContactContainer, DemoRequestContainer — two side-profile islands rebuilt as separate containers; confirm the left-area representation.
 - **[detail-editability]** ContactCommunication — view-only vs add/edit/delete not on the master; resolve from the detail schema.
 - **[detail-editpage]** ContactCommunication — the related list opens the ContactCommunication form on add/edit; confirm a Freedom form (and mini page, if used) exists for it, or migrate it as a follow-on page.
 - **risk/gap:** created Freedom pages open in the visual designer, but a Designer save re-serializes the page: a bound `readonly`/`visible`/`required` expression with a converter can come back as a literal — re-check those after any Designer edit.

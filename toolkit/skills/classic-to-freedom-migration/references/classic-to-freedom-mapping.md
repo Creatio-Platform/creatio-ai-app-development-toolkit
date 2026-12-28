@@ -586,7 +586,7 @@ hand-built fields.
 
 **Profile islands — build EVERY one the plan shows; do not collapse "for simplicity".** When the classic
 left area groups fields into more than one island, the plan lists them — each as a `Side profile › <island>`
-region and in the `[profile-island]` confirm item (e.g. `ContactContainer` + `InternalRequestContainer`).
+region and in the `[profile-island]` confirm item (e.g. `ContactContainer` + `DemoRequestContainer`).
 Build **each island as its own `crt.GridContainer` under `SideAreaProfileContainer`** (single-column grid),
 preserving the split. **Any island container you ADD must match the styling of the one the template already
 provides** — copy its `color`/`backgroundColor`, `padding`, `borderRadius` (and other card settings) from the
@@ -597,8 +597,8 @@ separate container.)
 
 **Auto-filled companion fields — build them read-only, don't drop them (this is what leaves a lone-field
 island).** A field in the plan whose column is NOT on the entity is usually **auto-filled from a selected
-lookup**: e.g. the InternalRequest island has `Request` (a lookup) plus `Department` and `Job title` that are
-loaded from the chosen Request by an `onInternalRequestChange` / `setInternalRequestInfo` handler — they are
+lookup**: e.g. the DemoRequest island has `Request` (a lookup) plus `Department` and `Job title` that are
+loaded from the chosen Request by an `onDemoRequestChange` / `setDemoRequestInfo` handler — they are
 NOT `Applicant` columns. Build each such companion as a **read-only field bound to a VIEW-MODEL attribute**
 (not a data-source column), and wire the lookup's on-change handler to load its value from the selected record
 (and clear on deselect). Do NOT drop a planned field just because it has no real entity column — dropping the

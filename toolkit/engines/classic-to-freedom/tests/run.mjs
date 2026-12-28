@@ -1029,8 +1029,8 @@ const ps = (pkg, diff, extra) => parseSchema(bodyOf(pkg, diff, extra), pkg);
 // The exact Classic construct from the ticket: base seeds the lookup, a middle layer gives it a CUSTOM LABEL via
 // `labelConfig`, the top layer removes that label so the caption falls back to the column's own title.
 const lcBase = ps("Base", [{ operation: "insert", name: "Requester", parentName: "Profile", propertyName: "items", values: { bindTo: "Requester", itemType: 4 } }]);
-const lcMid = ps("WorkInternalRequest", [{ operation: "merge", name: "Requester", values: { labelConfig: { caption: { bindTo: "Resources.Strings.RequesterLabel" } } } }]);
-const lcTop = ps("WorkInternalProcess", [{ operation: "remove", name: "Requester", properties: ["labelConfig"] }]);
+const lcMid = ps("DemoRequests", [{ operation: "merge", name: "Requester", values: { labelConfig: { caption: { bindTo: "Resources.Strings.RequesterLabel" } } } }]);
+const lcTop = ps("DemoProcess", [{ operation: "remove", name: "Requester", properties: ["labelConfig"] }]);
 
 const lcMidOnly = mergeHierarchy([lcBase, lcMid]);
 const lcMidItem = lcMidOnly.items.find((i) => i.name === "Requester");

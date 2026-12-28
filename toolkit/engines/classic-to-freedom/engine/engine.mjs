@@ -2113,7 +2113,7 @@ function replayMerge(op, cur, items, { seed, pkg, undefinedOps, layer }, warning
   // `mergeIdentityProps`, so content and identity properties stop behaving differently for no reason.
   applyMergeContentFields(op, cur);
   // `labelConfig` is ONE diff key modelled as the `labelCaption` field, so the presence test is on the DIFF key —
-  // a layer that restates `labelConfig` (the WorkInternalRequest custom-label idiom) must be able to overwrite a
+  // a layer that restates `labelConfig` (the DemoRequests custom-label idiom) must be able to overwrite a
   // lower layer's label, and `caption` never appears in its `values` at all.
   if (op.valuesKeys?.has("labelConfig") && !op.aliasExcluded?.includes("labelConfig")) cur.labelCaption = op.labelCaption;
   // Both `valueBindTo` and `optionValue` are derived from ONE diff key (`value`), so the presence test is on that

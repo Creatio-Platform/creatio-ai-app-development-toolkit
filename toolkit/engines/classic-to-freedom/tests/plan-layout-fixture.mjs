@@ -16,10 +16,10 @@ export function planLayoutManifest({ CLEAN_SEED, FULL_PLANMETA, FULL_SIGNALS, FU
     entity: "Par", targetPackage: "TgtPkg", seed: [...CLEAN_SEED, vendorLayer], planMeta: FULL_PLANMETA, signals: FULL_SIGNALS,
     placement: FULL_PLACEMENT,
     projectConventions: { ...FULL_CONVENTIONS, requestPrefix: "ab", helperModules: ["AbHelper"], constantsModules: ["AbConstants"] },
-    schemas: [{ pkg: "P", body: pageBody("ParPage", "Par", [["Stages", "StageDetail", "Stage"], ["Requests", "RequestDetail", "InternalRequest"]]) }],
+    schemas: [{ pkg: "P", body: pageBody("ParPage", "Par", [["Stages", "StageDetail", "Stage"], ["Requests", "RequestDetail", "DemoRequest"]]) }],
     detailSchemas: {
       StageDetail: { body: detailBody("StageDetail", "Stage"), editPage: "StagePage" },
-      RequestDetail: { body: detailBody("RequestDetail", "InternalRequest"), editPage: "InternalRequestPage", opensClassicPage: "InternalRequestPage", ownSection: "Internal requests" },
+      RequestDetail: { body: detailBody("RequestDetail", "DemoRequest"), editPage: "DemoRequestPage", opensClassicPage: "DemoRequestPage", ownSection: "Internal requests" },
     },
     childPageSchemas: {
       StagePage: { entity: "Stage", seed: CLEAN_SEED, signals: FULL_SIGNALS,

@@ -2027,7 +2027,7 @@ export function boundarySectionPhrase(c) {
 
 // `list-pages` ALONE cannot answer this for a TYPED entity. An entity whose records are typed
 // registers a per-type edit card in `SysModuleEdit` instead of one `<Entity>Page`, so a search for a single `*Page`
-// legitimately finds nothing while the entity has many. A real run recorded `editPage: false` for `InternalRequest`,
+// legitimately finds nothing while the entity has many. A real run recorded `editPage: false` for `DemoRequest`,
 // which has ~18 typed edit pages, and the plan then asserted there was nothing to migrate; it was caught only by a
 // hand-written Adjustments entry. So the answer list names the second call that settles it.
 export const CHILD_PAGE_ANSWERS = 'a Classic `*Page` exists → add its schema to `manifest.childPageSchemas` '
@@ -2662,7 +2662,7 @@ function renderPlanWith(result, opts) {
 
 // Shared grouped Plan-vs-Done structure. BOTH `--checklist` (pre, all `☐ pending`) and `--verify` (post, Status
 // AUTO-FILLED from the built page) render THIS same structure, so the close-gate looks EXACTLY like the grouped
-// checklist Kateryna refined — not a second flat table. Each row carries an optional `vk` (verify-kind): the
+// checklist — not a second flat table. Each row carries an optional `vk` (verify-kind): the
 // machine check against the built page (get-page). Rows WITHOUT a vk are agent-confirmed (logic / confirm / child
 // / quality / placement) — surfaced so nothing is silently dropped, but NOT part of the hard machine gate.
 // Grouped at tab/region granularity; business rules folded to a count; handlers + ⚠ Confirm one row each.
@@ -4968,9 +4968,9 @@ function columnFormsOf(token) {
   if (pds) out.push(pds[1]);
   return out;
 }
-// A built element NAME -> the one column it binds (`RequestField` -> `InternalRequest`), from the page's own ops. A
+// A built element NAME -> the one column it binds (`RequestField` -> `DemoRequest`), from the page's own ops. A
 // rule names the ELEMENT it acts on, and `columnFormsOf` is a string rule that can only strip what a token already
-// spells (`<Col>Field`, `PDS_<Col>_<hash>`) — it cannot know that `RequestField` governs `InternalRequest`; the
+// spells (`<Col>Field`, `PDS_<Col>_<hash>`) — it cannot know that `RequestField` governs `DemoRequest`; the
 // element's binding can. A name bound to two DIFFERENT columns on one page is ambiguous, so it maps to nothing:
 // picking either would let a rule on one column close a row that expects the other. Such a rule still matches
 // through `columnFormsOf`, exactly as it would with no map at all.
@@ -6694,8 +6694,8 @@ const entryObject = (e) => (e && typeof e === "object" ? e : null);
 // unwrapped to the bare column here.
 //
 // `PDS_<Column>` with NO hash unwraps to `<Column>` too. It is the shape a page built by an agent carries — every
-// binding in `fixtures/applicants-recorded/` is `$PDS_<Column>` or `$<Column>`, none hashed — and for a field whose
-// element name does not carry its column (`RoleInCompanyField` bound `$PDS_Job`) the binding is its only identity.
+// binding in `fixtures/identity-by-binding/` is `$PDS_<Column>` or `$<Column>`, none hashed — and for a field whose
+// element name does not carry its column (`SuiteField` bound `$PDS_Room`) the binding is its only identity.
 //
 // A name with no `PDS_` prefix is compared as written — the builder chose it.
 export function boundAttributeOf(node) {

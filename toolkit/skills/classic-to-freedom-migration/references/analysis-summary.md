@@ -91,7 +91,7 @@ Whole-package only, before the design specs:
 ### Overview
 **Scope:** single section (record page + list) ·
 **Environment:** demo-stand (runtime confirmed) ·
-**Package:** HRApplicant / HRRequest / DemoHrBase (Classic, locked) → new UsrApplicantFreedom
+**Package:** DemoApplicants / DemoRequests / DemoHrBase (Classic, locked) → new UsrApplicantFreedom
 
 - **Size:** 2 pages · 19 fields · 6 page rules · 8 details/features
 - **Approach:** parallel rebuild over the existing Applicant entity — Classic stays live, no switch-over.

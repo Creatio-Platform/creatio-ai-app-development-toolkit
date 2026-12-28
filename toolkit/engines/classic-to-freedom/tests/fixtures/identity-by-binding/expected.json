@@ -1,0 +1,30 @@
+{
+ "fields": [
+  "Contact",
+  "MobilePhone",
+  "Email",
+  "Website",
+  "Room",
+  "City",
+  "GuestLevel",
+  "Region",
+  "Tariff",
+  "Booking",
+  "Building",
+  "Floor",
+  "Owner",
+  "Channel",
+  "DepositAmount",
+  "TotalAmount",
+  "PreviousRoom",
+  "Host",
+  "CancelReason"
+ ],
+ "rules": [
+  "CancelReason",
+  "Booking",
+  "Room",
+  "Host",
+  "GuestLevel"
+ ]
+}

@@ -41,7 +41,7 @@ Reconstructing the effective page from 9 layers — which an LLM subagent estima
   - **`remove … properties` key audit.** The engine WARNS on a named key it does not model, so the
     honest question is which keys a real op may name. The harvested corpus cannot answer it — the line below records
     **zero** `remove`-with-`properties` ops in 130 bodies, and the one real occurrence known to us came from a run that
-    failed (`InternalRequestHRPage` clearing `labelConfig` on a `Requester…` lookup). So the audit was done the other
+    failed (`DemoRequestTypedPage` clearing `labelConfig` on a `Requester…` lookup). So the audit was done the other
     way round, inside the repo and re-checkable: enumerate every `values` key the engine **models on an item**
     (`normalizeDiffOp`) and diff it against the keys a `remove … properties` could **clear**. Two families were
     modelled-but-unclearable, which is the worst of the three states — the plan then reports a property the page no
