@@ -15,7 +15,11 @@ export function runBenchmarkProcessChecks({ check, runMigration, CLEAN_SEED, FIX
   const read = (...file) => fs.readFileSync(path.join(schemas, ...file), "utf8").replace(/^\uFEFF/, "");
   const process = (name) => JSON.parse(read(name, "metadata.json")).MetaData.Schema;
   // A case keeps its steps inside its stages, so every object that has a task id is taken.
-  const caseElements = () => { const found = []; const walk = (v) => { if (!v || typeof v !== "object") return; if (v.BL7) found.push(v); Object.values(v).forEach(walk); }; walk(process("MbClaimCase")); return found; };
+  const taskElements = (v) => {
+    if (!v || typeof v !== "object") return [];
+    return [...(v.BL7 ? [v] : []), ...Object.values(v).flatMap(taskElements)];
+  };
+  const caseElements = () => taskElements(process("MbClaimCase"));
   const nameByUId = new Map(fs.readdirSync(schemas).map((name) => [JSON.parse(read(name, "descriptor.json")).Descriptor.UId, name]));
   const stepOf = (schema, task) => schema.BK4.find((e) => e.BL7 === task);
   const valueOf = (step, parameter) => step.BP2.find((p) => p.A2 === parameter)?.L8?.GS2;
