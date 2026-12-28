@@ -34,7 +34,7 @@
 ## Metrics
 | Question | Value | Context line | Good direction | Meaning | Open | Build |
 |---|---|---|---|---|---|---|
-[Every cell filled; an empty *Context line* or *Open* cell says why (*Design the metrics first* in references/design-judgement.md).]
+[One table per state of the record when its metrics differ by state (before and after a decision). Every cell filled; an empty *Context line* or *Open* cell says why (*Design the metrics first* in references/design-judgement.md).]
 
 ## Charts
 | Question it answers | Component | Tab | Height |

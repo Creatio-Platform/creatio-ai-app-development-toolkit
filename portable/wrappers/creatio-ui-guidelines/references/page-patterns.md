@@ -112,7 +112,8 @@ The product judgement for each kind of page: the one question it answers, when t
 - **Use** the product sections for system settings, lookups and permissions; an app's own settings page is a form page of grouped expansion panels.
 - **Rules:**
   - Group by what the person wants to achieve, not by owning service.
-  - State each setting's effect next to it.
+  - State each setting's effect where the user meets it: a tooltip (`i`) on the field, or one short line under the field when every visit needs it, plus one line under the group's caption that says what the group does. Never a second column of explanations: it takes the place of fields and breaks the rhythm of the rows.
+  - The fields fill two columns, so a group reads as pairs.
   - Show the effective value, including inherited or overridden.
   - For permissions, show what a role can actually do, not only the grant.
   - Keep dangerous settings apart and confirm them.
