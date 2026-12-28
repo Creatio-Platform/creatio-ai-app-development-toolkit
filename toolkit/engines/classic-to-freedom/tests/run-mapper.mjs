@@ -5660,8 +5660,8 @@ check("a healthy section leaves the list gate open — the gate exists to report
   () => svRun.listGate?.blocked === false, () => svRun.listGate);
 // A section run with NO `section.seed` reports the missing base chain through its merges onto base elements: those
 // stay correctness (the section gate has no no-seed reason of its own), so the list gate stays blocked.
-const svNoSeed = runMigration({ ...svManifest(), section: { schemas: [{ pkg: "DemoSalesBase", body: `define("XSection",[],function(){return{entitySchemaName:"X",methods:{},diff:${JSON.stringify([
-  { operation: "merge", parentName: "DataGridContainer", propertyName: "items", name: "DataGrid", values: { type: "tiled" } }])}};});` }],
+const svNoSeed = runMigration({ ...svManifest(), section: { schemas: [{ pkg: "DemoSalesBase", body: `define("XSection",[],function(){return{entitySchemaName:"X",methods:{},diff:[
+  { operation: "merge", parentName: "DataGridContainer", propertyName: "items", name: "DataGrid", values: { type: "tiled" } }]};});` }],
   listColumns: { success: true, source: "schema-default", sectionSchema: "XSection", entity: "X", columns: ["Name"] } } },
   { baseDir: FIX });
 check("a section with NO `section.seed` whose layer merges a base element keeps the list gate BLOCKED — the merge is the only report of the missing seed",
@@ -5671,8 +5671,8 @@ check("a section with NO `section.seed` whose layer merges a base element keeps 
 // A section layer that merges a button no section schema defines — the record page's `PrintButton`, copied into the
 // section with the parent it has on the card. Classic ignores the merge, so the list gate stays open: the note is
 // fidelity, and the stub's `parentName` is no unresolved parent.
-const svStrayMerge = [{ pkg: "DemoSalesBase", body: `define("XSection",[],function(){return{entitySchemaName:"X",methods:{},diff:${JSON.stringify([
-  { operation: "merge", parentName: "RightContainer", propertyName: "items", name: "PrintButton", values: { caption: "Print" } }])}};});` }];
+const svStrayMerge = [{ pkg: "DemoSalesBase", body: `define("XSection",[],function(){return{entitySchemaName:"X",methods:{},diff:[
+  { operation: "merge", parentName: "RightContainer", propertyName: "items", name: "PrintButton", values: { caption: "Print" } }]};});` }];
 const svStrayRun = runMigration({ ...svManifest(), section: { schemas: svStrayMerge, seed: svSeed,
   listColumns: { success: true, source: "schema-default", sectionSchema: "XSection", entity: "X", columns: ["Name"] } } },
   { baseDir: FIX });

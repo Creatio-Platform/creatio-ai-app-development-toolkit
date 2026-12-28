@@ -110,17 +110,17 @@ class InternalDataTests(unittest.TestCase):
         self.assertEqual([], hits, "Replace with a placeholder:\n" + "\n".join(hits))
 
     def test_scan_reports_place_and_kind_without_the_value(self):
-        secret = "host.tscrm" + ".com"
+        address = "host.tscrm" + ".com"
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
-            (root / "page.js").write_bytes(f"one\r\r\ntwo\r\r\n{secret}\r\r\n".encode())
-            (root / "image.png").write_bytes(b"\0" + secret.encode())
+            (root / "page.js").write_bytes(f"one\r\r\ntwo\r\r\n{address}\r\r\n".encode())
+            (root / "image.png").write_bytes(b"\0" + address.encode())
             (root / "clean.md").write_text("nothing here", encoding="utf-8")
             names = ["page.js", "image.png", "clean.md", "deleted.md"]
             hits, read = scan(root, names)
             self.assertEqual(["page.js:3 [internal_host]"], hits)
             self.assertEqual(2, read)
-            self.assertNotIn(secret, "".join(hits))
+            self.assertNotIn(address, "".join(hits))
             self.assertEqual([], scan(root, names, {("page.js", "internal_host")})[0])
             # An exemption covers its own kind, not the whole file.
             self.assertEqual(hits, scan(root, names, {("page.js", "employee_login")})[0])
