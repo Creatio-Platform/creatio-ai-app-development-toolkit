@@ -6,8 +6,8 @@
 //     without the run: the process and its active version, the step, the new page, the page ← process parameter
 //     mapping and the completing buttons.
 import { esc } from "./designspec.mjs";
-import { DESIGNER_READONLY_CHECK, QUALITY_RULES } from "./quality.mjs";
-import { clioRunOf } from "./clio-lint.mjs";
+import { DESIGNER_READONLY_CHECK, QUALITY_RULES } from "../../_page-quality/engine/quality.mjs";
+import { clioRunOf } from "../../_page-quality/engine/clio-lint.mjs";
 import { PROCESS_BEHAVIOUR } from "./process-page.mjs";
 
 const cell = (s) => esc(String(s ?? ""));
