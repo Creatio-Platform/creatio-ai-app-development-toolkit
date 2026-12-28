@@ -1,0 +1,5 @@
+---
+display_name: "Freedom Page Optimizer"
+short_description: "Analyse an existing Creatio Freedom UI page, propose fixes as diffs and apply the approved ones."
+default_prompt: "Use $freedom-page-optimizer to analyse an existing Creatio Freedom UI page or every page of a package, show the findings with severities, propose each fix as a diff, and apply only the diffs I approve, pinned to the page checksum, read back and rolled back if a check fails."
+---

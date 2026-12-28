@@ -1,6 +1,6 @@
 ### Questions before approval
 
-> Only you can answer these, and the build needs the answers: a behaviour choice on a page, a change outside the target package or to the whole object, a page that writes data when it opens, a dashboard shown inside a page, who may see a dashboard, a dashboard an earlier migration already decided, an existing section record this plan could re-point, an existing Freedom page this plan reuses. They are asked before you approve the plan, the independent ones together; an open one keeps the plan from being approved.
+> Only you can answer these, and the build needs the answers: a behaviour choice on a page, a change outside the target package or to the whole object, a page that writes data when it opens, a dashboard shown inside a page, who may see a dashboard, a dashboard an earlier migration already decided, an existing section record this plan could re-point, an existing Freedom page this plan reuses, whether to build a hover preview card. They are asked before you approve the plan, the independent ones together; an open one keeps the plan from being approved.
 
 | # | Question | Kind | Pages | Answer |
 | --- | --- | --- | --- | --- |

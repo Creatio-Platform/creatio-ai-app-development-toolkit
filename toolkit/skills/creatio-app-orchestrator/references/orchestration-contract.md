@@ -137,6 +137,14 @@ Route branding requests to the `creatio-branding-orchestrator` skill, which owns
 
 Precedence for hybrid requests: if a request includes any business-logic change (new fields, sections, workflows, data behavior) in addition to branding, the app workflow owns it end to end and the `confirm-understanding` and `approve-business-plan` decision points still apply. Route to `creatio-branding-orchestrator` only when the request is pure branding (colors, fonts, theme name, logos, favicon, background) with no business-logic component; when in doubt, treat it as app work, not branding.
 
+Use the page-optimizer flow when the request is about the quality of a Freedom UI page that already exists:
+
+- reviewing, auditing or cleaning up one page, or every page of a package, with a severity on each finding
+- finding bugs, duplicated handlers or helpers, or missing error handling in a page's code
+- applying the fixes such a review found
+
+Route these requests to the Freedom UI page optimizer skill, which owns the flow end to end. The analysis is read-only, each fix is a diff the developer approves, and only approved diffs are written. The flow produces no Business Plan, so the `confirm-understanding` and `approve-business-plan` decision points do not apply. A request that also adds fields, sections, workflows or other behavior belongs to the app workflow.
+
 ## Support Mode (Troubleshooting)
 
 Support mode is a policy overlay for end-user troubleshooting and session traceability.

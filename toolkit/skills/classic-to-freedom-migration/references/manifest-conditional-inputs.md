@@ -40,6 +40,14 @@ step 4.2 names the signal and sends you here; the inputs every run needs stay th
   an ORPHAN schema that nothing opens and `+ New` still shows the full form. Creating that
   add-binding is a gated deliverable (the Plan-vs-Done checklist carries a "Mini page wired to '+
   New'" row); verify on-stand that `+ New` opens the mini page, not the full form.
+- **`previewPage` (the same mini page's VIEW mode — the card shown on hover over a record link)** —
+  the add path above folds only the quick-add form. When the object's registration lists `view` in
+  `miniPageModes`, record `manifest.previewPage` = `{ "schema": "<MiniPage>", "modes": [...] }` with
+  its bundle in `manifest.miniPageSchemas`; record `false` once you have verified there is no hover
+  card. Do NOT record a view-only mini page as `addRecordMiniPage: false` and stop there: its card
+  then has no target. The engine raises the `preview-page:<MiniPage>` question when the schema shows
+  a card (also from the folded add mini page). What to read, the gate and the mapping:
+  `./references/preview-page.md`.
 
 ## Dashboard delivery mode — `signals.dashboards` found dashboards
 

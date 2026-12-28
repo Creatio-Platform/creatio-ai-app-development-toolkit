@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Build the engine's PLATFORM SURFACE (`engine/registry/platform-surface.json`) — the documented Freedom UI requests,
+// Build the engine's PLATFORM SURFACE (`toolkit/engines/_page-quality/engine/registry/platform-surface.json`) — the documented Freedom UI requests,
 // `@creatio-devkit/common` (`sdk`) members and SDK-object methods the `undocumented-platform-api` rule allows — from
 // the sources that document them, so the list follows them instead of being kept by hand.
 //
@@ -30,7 +30,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
-const DEFAULT_OUT = path.join(ROOT, "toolkit/engines/classic-to-freedom/engine/registry/platform-surface.json");
+const DEFAULT_OUT = path.join(ROOT, "toolkit/engines/_page-quality/engine/registry/platform-surface.json");
 const GUIDES = path.join("guidance", "mcp", "guides", "page-schema");
 const REQUEST_GUIDE = path.join(GUIDES, "handlers-requests.md");
 const SDK_GUIDE = /^creatio-devkit-common.*\.md$/;
