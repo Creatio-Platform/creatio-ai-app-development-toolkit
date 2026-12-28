@@ -201,6 +201,7 @@ function buildSchemaResult(pkg, src, parseError, s, amdDeps) {
     // module is still a member: it is where lookup GUIDs and shared helpers come from.
     moduleDeps: (Array.isArray(amdDeps) ? amdDeps : []).filter(isStr),
     modules: normalizeModules(s.modules),
+    dataModels: normalizeDataModels(s.dataModels),
     // feature toggles referenced in the body (getIsFeatureEnabled('X')) — which element each gates
     // lives in method bodies (imperative → judgment), so we surface the NAMES for a decision.
     features: [...new Set([...src.matchAll(/getIsFeatureEnabled\(\s*["']([\w.]+)["']/g)].map(mt => mt[1]))],
@@ -1784,6 +1785,12 @@ function normalizeDetails(d) {
                captionName: strOrNull(e.captionName) };
   }
   return out;
+}
+// The records a page on a process template loads (its `dataModels` block): each has a name its fields are prefixed with,
+// an object, and the page parameter that holds the record's id.
+function normalizeDataModels(dataModels) {
+  return Object.entries(plainObj(dataModels)).filter(([, m]) => isStr(m?.entitySchemaName))
+    .map(([name, m]) => ({ name, entity: m.entitySchemaName, parameter: strOrNull(plainObj(m.primaryColumnValue).bindTo) }));
 }
 
 // `modules` = the sub-modules a classic page composes INSIDE itself (widgets, dashboards, and the embedded

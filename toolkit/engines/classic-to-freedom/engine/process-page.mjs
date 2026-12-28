@@ -336,15 +336,31 @@ const behavioursOf = (b) => new Set([b.behaviour, ...(b.perStep || []).map((p) =
 export const completesStep = (behaviour) => DECIDABLE.has(behaviour) && behaviour !== PROCESS_BEHAVIOUR.CLOSE_OPEN;
 const isCompleting = (b) => [...behavioursOf(b)].some(completesStep);
 
-// The object a process page keeps, or null. A `template` page has none, whatever its Classic chain names; the user may
+// The records a page on a process template loads (its `dataModels`). Classic reads them only on a page that names no
+// object, and a parent's model wins over the page's own.
+export function pageRecordsOf(layers) {
+  if (!processTemplateOf(layers.map((l) => l.moduleName)) || layers.some((l) => isStr(l.entitySchemaName) && l.entitySchemaName !== "?")) return [];
+  return [...new Map(layers.toReversed().flatMap((l) => l.dataModels || []).map((m) => [m.name, m])).values()];
+}
+// The page's layers with the fields of its one record bound to plain columns (`Claim.Name` -> `Name`), as on a page
+// whose object it is. A page with several records keeps its names: the plan lists the records.
+export function bindToPageRecord(schemas, records) {
+  if (records.length !== 1) return schemas;
+  const [{ name, entity }] = records, prefix = `${name}.`;
+  const bind = (op) => (op.bindTo?.startsWith(prefix) ? { ...op, bindTo: op.bindTo.slice(prefix.length) } : op);
+  return schemas.map((l) => ({ ...l, entitySchemaName: entity, diff: (l.diff || []).map(bind) }));
+}
+// The object a process page keeps, or null. A `template` page has one only when it loads one record; the user may
 // answer that a page opened without a record works on its parameters only.
-function objectOf(kind, entity, manifest) {
-  if (kind === PROCESS_KIND.TEMPLATE || !isStr(entity) || entity === "?") return null;
-  return kind === PROCESS_KIND.MIXIN && recordAnswerOf(manifest) === "none" ? null : entity;
+function objectOf(kind, entity, records, manifest) {
+  if (kind === PROCESS_KIND.OPENED) return isStr(entity) && entity !== "?" ? entity : null;
+  if (recordAnswerOf(manifest) === "none") return null;
+  if (kind === PROCESS_KIND.TEMPLATE) return records.length === 1 ? records[0].entity : null;
+  return isStr(entity) && entity !== "?" ? entity : null;
 }
 // Which record a page with an object opens on, when a recorded step passes none.
 function recordIssuesOf(kind, object, steps, manifest) {
-  if (kind !== PROCESS_KIND.MIXIN || !object || recordAnswerOf(manifest)) return [];
+  if (kind === PROCESS_KIND.OPENED || !object || recordAnswerOf(manifest)) return [];
   return steps.filter((s) => s.record !== "passed").map((s) =>
     `the step ${JSON.stringify(s.element)} of ${JSON.stringify(s.process)} ${s.record === "none" ? "passes no record" : "does not say whether it passes a record"} and the page shows the object ${object} — read the step's connected record and record steps[].record: "passed" | "none"; when it passes none, ask the user whether the Freedom page opens on a record (processPage.record: "record", mapped into the step's data source parameter) or works on its parameters only ("none")`);
 }
@@ -357,19 +373,19 @@ function parametersOf(items, object, entityColumns) {
   return Object.keys(columns).length ? bound.filter((n) => !Object.hasOwn(columns, n)) : [];
 }
 // The whole profile, or null for any other page. `code` is the page's code (process-completion.mjs `pageCodeOf`).
-export function processPageInfo({ template, kind = template ? PROCESS_KIND.TEMPLATE : null, pageName, entity = null, items, methods, code = null, manifest }) {
+export function processPageInfo({ template, kind = template ? PROCESS_KIND.TEMPLATE : null, pageName, entity = null, records = [], items, methods, code = null, manifest }) {
   if (!kind) return null;
   const live = (items || []).filter(Boolean);
   const stepFacts = processStepsOf(manifest);
   const resources = plainObject(manifest?.resources);
-  const object = objectOf(kind, entity, manifest);
+  const object = objectOf(kind, entity, records, manifest);
   const read = kind === PROCESS_KIND.TEMPLATE
     ? { buttons: processButtonsOf(live, stepFacts.steps, resources, methods, handlerDecisionsOf(manifest), code), completionIssues: [] }
     : codeProfileOf({ items: live, code, captionOf: captionReader(resources), manifest,
       isReferenced: (name) => (methods || []).find((m) => m.name === name)?.referenced !== false });
   const { buttons } = read;
   return {
-    kind, template: template || null, pageName: pageName || null, object,
+    kind, template: template || null, pageName: pageName || null, object, records,
     parameters: parametersOf(live, object, manifest?.entityColumns),
     buttons, menuRest: read.menuRest || [],
     completing: buttons.filter(isCompleting).length,
@@ -558,18 +574,23 @@ function stepMoveLines(s, info, esc) {
   return facts.length ? [`- ${code(esc(s.process || "?"))} / ${code(esc(s.element || "?"))}:`, ...facts.map((f) => `  - ${f}`), ""] : [];
 }
 
+// The Classic page parameter the step passes the record's id in: the data source's parameter replaces it.
+const carrierNote = (info, esc) => (info.records[0]?.parameter ? ` (in Classic the page parameter ${code(esc(info.records[0].parameter))}, which the Freedom page does not need)` : "");
+const severalRecordsNote = (info, esc) => (info.records.length > 1
+  ? ` ⚠ The page loads ${info.records.length} records (${info.records.map((r) => `${code(esc(r.name))} of ${code(esc(r.entity))}`).join(", ")}): build a data source for each, and bind a field named ${code("<record>.<column>")} to that column of its data source.` : "");
 // What the page is, for the section's opening line.
 function processPageIntro(info, esc) {
   const page = code(esc(info.pageName || "?"));
   const params = info.parameters.length ? " (" + codeList(info.parameters, esc) + ")" : "";
   const opens = "a business process opens it as a step and waits.";
-  if (info.kind === PROCESS_KIND.TEMPLATE)
-    return `${page} extends ${code(esc(info.template))}: ${opens} It has no object, no list page and no add mini page; its fields bind to page parameters, kept under their Classic names because the process maps them${params}.`;
+  if (info.kind === PROCESS_KIND.TEMPLATE && !info.object)
+    return `${page} extends ${code(esc(info.template))}: ${opens} It has no object, no list page and no add mini page; its fields bind to page parameters, kept under their Classic names because the process maps them${params}.${severalRecordsNote(info, esc)}`;
   if (info.kind === PROCESS_KIND.OPENED)
     return `${page} is a record page a process step opens: ${opens} The rest of this plan migrates the record page; this section adds what the step needs.`;
   const keeps = `It has no list page and no add mini page; page parameters keep their Classic names because the process maps them${params}.`;
-  if (!info.object) return `${page} ends its step from its own code (${code(PROCESS_MIXIN)}): ${opens} It has no object. ${keeps}`;
-  return `${page} ends its step from its own code (${code(PROCESS_MIXIN)}): ${opens} It shows a record of ${code(esc(info.object))}, so the object and its data source stay, and the step passes the record into the data source's parameter. ${keeps}`;
+  const how = info.kind === PROCESS_KIND.TEMPLATE ? `extends ${code(esc(info.template))}` : `ends its step from its own code (${code(PROCESS_MIXIN)})`;
+  if (!info.object) return `${page} ${how}: ${opens} It has no object. ${keeps}`;
+  return `${page} ${how}: ${opens} It shows a record of ${code(esc(info.object))}, so the object and its data source stay, and the step passes the record into the data source's parameter${carrierNote(info, esc)}. ${keeps}`;
 }
 // The runtime shows a button named `SaveButton` on every page a step opens. Where no planned button is that button, it
 // would save a record Classic did not save, and the step would keep waiting.
