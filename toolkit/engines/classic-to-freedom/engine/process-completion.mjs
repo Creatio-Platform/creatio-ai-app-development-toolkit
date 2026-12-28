@@ -92,7 +92,14 @@ function constantOf(node, env) {
     const inner = constantOf(node.argument, env);
     return typeof inner === "boolean" ? !inner : null;
   }
+  if (node?.type === "LogicalExpression" && decidesAlone(node, env)) return node.operator === "||";
   return literalOf(node);
+}
+// Whether the left side of `&&` / `||` settles the whole expression, so its right side never runs; null when the left
+// side is not a constant the caller passed.
+function decidesAlone(node, env) {
+  const left = constantOf(node.left, env);
+  return typeof left === "boolean" && node.operator !== "??" ? left === (node.operator === "||") : null;
 }
 // The callee as a dotted path whose root is `this` when a local stands for it. `.call` / `.apply` name the same method.
 function pathOf(node, env) {
@@ -172,7 +179,9 @@ class Walk {
     if (node.type === "CallExpression" || node.type === "NewExpression") return this.call(node, env, state);
     if (node.type === "LogicalExpression") {
       this.expr(node.left, env, state);
-      return this.maybe((s) => this.expr(node.right, env, s), state);
+      const settled = decidesAlone(node, env);
+      if (settled === null) return this.maybe((s) => this.expr(node.right, env, s), state);
+      return settled ? undefined : this.expr(node.right, env, state);
     }
     if (node.type === "ConditionalExpression") return branch(this, node, env, state, (n, s) => this.expr(n, env, s));
     if (node.type === "AssignmentExpression") return this.assign(node, env, state);

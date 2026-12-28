@@ -34,6 +34,11 @@ export function runProcessCompletionChecks({ check, runMigration, runMigrate, re
   check("process completion: a literal argument chooses the branch of the called method",
     () => one("go: function() { this.end(true); }, end: function(v) { if (v) { if (!this.validate()) { return; } } this.completeExecution(); }").validated === true
       && one("go: function() { this.end(false); }, end: function(v) { if (v) { if (!this.validate()) { return; } } this.completeExecution(); }").validated === false);
+  const guarded = (test, passed) => one(`go: function() { this.end(${passed}); }, end: function(v) { if (${test}) { return; } this.completeExecution(); }`)?.validated;
+  check("process completion: a literal argument settles `&&` and `||` too, so the rest of the condition runs always or never",
+    () => guarded("v && !this.validate()", true) === true && guarded("v && !this.validate()", false) === false
+      && guarded("v || !this.validate()", false) === true && guarded("v || !this.validate()", true) === undefined
+      && guarded("this.get('A') && !this.validate()", true) === false);
   check("process completion: validation on one of two open branches is not validation",
     () => one("go: function() { if (this.get('A')) { this.validate(); } this.acceptProcessElement(); }").validated === false);
   check("process completion: the callback of asyncValidate completes validated, through a `self` alias too",
@@ -154,6 +159,22 @@ export function runProcessCompletionChecks({ check, runMigration, runMigrate, re
   check("process completion: the recorded answer settles it",
     () => decided.processCompletionBlockers.length === 0 && /EndButton:complete-no-save/.test(only(decided)), () => [decided.processCompletionBlockers, only(decided)]);
   const noRecord = (extra) => run({ entity: "UsrClaim", methods: SKIPS }, { processPage: processPage({ steps: [{ ...STEP, record: "none" }], ...extra }) });
+  // A page on a process template loads the record a page parameter names; its fields are bound as `<record>.<column>`.
+  const field = (name, bindTo) => `{ operation: "insert", name: "${name}", parentName: "Header", propertyName: "items", values: { bindTo: "${bindTo}" } }`;
+  const loaded = (records, { entity = "", ...extra } = {}) => runMigration({ entity: "?", seed: [...seed, { pkg: "CrtWizards7x", body: body("BasePageProcessTemplate.js") }], processPage: processPage(),
+    schemas: [{ pkg: "UsrClaims", body: `define("UsrStepPage", [], function() { return { entitySchemaName: "${entity}", dataModels: { ${records.map(([n, e]) => `"${n}": { entitySchemaName: "${e}", primaryColumnValue: { bindTo: "${n}Id" } }`).join(", ")} },
+      diff: [${field("ClaimName", "Claim.UsrName")}, ${field("Note", "Note")}] }; });` }], entityColumns: { UsrName: "Text" }, ...extra });
+  check("process completion: a template page that loads one record keeps its object, binds the record's fields to columns and leaves the others parameters",
+    () => { const r = loaded([["Claim", "UsrClaim"]]); return r.processPage.kind === PROCESS_KIND.TEMPLATE && r.processPage.object === "UsrClaim" && r.processPage.parameters.join() === "Note"
+      && /PDS\.UsrName/.test(r.plan) && /page parameter Note/.test(r.plan) && /It shows a record of `UsrClaim`.*in Classic the page parameter `ClaimId`/.test(r.plan); });
+  check("process completion: a template page that loads a record asks for it when the step passes none; `none` makes it work on parameters",
+    () => { const none = { stepsResolved: true, evidence: "x", steps: [{ ...STEP, record: "none" }] }; return /passes no record and the page shows the object UsrClaim/.test(loaded([["Claim", "UsrClaim"]], { processPage: none }).processPage.completionIssues.join())
+      && loaded([["Claim", "UsrClaim"]], { processPage: { ...none, record: "none" } }).processPage.object === null; });
+  check("process completion: a template page that loads several records names each one, and its fields keep their record",
+    () => { const r = loaded([["Claim", "UsrClaim"], ["Owner", "Contact"]]); return r.processPage.object === null && r.processPage.parameters.join() === "Claim.UsrName,Note"
+      && /loads 2 records \(`Claim` of `UsrClaim`, `Owner` of `Contact`\)/.test(r.plan); });
+  check("process completion: a template page that names an object itself loads no other record, as in Classic",
+    () => { const r = loaded([["Claim", "UsrClaim"]], { entity: "UsrOther" }); return r.processPage.object === null && r.processPage.records.length === 0; });
   check("process completion: a page with an object whose step passes no record asks record or none; `none` drops the object",
     () => /passes no record/.test(noRecord({}).processCompletionBlockers[0] || "") && noRecord({ record: "record" }).processCompletionBlockers.length === 0
       && noRecord({ record: "none" }).processPage.object === null, () => noRecord({}).processCompletionBlockers);

@@ -92,7 +92,7 @@ import { readPlan, renderReadPlan, writeReadIndex, ensureRecordFiles, recordFile
 import { assembleBuilt, writeBuilt, problemLines, problemBanner, BUILT_FILE, VERIFY_FILE, REPORT_FILE, GUID_RE } from "./assemble.mjs";
 import { renderFinalReport, readDecisionFolder, unexercisedNote, partialNote, ledgerBlocksExit, browserAnswerUnreadNote } from "./report.mjs";
 import { conventionFacts, recordIdsUsed, unlistedConstantsModules } from "./conventions.mjs";
-import { isProcessOnly, processKindOf, processKindOfManifest, processTemplateOf, recordProcessPage, processPageInfo, processButtonMap, withEditableLists } from "./process-page.mjs";
+import { bindToPageRecord, isProcessOnly, pageRecordsOf, processKindOf, processKindOfManifest, processTemplateOf, recordProcessPage, processPageInfo, processButtonMap, withEditableLists } from "./process-page.mjs";
 import { pageCodeOf } from "./process-completion.mjs";
 import { launchedProcessesInfo } from "./launched-processes.mjs";
 
@@ -3637,13 +3637,13 @@ function collectParseDiagnostics(schemas, seedTemplate, detailSchemas, profileSc
 const directivesForRun = (opts) => (opts.scopeSchema ? opts.inheritedDirectives || [] : directivesOf(opts.decisionRecords || []));
 // A page a process step opens (process-page.mjs): read off the parsed chain, never on a nested fold, and
 // recorded on the manifest so `checklistOpts` gives the same answer. Null for any other page.
-function processPageOfRun(manifest, opts, { seedTemplate, schemas, eff }) {
+function processPageOfRun(manifest, opts, { seedTemplate, schemas, eff, records }) {
   if (isNestedFold(opts)) return null;
   const template = processTemplateOf(seedTemplate.map((l) => l.moduleName));
   const layers = [...seedTemplate, ...schemas];
   const kind = processKindOf({ template, layers, manifest });
   recordProcessPage(manifest, { template, kind });
-  return kind && processPageInfo({ template, kind, pageName: schemas.at(-1)?.moduleName, entity: resolveRunEntity(manifest, eff), items: eff.items, methods: eff.methods,
+  return kind && processPageInfo({ template, kind, pageName: schemas.at(-1)?.moduleName, entity: resolveRunEntity(manifest, eff), records, items: eff.items, methods: eff.methods,
     code: pageCodeOf(layers), manifest });
 }
 
@@ -3751,8 +3751,10 @@ export function runMigration(manifest, opts = {}) {
   const baseDir = opts.baseDir || ".";
   const bodyOf = (e) => readSchemaBody(e, baseDir);
   const parse = (list) => (Array.isArray(list) ? list : []).map((e) => parseSchema(bodyOf(e), e.pkg));
-  const schemas = parse(manifest.schemas);
   const seedTemplate = parse(manifest.seed);
+  const ownSchemas = parse(manifest.schemas);
+  const pageRecords = pageRecordsOf([...seedTemplate, ...ownSchemas]);
+  const schemas = bindToPageRecord(ownSchemas, pageRecords);
   // section-schema schemas (optional) — the *Section chain. Analyzed for list-page concerns the page
   // migration does not cover: add-record mini page, section actions (#8b), list columns (#2).
   // A NESTED fold (mini page, per-type typed form, child edit page — the three `foldSubPage` call
@@ -3772,7 +3774,7 @@ export function runMigration(manifest, opts = {}) {
   const sectionChangeSet = sectionChangeSetOf(manifest, opts, sectionEff);
   const sectionScopes = sectionStubScopes(manifest, opts, sectionChangeSet);
   const eff = mergeHierarchy(schemas, { seedTemplate, noParentTemplate: manifest.noParentTemplate === true }); // isMiniPage is consumed downstream (mapToFreedom / renderDesignSpec), NOT by mergeHierarchy — don't pass an inert arg here
-  const processPage = processPageOfRun(manifest, opts, { seedTemplate, schemas, eff });
+  const processPage = processPageOfRun(manifest, opts, { seedTemplate, schemas, eff, records: pageRecords });
   // #11(ii)/B2 — parse each supplied detail-schema body to recover its child entity + list columns + add mode.
   const detailSchemas = parseDetailSchemas(manifest, bodyOf);
   // the embedded profile schemas a profile card renders (profiled entity + displayed columns).
