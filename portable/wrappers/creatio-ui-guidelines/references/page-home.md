@@ -30,7 +30,7 @@ A home page has no single structure. **The kind follows the work of the person w
 - **The first screen** shows the header, the top row, and the leading block with at least its first rows.
 - **Islands end together:** blocks beside each other end on one line, and a list with few rows does not stretch into an empty island.
 - **All rows share the page's two outer edges:** tiles, a tab strip, a list and charts start on one vertical line at the left and end on one at the right (*Design the metrics first* in `design-judgement.md`).
-- **Tabs and their list are one white island** over the full width of their row. A strip of tabs with the list as a separate, narrower card under it is two blocks that do not line up.
+- **Tabs and their list are one white island** over the full width of their row. A strip of tabs with the list as a separate, narrower card under it is two blocks that do not line up. Build it from clio `dashboard-and-home-page-layout`, *Tabbed list*.
 - **The top row is as high as its content.** A tile with a comparison needs more height than one without; let the rows of `Main` grow with their content (clio `dashboard-and-home-page-layout`, *Metric tile size*) instead of giving every tile a second row that stays empty.
 
 ## The kinds in detail
@@ -67,12 +67,12 @@ The examples show one case each, to show the kind and not to be copied; the name
 
 *A laboratory coordinator: 33 samples in progress, 5 late.*
 
-- **Top row:** one island across the full width with the stages in the order of the process, each with an icon, its name, its count and, only where there is something late, a red mark with the number (*3 late*). The closed ones of this period may come last, with a comparison. Counts are indicators without a background, separated by `crt.Divider`, which turns vertical in a row. No arrows and no chevron shapes: the order says the direction.
+- **Top row:** one island across the full width with the stages in the order of the process, each with an icon, its name, its count and, only where there is something late, a red mark with the number (*3 late*). The closed ones of this period may come last, with a comparison. Counts are indicators without a background, separated by `crt.Divider`, which turns vertical in a row. No arrows and no chevron shapes: the order says the direction. Build it from clio `page-modification-metric-tiles`, *Stage island*.
 - **Leading block, about three quarters of the width:** the list of what has to move, with the tabs *Late* and *Due today*, sorted by the date the record should leave its stage; the stage is a chip.
 - **Beside it:** one island with one or two small bar charts: the average time in each stage, the reasons.
 - **When the stages do not fit** one line with the navigation panel open, show them as one bar chart with a bar per stage and the late ones as a second series, in the same place.
 - **A sales pipeline** has its own widget (`crt.FunnelWidget`); use it there, not for another object.
-- **Build the island of stages first.** It is not proven on a stand yet: build it, measure it with the navigation panel open and closed, and take a fallback only when it breaks, with what broke written in the report. A row of separate tiles, one per stage, is not a fallback: it reads as unrelated numbers.
+- **Build the island of stages first.** The island with a name and a count per stage is proven on a stand, with the navigation panel open and closed; the icons and the late marks are not. Measure it with both, and take a fallback only when it breaks, with what broke written in the report. A row of separate tiles, one per stage, is not a fallback: it reads as unrelated numbers.
 
 ### Start page
 
@@ -113,7 +113,7 @@ The judge rates a brief line like these a **major** before it opens the page (qu
 - `dashboard-and-home-page-layout`;
 - `widget-color-and-icon`;
 - `chart-widget` and `indicator-widget`;
-- `page-modification-metric-tiles` — the queue islands and the tiles with a context line;
+- `page-modification-metric-tiles` — the queue islands, the stage island and the tiles with a context line;
 - `lookup-colors` — when a chart's series are values of a status-like lookup.
 
 And `get-component-info` for `crt.Calendar` (*My day*) and `crt.Divider` (*Flow*) on the target environment.
