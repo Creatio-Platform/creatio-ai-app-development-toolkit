@@ -71,7 +71,7 @@ with its `ClaimId` parameter set to the claim it runs on.
 ## Reset to the baseline
 
 A click-through changes the shipped records: approving a contract, posting a document, closing a
-contract, deactivating an item and opening a new contract card (it increments
+contract, deactivating an item, saving a claim and opening a new contract card (it increments
 `MbContractLastNumber`). The columns the app writes are force-updated in the package data, so an
 install puts them back. A plain second `clio push-workspace` does not, because the stand skips package
 data that has not changed since its last install. To restore the baseline, mark the package data as

@@ -43,13 +43,18 @@ export function runBenchmarkProcessChecks({ check, runMigration, CLEAN_SEED, FIX
     const outside = JSON.stringify(schema.BK4.filter((e) => e !== step));
     return step.BP2.some((p) => p.A2 !== "PressedButtonCode" && outside.includes(p.UId));
   };
-  // The page loads the claim named by its `Claim` parameter; the step's connected record alone opens nothing.
-  const recordOf = (step) => (valueOf(step, "Claim") ? { record: "passed", recordFrom: "ClaimId" } : { record: "none" });
+  // The page loads the claim named by its `Claim` parameter; the step's connected record alone opens nothing. The value
+  // is stored as the id of the process parameter it is mapped from.
+  const recordOf = (schema, step) => {
+    const value = valueOf(step, "Claim");
+    const from = value && (schema.FJ1 || []).find((p) => value.includes(`[Parameter:{${p.UId}}]`));
+    return from ? { record: "passed", recordFrom: from.A2 } : { record: "none" };
+  };
   const factsOf = (name, over = {}) => {
     const schema = process(name), step = stepOf(schema, USER_TASK.page), buttons = buttonsOf(step), branches = branchesOf(schema, step, buttons);
     const conditions = conditionsOf(schema).map((text) => readable(schema, text));
     return { process: name, element: step.A2, page: nameByUId.get(valueOf(step, "ClientUnitSchemaUId")), consent: "approved", versionState: "active", container: "process", timerStart: false,
-      package: "MbMigrationBench", writable: false, saveTo: "MbMigrationWork", ...recordOf(step), buttons, resultBranches: branches.length > 0, branches,
+      package: "MbMigrationBench", writable: false, saveTo: "MbMigrationWork", ...recordOf(schema, step), buttons, resultBranches: branches.length > 0, branches,
       conditions, readsParameters: readsParametersOf(schema, step), pageParameters: step.BP2.map((p) => p.A2), ...over };
   };
 
@@ -76,9 +81,13 @@ export function runBenchmarkProcessChecks({ check, runMigration, CLEAN_SEED, FIX
     () => [decided.processPage.object, decided.processPage.parameters]);
   check("benchmark processes: the plan of the same page asks for the record when the step passes none",
     () => /passes no record and the page shows the object MbClaim/.test(planOf({ ...decide, record: "none" }, TEMPLATE).processPage.completionIssues.join()));
+  // Each way out as the package stores it, with the old buttons replaced by the Freedom ones the plan gives them.
+  const freedomOf = (tag) => decided.processPage.buttons.find((b) => b.tag === tag)?.freedom;
+  const ways = (branches) => branches.map((b) => `${b.target}:${b.results}`).join();
   check("benchmark processes: Save saves and completes, Cancel completes without saving, and both ways out follow the new buttons",
     () => behaviours(decided) === "SaveData:complete-save,ClosePage:close-open,Cancel:complete-no-save" && manualOf(decided) === ""
-      && decided.processPage.steps[0].move.branches.map((b) => `${b.target}:${b.results.length}`).join() === "ClaimAccepted:1,ClaimCancelled:1",
+      && ways(decided.processPage.steps[0].move.branches) === `ClaimAccepted:${freedomOf("SaveData")},ClaimCancelled:${freedomOf("Cancel")}`
+      && freedomOf("SaveData") !== freedomOf("Cancel"),
     () => [behaviours(decided), decided.processPage.steps[0].move]);
   check("benchmark processes: the package installs locked, so the step moves only into an editable package above it",
     () => /save the new version to `MbMigrationWork`: `MbMigrationBench` is locked/.test(decided.plan)
@@ -106,12 +115,35 @@ export function runBenchmarkProcessChecks({ check, runMigration, CLEAN_SEED, FIX
     () => planOf(review, CARD).processPage.completionIssues);
 
   // ---- a question, and steps that open a record ----
+  const question = process("MbAskAboutReviewProcess"), ask = stepOf(question, USER_TASK.question);
+  const answers = question.BK4.filter((e) => e.CI1 === ask.UId && e.GV2).map((flow) => question.BK4.find((e) => e.UId === flow.CI2).A2);
   check("benchmark processes: MbAskAboutReviewProcess asks a question with two answers that lead to different steps",
-    () => { const s = process("MbAskAboutReviewProcess"), ask = stepOf(s, USER_TASK.question); return s.BK4.filter((e) => e.CI1 === ask.UId && e.GV2).length === 2; });
-  const recordStepsOf = (name, elements) => elements.filter((e) => e.BL7 === USER_TASK.record)
-    .map((e) => `${name}:${nameByUId.get(valueOf(e, "PageSchemaId"))}:${EDIT_MODE[Number(valueOf(e, "EditMode"))]}`);
+    () => answers.join() === "ReviewNeeded,NoReview", () => answers);
+  const withQuestion = planOf(decide, TEMPLATE, { classicSteps: [{ process: "MbAskAboutReviewProcess", element: ask.A2, type: "userQuestion" }] });
+  check("benchmark processes: the question of MbAskAboutReviewProcess stays a Classic screen in the run's result",
+    () => withQuestion.classicProcessSteps.map((s) => `${s.process}:${s.element}`).join() === "MbAskAboutReviewProcess:AskAboutReview"
+      && /^User question: it opens a Classic screen/.test(withQuestion.classicProcessSteps[0].text), () => withQuestion.classicProcessSteps);
+
+  // The record type a step stores is the id of a row of the type lookup, named in the lookup's own data.
+  const data = (...file) => JSON.parse(fs.readFileSync(path.join(schemas, "..", "Data", ...file), "utf8").replace(/^\uFEFF/, "")).PackageData.map((r) => r.Row.map((c) => c.Value));
+  const typeName = new Map(data("MbClaimType", "Localization", "data.en-US.json").map(([id, name]) => [id, name]));
+  const recordStepsOf = (kind, name, elements) => elements.filter((e) => e.BL7 === USER_TASK.record).map((e) => ({ kind, name, element: e.A2,
+    mode: EDIT_MODE[Number(valueOf(e, "EditMode"))], type: typeName.get(valueOf(e, "PageTypeUId")), page: nameByUId.get(valueOf(e, "PageSchemaId")) }));
+  const recordSteps = [...recordStepsOf("process", "MbEditClaimsProcess", process("MbEditClaimsProcess").BK4), ...recordStepsOf("case", "MbClaimCase", caseElements())];
   check("benchmark processes: the claim, an object with a page per record type, is opened by an edit step, an add step and a case step",
-    () => [...recordStepsOf("process", process("MbEditClaimsProcess").BK4), ...recordStepsOf("case", caseElements())].join()
-      === "process:MbDamageClaimPage:edit,process:MbLossClaimPage:add,case:MbDamageClaimPage:edit",
-    () => [recordStepsOf("process", process("MbEditClaimsProcess").BK4), recordStepsOf("case", caseElements())]);
+    () => recordSteps.map((s) => `${s.kind}:${s.page}:${s.type}:${s.mode}`).join()
+      === "process:MbDamageClaimPage:Damage:edit,process:MbLossClaimPage:Loss:add,case:MbDamageClaimPage:Damage:edit", () => recordSteps);
+  // The page of each type is registered in the section's data; the Freedom pages are the ones a run would create.
+  const registered = data("SysModuleEdit_MbClaim", "data.json").map((row) => ({ name: row.map((v) => typeName.get(v)).find(Boolean), classicPage: row.map((v) => nameByUId.get(v)).find(Boolean) }));
+  const types = registered.map((t) => ({ ...t, freedomPage: `Mb${t.name}Claim_FormPage`, audience: "employees" }));
+  const claims = runMigration({ entity: "MbClaim", seed: CARD, entityColumns: columns, schemas: [{ pkg: "MbMigrationBench", body: read("MbDamageClaimPage", "MbDamageClaimPage.js") }],
+    openEditPage: { resolved: true, evidence: "every process was searched", search: { complete: true, unreadable: 0 }, steps: recordSteps, relatedPagesBefore: "empty", consent: "approved",
+      object: { uiType: "freedom", defaultPage: "MbClaim_FormPage", typeColumn: { classic: "MbClaimType", freedom: "MbClaimType" }, types } } });
+  check("benchmark processes: each stored step opens the page of its type, and the plan lists all three with nothing left to ask",
+    () => recordSteps.every((s) => registered.some((t) => t.name === s.type && t.classicPage === s.page)) && claims.openEditPageBlockers.length === 0
+      && claims.openEditPage.opens.map((o) => `${o.type}:${o.opens.page}`).join() === "Damage:MbDamageClaim_FormPage,Loss:MbLossClaim_FormPage"
+      && recordSteps.every((s) => claims.plan.includes(`| \`${s.name}\`${s.kind === "case" ? " (case)" : ""} | \`${s.element}\` | ${s.mode === "add" ? "a new record" : "an existing record"}, type ${s.type} |`)),
+    () => [registered, claims.openEditPageBlockers, claims.openEditPage.opens]);
+  check("benchmark processes: only the page the add step opens has to fill the type of a new record",
+    () => claims.openEditPage.typeFills.fills.map((f) => `${f.page}:${f.type}`).join() === "MbLossClaim_FormPage:Loss", () => claims.openEditPage.typeFills);
 }
