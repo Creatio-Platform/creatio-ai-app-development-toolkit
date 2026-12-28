@@ -2842,9 +2842,13 @@ function templateNameNote(name) {
     + " `planMeta` and re-plan, or this row can never be confirmed against a built page";
 }
 
+function formTemplateRows(pm, result) {
+  if (!pm.formTemplate) return [];
+  return [{ deliverableId: "template:form", label: `Form template → \`${esc(pm.formTemplate)}\`${templateNameNote(pm.formTemplate)}`, vk: { type: "template", exp: pm.formTemplate, ...(pm.freedomExists ? { reconcile: true } : {}), ...(result.processPage && !result.processPage.object ? { parametersOnly: true } : {}) } }];
+}
 function buildCoverageRows(cs, pm, result, regionOf, pageKey) {
   const cover = [];
-  if (pm.formTemplate) cover.push({ deliverableId: "template:form", label: `Form template → \`${esc(pm.formTemplate)}\`${templateNameNote(pm.formTemplate)}`, vk: { type: "template", exp: pm.formTemplate, ...(pm.freedomExists ? { reconcile: true } : {}), ...(result.processPage && !result.processPage.object ? { parametersOnly: true } : {}) } });
+  cover.push(...formTemplateRows(pm, result));
   const fieldOps = (cs.viewConfigDiff || []).filter(isField);
   const expTabs = new Set((cs.viewConfigDiff || []).filter(isTabOp).map((o) => o.name)).size;
   const expDetails = (cs.details || []).filter(placed).length + (cs.standardFeatures || []).filter((s) => placed(s) && s.uiShape === "list").length;
