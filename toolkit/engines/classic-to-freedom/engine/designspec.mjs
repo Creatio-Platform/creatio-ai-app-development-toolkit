@@ -17,26 +17,30 @@
 // enters the Markdown — this alone kills all line-based injection (headings/quotes/fences/new table rows),
 // since an injected char cannot start a new line. Safe for engine-authored text too (single-line).
 import { RECONCILE_MODE_CLASSIC } from "./reconcile-modes.mjs";
-import { analyzePageCode, findingCount, findingPhrases, pageSentRequests, pageCodeFindings, pageCodeGapOf, moduleGapText as moduleGapTextOf } from "./codemap.mjs"; // the `Page code` row measures what the writer's code map shows
-import { resourceKey, HEADER_TOP_REGION } from "./engine.mjs"; // canonical resource-key normalization + the shared "Header / top" region sentinel
-import { featureVerifyType, featureVerifyExtraTypes, analogsOf, knownCardActions, cardActionSignals,
-  // the guidance item that OWNS the canonical settings for Feed / Attachments, the companion artifact an
-  // attachments component is inert without, and the two resolvers that say which plan row is covered by that item.
-  // Both constants are NAMES this file renders; neither is a property value.
-  STANDARD_COMPONENTS_GUIDANCE_ID, ATTACHMENTS_DATA_SOURCE, FEATURE_ATTACHMENTS, featureGuidanceId, widgetGuidanceId } from "./mapping-table.mjs"; // the feature -> crt.* gate types, from the ONE shared table, and a feature's OTHER required halves
-import { LIST_GRID, LIST_FILTER_TYPE, SECRET_TYPE_LABELS, FEATURE_UNAVAILABLE, withheldFeatureId, withheldIds, ENTITY_RULES_DELIVERABLE,
-  LIST_DECISION_KIND, inheritedActionItem, conditionsText, VISIBLE_BINDING } from "./mapper.mjs"; // the grid + filter control the ChangeSet targets — the gate must require the same
-import { conventionsPlanLines, isObj, bundleCustomNames, foreignNames, prefixesOf, NAME_KINDS, moduleAliases, handlerEntriesByRequest, moduleShape, MODULE_SCHEMA_NAME } from "./conventions.mjs";
-import { QUALITY_ROW_RULES, QUALITY_RULES, MODULE_BODY_RULES, CLIO_ROW_RULES, runQualityOf, qualityRunKey, runModuleLint } from "./quality.mjs";
-import { clioGapOf, skippedReason } from "./clio-lint.mjs";
+import { analyzePageCode, findingCount, findingPhrases, moduleGapText as moduleGapTextOf, pageCodeFindings, pageCodeGapOf, pageSentRequests } from "./codemap.mjs"; // the `Page code` row measures what the writer's code map shows
+import { HEADER_TOP_REGION, resourceKey } from "./engine.mjs"; // canonical resource-key normalization + the shared "Header / top" region sentinel
+// The guidance item that OWNS the canonical settings for Feed / Attachments, the companion artifact an attachments
+// component is inert without, and the two resolvers that say which plan row is covered by that item. Both constants
+// are NAMES this file renders; neither is a property value.
+import { ATTACHMENTS_DATA_SOURCE, FEATURE_ATTACHMENTS, STANDARD_COMPONENTS_GUIDANCE_ID, analogsOf, cardActionSignals, featureGuidanceId, featureVerifyExtraTypes, featureVerifyType, knownCardActions, widgetGuidanceId } from "./mapping-table.mjs"; // the feature -> crt.* gate types, from the ONE shared table, and a feature's OTHER required halves
+import { ENTITY_RULES_DELIVERABLE, FEATURE_UNAVAILABLE, LIST_DECISION_KIND, LIST_FILTER_TYPE, LIST_GRID, SECRET_TYPE_LABELS, VISIBLE_BINDING, conditionsText, inheritedActionItem, withheldFeatureId, withheldIds } from "./mapper.mjs"; // the grid + filter control the ChangeSet targets — the gate must require the same
+import { NAME_KINDS, bundleCustomNames, foreignNames, handlerEntriesByRequest, isObj, moduleAliases, prefixesOf } from "../../_page-quality/engine/bundle.mjs";
+import { conventionsPlanLines } from "./conventions.mjs";
+import { CLIO_ROW_RULES, MODULE_BODY_RULES, QUALITY_ROW_RULES, QUALITY_RULES, qualityRunKey, runModuleLint, runQualityOf } from "../../_page-quality/engine/quality.mjs";
+import { clioGapOf, skippedReason } from "../../_page-quality/engine/clio-lint.mjs";
 import { CSHARP_ROW_RULES, CSHARP_RULES, isClioSchemaRule, lintServerSchemas } from "./csharp.mjs";
-import { render as renderDiagnosticsBlock, normalize as normalizeDiagnostics } from "./diagnostics.mjs"; // the `### Run diagnostics` block, one format for chat, worklog and plan
-import { PLAN_QUESTION_KINDS, CARD_DASHBOARDS_PREFIX, DASHBOARD_RIGHTS_PREFIX, audienceOf, sectionRecordOwner, dataOnOpenQuestion, DATA_ON_OPEN_CHOICES, choiceLabel } from "./plan-questions.mjs";
-import { DIRECTIVE_REQUIRES, DIRECTIVE_FILED, DIRECTIVE_JUDGED, directiveRowId, directiveCovers, RUN_SCOPE, userDecision, premiseId } from "./directives.mjs";
+import { normalize as normalizeDiagnostics, render as renderDiagnosticsBlock } from "./diagnostics.mjs"; // the `### Run diagnostics` block, one format for chat, worklog and plan
+import { CARD_DASHBOARDS_PREFIX, DASHBOARD_RIGHTS_PREFIX, DATA_ON_OPEN_CHOICES, PLAN_QUESTION_KINDS, audienceOf, choiceLabel, dataOnOpenQuestion, sectionRecordOwner } from "./plan-questions.mjs";
+import { DIRECTIVE_FILED, DIRECTIVE_JUDGED, DIRECTIVE_REQUIRES, RUN_SCOPE, directiveCovers, directiveRowId, premiseId, userDecision } from "./directives.mjs";
 import { isFiledGateRow } from "./split.mjs";
-import { processPagePlanLines, processPageRows, PROCESS_VK_RESOLVERS } from "./process-page.mjs";
+import { PROCESS_VK_RESOLVERS, processPagePlanLines, processPageRows } from "./process-page.mjs";
 import { previewPagePlanLines, previewPageRows } from "./preview-page.mjs";
-import { launchedProcessesPlanLines, launchedProcessesRows, launchedProcessNames, LAUNCHED_VK_RESOLVERS } from "./launched-processes.mjs";
+import { LAUNCHED_VK_RESOLVERS, launchedProcessNames, launchedProcessesPlanLines, launchedProcessesRows } from "./launched-processes.mjs";
+import { IDENT, calledIn, codeOnly, reEsc } from "../../_page-quality/engine/sourcetext.mjs";
+import { moduleCallsIn, walkModuleCalls } from "../../_page-quality/engine/modulewalk.mjs";
+
+export { reEsc } from "../../_page-quality/engine/sourcetext.mjs";
+
 const strip = (s) => (s == null ? "" : String(s)
   .replace(/^\$/, "")                        // drop the binding `$` sigil (display, not a value)
   .replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069\u061C\uFEFF]/g, "") // bidi/zero-width controls (Trojan-Source CVE-2021-42574) -> REMOVE (they reorder/hide rendered text)
@@ -4849,72 +4853,6 @@ function relayFromHandler(body, request, ctx) {
   return { ok: false, text: walk.missing.length ? unfiledModuleText(walk.missing[0]) : "" };
 }
 const unfiledModuleText = (module) => `a handler reaches module \`${esc(module)}\`, whose source the read-back did not file — add it as \`reads/modules/${esc(module)}.js\``;
-// The members of `name` that `code` calls (`name.fn(…)`), `name` not itself a member of something else.
-const calledMembers = (code, name) => [...code.matchAll(new RegExp(String.raw`${NOT_IN_WORD}${NOT_A_MEMBER}${reEsc(name)}\s*\.\s*(${IDENT})\s*\(`, "g"))].map((m) => m[1]);
-// The module functions `code` calls through `imports` (dependency -> local name: a page's `ctx.aliases`, or a
-// module's own `imports`), as `{ module, fn, via }`, `via` the spelling used (the local name or the schema name). Only
-// a dependency a `reads/modules/<schema>.js` file can exist for is followed (never `@creatio-devkit/common`).
-function moduleCallsIn(code, imports) {
-  return [...(imports || [])].filter(([module]) => MODULE_SCHEMA_NAME.test(module)).flatMap(([module, alias]) =>
-    [alias, module].filter(Boolean).flatMap((via) => calledMembers(code, via).map((fn) => ({ module, fn, via }))));
-}
-// What each filed module defines and imports, parsed once per payload; null for a module that does not parse.
-const MODULE_SHAPES = new WeakMap();
-function moduleShapeOf(ctx, module) {
-  if (!MODULE_SHAPES.has(ctx.modules)) MODULE_SHAPES.set(ctx.modules, new Map());
-  const cache = MODULE_SHAPES.get(ctx.modules);
-  if (!cache.has(module)) cache.set(module, moduleShape(ctx.modules.get(module)));
-  return cache.get(module);
-}
-// THE MODULE FUNCTIONS A PAGE'S CALLS REACH, page -> module -> module. From the `starts` (calls a handler makes), each
-// function's bodies lead on to the module's own functions it calls and to the functions of the modules the module
-// imports that it calls through their local names. Each `Module.fn` is walked once, so an import cycle (A imports B,
-// B imports A) ends. `visit(module, fn, bodies)` is asked of every function reached (`bodies` undefined when the
-// module's source is not filed, empty when the module does not define `fn`); the first truthy answer ends the walk.
-// Returns `{ hit, path, missing }`: `path` the calls from a start to the hit, `missing` the modules reached whose
-// source the payload does not carry.
-function walkModuleCalls(ctx, starts, visit) {
-  const from = new Map();
-  const missing = new Set();
-  const queue = [];
-  const enqueue = (call, prev) => {
-    const key = `${call.module}.${call.fn}`;
-    if (from.has(key)) return;
-    from.set(key, { call, prev });
-    queue.push(key);
-  };
-  for (const call of starts) enqueue(call, null);
-  for (const key of queue) {
-    const { call } = from.get(key);
-    if (!ctx.modules.has(call.module)) missing.add(call.module);
-    const { shape, bodies } = functionBodiesOf(ctx, call);
-    if (visit(call.module, call.fn, bodies)) return { hit: true, path: callPath(from, key), missing: [...missing] };
-    for (const next of calleesOf(shape, call.module, bodies)) enqueue(next, key);
-  }
-  return { hit: false, path: [], missing: [...missing] };
-}
-// The module's shape and the bodies of `call.fn` in it: `bodies` undefined when the module's source is not filed,
-// empty when the module does not parse or does not define the function.
-function functionBodiesOf(ctx, call) {
-  if (!ctx.modules.has(call.module)) return { shape: null, bodies: undefined };
-  const shape = moduleShapeOf(ctx, call.module);
-  return { shape, bodies: shape?.functions.get(call.fn) || [] };
-}
-// The calls `bodies` make: to the functions of their own `module` (bare, or as `this.fn(…)` from a method of the
-// module's returned object; `other.fn(…)` is another object's method), and through the module's imports to others.
-const calledOwn = (code, fn) => calledIn(code, fn, true) || calledIn(code, `this.${fn}`, true);
-function calleesOf(shape, module, bodies) {
-  if (!shape) return [];
-  return (bodies || []).map(codeOnly).flatMap((code) => [
-    ...[...shape.functions.keys()].filter((fn) => calledOwn(code, fn)).map((fn) => ({ module, fn, via: null })),
-    ...moduleCallsIn(code, shape.imports),
-  ]);
-}
-function callPath(from, key) {
-  const path = [];
-  for (let k = key; k; k = from.get(k).prev) path.unshift(from.get(k).call);
-  return path;
-}
 // `contractPage.recalculateAmountOnItemsChange` in module `M` → `recalculateAmount` → `contractAmount.recalc…` in module `N`
 function callPathText(path) {
   return path.map((c) => (c.via ? `\`${esc(c.via)}.${esc(c.fn)}\` in module \`${esc(c.module)}\`` : `\`${esc(c.fn)}\``)).join(" → ");
@@ -5869,15 +5807,7 @@ const naRow = (r) => [`N/A — ${esc(r.na)}`, "not a deliverable of this plan �
 const infoRow = (r) => ["ℹ noted", esc(r.info), "skip"];
 
 // ===== the resolvers that turn "☐ confirm on-stand" rows into machine rows ===========================
-export const reEsc = (x) => String(x).replace(/[.*+?^${}()|[\]\\]/g, String.raw`\$&`);
-// Comments and string/template literals blanked, so a method name that appears only in prose cannot close a row.
-// Approximate (template ${} expressions are blanked too) — a false negative there is the safe direction (⚠, not ✅).
-const codeOnly = (s) => String(s)
-  .replace(/\/\*[\s\S]*?\*\//g, " ")
-  .replace(/\/\/[^\n]*/g, " ")
-  .replace(/"(?:[^"\\]|\\.)*"/g, '""')
-  .replace(/'(?:[^'\\]|\\.)*'/g, "''")
-  .replace(/`(?:[^`\\]|\\.)*`/g, "``");
+
 // A method/element name in a DEFINITION or CALL position — not a bare mention. Run over `codeOnly` output.
 const defOrCall = (code, name) => new RegExp(String.raw`(?:function\s+|\.|\b)${reEsc(name)}\s*[(:=]`).test(code);
 // Common platform identifiers that occur as ordinary Freedom handler scaffolding (`next?.handle(request)`,
@@ -5902,37 +5832,6 @@ function handlerTriggerMatch(vk, src, code) {
       return ["✅ Done", `a handler names the control \`${esc(t.element)}\` that bound \`${esc(vk.method)}\``, "ok"];
   }
   return null;
-}
-// The index just past the `)` that closes the `(` at `open`, or -1 when the source ends first. Run over `codeOnly`
-// output, so a parenthesis inside a string or a comment is already blanked.
-function closingParen(code, open) {
-  let depth = 0;
-  for (let i = open; i < code.length; i++) {
-    if (code[i] === "(") depth++;
-    else if (code[i] === ")" && --depth === 0) return i + 1;
-  }
-  return -1;
-}
-// Is `name` CALLED in `code` (a `codeOnly` output)? `name(…)`, `this.name(…)` and `obj.name(…)` are calls;
-// `function name(…)` and the method shorthand `name(…) { … }` are definitions, and a function that is only defined
-// does nothing on the page. A dotted `name` (`Helpers.format`) matches its dotted call.
-const ESCAPED_DOT = String.raw`\.`;
-const SPACED_DOT = String.raw`\s*\.\s*`;
-// `bare` asks for a call of the name itself, never `obj.name(…)` / `obj . name(…)` — another object's method of the
-// same name. Only a member access before the name rules it out: `await name(…)` and `return name(…)` are bare calls.
-const NOT_IN_WORD = String.raw`(?<![\w$])`;
-const NOT_A_MEMBER = String.raw`(?<!\.\s*)`;
-function calledIn(code, name, bare = false) {
-  const callee = reEsc(name).replaceAll(ESCAPED_DOT, SPACED_DOT);
-  const before = bare ? NOT_IN_WORD + NOT_A_MEMBER : NOT_IN_WORD;
-  const re = new RegExp(String.raw`(function\s+)?${before}${callee}\s*\(`, "g");
-  for (const m of code.matchAll(re)) {
-    if (m[1]) continue;
-    const end = closingParen(code, m.index + m[0].length - 1);
-    if (end >= 0 && /^\s*\{/.test(code.slice(end, end + 8))) continue;
-    return true;
-  }
-  return false;
 }
 // The handler source with its comments blanked and its strings kept: a request type is a string, and a request
 // named only in a comment is not sent.
@@ -5993,7 +5892,6 @@ function requestSent(src, viewConfigJson, request) {
 const requestDeclared = (src, request) => new RegExp(String.raw`\brequest\s*:\s*["'\`]${reEsc(request)}["'\`]`).test(src);
 // What a `Ported as` line may name: a page function (`applyRights`) or a dotted symbol — a request type
 // (`usr.SetCanEditRequest`) or `Module.function`. Anything else is named back as not a symbol.
-const IDENT = String.raw`[A-Za-z_$][\w$]*`;
 const PAGE_FUNCTION = new RegExp(`^${IDENT}$`);
 const PLATFORM_REQUEST_PREFIX = "crt.";
 const DOTTED_SYMBOL = new RegExp(String.raw`^(${IDENT})\.(${IDENT})$`);

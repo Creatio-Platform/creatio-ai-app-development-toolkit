@@ -41,8 +41,8 @@ file for file. Until the first release that carries these folders, the domain pl
 
 | Plugin | Folder | Holds |
 | --- | --- | --- |
-| `creatio-toolkit-app-dev` | `plugins/app-dev/` | the portable skills, `creatio-app-orchestrator` with its contract, stage playbooks, Business Plan checklist and validator, `AGENTS.md`, the Cursor rule, the telemetry reference and hook, and the clio MCP server |
-| `creatio-toolkit-migration` | `plugins/migration/` | the portable skills, `classic-to-freedom-migration` with its engine and the workflow core, `classic-ui-expert`, `AGENTS.md`, the telemetry reference and hook, and the clio MCP server |
+| `creatio-toolkit-app-dev` | `plugins/app-dev/` | the portable skills, `creatio-app-orchestrator` with its contract, stage playbooks, Business Plan checklist and validator, `freedom-page-optimizer` with its engine and the shared page-quality engine, `AGENTS.md`, the Cursor rule, the telemetry reference and hook, and the clio MCP server |
+| `creatio-toolkit-migration` | `plugins/migration/` | the portable skills, `classic-to-freedom-migration` with its engine, the shared page-quality engine and the workflow core, `classic-ui-expert`, `AGENTS.md`, the telemetry reference and hook, and the clio MCP server |
 | `creatio-toolkit-rca` | `plugins/rca/` | the nine `rca-*` skills with their entry skill `rca-orchestration`, the RCA hooks and the RCA MCP servers, which ship in no other plugin; no clio server, so the plugin stays read-only |
 
 `plugins/<domain>/` in the repository holds only the plugin's own files: its host manifests

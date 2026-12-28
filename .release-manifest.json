@@ -35,6 +35,9 @@
     "skills/creatio-branding-orchestrator": "portable/procedures/creatio-branding-orchestrator",
     "skills/classic-to-freedom-migration": "toolkit/skills/classic-to-freedom-migration",
     "skills/classic-to-freedom-migration/engine": "toolkit/engines/classic-to-freedom/engine",
+    "skills/_page-quality/engine": "toolkit/engines/_page-quality/engine",
+    "skills/freedom-page-optimizer": "toolkit/skills/freedom-page-optimizer",
+    "skills/freedom-page-optimizer/engine": "toolkit/engines/page-optimizer/engine",
     "skills/classic-to-freedom-migration/classic-behaviour-analysis.workflow.js": "toolkit/drivers/generated/classic-behaviour-analysis.workflow.js",
     "skills/creatio-app-orchestrator": "toolkit/skills/creatio-app-orchestrator",
     "skills/rca-academy-lookup": "toolkit/skills/rca-academy-lookup",
@@ -73,6 +76,8 @@
       "skills/creatio-mobile-page-conversion",
       "skills/creatio-branding-orchestrator",
       "skills/creatio-app-orchestrator",
+      "skills/freedom-page-optimizer",
+      "skills/_page-quality",
       "skills/creatio-ui-guidelines"
     ],
     "migration": [
@@ -89,6 +94,7 @@
       "skills/creatio-branding-orchestrator",
       "skills/classic-to-freedom-migration",
       "skills/_workflow-core",
+      "skills/_page-quality",
       "skills/creatio-ui-guidelines",
       "skills/classic-ui-expert"
     ],

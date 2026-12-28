@@ -53,6 +53,9 @@ const runMigration = (manifest, opts) => {
   return result;
 };
 const ENGINE_DIR = path.join(DIR, "..", "engine");
+const SHARED_DIR = path.join(DIR, "..", "..", "_page-quality", "engine");
+// Every engine source a migration run loads: its own modules and the shared page-quality set.
+const engineSourceFiles = () => [ENGINE_DIR, SHARED_DIR].flatMap((dir) => fs.readdirSync(dir).filter((f) => f.endsWith(".mjs")).map((f) => path.join(dir, f)));
 const FIX = path.join(DIR, "fixtures");
 // Every migrate.mjs child process goes through here, so the CLI goldens see the same working directory wherever
 // the runner was started from. A manifest piped on stdin (`-`) takes the child's cwd as its base directory, and
@@ -5006,16 +5009,16 @@ check("#11 determinism: two runs of the same manifest produce byte-identical out
 /* ---- supply chain: the vendored acorn parser matches its pinned upstream provenance ---- */
 // The one executable that processes untrusted schema-body must be integrity-checked. verify-vendor.mjs is
 // the CI gate; running it here ties the same check into the local golden run (exit 0 on a clean tree).
-const vv = spawnSync(process.execPath, [path.join(ENGINE_DIR, "verify-vendor.mjs")], { encoding: "utf8" });
+const vv = spawnSync(process.execPath, [path.join(SHARED_DIR, "verify-vendor.mjs")], { encoding: "utf8" });
 check("vendor-integrity: verify-vendor.mjs passes on the checked-in acorn bundle (exit 0, hash verified)",
   vv.status === 0 && /verified/.test(vv.stdout || ""));
-const prov = JSON.parse(fs.readFileSync(path.join(ENGINE_DIR, "vendor", "provenance.json"), "utf8"));
+const prov = JSON.parse(fs.readFileSync(path.join(SHARED_DIR, "vendor", "provenance.json"), "utf8"));
 check("vendor-integrity: provenance.json pins acorn with a 64-hex SHA-256 (the gate has something to enforce)",
   prov.files?.["acorn.cjs"]?.package === "acorn" && /^[0-9a-f]{64}$/.test(prov.files["acorn.cjs"].sha256 || ""));
 // The ONLY acorn import allowed is the pinned vendor bundle (`./vendor/acorn.cjs`). A BARE specifier
 // (`from "acorn"`) would make Node resolve node_modules — an UNPINNED parser that silently bypasses this
 // integrity gate. Scan every engine source and fail on any non-vendor acorn import.
-const engineSrcs = fs.readdirSync(ENGINE_DIR).filter((f) => f.endsWith(".mjs")).map((f) => path.join(ENGINE_DIR, f));
+const engineSrcs = engineSourceFiles();
 // catch BOTH `from "acorn"` AND the side-effect `import "acorn"` — the specifier is exactly `acorn`.
 const bareAcornRe = /(?:from|import)\s+["']acorn["']/;
 const bareAcorn = engineSrcs.filter((f) => bareAcornRe.test(fs.readFileSync(f, "utf8")));
@@ -5025,31 +5028,32 @@ check("vendor-integrity: no engine source imports acorn by BARE specifier — `f
 check("vendor-integrity(guard): the bare-acorn detector catches `from \"acorn\"` AND side-effect `import \"acorn\"`",
   bareAcornRe.test('import { parse } from "acorn";') && bareAcornRe.test('import "acorn";')
   && !bareAcornRe.test('createRequire(import.meta.url)("./vendor/acorn.cjs")'));
-// Import-time RCE guard: engine.mjs must NOT STATICALLY import the vendored parser — a hoisted
+// Import-time RCE guard: no engine module may STATICALLY import the vendored parser — a hoisted
 // `import … from "./vendor/acorn…"` evaluates the (possibly tampered) module BEFORE the integrity check runs, so
 // a top-level payload would fire regardless of the gate. The parser is loaded LAZILY via createRequire inside
-// getAcornParse(), only AFTER ensureVendorIntegrity() passes — so a tampered bundle throws before its bytes run.
+// getAcornParse() in ast.mjs, only AFTER ensureVendorIntegrity() passes — so a tampered bundle throws before its bytes run.
 const engineSrc = fs.readFileSync(path.join(ENGINE_DIR, "engine.mjs"), "utf8");
+const gateSrc = fs.readFileSync(path.join(SHARED_DIR, "ast.mjs"), "utf8");
 // line-by-line (not a single super-linear regex, S8786). A STATIC import line begins with `import`, is NOT a dynamic
 // `import(` call, and references the target — this catches BOTH `import … from "…/vendor/acorn…"` AND the side-effect
 // `import "…/vendor/acorn…"` (which would ALSO evaluate the module before the gate). deep #5: the old `&& /from/`
 // requirement missed the side-effect form. `createRequire(...)(...)` is not an `import` statement → not matched.
 const isStaticImportOf = (l, target) => /^\s*import\b/.test(l) && !/\bimport\s*\(/.test(l) && l.includes(target);
-const hasStaticAcornImport = engineSrc.split("\n").some((l) => isStaticImportOf(l, "vendor/acorn"));
+const hasStaticAcornImport = [engineSrc, gateSrc].some((src) => src.split("\n").some((l) => isStaticImportOf(l, "vendor/acorn")));
 // the detector must catch the side-effect form too (negative fixtures — deep #5).
 check("vendor-integrity(guard): the static-import detector catches side-effect `import \"./vendor/acorn.cjs\"` (no `from`), not just `import … from`",
   isStaticImportOf('import "./vendor/acorn.cjs";', "vendor/acorn")
   && isStaticImportOf('import { parse } from "./vendor/acorn.cjs";', "vendor/acorn")
   && !isStaticImportOf('const acorn = createRequire(import.meta.url)("./vendor/acorn.cjs");', "vendor/acorn"));
-check("vendor-integrity: engine.mjs loads the parser LAZILY (no static hoisted vendor import) — closes the import-time payload vector",
+check("vendor-integrity: the parser loads LAZILY (no static hoisted vendor import in engine.mjs or ast.mjs) — closes the import-time payload vector",
   !hasStaticAcornImport
-  && /createRequire\(import\.meta\.url\)\(\s*["']\.\/vendor\/acorn\.cjs["']\s*\)/.test(engineSrc)
-  && engineSrc.indexOf("ensureVendorIntegrity()") < engineSrc.indexOf('createRequire(import.meta.url)("./vendor/acorn.cjs")'),
+  && /createRequire\(import\.meta\.url\)\(\s*["']\.\/vendor\/acorn\.cjs["']\s*\)/.test(gateSrc)
+  && gateSrc.indexOf("ensureVendorIntegrity()") < gateSrc.indexOf('createRequire(import.meta.url)("./vendor/acorn.cjs")'),
   () => ({ hasStaticAcornImport }));
 // NEGATIVE paths — the gate's whole point is FAILING on a tampered/absent bundle. verify-vendor.mjs takes an
 // optional vendor-dir arg so we can point it at a temp fixture without touching the real bundle. Cover every
 // exit-1 branch (mismatch / missing file / empty manifest / unreadable manifest) — a green-only test proves nothing.
-const VVBIN = path.join(ENGINE_DIR, "verify-vendor.mjs");
+const VVBIN = path.join(SHARED_DIR, "verify-vendor.mjs");
 const vvOn = (dir) => spawnSync(process.execPath, [VVBIN, dir], { encoding: "utf8" });
 const vvDir = fs.mkdtempSync(path.join(os.tmpdir(), "c2f_vv_"));
 try {
@@ -14549,8 +14553,7 @@ check("GUARD (output): the CAADT-rendered spec carries NOT ONE canonical propert
 // The output guard only sees what THIS fixture renders; R7 is about the REPOSITORY. So the same predicate is run
 // over every engine source, which is where a copy would actually be typed — and which is the only place a future
 // change would have to be noticed by eye.
-const faEngineSources = fs.readdirSync(ENGINE_DIR).filter((f) => f.endsWith(".mjs"))
-  .map((f) => ({ file: f, text: fs.readFileSync(path.join(ENGINE_DIR, f), "utf8") }));
+const faEngineSources = engineSourceFiles().map((f) => ({ file: path.basename(f), text: fs.readFileSync(f, "utf8") }));
 check("GUARD (source): no engine source file carries the canonical value table either — CAADT holds the guidance item's ID and the names of the deliverables it routes to, and not one of the values behind them",
   () => faEngineSources.length >= 5 && faEngineSources.every((s) => faR7Hits(s.text).length === 0),
   () => ({ scanned: faEngineSources.map((s) => s.file),
