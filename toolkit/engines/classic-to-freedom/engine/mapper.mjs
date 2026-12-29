@@ -913,9 +913,11 @@ function foldFieldSummaries(acc) {
   if (maskedCols.length) out.push(maskedFieldsDecision(maskedCols));
   if (unmaskedCols.length) out.push(maskedFallbackDecision(unmaskedCols));
   if (storedSecretCols.length) {
+    const parameters = storedSecretCols.filter((sc) => sc.parameter).map((sc) => `\`${sc.col}\``).join(", ");
+    const unbound = parameters ? ` A page parameter keeps its place on the page, but its field is not bound to it: ${parameters}. Do not bind it to an ordinary input.` : "";
     const named = storedSecretCols.map((sc) => `${sc.col} (${sc.type === "hashtext" ? "hashed" : "encrypted"})`).join(", ");
     out.push({ kind: "secret-column", item: `(${storedSecretCols.length} fields)`,
-      reason: `${storedSecretCols.length} field(s) bind a HASHED or ENCRYPTED column. The type IS recognized — Creatio stores these as HASH_TEXT / SECURE_TEXT and neither has a Freedom field that renders the value safely, and Classic's own \`generateEditControl\` throws \`UnsupportedTypeException\` for them, so no classic field existed to port. They are emitted READ-ONLY rather than as editable cleartext inputs, and the Layout table labels them "Hashed text (not migrated)" / "Encrypted text (not migrated)". DECIDE per column: drop the field, or bind a masked component if the target version has one (\`crt.PasswordInput\` is \`compositeOnly: true\` in the vendored component index — verify before promising it). Columns: ${named}` });
+      reason: `${storedSecretCols.length} field(s) bind a HASHED or ENCRYPTED column. The type IS recognized — Creatio stores these as HASH_TEXT / SECURE_TEXT and neither has a Freedom field that renders the value safely, and Classic's own \`generateEditControl\` throws \`UnsupportedTypeException\` for them, so no classic field existed to port. They are emitted READ-ONLY rather than as editable cleartext inputs, and the Layout table labels them "Hashed text (not migrated)" / "Encrypted text (not migrated)". DECIDE per column: drop the field, or bind a masked component if the target version has one (\`crt.PasswordInput\` is \`compositeOnly: true\` in the vendored component index — verify before promising it). Columns: ${named}.${unbound}` });
   }
   // #9b: >1 classic left-area island → each rebuilt as its own container in the side profile (above),
   // preserving the split the user sees on the classic page. Surface it as a KNOWN decision.
@@ -1087,10 +1089,11 @@ function mapFields(ctx, containers) {
   };
   // The attribute a field binds: a declared page attribute is the page's own state (no PDS path, no PDS column —
   // neither exists on the entity); a parameter of a process page is read from the page parameters, whatever the page
-  // declares under its name; anything else is read through the primary data source.
+  // declares under its name, unless it holds a secret (`secretParameterField`); anything else is read through the primary
+  // data source.
   const bindFieldAttribute = (col, pageAttr) => {
     if (pageParameters.has(col)) {
-      attributes[col] = { modelConfig: { path: "PageParameters." + col } };
+      attributes[col] = secretParameters.has(col) ? {} : { modelConfig: { path: "PageParameters." + col } };
       accountedFor.add(col);
       return;
     }
@@ -1172,6 +1175,18 @@ function mapFields(ctx, containers) {
     const shown = masked ? maskedField(col) : c;
     return { a, meta, c: staticReadOnly(f) ? { ...shown, readOnly: true } : shown };
   };
+  // A page parameter that holds a hashed or encrypted value, by the type the page declares or the manifest gives. Its
+  // field is read-only and its attribute reads nothing, so the value never reaches the screen; the parameter stays.
+  const secretParameters = new Set();
+  const secretParameterField = (col, meta) => {
+    if (!pageParameters.has(col)) return null;
+    const declared = (ctx.eff.attributes || []).find((x) => x.name === col)?.dataValueType;
+    const type = secretTypeOf(meta.type) || secretTypeOf(declared);
+    if (!type) return null;
+    secretParameters.add(col);
+    secretCols.push({ col, type, parameter: true });
+    return { col, meta: { ...meta, type }, missingColumn: false, nearMissing: [], c: READ_ONLY_INPUT, elName: fieldElementName(col), pageAttr: null };
+  };
   // #4: unique element name derived from the column; the same column bound by several classic items → col, col_2,
   // col_3 (a NORMAL configurator pattern, resolved at design time — no decision), so none is dropped.
   // Unique element names are not the whole answer: the second control still binds the SAME attribute, so the
@@ -1190,6 +1205,8 @@ function mapFields(ctx, containers) {
   const resolveFieldControl = (f) => {
     const col = f.bindTo || f.name || "Field";
     const meta = colMeta(col);
+    const secret = secretParameterField(col, meta);
+    if (secret) return secret;
     const haveCols = Object.keys(cols).length > 0;
     const missingColumn = !!f.bindTo && haveCols && !(col in cols);
     // Only when the entity columns were supplied and lack the name: without them a declared attribute may as well be
