@@ -88,18 +88,41 @@ export function runOpenEditPageChecks({ check, runMigration, runMigrate, renderV
     () => verified({ uiType: "classic" }).complete && !verified(undefined).complete && verified({ uiType: "freedom" }).missing === 1,
     () => [verified({ uiType: "classic" }).markdown]);
   const refusedDir = fs.mkdtempSync(path.join(os.tmpdir(), "open-edit-refused-"));
+  const readyManifest = (consent) => ({ ...manifest(facts({ consent })), targetPackage: "UsrSU", planMeta: FULL_PLANMETA, signals: FULL_SIGNALS, placement: FULL_PLACEMENT, projectConventions: FULL_CONVENTIONS });
   const cut = (consent) => {
-    const input = { ...manifest(facts({ consent })), targetPackage: "UsrSU", planMeta: FULL_PLANMETA, signals: FULL_SIGNALS, placement: FULL_PLACEMENT, projectConventions: FULL_CONVENTIONS };
+    const input = readyManifest(consent);
     const { planVersion } = runMigration(input);
     fs.writeFileSync(path.join(refusedDir, "decisions.md"), `# Decisions\n\n## Plan approved\n- Approved by: user\n- Plan version: \`${planVersion}\`\n`);
     const out = runMigrate(["-", "--tasks", path.join(refusedDir, consent)], { encoding: "utf8", input: JSON.stringify(input) });
     return { status: out.status, text: `${out.stdout}${out.stderr}`, written: fs.existsSync(path.join(refusedDir, consent)) };
   };
   const [cutRefused, cutAgreed] = [cut("declined"), cut("approved")];
+  // The user may refuse after the cut: the folder of the agreed plan stays as it is, and no mode goes on with it.
+  const agreedTasks = path.join(refusedDir, "approved");
+  fs.writeFileSync(path.join(refusedDir, "worklog.md"), "# Worklog\n\nRoute: agent\nBrowser: none\n");
+  const manifestFile = path.join(refusedDir, "manifest.json"), builtFile = path.join(refusedDir, "built.json");
+  fs.writeFileSync(builtFile, JSON.stringify({ pages: {}, openEditPage: { uiType: "freedom" } }));
+  const folderText = () => fs.readdirSync(agreedTasks).sort((a, b) => a.localeCompare(b)).map((f) => f + fs.readFileSync(path.join(agreedTasks, f), "utf8")).join("\n");
+  const cutText = folderText();
+  const goOn = (consent, ...mode) => {
+    fs.writeFileSync(manifestFile, JSON.stringify(readyManifest(consent)));
+    const out = runMigrate([manifestFile, "--tasks", agreedTasks, ...mode], { encoding: "utf8" });
+    return { status: out.status, text: `${out.stdout}${out.stderr}`, kept: folderText() === cutText, resume: fs.existsSync(path.join(refusedDir, "resume.md")) };
+  };
+  const goneOn = [["--next"], ["--handoff"], ["--verify", "--built", builtFile]].map((mode) => goOn("declined", ...mode));
+  const agreedNext = goOn("approved", "--next");
   fs.rmSync(refusedDir, { recursive: true, force: true });
   check("open edit page (CLI): --tasks cuts no build for a refused object, also under a recorded plan approval",
     () => cutRefused.status === 2 && /the user declined/.test(cutRefused.text) && !cutRefused.written && cutAgreed.written && !/the user declined/.test(cutAgreed.text),
     () => [cutRefused, { ...cutAgreed, text: cutAgreed.text.slice(0, 400) }]);
+  check("open edit page (CLI): tasks cut before the refusal are not continued, handed off or repaired, and the folder stays as it was",
+    () => goneOn.every((r) => r.status === 2 && /the user declined/.test(r.text) && r.kept && !r.resume) && agreedNext.status === 0 && /STARTABLE NOW/.test(agreedNext.text),
+    () => [...goneOn, agreedNext].map((r) => ({ ...r, text: r.text.slice(0, 300) })));
+  const planOf = (openEditPage) => runMigrate(["-", "--plan"], { encoding: "utf8", input: JSON.stringify(manifest(openEditPage)) });
+  const [refusedEarly, agreedEarly, refusedUnread] = [facts({ consent: "declined" }), facts(), facts({ consent: "declined", search: { complete: false, unreadable: 0 } })].map(planOf);
+  check("open edit page (CLI): a refusal needs none of the facts a build would, so its plan is complete; an unfinished search still is not",
+    () => refusedEarly.status === 0 && !/INCOMPLETE/.test(refusedEarly.stdout + refusedEarly.stderr) && agreedEarly.status === 2 && /placement not settled/.test(agreedEarly.stderr)
+      && refusedUnread.status === 2 && /not settled/.test(refusedUnread.stderr), () => [refusedEarly, agreedEarly, refusedUnread].map((r) => [r.status, r.stderr.slice(0, 400)]));
   // The CLI exit code: a run that creates the section has to record the search and settle what it found.
   const cli = (extra) => runMigrate(["-", "--plan"], { encoding: "utf8", input: JSON.stringify({ ...manifest(null), targetPackage: "UsrSU", planMeta: FULL_PLANMETA, signals: FULL_SIGNALS,
     placement: FULL_PLACEMENT, projectConventions: FULL_CONVENTIONS, ...extra }) });
