@@ -20,6 +20,7 @@
 
 import { isStr, plainObject, code, MISSING, VERIFY, DONE, SAVE_RECORD_REQUEST } from "./process-page.mjs";
 import { searchGaps } from "./process-steps.mjs";
+import { reEsc } from "../../_page-quality/engine/sourcetext.mjs";
 
 const AUDIENCE = new Set(["employees", "external", "role"]);
 const CONSENT = new Set(["approved", "declined"]);
@@ -256,9 +257,19 @@ function resolveSave(vk, ctx, { esc, opRequest, sendsRequestList }) {
   if (isHidden(save)) return [MISSING, `${name} is hidden, so a process step never ends from it — show it, or name the button ${code(SAVE_BUTTON)}`, "missing"];
   return [DONE, `${name} saves the record. Only a button named ${code(SAVE_BUTTON)} is always shown in a process step: check that no rule hides ${name} there`, "ok"];
 }
-// The attributes the page's code writes: `$context.set("X", …)`, `$context["X"] = …`, `$context.X = …`.
-const ATTRIBUTE_WRITES = [/\.set\(\s*["'`]([^"'`]+)["'`]/g, /\$context\[["'`]([^"'`]+)["'`]\]\s*=(?!=)/g, /\$context\.([\w$]+)\s*=(?!=)/g];
-const writtenAttributes = (source) => ATTRIBUTE_WRITES.flatMap((write) => [...source.matchAll(write)].map((m) => m[1]));
+// The names the page's context goes by: `$context`, a variable that holds it, and a name it is destructured to.
+const CONTEXT_ALIASES = [/(?:const|let|var)\s+([\w$]+)\s*=\s*(?:[\w$]+\??\.)*\$context\s*(?=[;,\n]|$)/g, /\$context\s*:\s*([\w$]+)\s*(?=[,}])/g];
+const namesIn = (source, patterns) => patterns.flatMap((pattern) => [...source.matchAll(pattern)].map((m) => m[1]));
+// The writes of one receiver: `<name>.set("X", …)`, `<name>["X"] = …`, `<name>.X = …`. A `set` of anything else (a Map, the
+// handler itself) fills no attribute.
+function writesOf(receiver) {
+  const quoted = "\\s*[\"'`]([^\"'`]+)[\"'`]\\s*";
+  return [`\\s*\\??\\.\\s*set\\s*\\(${quoted}`, `\\s*\\[${quoted}\\]\\s*=(?!=)`, "\\s*\\.([\\w$]+)\\s*=(?!=)"].map((write) => new RegExp(receiver + write, "g"));
+}
+function writtenAttributes(source) {
+  const aliases = [...new Set(namesIn(source, CONTEXT_ALIASES))].map((name) => `(?<![\\w$.])${reEsc(name)}`);
+  return namesIn(source, [String.raw`(?<![\w$])\$context`, ...aliases].flatMap(writesOf));
+}
 // An attribute of a column is named after it, with or without a data source prefix and a suffix: `PDS_UsrType_ab12cd3`.
 const namesColumn = (attribute, column) => `_${attribute}_`.includes(`_${column}_`);
 function resolveType(vk, ctx, { esc, pageCode }) {
@@ -270,7 +281,7 @@ function resolveType(vk, ctx, { esc, pageCode }) {
   const source = pageCode(ctx);
   if (source === null) return [VERIFY, "the page's handlers were not read", "unverified"];
   if (writtenAttributes(source).some((attribute) => namesColumn(attribute, vk.column))) return [DONE, `the page's code fills ${column}`, "ok"];
-  return [MISSING, `no code of the page fills ${column}: a process step that adds a record leaves it empty, and a required read-only field then blocks Save. Fill it when a new record opens; when a module does it, add a record from a step and pass its type as \`savedType\` in \`--built.openEditPage.opened\``, "missing"];
+  return [MISSING, `no code of the page fills ${column}: a process step that adds a record leaves it empty, and a required read-only field then blocks Save. Fill it when a new record opens; when a module or a helper does it, add a record from a step and pass its type as \`savedType\` in \`--built.openEditPage.opened\``, "missing"];
 }
 const modeOf = (o) => (o.mode === "add" ? "add" : "edit");
 // The pages one opened step may show: the planned page of its type, or any planned page when the type is not recorded.

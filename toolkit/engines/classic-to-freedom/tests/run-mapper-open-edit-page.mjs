@@ -240,10 +240,20 @@ export function runOpenEditPageChecks({ check, runMigration, runMigrate, renderV
   check("open edit page: a page that only reads the type, names it in a comment or fills another column is ❌; unread handlers stay open",
     () => ['if ($context["PDS_UsrType"] === v) { next(); }', '// $context.set("PDS_UsrType", v)', 'await $context.set("PDS_UsrTypeNote", v);'].every((c) => /❌ MISSING.*leaves it empty/.test(typeRow(fills(c))))
       && /⚠ verify.*handlers were not read/.test(typeRow({})), () => [typeRow(fills("")), typeRow({})]);
+  const BY_ALIAS = ['const ctx = request.$context; await ctx.set("PDS_UsrType", v);', 'const { $context: page } = request; page["PDS_UsrType"] = v;', 'await request.$context\n.set("PDS_UsrType", v);', 'await request.$context?.set("PDS_UsrType", v);'];
+  const NOT_CONTEXT = ['cache.set("PDS_UsrType", v);', 'this.set("PDS_UsrType", v);', 'new Map().set("PDS_UsrType", v);', 'const id = request.$context.Id; id.set("PDS_UsrType", v);',
+    'const ctx = request.$context; other.ctx.set("PDS_UsrType", v);', 'await request.$context.executeRequest({ $context: request.$context }); request.set("PDS_UsrType", v);'];
+  check("open edit page: the page's context counts under the name the code gives it; a `set` of anything else fills no type",
+    () => BY_ALIAS.every((c) => /✅ Done/.test(typeRow(fills(c)))) && NOT_CONTEXT.every((c) => /❌ MISSING.*leaves it empty/.test(typeRow(fills(c)))),
+    () => [...BY_ALIAS, ...NOT_CONTEXT].map((c) => `${c} → ${typeRow(fills(c)).slice(0, 160)}`));
   const added = (savedType) => [{ mode: "add", type: "Loss", page: "UsrLoss_FormPage", completed: true, savedType }];
   check("open edit page: the type read from the record a step added decides over the code",
     () => /✅ Done.*saved with the type Loss/.test(typeRow(fills(""), added("Loss"))) && /❌ MISSING.*saved with the type Damage/.test(typeRow(fills('await $context.set("PDS_UsrType", v);'), added("Damage"))));
   const outside = manifest(facts());
+  const FILLED = 'await $context.set("PDS_UsrType", v);';
+  check("open edit page: a saved record of another type, or one with no type recorded, says nothing about this type: the page's code decides",
+    () => [{ type: "Damage" }, { type: undefined }].every((over) => { const entry = [{ ...added("Damage")[0], ...over }];
+      return /✅ Done.*the page's code fills/.test(typeRow(fills(FILLED), entry)) && /❌ MISSING.*leaves it empty/.test(typeRow(fills(""), entry)); }));
   const outsideRow = (opened) => row(renderVerify(runMigration(outside), checklistOpts(outside), { pages: { main: { viewConfig: save(SAVE), handlers: '$context.set("PDS_UsrType", v)' } }, openEditPage: { ...BUILT, opened } }).markdown, "gets the type Damage");
   check("open edit page: the type of a page that is no form of the run is never dropped: only a saved record settles it, not the code of another page",
     () => /⚠ verify.*UsrDamage_FormPage.* is not a form of this run/.test(outsideRow([]))
