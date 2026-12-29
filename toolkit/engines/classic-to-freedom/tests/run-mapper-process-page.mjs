@@ -22,7 +22,8 @@ export function runProcessPageChecks({ check, runMigration, runMigrate, renderVe
   const CANCEL = "Button-340d4888d1c244b4b1096eb51e8072f2";
   const processSeed = [...CLEAN_SEED, { pkg: "CrtUIPlatform7x", body: body("BasePageV2_skeleton.js") },
     { pkg: "CrtWizards7x", body: body("BasePageProcessTemplate.js") }, { pkg: "UsrCustom", body: body("BasePageProcessTemplate_custom.js") }];
-  const STEP = { process: "UsrDeliveryProcess", element: "CheckDelivery", caption: "Check the delivery", consent: "approved" };
+  const STEP = { process: "UsrDeliveryProcess", element: "CheckDelivery", caption: "Check the delivery", consent: "approved",
+    container: "process", versionState: "active", writable: true, resultBranches: false, conditions: [], timerStart: false, readsParameters: false };
   const manifest = (extra = {}, page = PAGE) => ({
     entity: "", seed: processSeed, schemas: [{ pkg: "UsrDelivery", body: page }],
     entityColumns: { UsrOrderParam: { type: "Lookup", ref: "Order", title: "Order" } },
@@ -86,6 +87,10 @@ export function runProcessPageChecks({ check, runMigration, runMigrate, renderVe
   check("process page: with no element read, SaveData completes and every other tag only closes the page — marked as the template default",
     () => saveDefault.behaviour === PROCESS_BEHAVIOUR.COMPLETE_SAVE && closeDefault.behaviour === PROCESS_BEHAVIOUR.CLOSE_OPEN
       && closeDefault.source === "page-default" && saveDefault.source === "page-default");
+  const sourceOf = (steps) => processButtonsOf([actionItem("ClosePage")], steps)[0].source;
+  check("process page: a button the read elements do not name is a plain default; with one element not read the warning stays",
+    () => sourceOf([{ buttons: [{ tag: "Approve" }] }]) === "element-default" && sourceOf([{ buttons: [] }]) === "element-default"
+      && sourceOf([{ buttons: [] }, { buttons: null }]) === "page-default");
   check("process page: steps whose Buttons entries differ for a tag keep one behaviour per step",
     () => conflict.source === "element-per-step" && conflict.perStep.map((p) => p.behaviour).join() === "complete-no-save,close-open");
 
@@ -110,7 +115,7 @@ export function runProcessPageChecks({ check, runMigration, runMigrate, renderVe
     () => processStepsIssues({ processPage: { stepsResolved: true, steps: [{ process: "P" }] } }).length === 1
       && processStepsIssues({ processPage: { stepsResolved: true, steps: [] } }).length === 0);
   const steps = runMigration(manifest({ processPage: { stepsResolved: true, steps: [STEP,
-    { process: "UsrReturnProcess", element: "CheckReturn", consent: "declined" }, { process: "UsrAuditProcess", element: "Audit", consent: "approved", resultBranches: true }] } }));
+    { ...STEP, process: "UsrReturnProcess", element: "CheckReturn", caption: null, consent: "declined" }, { ...STEP, process: "UsrAuditProcess", element: "Audit", caption: null, resultBranches: true }] } }));
   check("process page: the plan lists each step with its re-point call — new version + activation, declined, manual for result branches",
     () => /\| `UsrDeliveryProcess` \| Check the delivery \(`CheckDelivery`\) \| re-point in a NEW process version, then activate it/.test(steps.plan)
       && /\| `UsrReturnProcess` \| CheckReturn \(`CheckReturn`\) \| not re-pointed \(declined\)/.test(steps.plan)
@@ -159,7 +164,7 @@ export function runProcessPageChecks({ check, runMigration, runMigrate, renderVe
     () => /⚠ verify.*built, not exercised/.test(rowOf(verify(built({ stand: false })), "Stand check")));
   check("process page: a declined step, and a step that branches on its result, stay open until a decision records the manual steps",
     () => { const md = renderVerify(steps, checklistOpts(manifest({ processPage: { stepsResolved: true, steps: [STEP,
-        { process: "UsrReturnProcess", element: "CheckReturn", consent: "declined" }, { process: "UsrAuditProcess", element: "Audit", consent: "approved", resultBranches: true }] } })), built()).markdown;
+        { ...STEP, process: "UsrReturnProcess", element: "CheckReturn", caption: null, consent: "declined" }, { ...STEP, process: "UsrAuditProcess", element: "Audit", caption: null, resultBranches: true }] } })), built()).markdown;
       return /⚠ verify.*not re-pointed \(declined\)/.test(rowOf(md, "`UsrReturnProcess`")) && /⚠ verify.*manual — the process branches/.test(rowOf(md, "`UsrAuditProcess`")); });
   check("process page: a completing button that declares a request the process designer does not accept is ❌",
     () => /❌ MISSING.*does not accept on a completing button/.test(rowOf(verify(built({ cancelRequest: "usr.CustomRequest" })), "[process button] Cancel")));

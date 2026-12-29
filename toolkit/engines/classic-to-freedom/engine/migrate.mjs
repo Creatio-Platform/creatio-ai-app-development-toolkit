@@ -92,7 +92,8 @@ import { readPlan, renderReadPlan, writeReadIndex, ensureRecordFiles, recordFile
 import { assembleBuilt, writeBuilt, problemLines, problemBanner, BUILT_FILE, VERIFY_FILE, REPORT_FILE, GUID_RE } from "./assemble.mjs";
 import { renderFinalReport, readDecisionFolder, unexercisedNote, partialNote, ledgerBlocksExit, browserAnswerUnreadNote } from "./report.mjs";
 import { conventionFacts, recordIdsUsed, unlistedConstantsModules } from "./conventions.mjs";
-import { bindToPageRecord, boundParametersOf, byRecordAttribute, isProcessOnly, pageRecordsOf, processKindOf, processKindOfManifest, processTemplateOf, recordProcessPage, processPageInfo, processButtonMap, withEditableLists } from "./process-page.mjs";
+import { bindToPageRecord, boundParametersOf, byRecordAttribute, isProcessOnly, pageRecordsOf, processKindOf, processKindOfManifest, processTemplateOf, recordProcessPage, processPageInfo, processButtonMap, processStepsIssues, withEditableLists } from "./process-page.mjs";
+import { classicStepsOf } from "./process-steps.mjs";
 import { pageCodeOf } from "./process-completion.mjs";
 import { launchedProcessesInfo } from "./launched-processes.mjs";
 
@@ -3386,13 +3387,14 @@ const plannedValue = (k, v) => {
   if (k === "processPage") return withoutStepConsent(v);
   return k === "planQuestions" ? withoutAnswers(v) : v;
 };
-// A process step's `consent` is the user's answer to the plan, given in the same answer as the approval and recorded
+// A process step's `consent` (and `timerConsent`) is the user's answer to the plan, given in the same answer as the approval and recorded
 // after it, so it stays out like the approval entry: recording it must not move the version it answers.
+const STEP_ANSWERS = new Set(["consent", "timerConsent"]);
 function withoutStepConsent(processPage) {
   if (!processPage || typeof processPage !== "object" || !Array.isArray(processPage.steps)) return processPage;
   return { ...processPage, steps: processPage.steps.map((st) => {
     if (!st || typeof st !== "object") return st;
-    return Object.fromEntries(Object.entries(st).filter(([k]) => k !== "consent"));
+    return Object.fromEntries(Object.entries(st).filter(([k]) => !STEP_ANSWERS.has(k)));
   }) };
 }
 // Code-unit order, as the key sort above: a hash input must not depend on the locale.
@@ -3649,6 +3651,12 @@ function processPageOfRun(manifest, opts, { seedTemplate, schemas, eff, records,
 
 // The open questions of a profile (process page, started processes) that keep the plan incomplete.
 const processPageBlockersOf = (profile) => profile?.issues || [];
+// What discovery recorded about the processes, on the root run: it holds for a record page no step opens too.
+function processRecordOf(manifest, opts, processPage) {
+  const recorded = !isNestedFold(opts) && !!manifest.processPage;
+  const processPageBlockers = recorded && !processPage ? processStepsIssues(manifest) : processPageBlockersOf(processPage);
+  return { processPageBlockers, classicProcessSteps: recorded ? classicStepsOf(manifest) : [] };
+}
 // The processes each page of the run starts: this page's own, then every folded sub-page's (child, typed, mini), so the
 // root run sees the whole tree.
 function processStartsOf(schemas, eff, folded) {
@@ -4083,7 +4091,7 @@ export function runMigration(manifest, opts = {}) {
   // grandchild's already sit in its child's. The root's plan is the one approved, so it lists the whole tree's.
   const folded = [...(out.childPages || []), ...(out.typedPages || []), out.miniPage].filter(Boolean);
   out.processPage = withEditableLists(processPage, changeSet.details, manifest);
-  out.processPageBlockers = processPageBlockersOf(processPage);
+  Object.assign(out, processRecordOf(manifest, opts, processPage));
   out.processCompletionBlockers = processPage?.completionIssues || [];
   out.processListBlockers = out.processPage?.listIssues || [];
   out.processStarts = processStartsOf(schemas, eff, folded);

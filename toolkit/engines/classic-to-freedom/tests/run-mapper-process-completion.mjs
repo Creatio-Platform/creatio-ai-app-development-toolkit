@@ -15,7 +15,8 @@ export function runProcessCompletionChecks({ check, runMigration, runMigrate, re
   FULL_CONVENTIONS, FIX }) {
   const body = (f) => fs.readFileSync(path.join(FIX, "process-page", f), "utf8");
   const seed = [...CLEAN_SEED, { pkg: "CrtUIPlatform7x", body: body("BasePageV2_card.js") }];
-  const STEP = { process: "UsrClaimProcess", element: "ReviewClaim", caption: "Review the claim", consent: "approved", record: "passed" };
+  const STEP = { process: "UsrClaimProcess", element: "ReviewClaim", caption: "Review the claim", consent: "approved", record: "passed",
+    container: "process", versionState: "active", writable: true, resultBranches: false, conditions: [], timerStart: false, readsParameters: false };
   const processPage = (extra = {}) => ({ stepsResolved: true, evidence: "the user named one process", steps: [STEP], ...extra });
   // A page with the process mixin (or none), its methods and its own diff operations.
   const button = (name, click, caption = name) => `{ operation: "insert", name: "${name}", parentName: "LeftContainer", propertyName: "items", values: { itemType: 5, caption: "${caption}", click: { bindTo: "${click}" } } }`;
@@ -251,7 +252,7 @@ export function runProcessCompletionChecks({ check, runMigration, runMigrate, re
   const BACK = { name: "BackButton", type: "crt.Button", clicked: { request: "crt.ClosePageRequest" } };
   const selected = [{ name: "ReviewButton_approve", validate: true }, { name: "ReviewButton_postpone", validate: false }];
   const verify = (viewConfig, buttons = selected) => renderVerify(review, checklistOpts(reviewManifest), { pages: { main: { viewConfig } },
-    processSteps: [{ ...STEP, page: "UsrClaimReview_FormPage", active: true, buttons }] }).markdown;
+    processSteps: [{ ...STEP, page: "UsrClaimReview_FormPage", active: true, recordMapped: true, buttons }] }).markdown;
   const rowOf = (md, label) => md.split("\n").find((l) => l.includes(label)) || "";
   const APPROVE = "[process button] Resources.Strings.ApproveCaption", STEP_ROW = "[process step] `UsrClaimProcess`", EXIT = "keeps a completing button and an exit";
   const good = verify([...reviewButtons(), BACK]);

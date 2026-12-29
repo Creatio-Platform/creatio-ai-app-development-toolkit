@@ -107,57 +107,110 @@ a completing button may send).
 ## Discovery: the process steps
 
 The plan is incomplete (⛔ *process steps not recorded*) until `manifest.processPage` records the steps that open
-the page. clio cannot search processes by page, so:
+the page. Do this for every page the migration replaces, record pages included: a step may open one of them.
 
-1. **Ask the user** which business processes, and which steps in them, open this page. An answer of "none" is valid.
-2. For each step, read the process with `describe-business-process` and take from the Pre-configured page element:
-   its name, the `Buttons` entries (`Tag`, `PerformClosePage`, `PerformSaveData`), the names of its page parameters, and
-   whether a conditional flow leaves the element on its result.
-3. Record it:
+1. **Search.** `get-tool-contract` for `find-process-page-usages`, then call it through `clio-run` with the page's schema
+   name in `page-names`. Call it again with `continue-from` until it answers `complete: true`. Record
+   `"search": { "complete": true, "unreadable": <unreadable-count> }`. "Nothing opens the page" is proven only by a
+   complete search with `unreadable: 0`: when some schemas could not be read, name them to the user, ask, and record the
+   answer in `search.unreadableAnswer`. The search does not look into scripts, formulas, e-mail texts and custom user tasks —
+   say so. When clio has no such command, **ask the user** which processes and steps open the page and leave `search` out.
+2. **Read each process by the UId of its active version** (`describe-business-process`, `mode=full`; `active-version` in
+   the search reply). A version whose state is `unknown` cannot be settled by reading the process again: ask the user which
+   version runs, and record `versionState`.
+3. **Record each step**, from the Pre-configured page element and the connectors out of it:
+
+| Field | What it holds |
+| --- | --- |
+| `process`, `element`, `caption`, `activeVersion`, `versionState` | the step, and the version that runs |
+| `container` | `process`, `event-sub-process` or `case-stage`, as the search reply says |
+| `package`, `writable`, `saveTo` | the package of the active version, whether it accepts edits, and for a locked one an editable package that **depends on it**. When clio could not tell, leave `writable` out |
+| `record`, `recordFrom` | whether the step passes a record, and the process parameter it comes from |
+| `buttons` | the stored `Buttons`: `name`, `tag`, `caption`, `performClosePage`, `performSaveData`, and `signal` when the button sends one |
+| `resultBranches`, `branches` | `true` when a connector depends on the pressed button; then one entry per connector: `{ "target", "results": ["<old button name or tag>"] }`, with `via` for a gateway right after the step (leave it out for a connector straight from the step) and `soleResult: true` when no other step with a result leads into it |
+| `conditions` | the text of every condition or formula that reads the step's results; `[]` when none does |
+| `readsParameters` | whether the process reads the page parameters after the step |
+| `timerStart` | whether the process starts on a timer |
+| `parameters` | each page parameter and the process parameter mapped into it |
+| `pageParameters` | the names of ALL the element's page parameters |
+
+Record `false` and `[]` too: the run does not move a step while `container`, `versionState`, `writable` (or `saveTo`),
+`resultBranches`, `conditions` or `timerStart` is missing, and the plan names what is.
+
+`resultBranches` is about buttons only. The search reply's `has-result-branches` is also true when a formula reads a
+parameter of the step; such a connector stays as it is, because the page returns the parameter under the same name.
 
 ```json
 "processPage": {
   "stepsResolved": true,
-  "evidence": "the user named the delivery process",
+  "evidence": "find-process-page-usages, complete",
+  "search": { "complete": true, "unreadable": 0 },
   "steps": [
     { "process": "UsrDeliveryProcess", "element": "CheckDelivery", "caption": "Check the delivery",
-      "buttons": [{ "tag": "SaveData", "performClosePage": true, "performSaveData": true }],
-      "resultBranches": false, "record": "passed", "consent": "pending", "activeVersion": "3",
+      "activeVersion": "3", "versionState": "active", "package": "UsrDelivery", "writable": true,
+      "container": "process", "timerStart": false, "readsParameters": true, "conditions": [],
+      "record": "passed", "recordFrom": "Order", "resultBranches": true,
+      "buttons": [{ "tag": "Accept", "caption": "Accept", "performClosePage": true, "performSaveData": true },
+                  { "tag": "Return", "caption": "Return", "performClosePage": true, "performSaveData": true }],
+      "branches": [{ "target": "EndAccepted", "results": ["Accept"] }, { "target": "CreateReturn", "results": ["Return"] }],
+      "buttonMap": { "Return": "ReturnButton" }, "consent": "pending",
       "parameters": [{ "page": "UsrOrder", "process": "Order" }],
       "pageParameters": ["UsrOrder", "Result"] }
   ],
+  "classicSteps": [{ "process": "UsrDeliveryProcess", "element": "AskReason", "type": "userQuestion" }],
   "handlers": { "UsrApproveButton": "complete-save" },
   "editableLists": { "UsrDeliveryProducts": "row-save" }
 }
 ```
 
-`consent` is `pending` until the user answers the plan (below).
+`consent` is `pending` until the user answers the plan (below). An old button is paired with the planned Freedom button by
+the user's `buttonMap`, then by its Classic name, then by an equal tag — never by caption alone. When the plan says no
+Freedom button is known, ask the user and record the pair.
+
+**Steps that stay Classic.** Record in `classicSteps` what you meet in the processes you read and nothing migrates:
+`autoGeneratedPage`, `userQuestion`, `verificationAction`, `customUserTask`, `oldTag` (an old button tag read somewhere
+else), `classicAddress` (an address of a Classic page). The result lists them. Auto-generated page and User question keep
+working inside the Freedom shell, so do not offer to convert them.
 
 ## Consent and re-pointing
 
 The plan lists every step under *Process steps to re-point*. The user approves them with ONE answer and may untick
 single steps; record each as `"consent": "approved"` or `"declined"` and re-run `--plan`. The consent is
-not part of the plan version, so the approval in `decisions.md` still matches the re-run plan.
+not part of the plan version, so the approval in `decisions.md` still matches the re-run plan. The question names the
+site and every process, and says that the new versions become active at once and that activating one saves every version
+of that process again. **A process that starts on a timer gets a question of its own** (`timerConsent`): once active, the
+new version runs without anybody opening it.
 
 Re-pointing changes the user's process, so it is the orchestrator's job, never a builder's, and runs after the page
-is built and only for approved steps:
-
-Read each tool's arguments from `get-tool-contract` before you call it.
+is built and only for approved steps. Read each tool's arguments from `get-tool-contract` before you call it, and one
+process at a time:
 
 1. `get-process-page-facts` on the Freedom page — the completing-button candidates and data sources.
-2. `modify-business-process-as-new-version`, changing the element's page to the Freedom page, with the buttons the
-   plan selects as completing (each with its `validate`) and the page's data sources passed through unchanged.
-3. `set-active-business-process-version` on the new version. Rollback is activating the previous version; running
-   instances stay on the version they started in.
+2. For a locked package, check that `saveTo` depends on it BEFORE saving: a saved version cannot be deleted by a tool,
+   and in a package that does not rank above, the old version keeps running. Adding a package dependency can itself switch
+   the version that runs, so put it to the user first.
+3. ONE `modify-business-process-as-new-version` per process, with every step that moves. For each step: `setElement` with
+   `page`, `buttons` (the planned ones, each with its `validate`) and `dataSources`, then one `setFlowResults` per
+   `branches` entry — the result is the button's whole `caption` from step 1 (`Return | ReturnButton`). `setElement` alone is
+   refused when a branch still names an old button. A step that passes a record also needs an `addMapping` of
+   `recordFrom` into the data source's parameter, which `describe-business-process` names in `preconfiguredPage.dataSources`.
+4. Read every warning of the reply and repair what it names.
+5. A process with C# in it is compiled before it can run: ask the user first (the site reloads), and activate only after
+   the compilation.
+6. `set-active-business-process-version` on the new version. **Then read the process again: the active version decides, not
+   the exit code** — with a locked source package the command may report an error although the new version runs. When the old
+   version is still active, say that the re-point failed.
+7. Rollback is activating the previous version; running instances stay on the version they started in.
 
-Do NOT re-point a step whose process branches on the element's result (`resultBranches: true`): the result set
-becomes the Freedom buttons, so the old conditions may stop matching. The migration result gives the user the
-manual steps instead — which Freedom button stands for which Classic tag. A declined step, a clio refusal, or a step
-nobody named gets the same manual steps, and its row stays open until a decision (`--decide D<N>`) records them.
-The result's *Process steps to re-point by hand* section gives each such step a complete recipe: the process and its
-active version, the step, the Freedom page, each `page parameter ← process parameter` mapping and the completing
-buttons. Record the step's `activeVersion` and its `parameters` (read from the element with
-`describe-business-process`) in `manifest.processPage.steps`; without them the recipe says what to read.
+**A step stays manual** when the plan says so, with its reason and what to do: two old buttons with different next steps
+became one; an old button sends a signal; a condition compares `PressedButtonCode`; a branch names a caption two old
+buttons share; two connectors lead to one element; a branch leaves a gateway other results reach too; the step is in an
+event sub-process or a case; the package is locked and none ranks above it; the version read is not the running one, or
+nobody knows which runs; an old button ended the step without keeping the edits and the process reads the page parameters
+after it (the user may accept that with `returnsEdits: "accepted"`); or its ways out, or another fact of the table, were
+not recorded.
+The result's *Process steps to re-point by hand* section gives each such step, a declined step and a clio refusal a
+complete recipe, and its row stays open until a decision (`--decide D<N>`) records them.
 
 ## Verify
 
@@ -165,7 +218,10 @@ The `Process page` rows of `--verify` read, besides the page itself, two fields 
 `<migration-folder>/process.json` (beside `evidence.json`; `--from` merges them into the payload):
 
 - `--built.processSteps` — `describe-business-process` of each re-pointed step:
-  `[{ "process", "element", "page", "active", "buttons": [{ "name", "validate" }] }]`;
+  `[{ "process", "element", "page", "active", "buttons": [{ "name", "validate" }], "branches": [{ "target", "results", "via" }], "recordMapped": true }]`
+  — `branches` holds every connector that depends on the pressed button, `via` only for one that leaves a gateway (its
+  name; leave `via` out for a connector straight from the step), and `recordMapped` whether the data source's parameter
+  has a mapping. Read them from the version that is active after the activation;
 - `--built.processStandCheck` — the stand check: `{ "pressed": [{ "button": "<Freedom button>", "outcome": "completed" | "open", "process", "element" }], "listEdit": { "persisted": true | false } }`.
   `process` / `element` name the step the press ran in; they are required for a button whose behaviour differs by
   step, which is judged per press against that step's element.
@@ -174,7 +230,7 @@ The `Process page` rows of `--verify` read, besides the page itself, two fields 
 | --- | --- |
 | `[process button] …` | the button is on the page as a `crt.Button` (a `crt.MenuItem` fails) with a request the plan allows — its own request when Classic filled parameters, no `crt.SaveRecordRequest` when Classic never saved — and every re-pointed step selects a completing button with the Classic `validate` and never selects an exit |
 | way out | a completing button exists and a visible `crt.ClosePageRequest` button no step selects; on a `mixin` page the template's `SaveButton` is gone unless the plan uses it |
-| `[process step] …` | the step is re-pointed to the Freedom page in the active version and selects at least one button, each a `crt.Button` on the built page |
+| `[process step] …` | the step is re-pointed to the Freedom page in the active version and selects at least one button, each a `crt.Button` on the built page; every way out names the planned button; the record is mapped when the step passes one |
 | list edits | every list the built page edits in place has a row Save panel (`floatingEditPanel: true`) or a visible save (`SaveButton`, or a button with `crt.SaveRecordRequest`), and the user's decision on each list holds. Checked on every process page, so a list the build made editable is caught too |
 | stand check | every button was pressed from the process step with its Classic outcome, and, when the page has a list edited in place, one edited row kept its value |
 

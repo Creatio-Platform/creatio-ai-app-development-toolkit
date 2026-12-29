@@ -28,6 +28,7 @@
 // Pure functions: no I/O. `migrate.mjs` supplies the parsed layers and the merged items.
 
 import { VIEW_ITEM_TYPE, parseDefineModule, parseSchema, resourceKey } from "./engine.mjs";
+import { branchesVerdict, searchIssuesOf, stepMoveFacts, stepMoveOf } from "./process-steps.mjs";
 import { PROCESS_MIXIN, RECORD, buttonMenuOf, looseCompletions, mixesInProcessApi, pressOf } from "./process-completion.mjs";
 
 export const PROCESS_TEMPLATES = Object.freeze(["BasePageProcessTemplate", "BasePageSimpleProcessTemplate",
@@ -153,6 +154,7 @@ function processStepsOf(manifest) {
     buttons: Array.isArray(s.buttons) ? s.buttons.filter((b) => isStr(b?.tag)) : null,
     resultBranches: s.resultBranches === true,
     record: ["passed", "none"].includes(s.record) ? s.record : null,
+    ...stepMoveFacts(s),
     consent: ["approved", "declined"].includes(s.consent) ? s.consent : "pending",
     activeVersion: isStr(s.activeVersion) || Number.isFinite(s.activeVersion) ? String(s.activeVersion) : null,
     parameters: Array.isArray(s.parameters) ? s.parameters.filter((m) => isStr(m?.page) && isStr(m?.process))
@@ -163,11 +165,12 @@ function processStepsOf(manifest) {
 }
 function stepsIssuesOf({ resolved, steps }) {
   if (!resolved)
-    return ["processPage.stepsResolved not recorded — ask the user which business processes and which of their steps open this page, record them in manifest.processPage.steps (an empty list when they name none) with stepsResolved: true"];
+    return ["processPage.stepsResolved not recorded — search for the process steps that open this page (`find-process-page-usages`; ask the user when clio has no such command), record them in manifest.processPage.steps (an empty list when there is none) with stepsResolved: true"];
   return steps.filter((s) => !s.process || !s.element)
     .map((s) => `processPage.steps entry ${JSON.stringify(s.caption || s.process || s.element || "?")} names no ${s.process ? "element" : "process"} — record both the process code and the Pre-configured page element name`);
 }
-export const processStepsIssues = (manifest) => stepsIssuesOf(processStepsOf(manifest));
+// Asked of a record page too once its search is recorded: a step the search could not read may open it.
+export const processStepsIssues = (manifest) => [...stepsIssuesOf(processStepsOf(manifest)), ...searchIssuesOf(manifest)];
 
 // `onProcessActionButtonClick` under one step's `Buttons` entry for the tag; with no entry, the template default.
 function actionBehaviour(config, tag) {
@@ -182,7 +185,8 @@ function behaviourOf(handler, tag, steps) {
   if (handler === "onSaveButtonClick") return { behaviour: PROCESS_BEHAVIOUR.COMPLETE_SAVE, source: "page", perStep: [] };
   if (handler === "onCancelProcessElementClick") return { behaviour: PROCESS_BEHAVIOUR.COMPLETE_NO_SAVE, source: "page", perStep: [] };
   const declared = steps.map((s) => ({ s, config: (s.buttons || []).find((b) => b.tag === tag) || null })).filter((x) => x.config);
-  if (!declared.length) return { behaviour: actionBehaviour(null, tag), source: "page-default", perStep: [] };
+  const read = steps.length > 0 && steps.every((s) => s.buttons);
+  if (!declared.length) return { behaviour: actionBehaviour(null, tag), source: read ? "element-default" : "page-default", perStep: [] };
   const perStep = steps.map((s) => ({ process: s.process, element: s.element,
     behaviour: actionBehaviour((s.buttons || []).find((b) => b.tag === tag) || null, tag) }));
   const differs = new Set(perStep.map((p) => p.behaviour)).size > 1;
@@ -500,8 +504,8 @@ export function processPageInfo({ template, kind = template ? PROCESS_KIND.TEMPL
     completing: buttons.filter(isCompleting).length,
     // customer handlers that may end the step and are not decided yet
     undecided: buttons.filter((b) => b.behaviour === PROCESS_BEHAVIOUR.UNKNOWN).length,
-    stepsResolved: stepFacts.resolved, evidence: stepFacts.evidence, steps: stepFacts.steps,
-    issues: stepsIssuesOf(stepFacts),
+    stepsResolved: stepFacts.resolved, evidence: stepFacts.evidence, steps: stepFacts.steps.map((s) => ({ ...s, move: stepMoveOf(s, buttons.map((b) => ({ ...b, noSave: stepBehaviour(b, s) === PROCESS_BEHAVIOUR.COMPLETE_NO_SAVE }))) })),
+    issues: processStepsIssues(manifest),
     completionIssues: [...read.completionIssues, ...recordIssuesOf(kind, object, stepFacts.steps, manifest)],
   };
 }
@@ -585,6 +589,7 @@ const SOURCE_TEXT = {
   page: "page handler",
   element: "process element `Buttons`",
   "element-per-step": "⚠ process element `Buttons` — differs by step; each re-pointed step is checked against its own entry",
+  "element-default": "template default — the process element `Buttons` names no such button",
   "page-default": "⚠ template default — the process element was not read",
   "custom-handler": "⚠ a customer handler among the process buttons, or one that calls the template's process API",
   "custom-handler-decided": "the user's decision on a customer handler (`processPage.handlers`)",
@@ -658,10 +663,15 @@ function routedMappingText(b, name) {
   return `${shape}; selected as completing in the process element, \`validate: ${validate}\``;
 }
 // A step's re-point verdict for the plan: what the build does with it.
-function stepCall(s) {
-  if (s.resultBranches) return "⚠ manual — the process branches on this step's result; the result gives the steps to map each Classic tag to its Freedom button";
-  if (s.consent === "approved") return "re-point in a NEW process version, then activate it (rollback: activate the previous version)";
+function stepCall(s, esc) {
+  const { manual } = s.move;
+  if (manual.length === 1 && manual[0].unread) return "⚠ manual — the process branches on this step's result; the result gives the steps to map each Classic tag to its Freedom button";
+  if (manual.length) return `⚠ manual — ${manual.map((m) => esc(m.why)).join("; ")}; the result gives the steps`;
   if (s.consent === "declined") return "not re-pointed (declined) — the result gives the manual steps";
+  if (s.timerStart && s.timerConsent !== "approved")
+    return s.timerConsent === "declined" ? "not re-pointed: the process starts on a timer and the user declined — the result gives the manual steps"
+      : "⚠ the process starts on a timer: once active, the new version runs on its own — ask the user about it separately (`timerConsent`)";
+  if (s.consent === "approved") return "re-point in a NEW process version, then activate it (rollback: activate the previous version)";
   return "⚠ awaiting the user's consent";
 }
 function buttonRow(b, esc) {
@@ -669,13 +679,28 @@ function buttonRow(b, esc) {
   return `| ${esc(b.caption || b.classic)} (${code(esc(b.classic))}) | ${tag} | ${behaviourText(b)} | ${buttonSourceText(b.source)} | ${freedomMappingText(b, esc)} |`;
 }
 function stepsPlanLines(info, esc) {
-  if (!info.stepsResolved) return ["- ⚠ not recorded — ask the user which processes and steps open this page (see the ⛔ banner)", ""];
+  if (!info.stepsResolved) return ["- ⚠ not recorded — search for the processes and steps that open this page, or ask the user when clio has no such command (see the ⛔ banner)", ""];
   if (!info.steps.length) {
     const evidence = info.evidence ? " (" + esc(info.evidence) + ")" : "";
-    return [`- none named by the user${evidence} — the result gives the manual re-pointing steps`, ""];
+    return [`- none found${evidence} — the result gives the manual re-pointing steps`, ""];
   }
-  return ["One consent covers the listed steps; the user may untick any of them.", "", "| Process | Step | Re-point |", "| --- | --- | --- |",
-    ...info.steps.map((s) => `| ${code(esc(s.process || "?"))} | ${esc(s.caption || s.element || "?")} (${code(esc(s.element || "?"))}) | ${stepCall(s)} |`), ""];
+  return ["One consent covers the listed steps; the user may untick any of them.",
+    "The question names the site and every process, and says that each new version becomes the active one at once, that activating it saves every version of that process again, and that running instances stay on the version they started in.",
+    "", "| Process | Step | Re-point |", "| --- | --- | --- |",
+    ...info.steps.map((s) => `| ${code(esc(s.process || "?"))} | ${esc(s.caption || s.element || "?")} (${code(esc(s.element || "?"))}) | ${stepCall(s, esc)} |`), "",
+    ...info.steps.flatMap((s) => stepMoveLines(s, info, esc))];
+}
+// What moving one step changes beside its page: the version's package, the old → new buttons, the ways out and the record.
+function stepMoveLines(s, info, esc) {
+  const { pairs, branches, manual } = s.move;
+  const target = (b) => (b.via ? `${code(esc(b.target))} (through ${code(esc(b.via))})` : code(esc(b.target || "?")));
+  const facts = [
+    ...(s.saveTo ? [`save the new version to ${code(esc(s.saveTo))}: ${s.package ? code(esc(s.package)) : "the source package"} is locked, and the new package must depend on it`] : []),
+    ...pairs.map((p) => `old button ${code(esc(p.result))} → ${code(esc(p.freedom))}`),
+    ...(manual.length ? [] : branches.map((b) => `the way to ${target(b)} is taken on ${codeList(b.results, esc)}`)),
+    ...(info.object && s.record === "passed" ? [`the record comes from ${s.recordFrom ? "the process parameter " + code(esc(s.recordFrom)) : "the step's connected record"}: map it into the data source's parameter`] : []),
+  ];
+  return facts.length ? [`- ${code(esc(s.process || "?"))} / ${code(esc(s.element || "?"))}:`, ...facts.map((f) => `  - ${f}`), ""] : [];
 }
 
 // The Classic page parameter the step passes the record's id in: the data source's parameter replaces it.
@@ -724,10 +749,14 @@ export function processPagePlanLines(info, esc) {
 
 // ---- the plan-vs-built rows -----------------------------------------------------------------------------------
 // `--built.processSteps` is what `describe-business-process` returned for each re-pointed step, one entry per step:
-//   { process, element, page, active, buttons: [{ name, validate }] }   (`buttons` = the element's completing buttons)
+//   { process, element, page, active, buttons: [{ name, validate }],   (`buttons` = the element's completing buttons)
+//     branches: [{ target, results, via? }],   (every way out that depends on the pressed button, as the version has it)
+//     recordMapped: bool }                     (whether the data source's parameter is mapped)
 // `--built.processStandCheck` records the stand check: { pressed: [{ button, outcome: "completed" | "open" }],
 //   listEdit: { persisted } } (`listEdit`: one row of an inline-editable list edited on a test record).
 
+// A process that starts on a timer runs by itself once the new version is active, so it needs an answer of its own.
+const stepConsent = (s) => (s.timerStart && s.consent === "approved" ? s.timerConsent || "pending" : s.consent);
 export function processPageRows(info, esc) {
   if (!info) return [];
   const lists = info.editableLists || [];
@@ -737,7 +766,8 @@ export function processPageRows(info, esc) {
       ...(b.recordSave ? { recordSave: true } : {}) } }));
   const stepRows = info.steps.map((s) => ({ deliverableId: `process-step:${s.process}:${s.element}`,
     label: `[process step] ${code(esc(s.process || "?"))} / ${code(esc(s.element || "?"))} — re-point the Pre-configured page element to the Freedom page`,
-    vk: { type: "processstep", process: s.process, element: s.element, consent: s.consent, resultBranches: s.resultBranches } }));
+    vk: { type: "processstep", process: s.process, element: s.element, consent: stepConsent(s), manual: s.move.manual.map((m) => m.why), branches: s.move.branches,
+      record: !!info.object && s.record === "passed" } }));
   if (info.stepsResolved && !info.steps.length) stepRows.push({ deliverableId: "process-step:none",
     label: "[process step] none named — hand over the manual re-pointing steps", vk: { type: "processstep", consent: "none" } });
   return [...buttonRows,
@@ -766,7 +796,7 @@ const builtButton = (ctx, name) => {
 // The walked op list carries each node's request flat (designspec `pushWalkNode`).
 const requestOf = (o) => (typeof o.request === "string" ? o.request : null);
 // The behaviour a re-pointed step holds the button to: its own `Buttons` entry when one was recorded, else the page's.
-const stepBehaviour = (vk, s) => (vk.perStep || []).find((p) => p.process === s.process && p.element === s.element)?.behaviour || vk.behaviour;
+export const stepBehaviour = (vk, s) => (vk.perStep || []).find((p) => p.process === s.process && p.element === s.element)?.behaviour || vk.behaviour;
 // `absentEntry` is designspec's answer for a page nobody fetched, so these rows block like every other one; `esc`
 // neutralises the stand-derived names the notes quote.
 function pageUnreadable(ctx, what, { absentEntry }) {
@@ -867,18 +897,33 @@ function stepButtonsVerdict(step, ctx, helpers) {
   if (other.length) return [MISSING, `the step selects ${codeList(other, esc)}, which is not a ${code(BUTTON_TYPE)} on the built page — the runtime does not end the step from it`, "missing"];
   return null;
 }
+// The step's ways out in the active version, against the plan. The exit code of the activation proves nothing here: only
+// what the process has now does.
+function stepBranchesVerdict(vk, step, esc) {
+  const verdict = branchesVerdict(vk.branches || [], step.branches);
+  if (!verdict) return null;
+  if (verdict.unread) return [VERIFY, "the ways out of the step were not read — pass its `branches` from `describe-business-process`", "unverified"];
+  const ways = (list) => list.map((b) => `${code(esc(b.target || "?"))} on ${codeList(b.results, esc)}`).join("; ");
+  const what = [...(verdict.wrong.length ? [`it must go to ${ways(verdict.wrong)}`] : []), ...(verdict.extra.length ? [`it has a way the plan does not name, to ${ways(verdict.extra)}`] : [])].join("; ");
+  return [MISSING, `the process does not go the planned way: ${what} — activate the previous version, then repair the new one`, "missing"];
+}
+function stepRecordVerdict(vk, step) {
+  if (!vk.record || step.recordMapped === true) return null;
+  if (step.recordMapped === false) return [MISSING, "the step passes no record to the page: map it into the data source's parameter, or the page opens empty", "missing"];
+  return [VERIFY, "whether the step passes the record to the page was not read — record `recordMapped`", "unverified"];
+}
 function resolveProcessStepVk(vk, ctx, helpers) {
   const { esc } = helpers;
   if (vk.consent === "none") return [VERIFY, "no process step names this page — the page cannot complete a step until the user re-points one; record a decision (`--decide D<N>`) once the manual steps are handed over", "unverified"];
-  if (vk.resultBranches) return [VERIFY, "manual — the process branches on this step's result: map each Classic tag to its Freedom button by hand, then record a decision (`--decide D<N>`)", "unverified"];
   const step = builtSteps(ctx).find((s) => s.process === vk.process && s.element === vk.element);
   if (vk.consent !== "approved" && step?.page)
     return [MISSING, `re-pointed to ${code(esc(step.page))} without the user's consent — activate the previous version`, "missing"];
+  if (vk.manual?.length) return [VERIFY, `manual — ${vk.manual.map((m) => esc(m)).join("; ")}: move the step by hand as the result says, then record a decision (\`--decide D<N>\`)`, "unverified"];
   if (vk.consent !== "approved") return [VERIFY, `not re-pointed (${vk.consent === "declined" ? "declined" : "no consent"}) — the page cannot complete the step until the user re-points it; record a decision (\`--decide D<N>\`) once the manual steps are handed over`, "unverified"];
   if (!step) return [VERIFY, "pass `describe-business-process` of the re-pointed step as `--built.processSteps` to check it; if the re-point was refused, hand over the manual steps and record a decision (`--decide D<N>`)", "unverified"];
   if (typeof step.page !== "string" || !step.page) return [MISSING, "the step names no Freedom page", "missing"];
-  if (step.active === false) return [VERIFY, `re-pointed to ${code(esc(step.page))} in a version that is not active — activate it`, "unverified"];
-  return stepButtonsVerdict(step, ctx, helpers) || [DONE, `re-pointed to ${code(esc(step.page))} in the active version`, "ok"];
+  if (step.active === false) return [VERIFY, `re-pointed to ${code(esc(step.page))} in a version that is not active, so the old one still runs — activate it`, "unverified"];
+  return stepButtonsVerdict(step, ctx, helpers) || stepBranchesVerdict(vk, step, esc) || stepRecordVerdict(vk, step) || [DONE, `re-pointed to ${code(esc(step.page))} in the active version`, "ok"];
 }
 const outcomeFor = (behaviour) => (behaviour === PROCESS_BEHAVIOUR.CLOSE_OPEN ? "open" : "completed");
 const differsByStep = (b) => behavioursOf(b).size > 1;

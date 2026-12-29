@@ -2507,8 +2507,8 @@ const launchedProcessesBanner = (blockers) => incompleteBanner("started processe
   "the page code starts a business process whose user-task pages are not in this page's chain.", blockers,
   "Read each process with `describe-business-process`; record its Pre-configured page steps (the page each opens and whether that page is Classic or Freedom) in `manifest.launchedProcesses`, then re-run `migrate.mjs --plan`.");
 const processStepsBanner = (blockers) => incompleteBanner("process steps not recorded",
-  "this is a process page, and the plan must name the steps that open it.", blockers,
-  "Ask the user which business processes and steps open the page; for each, read the Pre-configured page element with `describe-business-process` (its `Buttons` and whether a conditional flow branches on its result) and record it in `manifest.processPage.steps`, then re-run `migrate.mjs --plan`.");
+  "a process step may open this page, and the plan must name every one that does.", blockers,
+  "Search for them with `find-process-page-usages` (ask the user when clio has no such command); for each, read the Pre-configured page element with `describe-business-process` (its `Buttons` and whether a conditional flow branches on its result) and record it in `manifest.processPage.steps`, then re-run `migrate.mjs --plan`.");
 const processCompletionBanner = (blockers) => incompleteBanner("what ends the process step is not settled",
   "the plan must say which button ends the step and what the page works on.", blockers,
   "Ask the user, record the answers in `manifest.processPage` as each line says, then re-run `migrate.mjs --plan`.");
