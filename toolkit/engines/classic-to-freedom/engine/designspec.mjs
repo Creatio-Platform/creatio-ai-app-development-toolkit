@@ -205,7 +205,8 @@ function fieldSourceOf(processPage) {
   return (column, type) => {
     const own = processPage.recordColumns[column] ?? recordColumnOf(column, processPage.records);
     if (own !== null) return processPage.object ? objectSource(own) : `record field ${column}`;
-    return !processPage.object || parameters.has(column) ? `page parameter ${column}${SECRET_TYPE_LABELS.has(type) ? ", not bound" : ""}` : objectSource(column);
+    if (processPage.object && !parameters.has(column)) return objectSource(column);
+    return `page parameter ${column}` + (SECRET_TYPE_LABELS.has(type) ? ", not bound" : "");
   };
 }
 function rowsForFields(fields, regionOf, sourceOf = objectSource) {
