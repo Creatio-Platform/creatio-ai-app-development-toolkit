@@ -729,8 +729,13 @@ both are yours:
 
 **A process page** (the plan has a `### Process page` section): after its build task closes, re-point each step the
 user approved and run the stand check yourself — both act on the user's process, so no builder does them. Write
-what `describe-business-process` returns for each re-pointed step and the outcome of every button you pressed into
+what `describe-business-process` returns for each re-pointed step — its active version, read after the activation, with
+every way out that depends on the pressed button — and the outcome of every button you pressed into
 `<migration-folder>/process.json`, as `./process-page.md` → *Verify* shows. Without it the process rows stay open.
+
+**An object whose records process steps open** (the plan has a *Process steps that open a record* section): create nothing
+for the object before the user agreed. After the pages are registered, read the object's settings again, open and save a
+step of each mode, and write both into `process.json` as `openEditPage` (`./open-edit-page.md`).
 
 **A page that starts a business process** (the plan has a `### Processes this page starts` section): each Classic
 user-task page the user chose to migrate is its own migration run with the process-page profile. When it is done,
@@ -870,7 +875,8 @@ reachability deliverables live in no page body** — `typedFormsBuilt`, `typedRo
 reuses an existing Freedom form — an unbound list opens nothing) and `sectionRegistered` — because
 they are config records the API's page read cannot see; each is `true` only once confirmed on-stand,
 `false` when genuinely absent (`❌ MISSING`), and an OMITTED key is `⚠ verify`, so a
-built-but-unreachable migration cannot pass. **`relatedPage:<Entity>`** — one per child entity
+built-but-unreachable migration cannot pass. A preview page the user chose to build adds three keys of the same
+kind — `previewTemplatePresent`, `previewPageBuilt` and `previewPageWired` (`./references/preview-page.md`). **`relatedPage:<Entity>`** — one per child entity
 whose page the plan rebuilds — is a read of the same kind, but its file holds the
 `get-related-page-addon` response copied WHOLE, never a flag: the engine itself matches the
 add-on's default page (and its add page, when there is one) against the built child page — by

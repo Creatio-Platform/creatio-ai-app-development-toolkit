@@ -19,7 +19,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { CLIO_RULES, CLIO_SCHEMA_RULES, runClioLintPage } from "../engine/clio-lint.mjs";
+import { CLIO_RULES, CLIO_SCHEMA_RULES, runClioLintPage } from "../../_page-quality/engine/clio-lint.mjs";
 import { liveSchemaReport, readRecordings } from "./clio-schema-recordings.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));

@@ -170,6 +170,7 @@ Each item is a yes/no check, then its ID, how it is checked and where its rule l
 - [ ] Components keep the default Creatio appearance: no global restyle, and no restyle made only to satisfy another rule. **T-03** `[tool]` (clio `page-modification-design` principle 2)
 - [ ] Any custom CSS, global style or theme has a business reason and the user's confirmation. **T-04** `[judgement]` (clio `page-modification-design` principle 3)
 - [ ] Rating and temperature chips (Hot / Warm / Cold) use distinct hues in the scale's order, judged from a picture of the rendered page. Chip text below 4.5:1 on its background is reported to the user with the ratio and the more contrasting option, and the user decides; it is not a fail. **T-05** `[render]` (clio `lookup-colors`, *Palette*; *Contrast rules* in `accessibility-and-colors.md`)
+- [ ] Every change this task made to a component that was already on the page was named or approved by the user, except a shift or resize that an addition or a named change could not avoid (no free place for it), and a "no code" or "standard components only" limit held until the user lifted it. Not applicable when the task changed nothing (an audit). **T-06** `[judgement]` (clio `page-modification-design` principles 2 and 3)
 
 ### Accessibility
 
@@ -236,7 +237,7 @@ The page judge answers these **in writing** for every built page (`page-judge.md
 13. **Is every pre-built composite the brief calls for on the page?** An approval step in the brief means the *Approval list* composite built from its whole recipe (*Choosing the component (source of truth)* in `stand-and-components.md`), not a hand-built island of approver fields. When a composite cannot be placed, say so and why in the report.
 14. **Would a domain expert find this page complete for daily work, or only for the fields the brief named?** What the work needs and the brief left out is on the page, or proposed in the plan when you may not add it (*Fill the page as a domain expert* in `design-judgement.md`).
 
-A *no* is a weak answer. The page judge turns each *no* into a failed line with its rating, or says why it is no defect; a *no* to question 2, 5, 8 or 12 is a major (`page-judge.md`). **If two or more answers are weak, revise before delivering.** A weakness you keep is a decision: name it under *Kept weaknesses* in *Report a delivered design*, with its reason.
+A *no* is a weak answer. The page judge turns each *no* into a failed line with its rating, or says why it is no defect; a *no* to question 2, 5, 8 or 12 is a major (`page-judge.md`). **If two or more answers are weak, revise what this task added or changed before delivering**, and report a weakness of what was there before instead of fixing it. A weakness you keep is a decision: name it under *Kept weaknesses* in *Report a delivered design*, with its reason.
 
 ## Quality rubric
 

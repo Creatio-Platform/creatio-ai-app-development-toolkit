@@ -7,7 +7,11 @@ import { runInheritedConditionsChecks } from "./run-mapper-inherited-conditions.
 import { runSilentDropsChecks } from "./run-mapper-silent-drops.mjs";
 import { runHonestVerdictChecks } from "./run-mapper-honest-verdict.mjs";
 import { runProcessPageChecks } from "./run-mapper-process-page.mjs";
+import { runProcessCompletionChecks } from "./run-mapper-process-completion.mjs";
+import { runProcessStepsChecks } from "./run-mapper-process-steps.mjs";
+import { runOpenEditPageChecks } from "./run-mapper-open-edit-page.mjs";
 import { runLaunchedProcessesChecks } from "./run-mapper-launched-processes.mjs";
+import { runBenchmarkProcessChecks } from "./run-mapper-benchmark-processes.mjs";
 import { runQualityChecks } from "./run-mapper-quality.mjs";
 import { useRecordedSchemaLint } from "./clio-schema-recordings.mjs";
 import { runWritesOnOpenChecks } from "./run-mapper-writes-on-open.mjs";
@@ -15,6 +19,7 @@ import { runCounterOnOpenChecks } from "./run-mapper-counter-on-open.mjs";
 import { runPlanQuestionChecks } from "./run-mapper-plan-questions.mjs";
 import { runPlanDetectorChecks } from "./run-mapper-plan-detectors.mjs";
 import { runSectionHostChecks } from "./run-mapper-section-host.mjs";
+import { runPreviewPageChecks } from "./run-mapper-preview-page.mjs";
 import { runDashboardWidgetChecks } from "./run-mapper-dashboard-widgets.mjs";
 import { runConfigPortChecks } from "./run-mapper-config-ports.mjs";
 import { runPlanAdjustmentChecks } from "./run-mapper-plan-adjustments.mjs";
@@ -52,6 +57,9 @@ const runMigration = (manifest, opts) => {
   return result;
 };
 const ENGINE_DIR = path.join(DIR, "..", "engine");
+const SHARED_DIR = path.join(DIR, "..", "..", "_page-quality", "engine");
+// Every engine source a migration run loads: its own modules and the shared page-quality set.
+const engineSourceFiles = () => [ENGINE_DIR, SHARED_DIR].flatMap((dir) => fs.readdirSync(dir).filter((f) => f.endsWith(".mjs")).map((f) => path.join(dir, f)));
 const FIX = path.join(DIR, "fixtures");
 // Every migrate.mjs child process goes through here, so the CLI goldens see the same working directory wherever
 // the runner was started from. A manifest piped on stdin (`-`) takes the child's cwd as its base directory, and
@@ -2820,6 +2828,8 @@ const FULL_SIGNALS = { dcm: { resolved: true, present: false }, processes: { res
 // app that will host the section is decided. This shape is the `existing-app` happy path: the app's current and
 // primary package IS the target package and is editable, so Creatio puts the section `create-app-section` creates
 // exactly where the plan says.
+// The answered search for steps that open a record of the object: none found.
+const NO_OPEN_STEPS = { resolved: true, steps: [] };
 const FULL_PLACEMENT = {
   targetPackageEditable: { resolved: true, value: true, evidence: "InstallType 0" },
   application: { resolved: true, code: "UsrSUApp" },
@@ -2833,14 +2843,14 @@ const FULL_PLACEMENT = {
 const FULL_CONVENTIONS = { resolved: true, requestPrefix: "usr", helperModules: [], constantsModules: [],
   source: "fallback", evidence: "no custom requests in the target packages; SchemaNamePrefix = Usr", confirmedBy: "plan" };
 const planRun = runMigrate(["-", "--plan"], {
-  input: JSON.stringify({ entity: "SupportUnit", entityColumns: SU_COLS, schemas: SU_SCHEMAS, seed: CLEAN_SEED, detailSchemas: SU_DETAILS, targetPackage: "UsrSU", planMeta: FULL_PLANMETA, signals: FULL_SIGNALS, placement: FULL_PLACEMENT, projectConventions: FULL_CONVENTIONS }), encoding: "utf8" });
+  input: JSON.stringify({ entity: "SupportUnit", entityColumns: SU_COLS, schemas: SU_SCHEMAS, seed: CLEAN_SEED, detailSchemas: SU_DETAILS, targetPackage: "UsrSU", planMeta: FULL_PLANMETA, signals: FULL_SIGNALS, openEditPage: NO_OPEN_STEPS, placement: FULL_PLACEMENT, projectConventions: FULL_CONVENTIONS }), encoding: "utf8" });
 check("migrate.mjs --plan: gate-clean, planMeta-complete run prints the plan skeleton (## … Classic → Freedom UI), no JSON envelope, exit 0",
   planRun.status === 0 && /Classic → Freedom UI/.test(planRun.stdout || "") && !/"changeSet"/.test(planRun.stdout || "") && !/GATE BLOCKED/.test(planRun.stdout || "") && !/PLAN INCOMPLETE/.test(planRun.stdout || ""));
 // ⛔ PLACEMENT GATE — the app-hosting facts. A run once cleared every other gate, built five pages, and only then
 // found that `create-app-section` could not run at all: the owning app was an install-time wrapper with no primary
 // package, its one package was locked, and the editable target package was not in the app's composition. Each leg
 // below is one of those three, plus the "never checked" case the whole gate exists for.
-const placementBase = { entity: "SupportUnit", entityColumns: SU_COLS, schemas: SU_SCHEMAS, seed: CLEAN_SEED, detailSchemas: SU_DETAILS, targetPackage: "UsrSU", planMeta: FULL_PLANMETA, signals: FULL_SIGNALS, projectConventions: FULL_CONVENTIONS };
+const placementBase = { openEditPage: NO_OPEN_STEPS, entity: "SupportUnit", entityColumns: SU_COLS, schemas: SU_SCHEMAS, seed: CLEAN_SEED, detailSchemas: SU_DETAILS, targetPackage: "UsrSU", planMeta: FULL_PLANMETA, signals: FULL_SIGNALS, projectConventions: FULL_CONVENTIONS };
 const runWithPlacement = (placement, mode) => runMigrate(["-", mode], {
   input: JSON.stringify(placement === undefined ? placementBase : { ...placementBase, placement }), encoding: "utf8" });
 const planWithPlacement = (placement) => runWithPlacement(placement, "--plan");
@@ -3080,7 +3090,7 @@ const outPath = path.join(os.tmpdir(), `c2f_planout_test_${process.pid}.md`);
 try {
   fs.rmSync(outPath, { force: true });
   const outRun = runMigrate(["-", "--plan", "--out", outPath], {
-    input: JSON.stringify({ entity: "X", seed: CLEAN_SEED, targetPackage: "UsrSU", planMeta: FULL_PLANMETA, signals: FULL_SIGNALS, placement: FULL_PLACEMENT, projectConventions: FULL_CONVENTIONS, schemas: [{ pkg: "P", body: `define("P",[],function(){return{entitySchemaName:"X",diff:[{operation:"insert",name:"F",parentName:"ProfileContainer",propertyName:"items",values:{bindTo:"Name"}}]};});` }] }), encoding: "utf8" });
+    input: JSON.stringify({ entity: "X", seed: CLEAN_SEED, targetPackage: "UsrSU", planMeta: FULL_PLANMETA, signals: FULL_SIGNALS, openEditPage: NO_OPEN_STEPS, placement: FULL_PLACEMENT, projectConventions: FULL_CONVENTIONS, schemas: [{ pkg: "P", body: `define("P",[],function(){return{entitySchemaName:"X",diff:[{operation:"insert",name:"F",parentName:"ProfileContainer",propertyName:"items",values:{bindTo:"Name"}}]};});` }] }), encoding: "utf8" });
   const outWritten = fs.existsSync(outPath) ? fs.readFileSync(outPath, "utf8") : "";
   check("--out: engine WRITES the plan to the file; stdout is a confirmation, not the plan body",
     outRun.status === 0 && /Classic → Freedom UI/.test(outWritten)
@@ -5005,16 +5015,16 @@ check("#11 determinism: two runs of the same manifest produce byte-identical out
 /* ---- supply chain: the vendored acorn parser matches its pinned upstream provenance ---- */
 // The one executable that processes untrusted schema-body must be integrity-checked. verify-vendor.mjs is
 // the CI gate; running it here ties the same check into the local golden run (exit 0 on a clean tree).
-const vv = spawnSync(process.execPath, [path.join(ENGINE_DIR, "verify-vendor.mjs")], { encoding: "utf8" });
+const vv = spawnSync(process.execPath, [path.join(SHARED_DIR, "verify-vendor.mjs")], { encoding: "utf8" });
 check("vendor-integrity: verify-vendor.mjs passes on the checked-in acorn bundle (exit 0, hash verified)",
   vv.status === 0 && /verified/.test(vv.stdout || ""));
-const prov = JSON.parse(fs.readFileSync(path.join(ENGINE_DIR, "vendor", "provenance.json"), "utf8"));
+const prov = JSON.parse(fs.readFileSync(path.join(SHARED_DIR, "vendor", "provenance.json"), "utf8"));
 check("vendor-integrity: provenance.json pins acorn with a 64-hex SHA-256 (the gate has something to enforce)",
   prov.files?.["acorn.cjs"]?.package === "acorn" && /^[0-9a-f]{64}$/.test(prov.files["acorn.cjs"].sha256 || ""));
 // The ONLY acorn import allowed is the pinned vendor bundle (`./vendor/acorn.cjs`). A BARE specifier
 // (`from "acorn"`) would make Node resolve node_modules — an UNPINNED parser that silently bypasses this
 // integrity gate. Scan every engine source and fail on any non-vendor acorn import.
-const engineSrcs = fs.readdirSync(ENGINE_DIR).filter((f) => f.endsWith(".mjs")).map((f) => path.join(ENGINE_DIR, f));
+const engineSrcs = engineSourceFiles();
 // catch BOTH `from "acorn"` AND the side-effect `import "acorn"` — the specifier is exactly `acorn`.
 const bareAcornRe = /(?:from|import)\s+["']acorn["']/;
 const bareAcorn = engineSrcs.filter((f) => bareAcornRe.test(fs.readFileSync(f, "utf8")));
@@ -5024,31 +5034,32 @@ check("vendor-integrity: no engine source imports acorn by BARE specifier — `f
 check("vendor-integrity(guard): the bare-acorn detector catches `from \"acorn\"` AND side-effect `import \"acorn\"`",
   bareAcornRe.test('import { parse } from "acorn";') && bareAcornRe.test('import "acorn";')
   && !bareAcornRe.test('createRequire(import.meta.url)("./vendor/acorn.cjs")'));
-// Import-time RCE guard: engine.mjs must NOT STATICALLY import the vendored parser — a hoisted
+// Import-time RCE guard: no engine module may STATICALLY import the vendored parser — a hoisted
 // `import … from "./vendor/acorn…"` evaluates the (possibly tampered) module BEFORE the integrity check runs, so
 // a top-level payload would fire regardless of the gate. The parser is loaded LAZILY via createRequire inside
-// getAcornParse(), only AFTER ensureVendorIntegrity() passes — so a tampered bundle throws before its bytes run.
+// getAcornParse() in ast.mjs, only AFTER ensureVendorIntegrity() passes — so a tampered bundle throws before its bytes run.
 const engineSrc = fs.readFileSync(path.join(ENGINE_DIR, "engine.mjs"), "utf8");
+const gateSrc = fs.readFileSync(path.join(SHARED_DIR, "ast.mjs"), "utf8");
 // line-by-line (not a single super-linear regex, S8786). A STATIC import line begins with `import`, is NOT a dynamic
 // `import(` call, and references the target — this catches BOTH `import … from "…/vendor/acorn…"` AND the side-effect
 // `import "…/vendor/acorn…"` (which would ALSO evaluate the module before the gate). deep #5: the old `&& /from/`
 // requirement missed the side-effect form. `createRequire(...)(...)` is not an `import` statement → not matched.
 const isStaticImportOf = (l, target) => /^\s*import\b/.test(l) && !/\bimport\s*\(/.test(l) && l.includes(target);
-const hasStaticAcornImport = engineSrc.split("\n").some((l) => isStaticImportOf(l, "vendor/acorn"));
+const hasStaticAcornImport = [engineSrc, gateSrc].some((src) => src.split("\n").some((l) => isStaticImportOf(l, "vendor/acorn")));
 // the detector must catch the side-effect form too (negative fixtures — deep #5).
 check("vendor-integrity(guard): the static-import detector catches side-effect `import \"./vendor/acorn.cjs\"` (no `from`), not just `import … from`",
   isStaticImportOf('import "./vendor/acorn.cjs";', "vendor/acorn")
   && isStaticImportOf('import { parse } from "./vendor/acorn.cjs";', "vendor/acorn")
   && !isStaticImportOf('const acorn = createRequire(import.meta.url)("./vendor/acorn.cjs");', "vendor/acorn"));
-check("vendor-integrity: engine.mjs loads the parser LAZILY (no static hoisted vendor import) — closes the import-time payload vector",
+check("vendor-integrity: the parser loads LAZILY (no static hoisted vendor import in engine.mjs or ast.mjs) — closes the import-time payload vector",
   !hasStaticAcornImport
-  && /createRequire\(import\.meta\.url\)\(\s*["']\.\/vendor\/acorn\.cjs["']\s*\)/.test(engineSrc)
-  && engineSrc.indexOf("ensureVendorIntegrity()") < engineSrc.indexOf('createRequire(import.meta.url)("./vendor/acorn.cjs")'),
+  && /createRequire\(import\.meta\.url\)\(\s*["']\.\/vendor\/acorn\.cjs["']\s*\)/.test(gateSrc)
+  && gateSrc.indexOf("ensureVendorIntegrity()") < gateSrc.indexOf('createRequire(import.meta.url)("./vendor/acorn.cjs")'),
   () => ({ hasStaticAcornImport }));
 // NEGATIVE paths — the gate's whole point is FAILING on a tampered/absent bundle. verify-vendor.mjs takes an
 // optional vendor-dir arg so we can point it at a temp fixture without touching the real bundle. Cover every
 // exit-1 branch (mismatch / missing file / empty manifest / unreadable manifest) — a green-only test proves nothing.
-const VVBIN = path.join(ENGINE_DIR, "verify-vendor.mjs");
+const VVBIN = path.join(SHARED_DIR, "verify-vendor.mjs");
 const vvOn = (dir) => spawnSync(process.execPath, [VVBIN, dir], { encoding: "utf8" });
 const vvDir = fs.mkdtempSync(path.join(os.tmpdir(), "c2f_vv_"));
 try {
@@ -6392,6 +6403,7 @@ const dashMani = (dashboards) => ({
   entity: "X", seed: CLEAN_SEED, planMeta: docPlanMeta, targetPackage: "P",
   schemas: [{ pkg: "P", body: `define("P",[],function(){return{entitySchemaName:"X",diff:[{operation:"insert",name:"F",parentName:"ProfileContainer",propertyName:"items",values:{bindTo:"Name"}}]};});` }],
   signals: dashboards === undefined ? OTHER_SIGNALS : { ...OTHER_SIGNALS, dashboards },
+  openEditPage: NO_OPEN_STEPS,
   placement: { ...FULL_PLACEMENT, currentPackage: { resolved: true, name: "P", editable: true }, primaryPackage: { resolved: true, name: "P", editable: true } },
   projectConventions: FULL_CONVENTIONS,
 });
@@ -10972,6 +10984,10 @@ runPlanLayoutChecks({ check, runMigration, runMigrate, CLEAN_SEED, FULL_PLANMETA
 runSilentDropsChecks({ check, runMigration, CLEAN_SEED, FULL_SIGNALS, docPlanMeta });
 runHonestVerdictChecks({ check, runMigration, CLEAN_SEED, FULL_SIGNALS, docPlanMeta });
 runProcessPageChecks({ check, runMigration, runMigrate, renderVerify, checklistOpts, CLEAN_SEED, FULL_PLANMETA, FULL_PLACEMENT, FULL_CONVENTIONS, FIX });
+runOpenEditPageChecks({ check, runMigration, runMigrate, renderVerify, checklistOpts, CLEAN_SEED, FULL_PLANMETA, FULL_SIGNALS, FULL_PLACEMENT, FULL_CONVENTIONS });
+runProcessStepsChecks({ check, runMigration, renderVerify, checklistOpts, CLEAN_SEED, FIX });
+runProcessCompletionChecks({ check, runMigration, runMigrate, renderVerify, checklistOpts, CLEAN_SEED, FULL_PLANMETA, FULL_PLACEMENT, FULL_CONVENTIONS, FIX });
+runBenchmarkProcessChecks({ check, runMigration, CLEAN_SEED, FIX });
 runLaunchedProcessesChecks({ check, runMigration, runMigrate, renderVerify, checklistOpts, CLEAN_SEED, FULL_PLANMETA, FULL_SIGNALS, FULL_PLACEMENT, FULL_CONVENTIONS, FIX });
 runQualityChecks({ check, runMigration, renderVerify, checklistOpts, CLEAN_SEED, FULL_PLANMETA, FULL_SIGNALS, FULL_PLACEMENT, FIX });
 runWritesOnOpenChecks({ check, runMigration, runMigrate, checklistOpts, CLEAN_SEED, FULL_PLANMETA, FULL_SIGNALS, FIX });
@@ -10979,6 +10995,7 @@ runCounterOnOpenChecks({ check, runMigration, checklistOpts, CLEAN_SEED, FULL_PL
 runPlanQuestionChecks({ check, runMigration, runMigrate, CLEAN_SEED, FULL_PLANMETA, FULL_PLACEMENT, FULL_CONVENTIONS, FIX });
 runPlanDetectorChecks({ check, runMigration, CLEAN_SEED, FULL_PLANMETA, FULL_SIGNALS, FIX });
 runSectionHostChecks({ check, runMigration, runMigrate, checklistOpts, CLEAN_SEED, FULL_SIGNALS, FULL_CONVENTIONS, FIX });
+runPreviewPageChecks({ check, runMigration, checklistOpts, CLEAN_SEED, FIX });
 runDashboardWidgetChecks({ check, runMigrate, FIX,
   sectionManifest: (signals, planQuestions) => ({ ...placementBase, placement: FULL_PLACEMENT, signals, ...(planQuestions ? { planQuestions } : {}) }) });
 runModuleDepChecks({ check, verifyCtx, resolveVk, FIX });
@@ -14547,8 +14564,7 @@ check("GUARD (output): the CAADT-rendered spec carries NOT ONE canonical propert
 // The output guard only sees what THIS fixture renders; R7 is about the REPOSITORY. So the same predicate is run
 // over every engine source, which is where a copy would actually be typed — and which is the only place a future
 // change would have to be noticed by eye.
-const faEngineSources = fs.readdirSync(ENGINE_DIR).filter((f) => f.endsWith(".mjs"))
-  .map((f) => ({ file: f, text: fs.readFileSync(path.join(ENGINE_DIR, f), "utf8") }));
+const faEngineSources = engineSourceFiles().map((f) => ({ file: path.basename(f), text: fs.readFileSync(f, "utf8") }));
 check("GUARD (source): no engine source file carries the canonical value table either — CAADT holds the guidance item's ID and the names of the deliverables it routes to, and not one of the values behind them",
   () => faEngineSources.length >= 5 && faEngineSources.every((s) => faR7Hits(s.text).length === 0),
   () => ({ scanned: faEngineSources.map((s) => s.file),

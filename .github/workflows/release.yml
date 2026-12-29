@@ -96,7 +96,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.11'
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
 
@@ -130,7 +130,7 @@ jobs:
       - name: Gate 4 — run tests
         # Wheels only, pinned (kept equal to tests/requirements.txt), so no source-dist setup scripts run (S8541/S8544).
         run: |
-          pip install --only-binary :all: pytest==9.0.3 pyyaml==6.0.2
+          pip install --only-binary :all: pytest==9.2.0 pyyaml==6.0.4
           pytest tests/
 
       - name: Audit — warn on undeclared files containing the new version

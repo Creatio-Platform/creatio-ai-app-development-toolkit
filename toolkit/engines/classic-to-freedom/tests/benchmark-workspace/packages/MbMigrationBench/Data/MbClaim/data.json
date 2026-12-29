@@ -1,0 +1,66 @@
+﻿{
+  "PackageData": [
+    {
+      "Row": [
+        {
+          "SchemaColumnUId": "ae0e45ca-c495-4fe7-a39d-3ab7278e1617",
+          "Value": "317a7760-efa4-5c05-9f49-31e129c574b0"
+        },
+        {
+          "SchemaColumnUId": "ca1f93eb-dccd-5971-998a-ead894951b47",
+          "Value": "Scratched housing"
+        },
+        {
+          "SchemaColumnUId": "74c9a2f9-c049-507d-9423-ebfdded148d1",
+          "Value": "4c43dbea-7c3d-52ba-ba9e-f5b4f93c6b35",
+          "DisplayValue": "Damage"
+        },
+        {
+          "SchemaColumnUId": "76e4b3f5-4dd2-52cf-ba80-26315fc34554",
+          "Value": "2263e1ea-9602-5874-8717-f804ae4ad275",
+          "DisplayValue": "New"
+        },
+        {
+          "SchemaColumnUId": "fc4a332d-eb4d-5553-b6e3-64e46ec5acf7",
+          "Value": "0d4f6a10-0003-4b8e-9c3a-5d6e7f8a9b51",
+          "DisplayValue": "Annual service contract"
+        },
+        {
+          "SchemaColumnUId": "997da84d-f469-58c8-adca-3b5fdeb37d6a",
+          "Value": "The housing was scratched in transport"
+        }
+      ]
+    },
+    {
+      "Row": [
+        {
+          "SchemaColumnUId": "ae0e45ca-c495-4fe7-a39d-3ab7278e1617",
+          "Value": "fd197e03-78ac-587a-8dc9-1c2d618cc0cb"
+        },
+        {
+          "SchemaColumnUId": "ca1f93eb-dccd-5971-998a-ead894951b47",
+          "Value": "Missing cable"
+        },
+        {
+          "SchemaColumnUId": "74c9a2f9-c049-507d-9423-ebfdded148d1",
+          "Value": "8b1996f5-52bd-5cae-8ee4-0895c114ed7c",
+          "DisplayValue": "Loss"
+        },
+        {
+          "SchemaColumnUId": "76e4b3f5-4dd2-52cf-ba80-26315fc34554",
+          "Value": "2263e1ea-9602-5874-8717-f804ae4ad275",
+          "DisplayValue": "New"
+        },
+        {
+          "SchemaColumnUId": "fc4a332d-eb4d-5553-b6e3-64e46ec5acf7",
+          "Value": "0d4f6a10-0003-4b8e-9c3a-5d6e7f8a9b51",
+          "DisplayValue": "Annual service contract"
+        },
+        {
+          "SchemaColumnUId": "9ae8647c-1498-5363-b804-6ad7a9c4d1a8",
+          "Value": "Power cable"
+        }
+      ]
+    }
+  ]
+}

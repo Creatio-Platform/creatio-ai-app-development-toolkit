@@ -61,11 +61,19 @@ and the write protocol; this document summarises them.
 
 ## Shared engine extraction
 
-Location (open decision in the plan, step 1.0; recommendation **B**): **B** — the shared modules stay in the migration engine folder, made
-migration-agnostic, and the new skill imports them; or **A** — `skills/_shared/page-quality/`, which needs the whole
-vendor distribution moved and an installed-artifact check that `_`-prefixed folders ship at runtime. The
-dependency/export map lives in one place, [freedom-page-optimizer-plan.md](freedom-page-optimizer-plan.md) §1.0;
+Location: **A**, a neutral folder. The shared modules, the vendored parser and `registry/platform-surface.json` live in
+`toolkit/engines/_page-quality/engine/` and ship as `skills/_page-quality/engine/`; the optimizer engine lives in
+`toolkit/engines/page-optimizer/engine/` and ships as `skills/freedom-page-optimizer/engine/`. An engine folder is named
+after the engine in the source tree and after its skill in the plugin, so a relative import between two consumers cannot
+hold in both. The shared folder has the same name and depth in both trees, and every consumer imports it as
+`../../_page-quality/engine/<module>.mjs`. The first version of this PR kept the modules in the migration engine folder
+(**B**); the layered source tree of APD-19467 ended that option, and with it the architecture-gate exemption it needed.
+The dependency/export map lives in one place, [freedom-page-optimizer-plan.md](freedom-page-optimizer-plan.md) §1.0;
 the extraction steps and the CI paths are in §1.1–1.8 there.
+
+Packaging: the skill, its engine and the shared folder are in the `app-dev` plugin; the `migration` plugin carries the
+shared folder for the migration engine. `tests/test_shared_page_quality_install.py` runs both consumers from the built
+plugins.
 
 | Piece | Action |
 |---|---|
@@ -76,7 +84,7 @@ the extraction steps and the CI paths are in §1.1–1.8 there.
 | `conventions.mjs` bundle readers (`bundleDeps`, `bundleArgs`, `moduleAliases`, `moduleShape`, `handlerEntriesByRequest`, `bundleCustomNames`, `foreignNames`, GUID index) | Split out; manifest-bound functions stay in the migration engine. |
 | `codemap.mjs` | Not shared: the optimizer does not need the migration's `Page code` row, and sharing it would mean breaking both the direct `designspec.mjs` cycle and the indirect one through `reads.mjs`. |
 | Module dependency closure | The migration's private `importClosure` stays as it is; the optimizer gets its own `dependencyGraph(entry, readBody)` with classified edges (static, dynamic, text-fallback, convention-only, platform) and read/missing/unreadable nodes. `walkModuleCalls` (`designspec.mjs`, regex call reachability) is extracted only as an advisory helper — it skips uncalled imports and is no proof that behaviour is preserved. |
-| Vendored acorn | Stays in place for location B. For location A the whole distribution moves (`acorn.cjs`, `acorn-LICENSE.txt`, `provenance.json`, `verify-vendor*.mjs`) with every path consumer: `pr.yml`, `scripts/audit-vendored-acorn.mjs`, `eslint.config.mjs`, root `package.json`, `.sonarcloud.properties`, `run-infra.mjs`. |
+| Vendored acorn | The whole distribution moves to the shared folder (`acorn.cjs`, `acorn-LICENSE.txt`, `provenance.json`, `verify-vendor*.mjs`) with every path consumer: `pr.yml`, `scripts/audit-vendored-acorn.mjs`, `eslint.config.mjs`, root `package.json`, `.sonarcloud.properties`, `run-infra.mjs`. |
 
 Constraints: the migration engine goldens import by path (keep re-exports or update `run-mapper-quality.mjs`,
 `run-codemap.mjs`, `run-mapper-conventions.mjs`); the migration `SKILL.md` must not grow (95 000-byte budget);

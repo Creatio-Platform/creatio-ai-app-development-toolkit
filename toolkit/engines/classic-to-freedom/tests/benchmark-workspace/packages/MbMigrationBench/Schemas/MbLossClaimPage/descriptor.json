@@ -1,0 +1,14 @@
+﻿{
+  "Descriptor": {
+    "UId": "cff5e741-a41e-5235-8e4d-d0c682f081cb",
+    "Name": "MbLossClaimPage",
+    "ModifiedOnUtc": "\/Date(1798400000000)\/",
+    "Parent": {
+      "UId": "d62293c0-7f14-44b1-b547-735fb40499cd",
+      "Name": "BaseModulePageV2"
+    },
+    "ManagerName": "ClientUnitSchemaManager",
+    "Caption": "Loss claim edit page",
+    "DependsOn": []
+  }
+}
