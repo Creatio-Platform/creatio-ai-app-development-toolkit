@@ -270,9 +270,9 @@ function resolveType(vk, ctx, { esc, pageCode }) {
   if (source === null) return [VERIFY, "the page's handlers were not read", "unverified"];
   const writes = attributeWrites(source);
   if (writes === null) return [VERIFY, `the page's code could not be read, so nothing shows that it fills ${column} — ${SAVED_TYPE}`, "unverified"];
-  const receivers = writes.filter((w) => namesColumn(w.attribute, vk.column)).map((w) => w.receiver);
-  if (receivers.includes(RECEIVER.CONTEXT)) return [DONE, `the page's code fills ${column}`, "ok"];
-  if (receivers.includes(RECEIVER.UNKNOWN)) return [VERIFY, `the page's code writes ${column} on an object it does not show to be the page's \`$context\` — ${SAVED_TYPE}`, "unverified"];
+  const receivers = new Set(writes.filter((w) => namesColumn(w.attribute, vk.column)).map((w) => w.receiver));
+  if (receivers.has(RECEIVER.CONTEXT)) return [DONE, `the page's code fills ${column}`, "ok"];
+  if (receivers.has(RECEIVER.UNKNOWN)) return [VERIFY, `the page's code writes ${column} on an object it does not show to be the page's \`$context\` — ${SAVED_TYPE}`, "unverified"];
   return [MISSING, `no code of the page fills ${column}: a process step that adds a record leaves it empty, and a required read-only field then blocks Save. Fill it when a new record opens; when a module does it, ${SAVED_TYPE}`, "missing"];
 }
 const modeOf = (o) => (o.mode === "add" ? "add" : "edit");

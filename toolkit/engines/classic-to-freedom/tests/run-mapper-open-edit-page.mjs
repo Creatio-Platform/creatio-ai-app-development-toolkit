@@ -269,9 +269,10 @@ export function runOpenEditPageChecks({ check, runMigration, runMigrate, renderV
   const NOT_CONTEXT = ['cache.set("PDS_UsrType", v);', 'this.set("PDS_UsrType", v);', 'new Map().set("PDS_UsrType", v);', 'const id = request.$context.Id; id.set("PDS_UsrType", v);',
     'const ctx = request.$context; other.ctx.set("PDS_UsrType", v);', 'await request.$context.executeRequest({ $context: request.$context }); request.set("PDS_UsrType", v);',
     'const fill = (target) => target.set("PDS_UsrType", v); fill(new Map());', 'const ctx = request.$context; { const ctx = new Map(); ctx.set("PDS_UsrType", v); }', 'let a = b, b = a; a.set("PDS_UsrType", v);'];
+  const LONG_CHAIN = Array.from({ length: 40 }, (_, i) => `let a${i + 1} = a${i} || a${i};`).join(" ");
   // The origin of the value is out of sight: nobody calls the function here, or the platform does.
   const NOT_SHOWN = ['window.fill = null; function fill(target) { target.set("PDS_UsrType", v); }', '[$context].forEach((target) => target.set("PDS_UsrType", v));', 'const { target } = await load(); target.set("PDS_UsrType", v);', 'await (;',
-    `let a0 = new Map(); ${Array.from({ length: 40 }, (_, i) => `let a${i + 1} = a${i} || a${i};`).join(" ")} a40.set("PDS_UsrType", v);`];
+    `let a0 = new Map(); ${LONG_CHAIN} a40.set("PDS_UsrType", v);`];
   check("open edit page: the page's context counts under the name the code gives it; a `set` of anything else fills no type",
     () => BY_ALIAS.every((c) => /✅ Done/.test(typeRow(fills(c)))) && NOT_CONTEXT.every((c) => /❌ MISSING.*leaves it empty/.test(typeRow(fills(c)))),
     () => [...BY_ALIAS, ...NOT_CONTEXT].map((c) => `${c} → ${typeRow(fills(c)).slice(0, 160)}`));
