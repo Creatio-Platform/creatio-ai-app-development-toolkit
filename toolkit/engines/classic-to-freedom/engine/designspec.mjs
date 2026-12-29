@@ -196,15 +196,16 @@ function rowActionsNote(am) {
 export const pageTitleOf = (result) => (result.processPage && result.processPage.kind !== PROCESS_KIND.OPENED ? `${result.processPage.pageName || "?"} (process page)` : result.entity || "?");
 // The form page's own label: a process page's title already says what it is.
 const pageHeadingLabel = (entity, opts) => (opts.processPage ? entity : `${entity} form page`);
-// Where a field's value comes from: the page's object, or a page parameter the process fills.
+// Where a field's value comes from: the page's object, or a page parameter the process fills. A hashed or encrypted
+// parameter is never read by its field.
 const objectSource = (column) => `PDS.${column}`;
 function fieldSourceOf(processPage) {
   if (!processPage) return objectSource;
   const parameters = new Set(processPage.parameters);
-  return (column) => {
+  return (column, type) => {
     const own = processPage.recordColumns[column] ?? recordColumnOf(column, processPage.records);
     if (own !== null) return processPage.object ? objectSource(own) : `record field ${column}`;
-    return !processPage.object || parameters.has(column) ? `page parameter ${column}` : objectSource(column);
+    return !processPage.object || parameters.has(column) ? `page parameter ${column}${SECRET_TYPE_LABELS.has(type) ? ", not bound" : ""}` : objectSource(column);
   };
 }
 function rowsForFields(fields, regionOf, sourceOf = objectSource) {
@@ -224,7 +225,7 @@ function rowsForFields(fields, regionOf, sourceOf = objectSource) {
     const tip = v.tip?.content ? `tip: ${esc(v.tip.content)}` : null;
     const label = v.labelKey ? `label \`${esc(v.labelKey)}\` ← ${esc(v.labelSource || "?")}` : null;
     const additional = [linked, label, tip].filter(Boolean).join(" · ") || DASH;
-    return { region: regionOf(f.parentName), sort: 0, cells: [esc(dispLabel(f)), type, esc(sourceOf(col)), rule, additional], position: posCell(v) };
+    return { region: regionOf(f.parentName), sort: 0, cells: [esc(dispLabel(f)), type, esc(sourceOf(col, v.typeLabel)), rule, additional], position: posCell(v) };
   });
 }
 // The field's CONVERTED Freedom-grid position (`values.layoutConfig`, computed by the mapper from the
