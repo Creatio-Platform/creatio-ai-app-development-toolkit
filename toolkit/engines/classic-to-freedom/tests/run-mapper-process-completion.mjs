@@ -7,6 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { parseSchema } from "../engine/engine.mjs";
 import { pageTitleOf } from "../engine/designspec.mjs";
+import { processRepointSection } from "../engine/manual-handover.mjs";
 import { looseCompletions, pageCodeOf, pressOf } from "../engine/process-completion.mjs";
 import { PROCESS_KIND, processKindOfManifest } from "../engine/process-page.mjs";
 
@@ -127,6 +128,47 @@ export function runProcessCompletionChecks({ check, runMigration, runMigrate, re
       const code = pageCodeOf([parseSchema(page({ methods: "init: function() { this.sandbox.subscribe('Done', this.onDone, this); }, onDone: function() { this.acceptProcessElement(); }, go: function() { this.acceptProcessElement(); }" }), "P")]);
       return looseCompletions(code, pressOf(code, "go").reached, () => true).map((x) => x.name).join() === "onDone";
     });
+
+  // What a subscription receives runs when the message comes, whichever way the function is written.
+  const onMessage = (fn, call = "this.sandbox.subscribe") => `go: function() { var self = this; var done = function() { self.validate(); self.acceptProcessElement(); }; ${call}('Done', ${fn}, this); this.onCloseClick(); }`;
+  const SUBSCRIBED = ["function() { self.validate(); self.acceptProcessElement(); }", "done", "function() { this.acceptProcessElement(); }.bind(this)", "done.bind(this)"];
+  const looseOf = (methods) => { const code = pageCodeOf([parseSchema(page({ methods }), "P")]);
+    return looseCompletions(code, pressOf(code, "go").reached, () => true).map((x) => `${x.name}:${x.onMessage ? "message" : "code"}:${x.press.completions.length}`).join(); };
+  check("process completion: a function handed to a subscription is no part of the press, and its method is listed as ending the step on a message",
+    () => SUBSCRIBED.every((fn) => press(onMessage(fn)).completions.length === 0 && press(onMessage(fn)).closes && looseOf(onMessage(fn)) === "go:message:1")
+      && press(onMessage(SUBSCRIBED[0], "this.model.on")).completions.length === 0,
+    () => SUBSCRIBED.map((fn) => [press(onMessage(fn)).completions, looseOf(onMessage(fn))]));
+  check("process completion: what a subscribed function validates, sets or calls is no fact of the press",
+    () => { const after = (fn) => press(`go: function() { var ok = true; this.sandbox.subscribe('Done', ${fn}, this); if (ok) { this.acceptProcessElement(); } }`);
+      const c = after("function() { ok = false; this.validate(); this.set('Result', 'Late'); this.callService(); }");
+      return c.completions.length === 1 && !c.completions[0].validated && c.completions[0].sets.length === 0 && c.other.join() === "this.sandbox.subscribe"; });
+  check("process completion: a subscribed function sees no value a variable had when it was subscribed",
+    () => looseOf("go: function() { var ready = false; this.sandbox.subscribe('Done', function() { if (ready) { this.acceptProcessElement(); } }, this); ready = true; }") === "go:message:1");
+  check("process completion: a method that subscribes is listed also when a method that ends the step calls it",
+    () => looseOf("go: function() { }, row: function() { this.listen(); this.acceptProcessElement(); }, listen: function() { this.sandbox.subscribe('Done', function() { this.acceptProcessElement(); }, this); }")
+      === "row:code:1,listen:message:1");
+  // `switch`: a case with no `break` goes on into the next one.
+  const cases = (code) => one(`go: function() { switch (this.get('A')) { ${code} } this.acceptProcessElement(); }`);
+  check("process completion: a case with no `break` shares what the next case does",
+    () => cases("case 'a': case 'b': this.validate(); break; default: return;")?.validated === true
+      && cases("case 'a': this.set('Result', 'A'); case 'b': this.validate(); break; default: return;")?.validated === true
+      && cases("case 'a': this.validate(); case 'b': break; default: return;")?.validated === false
+      && cases("default: case 'a': this.validate();")?.validated === true);
+  check("process completion: a case that breaks, returns or throws does not go on into the next one",
+    () => cases("case 'a': this.set('Result', 'A'); break; default: this.set('Result', 'A');").sets[0].value === "A"
+      && cases("case 'a': return; default: this.validate();").validated === true && cases("case 'a': throw new Error('x'); default: this.validate();").validated === true
+      && cases("case 'a': if (this.get('B')) { break; } this.validate(); break; default: this.validate();").validated === false
+      && cases("case 'a': this.validate(); break;").validated === false);
+  check("process completion: a `break` of a loop inside a case ends the loop, not the case",
+    () => cases("case 'a': while (this.get('B')) { break; } this.validate(); break; default: return;").validated === true
+      && press("go: function() { while (this.get('A')) { switch (this.get('B')) { case 1: continue; default: this.acceptProcessElement(); } } }").completions.length === 1
+      && one("go: function() { for (var i = 0; i < 3; i++) { if (this.get('A')) { break; } } this.validate(); this.acceptProcessElement(); }").validated === true);
+  check("process completion: binding a method or a function is no work of its own, and the bound function is followed",
+    () => ["this.acceptProcessElement.bind(this)", "function() { this.acceptProcessElement(); }.bind(this)", "done.bind(this)"].every((fn) => {
+      const p = press(`go: function() { var done = function() { this.acceptProcessElement(); }; this.asyncValidate(${fn}); }`);
+      return p.other.length === 0 && p.completions.length === 1 && p.completions[0].validated; })
+      && closing("go: function() { this.asyncValidate(this.onCloseClick.bind(this)); }") === "true,true"
+      && press("go: function() { this.grid.bind('click'); }").other.join() === "this.grid.bind");
 
   // ---- a page with an object whose menu ends the step ----
   const REVIEW = body("UsrClaimReviewPage.js");
@@ -280,6 +322,14 @@ export function runProcessCompletionChecks({ check, runMigration, runMigrate, re
   check("process completion: a step only a message ends asks which button ends it",
     () => asked.processCompletionBlockers.length === 1 && /`onDone`/.test(asked.processCompletionBlockers[0]) && /PLAN INCOMPLETE — what ends the process step is not settled/.test(asked.plan),
     () => asked.processCompletionBlockers);
+  const inline = { methods: "listen: function() { this.sandbox.subscribe('Done', function() { this.acceptProcessElement(); }, this); }", diff: [button("ListenButton", "listen")] };
+  const askedInline = run(inline);
+  const inlineAnswer = run(inline, { processPage: processPage({ completions: { listen: { button: "FinishButton", behaviour: "complete-return" } } }) });
+  check("process completion: a button that only subscribes to the message that ends the step does not end it, and the plan asks which button does",
+    () => askedInline.processPage.buttons.length === 0 && askedInline.processCompletionBlockers.length === 1
+      && /`listen` subscribes to a message that ends the step, and no button does it/.test(askedInline.processCompletionBlockers[0])
+      && inlineAnswer.processCompletionBlockers.length === 0 && only(inlineAnswer) === "FinishButton:complete-return",
+    () => [askedInline.processPage.buttons, askedInline.processCompletionBlockers, inlineAnswer.processCompletionBlockers]);
   const answered = run(message, { processPage: processPage({ completions: { onDone: { button: "FinishButton", caption: "Finish", behaviour: "complete-return" } } }) });
   check("process completion: the user's button is planned and checked, and the question is closed",
     () => answered.processCompletionBlockers.length === 0 && only(answered) === "FinishButton:complete-return" && /a new button `FinishButton`/.test(answered.plan)
@@ -372,6 +422,17 @@ export function runProcessCompletionChecks({ check, runMigration, runMigrate, re
   const cli = runMigrate(["-", "--plan"], { input: cliManifest() });
   check("process completion (CLI): --plan with an open question exits 2 and stderr names it",
     () => cli.status === 2 && /what ends the process step is not settled: the page's method `onDone`/.test(cli.stderr || ""), () => ({ status: cli.status, stderr: (cli.stderr || "").slice(0, 600) }));
+
+  // ---- the recipe of a step the run did not re-point ----
+  const ending = { validated: "if (this.validate()) { this.acceptProcessElement(); }", unchecked: "this.acceptProcessElement();", closed: "this.onCloseClick();" };
+  const handEnds = run({ entity: "UsrClaim", diff: Object.keys(ending).map((k) => button(`${k}Button`, k)),
+    methods: `${Object.entries(ending).map(([k, code]) => `${k}: function() { ${code} }`).join(", ")}, onSaved: function() { this.callParent(arguments); if (this.get('IsProcess')) { this.acceptProcessElement(); } }` },
+  { processPage: processPage({ steps: [{ ...STEP, consent: "declined" }] }) });
+  const recipe = processRepointSection(handEnds.processPage, [], () => "the Freedom page").filter((l) => /completes the step/.test(l)).map((l) => l.trim());
+  check("process completion: the recipe selects each button that ends the step with the validation Classic had, and leaves out the one that only closes",
+    () => only(handEnds) === "SaveButton:complete-save,validatedButton:complete-return,uncheckedButton:complete-return-unchecked,closedButton:close-open"
+      && recipe.join() === "- `SaveButton` completes the step, validate true,- `validatedButton` completes the step, validate true,- `uncheckedButton` completes the step, validate false",
+    () => [only(handEnds), recipe]);
 
   // ---- a record page a step opens ----
   const RECORD = { entity: "UsrClaim", mixin: false, diff: [button("UsrEnd", "go")], methods: "go: function() { this.acceptProcessElement(); }" };

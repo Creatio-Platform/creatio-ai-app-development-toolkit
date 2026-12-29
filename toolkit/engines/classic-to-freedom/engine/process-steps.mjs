@@ -181,8 +181,9 @@ export const searchIssuesOf = (manifest) => searchGaps(manifest?.processPage?.se
 export function searchGaps(search, key, opens) {
   if (!search || typeof search !== "object") return [];
   if (search.complete !== true) return [`${key} is not complete — call \`find-process-page-usages\` again with its \`continue-from\` until it answers \`complete: true\``];
-  if (search.unreadable === 0 || isStr(search.unreadableAnswer)) return [];
+  // The count, or the list of the processes the search could not read.
   const count = Array.isArray(search.unreadable) ? search.unreadable.length : search.unreadable;
+  if (count === 0 || isStr(search.unreadableAnswer)) return [];
   if (!Number.isInteger(count) || count < 1) return [`${key}.unreadable is not recorded — record the reply's \`unreadable-count\` (0 when every process was read)`];
   return [`${key}: ${count} process schema(s) could not be read — name them to the user, ask whether any of them ${opens}, and record the answer in ${key}.unreadableAnswer`];
 }

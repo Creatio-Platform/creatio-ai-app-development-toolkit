@@ -147,6 +147,14 @@ export function runProcessPageChecks({ check, runMigration, runMigrate, renderVe
     () => rowOf(verify(built({ processSteps: repointed(true) })), "[process button] Cancel"));
   check("process page: a completing button the re-pointed step does not select is ❌",
     () => /❌ MISSING.*does not select it as completing/.test(rowOf(verify(built({ processSteps: [{ ...repointed()[0], buttons: [{ name: "SaveButton", validate: true }] }] })), "[process button] Cancel")));
+  const selecting = (names, pageOver) => { const b = built({ processSteps: [{ ...repointed()[0], buttons: names.map((name) => ({ name, validate: true })) }] });
+    if (pageOver) Object.assign(b.pages.main.viewConfig[0], pageOver);
+    return rowOf(verify(b), "[process step] `UsrDeliveryProcess`"); };
+  check("process page: a step that selects a button a template page does not have, an element that is no crt.Button, or nothing is ❌",
+    () => /❌ MISSING.*selects .UsrGhostButton., which the built page does not have/.test(selecting(["SaveButton", "UsrGhostButton"]))
+      && /❌ MISSING.*selects .SaveButton., which is not a .crt.Button./.test(selecting(["SaveButton", CANCEL], { type: "crt.MenuItem" }))
+      && /❌ MISSING.*selects no completing button/.test(selecting([])) && /✅ Done/.test(selecting(["SaveButton", CANCEL])),
+    () => [selecting(["SaveButton", "UsrGhostButton"]), selecting(["SaveButton", CANCEL], { type: "crt.MenuItem" }), selecting([])]);
   check("process page: a page with no button that closes it and leaves the step open is ❌",
     () => /❌ MISSING.*no visible button closes the page/.test(rowOf(verify(built({ withExit: false })), "keeps a completing button and an exit")));
   check("process page: an exit the re-pointed step selects as completing does not count as a way out",

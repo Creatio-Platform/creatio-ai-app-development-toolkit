@@ -165,14 +165,25 @@ function ownCallName(node, env) {
   const m = /^this\.([\w$]+)$/.exec(pathOf(node.callee, env) || "");
   return m ? m[1] : null;
 }
+// `f.bind(scope)` stands for `f`: the function an expression names, without the calls that only bind it.
+function unbound(node) {
+  const callee = node?.type === "CallExpression" ? node.callee : null;
+  return callee?.type === "MemberExpression" && !callee.computed && callee.property.name === "bind" ? unbound(callee.object) : node;
+}
 // The page method an expression stands for uncalled: `this.onDone`, `this.onDone.bind(this)`, a local that holds one.
-function handedMethod(node, env, state) {
+function handedMethod(expression, env, state) {
+  const node = unbound(expression);
   if (node?.type === "Identifier") return valueOf(node.name, env, state).method;
-  if (node?.type === "CallExpression" && (calleePath(node.callee) || "").endsWith(".bind")) return handedMethod(node.callee.object, env, state);
   return node?.type === "MemberExpression" && !node.computed && isThis(node.object, env) ? node.property.name : null;
 }
-// The local function an argument hands over uncalled.
-const localFn = (node, env) => (node?.type === "Identifier" ? env.fns.get(node.name) || null : null);
+// The function an argument hands over uncalled: written in place, or a local one.
+function handedFn(expression, env) {
+  const node = unbound(expression);
+  if (isFnNode(node)) return node;
+  return node?.type === "Identifier" ? env.fns.get(node.name) || null : null;
+}
+// Whether the call only binds a function to the page. `this.grid.bind("click")` is an event call, not that.
+const onlyBinds = (node, env) => unbound(node) !== node && (!!handedFn(node, env) || isThis(node.arguments[0], env));
 
 // Calls that are no work of the handler: they read, or show that the page is busy.
 const NO_WORK = new Set(["Ext.callback", "Ext.isEmpty", "Ext.isDefined", "Ext.isFunction", "Terrasoft.isEmptyObject",
@@ -184,6 +195,8 @@ class Walk {
   completions = [];
   stack = []; // the bodies being walked, by method and level or by function node
   exits = []; // the states of the paths that returned from the innermost body
+  breaks = null; // the states of the paths that left the innermost `switch`; null when a loop is closer, or neither is
+  subscribers = new Map(); // the page's methods that subscribe a function of their own which ends the step → how it does
   reached = new Set(); // the page's methods the walk entered
   other = new Set(); // the calls the reading gives no meaning to
   steps = 0;
@@ -275,7 +288,7 @@ class Walk {
   // What a local variable holds from here on; a null `node` is a value the walk cannot tell.
   remember(name, node, env, state) {
     if (node?.type === "ThisExpression") return void env.self.add(name);
-    if (isFnNode(node)) return void env.fns.set(name, node);
+    if (isFnNode(unbound(node))) return void env.fns.set(name, unbound(node));
     if (!env.cells.has(name)) env.cells.set(name, {});
     const value = node ? { literal: constantOf(node, env, state), attr: attributeRead(node, env, state), method: handedMethod(node, env, state) } : UNKNOWN_VALUE;
     state.values.set(env.cells.get(name), value);
@@ -290,20 +303,36 @@ class Walk {
     for (const a of node.arguments) this.expr(a, env, state);
     if (isFnNode(node.callee)) this.inner(node.callee, literalsOf(node.arguments, env, state).values, env, state);
     else this.effect(node, env, state);
-    // A method handed to a subscription runs when the message comes, not on this path.
     const later = /\.(?:subscribe|on)$/.test(pathOf(node.callee, env) || "");
-    for (const fn of callbacksOf(node.arguments, env)) this.callback(fn, later, env, state);
+    for (const fn of callbacksOf(node.arguments, env)) {
+      if (later) this.subscribed(fn, env, state);
+      else this.callback(fn, env, state);
+    }
+  }
+  // What a subscription receives runs when the message comes, not on this path, so nothing it does is a fact of the press.
+  // The page's method that subscribes is remembered when the function ends the step; a page method handed over by name is
+  // found by its own name (`looseCompletions`). A variable may hold another value by then.
+  subscribed(node, env, state) {
+    const fn = handedFn(node, env);
+    if (!fn) return;
+    const { completions, other } = this;
+    Object.assign(this, { completions: [], other: new Set() });
+    const values = [...state.values].map(([cell, v]) => [cell, { ...UNKNOWN_VALUE, method: v.method }]);
+    this.inner(fn, [], env, { ...newState(), values: new Map(values) });
+    if (this.completions.length) this.subscribers.set(env.frame.name, [...(this.subscribers.get(env.frame.name) || []), ...this.completions]);
+    Object.assign(this, { completions, other });
+    forget(writtenNames(fn), env, state);
   }
   // A function handed to a call runs after it, with what the call established (`asyncValidate(function () {…})`). It may
   // run several times or not at all, so a variable it writes is unknown inside it and after it, and one that only throws
   // does not end the path of its caller.
-  callback(node, later, env, state) {
+  callback(node, env, state) {
     const ran = cloneState(state);
-    this.runCallback(node, later, env, ran);
+    this.runCallback(node, env, ran);
     if (!ran.returned) Object.assign(state, ran);
   }
-  runCallback(node, later, env, state) {
-    const fn = isFnNode(node) ? node : localFn(node, env);
+  runCallback(node, env, state) {
+    const fn = handedFn(node, env);
     if (fn) {
       const written = writtenNames(fn);
       forget(written, env, state);
@@ -311,12 +340,12 @@ class Walk {
       forget(written, env, state);
       return;
     }
-    const name = later ? null : handedMethod(node, env, state);
+    const name = handedMethod(node, env, state);
     if (name && !this.enter(name, [], state)) PLATFORM[name]?.(this, state);
   }
   effect(node, env, state) {
     const path = pathOf(node.callee, env);
-    if (!path || node.type === "NewExpression") return;
+    if (!path || node.type === "NewExpression" || onlyBinds(node, env)) return;
     const { nodes, values } = handedOver(node, env, state);
     const local = env.fns.get(path);
     if (local) return this.inner(local, values, env, state);
@@ -407,17 +436,28 @@ function branch(walk, node, env, state, run) {
   if (yes.returned && no.returned) { state.returned = true; return; }
   joinInto(state, yes, no);
 }
+// Each case starts from the switch itself and from the case above it, when that one does not leave the switch.
 function switchCases(walk, st, env, state) {
   walk.expr(st.discriminant, env, state);
-  const ends = st.cases.map((c) => {
-    const s = cloneState(state);
+  const outer = walk.breaks;
+  walk.breaks = [];
+  let above = null;
+  for (const c of st.cases) {
+    const s = above && !above.returned ? mergeStates(state, above) : cloneState(state);
     walk.block(c.consequent, env, s);
-    return s;
-  });
-  if (!st.cases.some((c) => !c.test)) ends.push(cloneState(state));
-  const reached = ends.filter((s) => !s.returned);
-  if (!reached.length) { state.returned = true; return; }
-  Object.assign(state, joinAll(reached));
+    above = s;
+  }
+  const ends = [...walk.breaks, ...(above && !above.returned ? [above] : []), ...(st.cases.some((c) => !c.test) ? [] : [cloneState(state)])];
+  walk.breaks = outer;
+  if (!ends.length) { state.returned = true; return; }
+  Object.assign(state, joinAll(ends));
+}
+// `break` ends the case it is in, and `continue` leaves the switch too. In a loop the walk reads on past both: what
+// follows them there may run in another round.
+function leaveSwitch(walk, st, env, state) {
+  if (!walk.breaks) return;
+  walk.breaks.push(cloneState(state));
+  state.returned = true;
 }
 // A body that runs again starts from what the round before it wrote, so what it writes is unknown from the start.
 const loop = (walk, st, env, state) => {
@@ -425,7 +465,10 @@ const loop = (walk, st, env, state) => {
   forget(writtenNames(st), env, state);
   for (const part of [st.right, st.test]) walk.expr(part, env, state);
   const round = (s) => { walk.statement(st.body, env, s); walk.expr(st.update, env, s); };
+  const outer = walk.breaks;
+  walk.breaks = null;
   if (st.type === "DoWhileStatement") round(state); else walk.maybe(round, state);
+  walk.breaks = outer;
 };
 function tryStatement(walk, st, env, state) {
   const before = cloneState(state);
@@ -454,7 +497,7 @@ const STATEMENTS = {
   },
   FunctionDeclaration: (w, st, env) => { env.fns.set(st.id.name, st); },
   IfStatement: (w, st, env, s) => branch(w, st, env, s, (n, at) => { if (n) w.statement(n, env, at); }),
-  SwitchStatement: switchCases,
+  SwitchStatement: switchCases, BreakStatement: leaveSwitch, ContinueStatement: leaveSwitch,
   ReturnStatement: (w, st, env, s) => { w.expr(st.argument, env, s); w.exits.push(cloneState(s)); s.returned = true; },
   ThrowStatement: (w, st, env, s) => { w.expr(st.argument, env, s); s.returned = true; },
   TryStatement: tryStatement,
@@ -481,8 +524,9 @@ function namesFrom(code, handler) {
   }
   return seen;
 }
-// What pressing a control bound to `handler` does: `{ completions, closes, onlyCloses, other, reached, truncated }`.
-// `other` names the calls the reading gives no meaning to; `onlyCloses` — the press closes the page and does nothing else;
+// What pressing a control bound to `handler` does: `{ completions, closes, onlyCloses, other, subscribers, reached,
+// truncated }`. `other` names the calls the reading gives no meaning to; `subscribers` — the page's methods that subscribe
+// a function which ends the step; `onlyCloses` — the press closes the page and does nothing else;
 // `truncated` — the walk stopped at its limit and may have missed a completing call.
 export function pressOf(code, handler) {
   const walk = new Walk(code);
@@ -492,16 +536,21 @@ export function pressOf(code, handler) {
   const wrote = record === RECORD.WRITTEN || record === RECORD.MIXED;
   const missed = walk.truncated ? namesFrom(code, handler) : new Set();
   return { completions: walk.completions, closes, onlyCloses: closes && !wrote && !walk.other.size && !attrs.size && !pushed.size,
-    other: [...walk.other], reached: new Set([...walk.reached, ...missed]), truncated: [...missed].some((name) => COMPLETING_API.has(name)) };
+    other: [...walk.other], subscribers: walk.subscribers, reached: new Set([...walk.reached, ...missed]), truncated: [...missed].some((name) => COMPLETING_API.has(name)) };
 }
 // The page's own methods that end the step, or may, and that no button in `reached` leads to: a list row, a message or a
 // menu the page builds in code calls them. A method another such method calls is not listed beside its caller, and one no
-// other code names (`isReferenced`) runs for nobody.
+// other code names (`isReferenced`) runs for nobody. A method that subscribes a function of its own which ends the step is
+// listed with `onMessage`, also when a button leads to it: the press only subscribes, the message ends the step.
 export function looseCompletions(code, reached, isReferenced) {
-  const ending = [...code.methods.keys()].filter((m) => !reached.has(m)).map((name) => ({ name, press: pressOf(code, name) }))
-    .filter((x) => x.press.completions.length || x.press.truncated);
-  const called = new Set(ending.flatMap((x) => [...x.press.reached].filter((m) => m !== x.name)));
-  return ending.filter((x) => !called.has(x.name) && isReferenced(x.name));
+  const ending = [...code.methods.keys()].map((name) => looseEnding(name, pressOf(code, name), reached.has(name))).filter(Boolean);
+  const called = new Set(ending.filter((x) => !x.onMessage).flatMap((x) => [...x.press.reached].filter((m) => m !== x.name)));
+  return ending.filter((x) => (x.onMessage || !called.has(x.name)) && isReferenced(x.name));
+}
+function looseEnding(name, press, reached) {
+  if (!reached && (press.completions.length || press.truncated)) return { name, press };
+  const completions = press.subscribers.get(name);
+  return completions ? { name, press: { ...press, completions, truncated: false }, onMessage: true } : null;
 }
 
 // The items of a button's menu as its `diff` states them: `[{ caption, click, tag }]`, or `{ builtInCode: "<attribute>" }`
