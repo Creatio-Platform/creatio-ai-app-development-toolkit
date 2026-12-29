@@ -35,7 +35,7 @@ import { DIRECTIVE_FILED, DIRECTIVE_JUDGED, DIRECTIVE_REQUIRES, RUN_SCOPE, direc
 import { isFiledGateRow } from "./split.mjs";
 import { PROCESS_KIND, PROCESS_VK_RESOLVERS, processPagePlanLines, processPageRows, recordColumnOf } from "./process-page.mjs";
 import { previewPagePlanLines, previewPageRows } from "./preview-page.mjs";
-import { OPEN_EDIT_VK_RESOLVERS, openEditPagePlanLines, openEditPageRows, openEditSaveRows, openEditOtherTypeRows, openEditTypeRows, opensSharedDefault } from "./open-edit-page.mjs";
+import { OPEN_EDIT_VK_RESOLVERS, declinesObject, openEditPagePlanLines, openEditPageRows, openEditSaveRows, openEditOtherTypeRows, openEditTypeRows, opensSharedDefault } from "./open-edit-page.mjs";
 import { LAUNCHED_VK_RESOLVERS, launchedProcessNames, launchedProcessesPlanLines, launchedProcessesRows } from "./launched-processes.mjs";
 import { IDENT, calledIn, codeOnly, reEsc } from "../../_page-quality/engine/sourcetext.mjs";
 import { moduleCallsIn, walkModuleCalls } from "../../_page-quality/engine/modulewalk.mjs";
@@ -2532,7 +2532,14 @@ function processesSigLine(sigLine, sig, started) {
   return `- **Connected processes:** ${menu}; ${see}`;
 }
 export function renderPlan(result, opts = {}) {
+  if (declinesObject(result.openEditPage)) return renderDeclinedPlan(result, opts);
   return renderPlanWith(result, { ...opts, printedStatus: new Set() });
+}
+// The plan of an object whose process steps the user refused to change: the steps, the refusal, and nothing to build.
+function renderDeclinedPlan(result, opts) {
+  const version = typeof result.planVersion === "string" && result.planVersion.trim() ? [`**Plan version:** \`${esc(result.planVersion.trim())}\``, ""] : [];
+  return [`## ${esc(pageTitleOf(result))} — Classic → Freedom UI`, "", ...renderPlanBanners(result, opts), ...version,
+    ...openEditPagePlanLines(result.openEditPage, esc)].join("\n");
 }
 function renderPlanWith(result, opts) {
   const cs = result.changeSet || {};
@@ -4175,7 +4182,13 @@ function openEditPageGroups(info, typed, pageKey, ctx) {
   const placed = [...forms].flatMap(typeRows).map((r) => r.vk.recordType);
   return [...openEditObjectGroups(info, pageKey, ctx, placed), ...(save.length ? [...forms].map((key) => pageGroup(key, title, [...save.map((r) => ({ ...r })), ...typeRows(key)], ctx)) : [])];
 }
+// What the run owes. An object whose process steps the user refused to change owes one row: that it stays as it is.
 export function checklistGroups(result, opts = {}) {
+  if (!declinesObject(result.openEditPage)) return plannedGroups(result, opts);
+  return openEditObjectGroups(result.openEditPage, reusesCard(opts) ? SECTION_KEY : "main", statusCtx(result, opts));
+}
+// Every deliverable the engine plans for the page tree, also when the user refused them: what a recorded decision may name.
+export function plannedGroups(result, opts = {}) {
   const cs = result.changeSet || {};
   const pm = opts.planMeta || {};
   const typed = result.typedPages || [];
@@ -7370,7 +7383,8 @@ export function renderVerify(result, opts = {}, built = {}, decidedKeys = null) 
   // false premise is answered by asking the person again.
   const premiseTally = verifyTally();
   const premises = premiseGroups(result, opts);
-  const groups = [...planGroups, ...codeQualityGroups(planGroups, opts, root), ...serverCodeGroups(allPlanGroups, opts, opts.scopePageKey), ...premises, ...adjustmentGroups(opts)];
+  const groups = declinesObject(result.openEditPage) ? planGroups
+    : [...planGroups, ...codeQualityGroups(planGroups, opts, root), ...serverCodeGroups(allPlanGroups, opts, opts.scopePageKey), ...premises, ...adjustmentGroups(opts)];
   const L = []; let n = 0;
   // EVERY row, not only the open ones: the final report the orchestrated run closes on needs the
   // ☐ confirm-on-stand rows (they are the manual follow-up list) and the ✅ count (what was confirmed), which the

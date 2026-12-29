@@ -69,6 +69,37 @@ export function runOpenEditPageChecks({ check, runMigration, runMigrate, renderV
   check("open edit page: a declined object blocks nothing, and the plan says nothing is created for it",
     () => declinedRun.openEditPageBlockers.length === 0 && /nothing is created for this object/.test(declinedRun.plan) && !/Rollback: set the object's UI type/.test(declinedRun.plan)
       && !/\[open edit page\] (?:Save|Stand check)/.test(declinedRun.checklist), () => declinedRun.openEditPageBlockers);
+  // The section and its pages are what switches the steps, so a refusal leaves none of them in any artifact of the run.
+  const placement = (mode, more = {}) => ({ sectionHost: { resolved: true, mode, ...more } });
+  const refusedManifest = (more) => ({ ...manifest(facts({ consent: "declined" })), planMeta: FULL_PLANMETA, ...more });
+  const REFUSED = { "new section": { placement: FULL_PLACEMENT }, "reused card": { placement: placement("section-host", { formPage: "UsrClaim_FormPage", listPage: "UsrClaim_ListPage" }) },
+    "typed forms": { placement: FULL_PLACEMENT, typedPages: [{ type: "Damage", schema: "UsrDamagePage" }], typedPageSchemas: { UsrDamagePage: { entity: "UsrClaim", seed: CLEAN_SEED, schemas: [{ pkg: "UsrClaims", body: PAGE.replace("UsrClaimPage", "UsrDamagePage") }] } } } };
+  const rowsOf = (m) => checklistGroups(runMigration(m), checklistOpts(m)).flatMap((g) => g.rows.map((x) => x.deliverableId));
+  const refusedRows = (more) => rowsOf(refusedManifest(more));
+  check("open edit page: after a refusal the only deliverable is that the object stays as it is, whatever the plan would have built",
+    () => Object.values(REFUSED).every((more) => refusedRows(more).join() === "open-edit-page:object" && rowsOf({ ...refusedManifest(more), openEditPage: facts() }).length > 3), () => Object.values(REFUSED).map(refusedRows));
+  check("open edit page: the plan of a refused object names no page, no section and no registration, and keeps its version",
+    () => { const refused = runMigration(refusedManifest(REFUSED["new section"])), agreed = runMigration({ ...refusedManifest(REFUSED["new section"]), openEditPage: facts() });
+      const built = /### (?:Main scope|List page|.*form page)|#### Layout|_FormPage|ListPageV3/;
+      return built.test(agreed.plan) && !built.test(refused.plan) && /`UsrClaimProcess` \| `EditClaim`/.test(refused.plan) && refused.planVersion === agreed.planVersion && refused.plan.includes(refused.planVersion)
+        && refused.statusIssues.length === 0 && /registered in exactly ONE workplace/.test(agreed.checklist) && !/registered in exactly ONE workplace/.test(refused.checklist); });
+  const verified = (state) => { const m = refusedManifest(REFUSED["new section"]); return renderVerify(runMigration(m), checklistOpts(m), { pages: {}, openEditPage: state }); };
+  check("open edit page: a refused object is verified once its UI type is read as Classic, with no page to read",
+    () => verified({ uiType: "classic" }).complete && !verified(undefined).complete && verified({ uiType: "freedom" }).missing === 1,
+    () => [verified({ uiType: "classic" }).markdown]);
+  const refusedDir = fs.mkdtempSync(path.join(os.tmpdir(), "open-edit-refused-"));
+  const cut = (consent) => {
+    const input = { ...manifest(facts({ consent })), targetPackage: "UsrSU", planMeta: FULL_PLANMETA, signals: FULL_SIGNALS, placement: FULL_PLACEMENT, projectConventions: FULL_CONVENTIONS };
+    const { planVersion } = runMigration(input);
+    fs.writeFileSync(path.join(refusedDir, "decisions.md"), `# Decisions\n\n## Plan approved\n- Approved by: user\n- Plan version: \`${planVersion}\`\n`);
+    const out = runMigrate(["-", "--tasks", path.join(refusedDir, consent)], { encoding: "utf8", input: JSON.stringify(input) });
+    return { status: out.status, text: `${out.stdout}${out.stderr}`, written: fs.existsSync(path.join(refusedDir, consent)) };
+  };
+  const [cutRefused, cutAgreed] = [cut("declined"), cut("approved")];
+  fs.rmSync(refusedDir, { recursive: true, force: true });
+  check("open edit page (CLI): --tasks cuts no build for a refused object, also under a recorded plan approval",
+    () => cutRefused.status === 2 && /the user declined/.test(cutRefused.text) && !cutRefused.written && cutAgreed.written && !/the user declined/.test(cutAgreed.text),
+    () => [cutRefused, { ...cutAgreed, text: cutAgreed.text.slice(0, 400) }]);
   // The CLI exit code: a run that creates the section has to record the search and settle what it found.
   const cli = (extra) => runMigrate(["-", "--plan"], { encoding: "utf8", input: JSON.stringify({ ...manifest(null), targetPackage: "UsrSU", planMeta: FULL_PLANMETA, signals: FULL_SIGNALS,
     placement: FULL_PLACEMENT, projectConventions: FULL_CONVENTIONS, ...extra }) });
@@ -111,7 +142,7 @@ export function runOpenEditPageChecks({ check, runMigration, runMigrate, renderV
   const verify = (viewConfig, state = BUILT, r = good, m = manifest(facts())) => renderVerify(r, checklistOpts(m),
     { pages: { main: { viewConfig } }, ...(state ? { openEditPage: state } : {}) }).markdown;
   const row = (md, label) => md.split("\n").find((l) => l.includes(label)) || "";
-  const SAVE_ROW = "[open edit page] Save", OBJ = "opens the planned page in every process step", STAND = "[open edit page] Stand check";
+  const SAVE_ROW = "[open edit page] Save", OBJ = "opens the planned page in every process step", KEPT = "keeps its Classic page in every process step", STAND = "[open edit page] Stand check";
   const done = verify(save(SAVE));
   check("open edit page: verify closes the settings, Save and stand rows", () => [SAVE_ROW, OBJ, STAND].every((l) => /✅ Done/.test(row(done, l))), () => done.split("\n").filter((l) => /open edit|every process step/.test(l)));
   check("open edit page: a Save that sends a list of requests is ❌, even a list of one",
@@ -127,13 +158,13 @@ export function runOpenEditPageChecks({ check, runMigration, runMigrate, renderV
       && /⚠ verify.*a step that adds a record/.test(row(verify(save(SAVE), { ...OBJECT, opened: [opened[0]] }), STAND)));
   check("open edit page: a change made without the consent is ❌; a declined one must leave the object Classic",
     () => /❌ MISSING.*without the user's consent/.test(row(verify(save(SAVE), undefined, pending, manifest(facts({ consent: "pending" }))), OBJ))
-      && /❌ MISSING.*declined/.test(row(verify(save(SAVE), undefined, run({ consent: "declined" }), manifest(facts({ consent: "declined" }))), OBJ))
-      && /✅ Done/.test(row(verify(save(SAVE), { uiType: "classic" }, run({ consent: "declined" }), manifest(facts({ consent: "declined" }))), OBJ)));
+      && /❌ MISSING.*declined/.test(row(verify(save(SAVE), undefined, run({ consent: "declined" }), manifest(facts({ consent: "declined" }))), KEPT))
+      && /✅ Done/.test(row(verify(save(SAVE), { uiType: "classic" }, run({ consent: "declined" }), manifest(facts({ consent: "declined" }))), KEPT)));
   check("open edit page: an object that waits for the consent and is still Classic is open work, not a change nobody agreed to",
     () => /⚠ verify.*waits for the user's consent/.test(row(verify(save(SAVE), { uiType: "classic" }, pending, manifest(facts({ consent: "pending" }))), OBJ)),
     () => row(verify(save(SAVE), { uiType: "classic" }, pending, manifest(facts({ consent: "pending" }))), OBJ));
   check("open edit page: a declined object whose settings or UI type nobody read stays open",
-    () => [null, { defaultPage: "UsrClaim_FormPage" }].every((state) => /⚠ verify/.test(row(verify(save(SAVE), state, run({ consent: "declined" }), manifest(facts({ consent: "declined" }))), OBJ))));
+    () => [null, { defaultPage: "UsrClaim_FormPage" }].every((state) => /⚠ verify/.test(row(verify(save(SAVE), state, run({ consent: "declined" }), manifest(facts({ consent: "declined" }))), KEPT))));
   check("open edit page: a SaveButton that names no request is ❌",
     () => /❌ MISSING.*names no request/.test(row(verify([{ name: "SaveButton", type: "crt.Button" }]), SAVE_ROW)));
   const rawVerify = (ops) => row(renderVerify(good, checklistOpts(manifest(facts())), { pages: { main: { ops } }, openEditPage: BUILT }).markdown, SAVE_ROW);
@@ -152,6 +183,9 @@ export function runOpenEditPageChecks({ check, runMigration, runMigrate, renderV
   check("open edit page: a record type the plan does not have, or another default page, is ❌",
     () => /❌ MISSING.*type Theft opens .UsrTheft_FormPage./.test(row(verify(save(SAVE), { ...BUILT, types: [...TYPES, { name: "Theft", freedomPage: "UsrTheft_FormPage" }] }), OBJ))
       && /❌ MISSING.*the default page is .UsrOther_FormPage./.test(row(verify(save(SAVE), { ...BUILT, defaultPage: "UsrOther_FormPage" }), OBJ)));
+  check("open edit page: a planned record type the built settings lack is ❌, and the row names the default page it opens instead",
+    () => /❌ MISSING.*type Damage opens .UsrClaim_FormPage., the plan has .UsrDamage_FormPage./.test(row(verify(save(SAVE), { ...BUILT, types: [TYPES[1]] }), OBJ)),
+    () => row(verify(save(SAVE), { ...BUILT, types: [TYPES[1]] }), OBJ));
   const untyped = facts({}, { types: [], typeColumn: undefined });
   const untypedRow = (state) => row(verify(save(SAVE), { ...untyped.object, ...state }, runMigration(manifest(untyped)), manifest(untyped)), OBJ);
   check("open edit page: an object planned with one page for every record is ❌ once a type has its own",
