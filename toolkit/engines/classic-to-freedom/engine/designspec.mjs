@@ -35,6 +35,7 @@ import { DIRECTIVE_FILED, DIRECTIVE_JUDGED, DIRECTIVE_REQUIRES, RUN_SCOPE, direc
 import { isFiledGateRow } from "./split.mjs";
 import { PROCESS_KIND, PROCESS_VK_RESOLVERS, processPagePlanLines, processPageRows, recordColumnOf } from "./process-page.mjs";
 import { previewPagePlanLines, previewPageRows } from "./preview-page.mjs";
+import { OPEN_EDIT_VK_RESOLVERS, declinesObject, openEditPagePlanLines, openEditPageRows, openEditSaveRows, opensSharedDefault } from "./open-edit-page.mjs";
 import { LAUNCHED_VK_RESOLVERS, launchedProcessNames, launchedProcessesPlanLines, launchedProcessesRows } from "./launched-processes.mjs";
 import { IDENT, calledIn, codeOnly, reEsc } from "../../_page-quality/engine/sourcetext.mjs";
 import { moduleCallsIn, walkModuleCalls } from "../../_page-quality/engine/modulewalk.mjs";
@@ -1971,7 +1972,7 @@ function renderPlanBanners(result, opts) {
   const ignoredThresholds = opts.ignoredQualityThresholds || [];
   if (ignoredThresholds.length) P.push(`> ℹ **\`manifest.qualityThresholds\` is ignored** (${ignoredThresholds.map((k) => "`" + esc(k) + "`").join(", ")}): clio's page lint sets the limits a page's code is held to. Remove the block from the manifest.`, "");
   P.push(...conventionsBanner(opts.conventionsBlockers || []), ...processStepsBanner(result.processPageBlockers || []),
-    ...processCompletionBanner(result.processCompletionBlockers || []), ...processListsBanner(result.processListBlockers || []),
+    ...processCompletionBanner(result.processCompletionBlockers || []), ...processListsBanner(result.processListBlockers || []), ...openEditPageBanner(result.openEditPageBlockers || []),
     ...launchedProcessesBanner(result.launchedProcessesBlockers || []));
   const signalsMissing = opts.signalsMissing || [];
   if (signalsMissing.length) P.push(`> ⛔ **PLAN INCOMPLETE — on-stand signals not resolved:** ${signalsMissing.map((k) => "`" + k + "`").join(", ")}. Run the checks and add answers to \`manifest.signals\` (each \`{ "resolved": true, "present": <bool>, … }\`), then re-run \`migrate.mjs --plan\`. **FIRST resolve the section's \`SysModule.Id\`** (the prerequisite for processes+printables — without it those checks CANNOT run, and a failed check is NOT a "none" answer): \`odata-read SysModule\` \`filters {any:[{field:"Code",op:"contains",value:"<Name>"},{field:"Caption",op:"contains",value:"<Name>"}]}\`, select \`["Id","Caption","Code"]\` — match your section (do NOT filter \`SectionSchemaUId eq <guid>\`: a UId column, it FAILS with Edm.Guid-vs-String; the module \`Code\` is usually the base entity name, e.g. section \`Applicant1Section\` → module Code \`Applicant\`). Then: **dcm** = \`SysSchema ManagerName='DcmSchemaManager'\` for the entity/family; **processes** = \`odata-read ProcessInModules\` with **\`filters\`** (NOT \`filter\`) \`{all:[{field:"SysModule/Id",op:"eq",value:<sysModuleId>}]}\` (a lookup → filter via the \`SysModule/Id\` nav, never a \`SysModuleId\` field), select \`["SysSchemaUId","Position"]\` — then resolve each \`SysSchemaUId\` to the process name via \`odata-read VwSysProcess\` \`filters {all:[{field:"Id",op:"eq",value:<SysSchemaUId>}]}\`, select \`["Caption","Name"]\` (a process's \`Id\` == its \`UId\`, so filter by **\`Id\`** — \`UId eq <guid>\` FAILS with an Edm.Guid-vs-String error, and \`Id\` is the field the helper auto-unquotes; NO \`IsMaxVersion\` filter — \`Id\` is unique and returns the one row; ProcessInModules itself has NO name/Caption column); **printables** = \`SysModuleReport\` by \`SysModule\` (\`ShowInSection\`/\`ShowInCard\`); **dashboards** = \`execute-esq\` (NOT \`odata-read\` — it drops the plain-Guid \`SysModule.SectionSchemaUId\`) on \`SysDashboard\` filtered \`Section\` = the section's \`SysModule.Id\`, select \`["Id","Caption"]\`, then read which package SHIPS each dashboard from the \`SysDashboard\` data bindings and record it as \`items:[{ id, caption, sourcePackage? }]\` (omitted = stand data only). That is the read; \`saveInPackage\` (defaulting from it) and \`skip\` (absent unless recorded) are the user's decisions — the full two-step chain is in the skill's \`signals\` step. **deduplication** = the on-save duplicate check, which needs TWO answers because they fail differently. (a) \`present\` — does THIS entity have an active use-on-save rule: \`odata-read DuplicatesRule\` (a \`BaseLookup\` in \`CrtDeduplication\`), select \`["Name","IsActive","UseAtSave","ProcedureName"]\`, keep the rows whose \`Object\` is this entity with \`IsActive\` AND \`UseAtSave\` both true, and list their names in \`names\`. (b) \`serviceConfigured\` — can the TARGET stand actually run the Freedom flow: \`get-sys-setting DeduplicationWebApiUrl\` must be non-empty AND features \`ESDeduplication\` + \`BulkESDeduplication\` must be on (read \`AdminUnitFeatureState\` with \`execute-esq\`, columns \`Feature.Code\` / \`FeatureState\` — **no state row means OFF**). Why both are required: no rule ⇒ nothing to lose; a rule with NO service ⇒ the check silently stops at migration. Measured on a stand newer than 8.3.4 — Classic posted \`DeduplicationService/FindDuplicatesOnSave\` and showed its duplicates screen, while the Freedom form page issued only \`InsertQuery\` and saved the duplicate without a word. "Checked, none found" is \`present:false\` — a valid resolved answer, NOT a skip.`, "");
@@ -2512,6 +2513,9 @@ const processStepsBanner = (blockers) => incompleteBanner("process steps not rec
 const processCompletionBanner = (blockers) => incompleteBanner("what ends the process step is not settled",
   "the plan must say which button ends the step and what the page works on.", blockers,
   "Ask the user, record the answers in `manifest.processPage` as each line says, then re-run `migrate.mjs --plan`.");
+const openEditPageBanner = (blockers) => incompleteBanner("steps that open a record of this object not settled",
+  "creating the Freedom section switches every Open edit page step of the object, and the plan must say what each one opens.", blockers,
+  "Search with `find-process-page-usages`, record the answers in `manifest.openEditPage`, then re-run `migrate.mjs --plan`.");
 const processListsBanner = (blockers) => incompleteBanner("list edits not saved",
   "a list on this process page is edited in place, and no button of the page saves it.", blockers,
   "Ask the user, for each list, whether it gets its own row Save panel (each row saved on its own, as the Classic grid did) or becomes read-only; record the answer in `manifest.processPage.editableLists`, then re-run `migrate.mjs --plan`.");
@@ -2528,7 +2532,14 @@ function processesSigLine(sigLine, sig, started) {
   return `- **Connected processes:** ${menu}; ${see}`;
 }
 export function renderPlan(result, opts = {}) {
+  if (declinesObject(result.openEditPage)) return renderDeclinedPlan(result);
   return renderPlanWith(result, { ...opts, printedStatus: new Set() });
+}
+// The plan of an object whose process steps the user refused to change: the steps, the refusal, and nothing to build.
+function renderDeclinedPlan(result) {
+  const version = typeof result.planVersion === "string" && result.planVersion.trim() ? [`**Plan version:** \`${esc(result.planVersion.trim())}\``, ""] : [];
+  return [`## ${esc(pageTitleOf(result))} — Classic → Freedom UI`, "", ...openEditPageBanner(result.openEditPageBlockers || []), ...version,
+    ...openEditPagePlanLines(result.openEditPage, esc)].join("\n");
 }
 function renderPlanWith(result, opts) {
   const cs = result.changeSet || {};
@@ -2649,6 +2660,7 @@ function renderPlanWith(result, opts) {
     ...(reusesCard(opts) ? [] : [...buildChildScopeRows(childs, opts), "", ...renderChildScopeLegend(childs)]),
     ...processPagePlanLines(result.processPage, esc),
     ...launchedProcessesPlanLines(result.launchedProcesses, esc),
+    ...openEditPagePlanLines(result.openEditPage, esc),
     ...(isExistingSection(opts) ? existingSectionTemplateBanner(result) : renderTemplateBanner(result, entity, typed, someBindOnly, formTpl)),
     "", renderDesignSpec(result, { ...opts, embedded: true, listPageOnly: true }), "",
     ...renderMiniPageMapping(result),
@@ -4153,7 +4165,27 @@ function rulesBuiltElsewhere(pageKey, attrs, ctx) {
   }
   return Object.keys(out).length ? out : null;
 }
+// The Open edit page steps of the object (open-edit-page.mjs): the object's rows once, and the Save row on every form
+// page a step can open: each per-type form, and the main form when a type opens the default page or shares that form.
+const OPEN_EDIT_TITLE = "Open edit page steps";
+function openEditObjectGroups(info, pageKey, ctx) {
+  const rows = openEditPageRows(info, esc);
+  return rows.length ? [pageGroup(pageKey, OPEN_EDIT_TITLE, rows, ctx)] : [];
+}
+function openEditPageGroups(info, typed, pageKey, ctx) {
+  const title = OPEN_EDIT_TITLE;
+  const own = typed.map((t) => t.pageKey).filter(Boolean);
+  const forms = new Set(typed.some((t) => t.bindOnly) || !own.length || opensSharedDefault(info) ? [pageKey, ...own] : own);
+  const save = openEditSaveRows(info);
+  return [...openEditObjectGroups(info, pageKey, ctx), ...(save.length ? [...forms].map((key) => pageGroup(key, title, save.map((r) => ({ ...r })), ctx)) : [])];
+}
+// What the run owes. An object whose process steps the user refused to change owes one row: that it stays as it is.
 export function checklistGroups(result, opts = {}) {
+  if (!declinesObject(result.openEditPage)) return plannedGroups(result, opts);
+  return openEditObjectGroups(result.openEditPage, reusesCard(opts) ? SECTION_KEY : "main", statusCtx(result, opts));
+}
+// Every deliverable the engine plans for the page tree, also when the user refused them: what a recorded decision may name.
+export function plannedGroups(result, opts = {}) {
   const cs = result.changeSet || {};
   const pm = opts.planMeta || {};
   const typed = result.typedPages || [];
@@ -4170,6 +4202,7 @@ export function checklistGroups(result, opts = {}) {
   if (isMain) G("Process page", processPageRows(result.processPage, esc));
   // The Classic user-task pages of the processes the page starts (launched-processes.mjs).
   if (isMain) G("Processes this page starts", launchedProcessesRows(result.launchedProcesses, esc));
+  if (isMain) groups.push(...openEditPageGroups(result.openEditPage, typed, pageKey, ctx));
   const { listConfirmOnMain, sectionLogicKey } = emitListPageGroups(groups, G, pageKey, isMain, pm, result, ctx);
   // Form — Layout (top-level tab/region placement) + Coverage (machine-verifiable counts/components) — see helpers.
   const regionOf = regionResolver(cs.viewConfigDiff || [], cs.resources || {});
@@ -4248,15 +4281,19 @@ export function checklistGroups(result, opts = {}) {
   // ROOT SPLICE — only the page that owns the key `main` folds the tree, so a sub-page's own groups stay its own
   // (its grandchildren are reached by the recursive walk, not by nesting rows inside rows).
   groups.push(...rootSubPageGroups(result, isMain));
-  if (isMain && isSectionHost(opts)) {
-    if (reusesCard(opts)) keepOnlySectionHostGroups(groups, listConfirmOnMain, ctx);
-    groups.push(pageGroup(SECTION_KEY, "Section registration", sectionRegistrationRows(opts, result), ctx));
-  }
+  if (isMain && isSectionHost(opts)) applySectionHost(groups, result, opts, listConfirmOnMain, ctx);
   // After the splice, so every page key of the tree is present for a directive's scope to name.
   if (isMain) spliceDirectiveRows(groups, result.directives, ctx);
   return groups;
 }
 
+function applySectionHost(groups, result, opts, listConfirmOnMain, ctx) {
+  const reused = reusesCard(opts);
+  if (reused) keepOnlySectionHostGroups(groups, listConfirmOnMain, ctx);
+  groups.push(pageGroup(SECTION_KEY, "Section registration", sectionRegistrationRows(opts, result), ctx));
+  // A reused card has no form task, and the new section still switches the object's steps.
+  if (reused) groups.push(...openEditObjectGroups(result.openEditPage, SECTION_KEY, ctx));
+}
 // A reused card publishes no deliverable: the record page and the pages it opens stay as they are, so every group of
 // theirs is removed and only the list page's own groups remain. List-page questions that rode on `main` because the
 // list key was withheld keep a `main` group of their own.
@@ -6685,7 +6722,7 @@ const VK_BY_TYPE = new Map([["detailfilter", (vk, ctx) => resolveQuickFilterVk(v
   ["handler", resolveHandlerVk], ["pagecode", resolvePageCodeVk], ["vmattr", resolveVmAttrVk], ["layout", resolveLayoutVk], ["cardnative", resolveCardNativeVk],
   ["relatedpage", resolveRelatedPageVk], ["namespace", resolveNamespaceVk], ["moduledep", resolveModuleDepVk], ["inheritedcondition", resolveInheritedConditionVk], ["quality", resolveQualityVk], ["servercode", resolveServerCodeVk],
   ["unrouted", resolveUnroutedVk], ["premise", resolvePremiseVk], ["adjustment", resolveAdjustmentVk],
-  ...[...PROCESS_VK_RESOLVERS, ...LAUNCHED_VK_RESOLVERS].map(([t, fn]) => [t, (vk, ctx) => fn(vk, ctx, { absentEntry, esc })])]);
+  ...[...PROCESS_VK_RESOLVERS, ...LAUNCHED_VK_RESOLVERS, ...OPEN_EDIT_VK_RESOLVERS].map(([t, fn]) => [t, (vk, ctx) => fn(vk, ctx, { absentEntry, esc, opRequest, sendsRequestList })])]);
 export function resolveVk(vk, ctx) {
   if (!vk) return ["☐ confirm on-stand", "not derivable from get-page — confirm (render / on-stand query)", "skip"];
   if (VK_LIST.has(vk.type)) return vk.type === "listcolumns" ? resolveListColumnsVk(vk, ctx) : resolveQuickFilterVk(vk, ctx, "list");
@@ -6731,6 +6768,8 @@ export function boundAttributeOf(node) {
 // `values` on a diff op. The same readers serve the walk and the raw `ops` payload, so both paths match alike.
 const firstString = (...vs) => vs.find((v) => typeof v === "string");
 function opCaption(o) { return firstString(o.caption, o.values?.caption); }
+// `clicked` written as a list of requests, even of one.
+const sendsRequestList = (o) => Array.isArray(o.clicked ?? o.values?.clicked);
 function opRequest(o) { return firstString(o.request, o.clicked?.request, o.values?.clicked?.request); }
 // One node flattened into the op list. `{name, type}` is the whole flattening for every other check; a COLLECTION
 // component keeps `columns` (grid data a name/type walk goes past) and the `items` BINDING (a string like `"$Items"`,
@@ -6759,7 +6798,7 @@ function pushWalkNode(node, out) {
   const props = { ...node.values, ...node };
   const readonly = props.readonly === true || props.readOnly === true;
   out.push({ name: node.name, type: node.type, ...(cols ? { columns: cols } : {}), ...(bound ? { items: bound } : {}), ...(attr ? { bound: attr } : {}),
-    ...(caption ? { caption } : {}), ...(request ? { request } : {}), ...(node.visible === false ? { visible: false } : {}), ...(readonly ? { readonly } : {}), ...gridRowSettings(props) });
+    ...(caption ? { caption } : {}), ...(request ? { request } : {}), ...(sendsRequestList(node) ? { requestList: true } : {}), ...(node.visible === false ? { visible: false } : {}), ...(readonly ? { readonly } : {}), ...gridRowSettings(props) });
 }
 function walkViewConfig(node, out = []) {
   if (Array.isArray(node)) { for (const n of node) { walkViewConfig(n, out); } return out; }
@@ -7028,6 +7067,7 @@ function verifyTally() {
 // the PLAN is incomplete — they fire in every mode, describe the MANIFEST, and no amount of building clears them;
 // re-running `--verify` in a loop against them costs time and never converges. Name which one this run hit.
 export function planGaps(result) {
+  if (declinesObject(result?.openEditPage)) return []; // the user declined the build these gaps would stop
   const g = [];
   if (result?.gate?.blocked) g.push(`gate BLOCKED (${(result.gate.reasons || []).length} correctness signal(s))`);
   if (result?.structure?.complete === false) g.push(`structure INCOMPLETE (${(result.structure.issues || []).length} missing input(s))`);
@@ -7335,7 +7375,8 @@ export function renderVerify(result, opts = {}, built = {}, decidedKeys = null) 
   // false premise is answered by asking the person again.
   const premiseTally = verifyTally();
   const premises = premiseGroups(result, opts);
-  const groups = [...planGroups, ...codeQualityGroups(planGroups, opts, root), ...serverCodeGroups(allPlanGroups, opts, opts.scopePageKey), ...premises, ...adjustmentGroups(opts)];
+  const groups = declinesObject(result.openEditPage) ? planGroups
+    : [...planGroups, ...codeQualityGroups(planGroups, opts, root), ...serverCodeGroups(allPlanGroups, opts, opts.scopePageKey), ...premises, ...adjustmentGroups(opts)];
   const L = []; let n = 0;
   // EVERY row, not only the open ones: the final report the orchestrated run closes on needs the
   // ☐ confirm-on-stand rows (they are the manual follow-up list) and the ✅ count (what was confirmed), which the

@@ -44,7 +44,7 @@ export function runSectionHostChecks({ check, runMigration, runMigrate, checklis
         columns: [{ name: "Number", caption: "Number" }, { name: "RenewalDate", caption: "Renewal date" }], notes: [] } },
     planMeta: { scope: "Single section — Memberships", environment: "test", package: "AcmeMembership → AcmeWork", approach: "Section over the existing card",
       whatItDoes: "Membership register.", sectionSchema: "MembershipSection", listTemplate: "ListPageV3Template", formTemplate: "PageWithTabsFreedomTemplate", freedomExists: true },
-    signals: FULL_SIGNALS, projectConventions: FULL_CONVENTIONS,
+    signals: FULL_SIGNALS, projectConventions: FULL_CONVENTIONS, openEditPage: { resolved: true, steps: [] },
     placement: { targetPackageEditable: { resolved: true, value: true, evidence: "InstallType 0" }, sectionHost },
     ...(behaviourIndex ? { behaviourIndex } : {}),
     ...(planQuestions ? { planQuestions } : {}),
