@@ -189,13 +189,23 @@ const onlyBinds = (node, env) => unbound(node) !== node && (!!handedFn(node, env
 const NO_WORK = new Set(["Ext.callback", "Ext.isEmpty", "Ext.isDefined", "Ext.isFunction", "Terrasoft.isEmptyObject",
   "this.get", "this.callParent", "this.showBodyMask", "this.hideBodyMask", "this.log"]);
 const BUILT_IN = /^(?:Object|Array|JSON|Math|Number|String|Date|console)\./;
-const isWork = (path) => !NO_WORK.has(path) && !BUILT_IN.test(path);
+// The calls that take a function to run when an event comes, and those that take one to stop running it.
+const SUBSCRIBES = new Set(["subscribe", "on", "addListener"]);
+const UNSUBSCRIBES = new Set(["unsubscribe", "un", "removeListener"]);
+// The method a call names on whatever object, also through `.call` / `.apply` and on the result of another call.
+function methodNameOf(callee) {
+  if (callee?.type !== "MemberExpression" || callee.computed) return null;
+  const { name } = callee.property;
+  return name === "call" || name === "apply" ? methodNameOf(callee.object) : name;
+}
+const isWork = (path) => !NO_WORK.has(path) && !BUILT_IN.test(path) && !UNSUBSCRIBES.has(path.split(".").pop());
 
 class Walk {
   completions = [];
   stack = []; // the bodies being walked, by method and level or by function node
   exits = []; // the states of the paths that returned from the innermost body
   breaks = null; // the states of the paths that left the innermost `switch`; null when a loop is closer, or neither is
+  rounds = null; // the states of the paths that left the round of the innermost loop early; null outside a loop
   subscribers = new Map(); // the page's methods that subscribe a function of their own which ends the step → how it does
   reached = new Set(); // the page's methods the walk entered
   other = new Set(); // the calls the reading gives no meaning to
@@ -303,9 +313,11 @@ class Walk {
     for (const a of node.arguments) this.expr(a, env, state);
     if (isFnNode(node.callee)) this.inner(node.callee, literalsOf(node.arguments, env, state).values, env, state);
     else this.effect(node, env, state);
-    const later = /\.(?:subscribe|on)$/.test(pathOf(node.callee, env) || "");
+    const event = methodNameOf(node.callee);
+    // Handed over only to name the subscription that ends: nothing runs.
+    if (UNSUBSCRIBES.has(event)) return;
     for (const fn of callbacksOf(node.arguments, env)) {
-      if (later) this.subscribed(fn, env, state);
+      if (SUBSCRIBES.has(event)) this.subscribed(fn, env, state);
       else this.callback(fn, env, state);
     }
   }
@@ -452,23 +464,33 @@ function switchCases(walk, st, env, state) {
   if (!ends.length) { state.returned = true; return; }
   Object.assign(state, joinAll(ends));
 }
-// `break` ends the case it is in, and `continue` leaves the switch too. In a loop the walk reads on past both: what
-// follows them there may run in another round.
-function leaveSwitch(walk, st, env, state) {
-  if (!walk.breaks) return;
+// `break` ends the case it is in, or the loop; `continue` ends the round of the loop, from a case too. What follows them in
+// the loop runs only on the paths that went on, or in another round. So the walk reads on past them with what the path did,
+// but not with what it left out: a path that never comes there takes no validation from it. `loop` takes the path itself.
+function leaveSwitch(walk, state) {
   walk.breaks.push(cloneState(state));
   state.returned = true;
+}
+function leaveRound(walk, state) {
+  if (!walk.rounds) return;
+  walk.rounds.push(cloneState(state));
+  state.validated = true;
+  if (walk.breaks) leaveSwitch(walk, state);
 }
 // A body that runs again starts from what the round before it wrote, so what it writes is unknown from the start.
 const loop = (walk, st, env, state) => {
   for (const part of [st.init, st.left]) if (part?.type === "VariableDeclaration") walk.statement(part, env, state); else walk.expr(part, env, state);
   forget(writtenNames(st), env, state);
   for (const part of [st.right, st.test]) walk.expr(part, env, state);
-  const round = (s) => { walk.statement(st.body, env, s); walk.expr(st.update, env, s); };
-  const outer = walk.breaks;
-  walk.breaks = null;
+  const round = (s) => {
+    walk.statement(st.body, env, s);
+    if (walk.rounds.length) Object.assign(s, joinAll(s.returned ? walk.rounds : [s, ...walk.rounds]));
+    walk.expr(st.update, env, s);
+  };
+  const { breaks, rounds } = walk;
+  Object.assign(walk, { breaks: null, rounds: [] });
   if (st.type === "DoWhileStatement") round(state); else walk.maybe(round, state);
-  walk.breaks = outer;
+  Object.assign(walk, { breaks, rounds });
 };
 function tryStatement(walk, st, env, state) {
   const before = cloneState(state);
@@ -497,7 +519,10 @@ const STATEMENTS = {
   },
   FunctionDeclaration: (w, st, env) => { env.fns.set(st.id.name, st); },
   IfStatement: (w, st, env, s) => branch(w, st, env, s, (n, at) => { if (n) w.statement(n, env, at); }),
-  SwitchStatement: switchCases, BreakStatement: leaveSwitch, ContinueStatement: leaveSwitch,
+  SwitchStatement: switchCases,
+  BreakStatement: (w, st, env, s) => (w.breaks && !st.label ? leaveSwitch(w, s) : leaveRound(w, s)),
+  ContinueStatement: (w, st, env, s) => leaveRound(w, s),
+  LabeledStatement: (w, st, env, s) => w.statement(st.body, env, s),
   ReturnStatement: (w, st, env, s) => { w.expr(st.argument, env, s); w.exits.push(cloneState(s)); s.returned = true; },
   ThrowStatement: (w, st, env, s) => { w.expr(st.argument, env, s); s.returned = true; },
   TryStatement: tryStatement,
