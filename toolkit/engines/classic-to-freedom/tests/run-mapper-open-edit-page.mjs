@@ -73,11 +73,13 @@ export function runOpenEditPageChecks({ check, runMigration, runMigrate, renderV
   const cli = (extra) => runMigrate(["-", "--plan"], { encoding: "utf8", input: JSON.stringify({ ...manifest(null), targetPackage: "UsrSU", planMeta: FULL_PLANMETA, signals: FULL_SIGNALS,
     placement: FULL_PLACEMENT, projectConventions: FULL_CONVENTIONS, ...extra }) });
   const stops = (r, why) => r.status === 2 && /steps that open a record of this object not settled/.test(r.stderr) && why.test(r.stderr);
-  const [settledCli, openCli, skippedCli] = [cli({ openEditPage: facts() }), cli({ openEditPage: facts({}, { uiType: "classic" }) }), cli({})];
+  const [settledCli, openCli, skippedCli, unreadCli] = [cli({ openEditPage: facts() }), cli({ openEditPage: facts({}, { uiType: "classic" }) }), cli({}), cli({ openEditPage: true })];
   check("open edit page (CLI): --plan exits 2 and names the open point, and 0 once it is settled",
     () => settledCli.status === 0 && stops(openCli, /stays Classic/), () => [settledCli.status, settledCli.stderr, openCli.status, openCli.stderr]);
   check("open edit page (CLI): a run that creates a section and records no search exits 2",
     () => stops(skippedCli, /openEditPage\.resolved not recorded/), () => [skippedCli.status, skippedCli.stderr]);
+  check("open edit page (CLI): a value that is not the recorded facts is no search, so the plan exits 2",
+    () => stops(unreadCli, /openEditPage\.resolved not recorded/), () => [unreadCli.status, unreadCli.stderr]);
 
   // A record page a step opens keeps its section, so the search is asked of it too; a page only a step opens has none.
   const placed = (extra) => runMigration({ ...manifest(null), placement: { sectionHost: { mode: "existing-app" } }, ...extra }).openEditPageBlockers;
@@ -86,6 +88,18 @@ export function runOpenEditPageChecks({ check, runMigration, runMigrate, renderV
   check("open edit page: a record page a process step opens is asked for the search as well; a page only a step opens is not",
     () => /openEditPage\.resolved not recorded/.test(placed({ processPage: step }).join()) && /openEditPage\.resolved not recorded/.test(placed({}).join())
       && placed({ processPage: step, seed: seedOf("BasePageProcessTemplate") }).length === 0, () => [placed({ processPage: step }), placed({ processPage: step, seed: seedOf("BasePageProcessTemplate") })]);
+  const NOT_SEARCHED = /openEditPage\.resolved not recorded/;
+  const inMode = (mode, extra) => placed({ placement: { sectionHost: { mode } }, ...extra });
+  check("open edit page: every placement that creates a section asks for the search, one that creates none does not",
+    () => ["existing-app", "new-app", "section-host"].every((mode) => NOT_SEARCHED.test(inMode(mode).join())) && inMode("pages-only-no-menu").length === 0,
+    () => ["existing-app", "new-app", "section-host", "pages-only-no-menu"].map((mode) => inMode(mode)));
+  check("open edit page: a value the engine cannot read is no search in any placement",
+    () => [true, "none found", 1, []].every((openEditPage) => ["existing-app", "pages-only-no-menu"].every((mode) => NOT_SEARCHED.test(inMode(mode, { openEditPage }).join()))),
+    () => [true, "none found", 1, []].map((openEditPage) => inMode("pages-only-no-menu", { openEditPage })));
+  const nested = (flag, openEditPage) => runMigration({ ...manifest(openEditPage), placement: { sectionHost: { mode: "existing-app" } } }, { [flag]: true });
+  check("open edit page: a page the run folds in never asks for the search again",
+    () => ["isMiniPage", "isChildPage", "formOnly"].every((flag) => [null, true, facts()].every((v) => { const r = nested(flag, v); return r.openEditPage === null && r.openEditPageBlockers.length === 0; })),
+    () => ["isMiniPage", "isChildPage", "formOnly"].map((flag) => nested(flag, true).openEditPageBlockers));
   check("open edit page: a search with no count of the unread processes is not settled",
     () => /openEditPage\.search\.unreadable is not recorded/.test(info({ search: { complete: true } }).issues.join()));
 
@@ -126,6 +140,12 @@ export function runOpenEditPageChecks({ check, runMigration, runMigrate, renderV
   const rawSave = (clicked) => [{ operation: "merge", name: "SaveButton", values: { type: "crt.Button", ...(clicked ? { clicked } : {}) } }];
   check("open edit page: a page read as raw operations is judged by the same rules",
     () => /✅ Done/.test(rawVerify(rawSave(SAVE))) && /❌ MISSING.*keeps waiting/.test(rawVerify(rawSave([SAVE]))) && /❌ MISSING.*names no request/.test(rawVerify(rawSave())));
+  // The template's element and the page's own change of it can both be read under one name: the one that says what it sends counts.
+  const bare = { name: "SaveButton", type: "crt.Button" };
+  check("open edit page: of several elements named SaveButton the one that sends a request is judged, wherever it stands",
+    () => [[bare, ...save(SAVE)], [...save(SAVE), bare]].every((els) => /✅ Done/.test(row(verify(els), SAVE_ROW)))
+      && /❌ MISSING.*keeps waiting/.test(row(verify([bare, ...save([SAVE])]), SAVE_ROW)) && /❌ MISSING.*names no request/.test(row(verify([bare, bare]), SAVE_ROW)),
+    () => [row(verify([bare, ...save(SAVE)]), SAVE_ROW), row(verify([bare, ...save([SAVE])]), SAVE_ROW)]);
   check("open edit page: without a SaveButton a visible button is preferred, and a hidden one alone is ❌",
     () => /✅ Done.*UsrSave/.test(row(verify([...save(SAVE, "SaveItem", "crt.MenuItem"), { ...save(SAVE, "UsrHidden")[0], visible: false }, ...save(SAVE, "UsrSave")]), SAVE_ROW))
       && /❌ MISSING.*is hidden/.test(row(verify([{ ...save(SAVE, "UsrHidden")[0], visible: false }]), SAVE_ROW)));
