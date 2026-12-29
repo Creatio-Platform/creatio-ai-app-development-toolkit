@@ -1,0 +1,21 @@
+= MetaData.Schema.UId "e930fa57-d6cb-5806-a033-74e08b8d924c"
+= MetaData.Schema.A2 "MbDecideClaimPage"
+= MetaData.Schema.B6 "ea6a28a7-a9b6-4b94-b0e4-7e4bb5de1e4b"
+= MetaData.Schema.B8 "10.2.959.0"
+= MetaData.Schema.HD1 "5826ff24-46c6-4169-9223-2aaad9ec2e18"
+= MetaData.Schema.HD11.["c49bd85e-159a-49ee-b10a-3c3bca63d7d5"].L8.GS2 "{\"$type\":\"Terrasoft.Core.Process.LocalizableParameterValuesList, Terrasoft.Core\",\"$values\":[{\"ItemUId\":\"f073e66a-36ec-47d7-9c6a-e5952dbf05a3\",\"Id\":{\"value\":\"f073e66a-36ec-47d7-9c6a-e5952dbf05a3\"},\"Name\":{\"value\":\"Button-be6148b819154a0791eaee8f1635d859\"},\"Tag\":{\"value\":\"SaveData\"},\"Caption\":{\"isLczValue\":true},\"PerformClosePage\":{\"value\":\"True\"},\"PerformSaveData\":{\"value\":\"True\"},\"GenerateSignal\":{\"value\":\"\"}},{\"ItemUId\":\"c4841740-ff8c-406f-8626-1c78f78608bf\",\"Id\":{\"value\":\"c4841740-ff8c-406f-8626-1c78f78608bf\"},\"Name\":{\"value\":\"Button-3a8ac667899d4aa68021a07eb1c7c49c\"},\"Tag\":{\"value\":\"ClosePage\"},\"Caption\":{\"isLczValue\":true},\"PerformClosePage\":{\"value\":\"False\"},\"PerformSaveData\":{\"value\":\"False\"},\"GenerateSignal\":{\"value\":\"\"}},{\"ItemUId\":\"e1e1e506-44c8-5a92-9ee8-a4117deaf3a6\",\"Id\":{\"value\":\"e1e1e506-44c8-5a92-9ee8-a4117deaf3a6\"},\"Name\":{\"value\":\"Button-2fa2a858cc2a52e0804683828198dc94\"},\"Tag\":{\"value\":\"Cancel\"},\"Caption\":{\"isLczValue\":true},\"PerformClosePage\":{\"value\":\"True\"},\"PerformSaveData\":{\"value\":\"False\"},\"GenerateSignal\":{\"value\":\"\"}}]}"
++ MetaData.Schema.HD11 {
+  "BL1": "Terrasoft.Core.ClientUnitSchemaParameter",
+  "UId": "0b884855-0456-5c91-9317-79f6fa96a2dd",
+  "A2": "Claim",
+  "A3": "e930fa57-d6cb-5806-a033-74e08b8d924c",
+  "A4": "e930fa57-d6cb-5806-a033-74e08b8d924c",
+  "L1": "b295071f-7ea9-4e62-8d1a-919bf3732ff2",
+  "L8": {
+    "GS2": ""
+  },
+  "L9": "bd2c1381-ffde-5765-88fd-36dba7dffb77"
+}
+~ MetaData.Schema.HD11 ["c49bd85e-159a-49ee-b10a-3c3bca63d7d5","0b884855-0456-5c91-9317-79f6fa96a2dd"]
+- MetaData.Schema.B7
++ MetaData.Schema.B7 false

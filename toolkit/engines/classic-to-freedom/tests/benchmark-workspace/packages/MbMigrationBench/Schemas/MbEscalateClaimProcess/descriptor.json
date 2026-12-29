@@ -1,0 +1,10 @@
+﻿{
+  "Descriptor": {
+    "UId": "c8755267-3d42-52b6-adf0-4191146a9710",
+    "Name": "MbEscalateClaimProcess",
+    "ModifiedOnUtc": "\/Date(1798400000000)\/",
+    "ManagerName": "ProcessSchemaManager",
+    "Caption": "Escalate claim",
+    "DependsOn": []
+  }
+}

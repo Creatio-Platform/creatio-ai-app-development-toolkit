@@ -233,11 +233,69 @@ export function runOpenEditPageChecks({ check, runMigration, runMigrate, renderV
   check("open edit page: the main form carries the Save row once a type opens the default page or shares the main form",
     () => saveKeys(typedRun({ types: [TYPES[0], { name: "Loss" }] })).split(",").includes("main")
       && saveKeys(typedRun({ types: BOTH }, { UsrLossPage: { bindOnly: true } })).split(",").includes("main"), () => saveKeys(typedRun({ types: [TYPES[0], { name: "Loss" }] })));
+  // ---- the type of a record a step adds ----
+  const fillsOf = (i) => i.typeFills.fills.map((f) => `${f.page}:${f.type}`).join();
+  const adding = (type) => [STEPS[0], { ...STEPS[1], ...(type ? { type } : {}) }];
+  check("open edit page: a page a step adds a record with fills its own type; without a stored type every per-type page does",
+    () => fillsOf(info({ steps: adding("Loss") }, { types: BOTH })) === "UsrLoss_FormPage:Loss" && fillsOf(info({}, { types: BOTH })) === "UsrDamage_FormPage:Damage,UsrLoss_FormPage:Loss",
+    () => info({ steps: adding("Loss") }, { types: BOTH }).typeFills);
+  check("open edit page: nothing fills a type when no step adds a record, the type opens its Classic page, or Freedom has no type column",
+    () => [info({ steps: [STEPS[0]] }, { types: BOTH }), info({ steps: adding("Loss") }), oneSided].every((i) => fillsOf(i) === "" && !/leaves/.test(i.warnings.join())));
+  const shared = info({ steps: adding("Loss") }, { types: [TYPES[0], { ...TYPES[1], freedomPage: "UsrDamage_FormPage" }] });
+  const unlisted = info({ steps: adding("Theft") }, { types: BOTH });
+  check("open edit page: a page that serves several types cannot fill one, so the plan keeps the field editable",
+    () => [{ run: shared, type: "Loss" }, { run: unlisted, type: "Theft" }].every(({ run: i, type }) => fillsOf(i) === "" && i.warnings.some((w) => w.includes(`type "${type}" opens a page that serves several types and leaves "UsrType" empty`))), () => [shared.warnings, unlisted.warnings]);
+  const typedAdd = typedRun({ types: BOTH });
+  check("open edit page: the plan names the page and its type, and the type stored in the step",
+    () => /does not fill `UsrType`, so each of these pages .*`UsrDamage_FormPage` — Damage; `UsrLoss_FormPage` — Loss/.test(typedAdd.plan) && /follows the type stored in the step/.test(typedAdd.plan)
+      && /`AddClaim` \| a new record, type Loss \|/.test(run({ steps: adding("Loss") }).plan), () => typedAdd.plan.split("\n").filter((l) => /UsrType|AddClaim/.test(l)));
+  const typeKeys = (r) => checklistGroups(r, {}).flatMap((g) => g.rows.filter((x) => x.vk?.type === "openedittype").map((x) => `${g.pageKey}=${x.vk.recordType}`)).sort((a, b) => a.localeCompare(b)).join();
+  const keyOf = (r, schema) => r.typedPages.find((t) => t.schema === schema).pageKey;
+  check("open edit page: each per-type form carries the row of its own type, a type that shares the main form carries it there",
+    () => typeKeys(typedAdd) === [`${keyOf(typedAdd, "UsrDamagePage")}=Damage`, `${keyOf(typedAdd, "UsrLossPage")}=Loss`].sort((a, b) => a.localeCompare(b)).join()
+      && typeKeys(typedRun({ types: BOTH }, { UsrLossPage: { bindOnly: true } })).includes("main=Loss"), () => [typeKeys(typedAdd), typeKeys(typedRun({ types: BOTH }, { UsrLossPage: { bindOnly: true } }))]);
+  const lossKey = keyOf(typedAdd, "UsrLossPage");
+  const typeRow = (page, opened = []) => row(renderVerify(typedAdd, checklistOpts(manifest(facts({}, { types: BOTH }))),
+    { pages: { [lossKey]: { viewConfig: save(SAVE), ...page } }, openEditPage: { ...BUILT, types: BOTH, opened } }).markdown, "gets the type Loss");
+  const fills = (code) => ({ handlers: `[{ request: "crt.HandleViewModelInitRequest", handler: async (request, next) => { const { $context } = request; ${code}\n } }]` });
+  check("open edit page: a page whose code fills the type column is ✅, by any way to write an attribute",
+    () => ['await $context.set("PDS_UsrType", v);', '$context["PDS_UsrType_ab12cd3"] = v;', "$context.UsrType = v;"].every((c) => /✅ Done/.test(typeRow(fills(c)))), () => typeRow(fills('await $context.set("PDS_UsrType", v);')));
+  check("open edit page: a page that only reads the type, names it in a comment or fills another column is ❌; unread handlers stay open",
+    () => ['if ($context["PDS_UsrType"] === v) { next(); }', '// $context.set("PDS_UsrType", v)', 'await $context.set("PDS_UsrTypeNote", v);'].every((c) => /❌ MISSING.*leaves it empty/.test(typeRow(fills(c))))
+      && /⚠ verify.*handlers were not read/.test(typeRow({})), () => [typeRow(fills("")), typeRow({})]);
+  const BY_ALIAS = ['const ctx = request.$context; await ctx.set("PDS_UsrType", v);', 'const { $context: page } = request; page["PDS_UsrType"] = v;', 'await request.$context\n.set("PDS_UsrType", v);', 'await request.$context?.set("PDS_UsrType", v);',
+    'const fill = async (target, value) => { await target.set("PDS_UsrType", value); }; await fill(request.$context, v);', 'const own = { fill(target) { target.UsrType = v; } }; own.fill($context);',
+    'let ctx; if (v) { ctx = await request.$context; } ctx.set("PDS_UsrType", v);', 'const first = 1, ctx = request["$context"] || {}, other = ctx; other.set("PDS_UsrType", v);', 'const NAME = "PDS_UsrType"; $context.set(NAME, v);'];
+  const NOT_CONTEXT = ['cache.set("PDS_UsrType", v);', 'this.set("PDS_UsrType", v);', 'new Map().set("PDS_UsrType", v);', 'const id = request.$context.Id; id.set("PDS_UsrType", v);',
+    'const ctx = request.$context; other.ctx.set("PDS_UsrType", v);', 'await request.$context.executeRequest({ $context: request.$context }); request.set("PDS_UsrType", v);',
+    'const fill = (target) => target.set("PDS_UsrType", v); fill(new Map());', 'const ctx = request.$context; { const ctx = new Map(); ctx.set("PDS_UsrType", v); }', 'let a = b, b = a; a.set("PDS_UsrType", v);'];
+  const LONG_CHAIN = Array.from({ length: 40 }, (_, i) => `let a${i + 1} = a${i} || a${i};`).join(" ");
+  // The origin of the value is out of sight: nobody calls the function here, or the platform does.
+  const NOT_SHOWN = ['window.fill = null; function fill(target) { target.set("PDS_UsrType", v); }', '[$context].forEach((target) => target.set("PDS_UsrType", v));', 'const { target } = await load(); target.set("PDS_UsrType", v);', 'await (;',
+    `let a0 = new Map(); ${LONG_CHAIN} a40.set("PDS_UsrType", v);`];
+  check("open edit page: the page's context counts under the name the code gives it; a `set` of anything else fills no type",
+    () => BY_ALIAS.every((c) => /✅ Done/.test(typeRow(fills(c)))) && NOT_CONTEXT.every((c) => /❌ MISSING.*leaves it empty/.test(typeRow(fills(c)))),
+    () => [...BY_ALIAS, ...NOT_CONTEXT].map((c) => `${c} → ${typeRow(fills(c)).slice(0, 160)}`));
+  check("open edit page: a type written on an object of unknown origin, or in code that cannot be read, is open until a saved record shows it",
+    () => NOT_SHOWN.every((c) => /⚠ verify.*pass the type it was saved with/.test(typeRow(fills(c)))), () => NOT_SHOWN.map((c) => `${c} → ${typeRow(fills(c)).slice(0, 200)}`));
+  const added = (savedType) => [{ mode: "add", type: "Loss", page: "UsrLoss_FormPage", completed: true, savedType }];
+  check("open edit page: the type read from the record a step added decides over the code",
+    () => /✅ Done.*saved with the type Loss/.test(typeRow(fills(""), added("Loss"))) && /❌ MISSING.*saved with the type Damage/.test(typeRow(fills('await $context.set("PDS_UsrType", v);'), added("Damage"))));
+  const outside = manifest(facts());
+  const FILLED = 'await $context.set("PDS_UsrType", v);';
+  check("open edit page: a saved record of another type, or one with no type recorded, says nothing about this type: the page's code decides",
+    () => [{ type: "Damage" }, { type: undefined }].every((over) => { const entry = [{ ...added("Damage")[0], ...over }];
+      return /✅ Done.*the page's code fills/.test(typeRow(fills(FILLED), entry)) && /❌ MISSING.*leaves it empty/.test(typeRow(fills(""), entry)); }));
+  const outsideRow = (opened) => row(renderVerify(runMigration(outside), checklistOpts(outside), { pages: { main: { viewConfig: save(SAVE), handlers: '$context.set("PDS_UsrType", v)' } }, openEditPage: { ...BUILT, opened } }).markdown, "gets the type Damage");
+  check("open edit page: the type of a page that is no form of the run is never dropped: only a saved record settles it, not the code of another page",
+    () => /⚠ verify.*UsrDamage_FormPage.* is not a form of this run/.test(outsideRow([]))
+      && /✅ Done.*saved with the type Damage/.test(outsideRow([{ mode: "add", type: "Damage", page: "UsrDamage_FormPage", completed: true, savedType: "Damage" }])), () => outsideRow([]));
+
   // A section over a reused card: the card has no rows of its own, and the new section still switches the steps.
   const hosted = (sectionHost) => { const m = { ...manifest(facts()), placement: { sectionHost: { resolved: true, mode: "section-host", formPage: "UsrClaim_FormPage", listPage: "UsrClaim_ListPage", ...sectionHost } } };
     return checklistGroups(runMigration(m), checklistOpts(m)).flatMap((g) => g.rows.filter((x) => x.vk?.type?.startsWith("openedit")).map((x) => `${g.pageKey}:${x.vk.type}`)).join(); };
-  check("open edit page: a section over a reused card keeps the settings and stand rows; a rebuilt card keeps all three",
-    () => hosted({}) === "section:openeditobject,section:openeditstand" && hosted({ rebuildCard: true }) === "main:openeditobject,main:openeditstand,main:openeditsave", () => [hosted({}), hosted({ rebuildCard: true })]);
+  check("open edit page: a section over a reused card keeps the settings, stand and type rows; a rebuilt card has the Save row too",
+    () => hosted({}) === "section:openeditobject,section:openeditstand,section:openedittype" && hosted({ rebuildCard: true }) === "main:openeditobject,main:openeditstand,main:openedittype,main:openeditsave", () => [hosted({}), hosted({ rebuildCard: true })]);
   // `--verify --from` composes the payload from the migration folder: the settings read after the change come from process.json.
   const folder = fs.mkdtempSync(path.join(os.tmpdir(), "open-edit-page-"));
   try {
