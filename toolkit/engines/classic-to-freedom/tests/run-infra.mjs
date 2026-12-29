@@ -260,7 +260,7 @@ check("designspec.mjs: the ⚠ Confirm worklist is rendered from `needsDecision`
     appended: confirmBody.split(NL).filter((l) => /\.push\(/.test(l)).map((l) => l.trim().slice(0, 90)) }));
 // …and the same rule one level up, for a whole ChangeSet FIELD: one the plan renders and no checklist builder
 // reads sends none of its content to a task. A field read by ONE side only is exempt only with a stated reason.
-const CHECKLIST_BUILDERS = ["checklistGroups", "buildPageRows", "buildLayoutGroupRows", "buildCoverageRows",
+const CHECKLIST_BUILDERS = ["plannedGroups", "buildPageRows", "buildLayoutGroupRows", "buildCoverageRows",
   "buildCardActionRows", "buildListItems", "buildDashboardRows", "confirmWorklistRows", "qualityGateRows",
   "tableElementRows", "standardFeatureRows", "handlerStubRows", "memberWorklistRows", "sectionLogicGroups"];
 // `headerLayout` decides the header TEMPLATE RECOMMENDATION banner and gates nothing; the `layout-type` decision
