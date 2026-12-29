@@ -118,7 +118,7 @@ In the check window, the page judge answers these besides its own questions (`pa
 - *Decision center*: each queue island has its count, its verb phrase on two lines at most and its button, the caption naming its queue; the button opens exactly what the count counts or is not there;
 - *Flow*: the stages stand in one island, or in the one bar chart that replaces it with its reason in the report, in the order of the process, and fit with the navigation panel open;
 - *Flow*: a late mark only where something is late;
-- *State of affairs*: a row of indicators over dated data shows a comparison, and a composed row says in the brief why it is composed; *n/a* names the object that has no date column (dated data: *Design the metrics first* in `design-judgement.md`);
+- *State of affairs*: a row of indicators over dated data shows a comparison, and no number is a composed tile; *n/a* names the object that has no date column (dated data: *Design the metrics first* in `design-judgement.md`);
 - *State of affairs*: one list without tabs, only what is off, with a column that says why;
 - *State of affairs*: at most two charts;
 - no chart label, legend, tile title or value is cut (`__vcOverflow`, *Measure overflow and clipping* in `visual-check.md`);
