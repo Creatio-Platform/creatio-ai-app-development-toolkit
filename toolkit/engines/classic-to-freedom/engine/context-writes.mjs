@@ -13,6 +13,8 @@ export const RECEIVER = Object.freeze({ CONTEXT: "context", UNKNOWN: "unknown", 
 const CONTEXT = "$context";
 // The function the platform calls with the request, never with the context.
 const HANDLER = "handler";
+// The names followed for one page; past it the origin of a value counts as not shown.
+const MAX_NAMES = 20000;
 const ASSIGNS = new Set(["=", "??=", "||=", "&&="]);
 const OWN_SCOPE = new Set(["BlockStatement", "ForStatement", "ForInStatement", "ForOfStatement", "SwitchStatement", "CatchClause"]);
 const strongest = (kinds) => [RECEIVER.CONTEXT, RECEIVER.UNKNOWN].find((kind) => kinds.includes(kind)) || RECEIVER.OTHER;
@@ -55,6 +57,7 @@ class Reading {
   assignments = [];
   writes = [];
   calls = new Map(); // function name → its calls
+  followed = 0;
 
   constructor(ast) {
     this.visit(ast, this.root, null);
@@ -117,6 +120,8 @@ class Reading {
     if (name === CONTEXT) return RECEIVER.CONTEXT;
     const sources = scopeOf(name, scope)?.names.get(name);
     if (!sources || seen.has(sources)) return RECEIVER.OTHER;
+    this.followed += 1;
+    if (this.followed > MAX_NAMES) return RECEIVER.UNKNOWN;
     const next = new Set([...seen, sources]);
     return strongest(sources.map((source) => {
       if (source.kind) return source.kind;
