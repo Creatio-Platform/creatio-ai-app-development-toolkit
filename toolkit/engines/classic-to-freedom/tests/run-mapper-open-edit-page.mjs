@@ -257,18 +257,25 @@ export function runOpenEditPageChecks({ check, runMigration, runMigrate, renderV
   const lossKey = keyOf(typedAdd, "UsrLossPage");
   const typeRow = (page, opened = []) => row(renderVerify(typedAdd, checklistOpts(manifest(facts({}, { types: BOTH }))),
     { pages: { [lossKey]: { viewConfig: save(SAVE), ...page } }, openEditPage: { ...BUILT, types: BOTH, opened } }).markdown, "gets the type Loss");
-  const fills = (code) => ({ handlers: `[{ request: "crt.HandleViewModelInitRequest", handler: async (request, next) => { const { $context } = request; ${code} } }]` });
+  const fills = (code) => ({ handlers: `[{ request: "crt.HandleViewModelInitRequest", handler: async (request, next) => { const { $context } = request; ${code}\n } }]` });
   check("open edit page: a page whose code fills the type column is ✅, by any way to write an attribute",
     () => ['await $context.set("PDS_UsrType", v);', '$context["PDS_UsrType_ab12cd3"] = v;', "$context.UsrType = v;"].every((c) => /✅ Done/.test(typeRow(fills(c)))), () => typeRow(fills('await $context.set("PDS_UsrType", v);')));
   check("open edit page: a page that only reads the type, names it in a comment or fills another column is ❌; unread handlers stay open",
     () => ['if ($context["PDS_UsrType"] === v) { next(); }', '// $context.set("PDS_UsrType", v)', 'await $context.set("PDS_UsrTypeNote", v);'].every((c) => /❌ MISSING.*leaves it empty/.test(typeRow(fills(c))))
       && /⚠ verify.*handlers were not read/.test(typeRow({})), () => [typeRow(fills("")), typeRow({})]);
-  const BY_ALIAS = ['const ctx = request.$context; await ctx.set("PDS_UsrType", v);', 'const { $context: page } = request; page["PDS_UsrType"] = v;', 'await request.$context\n.set("PDS_UsrType", v);', 'await request.$context?.set("PDS_UsrType", v);'];
+  const BY_ALIAS = ['const ctx = request.$context; await ctx.set("PDS_UsrType", v);', 'const { $context: page } = request; page["PDS_UsrType"] = v;', 'await request.$context\n.set("PDS_UsrType", v);', 'await request.$context?.set("PDS_UsrType", v);',
+    'const fill = async (target, value) => { await target.set("PDS_UsrType", value); }; await fill(request.$context, v);', 'const own = { fill(target) { target.UsrType = v; } }; own.fill($context);',
+    'let ctx; if (v) { ctx = await request.$context; } ctx.set("PDS_UsrType", v);', 'const first = 1, ctx = request["$context"] || {}, other = ctx; other.set("PDS_UsrType", v);', 'const NAME = "PDS_UsrType"; $context.set(NAME, v);'];
   const NOT_CONTEXT = ['cache.set("PDS_UsrType", v);', 'this.set("PDS_UsrType", v);', 'new Map().set("PDS_UsrType", v);', 'const id = request.$context.Id; id.set("PDS_UsrType", v);',
-    'const ctx = request.$context; other.ctx.set("PDS_UsrType", v);', 'await request.$context.executeRequest({ $context: request.$context }); request.set("PDS_UsrType", v);'];
+    'const ctx = request.$context; other.ctx.set("PDS_UsrType", v);', 'await request.$context.executeRequest({ $context: request.$context }); request.set("PDS_UsrType", v);',
+    'const fill = (target) => target.set("PDS_UsrType", v); fill(new Map());', 'const ctx = request.$context; { const ctx = new Map(); ctx.set("PDS_UsrType", v); }', 'let a = b, b = a; a.set("PDS_UsrType", v);'];
+  // The origin of the value is out of sight: nobody calls the function here, or the platform does.
+  const NOT_SHOWN = ['window.fill = null; function fill(target) { target.set("PDS_UsrType", v); }', '[$context].forEach((target) => target.set("PDS_UsrType", v));', 'const { target } = await load(); target.set("PDS_UsrType", v);', 'await (;'];
   check("open edit page: the page's context counts under the name the code gives it; a `set` of anything else fills no type",
     () => BY_ALIAS.every((c) => /✅ Done/.test(typeRow(fills(c)))) && NOT_CONTEXT.every((c) => /❌ MISSING.*leaves it empty/.test(typeRow(fills(c)))),
     () => [...BY_ALIAS, ...NOT_CONTEXT].map((c) => `${c} → ${typeRow(fills(c)).slice(0, 160)}`));
+  check("open edit page: a type written on an object of unknown origin, or in code that cannot be read, is open until a saved record shows it",
+    () => NOT_SHOWN.every((c) => /⚠ verify.*pass the type it was saved with/.test(typeRow(fills(c)))), () => NOT_SHOWN.map((c) => `${c} → ${typeRow(fills(c)).slice(0, 200)}`));
   const added = (savedType) => [{ mode: "add", type: "Loss", page: "UsrLoss_FormPage", completed: true, savedType }];
   check("open edit page: the type read from the record a step added decides over the code",
     () => /✅ Done.*saved with the type Loss/.test(typeRow(fills(""), added("Loss"))) && /❌ MISSING.*saved with the type Damage/.test(typeRow(fills('await $context.set("PDS_UsrType", v);'), added("Damage"))));
