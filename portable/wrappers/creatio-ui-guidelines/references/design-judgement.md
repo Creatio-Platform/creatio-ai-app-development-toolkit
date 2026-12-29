@@ -249,7 +249,7 @@ Every cell is filled; an empty *Context line* or *Open* cell says why.
 2. **Does a tile need width?** A comparison, a long amount, a date, a timer or a related record to open does → **a row above the tabs**, under the stage bar, three or four tiles of one build.
 3. **Are they short numbers, a title and a value each?** → **an island in the side column**, under the profile island, or above it when its number is the page's answer: two or three tiles stacked, or four in two rows of two; one number alone stands there too. It fits when the profile island is short enough to leave the metrics whole on the first screen, and it leaves the height to the tabs, which a page of long lists needs. When the metrics end below the first screen, shorten the profile (the rest of its fields go to the first tab) or take the row.
 
-A template without a side column takes the row. On a page added to an existing app the metrics stand where that app keeps them (*The consistency guard*). Pages of one new app may differ: an order with three amounts compared with an earlier period takes the row, while the crew's own page with two counts takes the side column. When every record page of an app came out with the same row, ask the three questions again for each.
+A template without a side column takes the row. On a page added to an existing app the metrics stand where that app keeps them (*The consistency guard*). Pages of one new app may differ: a customer with sales, visits and claims compared with last year takes the row, while the crew's own page with two counts takes the side column. When every record page of an app came out with the same row, ask the three questions again for each.
 
 ### Colour or not
 
