@@ -361,7 +361,8 @@ export function runProcessCompletionChecks({ check, runMigration, runMigrate, re
   // A hashed or encrypted page parameter: the type comes from the page's own attribute, or from the manifest.
   const SECRETS = ["UsrPin", "UsrHash"], TYPES = { UsrPin: "SECURE_TEXT", UsrHash: "HASH_TEXT", UsrRemark: "TEXT" };
   const inputOf = (name) => `{operation:"insert",name:"${name}",parentName:"ProfileContainer",propertyName:"items",values:{bindTo:"${name}",dataValueType:Terrasoft.DataValueType.TEXT}}`;
-  const attributesOf = (types) => `attributes: {${Object.entries(types).map(([name, type]) => `${name}: { dataValueType: Terrasoft.DataValueType.${type}, value: "classic-${name}" }`).join()}},`;
+  const attributeOf = ([name, type]) => `${name}: { dataValueType: Terrasoft.DataValueType.${type}, value: "classic-${name}" }`;
+  const attributesOf = (types) => `attributes: {${Object.entries(types).map(attributeOf).join()}},`;
   const secretStep = processPage({ steps: [{ ...STEP, pageParameters: Object.keys(TYPES) }] });
   const secretRun = (over, extra) => run({ methods: "go: function() { this.acceptProcessElement(); }", diff: [button("UsrEnd", "go"), ...Object.keys(TYPES).map(inputOf)], ...over }, { processPage: secretStep, ...extra });
   const ON_TEMPLATE = [...seed, { pkg: "CrtWizards7x", body: body("BasePageProcessTemplate.js") }];
