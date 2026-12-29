@@ -1,0 +1,10 @@
+﻿{
+  "Descriptor": {
+    "UId": "1b5be646-c8a3-5637-a357-4505ca91db11",
+    "Name": "MbAskAboutReviewProcess",
+    "ModifiedOnUtc": "\/Date(1798400000000)\/",
+    "ManagerName": "ProcessSchemaManager",
+    "Caption": "Ask about claim review",
+    "DependsOn": []
+  }
+}

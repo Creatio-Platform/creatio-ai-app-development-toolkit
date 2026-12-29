@@ -154,12 +154,14 @@ model first:
   is a **read-only** `crt.Input`, which shows the value unmasked, named in a `secret-column` row
   (`(<n> masked fields, not masked)`) that says so and how to re-run with the stand's registry or a pinned version.
 - **A masked field on an entity column** is emitted exactly as if it were not masked, whatever its type, and is named
-  in no `secret-column` row: the masking of entity columns is not migrated. A masked non-text page attribute keeps the
+  in no `secret-column` row: the masking of entity columns is not migrated. On a process page, a masked text parameter
+  of the page is a masked field like the attribute above, whether or not the page declares it. A masked non-text page attribute keeps the
   control its type gives, also with no row. A hashed or encrypted column keeps its read-only `crt.Input`. A masked name
   that is neither an entity column nor a declared attribute keeps the read-only linked value below unchanged.
 - **A hashed or encrypted page attribute** (`HASH_TEXT` / `SECURE_TEXT`) is never made a page attribute, so its value
   is not put on screen: the field keeps the read-only linked value below, and the attribute is named in the hashed /
-  encrypted `secret-column` row like such a column.
+  encrypted `secret-column` row like such a column. On a process page, a page parameter of that type keeps its place on
+  the page, but its field is read-only and bound to nothing, also when no step names the parameter.
 - **A Lookup (or other non-scalar) page attribute** (Lookup, Guid, Enum, image lookup, a collection, `isLookup`, or a
   type with no field control) keeps the read-only linked value below and raises one `field-attribute-lookup` decision
   naming the attribute (one per attribute, however many fields bind it), also when the field is masked: its values

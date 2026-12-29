@@ -201,6 +201,7 @@ function buildSchemaResult(pkg, src, parseError, s, amdDeps) {
     // module is still a member: it is where lookup GUIDs and shared helpers come from.
     moduleDeps: (Array.isArray(amdDeps) ? amdDeps : []).filter(isStr),
     modules: normalizeModules(s.modules),
+    dataModels: normalizeDataModels(s.dataModels),
     // feature toggles referenced in the body (getIsFeatureEnabled('X')) — which element each gates
     // lives in method bodies (imperative → judgment), so we surface the NAMES for a decision.
     features: [...new Set([...src.matchAll(/getIsFeatureEnabled\(\s*["']([\w.]+)["']/g)].map(mt => mt[1]))],
@@ -1169,6 +1170,23 @@ function methodFactsFromAst(retArg, scope, ownership) {
   return out;
 }
 
+// The AST nodes of one schema body a reader may need to follow in order: every `methods` entry (`name` → its value node)
+// and the `diff` array node. Null when the body does not parse or returns no static object. `buildSchemaResult` keeps
+// the facts of a method, not its order of calls; a reader that needs the order (process-completion.mjs) reads it here.
+export function schemaNodesOf(src) {
+  const mod = parseDefineModule(src);
+  if (mod.error || !mod.returned) return null;
+  const scope = buildAstScope(mod.factory, mod.deps);
+  const obj = objectNodeOf(mod.returned, scope);
+  if (!obj) return null;
+  const valueOf = (node, key) => node?.properties.find((p) => staticPropKey(p) === key)?.value ?? null;
+  const methods = new Map((objectNodeOf(valueOf(obj, "methods"), scope)?.properties || [])
+    .map((p) => [staticPropKey(p), p.value]).filter(([name, value]) => name && value));
+  const diff = valueOf(obj, "diff");
+  const aliased = diff?.type === "Identifier" ? scope.get(diff.name) : null;
+  return { methods, diff: aliased?.kind === "node" ? aliased.node : diff };
+}
+
 // Extract a named function/method BODY by brace-matching (a regex can't balance braces) — scopes
 // the getActions scan to that method only. Returns "" when the function isn't found (→ no hints, no noise).
 function extractFnBody(src, name) {
@@ -1767,6 +1785,12 @@ function normalizeDetails(d) {
                captionName: strOrNull(e.captionName) };
   }
   return out;
+}
+// The records a page on a process template loads (its `dataModels` block): each has a name its fields are prefixed with,
+// an object, and the page parameter that holds the record's id.
+function normalizeDataModels(dataModels) {
+  return Object.entries(plainObj(dataModels)).filter(([, m]) => isStr(m?.entitySchemaName))
+    .map(([name, m]) => ({ name, entity: m.entitySchemaName, parameter: strOrNull(plainObj(m.primaryColumnValue).bindTo) }));
 }
 
 // `modules` = the sub-modules a classic page composes INSIDE itself (widgets, dashboards, and the embedded

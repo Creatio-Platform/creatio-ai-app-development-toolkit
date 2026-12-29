@@ -10,7 +10,8 @@ stays in the source checkout, and the engine test harness exercises its client c
 ## What is in it
 
 The domain is "Service contracts": one section with a contract page, its details, and two sister
-document pages. Each part is there because migrations get it wrong:
+document pages, and a second section with claims and the processes that work on them. Each part is there
+because migrations get it wrong:
 
 | Pattern | Where it is | What a migration has to handle |
 |---|---|---|
@@ -26,6 +27,14 @@ document pages. Each part is there because migrations get it wrong:
 | Sister pages with shared logic | `MbDeliveryNotePage` and `MbReturnNotePage` both use `MbDocumentTotalsMixin` for the **Post** button. Posting saves the page's pending edits first, then writes `MbIsPosted` to the record, and changes the page, the History line and the amount only when both succeed (see "Check the Post button"); it recalculates the contract amount as active items plus posted delivery notes minus posted return notes; `MbContractPage` uses the same method when an item changes, so the amount has one definition | The shared logic stays shared, not copied into each page |
 | Page that writes data when it opens | `MbContractPage.mbAssignNumber` increments the `MbContractLastNumber` system setting when a new contract card opens | A browser check of the new-record page changes data; the migration has to say so |
 | Process with a Classic process page | The **Start approval** button (declared on the contract page, and again on `MbContractSection` for a card opened from the list) runs `MbApproveContractProcess`: Start, then a pre-configured page step that opens `MbApproveContractProcessPage` (parent `BasePageProcessTemplate`), then End. The step passes the `ContractId` process parameter to the page, which declares it as an attribute; the page's **Approve** button writes the comment and the approved flag, then completes the step. On an approved contract the page's button is disabled; the section's copy cannot bind to the card's method, so it stays enabled and says the contract is already approved | The page is recognised as a process page, and the process that opens it is found and decided on |
+| Object with a page per record type | `MbClaimSection`; `MbClaimType` tells the types apart: `MbDamageClaimPage` for Damage, `MbLossClaimPage` for Loss | Each type gets its Freedom page and is registered for it, or keeps its Classic page |
+| Process page with the process mixin, an object and no template | `MbReviewClaimProcess` opens `MbReviewClaimPage`. The page takes the claim from its `ClaimId` parameter; **Accept** checks the required fields and returns `Result` = `Accept`, **Return** checks nothing and returns `Return`; the process reads `Result` next | The page is recognised without a template and keeps its object; each button keeps its result and its own validation; the user is asked which record the page opens on |
+| Process page whose buttons lead to different steps | `MbDecideClaimProcess` opens `MbDecideClaimPage` (parent `BasePageSimpleProcessTemplate`). The page loads the claim through its `dataModels`, by the `Claim` parameter the step fills. **Save** leads to *Claim accepted*, **Cancel** to *Claim cancelled* | The page keeps the object, the step moves in a new process version, and every way out names the new button |
+| Condition on the pressed button | `MbCheckClaimProcess`: the same page, and a gateway that compares `PressedButtonCode` with the Classic tag | The step stays manual, with the condition named: the old tag is never equal again |
+| Button that sends a signal | `MbEscalateClaimProcess`: the same page, and **Cancel** sends `MbClaimCancelled` | The step stays manual, with the signal named |
+| User question step | `MbAskAboutReviewProcess` asks a yes/no question | The step is listed as one that keeps its Classic screen, and nothing offers to convert it |
+| Process steps that open a record | `MbEditClaimsProcess`: one step edits a claim, the next one adds a Loss claim | The user is asked before the Freedom section is created, because creating it switches these steps |
+| Case with a step that opens a record | `MbClaimCase` on `MbClaimStatus`; its *In review* stage has the step *Check the claim* | The case step is found with the process steps and switches with them |
 | Section action and selection | "Close selected contracts" in the section actions | The action is migrated or listed |
 
 Demo data ships with the package:
@@ -39,6 +48,7 @@ Demo data ships with the package:
 - two delivery notes, D-0001 posted and D-0002 not posted, and one return note, R-0001, not posted, so the
   **Post** button is reachable on both sister pages and the posted state shows on D-0001;
 - two log lines;
+- two claims: "Scratched housing" (Damage) and "Missing cable" (Loss);
 - `MbContractLastNumber = 2`.
 
 ## Install
@@ -54,12 +64,14 @@ The package installs locked (`InstallType 1`), like a package from a customer's 
 it on the stand afterwards, install it with `--unlock`, and set the stand's `SchemaNamePrefix` to
 `Mb` while you edit, or new schemas get the `Usr` prefix.
 
-Open the section in Classic UI at `<stand>/0/Nui/ViewModule.aspx#SectionModuleV2/MbContractSection`.
+Open the sections in Classic UI at `<stand>/0/Nui/ViewModule.aspx#SectionModuleV2/MbContractSection` and
+`<stand>/0/Nui/ViewModule.aspx#SectionModuleV2/MbClaimSection`. Start a claim process from the process library, or
+with its `ClaimId` parameter set to the claim it runs on.
 
 ## Reset to the baseline
 
 A click-through changes the shipped records: approving a contract, posting a document, closing a
-contract, deactivating an item and opening a new contract card (it increments
+contract, deactivating an item, saving a claim and opening a new contract card (it increments
 `MbContractLastNumber`). The columns the app writes are force-updated in the package data, so an
 install puts them back. A plain second `clio push-workspace` does not, because the stand skips package
 data that has not changed since its last install. To restore the baseline, mark the package data as
@@ -107,12 +119,17 @@ A card opened from the section list shows the section's card buttons, not the pa
 `LeftContainer` buttons, so a page button also needs an entry in the section's
 `CombinedModeActionButtonsCardLeftContainer` that calls it through `onCardAction`.
 
-The process was generated from a template, not drawn in the process designer. In its
-`metadata.json`, each mapping of the page step keeps, in `GT5`, the id that the pre-configured page task
-gives to that parameter. With any other value the step gets no page and the process fails when it starts.
+The processes with a pre-configured page step were generated from a template, not drawn in the process designer. In
+their `metadata.json`:
+
+- each mapping of the page step keeps, in `GT5`, the id that the pre-configured page task gives to that parameter. With
+  any other value the step gets no page and the process fails when it starts. A parameter of the page itself (`Claim`,
+  `ClaimId`, `Result`) keeps its own id there;
+- the list `BK4` holds every element before the first connector. A connector that comes before its target stops the
+  package installation with "Collection item with unique identifier … not found".
 
 ## Tested on
 
-Creatio 10.2.959 (MSSQL, .NET Framework), the only stand it has been installed on; the workspace's
-`ApplicationVersion` says the same. The package depends on `CrtBase`, `CrtNUI`,
+Creatio 10.2.959, which the workspace's `ApplicationVersion` names, and Creatio 10.3.0, both MSSQL on .NET Framework.
+The claims section and its processes were run on 10.3.0 only, in Classic and after a migration. The package depends on `CrtBase`, `CrtNUI`,
 `CrtUIPlatform7x`, `CrtWizards7x` and `CrtProcessDesigner`.
