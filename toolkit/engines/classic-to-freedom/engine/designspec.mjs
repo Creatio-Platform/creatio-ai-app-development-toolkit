@@ -33,7 +33,7 @@ import { normalize as normalizeDiagnostics, render as renderDiagnosticsBlock } f
 import { CARD_DASHBOARDS_PREFIX, DASHBOARD_RIGHTS_PREFIX, DATA_ON_OPEN_CHOICES, PLAN_QUESTION_KINDS, audienceOf, choiceLabel, dataOnOpenQuestion, sectionRecordOwner } from "./plan-questions.mjs";
 import { DIRECTIVE_FILED, DIRECTIVE_JUDGED, DIRECTIVE_REQUIRES, RUN_SCOPE, directiveCovers, directiveRowId, premiseId, userDecision } from "./directives.mjs";
 import { isFiledGateRow } from "./split.mjs";
-import { PROCESS_VK_RESOLVERS, processPagePlanLines, processPageRows } from "./process-page.mjs";
+import { PROCESS_KIND, PROCESS_VK_RESOLVERS, processPagePlanLines, processPageRows, recordColumnOf } from "./process-page.mjs";
 import { previewPagePlanLines, previewPageRows } from "./preview-page.mjs";
 import { LAUNCHED_VK_RESOLVERS, launchedProcessNames, launchedProcessesPlanLines, launchedProcessesRows } from "./launched-processes.mjs";
 import { IDENT, calledIn, codeOnly, reEsc } from "../../_page-quality/engine/sourcetext.mjs";
@@ -190,12 +190,25 @@ function rowActionsNote(am) {
 
 // ---- Layout-table row builders (one per element category) — each returns an array of { region, sort, cells }.
 // Extracted from renderDesignSpec so it stays under Sonar CC 15 (S3776). ----
-// The name a plan heading uses for the page: its entity, or for a process page (no entity) its schema name.
-// A process page is named by its schema, never by the entity its Classic chain inherits.
-export const pageTitleOf = (result) => (result.processPage ? `${result.processPage.pageName || "?"} (process page)` : result.entity || "?");
+// The name a plan heading uses for the page: its entity, or for a page only a process step opens its schema name.
+// Such a page is named by its schema, never by the entity its Classic chain names.
+export const pageTitleOf = (result) => (result.processPage && result.processPage.kind !== PROCESS_KIND.OPENED ? `${result.processPage.pageName || "?"} (process page)` : result.entity || "?");
 // The form page's own label: a process page's title already says what it is.
 const pageHeadingLabel = (entity, opts) => (opts.processPage ? entity : `${entity} form page`);
-function rowsForFields(fields, regionOf, sourcePrefix = "PDS.") {
+// Where a field's value comes from: the page's object, or a page parameter the process fills. A hashed or encrypted
+// parameter is never read by its field.
+const objectSource = (column) => `PDS.${column}`;
+function fieldSourceOf(processPage) {
+  if (!processPage) return objectSource;
+  const parameters = new Set(processPage.parameters);
+  return (column, type) => {
+    const own = processPage.recordColumns[column] ?? recordColumnOf(column, processPage.records);
+    if (own !== null) return processPage.object ? objectSource(own) : `record field ${column}`;
+    if (processPage.object && !parameters.has(column)) return objectSource(column);
+    return `page parameter ${column}` + (SECRET_TYPE_LABELS.has(type) ? ", not bound" : "");
+  };
+}
+function rowsForFields(fields, regionOf, sourceOf = objectSource) {
   return fields.map((f) => {
     const col = strip(f.values.control);
     const v = f.values || {};
@@ -212,7 +225,7 @@ function rowsForFields(fields, regionOf, sourcePrefix = "PDS.") {
     const tip = v.tip?.content ? `tip: ${esc(v.tip.content)}` : null;
     const label = v.labelKey ? `label \`${esc(v.labelKey)}\` ← ${esc(v.labelSource || "?")}` : null;
     const additional = [linked, label, tip].filter(Boolean).join(" · ") || DASH;
-    return { region: regionOf(f.parentName), sort: 0, cells: [esc(dispLabel(f)), type, sourcePrefix + esc(col), rule, additional], position: posCell(v) };
+    return { region: regionOf(f.parentName), sort: 0, cells: [esc(dispLabel(f)), type, esc(sourceOf(col, v.typeLabel)), rule, additional], position: posCell(v) };
   });
 }
 // The field's CONVERTED Freedom-grid position (`values.layoutConfig`, computed by the mapper from the
@@ -1415,7 +1428,7 @@ export function renderDesignSpec(result, opts = {}) {
     .filter((o) => o.values?.type === "crt.ImageInput" && o.name && !imgNames.has(o.name))
     .map((o) => { const v = o.values.value || ""; const filled = v.endsWith("_value"); return { classic: o.name, generator: null, parent: o.parentName, column: filled ? null : strip(v), crossDs: !!o.values.readOnly, filled }; });
   const rows = [
-    ...rowsForFields(fields, regionOf, result.processPage ? "page parameter " : "PDS."),
+    ...rowsForFields(fields, regionOf, fieldSourceOf(result.processPage)),
     ...rowsForDetails(cs.details, tabRegion),
     ...rowsForFeatures(cs.standardFeatures, tabRegion, formTpl),
     ...rowsForWithheldFeatures(cs.withheldFeatures, tabRegion, opts, statusCtx(result, opts)),
@@ -1958,7 +1971,7 @@ function renderPlanBanners(result, opts) {
   const ignoredThresholds = opts.ignoredQualityThresholds || [];
   if (ignoredThresholds.length) P.push(`> ℹ **\`manifest.qualityThresholds\` is ignored** (${ignoredThresholds.map((k) => "`" + esc(k) + "`").join(", ")}): clio's page lint sets the limits a page's code is held to. Remove the block from the manifest.`, "");
   P.push(...conventionsBanner(opts.conventionsBlockers || []), ...processStepsBanner(result.processPageBlockers || []),
-    ...processListsBanner(result.processListBlockers || []),
+    ...processCompletionBanner(result.processCompletionBlockers || []), ...processListsBanner(result.processListBlockers || []),
     ...launchedProcessesBanner(result.launchedProcessesBlockers || []));
   const signalsMissing = opts.signalsMissing || [];
   if (signalsMissing.length) P.push(`> ⛔ **PLAN INCOMPLETE — on-stand signals not resolved:** ${signalsMissing.map((k) => "`" + k + "`").join(", ")}. Run the checks and add answers to \`manifest.signals\` (each \`{ "resolved": true, "present": <bool>, … }\`), then re-run \`migrate.mjs --plan\`. **FIRST resolve the section's \`SysModule.Id\`** (the prerequisite for processes+printables — without it those checks CANNOT run, and a failed check is NOT a "none" answer): \`odata-read SysModule\` \`filters {any:[{field:"Code",op:"contains",value:"<Name>"},{field:"Caption",op:"contains",value:"<Name>"}]}\`, select \`["Id","Caption","Code"]\` — match your section (do NOT filter \`SectionSchemaUId eq <guid>\`: a UId column, it FAILS with Edm.Guid-vs-String; the module \`Code\` is usually the base entity name, e.g. section \`Applicant1Section\` → module Code \`Applicant\`). Then: **dcm** = \`SysSchema ManagerName='DcmSchemaManager'\` for the entity/family; **processes** = \`odata-read ProcessInModules\` with **\`filters\`** (NOT \`filter\`) \`{all:[{field:"SysModule/Id",op:"eq",value:<sysModuleId>}]}\` (a lookup → filter via the \`SysModule/Id\` nav, never a \`SysModuleId\` field), select \`["SysSchemaUId","Position"]\` — then resolve each \`SysSchemaUId\` to the process name via \`odata-read VwSysProcess\` \`filters {all:[{field:"Id",op:"eq",value:<SysSchemaUId>}]}\`, select \`["Caption","Name"]\` (a process's \`Id\` == its \`UId\`, so filter by **\`Id\`** — \`UId eq <guid>\` FAILS with an Edm.Guid-vs-String error, and \`Id\` is the field the helper auto-unquotes; NO \`IsMaxVersion\` filter — \`Id\` is unique and returns the one row; ProcessInModules itself has NO name/Caption column); **printables** = \`SysModuleReport\` by \`SysModule\` (\`ShowInSection\`/\`ShowInCard\`); **dashboards** = \`execute-esq\` (NOT \`odata-read\` — it drops the plain-Guid \`SysModule.SectionSchemaUId\`) on \`SysDashboard\` filtered \`Section\` = the section's \`SysModule.Id\`, select \`["Id","Caption"]\`, then read which package SHIPS each dashboard from the \`SysDashboard\` data bindings and record it as \`items:[{ id, caption, sourcePackage? }]\` (omitted = stand data only). That is the read; \`saveInPackage\` (defaulting from it) and \`skip\` (absent unless recorded) are the user's decisions — the full two-step chain is in the skill's \`signals\` step. **deduplication** = the on-save duplicate check, which needs TWO answers because they fail differently. (a) \`present\` — does THIS entity have an active use-on-save rule: \`odata-read DuplicatesRule\` (a \`BaseLookup\` in \`CrtDeduplication\`), select \`["Name","IsActive","UseAtSave","ProcedureName"]\`, keep the rows whose \`Object\` is this entity with \`IsActive\` AND \`UseAtSave\` both true, and list their names in \`names\`. (b) \`serviceConfigured\` — can the TARGET stand actually run the Freedom flow: \`get-sys-setting DeduplicationWebApiUrl\` must be non-empty AND features \`ESDeduplication\` + \`BulkESDeduplication\` must be on (read \`AdminUnitFeatureState\` with \`execute-esq\`, columns \`Feature.Code\` / \`FeatureState\` — **no state row means OFF**). Why both are required: no rule ⇒ nothing to lose; a rule with NO service ⇒ the check silently stops at migration. Measured on a stand newer than 8.3.4 — Classic posted \`DeduplicationService/FindDuplicatesOnSave\` and showed its duplicates screen, while the Freedom form page issued only \`InsertQuery\` and saved the duplicate without a word. "Checked, none found" is \`present:false\` — a valid resolved answer, NOT a skip.`, "");
@@ -2496,6 +2509,9 @@ const launchedProcessesBanner = (blockers) => incompleteBanner("started processe
 const processStepsBanner = (blockers) => incompleteBanner("process steps not recorded",
   "this is a process page, and the plan must name the steps that open it.", blockers,
   "Ask the user which business processes and steps open the page; for each, read the Pre-configured page element with `describe-business-process` (its `Buttons` and whether a conditional flow branches on its result) and record it in `manifest.processPage.steps`, then re-run `migrate.mjs --plan`.");
+const processCompletionBanner = (blockers) => incompleteBanner("what ends the process step is not settled",
+  "the plan must say which button ends the step and what the page works on.", blockers,
+  "Ask the user, record the answers in `manifest.processPage` as each line says, then re-run `migrate.mjs --plan`.");
 const processListsBanner = (blockers) => incompleteBanner("list edits not saved",
   "a list on this process page is edited in place, and no button of the page saves it.", blockers,
   "Ask the user, for each list, whether it gets its own row Save panel (each row saved on its own, as the Classic grid did) or becomes read-only; record the answer in `manifest.processPage.editableLists`, then re-run `migrate.mjs --plan`.");
@@ -2600,7 +2616,7 @@ function renderPlanWith(result, opts) {
     }
     return `- **${label}:** present${presentNote} → build it${multiDcm}`;
   };
-  const signalLines = opts.processPage ? ["- not applicable — a process page has no section, list page or object; its process steps are listed under **Process page**"]
+  const signalLines = opts.processPage ? [`- not applicable — a process page has no section${result.processPage?.object ? " or list page" : ", list page or object"}; its process steps are listed under **Process page**`]
     : [sigLine("dcm", "DCM case"), processesSigLine(sigLine, signals.processes, launchedProcessNames(result.launchedProcesses, esc)), sigLine("printables", "Printables"), ...dashboardsSigLines(signals.dashboards, opts.targetPackage), sigLine("deduplication", "On-save duplicate check")];
   P.push(...planQuestionLines(result.planQuestions?.questions || []),
     "### On-stand signals", ...signalLines, "",
@@ -2832,9 +2848,13 @@ function templateNameNote(name) {
     + " `planMeta` and re-plan, or this row can never be confirmed against a built page";
 }
 
+function formTemplateRows(pm, result) {
+  if (!pm.formTemplate) return [];
+  return [{ deliverableId: "template:form", label: `Form template → \`${esc(pm.formTemplate)}\`${templateNameNote(pm.formTemplate)}`, vk: { type: "template", exp: pm.formTemplate, ...(pm.freedomExists ? { reconcile: true } : {}), ...(result.processPage && !result.processPage.object ? { parametersOnly: true } : {}) } }];
+}
 function buildCoverageRows(cs, pm, result, regionOf, pageKey) {
   const cover = [];
-  if (pm.formTemplate) cover.push({ deliverableId: "template:form", label: `Form template → \`${esc(pm.formTemplate)}\`${templateNameNote(pm.formTemplate)}`, vk: { type: "template", exp: pm.formTemplate, ...(pm.freedomExists ? { reconcile: true } : {}), ...(result.processPage ? { parametersOnly: true } : {}) } });
+  cover.push(...formTemplateRows(pm, result));
   const fieldOps = (cs.viewConfigDiff || []).filter(isField);
   const expTabs = new Set((cs.viewConfigDiff || []).filter(isTabOp).map((o) => o.name)).size;
   const expDetails = (cs.details || []).filter(placed).length + (cs.standardFeatures || []).filter((s) => placed(s) && s.uiShape === "list").length;
@@ -3644,11 +3664,11 @@ const moduleGapText = (run) => moduleGapTextOf(run, READ_BACK_MODULES, esc);
 // row gets the child's entity rather than the parent's. `"?"` means the merged chain never named one — nothing to
 // compare against, so no row (the same rule `placementRows` follows for a missing target package).
 //
-// A PROCESS PAGE has no object: a business process opens it with page parameters and reads them back. Whatever
-// entity the merged chain names is inherited, not the page's, so the row asks for the opposite — no primary data
-// source, the fields bound to the process parameters.
+// A PROCESS PAGE built on a process template has no object: a business process opens it with page parameters and reads
+// them back. Whatever entity the merged chain names is inherited, not the page's, so the row asks for the opposite — no
+// primary data source, the fields bound to the process parameters. A process page that shows a record keeps this row.
 function entityRows(result) {
-  if (result?.processPage) return [processParametersRow(result.processPage)];
+  if (result?.processPage && !result.processPage.object) return [processParametersRow(result.processPage)];
   const ent = typeof result?.entity === "string" ? result.entity.trim() : "";
   if (!ent || ent === "?") return [];
   return [{

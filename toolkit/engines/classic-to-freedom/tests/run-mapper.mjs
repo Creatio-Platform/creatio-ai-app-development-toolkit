@@ -7,6 +7,7 @@ import { runInheritedConditionsChecks } from "./run-mapper-inherited-conditions.
 import { runSilentDropsChecks } from "./run-mapper-silent-drops.mjs";
 import { runHonestVerdictChecks } from "./run-mapper-honest-verdict.mjs";
 import { runProcessPageChecks } from "./run-mapper-process-page.mjs";
+import { runProcessCompletionChecks } from "./run-mapper-process-completion.mjs";
 import { runLaunchedProcessesChecks } from "./run-mapper-launched-processes.mjs";
 import { runQualityChecks } from "./run-mapper-quality.mjs";
 import { useRecordedSchemaLint } from "./clio-schema-recordings.mjs";
@@ -10977,6 +10978,7 @@ runPlanLayoutChecks({ check, runMigration, runMigrate, CLEAN_SEED, FULL_PLANMETA
 runSilentDropsChecks({ check, runMigration, CLEAN_SEED, FULL_SIGNALS, docPlanMeta });
 runHonestVerdictChecks({ check, runMigration, CLEAN_SEED, FULL_SIGNALS, docPlanMeta });
 runProcessPageChecks({ check, runMigration, runMigrate, renderVerify, checklistOpts, CLEAN_SEED, FULL_PLANMETA, FULL_PLACEMENT, FULL_CONVENTIONS, FIX });
+runProcessCompletionChecks({ check, runMigration, runMigrate, renderVerify, checklistOpts, CLEAN_SEED, FULL_PLANMETA, FULL_PLACEMENT, FULL_CONVENTIONS, FIX });
 runLaunchedProcessesChecks({ check, runMigration, runMigrate, renderVerify, checklistOpts, CLEAN_SEED, FULL_PLANMETA, FULL_SIGNALS, FULL_PLACEMENT, FULL_CONVENTIONS, FIX });
 runQualityChecks({ check, runMigration, renderVerify, checklistOpts, CLEAN_SEED, FULL_PLANMETA, FULL_SIGNALS, FULL_PLACEMENT, FIX });
 runWritesOnOpenChecks({ check, runMigration, runMigrate, checklistOpts, CLEAN_SEED, FULL_PLANMETA, FULL_SIGNALS, FIX });
