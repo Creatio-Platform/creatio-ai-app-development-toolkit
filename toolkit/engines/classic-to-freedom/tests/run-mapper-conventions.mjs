@@ -19,7 +19,7 @@ export function runConventionsChecks({ check, runMigration, runMigrate, renderVe
   const DW = { resolved: true, requestPrefix: "ab", helperModules: ["AbClientHelperModule"], constantsModules: ["AbConstants", "AbCommonConstants"],
     source: "freedom-pages", evidence: "ab. — 7 requests on Page_OrderDelivery", confirmedBy: "plan" };
   const manifest = (conventions, extra = {}) => ({
-    entity: "UsrOrder", seed: CLEAN_SEED, targetPackage: "UsrSU", planMeta: FULL_PLANMETA, signals: FULL_SIGNALS, placement: FULL_PLACEMENT,
+    entity: "UsrOrder", seed: CLEAN_SEED, targetPackage: "UsrSU", planMeta: FULL_PLANMETA, signals: FULL_SIGNALS, openEditPage: { resolved: true, steps: [] }, placement: FULL_PLACEMENT,
     schemas: [{ pkg: "UsrOrders", body: body("UsrOrderPage.js") }], resources: { ApplyButtonCaption: "Apply" },
     ...(conventions ? { projectConventions: conventions } : {}),
     constantsModules: { AbConstants: { body: body("AbConstants.js") }, AbCommonConstants: body("AbCommonConstants.js") },

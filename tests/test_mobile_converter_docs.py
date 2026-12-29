@@ -34,6 +34,7 @@ TELEMETRY = ROOT / "context/product-telemetry.md"
 INSTRUCTION_DIRS = (
     "portable", "toolkit/skills", "runbooks", "context", "rules",
     "toolkit/drivers/workflow-core", "toolkit/engines/classic-to-freedom/engine",
+    "toolkit/engines/_page-quality/engine", "toolkit/engines/page-optimizer/engine",
 )
 
 FEATURE_KEY = "mobile-page-converter"

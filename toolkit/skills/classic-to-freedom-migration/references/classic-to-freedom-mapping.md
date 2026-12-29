@@ -95,6 +95,7 @@ Start with the page template, then map child controls. Do not choose a Freedom f
 | Card whose object HAS a DCM case (needs a case-stage progress bar) | **`PageWithTabsAndProgressBarTemplate`** — it SHIPS the progress bar in the right place. | **Prefer this over hand-adding `crt.EntityStageProgressBar`.** Pick it at plan time when the DCM check finds a case; after `create-page` the new page is bound to the template's demo object, so **re-bind it to your entity** (set the page's entity/data source to the target object). Hand-adding the bar into `MainContainer` is the FALLBACK for when you are already on a no-bar template or the page already exists. |
 | Detail / child edit page with **MANY columns — `>= 15` inputs, OR it has tabs / related lists** (a wide record), or a simple edit page without tabs/details | `PageWithAreaFreedomTemplate` (Grid page), or `BlankPageTemplate` if no standard form region is needed. | A wide detail/child form → the full-width Grid page. Prefer a standard form template unless the Classic page is truly custom. |
 | Mini page, **or a detail / child edit page with FEW inputs — `< 15` inputs AND flat** (no tabs / related lists) | `BaseMiniPageTemplate` (Mini page), modal, side panel, or a manual UX decision. | Few-input child forms are better opened as a quick-add / mini card than a full record page. Record whether mini-page behavior is create/edit/preview/quick action. |
+| Mini page **view mode** — the card shown on hover over a record link (`MiniPageModes` with `VIEW`, items bound to `isViewMode` / `getVisibility`) | `<Entity>_PreviewPage` on `BasePreviewPageTemplate` (group `PreviewPage`), bound through the RelatedPage addon key `PreviewPageSchemaUId`. | A separate page, not a mode of the add mini page. Gated by the `preview-page:<MiniPage>` plan question; mapping, binding and the rows without a target yet: `./references/preview-page.md`. |
 | Classic detail based on `BaseGridDetailV2` or configuration grid | Freedom related list/detail data source with `crt.DataGrid`, existing detail component, or custom handler-backed list. | Preserve add/edit/delete restrictions, inline edit behavior, filters, and parent-column binding. |
 | Custom Classic module or heavily customized parent schema | Existing Freedom page pattern, `BlankPageTemplate`, or manual decision. | Do not force-fit if the parent template provides behavior that has no Freedom equivalent. |
 
@@ -153,12 +154,14 @@ model first:
   is a **read-only** `crt.Input`, which shows the value unmasked, named in a `secret-column` row
   (`(<n> masked fields, not masked)`) that says so and how to re-run with the stand's registry or a pinned version.
 - **A masked field on an entity column** is emitted exactly as if it were not masked, whatever its type, and is named
-  in no `secret-column` row: the masking of entity columns is not migrated. A masked non-text page attribute keeps the
+  in no `secret-column` row: the masking of entity columns is not migrated. On a process page, a masked text parameter
+  of the page is a masked field like the attribute above, whether or not the page declares it. A masked non-text page attribute keeps the
   control its type gives, also with no row. A hashed or encrypted column keeps its read-only `crt.Input`. A masked name
   that is neither an entity column nor a declared attribute keeps the read-only linked value below unchanged.
 - **A hashed or encrypted page attribute** (`HASH_TEXT` / `SECURE_TEXT`) is never made a page attribute, so its value
   is not put on screen: the field keeps the read-only linked value below, and the attribute is named in the hashed /
-  encrypted `secret-column` row like such a column.
+  encrypted `secret-column` row like such a column. On a process page, a page parameter of that type keeps its place on
+  the page, but its field is read-only and bound to nothing, also when no step names the parameter.
 - **A Lookup (or other non-scalar) page attribute** (Lookup, Guid, Enum, image lookup, a collection, `isLookup`, or a
   type with no field control) keeps the read-only linked value below and raises one `field-attribute-lookup` decision
   naming the attribute (one per attribute, however many fields bind it), also when the field is masked: its values

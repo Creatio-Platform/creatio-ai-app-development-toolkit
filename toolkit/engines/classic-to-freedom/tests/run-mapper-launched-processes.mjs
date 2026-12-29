@@ -292,7 +292,7 @@ export function runLaunchedProcessesChecks({ check, runMigration, runMigrate, re
   const STARTER = 'define("UsrStartPage",[],function(){return{entitySchemaName:"UsrStart",methods:{usrStart:function(){ProcessModuleUtilities.executeProcess({sysProcessName:"MbApproveContractProcess"});}},diff:[{operation:"insert",name:"F",parentName:"ProfileContainer",propertyName:"items",values:{bindTo:"Name"}}]};});';
   const settled = (lp) => JSON.stringify({ entity: "UsrStart", seed: CLEAN_SEED, schemas: [{ pkg: "UsrStart", body: STARTER }], targetPackage: "UsrSU",
     entityColumns: { Name: { type: "Text", title: "Name" } },
-    planMeta: FULL_PLANMETA, signals: FULL_SIGNALS, placement: FULL_PLACEMENT, projectConventions: FULL_CONVENTIONS, ...(lp ? { launchedProcesses: lp } : {}) });
+    planMeta: FULL_PLANMETA, signals: FULL_SIGNALS, openEditPage: { resolved: true, steps: [] }, placement: FULL_PLACEMENT, projectConventions: FULL_CONVENTIONS, ...(lp ? { launchedProcesses: lp } : {}) });
   const cliOpen = runMigrate(["-", "--plan"], { input: settled(), cwd: dir });
   const cliFollowed = runMigrate(["-", "--plan"], { input: settled(followed()), cwd: dir });
   check("started processes (CLI): --plan exits 2 when the started process is the only open item, and 0 once it is followed",

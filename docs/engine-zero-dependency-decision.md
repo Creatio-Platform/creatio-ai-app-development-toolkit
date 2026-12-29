@@ -17,7 +17,7 @@ Three hand-written helpers show what the rule costs where it arguably does not a
 
 | Helper | Where | Replaceable by |
 | --- | --- | --- |
-| ustar reader `readTarEntry` | `toolkit/engines/classic-to-freedom/engine/verify-vendor-upstream.mjs` | `tar` / `tar-stream` |
+| ustar reader `readTarEntry` | `toolkit/engines/_page-quality/engine/verify-vendor-upstream.mjs` | `tar` / `tar-stream` |
 | SRI checker `integrityOk` | same file | `ssri` |
 | Sonar glob matcher `toRegex` | `scripts/check-sonar-exclusions.mjs` | `picomatch` / `minimatch` |
 
@@ -56,7 +56,7 @@ for any future vendored file too:
    a registry record with no integrity string fails the job rather than skipping the check, and only
    `sha256`, `sha384` or `sha512` are accepted, since an `md5` or `sha1` digest can be forged. It then
    extracts the pinned file and asserts its hash equals the pin.
-4. **Loaded only after the check passes.** `engine.mjs` never imports acorn statically. It runs the
+4. **Loaded only after the check passes.** `ast.mjs`, the one module that loads the parser, never imports acorn statically. It runs the
    integrity check first, requires `acorn.cjs` itself to be one of the verified entries, and only then
    loads it with `createRequire`, so a tampered file's top-level code never runs. A failed check throws
    on every parse, not just the first.
