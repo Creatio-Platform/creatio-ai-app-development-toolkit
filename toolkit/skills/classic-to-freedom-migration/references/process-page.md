@@ -82,7 +82,8 @@ mixin or the method that ends the step.
   - the button ends the step in more than one way (some paths save the record, some do not), or its code is too long to
     follow → `processPage.handlers` with one of `"complete-save"`, `"complete-no-save"`, `"complete-return"`,
     `"complete-return-unchecked"`, `"close-open"`, or `"none"` when it does nothing to the step;
-  - a method ends the step and no button leads to it (a list row, a message, a menu the page builds in code) →
+  - a method ends the step and no button leads to it (a list row, a menu the page builds in code), or it subscribes to
+    the message that ends the step, also when a button calls it →
     `processPage.completions: { "<method>": { "button": "<Freedom button>", "caption": "…", "behaviour": "…" } }`, or
     `"none"` when the method is not used;
   - nothing on the page ends the step → either of the two.

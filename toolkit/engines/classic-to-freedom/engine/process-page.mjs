@@ -359,12 +359,19 @@ function unclearButtonIssue(b) {
   if (b.truncated) return `the button ${JSON.stringify(b.classic)} may end the step, and ${TOO_LONG} (\`${b.handler}\`) — read the handler, ask the user, and ${answer(BEHAVIOUR_WORDS + ' | "none"')}`;
   return `the button ${JSON.stringify(b.classic)} ends the step in more than one way (\`${b.handler}\`) — ask the user which one the Freedom button keeps and ${answer(BEHAVIOUR_WORDS)}`;
 }
+function looseIssue({ name, press, onMessage }) {
+  const how = press.completions.length ? "ends the step" : `may end the step (${TOO_LONG})`;
+  const what = onMessage ? "subscribes to a message that ends the step, and no button does it"
+    : `${how} and no button leads to it (a list row, a message, or a menu the page builds in code)`;
+  const key = JSON.stringify(name);
+  return `the page's method \`${name}\` ${what} — ask the user which Freedom button ends the step there and record it in processPage.completions: { ${key}: { "button": "<Freedom button>", "caption": "…", "behaviour": ${BEHAVIOUR_WORDS} } }, or ${key}: "none" when it is not used`;
+}
 // The questions about what ends the step that the plan cannot be approved without.
 function completionIssuesOf(buttons, loose, decisions) {
   const open = loose.filter((x) => !decisions.has(x.name));
   const issues = [
     ...buttons.filter((b) => b.behaviour === PROCESS_BEHAVIOUR.UNKNOWN).map(unclearButtonIssue),
-    ...open.map((x) => `the page's method \`${x.name}\` ${x.press.completions.length ? "ends the step" : "may end the step (" + TOO_LONG + ")"} and no button leads to it (a list row, a message, or a menu the page builds in code) — ask the user which Freedom button ends the step there and record it in processPage.completions: { ${JSON.stringify(x.name)}: { "button": "<Freedom button>", "caption": "…", "behaviour": ${BEHAVIOUR_WORDS} } }, or ${JSON.stringify(x.name)}: "none" when it is not used`),
+    ...open.map(looseIssue),
   ];
   if (!issues.length && !buttons.some(isCompleting))
     issues.push(`nothing on the page ends the step — ask the user which button does, and record it in processPage.handlers (a Classic button) or processPage.completions (a new Freedom button); behaviours: ${BEHAVIOUR_WORDS}`);
