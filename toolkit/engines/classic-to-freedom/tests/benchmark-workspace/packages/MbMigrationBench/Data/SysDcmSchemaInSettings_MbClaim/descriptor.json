@@ -1,0 +1,35 @@
+﻿{
+  "Descriptor": {
+    "UId": "c824ddd0-5b8f-5ffe-b601-5f4ac35e3488",
+    "Name": "SysDcmSchemaInSettings_MbClaim",
+    "ModifiedOnUtc": "\/Date(1798400000000)\/",
+    "InstallType": 0,
+    "Schema": {
+      "UId": "91b4bc57-8490-442f-9036-62eaefe28ef0",
+      "Name": "SysDcmSchemaInSettings"
+    },
+    "Columns": [
+      {
+        "ColumnUId": "a18861e7-c840-4cae-9dd6-30277b513dc9",
+        "IsForceUpdate": true,
+        "IsKey": false,
+        "ColumnName": "SysDcmSettings",
+        "DataTypeValueUId": "b295071f-7ea9-4e62-8d1a-919bf3732ff2"
+      },
+      {
+        "ColumnUId": "ae0e45ca-c495-4fe7-a39d-3ab7278e1617",
+        "IsForceUpdate": false,
+        "IsKey": true,
+        "ColumnName": "Id",
+        "DataTypeValueUId": "23018567-a13c-4320-8687-fd6f9e3699bd"
+      },
+      {
+        "ColumnUId": "cec2ae4b-d2de-4c80-99a0-a59dc2a154cd",
+        "IsForceUpdate": true,
+        "IsKey": false,
+        "ColumnName": "SysDcmSchemaUId",
+        "DataTypeValueUId": "23018567-a13c-4320-8687-fd6f9e3699bd"
+      }
+    ]
+  }
+}

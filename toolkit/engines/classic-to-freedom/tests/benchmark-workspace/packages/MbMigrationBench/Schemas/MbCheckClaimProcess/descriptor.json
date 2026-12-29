@@ -1,0 +1,10 @@
+﻿{
+  "Descriptor": {
+    "UId": "af542b43-d397-53d0-8a05-536c472ad4c0",
+    "Name": "MbCheckClaimProcess",
+    "ModifiedOnUtc": "\/Date(1798400000000)\/",
+    "ManagerName": "ProcessSchemaManager",
+    "Caption": "Check claim",
+    "DependsOn": []
+  }
+}

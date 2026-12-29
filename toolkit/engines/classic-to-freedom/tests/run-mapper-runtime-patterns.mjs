@@ -3,9 +3,9 @@
 // surface (noted, never blocking). Each fires on the pattern and stays silent on the form it asks for. A fixed wait before a read, a field change that saves the record and a request outside the
 // documented requests are clio's page lint's. Imported and run by `run-mapper-server-code.mjs`, which hands it its
 // `check` with the recorded clio runner installed.
-import { lintModuleQuality, QUALITY_RULES, QUALITY_ROW_RULES } from "../engine/quality.mjs";
+import { lintModuleQuality, QUALITY_RULES, QUALITY_ROW_RULES } from "../../_page-quality/engine/quality.mjs";
 import { CSHARP_RULES, CSHARP_ROW_RULES, lintServerSchemas } from "../engine/csharp.mjs";
-import { platformSurface } from "../engine/runtime-rules.mjs";
+import { platformSurface } from "../../_page-quality/engine/runtime-rules.mjs";
 import * as surfaceModule from "../../../../scripts/build-platform-surface.mjs";
 const { buildPlatformSurface, REFUSED_SDK } = surfaceModule;
 import fs from "node:fs";

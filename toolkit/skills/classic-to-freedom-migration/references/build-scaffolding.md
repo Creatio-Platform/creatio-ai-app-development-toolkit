@@ -161,6 +161,7 @@ page with no object: no `--entity-schema-name`, no primary data source, fields b
 there is no RelatedPage add-on to bind (step 4) and step 5 is skipped. The Pages row *Bound to the process
 parameters* fails `--verify` when the built page has a primary data source (`./process-page.md`). A list the page
 edits in place follows the plan's *Inline-editable lists* table; one with neither a row Save panel nor a visible save
-fails `--verify`.
+fails `--verify`. When the section says the page shows a record, the page keeps its object and primary data source and is
+scaffolded like a record page, with the page parameters beside them.
 
 A re-template that stops after step 3 is the failure this sequence exists to prevent.

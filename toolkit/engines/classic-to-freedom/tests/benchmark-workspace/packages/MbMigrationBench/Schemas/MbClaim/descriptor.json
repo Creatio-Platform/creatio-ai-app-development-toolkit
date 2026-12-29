@@ -1,0 +1,14 @@
+﻿{
+  "Descriptor": {
+    "UId": "bd2c1381-ffde-5765-88fd-36dba7dffb77",
+    "Name": "MbClaim",
+    "ModifiedOnUtc": "\/Date(1798400000000)\/",
+    "Parent": {
+      "UId": "1bab9dcf-17d5-49f8-9536-8e0064f1dce0",
+      "Name": "BaseEntity"
+    },
+    "ManagerName": "EntitySchemaManager",
+    "Caption": "Claim",
+    "DependsOn": []
+  }
+}

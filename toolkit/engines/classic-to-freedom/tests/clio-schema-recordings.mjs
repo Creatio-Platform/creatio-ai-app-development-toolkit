@@ -10,7 +10,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { runClioLintSchemas, setClioSchemaLintRunner } from "../engine/clio-lint.mjs";
+import { runClioLintSchemas, setClioSchemaLintRunner } from "../../_page-quality/engine/clio-lint.mjs";
 
 export const SCHEMA_RECORDINGS = path.join(path.dirname(fileURLToPath(import.meta.url)), "fixtures", "clio-lint", "csharp", "goldens.json");
 

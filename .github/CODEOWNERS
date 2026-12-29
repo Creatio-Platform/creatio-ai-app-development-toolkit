@@ -15,37 +15,38 @@
 # release manifests and the workflows that build and publish them. A change here needs a security
 # review (checklist in CONTRIBUTING.md) from the security reviewers named below.
 #
-# Security reviewers: @Alexandr-Kravchuk and @tetiana-moshon. Either one can approve; the pull request
-# author cannot approve their own change, so the other one reviews it. Both need write access.
-/portable/                  @Alexandr-Kravchuk @tetiana-moshon
-/toolkit/skills/            @Alexandr-Kravchuk @tetiana-moshon
-/toolkit/engines/*/engine/  @Alexandr-Kravchuk @tetiana-moshon
-/toolkit/engines/plan-validator/ @Alexandr-Kravchuk @tetiana-moshon
-/toolkit/drivers/           @Alexandr-Kravchuk @tetiana-moshon
-/toolkit/hooks/             @Alexandr-Kravchuk @tetiana-moshon
-/toolkit/mcp/               @Alexandr-Kravchuk @tetiana-moshon
-/plugins/                   @Alexandr-Kravchuk @tetiana-moshon
-/installer/                 @Alexandr-Kravchuk @tetiana-moshon
-/runtime/                   @Alexandr-Kravchuk @tetiana-moshon
-/rules/                     @Alexandr-Kravchuk @tetiana-moshon
-/context/                   @Alexandr-Kravchuk @tetiana-moshon
-/runbooks/                  @Alexandr-Kravchuk @tetiana-moshon
-/scripts/                   @Alexandr-Kravchuk @tetiana-moshon
-/.github/workflows/         @Alexandr-Kravchuk @tetiana-moshon
-/.github/plugin/            @Alexandr-Kravchuk @tetiana-moshon
-/.github/dependabot.yml     @Alexandr-Kravchuk @tetiana-moshon
-/.github/CODEOWNERS         @Alexandr-Kravchuk @tetiana-moshon
-/mcp-clio.json              @Alexandr-Kravchuk @tetiana-moshon
-/.release-manifest.json     @Alexandr-Kravchuk @tetiana-moshon
-/.version-bump.json         @Alexandr-Kravchuk @tetiana-moshon
-/.agents/                   @Alexandr-Kravchuk @tetiana-moshon
-/.claude/                   @Alexandr-Kravchuk @tetiana-moshon
-/.claude-plugin/            @Alexandr-Kravchuk @tetiana-moshon
-/.codex-plugin/             @Alexandr-Kravchuk @tetiana-moshon
-/.cursor-plugin/            @Alexandr-Kravchuk @tetiana-moshon
-/AGENTS.md                  @Alexandr-Kravchuk @tetiana-moshon
-/CLAUDE.md                  @Alexandr-Kravchuk @tetiana-moshon
-/SECURITY.md                @Alexandr-Kravchuk @tetiana-moshon
+# Security reviewers: @Alexandr-Kravchuk, @tetiana-moshon and @kamil-mikosz-creatio. Any one of them can
+# approve; the pull request author cannot approve their own change, so another one reviews it. All of
+# them need write access.
+/portable/                  @Alexandr-Kravchuk @tetiana-moshon @kamil-mikosz-creatio
+/toolkit/skills/            @Alexandr-Kravchuk @tetiana-moshon @kamil-mikosz-creatio
+/toolkit/engines/*/engine/  @Alexandr-Kravchuk @tetiana-moshon @kamil-mikosz-creatio
+/toolkit/engines/plan-validator/ @Alexandr-Kravchuk @tetiana-moshon @kamil-mikosz-creatio
+/toolkit/drivers/           @Alexandr-Kravchuk @tetiana-moshon @kamil-mikosz-creatio
+/toolkit/hooks/             @Alexandr-Kravchuk @tetiana-moshon @kamil-mikosz-creatio
+/toolkit/mcp/               @Alexandr-Kravchuk @tetiana-moshon @kamil-mikosz-creatio
+/plugins/                   @Alexandr-Kravchuk @tetiana-moshon @kamil-mikosz-creatio
+/installer/                 @Alexandr-Kravchuk @tetiana-moshon @kamil-mikosz-creatio
+/runtime/                   @Alexandr-Kravchuk @tetiana-moshon @kamil-mikosz-creatio
+/rules/                     @Alexandr-Kravchuk @tetiana-moshon @kamil-mikosz-creatio
+/context/                   @Alexandr-Kravchuk @tetiana-moshon @kamil-mikosz-creatio
+/runbooks/                  @Alexandr-Kravchuk @tetiana-moshon @kamil-mikosz-creatio
+/scripts/                   @Alexandr-Kravchuk @tetiana-moshon @kamil-mikosz-creatio
+/.github/workflows/         @Alexandr-Kravchuk @tetiana-moshon @kamil-mikosz-creatio
+/.github/plugin/            @Alexandr-Kravchuk @tetiana-moshon @kamil-mikosz-creatio
+/.github/dependabot.yml     @Alexandr-Kravchuk @tetiana-moshon @kamil-mikosz-creatio
+/.github/CODEOWNERS         @Alexandr-Kravchuk @tetiana-moshon @kamil-mikosz-creatio
+/mcp-clio.json              @Alexandr-Kravchuk @tetiana-moshon @kamil-mikosz-creatio
+/.release-manifest.json     @Alexandr-Kravchuk @tetiana-moshon @kamil-mikosz-creatio
+/.version-bump.json         @Alexandr-Kravchuk @tetiana-moshon @kamil-mikosz-creatio
+/.agents/                   @Alexandr-Kravchuk @tetiana-moshon @kamil-mikosz-creatio
+/.claude/                   @Alexandr-Kravchuk @tetiana-moshon @kamil-mikosz-creatio
+/.claude-plugin/            @Alexandr-Kravchuk @tetiana-moshon @kamil-mikosz-creatio
+/.codex-plugin/             @Alexandr-Kravchuk @tetiana-moshon @kamil-mikosz-creatio
+/.cursor-plugin/            @Alexandr-Kravchuk @tetiana-moshon @kamil-mikosz-creatio
+/AGENTS.md                  @Alexandr-Kravchuk @tetiana-moshon @kamil-mikosz-creatio
+/CLAUDE.md                  @Alexandr-Kravchuk @tetiana-moshon @kamil-mikosz-creatio
+/SECURITY.md                @Alexandr-Kravchuk @tetiana-moshon @kamil-mikosz-creatio
 
 # --- Dependency lock files ----------------------------------------------------------------------
 # Dev-only tooling that is never shipped (see .release-manifest.json), so the default owners review
