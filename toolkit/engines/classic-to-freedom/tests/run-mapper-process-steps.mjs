@@ -114,7 +114,7 @@ export function runProcessStepsChecks({ check, runMigration, renderVerify, check
   const searched = (search) => processStepsIssues(manifest({}, { search }));
   check("process steps: a search that stopped early, or could not read a process, leaves the plan incomplete",
     () => /continue-from/.test(searched({ complete: false })[0]) && /2 process schema\(s\) could not be read/.test(searched({ complete: true, unreadable: 2 })[0])
-      && searched({ complete: true, unreadable: 0 }).length === 0 && searched({ complete: true, unreadable: 2, unreadableAnswer: "none opens it" }).length === 0
+      && searched({ complete: true, unreadable: 0 }).length === 0 && searched({ complete: true, unreadable: [] }).length === 0 && searched({ complete: true, unreadable: 2, unreadableAnswer: "none opens it" }).length === 0
       && /unreadable is not recorded/.test(searched({ complete: true })[0]) && /2 process schema\(s\) could not be read/.test(searched({ complete: true, unreadable: ["UsrA", "UsrB"] })[0])
       && searched(undefined).length === 0, () => [searched({ complete: false }), searched({ complete: true, unreadable: 2 })]);
 
@@ -133,7 +133,8 @@ export function runProcessStepsChecks({ check, runMigration, renderVerify, check
   check("process steps: verify closes a step whose every way out names the planned button", () => /✅ Done/.test(verifyRow()), () => verifyRow());
   const swapped = [{ ...NEW_WAYS[0], results: NEW_WAYS[1].results }, { ...NEW_WAYS[1], results: NEW_WAYS[0].results }];
   check("process steps: swapped ways out are ❌ and name the way the process must go",
-    () => /❌ MISSING.*must go to .EndApproved. on .ReviewButton_approve./.test(verifyRow({ branches: swapped })), () => verifyRow({ branches: swapped }));
+    () => /❌ MISSING.*must go to .EndApproved. on .ReviewButton_approve./.test(verifyRow({ branches: swapped })) && !/does not name/.test(verifyRow({ branches: swapped })),
+    () => verifyRow({ branches: swapped }));
   check("process steps: a lost way out is ❌; ways out nobody read stay open",
     () => /❌ MISSING/.test(verifyRow({ branches: [NEW_WAYS[0]] })) && /⚠ verify.*were not read/.test(verifyRow({ branches: undefined })),
     () => [verifyRow({ branches: [NEW_WAYS[0]] }), verifyRow({ branches: undefined })]);
@@ -178,6 +179,17 @@ export function runProcessStepsChecks({ check, runMigration, renderVerify, check
     () => { const both = mapped({ parameters: [{ page: "ClaimRecord", process: "Claim" }, { page: "UsrComment", process: "Comment" }] });
       return both.length === 2 && /the parameter of the page's data source .* ← process parameter `Claim`$/.test(both[0]) && both[1] === "- page parameter `UsrComment` ← process parameter `Comment`"; },
     () => mapped({ parameters: [{ page: "ClaimRecord", process: "Claim" }, { page: "UsrComment", process: "Comment" }] }));
+  // The page's own answers about its parameters: `ClaimRecord` is one it keeps, `ClaimId` the one it loads its record by.
+  const mappedOn = (page, parameters) => { const { processPage } = plan({ consent: "declined", parameters });
+    return recipeOf({ processPage: { ...processPage, ...page } }).split("\n").filter((l) => /page parameter/.test(l)).map((l) => l.trim()); };
+  const BY_PROCESS = [{ page: "ClaimRecord", process: "Claim" }], BY_PAGE = [{ page: "ClaimId", process: "OtherClaim" }, { page: "UsrNote", process: "Note" }];
+  check("process steps: the recipe keeps a mapping to a parameter the Freedom page has, also when it carries the record",
+    () => mappedOn({ parameters: ["ClaimRecord"] }, BY_PROCESS).join() === "- page parameter `ClaimRecord` ← process parameter `Claim`" && mappedOn({ parameters: [] }, BY_PROCESS).length === 0,
+    () => [mappedOn({ parameters: ["ClaimRecord"] }, BY_PROCESS), mappedOn({ parameters: [] }, BY_PROCESS)]);
+  check("process steps: the recipe leaves out the parameter the Classic page loaded its record by, whatever process parameter filled it",
+    () => mappedOn({ parameters: [], records: [{ parameter: "ClaimId" }] }, BY_PAGE).join() === "- page parameter `UsrNote` ← process parameter `Note`"
+      && mappedOn({ parameters: [], records: [] }, BY_PAGE).length === 2,
+    () => [mappedOn({ parameters: [], records: [{ parameter: "ClaimId" }] }, BY_PAGE), mappedOn({ parameters: [], records: [] }, BY_PAGE)]);
   check("process steps: a record from the step's connected record is named as such; a step that passes none gets no record line",
     () => /data source .* ← the record the step is connected to$/.test(mapped({ recordFrom: undefined })[0]) && !mapped({ record: "none" }).some((l) => /data source/.test(l)),
     () => [mapped({ recordFrom: undefined }), mapped({ record: "none" })]);

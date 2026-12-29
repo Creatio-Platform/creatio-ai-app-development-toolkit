@@ -3761,11 +3761,12 @@ function previewBundle(bundle, baseDir) {
 // The Open edit page steps of the object are the ROOT run's: a nested fold shows the same object again.
 const openEditPageOfRun = (manifest, opts, entity) => (isNestedFold(opts) ? null : openEditPageInfo(manifest, entity));
 // The placements that create a section for the object, which switches its Open edit page steps: a run in one of them has
-// to record the search, also when it found none. A page only a process step opens gets no section.
+// to record the search, also when it found none. A page only a process step opens gets no section. A value the engine
+// cannot read (`info` is null: `openEditPage: true`) records no search in any placement.
 const CREATES_SECTION = new Set(["existing-app", "new-app", SECTION_HOST_MODE]);
-const stepsNotSearched = (manifest, opts, processPage) => !isNestedFold(opts) && !isProcessOnly(processPage?.kind) && !manifest.openEditPage
-  && CREATES_SECTION.has(manifest.placement?.sectionHost?.mode);
-const openEditPageBlockersOf = (info, manifest, opts, processPage) => (stepsNotSearched(manifest, opts, processPage) ? [STEPS_NOT_SEARCHED] : processPageBlockersOf(info));
+const stepsNotSearched = (info, manifest, opts, processPage) => !info && !isNestedFold(opts) && !isProcessOnly(processPage?.kind)
+  && (!!manifest.openEditPage || CREATES_SECTION.has(manifest.placement?.sectionHost?.mode));
+const openEditPageBlockersOf = (info, manifest, opts, processPage) => (stepsNotSearched(info, manifest, opts, processPage) ? [STEPS_NOT_SEARCHED] : processPageBlockersOf(info));
 
 export function runMigration(manifest, opts = {}) {
   const baseDir = opts.baseDir || ".";
