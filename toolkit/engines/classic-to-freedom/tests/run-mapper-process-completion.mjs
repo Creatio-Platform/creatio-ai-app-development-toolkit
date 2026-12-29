@@ -424,8 +424,9 @@ export function runProcessCompletionChecks({ check, runMigration, runMigrate, re
 
   // ---- the recipe of a step the run did not re-point ----
   const ending = { validated: "if (this.validate()) { this.acceptProcessElement(); }", unchecked: "this.acceptProcessElement();", closed: "this.onCloseClick();" };
+  const endMethods = Object.entries(ending).map(([k, code]) => `${k}: function() { ${code} }`).join(", ");
   const handEnds = run({ entity: "UsrClaim", diff: Object.keys(ending).map((k) => button(`${k}Button`, k)),
-    methods: `${Object.entries(ending).map(([k, code]) => `${k}: function() { ${code} }`).join(", ")}, onSaved: function() { this.callParent(arguments); if (this.get('IsProcess')) { this.acceptProcessElement(); } }` },
+    methods: `${endMethods}, onSaved: function() { this.callParent(arguments); if (this.get('IsProcess')) { this.acceptProcessElement(); } }` },
   { processPage: processPage({ steps: [{ ...STEP, consent: "declined" }] }) });
   const recipe = processRepointSection(handEnds.processPage, [], () => "the Freedom page").filter((l) => /completes the step/.test(l)).map((l) => l.trim());
   check("process completion: the recipe selects each button that ends the step with the validation Classic had, and leaves out the one that only closes",
