@@ -95,7 +95,7 @@ export function openEditPageInfo(manifest, entity) {
 // ---- the plan --------------------------------------------------------------------------------------------------------
 const CONSENT_TEXT = {
   approved: "The user agreed.",
-  declined: "**The user declined: nothing is created for this object** — no app, no section, no page registration.",
+  declined: "**The user declined: nothing is created for this object** — no app, no section, no page, no page registration. Its steps keep the Classic page, and this plan has nothing to build.",
   pending: "⚠ **Ask before anything is created:** creating the section alone already switches these steps.",
 };
 const UI_TEXT = { freedom: "Freedom page", classic: "Classic page, kept", default: "the default page" };
@@ -118,8 +118,9 @@ export function openEditPagePlanLines(info, esc) {
   const L = [`### Process steps that open a record of ${code(esc(info.entity || "?"))}`];
   const evidence = info.evidence ? ` (${esc(info.evidence)})` : "";
   if (!info.steps.length) return [...L, `None found${evidence}.`, ""];
+  const effect = declinesObject(info) ? "would replace" : "replaces";
   return [...L,
-    "Each of these steps opens the page the object's settings name, so the new Freedom page replaces the Classic one in all of them at once: in new steps and in steps that already wait, after the next reload of the browser page. No process or case is changed.",
+    `Each of these steps opens the page the object's settings name, so the new Freedom page ${effect} the Classic one in all of them at once: in new steps and in steps that already wait, after the next reload of the browser page. No process or case is changed.`,
     "", "| Process or case | Step | Opens |", "| --- | --- | --- |",
     ...info.steps.map((s) => `| ${code(esc(s.name || "?"))}${s.kind === "case" ? " (case)" : ""} | ${code(esc(s.element || "?"))} | ${s.mode === "add" ? "a new record" : "an existing record"} |`),
     "", CONSENT_TEXT[info.consent], "",
@@ -130,9 +131,12 @@ export function openEditPagePlanLines(info, esc) {
 // `--built.openEditPage` is the state read after the change, in the shape of `manifest.openEditPage.object`, with
 //   opened: [{ mode: "edit" | "add", type?, page, completed: bool }]   — the steps opened and saved on the stand.
 const live = (info) => !!info && info.steps.length > 0;
+// Whether the user refused the change of the steps. Creating the section or its pages makes that change, so a refused
+// object has nothing to build: its plan, its checklist and its verification hold only that it stays as it is.
+export const declinesObject = (info) => live(info) && info.consent === "declined";
 // The Save row of one form page: each page a step can open has to end the step.
 export function openEditSaveRows(info) {
-  if (!live(info) || info.consent === "declined") return [];
+  if (!live(info) || declinesObject(info)) return [];
   return [{ deliverableId: "open-edit-page:save", label: "[open edit page] Save ends the process step: one `crt.SaveRecordRequest`, not a list of requests", vk: { type: "openeditsave" } }];
 }
 // Whether a step can open a default page that is no type's own form.
@@ -141,9 +145,10 @@ export const opensSharedDefault = (info) => !info?.opens.length
 export function openEditPageRows(info, esc) {
   if (!live(info)) return [];
   const opens = info.opens.map((o) => ({ type: o.type, page: o.opens?.page || null }));
-  const rows = [{ deliverableId: "open-edit-page:object", label: `[open edit page] ${code(esc(info.entity || "?"))} opens the planned page in every process step`,
+  const result = declinesObject(info) ? "keeps its Classic page" : "opens the planned page";
+  const rows = [{ deliverableId: "open-edit-page:object", label: `[open edit page] ${code(esc(info.entity || "?"))} ${result} in every process step`,
     vk: { type: "openeditobject", consent: info.consent, defaultPage: info.settings.defaultPage, opens } }];
-  if (info.consent === "declined") return rows;
+  if (declinesObject(info)) return rows;
   return [...rows, { deliverableId: "open-edit-page:stand", label: "[open edit page] Stand check: open the page from a process step, save, and see the step end",
     vk: { type: "openeditstand", modes: [...new Set(info.steps.map((s) => s.mode))], defaultPage: info.settings.defaultPage, opens } }];
 }

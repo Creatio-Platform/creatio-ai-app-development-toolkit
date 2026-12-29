@@ -67,7 +67,7 @@ import { mapToFreedom, isScaffoldingMethod, buildListChangeSet, isDecorationItem
 import { resolveRunIndex, validateRun, carriesComponent } from "./mapping-registry.mjs";
 import { GATE_KIND, featureVerifyType } from "./mapping-table.mjs";
 import { renderDesignSpec, renderPlan, renderChecklist, renderVerify, countFormFields, HANDOFF_MEMBER_KINDS,
-  checklistGroups, childTemplateChoice, CHILD_TEMPLATE_SCHEMA, CHILD_PAGE_ANSWERS, reuseChildGroups, unresolvedChildGroups,
+  checklistGroups, plannedGroups, childTemplateChoice, CHILD_TEMPLATE_SCHEMA, CHILD_PAGE_ANSWERS, reuseChildGroups, unresolvedChildGroups,
   planGaps, planQuestionGaps, isTabOp, IMPERATIVE_MEMBER_KINDS,
   boundaryChild, MEMBER_WORKLIST_KINDS, isNestedFold, withheldFeatureStatus, withheldPageKey, statusKey, STATUS_WONT_DO, STATUS_BUILD, STATUS_BUILT_ELSEWHERE, RULE_ATTR_PREFIX, ruleAttrId, STATUS_ISSUE, engineStatusReason,
   reconcilesExisting, EXISTING_SECTION_MODE, SECTION_HOST_MODE, reusesCard,
@@ -95,7 +95,7 @@ import { conventionFacts, recordIdsUsed, unlistedConstantsModules } from "./conv
 import { bindToPageRecord, boundParametersOf, byRecordAttribute, isProcessOnly, pageRecordsOf, processKindOf, processKindOfManifest, processTemplateOf, recordProcessPage, processPageInfo, processButtonMap, processStepsIssues, withEditableLists } from "./process-page.mjs";
 import { classicStepsOf } from "./process-steps.mjs";
 import { pageCodeOf } from "./process-completion.mjs";
-import { openEditPageInfo, STEPS_NOT_SEARCHED } from "./open-edit-page.mjs";
+import { openEditPageInfo, declinesObject, STEPS_NOT_SEARCHED } from "./open-edit-page.mjs";
 import { launchedProcessesInfo } from "./launched-processes.mjs";
 
 // The structure issue (if any) a single child page contributes to the STRUCTURE VALIDATOR: a real Classic
@@ -4139,7 +4139,7 @@ export function runMigration(manifest, opts = {}) {
   out.translationsMissing = translationsMissing(manifest);
   // The page tree's groups, built once at the root: planning decisions are validated against every deliverable
   // of the whole tree, and the plan's `### Won't do` list is rendered from them. A sub-scope run renders no list.
-  const planGroups = opts.scopeSchema ? null : checklistGroups(out, specOpts);
+  const planGroups = opts.scopeSchema ? null : plannedGroups(out, specOpts);
   if (!opts.scopeSchema) {
     // Rides on the root result too, so a mode that re-derives the groups from `checklistOpts(manifest)` alone (the
     // cut, `--verify`) closes the same rule attributes the plan did.
@@ -4611,6 +4611,8 @@ const planVersionsOf = (result) => [result.planVersion, result.legacyPlanVersion
 const approvalLineFor = (decisionsText, result) =>
   planVersionsOf(result).map((v) => planApprovalLine(decisionsText, v)).find(Boolean) || null;
 function planApprovalRefusal(result, dir, written) {
+  if (declinesObject(result.openEditPage)) return `migrate.mjs: ⛔ NOTHING WRITTEN — no ${written}: the user declined the change of the process steps that open a`
+    + " record of this object (`openEditPage.consent`), so nothing is built for it.\n";
   const folder = path.dirname(path.resolve(dir));
   let decisions;
   try { decisions = readTextIfPresent(path.join(folder, "decisions.md")) ?? ""; }
