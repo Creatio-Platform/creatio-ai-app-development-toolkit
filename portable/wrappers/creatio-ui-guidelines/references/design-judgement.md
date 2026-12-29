@@ -249,7 +249,7 @@ Placement of custom and quick filters: clio `page-modification-containers`, *Lis
 
 Before changing anything, check the request against what is written. "Written" means this skill's rules (SKILL.md and its references), the conventions already on the target page (`get-page`), the base product as it renders natively, and rulings the user already made in this task. When the rendered native product and a written rule disagree, report both and say which governs this page (*When rules collide* in `SKILL.md`) — do not quote a document at someone when the product does something else.
 
-**If the request contradicts nothing written, just do it** — no gate, no ceremony. Most requests are this.
+**If the request contradicts nothing written, just do it** — no gate, no ceremony, unless a rule with its own confirmation flow (the end of this section) applies. Most requests are this.
 
 **If it contradicts a written rule, stop.** Do not apply or refuse it silently, and never soften it into something that technically fits. Report in this shape:
 
@@ -262,6 +262,6 @@ Before changing anything, check the request against what is written. "Written" m
 
 Then wait for the user's choice — choosing for them is the failure this guard exists for, and "do both" is not an option. When the same exception comes up a second time, say so and recommend changing the rule: either the rule is wrong, or the exception is a pattern nobody has written down.
 
-Rules with their own confirmation flow keep it: custom CSS and restyling follow the warn-and-confirm sequence in clio `page-modification-design`, principle 3; the template's irreversibility follows clio `page-creation`, *Choosing the page template before creation*.
+Rules with their own confirmation flow keep it: a change to a component already on the page that the user did not name, custom CSS and a "no code" limit follow clio `page-modification-design`, principles 2 and 3; the template's irreversibility follows clio `page-creation`, *Choosing the page template before creation*.
 
 Credit: the consistency guard is adapted from design-spec-framework (github.com/denysosadchyi/design-spec-framework, MIT).

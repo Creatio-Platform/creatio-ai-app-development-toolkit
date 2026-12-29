@@ -14,6 +14,7 @@ quick filters with dropdowns before checkboxes, group captions that do not repea
 a one-field error shown at its field,
 analytics kept low enough that the data stays on the first screen, collapsible side islands,
 the stand's existing styles followed over the skill's defaults (styles only; sizes and layout limits stay the skill's),
+components already on the page left unchanged unless the user agrees, a "no code" limit kept on an existing page,
 a record with stages built on the progress-bar template with its DCM case set up in the same run, a full audit of a described page (audit shape, a source for
 every finding, severity by the model, the scored rubric, the verdict file),
 timers and charts that answer a question, a
