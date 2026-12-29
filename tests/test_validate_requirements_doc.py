@@ -207,7 +207,7 @@ class TestValidateRequirementsDocAnalytics(unittest.TestCase):
     def test_home_page_kind_replaces_a_widget_count(self):
         # A home page shows the blocks its kind needs, so a short list of widgets is valid.
         few = re.sub(r"  - widgets: metric — total tasks;.*", "  - widgets: metric — completed this month; list — overdue tasks", VALID_DOC)
-        self.assertNotEqual(few, VALID_DOC)
+        self.assertNotEqual(VALID_DOC, few)
         validate_requirements_doc(few)
         for kind in ("Decision center", "My day", "State of affairs", "Flow", "Start page", "flow"):
             with self.subTest(kind=kind):
@@ -217,8 +217,9 @@ class TestValidateRequirementsDocAnalytics(unittest.TestCase):
         line = "  - kind: State of affairs — the lead checks that nothing is wrong and leaves\n"
         for replacement in ("", "  - kind:\n", "  - kind: Worklist\n", "  - kind: Flowchart\n"):
             with self.subTest(replacement=replacement):
+                doc = VALID_DOC.replace(line, replacement)
                 with self.assertRaises(WorkflowError) as ctx:
-                    validate_requirements_doc(VALID_DOC.replace(line, replacement))
+                    validate_requirements_doc(doc)
                 self.assertIn("'kind:'", str(ctx.exception))
 
     def test_widgets_missing_on_leading_dashboard_is_rejected(self):
