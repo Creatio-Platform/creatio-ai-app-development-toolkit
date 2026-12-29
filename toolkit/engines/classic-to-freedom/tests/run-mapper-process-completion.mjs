@@ -20,8 +20,8 @@ export function runProcessCompletionChecks({ check, runMigration, runMigrate, re
   const processPage = (extra = {}) => ({ stepsResolved: true, evidence: "the user named one process", steps: [STEP], ...extra });
   // A page with the process mixin (or none), its methods and its own diff operations.
   const button = (name, click, caption = name) => `{ operation: "insert", name: "${name}", parentName: "LeftContainer", propertyName: "items", values: { itemType: 5, caption: "${caption}", click: { bindTo: "${click}" } } }`;
-  const page = ({ entity = "", methods = "", diff = [], mixin = true, name = "UsrStepPage" }) => `define("${name}", [], function() { return {
-    entitySchemaName: "${entity}", ${mixin ? 'mixins: { P: "Terrasoft.CustomProcessPageV2Utilities" },' : ""} methods: { ${methods} }, diff: [${diff.join(",")}] }; });`;
+  const page = ({ entity = "", methods = "", diff = [], mixin = true, name = "UsrStepPage", head = "" }) => `define("${name}", [], function() { return {
+    entitySchemaName: "${entity}", ${mixin ? 'mixins: { P: "Terrasoft.CustomProcessPageV2Utilities" },' : ""} ${head} methods: { ${methods} }, diff: [${diff.join(",")}] }; });`;
   const manifest = (pageBody, extra = {}) => ({ entity: "?", seed, schemas: [{ pkg: "UsrClaims", body: pageBody }], processPage: processPage(), ...extra });
   const run = (parts, extra) => runMigration(manifest(page(parts), extra));
   const only = (r) => r.processPage.buttons.map((b) => `${b.freedom}:${b.behaviour}`).join();
@@ -358,6 +358,27 @@ export function runProcessCompletionChecks({ check, runMigration, runMigrate, re
     () => tooLong.processCompletionBlockers.some((x) => /"LongButton" may end the step, and its code is too long/.test(x)) && notStep.processCompletionBlockers.length === 0
       && !/LongButton/.test(only(notStep)) && plain(notStep, "LongButton") === "go", () => [tooLong.processCompletionBlockers, notStep.processCompletionBlockers]);
   const noRecord = (extra) => run({ entity: "UsrClaim", methods: SKIPS }, { processPage: processPage({ steps: [{ ...STEP, record: "none" }], ...extra }) });
+  // A hashed or encrypted page parameter: the type comes from the page's own attribute, or from the manifest.
+  const SECRETS = ["UsrPin", "UsrHash"], TYPES = { UsrPin: "SECURE_TEXT", UsrHash: "HASH_TEXT", UsrRemark: "TEXT" };
+  const inputOf = (name) => `{operation:"insert",name:"${name}",parentName:"ProfileContainer",propertyName:"items",values:{bindTo:"${name}",dataValueType:Terrasoft.DataValueType.TEXT}}`;
+  const attributesOf = (types) => `attributes: {${Object.entries(types).map(([name, type]) => `${name}: { dataValueType: Terrasoft.DataValueType.${type}, value: "classic-${name}" }`).join()}},`;
+  const secretStep = processPage({ steps: [{ ...STEP, pageParameters: Object.keys(TYPES) }] });
+  const secretRun = (over, extra) => run({ methods: "go: function() { this.acceptProcessElement(); }", diff: [button("UsrEnd", "go"), ...Object.keys(TYPES).map(inputOf)], ...over }, { processPage: secretStep, ...extra });
+  const ON_TEMPLATE = [...seed, { pkg: "CrtWizards7x", body: body("BasePageProcessTemplate.js") }];
+  const secretRuns = () => [secretRun({ entity: "UsrClaim", head: attributesOf(TYPES) }, { entityColumns: { UsrName: "Text" } }),
+    secretRun({ entity: "", mixin: false, head: attributesOf(TYPES) }, { entity: "?", seed: ON_TEMPLATE, entityColumns: undefined }),
+    secretRun({ entity: "", mixin: false }, { entity: "?", seed: ON_TEMPLATE, entityColumns: { UsrPin: { type: "SecureText" }, UsrHash: { type: "HashText" }, UsrRemark: { type: "Text" } } })];
+  const attributesIn = (r) => Object.assign({}, ...r.changeSet.viewModelConfigDiff.map((d) => d.values));
+  const fieldOf = (r, name) => ({ values: r.changeSet.viewConfigDiff.find((o) => o.name === name)?.values, attribute: attributesIn(r)[name] });
+  check("process completion: a hashed or encrypted page parameter gets a read-only field that reads nothing, and an ordinary one stays editable",
+    () => secretRuns().every((r) => SECRETS.every((name) => { const f = fieldOf(r, name); return f.values.readOnly === true && !f.values.linkedValue && JSON.stringify(f.attribute) === "{}"; })
+      && !fieldOf(r, "UsrRemark").values.readOnly && fieldOf(r, "UsrRemark").attribute.modelConfig.path === "PageParameters.UsrRemark" && !/classic-Usr/.test(JSON.stringify(r.changeSet.viewModelConfigDiff))),
+    () => secretRuns().map((r) => Object.keys(TYPES).map((name) => fieldOf(r, name))));
+  check("process completion: the plan says that a hashed or encrypted page parameter is not bound, and keeps it a parameter of the page",
+    () => secretRuns().every((r) => r.processPage.parameters.join() === "UsrPin,UsrHash,UsrRemark" && /UsrPin \| Encrypted text \(not migrated\) \| page parameter UsrPin, not bound \| read-only/.test(r.plan)
+      && /\[secret-column\].*UsrPin.*its field is not bound to it/.test(r.plan) && !/\[field-control\][^\n]*UsrPin/.test(r.plan)),
+    () => secretRuns().map((r) => r.plan.split("\n").filter((l) => /UsrPin/.test(l)).map((l) => l.slice(0, 200))));
+
   // A page on a process template loads the record a page parameter names; its fields are bound as `<record>.<column>`.
   const field = (name, bindTo) => `{ operation: "insert", name: "${name}", parentName: "Header", propertyName: "items", values: { bindTo: "${bindTo}" } }`;
   const dataModel = ([name, entity]) => `"${name}": { entitySchemaName: "${entity}", primaryColumnValue: { bindTo: "${name}Id" } }`;
