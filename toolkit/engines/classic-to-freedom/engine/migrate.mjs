@@ -3791,6 +3791,7 @@ export function runMigration(manifest, opts = {}) {
     entityColumns: byRecordAttribute(manifest.entityColumns || {}, recordColumns),
     recordColumns,                            // attribute → column of the record a process page loads
     pageParameters: boundParametersOf(processPage), // the fields a process fills, not the page's object
+    likelyParameters: new Set(processPage?.parameters), // those and the ones no step names
     registry: runRegistry,                    // the run's component registry (inherited by folds) — picks a version-gated target (crt.RadioGroup)
     resources: pageStrings.resources,        // #5/#13 — localizable strings for tab/group/detail captions
     resourceStrings: pageStrings.resourceStrings, // the same strings in every Classic culture, or null

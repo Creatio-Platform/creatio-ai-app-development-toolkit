@@ -162,6 +162,28 @@ export function runProcessCompletionChecks({ check, runMigration, runMigrate, re
     () => cases("case 'a': while (this.get('B')) { break; } this.validate(); break; default: return;").validated === true
       && press("go: function() { while (this.get('A')) { switch (this.get('B')) { case 1: continue; default: this.acceptProcessElement(); } } }").completions.length === 1
       && one("go: function() { for (var i = 0; i < 3; i++) { if (this.get('A')) { break; } } this.validate(); this.acceptProcessElement(); }").validated === true);
+  const looped = (code, kind = (body) => `while (this.get('L')) { ${body} }`) => one(`go: function() { ${kind(code)} }`);
+  const LEAVES = ["switch (this.get('A')) { case 1: continue; default: this.validate(); }", "if (this.get('A')) { continue; } else { this.validate(); }",
+    "if (this.get('A')) { this.validate(); } else { break; }", "switch (this.get('A')) { case 1: if (this.get('B')) { continue; } this.validate(); break; default: return; }"];
+  check("process completion: a path that leaves the round of a loop takes no validation from what follows it there",
+    () => LEAVES.every((code) => looped(`${code} this.acceptProcessElement();`).validated === true)
+      && looped("switch (this.get('A')) { case 1: break; default: this.validate(); } this.acceptProcessElement();").validated === false
+      && looped("switch (this.get('A')) { case 1: break outer; default: this.validate(); } this.acceptProcessElement();", (body) => `outer: while (this.get('L')) { ${body} }`).validated === true,
+    () => LEAVES.map((code) => looped(`${code} this.acceptProcessElement();`)));
+  check("process completion: what such a path did still counts in a later round, and after the loop the path is one of the ways there",
+    () => looped("switch (this.get('A')) { case 1: this.set('Result', 'Late'); continue; default: this.validate(); } this.acceptProcessElement();").sets.map((x) => x.name).join() === "Result"
+      && LEAVES.every((code) => one(`go: function() { do { ${code} } while (this.get('L')); this.acceptProcessElement(); }`).validated === false)
+      && one("go: function() { do { this.validate(); if (this.get('A')) { continue; } } while (this.get('L')); this.acceptProcessElement(); }").validated === true);
+  // A subscription ends by naming the function it had: nothing runs, whatever object the call is made on.
+  const ENDS = "onDone: function() { this.validate(); this.acceptProcessElement(); }";
+  const UNSUBSCRIBE = ["Terrasoft.ServerChannel.un('m', this.onDone, this);", "this.sandbox.unsubscribe('m', this.onDone, this);", "this.grid.removeListener('m', this.onDone, this);", "this.un('m', this.onDone, this);"];
+  check("process completion: a function handed over to end its subscription does not run, and the call is no work of the press",
+    () => UNSUBSCRIBE.every((call) => { const p = press(`go: function() { ${call} this.onCloseClick(); }, ${ENDS}`); return p.completions.length === 0 && p.onlyCloses; }),
+    () => UNSUBSCRIBE.map((call) => press(`go: function() { ${call} this.onCloseClick(); }, ${ENDS}`)));
+  check("process completion: a page that subscribes and unsubscribes a method asks about that method",
+    () => looseOf(`go: function() { }, init: function() { Terrasoft.ServerChannel.on('m', this.onDone, this); }, onDestroy: function() { ${UNSUBSCRIBE[0]} }, ${ENDS}`) === "onDone:code:1");
+  check("process completion: a listener is a subscription under each name the platform has for it, also on the result of a call",
+    () => ["this.grid.addListener", "this.getGrid().on", "this.getGrid().on.call"].every((call) => looseOf(onMessage(SUBSCRIBED[2], call)) === "go:message:1"));
   check("process completion: binding a method or a function is no work of its own, and the bound function is followed",
     () => ["this.acceptProcessElement.bind(this)", "function() { this.acceptProcessElement(); }.bind(this)", "done.bind(this)"].every((fn) => {
       const p = press(`go: function() { var done = function() { this.acceptProcessElement(); }; this.asyncValidate(${fn}); }`);
@@ -378,6 +400,20 @@ export function runProcessCompletionChecks({ check, runMigration, runMigrate, re
     () => secretRuns().every((r) => r.processPage.parameters.join() === "UsrPin,UsrHash,UsrRemark" && /UsrPin \| Encrypted text \(not migrated\) \| page parameter UsrPin, not bound \| read-only/.test(r.plan)
       && /\[secret-column\].*UsrPin.*its field is not bound to it/.test(r.plan) && !/\[field-control\][^\n]*UsrPin/.test(r.plan)),
     () => secretRuns().map((r) => r.plan.split("\n").filter((l) => /UsrPin/.test(l)).map((l) => l.slice(0, 200))));
+
+  // On a page with an object, a name no step gives is only taken for a parameter; a secret one is kept off the screen too.
+  const unnamed = () => secretRun({ entity: "UsrClaim", head: attributesOf(TYPES) }, { entityColumns: { UsrName: "Text" }, processPage: processPage() });
+  check("process completion: a hashed or encrypted parameter that no step names is not bound either, and the plan says so",
+    () => { const r = unnamed(); return SECRETS.every((name) => { const f = fieldOf(r, name); return f.values.readOnly === true && !f.values.linkedValue && JSON.stringify(f.attribute) === "{}"; })
+      && /UsrPin \| Encrypted text \(not migrated\) \| page parameter UsrPin, not bound \| read-only/.test(r.plan); },
+    () => Object.keys(TYPES).map((name) => fieldOf(unnamed(), name)));
+  const maskedInput = `{operation:"insert",name:"UsrRemark",parentName:"ProfileContainer",propertyName:"items",values:{bindTo:"UsrRemark",controlConfig:{protect:true}}}`;
+  const maskedRun = (extra, over) => secretRun({ entity: "", mixin: false, diff: [button("UsrEnd", "go"), maskedInput], ...over }, { entity: "?", seed: ON_TEMPLATE, ...extra });
+  const maskedRuns = () => [maskedRun({ entityColumns: { UsrRemark: { type: "Text" } } }), maskedRun({ entityColumns: undefined }), maskedRun({ entityColumns: undefined }, { head: attributesOf(TYPES) }),
+    secretRun({ entity: "UsrClaim", head: attributesOf(TYPES), diff: [button("UsrEnd", "go"), maskedInput] }, { entityColumns: { UsrName: "Text" } })];
+  check("process completion: a masked page parameter is a masked field on every kind of process page, and the plan names it",
+    () => maskedRuns().every((r) => fieldOf(r, "UsrRemark").values.readOnly === true && fieldOf(r, "UsrRemark").attribute.modelConfig.path === "PageParameters.UsrRemark" && /\[secret-column\][^\n]*MASKED[^\n]*UsrRemark/.test(r.plan)),
+    () => maskedRuns().map((r) => fieldOf(r, "UsrRemark")));
 
   // A page on a process template loads the record a page parameter names; its fields are bound as `<record>.<column>`.
   const field = (name, bindTo) => `{ operation: "insert", name: "${name}", parentName: "Header", propertyName: "items", values: { bindTo: "${bindTo}" } }`;
