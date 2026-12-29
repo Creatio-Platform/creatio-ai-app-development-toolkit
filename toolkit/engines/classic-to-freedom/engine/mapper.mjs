@@ -546,7 +546,7 @@ export function mapToFreedom(eff, opts = {}) {
 
   const index = new Map((eff.items || []).map(i => [i.name, i])); // layout tree for F3 routing (never null)
   const profileAnchors = deriveProfileAnchors(eff.items);         // RV14 — structural side-profile anchors
-  const ctx = { eff, cols, resources, resolveText, caption, pageText, registerText, detailSchemas, profileSchemas, columnTitles, recordColumns: opts.recordColumns || {}, pageParameters: opts.pageParameters || new Set(), colMeta, labelFor, pageLabelFor,
+  const ctx = { eff, cols, resources, resolveText, caption, pageText, registerText, detailSchemas, profileSchemas, columnTitles, recordColumns: opts.recordColumns || {}, pageParameters: opts.pageParameters || new Set(), likelyParameters: opts.likelyParameters || new Set(), colMeta, labelFor, pageLabelFor,
     index, profileAnchors, payloadFields, payloadDetails, isMiniPage: !!opts.isMiniPage,
     componentAvailable: opts.componentAvailable || (() => false), registrySource: opts.registrySource || null,
     registryUnindexedVersion: opts.registryUnindexedVersion || null, featureStatus: opts.featureStatus || (() => null),
@@ -934,7 +934,7 @@ function mapFields(ctx, containers) {
   const { cols, colMeta, labelFor, pageLabelFor, registerText, index, profileAnchors, payloadFields } = ctx;
   const { ensureTab, ensureGroup, ensureProfileIsland } = containers;
   const needsDecision = [], viewConfigDiff = [], accountedFor = new Set();
-  const attributes = {}, pdsColumns = {}, { recordColumns, pageParameters } = ctx;
+  const attributes = {}, pdsColumns = {}, { recordColumns, pageParameters, likelyParameters } = ctx;
   let fieldsWithTitle = 0;
   // R9 — faithful per-container row assignment. An explicit classic row is authoritative and kept verbatim;
   // a field with NO explicit row takes the next row not already claimed in that container. The old code kept
@@ -1092,7 +1092,7 @@ function mapFields(ctx, containers) {
   // declares under its name, unless it holds a secret (`secretParameterField`); anything else is read through the primary
   // data source.
   const bindFieldAttribute = (col, pageAttr) => {
-    if (pageParameters.has(col)) {
+    if (pageParameters.has(col) || secretParameters.has(col)) {
       attributes[col] = secretParameters.has(col) ? {} : { modelConfig: { path: "PageParameters." + col } };
       accountedFor.add(col);
       return;
@@ -1148,6 +1148,8 @@ function mapFields(ctx, containers) {
     secretCols.push({ col, type: "protect", shown: passwordInputShown });
     return passwordInputShown ? MASKED_CONTROL : READ_ONLY_INPUT;
   };
+  // A page parameter Classic masks is a masked field too, wherever its type comes from; any other field keeps its control.
+  const parameterControl = (col, f, c) => (f.protect === true && pageParameters.has(col) && isPlainTextControl(c) ? maskedField(col) : c);
   // An attribute that maps a column of a related source (`columnPath`, or ViewModelColumnType ENTITY_COLUMN, numeric
   // 0) is that column's value, not page state: its field keeps the linked-value output.
   const mapsRelatedColumn = (a) => !!a.columnPath || a.columnType === "ENTITY_COLUMN" || a.columnType === 0;
@@ -1176,12 +1178,13 @@ function mapFields(ctx, containers) {
     return { a, meta, c: staticReadOnly(f) ? { ...shown, readOnly: true } : shown };
   };
   // A page parameter that holds a hashed or encrypted value, by the type the page declares or the manifest gives. Its
-  // field is read-only and its attribute reads nothing, so the value never reaches the screen; the parameter stays.
+  // field is read-only and its attribute reads nothing, so the value never reaches the screen; the parameter stays. A name
+  // the plan only takes for a parameter, as no step names it, is one here too.
   const secretParameters = new Set();
   const secretParameterField = (col, meta) => {
-    if (!pageParameters.has(col)) return null;
-    const declared = (ctx.eff.attributes || []).find((x) => x.name === col)?.dataValueType;
-    const type = secretTypeOf(meta.type) || secretTypeOf(declared);
+    const declared = (ctx.eff.attributes || []).find((x) => x.name === col);
+    if (!pageParameters.has(col) && (!likelyParameters.has(col) || (declared && mapsRelatedColumn(declared)))) return null;
+    const type = secretTypeOf(meta.type) || secretTypeOf(declared?.dataValueType);
     if (!type) return null;
     secretParameters.add(col);
     secretCols.push({ col, type, parameter: true });
@@ -1228,12 +1231,13 @@ function mapFields(ctx, containers) {
     // cleartext `crt.Input`, so the ChangeSet bound a hashed or encrypted column to a live editable field. Emitted
     // read-only instead (`applyFieldTypeMeta` reads `c.readOnly`), and reported under its own decision kind rather
     // than folded into the "type was not recognized" bucket, which was untrue for these two.
-    // `controlConfig.protect` is read only for a field on a declared page attribute (`declaredAttributeField`); an
-    // entity column keeps its own control whatever the field's masking.
+    // `controlConfig.protect` is read only for a field on a declared page attribute (`declaredAttributeField`) or on a
+    // page parameter; an entity column keeps its own control whatever the field's masking.
     const secretType = storedSecretType(ctl, linked, meta);
     if (!ctl && !linked && !secretType) fieldControlCols.push(col);   // (a) only — a missing column is NOT double-flagged
     if (secretType) secretCols.push({ col, type: secretType });
-    const c = ctl || (secretType ? READ_ONLY_INPUT : { type: "crt.Input" });
+    const plain = ctl || (secretType ? READ_ONLY_INPUT : { type: "crt.Input" });
+    const c = parameterControl(col, f, plain);
     return { col, meta, missingColumn: linked, nearMissing, c, elName: fieldElementName(col), pageAttr: null };
   };
   // Convert the classic 24-col grid coords to the TARGET Freedom grid (profile 1-col / tab 2-col / wide header
