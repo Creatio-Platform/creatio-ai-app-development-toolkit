@@ -159,7 +159,8 @@ model first:
   that is neither an entity column nor a declared attribute keeps the read-only linked value below unchanged.
 - **A hashed or encrypted page attribute** (`HASH_TEXT` / `SECURE_TEXT`) is never made a page attribute, so its value
   is not put on screen: the field keeps the read-only linked value below, and the attribute is named in the hashed /
-  encrypted `secret-column` row like such a column.
+  encrypted `secret-column` row like such a column. On a process page, a page parameter of that type keeps its place on
+  the page, but its field is read-only and bound to nothing.
 - **A Lookup (or other non-scalar) page attribute** (Lookup, Guid, Enum, image lookup, a collection, `isLookup`, or a
   type with no field control) keeps the read-only linked value below and raises one `field-attribute-lookup` decision
   naming the attribute (one per attribute, however many fields bind it), also when the field is masked: its values
