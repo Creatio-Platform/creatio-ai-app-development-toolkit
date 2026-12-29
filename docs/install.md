@@ -4,12 +4,16 @@ This repository is the root plugin package for the Creatio AI App Development To
 
 ## Prerequisites
 
-- `clio` must be installed and available in `PATH`.
+- `clio` must be installed and available in `PATH`. A Classic → Freedom migration needs clio 8.1.0.167 or later (`dotnet tool update clio -g`): its `--verify` runs `clio lint-page` on the built pages, and with an older clio the page-code rows stay `⚠ verify`. A run that creates C# source-code schemas needs a clio release newer than 8.1.0.167, the first with `lint-page --schema`; with an older one the Server code rows of clio's three C# rules stay `⚠ verify`.
+- Node.js must be available in `PATH`: the hooks and the Business Plan validator run on it.
 - The target coding agent must support plugin installation, local skills, or MCP configuration.
 
 ## MCP
 
-The plugin includes `.mcp.json`, which starts the global clio MCP server:
+Each host manifest points to its own MCP configuration. Claude Code, Copilot CLI and Codex
+load clio and the two read-only RCA servers from `modules/rca/mcp/`. See the
+[RCA setup instructions](https://github.com/Creatio-Platform/creatio-ai-app-development-toolkit/blob/main/toolkit/mcp/rca/docs/README.md) for credentials and regional URLs.
+Cursor and the installer use `mcp-clio.json`, which declares only the global clio MCP server.
 
 ```json
 {
@@ -62,7 +66,7 @@ hard, since the user asked for exactly that agent.
   `~/.codex/config.toml` — Codex loads plugin skills only when both exist. Supported Codex CLI: 0.130 or
   newer (verified on 0.130.0 and 0.153.4); Codex exposes no non-interactive install API the installer
   could call instead. Finally re-merges the `clio` MCP server block into `~/.codex/config.toml` — Codex CLI
-  does not auto-promote plugin-bundled `.mcp.json` entries to user-level `[mcp_servers.*]`, so the
+  does not auto-promote plugin MCP entries to user-level `[mcp_servers.*]`, so the
   installer keeps that registration.
 - **Cursor** (`~/.cursor/`) — copies the plugin into
   `~/.cursor/plugins/local/creatio-ai-app-development-toolkit/`, installs the `clio` MCP server into
@@ -130,7 +134,8 @@ cd creatio-ai-app-development-toolkit
 python installer/install.py
 ```
 
-The installer detects the current checkout as the install source via `.release-manifest.json` and the plugin manifests at the repository root.
+The installer detects the checkout using `.release-manifest.json` and the root plugin manifests.
+The [release structure](release-structure.md) describes how to assemble the host-facing tree locally.
 
 ### Common flags
 
@@ -146,7 +151,7 @@ Claude Code marketplace auto-update is enabled separately through Claude's own m
 The Claude, Copilot, and Codex marketplace manifests (`.claude-plugin/marketplace.json`,
 `.github/plugin/marketplace.json`, `.agents/plugins/marketplace.json`) pin the plugin payload to
 the `release` branch via `source.ref: "release"`. The `release` branch is a moving pointer that
-the release workflow force-updates to the latest released SHA after `gh release create` succeeds.
+the release workflow advances to the assembled plugin commit after `gh release create` succeeds.
 Effect: `claude plugin install creatio-ai-app-development-toolkit@creatio`, the Codex `/plugins`
 install, and the Copilot equivalent always fetch the most-recent published release, never an
 unreleased commit on `main`.
@@ -176,7 +181,16 @@ Cursor stays on the local file-copy install model and is not affected by the `re
 ### Testing unreleased changes through a marketplace agent
 
 When you need to validate work-in-progress changes through Claude, Codex, or Copilot (not via the
-Cursor file-copy path), the path is per-CLI native:
+Cursor file-copy path), the path is per-CLI native. A branch holds the layered source (`portable/`,
+`toolkit/`), not the flat plugin tree hosts load, so build the tree first and load it from a folder:
+
+```bash
+python3 installer/build_plugin.py --out dist/plugin
+claude --plugin-dir dist/plugin
+```
+
+A marketplace install straight from a branch works only for a branch that carries a built tree, as the
+`release` branch does:
 
 - **Claude Code** — register a second, dev-scoped marketplace pinned to your branch via the URL
   fragment, then install the plugin from it:
@@ -227,7 +241,8 @@ deterministically records one `workflow_started` per session (attributed to
 is the denominator: without it there is no way to tell "few runs happened" from "runs happened
 and went unreported".
 
-The hook is `hooks/telemetry-routing.mjs`. It emits the floor through clio's own MCP tool, so it
+The installed hook is `hooks/telemetry-routing.mjs`. Its source is
+`toolkit/hooks/telemetry-routing.mjs`. It emits the floor through clio's own MCP tool, so it
 needs `clio` on `PATH` and stored consent of `granted` — an `unknown` or `denied` decision makes
 it silent, and it never prompts. `CAADT_TELEMETRY_HOOK_HOST` selects how the routing text is
 handed back; the floor event itself is identical on every host.

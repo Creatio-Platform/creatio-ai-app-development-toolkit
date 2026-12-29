@@ -6,7 +6,7 @@ export const meta = {
   // mirrored basename identical: named-workflow resolution may key on either.
   name: 'creatio-classic-behaviour-analysis',
   description:
-    'Step 5.1 of a Classic→Freedom migration: describe the imperative rows the engine can enumerate but not explain. One Context agent builds the stand-wide census and the shared core, a size-adaptive fan-out describes each surface scope through the classic-ui-expert skill, a Critique agent hunts UNCOVERED rows, and Merge emits one report plus the behaviourIndex the plan folds in. Coverage is computed in the script, never asserted by an agent.',
+    'Step 5.1 of a Classic→Freedom migration: describe the imperative rows the engine can enumerate but not explain. One Context agent builds the stand-wide census and the shared core, a size-adaptive fan-out describes each surface scope under the Classic analysis contract, a Critique agent hunts UNCOVERED rows, and Merge emits one report plus the behaviourIndex the plan folds in. Coverage is computed in the script, never asserted by an agent.',
   phases: [
     { title: 'Context', detail: 'one agent: census + shared core (base chain, mixins, message register) + the row inventory' },
     { title: 'Describe', detail: 'one agent per scope batch — count decided from the inventory, not fixed' },
@@ -34,6 +34,7 @@ export const meta = {
 //     digest:      string,   // REQUIRED: path written by `migrate.mjs <manifest> --stubs --out <file>`
 //     environment: string,   // REQUIRED: registered clio environment name (read-only against it)
 //     outDir:      string,   // REQUIRED: the migration folder — report + index land here
+//     roleSkills:  object,   // REQUIRED: { 'classic-analysis': <the skill that carries the Classic analysis contract> }
 //     sectionSchema?: string, // surface label for the prompts (e.g. 'OpportunitySectionV2')
 //     totals?: object,        // the digest's own `totals` — lets the run exit before spending any agent when the
 //                             //   surface has no imperative rows at all (measured: a real custom section reported 0)

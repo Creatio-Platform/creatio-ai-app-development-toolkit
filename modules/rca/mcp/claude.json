@@ -1,5 +1,9 @@
 {
   "mcpServers": {
+    "clio": {
+      "command": "clio",
+      "args": ["mcp-server"]
+    },
     "rca-creatio-http": {
       "type": "http",
       "url": "${CREATIO_HTTP_MCP_URL}",

@@ -1,0 +1,141 @@
+{
+  "description": "The documented Freedom UI platform surface the `undocumented-platform-api` rule allows. Generated — do not hand-edit: change a source and rerun scripts/build-platform-surface.mjs. A request missing here is a finding for a decision; an `sdk` member or SDK-object method missing here is noted, since the SDK part may lag the package.",
+  "meta": {
+    "generator": "scripts/build-platform-surface.mjs",
+    "knowledgeRef": "clio-knowledge@a23e650d6c6b",
+    "sources": [
+      {
+        "source": "RequestRegistry",
+        "version": "10.0.0",
+        "sha256": "86bdb4a00dd6576e3d8279e0d00ba0dcdf037f3120648861064c4d6f694da1f9",
+        "requests": 14
+      },
+      {
+        "source": "RequestRegistry",
+        "version": "8.3.0",
+        "sha256": "5db1520c19354d01a9b43b91d6cb3a7904a4cb433077ef056b39f6fa35b98420",
+        "requests": 14
+      },
+      {
+        "source": "RequestRegistry",
+        "version": "8.3.1",
+        "sha256": "7bc5c33943ee13e279864ea1ad2c0529894719c2364114e9af4b4945c6aa9394",
+        "requests": 14
+      },
+      {
+        "source": "RequestRegistry",
+        "version": "8.3.2",
+        "sha256": "76a509ac35b07616807002d2e592c5d765108b2b4835f402b885fa847d4ad4a3",
+        "requests": 14
+      },
+      {
+        "source": "RequestRegistry",
+        "version": "8.3.3",
+        "sha256": "76a509ac35b07616807002d2e592c5d765108b2b4835f402b885fa847d4ad4a3",
+        "requests": 14
+      },
+      {
+        "source": "RequestRegistry",
+        "version": "8.3.4",
+        "sha256": "44dad589f38e695514ee6df592a4fbf0318f564afab5f9caa463c86332340c46",
+        "requests": 14
+      },
+      {
+        "source": "RequestRegistry",
+        "version": "latest",
+        "sha256": "5886c19832ff15882f09b798b00bf3a6fb89df4094b024c72f4c78aab82549cb",
+        "requests": 14
+      },
+      {
+        "source": "clio-knowledge",
+        "file": "guidance/mcp/guides/page-schema/handlers-requests.md",
+        "sha256": "dadaa92f5de8d5040e355177040fbdf3289fbba7298ba492f4629570aec3ac30"
+      },
+      {
+        "source": "clio-knowledge",
+        "file": "guidance/mcp/guides/page-schema/creatio-devkit-common-examples.md",
+        "sha256": "81e5f444d1cdb1ce69dbb9f593f9235da333192534f5f2f67f0d34d29e5e8714"
+      },
+      {
+        "source": "clio-knowledge",
+        "file": "guidance/mcp/guides/page-schema/creatio-devkit-common.md",
+        "sha256": "d8acc5f8c48518b659006c83e6388518ea227fe86c32287756192dd6c3eb0d6d"
+      }
+    ]
+  },
+  "requests": [
+    "crt.CancelRecordChangesRequest",
+    "crt.ClosePageRequest",
+    "crt.CloseSidebarRequest",
+    "crt.CompleteProcessElementRequest",
+    "crt.CopilotActionRequest",
+    "crt.CopyClipboardRequest",
+    "crt.CopyInputToClipboardRequest",
+    "crt.CopyRecordRequest",
+    "crt.CreateEmailRequest",
+    "crt.CreateRecordRequest",
+    "crt.DeleteRecordRequest",
+    "crt.DeleteRecordsRequest",
+    "crt.ExportDataGridToExcelRequest",
+    "crt.GetSidebarStateRequest",
+    "crt.GoToPrintablesRequest",
+    "crt.HandleSidebarCloseRequest",
+    "crt.HandleSidebarOpenRequest",
+    "crt.HandleViewModelAttributeChangeRequest",
+    "crt.HandleViewModelDestroyRequest",
+    "crt.HandleViewModelInitRequest",
+    "crt.HandleViewModelPauseRequest",
+    "crt.HandleViewModelResumeRequest",
+    "crt.HideSidebarNotificationMarkRequest",
+    "crt.ImportDataRequest",
+    "crt.LoadDataRequest",
+    "crt.OpenLookupPageRequest",
+    "crt.OpenPageRequest",
+    "crt.OpenSelectionWindowRequest",
+    "crt.OpenSidebarRequest",
+    "crt.PrintablesRequest",
+    "crt.RunBusinessProcessRequest",
+    "crt.SaveDataRequest",
+    "crt.SaveRecordRequest",
+    "crt.ShowDialogRequest",
+    "crt.ShowSidebarNotificationMarkRequest",
+    "crt.SidebarInitRequest",
+    "crt.UpdateRecordRequest",
+    "crt.UploadFileRequest"
+  ],
+  "sdkMembers": [
+    "AggregationEvalType",
+    "AggregationFunction",
+    "AggregationType",
+    "ComparisonType",
+    "DialogService",
+    "FeatureService",
+    "FilterGroup",
+    "FilterType",
+    "HandlerChainService",
+    "HttpClientService",
+    "LicenseService",
+    "LogicalOperatorType",
+    "MessageChannelService",
+    "MessageChannelType",
+    "Model",
+    "ModelParameterType",
+    "ProcessEngineService",
+    "ProcessService",
+    "RightsService",
+    "SchemaModalService",
+    "SettingsService",
+    "SysSettingsService",
+    "SysValuesService",
+    "ViewModelCollectionActionType"
+  ],
+  "sdkClassMethods": {
+    "FilterGroup": [
+      "addSchemaColumnBetweenFilterWithParameters",
+      "addSchemaColumnFilterWithParameter",
+      "addSchemaColumnInFilterWithParameters",
+      "addSchemaColumnIsNotNullFilter",
+      "addSchemaColumnIsNullFilter"
+    ]
+  }
+}

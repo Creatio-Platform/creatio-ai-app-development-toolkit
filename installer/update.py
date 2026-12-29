@@ -47,14 +47,11 @@ from pathlib import Path
 
 # Allow running as `python installer/update.py` from a checkout, an extracted
 # release, or an installed plugin directory. The installer dir holds agent_cli
-# (shared with install.py); the runtime dir holds version_check.
+# (shared with install.py) and version_check.
 _INSTALLER_DIR = Path(__file__).resolve().parent
-_REPO_ROOT = _INSTALLER_DIR.parent
-_RUNTIME_DIR = _REPO_ROOT / "runtime"
 
-for _dir in (_INSTALLER_DIR, _RUNTIME_DIR):
-    if str(_dir) not in sys.path:
-        sys.path.insert(0, str(_dir))
+if str(_INSTALLER_DIR) not in sys.path:
+    sys.path.insert(0, str(_INSTALLER_DIR))
 
 import agent_cli  # noqa: E402
 import version_check  # noqa: E402
@@ -518,6 +515,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         os.chdir(Path.home())
     except OSError:
+        # Best-effort: the update continues from the current directory.
         pass
 
     effective = [tid for tid in target_ids if not args.target or tid == args.target]

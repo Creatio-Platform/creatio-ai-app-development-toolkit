@@ -1,6 +1,5 @@
 # Design note — two reconcile modes for customized OOTB sections
 
-**Jira:** ENG-99192 · **Branch:** `ENG-99192-reconcile-modes-customized-oob-sections`
 **Problem origin:** a customized OOTB Opportunity section reconcile — the "already native → skip" logic is location-blind: it checks a base element *exists* on the Freedom page, not *where*. Base fields such as Owner / Contact / Created on were skipped as "native" but actually live in `OverviewFieldsContainer`, not the Classic side-profile island — so the Classic composition was silently not reproduced.
 
 ## The change

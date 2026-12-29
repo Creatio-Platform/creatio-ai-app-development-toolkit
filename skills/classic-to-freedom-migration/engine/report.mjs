@@ -25,13 +25,13 @@
 //
 // Pure rendering: reads the run result, the verify result, the merged task set and (read-only) the migration
 // folder's decisions.md / plan.md; writes nothing.
-import fs from "node:fs";
 import path from "node:path";
-import { esc, planGaps, dataWritingPages, pageTitleOf, adjustmentsSection } from "./designspec.mjs";
-import { designerBindingsSection, processRepointSection } from "./manual-handover.mjs";
-import { readStandChanges, standChangeReasons, standChangesSection, addOnTarget, userRefs, ADD_ON_ENTITY_RULES } from "./stand-changes.mjs";
-import { readDecisionLog, orchestratorDecisions, DECISION_HEADING, headingTitle, questionsAfterApproval, PLAN_QUESTION_BUILD_ONLY, approvedObjectWide, approvedWrites, userAnswerIds, approvedOmissions, featureKey } from "./directives.mjs";
-import { unreadableLedger, notBuiltOpenItems, CHECK_MARKER, verifierGapLines, verifierGapHolds, assertedBoundaryRows, statusMark, ARTIFACT_REFS, notesMarker, notesMarkers, writesPage, readWorklogBrowserAnswer, browserAnswerOf,
+import { readTextIfPresent } from "./fsatomic.mjs";
+import { esc, planGaps, dataWritingPages, pageTitleOf, adjustmentsSection, isFiledModule, ACCEPTED_IMPORT_MARK } from "./designspec.mjs";
+import { classicStepsSection, designerBindingsSection, processRepointSection } from "./manual-handover.mjs";
+import { readStandChanges, standChangeReasons, standChangesSection, addOnTarget, userRefs, ADD_ON_ENTITY_RULES, isPageOnlyAddOn } from "./stand-changes.mjs";
+import { readDecisionLog, parseDecisionLog, orchestratorDecisions, questionsAfterApproval, PLAN_QUESTION_BUILD_ONLY, approvedObjectWide, approvedWrites, userAnswerIds, approvedOmissions, featureKey } from "./directives.mjs";
+import { unreadableLedger, notBuiltOpenItems, CHECK_MARKER, verifierGapLines, verifierGapHolds, assertedBoundaryRows, unreadableImports, statusMark, ARTIFACT_REFS, notesMarker, notesMarkers, findTaskByHandle, writesPage, readWorklogBrowserAnswer, browserAnswerOf,
   worklogFieldValues, addModeChecks, keptCounters, STAND_DATA_FIELD, STAND_DATA_MARKER,
   S_DONE, S_NOT_APPLICABLE, S_WONT_DO, S_POSTPONED, S_PARTIAL, S_IN_PROGRESS, S_TODO, S_BLOCKED, REFUSED_UNREADABLE,
   O_BUILT, O_NOT_BUILT, O_NOT_APPLICABLE, O_WONT_DO, O_POSTPONED } from "./tasks.mjs";
@@ -290,16 +290,18 @@ function decisionTitle(raw) {
   return t.trim().slice(0, 120).trim();
 }
 // `references/migration-documentation.md` sanctions three shapes. STRUCTURED decisions — a markdown HEADING
-// (`## D1 — …`) or a TABLE ROW (`| D1 | **title** | … |`) — are authoritative and read first; a plain dated line
-// (`D1 — …` / `D1: …`) is read ONLY when the file carries no structured decisions, so a prose line like
-// `D2 — still waiting` inside a heading/table file cannot register a decision. Extracted so readDecisions stays
-// under Sonar's cognitive-complexity ceiling.
-function readDecisionsMd(text, addHeading, add) {
+// (`## D1 — …`, read by the decision-log parser) or a TABLE ROW (`| D1 | **title** | … |`) — are authoritative and
+// read first; a plain dated line (`D1 — …` / `D1: …`) is read ONLY when the file carries no structured decisions, so
+// a prose line like `D2 — still waiting` inside a heading/table file cannot register a decision. A heading keeps its
+// title verbatim (bar the leading separator) and the last heading for an id wins; a table cell / plain line goes
+// through decisionTitle, which lifts the bold lead and caps a long cell, and the first one wins.
+function readDecisionsMd(text, out) {
+  const records = parseDecisionLog(text).records;
+  for (const r of records) if (r.title) out.set(r.id, r.title);
+  const add = (id, raw) => { const k = `D${id}`; const t = decisionTitle(raw); if (t && !out.has(k)) out.set(k, t); };
   const lines = text.split(/\r?\n/);
-  let structured = false;
+  let structured = records.length > 0;
   for (const dl of lines) {
-    const h = DECISION_HEADING.exec(dl);
-    if (h) { addHeading(h[1], h[2]); structured = true; continue; }
     const t = /^\s*\|\s*D(\d+)\s*\|([^|]*)\|/.exec(dl);   // table row — second cell is the title ([^|] can't cross the cell)
     if (t) { add(t[1], t[2]); structured = true; }
   }
@@ -308,58 +310,68 @@ function readDecisionsMd(text, addHeading, add) {
     if (p) add(p[1], p[2]);
   }
 }
-export function readDecisions(migrationDir) {
-  const out = new Map();
-  // A heading keeps its title verbatim (bar the leading separator); a table cell / plain line goes through
-  // decisionTitle, which lifts the bold lead and caps a long cell. Headings are last-wins (a later heading refines
-  // an earlier one); table/plain are first-wins.
-  const addHeading = (id, raw) => { const t = headingTitle(raw); if (t) out.set(`D${id}`, t); };
-  const add = (id, raw) => { const k = `D${id}`; const t = decisionTitle(raw); if (t && !out.has(k)) out.set(k, t); };
-  try {
-    readDecisionsMd(fs.readFileSync(path.join(migrationDir, "decisions.md"), "utf8"), addHeading, add);
-  } catch { /* no decisions file — every reference is then "not found", which the report says */ }
-  try {
-    const plan = fs.readFileSync(path.join(migrationDir, "plan.md"), "utf8");
-    for (const m of adjustmentsSection(plan).matchAll(/^(\d+)\.\s+\*\*(.+?)\*\*/gm)) out.set(`Adjustment ${m[1]}`, m[2].trim());
-  } catch { /* same */ }
+// THE DECISION RECORDS OF A MIGRATION FOLDER, each file read on its own: `titles` (`D<N>` and `Adjustment <n>` →
+// title), `texts` (the same keys → the text under them), `records` (the decision-log entries) and `unread`, one
+// `{ file, message }` per record that exists but cannot be read. A missing file adds nothing; an unreadable one
+// leaves what the other file holds in place.
+export function readDecisionFolder(migrationDir) {
+  const out = { titles: new Map(), texts: new Map(), records: [], unread: [] };
+  const read = (file, use) => {
+    try {
+      const text = readTextIfPresent(path.join(migrationDir, file));
+      if (text != null) use(text);
+    } catch (e) { out.unread.push({ file, message: e.message }); }
+  };
+  read("decisions.md", (text) => {
+    readDecisionsMd(text, out.titles);
+    out.records = parseDecisionLog(text).records;
+    for (const r of out.records) {
+      const body = r.body.join("\n").trim();
+      if (body) out.texts.set(r.id, body);
+    }
+  });
+  read("plan.md", (text) => {
+    adjustmentTitles(text, out.titles);
+    const section = adjustmentsSection(text);
+    if (section) adjustmentTexts(section, out.texts);
+  });
   return out;
 }
-// THE TEXT under each decision, keyed like `readDecisions`: the lines below a `D<N>` heading up to the next heading,
-// and the lines of a numbered `### Adjustments` item up to the next item. A table or plain-line decision has only
-// its title, so it has no entry here. The task card hands this text to a writer that is told not to read the files.
-export function readDecisionTexts(migrationDir) {
-  const out = new Map();
-  const collect = (lines, startOf, isEnd) => {
-    let id = null, body = [];
-    const flush = () => { if (id && body.some((l) => l.trim())) out.set(id, body.join("\n").trim()); };
-    for (const line of lines) {
-      const start = startOf(line);
-      if (start) { flush(); id = start; body = []; continue; }
-      if (isEnd(line)) { flush(); id = null; body = []; continue; }
-      if (id) body.push(line);
-    }
-    flush();
-  };
-  const heading = (l) => /^#{1,4}\s/.test(l);
-  try {
-    const text = fs.readFileSync(path.join(migrationDir, "decisions.md"), "utf8");
-    collect(text.split(/\r?\n/), (l) => { const h = /^#{1,4}\s+D(\d+)\b/.exec(l); return h ? `D${h[1]}` : null; }, heading);
-  } catch { /* no decisions file — the card then carries titles only */ }
-  try {
-    const plan = fs.readFileSync(path.join(migrationDir, "plan.md"), "utf8");
-    const section = adjustmentsSection(plan);
-    if (section) {
-      const lines = section.split(/\r?\n/).slice(1);
-      collect(lines, (l) => { const m = /^(\d+)\. +\*\*[^*\n]+\*\*/.exec(l); return m ? `Adjustment ${m[1]}` : null; }, heading);
-      // An Adjustments item's first line is its title AND its text: keep that line as the start of the body.
-      for (const m of section.matchAll(/^(\d+)\. +\*\*([^*\n]+)\*\*([^\n]*)$/gm)) {
-        const rest = m[3].replace(/^[\s—–:.-]+/, "").trim();
-        const key = `Adjustment ${m[1]}`;
-        if (rest) out.set(key, [rest, out.get(key)].filter(Boolean).join("\n"));
-      }
-    }
-  } catch { /* same */ }
-  return out;
+// The same records where an unreadable one stops the caller: its error is thrown with its path.
+function readDecisionFolderOrThrow(migrationDir) {
+  const folder = readDecisionFolder(migrationDir);
+  if (folder.unread.length) throw new Error(folder.unread[0].message);
+  return folder;
+}
+// The decision titles of the migration folder, `D<N>` → title, and the `### Adjustments` items of its plan. A missing
+// decisions.md or plan.md adds nothing (every reference is then "not found", which the report says); one that exists
+// but cannot be read is thrown with its path.
+export const readDecisions = (migrationDir) => readDecisionFolderOrThrow(migrationDir).titles;
+// The numbered `### Adjustments` items of a plan.md text, keyed `Adjustment <n>`.
+function adjustmentTitles(plan, out) {
+  for (const m of adjustmentsSection(plan).matchAll(/^(\d+)\.\s+\*\*(.+?)\*\*/gm)) out.set(`Adjustment ${m[1]}`, m[2].trim());
+}
+// THE TEXT under each decision, keyed like `readDecisions`: the body of a `D<N>` heading entry as the decision-log
+// parser bounds it, and the lines of a numbered `### Adjustments` item up to the next item. A table or plain-line
+// decision has only its title, so it has no entry here. The task card hands this text to a writer that is told not
+// to read the files. A missing file adds nothing; one that cannot be read is thrown with its path.
+export const readDecisionTexts = (migrationDir) => readDecisionFolderOrThrow(migrationDir).texts;
+// The text of each numbered `### Adjustments` item, up to the next item or heading. An item's first line is its
+// title AND its text: the rest of that line starts the body.
+function adjustmentTexts(section, out) {
+  let id = null, body = [];
+  const flush = () => { if (id && body.some((l) => l.trim())) out.set(id, body.join("\n").trim()); };
+  for (const line of section.split(/\r?\n/).slice(1)) {
+    const m = /^(\d+)\. +\*\*[^*\n]+\*\*/.exec(line);
+    if (m || /^#{1,4}\s/.test(line)) { flush(); id = m ? `Adjustment ${m[1]}` : null; body = []; continue; }
+    if (id) body.push(line);
+  }
+  flush();
+  for (const m of section.matchAll(/^(\d+)\. +\*\*([^*\n]+)\*\*([^\n]*)$/gm)) {
+    const rest = m[3].replace(/^[\s—–:.-]+/, "").trim();
+    const key = `Adjustment ${m[1]}`;
+    if (rest) out.set(key, [rest, out.get(key)].filter(Boolean).join("\n"));
+  }
 }
 // The decision references a reason carries: `D4`, `D18 user decision`, `Adjustment 2`. `resolved` is what the
 // files say those are; `missing` is a reference nothing recorded.
@@ -539,6 +551,7 @@ function nonBlockingReasons(work) {
   const R = [];
   if (work.browserRows.length) R.push(`${plural(work.browserRows.length, "design-pass row")} to check in a browser`);
   if (work.gaps.length) R.push(`${plural(work.gaps.length, "verifier gap")} to check on the stand`);
+  if (work.acceptedImports.length) R.push(`${plural(acceptedRowCount(work), "code row")} left unmeasured by an unreadable import, to check on the stand`);
   if (work.browserTasks.open) R.push(`${plural(work.browserTasks.open, "task")} open only for a browser check or a verifier gap (${openStatusParts(work.browserTasks).join(" · ")})`);
   return R;
 }
@@ -563,9 +576,10 @@ const isUnconfirmedMachine = (v) => v?.outcome === "unverified" && v.kind === "m
 const awaitsDesignPass = (v) => !!(v.awaiting || v.unjudgedRecord);
 
 // Why a `Verifier gap` line on a row with verify row `v` is not honoured, or null when it is. A row the machine
-// confirms needs no person's check, so a line left on it is satisfied, not a mistake: "satisfied".
+// confirms needs no person's check, and a ☐ confirm row is a person's check already, so a line left on either asks
+// for nothing more: "satisfied".
 function gapLineVerdict(v, hasCheck) {
-  if (v?.outcome === "ok") return "satisfied";
+  if (v?.outcome === "ok" || v?.kind === "confirm") return "satisfied";
   if (v?.outcome === "missing") return "❌ MISSING row";
   if (!verifierGapHolds(v)) return "not a ⚠ row the engine checks";
   if (!hasCheck) return "no `Check on stand (row N)` line";
@@ -613,9 +627,21 @@ function openWork(tasks, verifyRows, vidx) {
     const bucket = countBucket(t);
     if (OPEN_BUCKETS.has(bucket)) (waitsOnlyForPerson(t, bucket, personKeys) ? waiting : blocking).push(t);
   }
-  return { browserRows, gaps, personKeys, ignoredMarkers: ignored, supersededMarkers: superseded,
+  return { browserRows, gaps, personKeys, ignoredMarkers: ignored, supersededMarkers: superseded, acceptedImports: acceptedImportRows(verifyRows),
     blockingTasks: taskCounts(blocking), browserTasks: taskCounts(waiting) };
 }
+// The code rows an accepted `Unreadable import:` line left unmeasured, one entry per page: `{ pageKey, rows }`. A
+// person checks them on the stand; a `D<N>` decision on a row takes it off.
+function acceptedImportRows(verifyRows) {
+  const byPage = new Map();
+  for (const r of verifyRows || []) {
+    if (r.status !== ACCEPTED_IMPORT_MARK) continue;
+    if (!byPage.has(r.pageKey)) byPage.set(r.pageKey, []);
+    byPage.get(r.pageKey).push(r);
+  }
+  return [...byPage].map(([pageKey, rows]) => ({ pageKey, rows }));
+}
+const acceptedRowCount = (work) => work.acceptedImports.reduce((n, p) => n + p.rows.length, 0);
 // The unconfirmed verify rows a person checks: design-pass rows still waiting for their record or verdict, and rows
 // carrying an honoured verifier gap.
 function personCheckRows(tasks, verifyRows, honoured) {
@@ -658,7 +684,14 @@ function rowCounts(rows, personKeys = new Set()) {
 }
 
 // --- sections -------------------------------------------------------------------------------------------------
-function summaryTable({ tc, openNotBuilt, decidedNotBuilt, boundaries, declined = [], rc, repair, handLeft }) {
+// A no-equivalent claim another task's `Checked` line cleared: the claim and the check, so a reader finds both.
+const rowRefText = ({ task, n, of }) => (of === task ? `row ${n}` : `(row ${n} of ${esc(of.file)})`);
+function checkedElsewhereRow(checkedElsewhere) {
+  if (!checkedElsewhere.length) return [];
+  const named = checkedElsewhere.map((c) => `${esc(c.task.file)} ${rowRefText(c)} → checked in ${esc(c.by.task.file)} ${rowRefText(c.by)}`);
+  return [`| No-equivalent claims checked in another task | ${named.join(" · ")} |`];
+}
+function summaryTable({ tc, openNotBuilt, decidedNotBuilt, boundaries, declined = [], rc, repair, handLeft, checkedElsewhere = [] }) {
   // Declined rows are closed by a recorded decision, so they count here exactly as section 2 lists them.
   const without = boundaries.filter((b) => !b.refs.resolved.length).length;
   const closed = boundaries.length + declined.length;
@@ -669,7 +702,7 @@ function summaryTable({ tc, openNotBuilt, decidedNotBuilt, boundaries, declined 
     ...(decidedNotBuilt.length ? [`| Plan items not built BY DECISION | ${decidedNotBuilt.length} |`] : []),
     `| Boundaries the agent closed | ${closed}${boundNote} |`,
     `| Plan items confirmed (on the built page, or by review) | ${rc.machineOk + rc.judgeOk}/${rc.machine + rc.judge} |`,
-    `| Plan items to confirm manually | ${handLeft} |`];
+    `| Plan items to confirm manually | ${handLeft} |`, ...checkedElsewhereRow(checkedElsewhere)];
   if (repair) {
     const parts = [];
     if (repair.written?.length) parts.push(`wrote ${plural(repair.written.length, "repair task")}`);
@@ -836,7 +869,8 @@ function objectWideItems(verifyRes, tasks, decisions, records, standChanges = []
 // corrective task's add-on reaches every list and lookup of its object as a planned one does. A plan row of the same
 // kind and object covers a RelatedPage line only when the line binds the page the plan built for that row (or names
 // none); a line binding another page re-points the object and is listed on its own. Entity rules are covered by the
-// object: `--verify` reads every rule off an object the plan touches and lists each one it does not plan. Two lines
+// object: `--verify` reads every rule off an object the plan touches and lists each one it does not plan. Page business
+// rules on a page the run built or created apply on that page alone and are no object-wide change. Two lines
 // binding the same object to the same page are one change. An add-on line whose object cannot be read is listed on
 // its own, so a line in a shape the engine does not know still reaches the reader as an object-wide change.
 function recordedAddOnItems(ow, standChanges, decisions, schemaOf) {
@@ -847,16 +881,27 @@ function recordedAddOnItems(ow, standChanges, decisions, schemaOf) {
       && (!target.page || schemaOf(it.pageKey) === target.page)));
   const groups = new Map();
   for (const c of standChanges) {
-    if (c.kind !== "add-on") continue;
+    if (c.kind !== "add-on" || isPageOnlyAddOn(c)) continue;
     const target = addOnTarget(c);
     if (target && coveredByPlan(target)) continue;
-    const key = target ? `${target.kind} ${target.entity} ${target.page || ""}` : `unread ${c.what}`;
+    const key = target ? `${target.kind} ${target.entity || ""} ${target.page || ""}` : `unread ${c.what}`;
     groups.set(key, [...(groups.get(key) || []), c]);
   }
   // One item per change; any of its lines citing the user's answer approves it, whatever the order of the lines.
   return [...groups.values()].map((lines) => ({ pageKey: lines[0].task?.pageKey || "run",
     change: `${cell(lines[0].what)} (${lines.map((c) => c.where).join(", ")})`, status: "written by a task, not in the plan",
     ...approvalOf(lines.flatMap((c) => userRefs(c).map((d) => d.ref)), decisions, { fallback: "⚠ no answer of the user's cited", open: true }) }));
+}
+// The imports a build task recorded as `Unreadable import:`. `--verify` did not follow the ones the read-back did not
+// file; one it did file was measured anyway, and the table says so.
+function unreadableImportsSection(tasks, built) {
+  const items = unreadableImports({ tasks });
+  if (!items.length) return [];
+  const L = ["", `## Unreadable imports (${items.length})`, "",
+    "Imports `get-page` cannot return. `--verify` did not follow these modules into the code rows of the page whose task recorded them; each such row waits for a person to check the reason.", "",
+    "| # | Module | Reason | Recorded in | Followed by `--verify` |", "| --- | --- | --- | --- | --- |"];
+  items.forEach((it, i) => L.push(`| ${i + 1} | \`${esc(it.name)}\` | ${cell(it.reason)} | \`${esc(String(it.file || ""))}\` | ${isFiledModule(built, it.name) ? "yes — the read-back filed it" : "no"} |`));
+  return L;
 }
 function objectWideSection(items, pageName) {
   if (!items.length) return [];
@@ -1115,8 +1160,9 @@ function gateReasons(result, gates) {
 // a builder leaves the row `not-built — needs-decision`. So a `## Notes` entry that drops one (`Dropped:`, `won't do`,
 // `not ported`) is an unanswered question the result must not pass over, unless it cites a decision ABOUT that
 // feature: one that resolves and whose title shares a word with the entry — citing an unrelated `D<N>` authorises
-// nothing. A claim that Freedom has no equivalent is the same unless the entry names its row and that row has a
-// `Checked (row N)` line saying what was checked. An entry is a bullet with the lines wrapped under it. The question
+// nothing. A claim that Freedom has no equivalent is the same unless the entry names its row and that row's plan item
+// has a `Checked (row N)` line saying what was checked, in this task or any other task of the run (another task may also
+// name the claim's own row: `Checked (row N of <task id>)`). An entry is a bullet with the lines wrapped under it. The question
 // and check entries themselves are not drops (a question names its options), and neither is a negated one
 // ("nothing was dropped"). A drop word counts only in an entry about the plan: one that names a row, opens with the
 // drop as its label (`Dropped:`, `Not ported here …`) or names Classic — "dropped the stale import" is not one.
@@ -1126,7 +1172,8 @@ function gateReasons(result, gates) {
 // METADATA OR TOOLING by name, as the subject of the drop ("designer metadata (className, key) was dropped", "debug
 // logging was dropped") — "the button was dropped due to tooling limitations" drops a button. The entry's list marker
 // (`-`, `*`, `>`, `1.`, `1)`) is formatting, so a label is read after it.
-export const CHECKED_MARKER = notesMarker("Checked");
+// `Checked (row N): …`, or `Checked (row N of <task id>): …` for a row of the task it names.
+const CHECKED_MARKER = /^[\s*>-]*Checked \(row (\d+)(?: of ([^()]+))?\)[\s:*]*[^\s:*]/i;
 const DROP_WORDS = /\b(?:dropped|won'?t[\s-]do|wont-do|not ported|will not (?:build|port))\b/i;
 const ENTRY_MARKER = /^[\s*>+-]*(?:\d+[.)]\s+)?[\s*]*/;
 const entryBody = (entry) => entry.replace(ENTRY_MARKER, "");
@@ -1136,7 +1183,40 @@ const NEGATED_DROP =/\b(?:nothing|none|no)\b[^.;:]{0,40}\b(?:dropped|not ported|
 const NO_FREEDOM_EQUIVALENT = /\bno\s(?:[\w-]+\s){0,3}?freedom\s(?:[\w-]+\s){0,2}?(?:equivalent|analog(?:ue)?|counterpart)\b/i;
 const FREEDOM_HAS_NO = /\bfreedom\s(?:has|offers|provides)\sno\b/i;
 const NO_EQUIVALENT = { test: (s) => NO_FREEDOM_EQUIVALENT.test(s) || FREEDOM_HAS_NO.test(s) };
-const ROW_REF = /\brow\s(\d+)\b/i;
+// The one row a no-equivalent claim names, the row its `Checked (row N)` line must answer: `row N`, or `row N of <task id>`.
+const ROW_REF = /\brow\s(\d+)\b(?:\s+of\s+((?:task\s+)?`?[\w-]+(?:\.md)?))?/i;
+// Every row number an entry names: `row 8`, `rows 20-21` (or an en dash), `rows 3, 5 and 7`, `rows 1 and 3–5`. The
+// whole list is one reference, whatever mix of commas, `and` and ranges it holds, so a range after `and` is read too.
+// A range wider than any task's table is read as its two ends. `of <task id>` after the list names the task it is in,
+// by its id or its file name (read without `.md`).
+const ROW_REFS = /\brows?\s+(\d(?:[\d\s,–-]|and\b)*)(?:of\s+((?:task\s+)?`?[\w-]+))?/gi;
+// A reference is read as tokens, numbers and dashes; a dash between two numbers makes a range.
+const ROW_TOKEN = /\d+|[-–]/g;
+const isDash = (t) => t === "-" || t === "–";
+const MAX_ROW_RANGE = 500;
+function rangeNumbers(from, to) {
+  if (to < from || to - from > MAX_ROW_RANGE) return [from, to];
+  return Array.from({ length: to - from + 1 }, (_, i) => from + i);
+}
+function addRefNumbers(ref, out) {
+  const tokens = ref.match(ROW_TOKEN) || [];
+  let i = 0;
+  while (i < tokens.length) {
+    const to = tokens[i + 2];
+    const range = !isDash(tokens[i]) && isDash(tokens[i + 1]) && to !== undefined && !isDash(to);
+    if (range) rangeNumbers(Number(tokens[i]), Number(to)).forEach((n) => out.add(n));
+    else if (!isDash(tokens[i])) out.add(Number(tokens[i]));
+    i += range ? 3 : 1;
+  }
+}
+function rowRefs(s) {
+  return [...s.matchAll(ROW_REFS)].flatMap(([, list, ref]) => {
+    const numbers = new Set();
+    addRefNumbers(list, numbers);
+    return [...numbers].map((n) => ({ n, ref }));
+  });
+}
+const namesRow = (s) => rowRefs(s).length > 0;
 // An existence check reports a lookup of a page or a schema, and only that claim is exempt. The claim is the first
 // sentence after the label (`Existence check …:`): it opens with the lookup tool (any `get-` / `list-` / `find-`
 // tool), says what the lookup found, and names the page or schema it looked up and nothing else — "`list-pages`
@@ -1165,6 +1245,53 @@ const LOOKUP_WORDS = new Set(["the", "a", "an", "and", "or", "of", "in", "for", 
   "application", "package", "packages", "name", "named", "that", "this", "match", "matches", "result", "results",
   "record", "records", "parent", "so", "nothing", "was", "were", "is", "it", "created", "duplicated", "twice", "again"]);
 const SENTENCE_END = /[.;!?](?:\s+|$)/;
+// The same end with closing formatting after the mark: `… built.** Rows 3–13 …`. A closing bracket is no end: the
+// sentence goes on after `(tabs, buttons, etc.)`, and after the full stop of an abbreviation
+// unless a capital letter starts the next word.
+const SENTENCE_STOP = String.raw`(?<!\b(?:e\.g|i\.e|etc|vs|cf))[.;!?]`;
+const STOP_BEFORE_CAPITAL = String.raw`\.(?=\s+[*_"“(]*[A-Z])`;
+const CLAUSE_END = new RegExp(String.raw`(?:${SENTENCE_STOP}|${STOP_BEFORE_CAPITAL})[*_\x60"”]*(?:\s+|$)`);
+// A clause that goes on with the drop before it: `row 8 stays won't-do; row 12 too`, `the print button goes the same way`.
+// One that says the work is done does not.
+const SAME_WAY = /\b(?:go|goes|went)\sthe\ssame\sway\b/i;
+// `… the same way as row 8`: row 8 is what the drop is compared with. It has to be closed like a dropped row, but it does
+// not say what the clause drops.
+const SAME_WAY_AS_ROW = /\bsame\sway\sas\s(?:the\s)?rows?\b/i;
+const BEFORE_COMPARED_ROWS = /\bsame\sway\sas\s(?:the\s)?$/i;
+const withoutComparedRows = (s) => s.replace(ROW_REFS, (ref, _list, _task, at) => (BEFORE_COMPARED_ROWS.test(s.slice(0, at)) ? "" : ref));
+const ENDS_AS_MORE = /\b(?:too|also|as well|likewise|ditto|same way)\W*$/i;
+const LEADING_WORDS = /^\W*(?:and\s|the\s)*/i;
+const STARTS_AS_MORE = /^(?:same|likewise|ditto|also):?\s(?:goes\s|applies\s|as\s)?(?:for|to|rows?)\b/i;
+// The work is said to be done by the predicate of the clause: `row 12 is built`, `rows 3 and 4 checked`. A done word that
+// describes the feature (`the built-in button`, `the button that was added in 2019`, `was built in Classic`) says nothing.
+const DONE_PREDICATE = /\b(?:ROW|is|are|was|were)\s+(?:(?:also|now|already)\s+)?(?:built|added|ported|checked|verified|confirmed|works?)\b(?!-)/;
+const DESCRIBES_FEATURE = /\b(?:which|that|classic)\b/i;
+const saysDone = (s) => DONE_PREDICATE.test(s.replace(ROW_REFS, "ROW ")) && !DESCRIBES_FEATURE.test(s);
+const CONTINUES_DROP = {
+  test: (s) => (SAME_WAY.test(s) || SAME_WAY_AS_ROW.test(s) || ENDS_AS_MORE.test(s) || STARTS_AS_MORE.test(s.replace(LEADING_WORDS, ""))) && !saysDone(s),
+};
+// Two drops joined in one clause (`rows 3–13 stay won't-do, and the print button was dropped`) are judged one by one.
+// So are two drops on either side of an abbreviation.
+const DROP_JOIN = /,\s+(?:and|but|while)\s+/i;
+const ABBREVIATION = /\b(?:e\.g|i\.e|etc|vs|cf)\.\s+/i;
+function splitDrops(clause, at) {
+  const parts = clause.split(at);
+  return parts.filter((p) => DROP_WORDS.test(p) || CONTINUES_DROP.test(p)).length > 1 ? parts : [clause];
+}
+const joinedDrops = (clause) => splitDrops(clause, DROP_JOIN).flatMap((part) => splitDrops(part, ABBREVIATION));
+// The clauses of an entry that drop something: each with a drop word, and each that continues one.
+function dropClauses(text) {
+  const dropping = [];
+  let inDrop = false;
+  for (const sentence of text.split(CLAUSE_END)) {
+    const drops = DROP_WORDS.test(sentence);
+    for (const clause of joinedDrops(sentence)) {
+      inDrop = DROP_WORDS.test(clause) || ((inDrop || drops) && CONTINUES_DROP.test(clause));
+      if (inDrop) dropping.push(clause);
+    }
+  }
+  return dropping;
+}
 const lookupWordsOnly = (s) => (withoutNames(s).match(/[a-z][\w'-]*/gi) || []).every((w) => LOOKUP_WORDS.has(w.toLowerCase()));
 const CLAIM_NAME = /`([^`]*)`|\b([A-Z][\w*-]*)/g;
 const LOOKUP_TOOL = /^(?:get|list|find)-[a-z]+(?:-[a-z]+)*$/;
@@ -1209,7 +1336,7 @@ function namesOnlyTargets(claim) {
 // The text of the entry left after its existence claim, or null when the entry is no existence check.
 function afterExistenceClaim(entry) {
   const body = entryBody(entry);
-  if (!EXISTENCE_PREFIX.test(body) || ROW_REF.test(entry)) return null;
+  if (!EXISTENCE_PREFIX.test(body) || namesRow(entry)) return null;
   const rest = body.replace(EXISTENCE_PREFIX, "");
   const end = SENTENCE_END.exec(rest);
   const claim = end ? rest.slice(0, end.index) : rest;
@@ -1221,10 +1348,10 @@ function afterExistenceClaim(entry) {
 const METADATA_DROP = /\b(?:designer\s+)?(?:metadata|classname)\s*(?:\([^)]*\)\s*)?(?:was|were|been)\s+dropped\b/gi;
 const TOOLING_DROP = /\b(?:debug|tooling)\s+(?:code|log\w*|statements?|output)\s+(?:was|were|been)\s+dropped\b/gi;
 // The text names a plan row or Classic, or opens with a drop label: it is about a Classic feature.
-const namesPlanFeature = (s) => ROW_REF.test(s) || DROP_LABEL.test(entryBody(s)) || /\bclassic\b/i.test(s);
+const namesPlanFeature = (s) => namesRow(s) || DROP_LABEL.test(entryBody(s)) || /\bclassic\b/i.test(s);
 // Every drop in the entry is a named metadata or tooling drop, and the entry names no row.
 function dropsOnlyMetadata(entry) {
-  if (ROW_REF.test(entry)) return false;
+  if (namesRow(entry)) return false;
   const rest = entry.replace(METADATA_DROP, "").replace(TOOLING_DROP, "");
   return rest !== entry && !DROP_WORDS.test(rest);
 }
@@ -1245,28 +1372,125 @@ function approvesOmission(entry, features) {
   const note = ` ${featureKey(entry)} `;
   return [...features].some((f) => f && note.includes(` ${f} `));
 }
-function unauthorisedDrops(task, decisions, omissions) {
-  let checked = null;
-  const isChecked = (row) => {
-    if (!row) return false;
-    checked ??= notesMarkers(task.notes, CHECKED_MARKER);
-    return checked.has(Number(row[1]));
-  };
-  const out = [];
-  for (const entry of noteEntries(task.notes)) {
-    if (DECISION_MARKER.test(entry) || CHECKED_MARKER.test(entry)) continue;
-    const text = afterExistenceClaim(entry) ?? entry;
-    const dropped = (DROP_WORDS.test(text) && !NEGATED_DROP.test(text) && namesPlanFeature(text) && !dropsOnlyMetadata(text))
-      || (NO_EQUIVALENT.test(text) && !isChecked(ROW_REF.exec(text)));
-    if (dropped && !decisionRefs(entry, decisions).resolved.some((d) => approvesOmission(entry, omissions.get(d.ref)))) out.push(entry);
+// A `Checked (row N)` line is a fact of the run about a plan item: any task may hold the check of a claim another
+// task made, since a closed task cannot be edited to add it. `row N` is the writing task's own row number (a repair
+// task numbers its rows from 1), `row N of <task id>` a row of the task it names. Each line is read through that task's
+// row table and keyed by page + row label; a number naming no row there, or a name that is no task of the run, clears
+// nothing.
+const namedTask = (tasks, ref) => findTaskByHandle(tasks, ref.replaceAll("`", "").trim().replace(/^task\s+/i, ""));
+function checkedLines(task, tasks) {
+  return String(task.notes || "").split(/\r?\n/).map((line) => CHECKED_MARKER.exec(line)).filter(Boolean)
+    .map(([, n, ref]) => ({ task, n: Number(n), of: ref ? namedTask(tasks, ref) : task, namesTask: !!ref }));
+}
+function checkedPlanItems(tasks) {
+  const items = new Map(), own = new Map();
+  for (const t of tasks) {
+    const lines = checkedLines(t, tasks);
+    own.set(t, new Set(lines.filter((l) => l.of === t && (!l.namesTask || rowAt(t, l.n))).map((l) => l.n)));
+    for (const line of lines) {
+      const row = line.of && rowAt(line.of, line.n);
+      if (!row) continue;
+      const key = taskRowKey(line.of, row);
+      if (!items.has(key)) items.set(key, []);
+      items.get(key).push(line);
+    }
   }
-  return out;
+  return { items, own, tasks };
+}
+// The task's own `Checked (row N)` line for the claimed row number clears the claim by number, row table or not (one that
+// names the task needs the row in its table); otherwise
+// another task's line on the same plan item does, and is returned so the result can name it. A claim on a row of a task
+// it names is answered by any line on that plan item, the writing task's own too.
+const rowAt = (task, n) => (task.rows || [])[n - 1];
+function checkOf(task, { n, of }, checked) {
+  if (!of) return null;
+  if (of !== task) {
+    const namedRow = rowAt(of, n);
+    return (namedRow && checked.items.get(taskRowKey(of, namedRow))?.[0]) || null;
+  }
+  if (checked.own.get(task).has(n)) return { task, n, of: task };
+  const row = rowAt(task, n);
+  return (row && checked.items.get(taskRowKey(task, row))?.find((c) => c.task !== task)) || null;
+}
+// A drop entry that only restates rows a person already closed is no drop: every clause that holds a drop word, or
+// continues one, names rows, and each of them, read through the row table of the task it names (the writing task where it
+// names none), is `wont-do`, `postponed` or `not-applicable`. A clause with no drop word drops nothing, so a row it names may also be `built`; a row with no
+// recorded outcome, or a number the task has no row for, blocks there too. `open` lists the rows that block when the
+// entry also names another row, so the result can say which one.
+function decidedRowsOf(task, text, tasks) {
+  const outcomes = new Map();
+  const rowsIn = (s) => rowRefs(s).map(({ n, ref }) => {
+    const of = claimedTask(task, ref, tasks);
+    const row = of === task ? `${n}` : `${n} of ${ref}`;
+    outcomes.set(row, of && rowAt(of, n)?.outcomeKind);
+    return row;
+  });
+  const named = new Set(rowsIn(text));
+  const dropping = dropClauses(text);
+  const droppedRows = new Set(dropping.flatMap(rowsIn));
+  const isOpen = (row) => !DECIDED_OUTCOMES.has(outcomes.get(row)) && (droppedRows.has(row) || outcomes.get(row) !== O_BUILT);
+  const open = [...named].filter(isOpen);
+  const cleared = !open.length && dropping.length > 0 && dropping.every((clause) => namesRow(withoutComparedRows(clause)));
+  return { cleared, open: open.length < named.size ? open : [] };
+}
+function openRowsNote(open) {
+  if (!open.length) return "";
+  const noun = open.length > 1 ? "rows" : "row";
+  return ` (open: ${noun} ${open.join(", ")})`;
+}
+// Whether the entry's drop words block: they drop something about the plan, and not only rows a person closed.
+const NO_DROP = Object.freeze({ blocks: false, open: [] });
+function dropWordsVerdict(task, text, tasks) {
+  const aboutPlan = DROP_WORDS.test(text) && !NEGATED_DROP.test(text) && namesPlanFeature(text) && !dropsOnlyMetadata(text);
+  if (!aboutPlan) return NO_DROP;
+  const decided = decidedRowsOf(task, text, tasks);
+  return { blocks: !decided.cleared, open: decided.open };
+}
+// The task whose row a claim names: null for a task reference (an id or a file name) that no task of the run has, the
+// writing task when the claim names none or goes on in words (`row 3 of the plan`).
+const TASK_REFERENCE = /(?:^`?task[\s-])|(?:^`?[0-9a-f]{8}$)|(?:\.md$)/i;
+function claimedTask(task, ref, tasks) {
+  if (!ref) return task;
+  return namedTask(tasks, ref) || (TASK_REFERENCE.test(ref) ? null : task);
+}
+// A `Checked` line is no note about a drop. One that names a task is a `Checked` line only when that task is in the run
+// and has the row; otherwise it is read as any other note.
+function isCheckedLine(task, entry, tasks) {
+  const [line] = checkedLines({ ...task, notes: entry }, tasks);
+  return !!line && (!line.namesTask || (!!line.of && !!rowAt(line.of, line.n)));
+}
+function noteDrops(task, decisions, omissions, checked) {
+  const drops = [], checkedElsewhere = [];
+  for (const entry of noteEntries(task.notes)) {
+    if (DECISION_MARKER.test(entry) || isCheckedLine(task, entry, checked.tasks)) continue;
+    const text = afterExistenceClaim(entry) ?? entry;
+    const rowRef = NO_EQUIVALENT.test(text) ? ROW_REF.exec(text) : null;
+    const claim = rowRef && { task, n: Number(rowRef[1]), of: claimedTask(task, rowRef[2], checked.tasks) };
+    const check = claim && checkOf(task, claim, checked);
+    const words = dropWordsVerdict(task, text, checked.tasks);
+    const dropped = words.blocks || (NO_EQUIVALENT.test(text) && !check);
+    if (dropped && !decisionRefs(entry, decisions).resolved.some((d) => approvesOmission(entry, omissions.get(d.ref)))) drops.push({ entry, open: words.open });
+    else if (!dropped && check && check.task !== task) checkedElsewhere.push({ ...claim, by: check });
+  }
+  return { drops, checkedElsewhere };
+}
+// The builders' note lines the result blocks on, and the no-equivalent claims another task's `Checked` line cleared.
+function builderDrops(tasks, decisions, omissions = new Map()) {
+  const checked = checkedPlanItems(tasks);
+  const found = [], checkedElsewhere = [];
+  for (const t of tasks) {
+    const own = noteDrops(t, decisions, omissions, checked);
+    found.push(...own.drops.map(({ entry, open }) => `${esc(t.file)}: “${brief(entry, 160)}”${openRowsNote(open)}`));
+    checkedElsewhere.push(...own.checkedElsewhere);
+  }
+  const reasons = found.length
+    ? [`${plural(found.length, "note line")} where a builder dropped a Classic feature, or said Freedom has no equivalent,`
+      + ` with no answer of the user's approving it (\`Approves: omit:<feature>\`) and no \`Checked (row N)\` line (a later task writes \`Checked (row N of <task id>)\`) — leave the row \`not-built — needs-decision\` and ask the person: ${found.slice(0, 4).join(" · ")}${found.length > 4 ? " · …" : ""}`]
+    : [];
+  return { reasons, checkedElsewhere };
 }
 export function builderDropReasons(tasks, decisions, omissions = new Map()) {
-  const found = tasks.flatMap((t) => unauthorisedDrops(t, decisions, omissions).map((line) => `${esc(t.file)}: “${brief(line, 160)}”`));
-  if (!found.length) return [];
-  return [`${plural(found.length, "note line")} where a builder dropped a Classic feature, or said Freedom has no equivalent,`
-    + ` with no answer of the user's approving it (\`Approves: omit:<feature>\`) and no \`Checked (row N)\` line — leave the row \`not-built — needs-decision\` and ask the person: ${found.slice(0, 4).join(" · ")}${found.length > 4 ? " · …" : ""}`];
+  return builderDrops(tasks, decisions, omissions).reasons;
 }
 function naUnbackedReasons(tasks, decisions) {
   const naUnbacked = tasks.filter((t) => t.status === S_NOT_APPLICABLE
@@ -1297,6 +1521,7 @@ function openItemsSection({ reasons, work, unexercised, partial, postponedRows, 
   const check = [
     ...work.browserRows.map((r) => `- ${pageName(r.pageKey)} — ${cell(r.deliverable)}: the design pass waits for a browser check of the built page`),
     ...work.gaps.map((g) => `- ${pageName(g.v.pageKey)} — ${cell(g.v.deliverable)}: verifier gap — ${cell(g.gap)}. Check on stand: ${cell(g.check)}`),
+    ...work.acceptedImports.map((p) => `- ${pageName(p.pageKey)}: ${plural(p.rows.length, "code row")} not measured — ${cell(p.rows[0].evidence)}`),
     ...(partial ? unexercised : []).map((p) => `- ${pageName(p.pageKey)}: never opened in a browser after its last save — see the browser section`),
   ];
   const nothing = [
@@ -1315,6 +1540,7 @@ function partialHeadline({ rc, work, unexercised, postponedRows }) {
   const parts = [`${rc.machineOk + rc.judgeOk}/${rc.machine + rc.judge} confirmed`];
   if (work.browserRows.length) parts.push(`${work.browserRows.length} to check in a browser`);
   if (work.gaps.length) parts.push(plural(work.gaps.length, "verifier gap"));
+  if (work.acceptedImports.length) parts.push(`${plural(acceptedRowCount(work), "code row")} on an unreadable import`);
   if (work.browserTasks.open) parts.push(`${plural(work.browserTasks.open, "task")} waiting for that check`);
   if (unexercised.length) parts.push(`${plural(unexercised.length, "page")} not opened in a browser`);
   if (postponedRows.length) parts.push(`${postponedRows.length} postponed`);
@@ -1354,11 +1580,20 @@ function verdictOf({ reasons, nonBlocking, rc, work, unexercised, postponedRows,
   }
   return { verdictColour: "green", verdict: `🟢 **COMPLETE** — every task closed, every machine-checked plan item present${manualNote}` };
 }
+// The decision titles the report resolves references against, read beside the task folder `dir`. A decisions.md or
+// plan.md that exists but cannot be read does not stop the report: `unread` names it, and the report says so.
+// The decision titles the report resolves references against, and one warning per record that cannot be read. Each
+// file is read on its own, so a readable decisions.md keeps its titles when plan.md cannot be read, and the reverse.
+const LOST_WITH = { "decisions.md": "every D<N> decision it names", "plan.md": "every Adjustment it names" };
+function decisionsForReport(dir) {
+  const { titles, unread } = readDecisionFolder(path.join(dir || ".", ".."));
+  return { decisions: titles, unread: unread.map((u) => `${u.message} — ${LOST_WITH[u.file]} reads as not found in this report.`) };
+}
 export function renderFinalReport({ result, verifyRes, set, dir, built = null, repair = null, dirLabel = null, gates = null, source = null }) {
   const ledgerRefused = ledgerReason(set);
   const tasks = planTasks(set?.tasks);
   const tc = taskCounts(tasks);
-  const decisions = readDecisions(path.join(dir || ".", ".."));
+  const { decisions, unread: decisionsUnread } = decisionsForReport(dir);
   const boundaries = assertedBoundaryRows(tasks).map((b) => ({ ...b, refs: decisionRefs(b.row.outcomeReason, decisions) }));
   const { open: openNotBuilt, decided: decidedNotBuilt } = splitDecided(notBuiltOpenItems(tasks), boundaries);
   const unbackedBoundaries = boundaries.filter((b) => !b.refs.resolved.length);
@@ -1385,8 +1620,8 @@ export function renderFinalReport({ result, verifyRes, set, dir, built = null, r
   const { records: decisionRecords, withoutYou, afterApproval, missed: missedPlanQuestions } = decisionLogSections(dir,
     (result?.planQuestions?.questions || []).map((q) => q.answer).filter(Boolean));
   const userIds = userAnswerIds(decisionRecords);
-  reasons.push(...naUnbackedReasons(tasks, decisions),
-    ...builderDropReasons(tasks, decisions, approvedOmissions(decisionRecords)), ...gateReasons(result, gates));
+  const drops = builderDrops(tasks, decisions, approvedOmissions(decisionRecords));
+  reasons.push(...naUnbackedReasons(tasks, decisions), ...drops.reasons, ...gateReasons(result, gates));
   // Postponed rows are a DEBT with a destination — not a real miss and not a done row — so the verdict can tell
   // "the machine has nothing left to do, the person has a debt" from "someone still has work here".
   const postponedRows = collectPostponedRows(tasks);
@@ -1395,8 +1630,11 @@ export function renderFinalReport({ result, verifyRes, set, dir, built = null, r
   const worklogRead = dir ? answerRead : { unread: "no task folder was given" };
   const writes = approvedWrites(decisionRecords);
   const standChanges = readStandChanges(tasks, answerRead.text,
-    (slot) => decisionRefs(slot, decisions).resolved.map((d) => ({ ...d, user: userIds.has(d.ref), approves: writes.get(d.ref) })));
-  reasons.push(...standChangeReasons(standChanges));
+    (slot) => decisionRefs(slot, decisions).resolved.map((d) => ({ ...d, user: userIds.has(d.ref), approves: writes.get(d.ref) })),
+    { pages: Object.values(built?.pages || {}) });
+  // A decision record that cannot be read blocks the verdict: rows the report cannot match to their decisions are
+  // not confirmed.
+  reasons.push(...standChangeReasons(standChanges), ...decisionsUnread);
   const objectWide = objectWideItems(verifyRes, tasks, decisions, decisionRecords, standChanges, (key) => built?.pages?.[key]?.schemaName || null);
   const objectWideOpen = objectWide.filter((it) => it.open).length;
   if (objectWideOpen) reasons.push(`${plural(objectWideOpen, "object-wide change")} without a recorded decision — see Object-wide changes`);
@@ -1427,14 +1665,16 @@ export function renderFinalReport({ result, verifyRes, set, dir, built = null, r
     `# Migration result${entity}`, "",
     `**Verdict:** ${verdict}`, "",
     ...openItems,
+    ...decisionsUnread.flatMap((u) => [`> ⚠ ${esc(u)}`, ""]),
     `> Plan \`${esc(String(set?.planVersion || result?.planVersion || "—"))}\` · task folder \`${esc(String(dirLabel || dir || ""))}\`. Written by`
       + ` \`migrate.mjs --verify ${source || "--from <migration-folder>"} --tasks <dir>\` from the task files AND the built pages — present it`
       + ` verbatim; it supersedes \`build-tasks/index.md\`.`,
     "", "## Summary", "",
-    ...summaryTable({ tc, openNotBuilt, decidedNotBuilt, boundaries, declined, rc, repair, handLeft }),
+    ...summaryTable({ tc, openNotBuilt, decidedNotBuilt, boundaries, declined, rc, repair, handLeft, checkedElsewhere: drops.checkedElsewhere }),
     "", ...decisionsSection(openNotBuilt, pageName, repairBuilt),
     "", ...boundariesSection(boundaries, decidedNotBuilt, pageName, declined),
     ...objectWideSection(objectWide, pageName),
+    ...unreadableImportsSection(tasks, built),
     ...(carryOver.length ? ["", ...carryOver] : []),
     ...(withoutYou.length ? ["", ...withoutYou] : []),
     ...(afterApproval.length ? ["", ...afterApproval] : []),
@@ -1442,6 +1682,7 @@ export function renderFinalReport({ result, verifyRes, set, dir, built = null, r
     ...(standData.length ? ["", ...standData] : []),
     ...standChangesSection(standChanges, { unread: worklogRead.unread }),
     ...processRepointSection(result?.processPage, verifyRes?.rows, pageName),
+    ...classicStepsSection(result?.classicProcessSteps),
     ...designerBindingsSection(built, pageName),
     ...(machineOpen.length ? ["", ...machineOpen] : []),
     "", ...tasksSection(tasks, perTask, pageName, machineOpen.length ? ++sec : sec),

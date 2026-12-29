@@ -1,0 +1,120 @@
+# Accessibility and color guidelines
+
+Use this reference when creating or reviewing Creatio Freedom UI pages for WCAG/accessibility.
+
+## Creatio accessibility baseline
+
+- Creatio provides built-in accessibility features for Freedom UI. Since Creatio 8.2.2 Energy, Creatio states compatibility with WCAG 2.0-2.2 AA, Revised Section 508, EN 301 549, and ISO/IEC 40500.
+
+- **Checked on every page you build, not only in an audit**: colour is never the only signal, text contrast and accessible names are measured from the rendered colours (clio `get-guidance name=page-modification-design`, principles 6 and 7). The criteria behind them: *Contrast rules*, *Inputs, forms & validation*.
+
+## WCAG principles to apply
+
+### Perceivable
+
+- Avoid images of text. If unavoidable, provide the same text in an accessible format.
+
+### Operable
+
+- Give users enough time; provide options to disable or extend time limits when relevant.
+- Avoid flashing content. Nothing should flash more than 3 times per second.
+
+### Robust
+
+- Prefer native HTML semantics and built-in Creatio components.
+- For custom components, update programmatic names, roles, values, and states.
+
+## Freedom UI page criteria (WCAG 2.2 AA — no-code guide)
+
+Verify these page-design criteria. Each maps to a WCAG Success Criterion (SC).
+
+### Inputs, forms & validation
+- **Meaningful element name (SC 4.1.2):** every element has a meaningful accessible name, even when its title is visually hidden; how an icon-only button gets it: `page-modification-actions`, *Icons*.
+- **Error identification and suggestion (SC 3.3.1 / 3.3.3):** clearly identify input errors and offer correction hints (label/tooltip). Mark required fields at the point of entry (or via business rules), not at a later step.
+- **Error prevention (SC 3.3.4):** for critical/irreversible actions, add a confirmation step or Undo (e.g. a "Confirm order" step before submit).
+- **Avoid redundant entry (SC 3.3.7):** never ask the user to re-enter data the system already knows — pre-populate connection lookups (e.g. Account on a Contact created from an account), default addresses, and values carried from process steps.
+
+### Element size & appearance
+- **Minimum target size ≥ 24×24 px (SC 2.5.8):** some Creatio controls (e.g. "S"-size buttons) are smaller than 24 px — leave gap/spacing around them (container gap ≥ 8 px) so the effective target area is adequate; always space independent buttons apart.
+- **Consistent identification (SC 3.2.4):** the same function uses the same icon, label, tooltip, and position across all pages (*Customer name* is labeled the same everywhere); the captions: clio `page-modification-labels-and-text`, *Buttons and actions* and *Terminology*.
+
+### Page structure
+- **Page title (SC 2.4.2):** keep the `PageTitle` label on every page — it drives the visible title and the browser-tab title, and on record pages auto-fills with the record's primary display value. Edit/move/restyle it, but never delete it.
+- **Heading hierarchy (SC 1.3.1):** use Label heading levels H1 → H2 → H3 top-to-bottom; exactly one H1 per page/modal; add a lower level only under a heading that has subsections of its own; choose the level by its place in the page, never by how large it looks, never skip a level for a smaller look, and never fake a heading with bold body text.
+- **Bypass blocks / skip links (SC 2.4.1):** the Freedom UI shell already provides bypass mechanisms — keep customizations inside the main content area and do not alter `BaseShell`/`MainShell`, so skip-link behavior is preserved.
+- **Consistent navigation (SC 3.2.3):** repeated navigation and controls appear and behave the same across pages; if you build a custom layout, apply the same pattern across related pages.
+- **Consistent help (SC 3.2.6):** place inline help in the same region across pages (e.g. help icons always immediately right of the field label).
+
+### Localization, links & status
+- **Language of page/parts (SC 3.1.1 / 3.1.2):** translate every element (titles, labels, button text) into all enabled languages; don't mix languages on a page unless intended (mark such inputs "Localizable text"; how a string is bound: `page-schema-resources`).
+- **Link purpose in context (SC 2.4.4):** link text must convey its destination on its own or with adjacent text — avoid a bare "Click here"; prefer "View pricing table".
+- **Status messages (SC 4.1.3):** surface meaningful status messages where needed (e.g. a success message on the Save action); rely on Creatio's built-in notification/validation mechanisms.
+
+### Screen-level decisions: order, focus, and keyboard
+
+Native components bring their own roles, names, and keyboard behaviour. A conformant component is still not a conformant page: the decisions below are made when you compose the page, and they are where real audits fail. Check each on the rendered page, not in the schema.
+
+- **Reading order and focus order follow the visual order (SC 1.3.2, 2.4.3).** Screen readers and the Tab key follow the order of a container's `items`: in a grid container that order follows `layoutConfig` row, then column; in a flex container it is the order the children were inserted (`index`). A field that sits first visually but was inserted last is read and reached last. Make the order match the order a user fills the page in (how `index` counts: clio `page-modification-containers`, *Insertion index*).
+- **Every function works from the keyboard alone, with no trap (SC 2.1.1, 2.1.2).** This covers the buttons you add, inline-editable lists, custom components, and every dialog. Esc closes a dialog or mini page and focus returns to the control that opened it; while a modal is open, focus stays inside it.
+- **Focus stays visible (SC 2.4.7).** Native components draw their focus indicator; custom CSS that removes or recolours it fails (custom CSS is a last resort — see clio `page-modification-design`, principle 3).
+- **The focused element is never entirely hidden (SC 2.4.11).** Sticky page headers, a stepper's footer with its buttons, pinned list headers, and side panels can cover the element that has focus. Tab down a long page and a long list and confirm the focused element never disappears beneath them.
+- **Nothing changes context on focus or on a value change alone (SC 3.2.1, 3.2.2).** A business rule that shows, hides, or fills fields when a value changes is a change of content and is fine. A handler that navigates, opens another page, saves, or starts a process when a field gets focus or a value changes is a violation — put that behind a button.
+
+### Screen-level decisions: hover, drag, zoom, and text spacing
+
+- **Nothing is revealed only on hover.** Tooltips, `i` help icons, row actions, and any hover-revealed content must also appear on keyboard focus, stay while the pointer is over them, and be dismissible without moving focus (SC 1.4.13). Information the user must see every time does not go into a tooltip at all — see the guidance-channel rule in clio `page-modification-fields-and-lists`, *Field guidance*.
+- **Every drag has a non-drag path (SC 2.5.7).** Wherever the page lets a user drag — reorder items, move a card between stage columns, drop a file, resize a panel — confirm on the rendered page that the same result is reachable without dragging: a button, a menu action, or an editable field (for example the record's stage field or progress bar instead of dragging its card). If a native component offers only the drag path, report it; do not hand-build a replacement.
+- **The page works at 200% zoom and reflows (SC 1.4.4, 1.4.10).** At 200%, nothing is clipped, overlapping, or unreachable — with the side panel open and inside every dialog. At 400% (equivalent to a 320 CSS px wide viewport) content reflows into one column without scrolling in two directions; data lists are the allowed exception. Fixed widths or heights set through custom CSS are the usual cause of a failure.
+- **Overriding text spacing loses nothing (SC 1.4.12).** With line height at 1.5 times the font size, paragraph spacing at 2 times, letter spacing at 0.12 times, and word spacing at 0.16 times, no caption, button, tooltip, or helper line is clipped or overlaps. Custom-styled labels and long translated captions fail this first.
+- **A tight target is never fixed by removing the keyboard path.** Where a pointer target is small (see *Element size & appearance* above), the keyboard route to the same action must be complete.
+
+## Contrast rules
+
+- Minimum contrast for text and for large text: `page-modification-design` principle 7.
+- Validate custom color pairs with a contrast checker before applying.
+- Pay special attention to widgets, tabs, Area backgrounds and chart values. Prefer dark solid desktop backgrounds: light wallpapers and glassmorphism effects can reduce contrast for overlay text and widget values; avoid glassmorphism when text or chart values become harder to read.
+- **A rating or temperature scale reads in its own order, and each value is told apart.** Hot / Warm / Cold (or High / Medium / Low) use distinct hues in the scale's sense: the hot or high end warm and strong (red or orange), the cold or low end cool or neutral (blue or gray), never two values in near shades of one hue. The chip's text on its fill meets 4.5:1. Judge it from a picture of the rendered page: the schema or a text snapshot shows the color name, not how it reads.
+
+### Non-text contrast, placeholders, and disabled controls
+
+- **Non-text elements need 3:1 against what is next to them (SC 1.4.11; the rule: clio `page-modification-layout-details`, *Creatio colours*):** input and control boundaries, focus indicators, icons that carry meaning, checkbox and switch states, chart marks and lines, and progress-bar segments. Native components on the default theme are built for this; check every custom colour, every Area background placed behind inputs, and every custom icon.
+- **Placeholder text is content.** Where it sits on a non-default background or has been restyled, it must still meet the text minimum above.
+- **Disabled and read-only content stays legible.** Disabled controls are exempt from the contrast minimums, but a user needs to read a disabled or read-only value to understand why it cannot change; do not grey custom-styled disabled content further than the platform does.
+
+## Freedom UI color guidance
+
+Where each colour is set (tabs, metrics and charts, chips, the stage bar), which chart types colour their segments themselves, and the rule that every colour behind text or a data mark is measured as a pair on the rendered component: clio `get-guidance name=page-modification-layout-details`, *Creatio colours*. Widget and chart colours: `get-guidance name=widget-color-and-icon`. Status chip colours: `get-guidance name=lookup-colors`.
+
+- Which chart types colour their segments themselves and cannot be configured: clio `get-guidance name=chart-widget`.
+
+## Tab and title colors
+
+The `crt.TabPanel` colour inputs and their tokens: `get-component-info crt.TabPanel`; title colours take theme tokens only. Measure every selected and unselected pair: `page-modification-layout-details`, *Creatio colours*.
+
+## Area backgrounds
+
+Text and chart values on an area background are measured as a pair; light and bright backgrounds fail most often: `page-modification-layout-details`, *Creatio colours*.
+
+## Progress bars
+
+The stage bar has no colour input on the page: each stage brings its own colour (`get-component-info crt.EntityStageProgressBar`; the stages: `get-guidance name=process-dynamic-case`). Measure each stage against its text: `page-modification-layout-details`, *Creatio colours*.
+
+## Images, icons, and non-text content
+
+- Informative images must have descriptive alternative text.
+- Decorative images must have empty alt text, presentation role, or be implemented as decorative CSS background.
+- CSS images that convey information must have an accessible label on the containing element.
+- Charts and complex diagrams need a text alternative or data table when the information is not otherwise available.
+
+## Verifying accessibility on the rendered page
+
+Accessibility is checked while the page is built, not as a closing pass, and it is checked on the rendered page, not in the schema. Run these checks in this order — each catches what the previous one misses:
+
+1. **Accessibility tree and automated checks.** Read the live accessibility tree of the rendered page, and run an automated checker when the environment has one. This catches missing or empty accessible names, wrong roles, and some contrast failures — a minority of real issues: necessary, never sufficient.
+2. **Keyboard only.** Without the mouse, complete the page's primary task: create or edit the record and save it, go through every stepper step, open and close each dialog and mini page. Watch the focus order, that focus stays visible and is never hidden under sticky areas, that nothing traps focus, and that Esc closes and returns focus. This finds more real defects than any other single check.
+3. **Zoom to 200%, then 400%**, with the side panel open. When the browser cannot zoom, emulate it by narrowing the viewport to half, then a quarter, of the desktop width. Is anything clipped or unreachable?
+4. **Greyscale.** View the page without colour, applied in the browser for inspection only, never to the page. Is any meaning lost? This is the check for SC 1.4.1, and it doubles as a hierarchy check.
+5. **Screen reader** through the primary task, when one is available. Nothing replaces hearing the page read aloud; an agent usually has none, and then says so.
+6. **Text spacing override.** Apply the SC 1.4.12 values from *Screen-level decisions: hover, drag, zoom, and text spacing* in the browser, for inspection only, and look for clipping.
+
+**Say what you verified and what you did not.** "Accessibility tree and keyboard pass clean on create and edit; zoom checked at 200% only; no screen reader available" is a useful finding. "Accessible", with no method named, is not. Put this statement in the audit's *Accessibility notes* section (`assets/templates/audit.md`; rules in *Audit output template* in `review-checklists.md`).

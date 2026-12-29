@@ -4,7 +4,7 @@
 // manual fallback) into one effective Classic page and a Freedom ChangeSet + needsDecision[]. This is the
 // deterministic 80% of the work the skill would otherwise ask the agent to do by hand (enumerate chain → merge diff/details/
 // businessRules by eye). A thin I/O wrapper over engine.mjs (mergeHierarchy) + mapper.mjs (mapToFreedom); the
-// golden runners (repo-root engine-tests/classic-to-freedom/run.mjs + run-mapper.mjs) are the gate for the logic itself.
+// golden runners (toolkit/engines/classic-to-freedom/tests/run.mjs + run-mapper.mjs in the source repository) are the gate for the logic itself.
 //
 // Manifest shape (JSON):
 //   {
@@ -26,9 +26,9 @@
 //     "planMeta": { scope, environment, package, approach, whatItDoes, sectionSchema, formTemplate }, // optional; fills the plan's Overview/Main-scope so `--plan --out plan.md` writes a COMPLETE plan (no hand-paste). `listTemplate` is NOT supplied — the engine fixes it to ListPageV3Template (see checklistOpts); pass one only to override.
 //     "runDiagnostics": { skillVersion, git, clioVersion, gateVersion, environment, uri, stand }, // optional; the `diagnostics.mjs --json` object — `--plan` prints it as the plan's `### Run diagnostics` block (`unknown (not supplied)` when absent). Not part of the plan version.
 //     "placement": { targetPackageEditable, application, primaryPackage, targetPackageInApplication, sectionHost }, // REQUIRED for `--plan`: can the target APP host the section? See PLACEMENT_KEYS / placementIssues — a writable package is not the same question as a registrable section
-//     "projectConventions": { resolved, requestPrefix, validatorPrefix?, converterPrefix?, helperModules, constantsModules, source, evidence, confirmedBy, conflict?, previous? }, // REQUIRED for `--plan`: the team's request namespace and modules (conventions.mjs); a verified `usr` fallback is a valid answer
+//     "projectConventions": { resolved, requestPrefix, validatorPrefix?, converterPrefix?, schemaNamePrefix?, helperModules, constantsModules, source, evidence, confirmedBy, conflict?, previous? }, // REQUIRED for `--plan`: the team's request namespace and modules (conventions.mjs); a verified `usr` fallback is a valid answer
 //     "constantsModules": { "<Module>": { "body": "<define(...) source>" }, … }, // the bodies of projectConventions.constantsModules — the plan maps every GUID it shows to its `Module.Path`
-//     "qualityThresholds": { maxFunctionLines?, maxNestedFunctionsPerHandler?, maxSequentialIndependentAwaits? }, // optional; overrides quality.mjs's DEFAULT_QUALITY_THRESHOLDS (60 / 3 / 2) for the `--verify` Code quality rows. Root only — every fold uses the root's
+//     "qualityThresholds": { … }, // ignored: clio's page lint sets its own limits; a manifest that still carries it gets a plan note
 
 //     "openWrites": [ { via, hook?, writes?: [{ call, target? }], addModeOnly?, evidence? }, … ], // optional, per bundle (a child page's in its own nested manifest); a write the page runs while it opens from code the bundle does not carry (a mixin body, a called module) — the analysis declares it, and the plan lists the page under **Pages that write data when opened**
 //     "behaviourIndex": { "<method>" | "<schema>::<method>" | "<kind>:<name>": { trigger?, from?, card?, ac?: […], bodyCard?, bodyAc?: […], note? }, … } // optional; the step-5.1 behaviour-analysis answers, folded back into the ⚠ Imperative logic / ⚠ Imperative members rows (see applyBehaviourIndex). `bodyCard`/`bodyAc` = the body's own card when it lives in another scope; both are rendered
@@ -38,6 +38,7 @@
 //     "createdApp": { primaryPackage }, // optional; the package create-app made, recorded after scaffolding. `--verify` compares built pages and RelatedPage add-ons against it (`packageNameOf`); outside the plan version
 //     "decisionsWithoutDeliverable": ["D<N>", …] // optional; the decisions.md entries that close no deliverable (see noDeliverableIssues). Before the first dispatch every D<N> must be cited by a status, a task `decisions:` entry, a plan question's answer or this list
 //     "planQuestions": [{ id, kind, question, pages?, answer?: "D<N>" }, …] // optional; the questions only the user can answer that the build will need, asked before approval (see plan-questions.mjs). An open one is a plan gap in `--plan` and `--tasks`; the plan version reads the questions, not their answers
+//     "previewPage": { schema, modes? } | false, // optional; the Classic mini page whose VIEW mode (the hover card) is migrated to a Freedom UI PreviewPage, its bundle in miniPageSchemas (preview-page.mjs); `false` = verified no hover card
 //     "cardDashboards": { "<pageKey>": { items: [{ id, caption, rights }] } } // required for a page that loads a dashboards module (plan-detectors.mjs): which dashboards it shows and who may see each
 // CLI: `--plan`/`--spec`/`--checklist` print the artifact; add `--out <file>` to WRITE it (the agent presents the
 // file, not stdout). `--checklist` = the Plan-vs-Done control table, produced AFTER implementation (not in `--plan`).
@@ -57,6 +58,7 @@
 // Prefer inline "body" (get-classic-page-sources writes bodies inline into the manifest) over "file" to avoid path fragility.
 import fs from "node:fs";
 import path from "node:path";
+import { readTextIfPresent } from "./fsatomic.mjs";
 import { createHash } from "node:crypto";
 import { pathToFileURL } from "node:url";
 import { parseSchema, mergeHierarchy, enumDriftIssues, VIEW_ITEM_TYPE } from "./engine.mjs";
@@ -65,21 +67,22 @@ import { mapToFreedom, isScaffoldingMethod, buildListChangeSet, isDecorationItem
 import { resolveRunIndex, validateRun, carriesComponent } from "./mapping-registry.mjs";
 import { GATE_KIND, featureVerifyType } from "./mapping-table.mjs";
 import { renderDesignSpec, renderPlan, renderChecklist, renderVerify, countFormFields, HANDOFF_MEMBER_KINDS,
-  checklistGroups, childTemplateChoice, CHILD_TEMPLATE_SCHEMA, CHILD_PAGE_ANSWERS, reuseChildGroups, unresolvedChildGroups,
+  checklistGroups, plannedGroups, childTemplateChoice, CHILD_TEMPLATE_SCHEMA, CHILD_PAGE_ANSWERS, reuseChildGroups, unresolvedChildGroups,
   planGaps, planQuestionGaps, isTabOp, IMPERATIVE_MEMBER_KINDS,
   boundaryChild, MEMBER_WORKLIST_KINDS, isNestedFold, withheldFeatureStatus, withheldPageKey, statusKey, STATUS_WONT_DO, STATUS_BUILD, STATUS_BUILT_ELSEWHERE, RULE_ATTR_PREFIX, ruleAttrId, STATUS_ISSUE, engineStatusReason,
   reconcilesExisting, EXISTING_SECTION_MODE, SECTION_HOST_MODE, reusesCard,
   freedomRowActionsToDrop, publishedPageKeys, reEsc, SUMMARIES_KIND, dataWritingPages, counterPages, counterTargets, subPageNodes, pageTree, isReusedChild, mixedNavigationDecisions,
   DETAIL_FEATURE_KIND, detailFeatureItem, detailFeatureQuestions, detailLabel, LIST_PAGE_KEY, detailFeatureBlocks, adjustmentsSection, planAdjustments, ADJUSTMENTS_HEADING, TECHNICAL_DETAILS_LINE } from "./designspec.mjs";
 import { planQuestionsOf, dataOnOpenQuestion, dashboardRightsQuestions, sectionRecordQuestion, SECTION_RECORD_PREFIX, planQuestionAnswers, withoutAnswers } from "./plan-questions.mjs";
+import { resolvePreviewPage, previewPageQuestion } from "./preview-page.mjs";
 import { detectorQuestions, detectorPages, cardDashboardsOf, dashboardAudienceIssues, listedDashboards } from "./plan-detectors.mjs";
 import { readEarlierRuns, earlierRunQuestions, unreadEarlierRunQuestions } from "./earlier-runs.mjs";
-import { blank, readDecisionRecords, directivesOf, provenanceIssues, provenanceById, userDecision, directiveCovers, closedRuleAttributes, decisionRefProblem, approvedObjectWide, premisesOf } from "./directives.mjs";
+import { blank, directivesOf, provenanceIssues, provenanceById, userDecision, directiveCovers, closedRuleAttributes, decisionRefProblem, approvedObjectWide, premisesOf } from "./directives.mjs";
 import { syncTaskDir, syncRepairDir, freezeSplit, startTask, addTasks, DECL_SHAPE, renderProgress,
   REPAIR_ROUND_CAP, TASK_INDEX_FILE, attentionSummary, dispatchAudit, readTaskDir, notBuiltOpenItems,
   readMergedTaskDir, refreshTaskIndex, startableTasks, HOLD_DEPS, HOLD_OVERLAP, HOLD_SEQUENCED, HOLD_LEDGER, HOLD_DECISION, HOLD_BROWSER,
   NEXT_LEDGER, NEXT_FINISHED, NEXT_WAITING, NEXT_STUCK,
-  applyDecision, revokeDecision, decidedRowKeys, stepOf, portedRowSymbols, builtGridNames, adjustmentRecords, adjustmentRecordsAsked, createdModuleNames, createdSchemaNames, rowSubjects, REFUSED_STATUS, REFUSED_DECISIONS, decisionWaitingRows, decisionPendingRows, BUILD_MODE,
+  applyDecision, revokeDecision, decidedRowKeys, stepOf, portedRowSymbols, builtGridNames, adjustmentRecords, adjustmentRecordsAsked, createdModuleNames, createdSchemaNames, unreadableImports, rowSubjects, REFUSED_STATUS, REFUSED_DECISIONS, decisionWaitingRows, decisionPendingRows, BUILD_MODE,
   RESUME_FILE, RESUME_MANIFEST_FILE, DISPATCH_ROUTES, planApprovalLine, approvedPlanVersions, worklogRoute, readWorklogBrowser, BROWSER_ANSWERS, browserAnswerOwed, browserAnswerUngated, readTimingsFile, renderResume,
   REFUSED_UNREADABLE, REFUSED_UNRESOLVED, REFUSED_COVERAGE, REFUSED_CUT, REFUSED_TIMINGS, REFUSED_TIMINGS_LOCKED, REFUSED_LEDGER_BUSY, TIMINGS_LOCK, REFUSED_RETIRED, TIMINGS_FILE, SPLIT_HANDED,
   RECONCILE_MODES, RECONCILE_MODE_LIST, RECONCILE_MODE_CLASSIC, readFrozenModeState, effectiveFrozenMode, stampedModes, rawStampedValues,
@@ -87,11 +90,13 @@ import { syncTaskDir, syncRepairDir, freezeSplit, startTask, addTasks, DECL_SHAP
 import { parseSplit, SPLIT_FILE, SPLIT_SHAPE } from "./split.mjs";
 import { readPlan, renderReadPlan, writeReadIndex, ensureRecordFiles, recordFilesWarning, READS_DIR as READS_DIR_NAME } from "./reads.mjs";
 import { assembleBuilt, writeBuilt, problemLines, problemBanner, BUILT_FILE, VERIFY_FILE, REPORT_FILE, GUID_RE } from "./assemble.mjs";
-import { renderFinalReport, readDecisions, readDecisionTexts, unexercisedNote, partialNote, ledgerBlocksExit, browserAnswerUnreadNote } from "./report.mjs";
-import { conventionFacts, recordIdsUsed } from "./conventions.mjs";
-import { processTemplateOf, processTemplateOfManifest, recordProcessTemplate, processPageInfo, processButtonMap, withEditableLists } from "./process-page.mjs";
+import { renderFinalReport, readDecisionFolder, unexercisedNote, partialNote, ledgerBlocksExit, browserAnswerUnreadNote } from "./report.mjs";
+import { conventionFacts, recordIdsUsed, unlistedConstantsModules } from "./conventions.mjs";
+import { bindToPageRecord, boundParametersOf, byRecordAttribute, isProcessOnly, pageRecordsOf, processKindOf, processKindOfManifest, processTemplateOf, recordProcessPage, processPageInfo, processButtonMap, processStepsIssues, withEditableLists } from "./process-page.mjs";
+import { classicStepsOf } from "./process-steps.mjs";
+import { pageCodeOf } from "./process-completion.mjs";
+import { openEditPageInfo, declinesObject, STEPS_NOT_SEARCHED } from "./open-edit-page.mjs";
 import { launchedProcessesInfo } from "./launched-processes.mjs";
-import { qualityThresholdsOf } from "./quality.mjs";
 
 // The structure issue (if any) a single child page contributes to the STRUCTURE VALIDATOR: a real Classic
 // edit page that was not mapped, or a not-yet-verified child, is a gap; a mapped / verified-none / reuse
@@ -190,7 +195,7 @@ function foldSubPage(key, schemasMap, ctx, extra = {}) {
     // `inheritedRunRegistry` follows the same rule: the stand's registry (or its platform version) is supplied once
     // on the ROOT manifest, and without it a child bundle would resolve the vendored union and build no component
     // newer than the vendored index. A child bundle that names its own registry or version still resolves its own.
-    const res = runMigration(schemasMap[key], { baseDir: ctx.baseDir, visited: new Set([...ctx.visited, key]), memo: ctx.memo, memoStats: ctx.memoStats, inheritedBehaviourIndex: ctx.behaviourIndexInput, scopeSchema: key, runTargetPackage: ctx.targetPackage, inheritedSignals: ctx.signals, inheritedConventions: ctx.conventions, inheritedQualityThresholds: ctx.checklistOpts?.qualityThresholds, inheritedRunRegistry: ctx.runRegistry, inheritedDeliverableStatus: ctx.checklistOpts?.deliverableStatus, decisions: ctx.checklistOpts?.decisions, decisionProvenance: ctx.checklistOpts?.decisionProvenance, inheritedDirectives: ctx.directives, ...extra });
+    const res = runMigration(schemasMap[key], { baseDir: ctx.baseDir, visited: new Set([...ctx.visited, key]), memo: ctx.memo, memoStats: ctx.memoStats, inheritedBehaviourIndex: ctx.behaviourIndexInput, scopeSchema: key, runTargetPackage: ctx.targetPackage, inheritedSignals: ctx.signals, inheritedConventions: ctx.conventions, inheritedRunRegistry: ctx.runRegistry, inheritedDeliverableStatus: ctx.checklistOpts?.deliverableStatus, decisions: ctx.checklistOpts?.decisions, decisionProvenance: ctx.checklistOpts?.decisionProvenance, inheritedDirectives: ctx.directives, ...extra });
     if (!res.treeCyclic) ctx.memo.set(memoKey, res); // cache only context-independent (acyclic) subtrees
     return { status: "ok", res };
   } catch (e) { return { status: "error", error: e.message }; }
@@ -273,9 +278,9 @@ function warningsReason(warnings) {
   return `warnings (${blocking.length}, correctness): ${quoted.join(" | ")}${more}`;
 }
 
-// ⛔ HARD GATE (RV1) — the correctness signals, computed ONCE so the CLI, renderer and callers share one verdict.
+// Correctness check (RV1) — the correctness signals, computed ONCE so the CLI, renderer and callers share one verdict.
 // Pure (no throw): returns { blocked, reasons }. Extracted from runMigration to keep it under Sonar CC 15 (S3776).
-function computeGate({ parseErrors, eff, manifest, parseDiagnostics, childPages, typedPages, miniPage }) {
+function computeGate({ parseErrors, eff, manifest, parseDiagnostics, childPages, typedPages, miniPage, drift }) {
   const reasons = [];
   if (parseErrors.length) reasons.push(`parseErrors (${parseErrors.length}): ${parseErrors.map((e) => e.pkg).join(", ")} — a schema body failed to parse`);
   if ((eff.unresolvedParents || []).length) reasons.push(`unresolvedParents: ${eff.unresolvedParents.join(", ")} — base-template seed incomplete (F2) or schemas out of order (F1)`);
@@ -300,12 +305,20 @@ function computeGate({ parseErrors, eff, manifest, parseDiagnostics, childPages,
     reasons.push(`typed page(s) failed their own gate: ${blockedTypedList} — fix each typed form before the parent plan is approvable`);
   }
   if (miniPage?.blocked) reasons.push(`add mini page '${miniPage.schema}' failed its own gate: ${(miniPage.reasons || []).join("; ").slice(0, 90)} — fix it before the parent plan is approvable`);
-  // ENUM DRIFT (see engine.mjs `enumDriftIssues`): only a VALUE MISMATCH blocks — it mis-identifies every element
-  // of that kind, with no partially-correct reading to fall back to. A member only the stand carries is advisory.
-  const drift = enumDriftIssues(manifest.enumVocabulary);
-  if (drift.mismatches.length)
-    reasons.push(`enum drift — the stand's own enum values DISAGREE with the engine's pinned table: ${drift.mismatches.join("; ")}. Every element of an affected kind is mis-identified; update the pinned table in engine.mjs from this platform version's \`sysenums.js\` before planning.`);
+  reasons.push(...enumDriftReasons(drift));
   return { blocked: reasons.length > 0, reasons };
+}
+// ENUM DRIFT (see engine.mjs `enumDriftIssues`), the two BLOCKING arms. A VALUE MISMATCH mis-identifies every
+// element of that kind, with no partially-correct reading to fall back to. A MALFORMED echo would otherwise read
+// exactly like no echo, leaving the guard inert with nothing to show for it. A member only the stand carries is
+// advisory and is reported elsewhere (`enum-drift-advisory`). Own fn so computeGate's complexity stays flat.
+function enumDriftReasons(drift) {
+  const out = [];
+  if (drift.mismatches.length)
+    out.push(`enum drift — the stand's own enum values DISAGREE with the engine's pinned table: ${drift.mismatches.join("; ")}. Every element of an affected kind is mis-identified; update the pinned table in engine.mjs from this platform version's \`sysenums.js\` before planning.`);
+  if (drift.shapeErrors.length)
+    out.push(`enumVocabulary is malformed, so the enum drift guard cannot read it: ${drift.shapeErrors.join("; ")}. Re-collect it with clio \`get-classic-page-sources\` rather than editing it by hand — a broken echo is not read as an absent one.`);
+  return out;
 }
 
 // THE LIST GATE. `computeGate` above answers for the RECORD page and deliberately excludes everything
@@ -459,7 +472,18 @@ function detailSchemaIssues(changeSet, suppliedDetailKeys) {
   return out;
 }
 
-function validateStructure({ manifest, changeSet, childPages, typedPages, section, miniPage, miniPageVerified, visited, listColumnIssue }) {
+// The preview page's own input gaps: a declared view-mode mini page whose bundle was not assembled, a bundle or its
+// modes that could not be read, and `previewPage: false` against an assembled bundle that shows a card — each leaves
+// "does it show a hover card" unanswered.
+function previewPageIssue(previewPage) {
+  if (previewPage?.contradictedBy) return `preview mini page '${previewPage.contradictedBy}': manifest.previewPage is false, but its view mode shows a hover card — declare it in manifest.previewPage and answer its question; when the object's registration does not list "view", record its modes there (manifest.previewPage: { schema, modes }); or correct the bundle`;
+  if (previewPage?.readIssue) return `preview mini page '${previewPage.schema}': bundle NOT read (${previewPage.readIssue}) — whether it shows a hover card is unknown; fix the bundle and re-run`;
+  if (previewPage?.modeIssue) return `preview mini page '${previewPage.schema}': modes NOT read — ${previewPage.modeIssue}`;
+  if (!previewPage?.unassembled) return null;
+  return `preview mini page '${previewPage.schema}': NOT assembled — put its bundle (\`get-classic-page-sources --schema-name ${previewPage.schema}\`) into manifest.miniPageSchemas so the engine reads its view mode (or record manifest.previewPage:false if the object has no hover card)`;
+}
+
+function validateStructure({ manifest, changeSet, childPages, typedPages, section, miniPage, miniPageVerified, visited, listColumnIssue, previewPage }) {
   const suppliedDetailKeys = new Set(Object.keys(manifest.detailSchemas || {}));
   const issues = [...detailSchemaIssues(changeSet, suppliedDetailKeys), ...profileSchemaIssues(manifest, changeSet)];
   // A recoverable list-column read failure (see `normalizeResolvedListColumns`) is INPUT incompleteness, not a
@@ -470,6 +494,8 @@ function validateStructure({ manifest, changeSet, childPages, typedPages, sectio
   for (const c of childPages) { const issue = childPageIssue(c); if (issue) issues.push(issue); }
   for (const t of typedPages) { const issue = typedPageIssue(t); if (issue) issues.push(issue); }
   if (section) { const issue = miniPageIssue(miniPage, miniPageVerified); if (issue) issues.push(issue); }
+  const previewIssue = previewPageIssue(previewPage);
+  if (previewIssue) issues.push(previewIssue);
   return { complete: issues.length === 0, issues };
 }
 
@@ -523,6 +549,7 @@ function stubDigestOf(changeSet) {
     method: h.sourceMethod,
     triggers: h.triggers || [],        // [] ⇒ the row reads `⚠ unresolved`: exactly the rows step 5.1 must describe
     externalRef: h.externalRef || null,// non-null ⇒ assigned from another module (a counted ZERO on most surfaces)
+    externalModule: h.externalModule || null, // the define() dependency it is read from; null ⇒ the ref names none
     lines: h.lines || null,
     trivial: !!h.trivial,              // passthrough/empty: a member, but not work to port
     category: h.category || null,
@@ -838,22 +865,6 @@ function unmatchedIndexKeys(index, stubIndex, rootAlias) {
   const seen = scopeDigestKeys(stubIndex, rootAlias);
   return keys.filter((k) => !seen.has(k));
 }
-// Rows whose body PROVABLY lives in another schema, described by a wiring card alone (`card`, no `bodyCard`).
-// Only the mechanically provable kinds are flagged: a `mixin:` member (one row, one external body, and the
-// analysis contract cards every mixin body) and an `externalRef` method (assigned from exactly one other module).
-// `message:` is left out — the counterpart may sit on this same surface, covered by the same card — and so are the
-// aggregated `module-dep`/`referenced-module` rows, where many bodies hide behind one key so a single missing
-// `bodyCard` proves nothing. For those kinds the two-card rule stays in the analysis prompts; this list is the
-// computed floor under it, surfaced as a ⚠ plan banner (renderPlanBanners).
-//
-// TWO LEGS, DIFFERENT STRENGTHS — edit one, look at the other. This function is the ADVISORY leg: it reads the
-// merged index against the parsed surface, covers `mixin:` + `externalRef`, and only prints a banner, so a
-// wiring-only row still leaves `coverage.complete` and the `M of M` header green. The BLOCKING leg is
-// `wiringOnlyMixinKeys` in `classic-behaviour-analysis.workflow.js`: it reads the analysis run's own entries
-// against the digest keys, covers `mixin:` alone, and counts against `coverage.complete` so the row goes back
-// through the repair round. They are separate functions on purpose — the workflow script is evaluated as a
-// function body and may not `import`, which is pinned by the `workflow sandbox: … imports nothing` test — so a
-// change to the membership or the strength of either leg has to be applied to both by hand.
 // Every `manifest.deliverableStatus` entry that cannot stand, as `{ key, kind, problem, valid }` (`kind` from STATUS_ISSUE): an address that names
 // no deliverable (with the page's valid ids), a status other than wont-do / build, a wont-do without a D<N> that
 // decisions.md holds, an entry on a deliverable the engine already closed, and a wont-do whose subject (behaviour
@@ -943,9 +954,31 @@ function relatedStatusIssues(rows, map) {
     return open.length ? [{ key: statusKey(r.pageKey, r.deliverableId), kind: STATUS_ISSUE.related, problem: `shares its subject \`${subjects[i]}\` with deliverables that have no status — give each its own (\`${STATUS_WONT_DO}\` with a D<N>, or \`${STATUS_BUILD}\`)`, valid: open.map((o) => statusKey(o.pageKey, o.deliverableId)) }] : [];
   });
 }
+// Rows whose body PROVABLY lives in another schema, described by a wiring card alone (`card`, no `bodyCard`).
+// Only the mechanically provable kinds are flagged: a `mixin:` member (one row, one external body, and the
+// analysis contract cards every mixin body) and an `externalRef` method read from a define() dependency.
+// `message:` is left out — the counterpart may sit on this same surface, covered by the same card — and so are the
+// aggregated `module-dep`/`referenced-module` rows, where many bodies hide behind one key so a single missing
+// `bodyCard` proves nothing. For those kinds the two-card rule stays in the analysis prompts; this list is the
+// computed floor under it.
+//
+// The result is two lists, and they differ in strength:
+//  • `wiringOnly` — every flagged `mixin:` row and every `externalRef` row whose root is a custom define() dependency
+//    (`externalModule`, resolved through the factory's bindings: a parameter paired with one, an alias
+//    followed to it, or the dependency's name where the factory binds no such name). This is a
+//    PLAN GAP (`planGaps`, ⛔ banner, non-zero exit). The engine has already proved where the body lives, so the
+//    missing card is a detected condition, and a detected condition is gated in code, not left to a reader.
+//  • `wiringOnlyUnresolved` — every other `externalRef` row: an expression the static reader cannot name
+//    (UNRESOLVED_EXTERNAL_REF), a member of this same page (`this.x`), a platform member (`Terrasoft.emptyFn`), a
+//    local or a global. None names a module to read a body from, so demanding its card would block on a fact
+//    nobody can supply; it stays a ⚠ banner that says so.
+// This is the LAST and WIDEST leg. The analysis workflow's `wiringOnlyMixinKeys` (`_workflow-core/behaviour-analysis/
+// helpers.mjs`) blocks `mixin:` rows earlier, during the repair round; it cannot see `externalRef`, which the
+// analysis inventory does not mark. A manifest that skips or edits that run still meets this gate.
+const NO_WIRING_ONLY = Object.freeze({ wiringOnly: [], wiringOnlyUnresolved: [] });
 function wiringOnlyKeys(index, stubIndex, rootAlias) {
   const map = plainObject(index);
-  if (!Object.keys(map).length) return [];
+  if (!Object.keys(map).length) return NO_WIRING_ONLY;
   const isWiringOnly = (key) => {
     const e = map[key];
     return !!e && typeof e === "object" && !!cardRef(e.card) && !cardRef(e.bodyCard);
@@ -960,11 +993,17 @@ function wiringOnlyKeys(index, stubIndex, rootAlias) {
   // member), so reading it alone stopped matching an index written with the bare `<kind>:<name>` form — and this leg
   // is what prints the wiring-only banner, so it went quiet on exactly the rows it exists for.
   const memberKey = (s, m) => (map[m.key] ? m.key : scopedKey(s, `${m.kind}:${m.item}`));
-  const candidates = stubIndex.flatMap((s) => [
-    ...s.stubs.filter((st) => st.externalRef).map((st) => stubKey(s, st)),
-    ...s.members.filter((m) => m.kind === "mixin").map((m) => memberKey(s, m)),
-  ]);
-  return [...new Set(candidates.filter(isWiringOnly))];
+  const blocking = new Set(), advisory = new Set();
+  for (const s of stubIndex) {
+    for (const st of s.stubs) {
+      if (!st.externalRef) continue;
+      (st.externalModule ? blocking : advisory).add(stubKey(s, st));
+    }
+    for (const m of s.members) if (m.kind === "mixin") blocking.add(memberKey(s, m));
+  }
+  const wiringOnly = [...blocking].filter(isWiringOnly);
+  // one key, two rows (a resolved and an unresolved method under the same bare name): the stronger verdict wins
+  return { wiringOnly, wiringOnlyUnresolved: [...advisory].filter((k) => isWiringOnly(k) && !blocking.has(k)) };
 }
 
 // planMeta completeness — the `--plan` artifact is INCOMPLETE while any required Overview/Main-scope value is
@@ -1021,19 +1060,23 @@ function signalUnresolved(k, signals) {
 // install-time wrapper with NO primary package, its one package was locked, and the editable target package was
 // not in the app's composition. None of the three is derivable from the page bodies, and `targetPackage` alone
 // proves only that SOME package is writable — not that the APP can register a menu section into it.
-// `create-app-section` takes NO package parameter: it writes to the app's PRIMARY package. So a menu-registered
-// Freedom section is possible only when the app's primary package IS the target package AND that package is
-// writable. Everything else is a decision, not a fallback — recorded here so it is made at plan time.
+// Creatio puts a section created through `create-app-section` into the APP'S CURRENT PACKAGE, never into a package
+// the caller names: the app's `Current` package when it is editable, else its editable primary package, else
+// another editable package of the app, else a new package. clio's `package-name` only refuses, read-only and before
+// any change, when that package is not the one named. So a menu-registered Freedom section is possible only when
+// the package Creatio will use (`sectionPackageOf`) IS the target package. Everything else is a decision, not a
+// fallback — recorded here so it is made at plan time.
 //   "placement": {
 //     "targetPackageEditable":     { "resolved": true, "value": true,  "evidence": "InstallType 0; every layer isClientEditable:true" },
 //     "application":               { "resolved": true, "code": "UsrTasksApp" | null },
+//     "currentPackage":            { "resolved": true, "name": "UsrTasks" | null, "editable": true }, // the app's `Current` link; null when none
 //     "primaryPackage":            { "resolved": true, "name": "UsrTasks" | null, "editable": true },
 //     "targetPackageInApplication":{ "resolved": true, "value": true },
 //     "sectionHost":               { "resolved": true, "mode": "existing-app" | "new-app" | "pages-only-no-menu" | "existing-section" | "section-host",
 //                                    "listPage": "Contracts_ListPage", "formPage": "Contracts_FormPage" } } // the two page names: existing-section only
-const PLACEMENT_KEYS = ["targetPackageEditable", "application", "primaryPackage", "targetPackageInApplication", "sectionHost"];
-// `existing-app` — register into the app that already owns the entity (the only mode that needs the primary ==
-// target match). `new-app` — the build creates its own Freedom app first (the answer when the owning app is a
+const PLACEMENT_KEYS = ["targetPackageEditable", "application", "currentPackage", "primaryPackage", "targetPackageInApplication", "sectionHost"];
+// `existing-app` — register into the app that already owns the entity (the only mode that needs the package
+// Creatio will use to BE the target package). `new-app` — the build creates its own Freedom app first (the answer when the owning app is a
 // vendor/install wrapper). `pages-only-no-menu` — pages ship, the section is deliberately NOT registered; a
 // legitimate outcome, but an APPROVED one, never a silent fallback: the whole point of this gate is that the
 // missing menu entry is a plan decision, not a surprise found two hours into a build. `existing-section` — a
@@ -1080,6 +1123,11 @@ const runConventionsOf = (manifest, opts = {}) => opts.inheritedConventions || c
 const ownConventionsBlockers = (manifest, opts = {}) => (opts.inheritedConventions && manifest?.projectConventions != null
   ? [`projectConventions on the child bundle of '${opts.scopeSchema || "a sub-page"}' is ignored — a sub-page uses the root manifest's block; record the answer there and remove it from the child bundle`]
   : []);
+// The keys of a manifest's `qualityThresholds`, which nothing reads: the limits are clio's page lint's.
+function ignoredQualityThresholdsOf(manifest) {
+  const given = manifest?.qualityThresholds;
+  return given && typeof given === "object" && !Array.isArray(given) ? Object.keys(given) : [];
+}
 // The record-id lists of several runs as one, by id in first-seen order, each id with every path that holds it.
 function mergeRecordIds(lists) {
   const byGuid = new Map();
@@ -1229,22 +1277,30 @@ function sectionRecordQuestions(manifest) {
   const ctx = { listPage: host.listPage, formPage: host.formPage, targetPackage: manifest.targetPackage };
   return host.sectionRecords.filter((r) => r && !blank(r.id)).map((r) => sectionRecordQuestion(r, ctx));
 }
+// The package Creatio will put a new section of the app into, as far as the recorded facts can predict it: the app's
+// `Current` package when it is editable (a `Current` link on a locked package is ignored), else its editable primary
+// package. `null` when neither — Creatio would then pick another editable package of the app or create a new one,
+// and the migration cannot name that package in advance. Editable = `SysPackage.Maintainer` equals the `Maintainer`
+// system setting AND `InstallType` 0.
+function sectionPackageOf(p) {
+  if (p.currentPackage?.name && p.currentPackage.editable === true) return { name: p.currentPackage.name, role: "current" };
+  if (p.primaryPackage?.name && p.primaryPackage.editable === true) return { name: p.primaryPackage.name, role: "primary" };
+  return null;
+}
 // The `existing-app` half of `placementIssues`, extracted so that function stays under Sonar's
 // cognitive-complexity budget. Each failure names the alternative modes, because "this app cannot host it" is not
 // a dead end — it is the fork.
 function existingAppIssues(p, target) {
   const issues = [];
-  const alt = "Either switch placement.sectionHost.mode to 'new-app' (the build creates its own Freedom app), to 'pages-only-no-menu' (ship the pages without a menu entry), or — when a Freedom section for this object is already in the menu — to 'existing-section' (extend that section's pages, register nothing); or fix the app's package composition on-stand FIRST and re-record these facts.";
+  const alt = "Either the user makes the target package the app's current package in the Application Hub and these facts are re-recorded, or switch placement.sectionHost.mode to 'new-app' (the build creates its own Freedom app), to 'pages-only-no-menu' (ship the pages without a menu entry), or — when a Freedom section for this object is already in the menu — to 'existing-section' (extend that section's pages, register nothing). Never change the app's package composition on your own.";
   if (!p.application.code) {
     issues.push(`placement.sectionHost.mode is 'existing-app' but placement.application.code is null — there is no app to register the section into. ${alt}`);
   }
-  if (!p.primaryPackage.name) {
-    issues.push(`placement.sectionHost.mode is 'existing-app' but app '${p.application.code || "(none)"}' has NO primary package — create-app-section writes to the app's primary package, so it cannot run at all. ${alt}`);
-  } else if (target && p.primaryPackage.name !== target) {
-    issues.push(`placement.sectionHost.mode is 'existing-app' but the app's primary package is '${p.primaryPackage.name}', not the target package '${target}' — create-app-section takes no package parameter, so the section would land in the WRONG package. ${alt}`);
-  }
-  if (p.primaryPackage.name && p.primaryPackage.editable !== true) {
-    issues.push(`placement.sectionHost.mode is 'existing-app' but the app's primary package '${p.primaryPackage.name}' is not editable — the section cannot be written into it. ${alt}`);
+  const host = sectionPackageOf(p);
+  if (!host) {
+    issues.push(`placement.sectionHost.mode is 'existing-app' but app '${p.application.code || "(none)"}' has NO editable current package and NO editable primary package — Creatio would put the section into another package of the app or a new one, so create-app-section with package-name '${target || "(unset)"}' would refuse. ${alt}`);
+  } else if (target && host.name !== target) {
+    issues.push(`placement.sectionHost.mode is 'existing-app' but Creatio would put the section into the app's ${host.role} package '${host.name}', not the target package '${target}' — create-app-section with package-name '${target}' would refuse. ${alt}`);
   }
   return issues;
 }
@@ -1265,9 +1321,9 @@ export function checklistOpts(manifest, opts = {}) {
   // and `targetPackage`. So the RUN-level answers are inherited via `opts.inheritedSignals` and a sub-bundle's own
   // key still wins. Without this every fold saw `{}` and every signal-driven row silently vanished below the root.
   const signals = { ...plainObject(opts.inheritedSignals), ...plainObject(manifest.signals) };
-  // A process page (see process-page.mjs) has no section, list page or object: the section's plan values, the
+  // A page only a process step opens (see process-page.mjs) has no section or list page: the section's plan values, the
   // section-level on-stand signals and the section host do not apply to it.
-  const processPage = !isNestedFold(opts) && !!processTemplateOfManifest(manifest);
+  const processPage = !isNestedFold(opts) && isProcessOnly(processKindOfManifest(manifest));
   // The run's project conventions, read once: a fold inherits the root's, the root parses its constants modules.
   const conventions = runConventionsOf(manifest, opts);
   return {
@@ -1303,9 +1359,9 @@ export function checklistOpts(manifest, opts = {}) {
     projectConventions: conventions.conventions,
     // the ROOT run gates on them; a fold inherits facts the root already gated
     conventionsBlockers: opts.inheritedConventions ? [] : conventions.issues,
-    // CODE QUALITY (quality.mjs) — the run's thresholds (the root manifest's, inherited by every fold) and the record
-    // ids the project's constants modules hold, which make a hard-coded copy of one a blocking finding.
-    qualityThresholds: opts.inheritedQualityThresholds || qualityThresholdsOf(manifest),
+    // CODE QUALITY (quality.mjs) — the record ids the project's constants modules hold, which make a hard-coded copy of
+    // one a blocking finding. clio's page lint sets its own limits, so a root manifest's `qualityThresholds` is noted.
+    ignoredQualityThresholds: opts.inheritedConventions ? [] : ignoredQualityThresholdsOf(manifest),
     constantsGuids: [...(conventions.guidIndex?.keys() || [])],
     // The placement keys this run's gate requires, so the banner asks for exactly those (see requiredPlacementKeys).
     placementKeys: requiredPlacementKeys(placementOf(manifest), { processPage }),
@@ -1442,9 +1498,8 @@ function foldOneChildPage(c, pageKey, childSchemas, foldCtx) {
   // field count / tabs / details drive the child's template choice (Main scope + the child recommendation must
   // agree): < 15 flat inputs → Mini page; otherwise (>= 15, or tabs/related-lists) → the Grid page template.
   c.fieldCount = countFormFields(res.changeSet?.viewConfigDiff);
-  // `isTabOp` (the SHARED tab-type list), not a local `crt.Tab` literal: the mapper emits `crt.TabContainer`, so a
-  // `crt.Tab` test here was dead — every tabbed child folded as tab-less and `childTemplateChoice` gated it as the
-  // mini template while its OWN design spec recommended the grid one.
+  // `isTabOp` (the SHARED tab-type list), not a local literal, so the fold and the design spec agree on which child
+  // has tabs and `childTemplateChoice` recommends the grid template for it.
   c.hasTabs = (res.changeSet?.viewConfigDiff || []).some(isTabOp);
   c.nDetails = (res.changeSet?.details || []).length + (res.changeSet?.standardFeatures || []).filter((s) => s.uiShape === "list").length;
   // a cleanly-folded child with NO form fields, tabs or sub-details is NOT a form page: it is an
@@ -2818,7 +2873,7 @@ export const DETAIL_FEATURE_SCAN_FNS = [lastMemberCode, switchedOff, toolsMenuDe
 // Exported for a direct perf/ReDoS golden: every text-scan below uses BOUNDED quantifiers ([\s\S]{0,80}? etc.) or a
 // linear global match — no nested/ambiguous quantifier — so a large adversarial body stays linear (no catastrophic
 // backtracking). engine.mjs documents why the quantifiers are bounded: an unbounded one costs ~32s on 700KB. GUARDED by two goldens in
-// engine-tests/classic-to-freedom/run-mapper.mjs — a wall-clock timing bound on a ~700KB adversarial body
+// toolkit/engines/classic-to-freedom/tests/run-mapper.mjs — a wall-clock timing bound on a ~700KB adversarial body
 // ("ReDoS (timing): detectAddMode …") and a timing-independent structural assert that every `[\s\S]` run stays bounded
 // ({0,N}) ("ReDoS (structural) …") — so a future edit reintroducing exponential backtracking fails a test, not prose.
 // `scan` carries what `detailSchemaRecord` already computed for the same body (its literal spans and its filter reading),
@@ -2968,7 +3023,7 @@ function parseDetailSchemas(manifest, bodyOf) {
 }
 
 // ---- MEMBER LEDGER + ⛔ COVERAGE GATE --------------------------------------------------------------------
-// Implements the completeness test the sibling classic-ui-expert skill specifies in `03-member-ledger.md`:
+// Implements the member ledger completeness test from the Classic analysis contract:
 // "every member is attributed to exactly one unit, or to a recorded zero — any member without a unit is a unit
 // you have not found". Here a "unit" is a DISPOSITION:
 //
@@ -3331,15 +3386,18 @@ const LEGACY_PLAN_VERSION_EXCLUDED_KEYS = new Set(["runDiagnostics", "constantsM
 // An undefined value is left out, like an absent key.
 const plannedValue = (k, v) => {
   if (k === "processPage") return withoutStepConsent(v);
+  if (k === "openEditPage" && v && typeof v === "object") return withoutStepAnswers(v);
   return k === "planQuestions" ? withoutAnswers(v) : v;
 };
-// A process step's `consent` is the user's answer to the plan, given in the same answer as the approval and recorded
+// A process step's `consent` (and `timerConsent`) is the user's answer to the plan, given in the same answer as the approval and recorded
 // after it, so it stays out like the approval entry: recording it must not move the version it answers.
+const STEP_ANSWERS = new Set(["consent", "timerConsent"]);
+const withoutStepAnswers = (entry) => Object.fromEntries(Object.entries(entry).filter(([k]) => !STEP_ANSWERS.has(k)));
 function withoutStepConsent(processPage) {
   if (!processPage || typeof processPage !== "object" || !Array.isArray(processPage.steps)) return processPage;
   return { ...processPage, steps: processPage.steps.map((st) => {
     if (!st || typeof st !== "object") return st;
-    return Object.fromEntries(Object.entries(st).filter(([k]) => k !== "consent"));
+    return withoutStepAnswers(st);
   }) };
 }
 // Code-unit order, as the key sort above: a hash input must not depend on the locale.
@@ -3489,7 +3547,7 @@ export function reportRegistryFindings(changeSet, manifest, baseDir, reg = resol
   //
   // A missing component is a needsDecision item, not a gate block, and the reason is that the source can be
   // WEAKER than the run: with no `componentRegistry` and no `platformVersion` the check runs against a UNION of
-  // seven versions, and blocking a plan on a union check would stop a migration whose stand is simply newer than
+  // every indexed version, and blocking a plan on a union check would stop a migration whose stand is simply newer than
   // the vendored index. The item states which source answered, so an operator can tell "your stand does not carry
   // this" from "nobody asked your stand".
   const regRun = validateRun(changeSet, { index: reg.index, version: reg.version });
@@ -3542,7 +3600,8 @@ function readSchemaBody(e, baseDir) {
 function assignRootIndexKeys(behaviourIndex, scopeSchema, behaviourIndexInput, stubIndex, rootAlias) {
   const root = !scopeSchema;
   behaviourIndex.unmatched = root ? unmatchedIndexKeys(behaviourIndexInput, stubIndex, rootAlias) : [];
-  behaviourIndex.wiringOnly = root ? wiringOnlyKeys(behaviourIndexInput, stubIndex, rootAlias) : [];
+  // wiringOnly ⛔ a plan gap (planGaps) · wiringOnlyUnresolved ⚠ no module to read a body from
+  Object.assign(behaviourIndex, root ? wiringOnlyKeys(behaviourIndexInput, stubIndex, rootAlias) : NO_WIRING_ONLY);
 }
 // THE run's entity: the manifest's own value when it named a real one, else the entity the merged schema chain
 // reports. The list page's data-source and the result's `entity` must name the SAME object. Module-level (S3776).
@@ -3581,17 +3640,26 @@ function collectParseDiagnostics(schemas, seedTemplate, detailSchemas, profileSc
 
 // The directives a run applies: the root reads its decision records, a folded run inherits the root's.
 const directivesForRun = (opts) => (opts.scopeSchema ? opts.inheritedDirectives || [] : directivesOf(opts.decisionRecords || []));
-// A pre-configured process page (process-page.mjs): read off the parsed seed chain, never on a nested fold, and
+// A page a process step opens (process-page.mjs): read off the parsed chain, never on a nested fold, and
 // recorded on the manifest so `checklistOpts` gives the same answer. Null for any other page.
-function processPageOfRun(manifest, opts, { seedTemplate, schemas, eff }) {
+function processPageOfRun(manifest, opts, { seedTemplate, schemas, eff, records, recordColumns }) {
   if (isNestedFold(opts)) return null;
   const template = processTemplateOf(seedTemplate.map((l) => l.moduleName));
-  recordProcessTemplate(manifest, template);
-  return processPageInfo({ template, pageName: schemas.at(-1)?.moduleName, items: eff.items, methods: eff.methods, manifest });
+  const layers = [...seedTemplate, ...schemas];
+  const kind = processKindOf({ template, layers, manifest });
+  recordProcessPage(manifest, { template, kind });
+  return kind && processPageInfo({ template, kind, pageName: schemas.at(-1)?.moduleName, entity: resolveRunEntity(manifest, eff), records, recordColumns, items: eff.items, methods: eff.methods,
+    code: pageCodeOf(layers), manifest });
 }
 
 // The open questions of a profile (process page, started processes) that keep the plan incomplete.
 const processPageBlockersOf = (profile) => profile?.issues || [];
+// What discovery recorded about the processes, on the root run: it holds for a record page no step opens too.
+function processRecordOf(manifest, opts, processPage) {
+  const recorded = !isNestedFold(opts) && !!manifest.processPage;
+  const processPageBlockers = recorded && !processPage ? processStepsIssues(manifest) : processPageBlockersOf(processPage);
+  return { processPageBlockers, classicProcessSteps: recorded ? classicStepsOf(manifest) : [] };
+}
 // The processes each page of the run starts: this page's own, then every folded sub-page's (child, typed, mini), so the
 // root run sees the whole tree.
 function processStartsOf(schemas, eff, folded) {
@@ -3608,7 +3676,7 @@ function launchedProcessesOfRun(manifest, opts, processStarts, section) {
   return launchedProcessesInfo({ sources: [...processStarts, sectionStart], manifest });
 }
 // A process page is opened by its process step: it has no section, so no add-record mini page is folded for it.
-const miniPageNameOf = (processPage, mpDecl, secMpName) => (processPage ? null : resolveMiniPageName(mpDecl, secMpName));
+const miniPageNameOf = (processPage, mpDecl, secMpName) => (isProcessOnly(processPage?.kind) ? null : resolveMiniPageName(mpDecl, secMpName));
 
 // The decisions the plan accounts for nowhere, by the rule the cut refuses on, so they are found before the approval
 // rather than after it. The plan's own rows stand in for the tasks: a directive is cited by its rows. Checked only
@@ -3658,15 +3726,57 @@ function derivedPlanQuestions(out, manifest, { dashboards, dashboardPages, earli
   const detected = detectorQuestions({ pages, counters, reused: subPageNodes(out).filter(isReusedChild),
     directives: out.directives, targetPackage: manifest.targetPackage });
   return [...writing.map(dataOnOpenQuestion), ...cardQuestions, ...dashboardRightsQuestions(dashboards, dashboardPages), ...earlier,
-    ...detected, ...sectionRecordQuestions(manifest)];
+    ...detected, ...sectionRecordQuestions(manifest), ...previewPageQuestions(out, manifest)];
 }
+// The hover-card question: raised once, by the root run, for the Classic mini page whose view mode shows a card.
+const previewPageQuestions = (out, manifest) => (out.previewPage?.shows ? [previewPageQuestion(out.previewPage, manifest.entity)] : []);
+// The Classic mini page view mode (the hover card) and its Freedom preview page — read by the ROOT run only: a
+// nested fold is a page of the object, not the object, and a process page has no record links to hover.
+function previewPageOf(manifest, { opts, processPage, miniPage, foldCtx }) {
+  if (isNestedFold(opts) || isProcessOnly(processPage?.kind)) return null;
+  const bundles = manifest.miniPageSchemas || {};
+  const bundleOf = (schema) => {
+    const key = [schema, schema + "MiniPage"].find((k) => k && bundles[k] && typeof bundles[k] === "object");
+    return key ? previewBundle(bundles[key], foldCtx.baseDir) : null;
+  };
+  return resolvePreviewPage({ decl: manifest.previewPage, bundleOf, addMini: miniPage, entity: manifest.entity, planQuestions: manifest.planQuestions });
+}
+// One Classic mini page bundle for the preview reader: its raw layer bodies and their merge. `readIssue` says why the
+// bundle is not read whole — a layer that cannot be loaded, does not parse, or builds its layout dynamically — so an
+// empty layout is never taken for "no card".
+function layerProblems(layer) {
+  const dynamic = (layer.astDiagnostics || []).filter(isStructuralDiag).map((d) => `${d.path || "return"} is not static (${d.kind})`);
+  return [layer.error, ...dynamic].filter(Boolean).map((why) => `${layer.pkg}: ${why}`);
+}
+function previewBundle(bundle, baseDir) {
+  try {
+    const load = (list) => (Array.isArray(list) ? list : []).map((e) => ({ pkg: e?.pkg, body: readSchemaBody(e, baseDir) }));
+    const layers = load(bundle.schemas);
+    const [schemas, seedTemplate] = [layers, load(bundle.seed)].map((list) => list.map((l) => parseSchema(l.body, l.pkg)));
+    const eff = mergeHierarchy(schemas, { seedTemplate, noParentTemplate: bundle.noParentTemplate === true });
+    return { bodies: layers.map((l) => l.body), eff, readIssue: [...seedTemplate, ...schemas].flatMap(layerProblems).join("; ") || null };
+  } catch (e) { return { bodies: [], eff: null, readIssue: e.message }; }
+}
+
+// The Open edit page steps of the object are the ROOT run's: a nested fold shows the same object again.
+const openEditPageOfRun = (manifest, opts, entity) => (isNestedFold(opts) ? null : openEditPageInfo(manifest, entity));
+// The placements that create a section for the object, which switches its Open edit page steps: a run in one of them has
+// to record the search, also when it found none. A page only a process step opens gets no section. A value the engine
+// cannot read (`info` is null: `openEditPage: true`) records no search in any placement.
+const CREATES_SECTION = new Set(["existing-app", "new-app", SECTION_HOST_MODE]);
+const stepsNotSearched = (info, manifest, opts, processPage) => !info && !isNestedFold(opts) && !isProcessOnly(processPage?.kind)
+  && (!!manifest.openEditPage || CREATES_SECTION.has(manifest.placement?.sectionHost?.mode));
+const openEditPageBlockersOf = (info, manifest, opts, processPage) => (stepsNotSearched(info, manifest, opts, processPage) ? [STEPS_NOT_SEARCHED] : processPageBlockersOf(info));
 
 export function runMigration(manifest, opts = {}) {
   const baseDir = opts.baseDir || ".";
   const bodyOf = (e) => readSchemaBody(e, baseDir);
   const parse = (list) => (Array.isArray(list) ? list : []).map((e) => parseSchema(bodyOf(e), e.pkg));
-  const schemas = parse(manifest.schemas);
   const seedTemplate = parse(manifest.seed);
+  const ownSchemas = parse(manifest.schemas);
+  const pageRecords = pageRecordsOf([...seedTemplate, ...ownSchemas]);
+  const { schemas, columns: recordColumns } = bindToPageRecord(ownSchemas, pageRecords, manifest,
+    () => mergeHierarchy(ownSchemas, { seedTemplate, noParentTemplate: manifest.noParentTemplate === true }).items.map((i) => i.bindTo).filter(Boolean));
   // section-schema schemas (optional) — the *Section chain. Analyzed for list-page concerns the page
   // migration does not cover: add-record mini page, section actions (#8b), list columns (#2).
   // A NESTED fold (mini page, per-type typed form, child edit page — the three `foldSubPage` call
@@ -3686,7 +3796,7 @@ export function runMigration(manifest, opts = {}) {
   const sectionChangeSet = sectionChangeSetOf(manifest, opts, sectionEff);
   const sectionScopes = sectionStubScopes(manifest, opts, sectionChangeSet);
   const eff = mergeHierarchy(schemas, { seedTemplate, noParentTemplate: manifest.noParentTemplate === true }); // isMiniPage is consumed downstream (mapToFreedom / renderDesignSpec), NOT by mergeHierarchy — don't pass an inert arg here
-  const processPage = processPageOfRun(manifest, opts, { seedTemplate, schemas, eff });
+  const processPage = processPageOfRun(manifest, opts, { seedTemplate, schemas, eff, records: pageRecords, recordColumns });
   // #11(ii)/B2 — parse each supplied detail-schema body to recover its child entity + list columns + add mode.
   const detailSchemas = parseDetailSchemas(manifest, bodyOf);
   // the embedded profile schemas a profile card renders (profiled entity + displayed columns).
@@ -3699,11 +3809,14 @@ export function runMigration(manifest, opts = {}) {
   const pageStrings = pageStringsOf(manifest);
   const runRegistry = runRegistryFor(manifest, baseDir, opts.inheritedRunRegistry);
   const changeSet = mapToFreedom(eff, {
-    entityColumns: manifest.entityColumns || {},
+    entityColumns: byRecordAttribute(manifest.entityColumns || {}, recordColumns),
+    recordColumns,                            // attribute → column of the record a process page loads
+    pageParameters: boundParametersOf(processPage), // the fields a process fills, not the page's object
+    likelyParameters: new Set(processPage?.parameters), // those and the ones no step names
     registry: runRegistry,                    // the run's component registry (inherited by folds) — picks a version-gated target (crt.RadioGroup)
     resources: pageStrings.resources,        // #5/#13 — localizable strings for tab/group/detail captions
     resourceStrings: pageStrings.resourceStrings, // the same strings in every Classic culture, or null
-    columnTitles: manifest.columnTitles || {}, // #5/#13 — entity column titles for field LABELS
+    columnTitles: byRecordAttribute(manifest.columnTitles || {}, recordColumns), // #5/#13 — entity column titles for field LABELS
     detailSchemas,                            // #11(ii)/B2 — parsed detail bodies (entity + columns + title)
     profileSchemas,                           // parsed embedded-profile bodies (entity + displayed columns)
     isMiniPage: !!opts.isMiniPage,            // mini-page fold → suppress add-mode visibility-rule noise
@@ -3776,10 +3889,10 @@ export function runMigration(manifest, opts = {}) {
   // happens to name the member; this fires on the vocabulary itself, so an operator on a newer platform is told the
   // engine's table is short before a page depends on it. Computed here rather than in `computeGate` precisely so it
   // cannot be mistaken for a gate reason.
-  const driftAdvisory = enumDriftIssues(manifest.enumVocabulary);
-  if (driftAdvisory.newMembers.length)
+  const drift = enumDriftIssues(manifest.enumVocabulary);   // read once: this advisory arm and computeGate
+  if (drift.newMembers.length)
     changeSet.needsDecision.push({ kind: "enum-drift-advisory", item: "enumVocabulary",
-      reason: `the stand carries enum member(s) this engine does not pin: ${driftAdvisory.newMembers.join("; ")}. What the engine DOES know is still correct — this does not block. An element of one of these kinds is identified by name but has no numeric value, so add the member(s) to the pinned table in engine.mjs from this platform version's \`sysenums.js\`.` });
+      reason: `the stand carries enum member(s) this engine does not pin: ${drift.newMembers.join("; ")}. What the engine DOES know is still correct — this does not block. An element of one of these kinds is identified by name but has no numeric value, so add the member(s) to the pinned table in engine.mjs from this platform version's \`sysenums.js\`.` });
   reportRegistryFindings(changeSet, manifest, baseDir, runRegistry);
 
   // section analysis — union the signals across the section schema chain (last-wins for the mini page).
@@ -3856,6 +3969,7 @@ export function runMigration(manifest, opts = {}) {
   const mpName = miniPageNameOf(processPage, mpDecl, secMpName);
   const miniPageVerified = mpDecl !== undefined || secMpExists; // explicit {schema}/false, or the section body names one
   const miniPage = foldMiniPage(mpName, mpDecl, manifest.miniPageSchemas || {}, foldCtx);
+  const previewPage = previewPageOf(manifest, { opts, processPage, miniPage, foldCtx });
   // Each wired child whose Classic edit card stays registered is asked about on THIS page, which holds its list:
   // after the fold, because whether a child is wired is known only once it is.
   changeSet.needsDecision = [...(changeSet.needsDecision || []), ...mixedNavigationDecisions(childPages)];
@@ -3879,14 +3993,14 @@ export function runMigration(manifest, opts = {}) {
   ]);
   assignRootIndexKeys(behaviourIndex, opts.scopeSchema, behaviourIndexInput, stubIndex, rootAlias);
   const decisionSummary = tallyByKind(changeSet.needsDecision);
-  // ⛔ HARD GATE (RV1) — the four correctness signals, computed ONCE here so the CLI, the renderer, and any
+  // Correctness check (RV1) — the four correctness signals, computed ONCE here so the CLI, the renderer, and any
   // caller share one verdict instead of each re-deriving it (or, as before, never checking it at all). This
   // does NOT throw — runMigration stays pure so the golden runner can assert blocked/clean states; the CLI
   // turns `blocked` into a loud banner + non-zero exit, and the renderer prints the banner into the artifact.
   // The operator's recorded answers on FIDELITY warnings, folded in BEFORE the gate and the renderer read them, so
   // one annotated array is what every surface reports.
   eff.warnings = applyWarningDispositions(eff.warnings, manifest);
-  const gate = computeGate({ parseErrors, eff, manifest, parseDiagnostics, childPages, typedPages, miniPage });
+  const gate = computeGate({ parseErrors, eff, manifest, parseDiagnostics, childPages, typedPages, miniPage, drift });
   // …and the LIST page's own verdict, on the section's evidence alone. Separate from `gate` on purpose:
   // see `computeListGate` for why a section-side gap must stop the list deliverable without stopping the form one.
   const listGate = computeListGate({ sectionParseErrors, parseDiagnostics, sectionEff, sectionLayerCount: sectionSchemas.length });
@@ -3895,7 +4009,7 @@ export function runMigration(manifest, opts = {}) {
   // Unlike the SKILL rules this is enforced in code: the CLI turns `!complete` into a loud banner + non-zero
   // exit, and the renderer prints it into the plan — the agent literally can't present a clean plan without
   // supplying the schemas. This is INPUT completeness (distinct from the correctness `gate` above).
-  const structure = validateStructure({ manifest, changeSet, childPages, typedPages, section, miniPage, miniPageVerified, visited, listColumnIssue: sectionData.listColumnIssue });
+  const structure = validateStructure({ manifest, changeSet, childPages, typedPages, section, miniPage, miniPageVerified, visited, listColumnIssue: sectionData.listColumnIssue, previewPage });
   // ⛔ COVERAGE — the MEMBER LEDGER and its gate. Every other category in this engine is gated (seed,
   // detailSchemas, childPageSchemas, typedPages, addRecordMiniPage, signals, planMeta); imperative logic was the
   // one category with neither a gate nor a worklist entry, so a page could ship with its methods, its
@@ -3962,6 +4076,7 @@ export function runMigration(manifest, opts = {}) {
     miniPage,        // add-record mini page (quick-add form) folded from manifest.miniPageSchemas, or null
     miniPageVerified,// whether the mini page presence/absence was actually resolved (vs assumed)
     miniPageNone,    // agent verified on-stand there is NO add mini page (manifest.addRecordMiniPage:false)
+    previewPage,     // the Classic mini page view mode (hover card) and its Freedom preview page (preview-page.mjs), or null
     // The step-5.1 handoff, both legs. `stubIndex` is what goes OUT to the behaviour-analysis run (`--stubs`);
     // `behaviourIndex` records what came BACK and was folded in — including keys that matched no row.
     stubIndex,
@@ -3989,13 +4104,16 @@ export function runMigration(manifest, opts = {}) {
   // grandchild's already sit in its child's. The root's plan is the one approved, so it lists the whole tree's.
   const folded = [...(out.childPages || []), ...(out.typedPages || []), out.miniPage].filter(Boolean);
   out.processPage = withEditableLists(processPage, changeSet.details, manifest);
-  out.processPageBlockers = processPageBlockersOf(processPage);
+  Object.assign(out, processRecordOf(manifest, opts, processPage));
+  out.processCompletionBlockers = processPage?.completionIssues || [];
   out.processListBlockers = out.processPage?.listIssues || [];
   out.processStarts = processStartsOf(schemas, eff, folded);
   out.launchedProcesses = launchedProcessesOfRun(manifest, opts, out.processStarts, section);
   out.launchedProcessesBlockers = processPageBlockersOf(out.launchedProcesses);
+  out.openEditPage = openEditPageOfRun(manifest, opts, out.entity);
+  out.openEditPageBlockers = openEditPageBlockersOf(out.openEditPage, manifest, opts, out.processPage);
   out.conventionsBlockers = [...new Set([...specOpts.conventionsBlockers, ...ownConventionsBlockers(manifest, opts),
-    ...folded.flatMap((f) => f.conventionsBlockers || [])])];
+    ...unlistedConstantsModules(out.changeSet, specOpts.projectConventions), ...folded.flatMap((f) => f.conventionsBlockers || [])])];
   // The plan's record-id table: the ids the builders port from (mapped change sets, Classic bodies) that a declared
   // constants module holds — this page's (its Classic page and section bodies too), and every folded sub-page's. `recordIdsUsed` touches no source when the
   // index is empty (no constants module declared).
@@ -4021,7 +4139,7 @@ export function runMigration(manifest, opts = {}) {
   out.translationsMissing = translationsMissing(manifest);
   // The page tree's groups, built once at the root: planning decisions are validated against every deliverable
   // of the whole tree, and the plan's `### Won't do` list is rendered from them. A sub-scope run renders no list.
-  const planGroups = opts.scopeSchema ? null : checklistGroups(out, specOpts);
+  const planGroups = opts.scopeSchema ? null : plannedGroups(out, specOpts);
   if (!opts.scopeSchema) {
     // Rides on the root result too, so a mode that re-derives the groups from `checklistOpts(manifest)` alone (the
     // cut, `--verify`) closes the same rule attributes the plan did.
@@ -4052,7 +4170,7 @@ export function runMigration(manifest, opts = {}) {
 // shape is REJECTED at exit 1, not silently degraded, and the message points at the checklist's page keys because that is where
 // the exact page keys come from. `false` = genuinely absent (a hard MISSING); an OMITTED key = not checked
 // (unverified) — so this only checks the entries that ARE present.
-const BUILT_SHAPE = '{ "pages": { "main": { "viewConfig": <get-page bundle.viewConfig>, "packageName": "…", "parentSchemaName": "…", "modelConfig": <get-page bundle.modelConfig — OPTIONAL, and the only way the gate can see a page that has no primary data source and therefore hangs the browser>, "businessRules": <read-page-business-rules result: { count, rules } — the page\'s persisted BusinessRule_* schemas, NOT a page-body grep>, "entityBusinessRules": <read-entity-business-rules result for the object the page shows: { count, rules } — the rules persisted on the OBJECT, which the entity-rules row is matched against>, "schemaName": "<page.name — the result report names the page by it>", "handlers": <get-page bundle.handlers — OPTIONAL; handler rows are matched against it>, "viewModelConfig": <get-page bundle.viewModelConfig — OPTIONAL; virtual-attribute rows are matched against its attributes>, "resources": <get-page bundle.resources — OPTIONAL; a built tab caption `#ResourceString(K)#` resolves through it> }, "list": { "viewConfig": <the LIST page, same shape>, "schemaUId": "…" }, "child:<Entity>": false }, "reachability": { "sectionRegistered": { "workplaces": <n counted on the stand>, "names": [...] } — a COUNT, not a flag: a workplace registration only ADDS, so the row closes at exactly 1, "miniPageWired": true, "relatedPage:<Entity>": <get-related-page-addon response, verbatim>, … }, "evidence": { "<id>": {…} }, "judge": { "<id>": { "convincing": true } } }';
+const BUILT_SHAPE = '{ "pages": { "main": { "viewConfig": <get-page bundle.viewConfig>, "packageName": "…", "parentSchemaName": "…", "modelConfig": <get-page bundle.modelConfig — OPTIONAL, and the only way the gate can see a page that has no primary data source and therefore hangs the browser>, "businessRules": <read-page-business-rules result: { count, rules } — the page\'s persisted BusinessRule_* schemas, NOT a page-body grep>, "entityBusinessRules": <read-entity-business-rules result for the object the page shows: { count, rules } — the rules persisted on the OBJECT, which the entity-rules row is matched against>, "schemaName": "<page.name — the result report names the page by it>", "handlers": <get-page bundle.handlers — OPTIONAL; handler rows are matched against it>, "viewModelConfig": <get-page bundle.viewModelConfig — OPTIONAL; virtual-attribute rows are matched against its attributes>, "resources": <get-page bundle.resources — OPTIONAL; a built tab caption `#ResourceString(K)#` resolves through it> }, "list": { "viewConfig": <the LIST page, same shape>, "schemaUId": "…" }, "child:<Entity>": false }, "reachability": { "sectionRegistered": { "workplaces": <n counted on the stand>, "names": [...] } — a COUNT, not a flag: a workplace registration only ADDS, so the row closes at exactly 1, "miniPageWired": true, "previewTemplatePresent" / "previewPageBuilt" / "previewPageWired": true (a preview page the plan builds), "relatedPage:<Entity>": <get-related-page-addon response, verbatim>, … }, "evidence": { "<id>": {…} }, "judge": { "<id>": { "convincing": true } } }';
 function validBuiltPageEntry(e) {
   if (e === false) return true; // genuinely absent — a hard MISSING, not a malformed entry
   return !!e && typeof e === "object" && !Array.isArray(e) && e.viewConfig != null;
@@ -4477,6 +4595,13 @@ function planDecisionTasks(decisionsFolder) {
   try { tasks = readTaskDir(dir); } catch { /* no folder yet: nothing cut, nothing cited */ }
   return tasks.length && !firstDispatchPending(dir, tasks) ? null : tasks;
 }
+// No mode cuts, continues or hands off a build the user declined, also when the tasks were cut before the refusal.
+function declinedRefusal(result, written) {
+  if (!declinesObject(result.openEditPage)) return null;
+  return `migrate.mjs: ⛔ NOTHING WRITTEN — no ${written}: the user declined the change of the process steps that open a`
+    + " record of this object (`openEditPage.consent`), so nothing is built for it. Tasks cut before the refusal are not"
+    + ` continued: verify with \`--verify --built <file>\` and no \`${TASKS_FLAG}\` that the object is still Classic.\n`;
+}
 function planGapRefusal(result) {
   const gaps = planGaps(result);
   if (!gaps.length) return null;
@@ -4493,8 +4618,12 @@ const planVersionsOf = (result) => [result.planVersion, result.legacyPlanVersion
 const approvalLineFor = (decisionsText, result) =>
   planVersionsOf(result).map((v) => planApprovalLine(decisionsText, v)).find(Boolean) || null;
 function planApprovalRefusal(result, dir, written) {
+  const declined = declinedRefusal(result, written);
+  if (declined) return declined;
   const folder = path.dirname(path.resolve(dir));
-  const decisions = readTextOr(path.join(folder, "decisions.md"));
+  let decisions;
+  try { decisions = readTextIfPresent(path.join(folder, "decisions.md")) ?? ""; }
+  catch (e) { return `migrate.mjs: ⛔ NOTHING WRITTEN — ${e.message}. Make the file readable, then re-run.\n`; }
   if (approvalLineFor(decisions, result)) return null;
   const recorded = approvedPlanVersions(decisions);
   const why = recorded.length
@@ -4502,7 +4631,7 @@ function planApprovalRefusal(result, dir, written) {
       + ` manifest renders \`${result.planVersion}\` — the plan changed after it was approved.`
     : `decisions.md in ${folder} records no approval of plan version \`${result.planVersion}\`.`;
   return `migrate.mjs: ⛔ NOTHING WRITTEN — no ${written} for a plan that is not approved: ${why}`
-    + ` An approval is a \`## \` entry holding both \`Plan version: ${result.planVersion}\` and a non-empty`
+    + ` An approval is an entry holding both \`Plan version: ${result.planVersion}\` and a non-empty`
     + " `Approved by:` field. Present the plan, record the user's approval naming that version and who approved it"
     + " (orchestrate-build.md 7.1 step 1), then re-run.\n";
 }
@@ -4820,8 +4949,8 @@ function runNextMode(result, dir, opts, cmdFor) {
   // A REFUSAL IS NOT AN ANSWER, so it must not exit like one. The early returns below print NOTHING WRITTEN and
   // name no task; leaving the gates unset made them exit 0 — the same code a `waiting` or `finished` answer
   // carries — while every other `--next` non-answer (`stuck`, `ledger`) exits 2.
-  const gapRefusal = planGapRefusal(result);
-  if (gapRefusal) { nextRefusalFailure = true; return gapRefusal; }
+  const refusal = declinedRefusal(result, "next task") || planGapRefusal(result);
+  if (refusal) { nextRefusalFailure = true; return refusal; }
   const noFolder = nextFolderRefusal(dir);
   if (noFolder) { nextRefusalFailure = true; return noFolder; }
   const set = syncTaskDir(dir, result, { ...opts, refuseUnaccounted: true });
@@ -4850,9 +4979,14 @@ function handoffCauses(result, dir, folder, opts) {
     causes.push(`the plan is not sliced — there is no task folder at ${dir} (no ${TASK_INDEX_FILE}). Slice it first`
       + ` (orchestrate-build.md 7.1): \`${TASKS_FLAG} ${shellArg(dir)} ${SPLIT_FLAG} split.json\`, then hand off.`);
   }
-  const approvalLine = approvalLineFor(readTextOr(path.join(folder, "decisions.md")), result);
-  if (!approvalLine) {
-    causes.push(`decisions.md in ${folder} records no approval of plan version \`${result.planVersion}\` (no \`## \``
+  // A decisions.md that cannot be read is that one cause: whether it records an approval is unknown, so it is never
+  // also reported as recording none.
+  let decisionsText = null;
+  try { decisionsText = readTextIfPresent(path.join(folder, "decisions.md")) ?? ""; }
+  catch (e) { causes.push(`${e.message}. Make the file readable, then hand off.`); }
+  const approvalLine = decisionsText == null ? null : approvalLineFor(decisionsText, result);
+  if (decisionsText != null && !approvalLine) {
+    causes.push(`decisions.md in ${folder} records no approval of plan version \`${result.planVersion}\` (no`
       + ` entry holds both a \`Plan version: ${result.planVersion}\` field and a non-empty \`Approved by:\` field). Record`
       + " the approval naming that version and who approved it (orchestrate-build.md 7.1 step 1), then hand off — a"
       + " fresh session builds only the plan an approval names.");
@@ -4875,11 +5009,25 @@ function handoffCauses(result, dir, folder, opts) {
   }
   return { causes, approvalLine, route, browser };
 }
+// No repair round is written from evidence the run could not fully read: a stand read it could not use leaves rows
+// that do not describe what was built, and a decision record it could not read leaves rows judged against an
+// incomplete log. Returns the refusal note, or null when the round may run.
+function repairRefusal(readProblems, recordProblems) {
+  if (readProblems.length) {
+    return `migrate.mjs: ⛔ NO REPAIR TASKS WRITTEN — ${readProblems.length} read(s) could not be used, so the`
+      + " open rows do not describe what was built. Re-run those reads and verify again.\n";
+  }
+  if (recordProblems.length) {
+    return `migrate.mjs: ⛔ NO REPAIR TASKS WRITTEN — ${recordProblems.length} decision record(s) could not be read,`
+      + " so the open rows are judged against an incomplete record. Make the file(s) readable and verify again.\n";
+  }
+  return null;
+}
 const handoffRefusalHeader = (tasksDir) =>
   `migrate.mjs: ⛔ NOTHING WRITTEN — no hand-off for ${tasksDir}, and no ${RESUME_FILE}:`;
 function runHandoffMode(result, dir, opts, ctx) {
-  const gapRefusal = planGapRefusal(result);
-  if (gapRefusal) { handoffRefusalFailure = true; return gapRefusal; }
+  const refusal = declinedRefusal(result, "hand-off") || planGapRefusal(result);
+  if (refusal) { handoffRefusalFailure = true; return refusal; }
   const tasksDir = path.resolve(dir);
   const folder = path.dirname(tasksDir);
   const { causes, approvalLine, route, browser } = handoffCauses(result, tasksDir, folder, opts);
@@ -5507,11 +5655,24 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   // Only `--plan` and `--tasks` require decisions.md; every other mode reads it when the folder holds one and skips
   // the D<N> check when it does not.
   const decisionsRead = Boolean(decisionsFolder) && (planMode || tasksMode || holdsDecisions(decisionsFolder));
-  const decisions = decisionsRead ? readDecisions(decisionsFolder) : null;
-  const decisionTexts = decisionsRead ? readDecisionTexts(decisionsFolder) : null;
-  let decisionRecords = [];
-  try { decisionRecords = decisionsRead ? readDecisionRecords(decisionsFolder) : []; }
-  catch (e) { fail(`cannot read ${path.join(decisionsFolder, "decisions.md")}: ${e.message}`); }
+  // A record that exists but cannot be read stops planning and every task write. The final report (`--verify
+  // --tasks`) keeps what the readable records hold, names the unreadable one and fails the verification instead, so
+  // the run's result is never lost to one bad file. Its `D<N>` references are then not checked against a log nobody
+  // could read.
+  let decisions = null, decisionTexts = null, decisionRecords = [], recordProblems = [];
+  // The records already found unreadable, by resolved path, so a later read of the same file is not a second problem.
+  const unreadRecords = new Set();
+  if (decisionsRead) {
+    const folder = readDecisionFolder(decisionsFolder);
+    if (folder.unread.length && !(verifyMode && tasksMode)) fail(folder.unread[0].message);
+    recordProblems = folder.unread.map((u) => u.message);
+    for (const u of folder.unread) unreadRecords.add(path.resolve(decisionsFolder, u.file));
+    const logUnread = folder.unread.some((u) => u.file === "decisions.md");
+    decisions = logUnread ? null : folder.titles;
+    decisionTexts = folder.texts;
+    decisionRecords = folder.records;
+  }
+  const decisionsUnread = !decisions && recordProblems.length > 0;
   // Every mode re-derives the rows from the same opts: the manifest and the answers decisions.md carries, so the
   // cut, the read plan and `--verify` close the same rule attributes the plan run did.
   const runOpts = () => checklistOpts(manifest, { decisionRecords });
@@ -5521,8 +5682,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   // mode reads them when the section has dashboards, so an answered `earlier-run:` question resolves in `--verify` as in
   // `--plan`; with no migration folder there is nothing to read them beside (`undefined`).
   let earlierRuns = [];
-  if (manifest.signals?.dashboards?.present) earlierRuns = decisionsFolder ? readEarlierRuns(decisionsFolder) : undefined;
-  try { result = runMigration(manifest, { baseDir: fromFile ? path.dirname(path.resolve(arg)) : process.cwd(), decisions, decisionRecords, earlierRuns, decisionsOptional: !planMode && !tasksMode, decisionTasks }); }
+  if (manifest.signals?.dashboards?.present) {
+    try { earlierRuns = decisionsFolder ? readEarlierRuns(decisionsFolder) : undefined; }
+    catch (e) { fail(`an earlier migration beside this one: ${e.message}`); }
+  }
+  try { result = runMigration(manifest, { baseDir: fromFile ? path.dirname(path.resolve(arg)) : process.cwd(), decisions, decisionRecords, earlierRuns, decisionsOptional: (!planMode && !tasksMode) || decisionsUnread, decisionTasks }); }
   catch (e) { fail(e.message); } // e.g. a schema `file` that does not exist
   // `--plan` ⇒ the whole plan skeleton; `--spec` ⇒ the design spec alone; default ⇒ full JSON.
   let output, verifyIncomplete = false, verifyRes = null, orphanEvidence = [];
@@ -5736,7 +5900,16 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     let adjustmentsAsked = false;
     let createdModules = [];
     let createdSchemas = [];
+    let unreadableImportLines = [];
     let preMergedSet = null;
+    // The plan's Adjustments live in plan.md beside the task folder; each item is a checked row. A plan.md that
+    // cannot be read stops the run naming it, never reads as a plan with no Adjustments.
+    let planText = "";
+    const planFile = path.resolve(tasksDir || ".", "..", "plan.md");
+    if (tasksMode && !unreadRecords.has(planFile)) {
+      try { planText = readTextIfPresent(planFile) ?? ""; }
+      catch (e) { recordProblems.push(e.message); }
+    }
     if (tasksMode) {
       try {
         preMergedSet = readMergedTaskDir(tasksDir, result, runOpts());
@@ -5746,10 +5919,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
           builtGrids = builtGridNames(preMergedSet);
           adjustmentRecs = adjustmentRecords(preMergedSet);
           adjustmentsAsked = adjustmentRecordsAsked(tasksDir);
-          // The plan's Adjustments live in plan.md beside the task folder; each item is a checked row.
-          adjustments = planAdjustments(readTextOr(path.join(tasksDir, "..", "plan.md")));
+          adjustments = planAdjustments(planText);
           createdModules = createdModuleNames(preMergedSet);
           createdSchemas = createdSchemaNames(preMergedSet);
+          unreadableImportLines = unreadableImports(preMergedSet);
         } else preMergedSet = null;
       } catch { /* folder unreadable — fall back to plan walk; the report leg will name the failure */ }
     }
@@ -5777,7 +5950,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       else why = "no --tasks folder — classic-layout EXTRA-field gate NOT applied";
       process.stderr.write(`migrate.mjs: reconcile verify mode = ${why}.\n`);
     }
-    verifyRes = renderVerify(result, { ...runOpts(), reconcileMode: verifyMode2, portedAs, builtGrids, adjustments, adjustmentRecords: adjustmentRecs, adjustmentRecordsAsked: adjustmentsAsked, createdModules, createdSchemas }, built, decidedKeys);
+    verifyRes = renderVerify(result, { ...runOpts(), reconcileMode: verifyMode2, portedAs, builtGrids, adjustments, adjustmentRecords: adjustmentRecs, adjustmentRecordsAsked: adjustmentsAsked, createdModules, createdSchemas, unreadableImports: unreadableImportLines }, built, decidedKeys);
     // The unread-file block goes INTO the artifact, above the table. The table is the only sanctioned report, so
     // a reader holding it must be able to tell a row nobody could read from a row nobody built.
     output = [...problemBanner(readProblems), verifyRes.markdown].join("\n") + "\n";
@@ -5797,9 +5970,10 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       // a page that was never checked, burns a round against the cap and can park a cause, while the same run says
       // on stderr that the rows are NOT CHECKED and want a re-read. The dispatch gate already refuses on the same
       // principle: rows that cannot be trusted to describe what was built are not rows to schedule work from.
-      const rep = readProblems.length
-        ? { note: `migrate.mjs: ⛔ NO REPAIR TASKS WRITTEN — ${readProblems.length} read(s) could not be used, so the`
-            + " open rows do not describe what was built. Re-run those reads and verify again.\n", set: null, repair: null }
+      const declined = declinedRefusal(result, "repair task");
+      const refusal = declined || repairRefusal(readProblems, recordProblems);
+      const rep = refusal
+        ? { note: refusal, set: null, repair: null }
         : runRepairMode(result, tasksDir, verifyRes, { ...runOpts(), decisions, decisionTexts }, preMergedSet);
       repairNote = rep.note;
       // A refused round merged nothing — read the folder read-only, so the report still says what it holds.
@@ -5813,7 +5987,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       // recorded since the last `--tasks` run. Not under a PLAN-level gap: that refusal must leave the index as the
       // last gap-free slice wrote it. `refreshTaskIndex` also leaves it alone when the set names task files the folder
       // does not hold, so the index never lists work that was never written.
-      if (!rep.set && !planGaps(result).length) refreshTaskIndex(tasksDir, set);
+      if (!rep.set && !declined && !planGaps(result).length) refreshTaskIndex(tasksDir, set);
       // The plan-vs-built table is NOT written as a file: nothing reads it (the repair round and the report take it
       // from `verifyRes` in memory), and a second artifact beside the report is one more thing a reader has to reconcile.
       finalReport = renderFinalReport({ result, verifyRes, set, dir: tasksDir, built, repair: rep.repair, gates: { dispatchFailed: !!dispatchGateFailure },
@@ -5825,34 +5999,40 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     }
   }
   else output = JSON.stringify(result, null, 2) + "\n";
-  // ⛔ HARD GATE (RV1) + STRUCTURE VALIDATOR: the artifact carries the banners (renderer), but the CLI ALSO
+  // Correctness check (RV1) + STRUCTURE VALIDATOR: the artifact carries the banners (renderer), but the CLI ALSO
   // fails loudly so a blocked/incomplete run can't be mistaken for a clean one — stderr note + non-zero exit
   // (2, distinct from the exit-1 bad-input path). The plan/spec is still printed so the agent sees WHAT to fix.
-  const gateBad = result.gate?.blocked;
-  const structBad = result.structure && !result.structure.complete;
+  // What the plan still owes. A plan the user declined owes only what its steps are: no other gap can stop a build nobody makes.
+  const owed = declinesObject(result.openEditPage) ? { openEditPageBlockers: result.openEditPageBlockers } : result;
+  const gateBad = owed.gate?.blocked;
+  const structBad = owed.structure && !owed.structure.complete;
   // finding 8 — an unfilled `--plan` (required planMeta still `<FILL: …>`) is not approvable. Only in --plan
   // mode: `--spec`/default runs legitimately need no planMeta.
-  const planIncomplete = planMode && ((result.planMetaMissing?.length > 0) || (result.signalsMissing?.length > 0) || (result.placementBlockers?.length > 0)
-    || (result.conventionsBlockers?.length > 0) || (result.processPageBlockers?.length > 0) || (result.processListBlockers?.length > 0) || (result.launchedProcessesBlockers?.length > 0)
-    || (result.unaccountedDecisions?.length > 0));
+  const planIncomplete = planMode && ((owed.planMetaMissing?.length > 0) || (owed.signalsMissing?.length > 0) || (owed.placementBlockers?.length > 0)
+    || (owed.conventionsBlockers?.length > 0) || (owed.processPageBlockers?.length > 0) || (owed.processCompletionBlockers?.length > 0) || (owed.processListBlockers?.length > 0) || (owed.launchedProcessesBlockers?.length > 0)
+    || (owed.openEditPageBlockers?.length > 0)
+    || (owed.unaccountedDecisions?.length > 0));
   // ⛔ COVERAGE — a schema member with no artifact and no decision. Gated exactly like the other completeness
   // checks: an unaccounted member means the plan claims a coverage it does not have.
-  const coverageBad = result.coverage && !result.coverage.complete;
+  const coverageBad = owed.coverage && !owed.coverage.complete;
+  // ⛔ WIRING-ONLY — a row whose body provably lives in another schema, described by its wiring card alone
+  // The plan prints it ⛔ and `planGaps` lists it, so the exit code says the same.
+  const wiringOnlyBad = (owed.behaviourIndex?.wiringOnly || []).length > 0;
   // ⛔ LIST GATE — the LIST deliverable's own verdict. It gates exactly like the three above: the plan
   // already prints "⛔ The list page is NOT approvable", and without this leg the CLI still exited 0 next to that
   // banner, so an operator (and the build executor, which reads the exit code / `planGaps`, not the Markdown)
   // could build the Freedom list from a section whose `diff` was never readable.
-  const listGateBad = result.listGate?.blocked;
+  const listGateBad = owed.listGate?.blocked;
   // ⛔ DELIVERABLE STATUS — a planning decision the plan cannot apply, or a marker item that does not stand.
   // A decisions.md entry whose provenance does not stand (a user decision with no quote, a directive with no
   // page to land on) is the same kind of planning input the plan cannot apply.
   // A plan question nobody has answered yet, or an entry that cannot stand, is the same: the plan is not approvable.
-  const questionGaps = planQuestionGaps(result);
-  const statusBad = (result.statusIssues || []).length > 0 || (result.noDeliverableIssues || []).length > 0
-    || (result.provenanceIssues || []).length > 0 || questionGaps.length > 0;
-  const notReady = gateBad || structBad || planIncomplete || coverageBad || listGateBad || statusBad || verifyIncomplete
+  const questionGaps = planQuestionGaps(owed);
+  const statusBad = (owed.statusIssues || []).length > 0 || (owed.noDeliverableIssues || []).length > 0
+    || (owed.provenanceIssues || []).length > 0 || questionGaps.length > 0;
+  const notReady = gateBad || structBad || planIncomplete || coverageBad || wiringOnlyBad || listGateBad || statusBad || verifyIncomplete
     || orphanEvidence.length > 0
-    || !!dispatchGateFailure || !!partialGateFailure || readProblems.length > 0 || ledgerIncomplete
+    || !!dispatchGateFailure || !!partialGateFailure || readProblems.length > 0 || recordProblems.length > 0 || ledgerIncomplete
     || !!startableGateFailure || nextRefusalFailure || taskRefusalFailure || routeRefusalFailure
     || startRefusalFailure || handoffRefusalFailure || approvalRefusalFailure;
   let label = "result";
@@ -5924,6 +6104,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (structBad) process.stderr.write("migrate.mjs: ⛔ STRUCTURE INCOMPLETE — plan not ready. " + result.structure.issues.join(" | ") + "\n");
   if (listGateBad) process.stderr.write("migrate.mjs: ⛔ LIST GATE BLOCKED — the list page is NOT approvable (the form page may still be). " + result.listGate.reasons.join(" | ") + "\n");
   if (coverageBad) process.stderr.write(`migrate.mjs: ⛔ COVERAGE INCOMPLETE — ${result.coverage.issues.length} schema member(s) unaccounted (no Freedom artifact, no decision). ` + result.coverage.issues.slice(0, 5).join(" | ") + (result.coverage.issues.length > 5 ? ` | …and ${result.coverage.issues.length - 5} more (see result.coverage.issues)` : "") + "\n");
+  if (wiringOnlyBad) process.stderr.write(`migrate.mjs: ⛔ WIRING-ONLY ROWS — ${result.behaviourIndex.wiringOnly.length} behaviourIndex key(s) name only a wiring card for a body that lives in another schema: ${result.behaviourIndex.wiringOnly.join(", ")}. Add each body card as \`bodyCard\`/\`bodyAc\`.\n`);
   if (questionGaps.length) {
     process.stderr.write(`migrate.mjs: ⛔ PLAN QUESTIONS — ${questionGaps.join(" · ")}.`
       + " Ask the open ones before approval, the independent ones together, then re-run.\n");
@@ -5954,6 +6135,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   // nobody could read it, and those are different jobs — a repair versus a re-read. The table cannot tell them
   // apart (an omitted key reads ⚠ like any other unconfirmed row), so this is where the difference is said.
   if (readProblems.length) process.stderr.write(problemLines(readProblems, fromDir).join("\n") + "\n");
+  if (recordProblems.length) {
+    process.stderr.write([`migrate.mjs: ⛔ COULD NOT READ ${recordProblems.length} decision record(s) — the report lists`
+      + " what the readable records hold, and the verification is NOT complete. Make the file(s) readable and verify again:",
+    ...recordProblems.map((m) => `migrate.mjs:   - ${m}`)].join("\n") + "\n");
+  }
   // the LEDGER leg of exit 2, stated apart from the verify leg: the built pages may all check out
   // while the task folder still holds open work. The dispatch and not-built lines above already name their own
   // rows; this line fires for what they do not cover (tasks still todo / in-progress / partial) and names the
@@ -5970,20 +6156,22 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   process.stderr.write(unexercisedNote(finalReport));
   process.stderr.write(partialNote(finalReport));
   process.stderr.write(browserAnswerUnreadNote(finalReport));
-  if (planMode && result.planMetaMissing?.length) process.stderr.write("migrate.mjs: ⛔ PLAN INCOMPLETE — required planMeta unfilled: " + result.planMetaMissing.join(", ") + ". Add to manifest.planMeta and re-run.\n");
-  if (planMode && result.signalsMissing?.length) process.stderr.write("migrate.mjs: ⛔ PLAN INCOMPLETE — on-stand signals not resolved: " + result.signalsMissing.join(", ") + ". Run the on-stand check for each key listed above and add its answer to manifest.signals; the ⛔ banner in the --plan output states the exact query and the required fields per key (some carry more than resolved/present). Then re-run.\n");
-  if (planMode && result.placementBlockers?.length) process.stderr.write("migrate.mjs: ⛔ PLAN INCOMPLETE — placement not settled: " + result.placementBlockers.join(" | ") + "\n");
-  if (planMode && result.conventionsBlockers?.length) process.stderr.write("migrate.mjs: ⛔ PLAN INCOMPLETE — project conventions not settled: " + result.conventionsBlockers.join(" | ") + "\n");
-  if (planMode && result.processPageBlockers?.length) process.stderr.write("migrate.mjs: ⛔ PLAN INCOMPLETE — process steps not recorded: " + result.processPageBlockers.join(" | ") + "\n");
-  if (planMode && result.processListBlockers?.length) process.stderr.write("migrate.mjs: ⛔ PLAN INCOMPLETE — list edits not saved: " + result.processListBlockers.join(" | ") + "\n");
-  if (planMode && result.launchedProcessesBlockers?.length) process.stderr.write("migrate.mjs: ⛔ PLAN INCOMPLETE — started processes not followed: " + result.launchedProcessesBlockers.join(" | ") + "\n");
-  if (planMode && result.unaccountedDecisions?.length) process.stderr.write("migrate.mjs: ⛔ UNACCOUNTED DECISIONS — "
-    + result.unaccountedDecisions.map((d) => `${d.id} — ${d.title}`).join(" | ")
+  if (planMode && owed.planMetaMissing?.length) process.stderr.write("migrate.mjs: ⛔ PLAN INCOMPLETE — required planMeta unfilled: " + owed.planMetaMissing.join(", ") + ". Add to manifest.planMeta and re-run.\n");
+  if (planMode && owed.signalsMissing?.length) process.stderr.write("migrate.mjs: ⛔ PLAN INCOMPLETE — on-stand signals not resolved: " + owed.signalsMissing.join(", ") + ". Run the on-stand check for each key listed above and add its answer to manifest.signals; the ⛔ banner in the --plan output states the exact query and the required fields per key (some carry more than resolved/present). Then re-run.\n");
+  if (planMode && owed.placementBlockers?.length) process.stderr.write("migrate.mjs: ⛔ PLAN INCOMPLETE — placement not settled: " + owed.placementBlockers.join(" | ") + "\n");
+  if (planMode && owed.conventionsBlockers?.length) process.stderr.write("migrate.mjs: ⛔ PLAN INCOMPLETE — project conventions not settled: " + owed.conventionsBlockers.join(" | ") + "\n");
+  if (planMode && owed.processPageBlockers?.length) process.stderr.write("migrate.mjs: ⛔ PLAN INCOMPLETE — process steps not recorded: " + owed.processPageBlockers.join(" | ") + "\n");
+  if (planMode && owed.processCompletionBlockers?.length) process.stderr.write("migrate.mjs: ⛔ PLAN INCOMPLETE — what ends the process step is not settled: " + owed.processCompletionBlockers.join(" | ") + "\n");
+  if (planMode && owed.processListBlockers?.length) process.stderr.write("migrate.mjs: ⛔ PLAN INCOMPLETE — list edits not saved: " + owed.processListBlockers.join(" | ") + "\n");
+  if (planMode && owed.openEditPageBlockers?.length) process.stderr.write("migrate.mjs: ⛔ PLAN INCOMPLETE — steps that open a record of this object not settled: " + owed.openEditPageBlockers.join(" | ") + "\n");
+  if (planMode && owed.launchedProcessesBlockers?.length) process.stderr.write("migrate.mjs: ⛔ PLAN INCOMPLETE — started processes not followed: " + owed.launchedProcessesBlockers.join(" | ") + "\n");
+  if (planMode && owed.unaccountedDecisions?.length) process.stderr.write("migrate.mjs: ⛔ UNACCOUNTED DECISIONS — "
+    + owed.unaccountedDecisions.map((d) => `${d.id} — ${d.title}`).join(" | ")
     + ". Give each a `manifest.deliverableStatus` entry or a `manifest.decisionsWithoutDeliverable` item, then re-run `--plan` before asking for the approval: the cut refuses the same decisions.\n");
   // WHAT THIS RUN DID NOT CHECK — advisory, on the same stream and in the same voice as the other ℹ notes, so it
   // cannot land inside the verify table the caller presents verbatim. Without a task folder the verify gate reads
   // the built pages and nothing about who built them.
-  if (verifyMode && !tasksMode)
+  if (verifyMode && !tasksMode && owed === result)
     process.stderr.write(`migrate.mjs: ℹ no ${TASKS_FLAG} <dir> — this run checked the BUILT PAGES only; the dispatch`
       + ` gate did not run. If this migration used a task folder, re-run with ${TASKS_FLAG} <that folder> before`
       + " calling it done.\n");

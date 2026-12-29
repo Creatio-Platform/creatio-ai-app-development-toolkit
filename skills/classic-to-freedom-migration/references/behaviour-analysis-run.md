@@ -38,8 +38,10 @@ and say in `worklog.md` which route ran.
    launching a sub-agent unless the user asked for one in that turn. That rule is why a previous run
    stopped mid-step to ask instead of just running: do not repeat it, and do not treat the ask as
    the only lawful option. Call it **by script path** —
-   `Workflow({ scriptPath: "../classic-behaviour-analysis.workflow.js", args: { manifest, digest, environment, outDir, sectionSchema, totals } })`,
-   resolved to its absolute path in the plugin dir. That script ships beside `SKILL.md` — the
+   `Workflow({ scriptPath: "<skill folder>/classic-behaviour-analysis.workflow.js", args: { manifest, digest, environment, outDir, sectionSchema, totals, roleSkills: { "classic-analysis": "classic-ui-expert" } } })`,
+   resolved to its absolute path in the plugin dir. `roleSkills` names the skill that carries the
+   Classic analysis contract the Context and Describe phases follow; the workflow names no skill of
+   its own and fails before any agent without it. That script ships beside `SKILL.md` — the
    skill folder, one level above this `references/` file — so it is always present and always
    version-matched; `name: "creatio-classic-behaviour-analysis"` resolves
    only where the installer has mirrored it, which on Claude Code is usually nowhere (see
@@ -74,6 +76,7 @@ and say in `worklog.md` which route ran.
    #   …or record the failure honestly: --death (terminal) / --error "<message>" (rejected)
    ```
 
+   `input.json` holds the same args as the `Workflow` call in route 1, `roleSkills` included.
    `next`/`submit` until it reports `{"status":"done"}`; `status` shows where the run is and
    `resume` picks it up after an interruption (the journal on disk IS the resume — the core is
    deterministic, so it replays to exactly where it was). **This is not the weaker inline route.**
@@ -146,14 +149,16 @@ proof is a whole-surface census that no single scope can produce:
   `mixin:` member or the method wiring one in, an externally-assigned method (`externalRef`), a
   `message:` counterpart in another schema, `module-dep` / `referenced-module`, an override
   implemented in the base chain. A wiring card alone reads as described while the criteria that gate
-  the behaviour sit in a card the plan never names. Two kinds are checked mechanically, and they are
-  checked to DIFFERENT strengths: a `mixin:` row missing its `bodyCard` is counted against the
-  workflow's coverage and sent back through the repair round, so it blocks step 5.1; an
-  `externalRef` method is reported only — the engine lists both kinds in `behaviourIndex.wiringOnly`
-  and prints a ⚠ plan banner, but that banner is advisory, so a wiring-only `externalRef` row still
-  leaves `coverage.complete` and the `M of M` header green. For every other kind the rule is carried
-  by the prompts alone. Read the banner before approving: outside the mixin leg it is the only thing
-  that says a body card is missing.
+  the behaviour sit in a card the plan never names. Two kinds are checked mechanically: a `mixin:` row
+  missing its `bodyCard` is counted against the workflow's coverage and sent back through the repair
+  round, so it is caught during step 5.1; the engine then checks `mixin:` rows and `externalRef`
+  methods again at plan time. A wiring-only row of either kind is a plan gap
+  (`behaviourIndex.wiringOnly`, a ⛔ banner, `--plan` exits incomplete) until its `bodyCard` is added.
+  Only an `externalRef` read from a custom `define()` dependency blocks. One that names no dependency
+  (a call or another expression, `this.x`, a platform member such as `Terrasoft.emptyFn`, a local or
+  a global) has no body card anyone could add, so it is listed in
+  `behaviourIndex.wiringOnlyUnresolved` under a ⚠ banner and does not block. For every
+  other kind the rule is carried by the prompts alone.
 
 **Coverage is computed, never asserted.** The workflow computes it against the digest's own keys and
 runs ONE repair round on the scopes that own any uncovered row; then, after merging the index into

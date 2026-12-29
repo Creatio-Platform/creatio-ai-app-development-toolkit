@@ -37,22 +37,27 @@ A writable package answers *where pages go*. It does not answer *whether the sec
 registered in the menu* — those are two different questions, and conflating them is how a run builds
 every page and only then finds that `create-app-section` cannot run.
 
-**`create-app-section` takes no package parameter.** It writes to the application's **primary**
-package. Everything below follows from that one fact.
+**Creatio puts a section created through `create-app-section` into the application's current
+package** — its editable `Current` package, else its editable primary package, else another editable
+package of the app, else a new package — never into a package the caller names. clio's `package-name`
+argument only refuses, before any change, when that package is not the one named. Everything below
+follows from that one fact. Editable means `SysPackage.Maintainer` equals the `Maintainer` system
+setting and `InstallType` is 0; a `Current` link on a package that is not editable is ignored.
 
 | Application situation | Section host | Notes |
 | --- | --- | --- |
-| App's primary package IS the target package, and it is editable | `existing-app` | The only situation where the section lands where the plan says it will. |
-| App has a primary package, but it is NOT the target package | `new-app`, or fix composition on-stand first | Registering anyway writes the section into a package the migration does not own. |
-| App's primary package is locked (vendor/installed) | `new-app` | Design-time writes into it are refused; unlocking a vendor package is not a migration decision. |
-| App has **no** primary package at all | `new-app` | Typical of an app created by *installing* a package: the wrapper carries a primary package only when the package shipped an app descriptor. `get-app-info` fails with *"Primary package not found in response."* — that error IS the evidence, not a tool defect. |
+| App's editable current package IS the target package | `existing-app` | The section lands where the plan says, whether or not the target is also the primary package. `new-app` is not offered. |
+| App has no usable current package, and its editable primary package IS the target package | `existing-app` | Same: Creatio falls back to the primary package. `new-app` is not offered. |
+| App's editable current package is NOT the target package | `new-app`, or the user makes the target the current package in the Application Hub and re-runs | Registering anyway writes the section into a package the migration does not own; `create-app-section` with `package-name` refuses. |
+| No usable current package, and the primary package is NOT the target or is locked | `new-app`, or the Application Hub option above | Design-time writes into a locked package are refused; unlocking a vendor package is not a migration decision. |
+| App has **no** current and **no** primary package | `new-app`, or the Application Hub option above | Typical of an app created by *installing* a package. An older clio's `get-app-info` fails with *"Primary package not found in response."* — that error IS the evidence, not a tool defect; a newer one returns the current package with `package-role`. |
 | No app owns the entity's package | `new-app` | `create-app` gives the new app its own editable primary package. |
-| User accepts URL/page-binding reachability only | `pages-only-no-menu` | Legitimate, but it must be an approved decision recorded in `decisions.md` — never a silent fallback after a failed registration. |
+| User accepts URL/page-binding reachability only (offered only where `existing-app` is not) | `pages-only-no-menu` | Legitimate, but it must be an approved decision recorded in `decisions.md` — never a silent fallback after a failed registration. |
 | A Freedom section for the object is already in the menu, and the user chose to extend it | `existing-section` | Nothing is registered and no app is created, so the app's primary package does not matter. The Classic customizations go as extensions of the existing list and form pages into a new package; `sectionHost` names both pages. Only by the user's choice, asked once before the plan. |
 | A Freedom record page for the object exists but no Freedom section does, and the user wants a section over it | `section-host` | A new list page; the existing record page is the section card and is not planned again unless `sectionHost.rebuildCard: true`. The section record is its own deliverable on the `section` page key. `sectionHost` names `formPage`, optionally `listPage` and `code`, and `sectionRecords` — the object's existing section records, each `{ id, code, package, listPage, formPage }` (`[]` when none; `package: null` with `createdOn` for a record no binding carries, whose owner is unknown) — and `entityRow`, the object's `SysModuleEntity` row `{ id, package }` (`null` when none). Each listed record is a plan question, answered in `manifest.planQuestions` with the user's D<N> and the option chosen, `"choice": "new" | "reuse"`; the default is a new section record, and a record is re-pointed only on `reuse`. |
 | A Freedom section for the object is already in the menu, and the user chose a parallel one | `new-app` + `planMeta.parallelSection: true` | A second section over the same object, built from the full Classic page; the existing section is not changed. Only by the user's choice, asked once before the plan. |
 
-Record the answers in `manifest.placement` — `targetPackageEditable`, `application`,
+Record the answers in `manifest.placement` — `targetPackageEditable`, `application`, `currentPackage`,
 `primaryPackage`, `targetPackageInApplication` and `sectionHost.mode`, each as
 `{ "resolved": true, … }`; `migrate.mjs --plan` refuses to present a plan until they are resolved.
 `existing-section` registers nothing, so it needs only `targetPackageEditable` and `sectionHost`
@@ -67,11 +72,13 @@ nothing — and a following `create-app-section` then adds a second section besi
 tools are not the same mechanism: `create-app` calls `AppInstallerService.svc/CreateApp`, the platform's
 app generator; `create-app-section` writes the section through `DataService/json/SyncReply/InsertQuery`,
 which is why it takes ~90 s, contends with itself, and has no template argument. Use it for a SECOND
-section in an app that already exists — the `existing-app` row above.
+section in an app that already exists — the `existing-app` rows above, always with `package-name` = the target
+package; a refusal is a blocker, never a cue to register the section by hand.
 
-**Never repair an app's package composition unasked.** Linking a package to an application or
-flipping its primary flag changes which package owns the app's identity and where the Section Wizard
-writes every future schema. Surface it as a decision; the user picks the host mode.
+**Never repair an app's package composition unasked.** Linking a package to an application,
+flipping its primary flag or switching its current package changes which package owns the app's identity and where the Section Wizard
+writes every future schema. Surface it as a decision; the user picks the host mode — or makes the target
+package the app's current package in the Application Hub themselves, and the facts are re-recorded.
 
 ## Layout Mapping
 
@@ -88,6 +95,7 @@ Start with the page template, then map child controls. Do not choose a Freedom f
 | Card whose object HAS a DCM case (needs a case-stage progress bar) | **`PageWithTabsAndProgressBarTemplate`** — it SHIPS the progress bar in the right place. | **Prefer this over hand-adding `crt.EntityStageProgressBar`.** Pick it at plan time when the DCM check finds a case; after `create-page` the new page is bound to the template's demo object, so **re-bind it to your entity** (set the page's entity/data source to the target object). Hand-adding the bar into `MainContainer` is the FALLBACK for when you are already on a no-bar template or the page already exists. |
 | Detail / child edit page with **MANY columns — `>= 15` inputs, OR it has tabs / related lists** (a wide record), or a simple edit page without tabs/details | `PageWithAreaFreedomTemplate` (Grid page), or `BlankPageTemplate` if no standard form region is needed. | A wide detail/child form → the full-width Grid page. Prefer a standard form template unless the Classic page is truly custom. |
 | Mini page, **or a detail / child edit page with FEW inputs — `< 15` inputs AND flat** (no tabs / related lists) | `BaseMiniPageTemplate` (Mini page), modal, side panel, or a manual UX decision. | Few-input child forms are better opened as a quick-add / mini card than a full record page. Record whether mini-page behavior is create/edit/preview/quick action. |
+| Mini page **view mode** — the card shown on hover over a record link (`MiniPageModes` with `VIEW`, items bound to `isViewMode` / `getVisibility`) | `<Entity>_PreviewPage` on `BasePreviewPageTemplate` (group `PreviewPage`), bound through the RelatedPage addon key `PreviewPageSchemaUId`. | A separate page, not a mode of the add mini page. Gated by the `preview-page:<MiniPage>` plan question; mapping, binding and the rows without a target yet: `./references/preview-page.md`. |
 | Classic detail based on `BaseGridDetailV2` or configuration grid | Freedom related list/detail data source with `crt.DataGrid`, existing detail component, or custom handler-backed list. | Preserve add/edit/delete restrictions, inline edit behavior, filters, and parent-column binding. |
 | Custom Classic module or heavily customized parent schema | Existing Freedom page pattern, `BlankPageTemplate`, or manual decision. | Do not force-fit if the parent template provides behavior that has no Freedom equivalent. |
 
@@ -146,12 +154,14 @@ model first:
   is a **read-only** `crt.Input`, which shows the value unmasked, named in a `secret-column` row
   (`(<n> masked fields, not masked)`) that says so and how to re-run with the stand's registry or a pinned version.
 - **A masked field on an entity column** is emitted exactly as if it were not masked, whatever its type, and is named
-  in no `secret-column` row: the masking of entity columns is not migrated. A masked non-text page attribute keeps the
+  in no `secret-column` row: the masking of entity columns is not migrated. On a process page, a masked text parameter
+  of the page is a masked field like the attribute above, whether or not the page declares it. A masked non-text page attribute keeps the
   control its type gives, also with no row. A hashed or encrypted column keeps its read-only `crt.Input`. A masked name
   that is neither an entity column nor a declared attribute keeps the read-only linked value below unchanged.
 - **A hashed or encrypted page attribute** (`HASH_TEXT` / `SECURE_TEXT`) is never made a page attribute, so its value
   is not put on screen: the field keeps the read-only linked value below, and the attribute is named in the hashed /
-  encrypted `secret-column` row like such a column.
+  encrypted `secret-column` row like such a column. On a process page, a page parameter of that type keeps its place on
+  the page, but its field is read-only and bound to nothing, also when no step names the parameter.
 - **A Lookup (or other non-scalar) page attribute** (Lookup, Guid, Enum, image lookup, a collection, `isLookup`, or a
   type with no field control) keeps the read-only linked value below and raises one `field-attribute-lookup` decision
   naming the attribute (one per attribute, however many fields bind it), also when the field is masked: its values
@@ -213,13 +223,13 @@ The single source of truth for the components agents most often mis-map. When yo
 right shape. Honor that shape; do not invent a generic Expanded-list.
 
 > **Keep this in sync with the engine.** These rows encode the same standard-feature / widget knowledge as the
-> shared mapping table `../engine/mapping-table.mjs` (the FEATURE, WIDGET, PROFILE_CARD and CARD_ACTION rows —
+> shared mapping table `engine/mapping-table.mjs` in the skill folder (the FEATURE, WIDGET, PROFILE_CARD and CARD_ACTION rows —
 > the four hand catalogs that would otherwise live in `mapper.mjs` are absorbed into it). The engine is what actually
 > emits `standardFeatures` / `widgets` / `cardActions` at runtime; this table is the human-readable guidance and
 > the hand-mapping fallback when Node is unavailable. When you add, rename, or reclassify a feature/widget,
 > change **both in the same commit** — they must not drift.
 >
-> Two halves of that rule are now CHECKED rather than trusted (`engine-tests/classic-to-freedom/run-infra.mjs`):
+> Two halves of that rule are now CHECKED rather than trusted (`toolkit/engines/classic-to-freedom/tests/run-infra.mjs` in the source repository):
 > every `crt.*` type named anywhere in this file must exist in the vendored component registry index, and every
 > feature/widget the table carries must be named in this section. What stays hand-curated is everything a
 > registry cannot answer: the build recipes, the on-stand checks, and the **Do NOT** column.
@@ -253,7 +263,7 @@ A migration builds the **native Freedom component**, not a literal of the Classi
 expects a Classic-derived component type, `--verify` (`migrate.mjs`, `resolveComponentVk`) must accept the
 Freedom **analog** that a correct build actually produces, or a built page reads ❌ MISSING against its own
 plan. The accepted pairs are a small **curated hand table** (`COMPONENT_ANALOGS` in
-`../engine/designspec.mjs`), sourced from the rows above; fetch the analog's documentation
+`engine/designspec.mjs` in the skill folder), sourced from the rows above; fetch the analog's documentation
 (`get-component-info`) before building, and `--verify` matches either one.
 
 | Planned (Classic-derived) type | Accepted Freedom analog | Source row |
@@ -340,8 +350,10 @@ template's demo object, so **re-bind it to your entity** (point the page's entit
 object) before building the rest. FALLBACK (already on a no-bar template, or the page exists): hand-add
 `crt.EntityStageProgressBar` (`entityName`, `recordId: $Id`, `value: $PDS_<stage>`, `saveOnChange: true`) in
 **`MainContainer`** (the content container BELOW the header) at the **top of the content** (first child, above
-the tabs) — NOT in `MainHeader`, and NOT as a bare child of `Main`. If it hangs in a loading spinner, wire the
-page-level DCM handlers (`crt.EntityStageProgressBarLoadDataRequest`, `stageChanged`, `setAllowedStages`).
+the tabs) — NOT in `MainHeader`, and NOT as a bare child of `Main`. Wire no handler for it: the platform wires
+the bar's load and stage handlers to every `crt.EntityStageProgressBar`, and a page that adds some of them itself
+breaks its rendering. A bar stuck in a loading spinner is a binding to fix (`entityName`, `recordId`, `value`), read
+against the component doc (`get-component-info crt.EntityStageProgressBar`).
 
 **Next steps** — a **tab in the card toggle panel, beside the Feed and Attachments tabs**, built EXACTLY like
 them (read a working page such as an Account page for the reference shape): the tab `caption` via

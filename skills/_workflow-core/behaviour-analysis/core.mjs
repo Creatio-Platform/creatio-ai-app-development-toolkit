@@ -10,6 +10,7 @@
 //
 // Inputs:
 //   { manifest, digest, environment, outDir,   // REQUIRED
+//     roleSkills: { 'classic-analysis': <skill> },   // REQUIRED: the skill that carries the role's contract
 //     sectionSchema?, totals?, rowsPerAgent?, maxDescribeAgents? }
 //
 // WHY THE SHAPE IS THIS WAY. The core has no filesystem access of its own (a
@@ -41,6 +42,13 @@ export const WORKFLOW_REQUIRES = ['subAgents', 'structuredOutput']
 
 export const REQUIRED_INPUTS = ['manifest', 'digest', 'environment', 'outDir']
 
+// The roles whose contract a skill carries. Engine and driver text name no skill, so the caller says which skill
+// carries each one in `roleSkills`, and the prompts load that skill by the name given. The name must have a skill
+// name's shape: it is interpolated into prompts, so free text there would be an instruction to the agent.
+export const CLASSIC_ANALYSIS_ROLE = 'classic-analysis'
+export const ROLE_SKILL_INPUTS = [CLASSIC_ANALYSIS_ROLE]
+const SKILL_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
+
 // A bare string is taken as `manifest` so a caller can pass just that; every
 // other required input then has to come from the object form, and the run fails
 // loudly rather than guessing a path.
@@ -62,12 +70,17 @@ export function normalizeInput(a) {
 }
 
 export function assertInput(input) {
-  const missing = REQUIRED_INPUTS.filter((k) => !input[k])
+  const roleSkills = input.roleSkills && typeof input.roleSkills === 'object' ? input.roleSkills : {}
+  const missing = [
+    ...REQUIRED_INPUTS.filter((k) => !input[k]),
+    ...ROLE_SKILL_INPUTS.filter((role) => !SKILL_NAME.test(String(roleSkills[role] ?? ''))).map((role) => `roleSkills.${role}`),
+  ]
   if (missing.length) {
     throw new Error(
       `classic-behaviour-analysis: missing required args: ${missing.join(', ')}. ` +
         'Run `node engine/migrate.mjs <manifest> --stubs --out <file>` first, then pass ' +
-        '{ manifest, digest, environment, outDir }.',
+        '{ manifest, digest, environment, outDir, roleSkills }, where roleSkills maps the `classic-analysis` role ' +
+        'to the name of the skill that carries the Classic analysis contract.',
     )
   }
 }
@@ -275,6 +288,7 @@ export function* run(rawInput, io = {}) {
   }
 
   const RULES = rules({ surface: SURFACE, environment: input.environment, outDir: input.outDir, digest: input.digest, manifest: input.manifest })
+  const analysisSkill = input.roleSkills[CLASSIC_ANALYSIS_ROLE]
   const sharedCoreDefault = `${input.outDir}/customizations-shared-core.md`
 
   phase('Context')
@@ -288,7 +302,7 @@ export function* run(rawInput, io = {}) {
       id: itemId('context', 'census-shared-core'),
       phase: 'Context',
       role: 'general-purpose',
-      prompt: contextPrompt(RULES, sharedCoreDefault),
+      prompt: contextPrompt(RULES, sharedCoreDefault, analysisSkill),
       inputFiles: [input.digest, input.manifest],
       responseSchema: CONTEXT_SCHEMA,
       access: ACCESS.STAND_READ_ONLY,
@@ -376,12 +390,11 @@ export function* run(rawInput, io = {}) {
     return {
       id,
       phase: 'Describe',
-      // The analysis contract itself — the member ledger, counted zeros, refusals
-      // and acceptance criteria a card must close with — is the `classic-ui-expert`
-      // skill, so the ROLE names it. A host without that skill installed cannot
-      // satisfy the item, and naming the role is what lets it say so.
-      role: 'classic-ui-expert',
-      prompt: describePrompt({ RULES, batch, sharedCardList, sharedCorePath, partPath, round, roundNote }),
+      // The role names the Classic analysis contract (member ledger, counted zeros, refusals,
+      // acceptance criteria). A host that cannot supply that contract cannot satisfy the item,
+      // and the role lets it say so.
+      role: CLASSIC_ANALYSIS_ROLE,
+      prompt: describePrompt({ RULES, batch, sharedCardList, sharedCorePath, partPath, round, roundNote, analysisSkill }),
       inputFiles: [input.digest, sharedCorePath],
       responseSchema: DESCRIBE_SCHEMA,
       access: ACCESS.STAND_READ_ONLY,

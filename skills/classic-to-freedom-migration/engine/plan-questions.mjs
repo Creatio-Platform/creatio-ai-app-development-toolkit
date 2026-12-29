@@ -26,9 +26,13 @@
 //   - `section-record:<id>` — in the section-host mode, every existing section record of the object
 //     (`sectionHost.sectionRecords`), because re-pointing a record another package owns changes that package's menu
 //     entry. Its answer also records the option the user chose, `"choice": "new" | "reuse"`: the D<N> proves who
-//     answered, the choice is what the build reads, so the record is re-pointed only on `reuse`.
+//     answered, the choice is what the build reads, so the record is re-pointed only on `reuse`;
+//   - `preview-page:<Classic mini page>` — the Classic mini page whose view mode shows a card on hover over a record
+//     link (preview-page.mjs). Its answer records `"choice": "build" | "skip"`: the plan carries the Freedom preview
+//     page and its binding only on `build`.
 // The plan-time detectors (plan-detectors.mjs) raise the rest, under the prefixes of `DETECTOR_PREFIXES`.
 import { blank, userDecision, decisionRefProblem, DECISION_ID } from "./directives.mjs";
+import { PREVIEW_PAGE_PREFIX, PREVIEW_PAGE_CHOICES } from "./preview-page.mjs";
 
 export const PLAN_QUESTION_KINDS = Object.freeze({
   behaviour: "Behaviour choice",
@@ -40,6 +44,7 @@ export const PLAN_QUESTION_KINDS = Object.freeze({
   "section-record": "Existing section record",
   "dashboard-in-page": "Dashboards shown inside a page",
   "reused-page": "Existing Freedom page reused",
+  "preview-page": "Hover preview card",
 });
 export const DATA_ON_OPEN_PREFIX = "data-on-open:";
 export const DASHBOARD_RIGHTS_PREFIX = "dashboard-rights:";
@@ -69,6 +74,7 @@ export const DATA_ON_OPEN_CHOICES = Object.freeze({
 const CHOICES_BY_PREFIX = Object.freeze([
   { prefix: SECTION_RECORD_PREFIX, choices: SECTION_RECORD_CHOICES, required: true },
   { prefix: DATA_ON_OPEN_PREFIX, choices: DATA_ON_OPEN_CHOICES, required: false },
+  { prefix: PREVIEW_PAGE_PREFIX, choices: PREVIEW_PAGE_CHOICES, required: true },
 ]);
 const choicesOf = (key) => CHOICES_BY_PREFIX.find((c) => key.startsWith(c.prefix)) || null;
 // The option a question's answer chose, as the plan names it.
@@ -80,6 +86,7 @@ const ENGINE_PREFIXES = Object.freeze([
   { prefix: DASHBOARD_RIGHTS_PREFIX, what: "dashboard recorded with access rights in `signals.dashboards`, or in `manifest.cardDashboards`", raisedFor: "each such dashboard" },
   { prefix: EARLIER_RUN_PREFIX, what: "earlier migration folder that decided one of this run's dashboards", raisedFor: "each such folder" },
   { prefix: SECTION_RECORD_PREFIX, what: "section record in `placement.sectionHost.sectionRecords`", raisedFor: "each such record" },
+  { prefix: PREVIEW_PAGE_PREFIX, what: "Classic mini page whose view mode shows a hover card", raisedFor: "the mini page that shows one" },
   ...DETECTOR_PREFIXES,
 ]);
 
@@ -239,7 +246,7 @@ function mergedQuestion(key, e, base) {
 // answer is no answer.
 function choiceProblems(e, key) {
   const own = choicesOf(key);
-  if (!own) return blank(e.choice) ? [] : ["`choice` is read only on a `section-record` or `data-on-open` question"];
+  if (!own) return blank(e.choice) ? [] : ["`choice` is read only on a `section-record`, `data-on-open` or `preview-page` question"];
   const options = Object.keys(own.choices).map((c) => "`" + c + "`").join(" or ");
   if (blank(e.answer)) return blank(e.choice) ? [] : ["has a `choice` but no `answer` — record the user's answer in decisions.md and name its D<N>"];
   if (blank(e.choice)) return own.required ? [`\`answer\` needs the option the user chose: \`choice\` ${options}`] : [];

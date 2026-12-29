@@ -57,7 +57,7 @@ export const CLAUDE_HOST = declareHost({
 // CAN bind a role to a dedicated agent type has one place to say so.
 export const AGENT_TYPE_FOR_ROLE = {
   'general-purpose': 'general-purpose',
-  'classic-ui-expert': 'general-purpose',
+  'classic-analysis': 'general-purpose',
   builder: 'general-purpose',
   verifier: 'general-purpose',
   judge: 'general-purpose',

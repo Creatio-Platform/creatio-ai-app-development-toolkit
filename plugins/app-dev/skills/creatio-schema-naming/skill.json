@@ -1,0 +1,9 @@
+{
+  "name": "creatio-schema-naming",
+  "kind": "wrapper",
+  "version": "2.0.0",
+  "minClioVersion": "8.1.0.119",
+  "articles": [
+    "product-telemetry"
+  ]
+}

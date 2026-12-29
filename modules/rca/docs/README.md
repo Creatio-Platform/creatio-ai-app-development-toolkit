@@ -146,7 +146,8 @@ The servers read all their values from the environment variables. Sign in: `/mcp
 <MCP_CREATIO_URL> = [...replace with your region's MCP server URL]
 
 In the installed creatio-ai-app-development-toolkit plugin (under ~/.codex/plugins/cache/, the newest version), in
-modules/rca/mcp/codex.json, set "url" of the server "rca-creatio-http" to <MCP_CREATIO_URL>. Change nothing else.
+modules/rca/mcp/codex.json, set "url" of the server "rca-creatio-http" to <MCP_CREATIO_URL>. The
+creatio-toolkit-rca plugin has the file at the same path. Change nothing else.
 
 If the value above is still the [...] text, ask me for it first.
 ````
@@ -158,8 +159,8 @@ Then restart Codex and sign in: `codex mcp login rca-creatio-http`.
 ````text
 <MCP_CREATIO_URL> = [...replace with your region's MCP server URL]
 
-In the installed creatio-ai-app-development-toolkit plugin (`copilot plugin list` shows it), in the .mcp.json at the
-plugin's root, set "url" of the server "rca-creatio-http" to <MCP_CREATIO_URL>. Change nothing else.
+In the installed creatio-ai-app-development-toolkit plugin (`copilot plugin list` shows it), in
+modules/rca/mcp/copilot.json, set "url" of the server "rca-creatio-http" to <MCP_CREATIO_URL>. Change nothing else.
 
 If the value above is still the [...] text, ask me for it first.
 ````
@@ -218,7 +219,7 @@ page does not help.
 
 ---
 
-**Maintaining these files.** The RCA agent's files (`skills/rca-*`, `modules/rca/`, `hooks/hooks.json`,
-`tests/test_rca_*.py`) are maintained by the RCA team and updated here as a whole. A change made only here is
+**Maintaining these files.** The RCA agent's files (in the source repository `toolkit/skills/rca-*/`,
+`toolkit/mcp/rca/`, `toolkit/hooks/rca/`, the RCA entries of `toolkit/hooks/hooks.json`, `tests/test_rca_*.py`) are maintained by the RCA team and updated here as a whole. A change made only here is
 replaced by the next update; propose changes to the RCA team instead.
 

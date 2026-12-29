@@ -50,12 +50,12 @@ These eight rules are non-negotiable. Everything else in this skill serves them.
 > brief it is handed carries them — `./references/build-task-execution.md` states both, and the orchestrator that
 > dispatched it neither builds around a `⚠` item nor accepts a page that skipped the UI-guidelines gate.
 
-> **This plan is standalone.** A Classic→Freedom migration is a technical UI-transformation, not a business-requirements task — so its plan is the engine-written `plan.md` above (Overview / Main scope / Layout / Business rules / ⚠ Custom methods / ⚠ Other declared logic / ⚠ Confirm), **not** a BA-style Business Plan, and it does **not** go through the orchestrator's Gate P/R (`AGENTS.md` exempts this skill). Present the engine's `plan.md` verbatim (rule 2).
+> **This plan is standalone.** A Classic→Freedom migration is a technical UI-transformation, not a business-requirements task — so its plan is the engine-written `plan.md` above (Overview / Main scope / Layout / Business rules / ⚠ Custom methods / ⚠ Other declared logic / ⚠ Confirm), **not** a BA-style Business Plan, and it does **not** go through the business-plan decision points of the app flow. Present the engine's `plan.md` verbatim (rule 2).
 
 ## Product telemetry — emit the shared stages with `workflow: "classic-to-freedom-migration"`
 
-Read `get-guidance name=product-telemetry` for the stage vocabulary and the consent flow, and
-`../../context/product-telemetry.md` for this flow's emission points. Emit with clio MCP `send-telemetry`. Event names are **flow-agnostic stages**; this flow is
+Read `get-guidance name=product-telemetry` for the stage vocabulary, the consent flow and the payload;
+this flow's emission points are the table below. Emit with clio MCP `send-telemetry`. Event names are **flow-agnostic stages**; this flow is
 identified by the `workflow` field, so do not invent `migration_*` event names — clio rejects them.
 
 Every stage lands on a point the Contract above **already** forces you to stop at:
@@ -181,44 +181,44 @@ Decide *where* Freedom artifacts can be created before choosing templates. Follo
 
 **3.1 — A writable package is NOT enough: settle whether an APP can host the section (`manifest.placement`).**
 An editable package answers "where do pages go", not "can the section be registered in the menu" —
-conflating them builds every page, then finds at the last unit that `create-app-section` cannot run. **`create-app-section` takes no package
-parameter: it writes to the APP's PRIMARY package.** So a menu-registered section needs the app's
-primary package to BE the target package, and to be writable — and an app installed from a package
-may have **no primary package at all**. None of this is derivable from the page bodies, so record it
-as facts, not prose — the engine gates `--plan` on it:
+conflating them builds every page, then finds at the last unit that `create-app-section` cannot run. **Creatio puts
+the section into the APP's CURRENT package:** its editable `Current` package, else its editable primary one
+(a locked `Current` is ignored); `package-name` only makes clio refuse when that is another package.
+Record it as facts, not prose — the engine gates `--plan` on it:
 
 ```json
 "placement": {
   "targetPackageEditable":      { "resolved": true, "value": true,  "evidence": "InstallType 0; every layer isClientEditable:true" },
   "application":                { "resolved": true, "code": "UsrTasksApp" },
+  "currentPackage":             { "resolved": true, "name": "UsrTasks", "editable": true },
   "primaryPackage":             { "resolved": true, "name": "UsrTasks", "editable": true },
   "targetPackageInApplication": { "resolved": true, "value": true },
   "sectionHost":                { "resolved": true, "mode": "existing-app" }
 }
 ```
 
-Collect every value **read-only**, and record a verified `null`/`false` exactly like a verified
-"none" elsewhere — "never checked" is what the gate rejects:
+Collect every value **read-only**; a verified `null`/`false` is an answer, "never checked" is not:
 
 | Fact | How to read it |
 |---|---|
 | `targetPackageEditable` | `list-packages` + `SysPackage.InstallType` (0 = editable) + per-layer `isClientEditable` |
 | `application` | `find-app` / `get-app-info` for the package that owns the entity; `code: null` when no app owns it |
-| `primaryPackage` | `get-app-info`. **`{"success":false,"error":"Primary package not found in response."}` IS the answer** — that app has none: record `{"resolved": true, "name": null, "editable": false}`, do not treat it as a tool failure |
+| `currentPackage` | `get-app-info` `package-role: "current"`, else `SysPackageInInstalledApp` `Current` = true; `editable` = `SysPackage.Maintainer` = `Maintainer` setting and `InstallType` 0. None: `name: null` |
+| `primaryPackage` | `get-app-info` `package-role: "primary"`; role `"current"` or (older clio) **`"Primary package not found in response."` IS the answer** — none: `{"resolved": true, "name": null, "editable": false}` |
 | `targetPackageInApplication` | `odata-read SysPackageInInstalledApp` filtered by `SysPackage/Id` of the target package (`count: 0` ⇒ `false`) |
 
 Then decide `sectionHost.mode` — and put the decision to the user whenever it is not `existing-app`:
 
 | Mode | When | What the build does |
 |---|---|---|
-| `existing-app` | the app's primary package IS the target package and is editable | `create-app-section` into that app |
-| `new-app` | the owning app cannot host it (no primary, locked primary, primary ≠ target) and the user wants a menu entry | ONE `create-app` call carrying the entity (the app, its editable primary package and the section) — never followed by `create-app-section`; see `./references/build-scaffolding.md` |
-| `pages-only-no-menu` | the user accepts pages reachable by URL / page bindings only | no registration; the checklist row is rendered as a deliberate drop, not a gated deliverable |
+| `existing-app` | the target IS the package Creatio uses: the app's editable current package, or, with none, its editable primary | `create-app-section` with `package-name` = target; a refusal is a blocker |
+| `new-app` | target ≠ that package (none, foreign or locked) and the user wants a menu entry | ONE `create-app` call carrying the entity |
+| `pages-only-no-menu` | same cases; the user accepts pages reached by URL / page bindings only | no registration; the row is a deliberate drop |
 | `existing-section` | the user extends the existing Freedom section (step 3.2) | no registration; extensions of `sectionHost.listPage`/`formPage` in the target package |
 | `section-host` | a Freedom record page, no Freedom section | new list page, existing card, own registration task (build-scaffolding) |
 
-**The `new-app` call, and why nobody repairs an app's package composition, are in
-`./references/build-scaffolding.md`** (handed to the Scaffolding task, step 7.3); read it here only to explain the mode.
+**The `new-app` call, the user's options, and why nobody repairs an app's package composition, are in
+`./references/build-scaffolding.md`** (handed to the Scaffolding task, step 7.3); read it here only to explain a mode.
 
 **3.2 — A Freedom section/page for the object already exists:** before the plan, ask the user ONCE: extend it (default) or build a parallel section, per `./references/existing-freedom-reconcile.md` (*Choosing the path*); answer in `decisions.md`.
 
@@ -280,14 +280,14 @@ the bodies by hand (4.1) from the surviving reads.
 - **`seed` (required)** — the fetched parent-template bodies (step 4.1). The gate BLOCKS a run with no `seed` (a Classic page always extends a base template; skipping it drops inherited base actions + container layout). The only escape is `"noParentTemplate": true` — set it ONLY when you have VERIFIED on-stand that the page genuinely has no parent template; it is not a shortcut around fetching the seed.
 - **`template` / `targetPackage`** — the chosen Freedom form template and target package; they fill the design-spec header.
 - **`projectConventions` + `constantsModules` (required)** — the team's request namespace, helper modules and constants modules, detected read-only and recorded as facts; `--plan` is ⛔ INCOMPLETE until they are. How to detect, record and ask: `./references/project-conventions.md`.
-- **`resources`** — the schema's localizable strings (`{ "SomeTabCaption": "Vacancies", … }`, from `SysLocalizableValue`) → the plan can SHOW real tab/group captions instead of raw `Resources.Strings.*` keys, and the engine echoes them back on `changeSet.resources` (key → text) as the exact set of localized strings you must author when building (other cultures: `./references/manifest-conditional-inputs.md` → *Texts*). Note: the page itself keeps a localizable **binding** on every caption — user-visible text is always a localizable binding, never an inline literal (clio rejects hardcoded page text; AGENTS.md). The usual binding is `$Resources.Strings.<key>`, but a **tab / card-toggle-panel caption** must use `#ResourceString(<Key>)#` instead (see `./references/classic-to-freedom-mapping.md` — a `$Resources.Strings.*` caption there won't render). Column-bound fields carry no page label at all: they auto-label from the entity column's own title, so supply `columnTitles` for the plan's benefit, not for a page caption.
+- **`resources`** — the schema's localizable strings (`{ "SomeTabCaption": "Vacancies", … }`, from `SysLocalizableValue`) → the plan can SHOW real tab/group captions instead of raw `Resources.Strings.*` keys, and the engine echoes them back on `changeSet.resources` (key → text) as the exact set of localized strings you must author when building (other cultures: `./references/manifest-conditional-inputs.md` → *Texts*). Note: the page itself keeps a localizable **binding** on every caption — user-visible text is always a localizable binding, never an inline literal (clio rejects hardcoded page text). The usual binding is `$Resources.Strings.<key>`, but a **tab / card-toggle-panel caption** must use `#ResourceString(<Key>)#` instead (see `./references/classic-to-freedom-mapping.md` — a `$Resources.Strings.*` caption there won't render). Column-bound fields carry no page label at all: they auto-label from the entity column's own title, so supply `columnTitles` for the plan's benefit, not for a page caption.
 - **`columnTitles`** — the entity's column titles (`{ "MobilePhone": "Mobile phone", … }`) → field labels read like the classic page. Read columns with the clio entity-schema reader (`get-entity-schema-properties`, args via `get-tool-contract`) — it is environment-aware. Do **NOT** use `describe-entity` (different MCP server, no environment parameter — it cannot target the migration stand).
 - **`enumVocabulary` (optional)** — the target stand's own enum values for the drift guard: `./references/manifest-conditional-inputs.md` → *enumVocabulary*.
 - **`entityColumns`** — each entry as an object `{ type, length, ref, title }` (from the same reader) so the Layout `Type` reads `Text (250)` / `Lookup (Contact)`, not a bare type. Canonical source for the control-type decision — don't infer types from the schema body when the reader is available.
 - **`detailSchemas` (required — fetch EVERY custom detail before the plan)** — each detail's fetched body, `title` and `resourceStrings`. Resolves auto-named details, related-list **columns** and the list title (→ *Texts*). The structure gate blocks without them. **Supply the detail's FULL replacing CHAIN, not just the top layer**, as `"bodies": ["<base>", …, "<top>"]` (base→top): the engine scans their UNION, so a top-only `body` misses what a base layer declares (read-only, a custom add, fixed filters, row colours, per-row locks, bulk edit) — why, and what else to add: `./references/manifest-conditional-inputs.md` → *Related-list behaviour*. A single `"body"` is still accepted for a detail with no meaningful base layer.
 - **`profileSchemas` (required once the page embeds a profile CARD — the compact card of a LINKED record)** — when the engine recognises one (`changeSet.profileCards`), read `./references/manifest-conditional-inputs.md` → *profileSchemas*: what to fetch and the one other resolved answer. The structure gate blocks until each recognised card is resolved.
 - **`section`** — `{ "schemas": <*Section chain>, "listColumns": <get-classic-list-columns response> }`. The engine reports the LIST page's **quick filters** (the registry fixed-filter bar — `initFixedFiltersConfig`, e.g. a period/date + owner filter), **section actions** (custom `getSectionActions` menu items, incl. the standard `getButtonMenuItem`/`Click.bindTo` shape), and the resolved list columns in the spec's `### List page` block (a surface the record-page migration does not cover). The bundle already gathers the section bodies as an array; preserve that array under `schemas` and add the tool response under `listColumns`. `schema-default` removes the list-column question (it narrows to "keep this set?"); `entity-default` keeps it, qualified — the section declares no list columns, so the plan says the shown column is a fallback rather than the configured Classic set; `none` keeps it open because no default set was resolved. A `success:false` response is gated, not fatal (4.0). The legacy bare array remains accepted when the newer tool is unavailable. These items still MUST be built: rebuild the quick filters as the Freedom list's filter controls and the section actions as list-page actions; do NOT ship a list page with the registry filter bar or its custom actions dropped.
-- **`addRecordMiniPage` + `miniPageSchemas` (required for a section — the quick-add mini page, folded + gated)** — resolve it from `list-entity-client-schemas` and fold it, or record `manifest.addRecordMiniPage: false` when there is verifiably none, per `./references/manifest-conditional-inputs.md` → *addRecordMiniPage*. The structure gate blocks until the mini page is folded or explicitly `false`.
+- **`addRecordMiniPage` + `miniPageSchemas` (required for a section — the quick-add mini page)** — resolve it from `list-entity-client-schemas` and fold it, or record `manifest.addRecordMiniPage: false` when there is verifiably none, per `./references/manifest-conditional-inputs.md` → *addRecordMiniPage*. Gate blocks until it is folded or `false`. View mode (hover card) → `previewPage`.
 - **`memberDispositions` (only when the coverage gate names a member)** — `{ "<kind>:<member name>": { "resolved": true, "disposition": "ported"|"dropped"|"blocked"|"n/a", "note": "<why>" } }`. **Key it `<kind>:<name>`** (e.g. `"method:recalcAmount"`, `"attribute:CanEdit"`) — the gate's issue text gives you the exact key to paste. A Classic diff item is usually named for the column it binds, so `attribute:Amount` and `diff-op:Amount` are different members; a bare-name key would clear both. The coverage gate blocks on any schema member the engine produced neither an artifact nor a decision for; this is how you close one with a recorded answer instead of silence. Use it for a member you have genuinely resolved — a virtual attribute nothing reads, a message whose counterpart you traced and ported, a utility dependency that contributes nothing to this page. `"disposition": "dropped"` is a VALID answer when the `note` says why; what is not valid is leaving the member unmentioned. Do **not** use it to bulk-silence the gate: a disposition without a real note is the same self-declared skip Contract rule 4 forbids.
 - **`warningDispositions` (only for a FIDELITY warning you have read and accepted)** — `{ "<op>:<name>:<schema>": { "resolved": true, "disposition": "accepted"|"reproduced-manually"|"n/a", "note": "<why>" } }` (a bare `"<op>:<name>"` key is accepted too). A fidelity warning says the engine's mapping is **correct** while some *effect* of the op is not represented in its item model — e.g. a `remove … properties` naming a key the engine does not model, or a `set` that replaces an element wholesale. Those are advisories, not blockers, so this key does not unblock anything: it **records your answer** and clears the `⚠` from the plan, keeping the warning auditable as CLOSED rather than dropping it. `accepted` = the unrepresented effect does not change the Freedom mapping; `reproduced-manually` = it does, and the build reproduces it by hand (say how in `note`); `n/a` = that element is not being migrated. Only these three values count — a typo clears nothing, exactly as with `memberDispositions`. **A `correctness` warning cannot be dispositioned:** it names an item no lower schema defined, the plan states the refusal, and the gate keeps blocking until the schema order (F1) or the base seed (F2) is fixed. **Exception — a `remove`/`merge` of a name nothing in the supplied chain defines** is `fidelity` (no block) unless some layer defines the name: read `./references/manifest-conditional-inputs.md` → *warningDispositions* before you close one.
 - **`signals` (required — resolve the ⚠ on-stand checks at PLAN time, not at build)** — the plan is
@@ -355,7 +355,8 @@ the bodies by hand (4.1) from the surviving reads.
   - **A query that ERRORED is not a "none" answer** — same rule as the other three signals.
 - **`cardDashboards`** — a page loading a dashboards module (`--plan` gap `card-dashboards:<page>`): `./references/manifest-conditional-inputs.md` → *Card dashboards*.
 - **`siblingOf`** — this page matches one an earlier migration built: `./references/manifest-conditional-inputs.md` → *siblingOf*.
-- **`processPage`, `launchedProcesses` (gated)** — the steps opening a process page; the processes the code starts: `./references/process-page.md`.
+- **`processPage`, `launchedProcesses` (gated)** — the steps opening this page, record or process; the processes the code starts: `./references/process-page.md`.
+- **`openEditPage`** — steps opening this object's records; ask BEFORE creating its section: `./references/open-edit-page.md`.
 - **`typedPages` + `typedPageSchemas` (required for a typed entity, gated)** — when the entity's records open a different edit page per Type, read `./references/manifest-conditional-inputs.md` → *typedPages*.
 - **`childPageSchemas` (required — resolve EVERY child page before the plan)** — for each related list, the child entity's own edit-page schema as a NESTED manifest. **Resolve the edit-page name two ways:** (a) the detail body's `getEditPageName` (surfaced as `childPages[].editPage`), and (b) `list-entity-client-schemas` **by the CHILD entity** (not the parent) — its `editPages` (`kind: classic|freedom`, per-type variants) + `miniPageSchema` say directly whether the child has a real Classic edit page to rebuild, only a Freedom one (reuse), or none. The engine recursively maps each child page and nests its full field-mapping under `### Child page mappings`. Per Contract rule 4, a child with a real Classic `*Page` is mapped regardless of size; the only legitimate skips are a genuinely view-only detail with no `*Page` at all, a real native Freedom component (e.g. `ContactCommunication`), or a child entity that **owns another section** and stays on its Classic card by the user's decision (`opensClassicPage`, below).
   **Record what you verified on that detail's `detailSchemas` entry so the plan reflects reality (never a guess).** Exactly four answers resolve a child, and they are the four the structure gate accepts: a Classic `*Page` exists → put its schema in `childPageSchemas` (→ `Rebuild (child)`); no `*Page` exists → `"editPage": false` (→ `Without edit page`); the CHILD entity already ships a `kind: freedom` form page → `"reuseFreedomPage": "<Freedom form page>"` (→ `Reuse (Freedom)` — the related list opens that page, nothing is rebuilt, and the Classic child page is superseded rather than skipped); the child entity **owns another section** and the user drew that boundary → `"opensClassicPage": "<Classic page>"` (+ optional `"ownSection": "<Section>"`) (→ `Reuse (Classic)`, next paragraph). Until you record one of these, the child stays **`⚠ resolve`** and the plan is STRUCTURE INCOMPLETE — this is what prevents a Main-scope row asserting `Rebuild (child)` while the mappings below say the opposite.
@@ -507,7 +508,7 @@ new session, here, or `/compact`.
 
 ### 8. Validate
 
-Validate narrowest-reliable-first, then broaden: page schema validation → package build → unit tests for helper logic → **render the built page in the browser** (schema validation + a save `success` do NOT catch runtime/render failures) → E2E for user-visible flows. Do this per page before anything depends on it, not just at the end.
+Validate narrowest-reliable-first, then broaden: page schema validation → package build → unit tests for helper logic → **render the built page in the browser** (schema validation + a save `success` do NOT catch runtime/render failures; after a `Browser: none` answer, none: 7.0b) → E2E for user-visible flows. Do this per page, before anything depends on it.
 
 **How to do the browser check: `./references/freedom-ui-browser-check.md`.** Read it BEFORE opening a page, not after it misbehaves. Console first, error boundary second, component census last — and **one `Request timed out` from a tab that was answering is the diagnosis, not a reason to retry**: `execute_javascript` runs on the page's main thread, so a blocked page can never answer anything, including `document.title`. A measured run spent 8 of its 18.6 browser minutes re-probing a frozen tab.
 
@@ -541,9 +542,9 @@ Read each only when the step that names it says so:
 - `./references/manifest-conditional-inputs.md` — the step-4.2 manifest inputs that apply only when a surface signal exists (profile cards, the add-record mini page, dashboard delivery, typed pages, a section boundary).
 
 ## Known Traps
-- **A process page built as a record page.** Its buttons end or keep the process step, and the process element decides which → `./references/process-page.md`.
+- **A process page built as a record page.** → `./references/process-page.md`.
 
-Real failures from prior runs, kept short so they don't bury the flow above. Each is enforced by a gate or a reference — this list is a memory aid, not new rules.
+Real failures from prior runs. Each is enforced by a gate or a reference — this list is a memory aid, not new rules.
 
 - **Empty block ≠ no behavior.** A thin top schema with empty `diff`/`businessRules`/`details` is not evidence the page has none — merge the chain. → step 4.
 - **Skeleton seed.** A hand-typed container-name skeleton passes the parent check but drops base actions (Run process) and true nesting. The engine catches it as `seedQuality.looksSkeletal`. → step 4.1 / 4.3.

@@ -1,0 +1,80 @@
+---
+description: 'Use when the user asks to create, generate, scaffold, build, add, or plan a Creatio app or a new section — for example "create a Todo app" or "add an Orders section". Apply proactively for any new-app or new-section request, even when not explicitly selected: this rule is the entrypoint that produces the Creatio app Business Plan and technical implementation handoff and then applies the approved plan through clio MCP.'
+alwaysApply: false
+---
+
+# Creatio App Orchestrator
+
+Entrypoint for the Creatio AI App Development Toolkit (CAADT) workflow.
+
+## Load Order
+
+Resolve the paths below from the folder that holds this rule.
+
+1. Read `../skills/creatio-app-orchestrator/references/orchestration-contract.md` for the active orchestration contract.
+2. Read `get-guidance name=product-telemetry` for telemetry consent and payload shape; the event checkpoints of this skill's flows are in "Product telemetry" below.
+3. Read `get-guidance name=core-rules` and `get-guidance name=routing`; routing names the clio articles of the current task.
+4. For environment setup, read `get-guidance name=agent-execution` and `../skills/creatio-app-orchestrator/references/environment-setup.md`.
+5. For requirements gathering, read `../skills/creatio-app-orchestrator/references/requirements-gathering.md` together with `../skills/creatio-app-orchestrator/references/business-checklist.md`.
+6. For implementation after `approve-business-plan` and scaffolding (including the transient section-creation failure playbook), read `../skills/creatio-app-orchestrator/references/app-implementation.md`.
+7. For executable helper behavior: resident tools (`get-tool-contract` index: `resident=true`) are called natively; every other tool is invoked via `clio-run <command>`. Validate the Business Plan with the command in `../skills/creatio-app-orchestrator/references/requirements-gathering.md` using `../skills/creatio-app-orchestrator/engine/plan-validator.mjs`.
+
+Steps 2 and 3 are read-only `get-guidance` calls. The `confirm-understanding` decision point still comes before any other clio call except the start telemetry calls: `get-telemetry-consent`, and `send-telemetry` for `workflow_started` (non-blocking; the contract puts them before the summary), and when clio MCP is not connected yet, the discovery turn does not wait for them: read them once `confirm-understanding` is decided, right before the clio MCP availability preflight.
+
+## Analytics Context
+
+Use these values for CAADT product telemetry when calling clio telemetry tools:
+
+- `coding_agent`: your host coding agent (for example `Claude Code`, `Codex`, `GitHub Copilot CLI`, or `Cursor`).
+- `plugin_version`: the installed plugin version from the plugin manifest (`plugin.json` `version`).
+
+## Product telemetry — the stage vocabulary plus your `workflow` value
+
+The table below says which decision point emits which stage. Event names are **flow-agnostic stages**;
+which flow it was travels in the `workflow` field. Read `get-guidance name=product-telemetry` for the
+vocabulary and the consent flow — clio owns both, along with the allow-list that validates them — and
+never spell a stage from memory. Send the Analytics Context values above on every event.
+
+- **Full app generation or business-shaped feature work** → `workflow: "app-creation"`. Map the stages onto
+  this flow's gates: `plan_presented` when the BA-style Business Plan is shown in full, `plan_approved` at
+  `approve-business-plan`, `build_started` once runtime context is available, `work_item_completed` per created
+  section/page. Do NOT send the legacy `session_started` / `business_plan_*` / `implementation_*` names:
+  clio still accepts them so an older installed toolkit keeps reporting, but a run that sends them is
+  invisible to every funnel built on the stages — it has no `workflow_started` to be counted from.
+- **A targeted, implementation-ready change** to an existing app → `workflow: "app-maintenance"`, with
+  `plan_skipped` at the start to make the skipped planning explicit. These runs skip the `confirm-understanding` / `approve-business-plan` decision points, so they have
+  no approval stage — but they are not exempt from telemetry, which is exactly the gap this closes.
+- **A run you delegate to another skill** (Classic→Freedom migration, web→mobile conversion, branding) →
+  that skill owns its own emission points and its own `workflow` value; do not emit on its behalf.
+
+Both flows this skill owns emit the same stages; only the points differ:
+
+| Send | `app-creation` — at the point where you | `app-maintenance` — at the point where you |
+| --- | --- | --- |
+| `workflow_started` | take the first request | take the first request |
+| `clarification_requested` / `user_input_received` | ask a discovery question / receive the answer | ask anything the change waits on / receive the answer |
+| `plan_presented` | show the full BA-style Business Plan | — |
+| `plan_skipped` | — | start the run (makes the skipped planning explicit) |
+| `plan_changes_requested` | receive a change request before approval at `approve-business-plan` | — |
+| `plan_approved` | get approval at `approve-business-plan` | — |
+| `build_started` | begin implementing, once runtime context is available | begin the first write |
+| `work_item_completed` | finish each section/page (`variant` = `section` / `page`) | finish each applied change |
+| `workflow_completed` / `workflow_failed` | reach the end of the run | reach the end of the run |
+| `changes_requested` | the developer asks for more changes after completion | same |
+| `changes_applied` | those follow-up changes are applied and verified | same |
+
+`build_started` is emitted in **both** flows, even though a targeted edit has no approval boundary before
+it — that keeps "how many runs actually reached the writing phase" a single query across every workflow
+instead of a per-flow special case.
+
+Telemetry is non-blocking: never let it gate or delay the user's task, and if clio rejects an event name
+(older clio), stop emitting for the rest of the run and carry on.
+
+## Core Rules
+
+- Pages are separate for web and mobile: before any page edit, read `get-guidance name=mobile-page-modification` and target web, mobile, or both as the requirement needs. Required even in autonomous/pre-approved runs.
+- **Lookup/enum values are package data, never a runtime write.** Seed them inline via `sync-schemas`'s row-seeding parameter (name resolved via `get-tool-contract`) when the entity is created in that batch (preferred), or with `create-data-binding-db` when the entity already exists outside that batch — both are DB-first and install immediately, no compile step involved. Never seed lookup values through runtime OData/DataService calls or raw SQL: those bypass the platform, so the row lands in the table but the value doesn't surface as real package data. Details: `get-guidance name=app-modeling`.
+- Keep the visible planning artifact in the BA-style Business Plan format defined by `../skills/creatio-app-orchestrator/references/orchestration-contract.md`.
+- Follow `get-guidance name=product-telemetry` for CAADT product telemetry; use the installed Analytics Context values when calling clio telemetry tools.
+- Resolve executable clio MCP tool contracts through `get-tool-contract`; do not invent payload shapes.
+- Treat the plugin's MCP configuration as the connection definition; it starts the global `clio mcp-server` process through the host coding agent.

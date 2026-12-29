@@ -12,6 +12,7 @@
 // Nothing here is a guess the user has to undo: a match only asks the question, and the answer is the user's.
 import { createHash } from "node:crypto";
 import fs from "node:fs";
+import { readTextIfPresent } from "./fsatomic.mjs";
 import path from "node:path";
 import { readDecisionLog } from "./directives.mjs";
 import { builtStringsOf, reEsc } from "./designspec.mjs";
@@ -24,32 +25,34 @@ const ENTRY_FIELDS = ["asked", "quote"];
 
 // The migration folders beside `migrationDir`, in name order, each with what it decided:
 // `{ name, decisions: [{ id, title, decision, text }], captions: Map<lower-cased caption, Set<page>> }`. A folder with neither a
-// readable `decisions.md` nor a readable `built.json` is left out: it decided nothing this run can see.
+// `decisions.md` nor a `built.json` is left out: it decided nothing this run can see. A file that exists but cannot be
+// read or parsed is thrown with its path: a locked or corrupt record must not pass for a folder that decided nothing.
 export function readEarlierRuns(migrationDir) {
   if (!migrationDir) return [];
   const own = path.resolve(migrationDir);
   const parent = path.dirname(own);
   let names;
   try { names = fs.readdirSync(parent, { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).sort(); }
-  catch { return []; }
+  catch (e) { throw new Error(`cannot read ${parent}: ${e?.message || e}`, { cause: e }); }
   return names.filter((name) => path.join(parent, name) !== own)
     .map((name) => ({ name, decisions: decisionEntries(path.join(parent, name)), captions: builtCaptions(path.join(parent, name)) }))
     .filter((run) => run.decisions.length || run.captions.size);
 }
 
 function decisionEntries(dir) {
-  let log;
-  try { log = readDecisionLog(dir); } catch { return []; }
-  return log.records.map((r) => ({ id: r.id, title: r.title, decision: r.decision || "", text: [r.title, r.decision || "", ...ENTRY_FIELDS.map((f) => r.fields[f] || "")].join("\n") }));
+  return readDecisionLog(dir).records.map((r) => ({ id: r.id, title: r.title, decision: r.decision || "", text: [r.title, r.decision || "", ...ENTRY_FIELDS.map((f) => r.fields[f] || "")].join("\n") }));
 }
 
 // Every resource string of every page `built.json` records, in every culture, keyed by its lower-cased text, with
 // the pages (named by their schema) that carry it.
 function builtCaptions(dir) {
   const out = new Map();
+  const file = path.join(dir, "built.json");
+  const text = readTextIfPresent(file);
+  if (text == null) return out;
   let built;
-  try { built = JSON.parse(fs.readFileSync(path.join(dir, "built.json"), "utf8").replace(/^\uFEFF/, "")); }
-  catch { return out; }
+  try { built = JSON.parse(text.replace(/^\uFEFF/, "")); }
+  catch (e) { throw new Error(`cannot read ${file}: ${e?.message || e}`, { cause: e }); }
   const pages = built?.pages && typeof built.pages === "object" ? built.pages : {};
   for (const [key, entry] of Object.entries(pages)) {
     const page = typeof entry?.schemaName === "string" && entry.schemaName ? entry.schemaName : key;

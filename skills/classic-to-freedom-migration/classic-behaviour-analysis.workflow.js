@@ -6,7 +6,7 @@ export const meta = {
   // mirrored basename identical: named-workflow resolution may key on either.
   name: 'creatio-classic-behaviour-analysis',
   description:
-    'Step 5.1 of a Classic→Freedom migration: describe the imperative rows the engine can enumerate but not explain. One Context agent builds the stand-wide census and the shared core, a size-adaptive fan-out describes each surface scope through the classic-ui-expert skill, a Critique agent hunts UNCOVERED rows, and Merge emits one report plus the behaviourIndex the plan folds in. Coverage is computed in the script, never asserted by an agent.',
+    'Step 5.1 of a Classic→Freedom migration: describe the imperative rows the engine can enumerate but not explain. One Context agent builds the stand-wide census and the shared core, a size-adaptive fan-out describes each surface scope under the Classic analysis contract, a Critique agent hunts UNCOVERED rows, and Merge emits one report plus the behaviourIndex the plan folds in. Coverage is computed in the script, never asserted by an agent.',
   phases: [
     { title: 'Context', detail: 'one agent: census + shared core (base chain, mixins, message register) + the row inventory' },
     { title: 'Describe', detail: 'one agent per scope batch — count decided from the inventory, not fixed' },
@@ -34,6 +34,7 @@ export const meta = {
 //     digest:      string,   // REQUIRED: path written by `migrate.mjs <manifest> --stubs --out <file>`
 //     environment: string,   // REQUIRED: registered clio environment name (read-only against it)
 //     outDir:      string,   // REQUIRED: the migration folder — report + index land here
+//     roleSkills:  object,   // REQUIRED: { 'classic-analysis': <the skill that carries the Classic analysis contract> }
 //     sectionSchema?: string, // surface label for the prompts (e.g. 'OpportunitySectionV2')
 //     totals?: object,        // the digest's own `totals` — lets the run exit before spending any agent when the
 //                             //   surface has no imperative rows at all (measured: a real custom section reported 0)
@@ -716,13 +717,13 @@ function resolveKey(entryKey, keys) {
 // schema by construction and the Context phase cards every mixin body, so an entry naming a wiring card with no
 // `bodyCard` is measurably incomplete. The other body-elsewhere kinds cannot be judged from the inventory: a
 // `message:` counterpart may sit on this same surface under the same card, one aggregated `module-dep` key hides
-// many bodies, and `externalRef` is not marked in the inventory at all (the engine flags THAT leg from the digest
-// instead, as an advisory `wiringOnly` plan banner). Keys outside `allKeys` are ignored — an entry for a row this
-// run does not own is the unmatched-key problem, reported elsewhere.
+// many bodies, and `externalRef` is not marked in the inventory at all (the engine checks THAT from the digest
+// instead). Keys outside `allKeys` are ignored — an entry for a row this run does not own is the unmatched-key
+// problem, reported elsewhere.
 //
-// This is the BLOCKING leg — it counts against `coverage.complete` and feeds the repair round. The engine's
-// `wiringOnlyKeys` (engine/migrate.mjs) is the ADVISORY leg: wider membership (`mixin:` + `externalRef`), banner
-// only. Separate functions because the engine is a different program; edit one, look at the other.
+// This is the EARLY leg — it counts against `coverage.complete` and feeds the repair round, so a mixin row is fixed
+// while the analysis still runs. The plan-time leg, and its full membership, is `wiringOnlyKeys` in
+// engine/migrate.mjs; this one may stay narrower than it, never wider.
 function wiringOnlyMixinKeys(entries, allKeys) {
   // A card NAMES something or it is absent. `""` is schema-valid (`INDEX_ENTRY` sets no `minLength`) and is what
   // a merge agent emits for "nowhere to put one"; read the same way by the engine's `cardRef`, so one entry
@@ -1178,10 +1179,10 @@ const MERGE_SCHEMA = {
 // lets the suite assert the text a phase actually receives — a prompt that lost
 // its read-only clause is a safety hole no coverage arithmetic would catch.
 
-// Shared preamble. Embedded so no phase depends on another skill's files being
-// loaded in its context — except `classic-ui-expert` itself, which every Describe
-// agent invokes because IT is the analysis contract (member ledger, counted
-// zeros, refusals, acceptance criteria).
+// The shared preamble is embedded so each phase has the common rules in context.
+// Every Describe agent also loads the Classic analysis contract (member ledger,
+// counted zeros, refusals, acceptance criteria) from `analysisSkill`, the skill the
+// caller names for the `classic-analysis` role; the prompts name no skill of their own.
 function rules({ surface, environment, outDir, digest, manifest }) {
   return `NON-NEGOTIABLE FOR EVERY PHASE OF THIS RUN:
 - READ-ONLY against the stand. Never write to Creatio, never open a browser. Use clio MCP through \`clio-run\` for non-resident tools, and read \`get-tool-contract\` before calling a tool whose argument shape you are unsure of.
@@ -1194,7 +1195,7 @@ function rules({ surface, environment, outDir, digest, manifest }) {
 - Engine manifest (for reference only — do NOT re-run the migration engine): \`${manifest}\``
 }
 
-function contextPrompt(RULES, sharedCorePath) {
+function contextPrompt(RULES, sharedCorePath, analysisSkill) {
   return `You are the CONTEXT phase of a Classic-behaviour analysis run (migration step 5.1).
 
 ${RULES}
@@ -1210,12 +1211,12 @@ DO THREE THINGS, in order:
    - every \`mixin\` body the surface declares,
    - the referenced modules and constants its \`define()\` deps name,
    - the message publish/subscribe register: for EVERY message key on the surface, which schema publishes it and which subscribes. A message with no publisher found is a recorded zero WITH the search scope stated — that is the single hardest thing for a per-scope run to answer, which is why it is answered here.
-   Write these cards to \`${sharedCorePath}\` (invoke the \`creatio-ai-app-development-toolkit:classic-ui-expert\` skill and follow its card contract: trigger → effect, business purpose, verbatim source evidence, numbered acceptance criteria). Namespace their ids \`shared/C01\`, \`shared/C02\`, … and return the id + title of each in \`sharedCore.cards\`.
+   Write these cards to \`${sharedCorePath}\` (invoke the \`${analysisSkill}\` skill and follow its card contract: trigger → effect, business purpose, verbatim source evidence, numbered acceptance criteria). Namespace their ids \`shared/C01\`, \`shared/C02\`, … and return the id + title of each in \`sharedCore.cards\`.
 
 Return the schema. The cards live in the FILE; the return carries the inventory, the card index and the register.`
 }
 
-function describePrompt({ RULES, batch, sharedCardList, sharedCorePath, partPath, roundNote, round = 1 }) {
+function describePrompt({ RULES, batch, sharedCardList, sharedCorePath, partPath, roundNote, round = 1, analysisSkill }) {
   // the card id namespace carries the ROUND for the same reason `partFile` does. The prompt names
   // the collision hazard itself two clauses later ("bare `C01` ids collide across parts and the migration plan
   // would then point at two different cards"), and a repair round numbering from `C01` off the same scope label
@@ -1229,7 +1230,7 @@ function describePrompt({ RULES, batch, sharedCardList, sharedCorePath, partPath
         `\n    members: ${s.memberKeys.join(', ') || '(none)'}`,
     )
     .join('\n')
-  return `You are a DESCRIBE agent of a Classic-behaviour analysis run (migration step 5.1). Invoke the Skill tool with skill \`creatio-ai-app-development-toolkit:classic-ui-expert\` and follow it exactly — read its "When the digest covers ONE scope, not the surface" section, which governs this run.
+  return `You are a DESCRIBE agent of a Classic-behaviour analysis run (migration step 5.1). Invoke the Skill tool with skill \`${analysisSkill}\` and follow it exactly — read its "When the digest covers ONE scope, not the surface" section, which governs this run.
 
 ${RULES}
 
@@ -1318,6 +1319,7 @@ PRODUCE:
 //
 // Inputs:
 //   { manifest, digest, environment, outDir,   // REQUIRED
+//     roleSkills: { 'classic-analysis': <skill> },   // REQUIRED: the skill that carries the role's contract
 //     sectionSchema?, totals?, rowsPerAgent?, maxDescribeAgents? }
 //
 // WHY THE SHAPE IS THIS WAY. The core has no filesystem access of its own (a
@@ -1340,6 +1342,13 @@ const WORKFLOW_REQUIRES = ['subAgents', 'structuredOutput']
 
 const REQUIRED_INPUTS = ['manifest', 'digest', 'environment', 'outDir']
 
+// The roles whose contract a skill carries. Engine and driver text name no skill, so the caller says which skill
+// carries each one in `roleSkills`, and the prompts load that skill by the name given. The name must have a skill
+// name's shape: it is interpolated into prompts, so free text there would be an instruction to the agent.
+const CLASSIC_ANALYSIS_ROLE = 'classic-analysis'
+const ROLE_SKILL_INPUTS = [CLASSIC_ANALYSIS_ROLE]
+const SKILL_NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
+
 // A bare string is taken as `manifest` so a caller can pass just that; every
 // other required input then has to come from the object form, and the run fails
 // loudly rather than guessing a path.
@@ -1361,12 +1370,17 @@ function normalizeInput(a) {
 }
 
 function assertInput(input) {
-  const missing = REQUIRED_INPUTS.filter((k) => !input[k])
+  const roleSkills = input.roleSkills && typeof input.roleSkills === 'object' ? input.roleSkills : {}
+  const missing = [
+    ...REQUIRED_INPUTS.filter((k) => !input[k]),
+    ...ROLE_SKILL_INPUTS.filter((role) => !SKILL_NAME.test(String(roleSkills[role] ?? ''))).map((role) => `roleSkills.${role}`),
+  ]
   if (missing.length) {
     throw new Error(
       `classic-behaviour-analysis: missing required args: ${missing.join(', ')}. ` +
         'Run `node engine/migrate.mjs <manifest> --stubs --out <file>` first, then pass ' +
-        '{ manifest, digest, environment, outDir }.',
+        '{ manifest, digest, environment, outDir, roleSkills }, where roleSkills maps the `classic-analysis` role ' +
+        'to the name of the skill that carries the Classic analysis contract.',
     )
   }
 }
@@ -1574,6 +1588,7 @@ function* run(rawInput, io = {}) {
   }
 
   const RULES = rules({ surface: SURFACE, environment: input.environment, outDir: input.outDir, digest: input.digest, manifest: input.manifest })
+  const analysisSkill = input.roleSkills[CLASSIC_ANALYSIS_ROLE]
   const sharedCoreDefault = `${input.outDir}/customizations-shared-core.md`
 
   phase('Context')
@@ -1587,7 +1602,7 @@ function* run(rawInput, io = {}) {
       id: itemId('context', 'census-shared-core'),
       phase: 'Context',
       role: 'general-purpose',
-      prompt: contextPrompt(RULES, sharedCoreDefault),
+      prompt: contextPrompt(RULES, sharedCoreDefault, analysisSkill),
       inputFiles: [input.digest, input.manifest],
       responseSchema: CONTEXT_SCHEMA,
       access: ACCESS.STAND_READ_ONLY,
@@ -1675,12 +1690,11 @@ function* run(rawInput, io = {}) {
     return {
       id,
       phase: 'Describe',
-      // The analysis contract itself — the member ledger, counted zeros, refusals
-      // and acceptance criteria a card must close with — is the `classic-ui-expert`
-      // skill, so the ROLE names it. A host without that skill installed cannot
-      // satisfy the item, and naming the role is what lets it say so.
-      role: 'classic-ui-expert',
-      prompt: describePrompt({ RULES, batch, sharedCardList, sharedCorePath, partPath, round, roundNote }),
+      // The role names the Classic analysis contract (member ledger, counted zeros, refusals,
+      // acceptance criteria). A host that cannot supply that contract cannot satisfy the item,
+      // and the role lets it say so.
+      role: CLASSIC_ANALYSIS_ROLE,
+      prompt: describePrompt({ RULES, batch, sharedCardList, sharedCorePath, partPath, round, roundNote, analysisSkill }),
       inputFiles: [input.digest, sharedCorePath],
       responseSchema: DESCRIBE_SCHEMA,
       access: ACCESS.STAND_READ_ONLY,
@@ -1971,7 +1985,7 @@ const CLAUDE_HOST = declareHost({
 // CAN bind a role to a dedicated agent type has one place to say so.
 const AGENT_TYPE_FOR_ROLE = {
   'general-purpose': 'general-purpose',
-  'classic-ui-expert': 'general-purpose',
+  'classic-analysis': 'general-purpose',
   builder: 'general-purpose',
   verifier: 'general-purpose',
   judge: 'general-purpose',

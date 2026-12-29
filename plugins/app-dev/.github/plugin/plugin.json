@@ -1,0 +1,7 @@
+{
+  "name": "creatio-toolkit-app-dev",
+  "version": "2.0.0",
+  "description": "Creatio AI App Development Toolkit, app development: business-plan driven Creatio app creation with the portable Creatio skills.",
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json"
+}

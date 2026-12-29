@@ -72,7 +72,7 @@ Two consequences make the whole thing work:
 {
   "id": "describe.1.main-page",
   "phase": "Describe",
-  "role": "classic-ui-expert",
+  "role": "classic-analysis",
   "prompt": "…",
   "promptFile": "prompts/describe.1.main-page.prompt.md",
   "inputFiles": ["d.json", "out/customizations-shared-core.md"],
@@ -84,8 +84,10 @@ Two consequences make the whole thing work:
 ```
 
 `role` names the *contract* the item must be performed under, not an agent type —
-`classic-ui-expert` means the analysis contract (member ledger, counted zeros,
-refusals, numbered acceptance criteria). `access` is the per-item safety level:
+`classic-analysis` means the Classic analysis contract (member ledger, counted zeros,
+refusals, numbered acceptance criteria). Engine and driver text name no skill, so the
+caller names the skill that carries a role's contract in the run's `roleSkills` input
+(`{ "classic-analysis": "<skill>" }`), and the prompts load it by that name. `access` is the per-item safety level:
 an analysis phase says `stand-read-only` and a host that cannot honour that must
 not run it. **It is declarative today, not negotiated** — `capabilities.mjs` has
 no stand-access entry and reads only a step's `requires`, so no adapter enforces
@@ -162,7 +164,7 @@ artifact and imports it keeps testing what actually ships.
 ### Codex, or any host with Node.js and a filesystem
 
 ```bash
-CORE=skills/_workflow-core
+CORE=skills/_workflow-core   # installed plugin; toolkit/drivers/workflow-core in a source checkout
 
 # --workflow: classic-behaviour-analysis (step 5.1)
 node $CORE/cli.mjs start run.json \
@@ -218,11 +220,11 @@ result the core would misread must not enter the journal.
    `scripts/build-workflows.mjs` (module order is declared, not derived — the
    list is short enough to check by eye, and the generator fails loudly on a
    top-level name collision).
-4. Extend `engine-tests/classic-to-freedom/run-workflow-core.mjs`: the protocol,
+4. Extend `toolkit/engines/classic-to-freedom/tests/run-workflow-core.mjs`: the protocol,
    the capability stops, resume, and **cross-host parity** — the Claude adapter
    and the CLI must return the identical result for identical inputs.
 5. If the workflow REPLACES a hand-written script, commit that script under
-   `engine-tests/classic-to-freedom/baseline/` and add the pair to
+   `toolkit/engines/classic-to-freedom/tests/baseline/` and add the pair to
    `run-workflow-parity.mjs`. It drives both against one scripted host and
    requires an identical phase sequence, agent dispatch order, **prompt text byte
    for byte** and return value. The prompt leg is not decoration: the first port

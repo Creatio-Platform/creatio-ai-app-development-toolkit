@@ -1,63 +1,8 @@
 // Merge engine. Pure Node module, no Creatio/stand dependency.
 // Parses classic ClientUnitSchema schema bodies and merges N schemas (base->top)
 // into one effective page model + provenance.
-import { createRequire } from "node:module";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { checkVendorIntegrity } from "./verify-vendor.mjs";
-
-// Runtime supply-chain gate. parseSchema feeds UNTRUSTED classic bodies to the vendored acorn parser (the AST route
-// is chosen over `vm` precisely to deny RCE from a hostile body). CRITICAL: the parser is NOT statically imported —
-// a static top-level `import … from "./vendor/acorn…"` is HOISTED and EVALUATED before any module code, so a
-// tampered file's module-level payload would run at import time, BEFORE the check. Instead `getAcornParse()` loads
-// acorn LAZILY, via `createRequire`, and ONLY AFTER `ensureVendorIntegrity()` has passed — so a tampered/drifted
-// bundle is caught and the throw happens BEFORE its bytes are ever evaluated. The parser is vendored as the
-// CommonJS build (`vendor/acorn.cjs`), so a plain `require()` loads it SYNCHRONOUSLY on ANY supported Node (no
-// `require(esm)` >= 22.12 floor; a dynamic `import()` would have forced parseSchema — and everything above it —
-// to become async). This closes the import-time vector while keeping the whole parse pipeline synchronous.
-//
-// The check itself: verify vendor/ against the pinned provenance before the FIRST parse. Lazy + memoized at the
-// PARSE surface — NOT a top-level throw (that fails closed but every importer — mapper, designspec, all goldens —
-// would die at import on any integrity hiccup, e.g. a legitimate re-vendor before the pin is bumped). Memoize the
-// CHECK RESULT and throw on EVERY call when it failed — never fail open (a prior version stored `false` and threw
-// only on the first call, so a caller that caught parse #1 then parsed #2..N on the tampered parser silently).
-let __vendorCheck = null;
-function ensureVendorIntegrity() {
-  if (__vendorCheck === null) __vendorCheck = checkVendorIntegrity(path.join(path.dirname(fileURLToPath(import.meta.url)), "vendor"));
-  if (!__vendorCheck.ok) throw new Error("classic-to-freedom engine: vendored parser integrity check FAILED — refusing to parse untrusted input:\n" + __vendorCheck.failures.join("\n"));
-  return true;
-}
-
-// Test seam (AC1 fail-closed): force or reset the memoized vendor-integrity result so a golden can prove
-// the PARSE surface throws on EVERY call when the check failed — not just the first (the fail-open a prior version
-// had). Pass a `{ ok, failures, results }` object to force a state, or `null` to restore the real memoized check on
-// the next parse. GATED behind `C2F_TEST_SEAM=1`: on the shipped runtime surface (no flag) it is an inert no-op, so
-// this control ships NO usable integrity-gate bypass (defense-in-depth — a security gate must not carry its own
-// disable switch). The golden runner sets the flag before using it.
-export function __setVendorIntegrityForTest(result) {
-  if (process.env.C2F_TEST_SEAM !== "1") return; // inert unless the test seam is explicitly enabled
-  __vendorCheck = result;
-  __acornParse = null;
-}
-
-// Lazily load the vendored acorn's `parse` — AFTER the integrity check, so a tampered module's top-level code never
-// runs. The CommonJS build (`vendor/acorn.cjs`) loads via a plain synchronous `require()` on ANY supported Node
-// (no `require(esm)` floor), keeping parseSchema sync. Memoized: the check + require run once per process.
-let __acornParse = null;
-export function getAcornParse() {
-  if (__acornParse) return __acornParse;
-  ensureVendorIntegrity(); // MUST run before the require below — the whole point of the lazy load
-  // Defense-in-depth: the gate above passes when every LISTED pin matches, but never asserts that the file we are
-  // ABOUT to load (acorn.cjs) is itself one of the verified pins. A tampered provenance.json that DROPPED the
-  // acorn.cjs entry would leave the gate green while an unverified parser loads. Require acorn.cjs to be a verified
-  // ok-entry before require().
-  if (!(__vendorCheck.results || []).some((r) => r.name === "acorn.cjs" && r.ok))
-    throw new Error("classic-to-freedom engine: `acorn.cjs` is not a verified entry in vendor/provenance.json — refusing to load an unpinned parser (provenance may be tampered).");
-  const acorn = createRequire(import.meta.url)("./vendor/acorn.cjs");
-  if (typeof acorn.parse !== "function") throw new Error("classic-to-freedom engine: vendored acorn has no `parse` export");
-  __acornParse = acorn.parse;
-  return __acornParse;
-}
+import { MAX_WALK_DEPTH, MAX_WALK_NODES, childNodesOf, getAcornParse, isFnNode, parseDefineModule, staticPropKey, walkAstBounded } from "../../_page-quality/engine/ast.mjs";
+export { __setVendorIntegrityForTest, childNodesOf, endLineOf, getAcornParse, isFnNode, isFunction, lineOf, parseDefineModule, parseJsExpression, staticPropKey, stringSlots, walkAstBounded } from "../../_page-quality/engine/ast.mjs";
 
 // A quoted single identifier named like a process schema. The two `[\w.]` runs are bounded so the scan stays linear on
 // a hostile body; a dotted match (`Resources.Strings.*Caption`) is a path, not a process name.
@@ -256,6 +201,7 @@ function buildSchemaResult(pkg, src, parseError, s, amdDeps) {
     // module is still a member: it is where lookup GUIDs and shared helpers come from.
     moduleDeps: (Array.isArray(amdDeps) ? amdDeps : []).filter(isStr),
     modules: normalizeModules(s.modules),
+    dataModels: normalizeDataModels(s.dataModels),
     // feature toggles referenced in the body (getIsFeatureEnabled('X')) — which element each gates
     // lives in method bodies (imperative → judgment), so we surface the NAMES for a decision.
     features: [...new Set([...src.matchAll(/getIsFeatureEnabled\(\s*["']([\w.]+)["']/g)].map(mt => mt[1]))],
@@ -412,15 +358,40 @@ export const resourceKey = (raw) => String(raw ?? "").replace(/^\$?Resources\.St
 //  • A member only the STAND carries ⇒ advisory. What the engine does know is still correct, and blocking would
 //    stop every migration on the day a release adds a member.
 //  • A member only the ENGINE carries ⇒ not a finding: an older stand legitimately predates it.
+//  • A malformed echo (`shapeErrors`) ⇒ blocking. clio's `get-classic-page-sources` writes exactly these three
+//    keys, each an object of numbers, and leaves out a table it could not read. A key outside them, or a value of
+//    the wrong type, means the echo is broken, and a broken echo must not read like no echo: that would leave the
+//    guard inert with nothing to show for it. Absent (the key left out), or partial (a table left out or empty), stays
+//    a legitimate no-op. Whatever is present must be an object: `enumVocabulary: null` and `{ ContentType: null }` block.
 const DRIFT_TABLES = { ViewItemType: AST_VIEW_ITEM_TYPE, ContentType: CONTENT_TYPE, DataValueType: DATA_VALUE_TYPE };
+const isPlainObject = (v) => plainObj(v) === v;
+function typeName(v) {
+  if (v === null) return "null";
+  if (typeof v === "number" && !Number.isFinite(v)) return String(v); // "Infinity", "NaN": "number" would contradict the message
+  return Array.isArray(v) ? "array" : typeof v;
+}
+function enumShapeErrors(vocabulary) {
+  if (vocabulary === undefined) return [];
+  if (!isPlainObject(vocabulary)) return [`enumVocabulary is not an object (got ${typeName(vocabulary)})`];
+  const expected = Object.keys(DRIFT_TABLES).join(", ");
+  return Object.entries(vocabulary).flatMap(([enumName, table]) => {
+    // `Object.hasOwn`, never `in`: an own `toString` key must read as unrecognised, not as an inherited table.
+    if (!Object.hasOwn(DRIFT_TABLES, enumName)) return [`enumVocabulary.${enumName} is not a recognised enum (expected ${expected})`];
+    if (!isPlainObject(table)) return [`enumVocabulary.${enumName} is not an object (got ${typeName(table)})`];
+    return Object.entries(table).filter(([, v]) => !Number.isFinite(v))
+      .map(([member, v]) => `enumVocabulary.${enumName}.${member} is not a number (got ${typeName(v)})`);
+  });
+}
 export function enumDriftIssues(vocabulary) {
   const live = plainObj(vocabulary);
   const mismatches = [], newMembers = [];
+  const shapeErrors = enumShapeErrors(vocabulary).sort(byLocale);
   for (const [enumName, pinned] of Object.entries(DRIFT_TABLES)) {
     const standTable = plainObj(live[enumName]);
     if (!Object.keys(standTable).length) continue;   // not echoed for this enum — nothing to compare, not a finding
     for (const [member, standValue] of Object.entries(standTable)) {
-      if (!isNum(standValue)) continue;              // a non-numeric echo is not evidence either way
+      // `Number.isFinite`, not `isNum`: NaN/Infinity are shape errors above, never a drift finding
+      if (!Number.isFinite(standValue)) continue;
       // `Object.hasOwn`, never `in`: the echo is UNTRUSTED input, and `in` walks the prototype chain — an echoed
       // `toString`/`constructor`/`valueOf` key would count as pinned and be compared against a native function,
       // producing a BLOCKING mismatch whose text names `function toString() { [native code] }`.
@@ -430,7 +401,7 @@ export function enumDriftIssues(vocabulary) {
   }
   mismatches.sort(byLocale);
   newMembers.sort(byLocale);
-  return { mismatches, newMembers };
+  return { mismatches, newMembers, shapeErrors };
 }
 
 // Depth cap for the static evaluator: the body is UNTRUSTED, so a pathologically deep-nested literal must
@@ -657,13 +628,6 @@ function makeAstEvaluator(scope, diagnostics, src) {
   return evalNode;
 }
 
-function findDefineCall(ast) {
-  for (const st of ast.body)
-    if (st.type === "ExpressionStatement" && st.expression.type === "CallExpression"
-        && st.expression.callee.type === "Identifier" && st.expression.callee.name === "define")
-      return st.expression;
-  return null;
-}
 
 // Record ONE top-level `var`/`const` declarator into the scope: a literal → its value; an array/object
 // initializer → a LAZY node (resolved at its reference site with the real diagnostics sink, so a dynamic
@@ -677,6 +641,8 @@ function bindDeclaration(d, scope) {
   else if (d.init.type === "MemberExpression") scope.set(d.id.name, { kind: "memberAlias", node: d.init });
 }
 
+// The platform modules a page receives as define() dependencies. They hold no page behaviour to port.
+const PLATFORM_DEP_KIND = Object.freeze({ BusinessRuleModule: "brm", terrasoft: "terrasoft" });
 function buildAstScope(factory, amdDeps) {
   const scope = new Map();
   (factory.params || []).forEach((p, i) => {
@@ -685,7 +651,7 @@ function buildAstScope(factory, amdDeps) {
     // fixtures ALWAYS receive Terrasoft as a define() param, so treating it as an opaque proxy dropped every
     // enum access (`Terrasoft.ViewItemType.CONTROL_GROUP` → null → group degraded to a plain container).
     if (p.type === "Identifier") {
-      const kind = { BusinessRuleModule: "brm", terrasoft: "terrasoft" }[amdDeps[i]] || "proxy";
+      const kind = PLATFORM_DEP_KIND[amdDeps[i]] || "proxy";
       scope.set(p.name, { kind });
     }
   });
@@ -705,54 +671,9 @@ function buildAstScope(factory, amdDeps) {
   return scope;
 }
 
-// The factory's return EXPRESSION — inline `return {…}`, an arrow implicit return, OR `return <expr>` where
-// <expr> is an identifier alias / ternary / call. We return the argument NODE (any type) and let the static
-// evaluator resolve it over the scope (so `var cfg={…}; return cfg;` resolves), instead of only accepting an
-// inline object literal — the old behaviour silently produced an EMPTY page for an aliased/ternary return and
-// the gate saw nothing to block. Returns null only when the factory has no return value at all.
-function findFactoryReturn(factory) {
-  if (factory.body.type !== "BlockStatement") return factory.body;   // arrow implicit return (any expression)
-  for (const st of factory.body.body)
-    if (st.type === "ReturnStatement" && st.argument) return st.argument;
-  return null;
-}
 
-// An array literal's elements by position: a string literal's value, null for any other element (or a hole).
-export const stringSlots = (arrayNode) => arrayNode.elements.map((el) => (el?.type === "Literal" && typeof el.value === "string" ? el.value : null));
 
-// A `define("Name", [deps], function (…) { … return {…}; })` body as AST nodes — the one reader of the AMD shell,
-// shared by `parseSchema` (a page) and the project-conventions GUID index (a constants module). Nothing is
-// evaluated. Returns `{ error, deps }` on a body it cannot read (`deps` is what it read before failing), else
-// `{ error: null, deps, depSlots, factory, returned }` (`returned` may be null; `depSlots` is the deps array by
-// position, a slot that is no string literal null, so it pairs with the factory's parameters). `locations` adds line
-// spans to the nodes; `onComment` receives every comment, as acorn reports it.
-export function parseDefineModule(src, { locations = false, onComment } = {}) {
-  const acornParse = getAcornParse(); // supply-chain gate — checks integrity, THEN loads the parser (never before)
-  let ast;
-  try { ast = acornParse(String(src ?? ""), { ecmaVersion: "latest", sourceType: "script", allowReturnOutsideFunction: true, locations, onComment }); }
-  catch (e) { return { error: "acorn parse failed: " + String(e?.message || e), deps: [] }; }
-  const call = findDefineCall(ast);
-  if (!call) return { error: "no define() call found", deps: [] };
-  const depsNode = call.arguments.find((a) => a.type === "ArrayExpression");
-  const depSlots = depsNode ? stringSlots(depsNode) : [];
-  const deps = depSlots.filter((d) => d != null);
-  const factory = call.arguments.find((a) => a.type === "FunctionExpression" || a.type === "ArrowFunctionExpression");
-  const name = call.arguments[0]?.type === "Literal" && typeof call.arguments[0].value === "string" ? call.arguments[0].value : null;
-  if (!factory) return { error: "define() has no factory function", deps, name };
-  return { error: null, deps, depSlots, name, factory, returned: findFactoryReturn(factory) };
-}
 
-// One JavaScript expression as an AST node, or null when the text is not one — a get-page bundle field (`deps`,
-// `handlers`, `validators`, `converters`) is the SOURCE of an array or object literal. Nothing is evaluated.
-// `locations` adds line spans (the lines of the source as given: the wrapping parenthesis shares its line 1);
-// `onComment` receives every comment, as acorn reports it.
-export function parseJsExpression(src, { locations = false, onComment } = {}) {
-  const acornParse = getAcornParse(); // supply-chain gate — checks integrity, THEN loads the parser (never before)
-  try {
-    const ast = acornParse("(" + String(src ?? "") + "\n)", { ecmaVersion: "latest", sourceType: "script", locations, onComment });
-    return ast.body.length === 1 && ast.body[0].type === "ExpressionStatement" ? ast.body[0].expression : null;
-  } catch { return null; }
-}
 
 // Parse a Classic schema body into the effective-page inputs, WITHOUT executing it (AST + static eval).
 // Same output shape as the previous vm-based parser (via buildSchemaResult), plus `astDiagnostics`: every
@@ -796,7 +717,7 @@ function parseSchemaModule(src, pkg, mod) {
     // nodes, so a failure here degrades the same way the value pass does (below), never half-populated.
     return { ...buildSchemaResult(pkg, src, null, captured, amdDeps),
       ...sectionActionsFromAst(retArg, scope, pkg),
-      methodFacts: methodFactsFromAst(retArg, scope), astDiagnostics };
+      methodFacts: methodFactsFromAst(retArg, scope, factoryBindings(factory, mod.depSlots ?? amdDeps)), astDiagnostics };
   } catch (e) {
     const why = e instanceof RangeError ? "schema too deeply nested (evaluation aborted)" : String(e?.message || e);
     return { ...buildSchemaResult(pkg, src, "static evaluation failed: " + why, {}, amdDeps), astDiagnostics };
@@ -825,12 +746,8 @@ function referencedUiModules(deps) {
 // acorn already built the AST for every method, so the facts below come from reading it — which framework calls the
 // method makes, which attributes it reads and writes, which sandbox messages it publishes/subscribes. They are what
 // `categorize()` classifies a method from, and the only thing it may classify from: the plan states a method's
-// behaviour from its body, never from its name.
-//
-// Bounded on purpose: the body is UNTRUSTED, so the walk carries a node budget and a depth cap, and a method that
-// exceeds either is reported `truncated: true` (fail-loud) rather than silently half-analysed.
-const MAX_WALK_NODES = 20000;
-const MAX_WALK_DEPTH = 400;
+// behaviour from its body, never from its name. The walks are bounded (see `walkAstBounded`): a method that exceeds
+// the budget is reported `truncated: true`.
 
 // Render a callee as a readable dotted path (`this.callParent`, `this.sandbox.publish`, `Terrasoft.EntitySchemaQuery`).
 // Returns null for a callee no static reading can name (a computed index, an immediately-invoked expression).
@@ -840,7 +757,7 @@ function chainBaseName(base) {
   return base?.type === "Identifier" ? base.name : null;
 }
 
-function calleePath(node) {
+export function calleePath(node) {
   if (node?.type === "Identifier") return node.name;
   const chain = memberChain(node);
   if (!chain) return null;
@@ -943,6 +860,7 @@ function recordCall(node, sinks, guarded = false) {
   (guarded ? sinks.addModeCalls : sinks.openCalls).add(p);
   const own = classifyCall(p);
   for (const k of own) sinks.kinds.add(k);
+  recordAccessCheck(node, p, own, sinks);
   const arg = firstStringArg(node);
   const factory = !!arg && CLASS_FACTORY_RX.test(p);
   const built = factory ? classifyCall(arg) : [];
@@ -954,6 +872,48 @@ function recordCall(node, sinks, guarded = false) {
   if (COLUMN_VALIDATOR_RX.test(p)) recordColumnValidator(node, arg, sinks.columnValidators);
   const hit = ARG_SINKS.find(([rx]) => rx.test(p));
   if (hit) sinks[hit[1]].add(arg);
+}
+
+// THE CHECKS THAT DECIDE WHO SEES WHAT: an operation right, a system setting, a feature toggle or a service answer.
+// A layer that shows an element only to some users runs one of these and hides the element on its answer, so the
+// check names the condition the element carries. `{ kind, name }` per check, keyed `kind name`. The kinds are the
+// call kinds `classifyCall` already gives (a setting WRITE is a data write, not a check), plus the operation right.
+const ACCESS_CHECK_KINDS = ["sys-setting", "feature-toggle", "service"];
+const OPERATION_RIGHT_RX = /(?:^|\.)(?:checkCanExecuteOperations?|getCanExecuteOperation)$/;
+const literalString = (n) => (n?.type === "Literal" && typeof n.value === "string" ? n.value : null);
+const literalStrings = (n) => (n?.type === "ArrayExpression" ? n.elements.map(literalString).filter(Boolean) : [literalString(n)].filter(Boolean));
+const propValue = (obj, key) => obj?.properties?.find((x) => x.type === "Property" && staticPropKey(x) === key)?.value;
+// The `var config = { … }` declarations of one body, read once per body and only when a check passes a variable
+// (the platform's `ServiceHelper.callService(config)` idiom).
+function localObjects(sinks) {
+  const body = sinks.body;
+  if (!body.objects) {
+    body.objects = new Map();
+    walkAstBounded(body.fnNode.body, (n) => {
+      if (n.type === "VariableDeclarator" && n.id?.type === "Identifier" && n.init?.type === "ObjectExpression" && !body.objects.has(n.id.name)) body.objects.set(n.id.name, n.init);
+    });
+  }
+  return body.objects;
+}
+function configObject(arg, sinks) {
+  if (arg?.type === "ObjectExpression") return arg;
+  return arg?.type === "Identifier" ? localObjects(sinks).get(arg.name) || null : null;
+}
+function accessCheckNames(kind, node, sinks) {
+  const [first, second] = node.arguments || [];
+  if (kind !== "operation-right" && kind !== "service") return literalStrings(first);
+  const cfg = configObject(first, sinks);
+  if (kind === "operation-right") return cfg ? [...literalStrings(propValue(cfg, "operation")), ...literalStrings(propValue(cfg, "operations"))] : literalStrings(first);
+  const service = cfg ? literalString(propValue(cfg, "serviceName")) : literalString(first);
+  const method = cfg ? literalString(propValue(cfg, "methodName")) : literalString(second);
+  if (!service) return [];
+  return [method ? `${service}.${method}` : service];
+}
+function recordAccessCheck(node, p, own, sinks) {
+  if (own.includes("data-write")) return;
+  const kinds = ACCESS_CHECK_KINDS.filter((k) => own.includes(k));
+  if (OPERATION_RIGHT_RX.test(p)) kinds.push("operation-right");
+  for (const kind of kinds) for (const name of accessCheckNames(kind, node, sinks)) sinks.accessChecks.set(`${kind} ${name}`, { kind, name });
 }
 // The entity a query reads: the `rootSchemaName` of its config object, when a literal names it.
 function recordQuery(node, queries) {
@@ -969,32 +929,6 @@ function recordColumnValidator(node, column, out) {
   out.set(`${column} ${method ?? ""}`, { column, method });
 }
 
-// push every child NODE of `node` onto the walk stack. Generic (every own value that is a node or array of
-// nodes) so the walker needs no per-node-type child list to stay complete as the AST shape grows.
-const WALK_SKIP_KEYS = new Set(["loc", "range", "start", "end", "type"]);
-function pushChildren(node, depth, stack) {
-  for (const key of Object.keys(node)) {
-    if (WALK_SKIP_KEYS.has(key)) continue;
-    const v = node[key];
-    if (Array.isArray(v)) {
-      for (const el of v) if (el?.type) stack.push([el, depth + 1]);
-    } else if (v?.type) stack.push([v, depth + 1]);
-  }
-}
-// The same bounded walk for any other untrusted body (a built Freedom page's handlers): `visit` sees every node once,
-// in no particular order, and the result says whether the node budget or the depth cap cut the walk short.
-export function walkAstBounded(root, visit) {
-  let nodes = 0;
-  const stack = [[root, 0]];
-  while (stack.length) {
-    const [node, depth] = stack.pop();
-    if (!node || typeof node !== "object") continue;
-    if (++nodes > MAX_WALK_NODES || depth > MAX_WALK_DEPTH) return { truncated: true };
-    visit(node);
-    pushChildren(node, depth, stack);
-  }
-  return { truncated: false };
-}
 
 // Walk one method body, collecting the facts above, on the bounded walker (iterative, so a deeply nested body cannot
 // blow the call stack — the same reason the value evaluator carries MAX_AST_DEPTH).
@@ -1027,13 +961,14 @@ function walkMethodBody(fnNode) {
   const calls = new Set(), kinds = new Set(), reads = new Set(), writes = new Set();
   const publishes = new Set(), subscribes = new Set(), dataWrites = new Map(), loadsModules = new Set();
   const addModeCalls = new Set(), openCalls = new Set(), queries = new Set(), columnValidators = new Map();
+  const accessChecks = new Map(), body = { fnNode, objects: null };
   const guarded = addModeCallNodes(fnNode.body);
   // `new Terrasoft.EntitySchemaQuery({…})` is a NewExpression, NOT a CallExpression — handling only the latter
   // missed the single most common classic data-access idiom, so an ESQ-querying method reported no calls at all
   // and fell back to the name heuristic. Both node types carry `callee` + `arguments`, so one branch covers them.
   const { truncated } = walkAstBounded(fnNode.body, (node) => {
     if (node.type === "CallExpression" || node.type === "NewExpression")
-      recordCall(node, { calls, kinds, reads, writes, publishes, subscribes, dataWrites, loadsModules, addModeCalls, openCalls, queries, columnValidators }, guarded.has(node));
+      recordCall(node, { calls, kinds, reads, writes, publishes, subscribes, dataWrites, loadsModules, addModeCalls, openCalls, queries, columnValidators, accessChecks, body }, guarded.has(node));
   });
   const sorted = (s) => [...s].sort(byLocale);
   // `this.get("Resources.Strings.X")` is a RESOURCE read, not an attribute read — the classic API uses the same
@@ -1050,6 +985,8 @@ function walkMethodBody(fnNode) {
     // are some, like `loadsModules`
     ...(queries.size ? { queries: sorted(queries) } : {}),
     ...(columnValidators.size ? { columnValidators: sorted(columnValidators.keys()).map((k) => columnValidators.get(k)) } : {}),
+    // the operation rights, system settings, feature toggles and services the body checks: only when there are some
+    ...(accessChecks.size ? { accessChecks: sorted(accessChecks.keys()).map((k) => accessChecks.get(k)) } : {}),
     // `{ call, target, addModeOnly }` per distinct data-writing call (CALL_KIND_RX `data-write`, and saves), so a
     // plan can name WHAT it writes and whether only a new card runs it
     dataWrites: [...dataWrites.keys()].sort(byLocale).map((k) => dataWrites.get(k)),
@@ -1089,30 +1026,91 @@ function objectNodeOf(node, scope) {
   return null;
 }
 
-// `methods: { … }` facts for one schema body. Empty array when the block is absent or not statically readable —
-// the method NAMES still come from the evaluated object, so an unreadable body loses evidence, never members.
-// an object-literal property's static key, or null when it is a spread / computed / unreadable key
-export function staticPropKey(p) {
-  if (p.type === "SpreadElement" || p.computed) return null;
-  if (p.key?.type === "Identifier") return p.key.name;
-  return p.key == null ? null : String(p.key.value);
-}
 
-export const isFnNode = (n) => n?.type === "FunctionExpression" || n?.type === "ArrowFunctionExpression";
-// Any function node, a declaration included; and the first and last line of a node parsed with `locations`.
-export const isFunction = (n) => isFnNode(n) || n?.type === "FunctionDeclaration";
-export const lineOf = (n) => n?.loc?.start?.line ?? 0;
-export const endLineOf = (n) => n?.loc?.end?.line ?? lineOf(n);
 
 // `sendToVisa: VisaHelper.SendToVisaMethod` — the method is ASSIGNED FROM another module, so its body is not in
 // this schema at all. That is not "no evidence": it says exactly where the behaviour lives, and the module is a
 // define() dependency the ledger already tracks. Recording the reference is the difference between a blank cell
 // the reader skips and "port this from VisaHelper".
-function externalMethodFact(name, fn) {
+// The `externalRef` of a method assigned from an expression the static reader cannot name (a call, a conditional):
+// no module to read a body from. Exported so the wiring-only gate can tell it from a resolved reference.
+export const UNRESOLVED_EXTERNAL_REF = "(not statically resolvable)";
+// `externalModule` is the define() dependency the body is read from, or null when the reference has none: its root
+// is `this` (a member of this same page), a platform module (`Terrasoft.emptyFn`), a local or a global. Only a
+// reference with a module says where a body lives, so only it can be asked for that body's card.
+function externalMethodFact(name, fn, ownership) {
   const ref = calleePath(fn) || (fn?.type === "Identifier" ? fn.name : null);
   return { name, lines: null, sloc: null, params: [], calls: [], kinds: [], readsAttrs: [], readsResources: [],
     writesAttrs: [], publishes: [], subscribes: [], dataWrites: [], addModeOnlyCalls: [], truncated: false,
-    externalRef: ref || "(not statically resolvable)", callParentOnly: false, isEmpty: false };
+    externalRef: ref || UNRESOLVED_EXTERNAL_REF, externalModule: dependencyOf(ref, ownership),
+    callParentOnly: false, isEmpty: false };
+}
+// What each name the factory binds stands for, for `dependencyOf`: `{ dep }` for a parameter paired with a custom
+// dependency, `{ alias }` for a top-level `var`/`let`/`const` initialised from a name or a dotted path (the node to
+// follow), `{ local: true }` for anything else the factory owns (a platform parameter, a function declaration, any
+// other initialiser). Parameters pair with the deps array BY POSITION (`depSlots`), so a non-literal slot pairs with
+// nothing instead of shifting every later parameter. `reassigned` holds every name the factory may rebind after its
+// declaration: what such a name holds when the schema reads it is not known statically, so it resolves to no dependency.
+function factoryBindings(factory, depSlots) {
+  const bindings = new Map();
+  (factory?.params || []).forEach((p, i) => {
+    if (p.type === "Identifier") bindings.set(p.name, paramBinding(depSlots[i]));
+  });
+  const block = factory?.body?.type === "BlockStatement" ? factory.body : null;
+  for (const st of block?.body || []) for (const [name, binding] of statementBindings(st)) bindings.set(name, binding);
+  return { bindings, deps: depSlots.filter((d) => typeof d === "string"), reassigned: reassignedNames(block) };
+}
+// Every name written anywhere in the factory after it is bound: an assignment (`=`, `+=`, a destructuring target), an
+// update (`++`), a `for…in`/`for…of` target, or a second `var`/`let`/`const` of the same name (a redeclaration, or an
+// inner scope's own — over-counting only makes a reference advisory). A walk the node budget cut short cannot prove a
+// name is never written, so then every name counts as written.
+const EVERY_NAME = Object.freeze({ has: () => true });
+function reassignedNames(block) {
+  const written = new Set(), declared = new Set();
+  const { truncated } = walkAstBounded(block, (n) => {
+    if (n.type === "AssignmentExpression") patternNames(n.left, written);
+    else if (n.type === "UpdateExpression") patternNames(n.argument, written);
+    else if ((n.type === "ForInStatement" || n.type === "ForOfStatement") && n.left.type !== "VariableDeclaration") patternNames(n.left, written);
+    else if (n.type === "VariableDeclarator" && n.id.type === "Identifier") {
+      if (declared.has(n.id.name)) written.add(n.id.name);
+      declared.add(n.id.name);
+    }
+  });
+  return truncated ? EVERY_NAME : written;
+}
+// The plain names a write target binds: `a`, `[a, b]`, `{ k: a, ...rest }`, `a = 1` in a pattern. A member target
+// (`obj.x = …`) rebinds no name.
+function patternNames(p, out) {
+  if (p?.type === "Identifier") out.add(p.name);
+  else if (p?.type === "ArrayPattern") p.elements.forEach((el) => patternNames(el, out));
+  else if (p?.type === "ObjectPattern") p.properties.forEach((pr) => patternNames(pr.type === "RestElement" ? pr.argument : pr.value, out));
+  else if (p?.type === "AssignmentPattern") patternNames(p.left, out);
+  else if (p?.type === "RestElement") patternNames(p.argument, out);
+}
+function paramBinding(dep) {
+  return typeof dep === "string" && !Object.hasOwn(PLATFORM_DEP_KIND, dep) ? { dep } : { local: true };
+}
+// The `[name, binding]` pairs one top-level statement of the factory introduces, in source order.
+function statementBindings(st) {
+  if (st.type === "FunctionDeclaration") return st.id ? [[st.id.name, { local: true }]] : [];
+  if (st.type !== "VariableDeclaration") return [];
+  return st.declarations.filter((d) => d.id.type === "Identifier")
+    .map((d) => [d.id.name, d.init && calleePath(d.init) != null ? { alias: d.init } : { local: true }]);
+}
+// The custom define() dependency a reference is read from, resolved through the factory's own bindings first: a
+// parameter paired with a dependency names it, an alias is followed to what it was initialised from, and any other
+// name the factory binds (a local function, a platform parameter) is never a dependency, even when a dependency of
+// the same name is declared. Only a name the factory does not bind falls back to the dependency's own name used as a
+// global. A name the factory may rebind (`ownership.reassigned`) resolves to none, wherever it sits in an alias chain.
+// `seen` stops an alias cycle (`var a = b, b = a`).
+function dependencyOf(ref, ownership, seen = new Set()) {
+  const root = ref?.split(".")[0];
+  if (!root || root === "this" || seen.has(root) || ownership.reassigned.has(root)) return null;
+  const bound = ownership.bindings.get(root);
+  if (bound?.dep) return bound.dep;
+  if (bound?.alias) return dependencyOf(calleePath(bound.alias), ownership, seen.add(root));
+  if (bound) return null;
+  return ownership.deps.includes(root) && !Object.hasOwn(PLATFORM_DEP_KIND, root) ? root : null;
 }
 
 // A body that is ONE `return { Key: <string> }` statement — the shape of a Classic hook that hands a lookup table to
@@ -1156,7 +1154,9 @@ function ownMethodFact(name, fn) {
   };
 }
 
-function methodFactsFromAst(retArg, scope) {
+// `methods: { … }` facts for one schema body. Empty array when the block is absent or not statically readable —
+// the method NAMES still come from the evaluated object, so an unreadable body loses evidence, never members.
+function methodFactsFromAst(retArg, scope, ownership) {
   const obj = objectNodeOf(retArg, scope);
   if (!obj) return [];
   const mo = objectNodeOf(obj.properties.find((p) => staticPropKey(p) === "methods")?.value, scope);
@@ -1165,9 +1165,26 @@ function methodFactsFromAst(retArg, scope) {
   for (const p of mo.properties) {
     const name = staticPropKey(p);
     if (!name) continue;
-    out.push(isFnNode(p.value) ? ownMethodFact(name, p.value) : externalMethodFact(name, p.value));
+    out.push(isFnNode(p.value) ? ownMethodFact(name, p.value) : externalMethodFact(name, p.value, ownership));
   }
   return out;
+}
+
+// The AST nodes of one schema body a reader may need to follow in order: every `methods` entry (`name` → its value node)
+// and the `diff` array node. Null when the body does not parse or returns no static object. `buildSchemaResult` keeps
+// the facts of a method, not its order of calls; a reader that needs the order (process-completion.mjs) reads it here.
+export function schemaNodesOf(src) {
+  const mod = parseDefineModule(src);
+  if (mod.error || !mod.returned) return null;
+  const scope = buildAstScope(mod.factory, mod.deps);
+  const obj = objectNodeOf(mod.returned, scope);
+  if (!obj) return null;
+  const valueOf = (node, key) => node?.properties.find((p) => staticPropKey(p) === key)?.value ?? null;
+  const methods = new Map((objectNodeOf(valueOf(obj, "methods"), scope)?.properties || [])
+    .map((p) => [staticPropKey(p), p.value]).filter(([name, value]) => name && value));
+  const diff = valueOf(obj, "diff");
+  const aliased = diff?.type === "Identifier" ? scope.get(diff.name) : null;
+  return { methods, diff: aliased?.kind === "node" ? aliased.node : diff };
 }
 
 // Extract a named function/method BODY by brace-matching (a regex can't balance braces) — scopes
@@ -1286,18 +1303,6 @@ function readMenuNode(obj) {
     icon: menuPropValue(menuProp(obj, "ImageConfig")),
     separator: isSeparatorType(menuPropValue(menuProp(obj, "Type"))),
   };
-}
-// Ordered child nodes. Generic (every own value that is a node or array of nodes) so the walk stays complete as
-// the AST shape grows.
-export function childNodesOf(node) {
-  const out = [];
-  for (const key of Object.keys(node)) {
-    if (WALK_SKIP_KEYS.has(key)) continue;
-    const v = node[key];
-    if (Array.isArray(v)) { for (const el of v) if (el?.type) out.push(el); }
-    else if (v?.type) out.push(v);
-  }
-  return out;
 }
 // Menu nodes under `node`, in source order, tagged with nesting depth. A menu node's children are its submenu, so
 // depth increments only there. Bounded by the member-facts walk limits.
@@ -1780,6 +1785,12 @@ function normalizeDetails(d) {
                captionName: strOrNull(e.captionName) };
   }
   return out;
+}
+// The records a page on a process template loads (its `dataModels` block): each has a name its fields are prefixed with,
+// an object, and the page parameter that holds the record's id.
+function normalizeDataModels(dataModels) {
+  return Object.entries(plainObj(dataModels)).filter(([, m]) => isStr(m?.entitySchemaName))
+    .map(([name, m]) => ({ name, entity: m.entitySchemaName, parameter: strOrNull(plainObj(m.primaryColumnValue).bindTo) }));
 }
 
 // `modules` = the sub-modules a classic page composes INSIDE itself (widgets, dashboards, and the embedded
