@@ -2532,13 +2532,13 @@ function processesSigLine(sigLine, sig, started) {
   return `- **Connected processes:** ${menu}; ${see}`;
 }
 export function renderPlan(result, opts = {}) {
-  if (declinesObject(result.openEditPage)) return renderDeclinedPlan(result, opts);
+  if (declinesObject(result.openEditPage)) return renderDeclinedPlan(result);
   return renderPlanWith(result, { ...opts, printedStatus: new Set() });
 }
 // The plan of an object whose process steps the user refused to change: the steps, the refusal, and nothing to build.
-function renderDeclinedPlan(result, opts) {
+function renderDeclinedPlan(result) {
   const version = typeof result.planVersion === "string" && result.planVersion.trim() ? [`**Plan version:** \`${esc(result.planVersion.trim())}\``, ""] : [];
-  return [`## ${esc(pageTitleOf(result))} — Classic → Freedom UI`, "", ...renderPlanBanners(result, opts), ...version,
+  return [`## ${esc(pageTitleOf(result))} — Classic → Freedom UI`, "", ...openEditPageBanner(result.openEditPageBlockers || []), ...version,
     ...openEditPagePlanLines(result.openEditPage, esc)].join("\n");
 }
 function renderPlanWith(result, opts) {
@@ -7067,6 +7067,7 @@ function verifyTally() {
 // the PLAN is incomplete — they fire in every mode, describe the MANIFEST, and no amount of building clears them;
 // re-running `--verify` in a loop against them costs time and never converges. Name which one this run hit.
 export function planGaps(result) {
+  if (declinesObject(result?.openEditPage)) return []; // the user declined the build these gaps would stop
   const g = [];
   if (result?.gate?.blocked) g.push(`gate BLOCKED (${(result.gate.reasons || []).length} correctness signal(s))`);
   if (result?.structure?.complete === false) g.push(`structure INCOMPLETE (${(result.structure.issues || []).length} missing input(s))`);

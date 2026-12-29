@@ -4595,6 +4595,13 @@ function planDecisionTasks(decisionsFolder) {
   try { tasks = readTaskDir(dir); } catch { /* no folder yet: nothing cut, nothing cited */ }
   return tasks.length && !firstDispatchPending(dir, tasks) ? null : tasks;
 }
+// No mode cuts, continues or hands off a build the user declined, also when the tasks were cut before the refusal.
+function declinedRefusal(result, written) {
+  if (!declinesObject(result.openEditPage)) return null;
+  return `migrate.mjs: ⛔ NOTHING WRITTEN — no ${written}: the user declined the change of the process steps that open a`
+    + " record of this object (`openEditPage.consent`), so nothing is built for it. Tasks cut before the refusal are not"
+    + ` continued: verify with \`--verify --built <file>\` and no \`${TASKS_FLAG}\` that the object is still Classic.\n`;
+}
 function planGapRefusal(result) {
   const gaps = planGaps(result);
   if (!gaps.length) return null;
@@ -4611,8 +4618,8 @@ const planVersionsOf = (result) => [result.planVersion, result.legacyPlanVersion
 const approvalLineFor = (decisionsText, result) =>
   planVersionsOf(result).map((v) => planApprovalLine(decisionsText, v)).find(Boolean) || null;
 function planApprovalRefusal(result, dir, written) {
-  if (declinesObject(result.openEditPage)) return `migrate.mjs: ⛔ NOTHING WRITTEN — no ${written}: the user declined the change of the process steps that open a`
-    + " record of this object (`openEditPage.consent`), so nothing is built for it.\n";
+  const declined = declinedRefusal(result, written);
+  if (declined) return declined;
   const folder = path.dirname(path.resolve(dir));
   let decisions;
   try { decisions = readTextIfPresent(path.join(folder, "decisions.md")) ?? ""; }
@@ -4942,8 +4949,8 @@ function runNextMode(result, dir, opts, cmdFor) {
   // A REFUSAL IS NOT AN ANSWER, so it must not exit like one. The early returns below print NOTHING WRITTEN and
   // name no task; leaving the gates unset made them exit 0 — the same code a `waiting` or `finished` answer
   // carries — while every other `--next` non-answer (`stuck`, `ledger`) exits 2.
-  const gapRefusal = planGapRefusal(result);
-  if (gapRefusal) { nextRefusalFailure = true; return gapRefusal; }
+  const refusal = declinedRefusal(result, "next task") || planGapRefusal(result);
+  if (refusal) { nextRefusalFailure = true; return refusal; }
   const noFolder = nextFolderRefusal(dir);
   if (noFolder) { nextRefusalFailure = true; return noFolder; }
   const set = syncTaskDir(dir, result, { ...opts, refuseUnaccounted: true });
@@ -5019,8 +5026,8 @@ function repairRefusal(readProblems, recordProblems) {
 const handoffRefusalHeader = (tasksDir) =>
   `migrate.mjs: ⛔ NOTHING WRITTEN — no hand-off for ${tasksDir}, and no ${RESUME_FILE}:`;
 function runHandoffMode(result, dir, opts, ctx) {
-  const gapRefusal = planGapRefusal(result);
-  if (gapRefusal) { handoffRefusalFailure = true; return gapRefusal; }
+  const refusal = declinedRefusal(result, "hand-off") || planGapRefusal(result);
+  if (refusal) { handoffRefusalFailure = true; return refusal; }
   const tasksDir = path.resolve(dir);
   const folder = path.dirname(tasksDir);
   const { causes, approvalLine, route, browser } = handoffCauses(result, tasksDir, folder, opts);
@@ -5963,7 +5970,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       // a page that was never checked, burns a round against the cap and can park a cause, while the same run says
       // on stderr that the rows are NOT CHECKED and want a re-read. The dispatch gate already refuses on the same
       // principle: rows that cannot be trusted to describe what was built are not rows to schedule work from.
-      const refusal = repairRefusal(readProblems, recordProblems);
+      const declined = declinedRefusal(result, "repair task");
+      const refusal = declined || repairRefusal(readProblems, recordProblems);
       const rep = refusal
         ? { note: refusal, set: null, repair: null }
         : runRepairMode(result, tasksDir, verifyRes, { ...runOpts(), decisions, decisionTexts }, preMergedSet);
@@ -5979,7 +5987,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       // recorded since the last `--tasks` run. Not under a PLAN-level gap: that refusal must leave the index as the
       // last gap-free slice wrote it. `refreshTaskIndex` also leaves it alone when the set names task files the folder
       // does not hold, so the index never lists work that was never written.
-      if (!rep.set && !planGaps(result).length) refreshTaskIndex(tasksDir, set);
+      if (!rep.set && !declined && !planGaps(result).length) refreshTaskIndex(tasksDir, set);
       // The plan-vs-built table is NOT written as a file: nothing reads it (the repair round and the report take it
       // from `verifyRes` in memory), and a second artifact beside the report is one more thing a reader has to reconcile.
       finalReport = renderFinalReport({ result, verifyRes, set, dir: tasksDir, built, repair: rep.repair, gates: { dispatchFailed: !!dispatchGateFailure },
@@ -5994,32 +6002,34 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   // Correctness check (RV1) + STRUCTURE VALIDATOR: the artifact carries the banners (renderer), but the CLI ALSO
   // fails loudly so a blocked/incomplete run can't be mistaken for a clean one — stderr note + non-zero exit
   // (2, distinct from the exit-1 bad-input path). The plan/spec is still printed so the agent sees WHAT to fix.
-  const gateBad = result.gate?.blocked;
-  const structBad = result.structure && !result.structure.complete;
+  // What the plan still owes. A plan the user declined owes only what its steps are: no other gap can stop a build nobody makes.
+  const owed = declinesObject(result.openEditPage) ? { openEditPageBlockers: result.openEditPageBlockers } : result;
+  const gateBad = owed.gate?.blocked;
+  const structBad = owed.structure && !owed.structure.complete;
   // finding 8 — an unfilled `--plan` (required planMeta still `<FILL: …>`) is not approvable. Only in --plan
   // mode: `--spec`/default runs legitimately need no planMeta.
-  const planIncomplete = planMode && ((result.planMetaMissing?.length > 0) || (result.signalsMissing?.length > 0) || (result.placementBlockers?.length > 0)
-    || (result.conventionsBlockers?.length > 0) || (result.processPageBlockers?.length > 0) || (result.processCompletionBlockers?.length > 0) || (result.processListBlockers?.length > 0) || (result.launchedProcessesBlockers?.length > 0)
-    || (result.openEditPageBlockers?.length > 0)
-    || (result.unaccountedDecisions?.length > 0));
+  const planIncomplete = planMode && ((owed.planMetaMissing?.length > 0) || (owed.signalsMissing?.length > 0) || (owed.placementBlockers?.length > 0)
+    || (owed.conventionsBlockers?.length > 0) || (owed.processPageBlockers?.length > 0) || (owed.processCompletionBlockers?.length > 0) || (owed.processListBlockers?.length > 0) || (owed.launchedProcessesBlockers?.length > 0)
+    || (owed.openEditPageBlockers?.length > 0)
+    || (owed.unaccountedDecisions?.length > 0));
   // ⛔ COVERAGE — a schema member with no artifact and no decision. Gated exactly like the other completeness
   // checks: an unaccounted member means the plan claims a coverage it does not have.
-  const coverageBad = result.coverage && !result.coverage.complete;
+  const coverageBad = owed.coverage && !owed.coverage.complete;
   // ⛔ WIRING-ONLY — a row whose body provably lives in another schema, described by its wiring card alone
   // The plan prints it ⛔ and `planGaps` lists it, so the exit code says the same.
-  const wiringOnlyBad = (result.behaviourIndex?.wiringOnly || []).length > 0;
+  const wiringOnlyBad = (owed.behaviourIndex?.wiringOnly || []).length > 0;
   // ⛔ LIST GATE — the LIST deliverable's own verdict. It gates exactly like the three above: the plan
   // already prints "⛔ The list page is NOT approvable", and without this leg the CLI still exited 0 next to that
   // banner, so an operator (and the build executor, which reads the exit code / `planGaps`, not the Markdown)
   // could build the Freedom list from a section whose `diff` was never readable.
-  const listGateBad = result.listGate?.blocked;
+  const listGateBad = owed.listGate?.blocked;
   // ⛔ DELIVERABLE STATUS — a planning decision the plan cannot apply, or a marker item that does not stand.
   // A decisions.md entry whose provenance does not stand (a user decision with no quote, a directive with no
   // page to land on) is the same kind of planning input the plan cannot apply.
   // A plan question nobody has answered yet, or an entry that cannot stand, is the same: the plan is not approvable.
-  const questionGaps = planQuestionGaps(result);
-  const statusBad = (result.statusIssues || []).length > 0 || (result.noDeliverableIssues || []).length > 0
-    || (result.provenanceIssues || []).length > 0 || questionGaps.length > 0;
+  const questionGaps = planQuestionGaps(owed);
+  const statusBad = (owed.statusIssues || []).length > 0 || (owed.noDeliverableIssues || []).length > 0
+    || (owed.provenanceIssues || []).length > 0 || questionGaps.length > 0;
   const notReady = gateBad || structBad || planIncomplete || coverageBad || wiringOnlyBad || listGateBad || statusBad || verifyIncomplete
     || orphanEvidence.length > 0
     || !!dispatchGateFailure || !!partialGateFailure || readProblems.length > 0 || recordProblems.length > 0 || ledgerIncomplete
@@ -6146,22 +6156,22 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   process.stderr.write(unexercisedNote(finalReport));
   process.stderr.write(partialNote(finalReport));
   process.stderr.write(browserAnswerUnreadNote(finalReport));
-  if (planMode && result.planMetaMissing?.length) process.stderr.write("migrate.mjs: ⛔ PLAN INCOMPLETE — required planMeta unfilled: " + result.planMetaMissing.join(", ") + ". Add to manifest.planMeta and re-run.\n");
-  if (planMode && result.signalsMissing?.length) process.stderr.write("migrate.mjs: ⛔ PLAN INCOMPLETE — on-stand signals not resolved: " + result.signalsMissing.join(", ") + ". Run the on-stand check for each key listed above and add its answer to manifest.signals; the ⛔ banner in the --plan output states the exact query and the required fields per key (some carry more than resolved/present). Then re-run.\n");
-  if (planMode && result.placementBlockers?.length) process.stderr.write("migrate.mjs: ⛔ PLAN INCOMPLETE — placement not settled: " + result.placementBlockers.join(" | ") + "\n");
-  if (planMode && result.conventionsBlockers?.length) process.stderr.write("migrate.mjs: ⛔ PLAN INCOMPLETE — project conventions not settled: " + result.conventionsBlockers.join(" | ") + "\n");
-  if (planMode && result.processPageBlockers?.length) process.stderr.write("migrate.mjs: ⛔ PLAN INCOMPLETE — process steps not recorded: " + result.processPageBlockers.join(" | ") + "\n");
-  if (planMode && result.processCompletionBlockers?.length) process.stderr.write("migrate.mjs: ⛔ PLAN INCOMPLETE — what ends the process step is not settled: " + result.processCompletionBlockers.join(" | ") + "\n");
-  if (planMode && result.processListBlockers?.length) process.stderr.write("migrate.mjs: ⛔ PLAN INCOMPLETE — list edits not saved: " + result.processListBlockers.join(" | ") + "\n");
-  if (planMode && result.openEditPageBlockers?.length) process.stderr.write("migrate.mjs: ⛔ PLAN INCOMPLETE — steps that open a record of this object not settled: " + result.openEditPageBlockers.join(" | ") + "\n");
-  if (planMode && result.launchedProcessesBlockers?.length) process.stderr.write("migrate.mjs: ⛔ PLAN INCOMPLETE — started processes not followed: " + result.launchedProcessesBlockers.join(" | ") + "\n");
-  if (planMode && result.unaccountedDecisions?.length) process.stderr.write("migrate.mjs: ⛔ UNACCOUNTED DECISIONS — "
-    + result.unaccountedDecisions.map((d) => `${d.id} — ${d.title}`).join(" | ")
+  if (planMode && owed.planMetaMissing?.length) process.stderr.write("migrate.mjs: ⛔ PLAN INCOMPLETE — required planMeta unfilled: " + owed.planMetaMissing.join(", ") + ". Add to manifest.planMeta and re-run.\n");
+  if (planMode && owed.signalsMissing?.length) process.stderr.write("migrate.mjs: ⛔ PLAN INCOMPLETE — on-stand signals not resolved: " + owed.signalsMissing.join(", ") + ". Run the on-stand check for each key listed above and add its answer to manifest.signals; the ⛔ banner in the --plan output states the exact query and the required fields per key (some carry more than resolved/present). Then re-run.\n");
+  if (planMode && owed.placementBlockers?.length) process.stderr.write("migrate.mjs: ⛔ PLAN INCOMPLETE — placement not settled: " + owed.placementBlockers.join(" | ") + "\n");
+  if (planMode && owed.conventionsBlockers?.length) process.stderr.write("migrate.mjs: ⛔ PLAN INCOMPLETE — project conventions not settled: " + owed.conventionsBlockers.join(" | ") + "\n");
+  if (planMode && owed.processPageBlockers?.length) process.stderr.write("migrate.mjs: ⛔ PLAN INCOMPLETE — process steps not recorded: " + owed.processPageBlockers.join(" | ") + "\n");
+  if (planMode && owed.processCompletionBlockers?.length) process.stderr.write("migrate.mjs: ⛔ PLAN INCOMPLETE — what ends the process step is not settled: " + owed.processCompletionBlockers.join(" | ") + "\n");
+  if (planMode && owed.processListBlockers?.length) process.stderr.write("migrate.mjs: ⛔ PLAN INCOMPLETE — list edits not saved: " + owed.processListBlockers.join(" | ") + "\n");
+  if (planMode && owed.openEditPageBlockers?.length) process.stderr.write("migrate.mjs: ⛔ PLAN INCOMPLETE — steps that open a record of this object not settled: " + owed.openEditPageBlockers.join(" | ") + "\n");
+  if (planMode && owed.launchedProcessesBlockers?.length) process.stderr.write("migrate.mjs: ⛔ PLAN INCOMPLETE — started processes not followed: " + owed.launchedProcessesBlockers.join(" | ") + "\n");
+  if (planMode && owed.unaccountedDecisions?.length) process.stderr.write("migrate.mjs: ⛔ UNACCOUNTED DECISIONS — "
+    + owed.unaccountedDecisions.map((d) => `${d.id} — ${d.title}`).join(" | ")
     + ". Give each a `manifest.deliverableStatus` entry or a `manifest.decisionsWithoutDeliverable` item, then re-run `--plan` before asking for the approval: the cut refuses the same decisions.\n");
   // WHAT THIS RUN DID NOT CHECK — advisory, on the same stream and in the same voice as the other ℹ notes, so it
   // cannot land inside the verify table the caller presents verbatim. Without a task folder the verify gate reads
   // the built pages and nothing about who built them.
-  if (verifyMode && !tasksMode)
+  if (verifyMode && !tasksMode && owed === result)
     process.stderr.write(`migrate.mjs: ℹ no ${TASKS_FLAG} <dir> — this run checked the BUILT PAGES only; the dispatch`
       + ` gate did not run. If this migration used a task folder, re-run with ${TASKS_FLAG} <that folder> before`
       + " calling it done.\n");

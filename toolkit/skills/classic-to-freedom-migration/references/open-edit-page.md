@@ -60,8 +60,9 @@ type needs it, also when every type has a page), the type column is not recorded
 
 **Consent.** One question per object, with the plan: it lists the processes and cases and says that waiting steps switch
 too. Record `approved` or `declined`; the answer does not move the plan version. `declined` is the user's own refusal: nothing
-is created for the object. Record it and run `--plan` again: the plan and the checklist then hold only these steps, `--tasks` refuses to cut a build,
-and the one row left to verify is that the object stays Classic.
+is created for the object. Record it and run `--plan` again: the plan and the checklist then hold only these steps, and no other open point keeps the
+plan incomplete. `--tasks` refuses to cut a build, and to continue one that was cut before the refusal. The one row left is that the object stays
+Classic: check it with `--verify --built <file>`, without `--tasks`.
 
 **Rollback** is printed with the plan: set the UI type back to Classic, which works while the Classic pages are registered.
 Restoring the page registrations alone reaches a browser only after the site's configuration data changes as well.
