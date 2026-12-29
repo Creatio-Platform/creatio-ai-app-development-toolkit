@@ -24,7 +24,8 @@ The judge rates a brief line like these a **major** before it opens the page (qu
 
 | The brief says | Why it fails | Redo |
 |---|---|---|
-| a most prominent block that lists counts (open tasks, team members, open risks) but not the record's progress number | the block does not answer the page's question | put the number that answers it (*Completion 42 %*) in the first tile of the metric row, and name it under *Answer* |
+| a most prominent block that lists counts (open tasks, team members, open risks) but not the record's progress number | the block does not answer the page's question | put the number that answers it (*Completion 42 %*) in the first metric tile, and name it under *Answer* |
+| metrics with no place named, or a place with no reason (*a row above the tabs, as on the other pages*) | every page comes out by one template | ask the three questions of *Where the metrics stand* in `design-judgement.md` for this page and write the place with its reason (item 8) |
 | a metric table without the *Context line* and *Open* columns, or with fewer than seven | the tiles get built with no context and open nothing | all seven columns, each cell filled or saying why (item 8) |
 | the critical or secondary fields on the last tab, while the task says the user sees and edits the record in one place | the read-back fails: the user edits on the first screen and the first tab | critical and secondary field groups on the first tab, *Details* last with contextual fields only (item 6) |
 | an opt-out the builder settled alone ("no selection-window columns") | an opt-out is a decision for the user | the line under *Assumptions* with status `open`, asked before the build, or the columns (item 13) |

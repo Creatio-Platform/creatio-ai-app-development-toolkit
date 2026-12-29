@@ -4,7 +4,7 @@
 [User role, task, completion signal: the page's one question]
 
 ## Answer
-[The one block or number that answers the page's question, and where it sits on the first screen: "Completion 42 %, first tile of the metric row above the tabs". The judge reads this first (question 0 in references/page-judge.md).]
+[The one block or number that answers the page's question, and where it sits on the first screen: "Completion 42 %, first metric tile, in the row above the tabs". The judge reads this first (question 0 in references/page-judge.md).]
 
 ## Signature
 [What makes this page this record's page and not a generic one: the block, field or companion only this kind of record has.]
