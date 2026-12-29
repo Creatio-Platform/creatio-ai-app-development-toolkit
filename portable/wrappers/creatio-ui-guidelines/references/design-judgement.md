@@ -58,7 +58,7 @@ The kind also changes a record page: one opened from a worklist needs its next a
 
 These principles decide the content and emphasis of a page. They never license restyling it: the look of base Creatio stays as it is (*Match existing styles* in `stand-and-components.md`). They are defaults, not pass/fail checks, except where a limit is named.
 
-- **The most prominent block answers the question.** On a record page it is usually the stage progress bar, the metric row above the tabs and the first tab's critical group, and it holds the number that answers the question (item 1 of *The brief answers* in `page-record.md`); on a dashboard, the widget set apart by place, colour or size. If the most prominent block is decoration and the answer is a number in a corner, the hierarchy is wrong however correct the components are.
+- **The most prominent block answers the question.** On a record page it is usually the stage progress bar, the metrics (*Where the metrics stand*) and the first tab's critical group, and it holds the number that answers the question (item 1 of *The brief answers* in `page-record.md`); on a dashboard, the widget set apart by place, colour or size. If the most prominent block is decoration and the answer is a number in a corner, the hierarchy is wrong however correct the components are.
 - **Density is a decision.** Decide it from the task (*How dense* below). Whatever fills a region passes the subtract check: remove it; is anything lost? A side column padded with decorative widgets to look level fails it (clio `page-modification-layout`, *Balance the page*).
 - **Colour is meaning.** It goes on the data components that carry it natively (stage progress bar, status chips, metric tiles, chart series), with the attention colour only on what needs action; chrome stays neutral. See *Colour or not* below and *The colour budget and colour roles* in `visual-judgement.md`.
 - **Words are design.** An *OK* on a click that decides something, or a group titled *Other*, is a defect like a misaligned column; an *OK* that only acknowledges a message stays. See clio `page-modification-labels-and-text`, *Buttons and actions*, and `ux-writing.md`.
@@ -137,7 +137,7 @@ Must it be finished before anything else can continue?
           └─ no  → what is it?
                     ├─ key stable identity or state of this record → PROFILE ISLAND (side column)
                     ├─ another record the user must reach          → RELATED-RECORD PROFILE ISLAND
-                    ├─ metrics about this record                   → the metric row above the tabs, under the stage bar (*Design the metrics first*; clio `page-modification-widgets`, *Metric rows*)
+                    ├─ metrics about this record                   → a row above the tabs or an island in the side column (*Where the metrics stand*; clio `page-modification-widgets`, *Metric rows*, *Side column*)
                     ├─ related fields read or filled together      → FIELD GROUP in an EXPANSION PANEL (collapsed if only some visits)
                     ├─ a peer set consulted one at a time          → TAB
                     └─ a short explanation tied to one control     → TOOLTIP (Freedom UI has no general popover; do not build one)
@@ -209,7 +209,7 @@ Resolve the chart, indicator, gauge, list and pipeline widgets with `get-compone
 
 ### Design the metrics first
 
-**The metric row carries the page (default).** On a well-designed Creatio page everything else is quiet — white islands, grey labels, neutral tabs — and the character comes from three or four metric tiles that each answer a question. Design them before the layout, one line per tile in the brief:
+**The metrics carry the page (default).** On a well-designed Creatio page everything else is quiet — white islands, grey labels, neutral tabs — and the character comes from a few metric tiles that each answer a question. Design them before the layout, one line per tile in the brief:
 
 | Field | Asks |
 |---|---|
@@ -238,6 +238,16 @@ Every cell is filled; an empty *Context line* or *Open* cell says why.
 - **A comparison names its period and its good direction.** It is the indicator widget's own comparison (a composed tile cannot compute it): the change sits in a small tinted pill with its arrow, followed by the period in grey (*vs last year*). The pill's colour says good or bad for this measure, never up or down, and it never recolours the value. The indicator with its comparison has another anatomy than a composed tile (a bigger title, no context line, the icon left of the number), so every tile of that row is built as an indicator (*One build per row*).
 - **A tile about a related record opens it.** When the number comes from another record (the meeting's opportunity, the account's last activity), the context line gives that record's key facts and an icon-only open button at the tile's top right opens it. A tile about the page's own record has none.
 - **One row, one anatomy, different kinds of value.** Three or four tiles, the same height and padding, each a different question; mix kinds of value (an amount, a probability, a date, a count): four amounts in a row is a table cut into pieces.
+
+### Where the metrics stand
+
+**Choose the place for each record page; neither place is the default.** What must hold is the result: the number that answers the page's question is on the first screen. Ask in this order and write the place and its reason in the brief:
+
+1. **Does a number answer a question here?** A simple record (a contact card, a lookup-like record, a staff member with a few fields) may have none. Then the page has no metrics: never invent three to fill a row.
+2. **Does a tile need width?** A context line, a comparison, a date, a timer or a related record to open does → **a row above the tabs**, under the stage bar, three or four tiles of one build.
+3. **Are they short numbers, a title and a value each?** → **an island in the side column**, under the profile island, or above it when its number is the page's answer: two or three tiles stacked, or four in two rows of two; one number alone stands there too. It fits when the profile island is short enough to leave the metrics whole on the first screen, and it leaves the height to the tabs, which a page of long lists needs. When the metrics end below the first screen, shorten the profile (the rest of its fields go to the first tab) or take the row.
+
+A template without a side column takes the row. On a page added to an existing app the metrics stand where that app keeps them (*The consistency guard*). Pages of one new app may differ: an order with an amount, a visit and a crew takes the row, while the crew's own page with two counts takes the side column. When every record page of an app came out with the same row, ask the three questions again for each.
 
 ### Colour or not
 

@@ -44,6 +44,8 @@
 |---|---|---|---|
 
 ## Metrics
+
+[Record page: where the metrics stand and why, a row above the tabs, an island in the side column, or none (*Where the metrics stand* in references/design-judgement.md).]
 | Question | Value | Context line | Good direction | Meaning | Open | Build |
 |---|---|---|---|---|---|---|
 [One table per state of the record when its metrics differ by state (before and after a decision). All seven columns, none dropped; every cell filled, and an empty *Context line* or *Open* cell says why (*Design the metrics first* in references/design-judgement.md). A table with fewer columns fails question 0.]
@@ -79,7 +81,7 @@
 - list fill
 - holes and rule-driven states
 - panel chevrons
-- the metric row and island fill (`__vcFill`)
+- the metrics, in the row or the side column, and island fill (`__vcFill`)
 - chart heights
 - spacing (`__vcSpacing`)]
 
