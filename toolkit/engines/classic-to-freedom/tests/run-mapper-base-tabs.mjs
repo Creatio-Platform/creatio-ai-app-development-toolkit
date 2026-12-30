@@ -1,0 +1,107 @@
+// CLASSIC BASE TABS. The Classic base page declares the Feed tab and shows it on every record page, so a custom page
+// has a Feed without naming it anywhere in its own code. These checks hold such a page to a Layout row and to a gated
+// row only the built page can close, and they keep a tab Classic does not show out of the plan. The Timeline tab comes
+// from the base page too, but Classic shows it only for a page with a timeline set up, which the page's code cannot
+// tell: the plan and the result report name it as not migrated.
+// Imported and run by `run-mapper.mjs`, which hands it its `check` and the shared fixtures so the tally stays one number.
+import { checklistGroups, renderVerify } from "../engine/designspec.mjs";
+import { renderFinalReport } from "../engine/report.mjs";
+
+const FEED_ROW = "feature:Feed";
+const FEED_BASE = { pkg: "CrtESN7x", body: `define("BaseSectionPage",[],function(){return{
+  methods:{getEsnTabVisible:function(){return true;}},
+  diff:[{operation:"insert",name:"ESNTab",parentName:"Tabs",propertyName:"tabs",values:{items:[],order:1000}},
+    {operation:"insert",name:"ESNFeedContainer",parentName:"ESNTab",propertyName:"items",values:{itemType:7,items:[]}},
+    {operation:"insert",name:"ESNFeed",parentName:"ESNFeedContainer",propertyName:"items",values:{itemType:4,moduleName:"ESNFeedModule"}}]};});` };
+const TIMELINE_BASE = { pkg: "Timeline", body: `define("BaseModulePageV2",[],function(){return{
+  modules:{"Timeline":{"config":{"schemaName":"TimelineSchema"}}},
+  diff:[{operation:"insert",name:"TimelineTab",parentName:"Tabs",propertyName:"tabs",values:{items:[],order:3}},
+    {operation:"insert",name:"TimelineTabContainer",parentName:"TimelineTab",propertyName:"items",values:{itemType:7,items:[]}},
+    {operation:"insert",name:"Timeline",parentName:"TimelineTabContainer",propertyName:"items",values:{itemType:4}}]};});` };
+const DUPLICATES_BASE = { pkg: "CrtDeduplication", body: `define("BasePageV2",[],function(){return{
+  diff:[{operation:"insert",name:"DuplicatesWidgetContainer",parentName:"LeftModulesContainer",propertyName:"items",values:{itemType:7,items:[]}}]};});` };
+
+const page = ({ diff = "", methods = "", entity = "X" } = {}) => `define("${entity}Page",[],function(){return{entitySchemaName:"${entity}",details:{},
+  methods:{${methods}},
+  diff:[{operation:"insert",name:"Name",parentName:"ProfileContainer",propertyName:"items",values:{bindTo:"Name"}}${diff ? "," + diff : ""}]};});`;
+const rowsOf = (r) => checklistGroups(r, {}).flatMap((g) => g.rows.map((row) => ({ ...row, pageKey: g.pageKey })));
+const feedRows = (r) => rowsOf(r).filter((row) => row.deliverableId === FEED_ROW);
+const layoutRow = (text, what) => text.split("\n").find((l) => l.startsWith("|") && l.includes(`| ${what} |`)) || "";
+
+export function runBaseTabsChecks({ check, runMigration, CLEAN_SEED, FULL_SIGNALS, docPlanMeta }) {
+  const SEED = [...CLEAN_SEED, FEED_BASE, TIMELINE_BASE, DUPLICATES_BASE];
+  const migrate = (opts = {}, own = {}) => runMigration({ entity: "X", seed: SEED, schemas: [{ pkg: "P", body: page(own) }],
+    planMeta: docPlanMeta, signals: FULL_SIGNALS, ...opts });
+  const widgets = (r) => r.changeSet.widgets.map((w) => w.widget);
+
+  // ---- a Feed the page only inherits ----
+  const inherited = migrate();
+  check("base tabs: a page that inherits the Feed tab and never edits it has the Feed in its plan Layout",
+    () => layoutRow(inherited.plan, "Feed (ESN)").includes("get-page"), () => ({ widgets: widgets(inherited) }));
+  check("base tabs: the inherited Feed has exactly one gated checklist row, naming the component and the settings guide",
+    () => feedRows(inherited).length === 1 && feedRows(inherited)[0].vk?.type === "feature" && feedRows(inherited)[0].vk?.ftype === "crt.Feed"
+      && feedRows(inherited)[0].label.includes("page-modification-standard-components"), () => feedRows(inherited));
+  check("base tabs: other base containers the page does not touch stay out of the plan",
+    () => !widgets(inherited).includes("Duplicates") && !widgets(inherited).includes("Timeline"), () => widgets(inherited));
+
+  const typed = migrate({ typedPages: [{ schema: "XServicePage", type: "Service" }],
+    typedPageSchemas: { XServicePage: { entity: "X", seed: SEED, schemas: [{ pkg: "P", body: page() }] } } });
+  check("base tabs: a typed page that inherits the Feed tab has its own gated row",
+    () => feedRows(typed).some((row) => /^typed:/.test(row.pageKey || "")), () => feedRows(typed));
+  const child = migrate({ schemas: [{ pkg: "P", body: `define("XPage",[],function(){return{entitySchemaName:"X",
+      details:{"Lines":{"schemaName":"LineDetail","entitySchemaName":"Line","filter":{"detailColumn":"X","masterColumn":"Id"}}},
+      diff:[{operation:"insert",name:"LinesTab",parentName:"Tabs",propertyName:"tabs",values:{items:[]}},
+        {operation:"insert",name:"Lines",parentName:"LinesTab",propertyName:"items",values:{itemType:2}}]};});` }],
+    childPageSchemas: { Line: { entity: "Line", editPage: "LinePage", seed: SEED, schemas: [{ pkg: "P", body: page({ entity: "Line" }) }], entityColumns: { Name: "Text" } } } });
+  check("base tabs: a child edit page that inherits the Feed tab has its own gated row",
+    () => feedRows(child).some((row) => /^child:/.test(row.pageKey || "")), () => ({ rows: feedRows(child), blocks: child.structure }));
+
+  // ---- a Feed Classic does not show ----
+  const HIDDEN = {
+    "removes the tab": { diff: `{operation:"remove",name:"ESNTab"}` },
+    "removes the feed container": { diff: `{operation:"remove",name:"ESNFeedContainer"}` },
+    "hides the tab": { diff: `{operation:"merge",name:"ESNTab",values:{visible:false}}` },
+    "returns false from the tab's visibility method": { methods: "getEsnTabVisible:function(){return false;}" },
+  };
+  for (const [how, own] of Object.entries(HIDDEN)) {
+    const r = migrate({}, own);
+    check(`base tabs: a page whose own code ${how} has no Feed row`,
+      () => !widgets(r).includes("Feed (ESN)") && feedRows(r).length === 0, () => ({ widgets: widgets(r), rows: feedRows(r) }));
+  }
+  const conditional = migrate({}, { methods: `getEsnTabVisible:function(){return this.get("IsPublic");}` });
+  check("base tabs: a visibility method that decides at run time keeps the Feed row",
+    () => feedRows(conditional).length === 1, () => feedRows(conditional));
+  const touched = migrate({}, { diff: `{operation:"merge",name:"ESNTab",values:{order:2}}` });
+  check("base tabs: a page that edits the Feed tab has one Feed row, not two",
+    () => widgets(touched).filter((w) => w === "Feed (ESN)").length === 1 && feedRows(touched).length === 1, () => feedRows(touched));
+
+  // ---- only the built page closes the row ----
+  const FEED = { name: "Feed", type: "crt.Feed" };
+  const builtWith = (items, extra = {}) => ({ pages: { main: { parentSchemaName: docPlanMeta.formTemplate, entitySchemaName: "X",
+    viewConfig: { name: "Main", type: "crt.FlexContainer", items: [{ name: "Name", type: "crt.Input" }, ...items] } } }, ...extra });
+  const verdict = (built) => renderVerify(inherited, {}, built).rows.find((row) => row.vkType === "feature" && row.deliverable.includes("crt.Feed"));
+  const filed = Object.fromEntries(rowsOf(inherited).flatMap((row) => [row.id, `main#${row.deliverableId}`]).filter(Boolean)
+    .map((id) => [id, { reference: "XPage", components: ["crt.Feed"], notes: "the record page carries the feed" }]));
+  const judged = Object.fromEntries(Object.keys(filed).map((id) => [id, { convincing: true, why: "the record page carries the feed" }]));
+  const claimed = verdict(builtWith([], { evidence: filed, judge: judged }));
+  check("base tabs: a built page without `crt.Feed` reads MISSING, whatever records are filed and judged convincing",
+    () => claimed?.outcome === "missing", () => claimed);
+  check("base tabs: a built page with `crt.Feed` closes the row", () => verdict(builtWith([FEED]))?.outcome === "ok", () => verdict(builtWith([FEED])));
+
+  // ---- the Timeline tab, whose visibility the page cannot tell ----
+  const report = (r) => renderFinalReport({ result: r, verifyRes: { rows: [] }, set: { tasks: [], planVersion: r.planVersion } }).markdown;
+  const TIMELINE = /Timeline.*not migrated|not migrated.*Timeline/i;
+  check("base tabs: the plan names the inherited Timeline tab as not migrated, with when Classic shows it",
+    () => inherited.plan.split("\n").some((l) => TIMELINE.test(l) && /timeline is set up/.test(l)), () => inherited.changeSet.baseTabsNotMigrated);
+  check("base tabs: the result report names the inherited Timeline tab, per page",
+    () => report(child).split("\n").filter((l) => /^- .*Timeline/.test(l)).length === 2, () => report(child).split("\n").filter((l) => /Timeline/.test(l)));
+  check("base tabs: the Timeline tab adds no gated row and no open decision",
+    () => !rowsOf(inherited).some((row) => /Timeline/.test(row.label)) && !inherited.changeSet.needsDecision.some((n) => n.item === "Timeline"));
+  const noTimeline = migrate({}, { diff: `{operation:"remove",name:"TimelineTab"}` });
+  check("base tabs: a page that removes the Timeline tab is not told about it",
+    () => !TIMELINE.test(noTimeline.plan) && !/Timeline/.test(report(noTimeline)), () => noTimeline.changeSet.baseTabsNotMigrated);
+  const placedTimeline = migrate({}, { diff: `{operation:"merge",name:"TimelineTab",values:{order:1}}` });
+  check("base tabs: a page that edits the Timeline tab still builds it, and does not list it as not migrated",
+    () => widgets(placedTimeline).includes("Timeline") && !(placedTimeline.changeSet.baseTabsNotMigrated || []).length,
+    () => ({ widgets: widgets(placedTimeline), left: placedTimeline.changeSet.baseTabsNotMigrated }));
+}
