@@ -291,8 +291,8 @@ const ITEM_TYPE_ROWS = [
 // `meta.uiShape` distinguishes how the feature RENDERS: `list` = it looks like a regular related list
 // (Activities/Emails — the same UI as any child list); `component` = a distinct native Freedom component with its
 // own UI (Approvals, Attachments). This drives whether the spec marks it "Related list" or the component name —
-// the two are NOT visually interchangeable. `meta.templateProvided` = most Freedom FORM templates already ship
-// the component, so account for it / merge onto the existing one instead of creating a second.
+// the two are NOT visually interchangeable. `meta.templateProvided` = the default Freedom FORM template
+// ships the component, so account for it / merge onto the existing one instead of creating a second.
 
 // Row builders for the moved catalogs, so every row is complete and the shapes stay uniform.
 const widgetRow = (by, key, widgets, verify = null) => row({
@@ -391,7 +391,10 @@ const FEATURE_ROWS = [
     // widget builder reads. Feed was in BOTH catalogs before (a FEATURE_TYPE entry and a WIDGET_BY_CONTAINER entry)
     // — the clearest case of the duplication this table exists to end.
     meta: { feature: FEATURE_FEED, freedom: "Freedom Feed", templateProvided: false, uiShape: "component",
-      widgets: [{ widget: "Feed (ESN)", freedom: "Freedom Feed" }] } }),
+      // The Classic base page shows this tab on every record page that does not hide it, so a page that only inherits
+      // it has a Feed: `shownByDefault` emits it without the page's own code naming it, and `shownBy` is the page
+      // method that can switch it off.
+      widgets: [{ widget: "Feed (ESN)", freedom: "Freedom Feed", shownByDefault: true, shownBy: "getEsnTabVisible" }] } }),
 ];
 
 // The ENTITY fallbacks (`mapper.mjs` L1185-1186 before this): a detail whose SCHEMA name matches nothing but whose
@@ -455,7 +458,10 @@ const DCM_NEXTSTEPS = { widget: "Next steps", freedom: "Freedom Next steps panel
 const WIDGET_ROWS = [
   widgetRow(MATCH.MODULE_KEY, "DcmActionsDashboardModule", [DCM_PROGRESS, DCM_NEXTSTEPS], { componentType: "crt.EntityStageProgressBar" }),
   widgetRow(MATCH.MODULE_KEY, "ActionsDashboardModule", [DCM_NEXTSTEPS], { componentType: "crt.NextSteps" }),
-  widgetRow(MATCH.MODULE_KEY, "Timeline", [{ widget: "Timeline", freedom: "Freedom Timeline" }], { componentType: "crt.Timeline" }),
+  widgetRow(MATCH.MODULE_KEY, "Timeline", [{ widget: "Timeline", freedom: "Freedom Timeline",
+    // The Classic base page inserts the tab everywhere and removes it when the page has no timeline configuration, a
+    // record on the stand no page body shows.
+    shownWhen: "Classic shows it only on a page a timeline is set up for" }], { componentType: "crt.Timeline" }),
   widgetRow(MATCH.CONTAINER_NAME, "DcmActionsDashboardContainer", [DCM_PROGRESS, DCM_NEXTSTEPS], { componentType: "crt.EntityStageProgressBar" }),
   widgetRow(MATCH.CONTAINER_NAME, "ActionDashboardContainer", [DCM_NEXTSTEPS], { componentType: "crt.NextSteps" }),
   // No `verify.componentType`: the registry carries no recommendations component under any name, so naming one
@@ -666,8 +672,10 @@ export function featureGuidanceId(featureName) {
 const WIDGET_FEATURE = Object.freeze(Object.fromEntries(MAPPING_ROWS
   .filter((r) => r.meta?.feature && Array.isArray(r.meta.widgets))
   .flatMap((r) => r.meta.widgets.map((w) => [w.widget, r.meta.feature]))));
+// The standard feature a widget label stands for, or null for a widget that is no standard feature.
+export const widgetFeature = (widgetLabel) => WIDGET_FEATURE[widgetLabel] || null;
 export function widgetGuidanceId(widgetLabel) {
-  return featureGuidanceId(WIDGET_FEATURE[widgetLabel]);
+  return featureGuidanceId(widgetFeature(widgetLabel));
 }
 
 // The row for a bare itemType VALUE, with NO fallback of any kind — `undefined` means the table has no entry for

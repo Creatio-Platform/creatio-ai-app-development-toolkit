@@ -1137,6 +1137,12 @@ function stringValueOf(node) {
   return arg?.startsWith("Resources.Strings.") ? { resource: arg.slice("Resources.Strings.".length) } : null;
 }
 
+// Whether the body is exactly `return false;`: a switch the page turned off for good, whatever the record holds.
+function returnsFalseOnly(fn) {
+  const body = fn.body?.type === "BlockStatement" ? fn.body.body : null;
+  return body?.length === 1 && body[0].type === "ReturnStatement" && body[0].argument?.type === "Literal" && body[0].argument.value === false;
+}
+
 function ownMethodFact(name, fn) {
   const facts = walkMethodBody(fn);
   const returnsStrings = returnedStringMap(fn);
@@ -1151,6 +1157,7 @@ function ownMethodFact(name, fn) {
     callParentOnly: isCallParentOnly(fn, facts),
     isEmpty: fn.body?.type === "BlockStatement" && fn.body.body.length === 0,
     ...(returnsStrings ? { returnsStrings } : {}),
+    ...(returnsFalseOnly(fn) ? { returnsFalse: true } : {}),
   };
 }
 

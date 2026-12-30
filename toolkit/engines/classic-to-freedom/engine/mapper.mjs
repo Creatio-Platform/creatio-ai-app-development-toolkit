@@ -589,7 +589,7 @@ export function mapToFreedom(eff, opts = {}) {
 
   // ---- Moment 4: header/analytical widgets → Freedom analogs (base-provided are NOTED, not dropped) ----
   const _w = mapWidgets(eff, { signals: opts.signals, ownSignals: opts.ownSignals, isChildPage, index, profileAnchors });
-  const { widgets, chromeWidgets, dcmActive, cardWidgets } = _w;
+  const { widgets, chromeWidgets, dcmActive, cardWidgets, baseTabsNotMigrated } = _w;
   _w.needsDecision.forEach(d => needsDecision.push(d));
   _w.accountedFor.forEach(a => accountedFor.add(a));
 
@@ -675,6 +675,8 @@ export function mapToFreedom(eff, opts = {}) {
     cardWidgets,
     // inherited base-template chrome (e.g. empty Recommendations container) — hidden from the plan, kept for inspection.
     chromeWidgets,
+    // tabs the Classic base page shows only on a condition the page's code cannot tell: named, never built or gated.
+    baseTabsNotMigrated,
     // image/photo components (generator-based) → Freedom image component.
     images,
     // base (template-provided) fields a client schema reconfigured (hide/move) — CONCRETE overrides to APPLY
@@ -1853,7 +1855,7 @@ function mapDetails(ctx, containers, profileRegion) {
       ...(awaitsPlacement(d) ? { unplaced: true } : {}) });
     const featWhat = featByEntity ? `detail over the entity '${dentity}' (classic schema '${d.schemaName}') is the` : `classic '${d.schemaName}' is the`;
     const featProvided = feat.templateProvided
-      ? " — ALREADY provided by most Freedom form templates; account for it / merge onto the existing component, do NOT create a new one"
+      ? " — some Freedom form templates ship it and some do not: read the chosen one on the stand, then merge onto the component it ships or insert one"
       : "; confirm the exact Freedom component + wiring";
     const featInferred = featByEntity ? ` — inferred from the entity name; confirm this is ${feat.feature} and not a business detail` : "";
     const featNote = feat.note ? ` — ${feat.note}` : "";
@@ -3183,22 +3185,24 @@ function mapProfileCards(ctx) {
 // `opts.profileAnchors` let it resolve each widget's region the same way mapProfileCards does.
 // Returns its own needsDecision[] / accountedFor[] / cardWidgets[]; the orchestrator merges them.
 function mapWidgets(eff, opts = {}) {
-  const widgets = [], chromeWidgets = [], needsDecision = [], accountedFor = [], cardWidgets = [];
+  const widgets = [], chromeWidgets = [], needsDecision = [], accountedFor = [], cardWidgets = [], baseTabsNotMigrated = [];
   const seenWidget = new Set();
   const index = opts.index instanceof Map ? opts.index : new Map();
   const profileAnchors = opts.profileAnchors;
   // A widget catalog entry maps a base-template CONTAINER/MODULE (e.g. ESNFeedContainer, DcmActionsDashboard…)
   // to a Freedom analog. But the base Freedom template DEFINES all of these universally, so their mere presence
   // in the merged page is NOT evidence the classic page actually had the widget — emitting on presence leaked
-  // base chrome (Timeline / Duplicates / Recommendations / a stray Feed / DCM) onto every record page AND every
-  // detail/child fold. Two real evidence sources decide emission instead:
+  // base chrome (Timeline / Duplicates / Recommendations / DCM) onto every record page AND every
+  // detail/child fold. Three real evidence sources decide emission instead:
   //   (1) CLASSIC EVIDENCE — the container, or an ancestor of it, was `schemaTouched` (a non-seed page layer
-  //       contributed it). The classic page places the ESN feed via its `ESNTab`, so ESNFeedContainer's ancestor
-  //       ESNTab is schemaTouched ⇒ Feed is genuine. Timeline/Duplicates/Recommendations sit in a pure base-seed
-  //       subtree (nothing schemaTouched) ⇒ inherited chrome ⇒ dropped. A classic page that DID have a Timeline
-  //       tab would carry a schemaTouched TimelineTab and emit it — the rule generalises, no per-widget hardcode.
+  //       contributed it). Timeline/Duplicates/Recommendations sit in a pure base-seed subtree (nothing
+  //       schemaTouched) ⇒ inherited chrome ⇒ dropped. A classic page that DID place a Timeline tab carries a
+  //       schemaTouched TimelineTab and emits it.
   //   (2) ON-STAND SIGNAL — DCM (`signal:"dcm"`) is never in the page body (it comes from the DCM case schema),
   //       so it emits only when `manifest.signals.dcm` is resolved+present, regardless of container presence.
+  //   (3) SHOWN BY THE BASE PAGE — a row marked `shownByDefault` (the Feed) is on screen of every record page that
+  //       does not hide it, so inheriting it is having it. One marked `shownWhen` (Timeline) depends on a record on
+  //       the stand: inherited, it goes to `baseTabsNotMigrated`, so the plan and the report name it.
   // DCM is an ENTITY-level fact (a case schema belongs to ONE entity). A CHILD edit page migrates a DIFFERENT entity,
   // so the PARENT's inherited `dcm` describes the wrong entity — inheriting it placed the parent's case progress bar
   // + Next steps onto a plain detail page (e.g. Contract's case leaking onto the SpecInContract detail). Scope it to
@@ -3221,6 +3225,21 @@ function mapWidgets(eff, opts = {}) {
     }
     return false;
   };
+  // Whether the page switched the element off: it or an ancestor carries `visible: false`, or the method the base page
+  // asks about it returns false. A removed element is not in `eff.items` at all.
+  const hiddenInClassic = (name, shownBy) => {
+    if (shownBy && (eff.methods || []).some((m) => m.name === shownBy && m.facts?.returnsFalse)) return true;
+    for (let cur = byName.get(name), guard = 0; cur && guard < 32; cur = byName.get(cur.parent), guard++) {
+      if (cur.visible === false) return true;
+    }
+    return false;
+  };
+  // A widget the page only inherits, by what its row says about the base page: "emit" it, "name" it as not migrated,
+  // or "drop" it as chrome.
+  const inheritedFate = (w, classic) => {
+    if (w.shownByDefault) return "emit";
+    return w.shownWhen && byName.has(classic) ? "name" : "drop";
+  };
   // `base` = the widget's source is base-template chrome (templateOwned / fromTemplate); `evident` = a classic
   // layer contributed it (self/ancestor). A base widget with no classic evidence is inherited chrome → skip.
   // Emit ONE widget def (gate on evidence, dedup, split chrome vs real, build the decision). Own fn for Sonar CC 15.
@@ -3229,7 +3248,12 @@ function mapWidgets(eff, opts = {}) {
     // GATE: a base-chrome widget emits only with real evidence it belongs to THIS page. DCM never lives in the
     // page body on a case-driven page, so it also accepts the resolved on-stand signal.
     if (w.signal === "dcm") { if (!dcmPresent && !classicEvident) return; }
-    else if (!classicEvident) return;
+    else {
+      if ((w.shownByDefault || w.shownWhen) && hiddenInClassic(classic, w.shownBy)) return;
+      const fate = classicEvident ? "emit" : inheritedFate(w, classic);
+      if (fate === "name") baseTabsNotMigrated.push({ widget: w.widget, shownWhen: w.shownWhen });
+      if (fate !== "emit") return;
+    }
     seenWidget.add(w.widget);
     // `chrome` widgets (e.g. the always-present-but-empty Recommendations container) are inherited scaffolding — hide.
     if (w.chrome) { chromeWidgets.push({ widget: w.widget, classic, note: w.note || null }); return; }
@@ -3240,7 +3264,7 @@ function mapWidgets(eff, opts = {}) {
     // `base` says the CLASSIC source was base chrome. It says nothing about the FREEDOM template, and the mapping
     // row does: a widget whose row declares `templateProvided: false` must never be described as inherited.
     else if (base && w.templateProvided !== false) tail = " — usually provided by the Freedom template; confirm or re-apply any customization";
-    else if (base) tail = " — ⚠ BUILD IT: the Freedom template does not provide this one, whatever the Classic template did";
+    else if (base) tail = " — ⚠ BUILD IT: the Classic base page shows it; read the chosen Freedom template on the stand, then merge onto the component it ships or insert one";
     else tail = "; confirm the Freedom component";
     needsDecision.push({ kind: "widget", item: w.widget, reason: `${w.widget} → ${w.freedom}${tail}` });
   };
@@ -3284,13 +3308,13 @@ function mapWidgets(eff, opts = {}) {
       if (!c.fromTemplate) emitCardWidget(c);
       continue;
     }
-    addWidget(WIDGET_BY_MODULE[c.key] || WIDGET_BY_MODULE[c.moduleName], c.key, c.fromTemplate, !c.fromTemplate);
+    addWidget(WIDGET_BY_MODULE[c.key] || WIDGET_BY_MODULE[c.moduleName], c.key, c.fromTemplate, !c.fromTemplate || classicEvidence(c.key));
   }
   for (const i of (eff.items || [])) addWidget(WIDGET_BY_CONTAINER[i.name], i.name, i.templateOwned, !i.templateOwned || classicEvidence(i.name));
   // `dcmActive` = DCM is present FOR THIS PAGE'S entity (scoped above). Published so the coverage builder demands the
   // case progress bar / Next steps on the same scoped basis the widgets emit on — never on the parent's inherited
   // signal (which would ask a plain child detail to grow a case bar it has no case for).
-  return { widgets, chromeWidgets, needsDecision, accountedFor, dcmActive: dcmPresent, cardWidgets };
+  return { widgets, chromeWidgets, needsDecision, accountedFor, dcmActive: dcmPresent, cardWidgets, baseTabsNotMigrated };
 }
 
 // `manifest.siblingOf` — this page matches one an EARLIER migration already built: the user said so, or that

@@ -22,7 +22,7 @@ import { HEADER_TOP_REGION, resourceKey } from "./engine.mjs"; // canonical reso
 // The guidance item that OWNS the canonical settings for Feed / Attachments, the companion artifact an attachments
 // component is inert without, and the two resolvers that say which plan row is covered by that item. Both constants
 // are NAMES this file renders; neither is a property value.
-import { ATTACHMENTS_DATA_SOURCE, FEATURE_ATTACHMENTS, STANDARD_COMPONENTS_GUIDANCE_ID, analogsOf, cardActionSignals, featureGuidanceId, featureVerifyExtraTypes, featureVerifyType, knownCardActions, widgetGuidanceId } from "./mapping-table.mjs"; // the feature -> crt.* gate types, from the ONE shared table, and a feature's OTHER required halves
+import { ATTACHMENTS_DATA_SOURCE, FEATURE_ATTACHMENTS, STANDARD_COMPONENTS_GUIDANCE_ID, analogsOf, cardActionSignals, featureGuidanceId, featureVerifyExtraTypes, featureVerifyType, knownCardActions, widgetFeature, widgetGuidanceId } from "./mapping-table.mjs"; // the feature -> crt.* gate types, from the ONE shared table, and a feature's OTHER required halves
 import { ENTITY_RULES_DELIVERABLE, FEATURE_UNAVAILABLE, LIST_DECISION_KIND, LIST_FILTER_TYPE, LIST_GRID, SECRET_TYPE_LABELS, VISIBLE_BINDING, conditionsText, inheritedActionItem, withheldFeatureId, withheldIds } from "./mapper.mjs"; // the grid + filter control the ChangeSet targets — the gate must require the same
 import { NAME_KINDS, bundleCustomNames, foreignNames, handlerEntriesByRequest, isObj, moduleAliases, prefixesOf } from "../../_page-quality/engine/bundle.mjs";
 import { conventionsPlanLines } from "./conventions.mjs";
@@ -1234,6 +1234,12 @@ function renderFormLayoutBlock(entity, opts, order, byRegion, cs) {
   return out;
 }
 
+// One inherited base tab the run does not migrate, as the plan and the result report say it.
+export const baseTabText = (t) => `**${esc(t.widget)}** — not migrated: ${esc(t.shownWhen)}, and this run did not read that. If users see this tab in Classic, ask for it to be added.`;
+function baseTabsNote(cs) {
+  const tabs = cs.baseTabsNotMigrated || [];
+  return tabs.length ? [...tabs.map((t) => `> Classic base tab ${baseTabText(t)}`), ""] : [];
+}
 // ---- DETAIL FEATURES — what users can do with each related list besides reading its columns ----
 // One block per page: for every related list, one line for its tools menu (the standard menu kept, or each
 // deviation), then a row per quick filter, multi-select change, row styling and summaries; then the details a
@@ -1476,7 +1482,7 @@ export function renderDesignSpec(result, opts = {}) {
   // In the plan a related list's features are read in its own block under `### Child page mappings`
   // (`detailFeaturesInMappings`); the standalone `--spec` keeps them in one table under the Layout.
   const featureBlock = opts.detailFeaturesInMappings ? renderPageSummariesBlock(cs) : renderDetailFeaturesBlock(cs);
-  if (!opts.logicOnly) L.push(...renderFormLayoutBlock(entity, opts, order, byRegion, cs), ...featureBlock);
+  if (!opts.logicOnly) L.push(...renderFormLayoutBlock(entity, opts, order, byRegion, cs), ...baseTabsNote(cs), ...featureBlock);
 
   L.push(...renderLogicSection(cs));
 
@@ -2794,9 +2800,17 @@ function companionRows(feature, pageKey = "main") {
 // A detail Classic never placed waits for the user's approval (`detail-unplaced`): until it is answered nothing is
 // built for it, so it owes no gated row.
 const placed = (x) => !x.unplaced;
+// A widget that is a standard feature (the Feed) is gated like one: its Layout row alone reads a missing component as
+// "verify", which a written record can answer, while a `feature` row is closed only by the component on the page.
+function gatedFeatures(cs) {
+  const own = (cs.standardFeatures || []).filter(placed);
+  const named = new Set(own.map((s) => s.feature));
+  const fromWidgets = (cs.widgets || []).map((w) => widgetFeature(w.widget)).filter((f) => f && !named.has(f));
+  return [...own, ...fromWidgets.map((feature) => ({ feature, uiShape: "component" }))];
+}
 function standardFeatureRows(cs, pageKey = "main") {
   const rows = [];
-  for (const s of (cs.standardFeatures || []).filter(placed)) {
+  for (const s of gatedFeatures(cs)) {
     const f = s.feature || s.caption || ""; const t = featureVerifyType(f);
     if (!t || s.uiShape === "list") continue; // list-shaped features are covered by "Related lists"
     // the gated row names the component; without the route beside it the builder knows WHAT to produce
@@ -3880,6 +3894,9 @@ export function dataWritingPages(result) {
   if (result && typeof result === "object") dataWritingMemo.set(result, pages);
   return pages;
 }
+// THE CLASSIC BASE TABS THE RUN LEAVES BEHIND, over the whole page tree: `{ pageKey, label, tabs }`, empty for none.
+export const pagesWithBaseTabsLeft = (result) => pageTree(result).map(({ pageKey, label, node }) => ({ pageKey, label,
+  tabs: (node === result ? result?.changeSet?.baseTabsNotMigrated : node.baseTabsNotMigrated) || [] })).filter((p) => p.tabs.length);
 // One write as a plan reads it: when it runs, the call chain from the open hook, and what it writes.
 export function dataWriteText(w) {
   const what = w.writes.map((x) => (x.target ? `\`${esc(x.target)}\` (\`${esc(x.call)}\`)` : `\`${esc(x.call)}\``)).join(", ");
